@@ -37,6 +37,42 @@ pub enum RestoreError {
     Damaged(#[from] serde_json::Error),
 }
 
+/// What a change did to the step, joint or part that names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ItemChange {
+    Added,
+    Edited,
+}
+
+/// What a change did, as the tip of Undo names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChangeName {
+    /// What it did in words, or alone the name of the step, joint or part it did something to.
+    pub name: String,
+    /// What it did to the item `name` is alone, `None` where `name` says it.
+    pub item: Option<ItemChange>,
+}
+
+impl From<String> for ChangeName {
+    fn from(name: String) -> Self {
+        Self { name, item: None }
+    }
+}
+
+/// The numbers a change of the data set, each with its unit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NumbersSet {
+    /// Numbers of the step or joint the change is named by, like "Depth 8 to 12 mm".
+    Of(String),
+    /// The value of the parameter `name`, like "650 to 680 mm".
+    Parameter {
+        name: String,
+        /// The change gave the parameter this name too.
+        renamed: bool,
+        values: String,
+    },
+}
+
 /// How the shell works with the workspace of one tab, constructed by the shell with what it needs.
 pub trait Workspace {
     type Message: Clone + std::fmt::Debug + Send + 'static;
@@ -89,6 +125,15 @@ pub trait Workspace {
     /// The tab shows another point in History: `cx` holds a new copy of the project, whose
     /// session holds nothing yet of what the user hid.
     fn point_changed(&mut self, _cx: &mut Context<'_, Self::Shared>) {}
+    /// Selects `object` of the data as its module names it in a review, such as a step or a joint,
+    /// or nothing. `false` when the data shown has no such object.
+    fn select_object(
+        &mut self,
+        _cx: &mut Context<'_, Self::Shared>,
+        _object: Option<&serde_json::Value>,
+    ) -> bool {
+        false
+    }
     /// The tab goes to the background or closes: save the view.
     fn leave(&mut self, cx: &mut Context<'_, Self::Shared>);
     /// The tab closes for good, on screen or not, or stops editing this part in place: write what
@@ -120,12 +165,24 @@ pub trait Workspace {
         false
     }
     /// What `changes`, the changes of one entry of the log, did to the data, as the tip of Undo
-    /// names it, `None` where the workspace has no name for them.
+    /// names it, `None` where the workspace has no name for them. A step, joint or part goes by
+    /// its name in the view of `cx`, else by that in the first of `others` holding it.
     fn change_name(
         &self,
         _cx: &ViewContext<'_, Self::Shared>,
+        _others: &[&ProjectView],
         _changes: &[project::Change],
-    ) -> Option<String> {
+    ) -> Option<ChangeName> {
+        None
+    }
+    /// The numbers that differ between the data in the view right `before` a change and in the one
+    /// right `after` it, `None` where the change set none.
+    fn numbers_set(
+        &self,
+        _before: &ProjectView,
+        _after: &ProjectView,
+        _data: DataId,
+    ) -> Option<NumbersSet> {
         None
     }
     /// Runs the debug driver message `name` with `arg`, `None` when the workspace has no such message.

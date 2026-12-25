@@ -44,6 +44,10 @@ pub struct Step {
     pub expressions: Vec<(Input, Expression)>,
     /// Whether the walk skips this step.
     pub suppressed: bool,
+    /// Whether edits made apart met in this sketch, so the walk solves it. Replay sets it, no
+    /// transaction or project file holds it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub merged: bool,
     /// What tells the picked pieces of cut bodies from the pieces beside them, none for a body
     /// picked before version 26 stored it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -615,6 +619,7 @@ impl DataSection for PersistentData {
                     part_number: c.part_number,
                     expressions: vec![],
                     suppressed: false,
+                    merged: false,
                     piece_marks: vec![],
                 };
                 self.place(step, c.before, c.folder);

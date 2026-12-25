@@ -1089,7 +1089,7 @@ impl<'a> WalkState<'a> {
         let before = self.body.clone();
         let failed_before = self.errors.len();
         match &step.operation {
-            ModelingOperation::Sketch(s) => self.apply_sketch(step.id, s, step.solves_in_walk()),
+            ModelingOperation::Sketch(s) => self.apply_sketch(step.id, s, sketch::Solve::of(step)),
             ModelingOperation::Extrude(e) => self.apply_extrude(step.id, e),
             ModelingOperation::Fillet(f) => self.apply_fillet(step.id, f),
             ModelingOperation::Chamfer(c) => self.apply_chamfer(step.id, c),

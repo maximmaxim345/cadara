@@ -21,9 +21,17 @@ pub struct FieldWrite {
 
 /// Modules whose transactions set fields that competing writers can disagree on.
 pub trait FieldWrites: Module {
-    /// The fields `args` sets, each with the value it stores, in the order it sets them.
+    /// The fields `args` sets, each with the value it stores, in the order it sets them. Null
+    /// is a write that names no value, which another one of the same entry stands in for.
     fn field_writes(args: &<Self::PersistentData as DataSection>::Args) -> Vec<FieldWrite>;
-    /// The args that set `target` to `value` in `data`, `None` when the module can not write it.
+    /// Whether `args` writes its fields as a whole, those its writer left alone among them, such
+    /// as the numbers of a placement moved along one axis. A number written so has no effect on
+    /// a field that holds an expression.
+    #[must_use]
+    fn writes_whole(_args: &<Self::PersistentData as DataSection>::Args) -> bool {
+        false
+    }
+    /// The args that set `target` of `data` to `value`, `None` when the module can not write it.
     fn write_field(
         data: &Self::PersistentData,
         target: &Value,
@@ -32,6 +40,36 @@ pub trait FieldWrites: Module {
     /// The value `target` holds in `data`, `None` when `data` has no such field. `written` is a
     /// value some write of the field stores.
     fn field_value(data: &Self::PersistentData, target: &Value, written: &Value) -> Option<Value>;
+    /// The fields whose value `args` changes a part of, such as the type of a chamfer for its
+    /// second size. Such a change competes with a write that takes the part away, and the review
+    /// passes null as its value to [`FieldWrites::same_value`].
+    #[must_use]
+    fn touches(_args: &<Self::PersistentData as DataSection>::Args) -> Vec<Value> {
+        Vec::new()
+    }
+    /// Whether `args`, written after `target` was set, changed what came with that value, such as
+    /// the angle typed after a switch to a circular pattern.
+    #[must_use]
+    fn goes_along(_target: &Value, _args: &<Self::PersistentData as DataSection>::Args) -> bool {
+        false
+    }
+    /// What applies after [`FieldWrites::write_field`] so that `target` of `data` holds all the
+    /// branch of `value` had. `along` holds what [`FieldWrites::goes_along`] told of that branch,
+    /// in the order it was written.
+    fn write_rest(
+        _data: &Self::PersistentData,
+        _target: &Value,
+        _value: &Value,
+        _along: &[<Self::PersistentData as DataSection>::Args],
+    ) -> Vec<<Self::PersistentData as DataSection>::Args> {
+        Vec::new()
+    }
+    /// Whether two values of the field `target` of `data` are the same input, such as two that
+    /// differ only in what another field holds.
+    #[must_use]
+    fn same_value(_data: &Self::PersistentData, _target: &Value, a: &Value, b: &Value) -> bool {
+        a == b
+    }
 }
 
 /// How an object a transaction takes went.
@@ -155,6 +193,14 @@ pub trait EditsObjects: Module {
     fn moves(_args: &<Self::PersistentData as DataSection>::Args) -> Vec<Value> {
         Vec::new()
     }
+    /// Whether an object `data` has can be gone once `args` applied to it, also one that goes
+    /// along with what it was made of.
+    fn removes(
+        _data: &Self::PersistentData,
+        _args: &<Self::PersistentData as DataSection>::Args,
+    ) -> bool {
+        true
+    }
     /// The objects of `data` another transaction can name to set or to follow, with how each went
     /// once `args` applied to it. One that went to no other place counts only when it is gone
     /// then.
@@ -255,6 +301,25 @@ pub trait EditsObjects: Module {
     }
 }
 
+/// Modules whose data holds parts a solve places together, such as a sketch, which it leaves in
+/// the wrong place when its transactions were written apart.
+pub trait SolvesParts: Module {
+    /// What `args` changes that a solve reads or places, whatever data it applies to.
+    fn changes(args: &<Self::PersistentData as DataSection>::Args) -> Vec<Value>;
+    /// The parts of `data` that `args` changes, each with what an entry written apart from it
+    /// changes when the part needs another solve, as [`SolvesParts::changes`] names it.
+    /// `rewritten` tells that a repair made `args` of what their writer wrote.
+    fn solved(
+        data: &Self::PersistentData,
+        args: &<Self::PersistentData as DataSection>::Args,
+        rewritten: bool,
+    ) -> Vec<(Value, Vec<Value>)>;
+    /// Marks `part` of `data` so that whoever builds it solves it again.
+    fn solve_again(data: &mut Self::PersistentData, part: &Value);
+    /// Whether `part` of `data` has the mark.
+    fn solves_again(data: &Self::PersistentData, part: &Value) -> bool;
+}
+
 /// A history a transaction reads, such as the source of a pin.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TakenHistory {
@@ -274,16 +339,29 @@ pub trait RemapReferences: Module {
     fn remap(data: &mut Self::PersistentData, map: &HashMap<DataId, DataId>);
 }
 
-pub type FieldWritesFn = fn(&ErasedDataTransactionArgs) -> Vec<FieldWrite>;
-pub type WriteFieldFn = fn(&ErasedData, &Value, &Value) -> Option<ErasedDataTransactionArgs>;
-pub type FieldValueFn = fn(&ErasedData, &Value, &Value) -> Option<Value>;
+/// The hooks of [`FieldWrites`].
+#[derive(Clone, Copy, Debug)]
+pub struct FieldHooks {
+    pub writes: fn(&ErasedDataTransactionArgs) -> Vec<FieldWrite>,
+    pub whole: fn(&ErasedDataTransactionArgs) -> bool,
+    pub write: fn(&ErasedData, &Value, &Value) -> Option<ErasedDataTransactionArgs>,
+    pub value: fn(&ErasedData, &Value, &Value) -> Option<Value>,
+    pub same: fn(&ErasedData, &Value, &Value, &Value) -> bool,
+    pub touches: ObjectsFn,
+    pub goes_along: fn(&Value, &ErasedDataTransactionArgs) -> bool,
+    pub rest: RestFn,
+}
+
 pub type ObjectsFn = fn(&ErasedDataTransactionArgs) -> Vec<Value>;
+pub type RestFn =
+    fn(&ErasedData, &Value, &Value, &[ErasedDataTransactionArgs]) -> Vec<ErasedDataTransactionArgs>;
 pub type TakenFn = fn(&ErasedDataTransactionArgs) -> Vec<TakenHistory>;
 pub type PutBackFn = fn(
     &ErasedData,
     &ErasedDataTransactionArgs,
     &[ErasedDataTransactionArgs],
 ) -> Option<Around<ErasedDataTransactionArgs>>;
+pub type SolvedFn = fn(&ErasedData, &ErasedDataTransactionArgs, bool) -> Vec<(Value, Vec<Value>)>;
 pub type RemapFn = fn(&mut ErasedData, &HashMap<DataId, DataId>);
 
 /// The hooks of [`EditsObjects`].
@@ -298,6 +376,7 @@ pub struct ObjectHooks {
     pub releases: ObjectsFn,
     pub moves: ObjectsFn,
     pub exists: fn(&ErasedData, &Value) -> bool,
+    pub removes: fn(&ErasedData, &ErasedDataTransactionArgs) -> bool,
     pub takes:
         fn(&ErasedData, &ErasedDataTransactionArgs) -> Vec<TakenObject<ErasedDataTransactionArgs>>,
     pub put_back: PutBackFn,
@@ -318,12 +397,24 @@ pub struct ObjectHooks {
         fn(&ErasedDataTransactionArgs, &Value, &Value) -> Followed<ErasedDataTransactionArgs>,
 }
 
+/// The hooks of [`SolvesParts`].
+#[derive(Clone, Copy, Debug)]
+pub struct SolveHooks {
+    /// The module they are of.
+    pub of: TypeId,
+    pub changes: ObjectsFn,
+    pub solved: SolvedFn,
+    pub solve_again: fn(&mut ErasedData, &Value),
+    pub solves_again: fn(&ErasedData, &Value) -> bool,
+}
+
 /// The hooks a module was registered with.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Hooks {
     pub project_wide: bool,
-    pub field_writes: Option<(FieldWritesFn, WriteFieldFn, FieldValueFn)>,
+    pub fields: Option<FieldHooks>,
     pub objects: Option<ObjectHooks>,
+    pub solves: Option<SolveHooks>,
     pub taken: Option<TakenFn>,
     pub remap: Option<RemapFn>,
 }
@@ -334,6 +425,8 @@ pub struct ReplayHooks {
     project_wide: bool,
     /// The module whose [`EditsObjects`] it is.
     objects: Option<TypeId>,
+    /// The module whose [`SolvesParts`] it is.
+    solves: Option<TypeId>,
     /// The address of the remap. The same remap at two addresses only costs a replay.
     remap: Option<usize>,
 }
@@ -343,6 +436,7 @@ impl Hooks {
         ReplayHooks {
             project_wide: self.project_wide,
             objects: self.objects.map(|objects| objects.of),
+            solves: self.solves.map(|solves| solves.of),
             remap: self.remap.map(|remap| remap as usize),
         }
     }
@@ -368,19 +462,45 @@ impl ModuleRegistry {
     where
         M::PersistentData: for<'de> serde::Deserialize<'de>,
     {
-        self.hooks_mut::<M>().field_writes = Some((
-            |args| {
+        self.hooks_mut::<M>().fields = Some(FieldHooks {
+            writes: |args| {
                 args.downcast_ref::<M>()
                     .map_or_else(Vec::new, |args| M::field_writes(&args.0))
             },
-            |data, target, value| {
+            whole: |args| {
+                args.downcast_ref::<M>()
+                    .is_some_and(|args| M::writes_whole(&args.0))
+            },
+            write: |data, target, value| {
                 M::write_field(&data.downcast_ref::<M>()?.persistent, target, value)
                     .map(|args| ErasedDataTransactionArgs::from(DataTransactionArgs::<M>(args)))
             },
-            |data, target, written| {
+            value: |data, target, written| {
                 M::field_value(&data.downcast_ref::<M>()?.persistent, target, written)
             },
-        ));
+            same: |data, target, a, b| {
+                data.downcast_ref::<M>()
+                    .is_some_and(|data| M::same_value(&data.persistent, target, a, b))
+            },
+            touches: |args| {
+                args.downcast_ref::<M>()
+                    .map_or_else(Vec::new, |args| M::touches(&args.0))
+            },
+            goes_along: |target, args| {
+                args.downcast_ref::<M>()
+                    .is_some_and(|args| M::goes_along(target, &args.0))
+            },
+            rest: |data, target, value, along| {
+                let Some(data) = data.downcast_ref::<M>() else {
+                    return Vec::new();
+                };
+                let along = along.iter().filter_map(|args| args.downcast_ref::<M>());
+                let along: Vec<_> = along.map(|args| args.0.clone()).collect();
+                let rest = M::write_rest(&data.persistent, target, value, &along).into_iter();
+                rest.map(|args| DataTransactionArgs::<M>(args).into())
+                    .collect()
+            },
+        });
     }
 
     /// Registers `M` with the objects its transactions edit, which the repairs read.
@@ -413,6 +533,10 @@ impl ModuleRegistry {
             exists: |data, object| {
                 data.downcast_ref::<M>()
                     .is_none_or(|data| M::exists(&data.persistent, object))
+            },
+            removes: |data, args| {
+                let removes = data.downcast_ref::<M>().zip(args.downcast_ref::<M>());
+                removes.is_none_or(|(data, args)| M::removes(&data.persistent, &args.0))
             },
             takes: |data, args| {
                 let Some(data) = data.downcast_ref::<M>() else {
@@ -477,6 +601,36 @@ impl ModuleRegistry {
                         }
                     }
                 })
+            },
+        });
+    }
+
+    /// Registers `M` with the parts of its data a solve places, which replay marks where they
+    /// were changed apart.
+    pub fn register_solves_parts<M: SolvesParts>(&mut self)
+    where
+        M::PersistentData: for<'de> serde::Deserialize<'de>,
+    {
+        self.hooks_mut::<M>().solves = Some(SolveHooks {
+            of: TypeId::of::<M>(),
+            changes: |args| {
+                args.downcast_ref::<M>()
+                    .map_or_else(Vec::new, |args| M::changes(&args.0))
+            },
+            solved: |data, args, rewritten| {
+                let read = data.downcast_ref::<M>().zip(args.downcast_ref::<M>());
+                read.map_or_else(Vec::new, |(data, args)| {
+                    M::solved(&data.persistent, &args.0, rewritten)
+                })
+            },
+            solve_again: |data, part| {
+                if let Some(data) = data.downcast_mut::<M>() {
+                    M::solve_again(&mut data.persistent, part);
+                }
+            },
+            solves_again: |data, part| {
+                data.downcast_ref::<M>()
+                    .is_some_and(|data| M::solves_again(&data.persistent, part))
             },
         });
     }

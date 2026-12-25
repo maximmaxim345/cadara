@@ -107,6 +107,7 @@ fn previewed(pd: &PersistentData, operation: ModelingOperation) -> RichMesh {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                merged: false,
                 piece_marks: vec![],
             },
             origin: DraftOrigin::New(None),

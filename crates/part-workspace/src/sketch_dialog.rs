@@ -210,7 +210,11 @@ impl PartWorkspace {
         let lines = self.status_lines(cx, step, |error| {
             matches!(
                 error,
-                WalkError::Sketch(SketchError::Unsolved | SketchError::ProjectionsUnsolved)
+                WalkError::Sketch(
+                    SketchError::Unsolved
+                        | SketchError::ProjectionsUnsolved
+                        | SketchError::MergeContradicts
+                )
             )
         });
         icara::status_block(

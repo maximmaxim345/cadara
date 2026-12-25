@@ -1235,6 +1235,96 @@ fn marks_on_another_branch_are_those_of_that_branch() {
 }
 
 #[test]
+fn a_step_of_another_branch_counts_only_while_the_merge_that_brought_its_edit_does() {
+    let reg = registry();
+    let (mut project, data) = documents(&reg, &["Part"]);
+    let main = project.current_branch();
+    let side = BranchId::new();
+    project.switch_branch(side);
+    project.merge_branch(main, side);
+    edit(&mut project, &reg, &[(data[0], Edit::Set(1))]);
+    project.switch_branch(main);
+    project.merge_branch(side, main);
+    let mut counted = Vec::new();
+    let steps: [fn(&mut Project); 3] = [|_| {}, Project::undo, Project::redo];
+    for step in steps {
+        step(&mut project);
+        project.switch_branch(side);
+        project.undo_in(data[0]);
+        project.redo_in(data[0]);
+        project.switch_branch(main);
+        let newest = project.log_len() - 1;
+        let marks = project.history(&reg).unwrap().marks_on(data[0], main);
+        counted.push(marks.iter().any(|mark| mark.position == newest));
+    }
+    assert_eq!(counted, [true, false, true], "merged, undone and restored");
+}
+
+#[test]
+fn a_branch_lacks_what_its_writer_had_not_seen() {
+    let reg = registry();
+    let (mut project, _) = documents(&reg, &["Part"]);
+    let main = project.current_branch();
+    let mut peer = project.fork_replica(UserId::new());
+    let add = |project: &mut Project, path: &str| {
+        let view = project.create_view(&reg).unwrap();
+        let mut cb = ChangeBuilder::from(&view);
+        let made = view
+            .create_document::<HistoryTestModule>(&mut cb, path.try_into().unwrap())
+            .primary;
+        project.apply_changes(cb, &reg).unwrap();
+        made
+    };
+    let unseen = add(&mut project, "/Unseen");
+    for path in ["/One", "/Two", "/Three"] {
+        add(&mut peer, path);
+    }
+    let side = BranchId::new();
+    peer.create_branch(side, "Side", &reg).unwrap();
+    project.receive(peer.log(), &reg);
+    let history = project.history(&reg).unwrap();
+    let start = history
+        .entries()
+        .iter()
+        .position(|entry| matches!(entry.kind, EntryKind::Merge { into, .. } if into == side));
+    let start = start.unwrap();
+    assert!(history.holds_on(start, unseen, main));
+    assert!(!history.holds_on(start, unseen, side));
+}
+
+#[test]
+fn what_project_wide_data_reads_counts_on_every_branch() {
+    let mut reg = registry();
+    reg.register_project_wide::<HistoryTestModule>();
+    let mut project = Project::new();
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    let part = view
+        .create_document::<PlainTestModule>(&mut cb, "/Part".try_into().unwrap())
+        .primary;
+    let list = view.create_data::<HistoryTestModule>(&mut cb);
+    project.apply_changes(cb, &reg).unwrap();
+    let main = project.current_branch();
+    let side = BranchId::new();
+    project.switch_branch(side);
+    project.merge_branch(main, side);
+    edit(&mut project, &reg, &[(list, Edit::Read(part))]);
+    project.switch_branch(main);
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    view.open_data_by_id::<PlainTestModule>(part)
+        .unwrap()
+        .apply_persistent(7, &mut cb);
+    project.apply_changes(cb, &reg).unwrap();
+    let marks = project.history(&reg).unwrap().marks_on(list, main);
+    assert_eq!(
+        marks.last().map(|mark| (mark.position, mark.relation)),
+        Some((project.log_len() - 1, Relation::Component)),
+        "the list reads the part since the change on the side"
+    );
+}
+
+#[test]
 fn a_merge_written_on_another_branch_is_not_counted_yet() {
     let reg = registry();
     let (mut project, data) = documents(&reg, &["Part"]);

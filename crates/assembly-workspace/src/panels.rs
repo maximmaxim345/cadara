@@ -103,6 +103,43 @@ impl AssemblyWorkspace {
         })
     }
 
+    /// Selects the placement, joint or parameter `object` names, or nothing, `false` when the
+    /// assembly has none.
+    pub(crate) fn select_named(
+        &mut self,
+        cx: &ViewCx<'_>,
+        object: Option<&serde_json::Value>,
+    ) -> bool {
+        let assembly = Self::assembly(cx);
+        let named = |key| object.and_then(|object| object.get(key)?.as_str());
+        let id = |key| named(key).and_then(|id| Uuid::parse_str(id).ok());
+        let parameter = named("parameter");
+        let instance = id("instance").filter(|id| assembly.instance(*id).is_some());
+        let joint = id("joint").filter(|id| assembly.joint(*id).is_some());
+        self.params.selected = parameter
+            .filter(|name| assembly.parameters().iter().any(|row| row.name == *name))
+            .map(str::to_owned);
+        self.params.shown_uses.clear();
+        self.selected_joint = joint;
+        Self::select_instance(cx, instance);
+        if let Some(pattern) = id("pattern") {
+            Self::select_copies(cx, pattern);
+            return assembly.pattern(pattern).is_some();
+        }
+        if let Some(explosion) = id("explosion") {
+            return assembly.explosion(explosion).is_some();
+        }
+        if let Some(part) = named("part") {
+            let mut parts = assembly.parts().iter();
+            return parts.any(|inline| inline.data.uuid().to_string() == part);
+        }
+        let asked = ["instance", "joint", "parameter"];
+        !asked.into_iter().any(|key| named(key).is_some())
+            || instance.is_some()
+            || joint.is_some()
+            || self.params.selected.is_some()
+    }
+
     /// Selects `instance` as a whole part, or nothing.
     pub(crate) fn select_instance(cx: &ViewCx<'_>, instance: Option<Uuid>) {
         cx.viewport
@@ -366,10 +403,13 @@ impl AssemblyWorkspace {
         let mut below = column![];
         below = below.push(icara::link_button(
             "+ Insert",
-            (Self::draft(cx).is_none() && self.export.is_none())
-                .then_some(Message::Picker(super::boundary::PickerMessage::Open(None))),
+            cx.writing(
+                (Self::draft(cx).is_none() && self.export.is_none())
+                    .then_some(Message::Picker(super::boundary::PickerMessage::Open(None))),
+            ),
         ));
-        if Self::assembly(cx).instances().len() == 1 && Self::draft(cx).is_none() {
+        let alone = Self::assembly(cx).instances().len() == 1;
+        if alone && Self::draft(cx).is_none() && !cx.read_only {
             below = below.push(
                 container(
                     text("Insert a second part to join them")
@@ -416,7 +456,7 @@ impl AssemblyWorkspace {
                 .says(Some("not placed"))
                 .trailing(iced::Element::from(icara::link_button(
                     "Place",
-                    free.then_some(Message::Row(RowMessage::Place(data))),
+                    cx.writing(free.then_some(Message::Row(RowMessage::Place(data)))),
                 )))
                 .on_double_click(Message::Row(RowMessage::OpenPart(data)))
                 .on_key(move |key| row_key(target, key))

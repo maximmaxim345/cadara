@@ -458,8 +458,12 @@ the constraints that cause it, so nobody searches the whole sketch.
     highlights its geometry like hovering its glyph. Clicking a constraint
     selects it like a click on its glyph, with its Remove beside the glyph,
     clicking a dimension opens its value like a click on its pill. The line
-    replaces the walk's "do not solve with these dimension values" error
-    and its error for projected geometry, which say the same.
+    replaces the walk's "do not solve with these dimension values" error,
+    its error for projected geometry and its error for constraints that
+    contradict each other after a merge, which say the same. When an edit
+    that arrived while the sketch was open leaves it like that, the first
+    Finish shows this and keeps the sketch open (`saved-format.md`
+    section 8).
 21. Rule 16 names the constraints a refused one conflicts with by the same
     rule 18 and the same names: "This would over define the sketch
     (conflicts with Distance 20 mm, Vertical 2)". Only the geometry the

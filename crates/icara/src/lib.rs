@@ -82,8 +82,8 @@ pub mod value_box;
 pub use button::{
     alert_pill_button, button, colored_segment_button, glyph_button, glyph_reach, icon_button,
     icon_link_button, icon_pill_button, joined_pill, joined_value, labeled_button, link_button,
-    menu_button, passive_pill, pill_button, quiet_pill_button, segment_button, Button, GlyphButton,
-    ICON_PILL_WIDTH,
+    menu_button, passive_pill, pill_button, pill_menu_button, quiet_pill_button, segment_button,
+    steady_pill_button, Button, GlyphButton, ICON_PILL_WIDTH,
 };
 pub use card::{card, card_title, cut_heading, display_heading};
 pub use card_row::card_row;
@@ -95,8 +95,8 @@ pub use dialog::{Dialog, DialogChip, SheetHeight, DIALOG_INPUTS, SHEET_INPUTS};
 pub use dimension_line::dimension_line;
 pub use drop_below::drop_below;
 pub use ellipsized::{
-    cut_line, ellipsized, ellipsized_before, ellipsized_lines, ellipsized_middle, ellipsized_name,
-    text_width, TEXT_FONT,
+    cut_line, cut_to_width, ellipsized, ellipsized_before, ellipsized_heading, ellipsized_lines,
+    ellipsized_middle, ellipsized_name, text_width, TEXT_FONT,
 };
 pub use explorer::{
     empty_state, empty_state_with, file_row, gutter_chevron, thumbnail, FileRow, Landing, RowKeys,

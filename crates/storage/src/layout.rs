@@ -115,10 +115,20 @@ pub fn project_thumbnails_dir(root: &Path, project: &Path) -> PathBuf {
     dir
 }
 
-/// Cached thumbnail of a data of the project folder `project`.
+/// Cached thumbnail of a data on `branch` of the project folder `project`.
 #[must_use]
-pub fn thumbnail_path(root: &Path, project: &Path, data: project::DataId) -> PathBuf {
-    project_thumbnails_dir(root, project).join(thumbnail_name(data))
+pub fn thumbnail_path(
+    root: &Path,
+    project: &Path,
+    data: project::DataId,
+    branch: project::BranchId,
+) -> PathBuf {
+    let name = if branch == project::BranchId::main() {
+        thumbnail_name(data)
+    } else {
+        format!("{}-{}.png", data.uuid(), branch.uuid())
+    };
+    project_thumbnails_dir(root, project).join(name)
 }
 
 /// Where older versions cached the thumbnail of a data, for every project holding its id.

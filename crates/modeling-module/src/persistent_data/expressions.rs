@@ -3,7 +3,9 @@ use crate::expression::{
     parameter_value, Expression, ExpressionError, Parameter, ParameterOverrides, Quantity,
 };
 use crate::number::{Input, Number, Unit};
-use crate::operation::sketch::{SketchChange, SketchConstraint};
+use crate::operation::sketch::{Sketch, SketchChange, SketchConstraint};
+use crate::operation::sketch_commit::followed_changes;
+use crate::operation::sketch_solve::{converged_moves, typed_moves};
 use crate::operation::{ModelingOperation, Operation};
 use crate::step_error::InputError;
 use std::borrow::Cow;
@@ -284,13 +286,28 @@ impl Step {
             .collect()
     }
 
-    /// Whether the walk solves this sketch again for projected edges or dimension expressions.
+    /// Whether the walk solves this sketch again for projected edges, dimension expressions or
+    /// edits made apart.
     #[must_use]
     pub fn solves_in_walk(&self) -> bool {
         let ModelingOperation::Sketch(sketch) = &self.operation else {
             return false;
         };
-        sketch.has_projections() || self.solved_expressions().next().is_some()
+        self.merged || sketch.has_projections() || self.solves_expressions()
+    }
+
+    /// The sketch whose stored points are what the walk shows once its constraints hold: one
+    /// without projected edges and expressions.
+    pub(crate) fn own_sketch(&self) -> Option<&Sketch> {
+        let ModelingOperation::Sketch(sketch) = &self.operation else {
+            return None;
+        };
+        (!sketch.has_projections() && !self.solves_expressions()).then_some(sketch)
+    }
+
+    /// Whether this is a sketch with a dimension or pattern typed as an expression.
+    pub(crate) fn solves_expressions(&self) -> bool {
+        self.solved_expressions().next().is_some()
     }
 
     /// The expressions the walk solves this sketch for.
@@ -314,13 +331,20 @@ impl Step {
     }
 
     /// Like [`Step::settle_plain_expressions`], moving a sketch to `stored` instead of solving
-    /// it when given. What the sketch settled on, unless it neither solved nor took `stored`.
+    /// it when given. A merged sketch solves from where the walk shows it. What the sketch
+    /// settled on, unless it neither solved nor took `stored`.
     pub(crate) fn settle_plain_expressions_to(
         &mut self,
         stored: Option<&Settled>,
     ) -> Option<Settled> {
         let before = self.expressions.len();
         let operation = &mut self.operation;
+        let shown = match operation {
+            ModelingOperation::Sketch(sketch) if self.merged && stored.is_none() => {
+                typed_moves(sketch)
+            }
+            _ => Vec::new(),
+        };
         self.expressions.retain(|(input, expression)| {
             !(expression.is_plain()
                 && input.is_in(operation)
@@ -336,7 +360,17 @@ impl Step {
             return None;
         }
         let settled = stored.cloned().unwrap_or_else(|| {
-            Settled::of(&crate::operation::sketch_solve::converged_moves(sketch))
+            if shown.is_empty() {
+                return Settled::of(&converged_moves(sketch));
+            }
+            let mut solved = sketch.clone();
+            for change in shown {
+                solved.apply_change(change);
+            }
+            for change in converged_moves(&solved) {
+                solved.apply_change(change);
+            }
+            Settled::of(&followed_changes(sketch, &solved))
         });
         for change in settled.moves() {
             sketch.apply_change(change);

@@ -19,6 +19,7 @@ mod failures;
 mod in_place;
 mod inline;
 mod joints;
+mod numbers_set;
 mod offset_box;
 mod overlay;
 mod overrides;

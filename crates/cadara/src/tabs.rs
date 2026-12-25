@@ -74,13 +74,13 @@ impl Tab {
         }
     }
 
-    /// The document and data the tab belongs to: its assembly's while it edits a part in place.
+    /// The document and data the tab belongs to: its assembly's while it edits a part in place,
+    /// its own while it reviews a merge in another one.
     pub fn home(&self) -> (project::DocumentId, project::DataId) {
-        self.host
-            .as_ref()
-            .map_or((self.document, self.data), |host| {
-                (host.document, host.data)
-            })
+        let host = self.host.as_ref().map(|host| (host.document, host.data));
+        let history = self.history.as_ref();
+        host.or_else(|| history.and_then(|history| history.home()))
+            .unwrap_or((self.document, self.data))
     }
 
     /// Where the tab's part is edited in place, `None` in its own tab.
@@ -100,6 +100,8 @@ pub enum ShellMenu {
     Toolbar(icara::Dropdown),
     /// The variants of the tool at this index of the tool strip.
     Strip(usize),
+    /// The branches of the project, in History.
+    Branches,
 }
 
 impl Tab {
@@ -133,6 +135,19 @@ impl Tab {
             kept_view: None,
         })
     }
+}
+
+/// The inline part `data` of `view`: its assembly, its name and the assembly's name.
+pub fn inline_in(
+    view: &project::ProjectView,
+    data: project::DataId,
+) -> Option<(project::DataId, String, String)> {
+    let (host, name) = workspace_kit::documents::inline_host(view, data)?;
+    let host_name = view
+        .open_document(view.owner_of(host)?)?
+        .name()
+        .into_owned();
+    Some((host, name, host_name))
 }
 
 /// Width the Projects tab takes before the document tabs.
@@ -352,6 +367,7 @@ impl App {
                 view,
                 cache,
                 autosave,
+                compared: false,
             });
         }
         true
@@ -394,6 +410,7 @@ impl App {
                 view: old_view,
                 cache: old_cache,
                 autosave,
+                compared: false,
             });
         }
         self.active_doc = None;
@@ -483,8 +500,13 @@ impl App {
             })
             .collect();
         for (tab, (owner, host_owner)) in self.tabs.iter_mut().zip(owners) {
-            if let Some(owner) = owner {
+            // A review can show another document than the tab's.
+            let own = tab.host.is_some() || tab.home().1 == tab.data;
+            if let Some(owner) = owner.filter(|_| own) {
                 tab.document = owner;
+                if let Some(history) = &mut tab.history {
+                    history.set_home(owner);
+                }
             }
             if let (Some(host), Some(owner)) = (&mut tab.host, host_owner) {
                 host.document = owner;
@@ -717,33 +739,18 @@ impl App {
 
     /// The inline part a tab edits: its assembly, its name and the assembly's name.
     pub(crate) fn inline_of(&self, tab: &Tab) -> Option<(project::DataId, String, String)> {
-        self.inline_in(&tab.path, tab.data)
-    }
-
-    /// The inline part `data` of the project at `path`: its assembly, its name and the assembly's name.
-    fn inline_in(
-        &self,
-        path: &Path,
-        data: project::DataId,
-    ) -> Option<(project::DataId, String, String)> {
-        let view = self.project_view_of(path)?;
-        let (host, name) = workspace_kit::documents::inline_host(view, data)?;
-        let host_name = view
-            .open_document(view.owner_of(host)?)?
-            .name()
-            .into_owned();
-        Some((host, name, host_name))
+        inline_in(self.project_view_of(&tab.path)?, tab.data)
     }
 
     /// Name of a tab: its document's, or `Leg (in Table)` for an inline part, its assembly's
     /// while it edits a part in place.
     pub(crate) fn tab_name(&self, tab: &Tab) -> String {
         let (document, data) = tab.home();
-        if let Some((_, name, host)) = self.inline_in(&tab.path, data) {
+        let view = self.project_view_of(&tab.path);
+        if let Some((_, name, host)) = view.and_then(|view| inline_in(view, data)) {
             return format!("{name} (in {host})");
         }
-        self.project_view_of(&tab.path)
-            .and_then(|v| v.open_document(document).map(|d| d.name().into_owned()))
+        view.and_then(|v| v.open_document(document).map(|d| d.name().into_owned()))
             .unwrap_or_default()
     }
 
@@ -794,7 +801,15 @@ impl App {
                 (
                     self.tab_name(tab),
                     self.tab_kept(tab),
-                    format!("{}\n{}", self.tab_name(tab), self.tab_place(tab)),
+                    [Some(self.tab_name(tab)), Some(self.tab_place(tab))]
+                        .into_iter()
+                        .flatten()
+                        .chain(
+                            self.open_branch_name(&tab.path)
+                                .map(|b| format!("Branch {b}")),
+                        )
+                        .collect::<Vec<_>>()
+                        .join("\n"),
                     !on_projects && self.active_doc == Some(index),
                     self.tab_preview(tab),
                 )

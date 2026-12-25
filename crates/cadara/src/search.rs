@@ -79,7 +79,7 @@ impl App {
             .map(|p| {
                 let mut card = p.clone();
                 if let Some((project, view)) = self.project_of(&p.path) {
-                    (card.documents, card.folders) = library::summarize(project, view);
+                    (card.documents, card.folders) = library::summarize(project, view, &self.reg);
                     let info = project_info::info(view, project_info::info_id(project));
                     card.tags = info.shown_tags();
                     card.description = info.description;

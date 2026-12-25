@@ -49,10 +49,11 @@ Builds on: the CRDT log of the `project` crate, attachments
   card on the Projects page shows (its documents with their names, kinds,
   edit times and inline parts, and its folders), the BLAKE3 hash of the
   `project.log` bytes it was read from, keyed with the projects root's
-  card key, the layout version of the file itself, and the format and
-  module versions of the build that read it. The card key is 32 random
+  card key, the layout version of the file itself, the format and
+  module versions of the build that read it, and the user whose open branch
+  it shows. The card key is 32 random
   bytes in `.library/card.key`, made by the first card the root keeps. A
-  listing takes a card from the file only when all four equal its own and
+  listing takes a card from the file only when all of them equal its own and
   the keyed hash of the stored log, and otherwise reads the log as before
   and writes the file again. A card copied in from another projects root
   or another machine, made by hand without the key or damaged is
@@ -126,7 +127,8 @@ Builds on: the CRDT log of the `project` crate, attachments
   without it, and the sync handshake catches it. Session and shared args
   are never stored, they only matter to the handshake.
 - Module versions so far, 1 and 2 the same for the Modeling and Assembly
-  modules, later ones naming theirs (Materials starts at 1, section 15). The
+  modules, later ones naming theirs (Materials starts at 1, section 15, and
+  section 14.9 has those of Branches). The
   Drawing module is at version 1 (`drawings.md`), and a project lists only
   the modules whose data it holds, so one without a drawing still opens in
   builds without that module:
@@ -507,7 +509,14 @@ step would revert it.
   or moved, and on open each comes back on its branch. A switch of branches
   whose write fails doesn't happen (`branches.md` section 3), so no draft
   is left unwritten on a branch that isn't open. A draft whose document,
-  data or branch is gone is reported and dropped, the others open. It
+  data or branch is gone is reported and dropped, the others open. Deleting
+  a branch drops the drafts kept on it, and one that another window deleted
+  comes back when this window has a draft on it (`branches.md` section 2).
+  Two windows on one project write one file, so a write keeps the drafts in
+  it that this window neither made nor ended. Drafts it read from the file
+  stay there also when it deletes their branch, since another window may
+  have them open, and the next open reports and drops them. Two tabs of a
+  browser each write the file as they know it. The file
   is written on the autosave timing when a draft changes, kept on quit and
   when a tab closes, and loses an entry on that draft's Accept (Finish for
   a sketch) or Cancel (the file goes with the last one). The draft a tab
@@ -539,7 +548,8 @@ step would revert it.
 - Never in the history, never synced, never exported.
 - When the project changed since the draft was written (another device, a
   merge): an edit draft is rebuilt by applying its recorded edits to the
-  current step, each checkpoint the same way. A new draft whose insert
+  current step, each checkpoint the same way. A sketch that then differs from
+  what the draft showed is solved (section 8). A new draft whose insert
   position vanished appends. An edit draft whose step was deleted opens as
   a new step with a warning in its dialog status, and edits or picks that
   no longer apply show their step errors there, never dropped silently. Live collaboration later rebases open
@@ -553,26 +563,53 @@ step would revert it.
 
 ## 8. Sketches after a merge
 
-Today a merge never re-solves a sketch. `Sketch::apply_change` only writes
-stored positions on replay. The UI solves in `edit_sketch` and records the
-converged positions (`converged_moves`) as `MovePoint` and `SetCircleRadius`
-in the same step. The walk solves again only sketches with projected edges
-or dimension or pattern expressions (`solves_in_walk`, the `solve` flag of
-`apply_sketch`), into its output and never into the stored sketch.
-`merge_remote` only unions entries, ordered by `(lamport, session)`.
+A sketch is solved where somebody edits it, and the edit stores the
+positions the solve gave (`converged_moves`) as `MovePoint` and
+`SetCircleRadius`. Two edits made apart each store positions solved without
+the other, and the later one wins per point, so the merged sketch can break a
+constraint. Replay marks such a sketch (`Step::merged`, the rule is in
+`history-semantics.md` section 16), and the walk solves a marked sketch as it
+solves one with projected edges or expressions (`Step::solves_in_walk`): from
+the stored positions, into its output, never into the stored sketch.
 
-So when two peers edit one sketch concurrently, each stores positions solved
-without the other's change, the later `MovePoint` per point wins, and the
-merged sketch can break a constraint the other peer added. That is silent
-for sketches the walk does not solve. For those it does, the walk fixes the
-shown result or reports `Unsolved`.
-
-Collaboration needs: the walk solves any sketch whose stored positions break
-its constraints, shows a failed solve as a conflict in the step status, and
-the next local edit commits the solved positions as today. Every replica
-must solve the same input to the same result, so the solver has to be
-deterministic across native and wasm, which one math library gives
-(section 13). No format change.
+- The mark follows from the entries each writer had seen, so every peer gets
+  it, and a view replayed in full gets the same as one extended entry by
+  entry. A log written before entries recorded `seen` gets none and builds as
+  it did.
+- `merged` is state of the replay alone. No transaction carries it and no
+  project file, log or recovery file holds it as true, and it is left out when
+  false. A reopened draft takes it from the committed step. It belongs to what the walk builds a step from, so the model cache,
+  the walk cache and the web worker build the step anew when it changes.
+- The mark stays as long as both edits are in effect. The next edit of the
+  sketch starts from the positions shown and stores what its solve gives,
+  after which a further solve of the marked sketch moves nothing, bit for
+  bit. Undoing one of the two edits takes the mark away, unless a later
+  edit was made with it there.
+- A solve that finds no positions fails the step and shows why. With
+  constraints that contradict each other: "Edits that didn't know of each
+  other left this sketch with constraints that contradict each other. Remove a
+  constraint or change a value." The other edit was made apart, or an Undo
+  took away one the writer had. The open sketch names those constraints
+  instead (`sketch.md`). Otherwise: "Edits that didn't know of each other left
+  this sketch with no positions that fit its constraints. Move its points
+  closer to the shape you want, or change a value." The solve and the search
+  for a contradiction both start from the stored positions, so with points far
+  from every solution the first text can show for constraints another start
+  would solve, and the second one for a contradiction in a sketch so large
+  that the search gives up.
+- An open sketch is solved as it stood when it opened, and its entry is
+  written at Finish, when its writer has every entry in the log. So an edit
+  that arrived meanwhile, such as one of another window, leaves no mark.
+  Finish applies the draft's edits to the committed step instead. When that
+  gives what the draft shows, nothing came in and the edits are written as
+  they are. When it differs, the sketch is solved and the moves are written
+  with the edits in one entry. When it doesn't solve, nothing is written and
+  the sketch stays open with the other edit in it and its undo steps, naming
+  the constraints or showing the second text. Finish then works as on any
+  over defined sketch. A draft of the recovery file, which goes onto the
+  current step when it opens (section 7), is solved there the same way, with
+  each of its undo steps. A sketch with projections or expressions is left to
+  the walk.
 
 ## 9. Library state
 
@@ -672,7 +709,8 @@ promise covers more than the bytes:
   deflection (`VIEW_DEFLECTION`), at which a Fillet or Chamfer leaving a
   face without triangles fails.
 - Solver results: the walk solves a sketch with projections or dimension
-  expressions from its stored positions (`Step::solves_in_walk`), and
+  expressions, and one merged from edits made apart (section 8), from its
+  stored positions (`Step::solves_in_walk`), and
   `apply` solves a sketch and stores the result when a dimension
   expression turns plain (`SetExpression`, or deleting a parameter with a
   value, `settle_plain_expressions`). Both give the same geometry for
@@ -684,6 +722,15 @@ promise covers more than the bytes:
   replays that (section 13), so only changes written before solve again.
   They solve with the `libm` crate, pinned to one version in `Cargo.toml`,
   so a `libm` update changes how old changes replay and is a format change.
+  Until the next edit of a sketch with projections, or of one merged from
+  edits made apart, stores its positions, what it shows depends on the solver
+  of the build that opens it. Geometry the constraints leave free can then
+  land elsewhere in a build with another solver, which is why the promise
+  above holds the solver to what it gives today. A merged sketch gives the
+  same bits on every platform, one with projected edges, whose positions come
+  from the model, is within the 1e-6 above. The bits of merged sketches are
+  recorded in `crates/replay-check/tests/data/merged_sketches.txt` and
+  checked natively and on the web.
   An assembly solved together (`Joint::together`) closes its loops on every
   build from the stored placements, angles and offsets, so where a loop
   closes is covered as well, also after a part of it changed. The baseline
@@ -1091,6 +1138,12 @@ write checks that it replaces what its window read.
   stored without a marker is overwritten, and those older tabs still write
   without a check. In Firefox a tab of a build that adds the marker
   first still overwrites what another tab stored.
+- A draft is no entry of the log, so with nothing but a draft no write
+  would find another log. So a window that lets a project go or closes with
+  a draft, open or kept, compares the stored log with its revision
+  (`Store::report_replaced`) and goes on as after a held write when it
+  differs. In the browser the answer comes later, so a page that closes
+  doesn't get it.
 - A write that finds another log leaves it as it is. The window reads it and
   joins it into the open project (`merge_remote`), so the edits of both
   windows are kept in one history, writes the joined log at once, and the banner
@@ -1101,8 +1154,12 @@ write checks that it replaces what its window read.
   the banner says so instead: "Bracket was deleted in another window." Undo
   starts over in the window that joined: a join ends its session
   (`history-semantics.md`), so edits from before it are no longer undone
-  there. When the joined log was saved at an older version, the write
-  keeps it as the copy of section 3 first.
+  there. The window stays on the branch it has open, whichever the other
+  window opened, and the next open of the project takes the branch opened
+  last. Its branch list shows what both windows created, renamed (the later
+  one holds) and deleted (`branches.md` section 2). When the joined log was
+  saved at an older version, the write keeps it as the copy of section 3
+  first.
 - When the window can't read the other log (a newer CADara saved it, it is
   damaged or it is another project), or can't take in every entry of it
   (14.11), it keeps its own version as a new
@@ -1296,16 +1353,9 @@ replay applies that without running the solver.
 - Version: modeling version 2, shared with the additions of section 2,
   since both reach users in one release. A build of section 2 without
   this one would drop `settled` and solve instead, which no release does.
-- A peer's concurrent edit of the same sketch meets the stored positions
-  as it meets a `MovePoint` today (section 8).
-
-Open points:
-
-- After a concurrent edit of the same sketch, or an undone change below
-  it, the stored positions are stale: replay applies them as they are,
-  which may break constraints the other change added, and reports nothing.
-  Plan step 27 recomputes the combined sketch deterministically and
-  reports a failure.
+- After an edit of the same sketch made apart, or an undone change below it,
+  the stored positions are stale. Replay applies them as they are and marks
+  the sketch, and the walk solves it from them (section 8).
 
 ## 14. Format version 2: history, branches and fixed ids
 
@@ -1493,8 +1543,11 @@ A new `Change` variant, in the project scope (10.2C, 2.3A):
 ### 14.9 The Branches module
 
 A module of the `project` crate, Branches
-(`ceff8557-a244-47a1-9f61-7e6e0cbfe813`), at version 1, registered in
-every registry. Its data is project wide (`history-semantics.md` section
+(`ceff8557-a244-47a1-9f61-7e6e0cbfe813`), at version 2,
+registered in every registry. A file names the module once the project has
+used branches, so an older build opens a project with only Main as before
+and refuses one whose branch list version 2 wrote as saved by a newer
+CADara. Its data is project wide (`history-semantics.md` section
 14): one data per project, the branch list, at the fixed id of `branch
 list`, without an owner.
 
@@ -1503,6 +1556,8 @@ list`, without an owner.
 /// Main is implicit, named "Main", until a `RenameBranch` names it.
 pub struct BranchList {
     lines: BTreeMap<BranchId, BranchLine>,
+    /// The branches a deletion named, since version 2. They keep their lines.
+    deleted: BTreeSet<BranchId>,
 }
 
 pub struct BranchLine {
@@ -1511,12 +1566,14 @@ pub struct BranchLine {
     pub parent: Option<BranchId>,
 }
 
-/// Version 1 of the persistent args.
+/// Version 2 of the persistent args.
 pub enum BranchListArgs {
     /// Adds a line, nothing when the branch has one.
     AddBranch { id: BranchId, name: String, parent: BranchId },
     /// Renames a branch with a line, or Main, nothing otherwise.
     RenameBranch { id: BranchId, name: String },
+    /// Takes a branch or Main off the list, since version 2.
+    DeleteBranch { id: BranchId },
 }
 
 /// The branch the user has open, `None` for Main.
@@ -1532,14 +1589,19 @@ pub enum OpenBranchArgs {
 
     {"AddBranch":{"id":"T","name":"Tall","parent":"<nil>"}}
     {"RenameBranch":{"id":"T","name":"Taller"}}
+    {"DeleteBranch":{"id":"T"}}
     {"Open":"T"}
 
 Creating a branch writes, after the fork, one entry in the list's scope:
 `EnsureData` of the list when the writer's history lacks it, then
-`AddBranch`. Switching writes `Open` as user state. Removing a branch is a
-later module version (step 26). The persistent data serializes as
-`{"lines":{"T":{"name":"Tall","parent":"<nil>"}}}`, the user data as
-`{"branch":"T"}`, neither is ever stored.
+`AddBranch`. Switching writes `Open` as user state. A rename or a deletion
+is one entry in the list's scope. The entries of a deleted branch stay in the log, since other branches may
+hold them. A branch is gone while one of its deletions had every change made
+on it (`Changes`, `Undo`, `Redo` and imports in its sessions) in its
+writer's history (`history-semantics.md` section 14). The persistent data
+serializes as `{"lines":{"T":{"name":"Tall","parent":"<nil>"}}}`, with
+`deleted` only once a branch was deleted, and the user data as
+`{"branch":"T"}`. Neither is ever stored.
 
 ### 14.10 User ids and display names
 
@@ -1745,6 +1807,11 @@ module that does not have it:
   once a name or a place in it means something else.
   The repairs read them (`history-semantics.md` section 16). The modeling
   module has them, assemblies do not yet.
+- the parts of its data a solve places together, such as a sketch: what a
+  transaction changes that a solve reads or places, which parts it changes in
+  the data it applies to, and marking such a part. Replay marks the parts
+  that were changed apart (`history-semantics.md` section 16). The modeling
+  module has it.
 - the histories its args take: for a pin, the branch and the `taken`
   list, which receiving checks against `seen` (`history-semantics.md`
   section 3). No module has it yet (step 36). The module that adds it

@@ -10,7 +10,7 @@ use project::{ChangeBuilder, DataId, ModuleId, ModuleRegistry, Project};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use storage::files::{create_project_folder, Autosave};
-use storage::fs::{self, FolderChange, OtherTab};
+use storage::fs::{self, FolderChange, OtherTab, Revision};
 use storage::layout::{
     backups_dir, card_cache_path, card_key_path, library_dir, log_path, projects_root,
     recovery_path,
@@ -1514,6 +1514,43 @@ fn in_view_only(project: &Path) -> PathBuf {
     let log = log_path(project);
     fs::store().set_aside(&log, &name, &bytes).unwrap();
     log
+}
+
+#[wasm_bindgen_test]
+async fn a_comparison_finds_what_another_tab_stored_and_only_that() {
+    wasm_libc::init();
+    fs::store().load().await;
+    let path = PathBuf::from(format!("/compared-{}.log", Uuid::new_v4()));
+    let (first, second) = (Revision::of(b"first"), Revision::of(b"second"));
+    fs::store().write_atomic(&path, b"first").unwrap();
+    stored().await;
+    let mut other = OtherTab::new();
+    fs::swap_tab(&mut other);
+    fs::store().load().await;
+    fs::swap_tab(&mut other);
+
+    assert!(!fs::store().report_replaced(&path, first));
+    assert!(fs::store().busy(), "until storage was read");
+    stored().await;
+    assert!(fs::store().take_changed().is_empty());
+
+    fs::store()
+        .write_guarded(&path, b"second", Some(first), None)
+        .unwrap();
+    stored().await;
+    fs::swap_tab(&mut other);
+    assert!(!fs::store().report_replaced(&path, first));
+    let replaced = changed().await;
+    assert_eq!(replaced[0].stored, b"second");
+    assert!(
+        fs::store().report_replaced(&path, first),
+        "not taken in yet"
+    );
+    assert!(!fs::store().report_replaced(&path, second));
+    assert!(fs::store()
+        .write_guarded(&path, b"third", Some(second), None)
+        .unwrap());
+    stored().await;
 }
 
 #[wasm_bindgen_test]

@@ -276,6 +276,7 @@ it."
   (`saved-format.md` section 1), read from the stored log, so the Projects
   page lists 100 projects without replaying any of them. Autosave keeps it
   after each write, and a listing keeps it for every project it had to read.
+  It names the user whose open branch it shows (`branches.md` section 2).
 - A project whose log changed since, by another window, another build or
   an outside tool, is read again on the next listing, which writes the
   file anew. A user sees that only as a slower listing, also when every
@@ -450,8 +451,10 @@ Two search surfaces, as the mockups draw both:
 - `Projects` is always the first tab, not closable, not movable.
 - Each document gets one tab: small thumbnail or document glyph, name
   truncated in the middle ("6 cylinder inline...grabcad", as in the mockup),
-  close `✕` always visible (mockup), tooltip with full name and
-  `Collection / Project / Folder` path. The name is cut only where it doesn't
+  close `✕` always visible (mockup), tooltip with full name,
+  `Collection / Project / Folder` path and, once the project has two
+  branches, the open one ("Branch Tall", `branches.md` section 1). The name
+  is cut only where it doesn't
   fit the room before the close button, and tabs narrower than 150 px leave
   out the thumbnail or glyph, so "Untitled 12" reads whole on the narrowest
   tab.

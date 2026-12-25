@@ -11,7 +11,8 @@ use std::path::Path;
 use std::sync::Arc;
 use viewport::gesture::Pointer;
 use workspace::{
-    Context, Embedding, History, Panels, Request, RestoreError, ViewContext, Workspace,
+    ChangeName, Context, Embedding, History, NumbersSet, Panels, Request, RestoreError,
+    ViewContext, Workspace,
 };
 
 /// A workspace the shell opens for the data of one module, in a tab of a document of its kind.
@@ -460,9 +461,21 @@ trait Dispatch {
     fn asks(&self) -> bool;
     fn side_panels_hidden(&mut self);
     fn reads_only(&self, message: &WorkspaceMessage) -> bool;
-    fn change_name(&self, show: Show<'_>, changes: &[project::Change]) -> Option<String>;
+    fn change_name(
+        &self,
+        show: Show<'_>,
+        others: &[&ProjectView],
+        changes: &[project::Change],
+    ) -> Option<ChangeName>;
+    fn numbers_set(
+        &self,
+        before: &ProjectView,
+        after: &ProjectView,
+        data: DataId,
+    ) -> Option<NumbersSet>;
     fn enter(&mut self, lend: Lend<'_>);
     fn point_changed(&mut self, lend: Lend<'_>);
+    fn select_object(&mut self, lend: Lend<'_>, object: Option<&serde_json::Value>) -> bool;
     fn leave(&mut self, lend: Lend<'_>);
     fn take_export(&mut self, now: bool) -> Option<crate::export::Job>;
     fn close(&mut self, lend: Lend<'_>);
@@ -567,8 +580,22 @@ impl<W: KindWorkspace> Dispatch for W {
             .is_some_and(|message| Workspace::reads_only(self, message))
     }
 
-    fn change_name(&self, show: Show<'_>, changes: &[project::Change]) -> Option<String> {
-        Workspace::change_name(self, &show.context(), changes)
+    fn change_name(
+        &self,
+        show: Show<'_>,
+        others: &[&ProjectView],
+        changes: &[project::Change],
+    ) -> Option<ChangeName> {
+        Workspace::change_name(self, &show.context(), others, changes)
+    }
+
+    fn numbers_set(
+        &self,
+        before: &ProjectView,
+        after: &ProjectView,
+        data: DataId,
+    ) -> Option<NumbersSet> {
+        Workspace::numbers_set(self, before, after, data)
     }
 
     fn enter(&mut self, mut lend: Lend<'_>) {
@@ -577,6 +604,10 @@ impl<W: KindWorkspace> Dispatch for W {
 
     fn point_changed(&mut self, mut lend: Lend<'_>) {
         Workspace::point_changed(self, &mut lend.context());
+    }
+
+    fn select_object(&mut self, mut lend: Lend<'_>, object: Option<&serde_json::Value>) -> bool {
+        Workspace::select_object(self, &mut lend.context(), object)
     }
 
     fn leave(&mut self, mut lend: Lend<'_>) {
@@ -637,8 +668,24 @@ impl WorkspaceState {
 
     /// What `changes`, one entry of the log, did to the data `show` shows, as Undo names it.
     #[must_use]
-    pub fn change_name(&self, show: Show<'_>, changes: &[project::Change]) -> Option<String> {
-        self.workspace.change_name(show, changes)
+    pub fn change_name(
+        &self,
+        show: Show<'_>,
+        others: &[&ProjectView],
+        changes: &[project::Change],
+    ) -> Option<ChangeName> {
+        self.workspace.change_name(show, others, changes)
+    }
+
+    /// The numbers that differ in `data` between the views right `before` and `after` a change.
+    #[must_use]
+    pub fn numbers_set(
+        &self,
+        before: &ProjectView,
+        after: &ProjectView,
+        data: DataId,
+    ) -> Option<NumbersSet> {
+        self.workspace.numbers_set(before, after, data)
     }
 
     /// Whether `message` of a tool, the title menu or a shortcut works here.
@@ -709,6 +756,7 @@ impl WorkspaceState {
                 if tool.on_press.as_ref().is_some_and(|message| !keep(message)) {
                     tool.on_press = None;
                     tool.active = false;
+                    tool.pressed = false;
                     tool.tip = Some(workspace::READ_ONLY.into());
                 }
                 tool.variants = std::mem::take(&mut tool.variants)
@@ -839,6 +887,12 @@ impl WorkspaceState {
     /// Takes up the copy of another point in History.
     pub fn point_changed(&mut self, lend: Lend<'_>) {
         self.workspace.point_changed(lend);
+    }
+
+    /// Selects `object` as the module of the data names it, or nothing, `false` when the data
+    /// shown has no such object.
+    pub fn select_object(&mut self, lend: Lend<'_>, object: Option<&serde_json::Value>) -> bool {
+        self.workspace.select_object(lend, object)
     }
 
     pub fn leave(&mut self, lend: Lend<'_>) {

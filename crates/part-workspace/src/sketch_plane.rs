@@ -238,9 +238,11 @@ impl PartWorkspace {
         })
     }
 
-    /// Offers the origin planes in the view of a part with no steps while nothing else picks.
+    /// Offers the origin planes in the view of a part with no steps while nothing else picks,
+    /// never in History, where they start nothing.
     pub(crate) fn sync_origin_planes(&mut self, cx: &ViewCx<'_>) {
-        let offer = Self::steps(cx).is_empty()
+        let offer = !cx.read_only
+            && Self::steps(cx).is_empty()
             && Self::draft(cx).is_none()
             && self.plane_pick.is_none()
             && self.active_field.is_none()

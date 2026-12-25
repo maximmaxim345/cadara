@@ -259,6 +259,7 @@ fn the_preview_of_a_threaded_hole_shows_its_helix() {
                     part_number: None,
                     expressions: vec![],
                     suppressed: false,
+                    merged: false,
                     piece_marks: vec![],
                 },
                 origin: DraftOrigin::New(None),

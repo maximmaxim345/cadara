@@ -54,6 +54,25 @@ fn a_guarded_write_replaces_only_the_content_it_expects() {
 }
 
 #[test]
+fn a_comparison_reports_only_a_file_another_writer_replaced() {
+    on_every_store(|store, root| {
+        let log = root.join("project.log");
+        let first = Revision::of(b"first");
+        assert!(!store.report_replaced(&log, first), "no file is there");
+        store.write_atomic(&log, b"first").unwrap();
+        assert!(!store.report_replaced(&log, first));
+        assert!(store.take_changed().is_empty());
+
+        store.write_atomic(&log, b"second").unwrap();
+        assert!(store.report_replaced(&log, first));
+        let changed = store.take_changed();
+        assert_eq!(changed.len(), 1);
+        assert_eq!(changed[0].stored, b"second");
+        assert_eq!(store.read(&log).unwrap(), b"second");
+    });
+}
+
+#[test]
 fn a_guarded_write_keeps_the_old_content_once_before_replacing_it() {
     on_every_store(|store, root| {
         let folder = root.join("Project");

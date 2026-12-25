@@ -1216,7 +1216,7 @@ impl AssemblyWorkspace {
                 )
                 .into(),
             ],
-            empty_state: empty.then(|| {
+            empty_state: (empty && !cx.read_only).then(|| {
                 icara::empty_state_with(
                     "Start with a new part, or insert one from this project",
                     [
@@ -1683,8 +1683,22 @@ impl Workspace for AssemblyWorkspace {
         self.escape_key(cx)
     }
 
-    fn change_name(&self, cx: &ViewCx<'_>, changes: &[project::Change]) -> Option<String> {
-        self.changes_name(cx, changes)
+    fn change_name(
+        &self,
+        cx: &ViewCx<'_>,
+        others: &[&ProjectView],
+        changes: &[project::Change],
+    ) -> Option<workspace::ChangeName> {
+        self.changes_name(cx, others, changes)
+    }
+
+    fn numbers_set(
+        &self,
+        before: &ProjectView,
+        after: &ProjectView,
+        data: DataId,
+    ) -> Option<workspace::NumbersSet> {
+        crate::numbers_set::numbers_set(before, after, data)
     }
 
     fn reads_only(&self, message: &Message) -> bool {
@@ -1727,6 +1741,10 @@ impl Workspace for AssemblyWorkspace {
                     .selected_parts
                     .retain(|part| assembly.instance(*part).is_some());
             });
+    }
+
+    fn select_object(&mut self, cx: &mut Cx<'_>, object: Option<&serde_json::Value>) -> bool {
+        self.select_named(&cx.read(), object)
     }
 
     fn leave(&mut self, cx: &mut Cx<'_>) {

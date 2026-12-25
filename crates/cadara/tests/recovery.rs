@@ -50,6 +50,7 @@ fn an_open_draft_is_kept_reopened_and_dropped_on_close() {
             part_number: None,
             expressions: vec![],
             suppressed: false,
+            merged: false,
             piece_marks: vec![],
         },
         origin: DraftOrigin::New(None),
@@ -115,6 +116,7 @@ fn an_open_sketch_pattern_dialog_is_kept_and_reopened_where_it_opened() {
             part_number: None,
             expressions: vec![],
             suppressed: false,
+            merged: false,
             piece_marks: vec![],
         },
         origin: DraftOrigin::New(None),
@@ -261,6 +263,7 @@ fn two_parts() -> (Parts, Vec<storage::recovery::KeptDraft>) {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                merged: false,
                 piece_marks: vec![],
             },
             origin: DraftOrigin::New(None),
@@ -739,6 +742,7 @@ fn assert_kept_and_reopened(operation: ModelingOperation) {
             part_number: None,
             expressions: vec![],
             suppressed: false,
+            merged: false,
             piece_marks: vec![],
         },
         origin: DraftOrigin::New(None),
@@ -885,6 +889,7 @@ fn sketch_draft(name: &str) -> Draft {
             part_number: None,
             expressions: vec![],
             suppressed: false,
+            merged: false,
             piece_marks: vec![],
         },
         origin: DraftOrigin::New(None),
@@ -1006,10 +1011,7 @@ fn a_draft_of_a_branch_that_is_gone_is_reported_and_the_others_open() {
     let drafts = gone.iter().chain(&on_main).map(kept).collect();
     let error = recovery::reopen(&p.dir, &mut reopened, &p.reg, &kinds(), drafts, &mut guards);
     let error = error.expect_err("one of the two is gone");
-    assert!(matches!(
-        error.reason,
-        recovery::ReopenFailure::DocumentGone
-    ));
+    assert!(matches!(error.reason, recovery::ReopenFailure::BranchGone));
     assert_eq!(error.dropped, [(gone_branch, data)]);
     assert_eq!(
         draft_of(&reopened, &p.reg, data).unwrap().item.name,

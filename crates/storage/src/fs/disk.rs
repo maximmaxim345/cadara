@@ -388,6 +388,21 @@ fn rewrite(path: &Path, rewrite: &Rewrite) -> io::Result<()> {
 }
 
 /// The files guarded writes found replaced since the last call.
+/// Reports the file at `path` by the next [`take_changed`] when it holds something else than
+/// `base`, `true` then.
+fn report_replaced(path: &Path, base: Revision) -> bool {
+    let Ok(stored) = std::fs::read(path) else {
+        return false;
+    };
+    let replaced = Revision::of(&stored) != base;
+    if replaced {
+        let path = path.to_path_buf();
+        CHANGED.with_borrow_mut(|changed| changed.push(Changed { path, stored }));
+    }
+    replaced
+}
+
+/// The files guarded writes and comparisons found replaced since the last call.
 #[must_use]
 fn take_changed() -> Vec<Changed> {
     CHANGED.take()
@@ -427,6 +442,10 @@ impl super::Store for DiskStore {
 
     fn rewrite(&self, path: &Path, rewrite: Rewrite) -> io::Result<()> {
         self::rewrite(path, &rewrite)
+    }
+
+    fn report_replaced(&self, path: &Path, base: Revision) -> bool {
+        report_replaced(path, base)
     }
 
     fn take_changed(&self) -> Vec<Changed> {

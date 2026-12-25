@@ -118,6 +118,26 @@ pub trait Module: Clone + Default + Debug + Send + Sync + 'static {
     /// Upgrades a kept draft saved at `from_version` to the next version.
     fn migrate_draft(_from_version: u32, _draft: &mut serde_json::Value) {}
 
+    /// How `object` of `data` reads to the user, such as `Extrude 1`, named as the history hooks
+    /// of the module name its objects and fields. `None` when it is gone or has no name.
+    fn object_name(_data: &Self::PersistentData, _object: &serde_json::Value) -> Option<String> {
+        None
+    }
+
+    /// The label of the field `target` of `data`, such as `Depth`.
+    fn field_name(_data: &Self::PersistentData, _target: &serde_json::Value) -> Option<String> {
+        None
+    }
+
+    /// `value` of the field `target` as `data` shows it, a number with its unit, such as `720 mm`.
+    fn value_text(
+        _data: &Self::PersistentData,
+        _target: &serde_json::Value,
+        _value: &serde_json::Value,
+    ) -> Option<String> {
+        None
+    }
+
     /// Upgrades the field a stored choice on a review item names, saved at `from_version`, to
     /// the next version.
     fn migrate_target(_from_version: u32, _target: &mut serde_json::Value) {}

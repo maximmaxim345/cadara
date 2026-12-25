@@ -5,7 +5,7 @@ use crate::boundary::KeptDraft;
 use crate::dialogs::Number;
 use crate::joints::SnapField;
 use crate::{AssemblyWorkspace, Cx, ViewCx};
-use workspace::Read;
+use workspace::{ChangeName, ItemChange, Read};
 use workspace_kit::documents::{instance_name, occurrence_name, source_name};
 use workspace_kit::history::Cancelled;
 
@@ -626,19 +626,29 @@ impl AssemblyWorkspace {
 
     /// The part, joint, exploded view or change Undo, or Redo for `redo`, would reach, as its tip names it.
     pub(crate) fn history_name(&self, cx: &ViewCx<'_>, redo: bool) -> Option<String> {
-        self.changes_name(cx, cx.project.history_changes_in(cx.data, redo))
+        self.changes_name(cx, &[], cx.project.history_changes_in(cx.data, redo))
+            .map(|change| change.name)
     }
 
-    /// What `changes` did to the assembly or its views, as the tip of Undo names it.
+    /// What `changes` did to the assembly or its views, as the tip of Undo names it, with each part and joint
+    /// by its name in the view of `cx`, else in the first of `others` holding it.
     #[allow(clippy::too_many_lines)]
     pub(crate) fn changes_name(
         &self,
         cx: &ViewCx<'_>,
+        others: &[&ProjectView],
         changes: &[project::Change],
-    ) -> Option<String> {
+    ) -> Option<ChangeName> {
         use AssemblyTransaction as T;
         let assembly = Self::assembly(cx);
-        let instances = assembly.instances();
+        let states = || {
+            std::iter::once(&**cx.view)
+                .chain(others.iter().copied())
+                .filter_map(|view| {
+                    let data = view.open_data_by_id::<AssemblyModule>(cx.data)?;
+                    Some((view, data.persistent))
+                })
+        };
         let transactions: Vec<&T> = changes
             .iter()
             .filter_map(|c| c.transaction::<AssemblyModule>())
@@ -652,24 +662,31 @@ impl AssemblyWorkspace {
                 .map_or_else(|| fallback.into(), Clone::clone)
         };
         let part = |id: Uuid| {
-            assembly.instance(id).map_or_else(
-                || deleted(id, "a part"),
-                |_| instance_name(cx.view, instances, id),
-            )
+            states()
+                .find(|(_, assembly)| assembly.instance(id).is_some())
+                .map_or_else(
+                    || deleted(id, "a part"),
+                    |(view, assembly)| instance_name(view, assembly.instances(), id),
+                )
         };
         let joint = |id: Uuid| {
-            assembly
-                .joint(id)
+            states()
+                .find_map(|(_, assembly)| assembly.joint(id))
                 .map_or_else(|| deleted(id, "a joint"), |j| j.name.clone())
         };
         let pattern = |id: Uuid| {
-            assembly
-                .pattern(id)
+            states()
+                .find_map(|(_, assembly)| assembly.pattern(id))
                 .map_or_else(|| deleted(id, "a pattern"), |p| p.name.clone())
         };
+        let inline_part = |data: DataId| {
+            states()
+                .find_map(|(_, assembly)| assembly.parts().iter().find(|p| p.data == data))
+                .map_or_else(|| deleted(data.uuid(), "a part"), |p| p.name.clone())
+        };
         let explosion = |id: Uuid| {
-            assembly
-                .explosion(id)
+            states()
+                .find_map(|(_, assembly)| assembly.explosion(id))
                 .map_or_else(|| deleted(id, "an exploded view"), |e| e.name.clone())
         };
         let moved_out = |data: DataId| {
@@ -679,7 +696,14 @@ impl AssemblyWorkspace {
         };
         let named =
             |found: &dyn Fn(&T) -> Option<String>| transactions.iter().find_map(|t| found(t));
-        named(&|t| match t {
+        let added = |found: &dyn Fn(&T) -> Option<String>| {
+            named(found).map(|name| ChangeName {
+                name,
+                item: Some(ItemChange::Added),
+            })
+        };
+        let words = |found: &dyn Fn(&T) -> Option<String>| named(found).map(ChangeName::from);
+        words(&|t| match t {
             T::EditInstance {
                 change: InstanceChange::Rename(name),
                 ..
@@ -688,36 +712,52 @@ impl AssemblyWorkspace {
                 change: JointChange::Rename(name),
                 ..
             }
-            | T::EditPattern {
-                change: InstancePatternChange::Rename(name),
-                ..
-            }
             | T::EditExplosion {
                 change: ExplosionChange::Rename(name),
+                ..
+            }
+            | T::EditPattern {
+                change: InstancePatternChange::Rename(name),
                 ..
             }
             | T::RenameInlinePart { name, .. } => Some(workspace_kit::history::renaming(name)),
             _ => None,
         })
         .or_else(|| {
-            named(&|t| match t {
-                T::AddInlinePart(added) => Some(added.name.clone()),
-                T::RemoveInlinePart(data) if moved_out(*data) => Some(format!(
-                    "moving {} to its own document",
-                    source_name(cx.view, *data)
-                )),
-                T::RemoveInlinePart(data) => Some(workspace_kit::history::deleting(
-                    &assembly
-                        .parts()
-                        .iter()
-                        .find(|p| p.data == *data)
-                        .map_or_else(|| deleted(data.uuid(), "a part"), |p| p.name.clone()),
-                )),
+            // Copies becoming parts of their own.
+            let own = named(&|t| match t {
+                T::AddInstance(instance) => Some(part(instance.id)),
+                _ => None,
+            })?;
+            words(&|t| match t {
+                T::RemovePattern(id) => Some(format!("breaking up {}", pattern(*id))),
+                T::EditPattern {
+                    change: InstancePatternChange::SetSkipped(..),
+                    ..
+                } => Some(format!("taking out {own}")),
                 _ => None,
             })
         })
         .or_else(|| {
-            named(&|t| match t {
+            added(&|t| match t {
+                T::AddInlinePart(part) => Some(part.name.clone()),
+                _ => None,
+            })
+        })
+        .or_else(|| {
+            words(&|t| match t {
+                T::RemoveInlinePart(data) if moved_out(*data) => Some(format!(
+                    "moving {} to its own document",
+                    source_name(cx.view, *data)
+                )),
+                T::RemoveInlinePart(data) => {
+                    Some(workspace_kit::history::deleting(&inline_part(*data)))
+                }
+                _ => None,
+            })
+        })
+        .or_else(|| {
+            words(&|t| match t {
                 T::AddInstance(instance) => Some(format!(
                     "inserting {}",
                     instance_name(cx.view, std::slice::from_ref(instance), instance.id)
@@ -727,17 +767,15 @@ impl AssemblyWorkspace {
             })
         })
         .or_else(|| {
-            named(&|t| match t {
-                T::AddJoint(added) => Some(added.name.clone()),
-                T::RemoveJoint(id) => Some(workspace_kit::history::deleting(&joint(*id))),
+            added(&|t| match t {
+                T::AddJoint(joint) => Some(joint.name.clone()),
+                T::AddPattern(pattern) => Some(pattern.name.clone()),
                 _ => None,
             })
         })
         .or_else(|| {
-            named(&|t| match t {
-                T::AddPattern(added) => Some(added.name.clone()),
-                T::RemovePattern(id) => Some(workspace_kit::history::deleting(&pattern(*id))),
-                T::EditPattern { id, .. } => Some(format!("editing {}", pattern(*id))),
+            words(&|t| match t {
+                T::RemoveJoint(id) => Some(workspace_kit::history::deleting(&joint(*id))),
                 T::AddExplosion(added) => Some(added.name.clone()),
                 T::RemoveExplosion(id) => Some(workspace_kit::history::deleting(&explosion(*id))),
                 T::EditExplosion { id, .. } => Some(format!("editing {}", explosion(*id))),
@@ -745,7 +783,14 @@ impl AssemblyWorkspace {
             })
         })
         .or_else(|| {
-            named(&|t| match t {
+            words(&|t| match t {
+                T::RemovePattern(id) => Some(workspace_kit::history::deleting(&pattern(*id))),
+                T::EditPattern { id, .. } => Some(format!("editing {}", pattern(*id))),
+                _ => None,
+            })
+        })
+        .or_else(|| {
+            words(&|t| match t {
                 T::EditInstance {
                     id,
                     change: InstanceChange::SetGrounded(grounded),
@@ -762,7 +807,7 @@ impl AssemblyWorkspace {
             })
         })
         .or_else(|| {
-            named(&|t| match t {
+            words(&|t| match t {
                 T::EditJoint {
                     change: JointChange::SetTogether(_),
                     ..
@@ -794,10 +839,10 @@ impl AssemblyWorkspace {
                 (true, true, true) => "turning and sliding",
                 _ => "editing",
             };
-            Some(format!("{verb} {}", joint(id)))
+            Some(format!("{verb} {}", joint(id)).into())
         })
         .or_else(|| {
-            named(&|t| match t {
+            words(&|t| match t {
                 T::EditInstance {
                     id,
                     change: InstanceChange::SetPlacement(_),
@@ -806,7 +851,7 @@ impl AssemblyWorkspace {
             })
         })
         .or_else(|| {
-            named(&|t| match t {
+            words(&|t| match t {
                 T::SetParameter(parameter) => {
                     let uses = workspace_kit::documents::parameter_units(
                         cx.view,
@@ -834,10 +879,15 @@ impl AssemblyWorkspace {
                 workspace_kit::history::change_name(
                     &<Assembly as module::DataSection>::undo_history_name(t),
                 )
+                .into()
             })
         })
-        .or_else(|| workspace_kit::history::rename_name(changes, cx.data))
-        .or_else(|| self.views.history_name(changes, Self::views_setup(cx)))
+        .or_else(|| workspace_kit::history::rename_name(changes, cx.data).map(ChangeName::from))
+        .or_else(|| {
+            self.views
+                .history_name(changes, Self::views_setup(cx))
+                .map(ChangeName::from)
+        })
     }
 }
 

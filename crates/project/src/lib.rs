@@ -192,6 +192,7 @@ mod oplog;
 mod places;
 mod private;
 mod project;
+mod proposal;
 mod reach;
 mod read_only;
 mod receive;
@@ -223,7 +224,7 @@ pub use beside::ReadBesideError;
 pub use branch::BranchId;
 pub use branches::{
     Branch, BranchLine, BranchList, BranchListArgs, BranchesModule, CreateBranchError,
-    NoBranchState, OpenBranch, OpenBranchArgs,
+    DeleteBranchError, NoBranchState, OpenBranch, OpenBranchArgs, RenameBranchError,
 };
 pub use checkpoint::CheckpointId;
 pub use data::DataId;
@@ -240,17 +241,21 @@ pub use duplicate::DuplicateDocumentError;
 pub use folder::{CreateFolderError, MoveDocumentError, MoveFolderError};
 pub use growing::GrowingLog;
 pub use history::{
-    ChangeDescription, EntryDescription, EntryKind, History, HistoryError, LogKey, Mark, Relation,
+    ChangeDescription, EntryDescription, EntryKind, Fork, History, HistoryError, LinePoint, LogKey,
+    Mark, PointKind, Relation,
 };
 pub use hooks::{
     Around, BuiltOn, EditsObjects, FieldWrite, FieldWrites, Followed, Naming, Put, RemapReferences,
-    StandIn, StandIns, TakenHistory, TakenObject, TakesHistories, TextAt, Went,
+    SolvesParts, StandIn, StandIns, TakenHistory, TakenObject, TakesHistories, TextAt, Went,
 };
 pub use merge::MergeError;
 pub use module_data::{ModuleId, ModuleRegistry, ModuleVersions, VersionError};
 pub use oplog::{Change, LogEntry, LogPayload};
 pub use private::{Access, WriteRefusal};
 pub use project::ProjectView;
+pub use proposal::{
+    AcceptMergeError, MergeBehind, MergeProposal, MergeSide, Merged, ProposeMergeError,
+};
 pub use read_only::UserStateAt;
 pub use receive::{
     Delivery, Invalid, LoadReport, MAX_CLOCK, MAX_OLD_CLOCK, MAX_REFUSED, MAX_WAITING_BYTES,
@@ -259,7 +264,7 @@ pub use references::DataReferences;
 pub use repairs::LostEdit;
 pub use replay::ViewReport;
 pub use replica::{ReadChangesError, ViewChanges};
-pub use review::{ReviewItem, StaleChoice};
+pub use review::{ChooseError, ReviewItem};
 pub use saved::{FromBytesError, Loaded, ToBytesError};
 pub use tracked::AccessRecorder;
 pub use tracked::CacheValidator;
@@ -604,7 +609,7 @@ impl ProjectSource for Project {
 }
 
 /// Errors that can occur when creating a project view
-#[derive(thiserror::Error, Debug)]
+#[derive(thiserror::Error, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProjectViewError {
     /// Attempted to load data for a module that isn't registered
     #[error("The module {0} is used, but not registered in the registry")]
@@ -802,7 +807,17 @@ impl Project {
             }
         }
 
-        Ok(ProjectView {
+        Ok(self.view_of(reg, (data, documents, folders, reports, fixed), viewer))
+    }
+
+    /// The view of this project holding `parts` for `viewer`.
+    fn view_of(
+        &self,
+        reg: &ModuleRegistry,
+        (data, documents, folders, reports, fixed): replay::ViewParts,
+        viewer: UserId,
+    ) -> ProjectView {
+        ProjectView {
             user: viewer,
             data,
             documents,
@@ -813,7 +828,7 @@ impl Project {
             copy_of: self.copy_of,
             reports,
             fixed,
-        })
+        }
     }
 
     /// Creates a new empty project
@@ -985,11 +1000,13 @@ impl Project {
     }
 
     /// Wall-clock time of the latest logged change to each document of
-    /// `view`, by the document or any data it holds in `view`.
+    /// `view`, by the document or any data it holds in `view`. A change made on another branch
+    /// counts once the open branch holds it.
     #[must_use]
     pub fn document_edit_times(
         &self,
         view: &ProjectView,
+        reg: &ModuleRegistry,
     ) -> HashMap<DocumentId, std::time::SystemTime> {
         let owner: HashMap<DataId, DocumentId> = view
             .documents
@@ -997,7 +1014,23 @@ impl Project {
             .flat_map(|(id, d)| d.data.iter().map(move |data| (*data, *id)))
             .collect();
         let mut times: HashMap<DocumentId, std::time::SystemTime> = HashMap::new();
+        let elsewhere: BTreeSet<SessionId> = self
+            .log
+            .iter()
+            .filter(|entry| {
+                matches!(entry.payload, LogPayload::NewSession { branch, .. } if branch != self.branch)
+            })
+            .map(|entry| entry.session)
+            .collect();
+        let brought = (!elsewhere.is_empty()).then(|| {
+            let rules = rules::Rules::new(&self.log, reg);
+            rules.effective(self.branch, &rules.up_to(replay::Upto::Tip))
+        });
         for entry in &self.log {
+            let here = !elsewhere.contains(&entry.session);
+            if !here && !brought.as_ref().is_some_and(|b| b.contains(&entry.key())) {
+                continue;
+            }
             let LogPayload::Changes(changes) = &entry.payload else {
                 continue;
             };
@@ -1011,6 +1044,7 @@ impl Project {
                     Change::CreateData { id, .. }
                     | Change::MoveData { id, .. }
                     | Change::Transaction { id, .. }
+                    | Change::Resolve { id: Some(id), .. }
                     | Change::UserTransaction { id, .. } => owner.get(id).copied(),
                     _ => None,
                 };
@@ -1624,22 +1658,25 @@ impl Project {
     }
 }
 
-/// Milliseconds since the Unix epoch.
+/// Milliseconds since the Unix epoch by the device's clock, as entries of the log carry them.
 #[cfg(not(target_arch = "wasm32"))]
-fn now_wall_clock() -> u64 {
+#[must_use]
+pub fn now_wall_clock() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
-// wasm32-unknown-unknown has no wall clock, so SystemTime::now() panics. Read
-// the browser clock instead.
+/// Milliseconds since the Unix epoch by the browser's clock, as entries of the log carry them.
+///
+/// `wasm32-unknown-unknown` has no wall clock, so `SystemTime::now()` panics there.
 #[cfg(target_arch = "wasm32")]
+#[must_use]
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "the browser clock is a non-negative whole number of milliseconds"
 )]
-fn now_wall_clock() -> u64 {
+pub fn now_wall_clock() -> u64 {
     js_sys::Date::now().max(0.0) as u64
 }

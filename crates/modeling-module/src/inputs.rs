@@ -24,6 +24,7 @@ impl WalkedStep {
         before.hash(&mut hasher);
         step.operation.hash(&mut hasher);
         step.expressions.hash(&mut hasher);
+        step.merged.hash(&mut hasher);
         Self {
             step: step.id,
             values: hasher.finish(),

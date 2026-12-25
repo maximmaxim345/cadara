@@ -412,6 +412,467 @@ fn a_viewers_copy_of_a_log_it_can_not_join_is_still_a_viewers_and_still_waits() 
     assert_eq!(waiting, [fourth.key()], "it waits for {:?}", third.key());
 }
 
+/// Two windows showing one Part, whose project has the branches Main and Tall and opens on Tall.
+fn two_on_tall() -> (ShellHarness, ShellHarness) {
+    let mut first = ShellHarness::new();
+    first.resize(1280.0, 800.0);
+    first.msg("newproject:Personal");
+    first.msg("newdoc");
+    first.msg("branch:new:Tall");
+    first.catch_up();
+    first.msg("save");
+
+    let mut second = first.another_window();
+    second.resize(1280.0, 800.0);
+    second.msg("openproject:0");
+    second.msg("opendoc:0");
+    assert_eq!(second.open_branch(), "Tall");
+    (first, second)
+}
+
+fn edit_and_save(shell: &mut ShellHarness, name: &str) {
+    rename_document(shell, name);
+    shell.msg("save");
+}
+
+/// Gives the window something to save that is no edit of its branch, and leaves its tab.
+fn turn_camera(shell: &mut ShellHarness) {
+    let mut view = shell.saved_view().expect("the tab drew a frame");
+    view.yaw += 0.4;
+    shell.show_camera(&view);
+    shell.msg("home");
+}
+
+/// Lets the window save while it can't write its folder, until it took in what another stored
+/// there. Returns the banner it shows then.
+#[cfg(unix)]
+fn save_without_writing(shell: &mut ShellHarness) -> Option<String> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let folder = shell.project_folder().to_path_buf();
+    let mode = |mode| std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode));
+    mode(0o555).unwrap();
+    turn_camera(shell);
+    let start = std::time::Instant::now();
+    while shell.file_banner().is_none() && start.elapsed().as_secs() < 10 {
+        std::thread::sleep(storage::files::Autosave::QUIET);
+        shell.catch_up();
+    }
+    let told = shell.file_banner().map(str::to_owned);
+    mode(0o755).unwrap();
+    told
+}
+
+/// Deletes Tall in the window `shell` and saves.
+fn delete_tall(shell: &mut ShellHarness) {
+    if shell.open_branch() == "Tall" {
+        shell.msg("branch:switch:Main");
+        shell.catch_up();
+    }
+    shell.msg("branch:delete:Tall");
+    shell.msg("save");
+    assert_eq!(shell.branches(), ["Main"]);
+}
+
+/// Checks that Tall is back in both windows with the draft `second` made on it, also after a
+/// restart.
+fn assert_tall_keeps_its_draft(first: &mut ShellHarness, second: &mut ShellHarness) {
+    assert_eq!(second.branches(), ["Main", "Tall"]);
+    second.msg("save");
+    let kept = storage::recovery::read(second.project_folder(), &modules::registry()).unwrap();
+    assert_eq!(kept.len(), 1, "the recovery file holds the draft");
+
+    edit_and_save(first, "Plate");
+    assert_eq!(first.branches(), ["Main", "Tall"], "the branch comes back");
+
+    second.restart();
+    second.msg("openproject:0");
+    second.msg("opendoc:0");
+    second.msg("branch:switch:Tall");
+    second.catch_up();
+    assert_eq!(second.open_branch(), "Tall");
+    assert!(second.has_draft(), "Tall opens with its draft");
+}
+
+#[test]
+fn a_deleted_branch_stays_for_the_window_that_keeps_a_draft_on_it() {
+    let (mut first, mut second) = two_on_tall();
+    second.workspace_msg("add:sketch");
+    second.msg("branch:switch:Main");
+    second.catch_up();
+    second.msg("save");
+    edit_and_save(&mut first, "Bracket");
+    delete_tall(&mut first);
+
+    turn_camera(&mut second);
+    second.msg("save");
+    second.msg("tab:1");
+    assert_eq!(second.open_branch(), "Main");
+    let told = second.file_banner().expect("the window says so");
+    let stays = "Tall was deleted there, and stays since this window keeps a draft on it.";
+    assert!(told.contains(stays), "{told}");
+    assert_tall_keeps_its_draft(&mut first, &mut second);
+}
+
+#[test]
+fn a_switch_takes_in_the_deletion_of_the_branch_it_leaves_before_its_draft_closes() {
+    let (mut first, mut second) = two_on_tall();
+    second.workspace_msg("add:sketch");
+    delete_tall(&mut first);
+
+    turn_camera(&mut second);
+    second.msg("tab:1");
+    second.msg("branch:switch:Main");
+    second.catch_up();
+    assert_eq!(second.open_branch(), "Main");
+    assert!(!second.has_draft());
+    let told = second.file_banner().expect("the window says so");
+    let stays = "Tall was deleted there, and stays since this window has an open draft on it.";
+    assert!(told.contains(stays), "{told}");
+    assert_tall_keeps_its_draft(&mut first, &mut second);
+}
+
+#[test]
+fn a_switch_to_a_branch_another_window_deleted_stays_and_says_so() {
+    let (mut first, mut second) = two_on_tall();
+    second.msg("branch:switch:Main");
+    second.catch_up();
+    second.msg("save");
+    edit_and_save(&mut first, "Bracket");
+    delete_tall(&mut first);
+
+    edit_and_save(&mut second, "Plate");
+    second.msg("branch:switch:Tall");
+    assert_eq!(second.branches(), ["Main"]);
+    assert_eq!(second.open_branch(), "Main");
+    assert!(second.file_error().is_some());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_window_that_can_not_save_says_it_still_shows_the_deleted_branch() {
+    let (mut first, mut second) = two_on_tall();
+    delete_tall(&mut first);
+    let told = save_without_writing(&mut second).expect("the window says so");
+    assert!(told.contains("This window still shows it"), "{told}");
+    second.msg("tab:1");
+    assert_eq!(second.branches(), ["Main"]);
+
+    second.msg("branch:switch:Main");
+    second.catch_up();
+    assert_eq!(second.open_branch(), "Main");
+}
+
+#[test]
+fn a_window_stays_on_its_branch_when_another_switches() {
+    let (mut first, mut second) = two_on_tall();
+    first.msg("branch:switch:Main");
+    first.catch_up();
+    edit_and_save(&mut first, "On_Main");
+
+    edit_and_save(&mut second, "On_Tall");
+    assert_eq!(second.open_branch(), "Tall");
+    assert!(second.shows_text("On Tall"));
+    assert!(!second.shows_text("On Main"));
+
+    second.msg("branch:switch:Main");
+    second.catch_up();
+    assert!(second.shows_text("On Main"), "both edits joined");
+}
+
+#[test]
+fn a_window_shows_the_name_another_gave_its_branch() {
+    let (mut first, mut second) = two_on_tall();
+    first.msg("branch:rename:Tall=High");
+    first.msg("save");
+
+    edit_and_save(&mut second, "Bracket");
+    assert_eq!(second.branches(), ["Main", "High"]);
+    assert_eq!(second.open_branch(), "High");
+}
+
+#[test]
+fn a_window_leaves_a_branch_another_deleted() {
+    let (mut first, mut second) = two_on_tall();
+    first.msg("branch:switch:Main");
+    first.catch_up();
+    first.msg("branch:delete:Tall");
+    first.msg("save");
+
+    turn_camera(&mut second);
+    second.msg("save");
+    second.msg("tab:1");
+    assert_eq!(second.branches(), ["Main"]);
+    assert_eq!(second.open_branch(), "Main");
+    let told = second.file_banner().expect("the window says so");
+    assert!(
+        told.contains("Tall was deleted there, so the project shows Main now."),
+        "{told}"
+    );
+}
+
+#[test]
+fn a_deleted_branch_stays_for_the_window_with_an_edit_or_an_open_draft_on_it() {
+    let (mut first, mut second) = two_on_tall();
+    second.workspace_msg("add:sketch");
+    first.msg("branch:switch:Main");
+    first.catch_up();
+    first.msg("branch:delete:Tall");
+    first.msg("save");
+    assert_eq!(first.branches(), ["Main"]);
+    assert!(!first.shows_text("Main"), "one branch needs no name");
+
+    edit_and_save(&mut second, "Bracket");
+    assert_eq!(second.branches(), ["Main", "Tall"]);
+    assert_eq!(second.open_branch(), "Tall");
+    assert!(second.has_draft());
+
+    edit_and_save(&mut first, "Plate");
+    assert_eq!(first.branches(), ["Main", "Tall"], "the branch comes back");
+    assert!(first.shows_text("Main"), "the title box names it again");
+    assert_eq!(first.open_branch(), "Main");
+}
+
+/// Lets the window `shell` go in one of the ways a user has.
+type LetGo = fn(&mut ShellHarness);
+
+const LEAVE_THE_PROJECT: LetGo = |shell| {
+    shell.msg("closetab:1");
+    shell.msg("nav:0");
+};
+
+const CLOSE_THE_WINDOW: LetGo = |shell| {
+    shell.close_window();
+};
+
+/// The branches of the drafts in the recovery file of the project `shell` shows.
+fn drafts_on_disk(folder: &std::path::Path) -> Vec<project::BranchId> {
+    let kept = storage::recovery::read(folder, &modules::registry()).expect("the drafts read");
+    kept.into_iter().map(|draft| draft.branch).collect()
+}
+
+#[test]
+fn a_window_letting_a_project_go_with_nothing_but_a_draft_keeps_its_branch() {
+    for (open, let_go) in [
+        (true, LEAVE_THE_PROJECT),
+        (true, CLOSE_THE_WINDOW),
+        (false, LEAVE_THE_PROJECT),
+        (false, CLOSE_THE_WINDOW),
+    ] {
+        let (mut first, mut second) = two_on_tall();
+        let folder = second.project_folder().to_path_buf();
+        second.workspace_msg("add:sketch");
+        if !open {
+            second.msg("branch:switch:Main");
+            second.catch_up();
+        }
+        second.msg("save");
+        edit_and_save(&mut first, "Bracket");
+        // Taken in now, so letting go has nothing to write for it.
+        edit_and_save(&mut second, "Plate");
+        first.msg("branch:switch:Main");
+        first.catch_up();
+        edit_and_save(&mut first, "Bracket_again");
+        delete_tall(&mut first);
+
+        let_go(&mut second);
+        assert_eq!(drafts_on_disk(&folder).len(), 1);
+        second.restart();
+        second.msg("openproject:0");
+        second.msg("opendoc:0");
+        assert_eq!(second.file_error(), None, "no draft is dropped");
+        assert_eq!(second.branches(), ["Main", "Tall"]);
+        second.msg("branch:switch:Tall");
+        second.catch_up();
+        assert_eq!(second.open_branch(), "Tall");
+        assert!(second.has_draft(), "Tall opens with its draft");
+    }
+}
+
+#[test]
+fn a_window_that_only_read_a_draft_leaves_it_in_the_recovery_file() {
+    let (mut first, mut second) = two_on_tall();
+    second.workspace_msg("add:sketch");
+    second.msg("save");
+    let folder = second.project_folder().to_path_buf();
+    let on_tall = drafts_on_disk(&folder);
+    assert_eq!(on_tall.len(), 1);
+
+    first.restart();
+    first.resize(1280.0, 800.0);
+    first.msg("openproject:0");
+    first.msg("opendoc:0");
+    assert!(first.has_draft(), "it reads the other window's draft");
+    delete_tall(&mut first);
+    assert_eq!(drafts_on_disk(&folder), on_tall);
+
+    // As after a crash of the window with the draft, which writes nothing more.
+    first.restart();
+    first.msg("openproject:0");
+    let told = first
+        .file_error()
+        .expect("the draft is reported")
+        .to_owned();
+    assert!(told.contains("its branch was deleted"), "{told}");
+    first.msg("opendoc:0");
+    edit_and_save(&mut first, "Plate");
+    assert_eq!(drafts_on_disk(&folder), [], "it is reported once");
+}
+
+#[test]
+fn deleting_a_branch_takes_the_draft_this_window_made_out_of_the_recovery_file() {
+    let (mut first, _second) = two_on_tall();
+    first.workspace_msg("add:sketch");
+    first.msg("save");
+    let folder = first.project_folder().to_path_buf();
+    assert_eq!(drafts_on_disk(&folder).len(), 1);
+    delete_tall(&mut first);
+    assert_eq!(drafts_on_disk(&folder), []);
+}
+
+#[test]
+fn a_draft_read_from_the_recovery_file_leaves_it_when_this_window_ends_it() {
+    let (_first, mut second) = two_on_tall();
+    second.workspace_msg("add:sketch");
+    second.msg("save");
+    let folder = second.project_folder().to_path_buf();
+    second.restart();
+    second.resize(1280.0, 800.0);
+    second.msg("openproject:0");
+    second.msg("opendoc:0");
+    assert!(second.has_draft());
+    second.workspace_msg("cancel");
+    assert!(!second.has_draft());
+    second.msg("save");
+    assert_eq!(drafts_on_disk(&folder), []);
+}
+
+#[test]
+fn a_branch_started_from_one_another_window_deleted_holds_what_that_one_held() {
+    let (mut first, mut second) = two_on_tall();
+    edit_and_save(&mut first, "On_Tall");
+    edit_and_save(&mut second, "On_Tall_too");
+    first.msg("save");
+    turn_camera(&mut first);
+    first.msg("save");
+    first.msg("tab:1");
+    delete_tall(&mut first);
+
+    turn_camera(&mut second);
+    second.msg("tab:1");
+    second.msg("branch:new:Wide");
+    second.catch_up();
+    assert_eq!(second.branches(), ["Main", "Wide"]);
+    assert_eq!(second.open_branch(), "Wide");
+    assert!(second.shows_text("On Tall too"), "Wide starts from Tall");
+    let told = second.file_banner().expect("the window says so");
+    let shows = "Tall was deleted there, so the project shows Wide now.";
+    assert!(told.contains(shows), "{told}");
+
+    second.msg("save");
+    edit_and_save(&mut first, "Plate");
+    assert_eq!(first.branches(), ["Main", "Wide"]);
+}
+
+#[test]
+fn a_name_another_window_took_leaves_the_deleted_branch_for_its_parent() {
+    let (mut first, mut second) = two_on_tall();
+    first.msg("branch:switch:Main");
+    first.catch_up();
+    first.msg("branch:new:Wide");
+    first.catch_up();
+    first.msg("branch:delete:Tall");
+    first.msg("save");
+
+    turn_camera(&mut second);
+    second.msg("tab:1");
+    second.msg("branch:new:Wide");
+    second.catch_up();
+    assert_eq!(second.branches(), ["Main", "Wide"]);
+    assert_eq!(second.open_branch(), "Main");
+    assert!(second.file_error().is_some(), "the name is taken");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_draft_made_on_a_deleted_branch_brings_it_back_when_the_window_leaves_it() {
+    let (mut first, mut second) = two_on_tall();
+    delete_tall(&mut first);
+    save_without_writing(&mut second).expect("the window says so");
+    second.msg("tab:1");
+    assert_eq!(second.branches(), ["Main"], "saving failed, so Tall stays");
+
+    second.workspace_msg("add:sketch");
+    second.msg("branch:switch:Main");
+    second.catch_up();
+    assert_eq!(second.open_branch(), "Main");
+    let told = second.file_banner().expect("the window says so");
+    let stays =
+        "Tall was deleted in another window, and stays since this window has an open draft on it.";
+    assert!(told.contains(stays), "{told}");
+    assert_tall_keeps_its_draft(&mut first, &mut second);
+}
+
+#[test]
+fn a_deleted_branch_comes_back_with_the_way_to_delete_it_until_its_draft_ends() {
+    let (mut first, mut second) = two_on_tall();
+    second.workspace_msg("add:sketch");
+    second.msg("branch:switch:Main");
+    second.catch_up();
+    second.msg("save");
+    edit_and_save(&mut first, "Bracket");
+    let back = "Tall is back, since another window has a draft on it. Delete it there.";
+    for (theirs, ours) in [("Plate", "Leg"), ("Plate_2", "Leg_2")] {
+        delete_tall(&mut first);
+        edit_and_save(&mut second, theirs);
+        assert_eq!(second.branches(), ["Main", "Tall"]);
+        edit_and_save(&mut first, ours);
+        assert_eq!(first.branches(), ["Main", "Tall"]);
+        let told = first.file_banner().expect("the window says so");
+        assert!(told.contains(back), "{told}");
+        first.dismiss_file_banner();
+        edit_and_save(&mut second, &format!("{theirs}_again"));
+    }
+
+    second.msg("branch:delete:Tall");
+    second.msg("save");
+    edit_and_save(&mut first, "Last");
+    assert_eq!(first.branches(), ["Main"], "deleted where the draft was");
+}
+
+#[test]
+fn a_branch_back_for_an_edit_names_no_draft() {
+    let (mut first, mut second) = two_on_tall();
+    delete_tall(&mut first);
+    edit_and_save(&mut second, "Bracket");
+    edit_and_save(&mut first, "Plate");
+    let told = first.file_banner().expect("the window says so");
+    let back = "Tall is back, since another window changed it.";
+    assert!(told.contains(back), "{told}");
+}
+
+#[test]
+fn a_branch_back_while_another_has_its_name_gets_the_next_number() {
+    let (mut first, mut second) = two_on_tall();
+    second.workspace_msg("add:sketch");
+    delete_tall(&mut first);
+    first.msg("branch:new:Tall");
+    first.catch_up();
+    first.msg("save");
+
+    turn_camera(&mut second);
+    second.msg("save");
+    second.msg("tab:1");
+    assert_eq!(second.open_branch(), "Tall 2");
+    let told = second.file_banner().expect("the window says so");
+    let stays =
+        "Tall was deleted there, and stays as Tall 2 since this window has an open draft on it.";
+    assert!(told.contains(stays), "{told}");
+    edit_and_save(&mut first, "Plate");
+    assert_eq!(first.branches(), ["Main", "Tall 2", "Tall"]);
+    assert_eq!(first.open_branch(), "Tall");
+}
+
 #[test]
 fn a_tab_closed_since_another_window_deleted_its_document_says_which_one() {
     let mut first = ShellHarness::new();

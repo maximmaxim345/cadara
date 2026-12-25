@@ -22,6 +22,7 @@ render-setup.workspace = true
 model-cache.workspace = true
 
 [dev-dependencies]
+flate2.workspace = true
 storage.workspace = true
 glam.workspace = true
 model-mesh.workspace = true
@@ -29,5 +30,6 @@ module.workspace = true
 occara.workspace = true
 scene.workspace = true
 serde_json.workspace = true
+sketch-solver.workspace = true
 uuid.workspace = true
 zip.workspace = true

@@ -65,7 +65,7 @@ fn name_unless(name: &str, had: &str) -> String {
 }
 
 /// Times a flush joins a log another window saved and writes again, in case it keeps saving.
-const MAX_JOINS: usize = 3;
+pub const MAX_JOINS: usize = 3;
 
 /// Error editing an open project.
 #[derive(Debug, thiserror::Error)]
@@ -93,6 +93,8 @@ pub struct OpenProject {
     pub view: Arc<project::ProjectView>,
     pub cache: Arc<model_cache::ModelCache>,
     pub autosave: storage::files::Autosave,
+    /// The stored log was compared since a tab or page last showed the project, so it can go.
+    pub compared: bool,
 }
 
 /// File messages, see `App::update_files`.
@@ -122,9 +124,11 @@ impl App {
         self.home_listing = ui::library::scan(
             &storage::layout::projects_root(),
             &self.reg,
+            self.user.id(),
             &self.home_listing,
             &open,
         );
+        self.home_listing_user = self.user.id();
         self.drop_stale_tag_filter();
         self.load_card_thumbnails();
         self.reload_lessons();
@@ -229,6 +233,7 @@ impl App {
             .collect();
         let reg = self.reg.clone();
         for path in paths {
+            let gone = self.gone_branches(&path);
             let Some((project, _, autosave)) = self.open_project_mut(&path) else {
                 continue;
             };
@@ -236,7 +241,7 @@ impl App {
             let grew = joined.grew;
             autosave.note_aside(joined);
             if grew {
-                self.show_joined(&path);
+                self.show_joined(&path, &gone);
             }
         }
     }
@@ -318,6 +323,12 @@ impl App {
             self.file_error = None;
         }
         self.tell_user_reset();
+        if self.home_listing_user != self.user.id() {
+            // The cards were read as another user, who may have other branches open.
+            self.home_listing.projects.clear();
+            self.thumbnails.forget(|_| true);
+            self.rescan();
+        }
     }
 
     /// Autosaves every open project once its changes settle.
@@ -400,7 +411,7 @@ impl App {
     }
 
     /// Writes pending changes of every open project right away, also after joining a log
-    /// another window saved in between.
+    /// another window saved in between, which a project with nothing but a draft looks for too.
     pub(crate) fn flush_autosave(&mut self) -> Result<(), storage::files::SaveError> {
         self.flush_autosave_within(std::time::Duration::ZERO)
     }
@@ -440,13 +451,16 @@ impl App {
     ) -> Result<(), storage::files::SaveError> {
         let mut result = self.autosave.as_mut().map_or(Ok(()), |a| {
             a.check_drafts();
-            a.flush_within(patience, &self.project, &self.project_view, &self.reg)
+            let flushed = a.flush_within(patience, &self.project, &self.project_view, &self.reg);
+            a.compare_stored();
+            flushed
         });
         for open in &mut self.open_projects {
             open.autosave.check_drafts();
             let flushed =
                 open.autosave
                     .flush_within(patience, &open.project, &open.view, &self.reg);
+            open.autosave.compare_stored();
             if result.is_ok() {
                 result = flushed;
             }
@@ -468,7 +482,7 @@ impl App {
     /// Tells of the old logs the last writes kept before an upgrade, and takes in the logs
     /// another window saved in place of those the open projects expected, `true` when it took
     /// in any.
-    fn receive_saves(&mut self) -> bool {
+    pub(crate) fn receive_saves(&mut self) -> bool {
         let mut backups = Vec::new();
         let mut changed = Vec::new();
         for autosave in self.autosaves_mut() {
@@ -637,6 +651,7 @@ impl App {
         stored: &[u8],
     ) -> Result<Option<String>, String> {
         let reg = self.reg.clone();
+        let gone = self.gone_branches(path);
         let Some((project, _, autosave)) = self.open_project_mut(path) else {
             return Ok(None);
         };
@@ -666,12 +681,13 @@ impl App {
             }
         };
         autosave.rebase(stored, upgraded);
-        self.show_joined(path);
+        self.show_joined(path, &gone);
         Ok(None)
     }
 
-    /// Shows what was joined into the open project at `path` from another window, and says so.
-    fn show_joined(&mut self, path: &std::path::Path) {
+    /// Shows what was joined into the open project at `path` from another window, and says so,
+    /// also of the branches among those `gone` before that are back.
+    fn show_joined(&mut self, path: &std::path::Path, gone: &[project::BranchId]) {
         let reg = self.reg.clone();
         let shown: Vec<_> = self
             .tabs
@@ -696,7 +712,6 @@ impl App {
             }
         }
         self.close_vanished_tabs();
-        self.rescan();
         self.refresh_outdated(path, &before);
         let mut closed: Vec<String> = shown
             .into_iter()
@@ -708,18 +723,21 @@ impl App {
             .collect();
         closed.dedup();
         let were = if closed.len() == 1 { "was" } else { "were" };
-        let notice = if closed.is_empty() {
+        let mut told = vec![if closed.is_empty() {
             "This project was also saved from another window. Its changes and yours are both kept."
-                .into()
+                .to_string()
         } else {
             let names = workspace_kit::documents::and_list(&closed);
             format!("{names} {were} deleted in another window.")
-        };
-        self.report_error_on(notice, ErrorOn::Notice);
+        }];
+        told.extend(self.tell_returned_branches(path, gone));
+        told.extend(self.follow_deleted_branches(path));
+        self.rescan();
+        self.report_error_on(told.join(" "), ErrorOn::Notice);
     }
 
     /// The autosave of every open project.
-    fn autosaves(&self) -> impl Iterator<Item = &storage::files::Autosave> {
+    pub(crate) fn autosaves(&self) -> impl Iterator<Item = &storage::files::Autosave> {
         self.autosave
             .iter()
             .chain(self.open_projects.iter().map(|open| &open.autosave))
@@ -903,24 +921,6 @@ impl App {
             .map(|p| (&p.project, &p.view))
     }
 
-    /// Whether `document` of the project at `path` keeps an open draft, live when the project is open.
-    pub(crate) fn keeps_draft(
-        &self,
-        path: &std::path::Path,
-        document: project::DocumentId,
-    ) -> bool {
-        if let Some(view) = self.project_view_of(path) {
-            return view.open_document(document).is_some_and(|d| {
-                d.data()
-                    .iter()
-                    .any(|&data| crate::workspaces::kinds().has_draft(view, data))
-            });
-        }
-        self.home_listing
-            .project(path)
-            .is_some_and(|p| p.kept.contains(&document))
-    }
-
     /// Loads the project at `path` unless it is open already. Shows the
     /// error and returns `false` when it can not be read.
     pub(crate) fn ensure_open(&mut self, path: &std::path::Path) -> bool {
@@ -1005,6 +1005,7 @@ impl App {
                     view,
                     cache: self.builds.model_cache(),
                     autosave,
+                    compared: false,
                 });
                 self.receive_attachments();
                 if let Some(full) = full {
@@ -1201,11 +1202,12 @@ impl App {
             let used = shown.as_ref() == Some(&path)
                 || self.tabs.iter().any(|t| t.path == path)
                 || self.open_projects[index].project.holds_user_state();
+            let open = &mut self.open_projects[index];
             if used {
+                open.compared = false;
                 index += 1;
                 continue;
             }
-            let open = &mut self.open_projects[index];
             // In the browser the look is a transaction, which would hold the project open below.
             if cfg!(not(target_arch = "wasm32")) {
                 open.autosave.check_drafts();
@@ -1216,6 +1218,9 @@ impl App {
                 continue;
             }
             keep_card(&mut open.autosave, &open.project, &open.view, &self.reg);
+            if !std::mem::replace(&mut open.compared, true) {
+                open.autosave.compare_stored();
+            }
             // A log another window saved is joined and written before the project goes.
             if joins < MAX_JOINS && self.receive_saves() {
                 joins += 1;

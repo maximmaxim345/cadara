@@ -48,8 +48,12 @@ fn write_folder(reg: &ModuleRegistry, path: &Path, documents: &[&str]) -> Projec
 /// Lists `root` as a window that just started does, with no listing of its own yet, returning
 /// the listing and how many projects it replayed.
 fn list(root: &Path, reg: &ModuleRegistry) -> (Listing, usize) {
+    list_as(project::UserId::local(), root, reg)
+}
+
+fn list_as(user: project::UserId, root: &Path, reg: &ModuleRegistry) -> (Listing, usize) {
     let before = replays();
-    let listing = scan(root, reg, &Listing::default(), &[]);
+    let listing = scan(root, reg, user, &Listing::default(), &[]);
     (listing, replays() - before)
 }
 
@@ -100,6 +104,45 @@ fn deleting_every_kept_card_changes_nothing_in_the_listing() {
 
     assert_eq!(replayed, 2);
     assert_eq!(read_again, kept);
+}
+
+#[test]
+fn a_card_shows_the_branch_its_user_has_open() {
+    let reg = registry(false);
+    let root = fresh_root();
+    let path = root.join("Desk");
+    let mut project = write_folder(&reg, &path, &["/Leg"]);
+    let user = project::UserId::new();
+    project.set_user(user, None);
+    let tall = project::BranchId::new();
+    project.create_branch(tall, "Tall", &reg).unwrap();
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    let _ = view.create_document::<ModelingModule>(&mut cb, "/Top".try_into().unwrap());
+    project.apply_changes(cb, &reg).unwrap();
+    write_project(&log_path(&path), &project, &reg).unwrap();
+
+    let (on_tall, _) = list_as(user, &root, &reg);
+    assert_eq!(on_tall.project(&path).unwrap().branch, tall);
+    assert_eq!(document_names(&on_tall, &path).len(), 2);
+    let (again, replayed) = list_as(user, &root, &reg);
+    assert_eq!((again, replayed), (on_tall.clone(), 0));
+
+    let other = project::UserId::new();
+    let (on_main, _) = list_as(other, &root, &reg);
+    assert_eq!(
+        on_main.project(&path).unwrap().branch,
+        project::BranchId::main()
+    );
+    assert_eq!(document_names(&on_main, &path), ["Leg"]);
+
+    // The project of a window that stays on Main while another window switched to Tall.
+    let log = Revision::of(&std::fs::read(log_path(&path)).unwrap());
+    std::fs::remove_file(card_cache_path(&path)).unwrap();
+    project.switch_branch(project::BranchId::main());
+    let view = project.create_view(&reg).unwrap();
+    keep_card(&root, &path, log, &project, &view, &reg);
+    assert_eq!(list_as(user, &root, &reg), (on_tall, 1));
 }
 
 #[test]
@@ -177,7 +220,7 @@ fn a_damaged_or_other_layout_card_is_read_again() {
     let (damaged, replayed) = list(&root, &reg);
     assert_eq!((replayed, damaged), (1, kept.clone()));
 
-    let other_layout = card.replacen("\"layout\":3", "\"layout\":2", 1);
+    let other_layout = card.replacen("\"layout\":4", "\"layout\":3", 1);
     assert_ne!(other_layout, card);
     std::fs::write(card_cache_path(&path), other_layout).unwrap();
     let (other, replayed) = list(&root, &reg);

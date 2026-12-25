@@ -159,7 +159,10 @@ Read at ff8cdea23.
   previewed branch, which lie strictly inside `seen` (section 5).
 - Receiving, viewing, deriving review items and replay write nothing.
   Only a user's action writes an entry, so two peers never answer each
-  other's records.
+  other's records. One exception: a window that joins another's log in which
+  a branch is deleted that it has a draft on writes one entry that lists the
+  branch again (`branches.md` section 2). It answers a user's deletion, and
+  the window that deleted has no draft there, so no entry follows it.
 
 ## 3. Receiving entries
 
@@ -351,6 +354,19 @@ entry the last write of a field counts. Old entries hold no writes, so an
 old write competes with no write, old or new (section 15, point 8). User state
 holds no writes.
 
+Some changes write several fields as a whole, also those their writer left
+alone: the placement of a part, of a Move step and of a reference image, the
+plane of a sketch with its offset, a sketch pattern, a polygon, the round
+profile of a Sweep and the end of a fillet's changing radius. A field
+written so competes for nothing when it stores what its writer had, which is
+the value of the newest write that was its input, else the one its object was
+made with. A number written so over an expression competes for nothing
+either, since the expression stays. One case is left: the write went over a
+change its writer had not seen, and the field still holds what it put back.
+Then the two compete, and the item names the write as put back. Alex drags
+Leg from X 0 to 10 mm while Robin drags it along Y. With Robin's drag later
+in the log X is 0 again, and one item for X offers 10 mm and 0 mm.
+
 Input. `w` was an input of `v` when `w` is effective on the branch of
 `v`'s session at the history of `v`. Holding another branch on disk is
 not using it: an edit on Main written while the writer held an unmerged
@@ -366,8 +382,9 @@ competing with `w`, only the newest counts.
 
 Pairs. Two writes of one field form a competing pair when each is a
 rival of the other and they store different values. Values compare as
-stored, so an expression and a literal that give the same number still
-compete. Two identical values never compete (1.1A): both entries stay
+stored, so an expression that reads a parameter and a literal that give the
+same number still compete, while 36 mm typed as text or dragged is one
+value. Two identical values never compete (1.1A): both entries stay
 in history, and undoing one leaves the other supplying the value.
 
 Settled. A pair is settled when an effective choice of that field names
@@ -389,8 +406,11 @@ A later ordinary edit does not close an item, even one made after seeing
 both sides (1.2A). It changes the value, and the item shows the original
 alternatives and the new current value until someone chooses.
 
-Choices. A choice is one entry in the field's data scope holding one
-`Resolve`: the keys of the item it settles and the value it keeps. Keep
+Choices. A choice is one entry holding one `Resolve`: the keys of the item
+it settles and the value it keeps. It is in the scope an ordinary change of
+the field's data goes into (`ProjectView::home_of`): that data's own, and
+for a render setup, which no tab undoes, the scope of its document's primary
+data (section 14). Keep
 writes the current value again, taking an alternative writes its value,
 and a new value writes that value. A choice applies only to the item as
 the open branch shows it when the user confirms: the same branch, the
@@ -410,6 +430,9 @@ So:
 - When one side of a pair is undone the pair is gone, and it comes back
   with Redo.
 - Keep never writes back a value that arrived while the review was open.
+- The choices of a merge review are written in the order they were made,
+  each once its item is open. A choice that changes which fields an object
+  has can open an item, whose choice comes after it.
 - A choice outlives the import it settled: once the import is undone, the
   choice is still a write of its value on the branch, and the value the
   import replaced does not come back.
@@ -420,13 +443,21 @@ the new type, not of its count and axis. So one user's `Circular` and
 another's `Count` or `Axis` both stand in either order, unless the dialog
 wrote its own `SetCount` or `SetAxis` after the switch, which competes like
 any write. A `Spacing` typed apart from a switch to `Circular` leaves
-nothing behind in either order.
+nothing behind in either order. A switch shows every copy again, so a copy
+left out apart from it stays out only when the switch applies first, and
+neither opens an item.
+
+A choice gives the field what the chosen branch had. What that branch set
+after a switch goes along with it as further transactions of the same entry:
+the `Spacing` or `Angle` typed for the new type of a pattern and the copies
+it left out since, or the end radius of a fillet that changes along its
+edges. So does a number typed after any other setting that brought it, such
+as the depth of an extent, when the step does not hold that number.
 
 The plan's exceptions to field writes (a deleted step wins over an edit
 to it, constraints and joints whose target is gone, a sketch solved
 again after unseen edits, two documents with one path, renames of one
-parameter) are repairs (section 16, and step 27 for a sketch solved
-again) and are not part of these items.
+parameter) are repairs (section 16) and are not part of these items.
 
 ## 7. Undo and Redo
 
@@ -1029,8 +1060,8 @@ id.
   data empty and joins it to its owner once.
 - A document's render setup holds its saved views. Saving a view on a
   document whose render setup the branch lacks creates it first, in the
-  setup's scope, and the view is an entry in the scope of the document's
-  primary data, which its tab undoes.
+  setup's scope, and the view, like a choice for it, is an entry in the
+  scope of the document's primary data, which its tab undoes.
 - The creation and the first content that every peer agrees on (a built
   in material with its built in values) are their own entry in the scope
   of the created data, which no tab undoes. The use (the assignment) is a
@@ -1055,6 +1086,14 @@ point 13, stored form in `saved-format.md` section 14.9):
   line names the fork in its `seen`, so a list never names a branch its
   peer does not show yet. Two peers creating branches offline end with
   one list holding both.
+- Deleting a branch takes it off the list and leaves its entries in the
+  log. The deletion holds while its writer's history had every change made
+  on the branch: its edits, Undos, Redos and imports, but no session
+  start and no user state. A change a deletion had not seen, made apart or
+  later, lists the branch again with its name, so nobody's work leaves
+  the list unseen. A deletion is itself a change on the branch its writer
+  has open, so two peers that each delete the branch the other has open
+  keep both, and the list never empties.
 - The branch a user has open is that user's state of the branch list, so
   every branch shows each user's open branch, and it is never undone.
 
@@ -1293,14 +1332,16 @@ Lost edits. Every edit that has no effect by these rules is a lost edit
 module names it (`{"step": id}`, `{"step": id, "sketch": id}`,
 `{"parameter": name}`, `{"before": id}` for the step it goes before, or the
 data itself), and the entry that removed it, or none when it was missing as
-the edit applied. They are sorted by entry, data and object.
+the edit applied. One missing as its creation was undone names the undone
+entry too. They are sorted by entry, data and object.
 
 - A deletion whose writer had seen the edit removes it without a lost edit,
   also when somebody else removed the same thing apart.
 - An Undo of what the edit was made on lists it only when somebody else
   undid it. Undone in the edit's own session, or by the same user after
-  seeing the edit, it was taken back and is not listed. So one writer alone
-  has no lost edits.
+  seeing the edit on the branch they undid it on, it was taken back and is
+  not listed. So one writer alone on one branch has no lost edits, and one
+  who edits a step on Tall and undoes it on Main has one after the merge.
 - An edit whose own entry also removes what it edits is not listed. A curve
   that goes with a point the same writer deletes later, a fillet that goes
   with a curve it trims, or a constraint that goes with its fillet, is not told
@@ -1313,6 +1354,30 @@ the edit applied. They are sorted by entry, data and object.
   tells what they do to a name, finds the next name and follows a rename with
   `EditsObjects`. The merge
   review of step 26 shows them.
+
+Sketches solved apart:
+
+- Each edit of a sketch stores the positions its solve gave. When an entry
+  changes a sketch and its writer had other edits of that sketch than the
+  branch applies before it, the positions need not fit what is there, and
+  replay marks the sketch. Another edit is one the writer had not used, or one they
+  had used that is undone. The walk solves a marked sketch from its stored
+  positions and shows the result, or the reason on the step when there is
+  none (`saved-format.md` section 8).
+- An edit of a sketch here is every change a solve reads or whose result it
+  places: a point, curve, constraint, dimension, pattern, polygon, fillet or
+  offset added, set, moved or removed, and the expression of a dimension or
+  of a pattern. The plane of the sketch, the place of a dimension's label and
+  whether a curve is construction are not.
+- A deletion of a parameter puts its value into the sketches that use it, so
+  it counts as an edit of each sketch whose positions it stored. It also
+  counts against any other deletion, and against an expression written apart
+  that used the parameter, for the sketches that use what it deletes.
+- A new value of a parameter needs no mark. A sketch that uses a parameter,
+  also through others, is solved by the walk anyway.
+- Undoing one of the two entries takes the mark away, unless a later edit in
+  effect was made with that entry there. An edit after both does not take it
+  away. The positions it stores are where the next solve starts and ends.
 
 Places of documents and folders:
 
@@ -1375,11 +1440,10 @@ What the keys still decide:
 - Whether a point nothing uses stays in the sketch, such as the far end of a
   line drawn on a copy of a pattern that went, or the center of a fillet the
   other side deleted while it became a chamfer.
-- Where the points of a sketch stand that both writers solved apart, until
-  plan step 27 solves it again (`saved-format.md` section 13, open points).
-  The same holds for the corners of a polygon that one side dragged while the
-  other took control of it: with the higher key the drag moves the first
-  corner and the center alone.
+- Where geometry stands that the constraints of a sketch leave free, when
+  both writers moved it: the solve starts from the positions of the higher
+  key. A hexagon one side dragged while the other took control of it stays a
+  regular hexagon in both key orders and can end with another size in each.
 - Whether a constraint on a side of a polygon stays or is a lost edit, when a
   second writer gave the polygon too few sides for it and a third enough, all
   apart.
@@ -1391,13 +1455,31 @@ What the keys still decide:
   such expression.
 
 Derived conflicts: the review items of section 6 come from the fields a
-module declares (`FieldWrites`). The modeling module declares a sketch
-dimension's value, a step's settings one field per kind of change, a
-step's expression, name and suppression, the expression of each parameter
-and the units, so two of those set apart open an item, alike on every peer.
+module declares (`FieldWrites`). The modeling module declares each number of
+a step and each sketch dimension, typed as a number or as an expression, the
+plane of a sketch, its offset, the numbers of its patterns, the sides of its
+polygons and the radius of a circle without a dimension, a step's other
+settings one field per kind of change, the direction a dimension between two
+points runs, its name and suppression, the expression of each parameter and the units. A further set
+of edges of a fillet has fields of its own. Adding or removing one is none,
+and an edit of a set removed apart from it is lost like one of a deleted
+step (section 16). A module can tell that a change alters a part of another
+field (`touches`): the second size, the sides and the flip of a chamfer
+compete with making it equal again, the end radius of a fillet with taking
+the change along its edges away. The assembly module declares each number of
+a placement, a joint or a
+pattern of placed parts the same way, the other settings of the three, each
+place such a pattern leaves out, the steps of an exploded view as one field,
+its trail lines, the names of all these and of inline parts, and the
+parameters. Two of those set apart open an item, alike on every peer.
+A change that sets no field is on the list of
+`crates/modules/tests/review_entries.rs`, which fails for any other one a
+review can not name, read or write.
 A field is named as it is named now, so a parameter keeps its item through a
 rename, and a field of what is gone has none. Names given to bodies apart
-open no item, the higher key shows.
+open no item, the higher key shows. Where the points of a sketch lie is no
+field either: a point dragged apart opens no item, and the sketch is solved
+again.
 
 ## Open work
 
@@ -1405,30 +1487,30 @@ open no item, the higher key shows.
   format 1: undone flags and what an import brings come from the clock
   bound, not from what each entry had seen. It agrees for every log a user
   has today, which holds no import. Steps 17 and 25 move it.
-- The Materials module, the Render setup and the modeling module have the
-  field writes (`saved-format.md` sections 14.17, 15 and 16), and the modeling
-  module names what its edits touch (section 16). No module has taken
-  histories or the remap of a copy yet, so a copy keeps its references where
-  section 9 remaps them, and only the branch list and the project info are
-  project wide. Each hook lands with the module that needs it.
-- Assemblies have no repair hooks and no field writes yet. Two offsets of one
-  joint set apart open no item, the higher key shows. An edit of a part or
-  joint the other side removed has no effect and is not listed. A value set
-  on a parameter the other side deleted or renamed adds it again when its key
-  is higher, and such a rename does not reach expressions typed apart, also
-  those of inline parts. A joint on a removed part shows its own error.
+- The Materials module, the Render setup, the Assembly module and the modeling
+  module have the field writes (`saved-format.md` sections 14.17, 15 and 16),
+  and the last two name what their edits touch (section 16). No module has
+  taken histories or the remap of a copy yet, so a copy keeps its references
+  where section 9 remaps them, and only the branch list and the project info
+  are project wide. Each hook lands with the module that needs it.
+- Assemblies have no repairs for the names of their parameters yet. A value
+  set on a parameter the other side deleted or renamed adds it again when its
+  key is higher, and such a rename does not reach expressions typed apart,
+  also those of inline parts. A joint on a removed part shows its own error.
 - An Assembly overrides a parameter of a placed part by its id. Two added
   apart under one name are one parameter with the id of the lower key, so an
   override by the other id is ignored and the instance builds with the part's
-  value. Nothing says so yet. The hooks of the Assembly have to follow the
-  id.
-- Lost edits and the reports of moved and numbered documents and numbered
-  parameters are only in the API (`Project::lost_edits`,
-  `ProjectView::reports`). The merge review of step 26 shows them.
-- A curve that one side moved onto a point the other side deleted goes whole,
-  though nobody deleted the curve. It is listed as a lost edit of the curve.
-  The review of step 26 has to say that the curve is gone, not only that its
-  edit is.
+  value. Nothing says so yet. The hooks of the Assembly have to follow the id.
+- The items of a review, lost edits and the reports of moved and numbered
+  documents and parameters among them, are worked out and worded
+  (`merge-review`), and nothing in the app shows them yet (`branches.md`
+  section 6). The review of one branch lists only its fields, not its lost
+  edits and reports.
+- A step moved to two places in the tree apart opens no item. It stands
+  where the higher key put it.
+- A drag writes the whole placement, so of two drags along different axes
+  the higher key puts the other one back, which opens an item. Writing only
+  the numbers a drag moved would keep both, and changes the saved format.
 - A history row is a clock in `Project::create_view_at`, not the full key
   section 5 names, so a row at (14, B) also holds (14, C).
   `Project::read_only_at` takes the full key.

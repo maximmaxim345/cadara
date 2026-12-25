@@ -174,9 +174,7 @@ impl ModelCache {
     pub(crate) fn send(&self, view: &Arc<ProjectView>, key: (DataId, Build)) {
         let mut running = self.running();
         if let Some(run) = running.get_mut(&key) {
-            if !Arc::ptr_eq(&run.view, view) {
-                run.next = Some(Arc::clone(view));
-            }
+            run.ask(view);
             return;
         }
         let request = self.dispatch(view, key);
@@ -234,8 +232,7 @@ impl ModelCache {
                     link.remote.restart();
                 }
                 if !released {
-                    self.failed()
-                        .insert(key, Failed::on(&self.kinds, &view, key));
+                    self.note_failed(key, Failed::on(&self.kinds, &view, key));
                 }
                 self.resend_waiting();
             }
@@ -290,18 +287,13 @@ impl ModelCache {
         };
         if key.1 == Build::BeforeDraft {
             running.remove(&key);
-        } else {
-            let newest = Arc::clone(served.next.as_ref().unwrap_or(&served.view));
-            if newest.is_read_only_copy() {
-                running.remove(&key);
-                self.failed()
-                    .insert(key, Failed::on(&self.kinds, &newest, key));
-            } else if let Some(step) = served.walking() {
-                self.halts().insert(step, Halt::Stopped);
-            } else if let Some(run) = running.remove(&key) {
-                self.failed()
-                    .insert(key, Failed::on(&self.kinds, &run.view, key));
-            }
+        } else if served.newest().is_read_only_copy() {
+            self.stop_for_copies(key, served);
+            running.remove(&key);
+        } else if let Some(step) = served.walking() {
+            self.halts().insert(step, Halt::Stopped);
+        } else if let Some(run) = running.remove(&key) {
+            self.note_failed(key, Failed::on(&self.kinds, &run.view, key));
         }
         drop(running);
         link.remote.restart();
@@ -379,11 +371,7 @@ impl ModelCache {
                 .value,
             );
         }
-        if self
-            .failed()
-            .get(&key)
-            .is_some_and(|failed| failed.holds(&self.kinds, key, view))
-        {
+        if self.fails(view, key) {
             return Soon::Failed;
         }
         match self.background.clone() {

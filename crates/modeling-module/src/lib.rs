@@ -8,6 +8,7 @@ mod built_model;
 mod connected_faces;
 mod curve_crossings;
 mod dependencies;
+mod describe;
 pub mod expression;
 pub mod fields;
 pub mod flat_pattern;
@@ -16,6 +17,7 @@ mod history_hooks;
 pub mod inputs;
 pub mod model_names;
 pub mod number;
+pub mod number_text;
 pub mod occurrence;
 pub mod operation;
 pub mod parameters;
@@ -62,5 +64,21 @@ impl module::Module for ModelingModule {
     // Every version after 1 only added fields with defaults and variants, so older args and drafts read unchanged.
     fn version() -> u32 {
         33
+    }
+
+    fn object_name(data: &Self::PersistentData, object: &serde_json::Value) -> Option<String> {
+        describe::object_name(data, object)
+    }
+
+    fn field_name(data: &Self::PersistentData, target: &serde_json::Value) -> Option<String> {
+        describe::field_name(data, target)
+    }
+
+    fn value_text(
+        data: &Self::PersistentData,
+        target: &serde_json::Value,
+        value: &serde_json::Value,
+    ) -> Option<String> {
+        describe::value_text(data, target, value)
     }
 }

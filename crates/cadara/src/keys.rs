@@ -8,13 +8,14 @@ use workspace_kit::kinds::WorkspaceState;
 use workspace_kit::modifiers::primary_held;
 
 impl App {
-    /// Esc: drops a row dragged from Projects, closes the gallery, the switcher, the tab bar's menu or a dialog chip's popover, a row menu in the drawer before the drawer, ends the title rename or closes the title or toolbar menu, else backs out of the workspace one level.
+    /// Esc: closes a branch dialog, drops a row dragged from Projects, closes the gallery, the switcher, the tab bar's menu or a dialog chip's popover, a row menu in the drawer before the drawer, ends the title rename or closes the title or toolbar menu, else backs out of the workspace one level.
     pub(crate) fn escape_key(&mut self) -> iced::Task<Message> {
         // The Projects tab handles its own Esc.
         if self.active_tab != home::ActiveTab::Document {
             return iced::Task::none();
         }
-        if self.home.drag.take().is_some()
+        if self.branch_dialog.take().is_some()
+            || self.home.drag.take().is_some()
             || self.tab_strip.menu.take().is_some()
             || self.gallery.take().is_some()
             || std::mem::take(&mut self.tab_strip.switcher)
@@ -41,9 +42,10 @@ impl App {
         } else if tab.menu.is_some() {
             tab.menu = None;
         } else {
-            // Esc leaves History once the workspace has nothing left to back out of.
-            let taken = self.with_workspace(WorkspaceState::escape) == Some(true);
-            if !taken && self.shown_history().is_some() {
+            // Esc leaves a review, then History once the workspace has nothing left to back out of.
+            let taken =
+                !self.view_absent() && self.with_workspace(WorkspaceState::escape) == Some(true);
+            if !taken && !self.escape_review() && self.shown_history().is_some() {
                 self.update_history(crate::history_mode::HistoryMessage::Close);
             }
         }
@@ -58,6 +60,18 @@ impl App {
         if self.tool_search.is_some() {
             return self.tool_search_key(key, modifiers);
         }
+        // Modal like the workspace's delete confirm: Enter confirms, Esc cancels, Tab steps through its buttons, other keys wait.
+        if self.branch_confirm_open() {
+            match key {
+                Key::Named(iced::keyboard::key::Named::Enter) => {
+                    return self.update_branch_dialog(crate::branch_dialog::DialogMessage::Accept);
+                }
+                Key::Named(
+                    iced::keyboard::key::Named::Escape | iced::keyboard::key::Named::Tab,
+                ) => {}
+                _ => return iced::Task::none(),
+            }
+        }
         let renaming = self.tab().is_some_and(|tab| tab.doc_rename.is_some());
         if let Some(message) = self.history_key(key).filter(|_| !renaming) {
             return self.handle(message);
@@ -65,7 +79,11 @@ impl App {
         if let Some(message) = page_ring_key(key, modifiers) {
             return self.handle(message);
         }
-        if self.active_tab == home::ActiveTab::Document && !renaming && !self.history_only() {
+        let works = !renaming
+            && !self.history_only()
+            && !self.view_absent()
+            && self.branch_dialog.is_none();
+        if self.active_tab == home::ActiveTab::Document && works {
             let message = self
                 .shown_workspace()
                 .and_then(|(workspace, show)| workspace.shortcut(show, key, modifiers));

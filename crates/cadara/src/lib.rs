@@ -6,9 +6,11 @@
 use iced::{time, Subscription};
 use std::sync::Arc;
 
+mod branch_dialog;
 mod branch_switch;
 mod build_notice;
 mod builds;
+mod card_facts;
 #[cfg(debug_driver)]
 mod debug_commands;
 #[cfg(debug_driver)]
@@ -51,6 +53,9 @@ mod toolbar;
 mod undo;
 #[cfg(target_arch = "wasm32")]
 mod web;
+#[cfg(all(target_arch = "wasm32", feature = "web-harness"))]
+#[doc(hidden)]
+pub mod web_harness;
 #[cfg(target_arch = "wasm32")]
 mod worker;
 pub mod workspaces;
@@ -95,8 +100,12 @@ struct App {
     home_view: home::HomeView,
     /// History, drafts, menus and selection of the Projects tab.
     home: home::HomeState,
+    /// What the page read from the logs of the open projects.
+    card_facts: card_facts::CardFacts,
     /// Cached scan of the projects folder.
     home_listing: workspace_kit::ui::library::Listing,
+    /// The user whose open branches the listing shows.
+    home_listing_user: project::UserId,
     /// Writes the project the App fields edit back to its file, `None`
     /// while no document tab shows.
     autosave: Option<storage::files::Autosave>,
@@ -113,6 +122,8 @@ struct App {
         (std::path::PathBuf, project::BranchId),
         Vec<(project::DocumentId, project::DataId)>,
     >,
+    /// The branch being started, whose project does not leave a deleted open branch before it.
+    starting_branch: Option<String>,
     /// Tab on screen, or behind the Projects page.
     active_doc: Option<usize>,
     /// Tab drag and close confirmation.
@@ -143,6 +154,10 @@ struct App {
     dialog_hidden: Option<u64>,
     gallery: Option<layout::Gallery>,
     tool_search: Option<tool_search::ToolSearch>,
+    /// What History asks before it starts, renames, switches to or deletes a branch.
+    branch_dialog: Option<branch_dialog::BranchDialog>,
+    /// The branch row History scrolled into view last.
+    shown_row: Option<history_mode::ShownRow>,
     lessons: lessons::Lessons,
     /// What tells a screen reader the page.
     #[cfg(target_os = "linux")]
@@ -211,6 +226,7 @@ enum Message {
     JumpRing(icara::focus::Direction),
     Title(title::TitleMessage),
     History(history_mode::HistoryMessage),
+    Review(history_mode::ReviewMessage),
     Home(home::HomeMessage),
     Tab(tabs::TabMessage),
     File(project_io::FileMessage),
@@ -278,6 +294,7 @@ enum Message {
     Redo,
     #[cfg_attr(not(debug_driver), allow(dead_code))]
     Branch(branch_switch::BranchMessage),
+    BranchDialog(branch_dialog::DialogMessage),
     /// The window a shot is taken of at its next frame.
     #[cfg(debug_driver)]
     DebugAimShot(iced::window::Id),
@@ -375,12 +392,15 @@ impl App {
             active_tab: home::ActiveTab::Projects,
             home_view: home::HomeView::default(),
             home: home::HomeState::default(),
+            card_facts: card_facts::CardFacts::default(),
             home_listing: workspace_kit::ui::library::Listing::default(),
+            home_listing_user: project::UserId::local(),
             autosave: None,
             open_projects: Vec::new(),
             loading_attachments: std::collections::BTreeSet::new(),
             tabs: Vec::new(),
             closed_by_switch: std::collections::HashMap::new(),
+            starting_branch: None,
             active_doc: None,
             tab_strip: tabs::TabStrip::default(),
             thumbnails: thumbnails::Thumbnails::default(),
@@ -397,6 +417,8 @@ impl App {
             dialog_hidden: None,
             gallery: None,
             tool_search: None,
+            branch_dialog: None,
+            shown_row: None,
             lessons: lessons::Lessons::new(library_state.lessons),
             #[cfg(target_os = "linux")]
             reader: reader::Reader::default(),
@@ -461,6 +483,7 @@ impl App {
         #[cfg(debug_driver)]
         viewport::frame_timing::note_view(|| self.debug_timed_document());
         self.drop_stale_tool_search();
+        self.drop_stale_branch_dialog();
         #[cfg(target_arch = "wasm32")]
         web::forward_arrows(self.tool_search.is_some());
         #[cfg(target_arch = "wasm32")]
@@ -585,6 +608,7 @@ impl App {
             }
             Message::Title(message) => return self.update_title(message),
             Message::History(message) => self.update_history(message),
+            Message::Review(message) => self.update_review(message),
             Message::Home(home::HomeMessage::Escape) if self.asks_closing() => {
                 return self.answer_closing(false);
             }
@@ -624,6 +648,7 @@ impl App {
             }
             Message::File(message) => self.update_files(&message),
             Message::Branch(message) => self.update_branches(&message),
+            Message::BranchDialog(message) => return self.update_branch_dialog(message),
             Message::Thumbnails(event) => self.update_thumbnails(event),
             Message::Undo | Message::Redo => {
                 self.route_undo_redo(matches!(message, Message::Undo));
@@ -754,7 +779,10 @@ const DIALOG_LEFT: f32 = workspace_kit::view_frame::COLUMN_MARGIN + SIDE_PANEL_W
 /// # Panics
 ///
 /// Panics if `iced::application::run` fails.
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(start))]
+#[cfg_attr(
+    all(target_arch = "wasm32", not(feature = "web-harness")),
+    wasm_bindgen::prelude::wasm_bindgen(start)
+)]
 pub fn run_cadara() {
     #[cfg(target_arch = "wasm32")]
     {

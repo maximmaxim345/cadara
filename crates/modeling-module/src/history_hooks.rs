@@ -1,10 +1,10 @@
-//! What the history rules read of the transactions of a part: the fields they set, which two
-//! writers who had not seen each other's edits can set to different values, and the objects
-//! they edit, which a writer who had not seen the edit can remove
-//! (`docs/specs/history-semantics.md` sections 6 and 16).
+//! The objects the transactions of a part edit, which a writer who had not seen the edit can
+//! remove (`docs/specs/history-semantics.md` section 16).
 
 use crate::expression::{self, Expression, Parameter};
-use crate::fields::{body_material_target, body_of_target};
+use crate::fields::held_as;
+use crate::number::{Input, Number};
+use crate::operation::fillet::FilletChange;
 use crate::operation::sketch::{
     projected_point_ids, Sketch, SketchChange, SketchConstraint, SketchEntity, ORIGIN, X_AXIS,
     Y_AXIS,
@@ -13,13 +13,13 @@ use crate::operation::sketch_fillet::{corner_center, corner_removal, FilletSide,
 use crate::operation::sketch_polygon::{polygon_part, PolygonPart};
 use crate::operation::{ModelingChange, ModelingOperation, Operation};
 use crate::persistent_data::{
-    Create, Delete, ModelingTransaction, PersistentData, Rename, Reorder, SetBodyMaterial, Settled,
-    SettledStep, Step,
+    Create, Delete, ModelingTransaction, PersistentData, Rename, Reorder, Settled, SettledStep,
+    Step,
 };
 use crate::ModelingModule;
 use project::{
-    Around, BuiltOn, EditsObjects, FieldWrite, FieldWrites, Followed, Naming, Put, StandIn,
-    StandIns, TakenObject, TextAt, Went,
+    Around, BuiltOn, EditsObjects, Followed, Naming, Put, SolvesParts, StandIn, StandIns,
+    TakenObject, TextAt, Went,
 };
 use serde_json::{json, Value};
 use std::borrow::Cow;
@@ -28,40 +28,6 @@ use uuid::Uuid;
 
 /// How far a point moves at least, as a solve that moves it less writes no move.
 const MOVED: f64 = 1e-12;
-
-/// The name of the field `change` sets, `None` for a change that sets no single field.
-fn field_name(change: &ModelingChange) -> Option<String> {
-    let Value::Object(kind) = serde_json::to_value(change).ok()? else {
-        return None;
-    };
-    let (kind, inner) = kind.into_iter().next()?;
-    let field = match inner {
-        Value::Object(inner) => inner.into_iter().next()?.0,
-        Value::String(field) => field,
-        _ => return None,
-    };
-    Some(format!("{kind}.{field}"))
-}
-
-/// The change that sets `field` of `operation` to what it holds, told from `written`, a change
-/// that sets it to any value.
-fn setting(operation: &ModelingOperation, field: &str, written: &Value) -> Option<Value> {
-    let kind = serde_json::to_value(operation).ok()?;
-    let change: ModelingChange = read(written)?;
-    if kind.as_object()?.keys().next()? != field.split('.').next()? {
-        return None;
-    }
-    let mut changed = operation.clone();
-    changed.apply_change(change);
-    let back = changed
-        .changes_to(operation)
-        .into_iter()
-        .find(|change| field_name(change).as_deref() == Some(field));
-    back.map_or_else(
-        || Some(written.clone()),
-        |change| serde_json::to_value(change).ok(),
-    )
-}
 
 /// The points, entities and constraints of a sketch `change` edits, which must exist for it
 /// to take effect.
@@ -336,165 +302,12 @@ fn since(whole: &Sketch, sketch: &Sketch, edited: &Sketch) -> Vec<SketchChange> 
     changes
 }
 
-fn read<T: serde::de::DeserializeOwned>(value: &Value) -> Option<T> {
+pub fn read<T: serde::de::DeserializeOwned>(value: &Value) -> Option<T> {
     serde_json::from_value(value.clone()).ok()
 }
 
-fn uuid_at(object: &Value, key: &str) -> Option<Uuid> {
+pub fn uuid_at(object: &Value, key: &str) -> Option<Uuid> {
     read(object.get(key)?)
-}
-
-impl FieldWrites for ModelingModule {
-    fn field_writes(args: &ModelingTransaction) -> Vec<FieldWrite> {
-        let (target, value) = match args {
-            ModelingTransaction::Edit {
-                step_id,
-                change: ModelingChange::Sketch(SketchChange::SetConstraintValue { id, value }),
-            } => (json!({ "step": step_id, "dimension": id }), json!(value)),
-            ModelingTransaction::Edit {
-                change: ModelingChange::Sketch(_),
-                ..
-            } => return Vec::new(),
-            ModelingTransaction::Edit { step_id, change } => {
-                let (Some(field), Ok(value)) = (field_name(change), serde_json::to_value(change))
-                else {
-                    return Vec::new();
-                };
-                (json!({ "step": step_id, "field": field }), value)
-            }
-            ModelingTransaction::SetExpression {
-                step_id,
-                input,
-                expression,
-                ..
-            } => (
-                json!({ "step": step_id, "input": input }),
-                json!(expression),
-            ),
-            ModelingTransaction::Rename(Rename { id, new_name }) => {
-                (json!({ "step": id, "field": "name" }), json!(new_name))
-            }
-            ModelingTransaction::Suppress {
-                step_id,
-                suppressed,
-            } => (
-                json!({ "step": step_id, "field": "suppressed" }),
-                json!(suppressed),
-            ),
-            ModelingTransaction::SetParameter(Parameter {
-                name, expression, ..
-            }) => (json!({ "parameter": name }), json!(expression)),
-            ModelingTransaction::SetUnits(units) => (json!({ "field": "units" }), json!(units)),
-            ModelingTransaction::SetBodyMaterial(SetBodyMaterial { id, material }) => {
-                (body_material_target(id), json!(material))
-            }
-            _ => return Vec::new(),
-        };
-        vec![FieldWrite { target, value }]
-    }
-
-    fn write_field(
-        _data: &PersistentData,
-        target: &Value,
-        value: &Value,
-    ) -> Option<ModelingTransaction> {
-        if let Some(id) = body_of_target(target) {
-            return Some(ModelingTransaction::SetBodyMaterial(SetBodyMaterial {
-                id,
-                material: read(value)?,
-            }));
-        }
-        if let Some(name) = target.get("parameter") {
-            return Some(ModelingTransaction::SetParameter(Parameter {
-                id: Uuid::new_v4(),
-                name: name.as_str()?.to_string(),
-                expression: read(value)?,
-            }));
-        }
-        let Some(step_id) = uuid_at(target, "step") else {
-            return (target.get("field")? == "units")
-                .then(|| read(value).map(ModelingTransaction::SetUnits))
-                .flatten();
-        };
-        if let Some(id) = uuid_at(target, "dimension") {
-            return Some(ModelingTransaction::Edit {
-                step_id,
-                change: ModelingChange::Sketch(SketchChange::SetConstraintValue {
-                    id,
-                    value: value.as_f64()?,
-                }),
-            });
-        }
-        if let Some(input) = target.get("input") {
-            return Some(ModelingTransaction::SetExpression {
-                step_id,
-                input: read(input)?,
-                expression: read(value)?,
-                settled: None,
-            });
-        }
-        match target.get("field")?.as_str()? {
-            "name" => Some(ModelingTransaction::Rename(Rename {
-                id: step_id,
-                new_name: value.as_str()?.to_string(),
-            })),
-            "suppressed" => Some(ModelingTransaction::Suppress {
-                step_id,
-                suppressed: value.as_bool()?,
-            }),
-            field => {
-                let change: ModelingChange = read(value)?;
-                (field_name(&change)? == field)
-                    .then_some(ModelingTransaction::Edit { step_id, change })
-            }
-        }
-    }
-
-    fn field_value(data: &PersistentData, target: &Value, written: &Value) -> Option<Value> {
-        if let Some(id) = body_of_target(target) {
-            return data.stored_material(&id).map(|material| json!(material));
-        }
-        if let Some(name) = target.get("parameter") {
-            return data
-                .parameters()
-                .iter()
-                .find(|p| json!(p.name) == *name)
-                .map(|p| json!(p.expression));
-        }
-        let Some(step_id) = uuid_at(target, "step") else {
-            return (target.get("field")? == "units").then(|| json!(data.units()));
-        };
-        let step = data.steps().iter().find(|s| s.id == step_id)?;
-        if let Some(id) = uuid_at(target, "dimension") {
-            let ModelingOperation::Sketch(sketch) = &step.operation else {
-                return None;
-            };
-            return sketch.constraints.iter().find_map(|(i, c)| match c {
-                SketchConstraint::Distance { value, .. }
-                | SketchConstraint::PointLineDistance { value, .. }
-                | SketchConstraint::Radius { value, .. }
-                | SketchConstraint::Angle { radians: value, .. }
-                    if *i == id =>
-                {
-                    Some(json!(value))
-                }
-                _ => None,
-            });
-        }
-        if let Some(input) = target.get("input") {
-            let expression = step
-                .expressions
-                .iter()
-                .find(|(i, _)| json!(i) == *input)
-                .map(|(_, e)| e);
-            return Some(json!(expression));
-        }
-        match target.get("field")?.as_str()? {
-            "name" => Some(json!(step.name)),
-            "suppressed" => Some(json!(step.suppressed)),
-            field => setting(&step.operation, field, written),
-        }
-    }
 }
 
 fn step(id: &Uuid) -> Value {
@@ -510,7 +323,35 @@ fn parameter(name: &str) -> Value {
     json!({ "parameter": name })
 }
 
-fn in_sketch(step_id: &Uuid, id: Uuid) -> Value {
+/// A further set of edges of a fillet.
+fn in_fillet(step_id: &Uuid, set: Uuid) -> Value {
+    json!({ "step": step_id, "set": set })
+}
+
+/// The further set of a fillet `args` changes, `None` for a number that is no longer typed, which
+/// removing the set can write.
+const fn edited_set(args: &ModelingTransaction) -> Option<Uuid> {
+    match args {
+        ModelingTransaction::Edit {
+            change:
+                ModelingChange::Fillet(
+                    FilletChange::SetRadiusOf { set, .. }
+                    | FilletChange::SetEdgesOf { set, .. }
+                    | FilletChange::SetEnd { set: Some(set), .. }
+                    | FilletChange::SetEndRadius { set: Some(set), .. },
+                ),
+            ..
+        }
+        | ModelingTransaction::SetExpression {
+            input: Input::Number(Number::RadiusOf(set) | Number::EndRadiusOf(set)),
+            expression: Some(_),
+            ..
+        } => Some(*set),
+        _ => None,
+    }
+}
+
+pub fn in_sketch(step_id: &Uuid, id: Uuid) -> Value {
     json!({ "step": step_id, "sketch": id })
 }
 
@@ -569,12 +410,16 @@ impl EditsObjects for ModelingModule {
                 vec![step(&reorder.id), before(reorder.before)]
             }
             ModelingTransaction::Rename(Rename { id, .. }) => vec![step(id)],
+            ModelingTransaction::SetExpression { step_id, .. } => {
+                let set = edited_set(args).map(|set| in_fillet(step_id, set));
+                std::iter::once(step(step_id)).chain(set).collect()
+            }
             ModelingTransaction::Suppress { step_id, .. }
-            | ModelingTransaction::SetExpression { step_id, .. }
             | ModelingTransaction::ReplaceReferences { step_id, .. }
             | ModelingTransaction::MarkPieces { step_id, .. } => vec![step(step_id)],
             ModelingTransaction::Edit { step_id, change } => {
                 let mut objects = vec![step(step_id)];
+                objects.extend(edited_set(args).map(|set| in_fillet(step_id, set)));
                 if let ModelingChange::Sketch(change) = change {
                     let ids = sketch_objects(change);
                     objects.extend(ids.into_iter().map(|id| in_sketch(step_id, id)));
@@ -598,7 +443,16 @@ impl EditsObjects for ModelingModule {
         let Some(step) = data.steps().iter().find(|s| s.id == step_id) else {
             return false;
         };
-        let Some(id) = uuid_at(object, "sketch").or_else(|| uuid_at(object, "dimension")) else {
+        if let Some(input) = object.get("input") {
+            return read(input).is_some_and(|input: Input| {
+                held_as(&step.operation, input).is_in(&step.operation)
+            });
+        }
+        if let Some(set) = uuid_at(object, "set") {
+            return matches!(&step.operation, ModelingOperation::Fillet(fillet)
+                if fillet.set(set).is_some());
+        }
+        let Some(id) = uuid_at(object, "sketch") else {
             return true;
         };
         let ModelingOperation::Sketch(sketch) = &step.operation else {
@@ -607,6 +461,12 @@ impl EditsObjects for ModelingModule {
         if let Some(sharp) = uuid_at(object, "corner") {
             let fillet = sketch.fillet(id);
             return fillet.is_some_and(|f| f.corners.iter().any(|c| c.sharp == sharp));
+        }
+        if object.get("field").is_some_and(|field| field == "radius") {
+            // A dimension holds the size of the circle, and is a field itself.
+            let sized = |c: &SketchConstraint| matches!(c, SketchConstraint::Radius { entity, .. } if *entity == id);
+            return matches!(sketch.entity(id), Some(SketchEntity::Circle { .. }))
+                && !sketch.constraints.iter().any(|(_, c)| sized(c));
         }
         [ORIGIN, X_AXIS, Y_AXIS].contains(&id)
             || sketch.points.iter().any(|(i, _)| *i == id)
@@ -655,6 +515,10 @@ impl EditsObjects for ModelingModule {
                 }
                 _ => Vec::new(),
             },
+            ModelingTransaction::Edit {
+                step_id,
+                change: ModelingChange::Fillet(FilletChange::AddSet(set)),
+            } => vec![in_fillet(step_id, set.id)],
             _ => Vec::new(),
         }
     }
@@ -664,6 +528,10 @@ impl EditsObjects for ModelingModule {
             ModelingTransaction::Delete(delete) => {
                 vec![step(&delete.id), before(Some(delete.id))]
             }
+            ModelingTransaction::Edit {
+                step_id,
+                change: ModelingChange::Fillet(FilletChange::RemoveSet(set)),
+            } => vec![in_fillet(step_id, *set)],
             ModelingTransaction::Edit {
                 step_id,
                 change: ModelingChange::Sketch(SketchChange::DeleteEntity { id }),
@@ -706,6 +574,46 @@ impl EditsObjects for ModelingModule {
         match args {
             ModelingTransaction::Reorder(reorder) => vec![before(Some(reorder.id))],
             _ => Vec::new(),
+        }
+    }
+
+    fn removes(data: &PersistentData, args: &ModelingTransaction) -> bool {
+        match args {
+            ModelingTransaction::Delete(_)
+            | ModelingTransaction::Reorder(_)
+            | ModelingTransaction::MoveFolder { .. }
+            | ModelingTransaction::SetParameter(_)
+            | ModelingTransaction::RenameParameter { .. }
+            | ModelingTransaction::DeleteParameter { .. } => true,
+            ModelingTransaction::Create(_)
+            | ModelingTransaction::Rename(_)
+            | ModelingTransaction::RenameBody(_)
+            | ModelingTransaction::Suppress { .. }
+            | ModelingTransaction::SetExpression { .. }
+            | ModelingTransaction::ReplaceReferences { .. }
+            | ModelingTransaction::MarkPieces { .. }
+            | ModelingTransaction::SetBodyMaterial(_)
+            | ModelingTransaction::Group { .. }
+            | ModelingTransaction::RenameFolder { .. }
+            | ModelingTransaction::Ungroup { .. }
+            | ModelingTransaction::SetUnits(_) => false,
+            ModelingTransaction::Edit { step_id, change } => match change {
+                // These take nothing but what follows the curve, like the copies of a pattern.
+                ModelingChange::Sketch(
+                    SketchChange::AddEntity { .. }
+                    | SketchChange::SetEntity { .. }
+                    | SketchChange::SetConstruction { .. },
+                ) => {
+                    let step = data.steps().iter().find(|s| s.id == *step_id);
+                    step.is_some_and(|step| match &step.operation {
+                        ModelingOperation::Sketch(sketch) => made_of_others(sketch).count() > 0,
+                        _ => false,
+                    })
+                }
+                ModelingChange::Sketch(change) => removes_in_sketch(change),
+                ModelingChange::Fillet(FilletChange::RemoveSet(_)) => true,
+                _ => false,
+            },
         }
     }
 
@@ -1099,5 +1007,96 @@ impl EditsObjects for ModelingModule {
             }
             _ => Followed::Same,
         }
+    }
+}
+
+/// The sketch `args` changes a solve of, or where it only sits, looks or shows its dimensions
+/// `None`.
+const fn solved_step(args: &ModelingTransaction) -> Option<&Uuid> {
+    match args {
+        ModelingTransaction::Edit {
+            step_id,
+            change: ModelingChange::Sketch(change),
+        } if !matches!(
+            change,
+            SketchChange::SetPlane(_)
+                | SketchChange::PlaceDimension { .. }
+                | SketchChange::SetConstruction { .. }
+        ) =>
+        {
+            Some(step_id)
+        }
+        ModelingTransaction::SetExpression {
+            step_id,
+            input: Input::Dimension(_) | Input::SketchPattern { .. },
+            ..
+        } => Some(step_id),
+        _ => None,
+    }
+}
+
+/// What every deletion of a parameter changes: it puts a value into the sketches that use it.
+fn deletions() -> Value {
+    json!("deleted parameters")
+}
+
+impl SolvesParts for ModelingModule {
+    fn changes(args: &ModelingTransaction) -> Vec<Value> {
+        if let ModelingTransaction::DeleteParameter { settled, .. } = args {
+            let settled = settled.iter().flatten().map(|settled| step(&settled.step));
+            return std::iter::once(deletions()).chain(settled).collect();
+        }
+        solved_step(args).map(step).into_iter().collect()
+    }
+
+    fn solved(
+        data: &PersistentData,
+        args: &ModelingTransaction,
+        rewritten: bool,
+    ) -> Vec<(Value, Vec<Value>)> {
+        let sketches = data.steps().iter();
+        let mut sketches =
+            sketches.filter(|step| matches!(step.operation, ModelingOperation::Sketch(_)));
+        if let ModelingTransaction::DeleteParameter { name, settled, .. } = args {
+            let solves = |sketch: &&Step| {
+                let listed = settled.iter().flatten().any(|s| s.step == sketch.id);
+                listed
+                    || (sketch.solves_expressions()
+                        && sketch
+                            .live_expressions()
+                            .any(|(_, e)| expression::names(&e.text).contains(name)))
+            };
+            return sketches
+                .filter(solves)
+                .map(|sketch| (step(&sketch.id), vec![step(&sketch.id), deletions()]))
+                .collect();
+        }
+        let Some(sketch) =
+            solved_step(args).and_then(|id| sketches.find(|sketch| sketch.id == *id))
+        else {
+            return Vec::new();
+        };
+        let mut read = vec![step(&sketch.id)];
+        // A deletion put its value into the text, which nobody solved for.
+        if rewritten
+            && matches!(args, ModelingTransaction::SetExpression { expression: Some(e), .. }
+                if e.is_plain())
+        {
+            read.push(deletions());
+        }
+        vec![(step(&sketch.id), read)]
+    }
+
+    fn solve_again(data: &mut PersistentData, part: &Value) {
+        let id = uuid_at(part, "step");
+        if let Some(step) = data.steps.iter_mut().find(|step| Some(step.id) == id) {
+            step.merged = true;
+        }
+    }
+
+    fn solves_again(data: &PersistentData, part: &Value) -> bool {
+        let id = uuid_at(part, "step");
+        let mut steps = data.steps().iter();
+        steps.any(|step| step.merged && Some(step.id) == id)
     }
 }

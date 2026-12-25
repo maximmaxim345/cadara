@@ -138,6 +138,11 @@ impl Default for CurrentUser {
 }
 
 impl CurrentUser {
+    #[must_use]
+    pub const fn id(&self) -> project::UserId {
+        self.user.id
+    }
+
     /// Whether the next start finds this user again.
     #[must_use]
     pub const fn stored(&self) -> bool {

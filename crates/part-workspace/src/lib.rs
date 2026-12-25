@@ -32,6 +32,7 @@ mod manipulator;
 mod material_dialog;
 mod material_view;
 mod numbers;
+mod numbers_set;
 mod parameters;
 mod params;
 mod parts_panel;

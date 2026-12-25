@@ -306,7 +306,7 @@ pub struct Autosave {
     backed_up: Option<std::path::PathBuf>,
     /// Where the copy that is due goes, chosen once so a retry keeps no second copy.
     backup_at: Option<std::path::PathBuf>,
-    /// The last log write was held back, since another writer replaced the log first.
+    /// Another writer replaced the log, which the last write or comparison found.
     held: bool,
     /// How much of the log storage is known to hold, `usize::MAX` for none of it.
     landed_len: usize,
@@ -548,6 +548,16 @@ impl Autosave {
         self.held
     }
 
+    /// With a draft, open or kept, looks for a log another writer saved in place of the one this
+    /// autosave expects, which [`crate::fs::Store::take_changed`] then reports. A draft is no
+    /// entry of the log, so no write finds that log for it.
+    pub fn compare_stored(&mut self) {
+        if let (false, false, Some(base)) = (self.held, self.drafts.is_empty(), self.base) {
+            let log = crate::layout::log_path(&self.path);
+            self.held = crate::fs::store().report_replaced(&log, base);
+        }
+    }
+
     /// The log has entries not written yet that call for a write. While the stored log waits
     /// for its copy, entries of per-user state alone (the camera) wait for a real change, so
     /// opening and closing an older project leaves its file as it was.
@@ -614,6 +624,30 @@ impl Autosave {
     /// window may have dropped one this window still has open.
     pub const fn check_drafts(&mut self) {
         self.check_drafts = true;
+    }
+
+    /// Drops the drafts kept on the branches `keep` refuses, after they were deleted. Those this
+    /// window read from the recovery file stay in it, since another window may have them open.
+    pub fn keep_drafts_on(&mut self, keep: impl Fn(project::BranchId) -> bool) {
+        self.wait();
+        let before = self.drafts.len();
+        self.drafts.retain(|draft| keep(draft.branch));
+        self.file.keep_on(keep);
+        self.drafts_due |= self.drafts.len() != before;
+    }
+
+    /// Writes the drafts again with the next write, since another window may have written the
+    /// recovery file without them.
+    pub fn write_drafts_again(&mut self) {
+        self.wait();
+        self.file.put_back();
+        self.drafts_due = true;
+    }
+
+    /// The drafts this window has, those of the open branch as last written.
+    #[must_use]
+    pub fn kept(&self) -> &[crate::recovery::OpenDraft] {
+        &self.drafts
     }
 
     /// Notes that entries that waited beside the stored log, which holds `stored`, joined it, so

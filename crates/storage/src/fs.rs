@@ -122,6 +122,12 @@ pub trait Store: Send + Sync {
     fn rewrite(&self, path: &Path, rewrite: Rewrite) -> io::Result<()>;
 
     /// The files guarded writes found replaced since the last call.
+    /// Compares the file at `path` with `base` without writing: one holding something else is
+    /// reported by a later [`Store::take_changed`]. `true` when that is known already. A missing
+    /// or unreadable file is left to the next write.
+    fn report_replaced(&self, path: &Path, base: Revision) -> bool;
+
+    /// The files guarded writes and comparisons found replaced since the last call.
     fn take_changed(&self) -> Vec<Changed>;
 
     /// The project folders found moved, deleted or stored again by another window since the last
@@ -291,7 +297,8 @@ impl Revision {
     }
 }
 
-/// A file another writer replaced, found by a guarded write that left it as it was.
+/// A file another writer replaced, found by a guarded write that left it as it was or by a
+/// comparison.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Changed {
     pub path: std::path::PathBuf,

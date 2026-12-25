@@ -5,7 +5,8 @@ use crate::operation::sketch::{
     SketchEntity, SketchPoint,
 };
 use crate::operation::sketch_pattern::OFFSET_TOO_LARGE;
-use crate::operation::sketch_solve::{apply_solution_from, solve_typed};
+use crate::operation::sketch_solve::{apply_solution_from, sketch_definition, solve_typed};
+use crate::persistent_data::Step;
 use crate::step_error::{ProjectionError, SketchError, StepWarning};
 use crate::topo::name::SubshapeKind;
 use nalgebra::{Point3, Vector3};
@@ -16,10 +17,31 @@ use std::collections::HashSet;
 use std::f64::consts::TAU;
 use uuid::Uuid;
 
+/// What the walk solves a sketch again for.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Solve {
+    /// The model or the parameters it follows.
+    Follows,
+    /// Edits made apart.
+    Merged,
+}
+
+impl Solve {
+    /// What the walk solves the sketch `step` again for, `None` when it builds as stored.
+    pub(super) fn of(step: &Step) -> Option<Self> {
+        let solve = if step.merged {
+            Self::Merged
+        } else {
+            Self::Follows
+        };
+        step.solves_in_walk().then_some(solve)
+    }
+}
+
 impl WalkState<'_> {
     // Empty sketches still resolve their frame: the viewport needs it to
     // place the very first entity.
-    pub(super) fn apply_sketch(&mut self, step_id: Uuid, sketch: &Sketch, solve: bool) {
+    pub(super) fn apply_sketch(&mut self, step_id: Uuid, sketch: &Sketch, solve: Option<Solve>) {
         let frame = match self.resolve_sketch_plane(&sketch.plane) {
             Ok(frame) => frame,
             Err(e) => {
@@ -86,14 +108,14 @@ impl WalkState<'_> {
         );
     }
 
-    /// Fixes projected edges and vertices at their projected positions, then re-solves the sketch when `solve`.
+    /// Fixes projected edges and vertices at their projected positions, then solves the sketch again for `solve`.
     /// An edge end on a point another projection put there takes that point, unless the sketch refers to its own.
     fn resolve_projected_edges(
         &mut self,
         step: Uuid,
         sketch: &Sketch,
         frame: &ResolvedFrame,
-        solve: bool,
+        solve: Option<Solve>,
     ) -> Sketch {
         let mut out = sketch.clone();
         let used: HashSet<Uuid> = sketch
@@ -165,15 +187,18 @@ impl WalkState<'_> {
         }
         // Copies of projected geometry get their positions once the projections resolve.
         out.place_derived(sketch);
-        if solve && !out.constraints.is_empty() && !solve_moved(&mut out, sketch) {
-            self.fail(
-                step,
-                if sketch.has_projections() {
-                    SketchError::ProjectionsUnsolved
-                } else {
-                    SketchError::Unsolved
-                },
-            );
+        if let Some(solve) = solve.filter(|_| !out.constraints.is_empty()) {
+            if !solve_moved(&mut out, sketch) {
+                let error = match solve {
+                    Solve::Merged if sketch_definition(&out).conflicts.is_empty() => {
+                        SketchError::MergeUnsolved
+                    }
+                    Solve::Merged => SketchError::MergeContradicts,
+                    Solve::Follows if sketch.has_projections() => SketchError::ProjectionsUnsolved,
+                    Solve::Follows => SketchError::Unsolved,
+                };
+                self.fail(step, error);
+            }
         }
         out
     }

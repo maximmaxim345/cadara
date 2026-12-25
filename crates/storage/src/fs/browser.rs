@@ -1210,7 +1210,53 @@ fn write_guarded(
     })
 }
 
-/// The files guarded writes found replaced since the last call.
+/// Reads storage past the mirror and reports the file at `path` by a later [`take_changed`] when
+/// another tab replaced it. `true` when that was found before and not taken in yet. A write of
+/// `path` on its way makes the same comparison, so none is started then.
+fn report_replaced(path: &Path, base: Revision) -> bool {
+    let idle = |guard: &GuardedPath| {
+        guard.refused.is_none() && !guard.in_flight && guard.moving == 0 && guard.next.is_none()
+    };
+    STATE.with_borrow_mut(|state| {
+        let guard = state.guard(path);
+        if let Some(stored) = guard.refused {
+            return stored != base;
+        }
+        let id = guard.id;
+        if !idle(guard) {
+            return false;
+        }
+        let Some(db) = state.db.clone() else {
+            return false;
+        };
+        let asked = (|| {
+            let transaction = db.transaction_with_str(STORE)?;
+            let stored = transaction.object_store(STORE)?.get(&key(path))?;
+            Ok::<_, JsValue>((transaction, stored))
+        })();
+        let Ok((transaction, stored)) = asked else {
+            return false;
+        };
+        let asked = path.to_path_buf();
+        when_over(state, &transaction, move |state, error| {
+            // One this tab moved or deleted since is looked at there.
+            if error.is_some() || state.guarded_at(id).as_ref() != Some(&asked) {
+                return;
+            }
+            let idle = idle(state.guard(&asked));
+            if let (true, Ok(Some(stored)), Ok(mirrored)) =
+                (idle, file_of(&stored), state.fs.read(&asked))
+            {
+                if stored != mirrored {
+                    found_other(state, &asked, stored, None);
+                }
+            }
+        });
+        false
+    })
+}
+
+/// The files guarded writes and comparisons found replaced since the last call.
 #[must_use]
 fn take_changed() -> Vec<Changed> {
     STATE.with_borrow_mut(|state| std::mem::take(&mut state.changed))
@@ -1496,6 +1542,10 @@ impl super::Store for BrowserStore {
 
     fn rewrite(&self, path: &Path, rewrite: Rewrite) -> io::Result<()> {
         self::rewrite(path, rewrite)
+    }
+
+    fn report_replaced(&self, path: &Path, base: Revision) -> bool {
+        report_replaced(path, base)
     }
 
     fn take_changed(&self) -> Vec<Changed> {

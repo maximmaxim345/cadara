@@ -21,6 +21,7 @@ members = [
   "crates/materials",
   "crates/render-setup",
   "crates/drawing-module",
+  "crates/merge-review",
   "crates/model-cache",
   "crates/model-io",
   "crates/model-mesh",
@@ -30,6 +31,7 @@ members = [
   "crates/sketch-solver",
   "crates/wasm-libc",
   "crates/replay-check",
+  "crates/web-check",
   "crates/shots",
   "crates/view-lines",
 ]
@@ -59,6 +61,7 @@ assembly-module = { path = "crates/assembly-module" }
 materials = { path = "crates/materials" }
 render-setup = { path = "crates/render-setup" }
 drawing-module = { path = "crates/drawing-module" }
+merge-review = { path = "crates/merge-review" }
 model-cache = { path = "crates/model-cache" }
 model-io = { path = "crates/model-io" }
 model-mesh = { path = "crates/model-mesh" }

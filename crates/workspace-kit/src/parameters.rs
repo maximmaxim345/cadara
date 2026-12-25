@@ -6,6 +6,8 @@ use modeling_module::expression::{self, AngleUnit, Expression, Parameter, Units}
 use modeling_module::number::Unit;
 use uuid::Uuid;
 
+pub use modeling_module::number_text::{shown_unit, value_in};
+
 pub const NAME_FIELD: &str = "parameter-name";
 pub const EXPRESSION_FIELD: &str = "parameter-expression";
 /// Widest the name column of the Parameters rows grows, past which names end in an ellipsis.
@@ -423,46 +425,6 @@ impl Row {
     }
 }
 
-/// The unit `parameter`'s value shows in: its own, or for a plain number the one the numbers
-/// in `uses` read it in, a length while nothing reads it.
-#[must_use]
-pub fn shown_unit(parameter: &Parameter, scope: &[Parameter], uses: &[Unit]) -> Option<Unit> {
-    if parameter.expression.evaluate(Unit::Count, scope).is_ok() {
-        return match uses {
-            [] => Some(Unit::Millimeter),
-            [unit @ (Unit::Millimeter | Unit::Degree)] => Some(*unit),
-            _ => None,
-        };
-    }
-    [Unit::Millimeter, Unit::Degree]
-        .into_iter()
-        .find(|unit| parameter.expression.evaluate(*unit, scope).is_ok())
-}
-
-/// `parameter`'s value in `scope` with the suffix of `unit`, a plain number without one.
-#[must_use]
-pub fn value_in(
-    parameter: &Parameter,
-    scope: &[Parameter],
-    unit: Option<Unit>,
-    units: Units,
-) -> Option<String> {
-    let value = parameter
-        .expression
-        .evaluate(unit.unwrap_or(Unit::Count), scope)
-        .ok()?;
-    Some(unit.map_or_else(
-        || crate::ui::numbers::format_value(value),
-        |unit| {
-            format!(
-                "{} {}",
-                crate::ui::numbers::value_text(units, unit, value),
-                units.suffix(unit)
-            )
-        },
-    ))
-}
-
 /// Rows a Parameters panel shows from outside its own table, read only.
 pub struct Outer {
     /// What the rows belong to, like "From Table".
@@ -633,11 +595,8 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
                 continue;
             }
             let name = row.name.clone();
-            let line = Self::line(
-                row,
-                name_column,
-                Some(wrap(ParamMessage::EditValue(name.clone()))),
-            );
+            let edit = || wrap(ParamMessage::EditValue(name.clone()));
+            let line = Self::line(row, name_column, (!self.read_only).then(edit));
             rows = rows.push(
                 icara::tree_row(
                     icara::RowIcon::Icon(icara::Icon::Parameter),

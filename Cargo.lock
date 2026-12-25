@@ -599,6 +599,7 @@ dependencies = [
  "libc",
  "log",
  "materials",
+ "merge-review",
  "model-cache",
  "model-io",
  "model-mesh",
@@ -2511,6 +2512,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "merge-review"
+version = "0.1.0"
+dependencies = [
+ "assembly-module",
+ "model-cache",
+ "modeling-module",
+ "modules",
+ "occara",
+ "project",
+ "serde_json",
+ "uuid",
+ "web-time",
+]
+
+[[package]]
 name = "metal"
 version = "0.32.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2718,6 +2734,7 @@ version = "0.1.0"
 dependencies = [
  "assembly-module",
  "drawing-module",
+ "flate2",
  "glam 0.34.4",
  "materials",
  "model-cache",
@@ -2730,6 +2747,7 @@ dependencies = [
  "render-setup",
  "scene",
  "serde_json",
+ "sketch-solver",
  "storage",
  "uuid",
  "zip",
@@ -5246,6 +5264,14 @@ dependencies = [
  "log",
  "once_cell",
  "pkg-config",
+]
+
+[[package]]
+name = "web-check"
+version = "0.1.0"
+dependencies = [
+ "cadara",
+ "wasm-bindgen-test",
 ]
 
 [[package]]

@@ -104,7 +104,10 @@ pub struct Progress {
 pub struct Running {
     pub(crate) view: Arc<ProjectView>,
     /// The newest view asked for while it runs, built next unless the build holds on it.
-    pub(crate) next: Option<Arc<ProjectView>>,
+    next: Option<Arc<ProjectView>>,
+    /// The newest view each read only copy asked for while it runs, which [`ModelCache::stop`]
+    /// stops it for too.
+    copies: Vec<Arc<ProjectView>>,
     /// The request a replica builds it under, `None` on a thread.
     request: Option<u64>,
     /// When the build of `view` started.
@@ -121,6 +124,7 @@ impl Running {
         Self {
             view: Arc::clone(view),
             next: None,
+            copies: Vec::new(),
             request,
             since: Instant::now(),
             walking: Arc::default(),
@@ -131,6 +135,30 @@ impl Running {
 
     pub(crate) fn sent(view: &Arc<ProjectView>, request: u64) -> Self {
         Self::new(view, Some(request), 0)
+    }
+
+    /// Notes `view` for after the build, unless it is the one built.
+    pub(crate) fn ask(&mut self, view: &Arc<ProjectView>) {
+        if Arc::ptr_eq(&self.view, view) {
+            return;
+        }
+        if view.is_read_only_copy() {
+            self.copies.retain(|asked| !asked.is_same_source_as(view));
+            self.copies.push(Arc::clone(view));
+        }
+        self.next = Some(Arc::clone(view));
+    }
+
+    /// The view asked for last.
+    pub(crate) fn newest(&self) -> &Arc<ProjectView> {
+        self.next.as_ref().unwrap_or(&self.view)
+    }
+
+    /// Every view of a read only copy that asked for it.
+    fn asked_by_copies(&self) -> impl Iterator<Item = &Arc<ProjectView>> {
+        std::iter::once(&self.view)
+            .filter(|view| view.is_read_only_copy())
+            .chain(&self.copies)
     }
 
     pub(crate) const fn request(&self) -> Option<u64> {
@@ -387,21 +415,42 @@ impl ModelCache {
             if key.1 == Build::BeforeDraft {
                 continue;
             }
-            let (view, next) = run.into_views();
-            let newest = next.as_ref().unwrap_or(&view);
-            if newest.is_read_only_copy() {
-                self.failed()
-                    .insert(key, Failed::on(&self.kinds, newest, key));
+            if run.newest().is_read_only_copy() {
+                self.stop_for_copies(key, &run);
             } else if let Some(step) = step {
                 self.halts().insert(step, Halt::Stopped);
-                self.request(newest, key, Arc::clone(&background));
+                self.request(run.newest(), key, Arc::clone(&background));
             } else {
-                self.failed()
-                    .insert(key, Failed::on(&self.kinds, &view, key));
+                self.note_failed(key, Failed::on(&self.kinds, &run.view, key));
             }
         }
         self.notify_landed();
         background.landed();
+    }
+
+    /// Notes `run` of `key` as failed for every read only copy that asked for it, as each would
+    /// start it again on its own.
+    pub(crate) fn stop_for_copies(&self, key: (DataId, Build), run: &Running) {
+        for view in run.asked_by_copies() {
+            self.note_failed(key, Failed::on(&self.kinds, view, key));
+        }
+    }
+
+    /// Notes `failed` in place of the last failure of `key` in the same project or copy.
+    pub(crate) fn note_failed(&self, key: (DataId, Build), failed: Failed) {
+        let mut noted = self.failed();
+        let of_key = noted.entry(key).or_default();
+        of_key.retain(|other| !other.view.is_same_source_as(&failed.view));
+        of_key.push(failed);
+        drop(noted);
+    }
+
+    /// Whether the build of `key` failed and does so on `view` too.
+    pub(crate) fn fails(&self, view: &ProjectView, key: (DataId, Build)) -> bool {
+        let holds = |failed: &Failed| failed.holds(&self.kinds, key, view);
+        self.failed()
+            .get(&key)
+            .is_some_and(|noted| noted.iter().any(holds))
     }
 
     /// The step a stop of the build of `key` at `view` leaves out: the one
@@ -466,6 +515,7 @@ impl ModelCache {
         let mut running = self.running();
         for run in running.values_mut() {
             run.next.take_if(|next| next.is_read_only_copy());
+            run.copies.clear();
             run.released |= run.view.is_read_only_copy();
         }
         let ended: Vec<_> = running
@@ -671,11 +721,7 @@ impl ModelCache {
             None if self.first_away() => (empty(&self.kinds, view, key.0), FIRST_WAIT),
             None => return build_here(),
         };
-        let failed = self
-            .failed()
-            .get(&key)
-            .is_some_and(|failed| failed.holds(&self.kinds, key, view));
-        if !failed {
+        if !self.fails(view, key) {
             match self.background.clone() {
                 Some(background) => {
                     if self.request(view, key, background) {
@@ -705,9 +751,7 @@ impl ModelCache {
     ) -> bool {
         let mut running = self.running();
         if let Some(run) = running.get_mut(&key) {
-            if !Arc::ptr_eq(&run.view, view) {
-                run.next = Some(Arc::clone(view));
-            }
+            run.ask(view);
             return false;
         }
         let run = Running::new(
@@ -783,13 +827,12 @@ impl ModelCache {
         let Some(build) = crate::shown_build(&self.kinds, view, data) else {
             return false;
         };
+        let key = (data, build);
+        let holds = |failed: &&mut Failed| failed.holds(&self.kinds, key, view);
         self.failed()
-            .get_mut(&(data, build))
-            .filter(|failed| failed.holds(&self.kinds, (data, build), view) && !failed.noticed)
-            .is_some_and(|failed| {
-                failed.noticed = true;
-                true
-            })
+            .get_mut(&key)
+            .and_then(|noted| noted.iter_mut().find(holds))
+            .is_some_and(|failed| !std::mem::replace(&mut failed.noticed, true))
     }
 
     /// The entry at `key` once it holds on `view`, waiting up to `wait` for the build making it.
@@ -870,7 +913,7 @@ impl ModelCache {
 
     pub(crate) fn failed(
         &self,
-    ) -> MutexGuard<'_, std::collections::HashMap<(DataId, Build), Failed>> {
+    ) -> MutexGuard<'_, std::collections::HashMap<(DataId, Build), Vec<Failed>>> {
         self.failed
             .lock()
             .expect("no build panics while holding the lock")

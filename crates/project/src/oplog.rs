@@ -92,6 +92,12 @@ impl LogEntry {
     pub const fn scope(&self) -> Option<DataId> {
         self.scope
     }
+
+    /// When it was written, by its writer's own clock.
+    #[must_use]
+    pub fn time(&self) -> std::time::SystemTime {
+        std::time::UNIX_EPOCH + std::time::Duration::from_millis(self.wall_clock)
+    }
 }
 
 /// What a [`LogEntry`] carries.
@@ -308,15 +314,14 @@ impl Change {
         }
     }
 
-    /// The data and arguments of a transaction on the persistent data of module `M`.
+    /// The data and arguments of a transaction on the persistent data of module `M`, also of one a
+    /// choice of a review writes.
     #[must_use]
     pub fn transaction<M: Module>(
         &self,
     ) -> Option<(DataId, &<M::PersistentData as DataSection>::Args)> {
-        match self {
-            Self::Transaction { id, args } => args.downcast_ref::<M>().map(|args| (*id, &args.0)),
-            _ => None,
-        }
+        let (id, args) = self.applied()?;
+        args.downcast_ref::<M>().map(|args| (id, &args.0))
     }
 }
 

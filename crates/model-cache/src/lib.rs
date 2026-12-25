@@ -315,7 +315,7 @@ pub struct ModelCache {
     /// Signalled whenever a background build lands.
     landed: Condvar,
     /// The builds that panicked, by what they built.
-    failed: Mutex<HashMap<(DataId, Build), background::Failed>>,
+    failed: Mutex<HashMap<(DataId, Build), Vec<background::Failed>>>,
     /// A drafted model without its preview, by the model it copies, which stands in once the draft closed.
     closed: Mutex<HashMap<DataId, (Shown, Shown)>>,
     /// The steps walks leave out, since building them was stopped or crashed.
@@ -765,8 +765,7 @@ impl ModelCache {
                 if named && claim.number().is_none_or(|n| self.building.holds(n)) {
                     self.walking_now().remove(&data);
                 }
-                self.failed()
-                    .insert(key, background::Failed::new(view, recorder.freeze()));
+                self.note_failed(key, background::Failed::new(view, recorder.freeze()));
                 std::panic::resume_unwind(panic);
             }
         };
@@ -862,7 +861,10 @@ impl ModelCache {
         self.answers()
             .retain(|key, answer| entries.contains_key(key) && !answer.view.is_read_only_copy());
         drop(entries);
-        self.failed().retain(|_, failed| !failed.on_copy());
+        self.failed().retain(|_, noted| {
+            noted.retain(|failed| !failed.on_copy());
+            !noted.is_empty()
+        });
         self.changed();
         match &self.background {
             Some(background) => background.discard(Box::new(dropped)),

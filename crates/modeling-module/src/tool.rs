@@ -189,6 +189,7 @@ impl<'a> StepTool<'a> {
                 part_number,
                 expressions: vec![],
                 suppressed: false,
+                merged: false,
                 piece_marks: vec![],
             },
             origin: DraftOrigin::New(before),
@@ -707,8 +708,10 @@ impl<'a> StepTool<'a> {
     }
 
     /// Accepts the draft into the part as one undo step and closes its dialog, leaving the
-    /// draft's sketch. A step made in a rolled back tree keeps the bar right after it. A To next
-    /// extrude keeps its extent, [`Self::accept_landed`] stores the side a build says it takes.
+    /// draft's sketch. A step made in a rolled back tree keeps the bar right after it. A sketch
+    /// that doesn't solve any more, since the step changed while its draft was open, stays open
+    /// with that change. A To next extrude keeps its extent, [`Self::accept_landed`] stores the
+    /// side a build says it takes.
     #[must_use]
     pub fn accept(&self) -> Writes {
         self.accept_landed(None)
@@ -727,6 +730,14 @@ impl<'a> StepTool<'a> {
             draft.edit(edit);
         }
         let committed = self.steps().iter().find(|s| s.id == draft.item.id);
+        let draft = match committed.map(|step| draft.caught_up(step)) {
+            Some((draft, true)) => {
+                writes.session(SessionChange::OpenDraft(draft));
+                return writes;
+            }
+            Some((draft, false)) => draft,
+            None => draft,
+        };
         let (mut transactions, session) = draft.accept(committed, self.session.rollback);
         // A new step goes into the folder whose steps lie on both sides of the bar.
         if let Some(ModelingTransaction::Create(create)) = transactions.first_mut() {

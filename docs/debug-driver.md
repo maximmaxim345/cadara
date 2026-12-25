@@ -770,8 +770,10 @@ that project to the branch, closing those whose data it lacks until the
 branch they came from opens again, and `msg branch:merge:<name>` merges
 that branch into the open one, one step of the project's Undo
 (`docs/specs/branches.md`). Each tab that stays open keeps its camera.
-Names ignore case, two branches of one name take the first listed, and
-`_` types a space.
+`msg branch:rename:<name>=<new>` renames a branch and
+`msg branch:delete:<name>` deletes one that isn't open, with the drafts
+kept on it. Names ignore case, two branches of one name take the first
+listed, and `_` types a space.
 `dump` logs the branches with their authors, the open one starred
 (`debug dump branches: Main by -, *Tall by Robin`, `-` for no display
 name).
@@ -1355,15 +1357,35 @@ warning.
 
 `msg history` opens History on the tab on screen, like `History` in the
 title menu (it shows "Finish the sketch first" while a sketch is open),
-and `msg present` leaves it like `Back to present`. `msg historypoint:<n>`
-selects change n (1 is the document's creation) and `msg
-historypoint:present` goes to `Present`. `msg historyprev` and `msg
+and `msg present` leaves it like `Back to present` or `Close History`.
+`msg historypoint:<n>` selects change n (1 is the document's creation) and
+`msg historypoint:present` goes to `Present`. `msg historyprev` and `msg
 historynext` step like the timeline's arrows. `msg historydrag:<n>` passes
 change n like a drag along the line, which builds a model not kept only
 once it rests there, and `msg historyrest` lets go. `msg historyzoom:<factor>`
 zooms the timeline around the selected point, and `msg historytools`
 presses `Tools`, which opens the gallery with the tools History allows.
 The keys Left, Right, Home and End step too.
+
+`msg allbranches` presses `All branches` or `One line`, `msg branchmenu`
+opens the branch menu and `msg branchpick:<name>` picks a branch in it.
+`msg branchfromhere`, `msg branchrename:<name>`, `msg switchproject` (the
+previewed branch) and `msg branchdelete:<name>` open their dialogs, `msg
+branchname:<name>` types into the open one's name field, `_` for a space,
+and `msg branchaccept` and `msg branchcancel` press its buttons.
+
+`msg reviewmerge` opens the review of the merge of the previewed branch into
+the open one, like `Review merge…`. `msg reviewstate:<dest|source|result>`
+presses one of its three buttons, `msg reviewitem:<n>` presses item n of the
+list (1 is the first), and `msg reviewchoose:<n>=<value>` presses an input of
+it, by its text with `_` for a space (`msg reviewchoose:1=20_mm`) or by its
+number, which takes the choice back when it is the chosen one. `msg
+mergeaccept` and `msg mergecancel` press `Merge` and `Cancel`. `shot` and
+`dump` wait until the merge is worked out and its models are checked.
+
+`msg reviewleft` presses `Review 1 item`, while the open branch has items left
+to review. There `msg reviewitem` and `msg reviewchoose` work the same, a
+choice is written at once, and `msg mergecancel` presses `Close`.
 
 `dump` logs the selected point with its description, time, log position
 and the view's tag (`debug dump history: selected change 3 of 11 "Sketch
@@ -1372,12 +1394,22 @@ whose model is on screen while another one builds (`debug dump history: on
 screen ...`), the log position of `Present` and whether it is a point of
 its own, the timeline's zoom and offset, what such a `Present` holds beyond
 the newest mark (`debug dump history: present Includes later changes of
-other documents`), and each mark with its kind (`Own`, `Used` or
-`Present`), log position and description (`debug dump history mark 2: Own
-position 2 "Renamed to Bracket"`). The last line counts the
-models kept for the points visited in all projects (`debug dump history:
-keeps 3 models of points visited, about 120 kB`). In the present it logs no
-History lines.
+other documents`), and each mark with its kind (`Own`, `Used`,
+`Merge`, `Fork` or `Present`), log position and description (`debug dump history
+mark 2: Own position 2 "Renamed to Bracket"`). With two branches a line
+names the one shown (`debug dump history: branch Tall, the project on Main,
+one line`), and one says when the document doesn't exist at the point. One
+counts the items the open branch has left (`debug dump history: 1 item left to
+review`). The last line counts the models kept for the points visited in all
+projects (`debug dump history: keeps 3 models of points visited, about 120
+kB`). In the present it logs no History lines. While a review is open its lines take their place: the merge
+with the label of `Merge` (`grey` while it takes no press) and the view's
+tag (`debug dump review: merge Tall into Main, action "Merge, 1 left open",
+tag "Result preview"`) or the items left (`debug dump review: items left on
+Main, tag "Main"`), what the dialog says below, and each item with its
+document, object and text, a field with its label and its inputs, the chosen
+one starred (`debug dump review item 1: Leg · Extrude 1 "Both branches
+changed this. The result uses 30 mm." selected Depth [*20 mm | 30 mm]`).
 
 ## Parameters
 

@@ -4,7 +4,7 @@ use crate::build::BuiltAssembly;
 use crate::explosion::{Explosion, ExplosionChange};
 use crate::joint::{Joint, JointChange};
 use crate::number::{Expressions, Number, Numbered};
-use crate::pattern::{InstancePattern, InstancePatternChange};
+use crate::pattern::{copy_id, CopyKey, InstancePattern, InstancePatternChange, MAX_COPIES};
 use modeling_module::body::BodyId;
 use modeling_module::expression::{self, Expression, Parameter, ParameterOverrides};
 use modeling_module::number::Unit;
@@ -14,6 +14,7 @@ use modeling_module::placement::Placement;
 use module::DataSection;
 use project::DataId;
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -335,6 +336,39 @@ impl Assembly {
     #[must_use]
     pub fn pattern(&self, id: Uuid) -> Option<&InstancePattern> {
         self.patterns.iter().find(|p| p.id == id)
+    }
+
+    /// The ids of the copies the pattern `id` places where all it copies is there, known without
+    /// a build. None for more copies than a pattern makes.
+    #[must_use]
+    pub fn copies_of(&self, id: Uuid) -> Vec<Uuid> {
+        // Per pattern what it copies with its copies, which a later pattern can copy.
+        let mut placed: BTreeMap<Uuid, Vec<Uuid>> = BTreeMap::new();
+        for pattern in &self.patterns {
+            let mut all: Vec<Uuid> = Vec::new();
+            for part in &pattern.parts {
+                let instance = self.instance(*part).map(|instance| vec![instance.id]);
+                let parts = placed.get(part).cloned().or(instance).unwrap_or_default();
+                all.extend(parts);
+            }
+            let mut seen = BTreeSet::new();
+            all.retain(|part| seen.insert(*part));
+            let copied = all.len();
+            let count = pattern.kind.count().clamp(1, MAX_COPIES);
+            if (count - 1) as usize * copied <= MAX_COPIES as usize {
+                let keys = (1..count).map(CopyKey::Index);
+                for key in keys.filter(|key| !pattern.skipped.contains(key)) {
+                    for part in 0..copied {
+                        all.push(copy_id(pattern.id, &key, all[part]));
+                    }
+                }
+            }
+            if pattern.id == id {
+                return all.split_off(copied);
+            }
+            placed.insert(pattern.id, all);
+        }
+        Vec::new()
     }
 
     /// The patterns that go with `ids`, instances or patterns: those copying nothing else,

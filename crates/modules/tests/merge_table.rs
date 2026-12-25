@@ -147,6 +147,7 @@ fn an_edit_of_a_step_the_other_side_deleted_has_no_effect_in_either_key_order() 
                 entry: edit,
                 object: json!({ "step": FILLET }),
                 removed_by: (!edit_higher).then_some(delete),
+                undone: None,
             }]
         );
     }
@@ -230,6 +231,7 @@ fn a_constraint_on_a_projected_point_the_other_side_deleted_has_no_effect_in_eit
                 entry: add,
                 object: json!({ "step": SKETCH, "sketch": projected }),
                 removed_by: (!constraint_higher).then_some(delete),
+                undone: None,
             }]
         );
     }
@@ -353,6 +355,7 @@ fn two_renames_of_one_parameter_keep_the_lower_key() {
                 entry: lost,
                 object: json!({ "parameter": "w" }),
                 removed_by: None,
+                undone: None,
             }]
         );
     }
@@ -406,7 +409,7 @@ fn edits_on_a_step_the_other_side_undid_have_no_effect_until_it_is_redone() {
     let mut alex = bracket(&reg);
     let mut robin = alex.fork(2);
     let base = Uuid::from_u128(4);
-    alex.commit(&reg, create(base, "Sketch 2", rectangle()));
+    let sketched = alex.commit(&reg, create(base, "Sketch 2", rectangle()));
     robin.receive(&alex, &reg);
     let renamed = robin.commit(
         &reg,
@@ -456,6 +459,7 @@ fn edits_on_a_step_the_other_side_undid_have_no_effect_until_it_is_redone() {
             entry: renamed,
             object: json!({ "step": base }),
             removed_by: None,
+            undone: Some(sketched),
         }]
     );
 

@@ -46,6 +46,9 @@ fn page_in(window: iced::Size) -> Page {
         under_chip: 0.0,
         safe_area: iced::Padding::ZERO,
         history: false,
+        review: false,
+        review_height: 0.0,
+        branches: crate::history_mode::Shape::default(),
         card: None,
     };
     Page {
@@ -2989,6 +2992,85 @@ impl ShellHarness {
         }
     }
 
+    /// Presses the key `name` while the text field `field` has the focus, which takes it first.
+    pub fn key_in_field(&mut self, field: &'static str, name: &str) {
+        let mut renderer = headless_renderer();
+        let mut messages = Vec::new();
+        let events = crate::debug_driver::key_press(name, std::iter::empty());
+        let statuses = {
+            let mut ui = iced_runtime::UserInterface::build(
+                self.app.view(),
+                self.app.window,
+                iced_runtime::user_interface::Cache::default(),
+                &mut renderer,
+            );
+            let mut focus = iced::advanced::widget::operation::focusable::focus::<()>(field.into());
+            ui.operate(&renderer, &mut focus);
+            let (_, statuses) = ui.update(
+                &events,
+                iced::mouse::Cursor::Unavailable,
+                &mut renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut messages,
+            );
+            statuses
+        };
+        let left = events.iter().zip(statuses);
+        messages.extend(left.filter_map(|(event, status)| crate::keys::app_event(event, status)));
+        for message in messages {
+            self.run(message);
+        }
+        self.frame();
+    }
+
+    /// How far the rows of the branches scroll to show that of the selected point, from their
+    /// first, `None` while they don't scroll.
+    pub fn branch_rows_scroll(&mut self) -> Option<f32> {
+        use iced::advanced::widget::{operation, Operation};
+        use iced::futures::{FutureExt, StreamExt};
+
+        #[derive(Default)]
+        struct Offset(Option<f32>);
+        impl Operation for Offset {
+            fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+                operate(self);
+            }
+
+            fn scrollable(
+                &mut self,
+                id: Option<&iced::widget::Id>,
+                _bounds: iced::Rectangle,
+                _content: iced::Rectangle,
+                translation: iced::Vector,
+                _state: &mut dyn operation::Scrollable,
+            ) {
+                if id == Some(&crate::history_mode::BRANCH_ROWS.into()) {
+                    self.0 = Some(translation.y);
+                }
+            }
+        }
+
+        self.app.shown_row = None;
+        let task = self.app.reveal_branch_row();
+        let mut renderer = headless_renderer();
+        let mut ui = iced_runtime::UserInterface::build(
+            self.app.view(),
+            self.app.window,
+            iced_runtime::user_interface::Cache::default(),
+            &mut renderer,
+        );
+        if let Some(mut stream) = iced_runtime::task::into_stream(task) {
+            while let Some(Some(action)) = stream.next().now_or_never() {
+                if let iced_runtime::Action::Widget(mut reveal) = action {
+                    ui.operate(&renderer, reveal.as_mut());
+                }
+            }
+        }
+        let mut offset = Offset::default();
+        ui.operate(&renderer, &mut offset);
+        offset.0
+    }
+
     /// Presses the key `name` with Shift held where no widget takes it.
     pub fn shift_key(&mut self, name: &str) {
         for event in crate::debug_driver::key_press(name, std::iter::once("shift")) {
@@ -3173,7 +3255,8 @@ impl ShellHarness {
             .documents()
             .find(|document| self.document_name(document.primary()).as_deref() == Some(name))?;
         let folder = self.app.project_path()?;
-        let path = storage::layout::thumbnail_path(&self.root, folder, document.primary());
+        let branch = self.app.branch_showing(folder);
+        let path = storage::layout::thumbnail_path(&self.root, folder, document.primary(), branch);
         Some(image::open(path).ok()?.into_rgba8().into_raw())
     }
 
@@ -3724,6 +3807,79 @@ impl ShellHarness {
         }
     }
 
+    /// What a press on each text, field and button the window shows sends that the tab on screen
+    /// refuses, and the tools that take no press but look pressed: in History, the controls that
+    /// write and are not grey. Runs nothing of what the presses send.
+    #[must_use]
+    pub fn active_refused(&self) -> Vec<String> {
+        fn refused(app: &crate::App, message: &crate::Message) -> bool {
+            match message {
+                crate::Message::Workspace(message) => {
+                    app.tab().is_some_and(|tab| !tab.workspace.allows(message))
+                }
+                crate::Message::MenuPick(message) | crate::Message::GalleryPick(message) => {
+                    refused(app, message)
+                }
+                crate::Message::Title(message) => message.writes(),
+                crate::Message::Undo | crate::Message::Redo => true,
+                _ => false,
+            }
+        }
+        assert!(
+            self.app.shown_history().is_some(),
+            "the tab on screen is not in History, which refuses nothing"
+        );
+        // Asked first, since the presses also reach the view and change its selection.
+        let groups = self.app.toolbar_groups(false);
+        let tools = groups.iter().flat_map(|group| &group.tools);
+        let mut found: Vec<String> = tools
+            .filter(|tool| tool.on_press.is_none() && (tool.pressed || tool.active))
+            .map(|tool| format!("{} looks pressed", tool.label))
+            .collect();
+        let mut shown = Centers(Vec::new());
+        self.operate(&mut shown);
+        let window = iced::Rectangle::with_size(self.app.window);
+        let mut points: Vec<iced::Point> = Vec::new();
+        for at in shown.0.into_iter().filter(|at| window.contains(*at)) {
+            if points.iter().all(|other| other.distance(at) > 6.0) {
+                points.push(at);
+            }
+        }
+        let sent = self.sent_by_presses(&points);
+        let sent = sent.iter().filter(|message| refused(&self.app, message));
+        found.extend(sent.map(|message| format!("{message:?}")));
+        found
+    }
+
+    /// The messages clicks with the left button at each of `points` send, run by nothing.
+    fn sent_by_presses(&self, points: &[iced::Point]) -> Vec<crate::Message> {
+        use iced::mouse::{Button, Event};
+        let mut renderer = headless_renderer();
+        let mut messages = Vec::new();
+        let mut ui = iced_runtime::UserInterface::build(
+            self.app.view(),
+            self.app.window,
+            iced_runtime::user_interface::Cache::default(),
+            &mut renderer,
+        );
+        for &at in points {
+            let events = [
+                Event::CursorMoved { position: at },
+                Event::ButtonPressed(Button::Left),
+                Event::ButtonReleased(Button::Left),
+            ]
+            .map(iced::Event::Mouse);
+            let _ = ui.update(
+                &events,
+                iced::mouse::Cursor::Available(at),
+                &mut renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut messages,
+            );
+        }
+        messages
+    }
+
     /// Whether the window shows the text `label`.
     #[must_use]
     pub fn shows_text(&self, label: &str) -> bool {
@@ -3993,11 +4149,71 @@ impl ShellHarness {
         self.app.project.log_len()
     }
 
+    /// Whether the view of the tab on screen offers the origin planes to pick.
+    #[must_use]
+    pub fn offers_planes(&self) -> bool {
+        use modeling_workspace::viewport::state::PickMode;
+        self.app
+            .tab()
+            .and_then(|tab| tab.viewport.state.plugin_state::<ModelingViewportState>())
+            .is_some_and(|state| state.inbox.pick_mode == PickMode::Plane)
+    }
+
+    /// How many marks of the tab on screen in History name their change without having looked up
+    /// what it did.
+    #[must_use]
+    pub fn marks_pending(&self) -> usize {
+        self.app.history_marks_pending()
+    }
+
     /// The lines the debug driver's `dump` logs for the tab on screen in History, none in the
     /// present.
     #[must_use]
     pub fn history_dump(&self) -> Vec<String> {
         self.app.debug_history_dump()
+    }
+
+    /// Presses the input of each item by its text, or chooses the text itself where the item has
+    /// no such input, all before the review works the first one out.
+    ///
+    /// # Panics
+    /// Panics when no review shows or it has no item of that number with inputs.
+    pub fn press_in_review(&mut self, presses: &[(usize, &str)]) {
+        for (item, text) in presses {
+            let history = self.app.shown_history();
+            let review = history.and_then(|history| history.review());
+            let field = review.and_then(|review| review.field_of(*item));
+            let field = field.expect("the review lists the item with inputs");
+            let input = field.inputs.iter().find(|input| input.text == *text);
+            let value = input.map_or_else(|| (*text).into(), |input| input.value.clone());
+            let press = Box::new((field.item.clone(), value));
+            self.app
+                .update_review(crate::history_mode::ReviewMessage::Choose(press));
+        }
+    }
+
+    /// Draws frames until the review of a merge on screen worked out and checked everything.
+    ///
+    /// # Panics
+    /// Panics when that takes longer than 60 s.
+    pub fn settle_review(&mut self) {
+        let start = std::time::Instant::now();
+        while self.catches_up_with_review() {
+            assert!(start.elapsed().as_secs() < 60, "the review still works");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    /// Draws a frame of the review of a merge on screen, `false` once nothing of it goes on.
+    pub fn catches_up_with_review(&mut self) -> bool {
+        let _ = self.app.update(crate::Message::Poll);
+        self.frame();
+        let _ = self.app.update(crate::Message::Poll);
+        let review = self
+            .app
+            .shown_history()
+            .and_then(|history| history.review());
+        review.is_some_and(crate::history_mode::MergeReview::unsettled)
     }
 
     /// The tip of each mark of the timeline, oldest first, empty outside History.
@@ -4266,6 +4482,12 @@ impl ShellHarness {
             .name
     }
 
+    /// The branch the thumbnails of the project in `folder` show, open or closed.
+    #[must_use]
+    pub fn thumbnail_branch(&self, folder: &std::path::Path) -> project::BranchId {
+        self.app.branch_showing(folder)
+    }
+
     fn branch_list(&self) -> Vec<project::Branch> {
         self.app
             .project
@@ -4339,6 +4561,19 @@ fn headless_renderer() -> iced::Renderer {
         Some("tiny-skia"),
     ))
     .expect("tiny-skia renders headless")
+}
+
+/// The label of the year, month and day `date` under the timeline of History on the day `today`.
+#[must_use]
+pub fn history_day(date: (i32, u32, u32), today: (i32, u32, u32)) -> String {
+    let local = |(year, month, day)| crate::history_mode::Local {
+        year,
+        month,
+        day,
+        hour: 0,
+        minute: 30,
+    };
+    local(date).day(local(today))
 }
 
 /// Copies the folder `from` with everything in it to `to`.
@@ -4418,6 +4653,32 @@ impl iced::advanced::widget::Operation for AroundCard {
 struct FindText<'a> {
     label: &'a str,
     found: Option<iced::Rectangle>,
+}
+
+/// Collects the middle of every text, field and button of the widget tree.
+struct Centers(Vec<iced::Point>);
+
+impl iced::advanced::widget::Operation for Centers {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation)) {
+        operate(self);
+    }
+
+    fn container(&mut self, _id: Option<&iced::widget::Id>, bounds: iced::Rectangle) {
+        self.0.push(bounds.center());
+    }
+
+    fn text(&mut self, _id: Option<&iced::widget::Id>, bounds: iced::Rectangle, _text: &str) {
+        self.0.push(bounds.center());
+    }
+
+    fn text_input(
+        &mut self,
+        _id: Option<&iced::widget::Id>,
+        bounds: iced::Rectangle,
+        _state: &mut dyn iced::advanced::widget::operation::TextInput,
+    ) {
+        self.0.push(bounds.center());
+    }
 }
 
 impl iced::advanced::widget::Operation for FindText<'_> {

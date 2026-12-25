@@ -69,8 +69,10 @@ impl KeptDraft {
         self
     }
 
-    /// The draft with only the newest checkpoints the recovery file keeps.
+    /// The draft as the recovery file keeps it: with only the newest checkpoints and without the
+    /// mark of a merged sketch, which the committed step gives again.
     fn capped(mut self) -> Self {
+        self.draft.item.merged = false;
         let dropped = self.draft.history.len().saturating_sub(KEPT_CHECKPOINTS);
         for steps in [&mut self.draft.history, &mut self.draft.redo] {
             steps.drain(..steps.len().saturating_sub(KEPT_CHECKPOINTS));
@@ -611,8 +613,22 @@ impl Workspace for PartWorkspace {
         self.escape_key(cx)
     }
 
-    fn change_name(&self, cx: &ViewCx<'_>, changes: &[project::Change]) -> Option<String> {
-        self.changes_name(cx, changes)
+    fn change_name(
+        &self,
+        cx: &ViewCx<'_>,
+        others: &[&ProjectView],
+        changes: &[project::Change],
+    ) -> Option<workspace::ChangeName> {
+        self.changes_name(cx, others, changes)
+    }
+
+    fn numbers_set(
+        &self,
+        before: &ProjectView,
+        after: &ProjectView,
+        data: DataId,
+    ) -> Option<workspace::NumbersSet> {
+        crate::numbers_set::numbers_set(before, after, data)
     }
 
     fn reads_only(&self, message: &Message) -> bool {
@@ -662,6 +678,10 @@ impl Workspace for PartWorkspace {
         self.params
             .selected
             .take_if(|name| part.parameters().iter().all(|row| row.name != *name));
+    }
+
+    fn select_object(&mut self, cx: &mut Cx<'_>, object: Option<&serde_json::Value>) -> bool {
+        self.select_named(&cx.read(), object)
     }
 
     fn leave(&mut self, cx: &mut Cx<'_>) {

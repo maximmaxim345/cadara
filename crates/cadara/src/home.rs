@@ -2016,15 +2016,13 @@ impl App {
                 None,
             )
         } else {
-            let kept = if self.project_view_of(&p.path).is_some() {
-                p.documents.iter().any(|d| self.keeps_draft(&p.path, d.id))
-            } else {
-                !p.kept.is_empty()
-            };
             icara::card(
                 described_title(
                     iced::widget::row![]
-                        .push(crate::explorer::kept_mark(kept))
+                        .push(crate::explorer::kept_mark(
+                            &self.card_drafts(&p.path),
+                            |_| true,
+                        ))
                         .push(icara::card_title(p.name.clone()))
                         .spacing(8)
                         .align_y(iced::Alignment::Center),

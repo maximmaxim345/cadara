@@ -11,6 +11,8 @@ use workspace_kit::view_frame::FLOAT_MARGIN;
 
 /// Gap between the toolbar and the Search and `All tools` buttons at its end.
 const TOOLBAR_SPACING: f32 = 10.0;
+/// Least height the branch menu takes, over its button where there is no room above it.
+const LEAST_MENU: f32 = 220.0;
 pub const SEARCH_BUTTON_ID: &str = "tool-search-button";
 
 impl App {
@@ -35,7 +37,8 @@ impl App {
             Message::ToolSearch(ToolSearchMessage::Open),
         ))
         .id(SEARCH_BUTTON_ID);
-        let end: iced::Element<'_, Message> = if page.class == SizeClass::Wide {
+        // In History the toolbar holds every tool there is.
+        let end: iced::Element<'_, Message> = if page.class == SizeClass::Wide || page.history {
             search.into()
         } else {
             let open = self.gallery == Some(Gallery::Toolbar);
@@ -62,30 +65,17 @@ impl App {
         }
     }
 
-    /// The groups the gallery and the tool search list: all of them, in History only the
-    /// tools and search entries it allows.
-    pub(crate) fn listed_groups(&self) -> Vec<ToolGroup<Message>> {
-        let groups = self.toolbar_groups(true);
-        if self.shown_history().is_none() {
-            return groups;
-        }
-        groups
-            .into_iter()
-            .filter_map(|mut group| {
-                group.tools.retain(|tool| tool.on_press.is_some());
-                for tool in &mut group.tools {
-                    (tool.search_entries).retain(|entry| entry.on_press.is_some());
-                }
-                (!group.tools.is_empty()).then_some(group)
-            })
-            .collect()
-    }
-
-    /// The history group, then the groups of the workspace on screen.
+    /// The history group, then the groups of the workspace on screen, those of the `gallery` and
+    /// the tool search or of the toolbar. In History only the tools that work there.
     pub(crate) fn toolbar_groups(&self, gallery: bool) -> Vec<ToolGroup<Message>> {
         let Some((workspace, show)) = self.shown_workspace() else {
             return Vec::new();
         };
+        let absent = self.view_absent();
+        if absent && gallery {
+            return Vec::new();
+        }
+        let read_only = self.shown_history().is_some();
         let history = workspace.history(show);
         let tool = |glyph, label, shortcut: String, message, enabled: bool, tip: Option<&str>| {
             Tool::new(glyph, label, false, enabled.then_some(message)).tip(if gallery {
@@ -98,7 +88,7 @@ impl App {
         let named = |verb: &str, name: Option<&String>| {
             name.map_or_else(|| verb.into(), |name| format!("{verb} {name}"))
         };
-        let mut tools = vec![
+        let undo_redo = [
             tool(
                 icara::Icon::Undo,
                 "Undo",
@@ -122,7 +112,16 @@ impl App {
                 history.redo_tip.or(Some("Nothing to redo")),
             ),
         ];
-        if let Some(export) = history.export.filter(|_| gallery || !self.page().small()) {
+        let mut tools: Vec<_> = undo_redo.into_iter().filter(|_| !read_only).collect();
+        let shows_file = |tip: Option<&str>| {
+            if read_only {
+                // The toolbar keeps it greyed, so its other tools stay in place from point to point.
+                !gallery || tip.is_none()
+            } else {
+                gallery || !self.page().small()
+            }
+        };
+        if let Some(export) = (history.export).filter(|_| shows_file(history.export_tip)) {
             tools.push(
                 Tool::new(
                     icara::Icon::Export,
@@ -137,7 +136,7 @@ impl App {
                 .tip(history.export_tip),
             );
         }
-        if let Some(print) = history.print.filter(|_| gallery || !self.page().small()) {
+        if let Some(print) = (history.print).filter(|_| shows_file(history.print_tip)) {
             tools.push(
                 Tool::new(
                     icara::Icon::Print,
@@ -152,18 +151,57 @@ impl App {
                 .tip(history.print_tip),
             );
         }
+        let mut groups = workspace.toolbar(show);
+        if read_only {
+            groups = working(groups);
+        }
+        // Greyed in place, so the header keeps its height.
+        let absent_greys = |mut group: ToolGroup<Message>| {
+            for tool in group.tools.iter_mut().filter(|_| absent) {
+                tool.on_press = None;
+                tool.inert = true;
+            }
+            group
+        };
         std::iter::once(ToolGroup::new(history.label, tools).narrows_last())
+            .filter(|group| !group.tools.is_empty())
             .chain(
-                workspace
-                    .toolbar(show)
+                groups
                     .into_iter()
                     .map(|group| group.map(Message::Workspace)),
             )
+            .map(absent_greys)
             .collect()
     }
 
+    /// The branch menu above its button at `position`, whose branches scroll where the window has
+    /// no room for all of them.
+    fn branch_menu(&self, position: iced::Point) -> Option<iced::Element<'_, Message>> {
+        let [branches, picked] = self.branch_menu_items()?;
+        let window = self.tab()?.viewport.bounds();
+        let button = icara::density::height(crate::history_mode::BRANCH_BUTTON);
+        let above = position.y - button - STRIP_GAP;
+        let most = (above - FLOAT_MARGIN)
+            .max(LEAST_MENU)
+            .min(2.0f32.mul_add(-FLOAT_MARGIN, window.height));
+        let height = icara::menu::footed_height(&branches, &picked).min(most);
+        let right = window.width - icara::menu::MENU_WIDTH - FLOAT_MARGIN;
+        let position = iced::Point::new(
+            position.x.min(right).max(FLOAT_MARGIN),
+            (above - height).max(FLOAT_MARGIN),
+        );
+        Some(icara::menu::footed_context_menu(
+            position,
+            most,
+            &branches,
+            &picked,
+            Message::HoverMenu,
+            Message::CloseMenu,
+        ))
+    }
+
     /// The open title, toolbar or tool `strip` menu as a full-window layer, the title menu with
-    /// the workspace's `title_entries`, the strip's opening upward.
+    /// the workspace's `title_entries`, the strip's and the branch menu opening upward.
     pub(crate) fn menu_layer(
         &self,
         title_entries: Vec<icara::MenuItem<Message>>,
@@ -188,6 +226,7 @@ impl App {
                 .iter()
                 .map(|item| item.clone().map(&|m| Message::MenuPick(Box::new(m))))
                 .collect(),
+            ShellMenu::Branches => return self.branch_menu(position),
         };
         let window = tab.viewport.bounds();
         let height = icara::menu::menu_height(&items);
@@ -215,4 +254,27 @@ impl App {
             Message::CloseMenu,
         ))
     }
+}
+
+/// The tools and search entries of `groups` that take a press. What is left of a group that lost
+/// tools leads the next one, whose name still fits.
+fn working<M: Clone>(groups: Vec<ToolGroup<M>>) -> Vec<ToolGroup<M>> {
+    let mut kept: Vec<ToolGroup<M>> = Vec::new();
+    let mut left = Vec::new();
+    let last = groups.len().saturating_sub(1);
+    for (index, mut group) in groups.into_iter().enumerate() {
+        let all = group.tools.len();
+        group.tools.retain(|tool| tool.on_press.is_some());
+        for tool in &mut group.tools {
+            tool.search_entries.retain(|entry| entry.on_press.is_some());
+        }
+        let shrunk = group.tools.len() < all;
+        group.tools.splice(0..0, std::mem::take(&mut left));
+        if shrunk && index < last {
+            left = group.tools;
+        } else if !group.tools.is_empty() {
+            kept.push(group);
+        }
+    }
+    kept
 }

@@ -523,6 +523,7 @@ fn owns_after(operation: &ModelingOperation, accepted: bool, modes: &[ExtrudeMod
                     part_number: None,
                     expressions: vec![],
                     suppressed: false,
+                    merged: false,
                     piece_marks: vec![],
                 },
                 origin: DraftOrigin::New(None),

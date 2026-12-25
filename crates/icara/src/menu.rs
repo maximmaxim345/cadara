@@ -225,6 +225,12 @@ fn row_style(
     }
 }
 
+/// Height of a menu of `items` above a `footer`.
+#[must_use]
+pub fn footed_height<Message>(items: &[MenuItem<Message>], footer: &[MenuItem<Message>]) -> f32 {
+    menu_height(items) + menu_height(footer) - 8.0
+}
+
 /// The entries of a menu, its highlighted entry filled only while the cursor is elsewhere.
 fn list<'a, Message: Clone + 'a>(
     items: &[MenuItem<Message>],
@@ -243,6 +249,31 @@ fn list<'a, Message: Clone + 'a>(
 }
 
 fn rows<'a, Message: Clone + 'a>(
+    items: &[MenuItem<Message>],
+    open_submenu: Option<usize>,
+    on_hover: &dyn Fn(Option<usize>) -> Message,
+    fill_highlighted: bool,
+    max_height: f32,
+) -> Element<'a, Message> {
+    panel(entries(
+        items,
+        open_submenu,
+        on_hover,
+        fill_highlighted,
+        max_height,
+    ))
+}
+
+fn panel<'a, Message: 'a>(rows: Element<'a, Message>) -> Element<'a, Message> {
+    container(rows)
+        .style(panel_style)
+        .padding(MENU_PADDING)
+        .width(MENU_WIDTH)
+        .into()
+}
+
+/// The rows of `items`, scrolling where a menu of them is taller than `max_height`.
+fn entries<'a, Message: Clone + 'a>(
     items: &[MenuItem<Message>],
     open_submenu: Option<usize>,
     on_hover: &dyn Fn(Option<usize>) -> Message,
@@ -332,7 +363,7 @@ fn rows<'a, Message: Clone + 'a>(
             .on_enter(item.on_enter.clone().unwrap_or_else(|| on_hover(hovered)))
             .into()
     });
-    let rows: Element<'a, Message> = if menu_height(items) > max_height {
+    if menu_height(items) > max_height {
         iced::widget::scrollable(crate::finger_tap(column(rows)))
             .direction(iced::widget::scrollable::Direction::Vertical(
                 iced::widget::scrollable::Scrollbar::new()
@@ -343,12 +374,7 @@ fn rows<'a, Message: Clone + 'a>(
             .into()
     } else {
         column(rows).into()
-    };
-    container(rows)
-        .style(panel_style)
-        .padding(MENU_PADDING)
-        .width(MENU_WIDTH)
-        .into()
+    }
 }
 
 /// An entry's label on one line in `ink`, cut with an ellipsis past `room`, with its detail
@@ -422,6 +448,42 @@ pub fn context_menu<'a, Message: Clone + 'a>(
     )
 }
 
+/// A context menu at most `max_height` tall, whose `items` scroll above a `footer` that stays
+/// when they don't fit. No entry has a submenu.
+pub fn footed_context_menu<'a, Message: Clone + 'a>(
+    position: Point,
+    max_height: f32,
+    items: &[MenuItem<Message>],
+    footer: &[MenuItem<Message>],
+    on_hover: impl Fn(Option<usize>) -> Message + 'a,
+    on_dismiss: Message,
+) -> Element<'a, Message> {
+    let room = max_height - (menu_height(footer) - 8.0);
+    let menu = panel(
+        column![
+            entries(items, None, &on_hover, false, room),
+            entries(footer, None, &on_hover, false, f32::INFINITY),
+        ]
+        .into(),
+    );
+    let menu = focus::dropdown(resting(menu), menu_key(None), on_dismiss.clone());
+    iced::widget::stack![
+        backdrop(on_dismiss),
+        iced::widget::pin(menu).x(position.x).y(position.y),
+    ]
+    .into()
+}
+
+/// Takes the pointer outside a menu, which hides it from the layers below, so their tips and
+/// hovers end, and closes the menu on a press.
+fn backdrop<'a, Message: Clone + 'a>(on_dismiss: Message) -> Element<'a, Message> {
+    mouse_area(container(space()).width(Length::Fill).height(Length::Fill))
+        .interaction(iced::mouse::Interaction::Idle)
+        .on_press(on_dismiss.clone())
+        .on_right_press(on_dismiss)
+        .into()
+}
+
 /// Tells a menu from its submenus, each of the entry at an index.
 fn menu_key(submenu: Option<usize>) -> u64 {
     crate::dialog::key_of(&("menu", submenu))
@@ -464,13 +526,7 @@ pub fn bounded_context_menu<'a, Message: Clone + 'a>(
     on_dismiss: Message,
 ) -> Element<'a, Message> {
     let on_key = keys(items, open_submenu, &on_hover);
-    // Claiming the pointer outside the menu hides it from the layers below, so their tips and hovers end.
-    let mut layers = iced::widget::stack![mouse_area(
-        container(space()).width(Length::Fill).height(Length::Fill)
-    )
-    .interaction(iced::mouse::Interaction::Idle)
-    .on_press(on_dismiss.clone())
-    .on_right_press(on_dismiss.clone())];
+    let mut layers = iced::widget::stack![backdrop(on_dismiss.clone())];
     // Leaving the menu ends the hover of its entries, unless the pointer moves on into the open submenu.
     let mut menu = mouse_area(list(items, open_submenu, &on_hover, max_height));
     if open_submenu.is_none() {

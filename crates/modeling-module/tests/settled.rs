@@ -522,8 +522,8 @@ fn undo_redo_and_a_saved_copy_keep_the_stored_solve() {
 
 #[test]
 fn undoing_an_earlier_change_of_another_session_keeps_the_stored_solve() {
-    // Today's behavior until plan step 27 (`docs/specs/saved-format.md` section 13, open
-    // points): replay applies a stored solve as it is, also when a change below it is gone.
+    // Replay applies a stored solve as it is, also when a change below it is gone. The walk solves
+    // such a sketch again (`docs/specs/saved-format.md` section 8).
     let (mut a, reg, data) = project_of(vec![typed(SKETCH, RADIUS, "3")]);
     let mut b = a.fork_replica(project::UserId::new());
     let ModelingTransaction::SetExpression {

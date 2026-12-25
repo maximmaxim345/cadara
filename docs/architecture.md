@@ -32,7 +32,7 @@ workspaces it opens (`part-workspace`, `assembly-workspace` and
 `drawing-workspace`, on `workspace-kit`) are the largest. The tests of `crates/occara/tests/`, `crates/replay-check/tests/`,
 `crates/model-io/tests/step_import.rs` and
 `crates/view-lines/tests/platforms.rs` also run as `#[wasm_bindgen_test]` in
-the browser.
+Node, those of `crates/web-check/tests/` in a browser.
 
 | Crate | Owns |
 |---|---|
@@ -54,6 +54,7 @@ the browser.
 | `model-cache` | Built models shared by tabs, thumbnails and export, background and worker builds |
 | `model-io` | STL, 3MF and OBJ export of solids, DXF export of flat faces, sketches, views and bent sheet laid flat, the reading of DXF drawings, Measure's quantities and the document a STEP file imports as, without a UI |
 | `storage` | The projects root and its project folders on disk and in the browser's IndexedDB: folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI |
+| `merge-review` | What the review of a merge or a branch lists, grouped by document and worded, without a UI |
 | `model-mesh` | The mesh of a built model with its faces and edges named for picking, and the mesh cache, without a UI |
 | `scene` | What a renderer draws of a shown model (source meshes, occurrences, a material slot per body, clip planes, the view) and the depth convention of the overlays, without a UI |
 | `view-lines` | The visible and hidden lines of solids seen from a direction, without a UI |
@@ -66,6 +67,7 @@ the browser.
 | `project-info` | What a project says about itself, its description and tags: one data of a module of its own that belongs to no document |
 | `modules` | `registry()` and `kinds()`: every module a project may hold data of and the kind the model cache builds it as, registered once |
 | `replay-check` | Tests only: the baseline projects replay on every target as recorded natively |
+| `web-check` | Tests only: the app's shell runs in a browser |
 
 Dependencies, read from every `Cargo.toml` (normal dependencies only, build
 and target dependencies dashed):
@@ -78,6 +80,7 @@ flowchart TD
     cadara --> workspace-kit
     cadara --> modeling-workspace
     cadara --> workspace
+    cadara --> merge-review
     cadara --> model-cache
     cadara --> model-io
     cadara --> model-mesh
@@ -180,6 +183,10 @@ flowchart TD
     modules --> render-setup
     modules --> project
     modules --> project-info
+    merge-review --> assembly-module
+    merge-review --> model-cache
+    merge-review --> modeling-module
+    merge-review --> project
     model-cache --> assembly-module
     model-cache --> modeling-module
     model-cache --> drawing-module
@@ -471,11 +478,12 @@ The complete list found, since it is the part most likely to matter:
   solves inside `apply` included. `Replay::follow`
   (`crates/project/src/replay.rs`) finds the entry in the kept walk of its
   session and changes its mark alone, which holds while the session is on
-  the shown branch and the entry is a change. An import, an Undo of one, an
-  entry of another branch's session and one that sorts before the last make
-  `create_view_at` fall back to `Replay::full`, which sorts the whole log
-  and works out what every entry means, as opening a project does. The cost
-  of an Undo grows with how far below the tip the undone entry
+  the shown branch and the entry is a change. An import into the branch, an
+  Undo of one, an Undo in another branch's session and an entry that sorts
+  before the last make `create_view_at` fall back to `Replay::full`, which
+  sorts the whole log and works out what every entry means, as opening a
+  project does. The cost of an Undo grows with how far below the tip the
+  undone entry
   lies.
 - Autosave serializing the entries the log gained, at the first save of an
   open project all of them (`GrowingLog::take`), and the files
@@ -552,10 +560,13 @@ the file format.
   among them an Undo or a Redo that reaches an edit of its own session,
   for which it goes on from the newest snapshot below that edit
   (section 2). A log with any entry carrying `seen` replays by the rules
-  of `docs/specs/history-semantics.md` instead (`Replay::full_by_rules`):
-  `rules.rs` reads each branch's history from what the entries name, the
-  imports it routes and the entries in effect, and `review.rs` lists the
-  writes that compete (`Project::review_items`, `choose`).
+  of `docs/specs/history-semantics.md` instead (`Replay::full_by_rules`).
+  There `Replay::follow` also goes past changes, user state and merges of
+  other branches, of which only changes to project wide data apply, and
+  refuses their Undo and Redo. In that replay `rules.rs` reads each branch's
+  history from what the entries name, the imports it routes and the entries
+  in effect, and `review.rs` lists the writes that compete
+  (`Project::review_items`, `choose`).
   The source of a copied document is the state its branch showed just
   before the copy. The replay keeps that state until it ends, so it
   replays no edit again for a copy (`Apply::sources` in `replay.rs`).
@@ -576,7 +587,9 @@ the file format.
   whose writer had everything the replay read runs without the repairs, and
   only such an entry extends the last view (`continues`). The modeling
   module's `history_hooks.rs` gives its field writes and what each transaction
-  edits, sets, adds, removes, releases and follows (`EditsObjects`).
+  edits, sets, adds, removes, releases and follows (`EditsObjects`), and which
+  sketches an entry changes (`SolvesParts`). Replay marks a sketch edited apart
+  (`Step::merged`), and the walk solves it.
 - `graph.rs` reads what the entries name: the heads of a log, what a list
   of keys reaches and the root it records.
 - `receive.rs` takes entries of another peer (`Project::receive`): it
@@ -600,8 +613,8 @@ the file format.
   branch it opens, so each branch keeps its Undo and open drafts.
   `create_branch_at` and `merge_branch_at` check the history they take
   (`check_taken`) before writing. The shell calls them from
-  `crates/cadara/src/branch_switch.rs`, reached only by the debug driver
-  until the branch menu.
+  `crates/cadara/src/branch_switch.rs`, a merge without its review only for
+  the debug driver.
 - `branches.rs` is the module of the project wide branch list, writes
   forks (`create_branch_at`) and lists the branches with their authors
   (`branches`), `duplicate.rs` writes the copy of a document, and
@@ -611,6 +624,24 @@ the file format.
   placements and inline part list at its own inline parts.
 - `Project::load` (`saved.rs`) keeps the last entry of a key a damaged file
   holds twice, so a replay can tell entries apart by their keys.
+- `review.rs` derives the open items of a branch, the fields with competing
+  writes, and writes choices. `proposal.rs` works a merge out on read only
+  copies (`Project::propose_merge`): the open branch before it, the source
+  as taken and the result, on which the choices of the review apply at once.
+  Only `MergeProposal::accept` writes to the project, the merge as one entry
+  and one entry per choice, copied from the result, so nothing replays again.
+  `merge_behind` finds the merge that brought an item.
+- The crate `merge-review` words these items, the lost edits and the view
+  reports. `Session` is an open review: the proposal, a view of each of its
+  three states and the list. Opening it, a choice and `refresh` (the open
+  branch changed) replay the project and belong off the drawing thread.
+  `Session::check` stays on it: it asks the project's own `ModelCache` for one
+  model after the other (`built_or_asked`, `shown_or_asked`), without waiting
+  where the cache builds in the background, the result first and the two
+  branches only where the result shows a problem, and lists what fails or was
+  repaired in the result alone once the last one is checked. The models stay
+  in the cache until `release_copies`, also when the session is dropped. The
+  shell shows it in History (section 3.9, `history_mode/review.rs`).
 - `Project::history` (`history.rs`) describes every entry in log order:
   key, its own wall clock, user, branch, undo scope, kind, a label from the
   module's `undo_history_name` or the structural change, the data and
@@ -625,15 +656,20 @@ the file format.
   a merge that brought neither. Edits of other branches show through the
   merge that brought them (`History::brought`, by today's clock bounded
   visibility), and their Undos and Redos while the branch shows them.
-  It replays the log once per branch applying only changes of documents
-  and data and the transactions of modules with references (`LightReplay`,
-  the history's only use of `Replay`), again at a merge and at an Undo or
-  Redo of a merge, of a document or data change or of any transaction of
-  a module with references (every Assembly edit), from the newest snapshot
-  of a line of its own. That line is never shared with views, since the
-  light registry keeps the module ids a snapshot's fingerprint checks. It
-  is built whole and not cached. The History timeline of the shell builds
-  it when History opens and again when the log grew (section 3.9).
+  `history/shapes.rs` replays the log for it in one pass, applying only
+  changes of documents and data and the transactions of modules with
+  references. It replays each entry only on the branches the entry
+  changes, so the cost follows the entries and not the entries times the
+  branches. A branch goes on from the replay of the one it starts from at
+  the point it took. The branch is replayed again at a later merge into it
+  and at an Undo or Redo of a merge, of a document or data change or of
+  any transaction of a module with references (every Assembly edit), from
+  the newest snapshot of a line of its own. A log with a merge of format
+  version 1 replays each entry on every branch. The lines are never shared
+  with views, since the light registry keeps the module ids a snapshot's
+  fingerprint checks. The history is built whole and not cached. The
+  History timeline of the shell builds it when History opens and again
+  when the log grew (section 3.9).
 - `Project::read_only_at` (`read_only.rs`) copies the project right after
   one entry, a full `LogKey`: the entries up to it in key order, with
   `UserStateAt::Present` the per user state entries after it, and no
@@ -803,9 +839,11 @@ from (`Origin::New` with a place, or `Origin::Edit` with the edits Accept
 commits), whether it previews, and its checkpoints. It edits, checkpoints,
 undoes, redoes, reverts and rebases onto the committed item. The item type
 implements `Drafted`: how an edit applies and supersedes another, what a
-checkpoint holds and what a rebase takes from the committed item. The Part
-drafts a `Step`, the Assembly a `DraftItem`. The engine derives its
-serialized form, which a new kind uses as it is. The Part and the Assembly
+checkpoint holds, what a rebase takes from the committed item and which
+edits settle the item after a rebase onto another one than its edits were
+made on (`settle`, which solves a sketch). The Part drafts a `Step`, the
+Assembly a `DraftItem`. The engine derives its serialized form, which a new
+kind uses as it is. The Part and the Assembly
 keep the shape recovery files written before the engine hold
 (`crates/cadara/tests/data/recovery/four-drafts`) and write their drafts
 through `saved_draft.rs` instead.
@@ -990,7 +1028,8 @@ typed value, a driven dimension and added constraints write, or why the
 sketch refuses them (`set_dimension_value`, `drive_dimension`,
 `driven_dimension`, `add_constraints`), and the app only turns a refusal
 into its notice. The walk solves again only when a sketch
-has projections or expressions (`Step::solves_in_walk`,
+has projections or expressions or was merged from edits made apart
+(`Step::solves_in_walk`,
 `src/persistent_data/expressions.rs`), and `apply` itself solves when a
 dimension expression turns plain (`settle_plain_expressions`, calling
 `converged_moves`). `Sketch::apply_change` keeps generated geometry in line
@@ -1259,7 +1298,9 @@ project ask again each frame while a step is left out this way
 (`track_left_out`). A model without one of its steps makes no thumbnail
 (`ModelCache::is_partial`).
 A stopped build of a read only copy fails instead of leaving a step out,
-which would leave it out of the project's builds too.
+which would leave it out of the project's builds too. It fails for every
+copy that asked while it ran (`Running::ask`), as a merge review and the tab
+showing it ask with a copy each, and not for a copy made later.
 Natively a panicking build is caught (`catch_unwind` in `background.rs`)
 and remembered as a failure that never reruns while its inputs hold. On
 wasm a panic aborts the instance: the worker's death is caught by
@@ -1542,11 +1583,14 @@ shared data and turns anything else, and `step_history`, into the notice
 (`crates/workspace-kit/src/kinds.rs`) refuses every other message with
 the notice (`Context::refuses`), the
 row menus grey their other entries (`ViewContext::guard_menu`), the
-toolbar, the gallery and the title menu grey them and the shortcuts show
-the notice. `Context::export_stamp` carries the shown point's date and
+title menu greys them, the shell's toolbar and gallery leave the tools out
+(`App::toolbar_groups`) and the shortcuts show the notice. A control a workspace draws in a panel of its own takes its
+message from `ViewContext::writing`, and a test clicking every control the
+window shows in History (`ShellHarness::active_refused`) fails for one that
+forgot. It makes no double click and no drag. `Context::export_stamp` carries the shown point's date and
 time into the name of an exported file, and
 `Workspace::change_name` names one entry's changes as Undo does, for the
-timeline. Spec: `docs/specs/document-kinds.md` section 4.
+timeline, by the names things have in the views it gets. Spec: `docs/specs/document-kinds.md` section 4.
 
 **Dispatch.** A workspace registers as the kind of its module through
 `KindWorkspace` (`crates/workspace-kit/src/kinds.rs`: its module, label,
@@ -1678,13 +1722,20 @@ through the parts (`overlay_layer/ghosts.rs`).
   build places the instance elsewhere it moves the camera by the change
   (`ModelingViewportState::move_view`) and rebuilds the pipeline. Back and
   closing the tab call `ModelCache::release_hosting`.
-- **Branches.** `src/branch_switch.rs` creates, switches and merges the
-  branches of an open project. A switch takes every tab of the project out
+- **Branches.** `src/branch_switch.rs` creates, switches, renames, deletes
+  and merges the branches of an open project, and
+  `src/branch_dialog.rs` holds the questions History asks before. A switch takes every tab of the project out
   of History (`App::close_history`), so each goes on with its own viewport
   and camera, lets the tab on screen leave,
   flushes autosave so the drafts of the branch left are in the recovery
   file, and stops there when that write fails, since autosave writes only
-  the open branch's drafts again. It then opens the branch in the project
+  the open branch's drafts again. A write held back since another window
+  saved first joins that log and leaves again, as the join may have deleted
+  a branch (`follow_deleted_branches`, which lists a deleted branch again
+  when this window has a draft on it). While `App::starting_branch` is set
+  the project stays on a deleted branch until the new one started from it.
+  It then opens the branch in the
+  project
   and makes every tab of the project
   again from its view (`Tab::new`), so each tab shows the drafts and Undo
   kept on that branch. Each keeps the camera it had in `Tab::kept_view`,
@@ -1722,7 +1773,7 @@ through the parts (`overlay_layer/ghosts.rs`).
   `docs/specs/ux-core.md` section 5.
 - **History.** `crates/cadara/src/history_mode.rs` puts a tab into History
   (`docs/specs/history.md`): `Tab::history` holds a `HistoryMode` with a
-  copy of the project at the selected point (`Project::read_only_at`), a
+  copy of the project at the selected point (`Project::read_only_on`), a
   fresh `WorkspaceState` marked read only and a fresh `Viewport` drawing the
   copy, while the tab's own workspace and viewport wait in
   `HistoryMode::present` with their draft, selection and camera untouched,
@@ -1748,9 +1799,44 @@ through the parts (`overlay_layer/ghosts.rs`).
   stand-in, and did not build when nothing builds it any more and it has
   no model (`ModelCache::shown_landed`). `leave_tab` (`tabs.rs`) saves the camera of the waiting workspace
   too, and `HistoryMode::panels` keeps the side panels of a tab in History
-  apart from the shell's `panels_shown`. `history_mode/timeline.rs` draws
+  apart from the shell's `panels_shown`. The words of a mark come from the
+  views right before and after its change (`Project::view_right_after`):
+  `Workspace::change_name` names it and `Workspace::numbers_set` compares
+  the two for the numbers it set. Only the marks the timeline names or is
+  about to get theirs (`HistoryMode::wanted`: the selected one, those near
+  it, the one under the pointer and those with room for a name), kept by the
+  change's key and position (`HistoryMode::found`). `poll_history` stops for
+  the frame after the change that takes it past 4 ms, and one change alone
+  can take longer. The view after one change is kept as the one before the
+  next (`LastView`). `history_mode/timeline.rs` draws
   the line on a canvas, `history_mode/local_time.rs` makes the local date
-  labels. `Page::history` gives the timeline the suggestion bar's place in
+  labels. The points of a branch come from `History::line`, which leads
+  through the branches it came from, and a point keeps the branch it shows
+  the project on, so its copy (`Project::read_only_on`) is what a branch
+  from there starts as. With every branch shown (`Lines`) each has a `Row`
+  of the points on it. `history_mode/branch_rows.rs` draws the row of
+  buttons, the names beside the rows and the empty view of a point at
+  which the document doesn't exist, where the page draws no panels of the
+  workspace (`App::view_absent`). `Page::branches` carries the rows to the
+  layout, which the timeline's height depends on.
+  `history_mode/review.rs` holds the open review of a merge
+  (`docs/specs/branches.md` section 6), which shows one of the three states
+  of its `merge_review::Session` as the copy in the place of the selected
+  point, while `Page::review` hides the timeline and `Page::review_height`
+  tells the layout how much of the view its dialog covers.
+  `history_mode/review/work.rs` runs what replays the project one step after
+  the other, on a thread, and in the browser on the page with a frame drawn
+  before each, `history_mode/review/dialog.rs` draws the dialog from what was
+  listed last, with the choices pressed since filled in, and
+  `history_mode/review/debug.rs` answers the debug driver.
+  `history_mode/review/left.rs` holds the same dialog for the items left in
+  the open branch, which has no session: each choice goes into the project
+  at once (`Project::choose`), and the list is read again whenever the
+  project changed.
+  `history_mode/review/show.rs` switches the state and the document on
+  screen. A review may show documents the tab isn't about: `Tab::home` says
+  which one it came from. `history_mode/follow.rs` tells which copy the drawn model belongs
+  to, for the timeline and the review alike. `Page::history` gives the timeline the suggestion bar's place in
   the layout, so framing counts it as covered.
 - **Lessons.** `lessons.rs` holds the guided lessons, their steps and the
   one of the tab on screen, `lessons/card.rs` draws its card,
@@ -1789,13 +1875,17 @@ through the parts (`overlay_layer/ghosts.rs`).
   BLAKE3 hash and takes the documents and folders from the folder's
   `card.cache` when that names the hash keyed with the root's
   `.library/card.key` (`Revision::keyed_hex`, so a card copied in from
-  another root is stale), `CARD_LAYOUT` and the format and module
-  versions of this build (`cached_card`). Only otherwise does it
+  another root is stale), `CARD_LAYOUT`, the format and module
+  versions of this build and the user of this install, whose open branch
+  the card shows (`cached_card`). Only otherwise does it
   replay the log, counted by `replays()`, and write the cache again
   (`write_card_cache`), never for a project it can't open. After each log
   write autosave reports the log it wrote (`Autosave::take_written`), and
   `project_io.rs` keeps the card of that project from memory
-  (`keep_cards`), so a restart lists it with no replay. A cache that names
+  (`keep_cards`), so a restart lists it with no replay, except while
+  another window of the user switched to another branch than the project
+  shows. The drafts of a card come from the recovery file at each listing,
+  with the branch names the cache holds. A cache that names
   another log is stale by its hash, whichever window or tool wrote either,
   and the format and module versions keep a card of a newer build from
   hiding that this one can't open the project. `replays()` counts per
@@ -1837,6 +1927,9 @@ through the parts (`overlay_layer/ghosts.rs`).
     writer had stored something else: it runs the function again on that and
     stores the outcome. So the function gives the same for the same versions
     and never calls the store.
+  - `report_replaced` compares the file with `base` without writing and
+    hands a replaced one to `take_changed` like `write_guarded`. The browser
+    reads storage for it, `busy` until then.
   - The copy at `backup` is stored before the new bytes or in the same
     transaction. When it can not be kept, nothing is written and the write
     returns `GuardedWriteError::Backup`. A retry with the same backup path
@@ -1937,7 +2030,8 @@ through the parts (`overlay_layer/ghosts.rs`).
   the new ones by the same rules.
 - **Recovery.** `crates/storage/src/recovery.rs` reads and writes
   `draft.recovery`, which windows of one project share: `OpenDrafts` replaces
-  the entries of this window and keeps the others. `ui/recovery.rs` of
+  the entries of this window and keeps the others, also those of a deleted
+  branch this window only read. `ui/recovery.rs` of
   `workspace-kit` finds the open drafts through the workspaces, reopens them
   and guards a draft whose preview crashed the app (`draft.opening`). Autosave writes the drafts of the open branch
   and keeps those of the other branches as it last wrote them, reopening
@@ -2177,6 +2271,13 @@ models directly. `crates/cadara/index.html` refuses browsers without
 wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
 `cargo make test-wasm` (`.github/workflows/test.yml`).
 
+`std::time::SystemTime::now()` and `Instant::now()` panic in the browser. The
+wall clock is `project::now_wall_clock` and a timer `iced::time::Instant`.
+`crates/web-check/tests/` drives the shell in a browser through
+`cadara_lib::web_harness`, which the feature `web-harness` of `cadara` adds in
+place of the page's start function. It is a crate of its own since
+`wasm-pack test` builds every test of a crate and those of `cadara` are native.
+
 ### 3.13 Caches and what bounds them
 
 - **Model cache** (`ModelCache`, `crates/model-cache/src/lib.rs`), one per
@@ -2332,14 +2433,20 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   of it keeps up to 64 MB (debt 13).
 - **Thumbnails** (`Thumbnails`, `crates/cadara/src/thumbnails.rs`): one
   image handle per project folder and data whose thumbnail was loaded or
-  rendered, kept for the session, and the files under
-  `.library/thumbnails/<project folder>`. A copy of a project and an import
+  rendered, showing the branch its project has open and dropped when the
+  project switches, and the files under
+  `.library/thumbnails/<project folder>`, one per data and branch, removed
+  with the branch. A copy of a project and an import
   keep the ids of its data, so a cache shared by projects needs the folder in
   its key. The files of older versions lie in `.library/thumbnails` itself,
-  shown until the project renders its own. After every message
+  shown on Main until the project renders its own. After every message
   `refresh_recolored` compares the materials of the open project's view with
   those of the view before (`materials::recolored`) and renders the parts
   showing another color with every assembly placing them.
+- **Card facts** (`CardFacts`, `crates/cadara/src/card_facts.rs`): per open
+  project when each document was last edited and which have a draft, read
+  from the whole log once per `ProjectView` for the Projects page, and
+  whether it lists several branches, for the title box and the tabs.
 - **Interference results** (`Kept`, `crates/assembly-module/src/interference.rs`),
   one per tab's `Analysis`: the last 1000 pairs compared with their
   overlaps, pruned of sources that are gone.
@@ -2633,7 +2740,8 @@ takes grows with every gesture. Fields stay for state both sides read.
 only dependencies, so tools and tests use every other crate without a
 window. `ci/check-layers.sh` checks every other workspace crate, so a new
 crate is checked from the start, and prints the path that brings a UI crate
-in. A new front end, view or workspace crate joins its list of UI crates. `scene` sits
+in. A new front end, view or workspace crate joins its list of UI crates, which
+also names `web-check`, whose tests run the app. `scene` sits
 between them and the core: it is not a UI crate, and the same script fails
 when a crate `scene` is made from (`model-mesh`, `modeling-module` and
 what they use) depends on it, or when the overlay layer of the modeling
@@ -2950,6 +3058,10 @@ and `ModelingOperation::mode` in `operation.rs`, `consumed_sketches`,
 - `number.rs` (`Input`): its numbers that take expressions.
 - `topo/name.rs` (`NameTag`): the names of the faces and edges it makes
   (`docs/specs/naming.md`).
+- `fields.rs` (`each_number`: the numbers each change sets) and
+  `describe.rs` (`field_name`: the label of each other setting,
+  `change_text`: its value in words), from which a merge review lists what
+  two branches set apart.
 - `persistent_data.rs` (`Step::apply_edit`), only when a change must
   also adjust expressions or picks.
 - `tool.rs` (`StepTool::part_number`: which kinds get a part number,
@@ -2984,6 +3096,10 @@ a test in `crates/occara/tests/`, under "Working with OpenCASCADE" in
 - `crates/cadara/tests/every_change.rs` fails until its log holds a line
   using each new variant (`CADARA_RECORD=1` adds them, and numbers the
   lines of two branches after a merge conflict, as the test's comment says).
+- `crates/modules/tests/review_entries.rs` then fails until a merge review
+  can name, read and write what each of those lines sets. A change that sets
+  no field goes on its list `NO_FIELD`, one whose value no words fit on
+  `NO_WORDS`.
 - A baseline project using the step in `crates/cadara/tests/data/baselines/`,
   listed in `crates/cadara/tests/baselines.rs`, with its replay record in
   `crates/replay-check/tests/data/replay/`, listed in

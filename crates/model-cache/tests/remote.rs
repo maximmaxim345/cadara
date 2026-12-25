@@ -511,6 +511,26 @@ fn a_stop_of_an_earlier_state_leaves_no_step_out_of_the_project() {
 }
 
 #[test]
+fn one_stop_of_a_replica_holds_for_every_copy_that_asked() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (wire, cache) = remote();
+    let _ = cache.shown_ready(&f.view(), part).unwrap();
+    f.cube(part, 3.0, 3);
+    let tip = f.project().log_len() - 1;
+    let [checked, shown] = [tip, tip].map(|at| f.copy_at(at));
+    for view in [&checked, &shown, &checked] {
+        let _ = cache.shown_ready(view, part);
+    }
+    cache.stop(part);
+    for view in [&checked, &shown] {
+        let _ = cache.shown_ready(view, part);
+        assert!(!cache.building(part));
+    }
+    assert!(wire.sent.lock().unwrap().is_empty());
+}
+
+#[test]
 fn an_earlier_state_released_while_the_replica_builds_it_keeps_nothing_and_asks_for_no_other() {
     let mut f = Fixture::new();
     let part = f.part(0.0).1;

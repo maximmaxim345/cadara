@@ -19,6 +19,7 @@ pub mod history;
 pub mod kinds;
 pub mod materials;
 pub mod modifiers;
+pub mod numbers_set;
 pub mod parameters;
 pub mod placements;
 pub mod ui;

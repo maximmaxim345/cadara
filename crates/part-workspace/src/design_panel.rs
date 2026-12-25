@@ -739,6 +739,33 @@ impl PartWorkspace {
         }
     }
 
+    /// Selects the row of the step or parameter `object` names, or of nothing, `false` when the
+    /// part has none.
+    pub(crate) fn select_named(
+        &mut self,
+        cx: &ViewCx<'_>,
+        object: Option<&serde_json::Value>,
+    ) -> bool {
+        self.blur_tree();
+        let part = Self::persistent(cx);
+        let named = |key| object.and_then(|object| object.get(key)?.as_str());
+        let mut exists = true;
+        if let Some(name) = named("parameter") {
+            exists = part.parameters().iter().any(|row| row.name == name);
+            self.params.selected = exists.then(|| name.to_owned());
+        } else if let Some(id) = named("step").or_else(|| named("before")) {
+            let step = part.steps().iter().find(|step| step.id.to_string() == id);
+            exists = step.is_some();
+            if let Some(step) = step {
+                self.rows = RowSelection::only(step.id);
+                let around = part.folder_of(step.id).map(|f| f.id);
+                self.rows.hold(around.into_iter().collect());
+            }
+        }
+        self.select_row_sketch(cx);
+        exists
+    }
+
     /// Scrolls the tree to a step once its dialog opens or once something it made is selected in
     /// the view.
     pub(crate) fn show_new_row(&mut self, cx: &ViewCx<'_>) -> iced::Task<Message> {
@@ -1151,16 +1178,18 @@ impl PartWorkspace {
         }
         if steps.is_empty() {
             rows.push(cursor_row());
-            rows.push((
-                iced::widget::container(
-                    text(icara::pointer::tap_word("Click a plane, then Sketch").into_owned())
-                        .size(icara::theme::TEXT_ROW)
-                        .color(icara::theme::DISABLED_INK),
-                )
-                .padding([6, 6])
-                .into(),
-                RailMark::RolledBack,
-            ));
+            if !cx.read_only {
+                rows.push((
+                    iced::widget::container(
+                        text(icara::pointer::tap_word("Click a plane, then Sketch").into_owned())
+                            .size(icara::theme::TEXT_ROW)
+                            .color(icara::theme::DISABLED_INK),
+                    )
+                    .padding([6, 6])
+                    .into(),
+                    RailMark::RolledBack,
+                ));
+            }
         } else if !cursor_shown {
             rows.push(cursor_row());
         }
@@ -1168,7 +1197,7 @@ impl PartWorkspace {
         if !self.rows.more() {
             timeline = timeline.on_press_outside(|at| Message::Step(StepMessage::PressOutside(at)));
         }
-        if draft.is_none() && !steps.is_empty() {
+        if draft.is_none() && !steps.is_empty() && !cx.read_only {
             let design = Self::persistent(cx).clone();
             let tree = std::rc::Rc::new(tree);
             let dropped = std::rc::Rc::clone(&tree);

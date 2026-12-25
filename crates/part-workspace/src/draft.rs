@@ -507,7 +507,9 @@ impl PartWorkspace {
             }
             modeling_module::tool::record(writes, data, cb);
         });
-        self.selected_step = None;
+        if Self::draft(&cx.read()).is_none() {
+            self.selected_step = None;
+        }
     }
 
     /// Closes the dialog like [`Self::cancel_draft`], keeping its draft for Undo.
