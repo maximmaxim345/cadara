@@ -43,7 +43,10 @@ fn normalize(a: [f64; 3]) -> [f64; 3] {
 pub fn material_base(srgb: [u8; 3]) -> [f32; 3] {
     let shown = srgb.map(|c| f32::from(c) / 255.0);
     let brightness = shown[0].mul_add(0.2126, shown[1].mul_add(0.7152, shown[2] * 0.0722));
-    let lift = brightness.hypot(0.25) - brightness;
+    // Fades out with the brightest channel, as in `faces.wgsl`.
+    let t = ((shown[0].max(shown[1]).max(shown[2]) - 0.2) / 0.7).clamp(0.0, 1.0);
+    let dark = (t * t).mul_add(-2.0f32.mul_add(-t, 3.0), 1.0);
+    let lift = dark * (brightness.hypot(0.25) - brightness);
     shown.map(|c| ((c + lift) * 255.0).min(255.0))
 }
 

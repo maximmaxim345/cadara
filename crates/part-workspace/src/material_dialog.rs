@@ -213,6 +213,20 @@ impl MaterialDialog {
         listed.filter(move |m| m.name.to_lowercase().contains(&text))
     }
 
+    /// The material Enter chooses for the search text: of those whose name starts with it the one
+    /// with the shortest, else the first found. `None` without a search text.
+    pub(crate) fn best(&self) -> Option<&Listed> {
+        let text = self.search.trim().to_lowercase();
+        if text.is_empty() {
+            return None;
+        }
+        let starts = self
+            .found()
+            .filter(|m| m.name.to_lowercase().starts_with(&text));
+        let shortest = starts.min_by_key(|m| m.name.chars().count());
+        shortest.or_else(|| self.found().next())
+    }
+
     /// The material Edit opens: the current one, unless it is deleted.
     pub(crate) fn editable(&self) -> Option<&Material> {
         let Current::Material(id) = self.shown.current else {

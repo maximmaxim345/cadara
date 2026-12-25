@@ -560,7 +560,7 @@ fn a_used_material_is_deleted_after_a_question_and_comes_back_as_it_was() {
 }
 
 #[test]
-fn the_search_narrows_the_list_and_enter_takes_its_first() {
+fn the_search_narrows_the_list_and_enter_takes_the_closest_name() {
     let mut part = cube();
     part.ui_msg("part:0");
     part.ui_msg("material");
@@ -575,7 +575,20 @@ fn the_search_narrows_the_list_and_enter_takes_its_first() {
     };
     assert_eq!(listed(&part), 2);
     part.ui_key("Enter");
-    assert!(dialog(&part).contains("chosen=\"Stainless steel 304\""));
+    assert!(dialog(&part).contains("chosen=\"Steel\""), "its whole name");
+
+    let mut enter = |text: &str| {
+        part.ui_msg(&format!("materialsearch:{text}"));
+        part.ui_click(search.center());
+        part.ui_key("Enter");
+        dialog(&part)
+    };
+    let stainless = "chosen=\"Stainless steel 304\"";
+    assert!(enter("stainless").contains(stainless));
+    // Of the names that start with it the shortest wins.
+    assert!(enter("st").contains("chosen=\"Steel\""));
+    // Without one that starts with it, the first in the list.
+    assert!(enter("steel 304").contains(stainless));
 }
 
 #[test]

@@ -138,11 +138,11 @@ impl PartWorkspace {
                 .on_clear(send(MaterialMessage::ClearBodies));
         let search = icara::search_field("Search materials\u{2026}", &dialog.search)
             .on_input(|text| send(MaterialMessage::Search(text)));
-        let search = match dialog.found().next() {
-            Some(first) if !dialog.search.trim().is_empty() => search.on_submit(send(
-                MaterialMessage::Choose(Choice::Material(first.material.id)),
-            )),
-            _ => search,
+        let search = match dialog.best() {
+            Some(best) => search.on_submit(send(MaterialMessage::Choose(Choice::Material(
+                best.material.id,
+            )))),
+            None => search,
         };
         let no_material = icara::tree_row(icara::RowIcon::Swatch(None), "No material".to_string())
             .selected(dialog.current() == Current::NoMaterial)
