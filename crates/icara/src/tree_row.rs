@@ -95,6 +95,7 @@ pub fn tree_row<'a, Message>(
         control: None,
         on_press: None,
         on_held_press: None,
+        toggles: false,
         on_double_click: None,
         on_right_press: None,
         on_key: None,
@@ -328,6 +329,7 @@ pub struct TreeRow<'a, Message> {
     control: Option<String>,
     on_press: Option<Message>,
     on_held_press: Option<OnHeldPress<'a, Message>>,
+    toggles: bool,
     on_double_click: Option<Message>,
     on_right_press: Option<OnRightPress<'a, Message>>,
     on_key: Option<OnKey<'a, Message>>,
@@ -410,6 +412,13 @@ impl<'a, Message> TreeRow<'a, Message> {
         self
     }
 
+    /// The press toggles something, so the second press of a double click doesn't send it again.
+    #[must_use]
+    pub const fn toggles(mut self, toggles: bool) -> Self {
+        self.toggles = toggles;
+        self
+    }
+
     #[must_use]
     pub fn on_double_click(mut self, message: Message) -> Self {
         self.on_double_click = Some(message);
@@ -459,6 +468,7 @@ struct Row<'a, Message> {
     selected: bool,
     on_press: Option<Message>,
     on_held_press: Option<OnHeldPress<'a, Message>>,
+    toggles: bool,
     on_double_click: Option<Message>,
     on_right_press: Option<OnRightPress<'a, Message>>,
 }
@@ -639,7 +649,8 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Row<'_, Me
         );
         match gesture {
             Some(crate::pointer::Gesture::Tap { double, .. }) => {
-                if let Some(message) = &self.on_press {
+                if let Some(message) = self.on_press.as_ref().filter(|_| !(double && self.toggles))
+                {
                     shell.publish(message.clone());
                 }
                 if let Some(message) = self.on_double_click.as_ref().filter(|_| double) {
@@ -673,10 +684,12 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Row<'_, Me
                 }
                 let click = mouse::Click::new(position, mouse::Button::Left, state.previous_click);
                 state.previous_click = Some(click);
-                if let Some(message) = &self.on_press {
+                let double = click.kind() == mouse::click::Kind::Double;
+                if let Some(message) = self.on_press.as_ref().filter(|_| !(double && self.toggles))
+                {
                     shell.publish(message.clone());
                 }
-                if click.kind() == mouse::click::Kind::Double {
+                if double {
                     if let Some(message) = &self.on_double_click {
                         shell.publish(message.clone());
                     }
@@ -771,6 +784,7 @@ impl<'a, Message: Clone + 'a> From<TreeRow<'a, Message>> for Element<'a, Message
             selected: row.selected,
             on_press: row.on_press,
             on_held_press: row.on_held_press,
+            toggles: row.toggles,
             on_double_click: row.on_double_click,
             on_right_press: row.on_right_press,
         });

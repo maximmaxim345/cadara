@@ -15,6 +15,7 @@ use super::{
     },
     outbox::ViewRequest,
     overlays::OverlayContent,
+    part_picks::part_gesture,
     pattern_handles::pattern_handles,
     pick_list,
     reference_images::ImageDrawData,
@@ -469,7 +470,14 @@ pub fn run(
         state.view.hover_behind = true;
         return state;
     }
-    state.view.scene_bounds = scene.bounds;
+    let flat = state.inbox.flat_pattern.clone();
+    let flat_bounds = flat.as_ref().and_then(|flat| flat.bounds());
+    state.view.scene_bounds = match (scene.bounds, flat_bounds) {
+        (Some((low, high)), Some((flat_low, flat_high))) => {
+            Some((low.min(flat_low), high.max(flat_high)))
+        }
+        (scene, flat) => scene.or(flat),
+    };
     state.tools.regions_slow = sketch
         .sketch
         .as_ref()
@@ -613,13 +621,20 @@ pub fn run(
     if state.tools.pick_list.is_none() {
         navigate(&mut state, &event.event);
         fit_after_sketch(&mut state, &event.event, settled);
+        // The flat pattern is framed with the scene.
+        let with_flat = flat
+            .filter(|_| state.inbox.fit_if_covered.is_some())
+            .map(|flat| {
+                let flat = flat.outline.iter().flatten();
+                scene.points.iter().chain(flat).copied().collect::<Vec<_>>()
+            });
         // Data of other modules shows its drafts in its own session, which the application waits for.
         fit_if_covered(
             &mut state,
             &event.event,
             settled,
             |step| part.is_none() || session.draft.as_ref().map(|d| d.item.id) == Some(step),
-            &scene.points,
+            with_flat.as_deref().unwrap_or(&scene.points),
             &scene.points[scene.changed.clone()],
             event.bounds,
         );
@@ -756,6 +771,9 @@ pub fn run(
             state.outbox.replace(ViewRequest::AnimationStopped);
             state.view.press_position = None;
             state.view.dragging = false;
+            continue;
+        }
+        if part_gesture(&mut state, &gesture, picks, event.bounds, now) {
             continue;
         }
         let box_mode = BoxMode::of(&state, in_sketch_mode, tool);

@@ -1,0 +1,159 @@
+{
+  "assemblies": [],
+  "parts": [
+    {
+      "data": "eadfe670-800d-442e-adf1-979334bd5e6b",
+      "name": "Untitled 1 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            80.0,
+            50.0,
+            30.0
+          ],
+          "edges": 12,
+          "error": null,
+          "faces": 6,
+          "name": "Extrude 1",
+          "solids": 1,
+          "vertices": 8,
+          "volume": 120000.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            80.0,
+            50.0,
+            30.0
+          ],
+          "edges": 24,
+          "error": null,
+          "faces": 11,
+          "name": "Shell 1",
+          "solids": 1,
+          "vertices": 16,
+          "volume": 49999.999999999985,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            80.0,
+            50.0,
+            30.0
+          ],
+          "edges": 24,
+          "error": null,
+          "faces": 11,
+          "name": "Sketch 2",
+          "solids": 1,
+          "vertices": 16,
+          "volume": 49999.999999999985,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            80.0,
+            50.0,
+            30.0
+          ],
+          "edges": 36,
+          "error": null,
+          "faces": 15,
+          "name": "Extrude 2",
+          "solids": 1,
+          "vertices": 24,
+          "volume": 52660.94812498603,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            80.0,
+            50.0,
+            30.0
+          ],
+          "edges": 36,
+          "error": null,
+          "faces": 15,
+          "name": "Sketch 3",
+          "solids": 1,
+          "vertices": 24,
+          "volume": 52660.94812498603,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            80.0,
+            50.0,
+            30.0
+          ],
+          "edges": 39,
+          "error": null,
+          "faces": 16,
+          "name": "Extrude 3",
+          "solids": 1,
+          "vertices": 26,
+          "volume": 52600.62954603711,
+          "warnings": []
+        },
+        {
+          "bodies": 2,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            80.0,
+            50.0,
+            32.0
+          ],
+          "edges": 81,
+          "error": null,
+          "faces": 34,
+          "name": "Lid 1",
+          "notes": [
+            "A small opening is covered without a lip."
+          ],
+          "solids": 2,
+          "vertices": 54,
+          "volume": 62612.74594078717,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}

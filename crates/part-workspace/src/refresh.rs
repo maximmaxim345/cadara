@@ -113,9 +113,8 @@ impl PartWorkspace {
     pub(crate) fn catch_up(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
         self.cancelled.take_if(|c| !c.holds(cx.project));
         self.accept_landed(cx);
-        if self.export.is_some() && self.nothing_to_export(&cx.read()) {
-            self.export = None;
-        }
+        self.land_export(cx);
+        self.guard_drawing(cx);
         // Drain sketch transactions produced by viewport gestures and commit
         // them through the normal change pipeline. One batch = one
         // ChangeBuilder = one undo step.
@@ -189,6 +188,7 @@ impl PartWorkspace {
         }
         self.open_tapped_shape(cx);
         self.catch_up_polygons(cx, &drained, clicked);
+        self.catch_up_drawing(cx);
         self.sync_ruler_edit(cx, clicked);
         let mut placement = self.apply_dimension_placement(cx);
         let pill_clicked = cx
@@ -258,9 +258,11 @@ impl PartWorkspace {
         Self::drop_hidden_measured(&cx.read());
         self.analysis.sync_measure(cx.viewport, |_| None);
         self.sync_densities(&cx.read());
+        self.sync_flat_pattern(cx);
         self.sync_single_pick(&cx.read());
         self.sync_step_highlight(&cx.read());
         self.sync_part_highlight(&cx.read());
+        self.sync_export(&cx.read());
         self.sync_pattern_highlight(&cx.read());
         self.sync_fillet_highlight(&cx.read());
         Self::sync_transform_highlight(&cx.read());

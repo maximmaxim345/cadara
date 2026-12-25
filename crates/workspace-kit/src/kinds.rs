@@ -9,6 +9,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
+use viewport::gesture::Pointer;
 use workspace::{
     Context, Embedding, History, Panels, Request, RestoreError, ViewContext, Workspace,
 };
@@ -28,6 +29,12 @@ pub trait KindWorkspace: Workspace<Shared: Any> + Sized + 'static {
 
     /// What the tabs of the kind share, made once when the app starts with the app's `kinds`.
     fn shared(kinds: &Kinds, library: &LibraryState, guards: &PreviewGuards) -> Self::Shared;
+
+    /// Gives the shell the export the workspace runs once that goes on without its dialog, which
+    /// closes: when it runs for long, or at once when the workspace leaves the screen `now`.
+    fn take_export(&mut self, _now: bool) -> Option<crate::export::Job> {
+        None
+    }
 
     /// The user changes that make `user` from none, which a copy of a document starts with.
     fn user_changes(_user: &UserData<Self::Module>) -> Vec<UserArgs<Self::Module>> {
@@ -445,6 +452,7 @@ trait Dispatch {
         modifiers: iced::keyboard::Modifiers,
     ) -> Option<WorkspaceMessage>;
     fn subscription(&self, show: Show<'_>) -> iced::Subscription<WorkspaceMessage>;
+    fn pointer(&self, viewport: &viewport::Viewport, read: &mut dyn FnMut(Pointer<'_>));
     fn facts(&self, show: Show<'_>) -> workspace::Facts;
     fn undo(&mut self, lend: Lend<'_>, redo: bool) -> Option<String>;
     fn escape(&mut self, lend: Lend<'_>) -> bool;
@@ -456,6 +464,7 @@ trait Dispatch {
     fn enter(&mut self, lend: Lend<'_>);
     fn point_changed(&mut self, lend: Lend<'_>);
     fn leave(&mut self, lend: Lend<'_>);
+    fn take_export(&mut self, now: bool) -> Option<crate::export::Job>;
     fn close(&mut self, lend: Lend<'_>);
     #[cfg(debug_driver)]
     fn debug_message(
@@ -522,6 +531,10 @@ impl<W: KindWorkspace> Dispatch for W {
         Workspace::subscription(self, &show.context()).map(WorkspaceMessage::of::<W>)
     }
 
+    fn pointer(&self, viewport: &viewport::Viewport, read: &mut dyn FnMut(Pointer<'_>)) {
+        Workspace::pointer(self, viewport, read);
+    }
+
     fn facts(&self, show: Show<'_>) -> workspace::Facts {
         Workspace::facts(self, &show.context())
     }
@@ -568,6 +581,10 @@ impl<W: KindWorkspace> Dispatch for W {
 
     fn leave(&mut self, mut lend: Lend<'_>) {
         Workspace::leave(self, &mut lend.context());
+    }
+
+    fn take_export(&mut self, now: bool) -> Option<crate::export::Job> {
+        KindWorkspace::take_export(self, now)
     }
 
     fn close(&mut self, mut lend: Lend<'_>) {
@@ -774,6 +791,19 @@ impl WorkspaceState {
         self.workspace.subscription(show)
     }
 
+    /// Runs `read` on how the view reads the pointer, `None` before the view drew.
+    pub fn pointer<R>(
+        &self,
+        viewport: &viewport::Viewport,
+        read: impl FnOnce(Pointer<'_>) -> R,
+    ) -> Option<R> {
+        let (mut read, mut out) = (Some(read), None);
+        self.workspace.pointer(viewport, &mut |pointer| {
+            out = read.take().map(|read| read(pointer));
+        });
+        out
+    }
+
     /// What the shell's lessons ask about the data.
     #[must_use]
     pub fn facts(&self, show: Show<'_>) -> workspace::Facts {
@@ -813,6 +843,12 @@ impl WorkspaceState {
 
     pub fn leave(&mut self, lend: Lend<'_>) {
         self.workspace.leave(lend);
+    }
+
+    /// Takes over the export the workspace runs once that goes on without its dialog, at once when
+    /// the workspace leaves the screen `now`.
+    pub fn take_export(&mut self, now: bool) -> Option<crate::export::Job> {
+        self.workspace.take_export(now)
     }
 
     pub fn close(&mut self, lend: Lend<'_>) {

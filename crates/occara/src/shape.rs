@@ -15,8 +15,7 @@ use crate::{ffi, geom, KernelError};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fmt;
-use std::io::Write;
-use std::{fs::File, path::Path, pin::Pin};
+use std::pin::Pin;
 
 pub struct Vertex(pub(crate) cxx::UniquePtr<ffi::Vertex>);
 
@@ -543,6 +542,16 @@ impl Shape {
         VertexIterator(ffi::VertexIterator_create(&self.0))
     }
 
+    /// The solid `faces` close around, in any orientation. Faces that meet share their edges.
+    ///
+    /// # Errors
+    /// Returns [`OperationError`] when the faces leave an opening or close around several solids.
+    pub fn solid_of_faces(faces: &[Self]) -> Result<Self, OperationError> {
+        Ok(Self(
+            ffi::Shape_solid_of_faces(&shape_list(faces)).map_err(KernelError::from)?,
+        ))
+    }
+
     #[must_use]
     pub fn from_face(face: &Face) -> Self {
         Self(ffi::Shape_from_face(&face.0))
@@ -631,6 +640,32 @@ impl Shape {
     #[must_use]
     pub fn moved_op(&self, transformation: &geom::Transformation) -> ShapeOperation {
         ShapeOperation::from(ffi::Shape_moved_op(&self.0, &transformation.0))
+    }
+
+    /// This solid with `ridges` on its walls that run straight `down`, without a boolean, so also
+    /// quick on spline walls. Six faces are generated from the edge of each ridge: the slope
+    /// next to the edge, the crest, the other slope, the two ends, and the piece of the wall it
+    /// stands on, which is not part of the result but closes the others to a solid. Where one
+    /// edge has several ridges they come ridge after ridge. Check that the result is valid,
+    /// since ridges may cross each other.
+    ///
+    /// Fails when a wall leans or is not large enough around a ridge, or a ridge leaves its edge.
+    #[must_use]
+    pub fn ridges_op(&self, down: &geom::Vector, ridges: &[Ridge]) -> ShapeOperation {
+        let edges: Vec<Self> = ridges.iter().map(|r| Self::from_edge(&r.edge)).collect();
+        let numbers: Vec<f64> = ridges
+            .iter()
+            .flat_map(|ridge| {
+                let points = ridge.along.iter().flat_map(|p| [p.x(), p.y(), p.z()]);
+                points.chain([ridge.margin, ridge.from, ridge.to, ridge.height])
+            })
+            .collect();
+        ShapeOperation::from(ffi::Shape_ridges_op(
+            &self.0,
+            &shape_list(&edges),
+            &down.0,
+            &numbers,
+        ))
     }
 
     #[must_use]
@@ -865,40 +900,6 @@ impl Mesh {
             vertices.push(geom::Point(ffi::Mesh_vertices_at(mesh, i)));
         }
         vertices
-    }
-
-    /// Export the mesh to an OBJ file
-    ///
-    /// This function will write the mesh to a file in the Wavefront OBJ format.
-    ///
-    /// # Arguments
-    /// * `path` - The path to the file to write to
-    ///
-    /// # Errors
-    /// This function will return an error if the file cannot be created or written to.
-    pub fn export_obj(&self, path: impl AsRef<Path>) -> Result<(), std::io::Error> {
-        let indices = self.indices();
-        let vertices = self.vertices();
-
-        let path = path.as_ref();
-        let mut file = File::create(path)?;
-
-        // Write vertices
-        for vertex in vertices {
-            writeln!(file, "v {} {} {}", vertex.x(), vertex.y(), vertex.z())?;
-        }
-
-        // Write faces (indices)
-        for i in (0..indices.len()).step_by(3) {
-            writeln!(
-                file,
-                "f {} {} {}",
-                indices[i] + 1,
-                indices[i + 1] + 1,
-                indices[i + 2] + 1
-            )?;
-        }
-        Ok(())
     }
 }
 
@@ -1165,6 +1166,23 @@ pub struct MeshError(#[from] KernelError);
 /// The shapes `list` holds, none when the kernel failed to list them.
 fn listed(list: Result<cxx::UniquePtr<ffi::ShapeList>, cxx::Exception>) -> Vec<Shape> {
     logged(list).map_or_else(Vec::new, |list| to_shapes(&list))
+}
+
+/// A ridge on a wall that runs straight down from an edge, or a groove in it, for
+/// [`Shape::ridges_op`]. Its slopes stand at 45 degrees.
+#[derive(Debug, Clone)]
+pub struct Ridge {
+    /// The edge of the solid at the top of the wall.
+    pub edge: Edge,
+    /// Where the ridge starts, its middle and its end, which may lie beside the edge.
+    pub along: [geom::Point; 3],
+    /// How much longer the ridge is at both ends.
+    pub margin: f64,
+    /// How far below the edge the ridge starts and ends, more than twice its height apart.
+    pub from: f64,
+    pub to: f64,
+    /// How far the ridge rises out of the solid, negative for a groove into it.
+    pub height: f64,
 }
 
 /// What a modeling operation did to each input subshape, nothing until it succeeded.
@@ -1913,12 +1931,21 @@ impl Edge {
         ))
     }
 
+    /// Start and end the way this edge is oriented, `None` when it has no vertex at an end. An
+    /// edge out of [`Face::edges`] runs as [`Face::edge_ends`] says, without searching the face.
+    #[must_use]
+    pub fn ends(&self) -> Option<([f64; 3], [f64; 3])> {
+        let mut out = [0.0; 6];
+        logged(ffi::Edge_ends(&self.0, &mut out))?
+            .then(|| ([out[0], out[1], out[2]], [out[3], out[4], out[5]]))
+    }
+
     /// The first and the last end of the edge's curve, `None` when it has no vertex or no
     /// direction there.
     #[must_use]
-    pub fn ends(&self) -> Option<[EdgeEnd; 2]> {
+    pub fn curve_ends(&self) -> Option<[EdgeEnd; 2]> {
         let mut out = [0.0; 14];
-        logged(ffi::Edge_ends(&self.0, &mut out))?.then(|| {
+        logged(ffi::Edge_curve_ends(&self.0, &mut out))?.then(|| {
             [0, 7].map(|i| EdgeEnd {
                 point: [out[i], out[i + 1], out[i + 2]],
                 direction: [out[i + 3], out[i + 4], out[i + 5]],
@@ -2033,6 +2060,16 @@ impl Face {
     #[must_use]
     pub fn extrude_op(&self, vec: &geom::Vector) -> ShapeOperation {
         ShapeOperation::from(ffi::Face_extrude_op(&self.0, &vec.0))
+    }
+
+    /// This flat face, which has no holes, with its outline moved by `distance` in its plane,
+    /// outward or for a negative distance inward, as a compound of the faces it leaves. They
+    /// look the way this face does, and each moved edge is generated from its edge. Corners
+    /// stay sharp. An outline moved in past its middle may come out wrong, so check that it
+    /// lies `distance` away.
+    #[must_use]
+    pub fn offset_outline_op(&self, distance: f64) -> ShapeOperation {
+        ShapeOperation::from(ffi::Face_offset_outline_op(&self.0, distance))
     }
 
     /// Revolution of this face around `axis` by `angle` radians, with history.

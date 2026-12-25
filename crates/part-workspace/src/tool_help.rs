@@ -10,6 +10,7 @@ pub const SELECT: ToolHelp = ToolHelp {
 };
 
 /// What the tool of `kind` does, `None` for a kind no tool makes.
+#[allow(clippy::too_many_lines, reason = "one arm per tool")]
 pub const fn step_help(kind: StepKind) -> Option<ToolHelp> {
     let help = match kind {
         StepKind::Sketch => ToolHelp {
@@ -57,6 +58,10 @@ pub const fn step_help(kind: StepKind) -> Option<ToolHelp> {
         StepKind::Shell => ToolHelp {
             frames: &[d::SHELL_1, d::SHELL_2],
             text: "Hollows a body out and leaves thin walls. Pick the faces to leave open.",
+        },
+        StepKind::Lid => ToolHelp {
+            frames: &[d::LID_1, d::LID_2],
+            text: "Makes a lid that fits an open box. Pick the flat rim around the opening.",
         },
         StepKind::Combine => ToolHelp {
             frames: &[d::COMBINE_1, d::COMBINE_2],

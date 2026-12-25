@@ -82,7 +82,7 @@ impl WalkState<'_> {
         let start = sweep.round.as_ref().and_then(|_| {
             let ends: Vec<[CurveEnd; 2]> = edges
                 .iter()
-                .map(|edge| edge.ends().map(CurveEnd::of))
+                .map(|edge| edge.curve_ends().map(CurveEnd::of))
                 .collect::<Option<_>>()?;
             start_of(&ends, |i, side| EndRank::Sketch(order[i], side))
         });
@@ -123,7 +123,7 @@ impl WalkState<'_> {
         }
         let ends: Vec<[CurveEnd; 2]> = curves
             .iter()
-            .map(|(_, edge)| edge.ends().map(CurveEnd::of))
+            .map(|(_, edge)| edge.curve_ends().map(CurveEnd::of))
             .collect::<Option<_>>()
             .ok_or((ProfileError::Path(PathError::Gap), None))?;
         let order = join(&ends, CurveEnd::meets, CurveEnd::continues).map_err(|error| {
@@ -209,7 +209,7 @@ impl WalkState<'_> {
 fn joined(pieces: &[&Shape]) -> bool {
     pieces
         .iter()
-        .map(|piece| piece.as_edge()?.ends().map(CurveEnd::of))
+        .map(|piece| piece.as_edge()?.curve_ends().map(CurveEnd::of))
         .collect::<Option<Vec<_>>>()
         .is_some_and(|ends| {
             !matches!(
@@ -314,7 +314,7 @@ impl ChainEdges {
                 let (first, last) = edge.endpoints()?;
                 let corner = |v| Shape::from_vertex(v).identity_hash();
                 let corners = [corner(&first), corner(&last)];
-                Some((sub, corners, CurveEnd::of(edge.ends()?)))
+                Some((sub, corners, CurveEnd::of(edge.curve_ends()?)))
             })
             .collect();
         let mut at_corner: HashMap<u64, Vec<(usize, usize)>> = HashMap::new();
@@ -371,7 +371,7 @@ impl ChainEdges {
 fn edge_arc(edge: &Edge) -> Option<(ArcSpan, ResolvedFrame)> {
     let origin = point3(&edge.circle_axis()?.location());
     let radius = edge.circle_radius()?;
-    let [start, _] = edge.ends()?;
+    let [start, _] = edge.curve_ends()?;
     let (_, length) = edge.centroid_and_length()?;
     let sweep = length / radius;
     let x_axis = (Point3::from(start.point) - origin).normalize();

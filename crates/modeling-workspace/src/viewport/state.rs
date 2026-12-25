@@ -368,10 +368,15 @@ pub struct Inbox {
     pub material_preview: Option<super::scene_nodes::MaterialPreview>,
     /// Instances drawn with their outline in the hover color, set by the application.
     pub outlined_parts: Vec<Uuid>,
+    /// While clicks pick whole parts in place of everything else, the parts picked, set by the application.
+    pub part_picks: Option<super::part_picks::PartPicks>,
     /// The next drag draws a box from wherever it starts, set by the application's Box select.
     pub box_next: bool,
     /// A field that takes one pick picks, so no box draws, set by the application.
     pub single_pick: bool,
+    /// A dialog rewrites the edited sketch, so no drag takes hold of its points and curves, set by
+    /// the application.
+    pub sketch_held: bool,
     /// A dimension whose value is being typed, with where its value sits.
     pub dimension_preview: Option<(SketchConstraint, Option<Point2D>)>,
     /// The box of the field typing a dimension, around the spot of its value in pixels, with
@@ -469,6 +474,8 @@ pub struct Inbox {
     pub sections: Vec<modeling_module::section_view::SectionView>,
     /// What overlapping parts share, drawn in red, set by the application.
     pub interference: Option<std::sync::Arc<model_mesh::rich_mesh::GhostMesh>>,
+    /// The part the Flat pattern tool lays flat, set by the application.
+    pub flat_pattern: Option<Shared<super::flat_lines::FlatLines>>,
     /// Where a conflicting joint alone would place its part, drawn in red, set by the application.
     pub conflict: Option<std::sync::Arc<model_mesh::rich_mesh::GhostMesh>>,
     /// While sketching, the sketch plane cuts away the model in front of it, set by the application.
@@ -507,6 +514,8 @@ pub struct FitIfCovered {
     pub zoom_out: bool,
     /// Pans at the current zoom whenever the whole scene fits the free area there, so a framed zoom never grows.
     pub pan_first: bool,
+    /// Also frames a scene that shows small, unless the user chose the zoom.
+    pub zoom_in: bool,
     /// Checks only what the drafted step adds or removes, and nothing while it changes nothing.
     pub changed: bool,
     /// Checks only these points when there are any, also for running out of the view, and keeps a zoom the user chose that they don't fit.
@@ -1452,6 +1461,8 @@ pub enum PickMode {
     /// Only edges are pickable, face hits are ignored.
     Edges,
     Faces,
+    /// Edges, and flat faces where no edge is near.
+    Rim,
     /// Faces, and shown datum planes where the model leaves them free.
     FacesOrDatums,
     /// Regions of visible sketches.

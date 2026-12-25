@@ -38,9 +38,11 @@ impl PartWorkspace {
         let open = cx.read_only
             || Self::draft(cx).is_some()
             || self.selected_step.is_some()
+            || self.export.is_some()
             || Self::session(cx).active_sketch.is_some()
             || self.analysis.measuring()
-            || self.side_dialog_open();
+            || self.side_dialog_open()
+            || self.flat_pattern.is_some();
         let offer = if open {
             None
         } else {

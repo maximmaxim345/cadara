@@ -231,6 +231,7 @@ impl<'a> StepTool<'a> {
                 | ModelingOperation::Loft(_)
                 | ModelingOperation::Coil(_)
                 | ModelingOperation::Thicken(_)
+                | ModelingOperation::Lid(_)
                 | ModelingOperation::Pattern(_)
         ) {
             return None;

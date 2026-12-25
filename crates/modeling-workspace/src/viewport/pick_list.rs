@@ -72,6 +72,7 @@ pub(super) fn offered(state: &ModelingViewportState) -> bool {
             state.inbox.pick_mode,
             PickMode::Normal
                 | PickMode::Edges
+                | PickMode::Rim
                 | PickMode::Faces
                 | PickMode::FacesOrDatums
                 | PickMode::Regions
@@ -126,6 +127,7 @@ fn clear_hover(state: &mut ModelingViewportState) {
 /// body, regions and curves of shown sketches, then planes (only shown datums
 /// in plain selection, Measure and [`PickMode::FacesOrDatums`]).
 #[must_use]
+#[allow(clippy::too_many_lines, reason = "one block per kind of candidate")]
 pub fn candidates(
     state: &ModelingViewportState,
     sketches: &[VisibleSketch],
@@ -140,7 +142,11 @@ pub fn candidates(
     let mut out = Vec::new();
     if matches!(
         mode,
-        PickMode::Normal | PickMode::Edges | PickMode::CurvesAndEdges | PickMode::Measure
+        PickMode::Normal
+            | PickMode::Edges
+            | PickMode::CurvesAndEdges
+            | PickMode::Rim
+            | PickMode::Measure
     ) {
         out.extend(
             near_edges(mesh, camera, at, bounds, clip, state.edge_pick_radius())
@@ -171,7 +177,7 @@ pub fn candidates(
             })
             .into_iter()
             .collect(),
-        PickMode::Profiles => face
+        PickMode::Profiles | PickMode::Rim => face
             .filter(|f| f.planar)
             .map(PickCandidate::Pick)
             .into_iter()

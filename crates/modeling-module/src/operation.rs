@@ -14,6 +14,7 @@ pub mod fillet;
 pub mod hole;
 pub mod hole_size;
 pub mod import;
+pub mod lid;
 pub mod loft;
 pub mod move_body;
 pub mod offset_face;
@@ -76,6 +77,7 @@ pub enum ModelingOperation {
     DeleteFace(delete_face::DeleteFace),
     OffsetFace(offset_face::OffsetFace),
     Thicken(thicken::Thicken),
+    Lid(lid::Lid),
 }
 
 /// A change to the operation of one step.
@@ -105,6 +107,7 @@ pub enum ModelingChange {
     DeleteFace(delete_face::DeleteFaceChange),
     OffsetFace(offset_face::OffsetFaceChange),
     Thicken(thicken::ThickenChange),
+    Lid(lid::LidChange),
 }
 
 impl ModelingChange {
@@ -133,6 +136,7 @@ impl ModelingChange {
             Self::DeleteFace(c) => c.undo_name(),
             Self::OffsetFace(c) => c.undo_name(),
             Self::Thicken(c) => c.undo_name(),
+            Self::Lid(c) => c.undo_name(),
         }
     }
 
@@ -163,6 +167,7 @@ impl ModelingChange {
             (Self::DeleteFace(a), Self::DeleteFace(b)) => kind(a) == kind(b),
             (Self::OffsetFace(a), Self::OffsetFace(b)) => kind(a) == kind(b),
             (Self::Thicken(a), Self::Thicken(b)) => kind(a) == kind(b),
+            (Self::Lid(a), Self::Lid(b)) => kind(a) == kind(b),
             _ => false,
         }
     }
@@ -207,6 +212,7 @@ impl Operation for ModelingOperation {
             (Self::DeleteFace(op), ModelingChange::DeleteFace(c)) => op.apply_change(c),
             (Self::OffsetFace(op), ModelingChange::OffsetFace(c)) => op.apply_change(c),
             (Self::Thicken(op), ModelingChange::Thicken(c)) => op.apply_change(c),
+            (Self::Lid(op), ModelingChange::Lid(c)) => op.apply_change(c),
             (operation @ Self::Fillet(_), ModelingChange::ToChamfer) => {
                 if let Self::Fillet(fillet) = &*operation {
                     if let Some(chamfer) = fillet.to_chamfer() {
@@ -255,6 +261,7 @@ impl Operation for ModelingOperation {
                 wrap(a.changes_to(b), ModelingChange::OffsetFace)
             }
             (Self::Thicken(a), Self::Thicken(b)) => wrap(a.changes_to(b), ModelingChange::Thicken),
+            (Self::Lid(a), Self::Lid(b)) => wrap(a.changes_to(b), ModelingChange::Lid),
             (Self::Fillet(a), Self::Chamfer(b)) => a.to_chamfer().map_or_else(Vec::new, |a| {
                 std::iter::once(ModelingChange::ToChamfer)
                     .chain(wrap(a.changes_to(b), ModelingChange::Chamfer))

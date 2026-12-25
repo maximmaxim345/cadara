@@ -43,6 +43,12 @@ impl App {
         let viewport_shader = self.row_drop_view(tab);
         let panels = workspace.panels(show);
         let modal = panels.dialog.as_ref().is_some_and(|dialog| dialog.modal);
+        let picks = panels.dialog.as_ref().is_some_and(|dialog| dialog.picks);
+        let live = match (modal, picks) {
+            (false, _) => Live::All,
+            (true, false) => Live::History,
+            (true, true) => Live::HistoryAndPanels,
+        };
         let page = if modal {
             self.modal_page()
         } else {
@@ -115,19 +121,29 @@ impl App {
         let panel = |(index, panel)| self.page_part(Part::Panel(index), map(panel));
         let side = panels.side.into_iter().enumerate().map(panel).collect();
         let folded = panels.side_folded.map(|folded| panel((last, folded)));
-        let (column_layer, drawer, lifted_drawer_buttons) =
-            self.side_layers(page, tab.data, side, folded, &history, floating_lifted);
+        let (column_layer, drawer, lifted_drawer_buttons) = self.side_layers(
+            page,
+            tab.data,
+            side,
+            folded,
+            &history,
+            floating_lifted,
+            live,
+        );
         let sheet_shown = place.is_some_and(workspace::DialogPlace::is_sheet);
         // The open drawer would cover a notice, often the one its own rows asked for, so the
         // notice draws above it, unshielded so taps reach the rows under it.
         let above_drawer = drawer.is_some() && !sheet_shown;
-        let notice = self.notice(panels.notice, !above_drawer).map(|notice| {
-            if modal && sheet_shown {
-                icara::inert(notice)
-            } else {
-                notice
-            }
-        });
+        // Beside a dialog that takes picks the notice takes presses too.
+        let notice = self
+            .notice(panels.notice, !above_drawer, !modal || picks)
+            .map(|notice| {
+                if modal && sheet_shown {
+                    icara::inert(notice)
+                } else {
+                    notice
+                }
+            });
         let notice = self.notice_and_file_error(notice, sheet);
         let (notice, sheet_notice) = if sheet_shown {
             (None, notice)
@@ -159,7 +175,7 @@ impl App {
             None
         } else {
             let buttons = (page.small() && !page.panels)
-                .then(|| self.floating_column(page, &history, None, false));
+                .then(|| self.floating_column(page, &history, None, Live::All));
             self.timeline(page, buttons)
         };
         let collapsed_timeline = (page.history && sheet_shown)
@@ -167,9 +183,9 @@ impl App {
             .flatten()
             .map(|timeline| self.page_part(Part::View, timeline));
         let floating = (floating_shown && !floating_lifted && !page.history)
-            .then(|| self.floating_buttons(page, &history, middle.take(), false));
+            .then(|| self.floating_buttons(page, &history, middle.take(), live));
         let lifted_floating = (floating_shown && floating_lifted)
-            .then(|| self.floating_buttons(page, &history, middle.take(), true));
+            .then(|| self.floating_buttons(page, &history, middle.take(), live));
         let dialog = Some(panels.dialog.map_or_else(
             || {
                 iced::widget::sensor(space())
@@ -182,18 +198,22 @@ impl App {
                     layout,
                     dialog,
                     &history,
+                    live,
                     middle.take(),
                     sheet_notice,
                     collapsed_timeline,
                 )
             },
         ));
-        let (dialog, modal_dialog) = if modal {
+        // The drawer of a dialog that picks from its rows opens over it.
+        let (dialog, modal_dialog) = if modal && !picks {
             (None, dialog)
         } else {
             (dialog, None)
         };
-        let blocker = modal.then(|| shield(container(space()).width(Fill).height(Fill)));
+        let timeline = timeline.map(|timeline| icara::waiting_panel(timeline, picks));
+        let blocker =
+            (modal && !picks).then(|| shield(container(space()).width(Fill).height(Fill)));
         let switcher_left = if page.dims() {
             page.drawer_width() + FLOAT_MARGIN
         } else {
@@ -361,7 +381,9 @@ impl App {
 
     /// The side panels under the title box as the left column, or the
     /// floating panel button while they hide, else as a drawer on Compact and Phone,
-    /// its floating buttons as a layer of their own while `lift_buttons`.
+    /// its floating buttons as a layer of their own while `lift_buttons`, and all in
+    /// it but the panels taking presses as `live` says.
+    #[allow(clippy::too_many_arguments)]
     fn side_layers<'a>(
         &'a self,
         page: Page,
@@ -370,9 +392,11 @@ impl App {
         folded: Option<iced::Element<'a, Message>>,
         history: &workspace::History<WorkspaceMessage>,
         lift_buttons: bool,
+        live: Live,
     ) -> (Layer<'a>, Layer<'a>, Layer<'a>) {
+        let title = icara::waiting_panel(self.doc_title(), live != Live::All);
         let side = icara::share_column(
-            std::iter::once(self.page_part(Part::Title, self.doc_title()))
+            std::iter::once(self.page_part(Part::Title, title))
                 .chain(side)
                 .collect(),
             1,
@@ -388,17 +412,17 @@ impl App {
                 0.0
             };
             let side = side.max_height(2.0f32.mul_add(-FLOAT_MARGIN, page.window.height - top));
-            let buttons = |history_only| self.floating_buttons(page, history, None, history_only);
+            let buttons = || self.floating_buttons(page, history, None, live);
             let drawer = page.panels.then(|| {
                 let kept = if lift_buttons {
                     space().into()
                 } else {
-                    buttons(false)
+                    buttons()
                 };
                 drawer(page, top, side.into(), kept)
             });
             let lifted =
-                (page.panels && lift_buttons).then(|| drawer_buttons(page, top, buttons(true)));
+                (page.panels && lift_buttons).then(|| drawer_buttons(page, top, buttons()));
             return (None, drawer, lifted);
         }
         let layer = if page.panels {
@@ -440,6 +464,16 @@ impl App {
 
 /// A layer of the document page, kept in its slot while `None`.
 type Layer<'a> = Option<iced::Element<'a, Message>>;
+
+/// Which of the buttons floating over the view take presses.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Live {
+    All,
+    /// Undo and Redo, while a modal dialog shows.
+    History,
+    /// Undo, Redo and the button of the panels, while a dialog picks from their rows.
+    HistoryAndPanels,
+}
 
 /// What sits among the floating buttons.
 enum Middle<'a> {
@@ -520,40 +554,36 @@ fn drawer_buttons(
 }
 
 impl App {
-    /// The floating buttons along the bottom of the window, only Undo and Redo taking presses
-    /// while `history_only`.
+    /// The floating buttons along the bottom of the window, those `live` names taking
+    /// presses.
     fn floating_buttons<'a>(
         &'a self,
         page: Page,
         history: &workspace::History<WorkspaceMessage>,
         middle: Option<Middle<'a>>,
-        history_only: bool,
+        live: Live,
     ) -> iced::Element<'a, Message> {
-        container(self.floating_column(page, history, middle, history_only))
+        container(self.floating_column(page, history, middle, live))
             .align_bottom(Fill)
             .padding(FLOAT_MARGIN)
             .into()
     }
 
-    /// The floating buttons with `middle` among them, only Undo and Redo taking presses while
-    /// `history_only`.
+    /// The floating buttons with `middle` among them, those `live` names taking presses.
     fn floating_column<'a>(
         &'a self,
         page: Page,
         history: &workspace::History<WorkspaceMessage>,
         middle: Option<Middle<'a>>,
-        history_only: bool,
+        live: Live,
     ) -> iced::Element<'a, Message> {
-        let inert = |element| {
-            if history_only {
-                icara::inert(element)
-            } else {
-                element
-            }
-        };
         let middle = middle.map(|middle| match middle {
-            Middle::Between(element) => Middle::Between(inert(element)),
-            Middle::Above(element) => Middle::Above(inert(element)),
+            Middle::Between(element) => {
+                Middle::Between(icara::waiting_panel(element, live != Live::All))
+            }
+            Middle::Above(element) => {
+                Middle::Above(icara::waiting_panel(element, live != Live::All))
+            }
         });
         let (middle, above) = match middle {
             Some(Middle::Above(bar)) => (None, Some(container(bar).center_x(Fill))),
@@ -562,7 +592,7 @@ impl App {
         };
         let column = column![]
             .push(above)
-            .push(self.floating_row(page, history, middle, history_only))
+            .push(self.floating_row(page, history, middle, live))
             .spacing(FLOATING_GAP);
         self.page_part(Part::View, column)
     }
@@ -574,7 +604,7 @@ impl App {
         page: Page,
         history: &workspace::History<WorkspaceMessage>,
         middle: Option<iced::Element<'a, Message>>,
-        history_only: bool,
+        live: Live,
     ) -> iced::widget::Row<'a, Message> {
         let upright_drawer = page.class == SizeClass::Phone && !page.landscape && page.panels;
         let back = self.in_place_names().map(|(_, assembly)| {
@@ -592,19 +622,16 @@ impl App {
         } else {
             0.0
         } + if back.is_some() { BACK_WIDTH } else { 0.0 };
-        let left = row![shield(icara::panel_button(
+        let waiting = |button| icara::waiting_button(button, live != Live::All);
+        let panels = shield(icara::panel_button(
             page.panels,
             icara::PanelButton::Round,
             Message::TogglePanels,
-        ))]
-        .push((!upright_drawer).then(|| shield(self.switcher_button(beside))))
-        .push(back.filter(|_| !upright_drawer))
-        .spacing(8);
-        let left: iced::Element<'a, Message> = if history_only {
-            icara::inert(left)
-        } else {
-            left.into()
-        };
+        ));
+        let left = row![icara::waiting_button(panels, live == Live::History)]
+            .push((!upright_drawer).then(|| waiting(shield(self.switcher_button(beside)))))
+            .push(back.filter(|_| !upright_drawer).map(waiting))
+            .spacing(8);
         let history = (page.class == SizeClass::Phone && !upright_drawer).then(|| {
             let button = |name, glyph, enabled: bool, message| {
                 shield(
@@ -623,18 +650,12 @@ impl App {
                 ]
                 .spacing(6)
                 .align_y(iced::Alignment::Center);
-                let finish = shield(
-                    icara::floating_ink_button(
-                        label,
-                        history.can_finish.then_some(Message::Workspace(finish)),
-                    )
-                    .name("Finish"),
-                );
-                if history_only {
-                    icara::inert(finish)
-                } else {
-                    finish
-                }
+                let finish = icara::floating_ink_button(
+                    label,
+                    history.can_finish.then_some(Message::Workspace(finish)),
+                )
+                .name("Finish");
+                waiting(shield(finish))
             });
             row![]
                 .push(finish)
@@ -672,6 +693,7 @@ impl App {
         layout: workspace::Layout,
         dialog: workspace::Dialog<'a, WorkspaceMessage>,
         history: &workspace::History<WorkspaceMessage>,
+        live: Live,
         middle: Option<Middle<'a>>,
         notice: Option<iced::Element<'a, Message>>,
         timeline: Option<iced::Element<'a, Message>>,
@@ -734,7 +756,7 @@ impl App {
         let placed = measured_dialog(shield(placed), key, sized, shown, dialog.resized);
         let floating = column![]
             .push(notice.map(|notice| container(notice).center_x(Fill)))
-            .push((!page.dims()).then(|| self.floating_column(page, history, middle, modal)))
+            .push((!page.dims()).then(|| self.floating_column(page, history, middle, live)))
             .spacing(8);
         match place {
             workspace::DialogPlace::Float { at, .. } | workspace::DialogPlace::Chip { at } => {

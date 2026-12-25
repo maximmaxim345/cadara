@@ -2,6 +2,8 @@
 
 use crate::constraint_tool::constraint_icon;
 use crate::design_panel::{has_eye, StepMessage};
+use crate::export::ExportMessage;
+use crate::flat_pattern::FlatMessage;
 use crate::glyphs::element_name;
 use crate::params::{DatumType, DraftMessage};
 use crate::parts_panel::PanelMessage;
@@ -292,18 +294,23 @@ impl PartWorkspace {
         Some(bar)
     }
 
-    /// Whether the bar shows: no step dialog, sketch pattern dialog, Section or Measure is open.
+    /// Whether the bar shows: no step dialog, sketch pattern dialog, Export, Section or Measure is open.
     pub(crate) fn bar_shown(&self, cx: &ViewCx<'_>) -> bool {
         let dialog = if Self::session(cx).active_sketch.is_some() {
             Self::pattern_draft(cx).is_some()
                 || Self::polygon_draft(cx).is_some()
                 || Self::fillet_draft(cx).is_some()
                 || Self::transform_draft(cx).is_some()
+                || self.open_drawing().is_some()
         } else {
             Self::draft(cx)
                 .is_some_and(|d| !matches!(d.item.operation, ModelingOperation::Sketch(_)))
         };
-        !dialog && !self.analysis.measuring() && !self.side_dialog_open()
+        !dialog
+            && self.export.is_none()
+            && !self.analysis.measuring()
+            && !self.side_dialog_open()
+            && self.flat_pattern.is_none()
     }
 
     /// The armed tool's name, its prompt, the message that ends it and its picks.
@@ -432,6 +439,11 @@ impl PartWorkspace {
                 vec![
                     Candidate::Tool(StepKind::Move, "Move"),
                     Candidate::Tool(StepKind::Pattern, "Pattern"),
+                    Candidate::Action(
+                        "Flat pattern".into(),
+                        Icon::FlatPattern,
+                        Message::FlatPattern(FlatMessage::Open(body.clone())),
+                    ),
                     Candidate::Hide(body.clone()),
                 ],
             );
@@ -523,10 +535,15 @@ impl PartWorkspace {
             (1, 0) if faces[0].planar => vec![
                 Some(Candidate::Tool(StepKind::Extrude, "Extrude")),
                 Some(Candidate::Tool(StepKind::Sketch, "Sketch on face")),
-                Some(Candidate::Tool(StepKind::Shell, "Shell, face open")),
+                if Self::rim_picked(cx, state) {
+                    Some(Candidate::Tool(StepKind::Lid, "Lid"))
+                } else {
+                    Some(Candidate::Tool(StepKind::Shell, "Shell, face open"))
+                },
                 Some(Candidate::Tool(StepKind::DeleteFace, "Delete face")),
                 Some(Candidate::Measure),
                 fillet,
+                Some(export_dxf()),
             ],
             (n, 0) if faces.iter().all(|f| f.planar) => vec![
                 Some(Candidate::Tool(StepKind::Extrude, "Extrude")),
@@ -752,6 +769,22 @@ impl PartWorkspace {
                 model.names.live_of(&Shape::from_edge(edge)) == Some((&pick.name, pick.fingerprint))
             })
             .is_some_and(|edge| edge.circle_radius().is_some())
+    }
+
+    /// Whether the first selected pick is a face around openings that cover most of its outline.
+    fn rim_picked(cx: &ViewCx<'_>, state: &ModelingViewportState) -> bool {
+        let (Some(model), Some(pick)) = (Self::shown_model(cx), state.view.selected.first()) else {
+            return false;
+        };
+        let face = model.shape.faces().find(|face| {
+            model.names.live_of(&Shape::from_face(face)) == Some((&pick.name, pick.fingerprint))
+        });
+        face.filter(occara::shape::Face::has_holes)
+            .and_then(|face| {
+                let outline = face.outer_wire()?.face().ok()?;
+                Some(face.area()? < outline.area()? / 2.0)
+            })
+            .unwrap_or_default()
     }
 
     /// Whether one of `faces` has an edge with a corner to round.
@@ -1112,6 +1145,7 @@ fn region_candidates(cx: &ViewCx<'_>, state: &ModelingViewportState) -> Vec<Cand
             ));
         }
         candidates.push(Candidate::Edit(sketch, "Edit sketch", Icon::Sketch));
+        candidates.push(export_dxf());
     }
     candidates
 }
@@ -1131,8 +1165,18 @@ fn curve_candidates(state: &ModelingViewportState) -> Vec<Candidate> {
     let mut candidates = vec![Candidate::Tool(StepKind::Hole, "Hole")];
     if let Some(sketch) = first.filter(|first| sketches.all(|s| s == Some(*first))) {
         candidates.push(Candidate::Edit(sketch, "Edit sketch", Icon::Sketch));
+        candidates.push(export_dxf());
     }
     candidates
+}
+
+/// Export of the selected face or sketch as an outline.
+fn export_dxf() -> Candidate {
+    Candidate::Action(
+        "Export DXF".into(),
+        Icon::Export,
+        Message::Export(ExportMessage::OpenDxf(None)),
+    )
 }
 
 /// The first construction line of `sketch`, else its first line with the whole sketch on one side.

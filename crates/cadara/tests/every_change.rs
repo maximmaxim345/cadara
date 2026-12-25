@@ -8,6 +8,9 @@
 //! reaches fails the test until a line uses it. An enum that only sits in
 //! fields every line leaves empty goes unchecked.
 //!
+//! Every line read and written again keeps each field and value it has. It gains only the fields
+//! `gained` names, which a type got after the line was written.
+//!
 //! With `CADARA_RECORD=1`
 //! (`CADARA_RECORD=1 cargo nextest run -p cadara --test every_change`) the
 //! test adds lines using the variants the log lacks, writes the replayed
@@ -28,6 +31,7 @@
 mod common;
 
 use assembly_module::AssemblyModule;
+use drawing_module::DrawingModule;
 use modeling_module::ModelingModule;
 use serde::de::value::Error;
 use serde::de::{
@@ -43,9 +47,10 @@ use std::path::PathBuf;
 /// Variants the app never writes, which the log leaves out.
 const NEVER_WRITTEN: &[(&str, &str)] = &[("LogPayload", "Checkpoint")];
 
-/// The part and the assembly the log's own lines create, which added lines change.
+/// The part, the assembly and the drawing the log's own lines create, which added lines change.
 const PART: &str = "da7a0000-0000-4000-8000-000000000001";
 const ASSEMBLY: &str = "da7a0000-0000-4000-8000-000000000002";
+const DRAWING: &str = "da7a0000-0000-4000-8000-000000000005";
 
 fn path(file: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -78,6 +83,10 @@ fn assembly() -> String {
     <AssemblyModule as module::Module>::uuid().to_string()
 }
 
+fn drawing() -> String {
+    <DrawingModule as module::Module>::uuid().to_string()
+}
+
 fn branches() -> String {
     <project::BranchesModule as module::Module>::uuid().to_string()
 }
@@ -100,7 +109,7 @@ const SESSION: &str = "5e55107e-0000-4000-8000-000000000002";
 /// The log as a saved project, every module at the version 1 it had when the log was written.
 fn saved(log: &[String]) -> Vec<u8> {
     let head = json!({
-        "modules": { modeling(): 1, assembly(): 1, branches(): 1, info(): 1, materials(): 1, render_setup(): 1 },
+        "modules": { modeling(): 1, assembly(): 1, branches(): 1, drawing(): 1, info(): 1, materials(): 1, render_setup(): 1 },
         "uuid": "7e57da7a-0000-4000-8000-000000000001",
     })
     .to_string();
@@ -141,6 +150,8 @@ fn state(view: &project::ProjectView) -> Value {
             json!({ "id": id, "part": part.persistent, "user": part.persistent_user })
         } else if let Some(assembly) = view.open_data_by_id::<AssemblyModule>(id) {
             json!({ "id": id, "assembly": assembly.persistent, "user": assembly.persistent_user })
+        } else if let Some(drawing) = view.open_data_by_id::<DrawingModule>(id) {
+            json!({ "id": id, "drawing": drawing.persistent })
         } else if let Some(list) = view.open_data_by_id::<project::BranchesModule>(id) {
             json!({ "id": id, "branches": list.persistent, "user": list.persistent_user })
         } else if let Some(library) = view.open_data_by_id::<materials::MaterialsModule>(id) {
@@ -150,7 +161,7 @@ fn state(view: &project::ProjectView) -> Value {
         } else if let Some(info) = view.open_data_by_id::<project_info::ProjectInfoModule>(id) {
             json!({ "id": id, "info": info.persistent })
         } else {
-            panic!("data {id:?} is neither a part nor an assembly")
+            panic!("data {id:?} is of no known module")
         }
     };
     let mut outside: Vec<project::DataId> = view
@@ -458,6 +469,9 @@ fn trace_entry(seen: &Seen, entry: &Value) -> Result<(), String> {
             ("Transaction", m) if m == assembly() => seen
                 .trace::<assembly_module::assembly::AssemblyTransaction>(data)
                 .map(drop),
+            ("Transaction", m) if m == drawing() => seen
+                .trace::<drawing_module::DrawingTransaction>(data)
+                .map(drop),
             ("UserTransaction", m) if m == modeling() => seen
                 .trace::<modeling_module::persistent_user_data::UserChange>(data)
                 .map(drop),
@@ -752,6 +766,7 @@ enum Target {
     PartUser,
     Assembly,
     AssemblyUser,
+    Drawing,
 }
 
 /// A sampled value with what `seen` holds once it counts the variants the value keeps when read back.
@@ -789,6 +804,7 @@ fn samples(seen: &mut Seen, lamport: u64) -> Vec<(Target, Value)> {
             Target::PartUser,
             Target::Assembly,
             Target::AssemblyUser,
+            Target::Drawing,
         ] {
             let value = match target {
                 Target::Part => {
@@ -803,6 +819,7 @@ fn samples(seen: &mut Seen, lamport: u64) -> Vec<(Target, Value)> {
                 Target::AssemblyUser => {
                     sample::<assembly_module::user_data::UserChange>(seen, &random)
                 }
+                Target::Drawing => sample::<drawing_module::DrawingTransaction>(seen, &random),
             };
             if let Ok((value, kept)) = value {
                 if kept.count() > seen.count() {
@@ -838,8 +855,9 @@ fn transactions(entry: &Value) -> Vec<(Target, Value)> {
         .filter_map(|change| {
             let user = change.get("UserTransaction").is_some();
             let args = &change[kind(change)]["args"];
-            let part = args["module"].as_str() == Some(modeling().as_str());
-            let target = match (part, user) {
+            let module = args["module"].as_str().unwrap_or_default();
+            let target = match (module == modeling(), user) {
+                _ if module == drawing() => Target::Drawing,
                 (true, false) => Target::Part,
                 (true, true) => Target::PartUser,
                 (false, false) => Target::Assembly,
@@ -900,6 +918,12 @@ fn aim(log: &[Value], found: &mut [(Target, Value)]) {
     let inline = named(Target::Assembly, "AddInlinePart", Some("data"))
         .first()
         .cloned();
+    let sheet = named(Target::Drawing, "AddSheet", Some("id"))
+        .first()
+        .cloned();
+    let shown = named(Target::Drawing, "AddView", Some("view"))
+        .first()
+        .map(|view| view["id"].clone());
     for (target, value) in found.iter_mut() {
         let variant = kind(value).to_owned();
         let inner = &mut value[&variant];
@@ -941,6 +965,9 @@ fn aim(log: &[Value], found: &mut [(Target, Value)]) {
             (Target::Assembly, "RemoveExplosion") => set(inner, explosion.as_ref()),
             (Target::Assembly, "RenameInlinePart") => set(&mut inner["data"], inline.as_ref()),
             (Target::Assembly, "RemoveInlinePart") => set(inner, inline.as_ref()),
+            (Target::Drawing, "AddView") => set(&mut inner["sheet"], sheet.as_ref()),
+            (Target::Drawing, "EditSheet") => set(&mut inner["id"], sheet.as_ref()),
+            (Target::Drawing, "EditView") => set(&mut inner["id"], shown.as_ref()),
             _ => {}
         }
     }
@@ -1078,6 +1105,7 @@ fn lines(log: &[Value], mut found: Vec<(Target, Value)>) -> Vec<String> {
             let (data, module) = match target {
                 Target::Part | Target::PartUser => (PART, modeling()),
                 Target::Assembly | Target::AssemblyUser => (ASSEMBLY, assembly()),
+                Target::Drawing => (DRAWING, drawing()),
             };
             let user = matches!(target, Target::PartUser | Target::AssemblyUser);
             let (payload, change) = if user {
@@ -1155,6 +1183,80 @@ fn the_log_holds_every_variant_and_replays_as_recorded() {
         out.is_empty(),
         "{} differences:\n{}",
         out.len(),
+        out.join("\n")
+    );
+}
+
+/// The fields an old line gains when it is written again, by the type that holds them, with the
+/// default they read as. Each came after the line and is always written.
+fn gained() -> [(&'static str, &'static str, Value); 9] {
+    let open = json!({ "min": null, "max": null });
+    [
+        ("Hole", "drill", Value::Null),
+        ("Hole", "points", Value::Null),
+        ("Hole", "references", json!([])),
+        ("Joint", "limits", json!({ "offset": open, "angle": open })),
+        ("Lid", "snap", json!(false)),
+        ("Lid", "snap_size", json!(0.5)),
+        ("Sketch", "fillets", json!([])),
+        ("Sketch", "polygons", json!([])),
+        ("Sweep", "chain", json!(true)),
+    ]
+}
+
+/// The type of the value under `key`, which mostly is a variant named like the type it holds.
+fn type_under(key: &str) -> &str {
+    match key {
+        "AddJoint" => "Joint",
+        key => key,
+    }
+}
+
+/// What `now`, written from what was read of `line`, lost, changed or gained beyond [`gained`].
+/// Both lie under `key`.
+fn rewritten(at: &str, key: &str, line: &Value, now: &Value, out: &mut Vec<String>) {
+    match (line, now) {
+        (Value::Object(line), Value::Object(now)) => {
+            for (field, value) in line {
+                let at = format!("{at}.{field}");
+                match now.get(field) {
+                    Some(now) => rewritten(&at, field, value, now, out),
+                    None => out.push(format!("{at}: lost {value}")),
+                }
+            }
+            for (field, value) in now.iter().filter(|(field, _)| !line.contains_key(*field)) {
+                let holder = type_under(key);
+                if !gained().contains(&(holder, field, value.clone())) {
+                    out.push(format!("{at}: {holder} gained `{field}` as {value}"));
+                }
+            }
+        }
+        (Value::Array(line), Value::Array(now)) if line.len() == now.len() => {
+            for (n, (line, now)) in line.iter().zip(now).enumerate() {
+                rewritten(&format!("{at}[{n}]"), key, line, now, out);
+            }
+        }
+        (line, now) if line != now => out.push(format!("{at}: was {line}, now {now}")),
+        _ => {}
+    }
+}
+
+#[test]
+fn every_line_is_written_again_as_it_was() {
+    let log = read_log();
+    let project =
+        project::Project::from_bytes(&saved(&log), &modules::registry()).expect("the log loads");
+    assert_eq!(project.log().len(), log.len());
+    let mut out = Vec::new();
+    for (n, (line, entry)) in parsed(&log).iter().zip(project.log()).enumerate() {
+        let now = serde_json::to_value(entry).expect("an entry serializes");
+        rewritten(&format!("line {}", n + 1), "", line, &now, &mut out);
+    }
+    assert!(
+        out.is_empty(),
+        "Reading and writing the log changes it. A field it gained is new and always written: \
+         give it a serde default and add it to `gained` with its type and that default. A field \
+         it lost or a value that changed loses what people saved.\n{}",
         out.join("\n")
     );
 }

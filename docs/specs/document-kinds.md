@@ -5,7 +5,7 @@ Supersedes
 the earlier unified documents spec, changes `assembly.md`, `projects.md`
 and `saved-format.md` (see "Changes to older specs").
 
-Scope: documents with a kind (Part, Assembly, later Drawing) set by their
+Scope: documents with a kind (Part, Assembly, Drawing) set by their
 primary data, a separate assembly module (instances, joints, grounding,
 inline parts), inserts by `DataId`, inline parts and "Move to own document",
 the loop check, workspaces per module with tabs on data, the shared model
@@ -17,8 +17,8 @@ views, `modeling-module` inserts and joints as they are today, drafts
 manipulator UX that stays.
 
 Editing a part in place with the rest of the assembly dimmed is in
-`edit-in-place.md`, the data of a Drawing in `drawings.md`. Not in 0.1:
-flexible sub-assemblies, drawings, parameters in assemblies (see question 2), importing STEP
+`edit-in-place.md`, a Drawing in `drawings.md`. Not in 0.1:
+flexible sub-assemblies, parameters in assemblies (see question 2), importing STEP
 assemblies as Assembly documents.
 
 ## Before this spec
@@ -46,8 +46,8 @@ assemblies as Assembly documents.
 ## 1. Document kinds
 
 - Every document has exactly one primary data. Its module is the document's
-  kind: `ModelingModule` is a Part, `AssemblyModule` an Assembly, a drawing
-  module later a Drawing. `project` stays module agnostic: the kind is a
+  kind: `ModelingModule` is a Part, `AssemblyModule` an Assembly, `DrawingModule`
+  a Drawing. `project` stays module agnostic: the kind is a
   `ModuleId`, and `cadara` maps it to a label, a glyph and a workspace.
 - Stored in the log, in the change that creates the document:
 
@@ -98,7 +98,8 @@ pub struct PlannedDocument<'a, 'b> { pub id: DocumentId, pub primary: DataId, /*
   whose primary data is not in its `data` (only after concurrent edits, see
   "Collaboration and branches") has `kind() == None`. The Projects page shows
   it greyed with "This document lost its content" and offers Delete.
-- New document asks Part or Assembly, Part first and the default (section 5).
+- New document asks Part, Assembly or Drawing, Part first and the default
+  (section 5).
 - Part documents have no Insert, no joints and no Ground. Several bodies in a
   part stay, as today.
 
@@ -360,9 +361,10 @@ impl ProjectView {
   references reads nothing. Tracked views record persistent access to every
   data a query visits.
 - Uses: the loop check, "Delete Crankshaft? Engine assembly uses it.",
-  greying the Insert picker, and later drawings (a drawing references the
+  greying the Insert picker, and drawings (a drawing references the
   designs it shows, and since parts and assemblies never reference drawings
-  no loop can pass through one).
+  no loop can pass through one). An Assembly places no drawing, so the Insert
+  picker lists none.
 
 ### Inline parts
 
@@ -491,6 +493,9 @@ pub trait Workspace {
     fn refresh(&mut self, cx: &mut Context<'_, Self::Shared>) -> iced::Task<Self::Message>;
     fn shortcut(&self, cx: &ViewContext<'_, Self::Shared>, key: &Key, modifiers: Modifiers) -> Option<Self::Message>;
     fn subscription(&self, cx: &ViewContext<'_, Self::Shared>) -> iced::Subscription<Self::Message>;
+    /// Hands `read` how the view of `viewport` reads the pointer, for the scroll settings and
+    /// native pinches of the shell. Calls nothing before the view drew.
+    fn pointer(&self, viewport: &Viewport, read: &mut dyn FnMut(Pointer<'_>));
     /// Undo or redo of the open draft, else of the data's history through
     /// `Context::step_history`, naming what it changed for a notice.
     fn undo(&mut self, cx: &mut Context<'_, Self::Shared>, redo: bool) -> Option<String>;
@@ -584,7 +589,8 @@ pub struct Panels<'a, M> {
     /// Above the panels, placed by the workspace, each kept in its slot while hidden.
     pub overlays: Vec<Element<'a, M>>,
     /// The open dialog, placed by the shell by size class. While a modal one
-    /// shows, only it and Undo and Redo take presses and keys.
+    /// shows, only it and Undo and Redo take presses and keys, and the view and the open
+    /// panels when it picks from them.
     pub dialog: Option<Dialog<'a, M>>,
     /// Entries of the title box menu after Rename.
     pub title_menu: Vec<icara::MenuItem<M>>,
@@ -631,8 +637,8 @@ pub struct History<M> {
   message of one workspace's type that only a workspace of that kind takes. Shortcuts first go to the workspace, then to the shell's own
   (tabs, Ctrl+Z, Ctrl+Y, Ctrl+S, Esc, Ctrl+W). F and O stay with the camera
   in the viewport plugin and the Part workspace.
-- Section and Measure are shared analysis tools that both workspaces offer,
-  since both show a `BuiltModel` (`crates/workspace-kit/src/analysis.rs`,
+- Section and Measure are shared analysis tools that the Part and the Assembly
+  workspace offer, since both show a `BuiltModel` (`crates/workspace-kit/src/analysis.rs`,
   `section-measure.md`).
 - Named views are shared the same way (`crates/workspace-kit/src/views.rs`,
   `named-views.md`): the views live in the document's render setup, and a
@@ -807,7 +813,7 @@ The unified documents spec (superseded, removed):
   state, `msg insert:<doc index>` stays.
 
 `projects.md`:
-- Project page: `+ New document` asks Part or Assembly, rows show a kind
+- Project page: `+ New document` asks Part, Assembly or Drawing, rows show a kind
   glyph, assemblies list their inline parts.
 - Document tabs: one tab per data, inline parts as "Leg (in Table)".
 - Unified documents: replaced by section 1 and 5 of this spec.

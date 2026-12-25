@@ -251,6 +251,8 @@ impl Workspace for PostWorkspace {
             redo_name: None,
             export: None,
             export_tip: None,
+            print: None,
+            print_tip: None,
             finish: None,
             can_finish: false,
         }
@@ -306,6 +308,14 @@ impl Workspace for PostWorkspace {
 
     fn subscription(&self, _cx: &ViewContext<'_, PostShared>) -> iced::Subscription<PostMessage> {
         iced::Subscription::none()
+    }
+
+    fn pointer(
+        &self,
+        viewport: &viewport::Viewport,
+        read: &mut dyn FnMut(viewport::gesture::Pointer<'_>),
+    ) {
+        workspace_kit::view_frame::pointer(viewport, read);
     }
 
     fn undo(&mut self, cx: &mut Context<'_, PostShared>, redo: bool) -> Option<String> {
@@ -399,6 +409,7 @@ fn kinds() -> Kinds {
         registry,
         builds: modules::kinds().with(PostKind),
         workspaces: cadara_lib::workspaces::kinds().with(POST),
+        background: None,
     }
 }
 
@@ -418,6 +429,10 @@ impl Remote for Wire {
     fn send(&self, id: u64, request: Vec<u8>) {
         self.0.lock().unwrap().push((id, request));
     }
+
+    fn draw(&self, _id: u64, _request: Vec<u8>) {}
+
+    fn forget(&self, _id: u64) {}
 
     fn restart(&self) {
         self.0.lock().unwrap().clear();

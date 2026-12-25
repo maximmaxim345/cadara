@@ -109,9 +109,10 @@ separately.
 
 - What was accepted, as it was: a Part's Design tree with every step and
   sketch, suppressed steps and steps that fail included, their names and
-  numbers, the parameters with their expressions, the body names, the
-  material of each body from the same project library (`materials.md`
-  section 3, once materials exist), reference images with their calibration and imported STEP
+  numbers, the parameters with their expressions, the body names, how a
+  body is laid flat, the material of each body from the same project library
+  (`materials.md` section 3, once materials exist), reference images with
+  their calibration and imported STEP
   steps. An Assembly as in section 5.
 - Its own render setup with copies of the original's named views
   (`named-views.md` section 3), once named views exist, under the id

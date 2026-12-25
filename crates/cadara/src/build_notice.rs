@@ -44,19 +44,26 @@ impl App {
         } else {
             "Stop shows the model from before this change."
         };
-        let building = step.map_or_else(
-            || "Building the model".to_owned(),
-            |name| format!("Building {name}"),
-        );
-        let building = counted(building, running);
+        let name = step.unwrap_or_else(|| "the model".to_owned());
         let content: iced::Element<'_, Message> = if running < STOP_AFTER {
-            body(building).into()
+            body(format!("Building {name}")).into()
         } else {
-            self.with_action(
-                building,
-                icara::pill_button("Stop", Some(Message::StopBuild)),
-                stops,
-            )
+            iced::widget::column![
+                crate::export_notice::line_with_stop(
+                    [
+                        "Building ".into(),
+                        name,
+                        format!(", {} s", running.as_secs())
+                    ],
+                    Some(Message::StopBuild),
+                ),
+                iced::widget::text(stops)
+                    .size(icara::theme::TEXT_SMALL)
+                    .color(icara::theme::DIMMED_INK)
+                    .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
+            ]
+            .spacing(2)
+            .into()
         };
         Some(notice(content, shielded))
     }

@@ -1,11 +1,11 @@
-//! Triangle mesh export of solids as binary STL and 3MF, in millimetres.
+//! Triangle mesh export of solids as binary STL, 3MF and OBJ, in millimetres.
 
-use occara::shape::{MeshError, OperationError, Shape};
-use std::collections::HashMap;
+use occara::shape::{MappedMesh, MeshError, OperationError, Shape};
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 
 /// How closely the exported triangles follow curved surfaces.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum Refinement {
     Low,
     #[default]
@@ -52,7 +52,13 @@ impl Triangles {
             .deep_copy()
             .map_err(TrianglesError::Copy)?
             .mesh_mapped(refinement.deflection())?;
-        let mut welded: HashMap<[u32; 3], u32> = HashMap::new();
+        Ok(Self::welded(&mesh, |_| ()))
+    }
+
+    /// The triangles of `mesh` with one vertex per place, calling `keep` with the vertices in
+    /// `mesh` of each one that has a size.
+    fn welded(mesh: &MappedMesh, mut keep: impl FnMut([usize; 3])) -> Self {
+        let mut places: HashMap<[u32; 3], u32> = HashMap::new();
         let mut result = Self::default();
         let remap: Vec<u32> = mesh
             .vertices()
@@ -60,7 +66,7 @@ impl Triangles {
             .map(|p| {
                 let at = [p[0] as f32, p[1] as f32, p[2] as f32];
                 // Adding zero turns -0.0 into 0.0 so both weld.
-                *welded
+                *places
                     .entry(at.map(|v| (v + 0.0).to_bits()))
                     .or_insert_with(|| {
                         result.vertices.push(at);
@@ -68,15 +74,14 @@ impl Triangles {
                     })
             })
             .collect();
-        result.triangles = mesh
-            .indices()
-            .as_chunks::<3>()
-            .0
-            .iter()
-            .map(|t| t.map(|i| remap[i]))
-            .filter(|[a, b, c]| a != b && b != c && a != c)
-            .collect();
-        Ok(result)
+        for &corners in mesh.indices().as_chunks::<3>().0 {
+            let [a, b, c] = corners.map(|i| remap[i]);
+            if a != b && b != c && a != c {
+                result.triangles.push([a, b, c]);
+                keep(corners);
+            }
+        }
+        result
     }
 
     /// These triangles moved by `location`.
@@ -89,6 +94,74 @@ impl Triangles {
         }
         self
     }
+}
+
+/// [`Triangles`] with the surface's normal at every corner, so curved faces shade smooth while
+/// the edges between faces stay sharp.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ShadedTriangles {
+    pub mesh: Triangles,
+    /// Outward unit normals.
+    pub normals: Vec<[f32; 3]>,
+    /// The normal in `normals` of each corner of each triangle.
+    pub corners: Vec<[u32; 3]>,
+}
+
+impl ShadedTriangles {
+    /// Meshes `shape` into the triangles of [`Triangles::of`].
+    ///
+    /// # Errors
+    /// Returns [`TrianglesError`] when the kernel can't copy or triangulate the shape.
+    pub fn of(shape: &Shape, refinement: Refinement) -> Result<Self, TrianglesError> {
+        let mapped = shape
+            .deep_copy()
+            .map_err(TrianglesError::Copy)?
+            .mesh_mapped_with_normals(refinement.deflection())?;
+        let mut kept = Vec::new();
+        let mesh = Triangles::welded(&mapped, |corners| kept.push(corners));
+        let mut normals = Vec::new();
+        let mut places: HashMap<[i32; 3], u32> = HashMap::new();
+        let corners = mesh
+            .triangles
+            .iter()
+            .zip(kept)
+            .map(|(triangle, kept)| {
+                kept.map(|corner| {
+                    let mut at = mapped.normals()[corner];
+                    // The surface has no normal here, like at the tip of a cone.
+                    if at.iter().all(|v| *v == 0.0) {
+                        let [a, b, c] = triangle.map(|i| mesh.vertices[i as usize]);
+                        at = normal(a, b, c);
+                    }
+                    *places.entry(at.map(normal_steps)).or_insert_with(|| {
+                        normals.push(at);
+                        (normals.len() - 1) as u32
+                    })
+                })
+            })
+            .collect();
+        Ok(Self {
+            mesh,
+            normals,
+            corners,
+        })
+    }
+
+    /// These triangles and their normals moved by `location`.
+    #[must_use]
+    pub fn placed(mut self, location: &occara::step::Location) -> Self {
+        for normal in &mut self.normals {
+            let [x, y, z] = normal.map(f64::from);
+            *normal = location.map(|[a, b, c, _]| a.mul_add(x, b.mul_add(y, c * z)) as f32);
+        }
+        self.mesh = self.mesh.placed(location);
+        self
+    }
+}
+
+/// A component of a unit normal in the steps OBJ files write it in, 0.006 degrees apart.
+fn normal_steps(value: f32) -> i32 {
+    (value * 1e4).round() as i32
 }
 
 /// Binary STL of all `parts` in one file.
@@ -127,6 +200,68 @@ fn normal(a: [f32; 3], b: [f32; 3], c: [f32; 3]) -> [f32; 3] {
         .into()
 }
 
+/// OBJ file with one object per part, named by its name, with `_` for characters some
+/// readers end a name at and a number after a second one of the same name.
+#[must_use]
+pub fn obj(parts: &[(String, ShadedTriangles)]) -> Vec<u8> {
+    // Enough for most models, since growing a large file copies it.
+    let size: usize = parts
+        .iter()
+        .map(|(_, part)| {
+            40 * part.mesh.vertices.len() + 30 * part.normals.len() + 45 * part.corners.len()
+        })
+        .sum();
+    let mut out = Vec::with_capacity(size);
+    let _ = writeln!(out, "# CADara OBJ, millimetres, Z up");
+    // OBJ counts the vertices and normals of the whole file from 1.
+    let (mut vertices, mut normals) = (1, 1);
+    let names = object_names(parts.iter().map(|(name, _)| name.as_str()));
+    for (name, (_, part)) in names.iter().zip(parts) {
+        let _ = writeln!(out, "o {name}");
+        for [x, y, z] in &part.mesh.vertices {
+            let _ = writeln!(out, "v {x} {y} {z}");
+        }
+        for normal in &part.normals {
+            let [x, y, z] = normal.map(|v| f64::from(normal_steps(v)) / 1e4);
+            let _ = writeln!(out, "vn {x} {y} {z}");
+        }
+        for (triangle, corners) in part.mesh.triangles.iter().zip(&part.corners) {
+            let [a, b, c] = triangle.map(|i| i + vertices);
+            let [na, nb, nc] = corners.map(|i| i + normals);
+            let _ = writeln!(out, "f {a}//{na} {b}//{nb} {c}//{nc}");
+        }
+        vertices += part.mesh.vertices.len() as u32;
+        normals += part.normals.len() as u32;
+    }
+    out
+}
+
+/// `names` as object names every OBJ reader tells apart: `_` in place of white space, where some
+/// end a name, of `#`, which starts a comment, and of `\`, which continues a line, and a number
+/// after a second one of the same name.
+fn object_names<'a>(names: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let taken = |c: char| c.is_whitespace() || c.is_control() || c == '#' || c == '\\';
+    let names: Vec<String> = names.map(|name| name.replace(taken, "_")).collect();
+    let mut all: HashSet<String> = names.iter().cloned().collect();
+    let mut used = HashSet::new();
+    names
+        .into_iter()
+        .map(|name| {
+            if used.insert(name.clone()) {
+                return name;
+            }
+            let mut n = 2;
+            loop {
+                let numbered = format!("{name}_{n}");
+                if all.insert(numbered.clone()) {
+                    return numbered;
+                }
+                n += 1;
+            }
+        })
+        .collect()
+}
+
 /// The material of 3MF objects.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Base {
@@ -135,12 +270,29 @@ pub struct Base {
     pub color: [u8; 3],
 }
 
-/// One object of a 3MF package.
+/// A body of a 3MF [`Object`].
 #[derive(Debug, Clone, PartialEq)]
-pub struct Object {
+pub struct Body {
+    /// Only written for one of several.
     pub name: String,
     pub base: Option<Base>,
     pub triangles: Triangles,
+}
+
+/// An object of a 3MF file: one body, or several a slicer keeps in place around each other.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Object {
+    pub name: String,
+    pub bodies: Vec<Body>,
+}
+
+impl From<Body> for Object {
+    fn from(body: Body) -> Self {
+        Self {
+            name: body.name.clone(),
+            bodies: vec![body],
+        }
+    }
 }
 
 /// `text` as an XML attribute holds it, without the characters XML can't hold.
@@ -155,17 +307,20 @@ fn escaped(text: &str) -> String {
     .replace('"', "&quot;")
 }
 
-/// 3MF package of `objects`, with a group of the materials they use.
+/// 3MF package of `objects`, with a group of the materials they use. An object of several bodies
+/// has each body as a component.
 #[must_use]
 pub fn three_mf(objects: &[Object]) -> Vec<u8> {
     use std::fmt::Write as _;
     let mut bases: Vec<&Base> = Vec::new();
-    for base in objects.iter().filter_map(|object| object.base.as_ref()) {
-        if !bases.contains(&base) {
+    for body in objects.iter().flat_map(|object| &object.bodies) {
+        if let Some(base) = body.base.as_ref().filter(|base| !bases.contains(base)) {
             bases.push(base);
         }
     }
-    let group = objects.len() + 1;
+    // An object of several bodies takes an id more than its bodies.
+    let ids = |object: &Object| object.bodies.len() + usize::from(object.bodies.len() != 1);
+    let group = objects.iter().map(ids).sum::<usize>() + 1;
     let mut model = String::from(concat!(
         r#"<?xml version="1.0" encoding="UTF-8"?>"#,
         "\n",
@@ -184,28 +339,37 @@ pub fn three_mf(objects: &[Object]) -> Vec<u8> {
         }
         model.push_str("</basematerials>\n");
     }
-    for (id, object) in (1..).zip(objects) {
-        let name = escaped(&object.name);
-        let _ = write!(model, r#"<object id="{id}" name="{name}" type="model""#);
-        let base = object.base.as_ref();
-        if let Some(index) = base.and_then(|base| bases.iter().position(|b| *b == base)) {
-            let _ = write!(model, r#" pid="{group}" pindex="{index}""#);
+    let look = |body: &Body| {
+        let base = body.base.as_ref()?;
+        Some((group, bases.iter().position(|b| *b == base)?))
+    };
+    let mut items = String::new();
+    let mut id = 0;
+    for object in objects {
+        if let [body] = object.bodies.as_slice() {
+            id += 1;
+            add_mesh(&mut model, id, &object.name, body, look(body));
+        } else {
+            let first = id + 1;
+            for body in &object.bodies {
+                id += 1;
+                add_mesh(&mut model, id, &body.name, body, look(body));
+            }
+            let bodies = first..=id;
+            id += 1;
+            let name = escaped(&object.name);
+            let _ = write!(
+                model,
+                r#"<object id="{id}" name="{name}" type="model"><components>"#
+            );
+            for body in bodies {
+                let _ = write!(model, r#"<component objectid="{body}"/>"#);
+            }
+            model.push_str("</components></object>\n");
         }
-        model.push_str("><mesh><vertices>\n");
-        for [x, y, z] in &object.triangles.vertices {
-            let _ = writeln!(model, r#"<vertex x="{x}" y="{y}" z="{z}"/>"#);
-        }
-        model.push_str("</vertices><triangles>\n");
-        for [a, b, c] in &object.triangles.triangles {
-            let _ = writeln!(model, r#"<triangle v1="{a}" v2="{b}" v3="{c}"/>"#);
-        }
-        model.push_str("</triangles></mesh></object>\n");
+        let _ = writeln!(items, r#"<item objectid="{id}"/>"#);
     }
-    model.push_str("</resources>\n<build>\n");
-    for id in 1..=objects.len() {
-        let _ = writeln!(model, r#"<item objectid="{id}"/>"#);
-    }
-    model.push_str("</build>\n</model>\n");
+    let _ = write!(model, "</resources>\n<build>\n{items}</build>\n</model>\n");
     zip(&[
         (
             "[Content_Types].xml",
@@ -230,6 +394,32 @@ pub fn three_mf(objects: &[Object]) -> Vec<u8> {
         ),
         ("3D/3dmodel.model", model.as_bytes()),
     ])
+}
+
+/// Adds the object `id` of one `body` to the resources of `model`, with the group and the index
+/// of its material.
+fn add_mesh(
+    model: &mut String,
+    id: usize,
+    name: &str,
+    body: &Body,
+    material: Option<(usize, usize)>,
+) {
+    use std::fmt::Write as _;
+    let name = escaped(name);
+    let _ = write!(model, r#"<object id="{id}" name="{name}" type="model""#);
+    if let Some((group, index)) = material {
+        let _ = write!(model, r#" pid="{group}" pindex="{index}""#);
+    }
+    model.push_str("><mesh><vertices>\n");
+    for [x, y, z] in &body.triangles.vertices {
+        let _ = writeln!(model, r#"<vertex x="{x}" y="{y}" z="{z}"/>"#);
+    }
+    model.push_str("</vertices><triangles>\n");
+    for [a, b, c] in &body.triangles.triangles {
+        let _ = writeln!(model, r#"<triangle v1="{a}" v2="{b}" v3="{c}"/>"#);
+    }
+    model.push_str("</triangles></mesh></object>\n");
 }
 
 /// A zip archive of deflated `files`.

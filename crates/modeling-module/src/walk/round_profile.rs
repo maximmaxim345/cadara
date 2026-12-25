@@ -128,7 +128,7 @@ impl PathStart {
         let away = |end: &EdgeEnd| (Point3::from(end.point) - at).norm();
         path.edges
             .iter()
-            .filter_map(Edge::ends)
+            .filter_map(Edge::curve_ends)
             .flat_map(|[first, last]| [(first, 1.0), (last, -1.0)])
             .min_by(|(a, _), (b, _)| away(a).total_cmp(&away(b)))
             .map(|(end, sign)| Self::at(end, sign))
@@ -136,8 +136,8 @@ impl PathStart {
 
     /// The start of an open path, at the free end of its first edge.
     fn of(edges: &[Edge]) -> Option<Self> {
-        let [first, last] = edges.first()?.ends()?;
-        let backward = edges.get(1).and_then(Edge::ends).is_some_and(|next| {
+        let [first, last] = edges.first()?.curve_ends()?;
+        let backward = edges.get(1).and_then(Edge::curve_ends).is_some_and(|next| {
             let away = |from: [f64; 3]| {
                 next.iter()
                     .map(|end| (Point3::from(end.point) - Point3::from(from)).norm())

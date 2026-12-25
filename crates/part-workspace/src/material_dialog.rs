@@ -509,6 +509,7 @@ impl PartWorkspace {
         self.analysis.close_measure(cx.viewport);
         self.selected_step = None;
         self.export = None;
+        self.close_flat_pattern(&read);
         self.renaming = None;
         self.blur_tree();
         self.release_fields(&read);

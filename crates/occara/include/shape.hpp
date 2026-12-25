@@ -184,6 +184,8 @@ struct Shape {
   ShapeList smooth_edges() const;
 
   static Shape from_face(const Face &face);
+  // The solid inside `faces`, which share their edges. Throws when they leave an opening.
+  static Shape solid_of_faces(const ShapeList &faces);
   static Shape from_edge(const Edge &edge);
   static Shape from_vertex(const Vertex &vertex);
   // Downcasts are only valid after checking shape_type().
@@ -209,8 +211,10 @@ struct Edge {
   // Centroid then length in `out`, from one integration.
   void centroid_and_length(double *out) const;
   void endpoints(Vertex &first, Vertex &last) const;
-  // Per end the point, the unit direction the curve runs in there and the vertex tolerance.
+  // Start and end the way this edge is oriented, as x, y, z in `out`.
   bool ends(double *out) const;
+  // Per end the point, the unit direction the curve runs in there and the vertex tolerance.
+  bool curve_ends(double *out) const;
   bool is_line() const;
   bool circle_axis(geom::Axis &axis) const;
   bool circle_radius(double &radius) const;
@@ -379,6 +383,16 @@ struct ShapeOperation {
                                      double distance);
   // The solid between connected `faces` and the same faces moved by `thickness` along their normals.
   static ShapeOperation thicken(const ShapeList &faces, double thickness);
+  // The flat `face`, which has no holes, with its outline moved outward in its plane.
+  static ShapeOperation offset_outline(const Face &face, double distance);
+  // `solid` with a ridge on the wall that runs `down` from each of `edges`, given by 13 numbers:
+  // where it starts, its middle and its end, how much longer it is at both, the depths it covers
+  // between, and its height. Generated from an edge are six faces for each of its ridges: the
+  // slope next to the edge, the crest, the other slope, the two ends, and the piece of the wall
+  // it stands on, which is not part of the result.
+  static ShapeOperation ridges(const Shape &solid, const ShapeList &edges,
+                               const occara::geom::Vector &down,
+                               const std::vector<double> &numbers);
   static ShapeOperation extrude(const Face &face,
                                 const occara::geom::Vector &vector);
   static ShapeOperation revolve(const Face &face, const occara::geom::Axis &axis,

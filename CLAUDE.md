@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 CADara is an early-stage parametric CAD application built with Rust, OpenCASCADE, iced, and wgpu. It runs natively and in the browser. The project uses a modular architecture with:
 
 - **Projects**: Containers for documents with version control
-- **Documents**: Collections of data, with a primary data whose module sets the document's kind (Part, Assembly)
+- **Documents**: Collections of data, with a primary data whose module sets the document's kind (Part, Assembly, Drawing)
 - **Data**: Described by modules, defining their structure and operations
 - **Modules**: Define data structures and operations (see `module` trait)
 - **Workspaces**: Used to "open" and work with data, providing associated tools (for modifying data) and viewport plugins (for UI/visualization)
@@ -129,9 +129,10 @@ Before a change, read its recipe in `docs/architecture.md` section 7 (extension 
 The project is organized as a Cargo workspace with the following key crates:
 
 - **`cadara`**: Main iced application, integrates all components, runs update loop. The shell (window, Projects page, tabs, header and history group, title box, the autosave loop, thumbnails, import, debug driver) lives in `crates/cadara/src/*.rs`, and `crates/cadara/src/workspaces.rs` lists the kinds of document the app opens and dispatches to the workspace of a tab
-- **`workspace-kit`**: What the shell and both workspaces share: the kinds of document and what the shell lends a workspace (`src/kinds.rs`), the settings of the projects folder and reopening the drafts of its recovery file (`src/ui/`), background work, Section, Measure and Interference (`src/analysis.rs`), export, the free part of the view, value boxes, the Parameters panel and undo notices
+- **`workspace-kit`**: What the shell and the workspaces share: the kinds of document and what the shell lends a workspace (`src/kinds.rs`), the settings of the projects folder and reopening the drafts of its recovery file (`src/ui/`), background work, Section, Measure and Interference (`src/analysis.rs`), export, the free part of the view, value boxes, the Parameters panel and undo notices
 - **`part-workspace`**: The Part workspace, modeling one design with sketches, steps, the Design tree and the Parts and Parameters panels
 - **`assembly-workspace`**: The Assembly workspace, inserting, moving and joining parts, with the Parts, Joints and Parameters panels
+- **`drawing-workspace`**: The Drawing workspace, views of parts and assemblies on a sheet of paper with its own view of the sheet, the Sheets panel and the View dialog
 - **`opencascade-sys`**: Low-level FFI bindings to OpenCASCADE C++ library
 - **`occara`**: High-level safe Rust API wrapping OpenCASCADE for B-Rep operations
   - `geom` module: Points, Vectors, Directions, Surfaces, Curves
@@ -145,14 +146,14 @@ The project is organized as a Cargo workspace with the following key crates:
 - **`assembly-module`**: The module of Assembly documents: placed instances of parts and assemblies held together by joints
 - **`materials`**: The Materials module: one material library per project, a data without a document at an id fixed by the project's root, and the built in materials a project copies on first use, without a UI crate
 - **`render-setup`**: The module of a document's render setup, data beside its primary data at an id fixed by the document: the named views, `SavedView` (the camera convention) and the `ViewKind` trait through which a kind's module writes and recalls what a view shows
-- **`drawing-module`**: The module of Drawing documents: sheets of paper with views of parts and assemblies. Data only, `modules::registry` does not register it yet
+- **`drawing-module`**: The module of Drawing documents: sheets of paper with views of parts and assemblies. Saved data only
 - **`model-cache`**: The built parts and assemblies of one project, shared by every tab, instance, thumbnail and export that shows them
 - **`scene`**: What a renderer draws of a shown model, without a UI crate: source meshes, occurrences with stable paths and transforms, a material slot per body, clip planes, the view and a revision, plus the depth convention the overlays draw against. The rasterizer draws from it, and a second renderer reads the same `Scene`
-- **`model-io`**: STL and 3MF export of solids, the quantities Measure shows and the document a STEP file imports as (`step_import::add_document`), without a UI crate
+- **`model-io`**: STL, 3MF and OBJ export of solids, DXF export of flat faces, sketches and views, the reading of DXF drawings, the quantities Measure shows and the document a STEP file imports as (`step_import::add_document`), without a UI crate
 - **`storage`**: The projects root and its project folders on disk and in the browser's IndexedDB: the folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI crate
 - **`model-mesh`**: The mesh of a built model with its faces and edges named for picking, and the mesh cache, without a UI crate. The model cache triangulates every model it builds before publishing it
 - **`project-info`**: What a project says about itself (its description and tags), one data of its own module that belongs to no document
-- **`view-lines`**: The visible and hidden lines of solids seen from a direction, worked out from their triangles in slices, without a UI crate. No part of the app uses it yet
+- **`view-lines`**: The visible and hidden lines of solids seen from a direction, worked out from their triangles in slices, without a UI crate
 - **`modules`**: `modules::registry()`, the module registry with every module a project may hold data of. The app, its web worker and the tests that need both modules call it, and a new document kind registers here. `model-cache` does not depend on it
 - **`modeling-workspace`**: The modeling viewport plugin (rendering, picking, camera, manipulators) the Part workspace draws with
 - **`icara`**: Widget library and design language of the UI (light paper theme, outlined floating panels, serif headings, pill/tab/segment buttons). The look follows `docs/mockups/*.png`; new UI goes through `icara` styles, not ad-hoc iced styling
@@ -274,7 +275,7 @@ A C++ wrapper layer (a parse-able subset of C++) for performance-critical code, 
 - **`expect()` messages** state the invariant being relied on (`.expect("already checked above")`), not "should never happen"
 - **Tests** live in `tests/` integration directories, split by concern (`caching.rs`, `thread_safety.rs`, `undo_redo.rs`). Do **not** add inline `#[cfg(test)] mod tests`: `ci/check-inline-tests.sh` fails on a test in `src/`. Shared fixtures go in `tests/common/`. Runnable doctests in crate-level `//!` docs are encouraged.
 - **Part and Assembly workspace tests** drive `cadara_lib::harness::WorkspaceHarness` in `crates/cadara/tests/part_workspace.rs` and `assembly_workspace.rs`: debug driver messages and sketch clicks without a window (`docs/architecture.md` section 3.9).
-- **Layers**: only the UI crates (`cadara`, `icara`, `viewport`, `workspace`, `workspace-kit`, `part-workspace`, `assembly-workspace`, `modeling-workspace`) depend on an iced or wgpu crate or on a UI crate, also through dev, build or web only dependencies. `ci/check-layers.sh` checks every other workspace crate and names the UI crates, so a new front end, view or workspace crate is added there (`docs/architecture.md` section 4). It also fails when a crate `scene` is made from depends on `scene`. It and the inline test check run in `cargo make verify` and CI.
+- **Layers**: only the UI crates (`cadara`, `icara`, `viewport`, `workspace`, `workspace-kit`, `part-workspace`, `assembly-workspace`, `drawing-workspace`, `modeling-workspace`) depend on an iced or wgpu crate or on a UI crate, also through dev, build or web only dependencies. `ci/check-layers.sh` checks every other workspace crate and names the UI crates, so a new front end, view or workspace crate is added there (`docs/architecture.md` section 4). It also fails when a crate `scene` is made from depends on `scene`. It and the inline test check run in `cargo make verify` and CI.
 - **The clock**: code of the web build reads the time with `web_time` or, in a UI crate, `iced::time`. `std::time::Instant::now` and `SystemTime::now` compile there and panic in the browser. `cargo make check-web-clock` runs clippy on the web build to refuse them, and CI runs it too. Native only code and tests may use `std::time`.
 - **Thread safety is a load-bearing invariant**: public types are generally `Send + Sync`, and crates exposing shared/concurrent types (`computegraph`, `project`, `model-cache`, `model-mesh`, `modeling-module`, `assembly-module`, `materials`, `sketch-solver`, `scene`, `view-lines`, `occara`) carry a `tests/thread_safety.rs`. Add one when introducing such a type.
 - **Dependencies** are gated by `cargo-deny` (`deny.toml`) in CI. The project is AGPLv3 and only licenses on the allowlist pass. A new dependency with an unlisted license fails CI; add it to `deny.toml` or pick another crate.
@@ -393,14 +394,16 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `combine.md`: the Combine step joining, cutting or intersecting existing bodies
 - `delete-face.md`: the Delete face step removing holes, pockets, bosses, fillets and chamfers of any body
 - `design-panel.md`: the Design tree, the Parts and Parameters panels and the document title
-- `document-kinds.md`: Part and Assembly documents, their data, inline parts and the workspace boundary
+- `document-kinds.md`: Part, Assembly and Drawing documents, their data, inline parts and the workspace boundary
 - `draft.md`: the Draft step, faces tilted about a neutral plane
 - `drag-constrain.md`: point and curve drags, automatic constraints and driven dimensions
-- `drawings.md`: Drawing documents, sheets with views of parts and assemblies, of which only the data is built
+- `drawings.md`: Drawing documents, sheets with views of parts and assemblies
 - `duplicate.md`: duplicating a Part or Assembly document, what the copy holds and what it leaves behind
+- `dxf-import.md`: importing the lines, arcs and circles of a DXF file into a sketch
 - `edge-pick-preview.md`: the Fillet and Chamfer preview while their edges are picked
 - `edit-in-place.md`: editing a placed part with the Part's tools inside its Assembly, with each placement's overrides
-- `export.md`: STEP, STL and 3MF export of Parts and Assemblies
+- `export.md`: STEP, STL, 3MF and OBJ export of Parts and Assemblies, DXF export of a flat face, a sketch or a view
+- `flat-pattern.md`: the Flat pattern tool, which lays a bent sheet flat, its warnings and its DXF file
 - `framing.md`: when the camera frames the scene on its own, and the free area
 - `history.md`: the History timeline of a document and opening an earlier state read only
 - `hole.md`: the Hole step
@@ -409,12 +412,14 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `joint-alignment.md`: joint snap frames, aligning by edge or axis and moving jointed parts
 - `joint-snaps.md`: the snaps a joint offers on arcs, holes and cylinders
 - `lessons.md`: the guided first lesson, who is offered it, its card and when a step is done
+- `lid.md`: the Lid step making a plate with a lip for the rim of a hollow body
 - `materials.md`: materials and mass of bodies: the material library, the Material dialog, drawing, mass and the colors of an export
 - `named-views.md`: views saved under a name in a document, recalled on any screen shape, and the render setup that holds them
 - `naming.md`: stable names for faces and edges and how picks are repaired
 - `offset-face.md`: the Offset face step moving faces of any body along their normals
 - `pending-nodes.md`: values computed away from the drawing thread and stopping a build
 - `picking.md`: what a click picks, the pick list, Plane and Axis fields and how the selection seeds a tool
+- `print.md`: the Print dialog, which lays parts flat on a printer's plate and opens them in a slicer
 - `projects.md`: the Projects page, project and folder management and document tabs
 - `ray-traced-view.md`: the Ray traced view, its studio floor, guides and preview finish
 - `reference-images.md`: reference images on a plane and their calibration

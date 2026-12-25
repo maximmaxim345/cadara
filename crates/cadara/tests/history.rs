@@ -552,8 +552,96 @@ fn exported(shell: &mut ShellHarness) -> Option<usize> {
         .projects_dir()
         .join(format!("{}.step", uuid::Uuid::new_v4()));
     shell.workspace_msg(&format!("export:step:{}", file.display()));
+    shell.finish_export();
     let text = std::fs::read_to_string(file).ok()?;
     Some(text.matches("MANIFOLD_SOLID_BREP(").count())
+}
+
+#[test]
+fn every_file_of_an_export_is_named_with_the_date_of_its_point() {
+    let _serial = serial();
+    let mut shell = pin_in_hole(2);
+    shell.msg("history");
+    shell.msg("historypoint:6");
+    shell.settle_builds();
+    shell.settle_view();
+    shell.workspace_msg("export");
+    let line = |shell: &ShellHarness, start: &str| {
+        let mut texts = shell.texts().into_iter();
+        texts.find(|text| text.starts_with(start)).unwrap()
+    };
+    let one = line(&shell, "Writes Pinned ");
+    let (stamp, _) = one["Writes Pinned ".len()..].split_once(".step").unwrap();
+    let digits = stamp.replace(|c: char| c.is_ascii_digit(), "0");
+    assert_eq!(digits, "0000-00-00 00-00", "{one}");
+
+    shell.workspace_msg("exportfiles:each");
+    let first = line(&shell, "Writes 3 files into a folder, such as ");
+    assert!(first.ends_with(&format!(" {stamp}.step.")), "{first}");
+    let folder = shell.projects_dir().join("files");
+    std::fs::create_dir(&folder).unwrap();
+    shell.workspace_msg(&format!("export:step:{}", folder.display()));
+    shell.finish_export();
+    let mut names: Vec<String> = std::fs::read_dir(&folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        ["Bushing", "Pin", "Plate"].map(|part| format!("{part} {stamp}.step"))
+    );
+}
+
+#[test]
+fn a_sketch_exports_as_dxf_named_with_the_date_of_its_point() {
+    let _serial = serial();
+    let mut shell = pin_in_hole(0);
+    add_datum(&mut shell);
+    shell.msg("history");
+    shell.msg("historyprev");
+    shell.settle_builds();
+    shell.settle_view();
+    shell.workspace_msg("row:0");
+    shell.workspace_msg("export");
+    shell.workspace_msg("exportformat:dxf");
+    let texts = shell.texts();
+    let line = texts.iter().find(|text| text.starts_with("Writes "));
+    let line = line.unwrap_or_else(|| panic!("no line in {texts:?}"));
+    let digits = line.replace(|c: char| c.is_ascii_digit(), "0");
+    assert!(digits.contains(" 0000-00-00 00-00.dxf in "), "{line}");
+}
+
+#[test]
+fn a_view_exports_the_parts_of_its_point_named_with_its_date() {
+    let _serial = serial();
+    let mut shell = pin_in_hole(2);
+    shell.msg("history");
+    let mut lines_at = |point: usize| {
+        shell.msg(&format!("historypoint:{point}"));
+        shell.settle_builds();
+        shell.settle_view();
+        let file = shell.projects_dir().join(format!("{point}.dxf"));
+        shell.workspace_msg("export");
+        shell.workspace_msg("exportformat:dxf");
+        shell.workspace_msg("exportcontents:view");
+        let start = std::time::Instant::now();
+        while shell.texts().contains(&"Working out the lines…".into()) {
+            assert!(start.elapsed().as_secs() < 30, "the lines still wait");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            shell.settle_view();
+        }
+        let texts = shell.texts();
+        let line = texts.iter().find(|text| text.starts_with("Writes "));
+        let line = line.unwrap_or_else(|| panic!("no line in {texts:?}"));
+        let digits = line.replace(|c: char| c.is_ascii_digit(), "0");
+        assert!(digits.contains(" Top 0000-00-00 00-00.dxf, "), "{line}");
+        shell.workspace_msg(&format!("export:dxf:{}", file.display()));
+        shell.finish_export();
+        std::fs::read_to_string(file).unwrap().lines().count()
+    };
+    let (three, one) = (lines_at(6), lines_at(4));
+    assert!(three > one, "{three} lines for three parts, {one} for one");
 }
 
 #[test]
@@ -601,7 +689,11 @@ fn a_hidden_part_and_step_stay_hidden_at_every_point() {
     shell.msg("historyprev");
     shell.settle_view();
     assert!(both(&hidden(&shell)), "{}", hidden(&shell));
-    assert_eq!(exported(&mut shell), None, "nothing visible to export");
+    assert_eq!(
+        exported(&mut shell),
+        Some(1),
+        "the only part exports also while it is hidden"
+    );
     shell.msg("historypoint:4");
     shell.settle_view();
     let earlier = hidden(&shell);

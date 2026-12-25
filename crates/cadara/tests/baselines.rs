@@ -1,6 +1,7 @@
 //! Projects saved since the user test build of 2026-11-30 (8a68e48ac) open
-//! and build as recorded: every step of every part, and the placements and
-//! joints of every assembly. For the Jar of `tester-a` the names numbered by
+//! and build as recorded: every step of every part, the placements and
+//! joints of every assembly, and what every view of a drawing shows, where
+//! and how large. For the Jar of `tester-a` the names numbered by
 //! fingerprint order are recorded too (`tester-a-jar-names.json`), since
 //! rounding noise can swap them between mirrored edges without changing a shape.
 //!
@@ -11,13 +12,16 @@
 //! record says in its message why the recorded result was wrong, since a
 //! saved project that builds differently breaks the promise of
 //! `docs/specs/saved-format.md`. `data/baselines/build` holds the debug driver
-//! scripts that built the four projects with joint loops.
+//! scripts that built the four projects with joint loops and `drawing`.
 
 mod common;
 use common::{baseline_path, open_baseline};
 
 use assembly_module::AssemblyModule;
+use drawing_module::{DrawingModule, Shows};
+use drawing_workspace::lines::Lines;
 use model_cache::ModelCache;
+use model_io::mesh_export::{Refinement, ShadedTriangles};
 use modeling_module::session_data::Rollback;
 use modeling_module::topo::name::{Fingerprint, TopoName};
 use modeling_module::ModelingModule;
@@ -37,6 +41,29 @@ const LIMIT: Duration = Duration::from_secs(120);
 struct Record {
     parts: Vec<PartRecord>,
     assemblies: Vec<AssemblyRecord>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    drawings: Vec<DrawingRecord>,
+}
+
+#[derive(Debug, Serialize)]
+struct DrawingRecord {
+    name: String,
+    data: Uuid,
+    sheets: Vec<SheetRecord>,
+}
+
+#[derive(Debug, Serialize)]
+struct SheetRecord {
+    size: [f64; 2],
+    views: Vec<ViewRecord>,
+}
+
+/// A view as saved, and the width and height on paper of the lines it draws.
+#[derive(Debug, Serialize)]
+struct ViewRecord {
+    shows: drawing_module::Shows,
+    scale: Option<drawing_module::Scale>,
+    size: [f64; 2],
 }
 
 #[derive(Debug, Serialize)]
@@ -221,6 +248,53 @@ fn assembly_record(
     }
 }
 
+fn drawing_record(
+    view: &Arc<project::ProjectView>,
+    data: project::DataId,
+    name: String,
+) -> DrawingRecord {
+    let drawing = view
+        .open_data_by_id::<DrawingModule>(data)
+        .expect("the data is a drawing")
+        .persistent;
+    let cache = Arc::new(ModelCache::new(modules::kinds()));
+    let mut lines = Lines::default();
+    let mut views_of = |sheet: &drawing_module::Sheet| -> Vec<ViewRecord> {
+        (sheet.views().iter())
+            .map(|shown| {
+                let scale = drawing.scale_of(shown.id);
+                let Shows::Model {
+                    source, direction, ..
+                } = shown.shows
+                else {
+                    panic!("no baseline has a side view")
+                };
+                lines.catch_up(&cache, view, &[(shown.id, (source, direction))]);
+                let drawn = lines.drawn(
+                    shown.id,
+                    (source, direction),
+                    scale.expect("the view is on a sheet"),
+                );
+                ViewRecord {
+                    shows: shown.shows.clone(),
+                    scale,
+                    size: drawn.picture.expect("the view shows lines").size,
+                }
+            })
+            .collect()
+    };
+    DrawingRecord {
+        sheets: (drawing.sheets().iter())
+            .map(|sheet| SheetRecord {
+                size: sheet.size(),
+                views: views_of(sheet),
+            })
+            .collect(),
+        name,
+        data: data.uuid(),
+    }
+}
+
 /// Opens `file` and builds every data of every document.
 fn record_of(file: &str) -> Record {
     let view = open_baseline(file);
@@ -229,6 +303,7 @@ fn record_of(file: &str) -> Record {
     let mut record = Record {
         parts: Vec::new(),
         assemblies: Vec::new(),
+        drawings: Vec::new(),
     };
     for document in documents {
         for (index, data) in document.data().iter().enumerate() {
@@ -237,11 +312,13 @@ fn record_of(file: &str) -> Record {
                 record.parts.push(part_record(&view, *data, name));
             } else if view.open_data_by_id::<AssemblyModule>(*data).is_some() {
                 record.assemblies.push(assembly_record(&view, *data, name));
+            } else if view.open_data_by_id::<DrawingModule>(*data).is_some() {
+                record.drawings.push(drawing_record(&view, *data, name));
             } else {
                 assert_eq!(
                     view.module_of(*data),
                     Some(project::fixed::RENDER_SETUP_MODULE),
-                    "{name} is a part, an assembly or the render setup, which builds nothing"
+                    "{name} is a part, an assembly, a drawing or the render setup, which builds nothing"
                 );
             }
         }
@@ -468,6 +545,11 @@ fn joint_a_shorter_shelf_breaks_fails_as_recorded() {
 }
 
 #[test]
+fn drawings_of_a_part_and_an_assembly_show_what_was_recorded() {
+    check("drawing");
+}
+
+#[test]
 fn peers_merged_apart_build_as_recorded() {
     check("merged-peers");
 }
@@ -566,6 +648,16 @@ fn thickened_faces_build_as_recorded() {
     check("thicken");
 }
 
+#[test]
+fn a_box_with_a_lid_builds_as_recorded() {
+    check("lid");
+}
+
+#[test]
+fn a_box_with_a_snap_lid_builds_as_recorded() {
+    check("lid-snap");
+}
+
 /// The face center and the centroid of the planar face of `document` in `file` whose centroid lies at `at`.
 fn face_center_of(file: &str, document: &str, at: [f64; 3]) -> ([f64; 3], [f64; 3]) {
     let view = open_baseline(file);
@@ -623,8 +715,8 @@ fn a_face_center_inside_a_curved_outer_loop_keeps_its_value() {
     );
 }
 
-#[test]
-fn reading_face_centers_leaves_every_baseline_part_unchanged() {
+/// The baseline parts whose shape `act` writes into, triangulated first like the ones the app shows.
+fn parts_changed_by(act: impl Fn(&Shape)) -> Vec<String> {
     let mut changed = Vec::new();
     for entry in std::fs::read_dir(baseline_path("")).expect("the baselines are listed") {
         let file = entry.expect("the baselines are listed").path();
@@ -648,18 +740,39 @@ fn reading_face_centers_leaves_every_baseline_part_unchanged() {
                     .persistent
                     .build_until_with(Rollback::End, &*view)
                     .shape;
+                shape.triangulate(0.01).expect("the part is triangulated");
                 let saved = shape.write_binary().expect("the part writes");
-                for face in shape.faces() {
-                    if face.surface().as_plane().is_some() {
-                        let _ = modeling_module::snap::face_center(&face);
-                    }
-                }
+                act(&shape);
                 if shape.write_binary().expect("the part writes") != saved {
                     changed.push(format!("{name} {}", document.name()));
                 }
             }
         }
     }
+    changed
+}
+
+#[test]
+fn reading_face_centers_leaves_every_baseline_part_unchanged() {
+    let changed = parts_changed_by(|shape| {
+        for face in shape.faces() {
+            if face.surface().as_plane().is_some() {
+                let _ = modeling_module::snap::face_center(&face);
+            }
+        }
+    });
+    assert!(changed.is_empty(), "{changed:?}");
+}
+
+#[test]
+fn exporting_leaves_every_baseline_part_unchanged() {
+    let changed = parts_changed_by(|shape| {
+        let _ = occara::step::write(&occara::step::Product {
+            name: "Part".into(),
+            content: occara::step::Content::Part(shape.clone(), None),
+        });
+        let _ = ShadedTriangles::of(shape, Refinement::Low);
+    });
     assert!(changed.is_empty(), "{changed:?}");
 }
 

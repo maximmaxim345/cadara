@@ -409,6 +409,15 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn thicken_op(faces: &ShapeList, thickness: f64) -> Result<UniquePtr<ShapeOperation>>;
         #[namespace = "occara::shape"]
+        fn Face_offset_outline_op(face: &Face, distance: f64) -> Result<UniquePtr<ShapeOperation>>;
+        #[namespace = "occara::shape"]
+        fn Shape_ridges_op(
+            solid: &Shape,
+            edges: &ShapeList,
+            down: &Vector,
+            numbers: &[f64],
+        ) -> Result<UniquePtr<ShapeOperation>>;
+        #[namespace = "occara::shape"]
         fn Face_extrude_op(face: &Face, vector: &Vector) -> Result<UniquePtr<ShapeOperation>>;
         #[namespace = "occara::shape"]
         fn Face_revolve_op(
@@ -716,6 +725,8 @@ pub mod ffi {
         fn Shape_identity_hash(shape: &Shape) -> u64;
 
         #[namespace = "occara::shape"]
+        fn Shape_solid_of_faces(faces: &ShapeList) -> Result<UniquePtr<Shape>>;
+        #[namespace = "occara::shape"]
         fn Shape_from_face(face: &Face) -> UniquePtr<Shape>;
         #[namespace = "occara::shape"]
         fn Shape_from_edge(edge: &Edge) -> UniquePtr<Shape>;
@@ -767,6 +778,8 @@ pub mod ffi {
         fn Edge_sample(edge: &Edge, out: &mut [f64]) -> Result<bool>;
         #[namespace = "occara::shape"]
         fn Edge_ends(edge: &Edge, out: &mut [f64]) -> Result<bool>;
+        #[namespace = "occara::shape"]
+        fn Edge_curve_ends(edge: &Edge, out: &mut [f64]) -> Result<bool>;
         #[namespace = "occara::shape"]
         fn Edge_first_vertex(edge: &Edge) -> Result<UniquePtr<Vertex>>;
         #[namespace = "occara::shape"]

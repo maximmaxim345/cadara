@@ -46,6 +46,7 @@ mod offset_face;
 mod overlaps;
 pub use drill::{drilled_points, edge_line, followed_center, outward, plane_turned};
 mod import;
+mod lid;
 mod loft;
 mod move_body;
 mod naming;
@@ -1109,6 +1110,7 @@ impl<'a> WalkState<'a> {
             ModelingOperation::DeleteFace(d) => self.apply_delete_face(step.id, d),
             ModelingOperation::OffsetFace(o) => self.apply_offset_face(step.id, o),
             ModelingOperation::Thicken(t) => self.apply_thicken(step.id, t),
+            ModelingOperation::Lid(l) => self.apply_lid(step.id, l),
         }
         if let Some(name) = step
             .operation

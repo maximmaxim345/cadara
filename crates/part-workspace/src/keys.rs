@@ -8,6 +8,7 @@ use workspace_kit::ui::numbers::starts_number;
 
 use crate::constraint_tool::ConstraintMessage;
 use crate::design_panel::StepMessage;
+use crate::flat_pattern::FlatMessage;
 use crate::material_dialog::MaterialMessage;
 use crate::numbers::NumberMessage;
 use crate::params::DraftMessage;
@@ -55,6 +56,9 @@ impl PartWorkspace {
         cx: &mut Cx<'_>,
         message: &Message,
     ) -> Option<iced::Task<Message>> {
+        if self.export_takes(&cx.read(), message) {
+            return Some(iced::Task::none());
+        }
         if let Some(task) = self.size_list_key(cx, message) {
             return Some(task);
         }
@@ -69,6 +73,9 @@ impl PartWorkspace {
             if let Some(task) = self.transform_gate(cx, message) {
                 return Some(task);
             }
+        }
+        if let Some(task) = self.gate_drawing(cx, message) {
+            return Some(task);
         }
         match message {
             // The delete confirms are modal: Esc cancels, Enter confirms, other keys wait.
@@ -160,6 +167,16 @@ impl PartWorkspace {
                     design_panel::TreeKey::Delete
                 };
                 Some(self.update_tree(cx, &StepMessage::TreeKey(key)))
+            }
+            Message::Confirm | Message::Step(StepMessage::AcceptStep)
+                if self.flat_pattern.is_some() =>
+            {
+                self.update_flat_pattern(cx, FlatMessage::Accept);
+                Some(iced::Task::none())
+            }
+            Message::Step(StepMessage::CancelStep) if self.flat_pattern.is_some() => {
+                self.update_flat_pattern(cx, FlatMessage::Cancel);
+                Some(iced::Task::none())
             }
             _ => self.leave_value_field(cx, message),
         }
@@ -288,6 +305,7 @@ impl PartWorkspace {
             || Self::polygon_draft(cx).is_some()
             || Self::fillet_draft(cx).is_some()
             || Self::transform_draft(cx).is_some()
+            || self.open_drawing().is_some()
         {
             return;
         }
@@ -392,7 +410,8 @@ impl PartWorkspace {
             return true;
         }
         if workspace_kit::box_select::cancel_box(cx.viewport)
-            || self.export.take().is_some()
+            || (self.export.is_some() && self.analysis.close_view_menu())
+            || crate::export::ExportDialog::escape(&mut self.export)
             || self.params.confirm_delete.take().is_some()
         {
             return true;
@@ -417,6 +436,9 @@ impl PartWorkspace {
             .with_plugin_state_mut(ModelingViewportState::cancel_sketch_drag)
             .unwrap_or(false);
         if cancelled {
+            return true;
+        }
+        if self.escape_drawing(cx) {
             return true;
         }
         if Self::fillet_draft(&cx.read()).is_some() {
@@ -481,6 +503,9 @@ impl PartWorkspace {
     /// the open dialog closes. Only Cancel
     /// discards a changed draft, which Esc says. `false` when there was none of them.
     pub(crate) fn back_out(&mut self, cx: &mut Cx<'_>) -> bool {
+        if self.escape_flat_pattern(&cx.read()) {
+            return true;
+        }
         if self.analysis.escape_measure(cx.viewport) {
             if !self.analysis.measuring() {
                 self.release_fields(&cx.read());

@@ -587,6 +587,8 @@ dependencies = [
  "computegraph",
  "console_error_panic_hook",
  "console_log",
+ "drawing-module",
+ "drawing-workspace",
  "getrandom 0.4.4",
  "glam 0.34.4",
  "icara",
@@ -1231,6 +1233,29 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "uuid",
+]
+
+[[package]]
+name = "drawing-workspace"
+version = "0.1.0"
+dependencies = [
+ "assembly-module",
+ "bytemuck",
+ "computegraph",
+ "drawing-module",
+ "icara",
+ "iced",
+ "model-cache",
+ "modeling-module",
+ "module",
+ "project",
+ "serde_json",
+ "thiserror 2.0.21",
+ "uuid",
+ "view-lines",
+ "viewport",
+ "workspace",
+ "workspace-kit",
 ]
 
 [[package]]
@@ -2559,6 +2584,7 @@ version = "0.1.0"
 dependencies = [
  "assembly-module",
  "blake3",
+ "drawing-module",
  "materials",
  "model-mesh",
  "modeling-module",
@@ -2572,6 +2598,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "uuid",
+ "view-lines",
  "web-time",
 ]
 
@@ -2591,6 +2618,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "uuid",
+ "view-lines",
  "wasm-bindgen-test",
  "wasm-libc",
  "zip",
@@ -2681,6 +2709,7 @@ name = "modules"
 version = "0.1.0"
 dependencies = [
  "assembly-module",
+ "drawing-module",
  "glam 0.34.4",
  "materials",
  "model-cache",
@@ -3428,6 +3457,7 @@ dependencies = [
  "image",
  "materials",
  "model-cache",
+ "model-io",
  "modeling-module",
  "modeling-workspace",
  "module",
@@ -3877,6 +3907,7 @@ name = "replay-check"
 version = "0.1.0"
 dependencies = [
  "assembly-module",
+ "drawing-module",
  "materials",
  "model-mesh",
  "modeling-module",
@@ -4784,6 +4815,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b09c83c3c29d37506a3e260c08c03743a6bb66a9cd432c6934ab501a190571f"
 
 [[package]]
+name = "unicode-normalization"
+version = "0.1.26"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d"
+dependencies = [
+ "tinyvec",
+]
+
+[[package]]
 name = "unicode-script"
 version = "0.5.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4847,6 +4887,7 @@ dependencies = [
  "modeling-module",
  "modules",
  "occara",
+ "serde",
  "serde_json",
  "storage",
  "wasm-bindgen-test",
@@ -4861,6 +4902,7 @@ dependencies = [
  "computegraph",
  "iced",
  "project",
+ "serde",
  "thiserror 2.0.21",
 ]
 
@@ -5756,13 +5798,18 @@ dependencies = [
  "serde_json",
  "storage",
  "thiserror 2.0.21",
+ "unicode-normalization",
  "uuid",
+ "view-lines",
  "viewport",
  "wasm-bindgen",
  "wasm-bindgen-futures",
+ "wasm-bindgen-test",
+ "wasm-libc",
  "web-sys",
  "windows-sys 0.61.2",
  "workspace",
+ "zip",
 ]
 
 [[package]]

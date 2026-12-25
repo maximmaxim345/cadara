@@ -14,6 +14,7 @@ members = [
   "crates/workspace-kit",
   "crates/part-workspace",
   "crates/assembly-workspace",
+  "crates/drawing-workspace",
   "crates/modeling-workspace",
   "crates/modeling-module",
   "crates/assembly-module",
@@ -51,6 +52,7 @@ workspace = { path = "crates/workspace" }
 workspace-kit = { path = "crates/workspace-kit" }
 part-workspace = { path = "crates/part-workspace" }
 assembly-workspace = { path = "crates/assembly-workspace" }
+drawing-workspace = { path = "crates/drawing-workspace" }
 modeling-workspace = { path = "crates/modeling-workspace" }
 modeling-module = { path = "crates/modeling-module" }
 assembly-module = { path = "crates/assembly-module" }
@@ -60,6 +62,7 @@ drawing-module = { path = "crates/drawing-module" }
 model-cache = { path = "crates/model-cache" }
 model-io = { path = "crates/model-io" }
 model-mesh = { path = "crates/model-mesh" }
+view-lines = { path = "crates/view-lines" }
 storage = { path = "crates/storage" }
 scene = { path = "crates/scene" }
 modules = { path = "crates/modules" }
@@ -103,6 +106,7 @@ web-time = "1.1"
 flate2 = "1.1"
 adler2 = "2.0"
 blake3 = "1.8"
+unicode-normalization = "0.1.24"
 zip = { version = "9.0", default-features = false, features = ["deflate-flate2"] }
 rfd = "0.18"
 libc = "0.2"

@@ -14,6 +14,7 @@ pub fn registry() -> project::ModuleRegistry {
     reg.register_field_writes::<modeling_module::ModelingModule>();
     reg.register_edits_objects::<modeling_module::ModelingModule>();
     reg.register_references::<assembly_module::AssemblyModule>();
+    reg.register_references::<drawing_module::DrawingModule>();
     reg.register_remap::<assembly_module::AssemblyModule>();
     materials::register(&mut reg);
     project_info::register(&mut reg);
@@ -27,4 +28,5 @@ pub fn kinds() -> model_cache::Kinds {
     model_cache::Kinds::new()
         .with(model_cache::PartKind)
         .with(model_cache::AssemblyKind)
+        .with(model_cache::DrawingKind)
 }

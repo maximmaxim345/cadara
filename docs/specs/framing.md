@@ -29,7 +29,8 @@ the saved view in `saved-format.md` section 6.
 ## A dialog opening
 
 - A dialog that opens (a step's, the sketch's or its pattern's, Section,
-  Material, Insert, Move, Joint) frames the scene once its size is known, animated
+  Flat pattern with its flat sheet, Material, Export, Insert, Move, Joint)
+  frames the scene once its size is known, animated
   and keeping the view direction, when what the view draws reaches under
   the header, the left column, the dialog or the view cube at their
   measured sizes (`view_frame::covers`, `navigation::fit_if_covered`).
@@ -43,6 +44,9 @@ the saved view in `saved-format.md` section 6.
   sketch Offset handle, frame the same way when its copies reach under a
   panel, the suggestion bar or out of the view, zooming out when they don't
   fit at the user's zoom (`PartWorkspace::request_sketch_fit`).
+- The preview of a DXF import (`dxf-import.md`) frames the same way after each
+  choice and when its dialog closes, and also when the sketch shows in less than half of the free area both
+  ways, unless the user chose the zoom.
 - A Joint draft that gets both snaps moves the view only when the moved
   part reaches under a panel or out of the view: it pans the scene into the
   free area when it fits there, frames it at a zoom framing chose, else

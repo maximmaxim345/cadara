@@ -275,6 +275,10 @@ pub enum DraftMessage {
     TogglePatternNewBody,
     SetCombineMode(modeling_module::operation::combine::CombineMode),
     ToggleKeepTools,
+    /// Puts a plain Gap in mm into the draft, in place of an expression.
+    SetGap(f64),
+    /// The Snap fit checkbox of the Lid dialog.
+    ToggleSnapFit,
     /// The Chain selection checkbox of the Sweep dialog's Path field.
     ToggleSweepChain,
     /// Puts the sketch being placed, the draft's Plane field or the selected sketch on the plane.
@@ -633,8 +637,17 @@ impl PartWorkspace {
                     c.keep_tools = !c.keep_tools;
                 }
             }),
+            DraftMessage::SetGap(gap) => self.set_gap(cx, *gap),
             DraftMessage::ToggleConnectedFaces => {
                 self.dialog.single_faces = !self.dialog.single_faces;
+            }
+            DraftMessage::ToggleSnapFit => {
+                self.edit_draft(cx, |op| {
+                    if let ModelingOperation::Lid(l) = op {
+                        l.snap = !l.snap;
+                    }
+                });
+                self.load_numbers();
             }
             DraftMessage::ToggleSweepChain => self.edit_draft(cx, |op| {
                 if let ModelingOperation::Sweep(s) = op {
@@ -875,6 +888,10 @@ impl PartWorkspace {
                 ModelingOperation::Shell(modeling_module::operation::shell::Shell::default()),
                 "Shell",
             ),
+            StepKind::Lid => (
+                ModelingOperation::Lid(modeling_module::operation::lid::Lid::default()),
+                "Lid",
+            ),
             StepKind::Revolve => (
                 ModelingOperation::Revolve(modeling_module::operation::revolve::Revolve::default()),
                 "Revolve",
@@ -978,6 +995,20 @@ impl PartWorkspace {
         if let Some(operation) = Self::tool(&cx.read()).with_number(number, value) {
             self.edit_draft_in(cx, Some(batch), |op| *op = operation);
         }
+    }
+
+    fn set_gap(&mut self, cx: &mut Cx<'_>, gap: f64) {
+        let Some(draft) = Self::draft(&cx.read()) else {
+            return;
+        };
+        let (id, input) = (draft.item.id, Input::Number(Number::Gap));
+        if Number::Gap.get(&draft.item.operation) == Some(gap) {
+            self.type_draft_expression(cx, None, id, input, None);
+        } else {
+            self.edit_draft(cx, |op| Number::Gap.set(op, gap));
+            Self::set_step_expression(cx, id, input, None);
+        }
+        self.load_numbers();
     }
 
     /// Writes a dragged handle's value into the draft as one undo step per drag, opening the draft a selection handle drags.

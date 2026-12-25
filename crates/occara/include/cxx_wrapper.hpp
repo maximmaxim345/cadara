@@ -596,6 +596,10 @@ inline std::uint64_t Shape_identity_hash(const Shape& s) {
     return std::hash<TopoDS_Shape>{}(s.shape);
 }
 
+inline std::unique_ptr<Shape> Shape_solid_of_faces(const ShapeList& faces) {
+    return std::make_unique<Shape>(Shape::solid_of_faces(faces));
+}
+
 inline std::unique_ptr<Shape> Shape_from_face(const Face& face) {
     return std::make_unique<Shape>(Shape::from_face(face));
 }
@@ -909,6 +913,14 @@ inline std::unique_ptr<ShapeOperation> Face_revolve_op(const Face& f, const geom
     return std::make_unique<ShapeOperation>(ShapeOperation::revolve(f, axis, angle));
 }
 
+inline std::unique_ptr<ShapeOperation> Face_offset_outline_op(const Face& f, double distance) {
+    return std::make_unique<ShapeOperation>(ShapeOperation::offset_outline(f, distance));
+}
+
+inline std::unique_ptr<ShapeOperation> Shape_ridges_op(const Shape& s, const ShapeList& edges, const geom::Vector& down, rust::Slice<const double> numbers) {
+    return std::make_unique<ShapeOperation>(ShapeOperation::ridges(s, edges, down, std::vector<double>(numbers.begin(), numbers.end())));
+}
+
 inline std::unique_ptr<ShapeOperation> Face_extrude_op(const Face& f, const geom::Vector& v) {
     return std::make_unique<ShapeOperation>(ShapeOperation::extrude(f, v));
 }
@@ -1086,15 +1098,19 @@ inline bool Edge_sample(const Edge& e, rust::Slice<double> out) {
     return e.sample(out.data(), out.size() / 3);
 }
 
+inline bool Edge_ends(const Edge& e, rust::Slice<double> out) {
+    return out.size() == 6 && e.ends(out.data());
+}
+
 inline bool Edge_circle_radius(const Edge& e, double& radius) {
     return e.circle_radius(radius);
 }
 
-inline bool Edge_ends(const Edge& e, rust::Slice<double> out) {
+inline bool Edge_curve_ends(const Edge& e, rust::Slice<double> out) {
     if (out.size() != 14) {
-        throw std::invalid_argument("Edge_ends takes fourteen numbers");
+        throw std::invalid_argument("Edge_curve_ends takes fourteen numbers");
     }
-    return e.ends(out.data());
+    return e.curve_ends(out.data());
 }
 
 inline std::unique_ptr<Vertex> Edge_first_vertex(const Edge& e) {

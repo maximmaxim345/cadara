@@ -12,6 +12,7 @@ use modeling_module::operation::{
     extrude::RegionSelection,
     hole::Hole,
     hole_size::HoleSize,
+    lid::Lid,
     sketch::SketchPlane,
     sweep::{RoundProfile, Sweep},
     thread::Thread,
@@ -154,6 +155,8 @@ impl PartWorkspace {
         }
         self.cancelled = None;
         self.reopened = None;
+        // Before the step arms what clicks in the view pick.
+        self.close_flat_pattern(&cx.read());
         workspace_kit::box_select::end_box_next(cx.viewport);
         Self::commit_writes(cx, StepTool::open(draft));
         self.show_draft_dialog(cx);
@@ -322,6 +325,11 @@ impl PartWorkspace {
                     .last_sizes
                     .shell
                     .unwrap_or_else(|| size(0.05).map_or(fallback, |thickness| -thickness));
+            }
+            ModelingOperation::Lid(lid) => {
+                if let Some(last) = &cx.shared.last_sizes.lid {
+                    lid.clone_from(last);
+                }
             }
             ModelingOperation::Thicken(thicken) => {
                 thicken.thickness = cx
@@ -529,7 +537,10 @@ impl PartWorkspace {
     /// The draft Cancel closed, while Undo opens it again.
     pub(crate) fn reopenable(&self, cx: &ViewCx<'_>) -> Option<&Draft> {
         let cancelled = self.cancelled.as_ref()?;
-        let moved_on = Self::draft(cx).is_some() || self.analysis.armed() || self.export.is_some();
+        let moved_on = Self::draft(cx).is_some()
+            || self.analysis.armed()
+            || self.export.is_some()
+            || self.flat_pattern.is_some();
         (!moved_on && cancelled.holds(cx.project)).then_some(&cancelled.draft.draft)
     }
 
@@ -565,6 +576,8 @@ pub struct LastSizes {
     pub(crate) fillet: Option<f64>,
     pub(crate) chamfer: Option<f64>,
     pub(crate) shell: Option<f64>,
+    /// The last lid without its rim.
+    pub(crate) lid: Option<Lid>,
     pub(crate) thicken: Option<f64>,
 }
 
@@ -589,6 +602,12 @@ impl LastSizes {
             ModelingOperation::Fillet(fillet) => self.fillet = Some(fillet.radius),
             ModelingOperation::Chamfer(chamfer) => self.chamfer = Some(chamfer.distance),
             ModelingOperation::Shell(shell) => self.shell = Some(shell.thickness),
+            ModelingOperation::Lid(lid) => {
+                self.lid = Some(Lid {
+                    rim: None,
+                    ..lid.clone()
+                });
+            }
             ModelingOperation::Thicken(thicken) => self.thicken = Some(thicken.thickness),
             _ => {}
         }

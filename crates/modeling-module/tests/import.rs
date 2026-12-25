@@ -193,7 +193,7 @@ fn turned_box_step() -> Vec<u8> {
         .unwrap();
     let mut fillet = sharp.fillet().unwrap();
     for edge in sharp.edges() {
-        let [a, b] = edge.ends().unwrap();
+        let [a, b] = edge.curve_ends().unwrap();
         if (a.point[2] - b.point[2]).abs() > 1.0 {
             fillet.add(5.0, &edge).unwrap();
         }
@@ -236,7 +236,7 @@ fn a_sweep_runs_along_an_imported_rim_unless_its_edges_meet_loosely() {
         let rim = first.edge_chain(&edge);
         assert_eq!(rim.len(), 8, "{digits} digits");
         // A disc across the middle of the straight edge, on a plane beside the box's end.
-        let [a, b] = straight.ends().unwrap();
+        let [a, b] = straight.curve_ends().unwrap();
         let middle = Point3::from(a.point) + (Point3::from(b.point) - Point3::from(a.point)) / 2.0;
         let hint = PlaneFrame::new([0.0; 3], [1.0, 0.0, 0.0]);
         let end = first

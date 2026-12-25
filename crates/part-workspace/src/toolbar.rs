@@ -4,6 +4,7 @@ use crate::{Message, PartWorkspace, ViewCx};
 use workspace_kit::analysis::AnalysisMessage;
 
 use crate::design_panel::StepMessage;
+use crate::drawing_import::DrawingMessage;
 use crate::export;
 use crate::history::SKETCH_UNDO_TIP;
 use crate::material_dialog::MaterialMessage;
@@ -17,12 +18,12 @@ use modeling_module::operation::ModelingOperation;
 use workspace::History;
 
 /// Why the toolbar greys out while a step dialog is open.
-const OPEN_STEP_TIP: &str = "Press Accept or Cancel in the open dialog first";
+pub const OPEN_STEP_TIP: &str = "Press Accept or Cancel in the open dialog first";
 /// Why the toolbar greys out while a sketch dialog is open outside sketch mode.
 const OPEN_SKETCH_TIP: &str = "Finish or cancel the open sketch first";
 
 /// The tools of the Create group, in order.
-pub const CREATE_TOOLS: [(&str, StepKind); 20] = [
+pub const CREATE_TOOLS: [(&str, StepKind); 21] = [
     ("Sketch", StepKind::Sketch),
     ("Extrude", StepKind::Extrude),
     ("Revolve", StepKind::Revolve),
@@ -35,6 +36,7 @@ pub const CREATE_TOOLS: [(&str, StepKind); 20] = [
     ("Chamfer", StepKind::Chamfer),
     ("Shell", StepKind::Shell),
     ("Draft", StepKind::Draft),
+    ("Lid", StepKind::Lid),
     ("Combine", StepKind::Combine),
     ("Pattern", StepKind::Pattern),
     ("Move", StepKind::Move),
@@ -77,6 +79,7 @@ const fn search_names(kind: StepKind) -> &'static [&'static str] {
         StepKind::Chamfer => &["bevel"],
         StepKind::Shell => &["hollow"],
         StepKind::Draft => &["taper", "tilt", "slope"],
+        StepKind::Lid => &["cover", "cap", "box", "enclosure", "snap fit"],
         StepKind::Combine => &["boolean", "union", "subtract", "intersect"],
         StepKind::Pattern => &["array", "linear pattern", "rectangular pattern"],
         StepKind::Move => &["transform", "translate", "rotate"],
@@ -145,6 +148,11 @@ fn search_entries(kind: StepKind) -> Vec<icara::SearchEntry<Message>> {
             .search_names(&["point at edge and plane", "line and plane intersection"]),
         ],
         StepKind::Pattern => vec![entry("Circular pattern", Preset::Circular)],
+        StepKind::Sketch => vec![icara::SearchEntry::new(
+            "Import DXF",
+            &[],
+            Some(Message::Drawing(DrawingMessage::Start)),
+        )],
         StepKind::Sweep => vec![entry("Pipe or tube", Preset::Round)],
         _ => Vec::new(),
     }
@@ -164,7 +172,8 @@ impl PartWorkspace {
             label: if sketching { "Sketch" } else { "Document" },
             can_undo: session.draft.as_ref().map_or_else(
                 || reopens.is_some() || cx.project.can_undo_in(cx.data),
-                |d| !d.history.is_empty(),
+                // The import dialog takes Undo as its Cancel, also before anything came in.
+                |d| !d.history.is_empty() || self.open_drawing().is_some(),
             ),
             can_redo: session
                 .draft
@@ -190,6 +199,8 @@ impl PartWorkspace {
                 .flatten(),
             export: (!sketching).then_some(Message::Export(export::ExportMessage::Open(None))),
             export_tip: self.export_blocker(cx),
+            print: (!sketching).then_some(Message::Export(export::ExportMessage::Print)),
+            print_tip: self.print_blocker(cx),
             finish: (sketching && self.bar_shown(cx))
                 .then_some(Message::Step(StepMessage::AcceptStep)),
             can_finish: !self.dimension_unreadable(cx),
@@ -270,7 +281,7 @@ impl PartWorkspace {
             }
         };
         let select = workspace_kit::box_select::select_tool(
-            no_draft && !self.analysis.armed(),
+            no_draft && !self.analysis.armed() && self.flat_pattern.is_none(),
             no_draft.then_some(Message::Select),
             no_draft.then_some(Message::Analysis(AnalysisMessage::BoxSelect)),
             workspace_kit::box_select::waiting(cx.viewport),
@@ -296,6 +307,7 @@ impl PartWorkspace {
         if let Some(measure) = inspecting.last_mut() {
             measure.search_entries.push(self.material_entry(cx));
         }
+        inspecting.push(self.flat_pattern_tool(cx, open_tip));
         let inspect = ToolGroup::new("Inspect", inspecting);
         [create, inspect]
     }

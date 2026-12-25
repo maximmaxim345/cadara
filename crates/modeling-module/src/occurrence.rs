@@ -7,6 +7,7 @@ use crate::topo::name::TopoRef;
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use occara::geom::{self, Direction, Point, Vector};
 use occara::shape::Shape;
+use occara::step::Location;
 use project::DataId;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -85,6 +86,13 @@ pub fn placement(isometry: &Isometry3<f64>) -> Placement {
         translation: isometry.translation.vector.into(),
         rotation_deg: rotation.map(f64::to_degrees),
     }
+}
+
+/// `isometry` as rows, the last column the translation.
+#[must_use]
+pub fn location(isometry: &Isometry3<f64>) -> Location {
+    let m = isometry.to_homogeneous();
+    std::array::from_fn(|row| std::array::from_fn(|column| m[(row, column)]))
 }
 
 /// Kernel transformations applying `isometry`, one rotation then one translation.

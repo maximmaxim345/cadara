@@ -10,6 +10,7 @@ mod curve_crossings;
 mod dependencies;
 pub mod expression;
 pub mod fields;
+pub mod flat_pattern;
 pub mod free_curve;
 mod history_hooks;
 pub mod inputs;
@@ -60,6 +61,6 @@ impl module::Module for ModelingModule {
 
     // Every version after 1 only added fields with defaults and variants, so older args and drafts read unchanged.
     fn version() -> u32 {
-        30
+        33
     }
 }

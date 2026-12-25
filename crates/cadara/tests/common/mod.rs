@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+pub mod three_mf;
+
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::Arc;

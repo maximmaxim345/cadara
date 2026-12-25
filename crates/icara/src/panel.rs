@@ -180,7 +180,7 @@ pub fn folded_panel<'a, Message: Clone + 'a>(
 
 /// A captioned control row of a dialog.
 pub fn caption<'a, Message: 'a>(
-    label: &'a str,
+    label: impl text::IntoFragment<'a>,
     content: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     column![text(label).size(crate::theme::TEXT_SMALL), content.into()]
@@ -231,11 +231,12 @@ pub(crate) const FOOTER_CORNER: f32 = RADIUS_XL - PANEL_OUTLINE;
 
 /// A footer's action, greyed without a message, with its corners rounded by `radius`.
 fn footer_action<'a, Message: Clone + 'a>(
-    (label, on_press): (&'a str, Option<Message>),
+    (label, on_press): (impl Into<text::Fragment<'a>>, Option<Message>),
     radius: Radius,
 ) -> Button<'a, Message> {
+    let label = label.into();
     footer_button(
-        text(label)
+        text(label.clone())
             .size(TEXT_BODY)
             .width(iced::Length::Fill)
             .height(iced::Length::Fill)
@@ -268,7 +269,7 @@ pub(crate) fn accept_bar<'a, Message: Clone + 'a>(
 /// while it is greyed, for a dialog Enter doesn't accept.
 pub fn action_footer<'a, Message: Clone + 'a>(
     cancel: (&'a str, Option<Message>),
-    action: (&'a str, Option<Message>),
+    action: (impl Into<text::Fragment<'a>>, Option<Message>),
 ) -> Element<'a, Message> {
     action_first(
         footer_action(cancel, Radius::new(0).bottom_left(FOOTER_CORNER)),

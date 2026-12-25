@@ -156,6 +156,61 @@ pub enum NameTag {
     ThickenBase,
     /// Face of a thickened solid along the first parent edge, a border of the picked faces.
     ThickenSide,
+    /// Face of a lid. The parents are the rim it lies on and, for a face along an edge, the face beside that edge.
+    Lid { part: LidPart },
+}
+
+/// The faces of a lid its names tell apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum LidPart {
+    Top,
+    /// The plate's side along an edge of the rim.
+    Side,
+    /// The face lying on the rim.
+    Underside,
+    /// The lip's side facing the body.
+    LipOutside,
+    /// The lip's side facing the middle of the opening.
+    LipInside,
+    LipEnd,
+    /// The plate's lower face within a lip.
+    Ceiling,
+    /// A face of a ridge the snap adds to the lip.
+    Ridge(SnapFace),
+    /// A face of a groove the snap cuts into the body, across from the ridge's.
+    Groove(SnapFace),
+}
+
+/// A face of a snap and where it is. The places are counted before any is left out for want of
+/// room, so a ridge that goes away changes the name of no other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct SnapFace {
+    /// Which of the lip's edges beside the same face of the body, by their middles.
+    pub side: OneOf,
+    /// Which place along that edge, looking at the rim with the opening to the right.
+    pub place: OneOf,
+    pub part: SnapPart,
+}
+
+/// One of several in an order. With more or fewer of them the same number may be another one, so
+/// the name holds how many there are and is lost instead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct OneOf {
+    /// Counted from 0.
+    pub nth: u32,
+    pub of: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum SnapPart {
+    /// The slope next to the plate.
+    Top,
+    Crest,
+    /// The slope next to the end of the lip.
+    Bottom,
+    /// The end the places along the edge are counted from.
+    Start,
+    End,
 }
 
 /// The sections of a drilled hole its face names tell apart.
@@ -298,6 +353,23 @@ impl TopoName {
     #[must_use]
     pub fn holds_twin(&self) -> bool {
         matches!(self.tag, NameTag::Twin { .. }) || self.parents.iter().any(Self::holds_twin)
+    }
+
+    /// The step and the part of the snap of a lid the face is, also one that rounds or cuts off an
+    /// edge of it.
+    #[must_use]
+    pub fn snap(&self) -> Option<(Uuid, LidPart)> {
+        match &self.tag {
+            NameTag::Lid {
+                part: part @ (LidPart::Ridge(_) | LidPart::Groove(_)),
+            } => Some((self.step, *part)),
+            NameTag::Twin { .. }
+            | NameTag::EdgeBetween { .. }
+            | NameTag::FilletFace
+            | NameTag::ChamferFace
+            | NameTag::SplitPiece { .. } => self.parents.iter().find_map(Self::snap),
+            _ => None,
+        }
     }
 
     /// The name the subshape had before a split left pieces of it on several solids.

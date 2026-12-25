@@ -59,6 +59,7 @@ fn exported(part: &mut WorkspaceHarness, format: &str) -> Vec<u8> {
     let file = format!("cadara-materials-{}.{format}", std::process::id());
     let path = std::env::temp_dir().join(file);
     part.msg(&format!("export:{format}:{}", path.display()));
+    part.finish_export();
     let bytes = std::fs::read(&path).expect("the export writes the file");
     std::fs::remove_file(&path).expect("the file was just read");
     bytes

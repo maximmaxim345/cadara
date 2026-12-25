@@ -1,25 +1,65 @@
-//! STEP, STL and 3MF files of solids, and the Export dialog of the Part and Assembly workspaces.
+//! STEP, STL, 3MF and OBJ files of solids, DXF files of a flat face, a sketch or a view, and the Export dialog of the Part and Assembly workspaces.
+
+mod dialog;
+mod drawing;
+pub mod files;
+mod job;
+mod objects;
+mod outline;
+mod picture;
+mod print;
+pub mod remote;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod slicer;
+
+pub use dialog::{DialogMessage, Dxf, ExportDialog, Exportable, Listed, Output};
+pub use drawing::{Contents, DrawingChoices};
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use job::finish_files;
+pub use job::{running, Job, Making, Progress};
+#[cfg(target_arch = "wasm32")]
+pub use job::{Away, AWAY};
+pub use outline::{counted, flat_notes, Outline, OutlineCache, OutlineError, Picked};
+pub use print::{laying, PrintMessage, Solids};
+pub use view_lines::Direction;
 
 use materials::Source;
-use model_io::mesh_export::{Base, Object, Refinement, Triangles};
-use occara::step::{Content, Location, Material, Product, IDENTITY};
+use model_io::mesh_export::{self, Refinement, ShadedTriangles, Triangles, TrianglesError};
+use modeling_module::occurrence::location;
+use occara::shape::Shape;
+use occara::step::{Content, Location, Material, Product};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum Format {
     #[default]
     Step,
     Stl,
     ThreeMf,
+    Obj,
+    /// The outline of a flat face, a sketch or the lines of a view, no solid.
+    Dxf,
 }
 
 impl Format {
+    /// Every format in the order the dialog lists them.
+    pub const ALL: [Self; 5] = [Self::Step, Self::ThreeMf, Self::Stl, Self::Obj, Self::Dxf];
+
+    /// What files of the format are for, beside its label in the dialog.
+    const fn purpose(self) -> &'static str {
+        match self {
+            Self::Step => "Other CAD programs, exact shape",
+            Self::ThreeMf => "3D printing, keeps every part",
+            Self::Stl => "3D printing, older programs",
+            Self::Obj => "Rendering and 3D art",
+            Self::Dxf => "Laser cutting and 2D drawings",
+        }
+    }
+
     /// The format named by its file extension.
     #[cfg(not(target_arch = "wasm32"))]
     #[must_use]
     pub fn from_extension(extension: &str) -> Option<Self> {
-        [Self::Step, Self::Stl, Self::ThreeMf]
-            .into_iter()
-            .find(|f| f.extension() == extension)
+        Self::ALL.into_iter().find(|f| f.extension() == extension)
     }
 
     const fn extension(self) -> &'static str {
@@ -27,6 +67,8 @@ impl Format {
             Self::Step => "step",
             Self::Stl => "stl",
             Self::ThreeMf => "3mf",
+            Self::Obj => "obj",
+            Self::Dxf => "dxf",
         }
     }
 
@@ -35,15 +77,28 @@ impl Format {
             Self::Step => "STEP",
             Self::Stl => "STL",
             Self::ThreeMf => "3MF",
+            Self::Obj => "OBJ",
+            Self::Dxf => "DXF",
         }
     }
 }
 
+/// The files an export of several parts writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum Files {
+    /// Every part in one file.
+    #[default]
+    One,
+    PerPart,
+}
+
 /// What an Export dialog writes besides which solids.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Choices {
     pub format: Format,
     pub refinement: Refinement,
+    pub files: Files,
+    pub drawing: DrawingChoices,
 }
 
 /// Why an export produced no file.
@@ -51,16 +106,61 @@ pub struct Choices {
 pub enum ExportError {
     #[error("There is no solid to export.")]
     Empty,
+    #[error("A DXF file holds a flat face, a sketch or a view.")]
+    NoOutline,
+    #[error(transparent)]
+    Outline(#[from] OutlineError),
+    #[error(transparent)]
+    Lines(#[from] model_cache::LinesError),
+    #[error(transparent)]
+    Number(#[from] model_io::dxf::NotFinite),
+    #[error("The lines of the view are still being worked out. Export again once they are done.")]
+    Drawing,
     #[error(transparent)]
     Step(#[from] occara::step::StepWriteError),
     #[error(transparent)]
-    Mesh(#[from] model_io::mesh_export::TrianglesError),
+    Mesh(#[from] TrianglesError),
     #[error("The model is still building. Export again once it shows.")]
     Building,
     #[error("The model failed to build.")]
     Failed,
     #[error("Writing the file failed: {0}")]
     Write(#[from] std::io::Error),
+    #[error("{part}: {source}")]
+    Part { part: String, source: Box<Self> },
+    #[error("Only {written} of {files} files were written, {file} could not be: {source}")]
+    Partly {
+        written: usize,
+        files: usize,
+        file: String,
+        source: std::io::Error,
+    },
+    /// Another export makes these files.
+    #[error("{}", .0.busy())]
+    Busy(Making),
+    #[error("The export was stopped.")]
+    Stopped,
+    #[error("Something went wrong inside CADara.")]
+    Crashed,
+    /// What an export another instance of the program ran said.
+    #[error("{0}")]
+    Remote(String),
+    #[error("A solid could not be handed to the export: {0}")]
+    Shapes(#[from] occara::shape::OperationError),
+    #[error("The zip file could not be made: {0}")]
+    Archive(#[from] zip::result::ZipError),
+    #[cfg(not(target_arch = "wasm32"))]
+    #[error(
+        "{file} could not be written: {source}. Close it in your slicer if it is open there, or \
+         use Export to save it elsewhere."
+    )]
+    Print {
+        file: String,
+        source: std::io::Error,
+    },
+    #[cfg(not(target_arch = "wasm32"))]
+    #[error(transparent)]
+    Slicer(#[from] slicer::SlicerError),
     #[cfg(target_arch = "wasm32")]
     #[error(transparent)]
     Download(#[from] crate::ui::download::DownloadError),
@@ -70,19 +170,26 @@ pub enum ExportError {
 /// refuses in one.
 #[must_use]
 pub fn file_name(name: &str, extension: &str) -> String {
-    let refused = |c: char| c.is_control() || r#"/\:*?"<>|"#.contains(c);
-    format!("{}.{extension}", name.replace(refused, "-"))
+    format!("{}.{extension}", without_refused(name))
 }
 
-/// `products` as one product: the only one, else an assembly named `name` holding them.
+fn without_refused(name: &str) -> String {
+    let refused = |c: char| c.is_control() || r#"/\:*?"<>|"#.contains(c);
+    name.replace(refused, "-")
+}
+
+/// The `bodies` of a part as one product: the only one, else a product named `name` holding them.
 #[must_use]
-pub fn bundle(name: String, mut products: Vec<Product>) -> Option<Product> {
-    match products.len() {
+pub fn bundle(name: String, mut bodies: Vec<Product>) -> Option<Product> {
+    match bodies.len() {
         0 => None,
-        1 => products.pop(),
+        1 => bodies.pop(),
         _ => Some(Product {
             name,
-            content: Content::Assembly(products.into_iter().map(|p| (IDENTITY, p)).collect()),
+            content: Content::Bodies {
+                placed: None,
+                bodies,
+            },
         }),
     }
 }
@@ -116,6 +223,67 @@ pub fn named_bodies<'a>(
         .collect()
 }
 
+/// An instance of an assembly with its solids, where the assembly places it.
+pub struct PlacedInstance {
+    pub listed: Listed<uuid::Uuid>,
+    pub location: Location,
+    /// Named after the instance.
+    pub product: Product,
+}
+
+/// The instances of the assembly `data` that hold a solid, where they really stand.
+///
+/// # Errors
+/// Returns [`ExportError`] while the assembly builds or when its build failed.
+pub fn assembly_instances(
+    cache: &std::sync::Arc<model_cache::ModelCache>,
+    view: &std::sync::Arc<project::ProjectView>,
+    data: project::DataId,
+) -> Result<Vec<PlacedInstance>, ExportError> {
+    built_instances(&landed(cache.shown_soon(view, data))?, view, data)
+}
+
+/// Like [`assembly_instances`], of the assembly as `built`.
+///
+/// # Errors
+/// Returns [`ExportError::Empty`] when `data` is no assembly.
+pub fn built_instances(
+    built: &model_cache::Shown,
+    view: &std::sync::Arc<project::ProjectView>,
+    data: project::DataId,
+) -> Result<Vec<PlacedInstance>, ExportError> {
+    let Some(built) = built.output::<assembly_module::build::BuiltAssembly>() else {
+        return Err(ExportError::Empty);
+    };
+    let assembly = view
+        .open_data_by_id::<assembly_module::AssemblyModule>(data)
+        .ok_or(ExportError::Empty)?;
+    let mut instances = assembly.persistent.instances().to_vec();
+    if let Some(draft) = &assembly.session_data.draft {
+        draft.splice_into(&mut instances, &mut Vec::new(), &mut Vec::new());
+    }
+    Ok(built
+        .model
+        .occurrences
+        .iter()
+        .filter_map(|occurrence| {
+            // Where it really stands, also while an exploded view shows it apart.
+            let standing = built.placement(occurrence.id);
+            let standing = standing.unwrap_or(occurrence.placement);
+            let (location, product) = placed(view, &instances, occurrence, standing)?;
+            Some(PlacedInstance {
+                listed: Listed {
+                    id: occurrence.id,
+                    name: product.name.clone(),
+                    hidden: assembly.session_data.hidden.contains(&occurrence.id),
+                },
+                location,
+                product,
+            })
+        })
+        .collect())
+}
+
 /// The assembly `data` named after its document, holding its shown instances where they really
 /// stand, also while an exploded view shows them apart.
 ///
@@ -127,65 +295,44 @@ pub fn assembly_product(
     view: &std::sync::Arc<project::ProjectView>,
     data: project::DataId,
 ) -> Result<Product, ExportError> {
-    let Some(built) =
-        landed(cache.shown_soon(view, data))?.output::<assembly_module::build::BuiltAssembly>()
-    else {
-        return Err(ExportError::Empty);
-    };
-    let assembly = view
-        .open_data_by_id::<assembly_module::AssemblyModule>(data)
-        .ok_or(ExportError::Empty)?;
-    let mut instances = assembly.persistent.instances().to_vec();
-    if let Some(draft) = &assembly.session_data.draft {
-        draft.splice_into(&mut instances, &mut Vec::new(), &mut Vec::new());
-    }
+    let shown = assembly_instances(cache, view, data)?
+        .into_iter()
+        .filter(|instance| !instance.listed.hidden)
+        .map(|instance| (instance.location, instance.product))
+        .collect();
     let name = view
         .owner_of(data)
         .and_then(|document| view.open_document(document))
         .map_or_else(|| "Untitled".into(), |d| d.name().into_owned());
-    let placed = placed(
-        view,
-        &instances,
-        &built.model.occurrences,
-        |occurrence| {
-            built
-                .placement(occurrence.id)
-                .unwrap_or(occurrence.placement)
-        },
-        &assembly.session_data.hidden,
-    );
-    if placed.is_empty() {
+    assembled(name, shown)
+}
+
+/// The assembly `name` of the placed products `parts`.
+///
+/// # Errors
+/// Returns [`ExportError::Empty`] without parts.
+pub fn assembled(name: String, parts: Vec<(Location, Product)>) -> Result<Product, ExportError> {
+    if parts.is_empty() {
         return Err(ExportError::Empty);
     }
     Ok(Product {
         name,
-        content: Content::Assembly(placed),
+        content: Content::Assembly(parts),
     })
 }
 
-/// The products `occurrences` place, named as `instances` name them, leaving out `hidden`.
+/// The product `occurrence` places, named as `instances` name it, `None` without a solid.
 fn placed(
     view: &project::ProjectView,
     instances: &[assembly_module::assembly::Instance],
-    occurrences: &[modeling_module::occurrence::Occurrence],
-    place: impl Fn(&modeling_module::occurrence::Occurrence) -> nalgebra::Isometry3<f64>,
-    hidden: &std::collections::BTreeSet<uuid::Uuid>,
-) -> Vec<(Location, Product)> {
-    occurrences
-        .iter()
-        .filter(|o| !hidden.contains(&o.id))
-        .filter_map(|occurrence| {
-            let id = occurrence.copy.map_or(occurrence.id, |copy| copy.instance);
-            let source = instances.iter().find(|i| i.id == id)?.source;
-            let name = crate::documents::occurrence_name(view, instances, occurrence);
-            let product = source_product(view, name, source, &occurrence.source)?;
-            let m = place(occurrence).to_homogeneous();
-            Some((
-                std::array::from_fn(|r| std::array::from_fn(|c| m[(r, c)])),
-                product,
-            ))
-        })
-        .collect()
+    occurrence: &modeling_module::occurrence::Occurrence,
+    placement: nalgebra::Isometry3<f64>,
+) -> Option<(Location, Product)> {
+    let id = occurrence.copy.map_or(occurrence.id, |copy| copy.instance);
+    let source = instances.iter().find(|i| i.id == id)?.source;
+    let name = crate::documents::occurrence_name(view, instances, occurrence);
+    let product = source_product(view, name, source, &occurrence.source)?;
+    Some((location(&placement), product))
 }
 
 /// The source `data` as `built` builds it, named `name`: an assembly of its instances or
@@ -197,13 +344,12 @@ fn source_product(
     built: &modeling_module::persistent_data::BuiltModel,
 ) -> Option<Product> {
     if let Some(assembly) = view.open_data_by_id::<assembly_module::AssemblyModule>(data) {
-        let placed = placed(
-            view,
-            assembly.persistent.instances(),
-            &built.occurrences,
-            |occurrence| occurrence.placement,
-            &std::collections::BTreeSet::new(),
-        );
+        let instances = assembly.persistent.instances();
+        let placed: Vec<_> = built
+            .occurrences
+            .iter()
+            .filter_map(|occurrence| placed(view, instances, occurrence, occurrence.placement))
+            .collect();
         return (!placed.is_empty()).then_some(Product {
             name,
             content: Content::Assembly(placed),
@@ -216,48 +362,159 @@ fn source_product(
     bundle(name, bodies)
 }
 
-/// Writes `product` to `path` as `choices` say, returning the file's name.
+/// Writes `product` to `path` as `choices` say, returning the file's name. A file already there
+/// stays as it was unless the export makes the whole new one.
 ///
 /// # Errors
-/// Returns [`ExportError`] when the file can't be written.
+/// Returns [`ExportError`] when the file can't be written or `progress` was stopped.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn write(
     product: &Product,
     choices: Choices,
     path: &std::path::Path,
+    progress: &Progress,
 ) -> Result<String, ExportError> {
-    std::fs::write(path, bytes(product, choices)?)?;
+    write_file(path, &bytes(product, choices, progress)?, progress)
+}
+
+/// Writes the printed `product` to `path` as `choices` say, else into a temporary folder when the
+/// one of `path` takes no files. Returns where it lies.
+#[cfg(not(target_arch = "wasm32"))]
+fn write_print(
+    product: &Product,
+    choices: Choices,
+    path: &std::path::Path,
+    progress: &Progress,
+) -> Result<std::path::PathBuf, ExportError> {
+    let bytes = bytes(product, choices, progress)?;
+    let folder = path.parent().unwrap_or(path);
+    let takes_files = std::fs::create_dir_all(folder)
+        .and_then(|()| job::Staged::new(progress).create(folder))
+        .is_ok();
+    let name = path.file_name().unwrap_or_default();
+    let place = if takes_files {
+        Ok(path.to_owned())
+    } else {
+        temporary_folder().map(|folder| folder.join(name))
+    };
+    let written = place.map_err(ExportError::from).and_then(|place| {
+        files::replace(&place, &bytes, progress)?;
+        Ok(place)
+    });
+    written.map_err(|e| match e {
+        ExportError::Write(source) => ExportError::Print {
+            file: name.to_string_lossy().into_owned(),
+            source,
+        },
+        e => e,
+    })
+}
+
+/// A folder of the user alone among the system's temporary ones, the same until the app ends.
+#[cfg(not(target_arch = "wasm32"))]
+fn temporary_folder() -> std::io::Result<std::path::PathBuf> {
+    static FOLDER: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    let folder = FOLDER.get_or_init(|| {
+        std::env::temp_dir().join(format!("cadara-prints-{}", uuid::Uuid::new_v4()))
+    });
+    let mut new = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        new.mode(0o700);
+    }
+    if !folder.is_dir() {
+        new.create(folder)?;
+    }
+    Ok(folder.clone())
+}
+
+/// Writes `bytes` to `path`, returning the file's name.
+#[cfg(not(target_arch = "wasm32"))]
+fn write_file(
+    path: &std::path::Path,
+    bytes: &[u8],
+    progress: &Progress,
+) -> Result<String, ExportError> {
+    files::replace(path, bytes, progress)?;
     Ok(path
         .file_name()
         .map_or_else(String::new, |name| name.to_string_lossy().into_owned()))
 }
 
-/// The file of `product` in the format `choices` names.
-fn bytes(product: &Product, choices: Choices) -> Result<Vec<u8>, ExportError> {
-    let meshes = || {
-        product
-            .parts()
-            .into_iter()
-            .map(|(location, name, shape, material)| {
-                Ok(Object {
-                    name: name.to_owned(),
-                    base: material.map(|material| Base {
-                        name: material.name.clone(),
-                        color: materials::srgb8(material.color),
-                    }),
-                    triangles: Triangles::of(shape, choices.refinement)?.placed(&location),
-                })
-            })
-            .collect::<Result<Vec<_>, ExportError>>()
-    };
+/// Writes the DXF file `text` to `to`, else asks where to save it as `name` or downloads it in
+/// the browser. Returns what to say of it, `None` when the user closed the file picker.
+///
+/// # Errors
+/// Returns [`ExportError`] when the file can't be written.
+pub fn save_dxf(
+    name: &str,
+    text: &str,
+    to: Option<&std::path::Path>,
+) -> Result<Option<String>, ExportError> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let asked = to.is_none().then(|| ask_file(name, Format::Dxf)).flatten();
+        let Some(path) = to.or(asked.as_deref()) else {
+            return Ok(None);
+        };
+        write_file(path, text.as_bytes(), &Progress::default())
+            .map(|file| Some(job::made_line(&file)))
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = to;
+        let file = format!("{name}.{}", Format::Dxf.extension());
+        crate::ui::download::offer(&file, text.as_bytes())?;
+        Ok(Some(job::made_line(&file)))
+    }
+}
+
+/// The file of `product` in the format `choices` names, unless `progress` is stopped.
+fn bytes(product: &Product, choices: Choices, progress: &Progress) -> Result<Vec<u8>, ExportError> {
+    progress.go_on()?;
     Ok(match choices.format {
-        Format::Step => occara::step::write(product)?,
-        Format::Stl => {
-            let triangles: Vec<_> = meshes()?.into_iter().map(|o| o.triangles).collect();
-            model_io::mesh_export::stl(&triangles)
+        Format::Step => {
+            let file = occara::step::write(product)?;
+            progress.made_one();
+            file
         }
-        Format::ThreeMf => model_io::mesh_export::three_mf(&meshes()?),
+        Format::Stl => {
+            let triangles = each_solid(product, progress, |location, _, shape, _| {
+                Ok(Triangles::of(shape, choices.refinement)?.placed(location))
+            });
+            mesh_export::stl(&triangles?)
+        }
+        Format::ThreeMf => {
+            mesh_export::three_mf(&objects::of(product, choices.refinement, progress)?)
+        }
+        Format::Obj => {
+            let shaded = each_solid(product, progress, |location, name, shape, _| {
+                let mesh = ShadedTriangles::of(shape, choices.refinement)?.placed(location);
+                Ok((name.to_owned(), mesh))
+            });
+            mesh_export::obj(&shaded?)
+        }
+        Format::Dxf => return Err(ExportError::NoOutline),
     })
+}
+
+/// What `make` makes of every solid of `product`, given its place, name and material.
+fn each_solid<T>(
+    product: &Product,
+    progress: &Progress,
+    make: impl Fn(&Location, &str, &Shape, Option<&Material>) -> Result<T, ExportError>,
+) -> Result<Vec<T>, ExportError> {
+    product
+        .parts()
+        .into_iter()
+        .map(|(location, name, shape, material)| {
+            progress.go_on()?;
+            let solid = make(&location, name, shape, material)?;
+            progress.made_one();
+            Ok(solid)
+        })
+        .collect()
 }
 
 /// `picked` with the first of `extensions` added when it ends in none of them.
@@ -283,41 +540,19 @@ pub fn with_extension(picked: std::path::PathBuf, extensions: &[&str]) -> std::p
     }
 }
 
-/// Asks where to save the file `name`, with `stamp` after it, and writes `product` there, or
-/// downloads it in the browser, naming the file made.
-///
-/// # Errors
-/// Returns [`ExportError`] when `product` can not be written.
-pub fn save(
-    name: &str,
-    stamp: Option<&str>,
-    choices: Choices,
-    product: &Product,
-) -> Result<Option<String>, ExportError> {
-    let name = stamp.map_or_else(|| name.to_owned(), |stamp| format!("{name} {stamp}"));
-    let file_name = file_name(&name, choices.format.extension());
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let extensions: &[&str] = if choices.format == Format::Step {
-            &["step", "stp"]
-        } else {
-            &[choices.format.extension()]
-        };
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter(choices.format.label(), extensions)
-            .set_file_name(&file_name)
-            .save_file()
-        else {
-            return Ok(None);
-        };
-        write(product, choices, &with_extension(path, extensions)).map(Some)
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        let bytes = bytes(product, choices)?;
-        crate::ui::download::offer(&file_name, &bytes)?;
-        Ok(Some(file_name))
-    }
+/// Asks where to save the file `stem`, `None` when the user closes the picker.
+#[cfg(not(target_arch = "wasm32"))]
+fn ask_file(stem: &str, format: Format) -> Option<std::path::PathBuf> {
+    let extensions: &[&str] = if format == Format::Step {
+        &["step", "stp"]
+    } else {
+        &[format.extension()]
+    };
+    rfd::FileDialog::new()
+        .add_filter(format.label(), extensions)
+        .set_file_name(format!("{stem}.{}", format.extension()))
+        .save_file()
+        .map(|path| with_extension(path, extensions))
 }
 
 /// The model an export reads once a build away from the page made it, so exporting never waits for a build.
@@ -331,73 +566,4 @@ pub fn landed<T>(soon: Option<model_cache::Soon<T>>) -> Result<T, ExportError> {
         Some(model_cache::Soon::Failed) => Err(ExportError::Failed),
         Some(model_cache::Soon::Built(Err(_))) | None => Err(ExportError::Empty),
     }
-}
-
-/// The notice naming the file an export made, or the error why it made none.
-#[must_use]
-pub fn outcome(saved: Result<Option<String>, ExportError>) -> Option<workspace::Request> {
-    match saved {
-        Ok(file) => file.map(|file| {
-            let made = if cfg!(target_arch = "wasm32") {
-                "Downloading"
-            } else {
-                "Exported"
-            };
-            workspace::Request::Notice(format!("{made} {file}"))
-        }),
-        Err(e) => Some(workspace::Request::FileError(format!("Export failed. {e}"))),
-    }
-}
-
-/// The modal Export dialog, `extra` below its format and refinement.
-pub fn dialog<'a, M: Clone + 'a>(
-    choices: Choices,
-    choose: impl Fn(Choices) -> M,
-    extra: Option<iced::Element<'a, M>>,
-    save: M,
-    close: M,
-) -> workspace::Dialog<'a, M> {
-    use icara::caption;
-    use iced::widget::{column, row};
-    let format = |format: Format| {
-        icara::segment_button(
-            format.label(),
-            choices.format == format,
-            Some(choose(Choices { format, ..choices })),
-        )
-    };
-    let mut body = column![caption(
-        "Format",
-        row![
-            format(Format::Step),
-            format(Format::Stl),
-            format(Format::ThreeMf)
-        ]
-    )]
-    .spacing(10);
-    if choices.format != Format::Step {
-        let refinement = |label, refinement: Refinement| {
-            icara::segment_button(
-                label,
-                choices.refinement == refinement,
-                Some(choose(Choices {
-                    refinement,
-                    ..choices
-                })),
-            )
-        };
-        body = body.push(caption(
-            "Refinement",
-            row![
-                refinement("Low", Refinement::Low),
-                refinement("Medium", Refinement::Medium),
-                refinement("High", Refinement::High),
-            ],
-        ));
-    }
-    if let Some(extra) = extra {
-        body = body.push(extra);
-    }
-    let footer = icara::action_footer(("Cancel", Some(close)), ("Export", Some(save)));
-    workspace::Dialog::unmeasured(icara::Dialog::new("Export", body).footer(footer)).modal()
 }

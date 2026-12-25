@@ -4,6 +4,7 @@
 //! in jumps, so each starts from snapshots that copies at other points left.
 
 use assembly_module::AssemblyModule;
+use drawing_module::DrawingModule;
 use modeling_module::ModelingModule;
 use module::Module;
 use project::{BranchId, Project, ProjectView, UserId, UserStateAt};
@@ -33,18 +34,20 @@ fn same(a: &ProjectView, b: &ProjectView) -> bool {
             d.data().iter().all(|id| {
                 view.open_data_by_id::<ModelingModule>(*id).is_some()
                     || view.open_data_by_id::<AssemblyModule>(*id).is_some()
+                    || view.open_data_by_id::<DrawingModule>(*id).is_some()
                     || view.open_data_by_id::<RenderSetupModule>(*id).is_some()
             })
         })
     };
     assert!(
         only_known_modules(a) && only_known_modules(b),
-        "every data is a part, an assembly or a render setup"
+        "every data is a part, an assembly, a drawing or a render setup"
     );
     a.folders() == b.folders()
         && documents(a) == documents(b)
         && data_of::<ModelingModule>(a) == data_of::<ModelingModule>(b)
         && data_of::<AssemblyModule>(a) == data_of::<AssemblyModule>(b)
+        && data_of::<DrawingModule>(a) == data_of::<DrawingModule>(b)
         && data_of::<RenderSetupModule>(a) == data_of::<RenderSetupModule>(b)
 }
 
@@ -168,6 +171,7 @@ baselines! {
     drybox: "Drybox",
     drybox_1: "Drybox-1",
     door_on_two_hinges: "door-on-two-hinges",
+    drawing: "drawing",
     example: "example",
     example_desk_lamp: "example-desk-lamp",
     exploded_views: "exploded-views",
@@ -175,11 +179,13 @@ baselines! {
     four_bar_together: "four-bar-together",
     holes: "holes",
     joint_conflict: "joint-conflict",
+    lid: "lid",
     materials: "materials",
     named_views: "named-views",
     offset_face: "offset-face",
     thicken: "thicken",
     merged_peers: "merged-peers",
+    lid_snap: "lid-snap",
     pin_in_hole: "pin-in-hole",
     polygons: "polygons",
     settled_angle: "settled-angle",

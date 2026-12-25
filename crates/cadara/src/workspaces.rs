@@ -5,6 +5,7 @@ use crate::project_io::ErrorOn;
 use crate::tabs::Tab;
 use crate::{home, App, Message};
 use assembly_workspace::AssemblyWorkspace;
+use drawing_workspace::DrawingWorkspace;
 use part_workspace::PartWorkspace;
 use project::ModuleId;
 use std::path::Path;
@@ -15,9 +16,11 @@ use workspace_kit::kinds::{Kind, Kinds, Lend, Show, WorkspaceMessage, WorkspaceS
 pub const PART: Kind = Kind::of_workspace::<PartWorkspace>();
 /// The Assembly workspace, placing and joining parts.
 pub const ASSEMBLY: Kind = Kind::of_workspace::<AssemblyWorkspace>();
+/// The Drawing workspace, laying views of parts and assemblies out on sheets.
+pub const DRAWING: Kind = Kind::of_workspace::<DrawingWorkspace>();
 
 /// Every kind of document the app opens, in the order its New menus list them.
-const APP_KINDS: &[Kind] = &[PART, ASSEMBLY];
+const APP_KINDS: &[Kind] = &[PART, ASSEMBLY, DRAWING];
 
 /// The kinds of document the app opens.
 #[must_use]
@@ -64,7 +67,7 @@ impl App {
         index: usize,
         call: impl FnOnce(&mut WorkspaceState, Lend<'_>) -> R,
     ) -> Option<R> {
-        let layout = self.page().layout();
+        let layout = self.shown_page().layout();
         let on_top = self.active_doc == Some(index);
         let stamp = self.export_stamp().filter(|_| on_top);
         let mut requests = Vec::new();
@@ -169,7 +172,7 @@ impl App {
             thumbnails: self.thumbnails.handles(&tab.path),
             loading: !self.loading_attachments.is_empty(),
             shown: self.active_doc == Some(index) && self.active_tab == home::ActiveTab::Document,
-            layout: self.page().layout(),
+            layout: self.shown_page().layout(),
             in_place: tab.in_place(),
             read_only: tab.workspace.read_only(),
         };

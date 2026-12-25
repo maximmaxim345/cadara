@@ -47,6 +47,9 @@ pub struct Dialog<'a, M> {
     pub resized: Option<Box<dyn Fn(iced::Size) -> M + 'a>>,
     /// While it shows, only the dialog and Undo and Redo take presses and keys on the page.
     pub modal: bool,
+    /// The view and the workspace's panels take presses beside a modal dialog that picks from
+    /// them, the workspace leaving out what it doesn't pick.
+    pub picks: bool,
 }
 
 impl<'a, M: 'a> Dialog<'a, M> {
@@ -62,6 +65,7 @@ impl<'a, M: 'a> Dialog<'a, M> {
             key: icara::dialog::key_of(key),
             resized: Some(Box::new(resized)),
             modal: false,
+            picks: false,
         }
     }
 
@@ -72,12 +76,21 @@ impl<'a, M: 'a> Dialog<'a, M> {
             key: 0,
             resized: None,
             modal: false,
+            picks: false,
         }
     }
 
     #[must_use]
     pub const fn modal(mut self) -> Self {
         self.modal = true;
+        self
+    }
+
+    /// A [`Self::modal`] dialog with [`Self::picks`].
+    #[must_use]
+    pub const fn picking(mut self) -> Self {
+        self.modal = true;
+        self.picks = true;
         self
     }
 
@@ -92,6 +105,7 @@ impl<'a, M: 'a> Dialog<'a, M> {
             key: self.key,
             resized,
             modal: self.modal,
+            picks: self.picks,
         }
     }
 }
@@ -173,6 +187,10 @@ pub struct History<M> {
     pub export: Option<M>,
     /// Why Export is greyed out, shown on hover.
     pub export_tip: Option<&'static str>,
+    /// What the group's Print button sends, no button while `None`.
+    pub print: Option<M>,
+    /// Why Print is greyed out, shown on hover.
+    pub print_tip: Option<&'static str>,
     /// Ends the open sketch, shown as `Finish` before Undo where Undo and Redo float, none while `None`.
     pub finish: Option<M>,
     /// Whether `finish` takes presses, greyed out while not.
@@ -180,7 +198,7 @@ pub struct History<M> {
 }
 
 impl<M> History<M> {
-    /// The same group sending `f` of the Export message.
+    /// The same group sending `f` of its messages.
     pub fn map<B>(self, f: impl Fn(M) -> B) -> History<B> {
         History {
             label: self.label,
@@ -192,6 +210,8 @@ impl<M> History<M> {
             redo_name: self.redo_name,
             export: self.export.map(&f),
             export_tip: self.export_tip,
+            print: self.print.map(&f),
+            print_tip: self.print_tip,
             finish: self.finish.map(f),
             can_finish: self.can_finish,
         }

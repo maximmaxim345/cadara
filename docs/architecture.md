@@ -28,8 +28,8 @@ Contents:
 
 CADara is a Cargo workspace of Rust crates over OpenCASCADE, which `occara`
 reaches through hand written C++ wrappers. The app crate `cadara` and the
-workspaces it opens (`part-workspace`, `assembly-workspace`, on
-`workspace-kit`) are the largest. The tests of `crates/occara/tests/`, `crates/replay-check/tests/`,
+workspaces it opens (`part-workspace`, `assembly-workspace` and
+`drawing-workspace`, on `workspace-kit`) are the largest. The tests of `crates/occara/tests/`, `crates/replay-check/tests/`,
 `crates/model-io/tests/step_import.rs` and
 `crates/view-lines/tests/platforms.rs` also run as `#[wasm_bindgen_test]` in
 the browser.
@@ -37,9 +37,10 @@ the browser.
 | Crate | Owns |
 |---|---|
 | `cadara` | The app: shell, Projects page, tabs, the list of kinds, the autosave loop, import, debug driver, web glue |
-| `workspace-kit` | What the shell and both workspaces share: the kinds of document and what the shell lends a workspace, the settings of the projects folder and reopening the drafts of its recovery file, background work, Section, Measure and Interference, export, the free part of the view, value boxes, the Parameters panel, undo notices |
+| `workspace-kit` | What the shell and the workspaces share: the kinds of document and what the shell lends a workspace, the settings of the projects folder and reopening the drafts of its recovery file, background work, Section, Measure and Interference, export, the free part of the view, value boxes, the Parameters panel, undo notices |
 | `part-workspace` | The Part workspace: steps, sketches, the Design tree, the Parts and Parameters panels, the Material dialog |
 | `assembly-workspace` | The Assembly workspace: inserting, moving and joining parts, the Parts, Joints and Parameters panels |
+| `drawing-workspace` | The Drawing workspace: views of parts and assemblies on a sheet of paper, the Sheets panel, its own view of the sheet |
 | `modeling-module` | Part data: steps, the walk that builds them, topological names, sketches, drafts |
 | `modeling-workspace` | The 3D view of parts and assemblies: view state, gestures, picking, camera, sketch interaction, rendering |
 | `icara` | Widgets and the visual language on top of iced |
@@ -49,16 +50,16 @@ the browser.
 | `assembly-module` | Assembly data: instances, joints, inline parts, the assembly build |
 | `materials` | The material library of a project, a data without a document at a fixed id, the built in materials, the material of each body of a built model and the draft of a Material dialog, without a UI |
 | `render-setup` | A document's render setup: its named views, the camera they share with the user data (`SavedView`) and the `ViewKind` trait a kind writes and recalls its view state through |
-| `drawing-module` | Drawing data: sheets and their views. Nothing registers or opens it yet |
+| `drawing-module` | Drawing data: sheets and their views |
 | `model-cache` | Built models shared by tabs, thumbnails and export, background and worker builds |
-| `model-io` | STL and 3MF export of solids, Measure's quantities and the document a STEP file imports as, without a UI |
+| `model-io` | STL, 3MF and OBJ export of solids, DXF export of flat faces, sketches, views and bent sheet laid flat, the reading of DXF drawings, Measure's quantities and the document a STEP file imports as, without a UI |
 | `storage` | The projects root and its project folders on disk and in the browser's IndexedDB: folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI |
 | `model-mesh` | The mesh of a built model with its faces and edges named for picking, and the mesh cache, without a UI |
 | `scene` | What a renderer draws of a shown model (source meshes, occurrences, a material slot per body, clip planes, the view) and the depth convention of the overlays, without a UI |
-| `view-lines` | The visible and hidden lines of solids seen from a direction, without a UI. Nothing uses it yet |
+| `view-lines` | The visible and hidden lines of solids seen from a direction, without a UI |
 | `sketch-solver` | Levenberg-Marquardt 2D constraint solver |
 | `wasm-libc` | The libc symbols C++ needs on `wasm32-unknown-unknown` |
-| `viewport` | The plugin pipeline that turns compute graphs into an iced shader widget |
+| `viewport` | The plugin pipeline that turns compute graphs into an iced shader widget, and the recognizer that turns pointer input into gestures |
 | `workspace` | The `Workspace` trait between shell and workspaces |
 | `opencascade-sys` | Builds OpenCASCADE with CMake |
 | `module` | The `Module` and `DataSection` traits, the draft engine both modules share |
@@ -73,6 +74,7 @@ and target dependencies dashed):
 flowchart TD
     cadara --> part-workspace
     cadara --> assembly-workspace
+    cadara --> drawing-workspace
     cadara --> workspace-kit
     cadara --> modeling-workspace
     cadara --> workspace
@@ -97,6 +99,7 @@ flowchart TD
     part-workspace --> modeling-workspace
     part-workspace --> workspace
     part-workspace --> model-cache
+    part-workspace --> model-io
     part-workspace --> render-setup
     part-workspace --> assembly-module
     part-workspace --> modeling-module
@@ -123,6 +126,18 @@ flowchart TD
     assembly-workspace --> storage
     assembly-workspace --> module
     assembly-workspace --> occara
+    drawing-workspace --> workspace-kit
+    drawing-workspace --> workspace
+    drawing-workspace --> model-cache
+    drawing-workspace --> drawing-module
+    drawing-workspace --> modeling-module
+    drawing-workspace --> assembly-module
+    drawing-workspace --> view-lines
+    drawing-workspace --> icara
+    drawing-workspace --> viewport
+    drawing-workspace --> computegraph
+    drawing-workspace --> project
+    drawing-workspace --> module
     workspace-kit --> modeling-workspace
     workspace-kit --> workspace
     workspace-kit --> model-cache
@@ -141,6 +156,7 @@ flowchart TD
     workspace-kit --> storage
     workspace-kit --> module
     workspace-kit --> occara
+    workspace-kit --> view-lines
     modeling-workspace --> workspace
     modeling-workspace --> model-cache
     modeling-workspace --> model-mesh
@@ -159,19 +175,23 @@ flowchart TD
     modules --> model-cache
     modules --> assembly-module
     modules --> modeling-module
+    modules --> drawing-module
     modules --> materials
     modules --> render-setup
     modules --> project
     modules --> project-info
     model-cache --> assembly-module
     model-cache --> modeling-module
+    model-cache --> drawing-module
     model-cache --> project
     model-cache --> occara
     model-cache --> model-mesh
+    model-cache --> view-lines
     storage --> project
     model-io --> modeling-module
     model-io --> occara
     model-io --> project
+    model-io --> view-lines
     scene --> model-mesh
     scene --> modeling-module
     model-mesh --> modeling-module
@@ -219,9 +239,10 @@ are worth knowing before reading on:
   `part-workspace`) and `occara` (export, Measure and some Part and
   Assembly files), and so does the shell for thumbnails, so rules about
   solving and kernel queries live in the UI crates too.
-- `part-workspace` and `assembly-workspace` do not name each other. What
-  both use, and what the shell lends them, is in `workspace-kit`, and only
-  `cadara` names them both (`crates/cadara/src/workspaces.rs`).
+- `part-workspace`, `assembly-workspace` and `drawing-workspace` do not name
+  each other. What they share, and what the shell lends them, is in
+  `workspace-kit`, and only `cadara` names them all
+  (`crates/cadara/src/workspaces.rs`).
 
 ### Glossary
 
@@ -313,8 +334,8 @@ Step by step, with the code that does it:
    (`crates/modeling-workspace/src/viewport/scene_nodes.rs`). It copies
    the `ModelingViewportState`, which shares its parts with the old one
    until it writes them (section 3.7), feeds the raw input to the gesture
-   recognizer (`viewport/gesture.rs`, `Recognizer`, which decides click
-   versus drag by travel), and dispatches the gesture. For a sketch tool,
+   recognizer (`crates/viewport/src/gesture.rs`, `Recognizer`, which
+   decides click versus drag by travel), and dispatches the gesture. For a sketch tool,
    `viewport/sketch_input.rs` and `viewport/sketch_mode.rs` compute the
    shape, `viewport/inference.rs` adds the inferred constraints, and the
    result goes into the view state's outbox as `ViewRequest::SketchChange`s.
@@ -474,13 +495,18 @@ The complete list found, since it is the part most likely to matter:
   the overlaps found into the red ghost, again each time a pair lands
   (`crates/workspace-kit/src/analysis/interference.rs`). The web offers no
   Interference.
-- Export, whole: waiting for the model (`ModelCache::built_soon`,
-  `SOON_WAIT`), meshing
-  a deep copy of each solid for STL and 3MF
-  (`crates/model-io/src/mesh_export.rs`, `Triangles::of`) and
-  writing STEP (`occara::step::write`), all inside the workspace's `update`
-  (`crates/workspace-kit/src/export.rs`, `crates/part-workspace/src/export.rs`,
-  `crates/assembly-workspace/src/export.rs`).
+- Export's wait for the model (`ModelCache::built_soon`, `SOON_WAIT`).
+  The files are made elsewhere, see "Where background work may run" in
+  section 4. With DXF chosen the dialog
+  also reads the outline of the picked face (`Flat::of_face`), once per model,
+  while it is drawn (`OutlineCache`), but never waits there for the model
+  (`ModelCache::built_now`, `ModelCache::shown_now`).
+- The picture of the Print dialog, drawn again when it is turned, zoomed or
+  changed, and the turning of one body when a face is put down. On the web
+  also reading the bodies once per change of the model.
+- On the web: writing the solids of an export into the request of its worker
+  (`crates/workspace-kit/src/export/remote.rs`), without their triangles, and
+  the text of a DXF file, whose curves the dialog already read.
 - On the web: for each build request, `ProjectView::changes_since` compares
   every data and serializes every changed one whole as JSON
   (`crates/model-cache/src/remote.rs`, `crates/project/src/replica.rs`),
@@ -662,9 +688,10 @@ saved and undone, `PersistentUserData` saved per user and never undone,
 `SessionData` in memory per session, `SharedData` in memory and meant for
 other users), a UUID and a `version()`. A `DataSection` has an `Args` type
 and `apply(&mut self, args)`, documented as deterministic and infallible.
-The app has five modules: `ModelingModule`
-(`crates/modeling-module/src/lib.rs`) and `AssemblyModule`
-(`crates/assembly-module/src/lib.rs`) make documents. `MaterialsModule`
+The app has six modules: `ModelingModule`
+(`crates/modeling-module/src/lib.rs`), `AssemblyModule`
+(`crates/assembly-module/src/lib.rs`) and `DrawingModule`
+(`crates/drawing-module/src/lib.rs`, `docs/specs/drawings.md`) make documents. `MaterialsModule`
 (`crates/materials/src/lib.rs`), the render setup of a document
 (`RenderSetupModule`, `crates/render-setup/src/lib.rs`) and what a project
 says about itself (`ProjectInfoModule`, `crates/project-info/src/lib.rs`)
@@ -680,10 +707,8 @@ other's text along (`docs/specs/saved-format.md` section 17). `modules::registry
 setup modules with their field writes, and the app, its web worker and the
 tests that need them call it. The
 module crates' own tests register what they use, and `model-cache` takes
-the registry from its caller. A third, `DrawingModule`
-(`crates/drawing-module/src/lib.rs`, `docs/specs/drawings.md`), is not
-registered yet, so no project the app opens holds its data. What the two
-registered ones keep where:
+the registry from its caller. A drawing keeps only `PersistentData`, its
+sheets and views. What the other two keep where:
 
 - `PersistentData`: the steps, body names and materials, parameters and units of a part
   (`persistent_data.rs`), the instances, joints and inline parts of an
@@ -820,7 +845,7 @@ Owns what a part is and how it builds.
 body names, parameters and units. `ModelingOperation` (`src/operation.rs`)
 has these kinds: Sketch, Extrude, Fillet, Chamfer, Datum, Hole, Shell, Revolve,
 Sweep, Loft, Pattern, Move, ReferenceImage, Import, Combine, Coil, Rib, Draft,
-DeleteFace, OffsetFace, Thicken.
+DeleteFace, OffsetFace, Thicken, Lid.
 `ModelingTransaction`
 (`src/persistent_data/transaction.rs`) creates, deletes, renames, reorders,
 suppresses and edits steps, sets expressions and parameters, and replaces
@@ -1306,7 +1331,8 @@ nodes (`sketch_overlay.rs`), the nodes that find sketch regions
   model, the selection, the hover and the pointer. `tools` (`Tools`) is
   what the active tool, its handles and its previews need. `inbox`
   (`Inbox`) is what the app tells the view (header and column heights,
-  touch density, pick mode, section planes). `outbox` (`Outbox`,
+  touch density, pick mode, section planes, the parts the Export dialog
+  holds, `part_picks.rs`). `outbox` (`Outbox`,
   `src/viewport/outbox.rs`) holds the `ViewRequest`s the app takes in
   `refresh` (sketch changes, a finished tool, a picked plane, a
   manipulator move or a two-finger undo) and what the last builds
@@ -1328,8 +1354,9 @@ nodes (`sketch_overlay.rs`), the nodes that find sketch regions
   the profiles of a shown sketch. `ViewState` also holds the pointer and
   gesture state and so changes on every pointer move: a renderer gathers
   what it draws into its own values rather than keying on these parts.
-- **Gestures and navigation.** `gesture.rs` (`Recognizer`) turns mouse,
-  touch and touchpad input into gestures, `navigation.rs` and `camera.rs`
+- **Gestures and navigation.** `Recognizer`
+  (`crates/viewport/src/gesture.rs`) turns mouse, touch and touchpad input
+  into gestures, `navigation.rs` and `camera.rs`
   orbit, pan, zoom and frame. Semantics: `docs/specs/ux-core.md`
   section 1.
 - **Picking.** CPU ray picking over the `RichMesh`
@@ -1465,24 +1492,26 @@ nodes (`sketch_overlay.rs`), the nodes that find sketch regions
   geometry is pending. A settled view keeps its shaded texture. A hover
   or a new selection draws over it without restarting the tracer.
 
-### 3.8 The `Workspace` trait and the two workspaces
+### 3.8 The `Workspace` trait and the workspaces
 
 Each workspace is a crate of its own (`crates/part-workspace`,
-`crates/assembly-workspace`), and what both use, or the shell and a
-workspace share, is in `crates/workspace-kit`. Neither workspace names the
-other or the shell.
+`crates/assembly-workspace`, `crates/drawing-workspace`), and what they
+share, or the shell and a workspace share, is in `crates/workspace-kit`. No
+workspace names another or the shell.
 
 **The trait** (`crates/workspace/src/lib.rs`, `Workspace`) is what a tab's
 workspace gives the shell: viewport plugins, toolbar groups, the history
 group, panels, controls above the suggestion bar and the dialog
 (`panels.rs`, `Panels`, a modal dialog
-letting only Undo and Redo take presses and keys outside it), `update`, `refresh`
+letting only Undo and Redo take presses and keys outside it, one that
+`picks` also the view and the panels the workspace leaves open), `update`, `refresh`
 after every message, shortcuts, subscription, undo, one level of the Esc
-ladder, enter and leave, a word when the side panels went off screen
+ladder, how its view reads the pointer (`pointer`, for the scroll settings
+and native pinches), enter and leave, a word when the side panels went off screen
 (`side_panels_hidden`), `close` for what an open dialog writes when its tab
 or the window closes or editing in place ends (the Material dialog, whose
-changes the recovery file does not hold), the draft for the recovery file
-(`kept_draft`, `restore_draft`), and debug driver hooks. Each call gets a
+changes the recovery file does not hold), what ended with it when its tab
+stays (`end`), the draft for the recovery file (`kept_draft`, `restore_draft`), and debug driver hooks. Each call gets a
 `Context` or `ViewContext` (`context.rs`): the project, the view, the
 registry, the tab's `Viewport`, the workspace's `Shared` state, the layout
 of the floating panels, and a request list for the shell (`Request`:
@@ -1504,9 +1533,9 @@ timeline. Spec: `docs/specs/document-kinds.md` section 4.
 **Dispatch.** A workspace registers as the kind of its module through
 `KindWorkspace` (`crates/workspace-kit/src/kinds.rs`: its module, label,
 detail, icon, how a tab opens it and its `Shared` state), implemented in
-`crates/part-workspace/src/boundary.rs` and
-`crates/assembly-workspace/src/boundary.rs`. `Kind::of_workspace` turns
-it into a `Kind` (`PART`, `ASSEMBLY` in `crates/cadara/src/workspaces.rs`),
+the `src/boundary.rs` of each workspace. `Kind::of_workspace` turns
+it into a `Kind` (`PART`, `ASSEMBLY`, `DRAWING` in
+`crates/cadara/src/workspaces.rs`),
 and `workspaces::kinds` is the one list of the app's, which
 `workspaces::kind_of` reads. A kind makes its `Shared` state from that list
 (`Kinds::shared`), so the Assembly's Insert picker and Parts panel read the
@@ -1548,8 +1577,31 @@ so the assembly rebuilds with the played joints in place of the stored ones
 while the placed parts and their meshes come from the model cache and the
 mesh cache. Stopping commits an empty list, which puts the parts back.
 
+**Drawing workspace** (`crates/drawing-workspace`). It does not use the
+modeling view. `SheetPlugin` (`sheet_view.rs`) draws paper, border and views
+with a pipeline of its own (`sheet_view/paint.rs`, `sheet.wgsl`): one quad per
+stroke, in millimeters of paper around the middle of its view, so panning,
+zooming and dragging write only offsets. It takes the gestures of the modeling
+view (`viewport::gesture::Recognizer`), which the shell reaches through
+`Workspace::pointer`, and hands the workspace what they ask
+as `SheetRequest`s in its state. After every message `refresh` lays out the
+sheet on screen from the drawing, with the inputs of the open View dialog in
+place of the saved ones, and puts it into that state.
+
+`Lines` (`lines.rs`) asks `ModelCache::view_lines` (section 3.14) for the lines
+of what a view shows, kept by data and direction, and again only once the
+cache holds another model of it. So moving a view asks for nothing, two views
+alike share their lines, and a view shows its last lines until new ones land.
+`failure.rs` then looks for a failed step or a part without a place in the
+model, following an assembly into its parts, and `sizes.rs` keeps the exact box
+of each model, since measuring it is slow.
+A drawing holds no model: `model_cache::DrawingKind` builds an empty one, which
+gives its thumbnail the icon of its kind. The inputs of the View dialog live in
+the workspace with their own undo, not in session data, so the recovery file
+keeps none.
+
 **Section, Measure and Interference** (`crates/workspace-kit/src/analysis.rs`,
-`crates/workspace-kit/src/analysis/`) are shared by both workspaces, Interference
+`crates/workspace-kit/src/analysis/`) are shared by the Part and the Assembly workspace, Interference
 offered only in an Assembly. Measure's quantities come from
 `crates/model-io/src/measure.rs`: a `Question` about the picks or about a
 body measured alone, which a `Job` (`analysis/measure/job.rs`) has answered
@@ -1627,11 +1679,11 @@ through the parts (`overlay_layer/ghosts.rs`).
 - **Pages and layout.** `home.rs` and `explorer.rs` are the Projects page,
   `document_page.rs` stacks the viewport under the header, panels and
   dialogs (a modal one above a blocker, with only Undo and Redo above
-  it), `layout.rs` has the size classes (`SizeClass`, Wide, Medium,
+  it, without the blocker when it picks from the view), `layout.rs` has the size classes (`SizeClass`, Wide, Medium,
   Compact, Phone), the drawer and the sheet, and `view_frame.rs` decides
   where the free view lies and when to frame (`crates/workspace-kit/src/view_frame.rs`).
   `crates/workspace-kit/src/value_box.rs` places a value box beside the tip
-  of its handle, for both workspaces. Spec:
+  of its handle, for the Part and the Assembly workspace. Spec:
   `docs/specs/ux-core.md` section 5.
 - **History.** `crates/cadara/src/history_mode.rs` puts a tab into History
   (`docs/specs/history.md`): `Tab::history` holds a `HistoryMode` with a
@@ -1840,11 +1892,52 @@ through the parts (`overlay_layer/ghosts.rs`).
   projects build into it and hands what is left over to each new cache. Spec:
   `docs/specs/pending-nodes.md`, After the app closed during a build.
 - **Import and export.** `project_io.rs` (projects and `.cadara` archives),
-  `step_import.rs` (the file picker), and export (STEP, STL, 3MF) in the
-  `export.rs` of `workspace-kit`, `part-workspace` and `assembly-workspace`,
-  with the STL and 3MF writers in
-  `crates/model-io/src/mesh_export.rs` and the document a STEP file
-  imports as in `crates/model-io/src/step_import.rs` (`add_document`).
+  `step_import.rs` (the file picker), and export (STEP, STL, 3MF, OBJ, DXF) in the
+  `export.rs` of `workspace-kit`, `part-workspace` and `assembly-workspace`.
+  The dialog the Part and the Assembly workspace open is `export/dialog.rs` of `workspace-kit`
+  (`ExportDialog`), generic over how a workspace names its parts: a
+  workspace lists them, hands it the parts clicked in the view and the Parts
+  panel and builds the picked ones, the dialog keeps the choices and saves.
+  Print is the same dialog with a `Print`
+  (`export/print.rs`): it holds the bodies with the side each lies on, read
+  from the triangles the view made (`Printable`, `crates/model-io/src/print.rs`,
+  which also picks sides and arranges the plate), lays the ones as one that
+  no straight pull takes apart (`crates/model-io/src/interlock.rs`), draws them in software on a
+  canvas whose pixels know their face (`export/picture.rs`) and hands the
+  file to a program (`export/slicer.rs`). `export/files.rs` names the files of an export per part
+  and writes them into a folder, or into one zip on the web. The STL, 3MF and
+  OBJ writers are in
+  `crates/model-io/src/mesh_export.rs`. `export/objects.rs` groups the bodies
+  of a part into the objects of a 3MF, by the boxes
+  `crates/model-io/src/together.rs` finds overlapping. The document a STEP file
+  imports as is in `crates/model-io/src/step_import.rs` (`add_document`).
+  A DXF holds the face or sketch picked when the dialog opened, or a view of
+  the checked parts. For a view `export/drawing.rs` asks the model cache for
+  the lines (section 3.14) while the dialog shows, and
+  `crates/model-io/src/view.rs` puts them on layers. For a pick
+  `export/outline.rs` finds it in the model, `crates/model-io/src/flat.rs`
+  reads its outline and which openings go through, `flat/sheet/check.rs`
+  compares the finished paths with the solid and says where they differ, and
+  `crates/model-io/src/dxf.rs` writes layers of plane curves (`path2.rs`)
+  and knows no faces, so a drawing can use it too.
+  `drawing_import.rs` of `part-workspace` brings a DXF into a sketch:
+  `dxf/read.rs` reads the file into layers of the same curves, `dxf/sketched.rs`
+  joins their ends into sketch points and lines, and the dialog writes them
+  into the draft of the open sketch, which is also their preview.
+- **Flat pattern.** `crates/model-io/src/flat/unfold.rs` reads a finished body
+  as a sheet and lays it flat, from the shape alone: `unfold/walk.rs` goes from
+  the base face over bends of one axis to every face of that side, does the
+  same on the other side, and the outlines of both sides decide what is
+  written (`unfold/rim.rs` for the outline). `unfold/share.rs` compares the
+  volume with the solid's, less what the notes and doubts tell of. What it doesn't understand is an `UnfoldError`, what may be wrong a
+  `Doubt`, both with the faces they are about. Nothing of it is part of a build
+  or of `BuiltModel`. The tool (`crates/part-workspace/src/flat_pattern.rs`)
+  runs it on a thread of its own per model, base face and K factor, on the web
+  on the page (`flat_pattern/sheet.rs`), once a typed K factor rests. It hands
+  the view the lines to draw (`Inbox::flat_pattern`, `viewport/flat_lines.rs`)
+  and its dialog (`flat_pattern/dialog.rs`) the texts. It saves and writes only a sheet made from the
+  model as it is now (`ModelCache::shown_built`), never from a stand-in. The
+  choices are saved per body (`modeling_module::flat_pattern`).
 - **Builds and notices.** `builds.rs` (the model cache of a project and the
   landing of builds) on `background.rs` of `workspace-kit` (threads, wake,
   exit without the kernel's teardown while build threads still run in it), `build_notice.rs` (the
@@ -1991,8 +2084,8 @@ keyboard, and saves when the page hides (`hides`, `Message::PageHidden`,
 `App::save_now`). `crates/cadara/src/worker.rs` starts a Web Worker running
 a second instance of the same wasm module per open project, sends it build
 requests with the view changes since the last one, and ends and restarts
-it to stop a build. The worker only builds, so the web greys Interference
-(section 3.8).
+it to stop a build. The worker also works out the lines of views (section
+3.14), and nothing else, so the web greys Interference (section 3.8).
 
 The page and the worker share no memory, since each instance has its own
 linear memory, so everything crosses as bytes. A request is the view changes
@@ -2200,7 +2293,28 @@ each borrowed with a rigid placement (`Placed`), a `Frame` (which way the
 sheet's right and up point) and `Options`, and makes `ViewLine`s of them:
 lines, arcs, ellipses and polylines in millimeters, each visible or hidden,
 an edge, a smooth edge or an outline, and with the one edge or face it
-shows. Nothing uses the crate yet. A DXF export of a view and drawings are to.
+shows. The DXF export of a view and the views of a drawing use it.
+
+`ModelCache::view_lines` (`crates/model-cache/src/lines.rs`) works out the
+lines of bodies, of placed instances or of all of a built model
+(`ViewParts`) where the cache builds,
+reading a part that stands in several places once. It gives an `AskedLines`
+that holds them once they are there. Dropping it stops the work. One async
+loop (`LinesTask::run`) serves all three places, asking its caller every few
+milliseconds whether to go on:
+
+- natively on a thread through `Background`, which wakes the app when done
+- on the web in the project's worker: `Replica::lines` takes the changes of
+  the view like a build request, and `serve_lines` in
+  `crates/cadara/src/worker.rs` lets other messages in between two slices, so
+  a build or a word to stop never waits for the whole view
+- where asked, in a cache without either
+
+The lines cross from the worker as JSON. A worker that dies while someone
+waits for lines takes them with it (`LinesError::CutOff`), and the builds
+that waited are sent again without one being blamed
+(`ModelCache::replica_died`). Only reading the triangles of one solid can't
+stop halfway.
 
 - **Steps** (`src/work.rs`). Project the vertices, collect the triangles
   that can hide something, put them in a flat grid (`grid.rs`), collect the
@@ -2412,7 +2526,22 @@ background or remote builds. Natively the asking thread may wait up to
 16 ms for a new build, or 100 ms for a first one. Model meshing runs as a background output natively.
 Drawing must never build or wait (`NoBuildsHere`). The one walk outside the
 cache is the debug driver's (`crates/part-workspace/src/debug.rs`,
-`build_with`). Everything else in section 2's list runs on the UI thread.
+`build_with`). Natively an export meshes and writes on a thread of
+`background::spawn_kernel_work` (`crates/workspace-kit/src/export/job.rs`),
+and an opened Print dialog reads its bodies on another (`export/print.rs`).
+The click takes the model, whose shapes nothing changes once they are
+published, and the thread only reads them: meshing and STEP both work on
+copies. The dialog holds the running export (`Job`) for its first half second
+and polls how it ended in the workspace's `catch_up`. Then the shell takes it
+over (`KindWorkspace::take_export`, `crates/cadara/src/export_notice.rs`), as
+it does at once from a workspace that goes, so an export never ends with its
+tab. Dropping the `Job` stops it, only one is alive at a time, and
+`background::exit` waits until a stopped one
+removed its unfinished files. On the web each export has a worker of its
+own (`crates/cadara/src/worker.rs`), which takes the solids as bytes, gives
+the file back, which goes to the browser without passing through the page's
+wasm memory, and ends with its `Job`. Everything else in
+section 2's list runs on the UI thread.
 
 **Requests from the view.** What the view asks of the app is a
 `ViewRequest` in the view state's outbox
@@ -2540,7 +2669,7 @@ Ranked by how likely they bite a user and what they cost a maintainer.
     side (`modules::kinds` for the model cache, `workspaces::kinds` for the
     shell, section 3.8), but shell files still name Part or Assembly where
     a feature belongs to one of them: inline parts (`explorer.rs`,
-    `thumbnails.rs`), the title, dropping a part into an assembly
+    `thumbnails.rs`), the title and its `New drawing` (`title.rs`), dropping a part into an assembly
     (`place_drop.rs`) and the debug driver's pointer events, sent to every
     tab as Part messages (`workspaces::event`). So do five files of
     `workspace-kit`, which names both modules: `export.rs`, `documents.rs`,
@@ -2663,8 +2792,8 @@ that moves what a recipe names updates the recipe in the same PR.
 
 **Extension point.** None: the fix goes where the rule lives. Rules about
 a part, a sketch or a build belong in `modeling-module`, `assembly-module`
-or `model-cache`, those of Measure, of STL and 3MF files and of STEP
-import in `model-io`,
+or `model-cache`, those of Measure, of STL, 3MF, OBJ and DXF files, of flat patterns and of
+STEP import in `model-io`,
 and the app only shows their result, as it does for the
 sketch commit rules (`sketch_commit.rs`, section 3.3).
 
@@ -2683,11 +2812,12 @@ sketch commit rules (`sketch_commit.rs`, section 3.3).
   the web worker's path). The start after a crash: `notes.rs` there and
   `crates/cadara/tests/after_a_crash.rs`, which kills one building process and
   has the kernel crash another.
-- The view, picking and gestures: `crates/modeling-workspace/tests/`.
+- The view and picking: `crates/modeling-workspace/tests/`, gestures:
+  `crates/viewport/tests/gesture.rs`.
 - The mesh, its names, the bytes the worker sends and the mesh cache:
   `crates/model-mesh/tests/`, with every baseline mesh in
   `crates/cadara/tests/baseline_meshes.rs`.
-- STL and 3MF files, Measure's quantities and STEP import:
+- STL, 3MF, OBJ and DXF files, flat patterns, Measure's quantities and STEP import:
   `crates/model-io/tests/`,
   with every baseline body in `crates/cadara/tests/baseline_exports.rs`.
 - The lines of a view: `crates/view-lines/tests/`.
@@ -2827,8 +2957,8 @@ a `model_cache::Kind` (`crates/model-cache/src/kind.rs`) and a
   (section 3.2), with no `saved_draft.rs` of its own.
 - The crate in `members` and `[workspace.dependencies]` of the root
   `Cargo.toml` and in the `Cargo.toml` of each crate using it, as
-  `assembly-module` is in `cadara`, `model-cache`, `modeling-workspace`
-  and `replay-check`, and in the crate table and dependency graph of
+  `drawing-module` is in `cadara`, `model-cache`, `modules` and
+  `replay-check`, and in the crate table and dependency graph of
   section 1 and "Workspace Structure" in `CLAUDE.md`.
 - `modules::registry` in `crates/modules/src/lib.rs` (`register`, or
   `register_references`), which the app, `worker.rs`, `harness.rs` and
@@ -2883,7 +3013,8 @@ makes its shared state (section 3.8).
 **Files.**
 
 - The workspace in a crate `crates/<name>-workspace` on `workspace-kit`,
-  as `part-workspace` and `assembly-workspace` are, with the trait
+  as `part-workspace`, `assembly-workspace` and `drawing-workspace` are,
+  with the trait
   implemented in their `src/boundary.rs`, in `members` and
   `[workspace.dependencies]` of the root `Cargo.toml`, in the `Cargo.toml`
   of `cadara` with its `debug-driver` feature, among the UI crates of
@@ -2893,9 +3024,10 @@ makes its shared state (section 3.8).
   (`Kind::of_workspace`) in `APP_KINDS`. Shell code sends it a message
   with `WorkspaceMessage::of::<W>`.
 - The plugins `viewport_plugins` returns. `ModelingViewportPlugin`
-  (`crates/modeling-workspace/src/viewport.rs`) serves both workspaces
-  today, and a workspace using it takes every `ViewRequest` kind its tools
-  produce ("Requests from the view" in section 4).
+  (`crates/modeling-workspace/src/viewport.rs`) serves the Part and the
+  Assembly workspace, and a workspace using it takes every `ViewRequest` kind its tools
+  produce ("Requests from the view" in section 4). A workspace that shows no
+  model brings a plugin of its own, as `SheetPlugin` of `drawing-workspace`.
 - `debug_message` and `debug_dump` for the debug driver, documented in
   `docs/debug-driver.md`.
 
@@ -3089,8 +3221,11 @@ in `crates/part-workspace` and `crates/assembly-workspace`, and the
   `model_mesh::mesh_cache::MeshCache`, attached to the model cache like
   the view does. `occara::shape::Shape::mesh_mapped` is the kernel call
   below them.
-- Export and Measure: `model_io::mesh_export` (`Triangles`, `stl`,
-  `three_mf`), `occara::step::write` and `model_io::measure`.
+- Export and Measure: `model_io::mesh_export` (`Triangles`, `ShadedTriangles`,
+  `stl`, `three_mf`, `obj`), `model_io::flat` and `model_io::dxf` for a flat
+  face or a sketch, `view_lines` and `model_io::view` for a view,
+  `model_io::flat::unfold` for a bent sheet, `occara::step::write` and
+  `model_io::measure`.
 - Import: `model_io::step_import::add_document` records a STEP file as a
   new Part document whose Import step holds it as an attachment.
 - Draw and pick: a `scene::Scene` of `scene::Geometry::of` the mesh

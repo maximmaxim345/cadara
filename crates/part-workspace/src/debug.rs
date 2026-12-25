@@ -28,8 +28,7 @@ use modeling_module::operation::{
     sweep::SweepOrientation,
     ModelingOperation,
 };
-use modeling_module::session_data::SketchTool;
-use modeling_module::session_data::StepDraft;
+use modeling_module::session_data::{Rollback, SketchTool, StepDraft};
 use modeling_module::step_error::{SketchError, WalkError};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::constrain;
@@ -823,6 +822,10 @@ impl PartWorkspace {
             "dump" => {
                 self.dump_state(cx, &mut lines);
                 lines.extend(self.analysis.measure_dump());
+                if let Some(dialog) = &self.export {
+                    lines.extend(dialog.print_dump(&self.listed(cx)));
+                }
+                lines.extend(self.flat_pattern_dump(cx));
                 lines.extend(self.material_dump(cx));
                 lines.extend(self.views.dump::<ModelingModule>(
                     cx.view,
@@ -833,6 +836,7 @@ impl PartWorkspace {
                 Self::dump_draft(cx, &mut lines);
                 lines.push(format!("debug dump patterns: {}", self.pattern_dump(cx)));
                 lines.push(format!("debug dump polygons: {}", self.polygon_dump(cx)));
+                lines.push(format!("debug dump drawing: {}", self.drawing_dump()));
                 lines.push(format!("debug dump fillets: {}", self.fillet_dump(cx)));
                 lines.push(format!("debug dump move: {}", self.transform_dump(cx)));
                 lines.push(format!("debug dump typing: {}", self.typing_dump(cx)));
@@ -865,7 +869,7 @@ impl PartWorkspace {
         arg: &str,
     ) -> Option<iced::Task<Message>> {
         match name {
-            "addparam" | "image" if cx.refuses(false) => {}
+            "addparam" | "image" | "dxf" if cx.refuses(false) => {}
             "addparam" => self.debug_add_parameter(cx, arg),
             "picklist" => {
                 cx.viewport
@@ -875,6 +879,7 @@ impl PartWorkspace {
                     });
             }
             "image" => self.add_reference_image_file(cx, std::path::Path::new(arg)),
+            "dxf" => self.import_drawing_file(cx, std::path::Path::new(arg)),
             _ => {
                 let message = self.debug_part_message(&cx.read(), name, arg)?;
                 if cx.refuses(Self::reads(&message)) {
@@ -889,6 +894,9 @@ impl PartWorkspace {
     /// Maps a debug command name to a message of the part.
     #[allow(clippy::too_many_lines)]
     fn debug_part_message(&self, cx: &ViewCx<'_>, head: &str, arg: &str) -> Option<Message> {
+        if let Some(message) = self.debug_drawing_message(head, arg) {
+            return Some(message);
+        }
         if let Some(message) = Self::debug_polygon_message(cx, head, arg) {
             return Some(message);
         }
@@ -938,6 +946,7 @@ impl PartWorkspace {
                 "hole" => StepKind::Hole,
                 "datum" => StepKind::Datum,
                 "shell" => StepKind::Shell,
+                "lid" => StepKind::Lid,
                 "revolve" => StepKind::Revolve,
                 "sweep" => StepKind::Sweep,
                 "loft" => StepKind::Loft,
@@ -952,6 +961,7 @@ impl PartWorkspace {
                 "thicken" => StepKind::Thicken,
                 _ => return None,
             })),
+            "flatpattern" => return Self::flat_pattern_debug(arg),
             "export" => Message::Export(match arg.split_once(':') {
                 None => crate::export::ExportMessage::Open(None),
                 Some((format, path)) => crate::export::ExportMessage::SaveTo(
@@ -959,6 +969,15 @@ impl PartWorkspace {
                     path.into(),
                 ),
             }),
+            "print" => Message::Export(crate::export::ExportMessage::Print),
+            "exportreplace" | "printopen" => Message::Export(crate::export::ExportMessage::Save),
+            _ if head.starts_with("export") || head.starts_with("print") => {
+                let message = self
+                    .export
+                    .as_ref()?
+                    .debug_message(head, arg, &self.listed(cx))?;
+                Message::Export(crate::export::ExportMessage::Dialog(message))
+            }
             "axis" => Message::Draft(DraftMessage::SetAxis(match arg {
                 "x" => WorldAxis::X,
                 "y" => WorldAxis::Y,
@@ -1015,6 +1034,13 @@ impl PartWorkspace {
                 "intersect" => modeling_module::operation::combine::CombineMode::Intersect,
                 _ => return None,
             })),
+            "gap" => {
+                let (_, _, gap) = crate::dialogs::GAPS
+                    .into_iter()
+                    .find(|(_, name, _)| *name == arg)?;
+                Message::Draft(DraftMessage::SetGap(gap))
+            }
+            "snapfit" => Message::Draft(DraftMessage::ToggleSnapFit),
             "keeptools" => Message::Draft(DraftMessage::ToggleKeepTools),
             "chain" => Message::Draft(DraftMessage::ToggleSweepChain),
             "connected" => Message::Draft(DraftMessage::ToggleConnectedFaces),
@@ -1184,6 +1210,8 @@ impl PartWorkspace {
                 let steps = vec![nth_step(arg)?];
                 Message::Step(StepMessage::Suppress(steps, head == "suppress"))
             }
+            "rollback" if arg == "end" => Message::Step(StepMessage::SetRollback(Rollback::End)),
+            "rollback" => Message::Step(StepMessage::SetRollback(Rollback::After(nth_step(arg)?))),
             "group" => Message::Step(StepMessage::Group),
             "ungroup" => Message::Step(StepMessage::Ungroup(nth_folder(arg)?)),
             "togglefolder" => Message::Step(StepMessage::ToggleFolder(nth_folder(arg)?)),
@@ -1366,6 +1394,7 @@ impl PartWorkspace {
                     "body" => PickField::MoveBody,
                     "target" => PickField::Target,
                     "tools" => PickField::Tools,
+                    "rim" => PickField::Rim,
                     "curve" => PickField::Curve,
                     _ => match &Self::draft(cx)?.item.operation {
                         ModelingOperation::Fillet(f) => {

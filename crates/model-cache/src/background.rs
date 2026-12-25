@@ -202,6 +202,20 @@ impl ModelCache {
         self.ready_shown(view, data, None).map(|(found, _)| found)
     }
 
+    /// Like [`Self::shown_ready`], with the overrides of the instance at `placed` for a part
+    /// edited in place, but `None` while the model on `view` is not built: none stands in.
+    #[must_use]
+    pub fn shown_built(
+        self: &Arc<Self>,
+        view: &Arc<ProjectView>,
+        data: DataId,
+        placed: Option<crate::Placed>,
+    ) -> Option<Shown> {
+        let build = placed.and_then(|placed| crate::placed_build(view, data, placed, false));
+        let (shown, reads) = self.ready_shown(view, data, build)?;
+        reads.is_some().then_some(shown)
+    }
+
     /// Like [`Self::built`], but while the build runs in the background, the
     /// entry built last for `data`. Only the first build of `data` blocks.
     #[must_use]
@@ -214,6 +228,19 @@ impl ModelCache {
         let stand_in = || self.last_used(view, key);
         let (found, _) = self.ready(view, key, stand_in);
         found.value.ok().map(|shown| Arc::clone(shown.model()))
+    }
+
+    /// Like [`Self::built_ready`], but up to the rollback bar of the session of the part `data`.
+    /// An open draft is left out.
+    #[must_use]
+    pub fn rolled_back_ready(
+        self: &Arc<Self>,
+        view: &Arc<ProjectView>,
+        data: DataId,
+    ) -> Option<Arc<BuiltModel>> {
+        let build = crate::rolled_back_build(view, data);
+        let (shown, _) = self.ready_shown(view, data, Some(build))?;
+        Some(Arc::clone(shown.model()))
     }
 
     /// The part `data` built to its end with its open draft spliced in and its own values, as
@@ -491,7 +518,9 @@ impl ModelCache {
             Build::Hosting { .. } => None,
             // The part's own values stand in until the instance's land.
             Build::InPlace { .. } => Some(shown),
-            Build::Built | Build::BeforeDraft | Build::Overridden(_) => Some(Build::Shown),
+            Build::Built | Build::BeforeDraft | Build::RolledBack | Build::Overridden(_) => {
+                Some(Build::Shown)
+            }
         };
         let stand_in = || {
             let value = self

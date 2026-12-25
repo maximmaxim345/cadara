@@ -187,6 +187,11 @@ impl AssemblyWorkspace {
         let mut docs: Vec<_> = cx
             .view
             .documents()
+            .filter(|d| {
+                let placeable =
+                    assembly_module::references::insertable(&**cx.view, cx.data, d.primary());
+                !matches!(placeable, Err(SourceError::NotInsertable))
+            })
             .filter_map(|d| {
                 let kind = cx.shared.kinds.of(d.kind()?)?;
                 let folder = d.path().map_or(FolderPath::Root, DocPath::parent);

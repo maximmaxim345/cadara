@@ -749,16 +749,19 @@ fn export_and_thumbnail_read_where_the_parts_stand() {
     std::fs::create_dir_all(&folder).expect("a scratch folder");
     let mut assembly = apart();
     let mut twin = plates();
-    let export = |assembly: &mut WorkspaceHarness, name: &str| {
+    let export = |assembly: &mut WorkspaceHarness, format: &str, name: &str| {
         let path = folder.join(name);
-        assembly.msg(&format!("export:stl:{}", path.display()));
+        assembly.msg(&format!("export:{format}:{}", path.display()));
+        assembly.finish_export();
         std::fs::read(path).expect("the export wrote the file")
     };
 
-    assert!(
-        export(&mut assembly, "apart.stl") == export(&mut twin, "together.stl"),
-        "the file holds the parts as designed"
-    );
+    for format in ["stl", "dxf"] {
+        assert!(
+            export(&mut assembly, format, "apart") == export(&mut twin, format, "together"),
+            "the {format} file holds the parts as designed"
+        );
+    }
     std::fs::remove_dir_all(&folder).expect("the scratch folder goes");
     assert!(assembly.thumbnail().is_some());
     assert!(

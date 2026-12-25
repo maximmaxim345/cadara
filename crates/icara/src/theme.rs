@@ -135,6 +135,15 @@ pub fn panel_translucent_style(theme: &Theme) -> container::Style {
     }
 }
 
+/// Style of the veil over a panel that takes no presses for now.
+pub(crate) fn waiting_style(radius: f32) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(Color { a: 0.6, ..PANEL })),
+        border: iced::border::rounded(radius),
+        ..container::Style::default()
+    }
+}
+
 /// Style of a grouped toolbar strip: a panel without the drop shadow.
 #[must_use]
 pub(crate) fn toolbar_group_style(theme: &Theme) -> container::Style {

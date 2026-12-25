@@ -93,6 +93,12 @@ pub struct Material {
 #[derive(Debug, Clone)]
 pub enum Content {
     Part(Shape, Option<Material>),
+    /// The bodies of one part in the part's own frame, which `placed` puts into an assembly.
+    /// `None` for a part no assembly places.
+    Bodies {
+        placed: Option<Location>,
+        bodies: Vec<Product>,
+    },
     Assembly(Vec<(Location, Product)>),
 }
 
@@ -103,6 +109,16 @@ impl Product {
         match &self.content {
             Content::Part(shape, material) => {
                 vec![(IDENTITY, self.name.as_str(), shape, material.as_ref())]
+            }
+            Content::Bodies { placed, bodies } => {
+                let placed = placed.unwrap_or(IDENTITY);
+                bodies
+                    .iter()
+                    .flat_map(Self::parts)
+                    .map(|(inner, name, shape, material)| {
+                        (compose(&placed, &inner), name, shape, material)
+                    })
+                    .collect()
             }
             Content::Assembly(components) => components
                 .iter()
@@ -117,10 +133,40 @@ impl Product {
                 .collect(),
         }
     }
+
+    /// This product moved by `location`: an assembly with its products moved, bodies placed there,
+    /// or an assembly of the same name placing the part.
+    #[must_use]
+    pub fn placed(self, location: &Location) -> Self {
+        let name = self.name.clone();
+        let components = match self.content {
+            Content::Bodies { placed, bodies } => {
+                let placed = placed.map_or(*location, |inner| compose(location, &inner));
+                return Self {
+                    name,
+                    content: Content::Bodies {
+                        placed: Some(placed),
+                        bodies,
+                    },
+                };
+            }
+            _ if *location == IDENTITY => return self,
+            Content::Part(..) => vec![(*location, self)],
+            Content::Assembly(components) => components
+                .into_iter()
+                .map(|(inner, product)| (compose(location, &inner), product))
+                .collect(),
+        };
+        Self {
+            name,
+            content: Content::Assembly(components),
+        }
+    }
 }
 
 /// The placement `inner` followed by `outer`.
-fn compose(outer: &Location, inner: &Location) -> Location {
+#[must_use]
+pub fn compose(outer: &Location, inner: &Location) -> Location {
     std::array::from_fn(|row| {
         std::array::from_fn(|column| {
             let rotated: f64 = (0..3).map(|k| outer[row][k] * inner[k][column]).sum();
@@ -161,7 +207,7 @@ fn part21(text: &str) -> String {
         .collect()
 }
 
-fn add(mut writer: Pin<&mut ffi::StepWriter>, product: &Product) -> Result<usize, StepWriteError> {
+fn add(writer: Pin<&mut ffi::StepWriter>, product: &Product) -> Result<usize, StepWriteError> {
     match &product.content {
         Content::Part(shape, material) => Ok(ffi::StepWriter_part(
             writer,
@@ -171,14 +217,30 @@ fn add(mut writer: Pin<&mut ffi::StepWriter>, product: &Product) -> Result<usize
                 .as_ref()
                 .map_or(&[][..], |material| &material.color),
         )),
+        Content::Bodies { placed, bodies } => {
+            let placed = placed.unwrap_or(IDENTITY);
+            let components = bodies.iter().map(|body| (&placed, body));
+            assembly(writer, &product.name, components)
+        }
         Content::Assembly(components) => {
-            let assembly = ffi::StepWriter_assembly(writer.as_mut(), &part21(&product.name));
-            for (location, placed) in components {
-                let placed = add(writer.as_mut(), placed)?;
-                ffi::StepWriter_place(writer.as_mut(), assembly, placed, location.as_flattened())
-                    .map_err(KernelError::from)?;
-            }
-            Ok(assembly)
+            let components = components
+                .iter()
+                .map(|(location, placed)| (location, placed));
+            assembly(writer, &product.name, components)
         }
     }
+}
+
+fn assembly<'a>(
+    mut writer: Pin<&mut ffi::StepWriter>,
+    name: &str,
+    components: impl Iterator<Item = (&'a Location, &'a Product)>,
+) -> Result<usize, StepWriteError> {
+    let assembly = ffi::StepWriter_assembly(writer.as_mut(), &part21(name));
+    for (location, placed) in components {
+        let placed = add(writer.as_mut(), placed)?;
+        ffi::StepWriter_place(writer.as_mut(), assembly, placed, location.as_flattened())
+            .map_err(KernelError::from)?;
+    }
+    Ok(assembly)
 }

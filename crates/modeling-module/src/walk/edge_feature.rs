@@ -288,8 +288,7 @@ fn made_faces(body: &Shape, result: &Shape) -> Shape {
     made.build()
 }
 
-/// Whether a face the feature made from `chosen` or their corners meets a face of its solid in `result` it shares no corner with.
-/// A sound solid's faces meet only where they share an edge or corner, so such a meeting means the solid crosses itself.
+/// Whether a face the feature made from `chosen` or their corners crosses another in `result`.
 /// The faces the feature only trimmed are left out: they shrink, so they cross nothing they did not before.
 fn made_faces_cross(chosen: &[Edge], history: &dyn ShapeHistory, result: &Shape) -> bool {
     let mut sources: Vec<Shape> = chosen.iter().map(Shape::from_edge).collect();
@@ -305,6 +304,12 @@ fn made_faces_cross(chosen: &[Edge], history: &dyn ShapeHistory, result: &Shape)
         .flat_map(|sub| history.generated(sub))
         .filter(|made| made.as_face().is_some())
         .collect();
+    faces_cross(&made, result)
+}
+
+/// Whether one of the faces `made` meets a face of its solid in `result` it shares no corner with.
+/// A sound solid's faces meet only where they share an edge or corner, so such a meeting means the solid crosses itself.
+pub(super) fn faces_cross(made: &[Shape], result: &Shape) -> bool {
     result.solids().iter().any(|solid| {
         let faces: Vec<Shape> = solid.faces().map(|f| Shape::from_face(&f)).collect();
         let made: Vec<&Shape> = made

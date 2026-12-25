@@ -37,7 +37,7 @@ fn rounded_box() -> Shape {
         .unwrap();
     let mut fillet = sharp.fillet().unwrap();
     for edge in sharp.edges() {
-        let [a, b] = edge.ends().unwrap();
+        let [a, b] = edge.curve_ends().unwrap();
         if (a.point[2] - b.point[2]).abs() > 1.0 {
             fillet.add(ROUND, &edge).unwrap();
         }
@@ -50,26 +50,26 @@ fn rim(body: &Shape, first: usize) -> Vec<Edge> {
     let mut left: Vec<Edge> = body
         .edges()
         .filter(|e| {
-            let ends = e.ends().unwrap();
+            let ends = e.curve_ends().unwrap();
             ends.iter().all(|end| (end.point[2] - SIZE[2]).abs() < 1e-3)
         })
         .collect();
     let start = left.iter().position(Edge::is_line).unwrap();
     let mut chain = vec![left.remove(start)];
-    let mut at = chain[0].ends().unwrap()[1].point;
+    let mut at = chain[0].curve_ends().unwrap()[1].point;
     while !left.is_empty() {
         let (i, side) = left
             .iter()
             .enumerate()
             .flat_map(|(i, e)| {
-                let ends = e.ends().unwrap();
+                let ends = e.curve_ends().unwrap();
                 [(i, 0, ends[0].point), (i, 1, ends[1].point)]
             })
             .find(|(_, _, p)| distance(*p, at) < 1e-3)
             .map(|(i, side, _)| (i, side))
             .unwrap();
         let edge = left.remove(i);
-        at = edge.ends().unwrap()[1 - side].point;
+        at = edge.curve_ends().unwrap()[1 - side].point;
         chain.push(edge);
     }
     chain.rotate_left(first);
@@ -190,7 +190,7 @@ fn an_edge_tells_its_ends() {
     let body = rounded_box();
     let path = rim(&body, 0);
     for (edge, next) in path.iter().zip(path.iter().cycle().skip(1)) {
-        let [a, b] = edge.ends().unwrap();
+        let [a, b] = edge.curve_ends().unwrap();
         let (first, last) = edge.endpoints().unwrap();
         for (end, vertex) in [(a, first), (b, last)] {
             let p = vertex.point();
@@ -200,7 +200,7 @@ fn an_edge_tells_its_ends() {
         }
         // Neighbors run along one line where they meet, either way.
         let turn = next
-            .ends()
+            .curve_ends()
             .unwrap()
             .iter()
             .flat_map(|c| [a, b].map(|d| (distance(c.point, d.point), c.direction, d.direction)))
@@ -215,7 +215,7 @@ fn an_edge_tells_its_ends() {
         2.0,
     )
     .unwrap();
-    let [a, b] = circle.ends().unwrap();
+    let [a, b] = circle.curve_ends().unwrap();
     assert_eq!(a.point, b.point);
     assert!(distance(a.direction, b.direction) < 1e-9);
 }

@@ -18,8 +18,9 @@ use crate::operation::ModelingOperation;
 use crate::persistent_data::{PersistentData, Step};
 use crate::step_error::{
     AxisError, ChamferError, CoilError, CombineError, DatumError, DeleteFaceError, DraftFacesError,
-    ExtentError, FilletError, HoleError, MoveError, OffsetFaceError, PatternError, PickedEdge,
-    PlaneError, PointError, ProfileError, ShellError, SketchError, ThickenError, WalkError,
+    ExtentError, FilletError, HoleError, LidError, MoveError, OffsetFaceError, PatternError,
+    PickedEdge, PlaneError, PointError, ProfileError, ShellError, SketchError, ThickenError,
+    WalkError,
 };
 use crate::topo::name::TopoRef;
 use std::ops::Range;
@@ -164,6 +165,11 @@ impl ModelingOperation {
                     | Pattern::Circular { axis, .. } => axis_refs(&axis.reference, &mut refs),
                 }
             }
+            Self::Lid(lid) => {
+                if let Some(rim) = &lid.rim {
+                    topo_refs(rim, &mut refs);
+                }
+            }
             Self::Import(_) => {}
             Self::Move(m) => refs.steps.extend(m.body.as_ref().map(|body| body.step)),
             Self::Combine(c) => refs
@@ -301,6 +307,7 @@ impl ModelingOperation {
                 DraftFacesError::MissingFace.into()
             }
             Self::Draft(_) => DraftFacesError::Neutral(PlaneError::MissingFace).into(),
+            Self::Lid(_) => LidError::MissingRim.into(),
             Self::Extrude(extrude) if extrude.faces.contains(reference) => {
                 ProfileError::MissingFace.into()
             }
@@ -514,6 +521,7 @@ impl ModelingOperation {
                 }
             }
             Self::Shell(shell) => refs.extend(&mut shell.faces),
+            Self::Lid(lid) => refs.extend(&mut lid.rim),
             Self::Revolve(revolve) => {
                 if let Some(axis) = &mut revolve.axis {
                     axis_refs_mut(&mut axis.reference, &mut refs);
@@ -572,6 +580,7 @@ impl ModelingOperation {
             Self::Loft(loft) => Some(loft.mode),
             Self::Coil(coil) => Some(coil.mode),
             Self::Thicken(thicken) => Some(thicken.mode),
+            Self::Lid(_) => Some(ExtrudeMode::NewBody),
             _ => None,
         }
     }

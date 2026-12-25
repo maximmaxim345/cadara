@@ -25,7 +25,8 @@ pub use panels::{Controls, Dialog, History, Panels, Suggestion, SuggestionBar};
 
 use iced::keyboard::{Key, Modifiers};
 use project::{ChangeBuilder, DataId, ProjectView};
-use viewport::DynamicViewportPlugin;
+use viewport::gesture::Pointer;
+use viewport::{DynamicViewportPlugin, Viewport};
 
 /// Error putting a kept draft back into its data.
 #[derive(Debug, thiserror::Error)]
@@ -63,6 +64,9 @@ pub trait Workspace {
     ) -> Option<Self::Message>;
     fn subscription(&self, cx: &ViewContext<'_, Self::Shared>)
         -> iced::Subscription<Self::Message>;
+    /// Hands `read` how the view of `viewport` reads the pointer, for the scroll settings and
+    /// native pinches of the shell. Calls nothing before the view drew.
+    fn pointer(&self, viewport: &Viewport, read: &mut dyn FnMut(Pointer<'_>));
     /// What the shell's lessons ask about the data, read only while one shows.
     fn facts(&self, _cx: &ViewContext<'_, Self::Shared>) -> Facts {
         Facts::default()

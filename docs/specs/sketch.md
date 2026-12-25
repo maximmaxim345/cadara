@@ -126,6 +126,8 @@ In sketch mode the header replaces the Document and Create groups with:
 - `Move`, last in Modify, moves, turns, scales and copies the selection
   (sketch-transform.md).
 - `Project` keeps its name with tooltip "Project model edges into this sketch".
+- `Import DXF`, last in the Modify group, brings a drawing's lines, arcs and
+  circles into the sketch (`dxf-import.md`).
 - `Dim` is `Dimension` (D), the first and largest button in Constrain, as in
   every industry tool (SolidWorks Smart Dimension, Fusion Sketch Dimension).
 - No `Finish sketch` button and no loose sketch name in the header. The name
@@ -1205,8 +1207,8 @@ like Fusion's Point.
   takes a lone point.
 - A lone point is stored like every sketch point (`Sketch::points`), so
   the saved project, the recovery file of an open sketch and the `.cadara`
-  export hold it with no new data. Exports to STEP, STL and 3MF write
-  bodies, never sketch points.
+  export hold it with no new data. Exports to STEP, STL, 3MF and OBJ write
+  bodies, and DXF the curves of a sketch, never its points.
 - Loft to a point is not part of the Point tool yet.
 
 Debug driver: `msg tool:point` arms Point.

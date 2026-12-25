@@ -38,11 +38,17 @@ pub enum Icon {
     Undo,
     Redo,
     Export,
+    /// A 3D printer, its nozzle over a part on the plate.
+    Print,
     Import,
     /// A cube, for parts and bodies.
     Part,
     /// Two cubes, for assemblies.
     Assembly,
+    /// A sheet of paper with a title block, for drawings and their sheets.
+    Drawing,
+    /// The outline of a part seen from one side, for the views of a drawing.
+    BaseView,
     /// A pencil, for a draft kept for later.
     Draft,
     /// A cross, for closing and clearing.
@@ -57,6 +63,8 @@ pub enum Icon {
     Fillet,
     Chamfer,
     Shell,
+    /// A plate with a lip above an open box.
+    Lid,
     /// Two overlapping squares, for joining, cutting and intersecting bodies.
     Combine,
     /// A spring seen from the side, its section at the start.
@@ -89,6 +97,8 @@ pub enum Icon {
     Section,
     Measure,
     Interference,
+    /// A sheet with four flanges laid flat, its bends dashed.
+    FlatPattern,
     /// Two plates with an arrow between them, for showing parts apart.
     Explode,
     Play,
@@ -192,9 +202,12 @@ impl Icon {
             Self::Undo => outlines::UNDO,
             Self::Redo => outlines::REDO,
             Self::Export => outlines::EXPORT,
+            Self::Print => outlines::PRINT,
             Self::Import => outlines::IMPORT,
             Self::Part => outlines::PART,
             Self::Assembly => outlines::ASSEMBLY,
+            Self::Drawing => outlines::DRAWING,
+            Self::BaseView => outlines::BASE_VIEW,
             Self::Draft => outlines::DRAFT,
             Self::Close => outlines::CLOSE,
             Self::Delete => outlines::DELETE,
@@ -206,6 +219,7 @@ impl Icon {
             Self::Fillet => outlines::FILLET,
             Self::Chamfer => outlines::CHAMFER,
             Self::Shell => outlines::SHELL,
+            Self::Lid => outlines::LID,
             Self::Combine => outlines::COMBINE,
             Self::Coil => outlines::COIL,
             Self::Rib => outlines::RIB,
@@ -229,6 +243,7 @@ impl Icon {
             Self::Section => outlines::SECTION,
             Self::Measure => outlines::MEASURE,
             Self::Interference => outlines::INTERFERENCE,
+            Self::FlatPattern => outlines::FLAT_PATTERN,
             Self::Explode => outlines::EXPLODE,
             Self::Play => outlines::PLAY,
             Self::Stop => outlines::STOP,

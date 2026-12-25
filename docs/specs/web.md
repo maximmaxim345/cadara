@@ -47,6 +47,14 @@ When the page hides or goes away (`visibilitychange`, `pagehide`,
 `web::hides`) the app writes what autosave holds and the shown camera at
 once (`App::save_now`, `saved-format.md` section 10).
 
+An export ends with the page, and nothing is downloaded, not even a part of
+the file. So its notice says "Closing this page stops it." under the name
+of the file and its Stop, and while the export runs the browser asks before
+it closes or reloads the page (`beforeunload`, `web::ask_before_leaving`).
+The words of that question are the browser's own. Browsers ask only once
+the page took a press, which Export is, and those on a phone often leave
+without asking. `export.md` describes the notice.
+
 ## Upgrades and other tabs
 
 - The copy of a project's log that an upgrade keeps (`saved-format.md`

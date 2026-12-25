@@ -297,7 +297,7 @@ impl PartWorkspace {
                     | T::SetExpression { step_id: id, .. }
                     | T::ReplaceReferences { step_id: id, .. }
                     | T::MarkPieces { step_id: id, .. } => Some(*id),
-                    T::SetBodyMaterial(_) | T::SetUnits(_) => None,
+                    T::SetBodyMaterial(_) | T::SetUnits(_) | T::SetFlatPattern { .. } => None,
                 };
                 step.and_then(|id| steps.iter().find(|s| s.id == id))
                     .map_or_else(

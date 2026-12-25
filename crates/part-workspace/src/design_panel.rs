@@ -5,6 +5,7 @@ use crate::{Cx, Message, PartWorkspace, ViewCx};
 use modeling_module::session_data::StepDraft;
 use workspace::Read;
 
+use crate::export::ExportMessage;
 use crate::folders::folder_signs;
 use crate::parts_panel::PanelMessage;
 use crate::row_selection::RowSelection;
@@ -844,6 +845,7 @@ impl PartWorkspace {
     }
 
     /// The open popup menu as a full-window layer.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn menu_layer<'a>(&'a self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
         let (target, position) = self.menu.clone()?;
         let id = match target {
@@ -890,6 +892,15 @@ impl PartWorkspace {
                 )
                 .shortcut("H"),
             );
+        }
+        let sketch = (steps.iter())
+            .find(|s| s.id == id && step_kind(&s.operation) == StepKind::Sketch)
+            .filter(|_| one && folder.is_none());
+        if let Some(step) = sketch {
+            items.push(menu_item(
+                "Export DXF…",
+                (!step.suppressed).then_some(Message::Export(ExportMessage::OpenDxf(Some(id)))),
+            ));
         }
         if one {
             items.push(menu_item(

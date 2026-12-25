@@ -1,6 +1,6 @@
 use iced::time::{Duration, Instant};
 use iced::{mouse, touch, Point, Vector};
-use modeling_workspace::viewport::gesture::{GestureKind, Recognizer, ScrollInput, DOUBLE_TAP};
+use viewport::gesture::{GestureKind, Recognizer, ScrollInput, DOUBLE_TAP};
 
 /// Feeds `events` one after the other at `now`, returning the gesture kinds they make.
 fn feed(recognizer: &mut Recognizer, now: Instant, events: &[iced::Event]) -> Vec<GestureKind> {

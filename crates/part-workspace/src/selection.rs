@@ -83,6 +83,8 @@ pub enum PickField {
     Tools,
     /// The open curve of a Rib.
     Curve,
+    /// The flat face a lid lies on, or one of its edges.
+    Rim,
 }
 
 impl PickField {
@@ -107,6 +109,7 @@ impl PickField {
             Self::GuideRail | Self::Centerline | Self::Curve => PickMode::Curves,
             Self::Centers => PickMode::Points,
             Self::Points | Self::Point => PickMode::ExactPoints,
+            Self::Rim => PickMode::Rim,
         }
     }
 
@@ -115,8 +118,8 @@ impl PickField {
     pub fn failed(error: &WalkError, operation: &ModelingOperation) -> Option<Self> {
         use modeling_module::step_error::{
             ChamferError, CoilError, CombineError, DatumError, DeleteFaceError, DraftFacesError,
-            ExtentError, FilletError, HoleError, MoveError, OffsetFaceError, PatternError,
-            ProfileError, ProfileFeature, RibError, ShellError, ThickenError,
+            ExtentError, FilletError, HoleError, LidError, MoveError, OffsetFaceError,
+            PatternError, ProfileError, ProfileFeature, RibError, ShellError, ThickenError,
         };
         let picks_edges = |error: &FilletError| {
             matches!(
@@ -174,6 +177,9 @@ impl PickField {
             | WalkError::Thicken(
                 ThickenError::MissingFace | ThickenError::Tip | ThickenError::Kernel,
             ) => Self::OpenFaces,
+            WalkError::Lid(
+                LidError::MissingRim | LidError::NotRim | LidError::Broken | LidError::Blocked,
+            ) => Self::Rim,
             WalkError::Profile(ProfileError::Extent(
                 ExtentError::MissingEndFace
                 | ExtentError::MissingEndDatum
@@ -373,7 +379,12 @@ impl PickField {
     pub(crate) const fn takes_one(self) -> bool {
         matches!(
             self,
-            Self::EndFace | Self::MoveBody | Self::Target | Self::Point | Self::Cylinder
+            Self::EndFace
+                | Self::MoveBody
+                | Self::Target
+                | Self::Rim
+                | Self::Point
+                | Self::Cylinder
         )
     }
 
@@ -458,6 +469,7 @@ impl PickField {
             Self::Target => "Target",
             Self::Tools => "Tools",
             Self::Curve => "Curve",
+            Self::Rim => "Rim",
         }
     }
 
@@ -486,6 +498,7 @@ impl PickField {
             Self::References => "Pick straight edges",
             Self::MoveBody => "Pick a face",
             Self::Target => "Pick a face or body row",
+            Self::Rim => "Pick a flat rim",
         }
     }
 
@@ -574,6 +587,7 @@ impl PickField {
             Self::Target => "Pick the target body.",
             Self::Tools => "Pick the tool bodies.",
             Self::Curve => "Pick a sketch curve for the rib.",
+            Self::Rim => "Pick the flat rim around an opening.",
         }
     }
 
@@ -596,6 +610,7 @@ impl PickField {
             | ModelingOperation::DeleteFace(_)
             | ModelingOperation::OffsetFace(_)
             | ModelingOperation::Thicken(_) => Some(Self::OpenFaces),
+            ModelingOperation::Lid(_) => Some(Self::Rim),
             ModelingOperation::Move(_) => Some(Self::MoveBody),
             ModelingOperation::Combine(_) => Some(Self::Target),
             ModelingOperation::Rib(_) => Some(Self::Curve),
@@ -647,6 +662,7 @@ impl PickField {
             | ModelingOperation::DeleteFace(_)
             | ModelingOperation::OffsetFace(_)
             | ModelingOperation::Thicken(_) => vec![Self::OpenFaces],
+            ModelingOperation::Lid(_) => vec![Self::Rim],
             ModelingOperation::Datum(d) => match &d.kind {
                 DatumKind::Offset => vec![Self::Plane],
                 DatumKind::Angle { .. } => vec![Self::Plane, Self::Axis],
@@ -803,6 +819,7 @@ impl PickField {
             (Self::OpenFaces, ModelingOperation::Thicken(t)) => {
                 count(t.faces.len(), "face", "faces")
             }
+            (Self::Rim, ModelingOperation::Lid(l)) => l.rim.as_ref().map(|_| "1 rim".into()),
             (Self::MoveBody, ModelingOperation::Move(m)) => {
                 m.body.as_ref().map(|_| "1 body".into())
             }
@@ -849,6 +866,7 @@ impl PickField {
             (Self::OpenFaces, ModelingOperation::DeleteFace(d)) => d.faces.clear(),
             (Self::OpenFaces, ModelingOperation::OffsetFace(o)) => o.faces.clear(),
             (Self::OpenFaces, ModelingOperation::Thicken(t)) => t.faces.clear(),
+            (Self::Rim, ModelingOperation::Lid(l)) => l.rim = None,
             (Self::Profiles, ModelingOperation::Revolve(r)) => {
                 r.regions = RegionSelection::Regions(vec![]);
             }
@@ -1003,6 +1021,10 @@ impl PickField {
                     .view
                     .selected
                     .extend(faces.iter().map(|r| to_pick(r, SubshapeKind::Face)));
+            }
+            (Self::Rim, ModelingOperation::Lid(l)) => {
+                let picks = l.rim.iter().map(|rim| to_pick(rim, rim.name.kind));
+                state.view.selected.extend(picks);
             }
             (Self::Profiles, ModelingOperation::Revolve(r)) => {
                 if let RegionSelection::Regions(list) = &r.regions {
@@ -1245,6 +1267,7 @@ impl PickField {
             PickMode::Edges | PickMode::CurvesAndEdges => p.kind == SubshapeKind::Edge,
             PickMode::Faces | PickMode::FacesOrDatums => p.kind == SubshapeKind::Face,
             PickMode::Axis => matches!(p.kind, SubshapeKind::Edge | SubshapeKind::Face),
+            PickMode::Rim => p.kind == SubshapeKind::Edge || p.planar,
             PickMode::Profiles | PickMode::Plane => p.kind == SubshapeKind::Face && p.planar,
             _ => false,
         });
@@ -1521,6 +1544,12 @@ impl PickField {
                 | ModelingOperation::Thicken(Thicken { faces, .. }),
             ) => {
                 *faces = refs(state, SubshapeKind::Face, faces);
+            }
+            (Self::Rim, ModelingOperation::Lid(l)) => {
+                let current = l.rim.as_ref().map(|rim| &rim.name);
+                if let Some(pick) = read_newest_pick(state, current) {
+                    l.rim = Some(pick.reference());
+                }
             }
             (Self::MoveBody, ModelingOperation::Move(m)) => {
                 // A pick on another body than the current one replaces it.

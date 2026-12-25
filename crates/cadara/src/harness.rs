@@ -61,6 +61,8 @@ pub struct Kinds {
     pub registry: ModuleRegistry,
     pub builds: model_cache::Kinds,
     pub workspaces: workspace_kit::kinds::Kinds,
+    /// Runs the builds away from the page, which else waits for each.
+    pub background: Option<Arc<dyn model_cache::Background>>,
 }
 
 impl Default for Kinds {
@@ -70,6 +72,7 @@ impl Default for Kinds {
             registry: modules::registry(),
             builds: modules::kinds(),
             workspaces: crate::workspaces::kinds(),
+            background: None,
         }
     }
 }
@@ -402,6 +405,7 @@ impl WorkspaceHarness {
         kinds: Kinds,
         load: impl FnOnce(&ModuleRegistry, &CurrentUser) -> (Project, DocumentId, DataId),
     ) -> Self {
+        workspace_kit::export::slicer::stand_in(None);
         let root = std::env::temp_dir().join(format!("cadara-harness-{}", uuid::Uuid::new_v4()));
         let path = root.join("Project");
         std::fs::create_dir_all(&path).expect("the temporary folder is writable");
@@ -410,13 +414,17 @@ impl WorkspaceHarness {
             registry: reg,
             builds,
             workspaces,
+            background,
         } = kinds;
         let mut user = CurrentUser::default();
         user.store(&root, iced::time::Instant::now())
             .expect("the temporary folder is writable");
         let (project, document, data) = load(&reg, &user);
         let view = Arc::new(project.create_view(&reg).expect("modules are registered"));
-        let cache = Arc::new(model_cache::ModelCache::new(builds));
+        let cache = Arc::new(match background {
+            Some(background) => model_cache::ModelCache::in_background(builds, background),
+            None => model_cache::ModelCache::new(builds),
+        });
         let workspace = workspaces
             .workspace(&view, &cache, data)
             .expect("the document's kind has a workspace");
@@ -600,6 +608,15 @@ impl WorkspaceHarness {
                     .is_some();
                 assert!(ran, "the workspace has no message `{name}`");
             }
+        }
+        self.refresh();
+        self.settle();
+    }
+
+    /// Waits until the export that runs ended, then lets the dialog take its end.
+    pub fn finish_export(&mut self) {
+        while workspace_kit::export::running() {
+            std::thread::sleep(std::time::Duration::from_millis(1));
         }
         self.refresh();
         self.settle();
@@ -859,6 +876,17 @@ impl WorkspaceHarness {
         ] {
             self.ui_event(&iced::Event::Touch(event));
         }
+        self.settle();
+    }
+
+    /// Turns the wheel by `pixels` with the pointer at the window point `at`, down when negative,
+    /// like `uimove X Y` then `uiscroll`.
+    pub fn ui_wheel(&mut self, at: iced::Point, pixels: f32) {
+        use iced::mouse::{Event, ScrollDelta};
+        self.ui_event(&iced::Event::Mouse(Event::CursorMoved { position: at }));
+        self.ui_event(&iced::Event::Mouse(Event::WheelScrolled {
+            delta: ScrollDelta::Pixels { x: 0.0, y: pixels },
+        }));
         self.settle();
     }
 
@@ -1556,6 +1584,18 @@ impl WorkspaceHarness {
         self.workspace.panels(self.show()).dialog.is_some()
     }
 
+    /// Why Export is greyed, `None` while it takes a press.
+    #[must_use]
+    pub fn export_tip(&self) -> Option<&'static str> {
+        self.workspace.history(self.show()).export_tip
+    }
+
+    /// Why Print is greyed out in the toolbar, `None` while it runs.
+    #[must_use]
+    pub fn print_tip(&self) -> Option<&'static str> {
+        self.workspace.history(self.show()).print_tip
+    }
+
     /// The tools of the toolbar group `caption` with what each one's tip grows into.
     ///
     /// # Panics
@@ -1578,6 +1618,12 @@ impl WorkspaceHarness {
     pub fn history_names(&self) -> (Option<String>, Option<String>) {
         let history = self.workspace.history(self.show());
         (history.undo_name, history.redo_name)
+    }
+
+    /// Whether the Undo button takes a press.
+    #[must_use]
+    pub fn can_undo(&self) -> bool {
+        self.workspace.history(self.show()).can_undo
     }
 
     /// Undoes, or redoes for `redo`, like `msg undo`, returning the notice naming what changed.
@@ -1642,6 +1688,16 @@ impl WorkspaceHarness {
     /// Draws a frame like the window after every message, then more until the camera stands
     /// still, each late enough to end any camera move.
     fn settle(&mut self) {
+        while workspace_kit::export::laying() {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            self.refresh();
+        }
+        if part_workspace::laying_flat() {
+            while part_workspace::laying_flat() {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            self.refresh();
+        }
         if let Some(held) = self.held.clone() {
             // The window lays the page out again after the frame drawn while the mesh lags.
             self.measure_dialog();
@@ -1764,6 +1820,8 @@ pub struct ShellHarness {
     app: crate::App,
     /// The model builds held back, once [`Self::hold_builds`] made them wait.
     held: Option<Arc<HeldWork>>,
+    /// A message closed the window.
+    closes: bool,
     /// The meshes held back, once [`Self::hold_meshes`] made them wait.
     held_meshes: Option<Arc<HeldWork>>,
     /// The window's widget tree between the events of the `ui_*` input and [`Self::page_event`].
@@ -1874,10 +1932,12 @@ impl ShellHarness {
         let root = std::env::temp_dir().join(format!("cadara-shell-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).expect("the temporary folder is writable");
         std::env::set_var("CADARA_PROJECTS_DIR", &root);
+        workspace_kit::export::slicer::stand_in(None);
         Self {
             root,
             app: crate::App::new(false),
             held: None,
+            closes: false,
             held_meshes: None,
             ui: Ui::new(),
         }
@@ -1907,10 +1967,12 @@ impl ShellHarness {
         let root = std::env::temp_dir().join(format!("cadara-shell-{}", uuid::Uuid::new_v4()));
         copy_folder(projects, &root);
         std::env::set_var("CADARA_PROJECTS_DIR", &root);
+        workspace_kit::export::slicer::stand_in(None);
         Self {
             root,
             app: crate::App::new(false),
             held: None,
+            closes: false,
             held_meshes: None,
             ui: Ui::new(),
         }
@@ -1920,10 +1982,12 @@ impl ShellHarness {
     #[must_use]
     pub fn on_projects(root: &std::path::Path) -> Self {
         std::env::set_var("CADARA_PROJECTS_DIR", root);
+        workspace_kit::export::slicer::stand_in(None);
         Self {
             root: root.to_path_buf(),
             app: crate::App::new(false),
             held: None,
+            closes: false,
             held_meshes: None,
             ui: Ui::new(),
         }
@@ -2050,7 +2114,6 @@ impl ShellHarness {
     /// Panics when no tab is on screen or `points` is empty.
     pub fn drag_view(&mut self, points: &[iced::Point]) {
         use iced::mouse::{Button, Event};
-        let bounds = iced::Rectangle::with_size(self.app.window);
         let moved = |position: iced::Point| (Event::CursorMoved { position }, position);
         let [first, rest @ ..] = points else {
             panic!("a drag starts somewhere");
@@ -2061,21 +2124,45 @@ impl ShellHarness {
             .chain(rest.iter().copied().map(moved))
             .chain([(Event::ButtonReleased(Button::Left), *last)]);
         for (event, cursor) in events {
-            let changed = self
-                .app
-                .tab()
-                .expect("a tab is on screen")
-                .viewport
-                .update_at(
-                    &iced::Event::Mouse(event),
-                    bounds,
-                    iced::mouse::Cursor::Available(cursor),
-                    iced::time::Instant::now(),
-                );
-            if changed {
-                self.run(crate::Message::ViewportChanged);
-            }
+            self.view_event(&iced::Event::Mouse(event), cursor);
         }
+        self.frame();
+    }
+
+    /// Hands the view of the tab on screen `event` with the pointer at `cursor`, then runs what
+    /// the view asks.
+    ///
+    /// # Panics
+    /// Panics when no tab is on screen.
+    pub fn view_event(&mut self, event: &iced::Event, cursor: iced::Point) {
+        let bounds = iced::Rectangle::with_size(self.app.window);
+        let tab = self.app.tab().expect("a tab is on screen");
+        let changed = tab.viewport.update_at(
+            event,
+            bounds,
+            iced::mouse::Cursor::Available(cursor),
+            iced::time::Instant::now(),
+        );
+        if changed {
+            self.run(crate::Message::ViewportChanged);
+        }
+    }
+
+    /// Why the workspace on screen greys Undo and Redo, `None` where it gives no reason.
+    ///
+    /// # Panics
+    /// Panics when no tab is on screen.
+    #[must_use]
+    pub fn undo_tips(&self) -> [Option<&'static str>; 2] {
+        let (workspace, show) = self.app.shown_workspace().expect("a tab is on screen");
+        let history = workspace.history(show);
+        [history.undo_tip, history.redo_tip]
+    }
+
+    /// Pinches the view of the tab on screen by `magnification` on the touchpad, as macOS reports it.
+    pub fn pinch(&mut self, magnification: f32) {
+        self.app.pinch(magnification);
+        self.run(crate::Message::ViewportChanged);
         self.frame();
     }
 
@@ -2176,12 +2263,26 @@ impl ShellHarness {
         assembly: DataId,
         change: assembly_module::assembly::AssemblyTransaction,
     ) {
+        self.change_project(|view, cb| {
+            view.open_data_by_id::<assembly_module::AssemblyModule>(assembly)
+                .expect("the project holds the assembly")
+                .apply_persistent(change, cb);
+        });
+    }
+
+    /// Applies what `change` adds to the project on screen outside its tab, as another person's
+    /// change arrives, then runs what follows it.
+    ///
+    /// # Panics
+    /// Panics when no tab is on screen or the change does not apply.
+    pub fn change_project(
+        &mut self,
+        change: impl FnOnce(&project::ProjectView, &mut project::ChangeBuilder),
+    ) {
         let path = self.app.tab().expect("a tab is on screen").path.clone();
         self.app
             .edit_project(&path, None, |view, cb| {
-                view.open_data_by_id::<assembly_module::AssemblyModule>(assembly)
-                    .expect("the project holds the assembly")
-                    .apply_persistent(change, cb);
+                change(view, cb);
                 Ok::<(), std::convert::Infallible>(())
             })
             .expect("the change applies");
@@ -2376,6 +2477,7 @@ impl ShellHarness {
             root: self.root.clone(),
             app: crate::App::new(false),
             held: None,
+            closes: false,
             held_meshes: None,
             ui: Ui::new(),
         }
@@ -2399,7 +2501,20 @@ impl ShellHarness {
     /// which needs one open already, wait for [`Self::land_builds`]. The first build of each
     /// data runs at once, as no other model can stand in.
     pub fn hold_builds(&mut self) {
-        let held = Arc::new(HeldWork::default());
+        self.hold(HeldWork::default());
+    }
+
+    /// Like [`Self::hold_builds`], but the first build of each data waits too, as in the app
+    /// when it takes longer than a moment.
+    pub fn hold_first_builds(&mut self) {
+        self.hold(HeldWork {
+            first_away: true,
+            ..HeldWork::default()
+        });
+    }
+
+    fn hold(&mut self, held: HeldWork) {
+        let held = Arc::new(held);
         self.app.model_cache = Arc::new(model_cache::ModelCache::in_background(
             modules::kinds(),
             held.clone(),
@@ -2861,6 +2976,65 @@ impl ShellHarness {
         self.frame();
     }
 
+    /// Waits until the export that runs ended, then lets the dialog take its end.
+    pub fn finish_export(&mut self) {
+        while workspace_kit::export::running() {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        self.run(crate::Message::ModelLanded);
+        self.frame();
+    }
+
+    /// Lets time pass for the shell, as its timer does.
+    pub fn poll(&mut self) {
+        self.run(crate::Message::Poll);
+    }
+
+    /// Presses the close button of the window, giving whether the window closes.
+    pub fn closes_window(&mut self) -> bool {
+        let task = self.app.close_window(iced::window::Id::unique());
+        self.run_task(task);
+        std::mem::take(&mut self.closes)
+    }
+
+    /// Presses the key `name` with `held` down as in the window: the widgets get it first, then
+    /// everything in the shell that listens to keys. Gives whether the window closes.
+    pub fn window_key(&mut self, name: &str, held: Option<&'static str>) -> bool {
+        for event in crate::debug_driver::key_press(name, held.into_iter()) {
+            let mut messages = Vec::new();
+            let mut renderer = headless_renderer();
+            let mut ui = iced_runtime::UserInterface::build(
+                self.app.view(),
+                self.app.window,
+                iced_runtime::user_interface::Cache::default(),
+                &mut renderer,
+            );
+            let (_, statuses) = ui.update(
+                std::slice::from_ref(&event),
+                iced::mouse::Cursor::Unavailable,
+                &mut renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut messages,
+            );
+            drop(ui);
+            let listeners = [
+                crate::keys::app_event,
+                crate::home::event_message,
+                crate::tabs::event_message,
+            ];
+            messages.extend(
+                listeners
+                    .iter()
+                    .filter_map(|listen| listen(&event, statuses[0])),
+            );
+            for message in messages {
+                self.run(message);
+            }
+        }
+        self.frame();
+        std::mem::take(&mut self.closes)
+    }
+
     /// Runs the debug driver's `msg material:NAME`, then draws a frame.
     pub fn material(&mut self, name: &str) {
         // `assign` needs the model, which a slow build lands only later.
@@ -3087,6 +3261,13 @@ impl ShellHarness {
             &mut renderer,
         );
         ui.operate(&renderer, operation);
+    }
+
+    /// Why Export is greyed on the tab on screen, `None` while it takes a press.
+    #[must_use]
+    pub fn export_tip(&self) -> Option<&'static str> {
+        let (workspace, show) = self.app.shown_workspace()?;
+        workspace.history(show).export_tip
     }
 
     /// The tools the tool search lists for `text`, each with whether it takes a press.
@@ -3526,6 +3707,10 @@ impl ShellHarness {
                     let one_pixel = iced::Size::new(1, 1);
                     let blank = iced::window::Screenshot::new(vec![0; 4], one_pixel, 1.0);
                     answer.send(blank).is_ok()
+                }
+                Action::Window(window::Action::Close(_)) => {
+                    self.closes = true;
+                    false
                 }
                 Action::Widget(operation) => {
                     run_operation(operation, |operation| self.ui_operate(operation));
