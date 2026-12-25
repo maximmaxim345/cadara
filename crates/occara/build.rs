@@ -58,6 +58,12 @@ fn main() -> miette::Result<()> {
         bridge.flag_if_supported("-fexceptions");
     }
 
+    // Without an /EH flag MSVC catches exceptions but skips destructors on the way, so a lock stays held.
+    // The kernel is compiled with /EHa, which must not be mixed with /EHsc in one program.
+    if std::env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|env| env == "msvc") {
+        bridge.flag("/EHa");
+    }
+
     bridge.compile("occara-cxx-bridge");
 
     println!("cargo:rerun-if-changed=src/ffi.rs");
