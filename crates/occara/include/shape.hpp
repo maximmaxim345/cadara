@@ -6,7 +6,6 @@
 #include "BRepBuilderAPI_MakeWire.hxx"
 #include "BRepBuilderAPI_Transform.hxx"
 #include "BRepFilletAPI_MakeChamfer.hxx"
-#include "BRepFilletAPI_MakeFillet.hxx"
 #include "BRepMesh_IncrementalMesh.hxx"
 #include "BRepOffsetAPI_MakeThickSolid.hxx"
 #include "BRepOffsetAPI_ThruSections.hxx"
@@ -34,6 +33,7 @@
 #include "TopoDS_Vertex.hxx"
 #include "TopoDS_Wire.hxx"
 #include "geom.hpp"
+#include "make_fillet.hpp"
 #include <atomic>
 #include <string>
 
@@ -69,7 +69,8 @@ struct Vertex {
 };
 
 struct FilletBuilder {
-  BRepFilletAPI_MakeFillet make_fillet;
+  TopoDS_Shape body;
+  MakeFillet make_fillet;
 
   FilletBuilder clone() const;
 
