@@ -887,15 +887,15 @@ generic part. The inputs of the other kinds still live in
 **The walk.** `PersistentData::build*` (`src/walk.rs`, with
 `src/walk/*.rs`) replays the steps into a `BuiltModel`
 (`src/built_model.rs`): the shape, named subshapes (`NameRegistry`),
-errors, warnings and notes per step, sketch frames and solved sketches, datum
-frames with the points their planes are drawn out to, datum axes
-(`datum_axes`) and points (`datum_points`), images, the side each To next
-extrude landed on, bodies and a draft preview. A `Plan` lists the steps to
-apply (`Plan::until` stops at the rollback bar, `Plan::drafted` splices the
-draft in and stops after it, `Role::Trial` builds a hidden draft aside only
-for its errors). One `WalkState` holds the whole model as one compound
-`body`, the name registry, the bodies, errors, warnings, notes and a
-snapshot of the body after every step. `WalkState::apply` checks a step's inputs and
+errors, warnings, notes and lost picks per step, sketch frames and solved
+sketches, datum frames with the points their planes are drawn out to, datum
+axes (`datum_axes`) and points (`datum_points`), images, the side each To
+next extrude landed on, bodies and a draft preview. A `Plan` lists the steps
+to apply (`Plan::until` stops at the rollback bar, `Plan::drafted` splices
+the draft in and stops after it, `Role::Trial` builds a hidden draft aside
+only for its errors). One `WalkState` holds the whole model as one compound
+`body`, the name registry, the bodies, errors, warnings, notes, lost picks
+and a snapshot of the body after every step. `WalkState::apply` checks a step's inputs and
 halts, dispatches to `walk/<kind>.rs`, then names what the operation left
 unnamed. Operations that add material go through `fuse_into_body`, which
 fuses only with the solids it touches, follows kernel history, then merges
@@ -2985,7 +2985,8 @@ and `ModelingOperation::mode` in `operation.rs`, `consumed_sketches`,
 - `params.rs` (`new_step_operation`, `update_params` and its
   `DraftMessage`s), `draft.rs` (`add_draft_step`, `start_values`),
   `dialogs.rs` (`param_dialog`, `missing_field`).
-- `selection.rs`: its pick fields and how a selection fills them
+- `selection.rs`: its pick fields and how a selection fills them, and
+  `lost_picks.rs` for a field that holds a list of picks
   (section 3.8).
 - `debug.rs` (`debug_part_message`), with its messages in
   `docs/debug-driver.md`.

@@ -4,9 +4,7 @@ use crate::operation::datum_axis::WorldLine;
 use crate::operation::extrude::RegionSelection;
 use crate::operation::pattern::{Axis, AxisRef};
 use crate::operation::point::PointRef;
-use crate::operation::sketch::{
-    PlaneFrame, ResolvedFrame, Sketch, SketchPlane, SketchRegion,
-};
+use crate::operation::sketch::{PlaneFrame, ResolvedFrame, Sketch, SketchPlane, SketchRegion};
 use crate::operation::sketch_pattern::CopyPick;
 use crate::profile::{profile_with_texts, Profile, RegionLookup, RegionRef};
 use crate::snap::FaceNormal;
@@ -237,6 +235,8 @@ pub(super) struct ChosenRegions {
     pub missing: bool,
     /// Whether a picked text is gone.
     pub text_gone: bool,
+    /// The picks that find no region at all.
+    pub lost: Vec<RegionRef>,
     /// The picks with the regions they cover now accepted, when some was found again by its curves or position.
     pub found_again: Option<Vec<RegionRef>>,
 }
@@ -309,6 +309,7 @@ pub(super) fn choose_regions(
             chosen,
             missing: false,
             text_gone: false,
+            lost: Vec::new(),
             found_again: None,
         };
     };
@@ -318,6 +319,7 @@ pub(super) fn choose_regions(
     let mut lookup: Option<RegionLookup> = None;
     let mut missing = false;
     let mut text_gone = false;
+    let mut gone: Vec<RegionRef> = Vec::new();
     let mut now: Vec<RegionRef> = Vec::new();
     let mut found_again = false;
     for r in refs {
@@ -328,7 +330,10 @@ pub(super) fn choose_regions(
                 let dropped = r.pattern.is_some_and(|pattern| {
                     pattern.follows && sketch.removed_copy_of(text) == Some(pattern.pattern)
                 });
-                text_gone |= !dropped;
+                if !dropped {
+                    text_gone = true;
+                    gone.push(r.clone());
+                }
                 continue;
             }
             let (letters, lost) = letters_picked(regions, r, text, sketch, inputs);
@@ -354,8 +359,11 @@ pub(super) fn choose_regions(
                 }
                 continue;
             }
-            Some(gone) => {
-                missing |= matches!(gone, CopyPick::Gone);
+            Some(pick) => {
+                if matches!(pick, CopyPick::Gone) {
+                    missing = true;
+                    gone.push(r.clone());
+                }
                 now.push(r.clone());
                 continue;
             }
@@ -390,6 +398,7 @@ pub(super) fn choose_regions(
         };
         if covered.is_empty() {
             missing = true;
+            gone.push(r.clone());
         }
         for key in covered {
             let Some(hit) = regions.iter().find(|reg| reg.key == key) else {
@@ -417,6 +426,7 @@ pub(super) fn choose_regions(
         chosen,
         missing,
         text_gone,
+        lost: gone,
         found_again: found_again.then_some(now),
     }
 }

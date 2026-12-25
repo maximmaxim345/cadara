@@ -264,7 +264,34 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 - A Fillet or Chamfer that lost some of its edges rounds the rest and warns
   how many it lost, with Pick again, and fails only with none left. Edges
   on a suppressed step count as lost, and the warning names the step: "1 of
-  3 picked edges is on Extrude 2, which is suppressed."
+  3 picked edges is on Extrude 2, which is suppressed.", or "2 of 3 picked
+  edges were lost, 1 of them on Extrude 2, which is suppressed."
+- A field holding a list of picks (edges, faces, bodies, features, path
+  curves, loft sections) keeps a pick the model lost (`BuiltModel::lost_picks`)
+  until a new one takes its place: each pick added takes the place of one
+  lost pick, also in the order of the list, and further ones are added
+  behind. The warning or error ends once nothing is lost
+  (`crates/part-workspace/src/lost_picks.rs`).
+  - A pick on a suppressed step keeps its place, since unsuppressing the
+    step brings it back, and a new pick is added beside it.
+  - With chain selection on, a click replaces the whole chain, and the next
+    pick into the Centers or References of a Hole drops all its lost ones.
+  - The line about lost picks offers Pick again also while its field picks,
+    and pressing it says what to click: "Click an edge in the view to use
+    it instead."
+  - Beside it stands Remove while the field holds other picks too. It drops
+    every lost pick of the field, those on a suppressed step included, as
+    one undo step.
+  - A lost region offers only Remove, since a new one is added beside it.
+    With no other region left its field takes new picks as usual.
+  - Undo brings a replaced or removed pick back with its warning, inside
+    the dialog and after Accept.
+  - A change of the model under the open dialog, such as a new parameter
+    value, drops no pick from a list: one it takes away stays as lost, one
+    it brings back shows as picked again, and one repaired from its position
+    stays. A feature or body whose picked face is gone stays picked by the
+    faces it has now, and a chain keeps the curves it had. Only a Rib's
+    Curve drops a curve that is gone.
 - A sketch whose closed profile (curves joined end to end without a branch)
   crosses or touches itself warns "The profile crosses itself, check its
   dimensions." (`profile::chain_crosses_itself`).

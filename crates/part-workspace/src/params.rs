@@ -251,9 +251,12 @@ pub enum DraftMessage {
     ValueInput(String),
     /// Makes the field the pick target, or stops picking when it already is.
     ActivateField(PickField),
-    /// Makes the field the pick target to pick what its warning or error names again.
-    PickAgain(PickField),
     ClearField(PickField),
+    /// Makes the field the pick target to pick what its warning or error names again, also when it
+    /// picks already.
+    PickAgain(PickField),
+    /// Drops what the model lost of the field.
+    RemoveLost(PickField),
     SetExtrudeExtent(ExtentKind),
     SetExtrudeMode(ExtrudeMode),
     SetRevolveExtent(RevolveExtentKind),
@@ -368,10 +371,8 @@ impl PartWorkspace {
                     self.deactivate_field(cx);
                 }
             }
-            DraftMessage::PickAgain(field) => {
-                self.activate_field(cx, *field);
-                self.picks_again = true;
-            }
+            DraftMessage::PickAgain(field) => self.pick_again(cx, *field),
+            DraftMessage::RemoveLost(field) => self.remove_lost(cx, *field),
             DraftMessage::ClearField(field) => {
                 if *field == PickField::EndFace {
                     self.dialog.end_face_pending = true;

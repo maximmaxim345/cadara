@@ -595,6 +595,43 @@ impl WorkspaceHarness {
     /// # Panics
     /// Panics when the workspace has no message of that name.
     pub fn msg(&mut self, name: &str) {
+        self.run_msg(name);
+        self.settle();
+    }
+
+    /// Runs `msg name` like [`Self::msg`], then clicks the world point `at` before the view draws
+    /// the mesh of the changed model, once [`Self::lag_meshes`] made meshes lag.
+    ///
+    /// # Panics
+    /// Panics when no message has that name or the point lies behind the camera.
+    pub fn msg_then_click(&mut self, name: &str, at: [f64; 3]) {
+        self.run_msg(name);
+        self.click_world(at);
+    }
+
+    /// Applies `change` to the open part outside its tab, as another person's change arrives.
+    ///
+    /// # Panics
+    /// Panics when no part is open or the change does not apply.
+    pub fn change_part(&mut self, change: modeling_module::persistent_data::ModelingTransaction) {
+        let mut cb = project::ChangeBuilder::from(&*self.view);
+        self.view
+            .open_data_by_id::<ModelingModule>(self.data)
+            .expect("a part is open")
+            .apply_persistent(change, &mut cb);
+        self.project
+            .apply_changes(cb, &self.reg)
+            .expect("the change applies");
+        self.view = Arc::new(
+            self.project
+                .create_view(&self.reg)
+                .expect("modules of an applied change are registered"),
+        );
+        self.refresh();
+        self.settle();
+    }
+
+    fn run_msg(&mut self, name: &str) {
         match name {
             "undo" | "redo" => {
                 self.with_workspace(|workspace, lend| workspace.undo(lend, name == "redo"));
@@ -611,7 +648,6 @@ impl WorkspaceHarness {
             }
         }
         self.refresh();
-        self.settle();
     }
 
     /// Waits until the export that runs ended, then lets the dialog take its end.

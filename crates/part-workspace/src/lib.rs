@@ -28,6 +28,7 @@ mod glyphs;
 mod history;
 mod in_place;
 mod keys;
+mod lost_picks;
 mod manipulator;
 mod material_dialog;
 mod material_view;
@@ -112,6 +113,10 @@ pub struct PartWorkspace {
     picks_again: bool,
     /// Viewport picks the active field last read.
     read_picks: Option<crate::selection::PickSnapshot>,
+    /// The picks of the active field the view doesn't show, most since the model lost them.
+    unshown_picks: Vec<modeling_module::step_error::ListPick>,
+    /// The model the picks of the active field were last shown in.
+    picks_shown_in: Option<std::sync::Arc<modeling_module::persistent_data::BuiltModel>>,
     /// The clicks on faces for their edges since the draft opened, in the order of its undo steps.
     face_clicks: Vec<crate::chamfer_sizes::FaceClick>,
     /// Text typed into the draft dialog's number fields.
@@ -301,6 +306,8 @@ impl PartWorkspace {
             active_field: None,
             picks_again: false,
             read_picks: None,
+            unshown_picks: Vec::new(),
+            picks_shown_in: None,
             face_clicks: Vec::new(),
             numbers: std::collections::BTreeMap::new(),
             numbers_edited: false,

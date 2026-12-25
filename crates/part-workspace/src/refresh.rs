@@ -245,6 +245,7 @@ impl PartWorkspace {
         cx.viewport.update(cx.view.clone());
         self.cache.retain(cx.view);
         self.settle_landed(cx);
+        self.reshow_held_picks(cx);
         self.sync_field(cx);
         self.sync_preview(&cx.read());
         Self::sync_shown_axes(&cx.read());

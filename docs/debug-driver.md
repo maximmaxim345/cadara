@@ -231,8 +231,9 @@ other datums), `secondaxis` (the Second line of a datum point), `points`, `point
 Mirror or Image), `secondplane` (the Second plane of a Midway datum or a datum axis), `features`, `bodies`, `path`, `guide` (a sweep's Guide
 rail), `sections`, `centerline` (a loft's Centerline), `body`, `target`,
 `tools`, `curve` (a rib's Curve) and `set<n>` (the Edges of the n-th set of
-a Fillet with several radii, counted from 1). `msg pickagain:NAME` presses
-Pick again beside the warning or error of that field.
+a Fillet with several radii, counted from 1). `msg pickagain:NAME` and
+`msg removelost:NAME` press Pick again and Remove beside the warning or error
+of that field.
 
 `dump` logs what each pick field of the open dialog holds as the dialog
 shows it (`debug dump fields: Profiles=Some("2 profiles")`, `None` while

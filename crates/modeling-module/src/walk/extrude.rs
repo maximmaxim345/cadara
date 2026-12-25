@@ -22,7 +22,7 @@ use crate::persistent_data::ModelingTransaction;
 use crate::profile::too_busy_for_regions;
 use crate::snap::FaceNormal;
 use crate::step_error::{
-    ExtentError, ProfileError, ProfileFeature, StepNote, StepWarning, WalkError,
+    ExtentError, ListPick, ProfileError, ProfileFeature, StepNote, StepWarning, WalkError,
 };
 use crate::topo::name::{
     sort_by_fingerprint, sort_parents, untwined_parents, CapSide, NameTag, RegionKey, SubshapeKind,
@@ -162,6 +162,14 @@ impl WalkState<'_> {
             .filter_map(|face| self.face_profile(face, FaceNormal::new(e.faces_oriented)))
             .collect();
         if picked.unresolved || !alike.is_empty() || profiles.len() < picked.faces.len() {
+            let normal = FaceNormal::new(e.faces_oriented);
+            for face in &e.faces {
+                let found = self.picked_faces(std::slice::from_ref(face));
+                let usable = |f| self.face_profile(f, normal).is_some();
+                if found.unresolved || alike.contains(face) || !found.faces.iter().all(usable) {
+                    self.lose(step, ListPick::Subshape(Box::new(face.clone())));
+                }
+            }
             self.fail(step, ProfileError::MissingFace);
         }
         let words = SplitWords {
@@ -882,6 +890,7 @@ impl WalkState<'_> {
             chosen,
             missing,
             text_gone,
+            lost,
             found_again,
         } = choose_regions(
             sketch_id,
@@ -936,6 +945,9 @@ impl WalkState<'_> {
         }
         let frame = sketch.frame.clone();
         let built = (!selected.is_empty()).then(|| tools(self, &frame, &selected));
+        for region in lost {
+            self.lose(step, ListPick::Region(Box::new(region)));
+        }
         if text_gone {
             self.fail(step, ProfileError::MissingText(feature));
         } else if missing {

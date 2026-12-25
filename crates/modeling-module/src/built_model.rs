@@ -17,7 +17,9 @@ use crate::operation::sketch::{
 use crate::operation::sweep::CurveChain;
 use crate::persistent_data::Step;
 use crate::profile::{ProfileRegion, RegionLookup};
-use crate::step_error::{AxisError, PointError, ProjectionError, StepError, StepNote, StepWarning};
+use crate::step_error::{
+    AxisError, LostPick, PointError, ProjectionError, StepError, StepNote, StepWarning,
+};
 use crate::topo::name::{GeometryKey, LidPart, TopoName, TopoRef};
 use crate::topo::registry::{Neighbors, Surroundings};
 use crate::walk::{
@@ -53,6 +55,8 @@ pub struct BuiltModel {
     pub warnings: Vec<StepWarning>,
     /// What steps did that needs nothing done, shown as info lines in their dialogs.
     pub notes: Vec<StepNote>,
+    /// The picks steps found nothing for, which a new pick takes the place of.
+    pub lost_picks: Vec<LostPick>,
     /// The side each To next extrude landed on, for its dialog.
     pub next_sides: Vec<NextSide>,
     /// Resolved world frame of every sketch step, for viewport display.

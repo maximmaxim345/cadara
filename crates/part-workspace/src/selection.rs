@@ -29,7 +29,7 @@ use modeling_module::operation::{
 };
 use modeling_module::persistent_data::{BuiltModel, RoundSeat, Step};
 use modeling_module::profile::{shown_profile, Profile, ProfileRegion, RegionLookup, RegionRef};
-use modeling_module::session_data::{DraftOrigin, SessionChange};
+use modeling_module::session_data::{Draft, DraftOrigin, SessionChange};
 use modeling_module::step_error::WalkError;
 use modeling_module::tool::{datum, extrude, StepTool};
 use modeling_module::topo::name::{
@@ -390,6 +390,20 @@ impl PickField {
                 | Self::Point
                 | Self::Cylinder
         )
+    }
+
+    /// Whether the field holds a list of picks, which it keeps when the model changes under it.
+    pub(crate) const fn holds_list(self) -> bool {
+        !self.takes_one()
+            && !matches!(
+                self,
+                Self::Plane
+                    | Self::SecondPlane
+                    | Self::Axis
+                    | Self::SecondAxis
+                    | Self::Points
+                    | Self::Curve
+            )
     }
 
     /// Whether the field picks whole bodies, by a face or their Parts row.
@@ -3212,7 +3226,6 @@ impl PartWorkspace {
             crate::fillet_sets::radius_beside(&draft.item.operation, field).or(self.number_target);
         self.picks_again = false;
         self.dialog.batch.end();
-        let steps = Self::steps(&cx.read());
         let preview =
             !field.hides_preview(&draft.item.operation) && !Self::preview_held(&cx.read());
         if draft.preview != preview {
@@ -3220,31 +3233,43 @@ impl PartWorkspace {
         }
         // The previewed step may have consumed what the field holds, like a Combine its tools.
         self.seed_on_land = draft.preview && !preview;
-        let seed_now = !self.seed_on_land;
-        let model = self.model_picked_on(&cx.read(), field);
-        let built = || &*model;
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.inbox.pick_mode = field.mode(&draft.item.operation);
                 clear_picks(s);
-                if seed_now {
-                    field.seed(
-                        &draft.item.operation,
-                        &draft.item.piece_marks,
-                        s,
-                        &steps,
-                        &**cx.view,
-                        &built,
-                    );
-                }
             });
+        if !self.seed_on_land {
+            self.show_picks(&cx.read(), field, &draft.item);
+        }
+        self.unshown_picks.clear();
+        self.picks_shown_in = None;
         // Only picks made after activation change the field.
         self.read_picks = cx
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
             .map(|s| pick_snapshot(&s));
+    }
+
+    /// Shows what `field` of the drafted `step` holds as the picks of the model they lie on.
+    pub(crate) fn show_picks(&self, cx: &ViewCx<'_>, field: PickField, step: &Step) {
+        let steps = Self::steps(cx);
+        let model = self.model_picked_on(cx, field);
+        let built = || &*model;
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                clear_picks(s);
+                field.seed(
+                    &step.operation,
+                    &step.piece_marks,
+                    s,
+                    &steps,
+                    &**cx.view,
+                    &built,
+                );
+            });
     }
 
     /// Fills the pick fields of the new step `id` from `preselection`, reading
@@ -3378,29 +3403,17 @@ impl PartWorkspace {
         Self::shown_model(cx)
     }
 
-    /// Drops the picks of faces, edges, sketch curves, regions and bodies the model they were picked on no longer holds.
+    /// Drops the picks of faces, edges, sketch curves, regions and bodies the model they were
+    /// picked on no longer holds. Those of a field with a list stay until the view draws the
+    /// model, see [`Self::reshow_held_picks`].
     pub(crate) fn drop_vanished_picks(&mut self, cx: &ViewCx<'_>) {
         let Some(shown) = self.shown_ready(cx) else {
             return;
         };
         let model = shown.model();
-        // A previewed Fillet, Chamfer, Hole or Sweep picks on the body before it, `None` until that lands.
-        let picked_on = if matches!(
-            self.active_field,
-            Some(
-                PickField::Edges
-                    | PickField::Path
-                    | PickField::SetEdges(_)
-                    | PickField::References
-                    | PickField::Centers
-            )
-        ) && Self::draft(cx).is_some_and(|d| d.preview)
-        {
-            self.model_before_draft(cx)
-        } else {
-            Some(std::sync::Arc::clone(model))
-        };
-        self.recheck_picks = self.cache.building(cx.data) || picked_on.is_none();
+        self.recheck_picks = self.cache.building(cx.data);
+        let listed =
+            self.active_field.is_some_and(PickField::holds_list) && Self::draft(cx).is_some();
         let sketch = |id: Uuid| {
             model
                 .sketches
@@ -3409,35 +3422,35 @@ impl PartWorkspace {
                 .map(|(_, s)| s)
         };
         let steps: Vec<Uuid> = Self::steps(cx).iter().map(|s| s.id).collect();
-        // The open step keeps its lost regions, so it goes on failing until they are picked again.
-        let in_profiles = self.active_field == Some(PickField::Profiles);
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                if let Some(picked_on) = &picked_on {
+                if !listed {
                     s.view
                         .selected
-                        .retain(|p| !picked_on.names.resolve_or_twins(&p.name).is_empty());
-                }
-                let mut profiles: HashMap<Uuid, Option<Profile>> = HashMap::new();
-                for (id, _) in s.view.picked_regions.iter().filter(|_| !in_profiles) {
-                    (profiles.entry(*id)).or_insert_with(|| {
-                        sketch(*id).and_then(|s| shown_profile(*id, s, &**cx.view))
+                        .retain(|p| !model.names.resolve_or_twins(&p.name).is_empty());
+                    let mut profiles: HashMap<Uuid, Option<Profile>> = HashMap::new();
+                    for (id, _) in &s.view.picked_regions {
+                        (profiles.entry(*id)).or_insert_with(|| {
+                            sketch(*id).and_then(|s| shown_profile(*id, s, &**cx.view))
+                        });
+                    }
+                    let mut lookups: HashMap<Uuid, RegionLookup> = (profiles.iter())
+                        .filter_map(|(id, p)| {
+                            Some((*id, RegionLookup::new(p.as_ref()?, sketch(*id)?)))
+                        })
+                        .collect();
+                    s.view.picked_regions.retain(|(id, region)| {
+                        let found = |lookup: &mut RegionLookup| {
+                            (lookup.pick(region)).is_some_and(|picked| !picked.regions.is_empty())
+                        };
+                        sketch(*id).is_some() && lookups.get_mut(id).is_none_or(found)
+                    });
+                    s.view.picked_curves.retain(|(id, curve)| {
+                        sketch(*id)
+                            .is_some_and(|sketch| sketch.entities.iter().any(|(e, _)| e == curve))
                     });
                 }
-                let mut lookups: HashMap<Uuid, RegionLookup> = (profiles.iter())
-                    .filter_map(|(id, p)| Some((*id, RegionLookup::new(p.as_ref()?, sketch(*id)?))))
-                    .collect();
-                s.view.picked_regions.retain(|(id, region)| {
-                    let found = |lookup: &mut RegionLookup| {
-                        (lookup.pick(region)).is_some_and(|picked| !picked.regions.is_empty())
-                    };
-                    sketch(*id).is_some() && lookups.get_mut(id).is_none_or(found)
-                });
-                s.view.picked_curves.retain(|(id, curve)| {
-                    sketch(*id)
-                        .is_some_and(|sketch| sketch.entities.iter().any(|(e, _)| e == curve))
-                });
                 s.view.selected_sketch = s
                     .view
                     .selected_sketch
@@ -3576,7 +3589,7 @@ impl PartWorkspace {
     }
 
     /// The model as the view shows it once built, with the overrides of its instance in place.
-    fn shown_ready(&self, cx: &ViewCx<'_>) -> Option<model_cache::Shown> {
+    pub(crate) fn shown_ready(&self, cx: &ViewCx<'_>) -> Option<model_cache::Shown> {
         Self::placed(cx).map_or_else(
             || self.cache.shown_ready(cx.view, cx.data),
             |placed| self.cache.placed_ready(cx.view, cx.data, placed),
@@ -3602,7 +3615,11 @@ impl PartWorkspace {
 
     /// The model the picks of `field` lie on: before the draft for a hole's placement, whose own
     /// cut may take the edges it is placed on away, else the one in view.
-    fn model_picked_on(&self, cx: &ViewCx<'_>, field: PickField) -> std::sync::Arc<BuiltModel> {
+    pub(crate) fn model_picked_on(
+        &self,
+        cx: &ViewCx<'_>,
+        field: PickField,
+    ) -> std::sync::Arc<BuiltModel> {
         let before = matches!(field, PickField::Centers | PickField::References)
             .then(|| self.model_before_draft(cx))
             .flatten();
@@ -4031,6 +4048,60 @@ impl PartWorkspace {
         self.activate_field(cx, field);
     }
 
+    /// Reads the picks in `state` into `field` of `operation`, the step of `draft`, against the
+    /// model they lie on.
+    pub(crate) fn read_picks_into(
+        &self,
+        cx: &ViewCx<'_>,
+        field: PickField,
+        draft: &Draft,
+        operation: &mut ModelingOperation,
+        state: &mut ModelingViewportState,
+    ) {
+        let steps = Self::steps(cx);
+        let later = draft.steps_from(&steps);
+        let built = self.model_picked_on(cx, field);
+        let face_frame = |reference: &TopoRef, hint: &PlaneFrame| built.face_frame(reference, hint);
+        let hole_edge = |edge: &TopoRef, frame: &ResolvedFrame| built.hole_edge(edge, frame).ok();
+        let hole_center =
+            |hole: &Hole, frame: &ResolvedFrame| built.hole_center(hole, frame, &steps);
+        let circle_center =
+            |edge: &TopoRef, face: Option<&TopoRef>| circle_center(&built, &steps, edge, face);
+        let body_of = |face: &TopoName| built.body_of_face(face).cloned();
+        let body_faces = |id: &BodyId| built.body_faces(id);
+        // The picks lie on the body before the draft, which may have cut the chain apart.
+        let before = draft.preview.then(|| self.model_before_draft(cx)).flatten();
+        let below = before.as_ref().unwrap_or(&built);
+        let holds_edge = |edge: &TopoRef| below.holds_edge(edge);
+        let edge_chain = |edge: &TopoRef| {
+            below.names.resolve_single(edge)?;
+            let mut chain = below.edge_chain(edge);
+            chain.retain(|e| !later.contains(&e.name.step));
+            Some(chain)
+        };
+        let gives_axis =
+            |reference: &AxisRef| built.axis_line(&Axis::picked(reference.clone())).is_some();
+        field.read(
+            operation,
+            state,
+            &ReadContext {
+                steps: &steps,
+                inputs: &**cx.view,
+                draft_id: draft.item.id,
+                model: &built,
+                gives_axis: &gives_axis,
+                face_frame: &face_frame,
+                hole_edge: &hole_edge,
+                hole_center: &hole_center,
+                circle_center: &circle_center,
+                body_of: &body_of,
+                body_faces: &body_faces,
+                edge_chain: &edge_chain,
+                holds_edge: &holds_edge,
+            },
+        );
+    }
+
     /// Copies the active field's viewport picks into the draft.
     #[allow(clippy::too_many_lines)]
     pub(crate) fn sync_field(&mut self, cx: &mut Cx<'_>) {
@@ -4076,30 +4147,6 @@ impl PartWorkspace {
         }
         let mut operation = draft.item.operation.clone();
         let built = self.model_picked_on(&cx.read(), field);
-        let face_frame = |reference: &TopoRef, hint: &PlaneFrame| built.face_frame(reference, hint);
-        let hole_edge = |edge: &TopoRef, frame: &ResolvedFrame| built.hole_edge(edge, frame).ok();
-        let hole_center =
-            |hole: &Hole, frame: &ResolvedFrame| built.hole_center(hole, frame, &steps);
-        let circle_center =
-            |edge: &TopoRef, face: Option<&TopoRef>| circle_center(&built, &steps, edge, face);
-        let body_of = |face: &TopoName| built.body_of_face(face).cloned();
-        let body_faces = |id: &BodyId| built.body_faces(id);
-        // The picks lie on the body before the draft, which may have cut the chain apart.
-        let before = (draft.preview)
-            .then(|| {
-                (self.cache).before_draft_placed_ready(cx.view, cx.data, Self::placed(&cx.read()))
-            })
-            .flatten();
-        let below = before.as_ref().unwrap_or(&built);
-        let holds_edge = |edge: &TopoRef| below.holds_edge(edge);
-        let edge_chain = |edge: &TopoRef| {
-            below.names.resolve_single(edge)?;
-            let mut chain = below.edge_chain(edge);
-            chain.retain(|e| !later.contains(&e.name.step));
-            Some(chain)
-        };
-        let gives_axis =
-            |reference: &AxisRef| built.axis_line(&Axis::picked(reference.clone())).is_some();
         let not_round = field == PickField::Cylinder
             && read
                 .view
@@ -4122,25 +4169,9 @@ impl PartWorkspace {
             .map(|id| built.body(id).map_or_else(|| id.clone(), |b| b.id.clone()))
             .collect();
         let before = operation.clone();
-        field.read(
-            &mut operation,
-            &mut read,
-            &ReadContext {
-                steps: &steps,
-                inputs: &**cx.view,
-                draft_id: draft.item.id,
-                model: &built,
-                gives_axis: &gives_axis,
-                face_frame: &face_frame,
-                hole_edge: &hole_edge,
-                hole_center: &hole_center,
-                circle_center: &circle_center,
-                body_of: &body_of,
-                body_faces: &body_faces,
-                edge_chain: &edge_chain,
-                holds_edge: &holds_edge,
-            },
-        );
+        self.read_picks_into(&cx.read(), field, &draft, &mut operation, &mut read);
+        let lost = self.lost_picks(&cx.read(), draft.item.id);
+        field.fill_lost_places(&before, &mut operation, &lost, &self.unshown_picks);
         if bring_faces(
             &built,
             self.dialog.single_faces,
@@ -4185,6 +4216,7 @@ impl PartWorkspace {
                 }
             }
         }
+        field.unshow_replaced(&operation, &mut read, &lost);
         if not_round {
             cx.request(workspace::Request::Notice(
                 "A Tangent datum touches a cylinder. Pick a round face, like the wall of a hole."

@@ -25,7 +25,7 @@ pub use crate::built_model::{
     BuiltModel, Derive, Derived, HandleAnchor, Lookups, ModelProjection, NextSide, PlacedImage,
     RoundSeat, Snapped, ToolPreview, Turned, WallThread,
 };
-pub use crate::step_error::{StepError, StepNote, StepWarning};
+pub use crate::step_error::{LostPick, StepError, StepNote, StepWarning};
 pub use crate::walk::{WalkCache, Walking};
 pub use folders::Folder;
 pub use settled::{Settled, SettledPoint, SettledRadius, SettledStep};
