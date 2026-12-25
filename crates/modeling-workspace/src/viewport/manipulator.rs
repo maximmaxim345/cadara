@@ -371,8 +371,7 @@ fn rotated(start: &Placement, axis: usize, angle: f64, near: [f64; 3]) -> [f64; 
     }
     let turned = UnitQuaternion::from_axis_angle(&Vector3::ith_axis(axis), angle.to_radians())
         * modeling_module::occurrence::isometry(start).rotation;
-    let (x, y, z) = turned.euler_angles();
-    let (x, y, z) = (x.to_degrees(), y.to_degrees(), z.to_degrees());
+    let [x, y, z] = modeling_module::occurrence::rotation_deg(&turned);
     let unwrap = |triple: [f64; 3]| {
         let mut out = triple;
         for (angle, near) in out.iter_mut().zip(near) {

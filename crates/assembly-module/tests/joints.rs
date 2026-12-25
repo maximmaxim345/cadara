@@ -7,7 +7,7 @@ use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, JointLimi
 use assembly_module::number::Number;
 use assembly_module::swing::Swing;
 use modeling_module::expression::{Expression, Parameter, Units};
-use modeling_module::occurrence::{placement, Occurrence};
+use modeling_module::occurrence::{isometry, placement, Occurrence};
 use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
 use modeling_module::operation::delete_face::DeleteFace;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
@@ -1802,6 +1802,38 @@ fn grounding_a_jointed_part_keeps_it_where_the_joint_put_it() {
     assert!(f.assembly.instance(Uuid::from_u128(B)).unwrap().grounded);
     for corner in [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]] {
         assert_near(placed(&built, B, corner), placed(&before, B, corner).into());
+    }
+}
+
+#[test]
+fn grounding_a_part_a_joint_holds_upright_keeps_its_turn() {
+    for side in [SIDE, [0.0, 0.5, 0.5]] {
+        let f = Fixture::cubes(&[(A, 0.0, true), (B, 5.0, false)]);
+        let joint = Joint {
+            kind: JointKind::Revolute,
+            first: snap(B, face_at(&f.source, side)),
+            ..stack(&f.source, B, A)
+        };
+        for degrees in (0..360).map(f64::from) {
+            let mut f = f.clone();
+            f.join(
+                JOINT,
+                Joint {
+                    angle_deg: degrees,
+                    ..joint.clone()
+                },
+            );
+            let held = occurrence(&f.build(), B).placement;
+            for tx in f.assembly.toggle_ground(Uuid::from_u128(B), &f.build()) {
+                f.assembly.apply(tx);
+            }
+            let stored = f.assembly.instance(Uuid::from_u128(B)).unwrap();
+            let stored = isometry(&stored.placement);
+            assert!(
+                stored.rotation.angle_to(&held.rotation) < 1e-9,
+                "{side:?} at {degrees} degrees"
+            );
+        }
     }
 }
 
