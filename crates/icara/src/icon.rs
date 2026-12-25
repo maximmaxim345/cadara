@@ -75,6 +75,7 @@ pub enum Icon {
     Split,
     /// A small square growing into a large one, for scaling a body.
     Scale,
+    Gear,
     /// A bracket seen from the side, a wall across its corner.
     Rib,
     /// A block with one side leaning away from the upright it had.
@@ -237,6 +238,7 @@ impl Icon {
             Self::Coil => outlines::COIL,
             Self::Split => outlines::SPLIT,
             Self::Scale => outlines::SCALE,
+            Self::Gear => outlines::GEAR,
             Self::Rib => outlines::RIB,
             Self::DraftFaces => outlines::DRAFT_FACES,
             Self::ContourFlange => outlines::CONTOUR_FLANGE,

@@ -847,8 +847,8 @@ Owns what a part is and how it builds.
 `ModelingOperation`, part number, typed expressions, suppressed flag),
 body names, parameters and units. `ModelingOperation` (`src/operation.rs`)
 has these kinds: Sketch, Extrude, Fillet, Chamfer, Datum, Hole, Shell, Revolve,
-Sweep, Loft, Pattern, Move, ReferenceImage, Import, Combine, Coil, Rib, Draft,
-DeleteFace, OffsetFace, Thicken, Lid, ContourFlange,
+Sweep, Loft, Pattern, Move, ReferenceImage, Import, Combine, Coil, Gear, Rib,
+Draft, DeleteFace, OffsetFace, Thicken, Lid, ContourFlange,
 Flange, ConvertToSheet, Split, Scale.
 `ModelingTransaction`
 (`src/persistent_data/transaction.rs`) creates, deletes, renames, reorders,
@@ -2963,7 +2963,7 @@ and `ModelingOperation::mode` in `operation.rs`, `consumed_sketches`,
   names of its changes.
 - `walk.rs` (`WalkState::apply` dispatches by kind) and `walk/<kind>.rs`:
   the build. A step with an add, subtract or intersect mode (Extrude,
-  Revolve, Sweep, Loft, Coil, Contour flange) merges its tool through `merge_feature_tool`
+  Revolve, Sweep, Loft, Coil, Contour flange, Gear) merges its tool through `merge_feature_tool`
   (`walk/extrude.rs`), with its `ProfileFeature` (`step_error.rs`), and a
   step that only adds material goes through `fuse_into_body` (section 3.3).
   Both take every body they touch. A step that keeps to one body, like Flange

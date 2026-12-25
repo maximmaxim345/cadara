@@ -46,6 +46,7 @@ mod edge_sets;
 mod end_face;
 mod extrude;
 mod flange;
+mod gear;
 mod grow;
 mod hole;
 mod offset_face;
@@ -1295,6 +1296,7 @@ impl<'a> WalkState<'a> {
             ModelingOperation::Combine(c) => self.apply_combine(step.id, c),
             ModelingOperation::Coil(c) => self.apply_coil(step.id, c),
             ModelingOperation::Split(s) => self.apply_split(step.id, s),
+            ModelingOperation::Gear(g) => self.apply_gear(step.id, g),
             ModelingOperation::Rib(r) => self.apply_rib(step.id, r),
             ModelingOperation::Draft(d) => self.apply_draft(step.id, d),
             ModelingOperation::DeleteFace(d) => self.apply_delete_face(step.id, d),

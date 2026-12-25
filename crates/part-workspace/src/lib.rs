@@ -132,6 +132,10 @@ pub struct PartWorkspace {
     size_list: Option<size_field::SizeList>,
     /// Typed distance of the drafted image's calibration, `None` while it is not calibrating.
     calibration: Option<crate::reference_images::CalibrationInput>,
+    /// Typed teeth of the other gear in the Gear dialog's calculator, which no step holds.
+    partner_teeth: String,
+    /// What `partner_teeth` held before the typing into it began.
+    partner_before: String,
     /// Rows selected in the Design panel.
     rows: crate::row_selection::RowSelection,
     /// Folders the rollback marker held open when its drag started, which stay open until it ends.
@@ -308,6 +312,8 @@ impl PartWorkspace {
             loft_rows: crate::loft_sections::LoftRows::default(),
             accept_on_land: None,
             calibration: None,
+            partner_teeth: crate::dialogs::PARTNER_TEETH.into(),
+            partner_before: String::new(),
             rows: crate::row_selection::RowSelection::default(),
             kept_open: None,
             body_selected: None,

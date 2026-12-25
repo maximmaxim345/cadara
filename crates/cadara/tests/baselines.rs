@@ -13,7 +13,7 @@
 //! saved project that builds differently breaks the promise of
 //! `docs/specs/saved-format.md`. `data/baselines/build` holds the debug driver
 //! scripts that built the four projects with joint loops and `drawing`, and
-//! the one that built `flat-loft`.
+//! the ones that built `flat-loft` and the gears.
 
 mod common;
 use common::{baseline_path, open_baseline};
@@ -520,6 +520,11 @@ fn pin_seated_by_cylinder_ends_builds_as_recorded() {
 #[test]
 fn four_bar_closed_by_its_last_joint_builds_as_recorded() {
     check("four-bar");
+}
+
+#[test]
+fn gears_on_every_kind_of_center_build_as_recorded() {
+    check("gears");
 }
 
 #[test]

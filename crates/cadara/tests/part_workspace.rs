@@ -2185,6 +2185,338 @@ fn split_needs_a_body() {
         "{tools}"
     );
 }
+fn gear(part: &WorkspaceHarness) -> modeling_module::operation::gear::Gear {
+    match drafted_operation(part) {
+        ModelingOperation::Gear(gear) => gear,
+        other => panic!("expected a gear, got {other:?}"),
+    }
+}
+
+/// A 40 x 25 x 10 mm box with a hole of 8 mm down through its top at (20, 12).
+fn drilled_box(part: &mut WorkspaceHarness) {
+    extruded_rectangle(part);
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:circle");
+    part.click_sketch(20.0, 12.0);
+    part.click_sketch(24.0, 12.0);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("extent:through");
+    part.msg("emode:subtract");
+    part.msg("accept");
+    part.msg("view:top");
+    part.msg("fit");
+}
+
+#[test]
+fn a_gear_on_an_empty_part_needs_no_pick() {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:gear");
+    let fields = dump_line(&part, "debug dump fields:");
+    assert!(fields.contains(r#"Center=Some("Origin")"#), "{fields}");
+    let drafted = dump_line(&part, "debug dump gear:");
+    assert!(
+        drafted.contains("outer diameter=44")
+            && drafted.contains(
+                "Put its center 40 mm from this one along the part's X and set its Turn to 9 deg."
+            ),
+        "{drafted}"
+    );
+    let handle = dump_line(&part, "debug dump value handle:");
+    assert!(handle.contains(" Width=10 "), "{handle}");
+    part.msg("accept");
+    assert!(draft(&part).is_none(), "Accept closes the dialog");
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    assert_eq!(data.persistent.build().bodies.len(), 1);
+}
+
+#[test]
+fn the_gear_dialog_works_out_a_second_gear_from_typed_teeth_and_parameters() {
+    let mut part = WorkspaceHarness::part();
+    part.msg("addparam:size=1.5 mm");
+    part.msg("add:gear");
+    part.msg("value:module=size");
+    part.msg("partnerteeth:40");
+    let drafted = dump_line(&part, "debug dump gear:");
+    assert!(
+        drafted.contains("outer diameter=33")
+            && drafted.contains(
+                "center 45 mm from this one along the part's X and set its Turn to 4.5 deg"
+            ),
+        "{drafted}"
+    );
+    part.msg("partnerteeth:7");
+    let refused = dump_line(&part, "debug dump gear:");
+    assert!(refused.contains("partner=None"), "{refused}");
+    assert_eq!(
+        dump_line(&part, "debug dump status:"),
+        "debug dump status: error: Teeth of a second gear: Enter a whole number from 8 to 200, like 20."
+    );
+    part.msg("accept");
+    assert!(
+        draft(&part).is_none(),
+        "the calculator is no part of the step, so its text blocks nothing"
+    );
+}
+
+/// The first error above the footer of the open dialog.
+fn status_error(part: &WorkspaceHarness) -> Option<String> {
+    part.dump()
+        .into_iter()
+        .find(|line| line.starts_with("debug dump status: error"))
+}
+
+#[test]
+fn a_ring_takes_a_smaller_gear_inside_and_a_rack_one_on_top() {
+    let mut part = WorkspaceHarness::part();
+    let line = |part: &WorkspaceHarness| dump_line(part, "debug dump gear:");
+    part.msg("add:gear");
+    part.msg("geartype:ring");
+    // The calculator still holds the 20 teeth it starts with.
+    assert!(
+        line(&part).contains("outer diameter=55")
+            && line(&part).contains("This ring takes a gear of 8 to 12 teeth. More jam in it."),
+        "{}",
+        line(&part)
+    );
+    assert_eq!(status_error(&part), None);
+    part.msg("value:teeth=40");
+    part.msg("partnerteeth:32");
+    assert!(
+        line(&part).contains("center 8 mm from this one"),
+        "{}",
+        line(&part)
+    );
+    part.msg("partnerteeth:20");
+    assert!(
+        line(&part)
+            .contains("center 20 mm from this one along the part's X and set its Turn to 9 deg"),
+        "{}",
+        line(&part)
+    );
+    let numbers = dump_line(&part, "debug dump numbers:");
+    assert!(numbers.contains(r#"Back="5""#), "{numbers}");
+
+    part.msg("geartype:rack");
+    part.msg("partnerteeth:33");
+    assert!(
+        line(&part).contains("length=251.3")
+            && line(&part).contains("center 33 mm from this one toward the tips of the teeth"),
+        "{}",
+        line(&part)
+    );
+    part.msg("geartype:outside");
+    let numbers = dump_line(&part, "debug dump numbers:");
+    assert!(!numbers.contains("Back"), "{numbers}");
+    part.msg("undo");
+    assert_eq!(
+        gear(&part).kind,
+        modeling_module::operation::gear::GearType::Rack,
+        "a change of the Type is one undo step"
+    );
+}
+
+#[test]
+fn a_ring_with_too_few_teeth_says_so_and_takes_no_fewer() {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:gear");
+    part.msg("value:teeth=12");
+    part.msg("geartype:ring");
+    let status = dump_line(&part, "debug dump status:");
+    assert!(
+        status.contains("A ring needs 20 teeth or more. Enter more teeth."),
+        "{status}"
+    );
+    part.msg("value:teeth=24");
+    assert_eq!(status_error(&part), None);
+    for refused in ["19", "5", "300", "20.5", "2 +"] {
+        part.msg(&format!("value:teeth={refused}"));
+        assert_eq!(gear(&part).teeth, 12, "back to before the typing");
+        let dump = part.dump();
+        assert!(
+            dump.iter().any(|line| line.contains(
+                "status: error: Teeth: A ring takes a whole number from 20 to 200, like 40."
+            )),
+            "{refused}: {dump:?}"
+        );
+    }
+}
+
+#[test]
+fn a_gear_takes_the_selected_face_as_its_center() {
+    use modeling_module::operation::gear::GearCenter;
+    let mut part = WorkspaceHarness::part();
+    drilled_box(&mut part);
+    part.click_world([35.0, 20.0, 10.0]);
+    part.msg("add:gear");
+    assert!(matches!(gear(&part).center, GearCenter::Face(_)));
+}
+
+#[test]
+fn the_center_field_takes_a_round_edge_then_a_face_then_a_sketch_point() {
+    use modeling_module::operation::gear::GearCenter;
+    let mut part = WorkspaceHarness::part();
+    drilled_box(&mut part);
+    part.msg("add:gear");
+    part.msg("field:center");
+    part.click_world([24.0, 12.0, 10.0]);
+    assert!(matches!(gear(&part).center, GearCenter::Edge(_)));
+    let fields = dump_line(&part, "debug dump fields:");
+    assert!(fields.contains(r#"Center=Some("1 edge")"#), "{fields}");
+
+    // A straight edge is no center, so the face beside it is taken.
+    part.msg("field:center");
+    part.click_world([39.9, 20.0, 10.0]);
+    assert!(matches!(gear(&part).center, GearCenter::Face(_)));
+
+    part.msg("cancel");
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:circle");
+    part.click_sketch(-30.0, 0.0);
+    part.click_sketch(-25.0, 0.0);
+    part.msg("finish");
+    part.msg("view:top");
+    part.msg("fit");
+    part.msg("add:gear");
+    part.msg("field:center");
+    part.click_world([-30.0, 0.0, 0.0]);
+    assert!(matches!(gear(&part).center, GearCenter::Point { .. }));
+
+    part.msg("field:center");
+    assert!(!draft(&part).expect("the dialog is open").preview);
+    part.msg("clear:center");
+    assert_eq!(gear(&part).center, GearCenter::Origin);
+    assert!(
+        draft(&part).expect("the dialog is open").preview,
+        "clearing ends picking, so the gear shows on the origin"
+    );
+}
+
+/// A sketch with a circle of 5 mm around (-30, 0), seen from above.
+fn circle_beside_the_part(part: &mut WorkspaceHarness) {
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:circle");
+    part.click_sketch(-30.0, 0.0);
+    part.click_sketch(-25.0, 0.0);
+    part.msg("finish");
+    part.msg("view:top");
+    part.msg("fit");
+}
+
+#[test]
+fn a_round_edge_or_a_sketch_circle_selected_before_gear_is_its_center() {
+    use modeling_module::operation::gear::GearCenter;
+    let mut part = WorkspaceHarness::part();
+    drilled_box(&mut part);
+    part.click_world([24.0, 12.0, 10.0]);
+    part.msg("add:gear");
+    assert!(matches!(gear(&part).center, GearCenter::Edge(_)));
+    part.msg("cancel");
+
+    circle_beside_the_part(&mut part);
+    part.click_world([-25.0, 0.0, 0.0]);
+    part.msg("add:gear");
+    let circle = gear(&part).center;
+    assert!(matches!(circle, GearCenter::Point { .. }), "{circle:?}");
+}
+
+#[test]
+fn a_gear_moves_to_the_other_half_of_a_face_a_slot_splits() {
+    use modeling_module::operation::gear::GearCenter;
+    let mut part = WorkspaceHarness::part();
+    extruded_rectangle(&mut part);
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:rect");
+    part.click_sketch(18.0, -5.0);
+    part.click_sketch(22.0, 30.0);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("value:depth=4");
+    part.msg("emode:subtract");
+    part.msg("accept");
+    part.msg("view:bottom");
+    part.msg("fit");
+    let middle = |part: &WorkspaceHarness| match gear(part).center {
+        GearCenter::Face(face) => (face.name, face.fingerprint.centroid[0]),
+        other => panic!("expected a face, got {other:?}"),
+    };
+    part.click_world([9.0, 12.0, 0.0]);
+    part.msg("add:gear");
+    let (left, x) = middle(&part);
+    assert!((x - 9.0).abs() < 1e-6, "{x}");
+    part.msg("field:center");
+    part.click_world([31.0, 12.0, 0.0]);
+    let (right, x) = middle(&part);
+    assert!((x - 31.0).abs() < 1e-6, "{x}");
+    assert_eq!(left, right, "both halves share a name");
+}
+
+#[test]
+fn a_hole_takes_the_circle_of_a_sketch_over_a_round_edge_selected_with_it() {
+    let mut part = WorkspaceHarness::part();
+    drilled_box(&mut part);
+    circle_beside_the_part(&mut part);
+    part.click_world([24.0, 12.0, 10.0]);
+    part.click_world([-25.0, 0.0, 0.0]);
+    part.msg("add:hole");
+    let ModelingOperation::Hole(hole) = drafted_operation(&part) else {
+        panic!("a hole is drafted");
+    };
+    assert!(hole.points.is_some(), "{hole:?}");
+}
+
+#[test]
+fn esc_puts_back_the_teeth_the_calculator_held_before_the_typing() {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:gear");
+    part.msg("partnerteeth:40");
+    let shown = |part: &mut WorkspaceHarness| {
+        let below = part
+            .ui_text("Teeth of a second gear")
+            .expect("the calculator shows")
+            .center()
+            .y;
+        part.ui_fields()
+            .into_iter()
+            .find(|f| (f.center().y - below).abs() < 30.0)
+            .expect("its field shows")
+    };
+    let teeth = |part: &WorkspaceHarness| dump_line(part, "debug dump gear:");
+    let with_40 = teeth(&part);
+    let field = shown(&mut part);
+    part.ui_click(field.center());
+    part.ui_key("Enter");
+
+    part.ui_click(field.center());
+    part.ui_key("Escape");
+    assert_eq!(teeth(&part), with_40, "Esc without typing keeps the 40");
+
+    part.ui_click(field.center());
+    for _ in 0..4 {
+        part.ui_key("Backspace");
+    }
+    part.ui_type("50");
+    assert_ne!(teeth(&part), with_40);
+    part.ui_key("Escape");
+    assert_eq!(teeth(&part), with_40);
+}
+
+#[test]
+fn a_gear_adds_or_makes_a_body_but_never_cuts() {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:gear");
+    part.msg("emode:newbody");
+    assert!(gear(&part).new_body);
+    part.msg("emode:subtract");
+    assert!(gear(&part).new_body, "Subtract changes nothing");
+    part.msg("emode:add");
+    assert!(!gear(&part).new_body);
+}
 /// Extrudes the rectangle 10 mm and sketches a circle on XZ which the projected bottom edge cuts
 /// in half.
 fn draw_cut_circle(part: &mut WorkspaceHarness) {

@@ -9,6 +9,7 @@ use crate::operation::datum_axis::DatumAxis;
 use crate::operation::datum_point::DatumPoint;
 use crate::operation::extrude::{ExtrudeExtent, ExtrudeMode};
 use crate::operation::fillet::FilletTarget;
+use crate::operation::gear::{Gear, GearCenter};
 use crate::operation::hole::Hole;
 use crate::operation::loft::Loft;
 use crate::operation::pattern::{AxisRef, Pattern, PatternSource};
@@ -21,9 +22,9 @@ use crate::operation::ModelingOperation;
 use crate::persistent_data::{PersistentData, Step};
 use crate::step_error::{
     AxisError, ChamferError, CoilError, CombineError, ConvertError, DatumError, DeleteFaceError,
-    DraftFacesError, ExtentError, FilletError, FlangeError, HoleError, LidError, MoveError,
-    OffsetFaceError, PatternError, PickedEdge, PlaneError, PointError, ProfileError, ScaleError,
-    ShellError, SketchError, SplitError, ThickenError, WalkError,
+    DraftFacesError, ExtentError, FilletError, FlangeError, GearError, HoleError, LidError,
+    MoveError, OffsetFaceError, PatternError, PickedEdge, PlaneError, PointError, ProfileError,
+    ScaleError, ShellError, SketchError, SplitError, ThickenError, WalkError,
 };
 use crate::topo::name::TopoRef;
 use std::ops::Range;
@@ -58,7 +59,7 @@ impl ModelingOperation {
         }
     }
 
-    /// Sketches this operation reads: the ones it builds from and the sketch of a line it turns about or moves along.
+    /// Sketches this operation reads: the ones it builds from and the sketch of a point it sits on or a line it turns about or moves along.
     #[must_use]
     pub fn read_sketches(&self) -> Vec<Uuid> {
         let axis = match self {
@@ -74,6 +75,14 @@ impl ModelingOperation {
         };
         let mut sketches = self.consumed_sketches();
         if let Some(AxisRef::SketchLine { sketch, .. }) = axis.map(|axis| &axis.reference) {
+            sketches.push(*sketch);
+        }
+        // A gear only sits on its point, so the sketch stays shown for a second gear and the bore.
+        if let Self::Gear(Gear {
+            center: GearCenter::Point { sketch, .. },
+            ..
+        }) = self
+        {
             sketches.push(*sketch);
         }
         if let Self::Datum(datum) = self {
@@ -211,6 +220,13 @@ impl ModelingOperation {
                     topo_refs(vertex, &mut refs);
                 }
             }
+            Self::Gear(gear) => match &gear.center {
+                GearCenter::Origin => {}
+                GearCenter::Face(reference) | GearCenter::Edge(reference) => {
+                    topo_refs(reference, &mut refs);
+                }
+                GearCenter::Point { sketch, .. } => refs.steps.push(*sketch),
+            },
             Self::Draft(draft) => {
                 for face in &draft.faces {
                     topo_refs(face, &mut refs);
@@ -404,6 +420,11 @@ impl ModelingOperation {
             Self::Revolve(_) => ProfileError::Axis(AxisError::MissingEdge).into(),
             Self::Sweep(_) => ProfileError::MissingPath.into(),
             Self::Coil(_) => CoilError::Axis(AxisError::MissingEdge).into(),
+            Self::Gear(Gear {
+                center: GearCenter::Edge(_),
+                ..
+            }) => GearError::MissingEdge.into(),
+            Self::Gear(_) => GearError::MissingFace.into(),
             Self::Pattern(Pattern::Mirror { .. }) => {
                 PatternError::Plane(PlaneError::MissingFace).into()
             }
@@ -599,6 +620,11 @@ impl ModelingOperation {
                     axis_refs_mut(&mut axis.reference, &mut refs);
                 }
             }
+            Self::Gear(gear) => {
+                if let GearCenter::Face(center) | GearCenter::Edge(center) = &mut gear.center {
+                    refs.push(center);
+                }
+            }
             Self::Draft(draft) => {
                 refs.extend(&mut draft.faces);
                 if let Some(neutral) = &mut draft.neutral {
@@ -662,6 +688,7 @@ impl ModelingOperation {
             Self::Sweep(sweep) => Some(sweep.mode),
             Self::Loft(loft) => Some(loft.mode),
             Self::Coil(coil) => Some(coil.mode),
+            Self::Gear(gear) => Some(gear.mode()),
             Self::Thicken(thicken) => Some(thicken.mode),
             Self::Lid(_) => Some(ExtrudeMode::NewBody),
             Self::ContourFlange(flange) => Some(flange.mode),

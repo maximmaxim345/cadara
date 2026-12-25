@@ -97,6 +97,8 @@ pub enum WalkError {
     #[error(transparent)]
     Scale(#[from] ScaleError),
     #[error(transparent)]
+    Gear(#[from] GearError),
+    #[error(transparent)]
     DeleteFace(#[from] DeleteFaceError),
     #[error(transparent)]
     OffsetFace(#[from] OffsetFaceError),
@@ -316,6 +318,7 @@ pub enum ProfileFeature {
     Coil,
     Thicken,
     ContourFlange,
+    Gear,
 }
 
 impl std::fmt::Display for ProfileFeature {
@@ -326,6 +329,7 @@ impl std::fmt::Display for ProfileFeature {
             Self::Sweep => "sweep",
             Self::Loft => "loft",
             Self::Coil => "coil",
+            Self::Gear => "gear",
             Self::Thicken => "thicken",
             Self::ContourFlange => "contour flange",
         })
@@ -366,6 +370,7 @@ fn missing_sketch(feature: ProfileFeature) -> String {
         ProfileFeature::Loft => {
             "A sketch of this loft was deleted. Pick the sections again.".into()
         }
+        ProfileFeature::Gear => "The sketch of this gear was deleted. Pick another center.".into(),
         feature => format!("The sketch of this {feature} was deleted. Pick other regions."),
     }
 }
@@ -1167,6 +1172,31 @@ pub enum SplitError {
         "A body to split crosses itself, so it can't be split here. Change the step where it crosses itself."
     )]
     CrossesItself,
+}
+
+/// Why a gear could not be built.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum GearError {
+    #[error("The face at the center is no longer in the model. Pick another center.")]
+    MissingFace,
+    #[error(
+        "The face at the center is not flat. Pick a flat face, a round edge or a sketch point."
+    )]
+    CurvedFace,
+    #[error("The edge at the center is no longer in the model. Pick another center.")]
+    MissingEdge,
+    #[error(
+        "The edge at the center is not round. Pick a round edge, a flat face or a sketch point."
+    )]
+    StraightEdge,
+    #[error("The sketch point at the center is gone. Pick another center.")]
+    MissingPoint,
+    #[error("A ring needs 20 teeth or more. Enter more teeth.")]
+    FewTeeth,
+    #[error("The play leaves the teeth no tip. Enter less play or a larger module.")]
+    NoTip,
+    #[error("The gear could not be built. Try other sizes.")]
+    Kernel,
 }
 
 /// Why a rib could not be built.

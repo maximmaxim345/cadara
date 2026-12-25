@@ -234,6 +234,9 @@ rail), `sections`, `centerline` (a loft's Centerline), `body`, `target`,
 a Fillet with several radii, counted from 1). `msg pickagain:NAME` presses
 Pick again beside the warning or error of that field.
 
+`msg field:center` picks into a Gear's Center, and `msg clear:center` puts
+it back on the origin.
+
 `dump` logs what each pick field of the open dialog holds as the dialog
 shows it (`debug dump fields: Profiles=Some("2 profiles")`, `None` while
 empty), and the text of its number fields as they show it (`debug dump
@@ -583,7 +586,7 @@ edited, so a set shot on another day can differ there.
 ## Steps
 
 `msg add:NAME` takes `sketch`, `extrude`, `fillet`, `chamfer`, `hole`,
-`datum`, `shell`, `draft`, `combine`, `split`, `revolve`, `sweep`, `loft`, `coil`, `rib`, `contourflange`, `flange`, `converttosheet`, `pattern`, `move`, `deleteface`, `offsetface`, `thicken`, `lid` and `scale`,
+`datum`, `shell`, `draft`, `combine`, `split`, `revolve`, `sweep`, `loft`, `coil`, `gear`, `rib`, `contourflange`, `flange`, `converttosheet`, `pattern`, `move`, `deleteface`, `offsetface`, `thicken`, `lid` and `scale`,
 and `pipe` for a Sweep with a round profile, like the tool search's `Pipe or tube`. The Move dialog starts on the picked or only body,
 `msg field:body` then takes the body of the next face clicked, and the
 manipulator or `msg value:x=<mm>` / `msg value:rotate_z=<deg>` place it.
@@ -643,6 +646,13 @@ clicked next, and its numbers type as `msg value:length=<mm>`, `angle` (degrees)
 `inside_radius`, `start_inset`, `end_inset`, `relief_width`, `relief_depth` and
 `corner_gap`. In Convert to sheet `msg field:face` and `msg field:edges` pick into
 its two fields, and its numbers type as `inside_radius`, `corner_gap` and `relief`.
+A Gear's numbers type by label, such as `msg value:teeth=40` or
+`msg value:play=0.3`, `msg geartype:<outside|ring|rack>` sets its Type,
+`msg emode:<add|newbody>` its Operation and
+`msg partnerteeth:<n>` types the teeth of the second gear. `dump` logs the
+width of the gear or ring or the length of the rack and the line about the
+second gear (`debug dump gear: outer diameter=44 partner=Some("Put its center
+...")`, `length=` for a rack).
 `msg rextent:<oneside|symmetric|twosides>` sets the Revolve Extent, and
 `msg value:second_angle=<deg>` types its Second angle. `dump` logs the drafted
 axis, the axes drawn in the view (`shown`) and the one under the cursor

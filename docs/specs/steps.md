@@ -436,7 +436,7 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 
 ## Bodies that overlap or touch each other
 
-- Extrude, Revolve, Sweep, Loft, Coil, Rib, Contour flange, Hole and Pattern take bodies that
+- Extrude, Revolve, Sweep, Loft, Coil, Gear, Rib, Contour flange, Hole and Pattern take bodies that
   overlap each other like bodies that touch: an Add fuses every body it
   touches into one, and a cut cuts each body it reaches.
 - An Add over bodies that touch each other fuses every body as its own
@@ -825,7 +825,7 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 
 - A previewed draft draws what it adds green and what it removes red, both
   translucent.
-- Extrude, Revolve, Sweep, Loft, Coil, Rib, Lid, Contour flange, Thicken, Pattern, Hole and Combine record
+- Extrude, Revolve, Sweep, Loft, Coil, Gear, Rib, Lid, Contour flange, Thicken, Pattern, Hole and Combine record
   their tool, every other step (Fillet, Chamfer, Flange, Convert to sheet, Shell, Draft, Move, Delete
   face, Offset face, Split, Scale) records the difference of the body before and after it,
   and when those volumes don't add up its faces are tinted instead.

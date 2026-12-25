@@ -46,6 +46,7 @@ const fn takes(kind: StepKind) -> &'static str {
         StepKind::Sweep => "Sweep takes sketch regions and sketch curves or edges",
         StepKind::Loft => "Loft takes sketch regions",
         StepKind::Coil => "Coil takes an axis: an edge, a face, a plane or a sketch line",
+        StepKind::Gear => "Gear takes one flat face, round edge or sketch point",
         StepKind::Fillet => "Fillet takes edges or faces",
         StepKind::Chamfer => "Chamfer takes edges or faces",
         StepKind::Shell => "Shell takes faces",
@@ -79,6 +80,7 @@ const fn makes_body(kind: StepKind) -> bool {
         | StepKind::Loft
         | StepKind::Coil
         | StepKind::ContourFlange
+        | StepKind::Gear
         | StepKind::Import => true,
         StepKind::Sketch
         | StepKind::Fillet

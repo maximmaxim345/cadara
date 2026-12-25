@@ -23,6 +23,7 @@ use modeling_module::operation::{
     contour_flange::WidthSide,
     extrude::ExtrudeMode,
     flange::{FlangePosition, Relief},
+    gear::GearType,
     hole_size::{HoleFit, HoleStandard},
     pattern::WorldAxis,
     rib::RibSide,
@@ -407,6 +408,14 @@ impl PartWorkspace {
             }
             if let Some(list) = self.section_rows(cx) {
                 lines.push(format!("debug dump section list: {list}"));
+            }
+            if let Some(gear) = Self::resolved_gear(cx) {
+                lines.push(format!(
+                    "debug dump gear: {}={} partner={:?}",
+                    crate::dialogs::gear_size_label(gear.kind).to_lowercase(),
+                    Self::value_text(cx, crate::numbers::Unit::Millimeter, gear.size()),
+                    self.partner_line(cx, &gear)
+                ));
             }
             if let ModelingOperation::Hole(hole) = &draft.item.operation {
                 lines.push(hole.size.as_ref().map_or_else(
@@ -991,6 +1000,7 @@ impl PartWorkspace {
                 "contourflange" => StepKind::ContourFlange,
                 "flange" => StepKind::Flange,
                 "converttosheet" => StepKind::ConvertToSheet,
+                "gear" => StepKind::Gear,
                 "pattern" => StepKind::Pattern,
                 "move" => StepKind::Move,
                 "combine" => StepKind::Combine,
@@ -1447,6 +1457,10 @@ impl PartWorkspace {
                     arg["offset=".len()..].into(),
                 ))
             }
+            "partnerteeth" => Message::Number(NumberMessage::NumberText(
+                crate::numbers::Field::PartnerTeeth,
+                arg.into(),
+            )),
             "offsetcommit" => Message::Sketch(SketchMessage::CommitSketchOffset),
             "drawsize" => {
                 Message::DrawSize(crate::draw_size::DrawSizeMessage::Edit(arg.parse().ok()?))
@@ -1492,6 +1506,7 @@ impl PartWorkspace {
                     "face" => PickField::Face,
                     "faces" => PickField::OpenFaces,
                     "axis" => PickField::Axis,
+                    "center" => PickField::Center,
                     "secondaxis" => PickField::SecondAxis,
                     "centers" => PickField::Centers,
                     "references" => PickField::References,
@@ -1569,6 +1584,12 @@ impl PartWorkspace {
                 "circle" => CoilSection::Circle,
                 "square" => CoilSection::Square,
                 "sketch" => CoilSection::Sketch,
+                _ => return None,
+            })),
+            "geartype" => Message::Draft(DraftMessage::SetGearType(match arg {
+                "outside" => GearType::Outside,
+                "ring" => GearType::Ring,
+                "rack" => GearType::Rack,
                 _ => return None,
             })),
             "sweepprofile" => Message::Draft(DraftMessage::SetSweepRound(match arg {

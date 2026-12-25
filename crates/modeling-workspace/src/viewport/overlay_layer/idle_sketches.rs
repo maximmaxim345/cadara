@@ -133,7 +133,7 @@ fn point_stroke(
     point_id: Uuid,
 ) -> Option<Stroke> {
     let takes = match state.inbox.pick_mode {
-        PickMode::Points | PickMode::ExactPoints => true,
+        PickMode::Points | PickMode::ExactPoints | PickMode::Center => true,
         PickMode::Sections => draw.idle_sections.contains(&(sketch_id, point_id)),
         _ => false,
     };

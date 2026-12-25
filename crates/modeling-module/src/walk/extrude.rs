@@ -902,9 +902,10 @@ impl WalkState<'_> {
                 ProfileFeature::Coil => Some(ModelingChange::Coil(CoilChange::SetProfile(Some(
                     CoilProfile { sketch_id, regions },
                 )))),
-                ProfileFeature::Loft | ProfileFeature::Thicken | ProfileFeature::ContourFlange => {
-                    None
-                }
+                ProfileFeature::Loft
+                | ProfileFeature::Thicken
+                | ProfileFeature::ContourFlange
+                | ProfileFeature::Gear => None,
             };
             let hidden = too_busy_for_regions(&sketch.sketch);
             let message = if hidden {

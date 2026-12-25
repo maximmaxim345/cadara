@@ -275,8 +275,10 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   Profiles, unless it is the only one there (`extrude::end_on_face`), and
   one Undo brings it back. So a profile and its target selected before
   Extrude need To face and one click on the target.
-- The End face field of a To face Extrude or Hole and the Body field of
-  Move and the Point and Cylinder fields of a Datum
+- The Center field of a Gear takes a flat face, a round edge or a sketch
+  point (`gear.md`).
+- The End face field of a To face Extrude or Hole, the Center of a Gear, the
+  Body field of Move and the Point and Cylinder fields of a Datum
   (`PickField::takes_one`) end picking once a pick fills them, also a pick
   of what they hold, like Plane and Axis, so the preview their picking
   hides shows again.
@@ -339,6 +341,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   Selected flat faces are all profiles: nothing
   says which one is meant as the target until it is clicked as the End
   face.
+- A selected flat face, round edge or sketch circle seeds the Center of
+  Gear, the circle by its center.
 - The selection, the Parts row included, ends once the tool opens.
 - The dialog then picks into its first empty required field, else into its
   first field when picking there keeps the preview (regions, sketch curves

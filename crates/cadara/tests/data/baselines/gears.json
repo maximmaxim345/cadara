@@ -1,0 +1,182 @@
+{
+  "assemblies": [],
+  "parts": [
+    {
+      "data": "69e584ef-895b-4f98-b7f7-3c32382b597f",
+      "name": "Gears 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            40.0,
+            -30.0,
+            0.0,
+            140.0,
+            30.0,
+            5.0
+          ],
+          "edges": 12,
+          "error": null,
+          "faces": 6,
+          "name": "Extrude 1",
+          "solids": 1,
+          "vertices": 8,
+          "volume": 30000.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            40.0,
+            -30.0,
+            0.0,
+            140.0,
+            30.0,
+            5.0
+          ],
+          "edges": 12,
+          "error": null,
+          "faces": 6,
+          "name": "Sketch 2",
+          "solids": 1,
+          "vertices": 8,
+          "volume": 30000.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            40.0,
+            -30.0,
+            0.0,
+            140.0,
+            30.0,
+            5.0
+          ],
+          "edges": 15,
+          "error": null,
+          "faces": 7,
+          "name": "Extrude 2",
+          "solids": 1,
+          "vertices": 10,
+          "volume": 29748.67258771282,
+          "warnings": []
+        },
+        {
+          "bodies": 2,
+          "bounds": [
+            -7.4296507451079385,
+            -30.0,
+            -1e-7,
+            140.0,
+            30.0,
+            8.0000001
+          ],
+          "edges": 111,
+          "error": null,
+          "faces": 41,
+          "name": "Gear 1",
+          "notes": [
+            "Below 12 teeth a gear runs less evenly.",
+            "The teeth are 0.56 mm wide at the tip. A 0.4 mm nozzle needs 0.8 mm for two lines."
+          ],
+          "solids": 2,
+          "vertices": 74,
+          "volume": 30562.399449167355,
+          "warnings": []
+        },
+        {
+          "bodies": 2,
+          "bounds": [
+            -7.4296507451079385,
+            -30.0000001,
+            -1e-7,
+            140.0000001,
+            30.0000001,
+            11.0000001
+          ],
+          "edges": 351,
+          "error": null,
+          "faces": 122,
+          "name": "Gear 2",
+          "solids": 2,
+          "vertices": 234,
+          "volume": 37878.880255186414,
+          "warnings": []
+        },
+        {
+          "bodies": 3,
+          "bounds": [
+            -7.4296507451079385,
+            -30.0000001,
+            -10.0000001,
+            140.0000001,
+            30.0000001,
+            11.0000001
+          ],
+          "edges": 495,
+          "error": null,
+          "faces": 172,
+          "name": "Gear 3",
+          "notes": [
+            "The teeth are 0.50 mm wide at the tip. A 0.4 mm nozzle needs 0.8 mm for two lines."
+          ],
+          "solids": 3,
+          "vertices": 330,
+          "volume": 38948.64977190786,
+          "warnings": []
+        },
+        {
+          "bodies": 3,
+          "bounds": [
+            -7.4296507451079385,
+            -30.0000001,
+            -10.0000001,
+            140.0000001,
+            30.0000001,
+            11.0000001
+          ],
+          "edges": 495,
+          "error": null,
+          "faces": 172,
+          "name": "Sketch 3",
+          "solids": 3,
+          "vertices": 330,
+          "volume": 38948.64977190786,
+          "warnings": []
+        },
+        {
+          "bodies": 4,
+          "bounds": [
+            -31.48688692675932,
+            -30.0000001,
+            -10.0000001,
+            140.0000001,
+            67.48688692675931,
+            11.0000001
+          ],
+          "edges": 975,
+          "error": null,
+          "faces": 334,
+          "name": "Gear 4",
+          "solids": 4,
+          "vertices": 650,
+          "volume": 61205.9218001268,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}

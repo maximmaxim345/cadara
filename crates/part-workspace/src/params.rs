@@ -24,6 +24,7 @@ use modeling_module::operation::{
     extrude::{Extrude, ExtrudeExtent, ExtrudeMode},
     fillet::Fillet,
     flange::{Flange, FlangePosition, Relief},
+    gear::GearType,
     hole::{Drill, Hole, HoleKind, HoleTip},
     hole_size::{HoleFit, HoleShape, HoleSize, HoleStandard},
     loft::LoftEnd,
@@ -364,6 +365,7 @@ pub enum DraftMessage {
     /// The coil's Size by, keeping the coil as it is.
     SetCoilSize(CoilSizeKind),
     SetCoilSection(CoilSection),
+    SetGearType(GearType),
     /// Grows the rib to the other side of its curve.
     FlipRib,
     SetRibSide(RibSide),
@@ -478,6 +480,14 @@ impl PartWorkspace {
                 } else if self.active_field == Some(PickField::Profiles) {
                     self.deactivate_field(cx);
                 }
+            }
+            DraftMessage::SetGearType(kind) => {
+                self.edit_draft(cx, |op| {
+                    if let ModelingOperation::Gear(gear) = op {
+                        gear.kind = *kind;
+                    }
+                });
+                self.load_numbers();
             }
             DraftMessage::SetAxis(world) => {
                 self.set_axis_field(cx, PickField::Axis, AxisRef::World(*world));
@@ -1175,6 +1185,10 @@ impl PartWorkspace {
             StepKind::Coil => (
                 ModelingOperation::Coil(modeling_module::operation::coil::Coil::default()),
                 "Coil",
+            ),
+            StepKind::Gear => (
+                ModelingOperation::Gear(modeling_module::operation::gear::Gear::default()),
+                "Gear",
             ),
             StepKind::Pattern => (
                 ModelingOperation::Pattern(Self::default_linear(cx, PatternSource::default())),

@@ -1,5 +1,6 @@
 //! Labelled numeric inputs of the steps, with their units.
 
+use crate::gear_ring::RingTooth;
 use crate::operation::sketch::SketchConstraint;
 use crate::operation::sketch_pattern::PatternValue;
 use crate::operation::{
@@ -10,6 +11,7 @@ use crate::operation::{
     extrude::ExtrudeExtent,
     fillet::Fillet,
     flange::{Flange, Relief},
+    gear::{Gear, GearType},
     hole::{Drill, Hole, HoleKind, HoleTip},
     lid::Lid,
     loft::LoftEnd,
@@ -88,7 +90,7 @@ pub enum Number {
     AcrossFlats,
     /// How far a D reaches from its flat to the round side across.
     AcrossFlat,
-    /// How far a hexagon or D is turned.
+    /// How far a hexagon or D is turned, or a gear about its center.
     Turn,
     /// The slope of a Draft's faces from the pull direction.
     DraftAngle,
@@ -136,6 +138,14 @@ pub enum Number {
     FromEnd,
     /// A hole's turn around the cylinder it sits on.
     Around,
+    /// A gear's number of teeth.
+    Teeth,
+    /// The size of a gear's teeth.
+    Module,
+    /// How thick a ring or rack is behind its teeth.
+    Back,
+    /// The play between two gears.
+    Play,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -215,6 +225,10 @@ impl Number {
             Self::AcrossFlat => "Across flat",
             Self::FromEnd => "From end",
             Self::Around => "Angle around",
+            Self::Teeth => "Teeth",
+            Self::Module => "Module",
+            Self::Back => "Back",
+            Self::Play => "Play",
         }
     }
 
@@ -242,6 +256,9 @@ impl Number {
     /// The label of the field in the dialog of `operation`, telling the two radii of a fillet that changes along its edge apart.
     #[must_use]
     pub fn field_label(self, operation: &ModelingOperation) -> &'static str {
+        if let (Self::Turn, ModelingOperation::Gear(_)) = (self, operation) {
+            return "Turn";
+        }
         let ModelingOperation::Fillet(fillet) = operation else {
             return self.label();
         };
@@ -319,7 +336,7 @@ impl Number {
             | Self::ChamferAngle
             | Self::BendAngle
             | Self::Around => Unit::Degree,
-            Self::Count => Unit::Count,
+            Self::Count | Self::Teeth => Unit::Count,
             Self::Revolutions => Unit::Turns,
             Self::Opacity | Self::Share => Unit::Percent,
             Self::StartWeight | Self::EndWeight | Self::Factor => Unit::Factor,
@@ -338,6 +355,7 @@ impl Number {
             | Self::Y
             | Self::Z
             | Self::Width
+            | Self::Back
             | Self::HoleDepth
             | Self::CounterboreDiameter
             | Self::CounterboreDepth
@@ -361,7 +379,18 @@ impl Number {
             | Self::Relief
             | Self::AcrossFlats
             | Self::AcrossFlat
-            | Self::FromEnd => Unit::Millimeter,
+            | Self::FromEnd
+            | Self::Module
+            | Self::Play => Unit::Millimeter,
+        }
+    }
+
+    /// The input a previewed step's own drag handle sets: a gear's Width, since its Teeth are counted, else the first.
+    #[must_use]
+    pub fn main_handle(operation: &ModelingOperation) -> Option<Self> {
+        match operation {
+            ModelingOperation::Gear(_) => Some(Self::Width),
+            _ => Self::of(operation).first().copied(),
         }
     }
 
@@ -473,6 +502,24 @@ impl Number {
                 Self::SectionSize,
             ],
             ModelingOperation::Scale(_) => &[Self::Factor],
+            ModelingOperation::Gear(Gear {
+                kind: GearType::Outside,
+                ..
+            }) => &[
+                Self::Teeth,
+                Self::Module,
+                Self::Width,
+                Self::Play,
+                Self::Turn,
+            ],
+            ModelingOperation::Gear(_) => &[
+                Self::Teeth,
+                Self::Module,
+                Self::Width,
+                Self::Back,
+                Self::Play,
+                Self::Turn,
+            ],
             ModelingOperation::Draft(_) => &[Self::DraftAngle],
             ModelingOperation::ContourFlange(_) => {
                 &[Self::Width, Self::Thickness, Self::BendRadius]
@@ -592,6 +639,12 @@ impl Number {
                 CoilSize::Pitch { .. } => None,
             },
             (Self::Factor, ModelingOperation::Scale(s)) => Some(s.factor),
+            (Self::Teeth, ModelingOperation::Gear(g)) => Some(f64::from(g.teeth)),
+            (Self::Module, ModelingOperation::Gear(g)) => Some(g.module),
+            (Self::Width, ModelingOperation::Gear(g)) => Some(g.width),
+            (Self::Back, ModelingOperation::Gear(g)) => Some(g.back),
+            (Self::Play, ModelingOperation::Gear(g)) => Some(g.play),
+            (Self::Turn, ModelingOperation::Gear(g)) => Some(g.turn.to_degrees()),
             (_, ModelingOperation::Move(MoveBody { placement, .. })) => {
                 match self.placement_index() {
                     Some(i) if i < 3 => Some(placement.translation[i]),
@@ -741,6 +794,14 @@ impl Number {
                 }
             }
             (Self::Factor, ModelingOperation::Scale(s)) => s.factor = value,
+            // Parsing only accepts whole numbers of teeth from 8 to 200.
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            (Self::Teeth, ModelingOperation::Gear(g)) => g.teeth = value as u32,
+            (Self::Module, ModelingOperation::Gear(g)) => g.module = value,
+            (Self::Width, ModelingOperation::Gear(g)) => g.width = value,
+            (Self::Back, ModelingOperation::Gear(g)) => g.back = value,
+            (Self::Play, ModelingOperation::Gear(g)) => g.play = value,
+            (Self::Turn, ModelingOperation::Gear(g)) => g.turn = value.to_radians(),
             (_, ModelingOperation::Move(MoveBody { placement, .. })) => {
                 match self.placement_index() {
                     Some(i) if i < 3 => placement.translation[i] = value,
@@ -1096,6 +1157,7 @@ impl Number {
             | Self::Thickness
             | Self::Diameter
             | Self::Width
+            | Self::Back
             | Self::HoleDepth
             | Self::CounterboreDiameter
             | Self::CounterboreDepth
@@ -1146,6 +1208,12 @@ impl Number {
             | Self::RotateY
             | Self::RotateZ
             | Self::Rotation => true,
+            Self::Teeth => {
+                (f64::from(Gear::FEWEST_TEETH)..=f64::from(Gear::MOST_TEETH)).contains(&value)
+                    && value.fract() == 0.0
+            }
+            Self::Module => Gear::MODULE.contains(&value),
+            Self::Play => value >= 0.0,
             Self::Count => value >= 2.0 && value.fract() == 0.0,
         }
     }
@@ -1153,8 +1221,9 @@ impl Number {
     /// Why the number of `operation` does not take `value`, `None` when it does.
     #[must_use]
     pub fn refusal(self, operation: &ModelingOperation, value: f64) -> Option<&'static str> {
-        if !self.accepts(value) {
-            return Some(self.hint());
+        let too_few = self.is_teeth_of_a_ring(operation) && value < f64::from(RingTooth::FEWEST);
+        if too_few || !self.accepts(value) {
+            return Some(self.hint_in(operation));
         }
         let ModelingOperation::Revolve(revolve) = operation else {
             return None;
@@ -1165,6 +1234,21 @@ impl Number {
             ModelingOperation::Revolve(r) => r.refusal(),
             _ => None,
         }
+    }
+
+    const fn is_teeth_of_a_ring(self, operation: &ModelingOperation) -> bool {
+        let ring =
+            matches!(operation, ModelingOperation::Gear(g) if matches!(g.kind, GearType::Ring));
+        ring && matches!(self, Self::Teeth)
+    }
+
+    /// One line telling what the field of `operation` accepts.
+    #[must_use]
+    pub const fn hint_in(self, operation: &ModelingOperation) -> &'static str {
+        if self.is_teeth_of_a_ring(operation) {
+            return "A ring takes a whole number from 20 to 200, like 40.";
+        }
+        self.hint()
     }
 
     /// One line telling what the field accepts.
@@ -1181,6 +1265,7 @@ impl Number {
             | Self::Thickness
             | Self::Diameter
             | Self::Width
+            | Self::Back
             | Self::HoleDepth
             | Self::CounterboreDiameter
             | Self::CounterboreDepth
@@ -1227,6 +1312,9 @@ impl Number {
             Self::Twist => "Enter an angle from -36000 to 36000, like 90 or -360 deg.",
             Self::StartWeight | Self::EndWeight => "Enter a weight from 0.01 to 20, like 1 or 2.5.",
             Self::Count => "Enter a whole number from 2 up, like 3.",
+            Self::Teeth => "Enter a whole number from 8 to 200, like 20.",
+            Self::Module => "Enter a length from 0.5 to 20, like 2 mm.",
+            Self::Play => "Enter a length from 0 up, like 0.4 or 0.2 mm.",
         }
     }
 }

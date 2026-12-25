@@ -49,6 +49,18 @@ pub fn acos(x: f64) -> f64 {
     libm::acos(x)
 }
 
+#[must_use]
+#[inline]
+pub fn sinh(x: f64) -> f64 {
+    libm::sinh(x)
+}
+
+#[must_use]
+#[inline]
+pub fn asinh(x: f64) -> f64 {
+    libm::asinh(x)
+}
+
 /// `a * b + c` rounded twice on every platform, since wasm has no fused instruction and its software fallback is slow.
 #[must_use]
 #[inline]

@@ -622,6 +622,7 @@ baselines! {
     flat_loft: "flat-loft",
     four_bar: "four-bar",
     hole_pockets: "hole-pockets",
+    gears: "gears",
     four_bar_together: "four-bar-together",
     holes: "holes",
     joint_conflict: "joint-conflict",
