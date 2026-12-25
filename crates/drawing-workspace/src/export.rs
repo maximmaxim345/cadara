@@ -1,7 +1,8 @@
 //! The Export dialog: a sheet as PDF or DXF, and one of its views as DXF at full size.
 
-use crate::dialog::{drop_down, segments};
+use crate::dialog::{drop_down, lines, segments};
 use crate::explosion::gone_text;
+use crate::layout::subject;
 use crate::lines::Trouble;
 use crate::panels::{paper_name, view_name};
 use crate::title_dialog::missing_letters;
@@ -249,7 +250,7 @@ impl DrawingWorkspace {
                 continue;
             }
             let name = view_name(drawing, view);
-            let Some(subject) = Self::subject(drawing, view) else {
+            let Some(subject) = subject(drawing, view) else {
                 continue;
             };
             let why = |trouble: Trouble| {
@@ -300,7 +301,7 @@ impl DrawingWorkspace {
             let as_lines = |dialog: &ExportDialog| {
                 dialog.format == Format::Pdf || dialog.text == TextAs::Lines
             };
-            let words = self.frame.iter().flat_map(|(_, page, _)| &page.texts);
+            let words = self.frame.texts().iter();
             let words = words.chain(&written.notes);
             let words: String = words.map(page::Text::words).collect();
             warnings.extend(missing_letters(&words).filter(|_| as_lines(dialog)));
@@ -331,7 +332,7 @@ impl DrawingWorkspace {
         let drawing = Self::drawing(cx.view, self.data);
         let document = self.document_name(cx);
         let page = page_of(drawing, sheet, &views, written, &document, |view| {
-            self.size_of(drawing, view)
+            self.lines.size_on_paper(drawing, view)
         });
         Ok(match dialog.format {
             Format::Pdf => page::pdf(&[page], &document)?,
@@ -430,7 +431,7 @@ impl DrawingWorkspace {
             format!("{width} x {height} mm")
         };
         if let (Some(_), [(view, _)]) = (dialog.alone(), contents.views.as_slice()) {
-            let subject = Self::subject(Self::drawing(cx.view, self.data), view);
+            let subject = subject(Self::drawing(cx.view, self.data), view);
             let size = subject.and_then(|subject| self.lines.size_of(subject, Scale::FULL));
             return format!("{} at full size", across(size.unwrap_or_default()));
         }

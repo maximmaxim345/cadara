@@ -4,13 +4,11 @@
 use crate::dialog::{Dialog, List};
 use crate::dimension_dialog::DimensionMessage;
 use crate::export::{ExportDialog, ExportMessage};
-use crate::lines::{Picture, Trouble};
-use crate::place::{fine, misfit};
+use crate::layout::wanted;
+use crate::lines::Trouble;
+use crate::place::fine;
 use crate::sheet_dialog::SheetMessage;
-use crate::sheet_view::{
-    Place, PlacedDimension, PlacedNote, PlacedView, Rail, Sheet, SheetPlugin, SheetRequest,
-    SheetState, Shown, Tool,
-};
+use crate::sheet_view::{Place, Sheet, SheetPlugin, SheetRequest, SheetState, Tool};
 use crate::view_dialog::ViewMessage;
 use crate::{Cx, DrawingWorkspace, Shared, ViewCx};
 use drawing_module::{
@@ -18,13 +16,14 @@ use drawing_module::{
     TitleField, View, ViewChange,
 };
 use iced::keyboard::{key::Named, Key, Modifiers};
-use model_io::sheet::{scale_below, Frame};
+use model_io::sheet::Frame;
 use project::{ChangeBuilder, DataId, ProjectView};
 use std::sync::Arc;
 use uuid::Uuid;
 use viewport::gesture::Pointer;
 use workspace::{DialogPlace, Embedding, History, Panels, Read, RestoreError, Workspace};
 use workspace_kit::history::{change_name, draft_notice, reached_notice};
+use workspace_kit::kinds::Drawn;
 use workspace_kit::view_frame::{bottom_with_suggestion_bar, dialog_cover, MARGIN};
 
 pub const OPEN_DIALOG_TIP: &str = "Press Accept or Cancel in the open dialog first";
@@ -281,96 +280,21 @@ impl DrawingWorkspace {
         self.commit(cx, DrawingTransaction::EditView { id, change });
     }
 
-    fn views_on_screen(&self, drawing: &Drawing) -> Vec<View> {
-        (self.sheet_of(drawing)).map_or_else(Vec::new, |sheet| sheet.views().to_vec())
-    }
-
-    /// The sheet of `drawing` on screen with its views `shown`.
-    fn placed(&mut self, project: &ProjectView, drawing: &Drawing, shown: &[View]) -> Sheet {
+    /// The sheet of `drawing` on screen.
+    fn placed(&mut self, project: &ProjectView, drawing: &Drawing) -> Sheet {
         let Some(sheet) = self.sheet_of(drawing) else {
             self.troubles.clear();
             self.dimensions.keep(|_| false);
-            self.frame = None;
+            self.frame.clear();
             return Sheet::default();
         };
         let document = workspace_kit::documents::source_name(project, self.data);
         let made_of = Frame::of(drawing, sheet, &document);
-        let places = drawing.places(sheet.id, |view| self.size_of(drawing, view));
-        let (id, size, title) = (sheet.id, sheet.size(), sheet.title_block());
-        let mut views: Vec<PlacedView> = Vec::new();
-        self.troubles.clear();
-        for (view, (_, at)) in shown.iter().zip(places) {
-            let scale = drawing.scale_of(view.id).unwrap_or(sheet.scale);
-            let Some(subject) = Self::subject(drawing, view) else {
-                continue;
-            };
-            let size = self.size_of(drawing, view);
-            let rail = view.side_of().and_then(|of| {
-                let parent = views.iter().find(|view| view.id == of)?;
-                drawing.rail(view, size, parent.size)
-            });
-            let drawn = self.lines.drawn(view, subject, scale);
-            let own = (sheet.dimensions().iter()).filter(|dimension| dimension.view == view.id);
-            let read = own.filter_map(|dimension| {
-                let unit = drawing.length();
-                let read = (self.dimensions).read(&self.lines, (subject, scale), unit, dimension);
-                Some(PlacedDimension {
-                    id: dimension.id,
-                    measured: read?,
-                    at: dimension.at.map(Finite::get),
-                })
-            });
-            let dimensions = read.collect();
-            self.troubles.push((view.id, drawn.trouble));
-            views.push(PlacedView {
-                id: view.id,
-                at,
-                size,
-                rail,
-                label: (drawn.picture.as_ref()).and_then(|_| scale_below(scale, sheet.scale, size)),
-                picture: Shown(drawn.picture),
-                dimensions,
-                failed: drawn.trouble.is_some(),
-                misfit: None,
-                gone: view.side_of().is_none() && Self::misses_explosion(project, drawing, view.id),
-            });
-        }
-        let misfits: Vec<_> = (views.iter()).map(|v| misfit(size, &views, v)).collect();
-        for (view, misfit) in views.iter_mut().zip(misfits) {
-            view.misfit = misfit;
-        }
-        self.lines.keep_shown();
-        let has = |id| {
-            sheet
-                .dimensions()
-                .iter()
-                .any(|dimension| dimension.id == id)
-        };
-        self.dimensions.keep(has);
-        let notes = sheet.notes().iter().map(|note| PlacedNote {
-            id: note.id,
-            at: note.at.map(Finite::get),
-            lines: model_io::sheet::note(note, [0.0; 2]),
-        });
-        let notes = notes.collect();
-        let frame = match self.frame.take() {
-            Some(kept) if kept.0 == made_of => kept,
-            _ => {
-                let page = made_of.page();
-                let picture = Arc::new(Picture::around(&page));
-                (made_of, page, picture)
-            }
-        };
-        let (_, page, picture) = self.frame.insert(frame);
-        Sheet {
-            id: Some(id),
-            size,
-            title: Some(title),
-            frame: Shown(Some(Arc::clone(picture))),
-            texts: page.texts.clone(),
-            views,
-            notes,
-        }
+        let (mut placed, troubles) =
+            (self.lines).lay_out(&mut self.dimensions, project, drawing, sheet);
+        self.troubles = troubles;
+        self.frame.put_around(&mut placed, made_of);
+        placed
     }
 
     /// What is wrong with the view `id` of the sheet on screen.
@@ -431,17 +355,13 @@ impl DrawingWorkspace {
             dialog.pointer = cursor.or(dialog.pointer);
         }
         let mut drawing = self.preview(&read);
-        let mut shown = self.views_on_screen(&drawing);
-        let wanted: Vec<_> = (shown.iter())
-            .filter_map(|view| Some((view.id, Self::subject(&drawing, view)?)))
-            .collect();
+        let wanted = (self.sheet_of(&drawing)).map_or_default(|sheet| wanted(&drawing, sheet));
         self.lines.catch_up(&self.cache, cx.view, &wanted);
         // A new view is placed by its size, which may have come just now.
         if self.dialog.as_ref().is_some_and(Dialog::is_new_view) {
             drawing = self.preview(&read);
-            shown = self.views_on_screen(&drawing);
         }
-        let sheet = self.placed(cx.view, &drawing, &shown);
+        let sheet = self.placed(cx.view, &drawing);
         let edited = self.dialog.as_ref().and_then(Dialog::item);
         let (tool, marked) = match &self.dialog {
             Some(Dialog::Dimension(dialog)) => (dialog.tool(), self.marked(&read, dialog)),
@@ -553,9 +473,18 @@ impl workspace_kit::kinds::KindWorkspace for DrawingWorkspace {
     const LABEL: &'static str = "Drawing";
     const DETAIL: &'static str = "Views of parts on paper";
     const ICON: icara::Icon = icara::Icon::Drawing;
+    const THUMBNAIL_FROM: f32 = 48.0;
 
     fn open(data: DataId, cache: Arc<model_cache::ModelCache>) -> Self {
         Self::new(data, cache)
+    }
+
+    fn thumbnail(
+        cache: Arc<model_cache::ModelCache>,
+        view: Arc<ProjectView>,
+        data: DataId,
+    ) -> Option<Drawn> {
+        Some(Box::pin(crate::thumbnail::render(cache, view, data)))
     }
 
     fn shared(

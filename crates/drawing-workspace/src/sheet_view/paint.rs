@@ -1,6 +1,8 @@
 //! Draws the sheet: every line is one quad on the graphics card, and moving a view, the sheet or
 //! the eye only writes where its strokes start.
 
+mod raster;
+
 use super::{Place, SheetState};
 use crate::lines::Picture;
 use iced::wgpu::{self, util::DeviceExt};
@@ -445,23 +447,7 @@ impl SheetPainter {
         if let Some(kept) = (self.kept.iter()).find(|k| Arc::ptr_eq(&k.picture, picture)) {
             return kept.strokes.clone();
         }
-        let strokes: Vec<_> = (picture.strokes.iter())
-            .map(|line| {
-                let [width, _] = single([line.pen.width(paper), 0.0]);
-                match line.pen {
-                    Pen::Hidden => Stroke {
-                        run: line.run,
-                        ..Stroke::line(line.ends, width, HIDDEN_INK)
-                    },
-                    Pen::Trail => Stroke {
-                        run: line.run,
-                        chain: 1.0,
-                        ..Stroke::line(line.ends, width, INK)
-                    },
-                    _ => Stroke::line(line.ends, width, INK),
-                }
-            })
-            .collect();
+        let strokes: Vec<_> = strokes_of(picture, paper).collect();
         let strokes = uploaded(device, &strokes);
         self.kept.push(KeptPicture {
             picture: Arc::clone(picture),
@@ -514,6 +500,25 @@ impl SheetPainter {
             }
         }
     }
+}
+
+/// The lines of `picture` as the pens draw them on a sheet of `paper`.
+fn strokes_of(picture: &Picture, paper: [f64; 2]) -> impl Iterator<Item = Stroke> + '_ {
+    picture.strokes.iter().map(move |line| {
+        let [width, _] = single([line.pen.width(paper), 0.0]);
+        match line.pen {
+            Pen::Hidden => Stroke {
+                run: line.run,
+                ..Stroke::line(line.ends, width, HIDDEN_INK)
+            },
+            Pen::Trail => Stroke {
+                run: line.run,
+                chain: 1.0,
+                ..Stroke::line(line.ends, width, INK)
+            },
+            _ => Stroke::line(line.ends, width, INK),
+        }
+    })
 }
 
 /// `strokes` on the graphics card, in as many buffers as its limit asks for.

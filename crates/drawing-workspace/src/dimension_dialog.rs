@@ -3,6 +3,7 @@
 
 use crate::boundary::DialogMessage;
 use crate::dialog::{lines, segments, Dialog, Steps};
+use crate::layout::subject;
 use crate::place::fine;
 use crate::sheet_view::{Place, PlacedView, Tool};
 use crate::{Cx, DrawingWorkspace, Message, ViewCx};
@@ -277,7 +278,7 @@ impl DrawingWorkspace {
     /// worked out.
     fn shown_in(&self, drawing: &Drawing, id: Uuid) -> Option<(Arc<BuiltModel>, Looking)> {
         let (_, view) = drawing.view(id)?;
-        let subject = Self::subject(drawing, view)?;
+        let subject = subject(drawing, view)?;
         self.lines.settled(subject).ok()?.0?;
         self.lines.looking(subject, drawing.scale_of(id)?)
     }

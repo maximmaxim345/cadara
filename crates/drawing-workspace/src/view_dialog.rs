@@ -4,16 +4,18 @@
 use crate::boundary::DialogMessage;
 use crate::dialog::{drop_list, lines, scale_field, segments, Dialog, Dropped, List, Steps};
 use crate::explosion::{explosion_of, explosions_of, GONE};
+use crate::layout::subject;
 use crate::lines::{Subject, Trouble};
 use crate::panels::{misfit_text, name_of, note, view_name};
 use crate::place::{clear_place, over, Over};
 use crate::sheet_view::UNKNOWN;
 use crate::{start, Cx, DrawingWorkspace, Message, ViewCx};
+use assembly_module::AssemblyModule;
 use drawing_module::{
     Area, Direction, Drawing, DrawingModule, DrawingTransaction, Finite, Scale, Sheet, Shows, Side,
     View, ViewChange,
 };
-use iced::widget::{column, text};
+use iced::widget::{column, container, text};
 use iced::Element;
 use model_cache::Soon;
 use model_io::sheet::scale_name;
@@ -48,6 +50,16 @@ pub fn direction_name(direction: Direction) -> &'static str {
         .iter()
         .find(|(_, known)| *known == direction)
         .map_or("View", |(name, _)| name)
+}
+
+/// A part or an assembly a view can show.
+#[derive(Debug, Clone)]
+pub struct Drawable {
+    pub name: String,
+    pub data: DataId,
+    icon: icara::Icon,
+    /// It is modeled inside the assembly listed before it.
+    inline: bool,
 }
 
 /// What the view of the dialog shows.
@@ -276,12 +288,12 @@ impl DrawingWorkspace {
         }
         let read = cx.read();
         let shown = Self::drawing(read.view, self.data).sources();
-        let documents = Self::drawable(&read);
-        let source = match (shown.as_slice(), documents.as_slice()) {
-            ([.., last], _) => Some(*last),
-            ([], [(_, only, _)]) => Some(*only),
-            _ => None,
-        };
+        let source = shown.last().copied().or_else(|| {
+            let drawable = Self::drawable(&read);
+            let mut documents = drawable.iter().filter(|listed| !listed.inline);
+            let first = documents.next()?.data;
+            documents.next().is_none().then_some(first)
+        });
         let choice = Choice::new(Showing::Model {
             source,
             direction: Direction::Front,
@@ -540,17 +552,10 @@ impl DrawingWorkspace {
         changes
     }
 
-    /// Width and height on paper of `view` of `drawing`, [`UNKNOWN`] until its model is built.
-    pub(crate) fn size_of(&self, drawing: &Drawing, view: &View) -> [f64; 2] {
-        (Self::subject(drawing, view).zip(drawing.scale_of(view.id)))
-            .and_then(|(subject, scale)| self.lines.size_of(subject, scale))
-            .unwrap_or(UNKNOWN)
-    }
-
-    /// [`Self::size_of`] for a view whose lines nobody asked for yet.
+    /// [`Lines::size_on_paper`](crate::lines::Lines::size_on_paper) for a view whose lines nobody asked for yet.
     fn estimate(&self, cx: &ViewCx<'_>, drawing: &Drawing, view: &View) -> [f64; 2] {
         let known = || {
-            let (subject, scale) = Self::subject(drawing, view).zip(drawing.scale_of(view.id))?;
+            let (subject, scale) = subject(drawing, view).zip(drawing.scale_of(view.id))?;
             if let Some(size) = self.lines.size_of(subject, scale) {
                 return Some(size);
             }
@@ -561,17 +566,6 @@ impl DrawingWorkspace {
             Some([width, height].map(|side| side * scale.factor()))
         };
         known().unwrap_or(UNKNOWN)
-    }
-
-    /// What the lines of `view` of `drawing` are of.
-    pub(crate) fn subject(drawing: &Drawing, view: &View) -> Option<Subject> {
-        let (source, seen) = drawing.seen(view.id)?;
-        Some(Subject {
-            source,
-            seen,
-            smooth: view.smooth,
-            explosion: drawing.explosion(view.id),
-        })
     }
 
     /// Where a new view of `source` lies on `sheet` until it is dragged.
@@ -599,30 +593,44 @@ impl DrawingWorkspace {
         };
         let scale = choice.scale.unwrap_or(sheet.scale);
         let size = self.lines.size_of(subject, scale).unwrap_or(UNKNOWN);
-        let size_of = |view: &View| self.size_of(drawing, view);
+        let size_of = |view: &View| self.lines.size_on_paper(drawing, view);
         let taken: Vec<_> = (drawing.places(sheet.id, size_of).into_iter())
             .filter_map(|(id, at)| Some(Area::around(at, size_of(drawing.view(id)?.1))))
             .collect();
         clear_place(sheet, &taken, size).map(|at| Finite::try_from(at).unwrap_or_default())
     }
 
-    /// The parts and assemblies of the project by name, which a view can show.
-    pub(crate) fn drawable(cx: &ViewCx<'_>) -> Vec<(String, DataId, icara::Icon)> {
+    /// The parts and assemblies of the project by name, which a view can show, each assembly
+    /// followed by the parts modeled inside it.
+    pub(crate) fn drawable(cx: &ViewCx<'_>) -> Vec<Drawable> {
         let own = project::ModuleId::from_module::<DrawingModule>();
-        let mut documents: Vec<_> = (cx.view.documents())
-            .filter_map(|document| {
-                let kind = cx.shared.kinds.of(document.kind()?)?;
-                (kind.module() != own).then(|| {
-                    (
-                        document.name().into_owned(),
-                        document.primary(),
-                        kind.icon(),
-                    )
-                })
+        let listed = |name: String, data: DataId, inline: bool| {
+            let kind = cx.shared.kinds.of(cx.view.module_of(data)?)?;
+            (kind.module() != own).then(|| Drawable {
+                name,
+                data,
+                icon: kind.icon(),
+                inline,
             })
+        };
+        let by_name = |rows: &mut Vec<Drawable>| {
+            rows.sort_by(|a, b| workspace_kit::ui::library::name_order(&a.name, &b.name));
+        };
+        let mut documents: Vec<_> = (cx.view.documents())
+            .filter_map(|document| listed(document.name().into_owned(), document.primary(), false))
             .collect();
-        documents.sort_by(|a, b| workspace_kit::ui::library::name_order(&a.0, &b.0));
-        documents
+        by_name(&mut documents);
+        (documents.into_iter())
+            .flat_map(|document| {
+                let assembly = cx.view.open_data_by_id::<AssemblyModule>(document.data);
+                let mut parts: Vec<_> = (assembly.iter())
+                    .flat_map(|assembly| assembly.persistent.parts())
+                    .filter_map(|part| listed(part.name.clone(), part.data, true))
+                    .collect();
+                by_name(&mut parts);
+                std::iter::once(document).chain(parts)
+            })
+            .collect()
     }
 
     /// The inputs of the dialog, and what it says below them.
@@ -758,7 +766,14 @@ impl DrawingWorkspace {
         else {
             return column![].into();
         };
-        let name = source.map(|source| workspace_kit::documents::source_name(cx.view, source));
+        let name = source.map(|source| {
+            let name = workspace_kit::documents::source_name(cx.view, source);
+            // Two assemblies can each hold a part of one name.
+            match assembly_around(cx.view, source) {
+                Some(assembly) => format!("{name} in {assembly}"),
+                None => name,
+            }
+        });
         let field = icara::selection_field("Shows", name, "Pick a part or an assembly");
         let rows = || {
             let documents = Self::drawable(cx);
@@ -766,11 +781,14 @@ impl DrawingWorkspace {
                 return vec![note("This project has no part or assembly yet.")];
             }
             (documents.into_iter())
-                .map(|(name, data, icon)| {
-                    let pick = Message::Dialog(DialogMessage::View(ViewMessage::Show(data)));
-                    icara::tree_row(icara::RowIcon::Icon(icon), name)
-                        .selected(source == Some(data))
-                        .on_press(pick)
+                .map(|listed| {
+                    let pick = Message::Dialog(DialogMessage::View(ViewMessage::Show(listed.data)));
+                    let row = icara::tree_row(icara::RowIcon::Icon(listed.icon), listed.name)
+                        .selected(source == Some(listed.data))
+                        .on_press(pick);
+                    let indent = if listed.inline { 16.0 } else { 0.0 };
+                    container(row)
+                        .padding(iced::Padding::ZERO.left(indent))
                         .into()
                 })
                 .collect()
@@ -863,6 +881,12 @@ impl DrawingWorkspace {
         (!status.is_empty() || below.is_some())
             .then(|| column![icara::status_block(status)].push(below).into())
     }
+}
+
+/// The name of the assembly `source` is modeled inside, `None` for one with its own document.
+fn assembly_around(view: &project::ProjectView, source: DataId) -> Option<String> {
+    let (assembly, _) = workspace_kit::documents::inline_host(view, source)?;
+    Some(workspace_kit::documents::source_name(view, assembly))
 }
 
 /// Whether the view `id` can have side views, which no Iso view has.

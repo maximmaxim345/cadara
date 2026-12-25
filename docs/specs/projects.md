@@ -401,7 +401,8 @@ Tab and F6 go from part to part in `ux-core.md` 6.5.
 ## Thumbnails
 
 - Rendered from the document's viewport: isometric standard view, fit to all
-  visible parts, transparent background, no grid, triad or panels.
+  visible parts, transparent background, no grid, triad or panels. That of a
+  Drawing is its first sheet (`drawings.md`).
 - Refreshed when a document tab is closed, when switching away from its tab,
   and at most once every 60 s after an autosave while it stays open. A
   change of a material's color also refreshes every other document showing

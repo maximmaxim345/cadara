@@ -57,8 +57,8 @@ impl DrawingWorkspace {
             })),
             "viewsource" => {
                 let documents = Self::drawable(cx);
-                let (_, data, _) = documents.get(arg.parse::<usize>().ok()?)?;
-                view(ViewMessage::Show(*data))
+                let listed = documents.get(arg.parse::<usize>().ok()?)?;
+                view(ViewMessage::Show(listed.data))
             }
             "viewexploded" => view(ViewMessage::Explode(self.debug_explosion(cx, arg)?)),
             "viewfrom" => {

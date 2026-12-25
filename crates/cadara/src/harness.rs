@@ -2746,7 +2746,7 @@ impl ShellHarness {
         use iced::widget::image::Handle;
         let path = self.app.home_view.project_path().expect("a project shows");
         let view = self.app.project_view_of(path).expect("the project is open");
-        let cache = model_cache::ModelCache::new(modules::kinds());
+        let cache = std::sync::Arc::new(model_cache::ModelCache::new(modules::kinds()));
         view.documents()
             .map(|document| {
                 let shown = match self.app.thumbnails.handle(path, document.primary()) {
@@ -2760,6 +2760,36 @@ impl ShellHarness {
                 (document.name().into_owned(), shown == built)
             })
             .collect()
+    }
+
+    /// The thumbnail pixels of the data of the tab on screen, drawn as the shell's worker does,
+    /// `None` when it renders nothing.
+    ///
+    /// # Panics
+    /// Panics when no tab is on screen.
+    #[must_use]
+    pub fn tab_thumbnail(&self) -> Option<Vec<u8>> {
+        let tab = self.app.tab().expect("a tab is on screen");
+        let view = self.app.project_view_of(&tab.path)?;
+        let cache = self.app.model_cache_of(&tab.path)?;
+        match crate::thumbnails::render(cache, view, tab.data) {
+            crate::thumbnails::Rendered::Image(pixels) => Some(pixels),
+            _ => None,
+        }
+    }
+
+    /// Whether the shell has a thumbnail of `data`, rather than showing the icon of its kind.
+    #[must_use]
+    pub fn has_thumbnail_of(&self, data: DataId) -> bool {
+        self.app
+            .project_path()
+            .is_some_and(|path| self.app.thumbnails.handle(path, data).is_some())
+    }
+
+    /// Draws every thumbnail the shell asked for, as its worker does in a window, and returns
+    /// whose they are.
+    pub fn draw_thumbnails(&mut self) -> Vec<DataId> {
+        self.app.draw_waiting_thumbnails()
     }
 
     /// Hands the shell `event` as the window does when no widget takes it, to its shortcuts and

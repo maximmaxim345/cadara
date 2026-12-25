@@ -6,7 +6,7 @@ use crate::failure::{Failure, Search};
 use crate::sizes::Sizes;
 use assembly_module::explosion::Explosion;
 use drawing_module::{Scale, Seen, View};
-use model_cache::{AskedLines, ModelCache, Soon, ViewParts};
+use model_cache::{AskedLines, Awaited, ModelCache, Soon, ViewParts};
 use model_io::dimension::Looking;
 use model_io::page::{Line, Pen};
 use model_io::sheet::{centers, seen, view};
@@ -108,6 +108,8 @@ struct Held {
     model: Weak<BuiltModel>,
     /// What the exploded view was that its lines are made with.
     explosion: Option<Explosion>,
+    /// The same in [`Lines::of_one_view`], which the cache may drop meanwhile.
+    kept: Option<Arc<BuiltModel>>,
     asked: Option<AskedLines>,
     lines: Option<Arc<Vec<ViewLine>>>,
     /// Why there are no lines.
@@ -140,9 +142,36 @@ pub struct Lines {
     pub(crate) sizes: Sizes,
     /// How often lines were asked for.
     pub asks: usize,
+    /// What [`Self::of_one_view`] waits for.
+    awaited: Option<Awaited>,
+}
+
+/// Where the models of what the views show come from.
+pub struct Models<'a> {
+    cache: &'a Arc<ModelCache>,
+    pub view: &'a Arc<ProjectView>,
+    awaited: Option<&'a mut Awaited>,
+}
+
+impl Models<'_> {
+    pub fn built_now(&mut self, data: DataId) -> Soon {
+        match &mut self.awaited {
+            Some(awaited) => awaited.built_now(self.cache, self.view, data),
+            None => self.cache.built_now(self.view, data),
+        }
+    }
 }
 
 impl Lines {
+    /// The lines of a project that stays as it is, which settle even when the cache drops what
+    /// they show meanwhile.
+    pub(crate) fn of_one_view() -> Self {
+        Self {
+            awaited: Some(Awaited::default()),
+            ..Self::default()
+        }
+    }
+
     /// Catches up with the views `wanted`, dropping the lines of everything else.
     pub fn catch_up(
         &mut self,
@@ -154,12 +183,23 @@ impl Lines {
             .retain(|subject, _| wanted.iter().any(|(_, wanted)| wanted == subject));
         self.last
             .retain(|id, _| wanted.iter().any(|(wanted, _)| wanted == id));
+        let mut models = Models {
+            cache,
+            view,
+            awaited: self.awaited.as_mut(),
+        };
         for &(_, subject) in wanted {
             let held = self.held.entry(subject).or_default();
-            if held.follow(cache, view, &self.sizes, subject) {
+            if held.follow(&mut models, &self.sizes, subject) {
                 self.asks += 1;
             }
         }
+    }
+
+    /// Whether nothing [`Self::catch_up`] asked for is worked out any more.
+    #[must_use]
+    pub fn all_settled(&self) -> bool {
+        self.held.values().all(Held::settled)
     }
 
     /// `view` of `subject` as drawn at `scale`.
@@ -256,34 +296,31 @@ impl Held {
 
     /// Takes the lines that landed and asks for new ones once `source` is another model, `true`
     /// when it asked.
-    fn follow(
-        &mut self,
-        cache: &Arc<ModelCache>,
-        view: &Arc<ProjectView>,
-        sizes: &Sizes,
-        subject: Subject,
-    ) -> bool {
+    fn follow(&mut self, models: &mut Models<'_>, sizes: &Sizes, subject: Subject) -> bool {
         let Subject {
             source,
             seen: from,
             smooth,
             explosion,
         } = subject;
+        let Models { cache, view, .. } = *models;
         if view.module_of(source).is_none() {
             self.fail(Trouble::Gone);
             return false;
         }
-        let model = match cache.built_now(view, source) {
-            Soon::Building => {
-                self.waiting = true;
-                return false;
-            }
-            Soon::Failed | Soon::Built(Err(_)) => {
-                self.fail(Trouble::Build);
-                return false;
-            }
-            Soon::Built(Ok(model)) => model,
-        };
+        let kept = self.kept.clone();
+        let model =
+            match kept.map_or_else(|| models.built_now(source), |kept| Soon::Built(Ok(kept))) {
+                Soon::Building => {
+                    self.waiting = true;
+                    return false;
+                }
+                Soon::Failed | Soon::Built(Err(_)) => {
+                    self.fail(Trouble::Build);
+                    return false;
+                }
+                Soon::Built(Ok(model)) => model,
+            };
         let mut asked = false;
         let explosion = explosion.and_then(|id| explosion_of(view, source, id));
         if !std::ptr::eq(self.model.as_ptr(), Arc::as_ptr(&model))
@@ -294,7 +331,10 @@ impl Held {
             let parts = explosion.map_or(ViewParts::All, |shown| ViewParts::Apart(shown.id));
             match cache.view_lines(view, source, parts, frame_of(from), smooth) {
                 Some(Soon::Built(Ok(lines))) => {
-                    if self.size.is_none() {
+                    if models.awaited.is_some() {
+                        self.kept = Some(Arc::clone(&model));
+                    } else if self.size.is_none() {
+                        // Measuring is slow, so only where it shows until the lines land.
                         self.size = sizes.of(&model).map(|sides| {
                             let [width, height, _] = crate::start::extent(sides, from);
                             [width, height]
@@ -333,11 +373,17 @@ impl Held {
         self.waiting = self.asked.is_some();
         // The old lines keep standing for the old model until the new ones land.
         if !self.waiting && !self.searched {
-            let mut search = Search::new(cache, view);
+            let mut search = Search::new(models);
             self.failure = search.first(source, &model);
             self.searched = search.settled;
         }
         asked
+    }
+
+    const fn settled(&self) -> bool {
+        // Nobody looks for what failed in a model that is gone.
+        let known = matches!(self.trouble, Some(Trouble::Gone | Trouble::Build)) || self.searched;
+        !self.waiting && known
     }
 
     fn fail(&mut self, trouble: Trouble) {

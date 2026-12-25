@@ -615,9 +615,11 @@ impl App {
         let result = self.edit_project(path, None, |view, cb| {
             assembly_module::delete_inline_part(view, cb, host, part, built.as_deref())
         });
-        match result {
-            Err(e) => self.report_file_error(format!("Deleting the part failed. {e}")),
-            Ok(()) => self.refresh_with_users(path, host),
+        if let Err(e) = result {
+            self.report_file_error(format!("Deleting the part failed. {e}"));
+        } else {
+            self.refresh_with_users(path, host);
+            self.refresh_with_users(path, part);
         }
         self.home.selected = None;
     }
@@ -1415,7 +1417,8 @@ fn users_outside(view: &project::ProjectView, doomed: &[project::DocumentId]) ->
     let mut names: Vec<String> = doomed
         .iter()
         .filter_map(|id| view.open_document(*id))
-        .flat_map(|d| view.users(d.primary()))
+        .flat_map(|d| d.data().to_vec())
+        .flat_map(|data| view.users(data))
         .filter_map(|user| view.owner_of(user))
         .filter(|owner| !doomed.contains(owner))
         .filter_map(|owner| Some(view.open_document(owner)?.name().into_owned()))
