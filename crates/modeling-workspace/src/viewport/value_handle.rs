@@ -169,7 +169,8 @@ pub struct ValueDragged {
     pub signed: bool,
 }
 
-/// The handle of the drafted `step` on `wanted` where the walk placed one, else on its first number.
+/// The handle of the drafted `step` on `wanted` where the walk placed one, else on its [`Number::main_handle`].
+///
 /// The radii of a fillet and the sizes of a chamfer beyond the first have no other to stand in for them.
 #[must_use]
 pub fn value_handle(
@@ -187,11 +188,11 @@ pub fn value_handle(
     let (number, anchor) = match placed {
         Some(placed) => placed,
         None if wanted
-            .is_some_and(|n| n.has_own_handle() && Number::of(operation).first() != Some(&n)) =>
+            .is_some_and(|n| n.has_own_handle() && Number::main_handle(operation) != Some(n)) =>
         {
             return None;
         }
-        None => (Number::of(operation).first().copied()?, preview.handle?),
+        None => (Number::main_handle(operation)?, preview.handle?),
     };
     let value = number.get(operation)?;
     let shape = match anchor {

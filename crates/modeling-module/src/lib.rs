@@ -12,6 +12,7 @@ pub mod expression;
 pub mod fields;
 pub mod flat_pattern;
 pub mod free_curve;
+pub mod gear_tooth;
 mod history_hooks;
 pub mod inputs;
 pub mod model_names;
@@ -61,6 +62,6 @@ impl module::Module for ModelingModule {
 
     // Every version after 1 only added fields with defaults and variants, so older args and drafts read unchanged.
     fn version() -> u32 {
-        33
+        34
     }
 }

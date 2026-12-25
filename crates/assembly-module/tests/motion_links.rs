@@ -182,7 +182,7 @@ fn named(link: u128, a: (u128, Number, f64), b: (u128, Number, f64)) -> MotionLi
         name: format!("Motion link {link}"),
         motion: LinkedMotion {
             sides: [side(a), side(b)],
-            reversed: false,
+            ..LinkedMotion::default()
         },
     }
 }

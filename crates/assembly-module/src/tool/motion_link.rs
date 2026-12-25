@@ -87,6 +87,30 @@ impl LinkBlocker {
     }
 }
 
+/// The teeth of the two gears a link turns, and whether its numbers are theirs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkTeeth {
+    /// The numbers came from these teeth.
+    Used([u32; 2]),
+    /// The numbers were typed.
+    Unused([u32; 2]),
+    /// The numbers came from the teeth the gears had before.
+    Changed { was: [u32; 2], now: [u32; 2] },
+}
+
+impl LinkTeeth {
+    /// `None` unless both joints of `motion` turn a gear in `built`.
+    #[must_use]
+    pub fn of(motion: &LinkedMotion, built: &BuiltAssembly) -> Option<Self> {
+        let now = built.gear_pair(motion)?.teeth();
+        Some(match motion.teeth {
+            None => Self::Unused(now),
+            Some(was) if was == now => Self::Used(now),
+            Some(was) => Self::Changed { was, now },
+        })
+    }
+}
+
 /// A full turn, or a round length, which a newly picked joint moves.
 const fn default_per(number: Number, rounding: Rounding) -> f64 {
     match number {
@@ -164,12 +188,12 @@ impl<'a> ItemTool<'a> {
             .filter_map(|joint| linked(joint, None, self.rounding()));
         let motion = LinkedMotion {
             sides: [moving.next(), moving.next()],
-            reversed: false,
+            ..LinkedMotion::default()
         };
         Some(MotionLink {
             id: Uuid::new_v4(),
             name: next_link_name(self.assembly),
-            motion: where_joints_stand(motion, built),
+            motion: where_joints_stand(with_teeth(motion, built), built),
         })
     }
 
@@ -183,7 +207,8 @@ impl<'a> ItemTool<'a> {
     }
 
     /// The edits putting `joint` on `side` of the drafted link, linked where the joints stand in
-    /// `built`. It turns there where it can, and slides where the other side has its turn.
+    /// `built`. It turns there where it can, and slides where the other side has its turn. A typed
+    /// number stays.
     ///
     /// # Errors
     ///
@@ -198,7 +223,7 @@ impl<'a> ItemTool<'a> {
             return Ok(Vec::new());
         };
         let other = link.motion.sides[1 - side].filter(|other| other.joint == joint.id);
-        let Some(picked) = linked(joint, other.map(|other| other.number), self.rounding()) else {
+        let Some(mut picked) = linked(joint, other.map(|other| other.number), self.rounding()) else {
             let name = joint.name.clone();
             return Err(if joint.kind.swings() {
                 LinkRefusal::Ball(name)
@@ -208,18 +233,25 @@ impl<'a> ItemTool<'a> {
                 LinkRefusal::Taken(name)
             });
         };
-        if link.motion.sides[side].is_some_and(|had| had.joint == joint.id) {
+        let had = link.motion.sides[side];
+        if had.is_some_and(|had| had.joint == joint.id) {
             return Ok(Vec::new());
+        }
+        if let Some(had) = had.filter(|had| had.number == picked.number) {
+            picked.per = had.per;
         }
         let mut motion = link.motion.clone();
         motion.sides[side] = Some(picked);
-        Ok(with_motion(link, motion, built))
+        Ok(with_motion(link, with_teeth(motion, built), built))
     }
 
     /// The edits emptying `side` of the drafted link.
     #[must_use]
     pub fn clear_linked(&self, side: usize) -> Vec<AssemblyTransaction> {
-        self.changed(None, |motion| motion.sides[side] = None)
+        self.changed(None, |motion| {
+            motion.sides[side] = None;
+            *motion = with_teeth(std::mem::take(motion), None);
+        })
     }
 
     /// The edits linking the angle or the offset, `number`, of the joint on `side`. Where the other
@@ -239,6 +271,7 @@ impl<'a> ItemTool<'a> {
             } else if let Some(of) = motion.sides[side].as_mut().filter(|of| of.number != number) {
                 of.number = number;
                 of.per = default_per(number, self.rounding());
+                *motion = with_teeth(std::mem::take(motion), built);
             }
         })
     }
@@ -254,6 +287,7 @@ impl<'a> ItemTool<'a> {
         self.changed(built, |motion| {
             if let Some(side) = &mut motion.sides[side] {
                 side.per = per;
+                motion.teeth = None;
             }
         })
     }
@@ -262,6 +296,50 @@ impl<'a> ItemTool<'a> {
     #[must_use]
     pub fn link_reversed(&self, built: Option<&BuiltAssembly>) -> Vec<AssemblyTransaction> {
         self.changed(built, |motion| motion.reversed = !motion.reversed)
+    }
+
+    /// The edits giving the drafted link the numbers of its gears' teeth. A link that had those of
+    /// other teeth keeps its direction.
+    #[must_use]
+    pub fn with_teeth_used(&self, built: Option<&BuiltAssembly>) -> Vec<AssemblyTransaction> {
+        self.motion_link()
+            .and_then(|link| Some(with_motion(link, teeth_used(&link.motion, built?)?, built)))
+            .unwrap_or_default()
+    }
+
+    /// The change giving the committed motion link `id` the numbers of its gears' new teeth,
+    /// `None` while a dialog is open or when they didn't change.
+    #[must_use]
+    pub fn new_teeth(&self, id: Uuid, built: &BuiltAssembly) -> Option<AssemblyTransaction> {
+        let link = self.link_to_edit(id)?;
+        let Some(LinkTeeth::Changed { .. }) = LinkTeeth::of(&link.motion, built) else {
+            return None;
+        };
+        with_motion(&link, teeth_used(&link.motion, built)?, Some(built)).pop()
+    }
+
+    /// The edits linking the drafted joints where the second gear's teeth lie in the middle of the
+    /// first one's gaps, the shorter way that the limits of the second joint allow. The first
+    /// stays where it stands.
+    #[must_use]
+    pub fn interlocked(&self, built: Option<&BuiltAssembly>) -> Vec<AssemblyTransaction> {
+        let turned = |link: &MotionLink| {
+            let built = built?;
+            let mut motion = where_joints_stand(link.motion.clone(), Some(built));
+            let turns = built.gear_pair(&motion)?.interlocking();
+            let side = motion.sides[1].as_mut()?;
+            let limits = self.assembly.joint(side.joint)?.limits.angle;
+            let within = |turn: &&f64| {
+                let to = side.at + **turn;
+                (limits.clamp(to) - to).abs() < 1e-9
+            };
+            side.at += turns.iter().find(within).or_else(|| turns.first())?;
+            Some(AssemblyTransaction::EditMotionLink {
+                id: link.id,
+                change: MotionLinkChange::SetMotion(motion),
+            })
+        };
+        self.motion_link().and_then(turned).into_iter().collect()
     }
 
     /// What `edits` of the drafted joint leave to do so that a link between its own angle and
@@ -378,6 +456,34 @@ fn linked(joint: &Joint, taken: Option<Number>, rounding: Rounding) -> Option<Li
         per: default_per(number, rounding),
         at: joint.value(number)?,
     })
+}
+
+/// `motion` with a joint or its number picked anew: the teeth of both gears set its numbers unless
+/// one was typed, and those that came from other teeth go.
+fn with_teeth(mut motion: LinkedMotion, built: Option<&BuiltAssembly>) -> LinkedMotion {
+    if motion.teeth.take().is_some() {
+        motion.reversed = false;
+        for side in motion.sides.iter_mut().flatten() {
+            side.per = default_per(side.number);
+        }
+    }
+    #[allow(clippy::float_cmp, reason = "a number nobody typed is the default")]
+    let typed = (motion.sides.iter().flatten()).any(|side| side.per != default_per(side.number));
+    match built.and_then(|built| teeth_used(&motion, built)) {
+        Some(geared) if !typed => geared,
+        _ => motion,
+    }
+}
+
+/// `motion` with the numbers of its gears' teeth, and their direction unless its numbers came
+/// from teeth before.
+fn teeth_used(motion: &LinkedMotion, built: &BuiltAssembly) -> Option<LinkedMotion> {
+    let pair = built.gear_pair(motion)?;
+    let mut geared = pair.drives(motion.clone());
+    if motion.teeth.is_none() {
+        geared.reversed = pair.rolls_reversed();
+    }
+    Some(geared)
 }
 
 /// `motion` with its joints linked where they stand in `built`, so linking moves nothing.

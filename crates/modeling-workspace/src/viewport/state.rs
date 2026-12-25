@@ -987,6 +987,7 @@ impl ModelingViewportState {
                 | PickMode::CurvesAndEdges
                 | PickMode::Points
                 | PickMode::ExactPoints
+                | PickMode::Center
                 | PickMode::Axis
         ) || self.view.selected_sketch == Some(sketch)
     }
@@ -1478,6 +1479,8 @@ pub enum PickMode {
     CurvesAndEdges,
     /// Points of visible sketches, or points on planar faces.
     Points,
+    /// Points of visible sketches, circular edges and planar faces.
+    Center,
     /// Points of visible sketches, corners and the centers of circular edges.
     ExactPoints,
     /// Origin planes, datum planes, and planar faces are pickable as a sketch plane.

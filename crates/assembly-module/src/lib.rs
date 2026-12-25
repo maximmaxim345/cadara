@@ -12,6 +12,7 @@ pub mod build;
 pub mod explosion;
 pub mod flexible;
 pub mod freedom;
+pub mod gears;
 pub mod held;
 mod inline_part;
 pub mod interference;
@@ -61,7 +62,7 @@ impl module::Module for AssemblyModule {
 
     // Every version after 1 only added fields with defaults and variants, so older args and drafts read unchanged.
     fn version() -> u32 {
-        12
+        13
     }
 }
 

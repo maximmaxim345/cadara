@@ -234,6 +234,9 @@ rail), `sections`, `centerline` (a loft's Centerline), `body`, `target`,
 a Fillet with several radii, counted from 1). `msg pickagain:NAME` presses
 Pick again beside the warning or error of that field.
 
+`msg field:center` picks into a Gear's Center, and `msg clear:center` puts
+it back on the origin.
+
 `dump` logs what each pick field of the open dialog holds as the dialog
 shows it (`debug dump fields: Profiles=Some("2 profiles")`, `None` while
 empty), and the text of its number fields as they show it (`debug dump
@@ -580,7 +583,7 @@ edited, so a set shot on another day can differ there.
 ## Steps
 
 `msg add:NAME` takes `sketch`, `extrude`, `fillet`, `chamfer`, `hole`,
-`datum`, `shell`, `draft`, `combine`, `revolve`, `sweep`, `loft`, `coil`, `rib`, `pattern`, `move`, `deleteface`, `offsetface`, `thicken` and `lid`,
+`datum`, `shell`, `draft`, `combine`, `revolve`, `sweep`, `loft`, `coil`, `gear`, `rib`, `pattern`, `move`, `deleteface`, `offsetface`, `thicken` and `lid`,
 and `pipe` for a Sweep with a round profile, like the tool search's `Pipe or tube`. The Move dialog starts on the picked or only body,
 `msg field:body` then takes the body of the next face clicked, and the
 manipulator or `msg value:x=<mm>` / `msg value:rotate_z=<deg>` place it.
@@ -621,6 +624,11 @@ Flip and `msg value:thickness=<mm>` types its Thickness.
 A Draft takes the faces clicked next with `msg field:faces`, its Neutral plane
 with `msg field:plane` or `msg plane:<xy|yz|xz>`, `msg flip` presses its Flip and
 `msg value:angle=<deg>` types its Angle.
+A Gear's numbers type by label, such as `msg value:teeth=40` or
+`msg value:play=0.3`, `msg emode:<add|newbody>` sets its Operation and
+`msg partnerteeth:<n>` types the teeth of the second gear. `dump` logs the
+width across its tips and the line about the second gear (`debug dump gear:
+outside=44 partner=Some("Put its center ...")`).
 `msg rextent:<oneside|symmetric|twosides>` sets the Revolve Extent, and
 `msg value:second_angle=<deg>` types its Second angle. `dump` logs the drafted
 axis, the axes drawn in the view (`shown`) and the one under the cursor
@@ -1089,12 +1097,18 @@ picks `msg selectjoint:<n>`, or a click on a part the joint moves, fills it.
 `msg value:Joint_1_turns=<deg>` (or `Joint_1_slides=<mm>`, `Joint_2_...`) sets
 how far a joint moves, `msg linkmotion:<first|second>=<angle|offset>` which
 motion of a Cylindrical joint is meant and `msg reverse` toggles Reverse.
+For two gears `msg interlock` presses `Interlock teeth`, `msg useteeth` the
+`Use them` or `Update` of the line about their teeth, and
+`msg updatelink:<n>` the `Update` in the n-th link's row.
 `msg editlink:<n>` opens the n-th link, `msg hoverlink:<n>`,
 `msg selectlink:<n>` and `msg dellink:<n>` hover, select and delete its row,
 `msg linkmenu:<n>` and `msg linkrename:<n>` open its menu or rename it. `dump`
 logs each link with its joints, their motions, values and where they were
-linked (`debug dump motion link: Motion link 1 ["Revolute 1 Angle per=360
-at=0", "Slider 1 Offset per=10 at=0"] reversed=false error=None`).
+linked, the teeth its numbers came from, and for two gears their teeth, what
+keeps them from meshing and whether they interlock (`debug dump motion link:
+Motion link 1 ["Revolute 1 Angle per=40 at=0", "Revolute 2 Angle per=20
+at=4.5"] reversed=true teeth=Some([20, 40]) gears=Some(([20, 40], None,
+Some(true))) error=None`).
 
 A part drags with `move`/`press`/`move`/`release` on it while no dialog is
 open (`touch` with one finger the same), `key Escape` cancels the drag.

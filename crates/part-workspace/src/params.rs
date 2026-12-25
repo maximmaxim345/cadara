@@ -914,6 +914,10 @@ impl PartWorkspace {
                 ModelingOperation::Coil(modeling_module::operation::coil::Coil::default()),
                 "Coil",
             ),
+            StepKind::Gear => (
+                ModelingOperation::Gear(modeling_module::operation::gear::Gear::default()),
+                "Gear",
+            ),
             StepKind::Pattern => (
                 ModelingOperation::Pattern(Self::default_linear(cx, PatternSource::default())),
                 "Pattern",

@@ -609,11 +609,20 @@ impl AssemblyWorkspace {
                 items.push(menu_item("Delete", when(RowMessage::DeleteJoint(id))).shortcut("Del"));
                 items
             }
-            RowTarget::MotionLink(id) => vec![
-                menu_item("Edit", when(RowMessage::EditLink(id))),
-                menu_item("Rename", when(RowMessage::StartRename(target))),
-                menu_item("Delete", when(RowMessage::DeleteLink(id))),
-            ],
+            RowTarget::MotionLink(id) => {
+                let mut items = vec![menu_item("Edit", when(RowMessage::EditLink(id)))];
+                let changed = (Self::assembly(cx).motion_link(id))
+                    .and_then(|link| self.changed_teeth(cx, link));
+                if changed.is_some() {
+                    items.push(menu_item(
+                        "Update to the new teeth",
+                        when(RowMessage::UpdateLink(id)),
+                    ));
+                }
+                items.push(menu_item("Rename", when(RowMessage::StartRename(target))));
+                items.push(menu_item("Delete", when(RowMessage::DeleteLink(id))));
+                items
+            }
             RowTarget::Part(data) => vec![
                 menu_item("Open", Some(Message::Row(RowMessage::OpenPart(data)))),
                 menu_item("Rename", when(RowMessage::StartRename(target))),
@@ -828,6 +837,7 @@ impl AssemblyWorkspace {
                 self.commit_delete(cx, AssemblyTransaction::RemoveJoint(id));
             }
             RowMessage::EditLink(id) => self.edit_link(cx, id),
+            RowMessage::UpdateLink(id) if editable => self.update_link(cx, id),
             RowMessage::DeleteLink(id) if editable => {
                 if self.selected_joint == Some(id) {
                     self.selected_joint = None;
@@ -892,6 +902,7 @@ impl AssemblyWorkspace {
             | RowMessage::DeletePart(_)
             | RowMessage::DeleteJoint(_)
             | RowMessage::DeleteLink(_)
+            | RowMessage::UpdateLink(_)
             | RowMessage::SolveTogether
             | RowMessage::StartRename(_) => {}
         }

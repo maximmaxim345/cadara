@@ -30,6 +30,7 @@ pub const CREATE_TOOLS: [(&str, StepKind); 21] = [
     ("Sweep", StepKind::Sweep),
     ("Loft", StepKind::Loft),
     ("Coil", StepKind::Coil),
+    ("Gear", StepKind::Gear),
     ("Rib", StepKind::Rib),
     ("Hole", StepKind::Hole),
     ("Fillet", StepKind::Fillet),
@@ -66,6 +67,7 @@ const fn search_names(kind: StepKind) -> &'static [&'static str] {
         StepKind::Revolve => &["lathe", "revolution"],
         StepKind::Sweep => &["swept"],
         StepKind::Coil => &["spring", "helix", "spiral"],
+        StepKind::Gear => &["cog", "spur", "pinion", "involute", "cogwheel"],
         StepKind::Hole => &[
             "drill",
             "counterbore",

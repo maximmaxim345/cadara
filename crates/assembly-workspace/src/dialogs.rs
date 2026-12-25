@@ -1340,6 +1340,7 @@ impl AssemblyWorkspace {
                 lines.push(icara::StatusLine::warning(found).action("Pick again", pick));
             }
         }
+        lines.extend(self.gear_lines(cx));
         lines.extend(self.explode_status(cx));
         let axis = Self::draft_joint(cx).map_or_default(|j| j.axis);
         for number in self.live_numbers(cx) {

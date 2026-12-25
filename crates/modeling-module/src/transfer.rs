@@ -101,6 +101,7 @@ impl Writer {
             sketch_frames: model.sketch_frames.clone(),
             sketches: model.sketches.clone(),
             datum_frames: model.datum_frames.clone(),
+            gears: model.gears.clone(),
             datum_reach: model.datum_reach.clone(),
             datum_axes: model.datum_axes.clone(),
             datum_points: model.datum_points.clone(),
@@ -253,6 +254,7 @@ impl Reader {
         self.models.get(index.0)
     }
 
+    #[allow(clippy::too_many_lines)]
     fn build(&self, model: Model, shapes: &[Shape]) -> Option<BuiltModel> {
         let shape = |index: usize| shapes.get(index).cloned();
         let occurrences = model
@@ -342,6 +344,7 @@ impl Reader {
             sketch_frames: model.sketch_frames,
             sketches: model.sketches,
             datum_frames: model.datum_frames,
+            gears: model.gears,
             datum_reach: model.datum_reach,
             datum_axes: model.datum_axes,
             datum_points: model.datum_points,
@@ -391,6 +394,7 @@ struct Model {
     sketch_frames: Vec<(Uuid, ResolvedFrame)>,
     sketches: Vec<(Uuid, Sketch)>,
     datum_frames: Vec<(Uuid, ResolvedFrame)>,
+    gears: Vec<crate::operation::gear::BuiltGear>,
     datum_reach: Vec<(Uuid, Vec<nalgebra::Point3<f64>>)>,
     datum_axes: Vec<(Uuid, crate::operation::datum_axis::WorldLine)>,
     datum_points: Vec<(Uuid, nalgebra::Point3<f64>)>,

@@ -176,6 +176,8 @@ pub struct BuiltAssembly {
     pub(crate) flexible: Vec<(Uuid, Arc<Self>)>,
     /// How far each instance can move, found when a view first asks.
     pub(crate) freedoms: OnceLock<HashMap<Uuid, Freedom>>,
+    /// The body of each part, found when a view first asks for the gears of a link.
+    pub(crate) bodies: OnceLock<HashMap<Uuid, Option<Uuid>>>,
     /// The numbers the other joints hold off their expression, found when a view first asks.
     pub(crate) held: OnceLock<Vec<HeldNumber>>,
 }
@@ -511,6 +513,7 @@ impl WrittenAssembly {
                 .map(|(id, inner)| Some((id, Arc::new(inner.read(reader)?))))
                 .collect::<Option<_>>()?,
             freedoms: OnceLock::new(),
+            bodies: OnceLock::new(),
             held: OnceLock::new(),
         })
     }
@@ -597,10 +600,8 @@ impl Assembly {
                         state.edited = state.edited_inside(stored, edits, sources);
                     }
                 }
-                Some(
-                    DraftItem::Pattern(_) | DraftItem::MotionLink(_) | DraftItem::Explosion(_),
-                )
-                | None => {}
+                Some(DraftItem::MotionLink(link)) => state.drafted_link = Some(link.id),
+                Some(DraftItem::Pattern(_) | DraftItem::Explosion(_)) | None => {}
             }
         }
         let mut built = self.joined(&state, items);
@@ -982,10 +983,13 @@ fn select(target: &InstanceTarget, built: Arc<BuiltModel>) -> Result<Arc<BuiltMo
             names.insert(name.clone(), sub);
         }
     }
+    let mut gears = built.gears.clone();
+    gears.retain(|gear| body.has_gear(gear.step));
     let model = Arc::new(BuiltModel {
         shape: body.shape.clone(),
         occurrences: Vec::new(),
         names: names.into(),
+        gears,
         bodies: vec![body],
         unpreviewed_bodies: None,
         origins: built.origins.of_one(&built.bodies),
@@ -1077,6 +1081,8 @@ pub(crate) struct BuildState {
     together: bool,
     /// The joints whose values the open dialog sets, in an assembly solved together.
     edited: Vec<Edited>,
+    /// The motion link in the open dialog, which moves its second joint rather than its first.
+    drafted_link: Option<Uuid>,
     /// The numbers of joints a flexible instance gives values of its own.
     positions: Vec<(Uuid, Number)>,
     /// The stored placements, in an assembly solved together.
@@ -1631,6 +1637,12 @@ impl BuildState {
             motion: link.motion.clone(),
         });
         parts.linking = true;
+        if self.drafted_link == Some(link.id) {
+            parts.edited.extend(link.motion.sides[0].map(|side| Edited {
+                joint: side.joint,
+                before: None,
+            }));
+        }
         let known = parts.known();
         let goes = if known.is_none() {
             together::link(parts.jointed(), parts.before())
@@ -1845,6 +1857,7 @@ impl BuildState {
             trails,
             flexible: self.flexible,
             freedoms: OnceLock::new(),
+            bodies: OnceLock::new(),
             held: OnceLock::new(),
         };
         built.find_axes();
@@ -1884,6 +1897,7 @@ fn placed_model(
         sketch_frames: Vec::new(),
         sketches: Vec::new(),
         datum_frames: Vec::new(),
+        gears: Vec::new(),
         datum_reach: Vec::new(),
         datum_axes: Vec::new(),
         datum_points: Vec::new(),
@@ -1915,6 +1929,7 @@ impl BuiltAssembly {
             applied,
             flexible,
             freedoms: OnceLock::new(),
+            bodies: OnceLock::new(),
             held: OnceLock::new(),
             ..self.clone()
         };

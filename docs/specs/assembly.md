@@ -1431,7 +1431,9 @@ Making one:
   slides" in the Assembly's length unit: how far that joint moves while the
   other one moves its own. They start at 360° and 10 mm, 0.5 in in an
   Assembly in inches, and must be above 0. They take no
-  expressions.
+  expressions. Two gears fill them in ("Gears" below). A typed number stays
+  when another joint that moves the same way is picked for its field, and goes
+  when the field is emptied.
 - A Cylindrical joint asks which of its motions is meant, `Angle` or `Offset`.
   Both can be linked to each other, which makes a screw and its nut one
   joint. Choosing the motion the other field has swaps the two. A Planar joint
@@ -1458,6 +1460,48 @@ What it does:
 - A link reads the motion of its joints as their numbers. Another `Axis` of a
   sliding joint makes its Offset another number, so the linked joint moves to
   where that one says.
+
+Gears, for two joints that turn a part with a Gear step (`gear.md`):
+- With both joints picked, each number becomes the teeth of the other gear, so
+  20 and 40 teeth turn 40° and 20°, and `Reverse` is set the way the teeth
+  roll: on for gears that face the same way, off where one is turned over. A
+  line says "Set from the gears' 20 and 40 teeth.".
+- While no number is typed, each joint picked fills in both numbers and
+  `Reverse` anew, and one that turns no gear sets them back to 360° and off.
+  Once a number is typed, before or after, both numbers and `Reverse` stay
+  whatever is picked. For two gears the line then says "The gears have 20 and 40
+  teeth.", with `Use them`.
+- `Interlock teeth` turns the part of Joint 2 until its teeth lie in the middle
+  of the gaps of Joint 1's, the shorter way round, or the other way where a
+  limit of Joint 2 is in the way. Joint 1 stays, but where an expression gives
+  the angle of Joint 2, Accept turns Joint 1 instead. It reckons with where the
+  gears lie, so they may face each other, be turned over or sit anywhere
+  around each other. Accept stores it in the same undo step as the link. It is
+  greyed once the teeth interlock, and where no turn would do it.
+- One line names what doesn't fit, the first of:
+  - "The axes of the gears are 12° off parallel, so their teeth can't mesh."
+  - "The gears have modules of 2 mm and 1.5 mm. Teeth mesh only with the same
+    module." Modules that read the same with two decimals count as the same.
+  - "The axes of the gears are 62.5 mm apart. Their teeth need 60 mm.", from
+    0.01 mm off.
+  - "The gears are 3 mm apart along their axes, so their teeth don't meet.",
+    or "The gears only touch at their ends, so their teeth don't meet."
+
+  It blocks nothing, since a third gear or a chain between two gears links them
+  as well. Only the first two grey `Interlock teeth`.
+- Once `Teeth` of a gear changes, a link filled in from the teeth has a wrong
+  ratio, since it takes no parameters. Its rows show the warning badge and
+  `Update` in place of the other joint's name. `Update` takes the new numbers in
+  one undo step and moves nothing, as does `Update to the new teeth` in the
+  row's menu. The row's tooltip and the dialog, there with `Update`, say "The
+  gears have 20 and 60 teeth now, this link is for 20 and 40.".
+- A gear counts where its axis is the joint's axis, within the 0.000001 mm
+  and radians a joint holds, and no other gear of that part lies on it. Which of
+  the joint's two parts holds it doesn't matter, so a grounded gear counts too,
+  but the parts both gears turn on must be one or fixed to each other. A gear
+  inside a placed sub-assembly counts like one of the part itself. A copy a
+  Pattern or Combine step made doesn't, nor does a gear a Combine step used up
+  to cut a hole in its shape or to keep what another body shares with it.
 
 In the Joints panel each link has a row under both of its joints, noting the
 other one ("with Slider 1"), its tooltip the ratio ("360° per 10 mm of Slider
@@ -1487,13 +1531,16 @@ As with joints, links hold in the order they were made, after all joints, and th
 one that comes last and can't hold is the one that fails.
 
 Stored: `Assembly::motion_links`, each with its name, two joints with the motion
-meant, how far it moves and where it stood when linked, and `reversed`
-(`crates/assembly-module/src/motion_link.rs`). The solver takes each link as one
+meant, how far it moves and where it stood when linked, `reversed`, and the
+teeth its numbers came from, left out where they were typed
+(`crates/assembly-module/src/motion_link.rs`). `Interlock teeth` changes only
+where Joint 2 stood, so the teeth stay in place however the joints are solved
+later (`gears.rs`). The solver takes each link as one
 more equation beside the joints that close loops (`mechanism.rs`, `Tie`).
 
 Left out: links between joints of different sub-assemblies, links of the slides
-across a Planar joint, a ratio that follows a parameter, teeth counts as an input,
-turn and slide handles on linked parts.
+across a Planar joint, a ratio that follows a parameter, turn and slide handles
+on linked parts, gears on a part that is only fixed to the one its joint turns.
 
 Debug driver: `msg motionlink` opens the dialog, `docs/debug-driver.md` lists the
 others.

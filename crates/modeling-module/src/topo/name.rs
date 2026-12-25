@@ -160,6 +160,21 @@ pub enum NameTag {
     ThickenSide,
     /// Face of a lid. The parents are the rim it lies on and, for a face along an edge, the face beside that edge.
     Lid { part: LidPart },
+    /// Face of a gear on `tooth`, counted counterclockwise from the one its turn points, seen
+    /// against the way it grows.
+    GearTooth { tooth: u32, face: GearFace },
+    /// Flat end of a gear, the start where it sits.
+    GearEnd { side: CapSide },
+}
+
+/// The faces of one tooth of a gear, seen against the way the gear grows with the tooth pointing up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum GearFace {
+    /// The bottom of the gap on the tooth's right.
+    Gap,
+    Right,
+    Tip,
+    Left,
 }
 
 /// The faces of a lid its names tell apart.

@@ -22,6 +22,7 @@ use modeling_module::operation::{
     datum_axis::DatumAxis,
     datum_point::DatumPoint,
     extrude::{ExtrudeExtent, ExtrudeMode, RegionSelection},
+    gear::{Gear, GearCenter},
     hole::{Hole, HoleKind, HoleTip},
     lid::Lid,
     pattern::PatternSource,
@@ -45,6 +46,10 @@ pub const GAPS: [(&str, &str, f64); 3] = [
     ("Sliding", "sliding", SLIDING_GAP),
     ("Loose", "loose", LOOSE_GAP),
 ];
+
+/// The teeth the Gear dialog's calculator starts with, as many as a new gear has.
+pub const PARTNER_TEETH: &str = "20";
+const PARTNER_LABEL: &str = "Teeth of a second gear";
 
 impl PartWorkspace {
     /// Keeps the picks of the selected step's `n`-th warning with Looks right, as one undo step.
@@ -257,6 +262,11 @@ impl PartWorkspace {
                 )));
             }
         }
+        if matches!(step.operation, ModelingOperation::Gear(_)) {
+            if let Err(hint) = self.evaluate_field(cx, Field::PartnerTeeth, &self.partner_teeth) {
+                lines.push(icara::StatusLine::error(format!("{PARTNER_LABEL}: {hint}")));
+            }
+        }
         lines.extend(self.note_lines(cx, step));
         lines
     }
@@ -368,6 +378,7 @@ impl PartWorkspace {
             modeling_module::operation::ModelingOperation::Import(_) => "Import",
             modeling_module::operation::ModelingOperation::Combine(_) => "Combine",
             modeling_module::operation::ModelingOperation::Coil(_) => "Coil",
+            modeling_module::operation::ModelingOperation::Gear(_) => "Gear",
             modeling_module::operation::ModelingOperation::Rib(_) => "Rib",
             modeling_module::operation::ModelingOperation::Draft(_) => "Draft",
             modeling_module::operation::ModelingOperation::DeleteFace(_) => "Delete face",
@@ -421,6 +432,10 @@ impl PartWorkspace {
                 panel = panel.push(self.axis_field(cx, &step.operation));
                 panel = panel.push(self.coil_fields(cx, &step.operation, coil));
                 panel = panel.push(caption("Operation", mode_row(coil.mode)));
+            }
+            ModelingOperation::Gear(gear) => {
+                panel = panel.push(self.pick_field(cx, PickField::Center, &step.operation));
+                panel = panel.push(self.gear_fields(cx, &step.operation, gear));
             }
             ModelingOperation::Combine(combine) => {
                 use modeling_module::operation::combine::CombineMode;
@@ -882,6 +897,7 @@ impl PartWorkspace {
             }
             PickField::Axis | PickField::SecondAxis => crate::selection::axis_in(field, operation)
                 .map(|axis| Self::axis_label(cx, &axis.reference)),
+            PickField::Center => Some(Self::center_label(cx, operation)),
             PickField::Centers => field.summary(&Self::without_lost_points(cx, operation)),
             _ => field.summary(operation),
         };
@@ -899,14 +915,20 @@ impl PartWorkspace {
             })
         });
         let label = field.label(operation);
+        let at_origin =
+            matches!(operation, ModelingOperation::Gear(g) if g.center == GearCenter::Origin);
+        let shown = icara::selection_field(label, summary, field.placeholder(operation))
+            .hint(more)
+            .error((deleted && !active).then_some("This axis is no longer in the model."))
+            .active(active)
+            .on_activate(Message::Draft(DraftMessage::ActivateField(field)));
         // A name on two lines keeps its height when a pick shortens it, so the rows below stay.
         icara::held_height_top(
-            icara::selection_field(label, summary, field.placeholder(operation))
-                .hint(more)
-                .error((deleted && !active).then_some("This axis is no longer in the model."))
-                .active(active)
-                .on_activate(Message::Draft(DraftMessage::ActivateField(field)))
-                .on_clear(Message::Draft(DraftMessage::ClearField(field))),
+            if at_origin {
+                shown
+            } else {
+                shown.on_clear(Message::Draft(DraftMessage::ClearField(field)))
+            },
             icara::dialog::key_of(&(self.selected_step, label)),
         )
     }
@@ -1217,6 +1239,92 @@ impl PartWorkspace {
                 ],
             ),
             section_size,
+        ]
+        .spacing(4)
+        .into()
+    }
+
+    /// The drafted gear with the values its parameters have now.
+    pub(crate) fn resolved_gear(cx: &ViewCx<'_>) -> Option<Gear> {
+        match Self::resolved_draft(cx)? {
+            ModelingOperation::Gear(gear) => Some(gear),
+            _ => None,
+        }
+    }
+
+    /// Where a second gear with the typed teeth interlocks with `gear`, `None` while the text is no number of teeth.
+    pub(crate) fn partner_line(&self, cx: &ViewCx<'_>, gear: &Gear) -> Option<String> {
+        let teeth = self.parse_field(cx, Field::PartnerTeeth, &self.partner_teeth)?;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let partner = gear.partner(teeth as u32);
+        let shown = |unit, value| {
+            format!(
+                "{} {}",
+                Self::value_text(cx, unit, value),
+                Self::units(cx).suffix(unit)
+            )
+        };
+        let axis = match gear.center {
+            GearCenter::Origin => "the part's X",
+            GearCenter::Face(_) => "the X of a sketch on this face",
+            GearCenter::Edge(_) => "the X of a sketch in the plane of this edge",
+            GearCenter::Point { .. } => "the sketch's X",
+        };
+        Some(format!(
+            "Put its center {} from this one along {axis} and set its Turn to {}.",
+            shown(Unit::Millimeter, partner.distance),
+            shown(Unit::Degree, partner.turn.to_degrees()),
+        ))
+    }
+
+    /// The numbers, width across the tips and Operation row of a gear, with where a second gear interlocks with it.
+    fn gear_fields<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+        operation: &ModelingOperation,
+        gear: &Gear,
+    ) -> iced::Element<'a, Message> {
+        use iced::widget::{column, row, text};
+        let gear = Self::resolved_gear(cx).unwrap_or_else(|| gear.clone());
+        let body = |label, mode| {
+            icara::segment_button(
+                label,
+                gear.mode() == mode,
+                Some(Message::Draft(DraftMessage::SetExtrudeMode(mode))),
+            )
+        };
+        let partner = self.partner_line(cx, &gear).unwrap_or_else(|| " ".into());
+        column![
+            self.number_fields(cx, operation),
+            icara::value_field::<Message>(
+                "Outside",
+                format!(
+                    "= {}",
+                    Self::value_text(cx, Unit::Millimeter, gear.outside())
+                ),
+                Self::units(cx).suffix(Unit::Millimeter),
+            ),
+            caption(
+                "Operation",
+                row![
+                    body("Add", ExtrudeMode::Add),
+                    body("New body", ExtrudeMode::NewBody),
+                ],
+            ),
+            self.number_field(
+                cx,
+                Field::PartnerTeeth,
+                PARTNER_LABEL,
+                self.partner_teeth.as_str(),
+                // Enter reads the answer below, where accepting the step would close it.
+                Some(Message::Number(
+                    crate::numbers::NumberMessage::NumberBlurred(Field::PartnerTeeth)
+                )),
+                None,
+            ),
+            text(partner)
+                .size(icara::theme::TEXT_SMALL)
+                .color(icara::theme::DISABLED_INK),
         ]
         .spacing(4)
         .into()

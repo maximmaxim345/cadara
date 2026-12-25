@@ -71,6 +71,7 @@ pub enum Icon {
     Combine,
     /// A spring seen from the side, its section at the start.
     Coil,
+    Gear,
     /// A bracket seen from the side, a wall across its corner.
     Rib,
     /// A block with one side leaning away from the upright it had.
@@ -227,6 +228,7 @@ impl Icon {
             Self::Lid => outlines::LID,
             Self::Combine => outlines::COMBINE,
             Self::Coil => outlines::COIL,
+            Self::Gear => outlines::GEAR,
             Self::Rib => outlines::RIB,
             Self::DraftFaces => outlines::DRAFT_FACES,
             Self::Hole => outlines::HOLE,

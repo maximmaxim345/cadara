@@ -954,6 +954,7 @@ fn geared(documents: &Documents, ratio: f64) -> Assembly {
                 side(GEAR_HINGE, ratio.abs(), GEAR_AT),
             ],
             reversed: ratio < 0.0,
+            teeth: None,
         },
     }));
     geared
@@ -1120,10 +1121,7 @@ fn a_link_that_does_not_fit_the_positions_of_an_instance_fails_there() {
     let mut broken = documents.assemblies[&source].clone();
     broken.apply(AssemblyTransaction::EditMotionLink {
         id: id(LINK),
-        change: MotionLinkChange::SetMotion(LinkedMotion {
-            sides: [None, None],
-            reversed: false,
-        }),
+        change: MotionLinkChange::SetMotion(LinkedMotion::default()),
     });
     documents.edit(source, broken);
     let built = documents.build(&room);

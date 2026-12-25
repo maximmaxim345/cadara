@@ -405,6 +405,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `export.md`: STEP, STL, 3MF and OBJ export of Parts and Assemblies, DXF export of a flat face, a sketch or a view
 - `flat-pattern.md`: the Flat pattern tool, which lays a bent sheet flat, its warnings and its DXF file
 - `framing.md`: when the camera frames the scene on its own, and the free area
+- `gear.md`: the Gear step, straight teeth outside, and where a second gear runs with it
 - `history.md`: the History timeline of a document and opening an earlier state read only
 - `hole.md`: the Hole step
 - `history-semantics.md`: what a new entry records of what its writer had seen, sessions across branch switches, frozen merges, forks, pins and duplicates, conflicts and their review, Undo inside a merge, user state across branches, data with a fixed id created on first use, the branch list and what a peer can do between two packets

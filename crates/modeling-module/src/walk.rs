@@ -41,6 +41,7 @@ mod edge_feature;
 mod edge_sets;
 mod end_face;
 mod extrude;
+mod gear;
 mod hole;
 mod offset_face;
 mod overlaps;
@@ -423,6 +424,7 @@ struct WalkState<'a> {
     datum_axes: HashMap<Uuid, WorldLine>,
     datum_points: HashMap<Uuid, Point3<f64>>,
     images: Vec<(Uuid, crate::built_model::PlacedImage)>,
+    gears: Vec<crate::operation::gear::BuiltGear>,
     /// Body after each step walked so far, in step order, for patterns.
     snapshots: Vec<(Uuid, Shape)>,
     /// Names of the suppressed steps, for the errors of steps reading them.
@@ -469,6 +471,7 @@ impl<'a> WalkState<'a> {
             datum_axes: HashMap::new(),
             datum_points: HashMap::new(),
             images: Vec::new(),
+            gears: Vec::new(),
             snapshots: Vec::new(),
             suppressed: steps
                 .iter()
@@ -570,6 +573,8 @@ impl<'a> WalkState<'a> {
             }
             self.body = visible.build();
         }
+        let mut gears = self.gears;
+        gears.retain(|gear| bodies.iter().any(|body| body.has_gear(gear.step)));
         let (bodies, unpreviewed_bodies) = match self.preview_bodies {
             Some(previewed) => (previewed, Some(bodies)),
             None => (bodies, None),
@@ -603,6 +608,7 @@ impl<'a> WalkState<'a> {
             datum_axes: by_step(self.datum_axes),
             datum_points: by_step(self.datum_points),
             images: self.images,
+            gears,
             threads: Vec::new(),
             bodies,
             unpreviewed_bodies,
@@ -1105,6 +1111,7 @@ impl<'a> WalkState<'a> {
             ModelingOperation::Import(i) => self.apply_import(step.id, i),
             ModelingOperation::Combine(c) => self.apply_combine(step.id, c),
             ModelingOperation::Coil(c) => self.apply_coil(step.id, c),
+            ModelingOperation::Gear(g) => self.apply_gear(step.id, g),
             ModelingOperation::Rib(r) => self.apply_rib(step.id, r),
             ModelingOperation::Draft(d) => self.apply_draft(step.id, d),
             ModelingOperation::DeleteFace(d) => self.apply_delete_face(step.id, d),

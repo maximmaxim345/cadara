@@ -243,6 +243,7 @@ impl<'a> StepTool<'a> {
                 | ModelingOperation::Sweep(_)
                 | ModelingOperation::Loft(_)
                 | ModelingOperation::Coil(_)
+                | ModelingOperation::Gear(_)
                 | ModelingOperation::Thicken(_)
                 | ModelingOperation::Lid(_)
                 | ModelingOperation::Pattern(_)
@@ -544,6 +545,10 @@ impl<'a> StepTool<'a> {
                 l.owns_faces = self.owns_faces_as(mode);
             }
             ModelingOperation::Coil(c) => c.mode = mode,
+            // A hole in the shape of a gear is no ring gear, so a gear never subtracts.
+            ModelingOperation::Gear(g) if mode != ExtrudeMode::Subtract => {
+                g.new_body = mode == ExtrudeMode::NewBody;
+            }
             ModelingOperation::Thicken(t) => t.mode = mode,
             _ => {}
         }

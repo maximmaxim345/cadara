@@ -247,6 +247,7 @@ fn an_open_joint_or_motion_link_draft_of_an_assembly_is_kept_and_reopened() {
         motion: LinkedMotion {
             sides: [Some(picked), None],
             reversed: true,
+            teeth: Some([20, 40]),
         },
     });
     for item in [joint, link] {

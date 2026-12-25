@@ -483,6 +483,7 @@ baselines! {
     example_desk_lamp: "example-desk-lamp",
     exploded_views: "exploded-views",
     four_bar: "four-bar",
+    gears: "gears",
     four_bar_together: "four-bar-together",
     flexible_door: "flexible-door",
     holes: "holes",

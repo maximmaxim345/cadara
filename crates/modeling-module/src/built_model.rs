@@ -59,6 +59,8 @@ pub struct BuiltModel {
     pub sketches: Vec<(Uuid, Sketch)>,
     /// Resolved world frame of every datum plane step.
     pub datum_frames: Vec<(Uuid, ResolvedFrame)>,
+    /// Every gear a body still has, in step order.
+    pub gears: Vec<crate::operation::gear::BuiltGear>,
     /// Points on the datum planes made through some or along a cylinder and on the datum axes,
     /// which a view draws them out to.
     pub datum_reach: Vec<(Uuid, Vec<Point3<f64>>)>,

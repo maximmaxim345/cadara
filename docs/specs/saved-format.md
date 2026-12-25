@@ -203,6 +203,10 @@ Builds on: the CRDT log of the `project` crate, attachments
     unchanged.
   - 33 of the Part module: the snap of a Lid with the names of its faces
     (`lid.md`). Older args and drafts read unchanged.
+  - 34 of the Part module: the Gear step and its names. An assembly joint
+    can hold a gear's name too, but the project then holds the part's log,
+    so an older build refuses it by its version of the Part module. Older
+    args and drafts read unchanged.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.
@@ -242,6 +246,10 @@ Builds on: the CRDT log of the `project` crate, attachments
     in degrees. The inline parts show in these units, and their own `units`
     is no longer read. Moving one to its own document writes them to it.
     Older args and drafts read unchanged.
+  - 13 of the Assembly module: `LinkedMotion::teeth`, the teeth of the two
+    gears a link's numbers came from, left out where they were typed. A link
+    saved without it warns of no changed teeth. Older args and drafts read
+    unchanged.
 - Versions of the project info module (section 17):
   - 1: descriptions.
   - 2: tags. Version 1 changes read unchanged.
@@ -708,6 +716,11 @@ promise covers more than the bytes:
   closes is covered as well, also after a part of it changed. The baseline
   `four-bar-together` holds one that has to be solved and that a limit
   stops.
+- The teeth of a Gear: `gear_tooth.rs` works the outline out from the
+  saved numbers with `libm` and a fixed number of steps, to the same bits
+  on every platform (`gear.md`, The tooth). Another curve is another
+  choice in the file. Its first tooth points along the X
+  `ResolvedFrame::on_plane` gives, the X of a sketch on the same face.
 - Topological names: `TopoName`, `NameTag` and the rule numbering names
   among equal parents. A change to how a name is built is a format change
   even when the JSON still parses, since old names then resolve to another
@@ -904,8 +917,8 @@ message:
   `slider-crank` and, solved together, `four-bar-together`), one that
   already holds (`door-on-two-hinges`) and one that can't hold
   (`joint-conflict`), a door assembly placed shut and, flexible, open in a
-  kitchen that is placed flexible itself (`flexible-door`), ribs along a
-  line, along two joined
+  kitchen that is placed flexible itself (`flexible-door`), a part with gears
+  on every kind of center (`gears`), ribs along a line, along two joined
   lines and on one side of the sketch's plane with a thickness from a
   parameter (`rib`), an imported plate with faces deleted
   (`delete-face`), moved (`offset-face`) or thickened (`thicken`), a Part and an Assembly with two
@@ -926,6 +939,10 @@ message:
   stored as this build writes it (section 13), as does the copy of
   `settled-sketch` that `upgrade.rs` upgraded. Its `solves` module solves
   a sketch for each constraint added after version 2 to the same bits.
+- `crates/replay-check/tests/gear.rs`: the outlines of 40 gears have the
+  bits recorded natively on every platform and on the web, and pairs of
+  every number of teeth turn through a whole pitch without an overlap and
+  with the play asked for.
 - `crates/sketch-solver/tests/recorded_bits.rs`: solves of every
   constraint kind end on their recorded bits, on every platform and on the
   web under `cargo make test-wasm`.
