@@ -3370,6 +3370,7 @@ fn a_dialog_frames_only_once_the_drawn_mesh_is_the_settled_model() {
                     iced::Size::new(0.5, 1.0),
                 )],
                 zoom_out: false,
+                arrows: false,
                 pan_first: false,
                 zoom_in: false,
                 changed: false,

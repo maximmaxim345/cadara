@@ -2,7 +2,7 @@ use super::{
     camera::{Camera, Projection},
     gesture::{Gesture, GestureKind},
     picking::{pick, screen_ray},
-    state::{FitIfCovered, ModelingViewportState},
+    state::{shift_into, FitIfCovered, ModelingViewportState},
 };
 use iced::time::{Duration, Instant};
 use model_mesh::rich_mesh::RichMesh;
@@ -124,6 +124,9 @@ pub fn fit_if_covered(
     }
     let shown = state.view_of(&state.view.camera);
     frame_if_covered(state, &request, points, changed, bounds);
+    if request.arrows {
+        bring_arrows_into_view(state, &request, points, bounds);
+    }
     let framed = state.view_of(
         state
             .view
@@ -169,15 +172,8 @@ fn frame_if_covered(
         state.fit_animated();
         return;
     }
-    let covered = request.covers.iter().any(|cover| {
-        screen.intersects(&iced::Rectangle {
-            x: cover.x.mul_add(bounds.width, bounds.x),
-            y: cover.y.mul_add(bounds.height, bounds.y),
-            width: cover.width * bounds.width,
-            height: cover.height * bounds.height,
-        })
-    });
-    let hidden = covered || ((request.zoom_out || focused) && !screen.is_within(&bounds));
+    let hidden = covered(request, screen, bounds)
+        || ((request.zoom_out || focused) && !screen.is_within(&bounds));
     if !hidden {
         return;
     }
@@ -194,6 +190,72 @@ fn frame_if_covered(
     } else if !(focused && too_large) {
         state.pan_into_free_frame(screen, bounds);
     }
+}
+
+/// Whether `screen` reaches under one of the panels of `request`.
+fn covered(request: &FitIfCovered, screen: iced::Rectangle, bounds: iced::Rectangle) -> bool {
+    request.covers.iter().any(|cover| {
+        screen.intersects(&iced::Rectangle {
+            x: cover.x.mul_add(bounds.width, bounds.x),
+            y: cover.y.mul_add(bounds.height, bounds.y),
+            width: cover.width * bounds.width,
+            height: cover.height * bounds.height,
+        })
+    })
+}
+
+/// Moves the view on from where it is or is going when an arrow of the placement manipulator ends
+/// under a panel or out of the view there, until the arrows and the scene of `points` lie in the
+/// free area.
+fn bring_arrows_into_view(
+    state: &mut ModelingViewportState,
+    request: &FitIfCovered,
+    points: &[glam::Vec3],
+    bounds: iced::Rectangle,
+) {
+    let Some(manipulator) = state.inbox.manipulator else {
+        return;
+    };
+    let scale = state.manipulator_scale(&manipulator);
+    let arrows = |camera: &Camera| {
+        let lines = super::manipulator::handles(camera, bounds, &manipulator, scale);
+        let arrows = lines
+            .iter()
+            .filter(|(handle, _)| matches!(handle, super::manipulator::Handle::Arrow(_)));
+        let ends: Vec<_> = arrows.flat_map(|(_, line)| line.iter().copied()).collect();
+        camera.screen_box(&ends, bounds)
+    };
+    let going = state.view.view_animation.as_ref().map(|a| a.to.clone());
+    let mut camera = going.unwrap_or_else(|| state.view.camera.clone());
+    let seen =
+        |arrows: iced::Rectangle| arrows.is_within(&bounds) && !covered(request, arrows, bounds);
+    if arrows(&camera).is_none_or(seen) {
+        return;
+    }
+    let framed = state.framed_at(&camera);
+    let free = state.free_rect(bounds);
+    // The arrows keep their size on screen, so each step leaves a smaller rest to zoom out.
+    for _ in 0..12 {
+        let (Some(arrows), Some(scene)) = (arrows(&camera), camera.screen_box(points, bounds))
+        else {
+            return;
+        };
+        let both = arrows.union(&scene);
+        let too_large = (both.width / free.width).max(both.height / free.height);
+        if too_large > 1.001 {
+            camera.zoom_at(too_large, camera.target);
+            continue;
+        }
+        let (dx, dy) = shift_into(both, free);
+        let scale = camera.world_per_pixel_at(manipulator.origin(), bounds.height);
+        camera.pan(-dx * scale, dy * scale);
+        break;
+    }
+    if framed {
+        state.view.framed_zoom = Some(camera.view_height());
+    }
+    let from = std::mem::replace(&mut state.view.camera, camera);
+    state.animate_to(from);
 }
 
 /// Zooms by `factor` toward the model point under `at`, or toward the
