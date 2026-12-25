@@ -2421,3 +2421,13 @@ fn a_parameter_of_an_assembly_reaches_the_drawings_of_the_parts_reading_it() {
         "{drawn:?}"
     );
 }
+
+#[test]
+fn s_opens_the_search_in_a_drawing_too() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let fields = shell.field_count();
+    shell.key("s");
+    assert_eq!(shell.field_count(), fields + 1, "the search has a field");
+    assert!(!shell.shows_text("Seen from"), "no Side view dialog opens");
+}

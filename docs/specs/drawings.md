@@ -132,7 +132,8 @@ yet" lists the rest.
 | Drag a number or a note | Moves it, a finger only the selected one |
 | Double click the title block | Opens its dialog |
 | Double click paper, F | Fits the sheet |
-| B, S, D, N | Base view, Side view, Dimension, Note |
+| B, D, N | Base view, Dimension, Note |
+| S, Space | The tool search, as in every document |
 | Delete, Backspace | Deletes the selected view, dimension or note |
 | Esc | Drops a drag, closes the menu or the dialog, clears the selection |
 | Tap with two fingers | Undo, with a notice naming what it undid or "Nothing to undo" |
