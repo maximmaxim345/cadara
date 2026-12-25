@@ -2003,6 +2003,21 @@ impl Edge {
             })
         })
     }
+
+    /// The stretch of the edge between two lengths from its curve's first end, `None` where the
+    /// curve has none. On a full circle a stretch may run past either end.
+    #[must_use]
+    pub fn part(&self, from: f64, to: f64) -> Option<Self> {
+        let edge = logged(ffi::Edge_part(&self.0, from, to))?;
+        (!edge.is_null()).then(|| Self(edge))
+    }
+
+    /// The lengths from the curve's first end at which it crosses the plane through `origin`,
+    /// shortest first.
+    #[must_use]
+    pub fn crossings(&self, origin: &geom::Point, normal: &geom::Direction) -> Vec<f64> {
+        logged(ffi::Edge_crossings(&self.0, &origin.0, &normal.0)).unwrap_or_default()
+    }
 }
 
 /// Where an edge's curve starts or ends.

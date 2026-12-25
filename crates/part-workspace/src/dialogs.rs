@@ -9,7 +9,7 @@ use crate::numbers::{Field, Number, Unit};
 use crate::params::DraftMessage;
 use crate::params::{
     CoilSizeKind, DatumGroup, DatumType, ExtentKind, HoleExtentKind, HoleType, PatternKind,
-    RevolveExtentKind,
+    RevolveExtentKind, SweepExtentKind,
 };
 use crate::selection::PickField;
 use crate::sketch::SketchMessage;
@@ -1143,6 +1143,7 @@ impl PartWorkspace {
         fields = fields.push(self.pick_field(cx, PickField::Profiles, operation));
         fields = fields.push(path);
         fields = fields.push(chain);
+        fields = fields.push(self.sweep_extent_fields(cx, operation, sweep));
         if let Some(guide) = &sweep.guide {
             fields = fields.push(self.pick_field(cx, PickField::GuideRail, operation));
             let scaling = |label, value| {
@@ -1171,9 +1172,59 @@ impl PartWorkspace {
                     orientation("Parallel", SweepOrientation::Parallel),
                 ],
             ));
-            fields = fields.push(self.number_fields(cx, operation));
+            fields = fields.push(self.step_number_field(cx, operation, Number::Taper));
+            if sweep.orientation == SweepOrientation::Perpendicular {
+                fields = fields.push(self.step_number_field(cx, operation, Number::Twist));
+            }
         }
         fields.into()
+    }
+
+    /// The Extent of a sweep with its Distance or Share, whose row the whole path holds greyed.
+    fn sweep_extent_fields<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+        operation: &ModelingOperation,
+        sweep: &Sweep,
+    ) -> iced::Element<'a, Message> {
+        use iced::widget::{column, row};
+        let current = SweepExtentKind::of(sweep);
+        let extent = |label, kind| {
+            icara::segment_button(
+                label,
+                current == kind,
+                Some(Message::Draft(DraftMessage::SetSweepExtent(kind))),
+            )
+        };
+        let length = match current {
+            SweepExtentKind::WholePath => {
+                icara::value_field::<Message>(Number::Distance.label(), "Whole path", "").into()
+            }
+            SweepExtentKind::Distance => self.step_number_field(cx, operation, Number::Distance),
+            SweepExtentKind::Share => self.step_number_field(cx, operation, Number::Share),
+        };
+        column![
+            caption(
+                "Extent",
+                row![
+                    extent("Whole path", SweepExtentKind::WholePath),
+                    extent("Distance", SweepExtentKind::Distance),
+                    extent("Share", SweepExtentKind::Share),
+                ],
+            ),
+            row![
+                length,
+                icara::segment_button(
+                    "Flip",
+                    sweep.part.is_some_and(|part| part.flipped),
+                    sweep.part.map(|_| Message::Draft(DraftMessage::FlipSweep)),
+                ),
+            ]
+            .spacing(8)
+            .align_y(iced::alignment::Vertical::Center),
+        ]
+        .spacing(3)
+        .into()
     }
 
     /// The rows of a sweep between its Profile and its Operation, for a round profile.
@@ -1202,6 +1253,7 @@ impl PartWorkspace {
                 operation,
             )))
             .push(chain_checkbox(sweep))
+            .push(self.sweep_extent_fields(cx, operation, sweep))
             .into()
     }
 

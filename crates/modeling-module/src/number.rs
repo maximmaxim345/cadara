@@ -15,7 +15,7 @@ use crate::operation::{
     move_body::MoveBody,
     pattern::Pattern,
     revolve::{Revolve, RevolveExtent},
-    sweep::{RoundProfile, Sweep, SweepOrientation},
+    sweep::{PartLength, RoundProfile, Sweep, SweepOrientation, SweepPart},
     ModelingOperation, Operation,
 };
 use serde::{Deserialize, Serialize};
@@ -81,6 +81,8 @@ pub enum Number {
     Height,
     /// A coil section's diameter or side.
     SectionSize,
+    /// How much of its path a sweep runs along.
+    Share,
     /// The slope of a Draft's faces from the pull direction.
     DraftAngle,
     /// The radius of a fillet's further set of edges with this id.
@@ -192,6 +194,7 @@ impl Number {
             Self::Relief => "Relief",
             Self::StartWeight => "Start weight",
             Self::EndWeight => "End weight",
+            Self::Share => "Share",
         }
     }
 
@@ -295,7 +298,7 @@ impl Number {
             | Self::BendAngle => Unit::Degree,
             Self::Count => Unit::Count,
             Self::Revolutions => Unit::Turns,
-            Self::Opacity => Unit::Percent,
+            Self::Opacity | Self::Share => Unit::Percent,
             Self::StartWeight | Self::EndWeight => Unit::Factor,
             Self::Spacing
             | Self::Depth
@@ -383,18 +386,7 @@ impl Number {
                 ..
             }) => &[Self::Angle, Self::SecondAngle],
             ModelingOperation::Revolve(_) => &[Self::Angle],
-            ModelingOperation::Sweep(Sweep {
-                round: Some(RoundProfile { wall, .. }),
-                ..
-            }) => match wall {
-                Some(_) => &[Self::Diameter, Self::Thickness],
-                None => &[Self::Diameter],
-            },
-            ModelingOperation::Sweep(s) => match (&s.guide, s.orientation) {
-                (Some(_), _) => &[],
-                (None, SweepOrientation::Perpendicular) => &[Self::Taper, Self::Twist],
-                (None, SweepOrientation::Parallel) => &[Self::Taper],
-            },
+            ModelingOperation::Sweep(s) => Self::of_sweep(s),
             ModelingOperation::Loft(l) if l.has_ends() => match (l.start, l.end) {
                 (LoftEnd::Free, LoftEnd::Free) => &[],
                 (LoftEnd::Tangent { .. }, LoftEnd::Free) => &[Self::StartWeight],
@@ -508,6 +500,13 @@ impl Number {
             ) => round.wall,
             (Self::StartWeight, ModelingOperation::Loft(l)) => l.start.weight(),
             (Self::EndWeight, ModelingOperation::Loft(l)) => l.end.weight(),
+            (
+                Self::Distance | Self::Share,
+                ModelingOperation::Sweep(Sweep {
+                    part: Some(SweepPart { length, .. }),
+                    ..
+                }),
+            ) => self.of_part(*length),
             (Self::Offset, ModelingOperation::Datum(d)) => match d.kind {
                 DatumKind::Offset => Some(d.offset),
                 _ => None,
@@ -646,6 +645,13 @@ impl Number {
             (Self::EndWeight, ModelingOperation::Loft(l)) => {
                 l.end = LoftEnd::Tangent { weight: value };
             }
+            (
+                Self::Distance | Self::Share,
+                ModelingOperation::Sweep(Sweep {
+                    part: Some(SweepPart { length, .. }),
+                    ..
+                }),
+            ) => self.set_part(length, value),
             (Self::Offset, ModelingOperation::Datum(d)) => d.offset = value,
             (Self::Offset, ModelingOperation::OffsetFace(o)) => o.offset = value,
             (Self::DatumAngle, ModelingOperation::Datum(d)) => {
@@ -758,6 +764,51 @@ impl Number {
             Self::ReliefDepth => flange.relief_depth = value,
             Self::CornerGap => flange.gap = value,
             _ => {}
+        }
+    }
+
+    const fn of_part(self, length: PartLength) -> Option<f64> {
+        match (self, length) {
+            (Self::Distance, PartLength::Distance(value))
+            | (Self::Share, PartLength::Share(value)) => Some(value),
+            _ => None,
+        }
+    }
+
+    const fn set_part(self, length: &mut PartLength, value: f64) {
+        match (self, length) {
+            (Self::Distance, PartLength::Distance(part))
+            | (Self::Share, PartLength::Share(part)) => *part = value,
+            _ => {}
+        }
+    }
+
+    const fn of_sweep(sweep: &Sweep) -> &'static [Self] {
+        macro_rules! with_part {
+            ([$($before:expr),*], [$($after:expr),*]) => {
+                match sweep.part {
+                    None => &[$($before,)* $($after),*],
+                    Some(SweepPart {
+                        length: PartLength::Distance(_),
+                        ..
+                    }) => &[$($before,)* Self::Distance, $($after),*],
+                    Some(SweepPart {
+                        length: PartLength::Share(_),
+                        ..
+                    }) => &[$($before,)* Self::Share, $($after),*],
+                }
+            };
+        }
+        match (&sweep.round, &sweep.guide, sweep.orientation) {
+            (Some(RoundProfile { wall: Some(_), .. }), ..) => {
+                with_part!([Self::Diameter, Self::Thickness], [])
+            }
+            (Some(_), ..) => with_part!([Self::Diameter], []),
+            (None, Some(_), _) => with_part!([], []),
+            (None, None, SweepOrientation::Perpendicular) => {
+                with_part!([], [Self::Taper, Self::Twist])
+            }
+            (None, None, SweepOrientation::Parallel) => with_part!([], [Self::Taper]),
         }
     }
 
@@ -994,7 +1045,7 @@ impl Number {
                 let [least, most] = Flange::ANGLES;
                 (least - 1e-9..=most + 1e-9).contains(&value)
             }
-            Self::Revolutions => value > 1e-12 && value <= 100.0,
+            Self::Revolutions | Self::Share => value > 1e-12 && value <= 100.0,
             Self::CountersinkAngle | Self::TipAngle => (30.0..=170.0).contains(&value),
             Self::ChamferAngle => (1.0..180.0).contains(&value),
             Self::Opacity => (0.0..=100.0).contains(&value),
@@ -1075,6 +1126,7 @@ impl Number {
             }
             Self::ChamferAngle => "Enter an angle from 1 to under 180, like 45 or 30 deg.",
             Self::Opacity => "Enter a share from 0 to 100, like 50.",
+            Self::Share => "Enter a share above 0 and up to 100, like 50.",
             Self::Angle => "Enter an angle up to 360, like 90 or 180 deg.",
             Self::SecondAngle => "Enter an angle up to 360, like 90 deg.",
             Self::DatumAngle => "Enter an angle from -360 to 360, like 45 or -30 deg.",

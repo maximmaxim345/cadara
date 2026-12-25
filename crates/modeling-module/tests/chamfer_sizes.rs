@@ -1065,7 +1065,10 @@ fn handles(pd: &PersistentData, chamfer: Chamfer) -> (HandleAnchor, HandleAnchor
     let [(_, second)] = preview.number_handles.as_slice() else {
         panic!("{:?}", preview.number_handles);
     };
-    (preview.handle.expect("the distance has a handle"), *second)
+    (
+        preview.handle.clone().expect("the distance has a handle"),
+        second.clone(),
+    )
 }
 
 /// Where a length of `value` ends.

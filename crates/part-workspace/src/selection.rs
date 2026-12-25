@@ -289,6 +289,10 @@ impl PickField {
                 | ProfileError::Path(_)
                 | ProfileError::SweepPathCorner
                 | ProfileError::TurningPath
+                | ProfileError::CornerTooTight
+                | ProfileError::CornerNearPath
+                | ProfileError::ParallelInPlane
+                | ProfileError::CornerOptions
                 | ProfileError::ClosedPath,
             )
             | WalkError::InputFailed {

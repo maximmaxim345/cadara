@@ -6,7 +6,7 @@ use crate::Message;
 use crate::{Cx, PartWorkspace, ViewCx};
 use workspace::Read;
 
-use crate::draft::DraftBatch;
+use crate::draft::{round_nice, DraftBatch};
 use crate::numbers::{Input, Number};
 use crate::selection::PickField;
 use crate::selection::Preselection;
@@ -30,10 +30,10 @@ use modeling_module::operation::{
     revolve::RevolveExtent,
     rib::RibSide,
     sketch::{Sketch, SketchChange, SketchPlane},
-    sweep::{Sweep, SweepGuide, SweepOrientation},
+    sweep::{PartLength, PathEnd, Sweep, SweepGuide, SweepOrientation, SweepPart},
     ModelingOperation,
 };
-use modeling_module::persistent_data::ModelingTransaction;
+use modeling_module::persistent_data::{HandleAnchor, ModelingTransaction};
 use modeling_module::placement::Placement;
 use modeling_module::session_data::{DraftOrigin, Rollback, SessionChange};
 use modeling_module::tool::contour_flange::Sheet;
@@ -69,6 +69,30 @@ pub enum ChamferType {
 pub enum CoilSizeKind {
     Pitch,
     Height,
+}
+
+/// How much of its path a sweep runs along.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SweepExtentKind {
+    WholePath,
+    Distance,
+    Share,
+}
+
+impl SweepExtentKind {
+    pub(crate) const fn of(sweep: &Sweep) -> Self {
+        match sweep.part {
+            None => Self::WholePath,
+            Some(SweepPart {
+                length: PartLength::Distance(_),
+                ..
+            }) => Self::Distance,
+            Some(SweepPart {
+                length: PartLength::Share(_),
+                ..
+            }) => Self::Share,
+        }
+    }
 }
 
 /// Pattern types the pattern dialog can switch to.
@@ -324,6 +348,9 @@ pub enum DraftMessage {
     /// The sweep's Profile: regions of a sketch, or a round one.
     SetSweepRound(bool),
     ToggleSweepHollow,
+    SetSweepExtent(SweepExtentKind),
+    /// Measures the sweep's part from the other end of its path.
+    FlipSweep,
     /// The sweep's Type: along the path alone, or with a guide rail.
     SetSweepGuided(bool),
     /// The Profile scaling of a guide rail sweep.
@@ -611,6 +638,15 @@ impl PartWorkspace {
                 });
                 self.load_numbers();
             }
+            DraftMessage::SetSweepExtent(kind) => self.set_sweep_extent(cx, *kind),
+            DraftMessage::FlipSweep => self.edit_draft(cx, |op| {
+                if let ModelingOperation::Sweep(Sweep {
+                    part: Some(part), ..
+                }) = op
+                {
+                    part.flipped = !part.flipped;
+                }
+            }),
             DraftMessage::SetThickenInside(inside) => self.edit_draft(cx, |op| {
                 if let ModelingOperation::Thicken(t) = op {
                     let size = t.thickness.abs();
@@ -858,6 +894,102 @@ impl PartWorkspace {
         self.size_list = None;
         self.write_draft_edits(cx, None, edits);
         self.load_numbers();
+    }
+
+    /// Switches how much of its path the drafted sweep runs along. Between a distance and a share it ends where it did.
+    fn set_sweep_extent(&mut self, cx: &mut Cx<'_>, kind: SweepExtentKind) {
+        let Some(ModelingOperation::Sweep(sweep)) = Self::resolved_draft(&cx.read()) else {
+            return;
+        };
+        if SweepExtentKind::of(&sweep) == kind {
+            return;
+        }
+        let path = Self::drafted_path_length(&cx.read());
+        let end = sweep
+            .part
+            .zip(path)
+            .map(|(part, path)| (part.length.of(path).min(path), path));
+        let before = |fits: fn(&PartLength) -> bool| {
+            Self::drafted_operation_before(&cx.read(), |op| match op {
+                ModelingOperation::Sweep(s) => s.part.map(|part| part.length).filter(fits),
+                _ => None,
+            })
+        };
+        let hundredths = |value: f64| (value * 100.0).round() / 100.0;
+        let length = match (kind, end) {
+            (SweepExtentKind::WholePath, _) => None,
+            (SweepExtentKind::Distance, Some((end, path))) => {
+                Some(PartLength::Distance(hundredths(end).min(path)))
+            }
+            (SweepExtentKind::Share, Some((end, path))) => {
+                Some(PartLength::Share(hundredths(end / path * 100.0)))
+            }
+            (SweepExtentKind::Distance, None) => {
+                let half = path.map_or(10.0, |path| round_nice(path / 2.0));
+                let typed = before(|length| matches!(length, PartLength::Distance(_)));
+                Some(typed.unwrap_or(PartLength::Distance(half)))
+            }
+            (SweepExtentKind::Share, None) => {
+                let typed = before(|length| matches!(length, PartLength::Share(_)));
+                Some(typed.unwrap_or(PartLength::Share(50.0)))
+            }
+        };
+        let before = Self::drafted_operation_before(&cx.read(), |op| match op {
+            ModelingOperation::Sweep(s) => s.part,
+            _ => None,
+        });
+        let shown = Self::drafted_path_start(&cx.read());
+        self.edit_draft(cx, |op| {
+            if let ModelingOperation::Sweep(s) = op {
+                let part = s.part.or(before);
+                s.part = length.map(|length| SweepPart {
+                    length,
+                    flipped: part.is_some_and(|part| part.flipped),
+                    start: part.and_then(|part| part.start).or(shown),
+                });
+            }
+        });
+        self.load_numbers();
+        self.number_target = match kind {
+            SweepExtentKind::WholePath => None,
+            SweepExtentKind::Distance => Some(Number::Distance),
+            SweepExtentKind::Share => Some(Number::Share),
+        };
+    }
+
+    /// The end the drafted sweep's part runs from unless flipped, once the view drew its preview.
+    fn drafted_path_start(cx: &ViewCx<'_>) -> Option<PathEnd> {
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
+        state.view.model.as_ref()?.0.preview.as_ref()?.path_start
+    }
+
+    /// Keeps the end the view shows the drafted sweep's part running from with the part, for a
+    /// part set before the first preview or whose path was picked again.
+    pub(crate) fn keep_path_start(&mut self, cx: &mut Cx<'_>) {
+        let Some(shown) = Self::drafted_path_start(&cx.read()) else {
+            return;
+        };
+        self.edit_draft(cx, |op| {
+            if let ModelingOperation::Sweep(Sweep {
+                part: Some(part), ..
+            }) = op
+            {
+                part.start = Some(shown);
+            }
+        });
+    }
+
+    /// The length of the drafted sweep's path, once the view drew its preview.
+    fn drafted_path_length(cx: &ViewCx<'_>) -> Option<f64> {
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
+        let model = state.view.model.as_ref()?;
+        let handles = &model.0.preview.as_ref()?.number_handles;
+        handles.iter().find_map(|(number, anchor)| match anchor {
+            HandleAnchor::Path(points) if *number == Number::Distance => {
+                points.last().map(|(length, _)| *length)
+            }
+            _ => None,
+        })
     }
 
     /// Edits the drafted hole with `edit`.

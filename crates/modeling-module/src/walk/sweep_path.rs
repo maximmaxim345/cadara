@@ -4,7 +4,7 @@ use super::sketch::ArcSpan;
 use super::{point3, WalkState};
 use crate::operation::sketch::{Point2D, ResolvedFrame};
 use crate::operation::sketch_chain::{join, JoinError};
-use crate::operation::sweep::{PathCurve, Sweep};
+use crate::operation::sweep::{PathCurve, PathEnd, Sweep};
 use crate::step_error::{PathError, ProfileError};
 use crate::topo::name::{CurveFragmentKey, FragmentStart, TopoName};
 use nalgebra::{Point3, Vector3};
@@ -18,14 +18,15 @@ use uuid::Uuid;
 /// Farthest apart two curve ends may lie and still join, whatever the tolerances of their
 /// vertices. An import whose numbers have three places instead of four holds its vertices to
 /// 0.02 mm, and the kernel leaves the sweep open where such edges meet.
-const LOOSEST_JOIN: f64 = 0.01;
+pub(super) const LOOSEST_JOIN: f64 = 0.01;
 /// Farthest apart the ends of two exact curves may lie and still join.
-const JOIN_DISTANCE: f64 = 1e-6;
+pub(super) const JOIN_DISTANCE: f64 = 1e-6;
 /// Largest angle in radians between two curves that join without a corner, a tenth of a degree.
 /// The edges of a rounded rim turn by a twentieth of that in such an import.
-const TANGENT_ANGLE: f64 = 0.1_f64.to_radians();
+pub(super) const TANGENT_ANGLE: f64 = 0.1_f64.to_radians();
 
 /// The curves of a sweep path in the order they join.
+#[derive(Clone)]
 pub(super) struct SweepPath {
     pub edges: Vec<Edge>,
     /// What names the faces swept along each edge.
@@ -34,8 +35,35 @@ pub(super) struct SweepPath {
     pub arc: Option<(ArcSpan, ResolvedFrame)>,
     /// Whether the path closes, `false` for one in a sketch, which lies in a plane.
     pub closed_in_space: bool,
-    /// Where a round sweep starts, `None` for a drawn profile, whose plane decides that.
+    /// Where a round sweep starts. For a drawn profile only its plane decides that, unless both
+    /// ends of the path lie equally far from it and the sweep runs along a part.
     pub start: Option<Point3<f64>>,
+    /// The ends `start` was chosen from, the free ones or on a closed path all of them.
+    pub ends: PathEnds,
+    /// The normal of the sketch that holds the whole path.
+    pub normal: Option<Vector3<f64>>,
+}
+
+/// Ends of a path with where they lie.
+type PathEnds = Vec<(PathEnd, Point3<f64>)>;
+
+impl SweepPath {
+    /// `None` when the kernel can't measure a curve.
+    pub fn length(&self) -> Option<f64> {
+        self.edges.iter().map(Edge::length).sum()
+    }
+
+    /// The end of the path that lies at `at`, `kept` if it is one of them.
+    pub fn end_at(&self, at: &Point3<f64>, kept: Option<PathEnd>) -> Option<PathEnd> {
+        let here = || {
+            let ends = self.ends.iter();
+            ends.filter(|(_, p)| (p - at).norm() <= LOOSEST_JOIN)
+                .map(|(end, _)| *end)
+        };
+        here()
+            .find(|end| Some(*end) == kept)
+            .or_else(|| here().min())
+    }
 }
 
 /// Why a path gives no curves, with the sketch it misses.
@@ -47,8 +75,13 @@ impl WalkState<'_> {
         if sweep.along.is_empty() {
             self.path_in_sketch(sweep)
         } else {
-            self.path_in_space(&sweep.along, sweep.round.is_some())
+            self.path_in_space(sweep)
         }
+    }
+
+    /// Whether something reads where the path of `sweep` starts.
+    const fn needs_start(&self, sweep: &Sweep) -> bool {
+        sweep.round.is_some() || sweep.part.is_some() || self.preview_step.is_some()
     }
 
     fn path_in_sketch(&self, sweep: &Sweep) -> Result<SweepPath, PathFailure> {
@@ -65,7 +98,7 @@ impl WalkState<'_> {
         }
         let order = path
             .sketch
-            .joined_path(&sweep.path)
+            .cornered_path(&sweep.path)
             .map_err(|error| (error.into(), None))?;
         let arc = match sweep.path[..] {
             [entity] => path
@@ -79,24 +112,30 @@ impl WalkState<'_> {
             .iter()
             .filter_map(|entity| path.entity_edges.get(entity).cloned())
             .collect();
-        let start = sweep.round.as_ref().and_then(|_| {
+        let ranked = self.needs_start(sweep).then(|| {
             let ends: Vec<[CurveEnd; 2]> = edges
                 .iter()
                 .map(|edge| edge.curve_ends().map(CurveEnd::of))
                 .collect::<Option<_>>()?;
-            start_of(&ends, |i, side| EndRank::Sketch(order[i], side))
+            Some(start_of(&ends, &order, sweep, |i, side| {
+                EndRank::Sketch(order[i], side)
+            }))
         });
+        let (start, ends) = ranked.flatten().unwrap_or_default();
         Ok(SweepPath {
             edges,
             start,
+            ends,
+            normal: Some(path.frame.normal),
             keys: order.into_iter().map(key).collect(),
             arc,
             closed_in_space: false,
         })
     }
 
-    /// The curves of `along`, ordered by where their ends lie in space.
-    fn path_in_space(&self, along: &[PathCurve], round: bool) -> Result<SweepPath, PathFailure> {
+    /// The curves of `sweep.along`, ordered by where their ends lie in space.
+    fn path_in_space(&self, sweep: &Sweep) -> Result<SweepPath, PathFailure> {
+        let along = &sweep.along;
         let pieces = self.edge_pieces(along)?;
         let mut curves: Vec<(Uuid, Edge)> = Vec::with_capacity(along.len());
         // The picked curve each entry of `curves` comes from.
@@ -126,15 +165,13 @@ impl WalkState<'_> {
             .map(|(_, edge)| edge.curve_ends().map(CurveEnd::of))
             .collect::<Option<_>>()
             .ok_or((ProfileError::Path(PathError::Gap), None))?;
-        let order = join(&ends, CurveEnd::meets, CurveEnd::continues).map_err(|error| {
-            let on_body = |i: usize| matches!(picked[i], PathCurve::Edge { .. });
-            let error = match error {
-                JoinError::Gap if pieces.iter().any(|pieces| pieces.len() > 1) => {
-                    PathError::EdgeSplit
-                }
-                JoinError::Gap => PathError::Gap,
-                JoinError::Corner(a, b) if on_body(a) || on_body(b) => PathError::EdgeCorner,
-                JoinError::Corner(..) => PathError::Corner,
+        // Corners get a mitre.
+        let order = join(&ends, CurveEnd::meets, |_, _| true).map_err(|_| {
+            let split = pieces.iter().any(|pieces| pieces.len() > 1);
+            let error = if split {
+                PathError::EdgeSplit
+            } else {
+                PathError::Gap
             };
             (error.into(), None)
         })?;
@@ -147,9 +184,10 @@ impl WalkState<'_> {
         {
             return Err((PathError::Loose.into(), None));
         }
-        let start = round.then(|| {
+        let ranked = self.needs_start(sweep).then(|| {
             let around = LazyCell::new(|| self.names.neighbors(&self.body));
-            start_of(&ends, |i, side| match picked[i] {
+            let ids: Vec<Uuid> = curves.iter().map(|(id, _)| *id).collect();
+            start_of(&ends, &ids, sweep, |i, side| match picked[i] {
                 PathCurve::Sketch { curve, .. } => EndRank::Sketch(*curve, side),
                 PathCurve::Edge { reference, .. } => {
                     let at = ends[i][side].at;
@@ -164,13 +202,16 @@ impl WalkState<'_> {
                 }
             })
         });
+        let (start, from) = ranked.unwrap_or_default();
         Ok(SweepPath {
             arc: match &curves[..] {
                 [(_, edge)] => edge_arc(edge),
                 _ => None,
             },
             closed_in_space: !ends.iter().flatten().any(open),
-            start: start.flatten(),
+            start,
+            ends: from,
+            normal: None,
             keys: order.iter().map(|&i| key(curves[i].0)).collect(),
             edges: order.iter().map(|&i| curves[i].1.clone()).collect(),
         })
@@ -265,12 +306,15 @@ enum EndRank<'a> {
     Edge(&'a TopoName, Vec<TopoName>),
 }
 
-/// Where the path starts, given `rank` by the place of a curve and the side of its end: at a free
-/// end, or at any end of a closed path. Ends of the same rank go by where they lie.
+/// Where the path of `sweep` starts and the ends it could start at: the free ones, or on a closed
+/// path all of them. The end kept with the sweep's part goes first, then the least `rank`, given by
+/// the place of a curve in `ids` and the side of its end, then where the ends lie.
 fn start_of<'a>(
     ends: &[[CurveEnd; 2]],
+    ids: &[Uuid],
+    sweep: &Sweep,
     rank: impl Fn(usize, usize) -> EndRank<'a>,
-) -> Option<Point3<f64>> {
+) -> (Option<Point3<f64>>, PathEnds) {
     let all: Vec<(usize, usize, &CurveEnd)> = (ends.iter().enumerate())
         .flat_map(|(i, [first, last])| [(i, 0, first), (i, 1, last)])
         .collect();
@@ -285,10 +329,21 @@ fn start_of<'a>(
             .find(|&i| (a.at[i] - b.at[i]).abs() > JOIN_DISTANCE)
             .map_or(Ordering::Equal, |i| a.at[i].total_cmp(&b.at[i]))
     };
-    from.into_iter()
+    let named = |&(i, side, _): &(usize, usize, &CurveEnd)| PathEnd {
+        curve: ids[i],
+        last: side == 1,
+    };
+    let free = from.iter().map(|end| (named(end), end.2.at)).collect();
+    let kept = sweep.part.and_then(|part| part.start);
+    if from.iter().any(|end| Some(named(end)) == kept) {
+        from.retain(|end| Some(named(end)) == kept);
+    }
+    let start = from
+        .into_iter()
         .map(|(i, side, end)| (rank(i, side), end))
         .min_by(|(a, p), (b, q)| a.cmp(b).then_with(|| place(p, q)))
-        .map(|(_, end)| end.at)
+        .map(|(_, end)| end.at);
+    (start, free)
 }
 
 /// The edges of a model with where their ends lie, to follow smooth chains through it.

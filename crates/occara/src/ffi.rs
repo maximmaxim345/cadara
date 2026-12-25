@@ -838,6 +838,10 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Edge_curve_ends(edge: &Edge, out: &mut [f64]) -> Result<bool>;
         #[namespace = "occara::shape"]
+        fn Edge_part(edge: &Edge, from: f64, to: f64) -> Result<UniquePtr<Edge>>;
+        #[namespace = "occara::shape"]
+        fn Edge_crossings(edge: &Edge, origin: &Point, normal: &Direction) -> Result<Vec<f64>>;
+        #[namespace = "occara::shape"]
         fn Edge_first_vertex(edge: &Edge) -> Result<UniquePtr<Vertex>>;
         #[namespace = "occara::shape"]
         fn Edge_last_vertex(edge: &Edge) -> Result<UniquePtr<Vertex>>;

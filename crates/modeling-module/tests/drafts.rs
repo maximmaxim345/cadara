@@ -351,7 +351,8 @@ fn changes_to_reproduce_every_changed_field() {
     use modeling_module::operation::move_body::MoveBody;
     use modeling_module::operation::revolve::{Revolve, RevolveExtent};
     use modeling_module::operation::sweep::{
-        CurveChain, PathCurve, RoundProfile, Sweep, SweepGuide, SweepOrientation,
+        CurveChain, PartLength, PathCurve, PathEnd, RoundProfile, Sweep, SweepGuide,
+        SweepOrientation, SweepPart,
     };
     use modeling_module::placement::Placement;
     let pairs = [
@@ -437,6 +438,14 @@ fn changes_to_reproduce_every_changed_field() {
                 round: Some(RoundProfile {
                     diameter: 6.0,
                     wall: Some(1.5),
+                }),
+                part: Some(SweepPart {
+                    length: PartLength::Share(40.0),
+                    flipped: true,
+                    start: Some(PathEnd {
+                        curve: Uuid::from_u128(11),
+                        last: true,
+                    }),
                 }),
             }),
         ),

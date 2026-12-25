@@ -506,6 +506,7 @@ impl PartWorkspace {
         };
         self.release_fields(&cx.read());
         self.size_list = None;
+        self.keep_path_start(cx);
         Self::end_preview_hold(cx);
         self.sizes_to_remember = Some((draft.item.id, draft.item.operation));
         // Opened again, the step keeps its pick and the warning about it.

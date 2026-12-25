@@ -484,7 +484,7 @@ impl WalkState<'_> {
         };
         let shoulder = hole.recess_depth().max(0.0);
         self.preview.handle = Some(across(top + direction * shoulder));
-        let mut handles = vec![(Number::HoleDepth, down)];
+        let mut handles = vec![(Number::HoleDepth, down.clone())];
         match hole.kind {
             HoleKind::Simple { .. } => {}
             HoleKind::Counterbore { .. } => {

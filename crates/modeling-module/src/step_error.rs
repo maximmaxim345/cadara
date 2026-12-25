@@ -333,9 +333,6 @@ pub enum PathError {
     Gap,
     #[error("The path turns at a corner. Round the corner with an arc, or pick curves that join without one.")]
     Corner,
-    /// The corner lies at an edge of the body.
-    #[error("The path turns at a corner. Round the corner with a Fillet first, or pick edges that join without one.")]
-    EdgeCorner,
     /// The ends of the edges lie farther from their shared corner than the kernel sweeps across.
     #[error("The path edges meet too loosely to sweep along, as in some imported files. Pick a single edge, or draw the path in a sketch.")]
     Loose,
@@ -498,6 +495,16 @@ pub enum ProfileError {
     ClosedPath,
     #[error("The path closes without lying in one plane, so the profile comes back turned and its ends don't meet. Leave out a curve so the path has two ends.")]
     TurningPath,
+    #[error(
+        "The sweep needs a distance above 0. Enter a larger one, or sweep along the whole path."
+    )]
+    ZeroPart,
+    #[error(
+        "The sweep needs a share above 0 %. Enter a larger one, or sweep along the whole path."
+    )]
+    ZeroShare,
+    #[error("The sweep ends before the path reaches the profile. Sweep a larger part of it, flip it, or draw the profile at the start of the path.")]
+    PartMissesProfile,
     #[error("The profile needs a diameter above 0. Enter a larger one.")]
     ZeroDiameter,
     #[error(
@@ -506,10 +513,18 @@ pub enum ProfileError {
     ZeroWall,
     #[error("The wall leaves no room inside the tube. Enter a wall below half the diameter, or uncheck Hollow for a full rod.")]
     WallFillsTube,
+    #[error("The path turns too tightly at a corner for the profile. Make the profile smaller or the curves beside the corner longer, or round the corner with an arc.")]
+    CornerTooTight,
+    #[error("Another part of the path runs too close to a corner for the mitre there. Make the profile smaller, or keep the path away from its corners.")]
+    CornerNearPath,
+    #[error("With Orientation Parallel a curve that runs in the profile's plane sweeps nothing. Choose Perpendicular, or leave that curve out of the path.")]
+    ParallelInPlane,
+    #[error("Twist, taper and a guide rail need a path without corners. Round its corners, or sweep without them.")]
+    CornerOptions,
     #[error("The sweep has no volume. The profile must sit on the start of the path, across it.")]
     SweepFlat,
     #[error(
-        "The sweep has no volume. Its path stops at a corner, so round the corner with an arc or pick the curves that start at the profile."
+        "The sweep has no volume. Its path stops at a corner, so uncheck Chain selection and add the curves past it, or pick the curves that start at the profile."
     )]
     SweepPathCorner,
     #[error(

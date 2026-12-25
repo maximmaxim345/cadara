@@ -74,7 +74,7 @@ impl PartWorkspace {
                 continue;
             }
             let shown = Shown {
-                handle: *handle,
+                handle: handle.clone(),
                 value: handle.value,
                 finger: state
                     .tools

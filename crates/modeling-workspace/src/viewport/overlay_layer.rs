@@ -463,7 +463,7 @@ impl OverlayLayer {
             &joint_handle_triangles(&camera, bounds, &content.state),
             "joint handles",
         );
-        let offset_handle = content.state.tools.value_handle.is_some_and(|h| {
+        let offset_handle = content.state.tools.value_handle.as_ref().is_some_and(|h| {
             matches!(
                 h.target,
                 crate::viewport::value_handle::HandleTarget::SketchOffset(_)

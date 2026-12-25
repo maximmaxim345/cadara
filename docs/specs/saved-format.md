@@ -222,6 +222,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     unchanged.
   - 42 of the Part module: `Loft::makes_planes` (section 11). Older args
     and drafts read unchanged.
+  - 43 of the Part module: sweeps along part of their path (`part`) and
+    the step number `Share`. Older args and drafts read unchanged.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.

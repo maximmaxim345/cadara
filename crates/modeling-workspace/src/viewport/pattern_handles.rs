@@ -193,7 +193,7 @@ impl Placing<'_> {
 /// The pattern handles at the dialog's values, a dragged one in the shape it was grabbed in so it follows the cursor.
 #[must_use]
 pub fn drawn(state: &ModelingViewportState) -> Vec<ValueHandle> {
-    let grabbed = state.tools.value_drag.as_ref().map(|d| d.handle);
+    let grabbed = state.tools.value_drag.as_ref().map(|d| &d.handle);
     state
         .tools
         .pattern_handles
@@ -201,9 +201,9 @@ pub fn drawn(state: &ModelingViewportState) -> Vec<ValueHandle> {
         .map(|handle| match grabbed {
             Some(grabbed) if grabbed.target == handle.target => ValueHandle {
                 value: handle.value,
-                ..grabbed
+                ..grabbed.clone()
             },
-            _ => *handle,
+            _ => handle.clone(),
         })
         .collect()
 }

@@ -347,7 +347,7 @@ fn arrow(number: Number, value: f64, direction: Vec3) -> ValueHandle {
 /// Drags `handle` from where it sits at its value to where it sits at `to`.
 fn drag_to(camera: &Camera, handle: ValueHandle, to: f64, fine: bool) -> (ValueDrag, Option<f64>) {
     let mut drag = ValueDrag::new(
-        handle,
+        handle.clone(),
         camera,
         bounds(),
         screen(camera, handle.at(handle.value)),
@@ -559,6 +559,84 @@ fn a_count_dragged_far_below_two_in_one_move_stops_at_two() {
     };
     let (_, value) = drag_to(&camera, handle, -3.0, false);
     assert_eq!(value, Some(2.0));
+}
+
+/// A path 20 mm up from the origin, around half a circle of radius 10 and back down, seen from the front.
+fn hook(number: Number, value: f64, whole: f64) -> ValueHandle {
+    let bend = std::f64::consts::PI * 10.0;
+    let length = 40.0 + bend;
+    let mut points = vec![(0.0, Vec3::ZERO)];
+    points.extend((0..=60).map(|i| {
+        let turn = std::f32::consts::PI * i as f32 / 60.0;
+        let at = Vec3::new(10.0 - 10.0 * turn.cos(), 0.0, 20.0 + 10.0 * turn.sin());
+        (20.0 + bend * f64::from(i) / 60.0, at)
+    }));
+    points.push((length, Vec3::new(20.0, 0.0, 0.0)));
+    let scale = whole / length;
+    ValueHandle {
+        target: HandleTarget::Step(Uuid::nil()),
+        number,
+        value,
+        shape: HandleShape::Path(points.iter().map(|(at, p)| (at * scale, *p)).collect()),
+    }
+}
+
+#[test]
+fn a_path_handle_follows_the_cursor_around_a_bend_to_the_paths_end() {
+    let camera = front(80.0);
+    let whole = 40.0 + std::f64::consts::PI * 10.0;
+    let handle = hook(Number::Distance, 10.0, whole);
+    assert!(close(handle.at(10.0), Vec3::new(0.0, 0.0, 10.0)));
+    let middle = whole / 2.0;
+    assert!(close(handle.at(middle), Vec3::new(10.0, 0.0, 30.0)));
+    for to in [15.0, 25.0, middle, 50.0, 60.0] {
+        let (_, value) = drag_to(&camera, handle.clone(), to, true);
+        let value = value.expect("the view answers the drag");
+        assert!((value - to).abs() < 0.05, "{value} instead of {to}");
+    }
+    // Past the end it stops there, though the length is no round step.
+    let from = screen(&camera, handle.at(10.0));
+    let mut drag = ValueDrag::new(handle, &camera, bounds(), from, false);
+    let past = screen(&camera, Vec3::new(20.0, 0.0, -15.0));
+    let dragged = drag.update(&camera, bounds(), past, false, None);
+    assert_eq!(dragged.map(|d| d.value), Some(whole));
+}
+
+#[test]
+fn a_share_drags_in_whole_percent() {
+    let camera = front(80.0);
+    let handle = hook(Number::Share, 20.0, 100.0);
+    let (_, value) = drag_to(&camera, handle, 43.3, false);
+    assert_eq!(value, Some(43.0));
+}
+
+/// Where a path closes, both of its ends lie under the cursor.
+#[test]
+fn a_path_handle_stays_near_its_value_where_the_path_closes() {
+    let camera = front(80.0);
+    let ring = |i: u32| {
+        let turn = std::f32::consts::TAU * i as f32 / 60.0;
+        let at = Vec3::new(20.0 * turn.cos(), 0.0, 20.0 * turn.sin());
+        (f64::from(i) / 0.6, at)
+    };
+    for (value, least, most) in [(90.0, 98.0, 100.0), (10.0, 0.0, 10.0)] {
+        let handle = ValueHandle {
+            target: HandleTarget::Step(Uuid::nil()),
+            number: Number::Share,
+            value,
+            shape: HandleShape::Path((0..=60).map(ring).collect()),
+        };
+        let from = screen(&camera, handle.at(value));
+        let mut drag = ValueDrag::new(handle, &camera, bounds(), from, false);
+        // A little to either side of the seam.
+        for z in [-0.5, 0.5] {
+            let at = screen(&camera, Vec3::new(20.0, 0.0, z));
+            let dragged = drag.update(&camera, bounds(), at, true, None);
+            // At the very start the handle keeps its value, as no part is left there.
+            let dragged = dragged.map_or(value, |d| d.value);
+            assert!((least..=most).contains(&dragged), "{dragged} from {value}");
+        }
+    }
 }
 
 /// The +X side of the unit cube, tilted by `degrees` about XY.

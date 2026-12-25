@@ -225,6 +225,11 @@ struct Edge {
   int32_t curve_type(double *out) const;
   // `count` points evenly spaced in the curve's parameter, as x, y, z in `out`.
   bool sample(double *out, size_t count) const;
+  // The stretch of the edge between two lengths from the curve's first end. Past either end it
+  // runs on around a periodic curve. False where the curve has no such stretch.
+  bool part(double from, double to, Edge &out) const;
+  // The lengths from the curve's first end at which it crosses the plane.
+  std::vector<double> crossings(const geom::Point &origin, const geom::Direction &normal) const;
 };
 
 // Iterators deduplicate with a seen-set: TopExp_Explorer visits shared

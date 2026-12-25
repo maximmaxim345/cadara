@@ -919,7 +919,7 @@ pub fn run(
             }
             GestureKind::LongPress => {
                 // A press held on a handle drags it once it moves.
-                let on_handle = state.tools.value_handle.is_some_and(|h| {
+                let on_handle = state.tools.value_handle.as_ref().is_some_and(|h| {
                     h.grabs(&state.view.camera, event.bounds, at, state.grab_px(touch))
                 });
                 if pick_list::offered(&state) && !on_handle {
@@ -1294,13 +1294,14 @@ fn sync_value_handle(
         if drag.handle.target == HandleTarget::Selection(SelectionTool::Edge)
             && state.tools.knob_draft.is_none()
         {
-            state.tools.knob_draft = Some((step, drag.handle.shape));
+            state.tools.knob_draft = Some((step, drag.handle.shape.clone()));
         }
     }
     if state
         .tools
         .knob_draft
-        .is_some_and(|(step, _)| Some(step) != drafted)
+        .as_ref()
+        .is_some_and(|(step, _)| Some(step) != drafted.as_ref())
     {
         state.tools.knob_draft = None;
     }
@@ -1318,13 +1319,13 @@ fn sync_value_handle(
             .filter(|_| state.inbox.pick_mode != PickMode::Points)
             .and_then(|draft| persistent.resolve(&draft.item, outer).ok())
             .and_then(|step| {
-                knob_handle(state.tools.knob_draft, step.id, &step.operation)
+                knob_handle(state.tools.knob_draft.as_ref(), step.id, &step.operation)
                     .or_else(|| {
                         value_handle(step.id, &step.operation, mesh, state.inbox.handle_number)
                     })
                     .or_else(|| {
                         failed_build_handle(
-                            state.tools.value_handle,
+                            state.tools.value_handle.clone(),
                             step.id,
                             &step.operation,
                             mesh,
@@ -1401,7 +1402,7 @@ fn sync_pattern_handles(
 
 /// The edge knob that opened the drafted fillet or chamfer `step`, at its size on the fillet's side or the chamfer's.
 fn knob_handle(
-    knob: Option<(uuid::Uuid, HandleShape)>,
+    knob: Option<&(uuid::Uuid, HandleShape)>,
     step: uuid::Uuid,
     operation: &modeling_module::operation::ModelingOperation,
 ) -> Option<ValueHandle> {
@@ -1415,7 +1416,7 @@ fn knob_handle(
         target: HandleTarget::Step(step),
         number: modeling_module::number::Number::Radius,
         value,
-        shape,
+        shape: shape.clone(),
     })
 }
 
