@@ -383,6 +383,8 @@ struct ShapeOperation {
   // `solid` with `faces` moved along their outward normals, the faces around them following.
   static ShapeOperation offset_faces(const Shape &solid, const ShapeList &faces,
                                      double distance);
+  // The same, but only `faces` and the ones that touch them go through the kernel, and the rest stays the object it was.
+  static ShapeOperation offset_patch(const Shape &solid, const ShapeList &faces, double distance);
   // The solid between connected `faces` and the same faces moved by `thickness` along their normals.
   static ShapeOperation thicken(const ShapeList &faces, double thickness);
   // The flat `face`, which has no holes, with its outline moved outward in its plane.

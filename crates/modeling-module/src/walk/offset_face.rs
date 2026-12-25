@@ -96,15 +96,30 @@ fn offset(
     })
 }
 
-/// What the kernel makes of `solid` with `picks` moved, refused where a face is lost or turned inside out
-/// or the result crosses itself, since the kernel hands out such solids as sound ones.
+/// `solid` with `picks` moved. The kernel moves every face it sees, the others by 0, and fails when one of those does not
+/// come back, so then it only sees the ones around `picks`.
 fn moved(
     solid: &Shape,
     picks: &[Shape],
     distance: f64,
     check_crossing: bool,
 ) -> Result<(ShapeOperation, Shape), OffsetFaceError> {
-    let operation = solid.offset_faces_op(picks, distance);
+    let check = |operation| checked(operation, solid, picks, distance, check_crossing);
+    match check(solid.offset_faces_op(picks, distance)) {
+        Err(OffsetFaceError::Kernel) => check(solid.offset_patch_op(picks, distance)),
+        whole => whole,
+    }
+}
+
+/// What `operation` made of `solid` with `picks` moved, refused where a face is lost or turned inside out
+/// or the result crosses itself, since the kernel hands out such solids as sound ones.
+fn checked(
+    operation: ShapeOperation,
+    solid: &Shape,
+    picks: &[Shape],
+    distance: f64,
+    check_crossing: bool,
+) -> Result<(ShapeOperation, Shape), OffsetFaceError> {
     let made = operation.shape().map_err(|_| OffsetFaceError::Kernel)?;
     // The kernel's checks can crash on a solid without volume, so they run only on one with volume.
     let sound = made.solids().len() == 1

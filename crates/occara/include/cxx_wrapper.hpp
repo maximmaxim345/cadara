@@ -829,6 +829,10 @@ inline std::unique_ptr<ShapeOperation> Shape_offset_faces_op(const Shape& solid,
     return std::make_unique<ShapeOperation>(ShapeOperation::offset_faces(solid, faces, distance));
 }
 
+inline std::unique_ptr<ShapeOperation> Shape_offset_patch_op(const Shape& solid, const ShapeList& faces, double distance) {
+    return std::make_unique<ShapeOperation>(ShapeOperation::offset_patch(solid, faces, distance));
+}
+
 inline std::unique_ptr<ShapeOperation> thicken_op(const ShapeList& faces, double thickness) {
     return std::make_unique<ShapeOperation>(ShapeOperation::thicken(faces, thickness));
 }

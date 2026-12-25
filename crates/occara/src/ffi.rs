@@ -407,6 +407,12 @@ pub mod ffi {
             distance: f64,
         ) -> Result<UniquePtr<ShapeOperation>>;
         #[namespace = "occara::shape"]
+        fn Shape_offset_patch_op(
+            solid: &Shape,
+            faces: &ShapeList,
+            distance: f64,
+        ) -> Result<UniquePtr<ShapeOperation>>;
+        #[namespace = "occara::shape"]
         fn thicken_op(faces: &ShapeList, thickness: f64) -> Result<UniquePtr<ShapeOperation>>;
         #[namespace = "occara::shape"]
         fn Face_offset_outline_op(face: &Face, distance: f64) -> Result<UniquePtr<ShapeOperation>>;
