@@ -182,6 +182,19 @@ impl Highlights {
                 || face_body(mesh, face)
                     .is_some_and(|body| selected_body == Some(body) || held_bodies.contains(&body))
         };
+        let outlined_bodies: Vec<u32> = state
+            .inbox
+            .outlined_bodies
+            .iter()
+            .filter_map(|body| body_index(mesh, Some(body)))
+            .collect();
+        let outlined_faces: HashSet<&TopoName> = mesh
+            .faces
+            .iter()
+            .filter(|_| !outlined_bodies.is_empty())
+            .filter(|face| face_body(mesh, face).is_some_and(|b| outlined_bodies.contains(&b)))
+            .map(|face| &face.name)
+            .collect();
         let boxed = state.tools.box_drag.as_ref().map(|b| &b.picks);
         let is_hovered = |name: &TopoName, fingerprint: &Fingerprint| {
             (state.hover_is(name, fingerprint) && hovered_part.is_none())
@@ -222,8 +235,12 @@ impl Highlights {
                     || state.holds(&edge.name, &edge.fingerprint, edge_model)
                 {
                     EdgeLook::Selected
-                } else if edge.name.tag == NameTag::Inserted
-                    && state.inbox.outlined_parts.contains(&edge.name.step)
+                } else if (edge.name.tag == NameTag::Inserted
+                    && state.inbox.outlined_parts.contains(&edge.name.step))
+                    || edge
+                        .adjacency
+                        .iter()
+                        .any(|face| outlined_faces.contains(face))
                 {
                     EdgeLook::Outline
                 } else if is_hovered(&edge.name, &edge.fingerprint)

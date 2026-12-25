@@ -261,6 +261,7 @@ impl PartWorkspace {
         self.sync_handle_offer(&cx.read());
         Self::sync_preview_guard(cx);
         self.restore_document(cx);
+        self.sync_interference(&cx.read());
         self.sync_dialog_frame(cx);
         self.request_typed_fit(&cx.read());
         Self::drop_hidden_measured(&cx.read());

@@ -828,6 +828,10 @@ impl PartWorkspace {
                     lines.extend(dialog.print_dump(&self.listed(cx)));
                 }
                 lines.extend(self.flat_pattern_dump(cx));
+                lines.extend(
+                    self.analysis
+                        .interference_dump(|piece| Self::piece_name(cx, piece)),
+                );
                 lines.extend(self.material_dump(cx));
                 lines.extend(self.views.dump::<ModelingModule>(
                     cx.view,
@@ -912,6 +916,9 @@ impl PartWorkspace {
         }
         if let Some(message) = Self::debug_fillet_message(cx, head, arg) {
             return Some(message);
+        }
+        if head == "interference" {
+            return self.analysis.interference_debug(arg).map(Message::Analysis);
         }
         if let Some(message) = self.debug_material_message(head, arg) {
             return Some(message);

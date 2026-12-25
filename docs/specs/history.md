@@ -324,7 +324,7 @@ proposal: where the text below depends on one, it names the open point.
   timeline's top row holds `Tools`, which opens the tool gallery
   (`ux-core.md` section 5.3) with only the tools History allows (open
   point 2).
-- Interference in an Assembly: open point 8.
+- Interference: open point 8.
 - The eyes of the Exploded views panel show the parts of the Assembly apart
   and together (`assembly.md` section 12). It opens together, and what shows
   apart ends with History. The slider, Play and `Put together` are not

@@ -309,6 +309,15 @@ impl PartWorkspace {
             measure.search_entries.push(self.material_entry(cx));
         }
         inspecting.push(self.flat_pattern_tool(cx, open_tip));
+        inspecting.push(
+            self.analysis
+                .interference_tool(
+                    Self::parts(cx).len(),
+                    "Make two parts to check them",
+                    open_tip,
+                )
+                .map(Message::Analysis),
+        );
         let inspect = ToolGroup::new("Inspect", inspecting);
         [create, inspect]
     }

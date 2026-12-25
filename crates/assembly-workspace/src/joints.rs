@@ -6,6 +6,7 @@ use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 
 use assembly_module::build::{BuiltAssembly, JointError};
+use assembly_module::interference::PieceId;
 use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, Snap};
 use assembly_module::session::{DraftItem, SessionChange};
 use assembly_module::tool::joint::{JointBlocker, SnapRefusal};
@@ -498,7 +499,13 @@ impl AssemblyWorkspace {
             (None, None) => self
                 .analysis
                 .interference_outlined()
-                .map_or_default(Vec::from),
+                .into_iter()
+                .flatten()
+                .filter_map(|piece| match piece {
+                    PieceId::Instance(id) => Some(*id),
+                    PieceId::Body(_) => None,
+                })
+                .collect(),
         };
         cx.viewport
             .state

@@ -501,8 +501,9 @@ The complete list found, since it is the part most likely to matter:
 - Interference's broad phase (a box per source, read from its
   triangulation, then a sweep over the placed boxes) and the meshing of
   the overlaps found into the red ghost, again each time a pair lands
-  (`crates/workspace-kit/src/analysis/interference.rs`). The web offers no
-  Interference.
+  (`crates/workspace-kit/src/analysis/interference.rs`). On the web also
+  writing the shapes to compare for the worker, and the comparisons
+  themselves, one pair between two frames, when no worker starts.
 - Export's wait for the model (`ModelCache::built_soon`, `SOON_WAIT`).
   The files are made elsewhere, see "Where background work may run" in
   section 4. With DXF chosen the dialog
@@ -1147,17 +1148,31 @@ only `SELECTED` holds are pruned at the next call, and each body model is a
 full clone of the part's `BuiltModel` with the shape replaced. It is a memo
 for identity, not a second cache.
 
-`src/interference.rs` checks placed instances against each other: a
-broad phase sweeps their placed bounding boxes (`near_pairs`), and a
-`Check` compares the pairs it keeps one at a time with
-`Shape::common` (`compare`), from any thread through `step` until
-`stop`. A shared solid thicker than `CONTACT_TOLERANCE` (twice its volume
-over its area) interferes, a thinner one or a distance within it is
-contact. `Kept` holds each pair's result with `Weak` references to the two
+`src/interference.rs` checks placed `Piece`s, the instances of an assembly
+or the bodies of a part, against each other: a broad phase sweeps their
+placed bounding boxes, grown by the size gaps are listed below
+(`near_pairs`), and a `Check` compares the pairs it keeps one at a time
+(`compare`), from any thread through `step` until `stop`. A shared solid
+(`Shape::common`) thicker than `CONTACT_TOLERANCE` (twice its volume over
+its area) interferes, a thinner one or a distance within it is contact, and
+any other pair is clear with the ends of its smallest gap. The gap comes from
+`Shape::closest`. The kernel's own distance misses closer spots of freeform
+faces, so it follows the pairs of their triangles from the one that can hold
+the closest spot on, until none left can beat the best spot found. A cap
+ends that search too, and `Gap::least` then says how close the parts can
+still lie. A pair with a freeform
+face is measured first and intersected only when it meets, since that
+boolean takes seconds. Another instance of the program compares the pairs
+without shared memory (`src/interference/remote.rs`): `Check::request`
+writes them as bytes, `serve` compares them there and `Check::land` takes
+each reply, or notes that the pair broke down there. `Kept` holds each pair's result with `Weak` references to the two
 source `BuiltModel`s and the placements it was found for, so a new `Check`
 reuses a pair whose sources are the same allocations and whose placements
-are equal. Each check puts its pairs ahead of the older ones, drops pairs
-whose sources are gone and keeps at most 1000. Specs: `docs/specs/assembly.md`,
+are equal. While the panel is open it also holds the shapes, which know a
+body again in a new build that left it alone (`Kept::release` drops them).
+Each check puts its pairs ahead of the older ones, drops pairs whose sources
+are gone and keeps at most 1000, or all of its own. A pair that broke down is
+not kept. Specs: `docs/specs/assembly.md`,
 `assembly-parameters.md`, `document-kinds.md`, `joint-snaps.md`,
 `interference.md`.
 
@@ -1652,8 +1667,8 @@ the workspace with their own undo, not in session data, so the recovery file
 keeps none.
 
 **Section, Measure and Interference** (`crates/workspace-kit/src/analysis.rs`,
-`crates/workspace-kit/src/analysis/`) are shared by the Part and the Assembly workspace, Interference
-offered only in an Assembly. Measure's quantities come from
+`crates/workspace-kit/src/analysis/`) are shared by the Part and the Assembly workspace.
+Measure's quantities come from
 `crates/model-io/src/measure.rs`: a `Question` about the picks or about a
 body measured alone, which a `Job` (`analysis/measure/job.rs`) has answered
 on a `background::spawner` thread that wakes the app, on the web for a large
@@ -1669,11 +1684,17 @@ answer about a body is kept while its shape stays the same.
 changes and no drag or open draft holds it, on a `background::spawner` thread
 that wakes the app after each pair and holds the `Check` only through a
 `Weak`, so dropping the tool with its panel, tab or document ends the
-thread after its pair. The web greys the tool. Each check adds its results
-to `Analysis`'s `Kept`. As
+thread after its pair. On the web a `Runner` (`interference/away.rs`) hands
+the pairs to the hook `AWAY`, which the app sets to `worker::check`
+(section 3.12), and starts another worker with the pairs left when one
+breaks down. Each check adds its results to `Analysis`'s `Kept`. The panel's
+rows are found once per result (`interference/rows.rs`), not per redraw. As
 pairs land it meshes their shared solids into a `GhostMesh` and sets
 `Inbox::interference`, which the overlay layer draws as a ghost seen
-through the parts (`overlay_layer/ghosts.rs`).
+through the parts (`overlay_layer/ghosts.rs`). The gaps draw over the view
+as rings (`interference/marks.rs`, `icara::ring_marks`), and the pair of the
+hovered or selected row goes to `Inbox::outlined_bodies` or the outlined
+instances.
 
 ### 3.9 The shell (`crates/cadara/src/*.rs`)
 
@@ -2190,7 +2211,9 @@ keyboard, and saves when the page hides (`hides`, `Message::PageHidden`,
 a second instance of the same wasm module per open project, sends it build
 requests with the view changes since the last one, and ends and restarts
 it to stop a build. The worker also works out the lines of views (section
-3.14), and nothing else, so the web greys Interference (section 3.8).
+3.14). An Interference check gets a worker of its own
+(`worker::check`), which runs `interference::serve`, posts the reply of
+each pair and ends with the check or its Stop (section 3.8).
 
 The page and the worker share no memory, since each instance has its own
 linear memory, so everything crosses as bytes. A request is the view changes
@@ -2381,8 +2404,9 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   those of the view before (`materials::recolored`) and renders the parts
   showing another color with every assembly placing them.
 - **Interference results** (`Kept`, `crates/assembly-module/src/interference.rs`),
-  one per tab's `Analysis`: the last 1000 pairs compared with their
-  overlaps, pruned of sources that are gone.
+  one per tab's `Analysis`: the pairs of the last check and older ones up to
+  1000 in all with their overlaps, and the boxes of the last 1000 bodies,
+  both pruned of sources that are gone.
 - **Boxes of models** (`BuiltModel::enclosing_box`,
   `crates/modeling-module/src/built_model.rs`): the box around a built model
   in its own frame, kept with the model from its first use. Interference and

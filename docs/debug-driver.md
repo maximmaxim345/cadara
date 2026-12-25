@@ -1272,16 +1272,23 @@ leaves a row out (`debug dump measure: picks=2
 quantities=[Distance(26.248809496813376), Components([17.0, 0.0, 20.0]),
 PlaneDistance(20.0), Angle(0.0)] mass=None computing=false apart=false`).
 
-In an Assembly tab `msg interference` opens or closes the Interference
-panel on the selected parts. Rows count from 0 as the panel lists them:
+In a Part or an Assembly tab `msg interference` opens or closes the
+Interference panel on the selected parts, and `msg interference:gap:<text>`
+types into its `Gaps below`. Rows count from 0 as the panel lists them,
+the overlaps, then the gaps, then the touching pairs:
 `msg interference:hover:<n>` hovers a row and `msg interference:unhover`
 ends it, `msg interference:select:<n>` presses a row,
 `msg interference:stop` and `msg interference:again` press Stop and Check
-again. `dump` logs the parts, the pairs compared of those to compare, how
+again, and `msg interference:touching` folds or unfolds the touching pairs. `dump` logs the parts, the pairs compared of those to compare, how
 many the kernel compared rather than reused, whether it runs, stopped or
-waits for a drag, each overlapping pair with its volume, the touching count
-and the hovered and selected rows (`debug dump interference: parts=4
-pairs=2/2 compared=2 ... overlaps=[Block+Pin:785.398163] touching=1`).
+waits for a drag or an open step, each overlapping pair with its volume, the
+size of `Gaps below` in mm, each gap below it with its distance (`at most`
+when the search gave up), the touching pairs, whether they are folded, and
+whether a row is hovered and selected (`debug dump interference:
+parts=4 pairs=3/3 compared=3 ... overlaps=[Block+Pin:785.398163] limit=0.2
+gaps=[Block+Lid:0.100000] touching=[Pin+Lid] folded=false hovered=false
+selected=true`). It logs every row, also those the panel leaves out after
+the first 100 of a list.
 
 Section, Measure, `msg fit`, `msg projection` and `msg view:` work the same
 in Part and Assembly tabs (`crates/workspace-kit/src/analysis.rs`).

@@ -314,7 +314,7 @@ impl PartWorkspace {
         Some(bar)
     }
 
-    /// Whether the bar shows: no step dialog, sketch pattern dialog, Export, Section or Measure is open.
+    /// Whether the bar shows: no step dialog, sketch pattern dialog, Export, Section, Measure or Interference is open.
     pub(crate) fn bar_shown(&self, cx: &ViewCx<'_>) -> bool {
         let dialog = if Self::session(cx).active_sketch.is_some() {
             Self::pattern_draft(cx).is_some()
@@ -332,6 +332,7 @@ impl PartWorkspace {
             && !self.analysis.measuring()
             && !self.side_dialog_open()
             && self.flat_pattern.is_none()
+            && !self.interfering(cx)
     }
 
     /// The armed tool's name, its prompt, the message that ends it and its picks.

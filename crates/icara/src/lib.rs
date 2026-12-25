@@ -49,6 +49,7 @@ mod point_out;
 pub mod pointer;
 mod press_tip;
 mod resting;
+pub mod ring_marks;
 pub mod scroll_lock;
 pub mod search;
 mod select_on_focus;
@@ -128,6 +129,7 @@ pub use panel::{
 };
 pub use paragraph_field::{paragraph_field, Paragraph, ParagraphEdit};
 pub use point_out::{point_out, PointOut, Pointed, NO_CONTROL, USER_NAMES};
+pub use ring_marks::ring_marks;
 pub use scroll_lock::scroll_lock;
 pub use search::{
     breadcrumb, breadcrumb_room, results_dropdown, results_list, search_field, SearchField,

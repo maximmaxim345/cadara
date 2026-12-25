@@ -161,7 +161,9 @@ pub enum Message {
     AcceptRepair(usize),
     /// The pointer entered or left a status line naming a picked edge.
     HoverNamed(Option<modeling_module::topo::name::TopoName>),
-    DialogResized(iced::Size),
+    /// The dialog's size, with whether the Interference panel was drawn showing the first
+    /// result of its opening.
+    DialogResized(iced::Size, Option<bool>),
     Export(export::ExportMessage),
     FlatPattern(crate::flat_pattern::FlatMessage),
     Material(crate::material_dialog::MaterialMessage),
@@ -246,7 +248,7 @@ impl PartWorkspace {
                     | Message::Analysis(_)
                     | Message::Escape
                     | Message::HoverNamed(_)
-                    | Message::DialogResized(_)
+                    | Message::DialogResized(..)
                     | Message::Export(_)
                     | Message::Select
             ),
@@ -296,11 +298,11 @@ impl PartWorkspace {
                 return task;
             }
             Message::Analysis(message) => {
-                self.update_analysis(&cx.read(), message);
                 if let workspace_kit::analysis::AnalysisMessage::ForceTouchDensity(forced) = message
                 {
                     cx.request(workspace::Request::ForceTouchDensity(forced));
                 }
+                self.update_analysis(&cx.read(), message);
             }
             Message::Constraint(message) => return self.update_constraints(cx, &message),
             Message::SketchPattern(PatternMessage::EditBox(value)) => {
@@ -338,7 +340,7 @@ impl PartWorkspace {
             Message::Export(message) => self.update_export(cx, message),
             Message::FlatPattern(message) => self.update_flat_pattern(cx, message),
             Message::Material(message) => self.update_material(cx, message),
-            Message::DialogResized(size) => cx.shared.dialog_height = size.height,
+            Message::DialogResized(size, framed) => self.dialog_resized(cx, size, framed),
             Message::ValueBox(message) => return self.update_value_box(cx, &message),
             Message::DrawSize(message) => return self.update_draw_size(&cx.read(), message),
             Message::Suggest(suggest) => return self.suggest(cx, suggest),
@@ -370,11 +372,9 @@ impl PartWorkspace {
                         .or_else(|| self.material_dialog(cx))
                 };
                 self.param_dialog(cx).or_else(side).map(|content| {
-                    workspace::Dialog::measured(
-                        content,
-                        &self.dialog_key(cx),
-                        Message::DialogResized,
-                    )
+                    workspace::Dialog::measured(content, &self.dialog_key(cx), |size| {
+                        Message::DialogResized(size, None)
+                    })
                 })
             })
             .or_else(|| {
@@ -387,6 +387,7 @@ impl PartWorkspace {
                     })
                     .map(|panel| workspace::Dialog::unmeasured(panel.map(Message::Analysis)))
             })
+            .or_else(|| self.interference_dialog(cx))
     }
 
     /// The document page's layers of the part on screen.
@@ -421,13 +422,7 @@ impl PartWorkspace {
                     .height(Fill)
                     .into(),
                 container(Self::chain_end_mark(cx)).into(),
-                container(
-                    self.analysis
-                        .measure_overlay(cx.viewport, Self::units(cx))
-                        .filter(|_| !exporting)
-                        .map(|overlay| overlay.map(Message::Analysis)),
-                )
-                .into(),
+                container(self.inspect_overlay(cx).filter(|_| !exporting)).into(),
                 container(workspace_kit::box_select::overlay(cx.viewport)).into(),
             ],
             empty_state: None,
