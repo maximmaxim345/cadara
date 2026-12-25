@@ -519,7 +519,13 @@ Rules:
 - F2 opens the selected row with the name selected. Selecting a step or body
   of a Part, or a part or joint of an Assembly, takes the selection from the
   parameter, and the other way around.
+- Enter in the name moves on to the value while the value can't be saved
+  yet, as in a new row, and else saves the row. Enter in the value saves it.
 - A new row's fields read Name and Value.
+- What more typing can mend (no value yet, a name that is a unit or taken
+  so far) shows under the row in red only once Enter or a press outside it
+  tried to save it, and goes away with the next key. Every other error
+  shows while typing.
 - A plain number shows the unit the inputs reading it take, directly or
   through other parameters (mm when nothing reads it, none when they
   disagree or take a count).

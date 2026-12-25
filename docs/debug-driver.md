@@ -1380,7 +1380,8 @@ History lines.
 name selected (a double click on the row), `msg editparamvalue:<name>` with
 its value selected (a click on the value),
 `msg paramname:<text>`, `msg paramexpr:<text>` and `msg paramcommit` type
-into and save it, `msg delparam:<name>` deletes (or asks first when steps use
+into and save it (`key Enter` with the name focused moves on to the value of a
+new row), `msg delparam:<name>` deletes (or asks first when steps use
 it, `msg confirmdelparam` answers), `msg showuses:<name>` highlights the using
 steps and `msg parammenu:<name>` opens the row menu. `msg openparams` opens
 the panel like a press on its folded title row, and `dump` logs the
