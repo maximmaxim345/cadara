@@ -340,6 +340,7 @@ fn combine_cut(pd: &mut PersistentData, depth: f64) {
         target: Some(made_by(BOX + 1)),
         tools: vec![made_by(SLOT + 1)],
         keep_tools: false,
+        gap: 0.0,
     };
     create(pd, SLOT + 2, before, ModelingOperation::Combine(combine));
 }

@@ -562,6 +562,18 @@ inline bool Shape_meets(const Shape& a, const Shape& b) {
     return section.IsDone() && TopExp_Explorer(section.Shape(), TopAbs_VERTEX).More();
 }
 
+inline double Shape_shell_distance(const Shape& s, const Shape& other) {
+    return s.shell_distance(other);
+}
+
+inline bool Shape_closes_by(const Shape& s, double distance) {
+    return s.closes_by(distance);
+}
+
+inline std::unique_ptr<Shape> Shape_without_hollows(const Shape& s) {
+    return std::make_unique<Shape>(s.without_hollows());
+}
+
 inline bool Shape_self_intersects(const Shape& s) {
     BOPAlgo_ArgumentAnalyzer analyzer;
     analyzer.SetShape1(s.shape);
@@ -861,6 +873,10 @@ inline std::unique_ptr<ShapeOperation> Shape_intersect_all_fuzzy_op(const Shape&
 
 inline std::unique_ptr<ShapeOperation> Shape_split_op(const Shape& a, const ShapeList& tools) {
     return std::make_unique<ShapeOperation>(ShapeOperation::split(a, tools));
+}
+
+inline std::unique_ptr<ShapeOperation> Shape_grow_op(const Shape& solid, double distance, const Growth& how, const StopCheck& stop) {
+    return std::make_unique<ShapeOperation>(ShapeOperation::grow(solid, distance, how, stop));
 }
 
 inline std::unique_ptr<ShapeOperation> Shape_remove_faces_op(const Shape& solid, const ShapeList& faces) {
@@ -1186,6 +1202,10 @@ inline void Edge_centroid_and_length(const Edge& e, rust::Slice<double> out) {
         throw std::invalid_argument("Edge_centroid_and_length takes four numbers");
     }
     e.centroid_and_length(out.data());
+}
+
+inline double Edge_looseness(const Edge& e) {
+    return std::max(BRep_Tool::Tolerance(e.edge), BRep_Tool::MaxTolerance(e.edge, TopAbs_VERTEX));
 }
 
 inline bool Edge_is_line(const Edge& e) {

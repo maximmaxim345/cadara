@@ -43,7 +43,6 @@
 #include <BRepOffsetAPI_MakeOffset.hxx>
 #include <ShapeFix_Shell.hxx>
 #include <BRepClass_FaceClassifier.hxx>
-#include <BRepOffset_MakeOffset.hxx>
 #include <ChFi3d.hxx>
 #include <GCPnts_AbscissaPoint.hxx>
 #include <ElSLib.hxx>

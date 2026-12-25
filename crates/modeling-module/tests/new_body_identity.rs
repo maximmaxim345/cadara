@@ -300,6 +300,7 @@ fn later_steps(
                 tools: other.map(|b| b.id.clone()).into_iter().collect(),
                 mode: CombineMode::Join,
                 keep_tools: true,
+                gap: 0.0,
             }),
         ),
     ]

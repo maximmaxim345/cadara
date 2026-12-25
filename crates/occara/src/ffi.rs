@@ -6,8 +6,29 @@
 #![allow(clippy::module_inception)]
 #![allow(clippy::needless_lifetimes)]
 
+use crate::shape::StopCheck;
+
 #[cxx::bridge]
 pub mod ffi {
+    /// How [`Shape::grow_op`](crate::shape::Shape::grow_op) goes about a solid. The default suits most.
+    #[namespace = "occara::shape"]
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+    pub struct Growth {
+        /// Cuts every new face with every other instead of only with its neighbors, so a slot that closes
+        /// disappears. The kernel does that right for solids of flat faces only.
+        pub cross_all: bool,
+        /// Fills the round holes and inner roundings that close first. Fails when there are none.
+        pub without_closing: bool,
+        /// Grows round faces that span more than half a turn in two halves, joined again after.
+        pub split_round: bool,
+    }
+
+    #[namespace = "occara::shape"]
+    extern "Rust" {
+        type StopCheck<'a>;
+        unsafe fn stops<'a>(self: &StopCheck<'a>) -> bool;
+    }
+
     // Opaque C++ types from geom namespace
     unsafe extern "C++" {
         include!("cxx_wrapper.hpp");
@@ -418,6 +439,13 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Shape_split_op(a: &Shape, tools: &ShapeList) -> Result<UniquePtr<ShapeOperation>>;
         #[namespace = "occara::shape"]
+        fn Shape_grow_op(
+            solid: &Shape,
+            distance: f64,
+            how: &Growth,
+            stop: &StopCheck,
+        ) -> Result<UniquePtr<ShapeOperation>>;
+        #[namespace = "occara::shape"]
         fn Shape_remove_faces_op(
             solid: &Shape,
             faces: &ShapeList,
@@ -764,6 +792,12 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Shape_is_closed_solid(shape: &Shape) -> Result<bool>;
         #[namespace = "occara::shape"]
+        fn Shape_shell_distance(shape: &Shape, other: &Shape) -> Result<f64>;
+        #[namespace = "occara::shape"]
+        fn Shape_closes_by(shape: &Shape, distance: f64) -> Result<bool>;
+        #[namespace = "occara::shape"]
+        fn Shape_without_hollows(shape: &Shape) -> Result<UniquePtr<Shape>>;
+        #[namespace = "occara::shape"]
         fn Shape_self_intersects(shape: &Shape) -> Result<bool>;
         #[namespace = "occara::shape"]
         fn Shape_meets(a: &Shape, b: &Shape) -> Result<bool>;
@@ -852,6 +886,8 @@ pub mod ffi {
         fn Edge_length(edge: &Edge, length: &mut f64) -> Result<()>;
         #[namespace = "occara::shape"]
         fn Edge_centroid_and_length(edge: &Edge, out: &mut [f64]) -> Result<()>;
+        #[namespace = "occara::shape"]
+        fn Edge_looseness(edge: &Edge) -> Result<f64>;
         #[namespace = "occara::shape"]
         fn Edge_is_line(edge: &Edge) -> Result<bool>;
         #[namespace = "occara::shape"]

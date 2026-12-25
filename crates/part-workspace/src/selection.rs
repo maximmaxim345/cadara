@@ -150,6 +150,7 @@ impl PickField {
                     | FilletError::Meets { .. }
                     | FilletError::MeetsSet { .. }
                     | FilletError::NarrowFace { .. }
+                    | FilletError::LooseCorner { .. }
                     | FilletError::Corner(_)
                     | FilletError::Touched(_)
                     | FilletError::SeveralChains
@@ -169,6 +170,7 @@ impl PickField {
                 | ChamferError::TooLarge { .. }
                 | ChamferError::Meets { .. }
                 | ChamferError::NarrowFace { .. }
+                | ChamferError::LooseCorner { .. }
                 | ChamferError::MissingSide { .. }
                 | ChamferError::Corner(_)
                 | ChamferError::Touched(_),
@@ -394,7 +396,11 @@ impl PickField {
                 CombineError::MissingTool
                 | CombineError::RemovesTarget
                 | CombineError::NothingLeft
-                | CombineError::NoCommonPart,
+                | CombineError::NoCommonPart
+                | CombineError::GapTooLarge { .. }
+                | CombineError::GapKernel { .. }
+                | CombineError::GapUntried { .. }
+                | CombineError::GapClock { .. },
             ) => Self::Tools,
             WalkError::Scale(ScaleError::MissingVertex) => Self::Vertex,
             WalkError::Split(SplitError::Tool(_) | SplitError::Misses) => Self::Splitter,

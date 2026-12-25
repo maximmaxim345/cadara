@@ -5,6 +5,7 @@ use crate::number::{Input, Number};
 use crate::operation::{
     chamfer::{ChamferChange, ChamferTarget},
     coil::CoilChange,
+    combine::CombineChange,
     fillet::FilletChange,
     hole::HoleChange,
     loft::{LoftChange, LoftEnd},
@@ -211,6 +212,7 @@ impl Step {
                         FilletChange::RemoveSet(_) | FilletChange::SetEnd { end: None, .. }
                     ) | crate::operation::ModelingChange::Chamfer(ChamferChange::SetUneven(_))
                         | crate::operation::ModelingChange::ToFillet
+                        | crate::operation::ModelingChange::Combine(CombineChange::SetMode(_))
                 );
                 let freed = freed_weight(&change);
                 let edges = self.hole_edges();
@@ -241,7 +243,7 @@ impl Step {
                         }
                     }
                 }
-                // Switching what sizes a coil, its section or a chamfer or taking a radius from a fillet drops the expressions of the numbers that stop being typed.
+                // Switching what sizes a coil, its section, a chamfer or a Combine's mode or taking a radius from a fillet drops the expressions of the numbers that stop being typed.
                 if drops_numbers {
                     let operation = &self.operation;
                     self.expressions.retain(|(input, _)| input.is_in(operation));

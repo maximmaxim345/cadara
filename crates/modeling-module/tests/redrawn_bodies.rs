@@ -315,6 +315,7 @@ fn a_combine_finds_a_redrawn_target_and_tool() {
             tools: vec![tool.clone()],
             mode: CombineMode::Join,
             keep_tools: false,
+            gap: 0.0,
         })
     };
     let (target, tool) = (combine(&old, &block), combine(&block, &old));
@@ -1034,6 +1035,7 @@ fn looks_right_on_one_field_keeps_the_half_of_the_other() {
                 tools: vec![tool.clone()],
                 mode: CombineMode::Join,
                 keep_tools: true,
+                gap: 0.0,
             })
         };
         for [target, tool] in [[0, 1], [1, 0]] {
@@ -1156,6 +1158,7 @@ fn each_field_holding_only_some_halves_of_a_redrawn_ring_warns() {
         tools: vec![upper],
         mode: CombineMode::Join,
         keep_tools: true,
+        gap: 0.0,
     }));
     assert_eq!(
         combined,

@@ -206,6 +206,7 @@ fn a_combine_of_a_block_touching_a_cylinder_joins_both_or_fails() {
         tools: vec![tool.id.clone()],
         mode: CombineMode::Join,
         keep_tools: false,
+        gap: 0.0,
     };
     add(&mut pd, 5, ModelingOperation::Combine(combine));
     let built = pd.build();
@@ -366,6 +367,7 @@ fn a_combine_takes_the_merged_body_when_the_unmerged_one_is_broken() {
         tools: tools.iter().map(|tool| tool.id.clone()).collect(),
         mode: CombineMode::Join,
         keep_tools: false,
+        gap: 0.0,
     };
     add(&mut pd, 9, ModelingOperation::Combine(combine));
     // Integrated over the union of the four.

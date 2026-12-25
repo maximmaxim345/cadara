@@ -46,6 +46,7 @@ mod edge_sets;
 mod end_face;
 mod extrude;
 mod flange;
+mod grow;
 mod hole;
 mod offset_face;
 mod overlaps;
@@ -257,7 +258,9 @@ impl PersistentData {
             match planned.role {
                 Role::Apply => {
                     state.apply(planned.step, planned.walked);
-                    if let Some(cache) = cache.filter(|cache| cache.keeps()) {
+                    // What the clock ended is tried again by the next walk, so it and what follows isn't kept.
+                    let ended = state.ended_by_clock;
+                    if let Some(cache) = cache.filter(|cache| cache.keeps() && !ended) {
                         links.push(cache::Link::after(planned, &state, &recorder));
                         cache.walked(&state, &links);
                     }
@@ -472,6 +475,8 @@ struct WalkState<'a> {
     overlaps: overlaps::Overlaps,
     /// What is left of the time the walk may spend explaining failed fillets and chamfers.
     diagnosis_left: web_time::Duration,
+    /// Whether the clock ended a step the kernel might have built, so another walk may get further.
+    ended_by_clock: bool,
 }
 
 impl<'a> WalkState<'a> {
@@ -519,6 +524,7 @@ impl<'a> WalkState<'a> {
             volumes: Rc::default(),
             overlaps: overlaps::Overlaps::default(),
             diagnosis_left: edge_feature::DIAGNOSIS_TIME,
+            ended_by_clock: false,
         }
     }
 

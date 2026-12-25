@@ -647,6 +647,11 @@ fn holes_on_round_faces_build_as_recorded() {
 }
 
 #[test]
+fn a_cut_with_a_gap_builds_as_recorded() {
+    check("combine-gap");
+}
+
+#[test]
 fn datum_axis_project_builds_as_recorded() {
     check("datum-axes");
 }

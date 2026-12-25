@@ -88,9 +88,12 @@ fn a_walk_ending_inside_the_cached_steps_shares_no_edge_with_the_last_model() {
         rollback: Rollback::After(Uuid::from_u128(4)),
         ..SessionData::default()
     };
-    let rolled_back = pd.build_shown_cached(session.shown(), &NoProject, &cache.walk());
-    assert_eq!(rolled_back.bodies.len(), 2);
-    assert_no_shared_edge(&rolled_back.shape, &last.shape);
+    // The second walk takes all its steps from the first.
+    for _ in 0..2 {
+        let rolled_back = pd.build_shown_cached(session.shown(), &NoProject, &cache.walk());
+        assert_eq!(rolled_back.bodies.len(), 2);
+        assert_no_shared_edge(&rolled_back.shape, &last.shape);
+    }
 }
 
 #[test]

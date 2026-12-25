@@ -605,6 +605,7 @@ baselines! {
     body_materials: "body-materials",
     closed_loft: "closed-loft",
     coil: "coil",
+    combine_gap: "combine-gap",
     datum_axes: "datum-axes",
     draft: "draft",
     taper: "taper",

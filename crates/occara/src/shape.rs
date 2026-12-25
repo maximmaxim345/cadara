@@ -17,6 +17,17 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::pin::Pin;
 
+pub use crate::ffi::ffi::Growth;
+
+/// Asked by the kernel whether to give up.
+pub(crate) struct StopCheck<'a>(&'a dyn Fn() -> bool);
+
+impl StopCheck<'_> {
+    pub(crate) fn stops(&self) -> bool {
+        self.0()
+    }
+}
+
 pub struct Vertex(pub(crate) cxx::UniquePtr<ffi::Vertex>);
 
 impl Vertex {
@@ -527,7 +538,7 @@ impl Shape {
         logged(ffi::Shape_is_closed_solid(&self.0)).unwrap_or(false)
     }
 
-    /// Whether faces or edges of the shape cross each other, `false` when the kernel cannot tell.
+    /// Whether faces or edges of the shape cross each other, `None` when the kernel cannot tell.
     #[must_use]
     pub fn self_intersects(&self) -> bool {
         self.crosses_itself().unwrap_or(false)
@@ -835,6 +846,42 @@ impl Shape {
     #[must_use]
     pub fn split_op(&self, tools: &[Self]) -> ShapeOperation {
         ShapeOperation::from(ffi::Shape_split_op(&self.0, &shape_list(tools)))
+    }
+
+    /// This solid with all its faces moved out by `distance`, sharp edges staying sharp.
+    /// Every face, edge and corner counts as modified into the one it became.
+    ///
+    /// It fails once `stop` says so, which the kernel asks now and then.
+    /// The kernel hands out some broken solids as sound ones, so check what comes back.
+    #[must_use]
+    pub fn grow_op(&self, distance: f64, how: Growth, stop: &dyn Fn() -> bool) -> ShapeOperation {
+        ShapeOperation::from(ffi::Shape_grow_op(
+            &self.0,
+            distance,
+            &how,
+            &StopCheck(stop),
+        ))
+    }
+
+    /// The distance between the shells of this solid and `other`, also when one lies inside the other,
+    /// `None` when the kernel can't tell.
+    #[must_use]
+    pub fn shell_distance(&self, other: &Self) -> Option<f64> {
+        logged(ffi::Shape_shell_distance(&self.0, &other.0))
+    }
+
+    /// Whether growing by `distance` closes round holes or inner roundings of this solid, `None` when the kernel fails.
+    /// The kernel then needs [`Growth::without_closing`].
+    #[must_use]
+    pub fn closes_by(&self, distance: f64) -> Option<bool> {
+        logged(ffi::Shape_closes_by(&self.0, distance))
+    }
+
+    /// This solid with its closed hollows filled, any other shape as it is.
+    /// It shares the outer faces, `None` when the kernel fails.
+    #[must_use]
+    pub fn without_hollows(&self) -> Option<Self> {
+        logged(ffi::Shape_without_hollows(&self.0)).map(Self)
     }
 
     /// This solid without `faces`, the faces around them grown until they close the gap.
@@ -2016,6 +2063,13 @@ impl Edge {
         let mut length = 0.0;
         logged(ffi::Edge_length(&self.0, &mut length))?;
         Some(length)
+    }
+
+    /// How far in mm this edge or a corner at its end may lie beside the faces it belongs to,
+    /// `None` when the kernel can't tell.
+    #[must_use]
+    pub fn looseness(&self) -> Option<f64> {
+        logged(ffi::Edge_looseness(&self.0))
     }
 
     /// [`Self::centroid`] and [`Self::length`] from one integration.

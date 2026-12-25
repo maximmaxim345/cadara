@@ -1218,7 +1218,8 @@ impl PartWorkspace {
             .iter()
             .find(|e| e.step == step.id)
             .map(|e| {
-                let text = e.text(Self::units(cx));
+                let units = Self::units(cx);
+                let text = Self::ungrown_tool(cx, e).unwrap_or_else(|| e.text(units));
                 match self.builds_with_own_values(cx, step.id) {
                     Some(note) => format!("{text} {note}"),
                     None => text,

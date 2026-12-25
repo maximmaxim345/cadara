@@ -101,6 +101,8 @@ struct Chain {
     /// The names of the walk's parts, which some warnings name.
     part_names: Vec<(BodyId, String)>,
     links: Vec<Link>,
+    /// Whether an earlier walk went on past these links, so a model already shown has shapes of later steps too.
+    went_on: bool,
     /// The solid pairs the walk tested for overlap, which the next walk reuses for the solids it shares.
     overlaps: Overlaps,
 }
@@ -339,8 +341,8 @@ impl Walking<'_> {
         let shared = chain.shared(state, planned, recorder);
         let links = chain.links[..shared].to_vec();
         let overlaps = chain.overlaps.clone();
-        // A walk ending inside the chain shares edges with later models already shown, which meshing this one would write into.
-        let copy = shared < planned.len() || shared < chain.links.len();
+        // A walk ending inside the last one shares edges with later models already shown, which meshing this one would write into.
+        let copy = shared < planned.len() || shared < chain.links.len() || chain.went_on;
         drop(chain);
         *self.cache.ahead() = Some(Ahead {
             plan: plan(planned).collect(),
@@ -487,11 +489,21 @@ impl Walking<'_> {
 
     /// Keeps the links of the walk that ended in `state`, for other walks to read once the result is triangulated.
     pub(super) fn keep(&self, state: &WalkState<'_>, links: Vec<Link>) {
+        // A walk that writes into the last one's chain goes on just as far.
+        let went_on = state.ended_by_clock
+            || (self.sharing.borrow().is_none() && {
+                let chain = self.cache.read();
+                let old = links.len().checked_sub(1).and_then(|i| chain.links.get(i));
+                let same_end = (links.last().zip(old))
+                    .is_some_and(|(new, old)| Arc::ptr_eq(&new.after, &old.after));
+                same_end && (chain.went_on || links.len() < chain.links.len())
+            });
         *self.kept.borrow_mut() = Some(Chain {
             suppressed: state.suppressed.clone(),
             reserved: state.bodies.reserved().clone(),
             part_names: state.part_names.clone(),
             links,
+            went_on,
             overlaps: state.overlaps.clone(),
         });
     }

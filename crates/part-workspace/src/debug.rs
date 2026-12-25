@@ -477,6 +477,7 @@ impl PartWorkspace {
                     .position(|s| s.id == step.id)
                     .map_or_else(|| "draft".to_string(), |i| i.to_string());
                 if let Some(error) = s.outbox.step_errors.iter().find(|e| e.step == step.id) {
+                    let error = Self::ungrown_tool(cx, error).unwrap_or_else(|| error.to_string());
                     lines.push(format!(
                         "debug dump step: {row} {} error: {}",
                         step.name,

@@ -236,6 +236,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     read unchanged.
   - 48 of the Part module: the place of a Hole on a cylinder (`hole.md`).
     Older args and drafts read unchanged.
+  - 49 of the Part module: the Gap of a Combine (`combine.md`). Older args
+    and drafts read unchanged.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.

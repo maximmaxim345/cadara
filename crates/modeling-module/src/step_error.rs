@@ -1,3 +1,4 @@
+use crate::body::BodyId;
 use crate::expression::{ExpressionError, LengthUnit, Units};
 use crate::operation::open_chain::ChainError;
 use crate::operation::sketch::ComputeRegionsError;
@@ -136,6 +137,7 @@ impl WalkError {
                 ChamferError::TooLarge { edge, .. }
                 | ChamferError::Meets { edge, .. }
                 | ChamferError::NarrowFace { edge, .. }
+                | ChamferError::LooseCorner { edge }
                 | ChamferError::MissingSide { edge }
                 | ChamferError::AngleTooWide { edge, .. }
                 | ChamferError::Corner(Corner { edge, .. })
@@ -771,6 +773,10 @@ pub enum FilletError {
     Kernel,
     #[error("The fillet could not be built on this edge. Try a smaller radius.")]
     KernelOnEdge,
+    #[error(
+        "The fillet could not be built with a smaller radius either, and {edge} ends in a corner that is not exact, as the Gap of a Combine can leave one. Leave that edge out, or set that Gap to 0."
+    )]
+    LooseCorner { edge: PickedEdge },
 }
 
 impl FilletError {
@@ -781,6 +787,7 @@ impl FilletError {
             | Self::Meets { edge, .. }
             | Self::MeetsSet { edge, .. }
             | Self::NarrowFace { edge, .. }
+            | Self::LooseCorner { edge }
             | Self::Corner(Corner { edge, .. })
             | Self::Touched(Corner { edge, .. }) => edge.0,
             _ => None,
@@ -867,6 +874,10 @@ pub enum ChamferError {
     Kernel,
     #[error("The chamfer could not be built on this edge. Try a smaller distance.")]
     KernelOnEdge,
+    #[error(
+        "The chamfer could not be built with a smaller distance either, and {edge} ends in a corner that is not exact, as the Gap of a Combine can leave one. Leave that edge out, or set that Gap to 0."
+    )]
+    LooseCorner { edge: PickedEdge },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
@@ -1086,7 +1097,7 @@ pub enum CoilError {
     ProfileTurnsOverlapByHeight,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum CombineError {
     #[error("The target body is no longer in the model. Pick it again.")]
     MissingTarget,
@@ -1108,6 +1119,35 @@ pub enum CombineError {
         "Each tool overlaps the target, but no part of it lies in all of them, so nothing would be left. Pick tools that overlap each other inside the target."
     )]
     NoCommonPart,
+    /// `works` is a smaller gap `tool` was seen to grow by.
+    #[error("This gap is too large for the tool. A gap of {works} works.")]
+    GapTooLarge { tool: Box<BodyId>, works: Length },
+    #[error("The app can't grow this tool. Set Gap to 0, or cut with a simpler body.")]
+    GapKernel { tool: Box<BodyId> },
+    /// Like `GapKernel`, but the time ran out before every smaller gap was tried.
+    #[error(
+        "The app can't grow this tool by this gap. Try a smaller gap, or cut with a simpler body."
+    )]
+    GapUntried { tool: Box<BodyId> },
+    /// The clock ended it, so the next walk tries it again.
+    #[error(
+        "Growing this tool took more than a minute on this device, so it was stopped. Change this step to try again, set Gap to 0, or cut with a simpler body."
+    )]
+    GapClock { tool: Box<BodyId> },
+}
+
+impl CombineError {
+    /// The tool that can't grow by the gap.
+    #[must_use]
+    pub const fn ungrown(&self) -> Option<&BodyId> {
+        match self {
+            Self::GapTooLarge { tool, .. }
+            | Self::GapKernel { tool }
+            | Self::GapUntried { tool }
+            | Self::GapClock { tool } => Some(tool),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]

@@ -45,6 +45,8 @@ struct Vertex;
 struct FilletBuilder;
 struct ChamferBuilder;
 struct ShellBuilder;
+struct Growth;    // how a solid grows, defined by the bridge
+struct StopCheck; // from Rust
 struct Shape;
 struct Edge;
 struct EdgeIterator;
@@ -141,6 +143,12 @@ struct Shape {
 
   Shape clone() const;
   Shape deep_copy() const;
+  // The distance between the shells of two solids, also when one lies inside the other.
+  double shell_distance(const Shape &other) const;
+  // Whether growing by `distance` closes round holes or inner roundings.
+  bool closes_by(double distance) const;
+  // A solid as its outer shell alone, any other shape as it is.
+  Shape without_hollows() const;
 
   // The bytes read_binary of this build reads, with the triangulations of the
   // faces when `triangles`.
@@ -398,6 +406,8 @@ struct ShapeOperation {
   static ShapeOperation intersect_all(const Shape &a, const ShapeList &tools,
                                       double fuzzy = 0.0);
   static ShapeOperation split(const Shape &a, const ShapeList &tools);
+  // `solid` with all its faces moved out by `distance`, sharp edges staying sharp.
+  static ShapeOperation grow(const Shape &solid, double distance, const Growth &how, const StopCheck &stop);
   // `solid` without `faces`, the faces around them grown back together.
   static ShapeOperation remove_faces(const Shape &solid, const ShapeList &faces);
   // The faces `remove_faces` left in the solid. Empty for other makers.

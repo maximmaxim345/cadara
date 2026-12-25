@@ -14,10 +14,12 @@ use crate::params::{
 use crate::selection::PickField;
 use crate::sketch::SketchMessage;
 use crate::step_kind::StepKind;
+use modeling_module::body::PartId;
 use modeling_module::number::{LOOSE_GAP, SLIDING_GAP, TIGHT_GAP};
 use modeling_module::operation::{
     chamfer::ChamferTarget,
     coil::{Coil, CoilSection, CoilSize},
+    combine::{Combine, CombineMode},
     contour_flange::{ContourFlange, WidthSide},
     datum::DatumKind,
     datum_axis::DatumAxis,
@@ -36,7 +38,7 @@ use modeling_module::operation::{
 };
 use modeling_module::persistent_data::Step;
 use modeling_module::session_data::SessionChange;
-use modeling_module::step_error::{SketchError, WalkError};
+use modeling_module::step_error::{SketchError, StepError, WalkError};
 use modeling_module::tool::datum::{self, DatumInput};
 use modeling_module::tool::extrude::{self, ExtrudeInput};
 use modeling_module::tool::hole::{self, HoleInput};
@@ -166,12 +168,7 @@ impl PartWorkspace {
             ));
         }
         for error in errors {
-            let text = error.text(units);
-            let line = match self.failed_input(cx, &error.error, step) {
-                Some((label, repair)) => icara::StatusLine::error(format!("{label}: {text}"))
-                    .action("Pick again", repair),
-                None => icara::StatusLine::error(text),
-            };
+            let line = self.error_line(cx, step, error);
             let named = step.named_edge(&error.error).cloned();
             lines.push(match named {
                 Some(name) => {
@@ -240,6 +237,30 @@ impl PartWorkspace {
             .chain(self.flip_note(cx, step).map(String::from))
             .map(icara::StatusLine::info)
             .collect()
+    }
+
+    /// The line of `error`, led by the input that failed or the tool that can't grow.
+    fn error_line(
+        &self,
+        cx: &ViewCx<'_>,
+        step: &Step,
+        error: &StepError,
+    ) -> icara::StatusLine<'static, Message> {
+        let Some((label, repair)) = self.failed_input(cx, &error.error, step) else {
+            return icara::StatusLine::error(error.text(Self::units(cx)));
+        };
+        let text = Self::ungrown_tool(cx, error)
+            .unwrap_or_else(|| format!("{label}: {}", error.text(Self::units(cx))));
+        icara::StatusLine::error(text).action("Pick again", repair)
+    }
+
+    /// `error` led by the name of the tool that can't grow, when it is about one.
+    pub(crate) fn ungrown_tool(cx: &ViewCx<'_>, error: &StepError) -> Option<String> {
+        let WalkError::Combine(cause) = &error.error else {
+            return None;
+        };
+        let tool = Self::part_title(cx, &PartId::Body(cause.ungrown()?.clone()));
+        Some(format!("{tool}: {}", error.text(Self::units(cx))))
     }
 
     /// The status lines of the dialog of `step`: its errors, warnings, number hints and info lines.
@@ -447,7 +468,6 @@ impl PartWorkspace {
                 panel = panel.push(self.number_fields(cx, &step.operation));
             }
             ModelingOperation::Combine(combine) => {
-                use modeling_module::operation::combine::CombineMode;
                 let mode = |label, mode| {
                     icara::segment_button(
                         label,
@@ -468,6 +488,7 @@ impl PartWorkspace {
                 panel = panel.push(icara::checkbox("Keep tools", combine.keep_tools, |_| {
                     Message::Draft(DraftMessage::ToggleKeepTools)
                 }));
+                panel = panel.push(self.gap_rows(cx, &step.operation, combine));
             }
             ModelingOperation::Split(split) => {
                 panel = panel.push(self.pick_field(cx, PickField::Bodies, &step.operation));
@@ -1474,6 +1495,34 @@ impl PartWorkspace {
             .into()
         });
         iced::widget::row(presets).into()
+    }
+
+    /// The Gap field of a Combine and the gaps to pick from, greyed under the modes that read no gap.
+    fn gap_rows<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+        operation: &ModelingOperation,
+        combine: &Combine,
+    ) -> iced::Element<'a, Message> {
+        let cuts = combine.mode == CombineMode::Cut;
+        let field = if cuts {
+            self.step_number_field(cx, operation, Number::Gap)
+        } else {
+            icara::value_field::<Message>(Number::Gap.label(), "Only for Cut", "").into()
+        };
+        let unit = Self::units(cx).suffix(Unit::Millimeter);
+        let presets = GAPS.map(|(name, _, gap)| {
+            let value = Self::value_text(cx, Unit::Millimeter, gap);
+            icara::segment_button(
+                format!("{name} {value} {unit}"),
+                cuts && Number::Gap.get(operation) == Some(gap),
+                cuts.then_some(Message::Draft(DraftMessage::SetGap(gap))),
+            )
+            .into()
+        });
+        iced::widget::column![field, iced::widget::row(presets)]
+            .spacing(3)
+            .into()
     }
 
     /// The field of one number of the drafted operation.

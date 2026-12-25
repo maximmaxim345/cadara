@@ -137,6 +137,7 @@ fn intersection(built: &BuiltModel) -> ModelingOperation {
         tools: vec![tool.id.clone()],
         mode: CombineMode::Intersect,
         keep_tools: false,
+        gap: 0.0,
     })
 }
 

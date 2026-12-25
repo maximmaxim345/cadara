@@ -1,7 +1,7 @@
 use super::join::{join, Join};
 use super::{
-    compound_of, overlaps, sound_boolean, touches, unify_same_domain, FuseError, Shared, WalkState,
-    SHARED_TOLERANCE,
+    compound_of, grow, overlaps, sound_boolean, touches, unify_same_domain, FuseError, Shared,
+    WalkState, SHARED_TOLERANCE,
 };
 use crate::body::{Body, Heir};
 use crate::operation::combine::{Combine, CombineMode};
@@ -87,6 +87,13 @@ impl WalkState<'_> {
             self.join_bodies(step, c, (target, &tools), &operands, (copy_names, &others));
             return;
         }
+        let mut names = self.names.clone();
+        names.merge(copy_names);
+        let beside: Vec<&Shape> = std::iter::once(&target.shape).chain(&others).collect();
+        let Some(operands) = self.grown_tools(step, c, &tools, operands, &beside, &mut names)
+        else {
+            return;
+        };
         let removes =
             c.mode != CombineMode::Cut || operands.iter().any(|tool| overlaps(&target.shape, tool));
         // Intersect keeps what the Target shares with every Tool, so it takes them one at a time.
@@ -95,8 +102,6 @@ impl WalkState<'_> {
         } else {
             vec![&operands]
         };
-        let mut names = self.names.clone();
-        names.merge(copy_names);
         let mut combined = target.shape.clone();
         let mut pieces = Vec::new();
         let mut model = self.body.clone();
@@ -256,6 +261,47 @@ impl WalkState<'_> {
             }
         }
         (!tools.is_empty()).then_some((target, tools))
+    }
+
+    /// `operands`, what `tools` cut with, grown by the gap of `c`. Their `names` move to the grown ones, those of
+    /// `beside` stay.
+    fn grown_tools(
+        &mut self,
+        step: Uuid,
+        c: &Combine,
+        tools: &[Body],
+        operands: Vec<Shape>,
+        beside: &[&Shape],
+        names: &mut NameRegistry,
+    ) -> Option<Vec<Shape>> {
+        let gap = c.growth();
+        if gap == 0.0 {
+            return Some(operands);
+        }
+        let mut grown = Vec::new();
+        let mut growths = Vec::new();
+        for (tool, operand) in tools.iter().zip(&operands) {
+            let (growth, shape) = match grow::grown(operand, gap, self.sources, grow::Limit::FULL) {
+                Ok(grown) => grown,
+                Err(ungrown) => {
+                    let error = self.growth_error(tool, gap, &ungrown);
+                    self.fail(step, error);
+                    return None;
+                }
+            };
+            grown.push(shape);
+            growths.push(growth);
+        }
+        // A growth drops the names of what the model lacks, so the tools still to grow are in it too.
+        let mut builder = Compound::builder();
+        for shape in beside.iter().copied().chain(&operands).chain(&grown) {
+            builder.add(shape);
+        }
+        let model = builder.build();
+        for growth in &growths {
+            names.apply_history(growth, &model);
+        }
+        Some(grown)
     }
 
     pub(super) fn warn(&mut self, step: Uuid, message: &str) {

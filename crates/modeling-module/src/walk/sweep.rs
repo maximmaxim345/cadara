@@ -336,7 +336,7 @@ pub(super) fn checked_sweep(
     if closed_in_space && !swept.0.shells_are_closed() && !planar() {
         return Err(ProfileError::TurningPath);
     }
-    if swept.0.self_intersects() {
+    if swept.0.crosses_itself() == Some(true) {
         return Err(ProfileError::SweepSelfIntersects);
     }
     Ok(swept)

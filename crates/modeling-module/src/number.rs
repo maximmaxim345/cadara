@@ -5,6 +5,7 @@ use crate::operation::sketch_pattern::PatternValue;
 use crate::operation::{
     chamfer::{ChamferChange, SecondSize},
     coil::{Coil, CoilSection, CoilSize},
+    combine::{Combine, CombineMode},
     datum::DatumKind,
     extrude::ExtrudeExtent,
     fillet::Fillet,
@@ -105,7 +106,8 @@ pub enum Number {
     LipHeight,
     /// How thick a lid's lip is.
     LipThickness,
-    /// How far a lid's lip stays from the edge of the opening.
+    /// How far a lid's lip stays from the edge of the opening, or how far a Combine grows its tools
+    /// before it cuts with them.
     Gap,
     /// How far a lid's snap sticks out of its lip.
     SnapSize,
@@ -442,6 +444,10 @@ impl Number {
             ModelingOperation::ReferenceImage(_) => {
                 &[Self::X, Self::Y, Self::Rotation, Self::Width, Self::Opacity]
             }
+            ModelingOperation::Combine(Combine {
+                mode: CombineMode::Cut,
+                ..
+            }) => &[Self::Gap],
             ModelingOperation::Coil(Coil {
                 section: CoilSection::Sketch,
                 size: CoilSize::Pitch { .. },
@@ -575,6 +581,7 @@ impl Number {
             (Self::BendRadius, ModelingOperation::ConvertToSheet(c)) => Some(c.bend_radius),
             (Self::CornerGap, ModelingOperation::ConvertToSheet(c)) => Some(c.gap),
             (Self::Relief, ModelingOperation::ConvertToSheet(c)) => Some(c.relief),
+            (Self::Gap, ModelingOperation::Combine(c)) => Some(c.gap),
             (Self::Pitch, ModelingOperation::Coil(c)) => match c.size {
                 CoilSize::Pitch { pitch } => Some(pitch),
                 CoilSize::Height { .. } => None,
@@ -721,6 +728,7 @@ impl Number {
             (Self::BendRadius, ModelingOperation::ConvertToSheet(c)) => c.bend_radius = value,
             (Self::CornerGap, ModelingOperation::ConvertToSheet(c)) => c.gap = value,
             (Self::Relief, ModelingOperation::ConvertToSheet(c)) => c.relief = value,
+            (Self::Gap, ModelingOperation::Combine(c)) => c.gap = value,
             (Self::Pitch, ModelingOperation::Coil(c)) => {
                 if let CoilSize::Pitch { pitch } = &mut c.size {
                     *pitch = value;
