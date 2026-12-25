@@ -403,6 +403,10 @@ behind it say what goes through (`crates/model-io/src/flat.rs`):
   pocket.
 - Holes in the floor of a pocket that lead into one recess of the other side are
   each cut, also from floors of different depths.
+- An opening of the face is cut only when it leads to the other side itself. A
+  blind pocket stays on `POCKET` also when a bore from its wall meets a recess
+  of the other side that another opening leads to. Such a recess is left out
+  with the note.
 - A hole ends at the nearest flat face behind that looks the other way, unless
   that is a counterbore of the other side, which it is followed through.
 - A hole is followed along its own walls only, not into a bore that meets it

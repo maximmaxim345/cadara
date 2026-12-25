@@ -435,6 +435,46 @@ fn a_hole_of_a_pocket_that_is_left_out_is_said_to_be_missing() {
     );
 }
 
+/// A bore of `radius` from one point to another.
+fn bore(from: [f64; 3], to: [f64; 3], radius: f64) -> Shape {
+    let along = Vector3::from(to) - Vector3::from(from);
+    let [x, y, z] = from;
+    let axis =
+        Point::new(x, y, z).plane_axis_with(&Direction::new(along.x, along.y, along.z).unwrap());
+    Shape::cylinder(&axis, radius, along.norm()).unwrap()
+}
+
+#[test]
+fn equal_blind_pockets_that_meet_a_recess_of_the_other_side_all_stay_pockets() {
+    let mut tools = vec![
+        // The recess, and a pocket that a hole and a slanted bore join to it.
+        block([30.0, 10.0, -1.0], [70.0, 50.0, 8.0]),
+        block([10.0, 20.0, 14.0], [60.0, 40.0, 21.0]),
+        rod([50.0, 30.0], 5.0, 7.0, 15.0),
+        bore([12.0, 30.0, 16.0], [33.0, 30.0, 2.0], 1.5),
+    ];
+    // Blind pockets over the rim of the recess, each with a bore from its wall to that rim.
+    for side in [-1.0_f64, 1.0] {
+        let y = |off: f64| side.mul_add(off, 30.0);
+        let (near, far) = (y(8.0).min(y(14.0)), y(8.0).max(y(14.0)));
+        tools.push(block([66.0, near, 12.0], [78.0, far, 21.0]));
+        tools.push(bore([68.5, y(-1.0), 5.0], [73.5, y(9.0), 15.0], 1.0));
+    }
+    let part = cut(&block([0.0; 3], [100.0, 60.0, 20.0]), &tools);
+    // Also with the floor of the large pocket reaching under the face.
+    let undercut = cut(&part, &[block([6.0, 28.0, 14.0], [11.0, 32.0, 17.0])]);
+    let [pockets, other] = [FlatNote::Pockets(3), FlatNote::OtherPockets(1)];
+    for (part, notes) in [
+        (part, [pockets, FlatNote::Stepped(1), other]),
+        (undercut, [pockets, other, FlatNote::OtherSideNotFlat]),
+    ] {
+        let top = flat(&part, UP);
+        assert_eq!(circles(&top), [[50.0, 30.0, 5.0]]);
+        assert_eq!(pocket_areas(&top), [72.0, 72.0, 1000.0]);
+        assert_eq!(top.notes, notes);
+    }
+}
+
 #[test]
 fn a_hole_chamfered_on_both_sides_is_cut_at_its_narrowest() {
     let mut tools = chamfered_hole([20.0, 20.0], 2.5).to_vec();

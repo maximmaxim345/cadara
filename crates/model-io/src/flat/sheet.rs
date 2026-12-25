@@ -679,9 +679,14 @@ impl<'a> Sheet<'a> {
         used.extend(holes.iter().flat_map(|hole| &hole.ends));
         let ends = holes.iter().flat_map(|hole| &hole.ends);
         (found.passed).extend(ends.map(|end| end.0).filter(|side| self.is_collar(*side)));
+        // Where no hole of this opening comes out after all.
+        let left_out: Vec<At> = (exits.iter().copied())
+            .filter(|exit| !holes.iter().any(|hole| hole.ends.contains(exit)))
+            .collect();
         used.extend((down.rings.iter()).filter(|ring| {
             kind(ring) == Kind::Back
                 && ring.1 > 0
+                && !left_out.contains(ring)
                 && self.ring(**ring).against(opening) != Lies::Beside
         }));
 
@@ -704,7 +709,8 @@ impl<'a> Sheet<'a> {
             !(floors.iter()).any(|floor| matches!(within(floor), Lies::Inside | Lies::Alike))
         });
         if floors.is_empty() {
-            if let [hole] = holes.as_slice() {
+            // One that also leads into a recess is a pocket with a hole.
+            if let ([hole], []) = (holes.as_slice(), left_out.as_slice()) {
                 let cut = self.narrowest(hole, Some(at), found);
                 found.cut.push(cut);
                 return Vec::new();
@@ -783,7 +789,8 @@ impl<'a> Sheet<'a> {
     }
 
     /// The rings where the holes that come out at `exit` start, seen from `opening`. Several holes in
-    /// the floor of a pocket may lead into one recess.
+    /// the floor of a pocket may lead into one recess, and none when only other openings of the face
+    /// lead there.
     fn tops(&self, exit: At, opening: At) -> Vec<Option<At>> {
         let reach = self.reach(self.ring(exit), |_| false);
         if reach.rings.contains(&opening) {
@@ -796,10 +803,18 @@ impl<'a> Sheet<'a> {
         };
         let above = self.above(&reach, exit, exit);
         let tops: Vec<Option<At>> = above.clone().filter(leads_down).map(Some).collect();
-        if tops.is_empty() {
-            return vec![self.lowest(above)];
+        if !tops.is_empty() {
+            return tops;
         }
-        tops
+        let top = self.lowest(above);
+        // One that starts at another opening is no hole of this one, and may be blind.
+        let of_another =
+            top.is_some_and(|at| matches!(self.sides[at.0].kind, Kind::Face | Kind::Level));
+        if of_another {
+            Vec::new()
+        } else {
+            vec![top]
+        }
     }
 
     /// The openings of `reach` that lie higher than `from` and not beside `exit`.
