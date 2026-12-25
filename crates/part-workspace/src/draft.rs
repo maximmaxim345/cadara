@@ -16,7 +16,7 @@ use modeling_module::operation::{
     sketch::SketchPlane,
     sweep::{RoundProfile, Sweep},
     thread::Thread,
-    ModelingOperation, Operation,
+    ModelingOperation,
 };
 use modeling_module::persistent_data::{ModelingTransaction, NextSide, Step, StepWarning};
 use modeling_module::session_data::{Draft, SessionChange};
@@ -392,19 +392,10 @@ impl PartWorkspace {
             _ => None,
         };
         let picking = PickField::opening(drilled.as_ref().unwrap_or(&step.operation));
-        let (step_id, opened) = (step.id, step.operation.clone());
+        let opening = drilled.map(|drilled| step.opening_edits(&drilled));
         self.open_draft(cx, StepTool::edit_draft(step));
-        if let Some(drilled) = drilled {
-            Self::commit(cx, |data, cb| {
-                for change in opened.changes_to(&drilled) {
-                    record_edit(
-                        data,
-                        cb,
-                        true,
-                        ModelingTransaction::Edit { step_id, change },
-                    );
-                }
-            });
+        if let Some(opening) = opening {
+            Self::commit(cx, |data, cb| record_edits(data, cb, true, opening));
             self.load_numbers();
         }
         if let Some(field) = picking {

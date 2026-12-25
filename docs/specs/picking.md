@@ -266,6 +266,10 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
 
 - The End face field of a To face Extrude or Hole takes flat and curved
   faces and shown datum planes.
+- A flat face picked as the End face that is also in Profiles leaves
+  Profiles, unless it is the only one there (`extrude::end_on_face`), and
+  one Undo brings it back. So a profile and its target selected before
+  Extrude need To face and one click on the target.
 - The End face field of a To face Extrude or Hole and the Body field of
   Move and the Point and Cylinder fields of a Datum
   (`PickField::takes_one`) end picking once a pick fills them, also a pick
@@ -313,6 +317,9 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   sketch regions are selected (`coil.md`, A section drawn in a sketch).
 - Extrude turns to To face when one datum is selected with sketch
   regions or flat faces, the datum ending it (Datum planes above).
+  Selected flat faces are all profiles: nothing
+  says which one is meant as the target until it is clicked as the End
+  face.
 - The selection, the Parts row included, ends once the tool opens.
 - The dialog then picks into its first empty required field, else into its
   first field when picking there keeps the preview (regions, sketch curves
