@@ -53,7 +53,10 @@ const SETTLING: f64 = 1e-7;
 const LEAST_DAMPING: f64 = 1e-9;
 /// How far the values move to try whether a motion exists.
 const TRY_STEP: f64 = 1e-3;
-/// How far past a limit a value counts as on it, in radians and in the size of the loops.
+/// The same at a dead point, where a bar moves only by the square of how far the others go.
+const DEAD_STEP: f64 = 0.03;
+/// The part of a distance only rounding changes, and how far past a limit a value counts as on
+/// it, in radians and in the size of the loops.
 const ROUNDING: f64 = 1e-9;
 /// How far a start beside another sets a turn off at most, in radians.
 const BESIDE: f64 = std::f64::consts::FRAC_PI_4;
@@ -1732,16 +1735,18 @@ impl Mechanism {
                 }
                 (last, gained) = (left, last - left);
             }
-            let Some(step) = there.step(&placed, &free, pull, damping, memory) else {
-                break;
-            };
-            match there.advance(&values, &free, &step, pull) {
+            let step = there.step(&placed, &free, pull, damping, memory);
+            let ways = step.as_ref().map_or(0, |step| step.ways);
+            let advance = step.map_or(Advance::Stuck, |step| {
+                there.advance(&values, &free, &step, pull)
+            });
+            match advance {
                 Advance::Moved {
                     values: next,
                     whole,
                     limit,
                 } => {
-                    memory.note(&values, &next, step.ways);
+                    memory.note(&values, &next, ways);
                     values = self.unwound(next);
                     there.count_turns(&values);
                     if let Some(limit) = limit {
@@ -1753,10 +1758,61 @@ impl Mechanism {
                     }
                 }
                 Advance::Held(limit) => free = free.at(limit),
+                // Within a drag the bar stops at its dead point, a new one takes it out again.
+                Advance::Stuck if memory.ways == 0 => {
+                    let Some(next) = there.leave_dead_point(&values, &free, pull) else {
+                        break;
+                    };
+                    memory.note(&values, &next, 1);
+                    values = self.unwound(next);
+                    there.count_turns(&values);
+                }
                 Advance::Stuck => break,
             }
         }
         values
+    }
+
+    /// The motions of `n` unknowns that leave what has the derivatives `growth` in place at first
+    /// sight.
+    fn open_ways(growth: &[Vec<f64>], n: usize) -> Vec<Vec<f64>> {
+        Square::of_columns(growth, n)
+            .eigen()
+            .into_iter()
+            .filter(|(value, _)| *value <= FREE)
+            .map(|(_, way)| way)
+            .collect()
+    }
+
+    /// The closed values a small `step` along `way` from `values`, `None` where the loops only
+    /// close back at `values`.
+    fn tried(&self, values: &[f64], free: &Free, way: &[f64], step: f64) -> Option<Vec<f64>> {
+        let by = step / largest(way.iter().copied()).max(f64::MIN_POSITIVE);
+        let there = self.close(self.moved(values, &free.columns, way, by), free)?;
+        let far = self.near(values, &there, FAR * step.abs());
+        (far && !self.near(values, &there, step.abs() / 2.0)).then_some(there)
+    }
+
+    /// Where a small step from the dead point `values` brings the grabbed point nearest to the
+    /// line of sight, `None` when none brings it nearer.
+    fn leave_dead_point(&self, values: &[f64], free: &Free, pull: &Pull) -> Option<Vec<f64>> {
+        let off = |values: &[f64]| squared(self.off(pull, &self.place(values)));
+        let mut nearest = off(values) * (1.0 - ROUNDING);
+        let mut best = None;
+        let placed = self.place(values);
+        for way in Self::open_ways(&self.growth(&placed, free), free.columns.len()) {
+            for step in [DEAD_STEP, -DEAD_STEP] {
+                let within = |there: &Vec<f64>| {
+                    self.passed(there, free).next().is_none() && !self.flips(values, there)
+                };
+                let there = self.tried(values, free, &way, step).filter(within);
+                if let Some(there) = there.filter(|there| off(there) < nearest) {
+                    nearest = off(&there);
+                    best = Some(there);
+                }
+            }
+        }
+        best
     }
 
     /// The move along the free ways that takes the grabbed point nearest to the line of sight,
@@ -1772,12 +1828,7 @@ impl Mechanism {
         let columns = &all.columns;
         let n = columns.len();
         let growth = self.growth(placed, all);
-        let free: Vec<Vec<f64>> = Square::of_columns(&growth, n)
-            .eigen()
-            .into_iter()
-            .filter(|(value, _)| *value <= FREE)
-            .map(|(_, way)| way)
-            .collect();
+        let free = Self::open_ways(&growth, n);
         let ways = free.len();
         // A limit that holds takes a way, which is no dead point left when it lets go.
         let held = self.columns(&[]).len() - n + growth.len() - self.closings.len() * 6;
@@ -1998,31 +2049,31 @@ impl Mechanism {
         let free = self.free();
         let columns = &free.columns;
         let start = self.place(values);
-        let ways: Vec<Vec<f64>> =
-            Square::of_columns(&self.derivatives(&start, columns), columns.len())
-                .eigen()
-                .into_iter()
-                .filter(|(value, _)| *value <= FREE)
-                .map(|(_, way)| way)
-                .collect();
+        let ways = Self::open_ways(&self.derivatives(&start, columns), columns.len());
+        let off_start = |there: &[f64], least: f64| -> Vec<bool> {
+            (start.bodies.iter().zip(&self.place(there).bodies))
+                .map(|(from, to)| {
+                    let by = from.inverse() * to;
+                    let turn = by.rotation.quaternion();
+                    largest([turn.i, turn.j, turn.k]) > least
+                        || largest((by.translation.vector / self.size).iter().copied()) > least
+                })
+                .collect()
+        };
         // Where bars line up more ways look free than a small step can close again.
         let moved_by = |way: &[f64]| {
             let step = TRY_STEP / largest(way.iter().copied()).max(f64::MIN_POSITIVE);
             let there = self.close(self.moved(values, columns, way, step), &free)?;
-            let there = self.place(&there);
-            let moved: Vec<bool> = start
-                .bodies
-                .iter()
-                .zip(&there.bodies)
-                .map(|(from, to)| {
-                    let by = from.inverse() * to;
-                    let turn = by.rotation.quaternion();
-                    largest([turn.i, turn.j, turn.k]) > TRY_STEP * 1e-3
-                        || largest((by.translation.vector / self.size).iter().copied())
-                            > TRY_STEP * 1e-3
-                })
-                .collect();
-            moved.contains(&true).then_some(moved)
+            let mut moved = off_start(&there, TRY_STEP * 1e-3);
+            if !moved.contains(&true) {
+                return None;
+            }
+            if let Some(there) = self.tried(values, &free, way, DEAD_STEP) {
+                for (moved, farther) in moved.iter_mut().zip(off_start(&there, DEAD_STEP * 1e-3)) {
+                    *moved |= farther;
+                }
+            }
+            Some(moved)
         };
         let mut all = vec![0.0; columns.len()];
         for way in &ways {

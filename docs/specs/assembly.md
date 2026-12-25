@@ -545,7 +545,9 @@ turns, the group's other parts drag the group.
   (at most 10 degrees or a tenth of the loop's size), so the parts never
   jump over to the mirrored way of closing the loop. Where the bars line up
   and the part would have to turn back, it stops, and dragging the bar that
-  can pass that point goes on through it. Several loops that share a joint
+  can pass that point goes on through it. A part dropped there isn't held: the
+  next drag takes it back out, and where the bars lie exactly in one line, like
+  a lift set flat, they may open to either side. Several loops that share a joint
   move as one. How a part can move is found by trying, not by counting
   joints, so joints that say the same twice, like two hinges on one line,
   don't hold it, also when they are out of line by as little as the build

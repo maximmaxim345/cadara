@@ -579,3 +579,90 @@ fn a_loop_never_closes_mirrored() {
         }
     }
 }
+
+/// A bar at the end of its way turns back out of it, also when a new drag starts right there.
+#[test]
+fn a_bar_at_a_dead_point_moves_and_comes_back() {
+    let [frame, crank, coupler, rocker] = BARS;
+    for reach in [crank + coupler, coupler - crank] {
+        // The crank and the coupler lie in one line.
+        let at = (frame * frame + reach * reach - rocker * rocker) / (2.0 * frame * reach);
+        let along = if reach > coupler { 0.0 } else { 180.0 };
+        let exact = at.acos().to_degrees() + along;
+        for off in [0.0, 1e-9, 1e-4, -1e-4, 0.01] {
+            let bars = four_bar(BARS, exact + off);
+            let moving = bars.mechanism.moving(&[0.0; 4]);
+            assert_eq!(moving, [false, true, true, true], "{reach} {off}");
+            let b = bars.rocker_pin;
+            let inward = if reach > coupler { 20.0 } else { -20.0 };
+            let (sin, cos) = f64::sin_cos(f64::to_radians(inward));
+            let to = [
+                frame + (b[0] - frame) * cos - b[1] * sin,
+                (b[0] - frame) * sin + b[1] * cos,
+            ];
+            let frames = dragged(&bars.mechanism, ROCKER, b, &line(b, to, 40));
+            let end = now(&bars.mechanism, frames.last().unwrap(), ROCKER, b);
+            assert!(
+                distance(end, to) < 1e-6,
+                "{reach} {off}: {end:?} for {to:?}"
+            );
+        }
+    }
+}
+
+/// Two crossed pairs of bars on top of each other, all in one line: the first hinged to the ground
+/// and to a block that slides along it.
+fn flat_lift(angle: f64) -> (Mechanism, [P; 4]) {
+    let (sin, cos) = f64::sin_cos(f64::to_radians(angle));
+    let p = |x: f64, y: f64| [x * 100.0 * cos, y * 100.0 * sin];
+    let rail = at(p(1.0, 0.0))
+        * UnitQuaternion::rotation_between(&Vector3::z(), &Vector3::x())
+            .expect("the two are square to each other");
+    let links = vec![
+        hinge(0, p(0.0, 0.0)),
+        Link {
+            parent: 0,
+            before: rail,
+            after: rail.inverse(),
+        },
+        hinge(2, p(1.0, 0.0)),
+        hinge(1, p(1.0, 1.0)),
+        hinge(3, p(0.0, 1.0)),
+    ];
+    let mut unknowns: Vec<Unknown> = (0..5).map(On::Link).map(turns).collect();
+    unknowns[1].turns = false;
+    unknowns.extend((0..2).map(On::Closing).map(turns));
+    let closing = |bodies, p| Closing {
+        bodies,
+        frames: [at(p); 2],
+    };
+    let closings = vec![closing([1, 3], p(0.5, 0.5)), closing([4, 5], p(0.5, 1.5))];
+    let points = [p(0.5, 0.5), p(1.0, 0.0), p(0.5, 1.5), p(0.0, 2.0)];
+    (Mechanism::new(links, unknowns, closings, 100.0), points)
+}
+
+#[test]
+fn a_lift_that_lies_flat_opens_by_any_of_its_parts() {
+    for angle in [0.0, 1e-6, 0.01] {
+        let (lift, [low, block, middle, top]) = flat_lift(angle);
+        assert_eq!(
+            lift.moving(&[0.0; 7]),
+            [false, true, true, true, true, true],
+            "{angle}"
+        );
+        for (body, p, to) in [
+            (2, block, [80.0, 0.0]),
+            (1, low, [40.0, 20.0]),
+            (4, middle, [30.0, 60.0]),
+            (4, middle, [50.0, 60.0]),
+            (4, top, [0.0, 60.0]),
+        ] {
+            let frames = dragged(&lift, body, p, &line(p, to, 40));
+            let end = now(&lift, frames.last().unwrap(), body, p);
+            assert!(
+                distance(end, p) > 5.0,
+                "{angle}: {body} to {to:?} stays at {end:?}"
+            );
+        }
+    }
+}
