@@ -56,6 +56,22 @@ const EMPTY_PART: &str = "Empty part";
 /// Degrees from parallel or perpendicular within which two lines suggest that constraint first.
 const NEAR_DEGREES: f64 = 10.0;
 
+/// Whether a step of `kind` adds or removes material a pattern copies.
+const fn makes_features(kind: StepKind) -> bool {
+    matches!(
+        kind,
+        StepKind::Extrude
+            | StepKind::Revolve
+            | StepKind::Sweep
+            | StepKind::Loft
+            | StepKind::Coil
+            | StepKind::Hole
+            | StepKind::Fillet
+            | StepKind::Chamfer
+            | StepKind::Pattern
+    )
+}
+
 /// What a new step takes besides the selection, applied before the selection fills it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Preset {
@@ -680,11 +696,22 @@ impl PartWorkspace {
                     Message::Suggest(Suggest::SketchOn(SketchPlane::Datum(datum))),
                 )
             });
+        // The repair of a step with an error takes the place among the five shown tiles.
+        let pattern = (makes_features(kind) && !repair).then(|| {
+            let (label, icon) = ("Pattern".into(), step_icon(StepKind::Pattern));
+            if Self::model_in_view(cx).face_of_step(id).is_some() {
+                let message = Message::Draft(DraftMessage::AddStep(StepKind::Pattern));
+                Candidate::Action(label, icon, message)
+            } else {
+                Candidate::Greyed(label, icon)
+            }
+        });
         Some((
             step.name,
             [
                 sketch_on,
                 Some(Candidate::Edit(id, "Edit", step_icon(kind))),
+                pattern,
                 if !has_eye(kind) {
                     None
                 } else if step.suppressed {
