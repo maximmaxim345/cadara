@@ -2498,6 +2498,40 @@ impl ShellHarness {
         self.restart();
     }
 
+    /// Presses the key `name` with Ctrl/Cmd and Shift where no widget takes it, for the shortcuts
+    /// of the tab bar.
+    pub fn tab_bar_key(&mut self, name: &str) {
+        let command = if cfg!(target_os = "macos") {
+            "cmd"
+        } else {
+            "ctrl"
+        };
+        for event in crate::debug_driver::key_press(name, [command, "shift"].into_iter()) {
+            if let Some(message) = crate::tabs::event_message(&event, iced::event::Status::Ignored)
+            {
+                self.run(message);
+            }
+            self.event(&event);
+        }
+    }
+
+    /// The names of the document tabs in their order.
+    #[must_use]
+    pub fn tab_names(&self) -> Vec<String> {
+        let tabs = self.app.tabs.iter();
+        tabs.map(|tab| self.app.tab_name(tab)).collect()
+    }
+
+    /// The name of the document tab on screen, `None` on the Projects page.
+    #[must_use]
+    pub fn shown_tab(&self) -> Option<String> {
+        let shown = self.app.active_tab == crate::home::ActiveTab::Document;
+        shown
+            .then(|| self.app.tab())
+            .flatten()
+            .map(|tab| self.app.tab_name(tab))
+    }
+
     /// Makes the model builds of the documents opened from now on in the project on screen,
     /// which needs one open already, wait for [`Self::land_builds`]. The first build of each
     /// data runs at once, as no other model can stand in.

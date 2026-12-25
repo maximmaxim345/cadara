@@ -113,6 +113,7 @@ pub struct DocumentTab<'a, Message> {
     on_key_press: Option<Message>,
     alike: usize,
     on_close: Message,
+    on_menu: Option<Box<dyn Fn(iced::Point) -> Message + 'a>>,
 }
 
 /// A document tab that sends `on_press` on mouse down so a drag can start, on a finger tap,
@@ -137,6 +138,7 @@ pub fn document_tab<'a, Message>(
         on_key_press: None,
         alike: 0,
         on_close,
+        on_menu: None,
     }
 }
 
@@ -211,6 +213,13 @@ impl<'a, Message> DocumentTab<'a, Message> {
         self.on_exit = Some(message);
         self
     }
+
+    /// Sends `message` of the pointer's position on a right press or a long press, for a menu there.
+    #[must_use]
+    pub fn on_menu(mut self, message: impl Fn(iced::Point) -> Message + 'a) -> Self {
+        self.on_menu = Some(Box::new(message));
+        self
+    }
 }
 
 impl<'a, Message: Clone + 'a> From<DocumentTab<'a, Message>> for Element<'a, Message> {
@@ -229,6 +238,7 @@ impl<'a, Message: Clone + 'a> From<DocumentTab<'a, Message>> for Element<'a, Mes
             on_key_press,
             alike,
             on_close,
+            on_menu,
         } = tab;
         let name = match (&on_key_press, alike) {
             (None, _) => String::new(),
@@ -277,9 +287,12 @@ impl<'a, Message: Clone + 'a> From<DocumentTab<'a, Message>> for Element<'a, Mes
                 shadow: Shadow::default(),
                 snap: false,
             });
-        let body = crate::tap_area(body)
+        let mut body = crate::tap_area(body)
             .on_press(on_press.clone())
             .on_finger_drag(on_press);
+        if let Some(message) = on_menu {
+            body = body.on_menu(message);
+        }
         let mut area = iced::widget::mouse_area(body).on_middle_press(on_close.clone());
         if let Some(message) = on_enter {
             area = area.on_enter(message);

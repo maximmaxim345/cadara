@@ -40,6 +40,7 @@ mod project_io;
 mod reader;
 mod recent;
 mod refresh;
+mod reopen;
 mod search;
 mod step_import;
 mod tabs;
@@ -588,6 +589,7 @@ impl App {
             Message::Home(message) => return self.update_home(message),
             Message::Tab(
                 tabs::TabMessage::CloseActive
+                | tabs::TabMessage::Reopen
                 | tabs::TabMessage::Cycle(_)
                 | tabs::TabMessage::Jump(_),
             ) if self.tool_search.is_some() || self.asks_closing() => {}

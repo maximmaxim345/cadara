@@ -1035,7 +1035,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   current document's name and kind glyph (`P Bracket ▾`), floating next to
   the panel button. It opens a list of open
   documents (with the draft pencil mark), each with a close button, plus
-  Projects at the top.
+  Projects at the top and `Reopen closed document` at the end
+  (`projects.md`, Document tabs).
 - A swipe sideways on the switcher switches to the neighbour document.
 
 ### 5.5 Floating buttons

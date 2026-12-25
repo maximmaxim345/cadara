@@ -792,8 +792,10 @@ then `msg draft:<name>` and `msg submitdraft`), `msg delcollection:<name>` (asks
 row), `msg opendoc:<n>` (n-th document of the shown project by name), `msg seldoc:<n>`
 (selects its row, so Enter, F2 and Del act on it),
 `msg opendata:<n>` (n-th data of the document on screen, in its tab),
-`msg nav:<breadcrumb index>`, `msg home`, `msg recent` (opens or closes the recent documents), `msg tab:<n>` (0 is Projects),
-`msg closetab:<n>`, `msg draft:<text>` and `msg submitdraft` for in-place
+`msg nav:<breadcrumb index>`, `msg home`, `msg recent` (opens or closes the recent documents),
+`msg tab:<n>` (0 is Projects), `msg closetab:<n>`, `msg reopentab` (opens the document closed last again),
+`msg switcher` (opens or closes the document switcher's list on Compact and
+Phone), `msg draft:<text>` and `msg submitdraft` for in-place
 name fields (`_` types a space), `msg leavedraft` (a press outside the field
 of a new collection, project or folder, of a collection being renamed or of
 a description), `msg editdescription` (starts writing the description of the

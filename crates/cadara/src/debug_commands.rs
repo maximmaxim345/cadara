@@ -1087,6 +1087,8 @@ impl App {
         Some(match (head, arg) {
             ("drawer", "") => Message::TogglePanels,
             ("recent", "") => Message::Home(HomeMessage::ToggleRecent),
+            ("switcher", "") => Message::Tab(TabMessage::ToggleSwitcher),
+            ("reopentab", "") => Message::Tab(TabMessage::Reopen),
             ("gallery", "") => Message::Gallery(self.gallery.is_none().then_some(Gallery::Toolbar)),
             ("gallery", "more") => Message::Gallery(Some(Gallery::Suggestions)),
             ("gallery", "close") => Message::Gallery(None),

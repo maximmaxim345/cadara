@@ -79,6 +79,13 @@ without asking. `export.md` describes the notice.
 - Two tabs with drafts open in one project keep both
   (`saved-format.md` section 12).
 
+## Keys the browser keeps
+
+Browsers keep Ctrl/Cmd+W and Ctrl/Cmd+Shift+T for their own tabs, so the
+tab bar's menu shows no key beside `Close` and `Reopen closed document`
+there. The menu and the document switcher reopen a closed document
+(`projects.md`, Document tabs).
+
 ## Ray traced view
 
 [Ray traced](ray-traced-view.md) requires WebGPU with compute support.
