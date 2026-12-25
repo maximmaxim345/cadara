@@ -36,10 +36,8 @@ use modeling_module::operation::{
     scale::{Scale, ScaleCenter},
     sketch::{Sketch, SketchChange, SketchPlane},
     split::Split,
-    sweep::{
-        thread_step::{ThreadKind, ThreadStep},
-        PartLength, PathEnd, Sweep, SweepGuide, SweepOrientation, SweepPart,
-    },
+    sweep::{PartLength, PathEnd, Sweep, SweepGuide, SweepOrientation, SweepPart},
+    thread_step::{ThreadKind, ThreadStep},
     ModelingOperation,
 };
 use modeling_module::persistent_data::{HandleAnchor, ModelingTransaction};

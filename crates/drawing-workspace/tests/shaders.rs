@@ -4,10 +4,7 @@
 use drawing_workspace::sheet_view::shaders;
 use iced::wgpu::{
     self,
-    naga::{
-        front::wgsl,
-        valid::{Capabilities, ValidationFlags, Validator},
-    },
+    naga::{front::wgsl, valid::ValidationFlags},
     wgc::device::create_validator,
 };
 

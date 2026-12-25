@@ -513,8 +513,8 @@ fn a_finger_pulls_an_arrow_of_an_exploded_view_as_far_as_it_travels() {
             ..arrow(Number::Distance, from, Vec3::Z)
         };
         let press = screen(&camera, handle.at(from));
-        let mut drag = ValueDrag::new(handle, &camera, bounds(), press, true);
         let end = screen(&camera, handle.at(to));
+        let mut drag = ValueDrag::new(handle, &camera, bounds(), press, true);
         let dragged = drag.update(&camera, bounds(), end, false, None);
         let value = dragged.expect("the view answers the drag").value;
         let step = drag.step.expect("the drag snaps");

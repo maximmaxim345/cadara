@@ -73,7 +73,7 @@ fn a_hole_the_tree_is_rolled_back_before_says_so() {
     let mut shell = pressed(3);
     shell.workspace_msg("cancel");
     shell.land_builds();
-    shell.workspace_msg("rollback:3");
+    shell.workspace_msg("rollback:2");
     shell.land_builds();
     shell.workspace_msg("edit:3");
     shell.land_builds();

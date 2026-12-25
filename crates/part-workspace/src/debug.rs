@@ -50,8 +50,10 @@ use workspace_kit::analysis::{AnalysisMessage, SectionMessage};
 
 /// The designation of the metric screw `name` names, in any case.
 fn metric_size(name: &str) -> Option<&'static str> {
-    let mut sizes = ISO_METRIC.iter().map(|row| row.designation);
-    sizes.find(|designation| designation.eq_ignore_ascii_case(name))
+    let sizes = HoleStandard::IsoMetric.designations();
+    sizes
+        .into_iter()
+        .find(|designation| designation.eq_ignore_ascii_case(name))
 }
 
 impl PartWorkspace {
@@ -504,11 +506,11 @@ impl PartWorkspace {
                     .position(|s| s.id == step.id)
                     .map_or_else(|| "draft".to_string(), |i| i.to_string());
                 if let Some(error) = s.outbox.step_errors.iter().find(|e| e.step == step.id) {
-                    let error = Self::ungrown_tool(cx, error).unwrap_or_else(|| error.to_string());
+                    let error = Self::ungrown_tool(cx, error)
+                        .unwrap_or_else(|| error.text(Self::units(cx)));
                     lines.push(format!(
-                        "debug dump step: {row} {} error: {}",
-                        step.name,
-                        error.text(Self::units(cx))
+                        "debug dump step: {row} {} error: {error}",
+                        step.name
                     ));
                 }
                 if let Some(warning) = s
@@ -1383,7 +1385,6 @@ impl PartWorkspace {
             }
             "rollback" if arg == "end" => Message::Step(StepMessage::SetRollback(Rollback::End)),
             "rollback" => Message::Step(StepMessage::SetRollback(Rollback::After(nth_step(arg)?))),
-            "rollback" => Message::Step(StepMessage::CursorDrag(arg.parse().ok()?)),
             "group" => Message::Step(StepMessage::Group),
             "ungroup" => Message::Step(StepMessage::Ungroup(nth_folder(arg)?)),
             "togglefolder" => Message::Step(StepMessage::ToggleFolder(nth_folder(arg)?)),

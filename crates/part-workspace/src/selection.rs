@@ -2308,7 +2308,7 @@ impl Preselection {
                 .retain(|p| !picks.view.picked_snaps.contains(p));
             if field == PickField::Center {
                 left.view.picked_curves.retain(|&(sketch, curve)| {
-                    curve_center(context.steps, sketch, curve).is_none_or(|point| {
+                    curve_center(context, sketch, curve).is_none_or(|point| {
                         !picks
                             .view
                             .picked_points

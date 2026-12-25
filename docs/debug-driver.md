@@ -788,9 +788,7 @@ sends a tree key. `msg delete` deletes the selected rows. `msg rollback:<n>`
 puts the rollback marker below step `n` and `msg rollback:end` at the end.
 `msg suppress:<n>`
 and `msg unsuppress:<n>` suppress or unsuppress step `n` like its menu,
-and `dump` lists the suppressed steps. `msg rollback:<n>` drags the bar
-of the tree under the first `n` steps (0 is the top, a number past the last
-rolls to the end).
+and `dump` lists the suppressed steps.
 
 `f<n>` names the n-th folder of the tree, counted from 0, in place of a step
 in `msg row`, `addrow`, `rowsto`, `selectmore`, `menu` and `rename`

@@ -149,7 +149,6 @@ impl PartWorkspace {
             .state
             .plugin_state::<ModelingViewportState>()
             .map_or_default(|s| (s.outbox.step_errors.clone(), s.outbox.step_warnings.clone()));
-        let units = Self::units(cx);
         let mut lines = Vec::new();
         let status = Self::tool(cx).status(step, &self.dialog, &step_errors, &step_warnings, &[]);
         let (lost, errors): (Vec<_>, Vec<_>) = status
