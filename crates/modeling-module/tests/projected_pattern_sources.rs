@@ -11,6 +11,7 @@ use modeling_module::operation::sketch::{
     projected_point_ids, Plane, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
     SketchPlane, SketchPoint, X_AXIS, Y_AXIS,
 };
+use modeling_module::operation::sketch_fillet::CornerError;
 use modeling_module::operation::sketch_pattern::{
     copy_id, AngleSpread, PatternKind, PatternRow, SketchPattern,
 };
@@ -1393,6 +1394,64 @@ fn the_first_of_two_projections_of_one_edge_takes_its_picks() {
         assert_eq!(
             walked(&built).coverings().of(id(800 + n as u128)),
             Some(*source)
+        );
+    }
+}
+
+/// Checks that both ways to pick a corner of the copies of `sources` name their pattern.
+fn assert_corners_name_the_pattern(pd: &PersistentData, sources: &[Uuid], index: u32) {
+    let built = pd.build();
+    let sketch = walked(&built);
+    let copies: Vec<Uuid> = sources
+        .iter()
+        .map(|source| copy_id(id(PATTERN), *source, index))
+        .collect();
+    let ends = |copy: &Uuid| match sketch.entity(*copy) {
+        Some(SketchEntity::Line { start, end }) => [start, end],
+        other => panic!("the copy is a line, not {other:?}"),
+    };
+    for end in copies.iter().flat_map(ends) {
+        assert_eq!(
+            sketch.corner_at(end),
+            Err(CornerError::ProjectedPattern(id(PATTERN))),
+            "{end}"
+        );
+    }
+    let picked = copies.iter().enumerate().flat_map(|(n, a)| {
+        copies[n + 1..]
+            .iter()
+            .map(move |b| sketch.corner_of(*a, *b))
+    });
+    let (corners, apart): (Vec<_>, Vec<_>) =
+        picked.partition(|corner| *corner == Err(CornerError::ProjectedPattern(id(PATTERN))));
+    assert_eq!(corners.len(), 4);
+    assert_eq!(apart, vec![Err(CornerError::NotACorner); 2]);
+}
+
+#[test]
+fn a_corner_of_copies_of_projected_edges_names_the_pattern_that_owns_it() {
+    let offset_kind = PatternKind::Offset {
+        distance: 1.0,
+        right: Vec::new(),
+    };
+    for kind in kinds_of_one_edge().into_iter().chain([offset_kind]) {
+        let mut pd = plate();
+        let sources = project_outline(&mut pd);
+        pattern(&mut pd, sources.clone(), kind);
+        assert_corners_name_the_pattern(&pd, &sources, 1);
+    }
+}
+
+#[test]
+fn the_open_end_of_the_copy_of_one_projected_edge_is_no_corner() {
+    let mut pd = plate();
+    let source = project_outline(&mut pd)[0];
+    offset(&mut pd, vec![source], 1.0);
+    for point in projected_point_ids(source).into_iter().take(2) {
+        let end = copy_id(id(PATTERN), point, 1);
+        assert_eq!(
+            walked(&pd.build()).corner_at(end),
+            Err(CornerError::NotACorner)
         );
     }
 }

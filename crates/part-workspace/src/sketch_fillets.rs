@@ -154,6 +154,15 @@ fn corner_error(sketch: &Sketch, error: CornerError) -> String {
                 )
             },
         ),
+        CornerError::ProjectedPattern(pattern) => sketch.pattern(pattern).map_or_else(
+            || error.to_string(),
+            |p| {
+                format!(
+                    "{} owns this corner of projected edges. Extrude the sketch, then fillet or chamfer the edge.",
+                    crate::sketch_patterns::pattern_name(sketch, pattern, &p.kind)
+                )
+            },
+        ),
         other => other.to_string(),
     }
 }

@@ -335,3 +335,33 @@ fn dragging_a_circle_held_on_the_copy_of_one_projected_edge_moves_nothing() {
         assert_eq!(sketch(&part), before, "{edge:?}");
     }
 }
+
+#[test]
+fn fillet_and_chamfer_name_the_offset_of_projected_edges_that_owns_a_corner() {
+    let corner: &[(f64, f64)] = &[(15.0, 5.0)];
+    let curves: &[(f64, f64)] = &[(15.0, 0.0), (0.0, 5.0)];
+    for (kind, clicks) in [
+        ("fillet", corner),
+        ("fillet", curves),
+        ("chamfer", corner),
+        ("chamfer", curves),
+    ] {
+        let mut part = plate(FACE);
+        part.msg("spattern:offset");
+        part.wait(1000);
+        part.click_sketch(20.0, 3.0);
+        part.msg("value:distance=-5");
+        part.msg("accept");
+        part.msg(&format!("sfillet:{kind}"));
+        for (x, y) in clicks {
+            assert_eq!(part.notice(), None, "{kind} before {clicks:?}");
+            part.wait(1000);
+            part.click_sketch(*x, *y);
+        }
+        assert_eq!(
+            part.notice().as_deref(),
+            Some("Offset 1 owns this corner of projected edges. Extrude the sketch, then fillet or chamfer the edge."),
+            "{kind} at {clicks:?}"
+        );
+    }
+}
