@@ -15,6 +15,7 @@ use modeling_module::persistent_data::{
     BuiltModel, HandleAnchor, ModelingTransaction, PersistentData,
 };
 use modeling_module::session_data::SessionData;
+use modeling_module::snap::FaceNormal;
 use modeling_module::step_error::{
     ContourFlangeError, Length, PlaneError, ProfileError, SketchError, WalkError,
 };
@@ -810,6 +811,79 @@ fn a_previewed_flange_hands_out_its_width_and_thickness() {
         preview.number_handles,
         [(Number::Thickness, arrow([0.0, 0.0, 1.0]))]
     );
+}
+
+/// The upright face of `built` that looks along `out`.
+fn side_facing(built: &BuiltModel, out: [f64; 3]) -> TopoRef {
+    let mut faces = built.shape.faces().filter(|face| {
+        FaceNormal::Outward.of(face).is_some_and(|normal| {
+            let along = [normal.x, normal.y, normal.z];
+            let cos: f64 = along.iter().zip(out).map(|(a, b)| a * b).sum();
+            cos > 1.0 - 1e-9
+        })
+    });
+    let face = Shape::from_face(&faces.next().expect("a face looks there"));
+    let name = built.names.reference(&face, &built.shape);
+    name.expect("the face has a name")
+}
+
+#[test]
+fn a_tiny_bend_far_from_the_origin_is_round() {
+    for (bend_radius, far) in [(0.1, 1000.0), (0.5, 2000.0)] {
+        for turned in [0.3, 0.6435, 1.1, 2.0_f64] {
+            let (sin, cos) = turned.sin_cos();
+            let mut block = rect_sketch(
+                SketchPlane::World(Plane::XY),
+                1000,
+                (0.0, 0.0),
+                (60.0, 40.0),
+            );
+            for (_, point) in &mut block.points {
+                let Point2D { x, y } = point.pos;
+                point.pos = Point2D::new(x * cos - y * sin + far, x * sin + y * cos - far);
+            }
+            let mut pd = PersistentData::default();
+            add(&mut pd, 1, ModelingOperation::Sketch(block));
+            let extrude = Extrude {
+                sketch_id: id(1),
+                extent: ExtrudeExtent::Blind { depth: 5.0 },
+                picked_mode: Some(ExtrudeMode::Add),
+                regions: RegionSelection::All,
+                ..Extrude::default()
+            };
+            add(&mut pd, 2, ModelingOperation::Extrude(extrude));
+            let out = [sin, -cos, 0.0];
+            let reference = side_facing(&pd.build(), out);
+            let origin = [30.0f64.mul_add(cos, far), 30.0f64.mul_add(sin, -far), 2.5];
+            let mut sketch = lines(&[(0.0, 0.0), (50.0, 0.0), (50.0, 30.0), (80.0, 30.0)]);
+            sketch.plane = SketchPlane::Offset {
+                base: Box::new(SketchPlane::Face {
+                    reference: Box::new(reference),
+                    frame_hint: PlaneFrame::new(origin, out),
+                }),
+                distance: 40.0,
+            };
+            let flange = ContourFlange {
+                bend_radius,
+                mode: ExtrudeMode::NewBody,
+                ..flange_along(&sketch)
+            };
+            let thickness = flange.thickness;
+            let built = after(pd, sketch, flange).build();
+            assert!(built.errors.is_empty(), "{}", built.errors[0]);
+            assert!(built.shape.is_valid());
+            let radii = built
+                .shape
+                .faces()
+                .filter_map(|face| face.cylinder_radius());
+            let mut radii: Vec<f64> = radii.collect();
+            radii.sort_by(f64::total_cmp);
+            assert_eq!(radii.len(), 4, "{radii:?} at {far}, turned by {turned}");
+            for (radius, expected) in radii.into_iter().zip([0.0, 0.0, thickness, thickness]) {
+                assert_close(radius, bend_radius + expected);
+            }
+        }
+    }
 }
 
 #[test]
