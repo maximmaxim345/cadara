@@ -3,7 +3,7 @@ use common::shown;
 use model_mesh::snap::SnapKind;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
-    OwnedShape, Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
+    OwnedShape, Plane, Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, PersistentData};
@@ -2632,6 +2632,24 @@ fn pick_skips_edges_behind_a_section_cap() {
     ));
     let hit = pick(&mesh, &camera, px, test_bounds(), clip);
     assert!(hit.is_none(), "an edge under the cap picked: {hit:?}");
+}
+
+/// Seen from above its middle, the walls of the box and its bottom all look away.
+#[test]
+fn a_slice_through_the_bottom_picks_all_four_edges_of_it() {
+    let mesh = rich_mesh(&demo_box());
+    let camera = test_camera();
+    let clip = Clip::slice(&ResolvedFrame::world(Plane::XY));
+    for at in [(0.5, 0.0), (1.0, 0.5), (0.5, 1.0), (0.0, 0.5)] {
+        let edge = Vec3::new(at.0, at.1, 0.0);
+        let ndc = camera.view_projection_matrix().project_point3(edge);
+        let px = iced::Point::new(
+            (ndc.x + 1.0) / 2.0 * test_bounds().width,
+            (1.0 - ndc.y) / 2.0 * test_bounds().height,
+        );
+        let hit = pick(&mesh, &camera, px, test_bounds(), clip);
+        assert_eq!(hit.map(|h| h.kind), Some(SubshapeKind::Edge), "{at:?}");
+    }
 }
 
 #[test]

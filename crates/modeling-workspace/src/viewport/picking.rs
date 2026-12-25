@@ -401,10 +401,11 @@ impl<'a> Probe<'a> {
     /// Whether the model hides no part of `edge` at `point`.
     fn visible(&self, edge: &PickableEdge, point: Vec3) -> bool {
         let origin = self.ray.origin;
-        let cutting = !self.clip.planes().is_empty();
+        // An edge in a cutting plane borders the cap instead of lying behind it.
+        let under_cap = !self.clip.planes().is_empty() && !self.clip.cuts_at(point);
         self.clip.keeps(point)
             && !self.hidden_from(origin, point)
-            && !(cutting && behind_cap(self.mesh, edge, point, point - origin))
+            && !(under_cap && behind_cap(self.mesh, edge, point, point - origin))
     }
 
     /// Whether any face lies strictly between the camera and an edge point.
