@@ -10,7 +10,7 @@ use modeling_module::operation::Operation;
 use modeling_module::persistent_data::ModelProjection;
 use uuid::Uuid;
 
-use super::sketch_mode::{closest_on_entity, dist2d, point_pos, Cursor, SketchPick};
+use super::sketch_mode::{closes_loop, closest_on_entity, dist2d, point_pos, Cursor, SketchPick};
 
 /// Point snap radius in logical pixels.
 pub(super) const POINT_SNAP_PX: f64 = 10.0;
@@ -18,6 +18,10 @@ pub(super) const POINT_SNAP_PX: f64 = 10.0;
 pub(super) const ENTITY_SNAP_PX: f64 = 6.0;
 /// Auto horizontal, vertical, parallel and perpendicular threshold.
 const AUTO_CONSTRAINT_DEGREES: f64 = 3.0;
+/// How far off level or upright a line drawn with a finger still snaps, looser since a finger is less exact.
+const TOUCH_AXIS_DEGREES: f64 = 5.0;
+/// How far off level or upright a short line still snaps where `ENTITY_SNAP_PX` is more than its angle.
+const SHORT_AXIS_DEGREES: f64 = 10.0;
 /// Auto tangent threshold, looser since arcs are drawn by eye.
 const TANGENT_DEGREES: f64 = 8.0;
 /// Logical pixels past its catch zone a drag still holds a snap, as far as touchpad jitter moves the cursor between two moves.
@@ -28,6 +32,46 @@ const HOLD_DEGREES: f64 = 1.0;
 pub(super) const SNAP_SETTLE: Duration = Duration::from_millis(120);
 /// Logical pixels a direction must be closer by to win over a curve or axis, so rounding never decides a tie.
 const CLOSER_PX: f64 = 1.0;
+
+/// How far off level or upright a line still being drawn snaps, beyond what every line takes.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct AxisReach {
+    degrees: f64,
+    px_per_world: f64,
+}
+
+impl AxisReach {
+    pub(super) const fn drawn(touch: bool, px_per_world: f64) -> Self {
+        Self {
+            degrees: if touch {
+                TOUCH_AXIS_DEGREES
+            } else {
+                AUTO_CONSTRAINT_DEGREES
+            },
+            px_per_world,
+        }
+    }
+
+    /// Sine of the angle a line of `length` snaps within.
+    fn sine(self, length: f64) -> f64 {
+        let short = ENTITY_SNAP_PX / (length * self.px_per_world).max(1e-9);
+        self.degrees
+            .to_radians()
+            .sin()
+            .max(short.min(SHORT_AXIS_DEGREES.to_radians().sin()))
+    }
+}
+
+/// What a point may land on and how far its lines reach.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Rules<'a> {
+    /// Points and entities that are never targets.
+    pub(super) excluded: &'a [Uuid],
+    /// Constraints that are never inferred.
+    pub(super) refused: &'a [SketchConstraint],
+    /// Set while a line is drawn, `None` for a drag of a stored one.
+    pub(super) reach: Option<AxisReach>,
+}
 
 /// The cursor against the zones a snap catches and holds in, in logical pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -650,12 +694,47 @@ fn nearest_direction(
         .min_by(f64::total_cmp)
 }
 
-/// Infers only the direction the lines through `subject` snap onto, turning `cursor` about their other end at its distance from it.
+/// The axis a drawn line from `anchor` to `to` snaps onto within `reach`, `None`
+/// where it runs closer along an arc that ends at `anchor` clearly off the axis.
+fn near_axis(
+    sketch: &Sketch,
+    line: Uuid,
+    anchor: Uuid,
+    to: Point2D,
+    reach: AxisReach,
+) -> Option<(SketchConstraint, (f64, f64))> {
+    let start_pos = point_pos(sketch, anchor, &[])?;
+    let d = unit(start_pos, to)?;
+    let (constraint, along) = if d.1.abs() <= d.0.abs() {
+        (SketchConstraint::Horizontal { line }, (1.0, 0.0))
+    } else {
+        (SketchConstraint::Vertical { line }, (0.0, 1.0))
+    };
+    let off = miss(d, along, false);
+    let follows_arc = || {
+        sketch.entities.iter().any(|(_, entity)| match entity {
+            SketchEntity::Arc { center, start, end } if *start == anchor || *end == anchor => {
+                point_pos(sketch, *center, &[])
+                    .and_then(|center| unit(center, start_pos))
+                    .is_some_and(|radial| {
+                        miss(d, radial, true) < off
+                            && miss(along, radial, true)
+                                >= AUTO_CONSTRAINT_DEGREES.to_radians().sin()
+                    })
+            }
+            _ => false,
+        })
+    };
+    (off < reach.sine(dist2d(start_pos, to)) && !follows_arc()).then_some((constraint, along))
+}
+
+/// Infers only the direction the drawn lines through `subject` snap onto, turning `cursor` about their other end at its distance from it.
 #[must_use]
-pub fn infer_direction(
+pub(super) fn infer_direction(
     sketch: &Sketch,
     subject: Uuid,
     cursor: Cursor,
+    reach: AxisReach,
     classified: &mut Classified,
 ) -> Inference {
     let free = is_free(sketch, subject);
@@ -667,7 +746,9 @@ pub fn infer_direction(
             SketchEntity::Line { start, end } if *start == subject => *end,
             _ => continue,
         };
-        let Some((direction, (dx, dy))) = line_direction(sketch, *id, anchor, cursor.pos) else {
+        let Some((direction, (dx, dy))) = line_direction(sketch, *id, anchor, cursor.pos)
+            .or_else(|| near_axis(sketch, *id, anchor, cursor.pos, reach))
+        else {
             continue;
         };
         let Some(start) = point_pos(sketch, anchor, &[]) else {
@@ -686,6 +767,90 @@ pub fn infer_direction(
     Inference { pos, constraints }
 }
 
+/// The direction the drawn `line` from `anchor` to `subject` picks up with `subject` on
+/// `target`, and where it meets a curve it ends on in that direction.
+fn drawn_direction(
+    sketch: &Sketch,
+    subject: Uuid,
+    (line, anchor): (Uuid, Uuid),
+    target: Option<&(SketchConstraint, Point2D)>,
+    cursor: Cursor,
+    reach: AxisReach,
+) -> Option<(SketchConstraint, (f64, f64), Option<Point2D>)> {
+    let pos = target.map_or(cursor.pos, |(_, on)| *on);
+    let near = line_direction(sketch, line, anchor, pos);
+    let far = |at| near_axis(sketch, line, anchor, at, reach);
+    let (constraint, along) = match target {
+        None => near.or_else(|| far(pos))?,
+        Some((SketchConstraint::Coincident { b, .. }, _)) => near.or_else(|| {
+            closes_loop(sketch, anchor, *b, subject)
+                .then(|| far(pos))
+                .flatten()
+        })?,
+        Some((on @ SketchConstraint::PointOnEntity { entity, .. }, _))
+            if touches(sketch, *entity, anchor, pos) != Some(true) =>
+        {
+            let start = point_pos(sketch, anchor, &[])?;
+            let meets = |along| meeting(sketch, subject, on, (start, along), cursor);
+            if let Some((constraint, along)) = near {
+                return Some((constraint, along, meets(along)));
+            }
+            let (constraint, along) = far(cursor.pos)?;
+            return meets(along).map(|at| (constraint, along, Some(at)));
+        }
+        Some(_) => near?,
+    };
+    Some((constraint, along, None))
+}
+
+/// Where the line from `start` running `along` meets the curve `on` puts `subject` on, `None` where they cross at a flat angle.
+fn meeting(
+    sketch: &Sketch,
+    subject: Uuid,
+    on: &SketchConstraint,
+    (start, along): (Point2D, (f64, f64)),
+    cursor: Cursor,
+) -> Option<Point2D> {
+    let onto = |at: Point2D| {
+        let t = (at.x - start.x).mul_add(along.0, (at.y - start.y) * along.1);
+        Point2D::new(along.0.mul_add(t, start.x), along.1.mul_add(t, start.y))
+    };
+    let mut at = onto(cursor.pos);
+    // Going back and forth between both closes in on where they cross, in 64 rounds only
+    // where that is steeper than about 35 degrees, so the end never runs far along the curve.
+    for _ in 0..64 {
+        let on_curve = target(sketch, subject, on, at)?;
+        let next = onto(on_curve);
+        if dist2d(next, on_curve) * cursor.px_per_world < 1e-9 {
+            return Some(next);
+        }
+        at = next;
+    }
+    None
+}
+
+/// The Tangents the arcs ending at `subject` take with a line they leave along with it at `at`.
+fn arc_tangents(
+    sketch: &Sketch,
+    subject: Uuid,
+    at: Point2D,
+) -> impl Iterator<Item = SketchConstraint> + '_ {
+    sketch.entities.iter().filter_map(move |(arc, entity)| {
+        let SketchEntity::Arc { center, start, end } = entity else {
+            return None;
+        };
+        if *start != subject && *end != subject {
+            return None;
+        }
+        let center = point_pos(sketch, *center, &[])?;
+        Some(SketchConstraint::Tangent {
+            a: arc_end_tangent(sketch, subject, at, center)?,
+            b: *arc,
+            internal: false,
+        })
+    })
+}
+
 /// Infers where the point `subject` of `sketch` lands near `cursor` and what holds it there.
 ///
 /// The nearest stored point or the origin wins, then a line midpoint, then the
@@ -697,19 +862,23 @@ pub fn infer_direction(
 /// Arcs ending at it pick up Tangent with a line they leave along.
 /// Only constraints that take freedom from the sketch with the ones before
 /// them are inferred, trying farther targets of a kind when the nearest is
-/// refused. `refused` constraints are never inferred.
-/// `excluded` points and entities, the subject and the entities using it
-/// are never targets.
+/// refused. The subject and the entities using it are never targets.
+/// The reach of `rules` counts for a line whose end lands on nothing or on a
+/// curve, or closes a loop.
 #[must_use]
-pub fn infer(
+pub(super) fn infer(
     sketch: &Sketch,
     subject: Uuid,
     cursor: Cursor,
-    excluded: &[Uuid],
-    refused: &[SketchConstraint],
+    rules: Rules,
     model: &ModelSnaps,
     classified: &mut Classified,
 ) -> Inference {
+    let Rules {
+        excluded,
+        refused,
+        reach,
+    } = rules;
     let uses_subject = |id: Uuid| {
         sketch
             .entities
@@ -763,8 +932,24 @@ pub fn infer(
         _ => None,
     };
     for (line, anchor) in &through {
-        if let Some((direction, (dx, dy))) = line_direction(sketch, *line, *anchor, pos) {
-            if keep(&mut constraints, direction) && !follows {
+        let direction = reach.map_or_else(
+            || line_direction(sketch, *line, *anchor, pos).map(|(c, along)| (c, along, None)),
+            |reach| {
+                drawn_direction(
+                    sketch,
+                    subject,
+                    (*line, *anchor),
+                    target.as_ref(),
+                    cursor,
+                    reach,
+                )
+            },
+        );
+        if let Some((direction, (dx, dy), meeting)) = direction {
+            let kept = keep(&mut constraints, direction);
+            if kept && follows {
+                pos = meeting.unwrap_or(pos);
+            } else if kept {
                 follows = true;
                 if let Some(start) = point_pos(sketch, *anchor, &[]) {
                     let (x, y) = (cursor.pos.x - start.x, cursor.pos.y - start.y);
@@ -784,28 +969,8 @@ pub fn infer(
             );
         }
     }
-    let arcs = sketch
-        .entities
-        .iter()
-        .filter_map(|(id, entity)| match entity {
-            SketchEntity::Arc { center, start, end } if *start == subject || *end == subject => {
-                Some((*id, *center))
-            }
-            _ => None,
-        });
-    for (arc, center) in arcs {
-        let line = point_pos(sketch, center, &[])
-            .and_then(|center| arc_end_tangent(sketch, subject, pos, center));
-        if let Some(line) = line {
-            keep(
-                &mut constraints,
-                SketchConstraint::Tangent {
-                    a: line,
-                    b: arc,
-                    internal: false,
-                },
-            );
-        }
+    for tangent in arc_tangents(sketch, subject, pos) {
+        keep(&mut constraints, tangent);
     }
     Inference { pos, constraints }
 }
@@ -1106,5 +1271,10 @@ pub fn drag_inference(
         .chain(rims)
         .chain(carried.iter().copied())
         .collect();
-    infer(sketch, point, cursor, &excluded, refused, model, classified)
+    let rules = Rules {
+        excluded: &excluded,
+        refused,
+        reach: None,
+    };
+    infer(sketch, point, cursor, rules, model, classified)
 }

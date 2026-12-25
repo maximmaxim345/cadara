@@ -194,6 +194,8 @@ along both axes at once, which a shifted or tilted wheel never sends.
   starts on it. The value box (2.4) also sits above the finger. The points
   a shape placed so far show as dots until it is drawn
   (`ToolState::pending`).
+- A line drawn with a finger snaps Horizontal or Vertical from farther off
+  than with the mouse (`sketch.md` section 2).
 - A finger down grabs a handle within 22 px, and a tap on a handle clicks
   what lies under it.
 - Floating panels take finger presses like mouse presses (`icara::shield`).

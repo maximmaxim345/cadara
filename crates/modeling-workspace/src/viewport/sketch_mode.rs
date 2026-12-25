@@ -424,7 +424,7 @@ use modeling_module::operation::Operation;
 
 use super::inference::{
     end_tangent, holds_point, infer, infer_direction, is_fixed, mark_automatic, rim_tangent,
-    Classified, Inference, ModelSnaps, ENTITY_SNAP_PX, POINT_SNAP_PX,
+    AxisReach, Classified, Inference, ModelSnaps, Rules, ENTITY_SNAP_PX, POINT_SNAP_PX,
 };
 use modeling_module::session_data::{ConstraintKind, SketchTool};
 
@@ -564,6 +564,8 @@ pub struct ToolState {
     pub hints: Vec<SketchConstraint>,
     /// Places points at the cursor, inferring nothing.
     pub free: bool,
+    /// A finger draws, so a line snaps level or upright from farther off.
+    pub touch: bool,
     /// The model geometry near the cursor the next click can snap onto.
     pub model: ModelSnaps,
     /// The model geometry the pending points snapped onto.
@@ -736,9 +738,10 @@ fn infer_drawn(
         }
         trial.apply_change(change.clone());
     }
+    let reach = AxisReach::drawn(state.touch, cursor.px_per_world);
     // A held size fixes how far the point lies, so only a line's direction still snaps.
     if state.holds_size() {
-        return infer_direction(&trial, subject, cursor, classified);
+        return infer_direction(&trial, subject, cursor, reach, classified);
     }
     // A rim never lands on its own center.
     if let Some(center) = center {
@@ -756,8 +759,11 @@ fn infer_drawn(
         &trial,
         subject,
         cursor,
-        &excluded,
-        &[],
+        Rules {
+            excluded: &excluded,
+            refused: &[],
+            reach: Some(reach),
+        },
         &state.model,
         classified,
     )
@@ -811,7 +817,7 @@ fn materialize(sketch: &Sketch, subject: Uuid, inference: &Inference, ids: &mut 
 
 /// Whether a line from `start` to the stored point `end` closes a loop: `end` is the chain's
 /// first point or the free end of the curves joined to `start`, through shared points or Coincident.
-fn closes_loop(sketch: &Sketch, start: Uuid, end: Uuid, chain_start: Uuid) -> bool {
+pub(super) fn closes_loop(sketch: &Sketch, start: Uuid, end: Uuid, chain_start: Uuid) -> bool {
     let ends: Vec<[Uuid; 2]> = sketch
         .entities
         .iter()

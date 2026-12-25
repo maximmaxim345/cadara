@@ -87,7 +87,8 @@ There is no snap without a constraint any more.
   are measured from the cursor to the target, angle zones at the cursor:
   the angle of the line from A to where P lands for its point snap, else to
   the cursor. So a direction catches the same at every line length and
-  zoom. In a drag, directions and tangents also catch only while the
+  zoom, except that Horizontal and Vertical reach farther while a line is
+  drawn (`sketch.md` section 2), never in a drag. In a drag, directions and tangents also catch only while the
   cursor is at most 10 px off them, so a short line keeps the angle as its
   limit and a long line the 10 px. Drawing keeps the angle only, since its
   click commits what the glyph shows.
