@@ -364,9 +364,12 @@ Rules:
   joint's limit stores the limit, so that part moves to the limit. A joint
   that failed beside the deleted one holds its parts by what it stores. One
   Undo brings back the joint with the values from before.
+- Deleting a part (section 5) keeps the parts its joints held by the same
+  rule.
 - Known limit: two people who at the same time each delete one of the two
-  joints holding a part move it back to its Insert placement, since each
-  still sees the part held by the other joint and stores no place for it.
+  joints holding a part, or the parts those joints lead to, move it back to
+  its Insert placement, since each still sees the part held by the other
+  joint and stores no place for it.
 - A failed joint holds nothing: its parts stay where the last Accept or
   drag put them, in an assembly not solved together where they were
   inserted or last moved, and their Parts rows show the error badge with "Revolute 1 failed: " and the
@@ -441,6 +444,22 @@ With a face, several parts or nothing selected, or while a dialog is open,
 they delete no part.
 
 The keys of the rows are in `design-panel.md`, Keyboard.
+
+Deleting a part keeps every part that was joined to it where it shows, in
+the same undo step, by the rule for a deleted joint (section 3): a part left
+free stores where it shows as its placement, and the joints left keep the
+turn and slide they show. It holds along a chain, for a placed assembly and
+for an inline part going with all its placements, from the Parts row or the
+Projects page. When the only grounded part goes, the parts on it stay in
+place ungrounded, and no other part is grounded for it. Undo brings back the
+part, its joints and every placement as they were.
+- Known limit: the Projects page reads where the parts show from the built
+  assembly, which it starts building when the confirm opens. Confirmed
+  before the assembly was ever built since the project opened, the delete
+  moves the joined parts back to their Insert placement.
+- Known limit: deleting a document an assembly places leaves its rows and
+  joints there as failed ones, so the parts joined to it go to their Insert
+  placement until the delete is undone.
 
 Selection in the viewport while no tool is armed: the first click on an
 inserted part selects the whole part (highlight outline, Parts row selected).

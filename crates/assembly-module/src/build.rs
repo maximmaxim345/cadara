@@ -528,16 +528,28 @@ fn moved(old: f64, new: f64, noise: f64) -> f64 {
 }
 
 impl Assembly {
-    /// The changes that keep the parts deleting joint `id` frees or loosens where `built` shows
-    /// them. The other joints are applied again to the parts `built` places, without `id`. Where
-    /// a joint then holds its two parts otherwise to each other than shown, it stores the numbers
-    /// that hold them so, and a group without a grounded part stores the placement of
-    /// the part it hangs on. A value past its joint's limit stores the limit.
+    /// The changes that keep the parts where `built` shows them that `removed`, which deletes
+    /// instances or joints, frees or loosens. The joints left are applied again to the parts left
+    /// of those `built` places. Where a joint then holds its two parts otherwise to each other than
+    /// shown, it stores the numbers that hold them so, and a group without a grounded part
+    /// stores the placement of the part it hangs on. A value past its joint's limit stores the
+    /// limit. Empty when no joint goes.
     ///
     /// `built` is what the view shows, which is the build of an older version of this assembly
     /// while a slow one runs.
     #[must_use]
-    pub fn kept_without_joint(&self, id: Uuid, built: &BuiltAssembly) -> Vec<AssemblyTransaction> {
+    pub fn kept_without(
+        &self,
+        removed: &[AssemblyTransaction],
+        built: &BuiltAssembly,
+    ) -> Vec<AssemblyTransaction> {
+        let mut next = self.clone();
+        for tx in removed {
+            next.apply(tx.clone());
+        }
+        if next.joints().len() == self.joints().len() {
+            return Vec::new();
+        }
         let shown: BTreeMap<Uuid, Isometry3<f64>> = built
             .model
             .occurrences
@@ -545,8 +557,6 @@ impl Assembly {
             // An exploded view shows them apart, which no joint holds.
             .map(|o| (o.id, built.placement(o.id).unwrap_or(o.placement)))
             .collect();
-        let mut next = self.clone();
-        next.apply(AssemblyTransaction::RemoveJoint(id));
         let mut kept = Vec::new();
         // A joint that failed in `built` held nothing, so what it does next is its own.
         let mut open: BTreeSet<Uuid> = built.joint_moves.iter().map(|(joint, _)| *joint).collect();

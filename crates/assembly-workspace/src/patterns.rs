@@ -792,7 +792,7 @@ impl AssemblyWorkspace {
             RowMessage::EditPattern(id) => self.edit_pattern(cx, id),
             RowMessage::DeletePattern(id) if editable => {
                 if Self::going_patterns(&cx.read(), id).is_empty() {
-                    Self::commit_delete(cx, AssemblyTransaction::RemovePattern(id));
+                    self.commit_delete(cx, AssemblyTransaction::RemovePattern(id));
                 } else {
                     self.confirm_delete = Some(RowTarget::Pattern(id));
                     cx.request(workspace::Request::ShowView);

@@ -385,7 +385,8 @@ impl ProjectView {
   placed elsewhere: Table with an inline Leg placed in Room is fine.
 - Delete (inline part): one entry with `RemoveInstance` for each of its
   instances, `RemoveInlinePart` and `DeleteData`, behind a confirm that lists
-  the instances and joints that go.
+  the instances and joints that go. The entry also keeps the parts that were
+  joined to them in place (`assembly.md` section 5).
 - An inline part without instances stays until deleted.
 
 ### Move to own document
