@@ -631,7 +631,7 @@ impl App {
             #[cfg(debug_driver)]
             Message::DebugAimShot(window) => {
                 if let Some(debug) = &self.debug {
-                    *debug.ui.capture.lock().unwrap() = Some(window);
+                    *debug.ui.capture.lock().unwrap() = Some((window, iced::time::Instant::now()));
                 }
             }
             #[cfg(debug_driver)]
@@ -642,7 +642,7 @@ impl App {
             }
             #[cfg(debug_driver)]
             Message::DebugWriteShot(shot, info) => {
-                if let Some((path, _)) = self.debug.as_mut().and_then(|debug| debug.shot.take()) {
+                if let Some(path) = self.debug.as_mut().and_then(|debug| debug.shot.take()) {
                     debug_driver::write_screenshot(&shot, &path, info);
                 }
             }

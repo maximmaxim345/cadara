@@ -18,7 +18,7 @@ use workspace_kit::kinds::Kind;
 /// How long `shot`, `dump`, `meshdump` and lines at model coordinates wait for background builds to land.
 const BUILD_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// How long the lines after a `shot` wait for its frame.
+/// How long the lines after a `shot` wait for the window to begin its frame.
 const SHOT_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// How long `wait` waits without a limit of its own.
@@ -91,14 +91,20 @@ impl App {
             self.debug = Some(driver);
             return iced::Task::none();
         }
-        if let Some((path, since)) = &driver.shot {
-            if since.elapsed() < SHOT_WAIT {
+        if let Some(path) = &driver.shot {
+            // A frame that began is waited for however long it takes, as software renderers need seconds.
+            let given_up = driver
+                .ui
+                .capture
+                .lock()
+                .unwrap()
+                .take_if(|(_, aimed)| aimed.elapsed() >= SHOT_WAIT);
+            if given_up.is_none() {
                 self.debug = Some(driver);
                 return iced::Task::none();
             }
             log::error!("debug shot: no frame was drawn for {path}");
             driver.shot = None;
-            *driver.ui.capture.lock().unwrap() = None;
         }
         if driver.pending.is_empty() {
             driver.pending = driver.poll().into();
@@ -519,7 +525,7 @@ impl App {
             }
             Some("shot") => {
                 if let Some(path) = parts.next() {
-                    driver.shot = Some((path.to_string(), iced::time::Instant::now()));
+                    driver.shot = Some(path.to_string());
                     return iced::window::latest()
                         .and_then(|window| iced::Task::done(Message::DebugAimShot(window)));
                 }

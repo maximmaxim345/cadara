@@ -86,7 +86,8 @@ those lines drawn):
   (`debug resize: the window kept Size { width: 1440.0, height: 900.0 }`).
 - `shot PATH`: write a screenshot, taken via `iced::window::screenshot`
   right after the window drew its next frame, and the lines after it wait
-  until it is taken (at most 5 s, then `debug shot: no frame was drawn for
+  until it is taken, however long a software renderer draws. A window that
+  begins no frame within 5 s ends that (`debug shot: no frame was drawn for
   PATH`). iced draws a screenshot from its last frame but without the texts
   the app changed since, so one taken at another moment can lack a name or
   a time the window shows. A PATH ending in `.png` gets a PNG whose text chunks record the scale
