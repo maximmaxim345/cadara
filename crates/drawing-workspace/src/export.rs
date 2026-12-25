@@ -121,6 +121,14 @@ impl ExportDialog {
     }
 }
 
+/// What the Export dialog says below its fields.
+#[derive(Default)]
+pub struct ExportNotes<'a> {
+    pub refused: Option<icara::StatusLine<'a, Message>>,
+    warnings: Vec<String>,
+    says: Option<String>,
+}
+
 impl DrawingWorkspace {
     /// Why there is nothing to export.
     pub(crate) fn export_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
@@ -346,32 +354,58 @@ impl DrawingWorkspace {
                 }));
             }
         }
-        let contents = self.contents(cx, dialog);
-        let ready = contents.is_ok();
-        let (warnings, says) = match (&dialog.failed, contents) {
-            (Some(failed), _) => (Vec::new(), failed.clone()),
-            (None, Err(error)) => (Vec::new(), error.to_string()),
-            (None, Ok(contents)) => {
+        let ready = self.contents(cx, dialog).is_ok();
+        let ExportNotes {
+            refused,
+            warnings,
+            says,
+        } = self.export_notes(cx, dialog);
+        let mut status: Vec<_> = refused.into_iter().collect();
+        status.extend(warnings.into_iter().map(icara::StatusLine::warning));
+        let below = (!status.is_empty()).then(|| icara::status_block(status));
+        let below = column![].push(below).push(lines(says)).spacing(4);
+        let content = icara::Dialog::new("Export", body)
+            .hint(Some(below))
+            .actions(
+                ("Cancel", Some(ExportMessage::Close.into())),
+                ("Export", ready.then_some(ExportMessage::Save.into())),
+            );
+        Some(workspace::Dialog::unmeasured(content).modal())
+    }
+
+    /// Why `dialog` makes no file, else what to know before and what it writes, or that it waits.
+    pub(crate) fn export_notes<'a>(
+        &self,
+        cx: &ViewCx<'_>,
+        dialog: &ExportDialog,
+    ) -> ExportNotes<'a> {
+        let refused = |why: String| ExportNotes {
+            refused: Some(icara::StatusLine::error(why)),
+            ..ExportNotes::default()
+        };
+        if let Some(failed) = &dialog.failed {
+            return refused(failed.clone());
+        }
+        match self.contents(cx, dialog) {
+            Err(error @ ExportError::Working) => ExportNotes {
+                says: Some(error.to_string()),
+                ..ExportNotes::default()
+            },
+            Err(error) => refused(error.to_string()),
+            Ok(contents) => {
                 let file = format!(
                     "{}.{}, {}.",
                     self.file_stem(cx, dialog),
                     dialog.format.extension(),
                     self.measured(cx, &contents, dialog)
                 );
-                (contents.warnings, file)
+                ExportNotes {
+                    refused: None,
+                    warnings: contents.warnings,
+                    says: Some(file),
+                }
             }
-        };
-        let warnings = warnings.into_iter().map(icara::StatusLine::warning);
-        let content = icara::Dialog::new("Export", body)
-            .hint(Some(column![
-                icara::status_block(warnings),
-                crate::panels::note(says)
-            ]))
-            .actions(
-                ("Cancel", Some(ExportMessage::Close.into())),
-                ("Export", ready.then_some(ExportMessage::Save.into())),
-            );
-        Some(workspace::Dialog::unmeasured(content).modal())
+        }
     }
 
     /// How large what `dialog` writes is.

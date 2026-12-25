@@ -69,6 +69,8 @@ pub struct DrawingWorkspace {
     dialog: Option<dialog::Dialog>,
     export: Option<export::ExportDialog>,
     dialog_height: f32,
+    /// Where the view of the open dialog was last placed.
+    view_place: Option<boundary::ViewPlace>,
     /// The open menu of a view's row and where it opens.
     menu: Option<(Uuid, iced::Point)>,
 }
@@ -94,6 +96,7 @@ impl DrawingWorkspace {
             dialog: None,
             export: None,
             dialog_height: 0.0,
+            view_place: None,
             menu: None,
         }
     }

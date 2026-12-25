@@ -55,8 +55,15 @@ yet" lists the rest.
 - Text is in Fira Sans, 1.8 mm high for the names of the fields, 2.5 mm for their
   texts and 5 mm for the title. A letter the font lacks shows as an empty box.
 - It opens fitted into the free part of the window, beside the panels and
-  above the suggestion bar, at every window size. The View dialog moves it
-  only where the dialog takes an edge of the window (a phone).
+  above the suggestion bar, at every window size. A dialog that takes an edge
+  of the window (a phone) moves it. A floating one leaves it where it is, but
+  for a view it covers:
+- When the View dialog covers its view where the app just placed it, a new
+  view or one sent to another side, the sheet moves by as little as brings the
+  view beside the dialog, at the zoom it has, like a covered step does
+  (`framing.md`). It never does so for a place the user dragged the view to,
+  during a drag, or once they moved or zoomed the sheet while the dialog is
+  open. The sheet stays there when the dialog closes, and F fits it again.
 - Views show the visible lines of what is saved, all bodies of a Part and all
   parts of an Assembly, also those someone hid on screen. A sketch being drawn
   or a part being dragged elsewhere shows once it is accepted.
@@ -385,7 +392,9 @@ follows the part, and moving the part in its assembly changes nothing.
 - Esc closes the open list of `Contents` first, then the dialog.
 - While lines are worked out `Export` waits. A view that shows no lines, for one
   whose part was deleted, keeps the sheet from being written, and the dialog names
-  it and says why, a failed step by its name as in the Sheets panel. A drawing that misses a view without saying so would be worse.
+  it and says why with the mark of an error (`steps.md`), a failed step by its name
+  as in the Sheets panel. A drawing that misses a view without saying so would be
+  worse. An export that failed says so the same way.
 
 ## The data
 
