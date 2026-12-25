@@ -98,6 +98,7 @@ fn constrained_square() -> Sketch {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        real_size: false,
     }
 }
 
@@ -178,6 +179,7 @@ fn equal_radius_copies_the_dimensioned_circle() {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        real_size: false,
     };
     let solved = solve_sketch(&sketch, None);
     assert_eq!(solved.status, SolveStatus::Converged);
@@ -342,6 +344,7 @@ fn a_refused_constraint_names_no_repeat_of_unrelated_geometry() {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        real_size: false,
     };
     let vertical = SketchChange::AddConstraint {
         id: Uuid::from_u128(30),

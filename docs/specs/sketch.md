@@ -675,6 +675,9 @@ When it scales, all of these hold:
 - Nothing else fixes the sketch's size: no projected model vertex or edge
   (also not one the new dimension itself picks), no Fix, no linear
   pattern and no offset, whose spacing and distance are lengths.
+- No DXF drawing was imported into the sketch. A drawing has its real size
+  (`dxf-import.md`), so a dimension beside it moves only what it measures,
+  also on curves drawn before the import.
 - The part has no body yet: no earlier step built geometry, and the sketch
   does not lie on a face or a plane offset from one.
 - No reference image lies on the sketch's plane. The image never scales
@@ -686,9 +689,10 @@ When it scales, all of these hold:
 
 Otherwise the typed value solves as above, keeping the nearest shape.
 
-What is stored: nothing new. The scale is the moved points and changed
-circle radii, in the same undo step as the dimension, so one Undo takes
-both back.
+What is stored: nothing new for the scale. It is the moved points and
+changed circle radii, in the same undo step as the dimension, so one Undo
+takes both back. An import stores that the sketch keeps its size
+(`Sketch::real_size`, set by `SketchChange::KeepSize`).
 
 Camera: like after every typed value (above), the view zooms out when the
 scaled curves leave the free part of the view, holding the point that

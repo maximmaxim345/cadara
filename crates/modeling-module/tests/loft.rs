@@ -57,6 +57,7 @@ fn square_sketch(plane: SketchPlane, id_base: u128, half: f64) -> Sketch {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        real_size: false,
     }
 }
 

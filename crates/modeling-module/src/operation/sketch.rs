@@ -389,6 +389,9 @@ pub struct Sketch {
     /// pattern, and in those without any (`docs/specs/sketch-patterns.md` section 1).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub settles: bool,
+    /// Holds curves that came in at their real size, so its first dimension never scales it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub real_size: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -861,6 +864,8 @@ pub enum SketchChange {
         entity: Uuid,
         closed: bool,
     },
+    /// Marks the sketch as holding curves at their real size, until nothing is left in it.
+    KeepSize,
 }
 
 impl Eq for SketchChange {}
@@ -1023,6 +1028,7 @@ impl Hash for SketchChange {
                 entity.hash(state);
                 closed.hash(state);
             }
+            Self::KeepSize => 31u8.hash(state),
         }
     }
 }
@@ -1887,6 +1893,7 @@ impl crate::operation::Operation for Sketch {
             SketchChange::SetSplineClosed { entity, closed } => self.close_spline(entity, closed),
             SketchChange::DeleteFillet { id } => self.delete_fillet(id),
             SketchChange::ReleaseFillet { id } => self.release_fillet(id),
+            SketchChange::KeepSize => self.real_size = true,
             SketchChange::SettleCopies => self.settles = true,
         }
         self.drop_unused_arms(&arms);
@@ -1903,6 +1910,9 @@ impl crate::operation::Operation for Sketch {
             self.reconcile_patterns(&copies, before.as_ref());
         } else if let Some(id) = moved {
             self.place_derived_from(id);
+        }
+        if structural && self.entities.is_empty() && self.points.is_empty() {
+            self.real_size = false;
         }
         let constraints = &self.constraints;
         self.dimension_labels
@@ -1976,6 +1986,7 @@ impl SketchChange {
             Self::RemoveSplinePoint { .. } => "Remove spline point",
             Self::SetSplineHandle { .. } => "Shape spline",
             Self::SetSplineClosed { .. } => "Close spline",
+            Self::KeepSize => "Keep size",
         }
     }
 }

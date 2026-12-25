@@ -50,6 +50,7 @@ fn square_sketch() -> Sketch {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        real_size: false,
     }
 }
 

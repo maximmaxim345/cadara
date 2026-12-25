@@ -217,6 +217,7 @@ fn unit_square() -> Sketch {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        real_size: false,
     }
 }
 

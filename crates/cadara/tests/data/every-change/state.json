@@ -1593,6 +1593,7 @@
                       ]
                     ],
                     "polygons": [],
+                    "real_size": true,
                     "settles": true
                   }
                 },

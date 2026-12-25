@@ -204,8 +204,13 @@ fn what_sets_the_size_outside_dimensions_keeps_it() {
     let pattern = |kind| SketchPattern::new(vec![id(15)], kind);
     let mut cube = PersistentData::default();
     common::cube(&mut cube, 0.0, 1);
-    let cases: [(&str, Setup<'_>, bool); 7] = [
+    let cases: [(&str, Setup<'_>, bool); 8] = [
         ("nothing", Box::new(|_, _| {}), true),
+        (
+            "an imported drawing",
+            Box::new(|s, _| s.apply_change(SketchChange::KeepSize)),
+            false,
+        ),
         (
             "an offset",
             Box::new(|s, _| {
@@ -276,4 +281,66 @@ fn what_sets_the_size_outside_dimensions_keeps_it() {
     }
     let elsewhere = [image_on(SketchPlane::World(Plane::XZ))];
     assert!(scales(drawn(), &elsewhere), "an image on another plane");
+}
+
+#[test]
+fn a_sketch_keeps_its_size_until_nothing_is_left_in_it() {
+    let mut sketch = drawn();
+    sketch.apply_change(SketchChange::KeepSize);
+    for curve in 11..=15 {
+        sketch.apply_change(SketchChange::DeleteEntity { id: id(curve) });
+    }
+    let apart = width(60.0);
+    assert_eq!(
+        first_dimension_scale(&sketch, &apart),
+        None,
+        "its points still lie where the drawing had them"
+    );
+    for point in 1..=5 {
+        sketch.apply_change(SketchChange::DeletePoint { id: id(point) });
+    }
+    assert_eq!(sketch, Sketch::default());
+    for (id, point) in drawn().points {
+        sketch.apply_change(SketchChange::AddPoint { id, point });
+    }
+    assert!(first_dimension_scale(&sketch, &apart).is_some());
+}
+
+#[test]
+fn moving_and_copying_curves_keeps_the_size() {
+    let mut sketch = drawn();
+    sketch.apply_change(SketchChange::KeepSize);
+    sketch.apply_change(SketchChange::SetPattern {
+        id: id(40),
+        pattern: SketchPattern {
+            sources: vec![id(15)],
+            kind: PatternKind::Mirror { axis: id(12) },
+            mixed_ids: false,
+        },
+    });
+    sketch.apply_change(SketchChange::MovePoint {
+        id: id(1),
+        pos: Point2D::new(12.0, 5.0),
+    });
+    assert_eq!(first_dimension_scale(&sketch, &width(60.0)), None);
+    sketch.apply_change(SketchChange::DeletePattern { id: id(40) });
+    assert_eq!(first_dimension_scale(&sketch, &width(60.0)), None);
+}
+
+#[test]
+fn only_a_sketch_that_keeps_its_size_says_so_in_the_file() {
+    let mut sketch = drawn();
+    let saved = serde_json::to_value(&sketch).expect("a sketch serializes");
+    assert_eq!(saved.get("real_size"), None);
+    assert_eq!(
+        serde_json::from_value::<Sketch>(saved).expect("an older sketch reads"),
+        sketch
+    );
+    sketch.apply_change(SketchChange::KeepSize);
+    let saved = serde_json::to_value(&sketch).expect("a sketch serializes");
+    assert_eq!(saved["real_size"], true);
+    assert_eq!(
+        serde_json::from_value::<Sketch>(saved).expect("it reads back"),
+        sketch
+    );
 }

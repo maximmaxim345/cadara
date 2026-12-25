@@ -209,6 +209,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     drafts read unchanged.
   - 36 of the Part module: the Convert to sheet step and its names. Older args
     and drafts read unchanged.
+  - 37 of the Part module: the mark of a sketch that keeps its size
+    (`dxf-import.md`, `Sketch::real_size` with `SketchChange::KeepSize`).
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.
