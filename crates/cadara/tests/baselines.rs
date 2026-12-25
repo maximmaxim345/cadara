@@ -12,7 +12,8 @@
 //! record says in its message why the recorded result was wrong, since a
 //! saved project that builds differently breaks the promise of
 //! `docs/specs/saved-format.md`. `data/baselines/build` holds the debug driver
-//! scripts that built the four projects with joint loops and `drawing`.
+//! scripts that built the four projects with joint loops and `drawing`, and
+//! the one that built `flat-loft`.
 
 mod common;
 use common::{baseline_path, open_baseline};
@@ -613,6 +614,21 @@ fn baselines_read_alike_through_the_migration_pass() {
         read += 1;
     }
     assert!(read > 0);
+}
+
+#[test]
+fn closed_lofts_build_as_recorded() {
+    check("closed-loft");
+}
+
+#[test]
+fn tangent_lofts_build_as_recorded() {
+    check("tangent-loft");
+}
+
+#[test]
+fn a_loft_on_planes_builds_as_recorded() {
+    check("flat-loft");
 }
 
 #[test]

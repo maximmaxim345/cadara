@@ -19,6 +19,7 @@ use modeling_module::operation::{
     fillet::FilletTarget,
     flange::Flange,
     hole::{EdgeDistance, EdgeLine, Hole, SketchPoints},
+    loft::{Loft, LoftPoint},
     offset_face::OffsetFace,
     pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis},
     point::PointRef,
@@ -100,7 +101,8 @@ impl PickField {
             Self::Profiles if matches!(operation, ModelingOperation::Extrude(_)) => {
                 PickMode::Profiles
             }
-            Self::Profiles | Self::Sections => PickMode::Regions,
+            Self::Profiles => PickMode::Regions,
+            Self::Sections => PickMode::Sections,
             Self::EndFace => PickMode::FacesOrDatums,
             Self::OpenFaces
             | Self::Features
@@ -226,7 +228,13 @@ impl PickField {
             ) => Self::EndFace,
             WalkError::Profile(
                 ProfileError::MissingSketch(ProfileFeature::Loft)
-                | ProfileError::MissingRegion(ProfileFeature::Loft),
+                | ProfileError::MissingRegion(ProfileFeature::Loft)
+                | ProfileError::MissingLoftPoint
+                | ProfileError::LoftPointBetween
+                | ProfileError::LoftPointsOnly
+                | ProfileError::LoftClosedPoint
+                | ProfileError::LoftClosedBroken
+                | ProfileError::LoftClosedUnchecked,
             )
             | WalkError::InputFailed {
                 missing: ProfileError::MissingSketch(ProfileFeature::Loft),
@@ -237,7 +245,13 @@ impl PickField {
                 missing: ProfileError::MissingGuide,
                 ..
             } => Self::GuideRail,
-            WalkError::Profile(ProfileError::MissingCenterline | ProfileError::CenterlineWire)
+            WalkError::Profile(
+                ProfileError::MissingCenterline
+                | ProfileError::CenterlineWire
+                | ProfileError::LoftPointRegions
+                | ProfileError::LoftPastPoint
+                | ProfileError::LoftClosedCenterlineOpen,
+            )
             | WalkError::InputFailed {
                 missing: ProfileError::MissingCenterline,
                 ..
@@ -518,7 +532,7 @@ impl PickField {
             Self::Bodies | Self::Tools => "Pick faces or body rows",
             Self::Path => "Pick a sketch curve or edge",
             Self::GuideRail | Self::Curve => "Pick a sketch curve",
-            Self::Sections => "Pick a region per sketch",
+            Self::Sections => "Pick a region or point per sketch",
             Self::Centerline => "Optional, pick a sketch curve",
             Self::Edges | Self::SetEdges(_) => "Pick edges",
             Self::OpenFaces => "Pick faces",
@@ -577,7 +591,12 @@ impl PickField {
             Self::Path => "Pick the path to sweep along.",
             Self::GuideRail => "Pick the guide rail.",
             Self::Centerline => "Pick a centerline for the loft to follow.",
-            Self::Sections => "Pick a region in each of at least two sketches.",
+            Self::Sections if matches!(operation, ModelingOperation::Loft(l) if l.closes_too_few()) => {
+                "Pick at least three sections for a closed loft, a region per sketch in their order around the ring."
+            }
+            Self::Sections => {
+                "Pick at least two sections: a region per sketch, or a sketch's Point at either end."
+            },
             Self::Features => "Pick the features to pattern.",
             Self::Bodies => "Pick the bodies to pattern.",
             Self::Axis => match operation {
@@ -796,7 +815,12 @@ impl PickField {
                 count(l.centerline.curves.len(), "curve", "curves")
             }
             (Self::Sections, ModelingOperation::Loft(l)) => {
-                count(l.sections.len(), "sketch", "sketches")
+                let regions = count(l.region_count(), "sketch", "sketches");
+                let points = count(l.sections.len() - l.region_count(), "point", "points");
+                match (regions, points) {
+                    (Some(regions), Some(points)) => Some(format!("{regions} and {points}")),
+                    (regions, points) => regions.or(points),
+                }
             }
             (Self::Features, ModelingOperation::Pattern(p)) => {
                 count(p.source_steps().len(), "feature", "features")
@@ -958,7 +982,10 @@ impl PickField {
                     guide.rail.curves.clear();
                 }
             }
-            (Self::Sections, ModelingOperation::Loft(l)) => l.sections.clear(),
+            (Self::Sections, ModelingOperation::Loft(l)) => {
+                l.sections.clear();
+                l.points.clear();
+            }
             (Self::Centerline, ModelingOperation::Loft(l)) => l.centerline.curves.clear(),
             (Self::Features, ModelingOperation::Pattern(p)) => {
                 *p.source_mut() = PatternSource::Features(Vec::new());
@@ -1199,7 +1226,20 @@ impl PickField {
                 state.view.picked_regions = l
                     .sections
                     .iter()
+                    .filter(|id| l.point_of(**id).is_none())
                     .filter_map(|id| Some((*id, first_region(steps, *id)?)))
+                    .collect();
+                state.view.picked_points = l
+                    .points
+                    .iter()
+                    .filter(|p| {
+                        sketch_of(steps, p.sketch)
+                            .is_some_and(|s| s.points.iter().any(|(id, _)| *id == p.point))
+                    })
+                    .map(|p| PointPick::Sketch {
+                        sketch: p.sketch,
+                        point: p.point,
+                    })
                     .collect();
             }
             (Self::Features, ModelingOperation::Pattern(p)) => {
@@ -1371,7 +1411,10 @@ impl PickField {
         ) {
             picks.view.selected_datums.clear();
         }
-        if !matches!(mode, PickMode::Regions | PickMode::Profiles) {
+        if !matches!(
+            mode,
+            PickMode::Regions | PickMode::Sections | PickMode::Profiles
+        ) {
             picks.view.picked_regions.clear();
         }
         // Profiles take the selected regions over the faces they lie on.
@@ -1384,7 +1427,10 @@ impl PickField {
         ) {
             picks.view.picked_curves.clear();
         }
-        if !matches!(mode, PickMode::Points | PickMode::ExactPoints) {
+        if !matches!(
+            mode,
+            PickMode::Points | PickMode::ExactPoints | PickMode::Sections
+        ) {
             picks.view.picked_points.clear();
         }
         if mode != PickMode::Snaps {
@@ -1492,18 +1538,7 @@ impl PickField {
                 state,
                 steps,
             ),
-            (Self::Sections, ModelingOperation::Loft(l)) => {
-                // One section per sketch, in pick order.
-                let mut sections: Vec<Uuid> = Vec::new();
-                state.view.picked_regions.retain(|(sketch, _)| {
-                    let new = !sections.contains(sketch);
-                    if new {
-                        sections.push(*sketch);
-                    }
-                    new
-                });
-                l.sections = sections;
-            }
+            (Self::Sections, ModelingOperation::Loft(l)) => read_sections(l, state),
             (Self::Features, ModelingOperation::Pattern(p)) => {
                 state
                     .view
@@ -2842,6 +2877,44 @@ fn curve_center(steps: &[Step], sketch: Uuid, curve: Uuid) -> Option<Uuid> {
         SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. } => Some(center),
         _ => None,
     }
+}
+
+/// One section per sketch in pick order, a region or the sketch's Point. The newer of both replaces the other.
+fn read_sections(loft: &mut Loft, state: &mut ModelingViewportState) {
+    let view = &mut *state.view;
+    let mut points: Vec<LoftPoint> = Vec::new();
+    view.picked_points.retain(|pick| match *pick {
+        PointPick::Sketch { sketch, point }
+            if points.iter().all(|p| p.sketch != sketch)
+                && (loft.point_of(sketch).is_none()
+                    || view.picked_regions.iter().all(|(s, _)| *s != sketch)) =>
+        {
+            points.push(LoftPoint { sketch, point });
+            true
+        }
+        _ => false,
+    });
+    let mut regions: Vec<Uuid> = Vec::new();
+    view.picked_regions.retain(|(sketch, _)| {
+        let new = !regions.contains(sketch) && points.iter().all(|p| p.sketch != *sketch);
+        if new {
+            regions.push(*sketch);
+        }
+        new
+    });
+    let picked = || regions.iter().chain(points.iter().map(|p| &p.sketch));
+    loft.sections.retain(|sketch| picked().any(|p| p == sketch));
+    let new: Vec<Uuid> = picked()
+        .filter(|sketch| !loft.sections.contains(sketch))
+        .copied()
+        .collect();
+    loft.sections.extend(new);
+    // A region between two points has one order that works, whatever was picked first.
+    if let ([region], [_, _]) = (&regions[..], &points[..]) {
+        loft.sections.retain(|sketch| sketch != region);
+        loft.sections.insert(1, *region);
+    }
+    loft.points = points;
 }
 
 /// The center of the circular `edge` of `model` as a pick, on `face` or a flat face the edge bounds.

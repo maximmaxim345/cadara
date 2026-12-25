@@ -236,8 +236,7 @@ fn everything_named_after_loft() {
         ModelingOperation::Loft(Loft {
             sections: vec![Uuid::from_u128(1), Uuid::from_u128(2)],
             mode: ExtrudeMode::Add,
-            owns_faces: false,
-            centerline: CurveChain::default(),
+            ..Loft::default()
         }),
     );
     assert_all_named(&pd.build());
@@ -318,6 +317,7 @@ fn a_loft_along_three_centerline_curves_names_every_side_face() {
                 sketch: Uuid::from_u128(3),
                 curves: (40..43).map(Uuid::from_u128).collect(),
             },
+            ..Loft::default()
         }),
     );
     let built = pd.build();

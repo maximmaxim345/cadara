@@ -980,6 +980,7 @@ impl ModelingViewportState {
         matches!(
             self.inbox.pick_mode,
             PickMode::Regions
+                | PickMode::Sections
                 | PickMode::Curves
                 | PickMode::CurvesAndEdges
                 | PickMode::Points
@@ -1467,6 +1468,8 @@ pub enum PickMode {
     FacesOrDatums,
     /// Regions of visible sketches.
     Regions,
+    /// Regions of visible sketches, and the Point of one without a region.
+    Sections,
     /// Regions of visible sketches and planar faces.
     Profiles,
     /// Curves of visible sketches.

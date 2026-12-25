@@ -1272,7 +1272,8 @@ like Fusion's Point.
   the saved project, the recovery file of an open sketch and the `.cadara`
   export hold it with no new data. Exports to STEP, STL, 3MF and OBJ write
   bodies, and DXF the curves of a sketch, never its points.
-- Loft to a point is not part of the Point tool yet.
+- A Loft starts or ends at the Point of a sketch that holds nothing else to
+  loft (`sweep-loft.md`).
 
 Debug driver: `msg tool:point` arms Point.
 

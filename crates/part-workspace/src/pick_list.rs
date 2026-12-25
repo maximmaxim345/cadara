@@ -121,6 +121,7 @@ impl PartWorkspace {
                 |body| Self::part_title(cx, &PartId::Body(body)),
             ),
             PickCandidate::Region(sketch, _) => of("Region", *sketch),
+            PickCandidate::Point(sketch, _) => of("Point", *sketch),
             PickCandidate::Curve(sketch, entity) => {
                 let kind = steps
                     .iter()

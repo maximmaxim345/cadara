@@ -25,6 +25,7 @@
 #include "TopExp_Explorer.hxx"
 #include "NCollection_DataMap.hxx"
 #include "NCollection_Map.hxx"
+#include "NCollection_Sequence.hxx"
 #include "TopTools_ShapeMapHasher.hxx"
 #include "NCollection_IndexedMap.hxx"
 #include "NCollection_List.hxx"
@@ -326,14 +327,23 @@ struct WireBuilder {
 
 struct Loft {
   BRepOffsetAPI_ThruSections loft;
-  int sections = 0;
+  NCollection_Sequence<TopoDS_Shape> sections{};
+  bool compatible = true;
+  // Matches sections that face far apart along the way through them.
+  bool along_turns = false;
+  // The edges of each wire with what they were cut into, empty when the kernel matched them itself.
+  NCollection_DataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> matched{};
 
   static Loft create_solid();
   Loft clone() const;
 
   void add_wire(const Wire &wire);
+  void add_vertex(const Vertex &vertex);
   void ensure_wire_compatibility(bool check);
+  void follow_turns(bool follow);
+  void match_wires();
   Shape build();
+  ShapeList generated(const Shape &sub) const;
   Shape first_shape() const;
   Shape last_shape() const;
 };

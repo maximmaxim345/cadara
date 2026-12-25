@@ -135,6 +135,14 @@ pub(super) fn model_hit(
         }),
         PickMode::Regions => region_hit(sketches, camera, position, bounds)
             .map(|(_, sketch, region)| ModelHit::Region(sketch, region)),
+        PickMode::Sections => point_hit(sketches, camera, position, bounds, |sketch, point| {
+            sketch.takes_section(state, point)
+        })
+        .map(|(sketch, point)| ModelHit::Point(PointPick::Sketch { sketch, point }))
+        .or_else(|| {
+            region_hit(sketches, camera, position, bounds)
+                .map(|(_, sketch, region)| ModelHit::Region(sketch, region))
+        }),
         PickMode::Curves => curve_hit(sketches, camera, position, bounds, CURVE_PICK_PX)
             .map(|(_, sketch, entity)| ModelHit::Curve(sketch, entity)),
         // The nearer of the two on screen, the curve where it is drawn over an edge.
@@ -151,7 +159,9 @@ pub(super) fn model_hit(
                 .or_else(|| edge.map(|edge| ModelHit::Pick(edge.hit)))
         }
         PickMode::Points => {
-            if let Some((sketch, point)) = point_hit(sketches, camera, position, bounds) {
+            if let Some((sketch, point)) =
+                point_hit(sketches, camera, position, bounds, |_, _| true)
+            {
                 return Some(ModelHit::Point(PointPick::Sketch { sketch, point }));
             }
             let ray = screen_ray(camera, position, bounds);
@@ -857,6 +867,7 @@ pub(super) fn apply_candidate(
         PickCandidate::FaceEdges(face, edges) => ModelHit::FaceEdges(face, edges),
         PickCandidate::Region(sketch, region) => ModelHit::Region(sketch, region),
         PickCandidate::Curve(sketch, entity) => ModelHit::Curve(sketch, entity),
+        PickCandidate::Point(sketch, point) => ModelHit::Point(PointPick::Sketch { sketch, point }),
         PickCandidate::Plane(super::plane_pick::PlaneCandidate::Datum(id))
             if matches!(
                 state.inbox.pick_mode,

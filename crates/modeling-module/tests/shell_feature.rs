@@ -9,7 +9,6 @@ use modeling_module::operation::shell::Shell;
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
-use modeling_module::operation::sweep::CurveChain;
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{
     BuiltModel, Create, ModelingTransaction, PersistentData, Step,
@@ -603,8 +602,7 @@ fn lofted(bottom: Sketch, top: Sketch, height: f64, opened: f64) -> (PersistentD
     let loft = Loft {
         sections: vec![Uuid::from_u128(1), Uuid::from_u128(2)],
         mode: ExtrudeMode::Add,
-        owns_faces: false,
-        centerline: CurveChain::default(),
+        ..Loft::default()
     };
     add(&mut pd, 3, ModelingOperation::Loft(loft));
     let built = pd.build();

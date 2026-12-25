@@ -1,11 +1,14 @@
 #pragma once
+#include "closed_loft.hpp"
 #include "draft.hpp"
 #include "failure.hpp"
+#include "flat_sides.hpp"
 #include "geom.hpp"
 #include "hidden_lines.hpp"
 #include "pipe_shell.hpp"
 #include "shape.hpp"
 #include "step.hpp"
+#include "tangent_loft.hpp"
 #include <BOPAlgo_ArgumentAnalyzer.hxx>
 #include <BRepAlgoAPI_Section.hxx>
 #include <BRepBndLib.hxx>
@@ -537,6 +540,9 @@ inline bool Shape_self_intersects(const Shape& s) {
             return true;
         }
     }
+    if (analyzer.HasFaulty()) {
+        throw StdFail_NotDone("BOPAlgo_ArgumentAnalyzer stopped before it could tell");
+    }
     return false;
 }
 
@@ -863,6 +869,72 @@ inline std::unique_ptr<PipeShell> Face_coil(const Face& f, const geom::Axis& axi
 
 inline std::unique_ptr<PipeShell> PipeShell_loft(const ShapeList& sections, const Wire& spine) {
     return std::make_unique<PipeShell>(PipeShell::loft(sections, spine));
+}
+
+inline std::unique_ptr<TangentLoft> TangentLoft_through(const ShapeList& sections, const Shape& body,
+                                                        double start_weight, double end_weight, bool cuts) {
+    return std::make_unique<TangentLoft>(
+        TangentLoft::through(sections, body, start_weight, end_weight, cuts));
+}
+
+inline uint8_t TangentLoft_problem(const TangentLoft& l, bool end) {
+    return l.problem(end);
+}
+
+inline bool TangentLoft_is_unclear(const TangentLoft& l, bool end) {
+    return l.is_unclear(end);
+}
+
+inline bool TangentLoft_is_folded(const TangentLoft& l) {
+    return l.is_folded();
+}
+
+inline double TangentLoft_lighter_weight(const TangentLoft& l, bool end) {
+    return l.lighter_weight(end);
+}
+
+inline std::unique_ptr<Shape> TangentLoft_shape(const TangentLoft& l) {
+    return std::make_unique<Shape>(l.shape());
+}
+
+inline std::unique_ptr<Shape> TangentLoft_cap(const TangentLoft& l, bool end) {
+    return std::make_unique<Shape>(l.cap(end));
+}
+
+inline std::unique_ptr<ShapeList> TangentLoft_generated(const TangentLoft& l, const Shape& sub) {
+    return std::make_unique<ShapeList>(l.generated(sub));
+}
+
+inline std::unique_ptr<FlatSides> FlatSides_of(const Shape& solid) {
+    return std::make_unique<FlatSides>(FlatSides::of(solid));
+}
+
+inline std::unique_ptr<Shape> FlatSides_shape(const FlatSides& s) {
+    return std::make_unique<Shape>(s.shape());
+}
+
+inline bool FlatSides_any(const FlatSides& s) {
+    return !s.swaps.IsEmpty();
+}
+
+inline std::unique_ptr<ShapeList> FlatSides_modified(const FlatSides& s, const Shape& sub) {
+    return std::make_unique<ShapeList>(s.modified(sub));
+}
+
+inline bool FlatSides_is_deleted(const FlatSides& s, const Shape& sub) {
+    return s.is_deleted(sub);
+}
+
+inline std::unique_ptr<ClosedLoft> ClosedLoft_through(const ShapeList& sections) {
+    return std::make_unique<ClosedLoft>(ClosedLoft::through(sections));
+}
+
+inline std::unique_ptr<Shape> ClosedLoft_shape(const ClosedLoft& l) {
+    return std::make_unique<Shape>(l.shape());
+}
+
+inline std::unique_ptr<ShapeList> ClosedLoft_generated(const ClosedLoft& l, const Shape& sub) {
+    return std::make_unique<ShapeList>(l.generated(sub));
 }
 
 inline uint8_t PipeShell_status(const PipeShell& p) {
@@ -1384,6 +1456,13 @@ inline std::unique_ptr<Wire> Wire_transform(const Wire& w, const geom::Transform
     return std::make_unique<Wire>(w.transform(transformation));
 }
 
+// `out` takes how far the wire runs on past the point, then the point level with its end.
+inline void Wire_end_by(const Wire& w, const geom::Point& point, rust::Slice<double> out) {
+    const SpineEnd end = SpineEnd::by(w.wire, point.point);
+    const std::array<double, 4> values{end.past, end.level.X(), end.level.Y(), end.level.Z()};
+    std::copy_n(values.begin(), std::min(out.size(), values.size()), out.begin());
+}
+
 inline void Wire_build_curves_3d(Wire& w) {
     w.build_curves_3d();
 }
@@ -1418,8 +1497,16 @@ inline void Loft_add_wire(Loft& l, const Wire& wire) {
     l.add_wire(wire);
 }
 
+inline void Loft_add_vertex(Loft& l, const Vertex& vertex) {
+    l.add_vertex(vertex);
+}
+
 inline void Loft_ensure_wire_compatibility(Loft& l, bool check) {
     l.ensure_wire_compatibility(check);
+}
+
+inline void Loft_follow_turns(Loft& l, bool follow) {
+    l.follow_turns(follow);
 }
 
 inline std::unique_ptr<Shape> Loft_build(Loft& l) {
@@ -1431,7 +1518,7 @@ inline std::unique_ptr<ShapeList> Loft_modified(const Loft& l, const Shape& sub)
 }
 
 inline std::unique_ptr<ShapeList> Loft_generated(const Loft& l, const Shape& sub) {
-    return std::make_unique<ShapeList>(generated(&l.loft, sub));
+    return std::make_unique<ShapeList>(l.generated(sub));
 }
 
 inline bool Loft_is_deleted(const Loft& l, const Shape& sub) {

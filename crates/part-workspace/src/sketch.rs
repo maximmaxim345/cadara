@@ -648,9 +648,6 @@ impl PartWorkspace {
 
     /// The check dot on the last point of a running line chain, which a click or tap ends it on.
     pub(crate) fn chain_end_mark<'a>(cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
-        use iced::widget::container;
-        use modeling_workspace::viewport::sketch_mode::CHECK_DOT_RADIUS;
-
         let end = cx
             .viewport
             .state
@@ -659,7 +656,19 @@ impl PartWorkspace {
             .tool_state
             .chain_end()?;
         let at = Self::sketch_to_screen(cx, end)?;
-        let dot = container(icara::icon(icara::Icon::Check, 14.0, icara::theme::INK))
+        let check = icara::icon(icara::Icon::Check, 14.0, icara::theme::INK);
+        Some(Self::dot_at(at, check))
+    }
+
+    /// An outlined dot in the view around `at` with `content` in it.
+    pub(crate) fn dot_at<'a>(
+        at: iced::Point,
+        content: impl Into<iced::Element<'a, Message>>,
+    ) -> iced::Element<'a, Message> {
+        use iced::widget::container;
+        use modeling_workspace::viewport::sketch_mode::CHECK_DOT_RADIUS;
+
+        let dot = container(content)
             .center(2.0 * CHECK_DOT_RADIUS)
             .style(|_theme| container::Style {
                 background: Some(icara::theme::PANEL.into()),
@@ -670,16 +679,14 @@ impl PartWorkspace {
                 },
                 ..container::Style::default()
             });
-        Some(
-            container(dot)
-                .padding(iced::Padding {
-                    top: at.y - CHECK_DOT_RADIUS,
-                    left: at.x - CHECK_DOT_RADIUS,
-                    right: 0.0,
-                    bottom: 0.0,
-                })
-                .into(),
-        )
+        container(dot)
+            .padding(iced::Padding {
+                top: (at.y - CHECK_DOT_RADIUS).max(0.0),
+                left: (at.x - CHECK_DOT_RADIUS).max(0.0),
+                right: 0.0,
+                bottom: 0.0,
+            })
+            .into()
     }
 
     /// Makes `tool` the variant its Draw button runs, for the user.

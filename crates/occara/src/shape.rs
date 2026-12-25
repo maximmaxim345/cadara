@@ -460,7 +460,13 @@ impl Shape {
     /// Whether faces or edges of the shape cross each other, `false` when the kernel cannot tell.
     #[must_use]
     pub fn self_intersects(&self) -> bool {
-        logged(ffi::Shape_self_intersects(&self.0)).unwrap_or(false)
+        self.crosses_itself().unwrap_or(false)
+    }
+
+    /// Whether faces or edges of the shape cross each other, `None` when the kernel cannot tell.
+    #[must_use]
+    pub fn crosses_itself(&self) -> Option<bool> {
+        logged(ffi::Shape_self_intersects(&self.0))
     }
 
     /// Whether the shape and `other` meet in a point or a curve, `false` when the kernel cannot tell.
@@ -1192,7 +1198,7 @@ pub enum OperationError {
 pub struct MeshError(#[from] KernelError);
 
 /// The shapes `list` holds, none when the kernel failed to list them.
-fn listed(list: Result<cxx::UniquePtr<ffi::ShapeList>, cxx::Exception>) -> Vec<Shape> {
+pub(crate) fn listed(list: Result<cxx::UniquePtr<ffi::ShapeList>, cxx::Exception>) -> Vec<Shape> {
     logged(list).map_or_else(Vec::new, |list| to_shapes(&list))
 }
 
@@ -2367,7 +2373,28 @@ pub struct Wire(pub(crate) cxx::UniquePtr<ffi::Wire>);
 #[error("Failed to build wire: {0}")]
 pub struct WireError(#[from] KernelError);
 
+/// How the end of a [`Wire`] lies to a point.
+#[derive(Debug, Clone)]
+pub struct WireEnd {
+    /// How far the wire runs on past the place nearest to the point, 0 where it ends there or stops
+    /// short of it.
+    pub past: f64,
+    /// The point moved along the wire's direction, level with the end.
+    pub level: geom::Point,
+}
+
 impl Wire {
+    /// The end of the wire that is nearest to `point` along the wire. `None` when the kernel can't
+    /// follow it.
+    #[must_use]
+    pub fn end_by(&self, point: &geom::Point) -> Option<WireEnd> {
+        let mut out = [0.0; 4];
+        logged(ffi::Wire_end_by(&self.0, &point.0, &mut out))?;
+        let [past, x, y, z] = out;
+        let level = geom::Point::new(x, y, z);
+        Some(WireEnd { past, level })
+    }
+
     /// # Errors
     /// Returns [`WireError`] when the edges do not connect into a single wire.
     pub fn new(edges: &[&dyn AddableToWire]) -> Result<Self, WireError> {
@@ -2446,6 +2473,13 @@ impl AddableToWire for Wire {
     }
 }
 
+/// One section of a loft. A point is only allowed as the first or the last one.
+#[derive(Clone, Copy)]
+pub enum LoftSection<'a> {
+    Wire(&'a Wire),
+    Point(&'a Vertex),
+}
+
 pub struct Loft(pub(crate) cxx::UniquePtr<ffi::Loft>);
 
 impl Loft {
@@ -2461,8 +2495,25 @@ impl Loft {
         self
     }
 
+    pub fn add_sections(&mut self, sections: &[LoftSection<'_>]) -> &mut Self {
+        for section in sections {
+            match section {
+                LoftSection::Wire(wire) => ffi::Loft_add_wire(self.0.pin_mut(), &wire.0),
+                LoftSection::Point(vertex) => ffi::Loft_add_vertex(self.0.pin_mut(), &vertex.0),
+            }
+        }
+        self
+    }
+
     pub fn ensure_wire_compatibility(&mut self, check: bool) -> &mut Self {
         ffi::Loft_ensure_wire_compatibility(self.0.pin_mut(), check);
+        self
+    }
+
+    /// Joins the right corners also where the sections face 80 degrees or more apart. Without it
+    /// the kernel may join the inside of one to the outside of another there.
+    pub fn follow_turns(&mut self, follow: bool) -> &mut Self {
+        ffi::Loft_follow_turns(self.0.pin_mut(), follow);
         self
     }
 

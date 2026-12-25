@@ -32,6 +32,7 @@ use modeling_module::operation::{
 };
 use modeling_module::session_data::{Rollback, SketchTool, StepDraft};
 use modeling_module::step_error::{SketchError, WalkError};
+use modeling_module::topo::name::CapSide;
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::constrain;
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
@@ -394,6 +395,13 @@ impl PartWorkspace {
                 })
                 .collect();
             lines.push(format!("debug dump numbers: {}", numbers.join(" ")));
+            let sections: Vec<String> = Self::section_numbers(cx)
+                .into_iter()
+                .map(|(number, at)| format!("{number}=({:.0}, {:.0})", at.x, at.y))
+                .collect();
+            if !sections.is_empty() {
+                lines.push(format!("debug dump sections: {}", sections.join(" ")));
+            }
             if let ModelingOperation::Hole(hole) = &draft.item.operation {
                 lines.push(hole.size.as_ref().map_or_else(
                     || "debug dump size: custom".into(),
@@ -1050,6 +1058,19 @@ impl PartWorkspace {
             "keeptools" => Message::Draft(DraftMessage::ToggleKeepTools),
             "chain" => Message::Draft(DraftMessage::ToggleSweepChain),
             "connected" => Message::Draft(DraftMessage::ToggleConnectedFaces),
+            "closed" => Message::Draft(DraftMessage::ToggleLoftClosed),
+            "loftstart" | "loftend" => Message::Draft(DraftMessage::SetLoftTangent(
+                if head == "loftstart" {
+                    CapSide::Start
+                } else {
+                    CapSide::End
+                },
+                match arg {
+                    "free" => false,
+                    "tangent" => true,
+                    _ => return None,
+                },
+            )),
             "flip" if self.analysis.section_shown() => {
                 Message::Analysis(AnalysisMessage::Section(SectionMessage::ToggleFlip))
             }

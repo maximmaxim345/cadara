@@ -2,6 +2,7 @@ use crate::expression::{ExpressionError, LengthUnit, Units};
 use crate::operation::open_chain::ChainError;
 use crate::operation::sketch::ComputeRegionsError;
 use crate::persistent_data::ModelingTransaction;
+use crate::topo::name::CapSide;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -377,6 +378,73 @@ fn no_regions(feature: ProfileFeature) -> String {
     }
 }
 
+pub(crate) const fn nth_section(end: CapSide) -> &'static str {
+    match end {
+        CapSide::Start => "first",
+        CapSide::End => "last",
+    }
+}
+
+const fn end_field(end: CapSide) -> &'static str {
+    match end {
+        CapSide::Start => "Start",
+        CapSide::End => "End",
+    }
+}
+
+/// A weight below which the sides of a tangent loft no longer fold back over themselves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoftFold {
+    /// The end to lower, `None` for both.
+    pub end: Option<CapSide>,
+    /// The weight in hundredths.
+    pub hundredths: u16,
+}
+
+impl LoftFold {
+    /// `weight` rounded down, but not below the least one.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    #[must_use]
+    pub const fn hundredths(weight: f64) -> u16 {
+        let exact = weight * 100.0;
+        let hundredths = (exact + 1e-6) as u16;
+        if hundredths == 0 {
+            1
+        } else {
+            hundredths
+        }
+    }
+
+    #[must_use]
+    pub fn weight(self) -> f64 {
+        f64::from(self.hundredths) / 100.0
+    }
+
+    /// The weights of a loft at its start and end after what the message asks for.
+    #[must_use]
+    pub fn lowered(self, [start, end]: [Option<f64>; 2]) -> [Option<f64>; 2] {
+        let lower = |weight: Option<f64>, side| match self.end {
+            Some(end) if end != side => weight,
+            _ => weight.map(|weight| weight.min(self.weight())),
+        };
+        [lower(start, CapSide::Start), lower(end, CapSide::End)]
+    }
+}
+
+impl std::fmt::Display for LoftFold {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let weight = self.weight();
+        match self.end {
+            Some(end) => write!(
+                f,
+                "Lower the weight of {} to {weight} or less.",
+                end_field(end)
+            ),
+            None => write!(f, "Lower the weights of Start and End to {weight} or less."),
+        }
+    }
+}
+
 /// Why an extrude, revolve, sweep or loft could not be applied.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum ProfileError {
@@ -454,10 +522,42 @@ pub enum ProfileError {
         "The loft could not be built through these sections. Try sections that are more alike."
     )]
     LoftSections,
+    #[error("The sketch point of a section was deleted. Pick the sections again.")]
+    MissingLoftPoint,
+    #[error("A point can only be the first or the last section. Pick the sections again in the order the loft runs.")]
+    LoftPointBetween,
+    #[error("A loft needs a region. Pick a region for one of its sections.")]
+    LoftPointsOnly,
+    #[error("A loft that ends at a point can't close. Take the point out, or clear Closed.")]
+    LoftClosedPoint,
+    #[error("A closed loft needs a closed centerline. Pick one, leave it out, or clear Closed.")]
+    LoftClosedCenterlineOpen,
+    #[error("The closed loft comes out broken. Pick the sections in their order around the ring, or use sections that are more alike.")]
+    LoftClosedBroken,
+    #[error("Whether the closed loft crosses itself could not be told. Move a section a little, or use sections that are more alike.")]
+    LoftClosedUnchecked,
+    #[error("The {} section has an edge without a face beside it. Draw the section along the edges of a face, or set {} to Free.", nth_section(*.0), end_field(*.0))]
+    LoftNoFace(CapSide),
+    #[error("A face beside the {} section lies flat against it, so the loft can't go on from it. Set {} to Free.", nth_section(*.0), end_field(*.0))]
+    LoftFlatFace(CapSide),
+    #[error("The {} section is a point, which has no faces beside it. Set {} to Free.", nth_section(*.0), end_field(*.0))]
+    LoftTangentPoint(CapSide),
+    #[error("The sides fold back over themselves. {0}")]
+    LoftFolds(LoftFold),
+    #[error("The sides fold back over themselves. Change the weights, or use sections that are more alike.")]
+    LoftFoldsAlways,
+    #[error("The loft crosses itself. Change its weights, or use sections that are more alike.")]
+    LoftTangentBroken,
+    #[error("Whether the loft crosses itself could not be told. Change a weight a little, or use sections that are more alike.")]
+    LoftTangentUnchecked,
     #[error("The sketch or a curve of the centerline was deleted. Pick the centerline again.")]
     MissingCenterline,
     #[error("The centerline curves don't join end to end. Pick curves that form one chain.")]
     CenterlineWire,
+    #[error("A loft to a point follows a centerline only with one region. Leave out the centerline, or use one region.")]
+    LoftPointRegions,
+    #[error("The centerline goes on past the point. Pick a centerline that ends at the point.")]
+    LoftPastPoint,
     #[error("The sections can't be lofted along the centerline. Pick a centerline that runs through the sections.")]
     LoftCenterline,
     #[error("The loft comes out broken around this closed centerline. Use fewer sections, or pick an open centerline.")]

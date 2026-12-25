@@ -16,7 +16,7 @@ use super::{
     inference::ModelSnaps,
     plane_pick,
     sketch_mode::tessellate_entity,
-    sketch_regions::{RegionMesh, ShownRegions},
+    sketch_regions::{RegionMesh, ShownRegions, SketchRegions},
 };
 use model_mesh::mesh_cache::SharedModel;
 use model_mesh::rich_mesh::RichMesh;
@@ -76,6 +76,8 @@ pub struct SketchDrawData {
     pub idle_points: Vec<(Uuid, Uuid, glam::Vec3)>,
     /// The idle sketch points no curve shows, by sketch step and point.
     pub idle_lone: Vec<(Uuid, Uuid)>,
+    /// The idle sketch points a loft can take as a section, by sketch step and point.
+    pub idle_sections: Vec<(Uuid, Uuid)>,
     /// Corner quads of visible datum planes.
     pub datum_planes: Vec<[glam::Vec3; 4]>,
     /// Both ends of every visible datum axis, by its step.
@@ -148,6 +150,7 @@ fn run(
     let mut idle_regions: Vec<(Uuid, RegionMesh)> = Vec::new();
     let mut idle_points: Vec<(Uuid, Uuid, glam::Vec3)> = Vec::new();
     let mut idle_lone: Vec<(Uuid, Uuid)> = Vec::new();
+    let mut idle_sections: Vec<(Uuid, Uuid)> = Vec::new();
     let mut regions_hidden: Vec<Uuid> = Vec::new();
     for (step_id, sk, frame) in idle_sketches(session, persistent.steps(), &model.0) {
         let sk = &sk;
@@ -160,6 +163,9 @@ fn run(
                 None => {}
             }
         }
+        let closed = regions.of(step_id).is_some_and(SketchRegions::closed);
+        let section = sk.section_point(closed.into());
+        idle_sections.extend(section.map(|point| (step_id, point)));
         for (point_id, point) in sk.drawn_points() {
             idle_points.push((step_id, *point_id, lifted(frame, point.pos)));
         }
@@ -183,6 +189,7 @@ fn run(
         idle_regions,
         idle_points,
         idle_lone,
+        idle_sections,
         regions_hidden,
         regions: regions.clone(),
         ..datums_for_idle

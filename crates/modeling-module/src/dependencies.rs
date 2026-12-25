@@ -602,7 +602,7 @@ impl ModelingOperation {
         refs
     }
 
-    /// Whether this operation changes the body built so far without referencing it.
+    /// Whether this operation changes or follows the body built so far without referencing it.
     fn acts_on_body(&self) -> bool {
         match self {
             Self::Fillet(fillet) => matches!(fillet.target, FilletTarget::WholeBody),
@@ -611,6 +611,7 @@ impl ModelingOperation {
             | Self::Rib(_)
             | Self::DeleteFace(_)
             | Self::OffsetFace(_) => true,
+            Self::Loft(loft) if loft.is_tangent() => true,
             _ => self.material_mode() == Some(ExtrudeMode::Subtract),
         }
     }

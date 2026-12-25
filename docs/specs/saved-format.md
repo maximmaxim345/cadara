@@ -211,6 +211,17 @@ Builds on: the CRDT log of the `project` crate, attachments
     and drafts read unchanged.
   - 37 of the Part module: the mark of a sketch that keeps its size
     (`dxf-import.md`, `Sketch::real_size` with `SketchChange::KeepSize`).
+  - 38 of the Part module: `Loft::points` and the name of a loft's tip.
+    Older args and drafts read unchanged.
+  - 39 of the Part module: `Loft::closed`, off in a loft saved without it.
+    Older args and drafts read unchanged.
+  - 40 of the Part module: `Loft::follows_turns` (section 11). Older args
+    and drafts read unchanged.
+  - 41 of the Part module: `Loft::start` and `Loft::end`, the end
+    conditions of a loft (`sweep-loft.md`). Older args and drafts read
+    unchanged.
+  - 42 of the Part module: `Loft::makes_planes` (section 11). Older args
+    and drafts read unchanged.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.
@@ -807,6 +818,19 @@ promise covers more than the bytes:
   lost doesn't count. A step with an edge without a side is unfinished: it
   builds with a face the app chooses and warns, and how the app chooses may
   change in any version.
+- Corners of a Loft: where two sections of an open loft without a
+  centerline face 80 degrees or more apart, a loft saved without
+  `follows_turns` joins the corners as the kernel did, which can be the
+  wrong ones depending on where each outline starts. A new Loft has the
+  flag, which joins the right ones (`sweep-loft.md`). Opening the dialog of
+  a saved loft, changing it and accepting it keeps what it was saved with.
+  Only a new step gets the flag. Where the sections face less far apart,
+  both build the same shape with the same names.
+- Flat sides of a Loft: a loft saved without `makes_planes` keeps them as the
+  splines the kernel makes, with the fillets, shells and offsets that follow from
+  them. A new Loft has the flag, which puts them on planes (`sweep-loft.md`).
+  As with `follows_turns`, only a new step gets it, never a saved one through
+  its dialog.
 - The camera of `SavedView`: yaw, pitch and roll turn as `Camera::front`
   does, and `distance` is the perspective distance at a 60 degree
   vertical lens (`camera::SAVED_FOV`), whatever lens the view draws with,
@@ -872,7 +896,11 @@ message:
   (`Drybox`, `Drybox-1`), a hinge project with and without joint limits
   (`tester-b`, `tester-b-limits`), another project with several parts
   (`tester-a`), the example project a fresh library got before the desk
-  lamp (`example`) and the desk lamp it gets now (`example-desk-lamp`), a sweep along curves picked one by one out of order, a
+  lamp (`example`) and the desk lamp it gets now (`example-desk-lamp`), a sweep along curves picked one by one out of order,
+  closed lofts through three squares and through squares and circles
+  (`closed-loft`), lofts tangent to a block, to the sides of another loft and
+  between two blocks (`tangent-loft`), a loft with flat sides, rounded and
+  hollowed (`flat-loft`), a
   pin seated in its hole and a bushing on the pin by cylinder end snaps
   (`pin-in-hole`), drilled holes of every type and extent (`holes`),
   a sketch length bound to a parameter that was changed and then deleted
@@ -967,6 +995,13 @@ message:
   it, and one with it stays the same body, with the names and ids of the
   older bodies unchanged. An Add joining both leaves the faces, volume and
   valid solid it leaves without the flag.
+- `crates/modeling-module/tests/loft_turning.rs`: a loft through sections
+  facing far apart saved before `follows_turns` builds the volume it did, and
+  `crates/cadara/tests/loft_dialog.rs` accepts its dialog without giving it the
+  flag, nor `makes_planes`.
+- `crates/modeling-module/tests/loft_planes.rs`: a loft saved before
+  `makes_planes` keeps its splines and its saved form, and one with it gives
+  its faces, edges and corners the same names.
 - `crates/assembly-module/tests/joints.rs`: a joint on such a body placed in
   an Assembly holds after that later step, and fails without the flag.
 - `crates/cadara/tests/face_axis_saved_before.rs`: a Pattern and a Revolve

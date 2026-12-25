@@ -7,6 +7,7 @@ use crate::operation::{
     coil::CoilChange,
     fillet::FilletChange,
     hole::HoleChange,
+    loft::{LoftChange, LoftEnd},
     sketch::SketchChange,
     ModelingChange, ModelingOperation, Operation,
 };
@@ -205,9 +206,15 @@ impl Step {
                     ) | crate::operation::ModelingChange::Chamfer(ChamferChange::SetUneven(_))
                         | crate::operation::ModelingChange::ToFillet
                 );
+                let freed = freed_weight(&change);
                 let edges = self.hole_edges();
                 self.operation.apply_change(change);
                 self.follow_hole_edges(&edges);
+                // A free end has no weight, so a tangent one starts over however the old weight was typed.
+                if let Some(weight) = freed {
+                    self.expressions
+                        .retain(|(input, _)| *input != Input::Number(weight));
+                }
                 // The converted size keeps the expression it was typed as.
                 if let Some((from, to)) =
                     renamed.filter(|(_, to)| to.get(&self.operation).is_some())
@@ -723,5 +730,14 @@ impl DataSection for PersistentData {
             folders: _,
         } = self;
         *steps == other.steps && *parameters == other.parameters && *units == other.units
+    }
+}
+
+/// The weight a loft loses by `change`, which frees one of its ends.
+const fn freed_weight(change: &ModelingChange) -> Option<Number> {
+    match change {
+        ModelingChange::Loft(LoftChange::SetStart(LoftEnd::Free)) => Some(Number::StartWeight),
+        ModelingChange::Loft(LoftChange::SetEnd(LoftEnd::Free)) => Some(Number::EndWeight),
+        _ => None,
     }
 }

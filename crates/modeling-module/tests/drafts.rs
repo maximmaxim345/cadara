@@ -450,6 +450,10 @@ fn changes_to_reproduce_every_changed_field() {
                     sketch: Uuid::from_u128(9),
                     curves: vec![Uuid::from_u128(10)],
                 },
+                points: Vec::new(),
+                closed: true,
+                follows_turns: true,
+                ..Loft::default()
             }),
         ),
         (

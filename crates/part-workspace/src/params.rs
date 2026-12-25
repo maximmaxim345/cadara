@@ -25,6 +25,7 @@ use modeling_module::operation::{
     flange::{Flange, FlangePosition, Relief},
     hole::{Drill, Hole, HoleKind, HoleTip},
     hole_size::{HoleFit, HoleSize},
+    loft::LoftEnd,
     move_body::{default_pivot, MoveBody},
     revolve::RevolveExtent,
     rib::RibSide,
@@ -38,7 +39,7 @@ use modeling_module::session_data::{DraftOrigin, Rollback, SessionChange};
 use modeling_module::tool::contour_flange::Sheet;
 use modeling_module::tool::datum;
 use modeling_module::tool::extrude::ExtentChoice;
-use modeling_module::topo::name::{NameTag, TopoRef};
+use modeling_module::topo::name::{CapSide, NameTag, TopoRef};
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::shared::Shared;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -285,6 +286,10 @@ pub enum DraftMessage {
     ToggleSnapFit,
     /// The Chain selection checkbox of the Sweep dialog's Path field.
     ToggleSweepChain,
+    /// The Closed checkbox of the Loft dialog.
+    ToggleLoftClosed,
+    /// Free or Tangent at an end of the Loft dialog.
+    SetLoftTangent(CapSide, bool),
     /// Puts the sketch being placed, the draft's Plane field or the selected sketch on the plane.
     SetPlane(SketchPlane),
     /// Puts the plane into the Second plane field of a datum.
@@ -698,6 +703,31 @@ impl PartWorkspace {
                     s.chain = !s.chain;
                 }
             }),
+            DraftMessage::SetLoftTangent(side, tangent) => {
+                self.edit_draft(cx, |op| {
+                    if let ModelingOperation::Loft(l) = op {
+                        let end = match side {
+                            CapSide::Start => &mut l.start,
+                            CapSide::End => &mut l.end,
+                        };
+                        if end.is_free() == *tangent {
+                            *end = if *tangent {
+                                LoftEnd::Tangent {
+                                    weight: LoftEnd::WEIGHT,
+                                }
+                            } else {
+                                LoftEnd::Free
+                            };
+                        }
+                    }
+                });
+                self.load_numbers();
+            }
+            DraftMessage::ToggleLoftClosed => self.edit_draft(cx, |op| {
+                if let ModelingOperation::Loft(l) = op {
+                    l.closed = !l.closed;
+                }
+            }),
             DraftMessage::SetPlane(plane) if self.plane_pick.is_some() => {
                 self.choose_sketch_plane(cx, plane.clone());
             }
@@ -945,7 +975,7 @@ impl PartWorkspace {
                 "Sweep",
             ),
             StepKind::Loft => (
-                ModelingOperation::Loft(modeling_module::operation::loft::Loft::default()),
+                ModelingOperation::Loft(modeling_module::operation::loft::Loft::new()),
                 "Loft",
             ),
             StepKind::Coil => (

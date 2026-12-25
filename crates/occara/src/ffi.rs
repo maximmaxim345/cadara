@@ -266,6 +266,12 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         type FaceDraft;
         #[namespace = "occara::shape"]
+        type ClosedLoft;
+        #[namespace = "occara::shape"]
+        type FlatSides;
+        #[namespace = "occara::shape"]
+        type TangentLoft;
+        #[namespace = "occara::shape"]
         type SameDomainUnion;
         #[namespace = "occara::shape"]
         type FaceVolumes;
@@ -469,6 +475,44 @@ pub mod ffi {
         ) -> Result<UniquePtr<PipeShell>>;
         #[namespace = "occara::shape"]
         fn PipeShell_loft(sections: &ShapeList, spine: &Wire) -> Result<UniquePtr<PipeShell>>;
+        #[namespace = "occara::shape"]
+        fn ClosedLoft_through(sections: &ShapeList) -> Result<UniquePtr<ClosedLoft>>;
+        #[namespace = "occara::shape"]
+        fn ClosedLoft_shape(loft: &ClosedLoft) -> UniquePtr<Shape>;
+        #[namespace = "occara::shape"]
+        fn ClosedLoft_generated(loft: &ClosedLoft, sub: &Shape) -> Result<UniquePtr<ShapeList>>;
+        #[namespace = "occara::shape"]
+        fn FlatSides_of(solid: &Shape) -> Result<UniquePtr<FlatSides>>;
+        #[namespace = "occara::shape"]
+        fn FlatSides_shape(sides: &FlatSides) -> UniquePtr<Shape>;
+        #[namespace = "occara::shape"]
+        fn FlatSides_any(sides: &FlatSides) -> bool;
+        #[namespace = "occara::shape"]
+        fn FlatSides_modified(sides: &FlatSides, sub: &Shape) -> Result<UniquePtr<ShapeList>>;
+        #[namespace = "occara::shape"]
+        fn FlatSides_is_deleted(sides: &FlatSides, sub: &Shape) -> Result<bool>;
+        #[namespace = "occara::shape"]
+        fn TangentLoft_through(
+            sections: &ShapeList,
+            body: &Shape,
+            start_weight: f64,
+            end_weight: f64,
+            cuts: bool,
+        ) -> Result<UniquePtr<TangentLoft>>;
+        #[namespace = "occara::shape"]
+        fn TangentLoft_problem(loft: &TangentLoft, end: bool) -> u8;
+        #[namespace = "occara::shape"]
+        fn TangentLoft_is_unclear(loft: &TangentLoft, end: bool) -> bool;
+        #[namespace = "occara::shape"]
+        fn TangentLoft_is_folded(loft: &TangentLoft) -> bool;
+        #[namespace = "occara::shape"]
+        fn TangentLoft_lighter_weight(loft: &TangentLoft, end: bool) -> f64;
+        #[namespace = "occara::shape"]
+        fn TangentLoft_shape(loft: &TangentLoft) -> UniquePtr<Shape>;
+        #[namespace = "occara::shape"]
+        fn TangentLoft_cap(loft: &TangentLoft, end: bool) -> UniquePtr<Shape>;
+        #[namespace = "occara::shape"]
+        fn TangentLoft_generated(loft: &TangentLoft, sub: &Shape) -> Result<UniquePtr<ShapeList>>;
         #[namespace = "occara::shape"]
         fn PipeShell_status(pipe: &PipeShell) -> u8;
         #[namespace = "occara::shape"]
@@ -895,6 +939,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Wire_transform(wire: &Wire, transformation: &Transformation) -> Result<UniquePtr<Wire>>;
         #[namespace = "occara::shape"]
+        fn Wire_end_by(wire: &Wire, point: &Point, out: &mut [f64]) -> Result<()>;
+        #[namespace = "occara::shape"]
         fn Wire_build_curves_3d(wire: Pin<&mut Wire>) -> Result<()>;
 
         // WireBuilder functions
@@ -915,7 +961,11 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Loft_add_wire(loft: Pin<&mut Loft>, wire: &Wire);
         #[namespace = "occara::shape"]
+        fn Loft_add_vertex(loft: Pin<&mut Loft>, vertex: &Vertex);
+        #[namespace = "occara::shape"]
         fn Loft_ensure_wire_compatibility(loft: Pin<&mut Loft>, check: bool);
+        #[namespace = "occara::shape"]
+        fn Loft_follow_turns(loft: Pin<&mut Loft>, follow: bool);
         #[namespace = "occara::shape"]
         fn Loft_build(loft: Pin<&mut Loft>) -> Result<UniquePtr<Shape>>;
         #[namespace = "occara::shape"]

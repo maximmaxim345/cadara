@@ -799,6 +799,54 @@ Picked faces and edges are told apart by their position and neighbors
 - Tests: `tests/redrawn_bodies.rs`, `tests/instances.rs` in
   `assembly-module` and `tests/redrawn_body_picks.rs` in `cadara`.
 
+## 17. A loft to a point
+
+A loft that starts or ends at a point (`sweep-loft.md`) has no cap there and
+no section at whose corners its side faces could be found.
+
+- The point is `LoftTip { side }`, kind `Vertex`, `Start` for the first
+  section and `End` for the last one. A fallback `VertexOf` would change
+  with every edge added to the profile.
+- The side faces, and with them the edges between them, are named as in the
+  same loft without the point, whatever corners the regions have. That loft
+  is built for its names alone, and the kernel's history of the edges of the
+  first region says which face is which. The sections count regions only, so
+  a point added before or after the regions renames nothing.
+- One case is left: where every region's edge under a side is cut, the side
+  has no `LoftSide` name and is told by its neighbors. Such a side is
+  renamed when a point is added to a loft joined to or cut from a body,
+  since its neighbors there are other faces, and a step on it asks for a
+  repair. That is 8 of the 10 sides between a rectangle and a hexagon.
+- With one region a side is `LoftSide { section: 0, boundary }` after the
+  fragment it grew from. Two fragments with the same two ends (a half disc)
+  make twins, as in a loft without a point.
+- The edge without length that closes a side at the tip is `EdgeBetween`
+  the tip and the side, so it takes no number from the edges between two
+  sides.
+- With `makes_planes` (`sweep-loft.md`) a flat side has no such edge.
+- A loft without a point is named as before.
+
+- Saved format: one new `NameTag` variant, `LoftTip`.
+- User sees: a fillet on an edge running into the point survives moving the
+  point, changing the profile and adding a corner to it.
+- Tests: `tests/loft_to_point.rs`, `tests/loft_planes.rs`.
+
+## 18. A closed loft
+
+A closed loft (`sweep-loft.md`) has no caps. Its sides are
+`LoftSide { section: 0, boundary }` after the fragments of the first section
+they run through, by the history of the build. That is the name they have in
+the open loft while every section has as many corners, so closing or opening
+a loft keeps the picks on its sides. Where another section cuts a fragment,
+its faces share the name and are told apart by their order along it.
+
+Where a loft puts a flat ring on a plane (`makes_planes`), the seam across the
+ring is gone. The two corners it ran between take their names from the edges
+left at them. Its faces and rims keep theirs.
+
+- User sees: a fillet on an edge along the ring survives a move of a section.
+- Tests: `tests/closed_loft.rs`, `tests/loft_planes.rs`.
+
 ## Tests
 
 Sections 1 to 5, in `tests/pickable_names.rs` with one shared

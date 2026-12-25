@@ -47,4 +47,15 @@ struct PipeShell {
   Shape last_shape() const;
 };
 
+// How the end of a spine lies to a point.
+struct SpineEnd {
+  // How far the spine runs on past the place nearest to the point, 0 where it ends there or stops short.
+  double past = 0.0;
+  // The point moved along the spine's direction there, level with the end.
+  gp_Pnt level{};
+
+  // Takes the end nearest along `spine`.
+  static SpineEnd by(const TopoDS_Wire &spine, const gp_Pnt &point);
+};
+
 } // namespace occara::shape

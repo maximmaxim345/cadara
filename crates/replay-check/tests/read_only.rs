@@ -161,6 +161,7 @@ macro_rules! baselines {
 baselines! {
     ball_arms: "ball-arms",
     body_materials: "body-materials",
+    closed_loft: "closed-loft",
     coil: "coil",
     datum_axes: "datum-axes",
     draft: "draft",
@@ -175,6 +176,7 @@ baselines! {
     example: "example",
     example_desk_lamp: "example-desk-lamp",
     exploded_views: "exploded-views",
+    flat_loft: "flat-loft",
     four_bar: "four-bar",
     four_bar_together: "four-bar-together",
     holes: "holes",
@@ -196,6 +198,7 @@ baselines! {
     sketch_offset: "sketch-offset",
     slider_crank: "slider-crank",
     sweep_chain: "sweep-chain",
+    tangent_loft: "tangent-loft",
     tester_a: "tester-a",
     tester_b: "tester-b",
     tester_b_limits: "tester-b-limits",

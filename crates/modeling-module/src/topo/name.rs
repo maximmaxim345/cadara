@@ -101,7 +101,8 @@ pub enum NameTag {
         path: CurveFragmentKey,
     },
     /// Lateral face of a loft, attributed to one fragment of the lower of
-    /// the two sections it spans.
+    /// the two sections it spans. In a loft with a point or a centerline that is
+    /// always its first region, section 0.
     LoftSide {
         section: u32,
         boundary: CurveFragmentKey,
@@ -185,6 +186,8 @@ pub enum NameTag {
     /// End of a wall at an edge a conversion to a sheet ripped or bent. Parents: that wall and the other one. At a blunt
     /// inward corner also the end beside the corner, with the wall past the corner as a third parent.
     SheetRip,
+    /// The tip of a loft at the point it starts or ends at.
+    LoftTip { side: CapSide },
 }
 
 /// The two faces of a bent sheet.
