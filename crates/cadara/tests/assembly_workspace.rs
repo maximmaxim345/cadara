@@ -252,6 +252,22 @@ fn enter_in_a_part_parameter_field_keeps_the_typed_value_and_then_accepts() {
 }
 
 #[test]
+fn a_parameter_that_names_its_unit_shows_no_second_one() {
+    let mut assembly = assembly_with_a_part_parameter();
+    assembly.ui_msg("partparams:0");
+    assert!(
+        assembly.ui_text("mm").is_some(),
+        "a plain number has a unit"
+    );
+    click_last_field(&mut assembly);
+
+    assembly.ui_type("80 mm");
+
+    assert!(assembly.ui_text("mm").is_none());
+    assert_eq!(drafted(&assembly).1, ["80 mm"]);
+}
+
+#[test]
 fn a_digit_typed_in_the_parameters_dialog_moves_no_part() {
     let mut assembly = assembly_with_a_part_parameter();
     assembly.ui_msg("partparams:0");

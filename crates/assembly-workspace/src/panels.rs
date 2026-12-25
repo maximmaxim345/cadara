@@ -55,7 +55,7 @@ pub const fn joint_icon(kind: JointKind) -> icara::Icon {
         JointKind::Rigid => icara::Icon::Rigid,
         JointKind::Revolute => icara::Icon::Revolute,
         JointKind::Slider => icara::Icon::Slider,
-        JointKind::Cylindrical => icara::Icon::Joint,
+        JointKind::Cylindrical => icara::Icon::Cylindrical,
         JointKind::Planar => icara::Icon::Planar,
         JointKind::Ball => icara::Icon::Ball,
     }
@@ -89,11 +89,30 @@ impl AssemblyWorkspace {
         }
     }
 
-    /// The one instance selected as a whole, which the Delete key deletes, not that of a selected face.
+    /// The one instance selected as a whole, which Delete removes, not that of a selected face.
     pub(crate) fn deletable_instance(cx: &ViewCx<'_>) -> Option<Uuid> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         Self::selected_instance(cx)
             .filter(|_| Self::draft(cx).is_none() && state.view.selected_parts.len() == 1)
+    }
+
+    /// What the Delete key and the gallery's `Delete` do to the selection: a joint, a motion link, a
+    /// part, a pattern all of whose copies are selected, or copies to leave out.
+    pub(crate) fn selection_delete(&self, cx: &ViewCx<'_>) -> Option<RowMessage> {
+        self.selected_joint(cx)
+            .map(|id| {
+                if Self::assembly(cx).motion_link(id).is_some() {
+                    RowMessage::DeleteLink(id)
+                } else {
+                    RowMessage::DeleteJoint(id)
+                }
+            })
+            .or_else(|| Self::deletable_instance(cx).map(RowMessage::Delete))
+            .or_else(|| self.emptied_pattern(cx).map(RowMessage::DeletePattern))
+            .or_else(|| {
+                self.only_copies_selected(cx)
+                    .then_some(RowMessage::LeaveOutSelected)
+            })
     }
 
     /// The joint or motion link whose row a press selected, until a press outside the rows other

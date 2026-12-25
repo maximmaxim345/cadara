@@ -732,7 +732,9 @@ While the document has nothing to export (no body and no selected sketch, no
 placed part or none with a body) Export is greyed with what to do as its
 tip. Hidden parts count, since its dialog offers them (`export.md`). Print
 (`print.md`) stands beside Export in all these places and is greyed while
-there is no body.
+there is no body. While a dialog is open in an Assembly both stay in their
+place, greyed with "Press Accept or Cancel in the open dialog first", so no
+button of the toolbar moves when a dialog opens or closes.
 
 A window moving between Wide or Medium and Compact or Phone shows the
 panels by its default. The shell places the workspace's dialog
@@ -895,7 +897,11 @@ switcher next to the panel button, on the Projects page too (5.6).
   lines, and the whole reason on a press, the armed tool's tile draws armed
   and a pressed one pressed (Select while no tool is armed), a tap on the
   armed one disarms the tool like its toolbar button, and
-  `Complete` ones are marked with a dot. On Compact and Phone the gallery
+  `Complete` ones are marked with a dot. An Assembly's `Delete`, the last
+  tool of its Assemble group, is in the gallery and the search only
+  (`Tool::gallery_only`): it deletes what the Delete key would, like the
+  row menu, asking first when joints go with a part, and is greyed with
+  "Select a part or a joint to delete it" while neither is selected. On Compact and Phone the gallery
   is a bottom sheet of one height, also while its field lists tools, on
   Wide and Medium a panel under `All tools` or above the suggestion bar.
 - Sketch mode follows the same rule with the sketch tools (Line,
@@ -969,7 +975,7 @@ switcher next to the panel button, on the Projects page too (5.6).
   - Assembly: New part by new component, create part. Insert by insert
     component, place, add part, instance. Joint by mate, constraint,
     connect. Move by transform, translate, rotate. Ground by fix, anchor,
-    lock.
+    lock. Delete by remove.
   - Part and Assembly: Section by cross section, clipping. Measure by
     distance, ruler. Export by step, stl, 3mf, obj, save as,
     download. Print by 3d print, printer, slicer, 3mf, plate.
@@ -1054,7 +1060,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   desktop user finds it, above Design.
 - On Compact and Phone the tab strip gives way to one button with the
   current document's name and kind glyph (`P Bracket ▾`), floating next to
-  the panel button. It opens a list of open
+  the panel button, while a part is edited in place that part's
+  (`edit-in-place.md` section 6). It opens a list of open
   documents (with the draft pencil mark), each with a close button, plus
   Projects at the top and `Reopen closed document` at the end
   (`projects.md`, Document tabs).

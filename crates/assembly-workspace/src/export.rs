@@ -374,11 +374,19 @@ impl AssemblyWorkspace {
 
     /// Whether no placed part has a body to export, hidden ones counted.
     pub(crate) fn nothing_to_export(&self, cx: &ViewCx<'_>) -> bool {
-        !matches!(self.export_blocker(cx), None | Some(BUILDING))
+        !matches!(self.no_body(cx), None | Some(BUILDING))
+    }
+
+    /// Why Export and Print can't open: an open dialog, or nothing to export.
+    pub(crate) fn export_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
+        if Self::draft(cx).is_some() {
+            return Some(crate::OPEN_DIALOG_TIP);
+        }
+        self.no_body(cx)
     }
 
     /// Why the assembly has nothing to export.
-    pub(crate) fn export_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
+    fn no_body(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
         if Self::assembly(cx).instances().is_empty() {
             return Some("Insert a part first");
         }

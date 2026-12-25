@@ -1071,6 +1071,7 @@ impl AssemblyWorkspace {
                     (DraftOrigin::Edit { .. }, DraftItem::Instance(_))
                 )
         });
+        let delete = self.selection_delete(cx).filter(|_| free);
         let assemble = icara::ToolGroup::new(
             "Assemble",
             vec![
@@ -1205,6 +1206,28 @@ impl AssemblyWorkspace {
                 } else {
                     busy_tip
                 }),
+                Tool::new(
+                    icara::Icon::Delete,
+                    "Delete",
+                    false,
+                    delete.clone().map(Message::Row),
+                )
+                .search_names(&["remove"])
+                .tip(if !free {
+                    busy_tip
+                } else if delete.is_some() {
+                    None
+                } else if several {
+                    Some("Select one part to delete it")
+                } else {
+                    Some("Select a part or a joint to delete it")
+                })
+                .fit(if delete.is_some() {
+                    icara::Fit::Complete
+                } else {
+                    icara::Fit::Invalid
+                })
+                .gallery_only(),
             ],
         );
         let inspect = icara::ToolGroup::new(
@@ -1679,13 +1702,9 @@ impl Workspace for AssemblyWorkspace {
                 .is_none()
                 .then(|| self.history_name(cx, true))
                 .flatten(),
-            export: draft
-                .is_none()
-                .then_some(Message::Export(ExportMessage::Open)),
+            export: Some(Message::Export(ExportMessage::Open)),
             export_tip: self.export_blocker(cx),
-            print: draft
-                .is_none()
-                .then_some(Message::Export(ExportMessage::Print)),
+            print: Some(Message::Export(ExportMessage::Print)),
             // Both need a body.
             print_tip: self.export_blocker(cx),
             finish: None,
@@ -1737,22 +1756,9 @@ impl Workspace for AssemblyWorkspace {
             {
                 Some(Message::Draft(DraftMessage::TypeKey(c.to_string())))
             }
-            Key::Named(Named::Delete | Named::Backspace) if plain => self
-                .selected_joint(cx)
-                .map(|id| {
-                    if Self::assembly(cx).motion_link(id).is_some() {
-                        RowMessage::DeleteLink(id)
-                    } else {
-                        RowMessage::DeleteJoint(id)
-                    }
-                })
-                .or_else(|| Self::deletable_instance(cx).map(RowMessage::Delete))
-                .or_else(|| self.emptied_pattern(cx).map(RowMessage::DeletePattern))
-                .or_else(|| {
-                    self.only_copies_selected(cx)
-                        .then_some(RowMessage::LeaveOutSelected)
-                })
-                .map(Message::Row),
+            Key::Named(Named::Delete | Named::Backspace) if plain => {
+                self.selection_delete(cx).map(Message::Row)
+            }
             // A part selected in the view came after the parameter, which selects none.
             Key::Named(Named::F2) if plain && Self::selected_instance(cx).is_none() => {
                 self.params.selected.clone().map(|name| {

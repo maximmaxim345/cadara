@@ -91,9 +91,10 @@ parts as before.
 The fit is judged at every build, so a parameter that grows the pin past
 the hole turns a seated joint into one facing the hole. The Joint dialog
 says beside Flip, and the Joints row's tip when it has no error or
-warning, "Seated in the hole" or "Not seated in a hole" once both snaps
-are picked and one is a cylinder end. There is no warning when that
-changes.
+warning, "Seated in the hole" or "Not seated in a hole" while both snaps
+are cylinder ends. With any other snap, like the rim under a bolt's head,
+no cylinder is judged against the hole, so neither is said. There is no
+warning when that changes.
 
 So with no Flip and Offset 0, for a plate 1 thick with a hole of radius 2,
 a pin of radius 2 (fits) and 30 long, and a knob of radius 5 (too wide):

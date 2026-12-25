@@ -89,6 +89,8 @@ pub enum Icon {
     Rigid,
     Revolute,
     Slider,
+    /// A cylinder beside a double arrow, for turning about an axis and sliding along it.
+    Cylindrical,
     /// A plate seen from the side with arrows on it, for a part sliding on a plane.
     Planar,
     /// A ball in its socket with a rod on it, for a part turning every way about a point.
@@ -243,6 +245,7 @@ impl Icon {
             Self::Rigid => outlines::RIGID,
             Self::Revolute => outlines::REVOLUTE,
             Self::Slider => outlines::SLIDER,
+            Self::Cylindrical => outlines::CYLINDRICAL,
             Self::Planar => outlines::PLANAR,
             Self::Ball => outlines::BALL,
             Self::MotionLink => outlines::MOTION_LINK,

@@ -422,8 +422,9 @@ Rules:
 Design timeline rows (same rail, states and actions as design-panel.md):
 - `⊕ Engine block` insert row, secondary text `from Parts / Engine block` in
   `DISABLED_INK` on hover tooltip. Double-click edits placement (Move draft).
-- `⟲ Revolute 1` joint row with glyph per type (Rigid `⊞`, Revolute `⟲`,
-  Slider `⇆`). Hover highlights both snaps and both parts. Double-click edits.
+- `⟲ Revolute 1` joint row with a glyph of its own per type (Rigid two
+  blocks held at a square, Revolute `⟲`, Slider `⇆`, Cylindrical a cylinder
+  beside `↕`), told apart at 16 px. Hover highlights both snaps and both parts. Double-click edits.
 - Default joint names: `<Type> N`. Rename as any row.
 - Inserts and joints interleave with features. A sketch on a face of an
   inserted part is allowed after its insert row (in-context modeling, phase 3).
@@ -942,7 +943,8 @@ Where the user sets them:
 - One value field per parameter of the part, in the part's order,
   labeled with its name and the Assembly's unit for the part's value,
   showing the expression in effect and its value when it is no number in
-  that unit ("= 120 mm"). An overridden field notes the part's own value ("In Leg:
+  that unit ("= 120 mm"). An expression that names a unit itself, like `80 mm`,
+  shows none after it. An overridden field notes the part's own value ("In Leg:
   60 mm") with `Reset` beside it. What is typed is read and noted like in a
   row of the Parameters panel (`design-panel.md`). Typing the part's own text back or clearing the field resets it.
   Enter in a field keeps what was typed with the dialog open, Enter with

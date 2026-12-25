@@ -579,6 +579,16 @@ fn a_new_parameter_under_a_renamed_ones_old_name_takes_another_id_on_every_repla
 }
 
 #[test]
+fn a_text_names_a_unit_only_with_one_in_it() {
+    for text in ["80 mm", "80mm", "45\u{b0}", "2 * 3 in", "width + 1 cm"] {
+        assert!(expression::names_unit(text), "{text}");
+    }
+    for text in ["80", "width * 2", "mm_wide", "80 +", ""] {
+        assert!(!expression::names_unit(text), "{text}");
+    }
+}
+
+#[test]
 fn the_next_name_of_a_parameter_counts_on_and_is_a_name_an_expression_reads() {
     let cases = [
         ("width", "width_2"),

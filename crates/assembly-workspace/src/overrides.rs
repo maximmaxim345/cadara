@@ -319,16 +319,18 @@ impl AssemblyWorkspace {
                 (Some(note), Some(typed)) => Some(format!("{note}. {typed}")),
                 (note, typed) => note.or(typed),
             };
-            let field =
-                icara::value_field(&parameter.name, shown, unit.map_or("", |u| units.suffix(u)))
-                    .id(override_field_id(id))
-                    .on_input(move |text| Message::Draft(DraftMessage::Override(id, text)))
-                    .on_focus(Message::Draft(DraftMessage::OverrideFocused(id)))
-                    .on_blur(Message::Draft(DraftMessage::OverrideBlurred(id)))
-                    .on_submit(Message::Draft(DraftMessage::SubmitOverride(id)))
-                    .ready(self.focused_override.is_none() && self.override_target == Some(id))
-                    .error(error)
-                    .note(note);
+            let suffix = unit
+                .filter(|_| !expression::names_unit(&shown))
+                .map_or("", |unit| units.suffix(unit));
+            let field = icara::value_field(&parameter.name, shown, suffix)
+                .id(override_field_id(id))
+                .on_input(move |text| Message::Draft(DraftMessage::Override(id, text)))
+                .on_focus(Message::Draft(DraftMessage::OverrideFocused(id)))
+                .on_blur(Message::Draft(DraftMessage::OverrideBlurred(id)))
+                .on_submit(Message::Draft(DraftMessage::SubmitOverride(id)))
+                .ready(self.focused_override.is_none() && self.override_target == Some(id))
+                .error(error)
+                .note(note);
             let reset = is_set.then(|| {
                 icara::link_button(
                     "Reset",
