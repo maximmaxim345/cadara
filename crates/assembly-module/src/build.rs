@@ -360,7 +360,7 @@ impl BuiltAssembly {
 
     /// Every placed part where it really stands.
     #[must_use]
-    pub fn standing(&self) -> Vec<Occurrence> {
+    pub fn standing_parts(&self) -> Vec<Occurrence> {
         let mut parts = self.model.occurrences.clone();
         for part in &mut parts {
             part.placement = *self.together.get(&part.id).unwrap_or(&part.placement);
@@ -372,7 +372,7 @@ impl BuiltAssembly {
     /// each from the middle of its part, without any when `explosion` shows none.
     #[must_use]
     pub fn apart(&self, explosion: &Explosion) -> (Vec<Occurrence>, Vec<Vec<[f64; 3]>>) {
-        let mut parts = self.standing();
+        let mut parts = self.standing_parts();
         let places = places(&parts);
         let middle = |part| self.middle(part);
         let mut ways = explosion.trails(&places, Extent::APART, &middle);

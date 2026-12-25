@@ -49,7 +49,7 @@ pub enum ViewParts {
 #[derive(Debug, Default)]
 struct Scene {
     /// The shapes with where each of them stands.
-    parts: Vec<(Shape, Vec<Location>)>,
+    parts: Vec<(Shape, Places)>,
     /// The ways the parts took to stand apart.
     trails: Vec<Vec<[f64; 3]>>,
 }
@@ -108,7 +108,7 @@ impl ViewParts {
         let standing = matches!(self, Self::Instances(_))
             .then(|| shown.output::<BuiltAssembly>())
             .flatten()
-            .map(|built| built.standing());
+            .map(|built| built.standing_parts());
         let occurrences = standing.as_ref().unwrap_or(&model.occurrences);
         Scene {
             parts: self.placed(model, occurrences),

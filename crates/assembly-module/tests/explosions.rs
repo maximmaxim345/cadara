@@ -400,5 +400,8 @@ fn parts_shown_apart_come_apart_from_where_they_stand() {
     let [from_apart, from_together] = [&shown, &together].map(|built| built.apart(explosion));
     assert_eq!(origins(&from_apart.0), origins(&from_together.0));
     assert_eq!(from_apart.1, from_together.1);
-    assert_eq!(origins(&shown.standing()), origins(&together.standing()));
+    assert_eq!(
+        origins(&shown.standing_parts()),
+        origins(&together.standing_parts())
+    );
 }

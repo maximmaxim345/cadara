@@ -28,7 +28,7 @@ fn sheet(hidden: bool) -> Sheet {
         },
     };
     let lines: Vec<_> = (0..4).map(|i| line(i, hidden)).collect();
-    let picture = Picture::of(&lines, 1.0, true);
+    let picture = Picture::of(&lines, 1.0, true, false);
     let mut empty = drawing_module::Sheet::new("Sheet 1", Paper::A4, Scale::FULL);
     empty.landscape = true;
     let frame = Frame::of(&Drawing::default(), &empty, "Bracket drawing").page();
@@ -221,7 +221,7 @@ fn varied() -> Sheet {
         line(Curve2::Polyline(points.collect()), LineKind::Edge, hidden)
     };
     let lines: Vec<_> = fan.chain([ring(30.0, false), ring(18.0, true)]).collect();
-    let picture = Picture::of(&lines, 1.0, true);
+    let picture = Picture::of(&lines, 1.0, true, false);
     let mut sheet = sheet(false);
     sheet.views[0].size = picture.size;
     sheet.views[0].picture = Shown(Some(Arc::new(picture)));

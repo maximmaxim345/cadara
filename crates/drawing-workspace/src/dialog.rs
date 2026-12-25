@@ -169,6 +169,14 @@ impl Dialog {
         }
     }
 
+    /// The view it edits.
+    pub const fn view_id(&self) -> Option<uuid::Uuid> {
+        match self {
+            Self::View(dialog) => Some(dialog.id),
+            _ => None,
+        }
+    }
+
     /// The view, dimension or note it edits.
     pub const fn item(&self) -> Option<uuid::Uuid> {
         match self {

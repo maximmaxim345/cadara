@@ -4,7 +4,7 @@
 use crate::explosion::explosion_of;
 use crate::failure::{Failure, Search};
 use crate::sizes::Sizes;
-use assembly_module::explosion::Explosion;
+use assembly_module::explosion::{Explosion, Extent};
 use drawing_module::{Scale, Seen, View};
 use model_cache::{AskedLines, Awaited, ModelCache, Soon, ViewParts};
 use model_io::dimension::Looking;
@@ -254,7 +254,8 @@ impl Lines {
         let apart = held.explosion.as_ref().map(|explosion| {
             let parts = model.occurrences.iter();
             let places = parts.map(|part| (part.id, part.placement)).collect();
-            explosion.shifts(&places, None)
+            let middle = |id| assembly_module::tool::explode::middle_in(&model, id);
+            explosion.shifts(&places, Extent::APART, &middle)
         });
         let looking = Looking {
             frame: frame_of(subject.seen),

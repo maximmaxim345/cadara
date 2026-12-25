@@ -4,10 +4,7 @@
 use drawing_workspace::sheet_view::{shaders, LAYER_SIZE};
 use iced::wgpu::{
     self,
-    naga::{
-        front::wgsl,
-        valid::{Capabilities, ValidationFlags, Validator},
-    },
+    naga::{front::wgsl, valid::ValidationFlags},
     wgc::device::create_validator,
 };
 
@@ -45,6 +42,7 @@ fn a_layer_is_as_large_as_the_shader_reads_it() {
 #[cfg(target_os = "linux")]
 #[test]
 fn every_entry_point_can_be_written_for_web_gl() {
+    use wgpu::naga::valid::{Capabilities, Validator};
     use wgpu::naga::{back::glsl, proc::BoundsCheckPolicies, ShaderStage};
     for (label, source) in shaders() {
         let module = wgsl::parse_str(source).expect("checked above");
