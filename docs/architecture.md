@@ -1400,6 +1400,12 @@ nodes (`sketch_overlay.rs`), the nodes that find sketch regions
   (`sketch_solve::DragSolver`). The update node, the overlay and the value
   pills of the Part workspace all place the dimension values through
   `dimension_layout::shown`, which lays them out once (section 3.13).
+  `dimension_layout::layout` leaves values the user placed where they are
+  and gives each other one the first of its spots clear of the panels, the
+  other values and the sketch's curves whose dimension line crosses no curve,
+  else the least covered one. A `SpotGrid` (`spot_grid.rs`) files the curves
+  and the values placed so far under the cells they touch, so a spot is
+  checked only against what lies near it and along its dimension line.
 - **Scene.** `SceneGeometryNode` gathers the shown mesh into a
   `scene::Geometry` once per mesh (`Geometry::of`, `crates/scene/src/geometry.rs`):
   one occurrence per shown instance with its path, transform and first body,
