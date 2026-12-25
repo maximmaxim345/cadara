@@ -29,7 +29,8 @@ last model stands in.
   names builds says "Drawing the new model", and counts the seconds from
   2 s on ("Drawing the new model, 4 s"). It offers no Stop, since the
   build is done. A build that starts meanwhile takes the notice over. On
-  the web the mesh is part of the build.
+  the web the mesh of a part is part of the build, and the page itself puts
+  the meshes of an assembly's parts into place, in the frame that shows them.
 - The regions of sketches are found on another thread as well. Until those
   of a changed sketch are found, the fills it had follow their curves: a
   corner where two curves cross moves with the crossing, and a piece of a
@@ -185,26 +186,40 @@ How it works:
   worker builds stays undone, as in a native background build.
 - A built model crosses as bytes: every shape it holds (bodies, preview,
   named subshapes) as the children of one `BinTools` compound per message
-  with its triangles, so subshapes shared within a message stay shared, the
-  rest as JSON naming each shape by its index. A source placed twice crosses
-  once.
-- A build is answered by one message per part and assembly, the parts before
-  what places them. An assembly crosses without shapes or names of its own,
-  which the page makes from those of its sources, taking those it already
-  holds. The page takes in messages for 8 ms per
-  frame, at least one. The longest stop is the last message, which places every
-  part and joins their names, 0.4 to 0.7 s for 54 parts of a 49 MB file on a busy
+  with its triangles and the deflection they were made at, so subshapes
+  shared within a message stay shared and no face is meshed again, the rest
+  as JSON naming each shape by its index. A source placed twice crosses once.
+- An assembly crosses as the list of what it places and where, without a
+  shape, names or a mesh of its own. The page makes its shape and names
+  from those of its parts, as the build did.
+- A model crosses once while both sides keep it. Each model gets one id when
+  it first crosses, and each request lists the ids of the models the page's
+  entries hold. The answer names those the worker still knows too by id and
+  sends every other whole. So a drag, a move, a hidden part or a joint sends
+  placements only, an edited part is the only one sent, and nothing has to
+  be asked for twice: what the page let go is missing from its next list,
+  and a new worker knows none of the ids. The page keeps the models it
+  listed until the answer landed or failed. When a model comes whole though
+  the page has it, such as from the second of two requests sent at once, the
+  page takes its own. It also keeps its own where a new worker built the same
+  part or assembly again.
+- Each part that crosses whole ends a message. What the page has already and
+  the assemblies go along with the next one, so an import is answered by a
+  message per part and a drag by one. The page takes in messages for 8 ms per
+  frame, at least one, and with each the mesh of its part where an assembly
+  shows it. The longest stop is a large part, whose shape and mesh are read in
+  one go, 0.6 s of processor time in a 49 MB file of 54 parts on a busy
   computer. A hidden page draws no frames and takes them all at once.
 - Nothing of an answer shows and no entry is kept before its last message. A
   Stop, a closed tab or a worker that dies in between drops what came, and a
   worker that already sent all of the answer goes on to the next request. When
   it dies then, the build is sent to the new one again.
-- The worker meshes each model it builds and sends the mesh along, which
-  the view shows instead of meshing the model again. Thumbnails rasterize that
-  mesh. The page keeps at most 256 MB of these for older assemblies. On Undo
-  past that it places the meshes of the parts again itself and does not respond
-  meanwhile. For 50 copies of a part of 89,000 triangles that took 0.4 to 1.1 s
-  on the first such Undo and 0.1 to 0.3 s on the next ones, measured natively.
+- The worker triangulates each part it builds, and the page reads the
+  triangles off its shape, moves them into place in each assembly and copies
+  the parts that did not move from the mesh it showed before, as a native
+  build does. A placed assembly is a mesh made of its parts' meshes, so a
+  move inside it reads none of them again. Only a part asked for itself comes
+  with the mesh its own tab and thumbnail show.
 - The page never walks while its worker runs: it reads the models the
   worker sent (`ModelCache::built_soon`, `ModelCache::shown_soon`), and
   keeps the kernel only for reads of those models that answer in the same

@@ -9,7 +9,7 @@ use modeling_module::step_error::{FilletError, WalkError};
 use modeling_module::topo::name::{
     CurveFragmentKey, FragmentStart, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
 };
-use modeling_module::transfer::{ModelIndex, Reader, Writer};
+use modeling_module::transfer::{Crossed, ModelIndex, Reader, Writer};
 use module::DataSection;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -298,7 +298,7 @@ fn a_kept_model_stands_for_a_sent_one_only_while_both_hold_the_same() {
         for (j, kept) in kept.iter().enumerate() {
             let mut reader = Reader::default();
             reader
-                .take_sharing(&message, |index: &ModelIndex| {
+                .take_sharing(&message, &mut Crossed::default(), |index: &ModelIndex| {
                     [(*index, Arc::clone(kept))].into()
                 })
                 .unwrap();

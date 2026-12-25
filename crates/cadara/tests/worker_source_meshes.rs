@@ -1,9 +1,9 @@
 //! The source meshes a renderer reads of an assembly built in the Web Worker are the ones the
-//! worker made, bit for bit, read from the meshes it sends with each part. A source the worker
-//! sent no mesh of is its occurrence's run of the world mesh.
+//! worker made, bit for bit, and so is the world mesh the page places them in.
 
 use model_cache::{ModelCache, Remote, Replica};
 use model_mesh::mesh_cache::{MeshCache, SharedModel};
+use model_mesh::rich_mesh::PickableFace;
 use scene::Geometry;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -73,11 +73,33 @@ fn read(geometry: &Geometry) -> Vec<Read> {
         .collect()
 }
 
-fn bits(positions: &[glam::Vec3]) -> Vec<[u32; 3]> {
-    positions
+/// The bits of each, a zero without the sign a surface read back can lose.
+fn bits(vectors: &[glam::Vec3]) -> Vec<[u32; 3]> {
+    vectors
         .iter()
-        .map(|p| p.to_array().map(f32::to_bits))
+        .map(|v| v.to_array().map(|x| (x + 0.0).to_bits()))
         .collect()
+}
+
+/// Asserts that the faces are the same, their snaps within 1e-5 mm: the page takes a face's center
+/// from the shape it read, and one lying between two floats can round to either.
+fn assert_same_faces(read: &[PickableFace], made: &[PickableFace]) {
+    let unsnapped = |faces: &[PickableFace]| -> Vec<PickableFace> {
+        let faces = faces.iter().cloned();
+        faces
+            .map(|face| PickableFace { snap: None, ..face })
+            .collect()
+    };
+    assert_eq!(unsnapped(read), unsnapped(made));
+    for (read, made) in read.iter().zip(made) {
+        let near = match (&read.snap, &made.snap) {
+            (Some(read), Some(made)) => {
+                read.kind == made.kind && read.at.abs_diff_eq(made.at, 1e-5)
+            }
+            (read, made) => read == made,
+        };
+        assert!(near, "{:?} is not at {:?}", read.snap, made.snap);
+    }
 }
 
 #[test]
@@ -88,7 +110,7 @@ fn the_desk_lamp_built_in_the_worker_reads_the_source_meshes_the_worker_made() {
     let page = Arc::new(ModelCache::remote(modules::kinds(), wire.clone()));
     let here = ModelCache::new(modules::kinds());
     let mut replica = Replica::new(modules::kinds());
-    let (mut compared, mut run) = (0, 0);
+    let mut compared = 0;
     for document in view.documents() {
         for data in document.data() {
             let Some(shown) = here.shown(&view, *data) else {
@@ -97,11 +119,9 @@ fn the_desk_lamp_built_in_the_worker_reads_the_source_meshes_the_worker_made() {
             if shown.model().occurrences.is_empty() {
                 continue;
             }
-            let made = read(&Geometry::of(
-                &here
-                    .attached::<MeshCache>()
-                    .mesh(&SharedModel(Arc::clone(shown.model()), true)),
-            ));
+            let made = here
+                .attached::<MeshCache>()
+                .mesh(&SharedModel(Arc::clone(shown.model()), true));
             loop {
                 let _ = page.shown_ready(&view, *data);
                 let sent = std::mem::take(&mut *wire.0.lock().unwrap());
@@ -117,30 +137,22 @@ fn the_desk_lamp_built_in_the_worker_reads_the_source_meshes_the_worker_made() {
             let mesh = page
                 .attached::<MeshCache>()
                 .mesh(&SharedModel(Arc::clone(sent.model()), true));
-            assert!(mesh.pieces.iter().all(|piece| piece.mesh.is_none()));
-            let geometry = Geometry::of(&mesh);
-            let read = read(&geometry);
-            let parts = sent.model().occurrences.iter().filter(|o| o.shown);
 
-            assert_eq!(read.len(), made.len(), "{}", document.name());
-            for (((read, made), occurrence), part) in read
-                .iter()
-                .zip(&made)
-                .zip(geometry.occurrences())
-                .zip(parts)
-            {
-                if part.source.occurrences.is_empty() && part.source.derived.bytes().is_some() {
-                    assert_eq!(read, made, "{}", document.name());
-                    compared += 1;
-                } else {
-                    let world = &geometry.world_positions()[occurrence.world.vertices.clone()];
-                    assert_eq!(read.0, bits(world), "{}", document.name());
-                    let normals = &geometry.world_normals()[occurrence.world.vertices.clone()];
-                    assert_eq!(read.1, bits(normals), "{}", document.name());
-                    run += 1;
-                }
-            }
+            assert_eq!(mesh.pieces.len(), made.pieces.len(), "{}", document.name());
+            assert_eq!(
+                read(&Geometry::of(&mesh)),
+                read(&Geometry::of(&made)),
+                "{}",
+                document.name()
+            );
+            assert_eq!(bits(&mesh.mesh.vertices), bits(&made.mesh.vertices));
+            assert_eq!(bits(&mesh.normals), bits(&made.normals));
+            assert_eq!(mesh.mesh.indices, made.mesh.indices);
+            assert_eq!(mesh.bodies, made.bodies);
+            assert_same_faces(&mesh.faces, &made.faces);
+            assert_eq!(mesh.edges, made.edges);
+            compared += mesh.pieces.len();
         }
     }
-    assert!(compared >= 50 && run >= 4, "{compared} {run}");
+    assert!(compared >= 54, "{compared}");
 }

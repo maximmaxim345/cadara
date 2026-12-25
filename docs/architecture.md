@@ -319,9 +319,9 @@ sequenceDiagram
     G->>MC: ModelNode: shown_tracked
     MC->>W: build away (native thread, or ViewChanges to the worker)
     MC-->>G: last model stands in
-    W-->>MC: BuiltModel lands (on the web with its mesh as bytes)
+    W-->>MC: BuiltModel lands (on the web as bytes, only what the page lacks)
     MC-->>App: wake, Message::ModelLanded
-    G->>G: MeshingNode (native: background thread, web: decode) then RenderNode
+    G->>G: MeshingNode (native: background thread, web: decode a part, place an assembly) then RenderNode
     G-->>I: ErasedPrimitive prepared and drawn with wgpu
 ```
 
@@ -433,10 +433,11 @@ Step by step, with the code that does it:
    runs on a thread (`background::spawner`, set in `tabs.rs`) on a shape the
    model cache already triangulated on the build thread before publishing it
    (`ModelCache::build_data`, `rich_mesh::triangulate`). On the web there is no spawner: the worker's
-   cache triangulates a part the same way, meshes it and sends the mesh with the model as
-   bytes (`Derived`, `rich_mesh::mesh_with`), and the page decodes it
-   (`rich_mesh::mesh_of`). Only for an older assembly whose sent mesh was
-   dropped (section 3.13) does the page place the meshes of the parts itself. A model also keeps
+   cache triangulates a part the same way. A part asked for itself comes with its mesh as bytes
+   (`Derived`, `rich_mesh::mesh_with`), which the page only decodes (`rich_mesh::mesh_of`).
+   Of a part an assembly shows the page reads the mesh off its shape as its message lands
+   (`MeshCache::source`), and moves those meshes into place in the frame, copying the ones that
+   did not move, as the native thread does. A model also keeps
    the tables picks look its faces and edges up in (`Lookups` in
    `modeling-module`), made on first use. `RenderNode` wraps
    state and mesh into an erased primitive, which `viewport/rendering.rs`
@@ -519,10 +520,7 @@ The complete list found, since it is the part most likely to matter:
   (`crates/model-cache/src/remote.rs`, `crates/project/src/replica.rs`),
   about 1 ms with a sketch of 500 curves, landing the reply
   (`ModelCache::land`), about 60 ms for a plate of 1,000 faces, mostly
-  reading its shapes, and on Undo to an assembly whose sent
-  mesh was dropped (section 3.13) placing the meshes of its parts again. For 50
-  copies of a part of 89,000 triangles that took 0.4 to 1.1 s on the first such
-  Undo and 0.1 to 0.3 s on the next ones, measured natively.
+  reading its shapes, and moving the meshes of an assembly's parts into place.
 
 What does not run there: walks (natively on build threads, on the web in
 the worker), reading a picked STEP file and comparing it with the imports it
@@ -1030,10 +1028,14 @@ is built, their crossings from `src/curve_crossings.rs`, and its edits from
 plus JSON, so the web worker can hand them to the page with shared
 subshapes kept shared. It writes several messages in a row: a model names the
 sources of its occurrences in the messages before its own. A model placing
-others is written without a shape and
-names of its own, which the reader makes of theirs, and `Reader::take_sharing`
-puts models the page already holds in the place of those sent, so every state
-of an assembly shares its parts. The kernel writes and reads the triangles of
+others is written without a shape and names of its own, which the reader
+makes of theirs. `Crossed` notes on each side, without keeping them alive,
+the models that crossed under the one id each keeps. A `Writer::beside`
+names those the reader still holds (`Held`) by id instead of writing them,
+and `Reader::take` takes a model that comes again from the ones still alive.
+`Reader::take_sharing` also puts models the page already holds in the place of
+those a worker built again, so every state of an assembly shares its parts,
+and notes them under the new id. The kernel writes and reads the triangles of
 a shape one number at a time, which took most of a transfer, so
 `Shape::write_binary` (`crates/occara/cpp/binary.cpp`) puts them behind the
 kernel's bytes as one block, with a flag in front that says whether they
@@ -1262,11 +1264,11 @@ running at once can each hold that many beyond the one build per core.
 Every model a build makes is triangulated at the view's deflection
 before the cache hands it to anyone (`build_data`,
 `model_mesh::rich_mesh::triangulate`), whether it builds where asked, on a
-`Background` or in a `Replica`, which also keeps the model's mesh with it for
-the page (`rich_mesh::mesh_with`). On the web a cache whose worker never
+`Background` or in a `Replica`. On the web a cache whose worker never
 started, or was given up, builds and triangulates on the page this way.
 `src/background.rs` runs builds through a `Background` (native
-threads), `src/remote.rs` through a `Remote` (the web worker). Both let the
+threads), `src/remote.rs` through a `Remote` (the web worker), whose requests
+list the models the page holds, so the reply sends only the others. Both let the
 last model stand in and support Stop (`Halt::Stopped`, `Halt::Crashed`).
 `src/notes.rs` tells the app the step each build is on (`Notes`), which a
 crash of the process leaves noted, and leaves out the steps an earlier run
@@ -1428,12 +1430,10 @@ nodes (`sketch_overlay.rs`), the nodes that find sketch regions
   one occurrence per shown instance with its path, transform and first body,
   instances of one source sharing a source mesh, and the `RichMesh` itself as
   the world mesh. A source mesh is the kernel's mesh of the placed model
-  (`model_mesh::rich_mesh::SourceMesh`), which each `MeshPiece` names by id
-  and carries where it is at hand. On the page it is the mesh the Web Worker
-  sent with the placed part. A Part's source mesh is its world mesh. An
-  assembly placed in another, or one body of a part, from the worker has
-  the occurrence's run of the world mesh as its source mesh, at the
-  identity. `SceneMaterialsNode` resolves the material of each body of the
+  (`model_mesh::rich_mesh::SourceMesh`), or the meshes of its parts in one for
+  a placed assembly (`SourceMesh::placing`). Each `MeshPiece` of an assembly
+  carries its source mesh. A Part's source mesh is its world mesh.
+  `SceneMaterialsNode` resolves the material of each body of the
   shown mesh in the project as it is now, so an edited color shows while a
   build still runs. `RenderNode` adds the clip planes (`state.clip`, through
   `scene::clip`) and the camera as a `scene::View` (`Camera::view`) into the
@@ -1509,7 +1509,7 @@ nodes (`sketch_overlay.rs`), the nodes that find sketch regions
   fixed deflection of 0.01 (`modeling_module::VIEW_DEFLECTION`), made by
   `model-mesh` (section 3.13). Shading normals come from each face at its
   triangulation nodes. They rotate with a placement and follow the body
-  indices in the worker's mesh bytes. Both renderers decode them with
+  indices in the mesh bytes of a part from the worker. Both renderers decode them with
   `rendering/normals.wgsl` and shade with the triangle's own normal where
   they vanish or face away from it. The renderer makes its own `Vertex`es from
   a mesh's positions (`MeshData`, `rendering::vertex_bytes`). On wasm
@@ -2221,12 +2221,16 @@ The page and the worker share no memory, since each instance has its own
 linear memory, so everything crosses as bytes. A request is the view changes
 (`ViewChanges::to_bytes`, `crates/project/src/replica.rs`: JSON of every
 data some section of which changed, whole, then the new attachments)
-followed by the build key and halts as JSON (`ModelCache::dispatch`,
+followed by the build key, the halts and the ids of the models the page
+holds as JSON (`ModelCache::dispatch`,
 `crates/model-cache/src/remote.rs`). The worker applies them to its replica
-(`Replica::serve`), builds, and replies with a message per entry it built, its
-sources first: the kernel compound with the named subshapes
-(`crates/modeling-module/src/transfer.rs`), the mesh the worker's cache made
-(`model_mesh::rich_mesh::mesh_with`) and the record of what the build read. Both
+(`Replica::serve`), builds, and replies with the entries it built, sources
+first, in messages that each end after a part the page lacks: the kernel
+compound with the named subshapes
+(`crates/modeling-module/src/transfer.rs`), the mesh of a part asked for
+itself (`model_mesh::rich_mesh::mesh_with`) and the record of what the
+build read. A model the page listed and the worker still knows is only its
+id there, and an assembly only its placements. Both
 directions post a `Uint8Array` whose buffer is transferred, not copied, and
 each side copies it into or out of its own wasm memory. The page decodes the
 messages over several frames (`take_replies` in `worker.rs`,
@@ -2253,8 +2257,10 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   builds only History's copies used, at most 96 and at most 384 MB, 128 MB
   on the web, those used longest ago going first, until the last tab of a
   project leaves History. A build counts with the faces no other kept build
-  holds, its names and the mesh it arrived with from the worker, estimated
-  from their numbers (`Size`), as the kernel tells no size.
+  holds, its names, the mesh a part asked for itself arrived with from the
+  worker and, on the web, the source meshes the page makes of the parts and
+  assemblies it places, each once for all builds placing it, estimated from
+  their numbers (`Size`), as the kernel tells no size.
 - **Walk cache** (`WalkCache`, `crates/modeling-module/src/walk/cache.rs`),
   one per part, kept by the model cache: the walk state after each step of
   the last walk that kept its steps, so it grows with steps times model
@@ -2263,30 +2269,28 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   `crates/model-mesh/src/mesh_cache.rs`), attached to the
   model cache: the meshes of the models shown last, at most `KEPT`, and of
   those nothing else holds at most `KEPT_BYTES` (256 MB, `RichMesh::size`),
-  a mesh whose model nothing else holds dropped, plus the meshes of placed
-  sources while a model placing them lives. A placed mesh copies the
+  a mesh whose model nothing else holds dropped. The meshes of placed sources
+  count in the same bytes, each once however many kept meshes place it, and go
+  with the mesh placing them or, when none does, those used longest ago first.
+  Those the last mesh was made of stay, as a drag inside a placed assembly
+  needs them at each step. It doesn't keep the models of sources, whose meshes
+  go with the next mesh asked for once those are gone. A placed mesh copies the
   triangles and names of every instance: 50 jars of 89,000 triangles each make
   one of 230 MB. Each cap name also holds the whole outline of its region: 50
   gears of 200 sides make one of 570 MB, 480 MB of it outlines. The mesh on
   screen and the one before it, which the view still holds while the next is
   made, stay whatever their size. A dropped placed mesh made again moves the
-  kept source meshes into place, a dropped mesh of a part is meshed and named
+  source meshes into place, a dropped mesh of a part is meshed and named
   again from its shape. A model that only starts or stops standing in for a
   build keeps its mesh and its ids. The pieces of a placed mesh share those
-  source meshes (`MeshPiece::mesh`), so the scene reads them without a copy. A
-  mesh from the Web Worker arrives with their ids only, and the page reads each
-  part's source mesh from the mesh the worker sent with that part. An
+  source meshes (`MeshPiece::mesh`), so the scene reads them without a copy. An
   instance that lies where one of the kept meshes shows it, found by
   `MeshPiece::key`, is copied from there (`RichMesh::copy`) and shares its
   edges and the names of its faces (`FaceNames`), so a drag places only the
-  parts it moves.
+  parts it moves. The page does the same with the parts the Web Worker sent.
 - **Meshes kept with a model** (`BuiltModel::derived`), only on the web: the
-  worker keeps the mesh it made of each model, the page the bytes it came
-  as. Of these, the older models placing others keep at most `OLDER_BYTES`
-  on each side (256 MB, `drop_older_meshes`). Beyond it the page places the
-  meshes of the sources again if the mesh cache holds none, and the worker
-  meshes such a model again before sending it (`Replica::answer`). The
-  meshes of the parts themselves are outside this limit. A landed assembly
+  worker keeps the mesh of a part asked for itself, the page the bytes it came
+  as. A landed assembly
   places the parts and assemblies the page already keeps where they hold the
   same as the ones sent (`Reader::take_sharing`), so its older states share
   them. A body placed on its own is a model of its own and is not shared.
@@ -2362,12 +2366,11 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   viewport, for example on the Projects page.
 - **Source meshes** (`scene::SourceMesh`, `crates/scene/src/geometry.rs`):
   the `f32` positions, normals and face spans of a placed source mesh, made from the
-  kernel's mesh on first read, and on the page the mesh the Web Worker sent
-  with the part, parsed whole on first use by the thread that asks. Kept
+  kernel's mesh on first read. Kept
   while a `Geometry` holds them, which is while the scene graph holds a
   mesh, and found by id by the next `Geometry` (`KEPT`), so a mesh landing
-  with the same parts reads none of them again. A kept one also keeps the
-  bytes of the part's sent mesh. The rasterizer never reads them.
+  with the same parts reads none of them again. The rasterizer never reads
+  them.
 - **Replay cache** (`Project::replay`, `crates/project/src/replay.rs`): one
   replay of the whole log per project, extended in place, rebuilt by
   `Replay::full` (section 2). It keeps the key and mark of every entry
@@ -2410,8 +2413,6 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   the arrows of the Explode dialog turn it into place.
 - **`SELECTED`** (`crates/assembly-module/src/build.rs`): the body models of
   placed bodies, pruned of parts only it holds (section 3.4).
-  `rich_mesh::mesh_with`'s `static SOURCES` works the same way in the
-  worker.
 
 Only the meshes of the mesh cache and those kept with a model have a bound in
 bytes. Every other bound is a count of entries or the lifetime of what holds
@@ -2839,9 +2840,8 @@ Ranked by how likely they bite a user and what they cost a maintainer.
     Placeholder docs in `crates/viewport/src/lib.rs`.
 15. **Global state.** (cosmetic) `SELECTED` in `assembly-module` (an
     identity memo, section 3.4), the bound of the builds of visited points
-    (`Copies::of_all_projects`), `rich_mesh::mesh_with`'s `static SOURCES`
-    (`crates/model-mesh/src/rich_mesh.rs`, used in the
-    worker), `transfer::label`'s `static LABELS`, which leaks each distinct
+    (`Copies::of_all_projects`), `transfer::label`'s
+    `static LABELS`, which leaks each distinct
     label once (`crates/modeling-module/src/transfer.rs`), the raw pointer
     thread local `MODULE_REGISTRY` (`crates/project/src/module_data.rs`),
     `native_pinch::PINCHES`, the touch density statics of
@@ -2944,7 +2944,7 @@ sketch commit rules (`sketch_commit.rs`, section 3.3).
 - Building, naming and solving a part: `crates/modeling-module/tests/`,
   through `PersistentData::build` (`src/walk.rs`).
 - Builds, stand-ins and Stop: `crates/model-cache/tests/` (`remote.rs` for
-  the web worker's path). The start after a crash: `notes.rs` there and
+  the web worker's path, `held_models.rs` for what it leaves out). The start after a crash: `notes.rs` there and
   `crates/cadara/tests/after_a_crash.rs`, which kills one building process and
   has the kernel crash another.
 - The view and picking: `crates/modeling-workspace/tests/`, gestures:
@@ -3274,8 +3274,8 @@ stays the same while its first instance moves or hides, an edge preview,
 and overlays placed on stub and ray cast depth images (`clipping.rs`,
 `occurrences.rs`, `overlay_depth.rs`, `revision.rs`).
 `crates/cadara/tests/worker_source_meshes.rs` builds the Desk lamp in a
-`Replica` and checks the page reads the source meshes the worker made, bit
-for bit. `crates/viewport/tests/pipeline/` drives a `Viewport` with a test
+`Replica` and checks the page reads the source meshes and places the world
+mesh a build on the page makes, bit for bit. `crates/viewport/tests/pipeline/` drives a `Viewport` with a test
 primitive and no window (`common.rs`, `program.rs`).
 `crates/modeling-workspace/tests/picking.rs` covers what a click hits,
 `crates/cadara/tests/picks/` compares the picks through the index with

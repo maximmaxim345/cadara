@@ -10,6 +10,7 @@ use modeling_module::expression::ParameterOverrides;
 use modeling_module::inputs::Halt;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::session_data::Splice;
+use modeling_module::transfer::Held;
 use modeling_module::ModelingModule;
 use project::{CacheValidator, DataId, ProjectSource, ProjectView, TrackedProjectView};
 use std::panic::AssertUnwindSafe;
@@ -113,7 +114,7 @@ pub struct Running {
     /// When the build of `view` started.
     since: Instant,
     walking: Arc<Mutex<Option<PartStep>>>,
-    /// What came of a replica's answer.
+    /// What came of a replica's answer, with the models the request named as held here.
     pub(crate) taken: crate::remote::Taken,
     /// Whether the replica sent all of its answer and went on.
     pub(crate) answered: bool,
@@ -138,8 +139,11 @@ impl Running {
         }
     }
 
-    pub(crate) fn sent(view: &Arc<ProjectView>, request: u64) -> Self {
-        Self::new(view, Some(request), 0)
+    pub(crate) fn sent(view: &Arc<ProjectView>, request: u64, held: Held) -> Self {
+        Self {
+            taken: crate::remote::Taken::beside(held),
+            ..Self::new(view, Some(request), 0)
+        }
     }
 
     pub(crate) const fn request(&self) -> Option<u64> {
@@ -169,9 +173,9 @@ impl Running {
         true
     }
 
-    pub(crate) fn resend(&mut self, request: u64) {
+    pub(crate) fn resend(&mut self, request: u64, held: Held) {
         self.request = Some(request);
-        self.taken = crate::remote::Taken::default();
+        self.taken = crate::remote::Taken::beside(held);
         self.answered = false;
         self.restart();
     }

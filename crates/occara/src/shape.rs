@@ -218,8 +218,8 @@ impl Shape {
         ShapeState(ffi::Shape_state(&self.0))
     }
 
-    /// The shape in OCCT's binary format, then its triangulation, which
-    /// [`Self::read_binary`] of this build reads back with every shared subshape shared.
+    /// The shape in OCCT's binary format, then its triangulation with the deflection that was made
+    /// at, which [`Self::read_binary`] of this build reads back with every shared subshape shared.
     ///
     /// # Errors
     /// Returns [`OperationError`] when the kernel can't write the shape.

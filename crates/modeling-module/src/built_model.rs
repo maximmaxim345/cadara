@@ -174,16 +174,6 @@ impl Derived {
         self.lock().is_none()
     }
 
-    /// About how many bytes the value or its bytes take in memory.
-    #[must_use]
-    pub fn size(&self) -> usize {
-        match self.kept() {
-            None => 0,
-            Some(Kept::Made(value)) => value.size(),
-            Some(Kept::Read(bytes)) => bytes.len(),
-        }
-    }
-
     /// The value kept, or the one `read` makes of the bytes it arrived as, `None` without one of type `T`.
     pub fn get<T: Derive + Clone>(&self, read: impl FnOnce(&[u8]) -> Option<T>) -> Option<T> {
         match self.kept()? {
@@ -201,11 +191,6 @@ impl Derived {
             Kept::Made(_) => None,
             Kept::Read(bytes) => Some(bytes),
         }
-    }
-
-    /// Lets the value or its bytes go, which the model's viewers derive again when they need it.
-    pub fn clear(&self) {
-        *self.lock() = None;
     }
 
     pub(crate) fn to_bytes(&self) -> Option<Vec<u8>> {
