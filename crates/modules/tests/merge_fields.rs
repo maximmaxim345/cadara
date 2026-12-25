@@ -26,6 +26,9 @@ use modeling_module::operation::fillet::{
 };
 use modeling_module::operation::move_body::{MoveBody, MoveBodyChange};
 use modeling_module::operation::pattern::WorldAxis;
+use modeling_module::operation::reference_image::{
+    MovedImage, ReferenceImage, ReferenceImageChange,
+};
 use modeling_module::operation::shell::{Shell, ShellChange};
 use modeling_module::operation::sketch::{
     DistanceAxis, Plane, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
@@ -36,7 +39,7 @@ use modeling_module::operation::sketch_pattern::{PatternKind, PatternRow, Sketch
 use modeling_module::operation::sweep::{RoundProfile, Sweep, SweepChange};
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::ModelingTransaction;
-use modeling_module::placement::Placement;
+use modeling_module::placement::{MovedNumbers, Placement};
 use modeling_module::topo::name::{
     Fingerprint, GeometryKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
 };
@@ -45,7 +48,9 @@ use peers::{
     bracket_of, commit_all, create, hexagon, line, plain_rectangle, point, polygon, sketch_edit,
     Peer, EXTRUDE, POLYGON, SKETCH,
 };
-use project::{BranchId, DataId, MergeProposal, ModuleRegistry, ProjectView, ReviewItem};
+use project::{
+    AttachmentId, BranchId, DataId, MergeProposal, ModuleRegistry, ProjectView, ReviewItem,
+};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -1227,4 +1232,214 @@ fn the_direction_of_a_dimension_is_a_setting() {
             ..
         }
     ));
+}
+
+/// A move as the app writes it since version 10, holding only the numbers it changed.
+const fn moves(translation: [Option<f64>; 3], rotation_deg: Option<[f64; 3]>) -> MovedNumbers {
+    MovedNumbers {
+        translation,
+        rotation_deg,
+    }
+}
+
+const fn along_x(x: f64) -> MovedNumbers {
+    moves([Some(x), None, None], None)
+}
+
+const fn along_y(y: f64) -> MovedNumbers {
+    moves([None, Some(y), None], None)
+}
+
+const fn turned(degrees: [f64; 3]) -> MovedNumbers {
+    moves([None; 3], Some(degrees))
+}
+
+const fn leg_moves(moved: MovedNumbers) -> AssemblyTransaction {
+    leg(InstanceChange::MoveNumbers(moved))
+}
+
+/// Where Leg ends up in the result of `merge`.
+fn leg_after(merge: &Merge) -> Placement {
+    let view = merge.proposal.result().create_view(&merge.shop.reg);
+    let view = view.unwrap();
+    let table = view.open_data_by_id::<AssemblyModule>(merge.shop.table);
+    table.unwrap().persistent.instance(LEG).unwrap().placement
+}
+
+#[test]
+fn moves_of_a_part_along_other_axes_both_stay() {
+    for (main, tall) in [
+        (along_x(10.0), along_y(20.0)),
+        (along_y(20.0), along_x(10.0)),
+    ] {
+        let merge = Workshop::new().tables(&[leg_moves(main)], &[leg_moves(tall)]);
+        assert_eq!(merge.items(), []);
+        assert_eq!(leg_after(&merge), at(10.0, 20.0));
+    }
+
+    let turn = turned([0.0, 0.0, 30.0]);
+    let merge = Workshop::new().tables(&[leg_moves(turn)], &[leg_moves(along_x(10.0))]);
+    assert_eq!(merge.items(), []);
+    let both = Placement {
+        rotation_deg: [0.0, 0.0, 30.0],
+        ..at(10.0, 0.0)
+    };
+    assert_eq!(leg_after(&merge), both);
+}
+
+#[test]
+fn moves_of_a_part_along_the_same_axis_compete() {
+    let tall = moves([Some(15.0), Some(20.0), None], None);
+    let merge = Workshop::new().tables(&[leg_moves(along_x(10.0))], &[leg_moves(tall)]);
+    assert_eq!(merge.items(), [item("X", ["10 mm", "15 mm"], "15 mm")]);
+    assert!(put_back(&merge).is_empty());
+}
+
+#[test]
+fn a_later_turn_brings_all_its_angles() {
+    let main = turned([20.0, 0.0, 0.0]);
+    let tall = turned([0.0, 0.0, 30.0]);
+    let merge = Workshop::new().tables(&[leg_moves(main)], &[leg_moves(tall)]);
+    assert_eq!(leg_after(&merge).rotation_deg, [0.0, 0.0, 30.0]);
+    let angle = item("Rotate X", ["20 deg", "0 deg"], "0 deg");
+    assert_eq!(merge.items(), [angle]);
+    assert_eq!(put_back(&merge), [json!(0.0)]);
+}
+
+#[test]
+fn a_move_meets_one_an_older_build_wrote_whole() {
+    let x = [leg_moves(along_x(10.0))];
+    let merge = Workshop::new().tables(&x, &[placed(0.0, 20.0)]);
+    assert_eq!(merge.items(), [item("X", ["10 mm", "0 mm"], "0 mm")]);
+    assert_eq!(put_back(&merge), [json!(0.0)]);
+
+    let merge = Workshop::new().tables(&[placed(0.0, 20.0)], &x);
+    assert_eq!(merge.items(), []);
+    assert_eq!(leg_after(&merge), at(10.0, 20.0));
+}
+
+#[test]
+fn a_move_keeps_an_expression_typed_apart_on_another_axis() {
+    let mut shop = Workshop::new();
+    let side = AssemblyTransaction::SetParameter(Parameter::new("side", "12"));
+    assemble(&mut shop.peer, &shop.reg, shop.table, [side]);
+    let merge = shop.tables(&[typed_x(Some("side"))], &[leg_moves(along_y(20.0))]);
+    assert_eq!(merge.items(), []);
+    assert_eq!(leg_after(&merge), at(12.0, 20.0));
+}
+
+#[test]
+fn move_steps_along_other_axes_both_stay() {
+    let to = |moved| {
+        let change = MoveBodyChange::MoveNumbers(moved);
+        [step(MOVE, ModelingChange::Move(change))]
+    };
+    let shop = || {
+        let made = ModelingOperation::Move(MoveBody::default());
+        Workshop::with(vec![create(MOVE, "Move 1", made)])
+    };
+    for (main, tall) in [
+        (along_x(10.0), along_y(20.0)),
+        (along_y(20.0), along_x(10.0)),
+    ] {
+        let merge = shop().parts(&to(main), &to(tall));
+        assert_eq!(merge.items(), []);
+        let view = merge.proposal.result().create_view(&merge.shop.reg);
+        let view = view.unwrap();
+        let part = view.open_data_by_id::<ModelingModule>(merge.shop.peer.part);
+        let part = part.unwrap();
+        let steps = part.persistent.steps();
+        let moved = steps.iter().find(|step| step.id == MOVE).unwrap();
+        let ModelingOperation::Move(moved) = &moved.operation else {
+            panic!("a Move step stays one");
+        };
+        assert_eq!(moved.placement, at(10.0, 20.0));
+    }
+    let merge = shop().parts(&to(along_x(10.0)), &to(along_x(15.0)));
+    assert_eq!(merge.items(), [item("X", ["10 mm", "15 mm"], "15 mm")]);
+}
+
+/// The step `id` in the result of `merge`.
+fn step_after(merge: &Merge, id: Uuid) -> ModelingOperation {
+    let view = merge.proposal.result().create_view(&merge.shop.reg);
+    let view = view.unwrap();
+    let part = view.open_data_by_id::<ModelingModule>(merge.shop.peer.part);
+    let part = part.unwrap();
+    let found = part.persistent.steps().iter().find(|step| step.id == id);
+    found.unwrap().operation.clone()
+}
+
+#[test]
+fn moves_of_a_reference_image_that_differ_all_stay() {
+    let made = ReferenceImage {
+        image: AttachmentId::of(b"image"),
+        pixels: [400, 200],
+        plane: SketchPlane::default(),
+        center: [0.0; 2],
+        rotation_deg: 0.0,
+        width: 100.0,
+        flipped: false,
+        opacity: 50.0,
+    };
+    let shop = || {
+        let made = ModelingOperation::ReferenceImage(made.clone());
+        Workshop::with(vec![create(MOVE, "Image 1", made)])
+    };
+    let to = |change| [step(MOVE, ModelingChange::ReferenceImage(change))];
+    let moves = |center, rotation_deg| {
+        to(ReferenceImageChange::MoveNumbers(MovedImage {
+            center,
+            rotation_deg,
+        }))
+    };
+    let x = moves([Some(10.0), None], None);
+    let rest = moves([None, Some(20.0)], Some(30.0));
+    for (main, tall) in [(&x, &rest), (&rest, &x)] {
+        let merge = shop().parts(main, tall);
+        assert_eq!(merge.items(), []);
+        let ModelingOperation::ReferenceImage(image) = step_after(&merge, MOVE) else {
+            panic!("an image stays one");
+        };
+        assert_eq!((image.center, image.rotation_deg), ([10.0, 20.0], 30.0));
+    }
+
+    // A build before wrote the whole place.
+    let whole = to(ReferenceImageChange::SetPlacement {
+        center: [0.0, 20.0],
+        rotation_deg: 0.0,
+    });
+    let merge = shop().parts(&x, &whole);
+    assert_eq!(merge.items(), [item("X", ["10 mm", "0 mm"], "0 mm")]);
+    assert_eq!(shop().parts(&whole, &x).items(), []);
+}
+
+#[test]
+fn a_new_plane_and_a_new_offset_of_a_sketch_both_stay() {
+    let plane = || SketchChange::SetBase(SketchPlane::World(Plane::XZ));
+    let offset = SketchChange::SetOffset;
+    let there = SketchPlane::World(Plane::XZ).with_offset(10.0);
+    for (main, tall) in [(plane(), offset(10.0)), (offset(10.0), plane())] {
+        let shop = Workshop::new();
+        let merge = shop.parts(&[sketch_edit(main)], &[sketch_edit(tall)]);
+        assert_eq!(merge.items(), []);
+        let ModelingOperation::Sketch(sketch) = step_after(&merge, SKETCH) else {
+            panic!("a sketch stays one");
+        };
+        assert_eq!(sketch.plane, there);
+    }
+
+    let items = sketched(
+        Vec::new(),
+        offset(10.0),
+        offset(20.0),
+        |_, input, sketch| {
+            assert_eq!(format!("{} mm", sketch.plane.offset()), input);
+        },
+    );
+    assert_eq!(items, [item("Offset", ["10 mm", "20 mm"], "20 mm")]);
+
+    // A build before wrote the plane with its offset.
+    let whole = SketchChange::SetPlane(SketchPlane::World(Plane::XZ));
+    let items = sketched(Vec::new(), offset(10.0), whole, |_, _, _| {});
+    assert_eq!(items, [item("Offset", ["10 mm", "0 mm"], "0 mm")]);
 }

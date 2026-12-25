@@ -348,7 +348,7 @@ fn change_text(data: &PersistentData, change: &ModelingChange) -> Option<String>
 
 /// The other settings of a sketch have a field each, with a plain value.
 fn sketch_text(data: &PersistentData, change: &SketchChange) -> Option<String> {
-    if let SketchChange::SetPlane(p) = change {
+    if let SketchChange::SetPlane(p) | SketchChange::SetBase(p) = change {
         return Some(plane(data, p));
     }
     None

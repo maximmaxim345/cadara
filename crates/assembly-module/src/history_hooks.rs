@@ -108,6 +108,18 @@ fn instance_writes(id: Uuid, change: &InstanceChange) -> Vec<FieldWrite> {
             });
             return writes.collect();
         }
+        InstanceChange::MoveNumbers(moved) => {
+            let turned = moved.rotation_deg.map_or([None; 3], |r| r.map(Some));
+            let numbers = moved.translation.into_iter().chain(turned);
+            let writes = Number::PLACEMENT.into_iter().zip(numbers);
+            let writes = writes.filter_map(|(number, value)| {
+                Some(FieldWrite {
+                    target: input(object.clone(), number),
+                    value: json!(value?),
+                })
+            });
+            return writes.collect();
+        }
         InstanceChange::SetExpression(number, expression) => {
             return vec![FieldWrite {
                 target: input(object, *number),
@@ -300,7 +312,7 @@ impl FieldWrites for AssemblyModule {
         matches!(
             args,
             AssemblyTransaction::EditInstance {
-                change: InstanceChange::SetPlacement(_),
+                change: InstanceChange::SetPlacement(_) | InstanceChange::MoveNumbers(_),
                 ..
             } | AssemblyTransaction::EditJoint {
                 change: JointChange::SetSwing(_),

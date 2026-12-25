@@ -4,6 +4,7 @@ use assembly_module::session::{
     AssemblyDraft, AssemblySession, DraftItem, DraftOrigin, ItemDraft, SessionChange,
 };
 use modeling_module::expression::{Expression, Parameter, ParameterOverrides, Units};
+use modeling_module::placement::MovedNumbers;
 use module::DataSection;
 use uuid::Uuid;
 
@@ -76,6 +77,68 @@ fn moving_back_to_where_it_was_stores_nothing() {
     session.apply(SessionChange::EditDraft(moved(5.0)));
     session.apply(SessionChange::EditDraft(moved(0.0)));
     assert!(draft(&session).accept(&assembly).is_empty());
+}
+
+/// A move of the leg to the given numbers, the others left alone.
+fn shifted(translation: [Option<f64>; 3]) -> AssemblyTransaction {
+    AssemblyTransaction::EditInstance {
+        id: Uuid::from_u128(LEG),
+        change: InstanceChange::MoveNumbers(MovedNumbers {
+            translation,
+            rotation_deg: None,
+        }),
+    }
+}
+
+/// What a Move draft with `edits` writes.
+fn written(edits: &[AssemblyTransaction]) -> Vec<AssemblyTransaction> {
+    let (assembly, mut session) = move_draft();
+    for edit in edits {
+        session.apply(SessionChange::EditDraft(edit.clone()));
+    }
+    draft(&session).accept(&assembly)
+}
+
+#[test]
+fn moves_along_two_axes_store_the_last_number_of_each_once() {
+    let x = |x| shifted([Some(x), None, None]);
+    let y = |y| shifted([None, Some(y), None]);
+    assert_eq!(written(&[x(1.0), x(2.0), y(3.0)]), [x(2.0), y(3.0)]);
+    let both = shifted([Some(4.0), Some(5.0), None]);
+    let twice = written(&[x(1.0), y(3.0), both.clone()]);
+    assert_eq!(twice, std::slice::from_ref(&both));
+    assert_eq!(written(&[both, x(6.0)]), [y(5.0), x(6.0)]);
+}
+
+#[test]
+fn a_number_moved_away_and_back_is_not_stored() {
+    let x = |x| shifted([Some(x), None, None]);
+    let y = shifted([None, Some(3.0), None]);
+    assert_eq!(written(&[x(1.0), y.clone(), x(0.0)]), [y]);
+}
+
+#[test]
+fn a_number_moved_back_over_a_whole_placement_is_stored() {
+    // A draft an older build left in the recovery file stores placements whole.
+    let back = shifted([Some(0.0), None, None]);
+    let y = shifted([None, Some(3.0), None]);
+    let edits = [moved(5.0), back, y];
+    assert_eq!(written(&edits), edits);
+}
+
+#[test]
+fn rebasing_a_move_keeps_a_concurrent_one_along_another_axis() {
+    let (mut assembly, mut session) = move_draft();
+    session.apply(SessionChange::EditDraft(shifted([Some(5.0), None, None])));
+    assembly.apply(shifted([None, Some(7.0), None]));
+    let (rebased, _) = draft(&session).clone().rebased(&assembly);
+    for edit in rebased.accept(&assembly) {
+        assembly.apply(edit);
+    }
+    assert_eq!(
+        assembly.instances()[0].placement.translation,
+        [5.0, 7.0, 0.0]
+    );
 }
 
 #[test]

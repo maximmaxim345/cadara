@@ -1,8 +1,13 @@
 use modeling_module::operation::extrude::{ExtrudeChange, ExtrudeExtent};
-use modeling_module::operation::reference_image::ReferenceImage;
+use modeling_module::operation::reference_image::{
+    MovedImage, ReferenceImage, ReferenceImageChange,
+};
 use modeling_module::operation::sketch::{Plane, PlaneFrame, SketchPlane};
-use modeling_module::operation::{ModelingChange, ModelingOperation};
+use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
+use modeling_module::session_data::{
+    Draft, DraftOrigin, Rollback, SessionChange, SessionData, StepDraft,
+};
 use modeling_module::topo::name::{
     CapSide, CurveFragmentKey, Fingerprint, FragmentStart, GeometryKey, NameTag, RefSelector,
     RegionKey, SubshapeKind, TopoName, TopoRef,
@@ -114,4 +119,66 @@ fn image_on_a_face_follows_the_face() {
         })),
     });
     assert_near(corners(&pd)[0], [-0.5, 0.0, 3.0]);
+}
+
+/// What an edit draft of `step` with `changes` writes.
+fn written(pd: &PersistentData, id: u128, changes: &[ModelingChange]) -> Vec<ModelingChange> {
+    let step_id = Uuid::from_u128(id);
+    let steps = pd.steps();
+    let committed = steps.iter().find(|step| step.id == step_id).unwrap();
+    let mut session = SessionData::default();
+    session.apply(SessionChange::OpenDraft(Draft {
+        item: committed.clone(),
+        origin: DraftOrigin::Edit { edits: vec![] },
+        preview: true,
+        history: vec![],
+        redo: vec![],
+    }));
+    for change in changes {
+        let change = change.clone();
+        let edit = ModelingTransaction::Edit { step_id, change };
+        session.apply(SessionChange::EditDraft(edit));
+    }
+    let draft = session.draft.expect("the draft is open");
+    let (transactions, _) = draft.accept(Some(committed), Rollback::End);
+    let changes = transactions.into_iter().map(|edit| match edit {
+        ModelingTransaction::Edit { change, .. } => change,
+        other => panic!("only edits are written, not {other:?}"),
+    });
+    changes.collect()
+}
+
+#[test]
+fn an_image_writes_only_the_numbers_that_moved() {
+    let from = ReferenceImage {
+        center: [1.0, 2.0],
+        rotation_deg: 15.0,
+        ..image(SketchPlane::default())
+    };
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        IMAGE,
+        ModelingOperation::ReferenceImage(from.clone()),
+    );
+    let moves = |x, y, rotation_deg| {
+        ModelingChange::ReferenceImage(ReferenceImageChange::MoveNumbers(MovedImage {
+            center: [x, y],
+            rotation_deg,
+        }))
+    };
+    let x = |x| moves(Some(x), None, None);
+    let y = moves(None, Some(9.0), None);
+    let turn = moves(None, None, Some(30.0));
+    let edits = [x(4.0), turn.clone(), x(5.0), y.clone()];
+    assert_eq!(written(&pd, IMAGE, &edits), [turn, x(5.0), y.clone()]);
+    let back = [x(4.0), y.clone(), x(1.0)];
+    assert_eq!(written(&pd, IMAGE, &back), std::slice::from_ref(&y));
+
+    let mut to = from.clone();
+    to.center[1] = 9.0;
+    to.center[0] += 1e-12;
+    let changes = from.changes_to(&to).into_iter();
+    let changes: Vec<_> = changes.map(ModelingChange::ReferenceImage).collect();
+    assert_eq!(changes, [y]);
 }

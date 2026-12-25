@@ -205,6 +205,15 @@ Builds on: the CRDT log of the `project` crate, attachments
     unchanged.
   - 33 of the Part module: the snap of a Lid with the names of its faces
     (`lid.md`). Older args and drafts read unchanged.
+  - 34 of the Part module: moves of a Move step that hold only the numbers
+    they changed (`MoveNumbers`). `SetPlacement`, which holds the whole
+    placement, stays and applies as before. Older args and drafts read
+    unchanged.
+  - 35 of the Part module: moves of a reference image that hold only the
+    numbers they changed (`MoveNumbers`), and the plane and the offset of a
+    sketch apart (`SetBase`, `SetOffset`). `SetPlacement` and `SetPlane`,
+    which hold all of it, stay and apply as before. Older args and drafts
+    read unchanged.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.
@@ -225,6 +234,9 @@ Builds on: the CRDT log of the `project` crate, attachments
     it is off, and the change `SetTogether`. A joint saved without it keeps
     the loop solve of version 2 for its whole assembly. Older args and
     drafts read unchanged.
+  - 10 of the Assembly module: moves of a placed part that hold only the
+    numbers they changed (`MoveNumbers`), as in version 31 of the Part
+    module. Older args and drafts read unchanged.
 - Versions of the project info module (section 17):
   - 1: descriptions.
   - 2: tags. Version 1 changes read unchanged.
@@ -401,8 +413,8 @@ Every drag already previews in session state and undoes as one step:
 
 The bloat comes from editing a committed step: `DraftOrigin::Edit` records
 every edit, and accepting commits all of them in one entry. Only
-`InsertChange::SetPlacement` is coalesced (`is_placement`), so a reference
-image drag stores every frame. Recorded edits are right in principle: they
+`InsertChange::SetPlacement` was coalesced (`is_placement`), so a reference
+image drag stored every frame. Recorded edits are right in principle: they
 carry only the fields the user touched, so a peer's concurrent edit of
 another field survives. Committing a diff against the draft's copy of the
 step would revert it.
@@ -414,9 +426,15 @@ step would revert it.
   of its variants set a whole field. `Draft::edit` removes a superseded
   earlier edit before appending the new one. Checkpoints hold copies of
   `edits`, so draft undo is unaffected.
+- A move of a part, a Move step or a reference image sets only some numbers of
+  where it lies, so it replaces an earlier one only when it sets all the numbers of that one.
+  Accept then keeps each number in the last move that sets it, and drops a
+  number that ends as it was with the expression it had.
 - Sketch changes never supersede: drags already store once, and later sketch
   changes can read point positions, so dropping an earlier move could change
-  the result.
+  the result. The plane and the offset are the exception, nothing else in the
+  sketch reads them: Accept keeps the last change of each, and none when it
+  ends as it was.
 - Not in `project`: merging persistent entries there would need to know what
   args mean, and accepting a draft is already one entry.
 - Rule for new UI: a continuous interaction previews in session state and

@@ -6,10 +6,32 @@ use workspace::Read;
 use crate::draft::DraftBatch;
 use crate::numbers::{Input, Number};
 
+use modeling_module::operation::reference_image::{MovedImage, ReferenceImage};
 use modeling_module::operation::ModelingOperation;
+use modeling_module::placement::{differs, MovedNumbers, Placement};
 use modeling_workspace::viewport::manipulator::Manipulator;
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::state::ModelingViewportState;
+
+/// Gives `operation` the numbers a drag from where `before` lies to `placement` moved, the others
+/// staying as it stores them, as one may be behind the parameter its expression reads.
+fn place(operation: &mut ModelingOperation, before: &ModelingOperation, placement: &Placement) {
+    match (operation, before) {
+        (ModelingOperation::Move(own), ModelingOperation::Move(before)) => {
+            MovedNumbers::between(&before.placement, placement).apply(&mut own.placement);
+        }
+        (ModelingOperation::ReferenceImage(own), ModelingOperation::ReferenceImage(before)) => {
+            let [x, y, _] = placement.translation;
+            let dragged = ReferenceImage {
+                center: [x, y],
+                rotation_deg: placement.rotation_deg[2],
+                ..before.clone()
+            };
+            MovedImage::between(before, &dragged).apply(own);
+        }
+        _ => {}
+    }
+}
 
 impl PartWorkspace {
     /// Shows the manipulator on the drafted move's body or image, or on what the sketch's move dialog moves.
@@ -93,29 +115,24 @@ impl PartWorkspace {
             self.dialog.batch.end();
             self.load_numbers();
         }
-        let before = Self::draft(&cx.read())
-            .and_then(|d| {
-                Self::persistent(&cx.read())
-                    .resolve(&d.item, &Self::outer_parameters(&cx.read()))
-                    .ok()
-            })
-            .map(|step| step.operation);
-        self.edit_draft_in(cx, Some(DraftBatch::Placement), |op| match op {
-            ModelingOperation::Move(m) => m.placement = moved.placement,
-            ModelingOperation::ReferenceImage(image) => {
-                let [x, y, _] = moved.placement.translation;
-                image.center = [x, y];
-                image.rotation_deg = moved.placement.rotation_deg[2];
-            }
-            _ => {}
+        // The drag starts where the parameters put the step, not at the numbers it stores.
+        let Some(before) = Self::draft(&cx.read()).map(|d| {
+            Self::persistent(&cx.read())
+                .resolve(&d.item, &Self::outer_parameters(&cx.read()))
+                .map_or_else(|_| d.item.operation.clone(), |step| step.operation)
+        }) else {
+            return;
+        };
+        self.edit_draft_in(cx, Some(DraftBatch::Placement), |op| {
+            place(op, &before, &moved.placement);
         });
         // The dragged value replaces the expression of each placement number it changes.
-        let after = Self::draft(&cx.read()).map(|d| d.item.operation.clone());
-        if let (Some(before), Some(after)) = (before, after) {
-            for number in Number::of(&after) {
-                if number.get(&before) != number.get(&after) {
-                    Self::set_step_expression(cx, moved.step, Input::Number(number), None);
-                }
+        let mut after = before.clone();
+        place(&mut after, &before, &moved.placement);
+        for number in Number::of(&after) {
+            let ends = number.get(&before).zip(number.get(&after));
+            if ends.is_some_and(|(before, after)| differs(before, after)) {
+                Self::set_step_expression(cx, moved.step, Input::Number(number), None);
             }
         }
     }

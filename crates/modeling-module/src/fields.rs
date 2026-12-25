@@ -266,20 +266,7 @@ fn each_number(change: &mut ModelingChange, f: Visit) {
             }
             Pattern::Mirror { .. } => {}
         },
-        ModelingChange::Move(MoveBodyChange::SetPlacement(placement)) => {
-            let [x, y, z] = &mut placement.translation;
-            let [rx, ry, rz] = &mut placement.rotation_deg;
-            for (number, value) in [
-                (Number::X, x),
-                (Number::Y, y),
-                (Number::Z, z),
-                (Number::RotateX, rx),
-                (Number::RotateY, ry),
-                (Number::RotateZ, rz),
-            ] {
-                f(number, value);
-            }
-        }
+        ModelingChange::Move(change) => move_numbers(change, f),
         ModelingChange::ReferenceImage(change) => image_numbers(change, f),
         ModelingChange::Rib(RibChange::SetThickness(thickness)) => f(Number::Thickness, thickness),
         ModelingChange::OffsetFace(OffsetFaceChange::SetOffset(offset)) => {
@@ -390,6 +377,38 @@ fn second_size(size: &mut SecondSize, f: Visit) {
     }
 }
 
+fn move_numbers(change: &mut MoveBodyChange, f: Visit) {
+    match change {
+        MoveBodyChange::SetPlacement(placement) => {
+            let [x, y, z] = &mut placement.translation;
+            let [rx, ry, rz] = &mut placement.rotation_deg;
+            for (number, value) in [
+                (Number::X, x),
+                (Number::Y, y),
+                (Number::Z, z),
+                (Number::RotateX, rx),
+                (Number::RotateY, ry),
+                (Number::RotateZ, rz),
+            ] {
+                f(number, value);
+            }
+        }
+        MoveBodyChange::MoveNumbers(moved) => {
+            let shifts = [Number::X, Number::Y, Number::Z].into_iter();
+            for (number, value) in shifts.zip(&mut moved.translation) {
+                if let Some(value) = value {
+                    f(number, value);
+                }
+            }
+            let turns = [Number::RotateX, Number::RotateY, Number::RotateZ].into_iter();
+            for (number, value) in turns.zip(moved.rotation_deg.iter_mut().flatten()) {
+                f(number, value);
+            }
+        }
+        MoveBodyChange::SetBody { .. } => {}
+    }
+}
+
 fn image_numbers(change: &mut ReferenceImageChange, f: Visit) {
     match change {
         ReferenceImageChange::SetPlacement {
@@ -399,6 +418,19 @@ fn image_numbers(change: &mut ReferenceImageChange, f: Visit) {
             f(Number::X, x);
             f(Number::Y, y);
             f(Number::Rotation, rotation_deg);
+        }
+        ReferenceImageChange::MoveNumbers(moved) => {
+            let [x, y] = &mut moved.center;
+            let numbers = [
+                (Number::X, x),
+                (Number::Y, y),
+                (Number::Rotation, &mut moved.rotation_deg),
+            ];
+            for (number, value) in numbers {
+                if let Some(value) = value {
+                    f(number, value);
+                }
+            }
         }
         ReferenceImageChange::SetWidth(width) => f(Number::Width, width),
         ReferenceImageChange::SetOpacity(opacity) => f(Number::Opacity, opacity),
@@ -489,9 +521,12 @@ const fn is_only_numbers(change: &ModelingChange) -> bool {
             | ModelingChange::Rib(RibChange::SetThickness(_))
             | ModelingChange::OffsetFace(OffsetFaceChange::SetOffset(_))
             | ModelingChange::Draft(DraftFacesChange::SetAngle(_))
-            | ModelingChange::Move(MoveBodyChange::SetPlacement(_))
+            | ModelingChange::Move(
+                MoveBodyChange::SetPlacement(_) | MoveBodyChange::MoveNumbers(_)
+            )
             | ModelingChange::ReferenceImage(
                 ReferenceImageChange::SetPlacement { .. }
+                    | ReferenceImageChange::MoveNumbers(_)
                     | ReferenceImageChange::SetWidth(_)
                     | ReferenceImageChange::SetOpacity(_)
             )
@@ -558,7 +593,7 @@ pub(crate) fn shown_dimension(operation: &ModelingOperation, id: Uuid, value: f6
 }
 
 /// The number `input` of `operation` stores, a dimension as its constraint has it.
-fn stored(operation: &ModelingOperation, input: Input) -> Option<f64> {
+pub(crate) fn stored(operation: &ModelingOperation, input: Input) -> Option<f64> {
     match (input, operation) {
         (Input::Number(number), _) => number.get(operation),
         (Input::Dimension(id), ModelingOperation::Sketch(sketch)) => {
@@ -613,6 +648,13 @@ fn sketch_writes(step: &Uuid, change: &SketchChange) -> Vec<FieldWrite> {
     match change {
         SketchChange::SetConstraintValue { id, value } => {
             vec![write(input_of(step, Input::Dimension(*id)), json!(value))]
+        }
+        SketchChange::SetBase(plane) => vec![write(
+            json!({ "step": step, "field": SKETCH_PLANE }),
+            plane_value(plane),
+        )],
+        SketchChange::SetOffset(distance) => {
+            vec![write(input_of(step, Input::SketchOffset), json!(distance))]
         }
         SketchChange::SetPlane(plane) => vec![
             write(
@@ -806,8 +848,11 @@ impl FieldWrites for ModelingModule {
         };
         matches!(
             change,
-            ModelingChange::Move(MoveBodyChange::SetPlacement(_))
-                | ModelingChange::ReferenceImage(ReferenceImageChange::SetPlacement { .. })
+            ModelingChange::Move(MoveBodyChange::SetPlacement(_) | MoveBodyChange::MoveNumbers(_))
+                | ModelingChange::ReferenceImage(
+                    ReferenceImageChange::SetPlacement { .. }
+                        | ReferenceImageChange::MoveNumbers(_)
+                )
                 | ModelingChange::Sweep(SweepChange::SetRound(Some(_)))
                 | ModelingChange::Fillet(FilletChange::SetEnd { end: Some(_), .. })
                 | ModelingChange::Sketch(
@@ -957,12 +1002,10 @@ impl FieldWrites for ModelingModule {
                         *value = held;
                     }
                 });
-                if let (
-                    ModelingChange::Sketch(SketchChange::SetPlane(plane)),
-                    ModelingOperation::Sketch(sketch),
-                ) = (&mut change, &step.operation)
-                {
-                    *plane = sketch.plane.with_base(plane);
+                if let ModelingChange::Sketch(SketchChange::SetPlane(plane)) = change {
+                    let change = ModelingChange::Sketch(SketchChange::SetBase(plane));
+                    return (field == SKETCH_PLANE)
+                        .then_some(ModelingTransaction::Edit { step_id, change });
                 }
                 (field_name(&change)? == field)
                     .then_some(ModelingTransaction::Edit { step_id, change })

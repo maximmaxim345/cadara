@@ -61,7 +61,7 @@ impl module::Module for AssemblyModule {
 
     // Every version after 1 only added fields with defaults and variants, so older args and drafts read unchanged.
     fn version() -> u32 {
-        9
+        10
     }
 
     fn object_name(data: &Self::PersistentData, object: &serde_json::Value) -> Option<String> {

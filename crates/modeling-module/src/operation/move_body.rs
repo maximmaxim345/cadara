@@ -4,7 +4,7 @@
 //! later steps picked on it follow it.
 
 use crate::body::BodyId;
-use crate::placement::Placement;
+use crate::placement::{MovedNumbers, Placement};
 use occara::shape::Shape;
 use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
@@ -37,7 +37,10 @@ pub enum MoveBodyChange {
         body: Option<BodyId>,
         pivot: [f64; 3],
     },
+    /// The whole placement, which builds before [`Self::MoveNumbers`] wrote for every move.
     SetPlacement(Placement),
+    /// Only the numbers that moved, so moves along other axes made apart both stay.
+    MoveNumbers(MovedNumbers),
 }
 
 impl Eq for MoveBodyChange {}
@@ -56,6 +59,10 @@ impl Hash for MoveBodyChange {
                 1u8.hash(state);
                 placement.hash(state);
             }
+            Self::MoveNumbers(moved) => {
+                2u8.hash(state);
+                moved.hash(state);
+            }
         }
     }
 }
@@ -70,6 +77,7 @@ impl crate::operation::Operation for MoveBody {
                 self.pivot = pivot;
             }
             MoveBodyChange::SetPlacement(placement) => self.placement = placement,
+            MoveBodyChange::MoveNumbers(moved) => moved.apply(&mut self.placement),
         }
     }
 
@@ -83,8 +91,9 @@ impl crate::operation::Operation for MoveBody {
                 pivot: target.pivot,
             });
         }
-        if self.placement != target.placement {
-            changes.push(MoveBodyChange::SetPlacement(target.placement));
+        let moved = MovedNumbers::between(&self.placement, &target.placement);
+        if !moved.is_empty() {
+            changes.push(MoveBodyChange::MoveNumbers(moved));
         }
         changes
     }
@@ -95,7 +104,18 @@ impl MoveBodyChange {
     pub const fn undo_name(&self) -> &'static str {
         match self {
             Self::SetBody { .. } => "Set moved body",
-            Self::SetPlacement(_) => "Move body",
+            Self::SetPlacement(_) | Self::MoveNumbers(_) => "Move body",
+        }
+    }
+
+    /// Whether this sets all that `earlier` set.
+    #[must_use]
+    pub fn covers(&self, earlier: &Self) -> bool {
+        match (self, earlier) {
+            (Self::SetPlacement(_), Self::SetPlacement(_) | Self::MoveNumbers(_))
+            | (Self::SetBody { .. }, Self::SetBody { .. }) => true,
+            (Self::MoveNumbers(own), Self::MoveNumbers(earlier)) => own.covers(earlier),
+            _ => false,
         }
     }
 }

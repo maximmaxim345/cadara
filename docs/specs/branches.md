@@ -460,11 +460,13 @@ keeps the source frozen while the review is open (section 5).
   a field of its own beside its depth. A setting reads as its dialog names
   it, "Symmetric" or "Subtract", and an input no words fit, such as another
   set of edges, reads "As on Tall".
-- The numbers of a placement are fields of their own. A drag stores all six,
-  and those it left alone compete for nothing: Leg dragged along X on Main
-  and along Y on Tall gives at most one item, for the number the later drag
-  put back to where its branch had it: "Main changed this, and a later change
-  on Tall put it back. The result uses 0 mm."
+- The numbers of a placement are fields of their own. A drag stores only
+  those it moved: Leg dragged along X on Main and along Y on Tall keeps both
+  and gives no item. A turn stores all three angles, and those it left alone
+  compete for nothing: Leg turned about X on Main and about Z on Tall gives
+  one item, for the angle the later turn put back to where its branch had it:
+  "Main changed this, and a later change on Tall put it back. The result uses
+  0 deg."
 - A sketch has fields for its dimensions, its plane and the offset of that,
   the numbers of its patterns, the sides of a polygon, the diameter of a
   circle without a dimension and the direction of a dimension between two

@@ -723,7 +723,13 @@ impl Hash for SketchConstraint {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum SketchChange {
+    /// The plane with its offset, which builds before [`Self::SetBase`] and [`Self::SetOffset`]
+    /// wrote for either.
     SetPlane(SketchPlane),
+    /// The plane the sketch is on or offset from, its offset left as it is.
+    SetBase(SketchPlane),
+    /// How far the sketch is off its plane.
+    SetOffset(f64),
     AddPoint {
         id: Uuid,
         point: SketchPoint,
@@ -872,6 +878,14 @@ impl Hash for SketchChange {
             Self::SetPlane(p) => {
                 0u8.hash(state);
                 p.hash(state);
+            }
+            Self::SetBase(p) => {
+                26u8.hash(state);
+                p.hash(state);
+            }
+            Self::SetOffset(distance) => {
+                27u8.hash(state);
+                distance.to_bits().hash(state);
             }
             Self::AddPoint { id, point } => {
                 1u8.hash(state);
@@ -1710,6 +1724,8 @@ impl crate::operation::Operation for Sketch {
         };
         match change {
             SketchChange::SetPlane(p) => self.plane = p,
+            SketchChange::SetBase(p) => self.plane = self.plane.with_base(&p),
+            SketchChange::SetOffset(distance) => self.plane = self.plane.with_offset(distance),
             SketchChange::AddPoint { id, point } => {
                 if self.points.iter().all(|(i, _)| *i != id) {
                     self.points.push((id, point));
@@ -1923,7 +1939,7 @@ impl SketchChange {
     #[must_use]
     pub fn undo_name(&self) -> &'static str {
         match self {
-            Self::SetPlane(_) => "Set plane",
+            Self::SetPlane(_) | Self::SetBase(_) | Self::SetOffset(_) => "Set plane",
             Self::AddPoint { .. } => "Add point",
             Self::MovePoint { .. } => "Move point",
             Self::SetPointFixed { fixed: true, .. } => "Fix point",

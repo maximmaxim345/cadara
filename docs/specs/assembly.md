@@ -581,7 +581,7 @@ turns, the group's other parts drag the group.
   single joint, once the drag moves that number. The joint that closes the
   loop keeps its expression, which places nothing.
 - A free part or group moves its root instance's placement
-  (`EditInstance { SetPlacement }`), translation only. A jointed part
+  (`EditInstance { MoveNumbers }`, the numbers that moved), translation only. A jointed part
   changes its joint's stored Angle and offsets (`Joint::dragged`,
   `Joint::slid_across`, `Joint::rolled`, `SetAngle`, `SetOffset` and
   `SetSwing`), the same numbers its

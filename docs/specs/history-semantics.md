@@ -354,18 +354,31 @@ entry the last write of a field counts. Old entries hold no writes, so an
 old write competes with no write, old or new (section 15, point 8). User state
 holds no writes.
 
+A drag, an arrow or a typed number of a part, a Move step or a reference
+image writes only the numbers it moved, by more than 1e-9 mm or degrees, so two moves along
+different axes made apart both stay and open no item. The three angles only
+mean something together, so a turn of a part or a body writes all three. A
+picked sketch plane and the offset from it are two writes, each leaving the
+other alone. Accept leaves out what ends as it was, a number with the
+expression it had. The writer alone
+decides what moved: applying the change sets exactly what it holds.
+
 Some changes write several fields as a whole, also those their writer left
-alone: the placement of a part, of a Move step and of a reference image, the
-plane of a sketch with its offset, a sketch pattern, a polygon, the round
-profile of a Sweep and the end of a fillet's changing radius. A field
+alone: the three angles of a turn, a sketch pattern, a polygon, the round
+profile of a Sweep and the end of a fillet's changing radius, the
+placement of a part as Ground stores it, and what older builds wrote: the
+whole placement of a part (before version 10 of the Assembly module), of a
+Move step (before version 34 of the Part module) or a reference image and
+the plane of a sketch with its offset (both before version 35). A field
 written so competes for nothing when it stores what its writer had, which is
 the value of the newest write that was its input, else the one its object was
 made with. A number written so over an expression competes for nothing
 either, since the expression stays. One case is left: the write went over a
 change its writer had not seen, and the field still holds what it put back.
-Then the two compete, and the item names the write as put back. Alex drags
-Leg from X 0 to 10 mm while Robin drags it along Y. With Robin's drag later
-in the log X is 0 again, and one item for X offers 10 mm and 0 mm.
+Then the two compete, and the item names the write as put back. Alex turns
+Leg 20° about X while Robin turns it 30° about Z. With Robin's turn later in
+the log the angle about X is 0 again, and one item for Rotate X offers
+20 deg and 0 deg.
 
 Input. `w` was an input of `v` when `w` is effective on the branch of
 `v`'s session at the history of `v`. Holding another branch on disk is
@@ -1508,9 +1521,10 @@ again.
   edits and reports.
 - A step moved to two places in the tree apart opens no item. It stands
   where the higher key put it.
-- A drag writes the whole placement, so of two drags along different axes
-  the higher key puts the other one back, which opens an item. Writing only
-  the numbers a drag moved would keep both, and changes the saved format.
+- The review lists the angles of a turn one by one. When Main turns a part
+  20° about X and Tall turns it 30° about Z, the later turn stands and Rotate
+  X offers 20 deg, but choosing it gives 20° about X with 30° about Z, a pose
+  nobody made. One item for the whole rotation would offer the two turns.
 - A history row is a clock in `Project::create_view_at`, not the full key
   section 5 names, so a row at (14, B) also holds (14, C).
   `Project::read_only_at` takes the full key.

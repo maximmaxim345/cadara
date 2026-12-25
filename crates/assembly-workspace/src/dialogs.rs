@@ -590,7 +590,8 @@ impl AssemblyWorkspace {
             }
         };
         let mut edits = number.edit(&item, typed, middle);
-        if edits.is_empty() {
+        // An expression of the value the number has moves nothing, yet is typed all the same.
+        if edits.is_empty() && number.get(&item).is_none() {
             return;
         }
         edits.extend(number.set_expression(&item, expression));

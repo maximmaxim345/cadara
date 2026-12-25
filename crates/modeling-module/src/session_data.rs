@@ -1,7 +1,14 @@
+use crate::expression::Expression;
+use crate::fields::stored;
+use crate::number::{Input, Number};
 use crate::operation::extrude::RegionSelection;
+use crate::operation::move_body::MoveBodyChange;
+use crate::operation::reference_image::{MovedImage, ReferenceImageChange};
+use crate::operation::sketch::SketchChange;
 use crate::operation::sketch_solve::{solve_typed, typed_moves};
-use crate::operation::ModelingChange;
+use crate::operation::{ModelingChange, ModelingOperation};
 use crate::persistent_data::{Create, ModelingTransaction, Rename, Step};
+use crate::placement::{differs, MovedNumbers};
 use module::draft::Drafted;
 use module::DataSection;
 use serde::{Deserialize, Serialize};
@@ -336,7 +343,7 @@ impl StepDraft for Draft {
                 {
                     vec![]
                 } else {
-                    edits.clone()
+                    without_moves_back(edits, step, &self.item)
                 };
                 if step.name != self.item.name {
                     txs.push(ModelingTransaction::Rename(Rename {
@@ -379,6 +386,128 @@ impl StepDraft for Draft {
             return (self.clone().rebased(steps).0, true);
         }
         (draft, false)
+    }
+}
+
+/// `edits`, which lead from `committed` to `item`, without what they did to where a Move step, an
+/// image or a sketch lies that ends as it was, so they don't undo a move of it made apart.
+fn without_moves_back(
+    edits: &[ModelingTransaction],
+    committed: &Step,
+    item: &Step,
+) -> Vec<ModelingTransaction> {
+    const MOVED: [Number; 6] = [
+        Number::X,
+        Number::Y,
+        Number::Z,
+        Number::RotateX,
+        Number::RotateY,
+        Number::RotateZ,
+    ];
+    const IMAGE: [Number; 3] = [Number::X, Number::Y, Number::Rotation];
+    let mut kept = edits.to_vec();
+    // A draft an older build kept can hold a whole placement or plane, which sets all of it again.
+    if kept.iter().any(sets_whole_place) {
+        return kept;
+    }
+    let typed = |step: &Step, input: Input| -> Option<Expression> {
+        let mut own = step.expressions.iter();
+        let typed = own.find(|(typed, _)| *typed == input);
+        typed.map(|(_, expression)| expression.clone())
+    };
+    let stays = |input: Input| {
+        let was = stored(&committed.operation, input);
+        let is = stored(&item.operation, input);
+        typed(committed, input) == typed(item, input)
+            && was.zip(is).is_some_and(|(was, is)| !differs(was, is))
+    };
+    let numbers: &[Number] = match (&committed.operation, &item.operation) {
+        (_, ModelingOperation::Move(_)) => {
+            let moves = kept.iter_mut().filter_map(moved_body);
+            MovedNumbers::settle(moves, |i| stays(Input::Number(MOVED[i])));
+            &MOVED
+        }
+        (_, ModelingOperation::ReferenceImage(_)) => {
+            let moves = kept.iter_mut().filter_map(moved_image);
+            MovedImage::settle(moves, |i| stays(Input::Number(IMAGE[i])));
+            &IMAGE
+        }
+        (ModelingOperation::Sketch(was), ModelingOperation::Sketch(is)) => {
+            let base_stays = was.plane.base() == is.plane.base();
+            keep_last_plane(&mut kept, base_stays, stays(Input::SketchOffset));
+            &[]
+        }
+        _ => return kept,
+    };
+    kept.retain_mut(|edit| match edit {
+        ModelingTransaction::SetExpression { input, .. } => {
+            let placed = match *input {
+                Input::Number(number) => numbers.contains(&number),
+                input => input == Input::SketchOffset,
+            };
+            !(placed && stays(*input))
+        }
+        edit => {
+            moved_body(edit).is_none_or(|moved| !moved.is_empty())
+                && moved_image(edit).is_none_or(|moved| !moved.is_empty())
+        }
+    });
+    kept
+}
+
+const fn sets_whole_place(edit: &ModelingTransaction) -> bool {
+    matches!(
+        edit,
+        ModelingTransaction::Edit {
+            change: ModelingChange::Move(MoveBodyChange::SetPlacement(_))
+                | ModelingChange::ReferenceImage(ReferenceImageChange::SetPlacement { .. })
+                | ModelingChange::Sketch(SketchChange::SetPlane(_)),
+            ..
+        }
+    )
+}
+
+/// Keeps of the edits of the plane and of the offset of a sketch the last one each, and none
+/// where `base_stays` or `offset_stays`.
+fn keep_last_plane(
+    edits: &mut Vec<ModelingTransaction>,
+    mut base_stays: bool,
+    mut offset_stays: bool,
+) {
+    edits.reverse();
+    edits.retain(|edit| match edit {
+        ModelingTransaction::Edit {
+            change: ModelingChange::Sketch(SketchChange::SetBase(_)),
+            ..
+        } => !std::mem::replace(&mut base_stays, true),
+        ModelingTransaction::Edit {
+            change: ModelingChange::Sketch(SketchChange::SetOffset(_)),
+            ..
+        } => !std::mem::replace(&mut offset_stays, true),
+        _ => true,
+    });
+    edits.reverse();
+}
+
+/// The numbers `edit` moves a body by, `None` for any other edit.
+const fn moved_body(edit: &mut ModelingTransaction) -> Option<&mut MovedNumbers> {
+    match edit {
+        ModelingTransaction::Edit {
+            change: ModelingChange::Move(MoveBodyChange::MoveNumbers(moved)),
+            ..
+        } => Some(moved),
+        _ => None,
+    }
+}
+
+/// The numbers `edit` moves an image by, `None` for any other edit.
+const fn moved_image(edit: &mut ModelingTransaction) -> Option<&mut MovedImage> {
+    match edit {
+        ModelingTransaction::Edit {
+            change: ModelingChange::ReferenceImage(ReferenceImageChange::MoveNumbers(moved)),
+            ..
+        } => Some(moved),
+        _ => None,
     }
 }
 

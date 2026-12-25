@@ -72,6 +72,8 @@ const fn removes_in_sketch(change: &SketchChange) -> bool {
             | SketchChange::PlaceDimension { .. }
             | SketchChange::SetDistanceAxis { .. }
             | SketchChange::SetPlane(_)
+            | SketchChange::SetBase(_)
+            | SketchChange::SetOffset(_)
             | SketchChange::AddPoint { .. }
             | SketchChange::AddConstraint { .. }
             | SketchChange::SetConstraint { .. }
@@ -1020,6 +1022,8 @@ const fn solved_step(args: &ModelingTransaction) -> Option<&Uuid> {
         } if !matches!(
             change,
             SketchChange::SetPlane(_)
+                | SketchChange::SetBase(_)
+                | SketchChange::SetOffset(_)
                 | SketchChange::PlaceDimension { .. }
                 | SketchChange::SetConstruction { .. }
         ) =>

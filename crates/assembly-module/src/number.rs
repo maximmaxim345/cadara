@@ -5,7 +5,7 @@ use crate::joint::{Joint, JointAxis, JointChange};
 use crate::pattern::{InstancePattern, InstancePatternKind, MAX_COPIES};
 use modeling_module::expression::{self, Expression, Parameter};
 use modeling_module::number::Unit;
-use modeling_module::placement::Placement;
+use modeling_module::placement::{differs, MovedNumbers, Placement};
 use modeling_module::step_error::InputError;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -357,14 +357,29 @@ impl Instance {
     /// The changes moving the instance to `placement`, each number with an expression it moves storing its new value in place of the expression.
     #[must_use]
     pub fn moved_to(&self, placement: Placement) -> Vec<InstanceChange> {
-        let mut moved = self.clone();
-        moved.placement = placement;
-        Number::PLACEMENT
-            .into_iter()
-            .filter(|n| self.expressions.get(*n).is_some() && self.value(*n) != moved.value(*n))
-            .map(|n| InstanceChange::SetExpression(n, None))
+        let moved = MovedNumbers::between(&self.placement, &placement);
+        self.unbound_at(placement)
+            .chain((!moved.is_empty()).then_some(InstanceChange::MoveNumbers(moved)))
+            .collect()
+    }
+
+    /// Like [`Self::moved_to`], storing the whole placement, for a part fixed where it shows.
+    #[must_use]
+    pub fn placed_at(&self, placement: Placement) -> Vec<InstanceChange> {
+        self.unbound_at(placement)
             .chain([InstanceChange::SetPlacement(placement)])
             .collect()
+    }
+
+    /// The changes dropping the expression of each number that differs in `placement`.
+    fn unbound_at(&self, placement: Placement) -> impl Iterator<Item = InstanceChange> + '_ {
+        let mut moved = self.clone();
+        moved.placement = placement;
+        Number::PLACEMENT.into_iter().filter_map(move |n| {
+            self.expressions.get(n)?;
+            differs(self.value(n)?, moved.value(n)?)
+                .then_some(InstanceChange::SetExpression(n, None))
+        })
     }
 }
 

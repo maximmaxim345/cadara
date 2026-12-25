@@ -1446,8 +1446,8 @@
                 "operation": {
                   "ReferenceImage": {
                     "center": [
-                      8.75,
-                      10.25
+                      6.0,
+                      8.5
                     ],
                     "flipped": false,
                     "image": "20c1a9b3739e79c8c60a26d1adfc6f939fa7e3326bed60f73287d8dbaed52c18",
@@ -1506,7 +1506,7 @@
                         }
                       }
                     },
-                    "rotation_deg": 4.75,
+                    "rotation_deg": 2.25,
                     "width": 3.5
                   }
                 },
@@ -1568,7 +1568,72 @@
                     "fillets": [],
                     "patterns": [],
                     "plane": {
-                      "Datum": "2030c406-6581-8447-e98f-1be1d4bd768f"
+                      "Offset": {
+                        "base": {
+                          "Face": {
+                            "frame_hint": {
+                              "oriented": true,
+                              "origin_hint": [
+                                2.25,
+                                9.25,
+                                7.25
+                              ],
+                              "x_hint": [
+                                4.75,
+                                2.5,
+                                10.0
+                              ]
+                            },
+                            "reference": {
+                              "adjacency": [
+                                {
+                                  "kind": "Edge",
+                                  "parents": [],
+                                  "step": "143a1690-a4b2-6b5f-f240-1a1694983849",
+                                  "tag": {
+                                    "EdgeBetween": {
+                                      "index": 1
+                                    }
+                                  }
+                                }
+                              ],
+                              "fingerprint": {
+                                "centroid": [
+                                  3.0,
+                                  8.75,
+                                  9.0
+                                ],
+                                "geometry": {
+                                  "Sphere": {
+                                    "radius": 10.25
+                                  }
+                                },
+                                "size": 0.5
+                              },
+                              "name": {
+                                "kind": "Face",
+                                "parents": [],
+                                "step": "20f3f560-d724-395f-fe55-e104d575c6ed",
+                                "tag": {
+                                  "ExtrudeSide": {
+                                    "boundary": {
+                                      "entity": "35f0b0ed-08bd-5afc-b418-669368371f49",
+                                      "start": {
+                                        "Cut": {
+                                          "by": "7be7abc9-1f8e-e1f1-e5d2-d147f2d3a072",
+                                          "nth": 2
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              "selector": "Single"
+                            }
+                          }
+                        },
+                        "distance": 10.0
+                      }
                     },
                     "points": [
                       [
@@ -1617,14 +1682,14 @@
                     ],
                     "placement": {
                       "rotation_deg": [
-                        3.75,
-                        10.25,
-                        4.0
+                        7.0,
+                        7.75,
+                        6.75
                       ],
                       "translation": [
-                        6.75,
-                        5.75,
-                        6.75
+                        8.25,
+                        0.5,
+                        8.75
                       ]
                     }
                   }

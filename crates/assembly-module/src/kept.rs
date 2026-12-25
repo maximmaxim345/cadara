@@ -87,7 +87,7 @@ impl BuiltAssembly {
                 AssemblyTransaction::EditJoint { id, .. } => turned.insert(*id),
                 AssemblyTransaction::EditInstance {
                     id,
-                    change: InstanceChange::SetPlacement(_),
+                    change: InstanceChange::SetPlacement(_) | InstanceChange::MoveNumbers(_),
                 } => moved.insert(*id),
                 _ => continue,
             };
