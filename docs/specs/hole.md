@@ -115,9 +115,12 @@ frames (sketch.md).
    (`PartWorkspace::drafted_before`).
 7. The hole drills into the face, or against the sketch plane's normal.
    Flip drills the other way, along the face normal (`Hole::drill`).
-8. Size, above Diameter, sizes the hole for a metric screw. Its list opens
-   under the field at the size the hole has, with Custom first and then M1.6
-   to M36, each with the diameter it gives. Fit under it chooses the
+8. Size, between Type and Diameter, sizes the hole for a metric screw. The
+   rows run Type, Size, Fit, Threaded, Diameter, Extent, Tip and the other
+   numbers, so a phone shows Size and Diameter without scrolling, held
+   sideways Size. The list of Size opens under the field at the size the
+   hole has, with Custom first and then M1.6 to M36, each with the diameter
+   it gives. Fit under it chooses the
    clearance, Close, Normal or Loose, or Tap drill for the hole a coarse
    thread is cut into, and is greyed while the size is Custom. A size picked
    first is Normal. Picking a size fills Diameter, and for a Counterbore or

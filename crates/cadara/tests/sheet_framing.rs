@@ -1,10 +1,10 @@
-//! The view framed beside a bottom sheet (`docs/specs/framing.md`).
+//! What a sheet shows of its dialog and how the view is framed beside it (`docs/specs/framing.md`).
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::ShellHarness;
 
-#[test]
-fn a_part_lies_above_a_sheet_taller_than_the_one_before_it() {
+/// A new hole in a box of 60 x 30 x 10 mm, made on an upright phone, in a window of this size.
+fn new_hole(width: f32, height: f32) -> ShellHarness {
     let mut shell = ShellHarness::new();
     shell.resize(390.0, 844.0);
     shell.msg("newproject:Personal");
@@ -17,15 +17,49 @@ fn a_part_lies_above_a_sheet_taller_than_the_one_before_it() {
         let corner = shell.sketch_point(x, y);
         shell.page_click(corner);
     }
-    for name in ["finish", "add:extrude", "accept", "add:hole"] {
+    for name in ["finish", "add:extrude", "accept"] {
         shell.driver_msg(name);
         shell.settle_page();
     }
+    shell.resize(width, height);
+    shell.settle_page();
+    shell.driver_msg("add:hole");
+    shell.settle_page();
+    shell
+}
+
+#[test]
+fn a_part_lies_above_a_sheet_taller_than_the_one_before_it() {
+    let shell = new_hole(390.0, 844.0);
     let sheet = shell.text_bounds("Hole").expect("the sheet's title").y;
     for x in [-30.0, 30.0] {
         for y in [-15.0, 15.0] {
             let corner = shell.world_point([x, y, 0.0]);
             assert!(corner.y < sheet, "{corner:?} is under the sheet at {sheet}");
+        }
+    }
+}
+
+#[test]
+fn a_new_hole_shows_its_size_without_scrolling() {
+    for (width, height, shown) in [
+        (390.0, 844.0, ["Type", "Size", "Diameter"].as_slice()),
+        (844.0, 390.0, &["Type", "Size"]),
+    ] {
+        let shell = new_hole(width, height);
+        let prompt = "Pick a face or sketch points for the hole.";
+        let end = shell
+            .text_bounds(prompt)
+            .expect("the line under the inputs");
+        for label in shown {
+            let row = shell.text_bounds(label).expect("a row of the dialog");
+            // Half of a field a finger fits.
+            let bottom = row.center_y() + 22.0;
+            assert!(
+                bottom < end.y,
+                "{width} x {height}: {label} ends at {bottom}, the inputs at {}",
+                end.y
+            );
         }
     }
 }
