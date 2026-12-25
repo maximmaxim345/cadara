@@ -578,7 +578,8 @@ NEW:
   commit and revert callbacks.
 - `context_menu`: right-click popup of items with shortcuts, separators and
   disabled items, closes on Esc or click outside. Its keys are in
-  `steps.md`, Menus.
+  `steps.md`, Menus. A disabled item says why under its name, on as many
+  lines as the reason takes.
 - `dropdown_menu`: the same menu opened by a click on an anchor (not built
   yet, the title menu uses `context_menu`).
 - `hairline` and `menu_separator`: hairline rule in `SEPARATOR` color.

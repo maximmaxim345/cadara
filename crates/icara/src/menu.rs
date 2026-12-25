@@ -20,12 +20,14 @@ pub const MENU_WIDTH: f32 = 210.0;
 const SEPARATOR_HEIGHT: f32 = 9.0;
 /// Size of an entry's icon.
 const MENU_ICON: f32 = 16.0;
-/// Height of a row with a detail line under its label.
+/// Height of a row with one detail line under its label.
 const DETAIL_ROW_HEIGHT: f32 = 44.0;
 /// Space between a menu's outline and its rows.
 const MENU_PADDING: f32 = 4.0;
 /// Space between a row's sides and its content.
 const ROW_PADDING: f32 = 10.0;
+/// Space a detail line keeps before what ends its row.
+const DETAIL_GAP: f32 = 8.0;
 
 /// One entry of a [`context_menu`].
 #[derive(Debug, Clone)]
@@ -78,7 +80,7 @@ impl<Message> MenuItem<Message> {
         self
     }
 
-    /// Shows `detail` in small grey text under the label.
+    /// Shows `detail` in small grey text under the label, on as many lines as it takes.
     #[must_use]
     pub fn detail(mut self, detail: impl Into<String>) -> Self {
         self.detail = Some(detail.into());
@@ -176,21 +178,35 @@ impl<Message> MenuItem<Message> {
         self.on_press.is_some() || !self.submenu.is_empty()
     }
 
-    fn height(&self) -> f32 {
+    fn height(&self, lead: f32) -> f32 {
         if self.separator {
             SEPARATOR_HEIGHT
-        } else if self.detail.is_some() {
-            DETAIL_ROW_HEIGHT
+        } else if let Some(detail) = &self.detail {
+            let lines = crate::ellipsized::text_height(detail, TEXT_SMALL, detail_room(self, lead));
+            DETAIL_ROW_HEIGHT + lines.round() - crate::density::line(TEXT_SMALL)
         } else {
             crate::density::height(ROW_HEIGHT)
         }
     }
 }
 
+/// The height of each of `items` in their menu.
+fn heights<Message>(items: &[MenuItem<Message>]) -> impl Iterator<Item = f32> + '_ {
+    let lead = lead(items);
+    items.iter().map(move |item| item.height(lead))
+}
+
+/// Width the check marks and the icons take before every label of a menu listing `items`.
+fn lead<Message>(items: &[MenuItem<Message>]) -> f32 {
+    let checks = items.iter().any(|item| item.checked.is_some());
+    let icons = items.iter().any(|item| item.icon.is_some());
+    (if checks { 20.0 } else { 0.0 }) + if icons { MENU_ICON + 8.0 } else { 0.0 }
+}
+
 /// Height of a menu listing `items`, for keeping it inside the window.
 #[must_use]
 pub fn menu_height<Message>(items: &[MenuItem<Message>]) -> f32 {
-    items.iter().map(MenuItem::height).sum::<f32>() + 8.0
+    heights(items).sum::<f32>() + 8.0
 }
 
 fn row_style(
@@ -235,6 +251,7 @@ fn rows<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     let checks = items.iter().any(|item| item.checked.is_some());
     let icons = items.iter().any(|item| item.icon.is_some());
+    let lead = lead(items);
     let rows = items.iter().enumerate().map(|(index, item)| {
         if item.separator {
             return container(crate::hairline(SEPARATOR))
@@ -252,9 +269,9 @@ fn rows<'a, Message: Clone + 'a>(
         } else {
             icon(Icon::ChevronRight, 14.0, DISABLED_INK)
         };
-        let room = label_room(item, checks, icons);
+        let room = label_room(item, lead);
         let cut = crate::text_width(&item.label, TEXT_BODY) > room;
-        let label = label(item, ink, room);
+        let label = label(item, ink, room, detail_room(item, lead));
         let check = checks.then(|| {
             let mark: Element<'a, Message> = if item.checked == Some(true) {
                 icon(Icon::Check, 14.0, ink)
@@ -294,7 +311,7 @@ fn rows<'a, Message: Clone + 'a>(
                 ROW_PADDING,
             ])
             .width(Length::Fill)
-            .height(item.height());
+            .height(item.height(lead));
         let hovered = if item.submenu.is_empty() {
             None
         } else {
@@ -334,8 +351,14 @@ fn rows<'a, Message: Clone + 'a>(
         .into()
 }
 
-/// An entry's label on one line in `ink`, cut with an ellipsis past `room`, with its detail line under it.
-fn label<'a, Message: 'a>(item: &MenuItem<Message>, ink: Color, room: f32) -> Element<'a, Message> {
+/// An entry's label on one line in `ink`, cut with an ellipsis past `room`, with its detail
+/// on lines `detail_room` wide under it.
+fn label<'a, Message: 'a>(
+    item: &MenuItem<Message>,
+    ink: Color,
+    room: f32,
+    detail_room: f32,
+) -> Element<'a, Message> {
     let line = container(crate::ellipsized(item.label.clone(), TEXT_BODY, room)).style(move |_| {
         container::Style {
             text_color: Some(ink),
@@ -345,7 +368,10 @@ fn label<'a, Message: 'a>(item: &MenuItem<Message>, ink: Color, room: f32) -> El
     match &item.detail {
         Some(detail) => column![
             line,
-            text(detail.clone()).size(TEXT_SMALL).color(DISABLED_INK)
+            text(detail.clone())
+                .size(TEXT_SMALL)
+                .color(DISABLED_INK)
+                .width(detail_room)
         ]
         .spacing(2)
         .into(),
@@ -353,20 +379,29 @@ fn label<'a, Message: 'a>(item: &MenuItem<Message>, ink: Color, room: f32) -> El
     }
 }
 
-/// Width an entry's label gets in its row.
-fn label_room<Message>(item: &MenuItem<Message>, checks: bool, icons: bool) -> f32 {
-    let trailing = if item.submenu.is_empty() {
+/// Width an entry's label gets in its row behind `lead`.
+fn label_room<Message>(item: &MenuItem<Message>, lead: f32) -> f32 {
+    let side = MENU_PADDING + ROW_PADDING;
+    MENU_WIDTH - side - side - lead - trailing_width(item)
+}
+
+/// Width the lines of an entry's detail get in its row behind `lead`.
+fn detail_room<Message>(item: &MenuItem<Message>, lead: f32) -> f32 {
+    let gap = if trailing_width(item) > 0.0 {
+        DETAIL_GAP
+    } else {
+        0.0
+    };
+    label_room(item, lead) - gap
+}
+
+/// Width of the shortcut or the chevron ending an entry's row.
+fn trailing_width<Message>(item: &MenuItem<Message>) -> f32 {
+    if item.submenu.is_empty() {
         crate::text_width(item.shortcut.as_deref().unwrap_or_default(), TEXT_SMALL)
     } else {
         14.0
-    };
-    let side = MENU_PADDING + ROW_PADDING;
-    MENU_WIDTH
-        - side
-        - side
-        - if checks { 20.0 } else { 0.0 }
-        - if icons { MENU_ICON + 8.0 } else { 0.0 }
-        - trailing
+    }
 }
 
 /// A context menu at `position` in window coordinates, dismissed by a press outside it.
@@ -444,10 +479,7 @@ pub fn bounded_context_menu<'a, Message: Clone + 'a>(
     let menu = focus::menu(resting(menu), menu_key(None), on_dismiss, on_key);
     layers = layers.push(iced::widget::pin(menu).x(position.x).y(position.y));
     if let Some(index) = open_submenu {
-        let above: f32 = items[..index.min(items.len())]
-            .iter()
-            .map(MenuItem::height)
-            .sum();
+        let above: f32 = heights(items).take(index).sum();
         if let Some(parent) = items.get(index).filter(|i| !i.submenu.is_empty()) {
             layers = layers.push(
                 iced::widget::pin(focus::area(

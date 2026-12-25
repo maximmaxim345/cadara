@@ -161,18 +161,40 @@ pub fn text_width(content: &str, size: f32) -> f32 {
 }
 
 fn width_in(content: &str, size: f32, font: iced::Font) -> f32 {
+    laid_out(content, size, font, Size::INFINITE, text::Wrapping::None).min_width()
+}
+
+/// Height of `content` at `size` in the app's sans font, on lines at most `width` wide.
+#[must_use]
+pub fn text_height(content: &str, size: f32, width: f32) -> f32 {
+    laid_out(
+        content,
+        size,
+        TEXT_FONT,
+        Size::new(width, f32::INFINITY),
+        text::Wrapping::default(),
+    )
+    .min_height()
+}
+
+fn laid_out(
+    content: &str,
+    size: f32,
+    font: iced::Font,
+    bounds: Size,
+    wrapping: text::Wrapping,
+) -> Paragraph {
     Paragraph::with_text(text::Text {
         content,
-        bounds: Size::INFINITE,
+        bounds,
         size: Pixels(size),
         line_height: text::LineHeight::default(),
         font,
         align_x: text::Alignment::Default,
         align_y: iced::alignment::Vertical::Top,
         shaping: text::Shaping::default(),
-        wrapping: text::Wrapping::None,
+        wrapping,
     })
-    .min_width()
 }
 
 struct Ellipsized {
