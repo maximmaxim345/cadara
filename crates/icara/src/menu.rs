@@ -137,6 +137,16 @@ impl<Message> MenuItem<Message> {
         }
     }
 
+    /// The same entry greyed, taking no press, where the menu's own button says why.
+    #[must_use]
+    pub fn greyed(self) -> Self {
+        Self {
+            on_press: None,
+            submenu: Vec::new(),
+            ..self
+        }
+    }
+
     /// The same entry greyed with `reason` under its label, its submenu's entries too, unless
     /// `keep` takes its message. An entry whose submenu keeps no entry greys as a whole.
     #[must_use]

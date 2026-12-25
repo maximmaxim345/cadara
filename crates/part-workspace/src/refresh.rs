@@ -50,7 +50,7 @@ impl PartWorkspace {
             })
             .flatten();
         match shape {
-            Some(OwnedShape::Polygon(id)) => Self::edit_polygon(cx, id),
+            Some(OwnedShape::Polygon(id)) => self.edit_polygon(cx, id),
             Some(OwnedShape::Fillet(id)) => self.edit_fillet(cx, id),
             Some(OwnedShape::Pattern(id)) => self.edit_pattern(cx, id),
             None => {}
@@ -114,7 +114,7 @@ impl PartWorkspace {
         self.cancelled.take_if(|c| !c.holds(cx.project));
         self.accept_landed(cx);
         self.land_export(cx);
-        self.guard_drawing(cx);
+        self.guard_sketch(cx);
         // Drain sketch transactions produced by viewport gestures and commit
         // them through the normal change pipeline. One batch = one
         // ChangeBuilder = one undo step.
@@ -154,6 +154,7 @@ impl PartWorkspace {
             self.name_trimmed(cx, sketch_id, &changes);
             Self::edit_sketch(cx, sketch_id, changes);
         }
+        Self::forget_missing_points(&cx.read());
         let refused = cx
             .viewport
             .state

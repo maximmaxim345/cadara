@@ -19,7 +19,7 @@ use modeling_module::operation::sketch_transform::{
 };
 use modeling_module::operation::ModelingOperation;
 use modeling_module::placement::Placement;
-use modeling_module::session_data::{SessionChange, SketchTool, TransformDialog, TransformDraft};
+use modeling_module::session_data::{SessionChange, TransformDialog, TransformDraft};
 use modeling_workspace::viewport::manipulator::{Manipulator, PlaneAxes};
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::sketch_mode::SketchPick;
@@ -264,11 +264,7 @@ impl PartWorkspace {
     }
 
     fn open_transform(&mut self, cx: &mut Cx<'_>) {
-        if Self::transform_draft(&cx.read()).is_some()
-            || Self::fillet_draft(&cx.read()).is_some()
-            || Self::pattern_draft(&cx.read()).is_some()
-            || Self::polygon_draft(&cx.read()).is_some()
-        {
+        if Self::sketch_dialog_open(&cx.read()) || !self.clear_for_dialog(cx) {
             return;
         }
         let Some((_, sketch)) =
@@ -297,10 +293,6 @@ impl PartWorkspace {
                 Err(error) => refused.push((pick, error)),
             }
         }
-        if Self::session(&cx.read()).active_tool != SketchTool::Select {
-            Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
-        }
-        self.selected_constraint = None;
         let id = Uuid::new_v4();
         let stored = Self::draft(&cx.read()).and_then(|draft| match &draft.item.operation {
             ModelingOperation::Sketch(stored) => Some(stored.clone()),

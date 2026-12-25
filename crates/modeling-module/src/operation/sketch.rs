@@ -1106,6 +1106,32 @@ impl Sketch {
         })
     }
 
+    /// The entities drawn on a point the sketch no longer holds, which nothing can place.
+    ///
+    /// Pattern copies are left out, as they go with their source.
+    #[must_use]
+    pub fn missing_a_point(&self) -> Vec<Uuid> {
+        let held: HashSet<Uuid> = self
+            .points
+            .iter()
+            .map(|(id, _)| *id)
+            .chain(axis_ends().into_iter().map(|(id, _)| id))
+            .chain([ORIGIN])
+            .chain(
+                self.entities
+                    .iter()
+                    .filter(|(_, e)| matches!(e, SketchEntity::Projected { .. }))
+                    .flat_map(|(id, _)| projected_point_ids(*id)),
+            )
+            .collect();
+        self.entities
+            .iter()
+            .filter(|(_, e)| e.points().iter().any(|p| !held.contains(p)))
+            .map(|(id, _)| *id)
+            .filter(|id| self.pattern_copy(*id).is_none())
+            .collect()
+    }
+
     /// A stored entity, the line of a sketch axis, or a used spline arm by the id of its end.
     #[must_use]
     pub fn entity(&self, id: Uuid) -> Option<SketchEntity> {

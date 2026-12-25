@@ -727,24 +727,13 @@ fn a_typed_height_folding_a_chamfered_side_is_refused() {
 }
 
 #[test]
-fn a_fillet_switched_to_a_chamfer_after_a_drag_leaves_no_center_behind() {
+fn a_fillet_switched_to_a_chamfer_leaves_no_center_behind() {
     let mut part = WorkspaceHarness::part();
     draw_rectangle(&mut part);
     part.msg("sfillet:fillet");
     part.msg("sfcorner:0");
-    part.move_to(part.sketch_on_screen(40.0, 25.0));
-    part.press();
-    part.move_to(part.sketch_on_screen(44.0, 27.0));
-    part.move_to(part.sketch_on_screen(48.0, 30.0));
-    part.release();
-    let dragged = drafted(&part);
-    assert!(
-        points(&dragged).contains(&(48_000, 30_000)),
-        "{:?}",
-        points(&dragged)
-    );
     assert_eq!(
-        dragged.points.len(),
+        drafted(&part).points.len(),
         7,
         "four corners, two ends and a center"
     );
@@ -762,23 +751,18 @@ fn a_fillet_switched_to_a_chamfer_after_a_drag_leaves_no_center_behind() {
     part.msg("delfillet:0");
     assert_eq!(
         points(&drafted(&part)),
-        [(0, 0), (0, 30_000), (48_000, 0), (48_000, 30_000)]
+        [(0, 0), (0, 25_000), (40_000, 0), (40_000, 25_000)]
     );
     part.msg("undo");
     assert_eq!(drafted(&part), chamfered);
 }
 
 #[test]
-fn a_chamfer_switched_to_a_fillet_after_a_drag_is_an_arc_with_its_center() {
+fn a_chamfer_switched_to_a_fillet_is_an_arc_with_its_center() {
     let mut part = WorkspaceHarness::part();
     draw_rectangle(&mut part);
     part.msg("sfillet:chamfer");
     part.msg("sfcorner:0");
-    part.move_to(part.sketch_on_screen(40.0, 25.0));
-    part.press();
-    part.move_to(part.sketch_on_screen(44.0, 27.0));
-    part.move_to(part.sketch_on_screen(48.0, 30.0));
-    part.release();
 
     part.msg("sfillet:fillet");
     part.msg("sfaccept");
@@ -797,7 +781,7 @@ fn a_chamfer_switched_to_a_fillet_after_a_drag_is_an_arc_with_its_center() {
     part.msg("delfillet:0");
     assert_eq!(
         points(&drafted(&part)),
-        [(0, 0), (0, 30_000), (48_000, 0), (48_000, 30_000)]
+        [(0, 0), (0, 25_000), (40_000, 0), (40_000, 25_000)]
     );
     part.msg("undo");
     assert_eq!(drafted(&part), rounded);

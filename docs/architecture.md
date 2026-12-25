@@ -352,6 +352,9 @@ Step by step, with the code that does it:
    with the solved moves and commits them. Only the
    `edit_sketch_keeping_shape` entry point refuses a change that collapses a
    curve, the plain `edit_sketch` that drawing clicks use does not check.
+   Both refuse a curve drawn on a point the sketch does not hold and delete
+   such curves an older log stored, which `Sketch::apply_change` still takes
+   so a saved log replays as it did.
    An open sketch is a draft, so the edit is a
    `SessionChange::CheckpointDraft` plus `EditDraft`
    (`crates/modeling-module/src/session_data.rs`) through

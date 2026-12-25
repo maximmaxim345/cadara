@@ -11,6 +11,7 @@ use crate::sketch_fillets::{fillet_name, fillet_picks, FilletMessage};
 use crate::sketch_patterns::{
     pattern_name, pattern_picks, pattern_symbol, type_of, PatternMessage,
 };
+use crate::toolbar::OPEN_STEP_TIP;
 
 use icara::theme::{DANGER, DISABLED_INK, INK, OUTLINE};
 use icara::Icon;
@@ -638,6 +639,7 @@ impl PartWorkspace {
         let bar_shown = self.bar_shown(cx);
         // A click meant for the shape being drawn never opens a value it lands on.
         let drawing = drag_draws(Self::session(cx).active_tool);
+        let held = self.sketch_held(cx);
         let mut overlays = Vec::new();
         // Below every value and plate, so a finger on one takes it, whatever else is in reach.
         if icara::density::touch() {
@@ -656,7 +658,8 @@ impl PartWorkspace {
                     continue;
                 }
                 Pill::Dimension(label, driven) => {
-                    let select = Some(Message::Constraint(ConstraintMessage::SelectDimension(id)));
+                    let select = (!held)
+                        .then_some(Message::Constraint(ConstraintMessage::SelectDimension(id)));
                     let conflicting = conflicts.contains(&id);
                     let pill: iced::Element<'_, Message> = if drawing {
                         let (ink, outline) = match (driven, conflicting) {
@@ -665,7 +668,7 @@ impl PartWorkspace {
                             (false, false) => (INK, OUTLINE),
                         };
                         icara::passive_pill(label, ink, outline)
-                    } else if driven {
+                    } else if driven && !held {
                         icara::tooltip(
                             icara::quiet_pill_button(label, select),
                             "Driven dimension: shows the measured value",
@@ -677,6 +680,8 @@ impl PartWorkspace {
                     };
                     if drawing {
                         pill
+                    } else if held {
+                        icara::tooltip(pill, OPEN_STEP_TIP)
                     } else {
                         icara::grab(
                             pill,
@@ -686,6 +691,9 @@ impl PartWorkspace {
                     }
                 }
                 Pill::Offset(label) if drawing => icara::passive_pill(label, INK, OUTLINE),
+                Pill::Offset(label) if held => {
+                    icara::tooltip(icara::pill_button(label, None), OPEN_STEP_TIP)
+                }
                 Pill::Offset(label) => icara::pill_button(
                     label,
                     Some(Message::SketchPattern(PatternMessage::Edit(id))),
@@ -707,7 +715,7 @@ impl PartWorkspace {
             let selected = self.selected_constraint == Some(id);
             let plate = icara::glyph_button(
                 glyph.icon,
-                Some(Message::Constraint(ConstraintMessage::SelectConstraint(id))),
+                (!held).then_some(Message::Constraint(ConstraintMessage::SelectConstraint(id))),
             )
             .selected(selected || self.hovered_glyph == Some(id))
             .alert(glyph.alert)
