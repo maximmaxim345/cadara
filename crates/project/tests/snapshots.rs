@@ -488,13 +488,12 @@ fn check_sequences(seeds: std::ops::Range<u64>) {
     for seed in seeds {
         run(seed, 120, &mut counts);
     }
-    // Those of version 2 replay the whole log, since they change what the entries after the one
-    // they reach were written apart from. Those with nothing to reach write nothing and count in
-    // neither.
-    let (all, followed) = (counts.all[0], counts.followed[0]);
+    // Those with nothing to reach write nothing and count in neither.
+    let (all, followed) = (counts.all, counts.followed);
     assert!(
-        all > 50 && followed > all * 2 / 3,
-        "{followed} of {all} steps of version 1 went on from the view before"
+        all.iter().all(|all| *all > 50)
+            && (0..2).all(|version| followed[version] > all[version] * 2 / 3),
+        "{followed:?} of {all:?} steps of versions 1 and 2 went on from the view before"
     );
 }
 

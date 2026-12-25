@@ -257,6 +257,7 @@ pub struct Replay {
     plan: Plan,
     /// Whether the mark in `plan` of an entry replayed changed since.
     changed: bool,
+    turns: Turns,
     /// The positions in the log of the entries of `plan`, once an Undo or a Redo asked.
     order: Vec<usize>,
     /// The walks of the sessions that wrote an Undo or a Redo since the whole replay.
@@ -277,6 +278,40 @@ pub struct Replay {
     /// Whether an entry names one with no lower key, as no writer does, so a later entry can
     /// join a history taken before it.
     names_ahead: bool,
+}
+
+/// What tells whether `Plan::knew` still holds for an entry an Undo took, by places in the plan.
+#[derive(Debug, Clone)]
+struct Turns {
+    /// The number of entries the whole replay went over, which found `Plan::knew` for them.
+    whole: usize,
+    /// The entry each Undo and Redo since the whole replay reached, and its own place.
+    turned: Vec<(usize, usize)>,
+    /// The number of entries up to the last one [`Replay::pass`] took.
+    passed: usize,
+}
+
+impl Turns {
+    const fn since(whole: usize) -> Self {
+        Self {
+            whole,
+            turned: Vec::new(),
+            passed: 0,
+        }
+    }
+
+    /// Whether the branch applies the same entries before the one at `index` as when
+    /// `Plan::knew` was found for it: at the whole replay, or when it was appended.
+    fn settled(&self, index: usize) -> bool {
+        let found = index.max(self.whole);
+        let mut odd = HashSet::new();
+        for (reached, by) in &self.turned {
+            if *reached < index && *by >= found && !odd.insert(*reached) {
+                odd.remove(reached);
+            }
+        }
+        index >= self.passed && odd.is_empty()
+    }
 }
 
 impl Replay {
@@ -304,12 +339,9 @@ impl Replay {
 
         // First pass: register sessions so apply_change can resolve UserTransaction.
         for entry in &ordered {
-            if let LogPayload::NewSession {
-                user, branch: b, ..
-            } = entry.payload
-            {
+            if let LogPayload::NewSession { user, branch, .. } = entry.payload {
                 sessions.insert(entry.session, user);
-                session_branch.insert(entry.session, b);
+                session_branch.insert(entry.session, branch);
             }
         }
 
@@ -394,6 +426,7 @@ impl Replay {
                 wide: HashSet::new(),
             },
             changed: false,
+            turns: Turns::since(ordered.len()),
             order: Vec::new(),
             walks: HashMap::new(),
             sessions,
@@ -479,6 +512,7 @@ impl Replay {
             },
             plan,
             changed: false,
+            turns: Turns::since(history.keys.len()),
             order: Vec::new(),
             walks: HashMap::new(),
             sessions,
@@ -567,8 +601,7 @@ impl Replay {
                     self.plan.marks[reached] = (!undo).then_some(mark);
                     self.changed |= reached < self.len;
                     if self.by_rules {
-                        // Who wrote them saw something else than the branch shows now.
-                        self.plan.knew[reached + 1..].fill(false);
+                        self.turn(reached, at);
                     }
                 }
                 // The walk took it already.
@@ -599,6 +632,19 @@ impl Replay {
         }
         self.push(at, entry, mark);
         true
+    }
+
+    /// Notes that the Undo or Redo at `by` took or brought back the entry at `reached`, so who
+    /// wrote the entries applied after it saw something else than the branch shows now. Those
+    /// undone themselves are judged by [`Turns::settled`] once a Redo brings them back, which
+    /// keeps a run of Undos and Redos from needing the rules.
+    fn turn(&mut self, reached: usize, by: usize) {
+        self.plan.knew[reached] &= self.turns.settled(reached);
+        self.turns.turned.push((reached, by));
+        let passed = self.turns.passed;
+        for at in reached + 1..self.plan.knew.len() {
+            self.plan.knew[at] &= at >= passed && self.plan.marks[at].is_none();
+        }
     }
 
     /// The mark of the entry at `key`, written by a session of the branch, when it applies.
@@ -641,6 +687,7 @@ impl Replay {
                     walk.push(at, entry);
                 }
                 self.push(at, entry, None);
+                self.turns.passed = self.plan.keys.len();
             }
         }
     }
@@ -794,8 +841,9 @@ fn plan(rules: &Rules, branch: BranchId, history: &Rc<History>) -> Plan {
 
 impl Plan {
     /// Whether the repairs of what others did apart can concern `entry`, the one at `index`.
+    /// Judged by its changes, since a faulty writer can put any into a [`LogPayload::UserState`].
     fn needs_repairs(&self, index: usize, entry: &LogEntry, reg: &ModuleRegistry) -> bool {
-        let LogPayload::Changes(changes) = &entry.payload else {
+        let (LogPayload::Changes(changes) | LogPayload::UserState(changes)) = &entry.payload else {
             return false;
         };
         entry.seen.is_some()

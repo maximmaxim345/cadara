@@ -478,7 +478,12 @@ The complete list found, since it is the part most likely to matter:
   solves inside `apply` included. `Replay::follow`
   (`crates/project/src/replay.rs`) finds the entry in the kept walk of its
   session and changes its mark alone, which holds while the session is on
-  the shown branch and the entry is a change. An import into the branch, an
+  the shown branch and the entry is a change. By the rules of version 2 the
+  changes applied after that entry were written apart from what the branch
+  shows now, so replaying them makes the rules (`LateRules`), a walk over
+  the whole log. A change undone itself needs none once a Redo brings it
+  back over the entries its writer had (`Turns::settled`), so a run of
+  Undos and Redos makes none. An import into the branch, an
   Undo of one, an Undo in another branch's session and an entry that sorts
   before the last make `create_view_at` fall back to `Replay::full`, which
   sorts the whole log and works out what every entry means, as opening a
