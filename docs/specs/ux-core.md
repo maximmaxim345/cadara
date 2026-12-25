@@ -408,6 +408,12 @@ suggestion bar can never disagree with the toolbar.
   dialog still closes on the next Esc. When the draft changed otherwise
   since typing started (a pick), Esc puts back only the number, as its own
   undo step. A click inside the field being typed into keeps the typing.
+- Fields show their value rounded, so the shown text stands for the value
+  itself: 10 mm shows as 0.3937 in, and a value box or a field opened and
+  left, Esc, refused text and the shown text typed again all keep 10 mm.
+  The numbers of sketch patterns, offsets and fillets, a dimension and an
+  Image's measured distance do the same. A size typed while drawing is the
+  text.
 - The typing is one undo step of the draft, like a drag.
 - A kept value (Enter, Tab or leaving the field, also in the value box)
   moves the view only when what the draft adds or removes

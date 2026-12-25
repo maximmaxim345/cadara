@@ -850,12 +850,23 @@ impl PartWorkspace {
                 .map(|(_, e)| Self::formula_text(cx, e, fillet_unit(value)))
         });
         expression.or_else(|| {
-            let shown = edit.dialog.values.get(value);
-            Some(match fillet_unit(value) {
-                Unit::Degree => Self::value_text(cx, Unit::Degree, shown.to_degrees()),
-                unit => Self::value_text(cx, unit, shown),
-            })
+            let shown = shown_value(edit, value);
+            Some(Self::value_text(cx, fillet_unit(value), shown))
         })
+    }
+
+    /// `value` of the open dialog when typing into it started and as it is now, in mm or degrees.
+    pub(crate) fn fillet_started_and_now(
+        &self,
+        cx: &ViewCx<'_>,
+        value: FilletValue,
+    ) -> [Option<f64>; 2] {
+        let typing = self.fillet_typing.as_ref().filter(|(v, _)| *v == value);
+        let started = typing.map(|(_, edit)| shown_value(edit, value));
+        [
+            started,
+            Self::fillet_draft(cx).map(|e| shown_value(e, value)),
+        ]
     }
 
     /// Takes typed text of a fillet number field, previewing it when it evaluates.
@@ -1094,6 +1105,15 @@ impl PartWorkspace {
             fillet_name(sketch, owner, fillet.shape)
         ));
         true
+    }
+}
+
+/// `value` of the dialog `edit` in the unit its field reads, mm or degrees.
+const fn shown_value(edit: &FilletDraft, value: FilletValue) -> f64 {
+    let stored = edit.dialog.values.get(value);
+    match fillet_unit(value) {
+        Unit::Degree => stored.to_degrees(),
+        _ => stored,
     }
 }
 
