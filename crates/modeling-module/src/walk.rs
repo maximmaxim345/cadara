@@ -65,8 +65,10 @@ mod references;
 mod revolve;
 mod rib;
 mod round_profile;
+mod scale;
 mod shell;
 mod sketch;
+mod split;
 mod split_face;
 mod sweep;
 mod sweep_path;
@@ -584,6 +586,7 @@ impl<'a> WalkState<'a> {
         };
         BuiltModel {
             derived: crate::built_model::Derived::default(),
+            bounds: crate::built_model::ModelBounds::default(),
             lookups: crate::built_model::Lookups::default(),
             shape: self.body,
             occurrences: Vec::new(),
@@ -1138,6 +1141,7 @@ impl<'a> WalkState<'a> {
             ModelingOperation::Import(i) => self.apply_import(step.id, i),
             ModelingOperation::Combine(c) => self.apply_combine(step.id, c),
             ModelingOperation::Coil(c) => self.apply_coil(step.id, c),
+            ModelingOperation::Split(s) => self.apply_split(step.id, s),
             ModelingOperation::Rib(r) => self.apply_rib(step.id, r),
             ModelingOperation::Draft(d) => self.apply_draft(step.id, d),
             ModelingOperation::DeleteFace(d) => self.apply_delete_face(step.id, d),
@@ -1147,6 +1151,7 @@ impl<'a> WalkState<'a> {
             ModelingOperation::ContourFlange(f) => self.apply_contour_flange(step.id, f),
             ModelingOperation::Flange(f) => self.apply_flange(step.id, f),
             ModelingOperation::ConvertToSheet(c) => self.apply_convert_to_sheet(step.id, c),
+            ModelingOperation::Scale(s) => self.apply_scale(step.id, s),
         }
         if let Some(name) = step
             .operation
@@ -1159,7 +1164,10 @@ impl<'a> WalkState<'a> {
             }
         }
         self.warn_of_failed_sketches(step);
-        self.preview_diff(step.id, &before);
+        // A Split changes no volume, and comparing the shapes takes several times as long as the cut.
+        if !matches!(step.operation, ModelingOperation::Split(_)) {
+            self.preview_diff(step.id, &before);
+        }
         let heir = self.heir.take();
         if self
             .snapshots

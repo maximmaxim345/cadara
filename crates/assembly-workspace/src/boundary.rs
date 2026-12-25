@@ -756,7 +756,7 @@ impl AssemblyWorkspace {
         self.built(cx)
             .and_then(|built| {
                 let occurrence = built.model.occurrences.iter().find(|o| o.id == id)?;
-                let (min, max) = occurrence.source.shape.bounding_box()?;
+                let (min, max) = occurrence.source.bounds()?;
                 Some((Vector3::from(min) + Vector3::from(max)) / 2.0)
             })
             .unwrap_or_else(Vector3::zeros)

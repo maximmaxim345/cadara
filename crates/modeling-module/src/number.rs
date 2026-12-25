@@ -122,6 +122,8 @@ pub enum Number {
     StartWeight,
     /// How far a loft comes in along the faces beside its last section.
     EndWeight,
+    /// How many times larger a scale makes its bodies.
+    Factor,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -195,6 +197,7 @@ impl Number {
             Self::StartWeight => "Start weight",
             Self::EndWeight => "End weight",
             Self::Share => "Share",
+            Self::Factor => "Scale factor",
         }
     }
 
@@ -299,7 +302,7 @@ impl Number {
             Self::Count => Unit::Count,
             Self::Revolutions => Unit::Turns,
             Self::Opacity | Self::Share => Unit::Percent,
-            Self::StartWeight | Self::EndWeight => Unit::Factor,
+            Self::StartWeight | Self::EndWeight | Self::Factor => Unit::Factor,
             Self::Spacing
             | Self::Depth
             | Self::Radius
@@ -442,6 +445,7 @@ impl Number {
                 Self::Height,
                 Self::SectionSize,
             ],
+            ModelingOperation::Scale(_) => &[Self::Factor],
             ModelingOperation::Draft(_) => &[Self::DraftAngle],
             ModelingOperation::ContourFlange(_) => {
                 &[Self::Width, Self::Thickness, Self::BendRadius]
@@ -559,6 +563,7 @@ impl Number {
                 CoilSize::Height { height } => Some(height),
                 CoilSize::Pitch { .. } => None,
             },
+            (Self::Factor, ModelingOperation::Scale(s)) => Some(s.factor),
             (_, ModelingOperation::Move(MoveBody { placement, .. })) => {
                 match self.placement_index() {
                     Some(i) if i < 3 => Some(placement.translation[i]),
@@ -706,6 +711,7 @@ impl Number {
                     *height = value;
                 }
             }
+            (Self::Factor, ModelingOperation::Scale(s)) => s.factor = value,
             (_, ModelingOperation::Move(MoveBody { placement, .. })) => {
                 match self.placement_index() {
                     Some(i) if i < 3 => placement.translation[i] = value,
@@ -1046,6 +1052,7 @@ impl Number {
                 (least - 1e-9..=most + 1e-9).contains(&value)
             }
             Self::Revolutions | Self::Share => value > 1e-12 && value <= 100.0,
+            Self::Factor => (0.001..=1000.0).contains(&value),
             Self::CountersinkAngle | Self::TipAngle => (30.0..=170.0).contains(&value),
             Self::ChamferAngle => (1.0..180.0).contains(&value),
             Self::Opacity => (0.0..=100.0).contains(&value),
@@ -1121,6 +1128,7 @@ impl Number {
             Self::StartInset | Self::EndInset => "Enter 0 or a length above it, like 5 mm.",
             Self::BendAngle => "Enter an angle from 2 to 170, like 90 or 45 deg.",
             Self::Revolutions => "Enter a number of turns above 0 and up to 100, like 5 or 2.5.",
+            Self::Factor => "Enter a factor from 0.001 to 1000, like 2 or 25.4.",
             Self::CountersinkAngle | Self::TipAngle => {
                 "Enter an angle from 30 to 170, like 90 or 118 deg."
             }

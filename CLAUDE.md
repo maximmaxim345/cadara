@@ -428,6 +428,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `reference-images.md`: reference images on a plane and their calibration
 - `rib.md`: the Rib step, walls from open sketch curves
 - `saved-format.md`: the project file, versions, user data, the recovery file and compatibility
+- `scale.md`: the Scale step making bodies larger or smaller
 - `section-measure.md`: the Section and Measure tools
 - `sessions.md`: inviting people with a code, roles, other people's drafts and editing offline in a live session
 - `sketch.md`: sketching, constraints, dimensions, drawing tools and selection feeding Extrude
@@ -438,6 +439,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `sketch-splines.md`: splines through points, their arms and Tangent at their ends
 - `sketch-transform.md`: moving, turning, scaling and copying sketch curves
 - `sketch-trim.md`: the sketch Trim and Extend tools
+- `split.md`: the Split step cutting bodies into separate parts
 - `steps.md`: what every dialog shares: Esc, the status block, failures, undo and previews, and the Datum types
 - `sweep-loft.md`: sweep twist, taper, orientation and guide rail, and the loft centerline
 - `sweep-path.md`: the Sweep path and chain selection

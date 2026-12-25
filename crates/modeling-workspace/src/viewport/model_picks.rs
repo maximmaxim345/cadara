@@ -7,8 +7,8 @@ use super::{
     outbox::ViewRequest,
     pick_list::PickCandidate,
     picking::{
-        edge_beside, face_hit, near_edges, pick_within, point_segment_distance, screen_ray,
-        PickHit, OVERLAP_PX,
+        edge_beside, face_hit, near_edges, pick_within, point_segment_distance, point_visible,
+        screen_ray, PickHit, OVERLAP_PX,
     },
     point_pick::{point_at, points_of_face},
     round_edges,
@@ -61,7 +61,11 @@ pub(super) fn model_hit(
         )
     };
     let hit = match state.inbox.pick_mode {
-        PickMode::Off | PickMode::Plane | PickMode::Axis | PickMode::Calibrate => None,
+        PickMode::Off
+        | PickMode::Plane
+        | PickMode::PlanesOrFaces
+        | PickMode::Axis
+        | PickMode::Calibrate => None,
         // An arrow in front of a part takes the press.
         PickMode::Parts => {
             let grab = state.grab_px(state.view.pointer_touch);
@@ -185,6 +189,8 @@ pub(super) fn model_hit(
         PickMode::ExactPoints => point_at(state, sketches, mesh, position, bounds)
             .map(|candidate| ModelHit::Point(candidate.pick)),
         // Joints place instances, so snaps skip the filter below.
+        PickMode::Corners => corner_at(state, mesh, position, bounds)
+            .map(|corner| ModelHit::Snap(Box::new(corner), None)),
         PickMode::Snaps => {
             let face = snap_face(state, mesh, position, bounds)?;
             return snap_hit(
@@ -729,6 +735,80 @@ fn edge_snaps(edge: &PickableEdge) -> impl Iterator<Item = FaceSnap<'_>> {
     })
 }
 
+/// The corners `edge` of the own model ends at.
+fn corners(edge: &PickableEdge) -> impl Iterator<Item = SnapPoint> + '_ {
+    let own = edge.name.tag != NameTag::Inserted;
+    edge.snaps
+        .iter()
+        .copied()
+        .filter(move |point| own && matches!(point.kind, SnapKind::EdgeEnd(_)))
+}
+
+/// The corner of the own model nearest the cursor that nothing hides, within [`SNAP_MARKER_PX`].
+fn corner_at(
+    state: &ModelingViewportState,
+    mesh: &RichMesh,
+    position: iced::Point,
+    bounds: iced::Rectangle,
+) -> Option<SnapPick> {
+    let camera = &state.view.camera;
+    let radius = SNAP_MARKER_PX.max(state.edge_pick_radius());
+    let cursor = glam::Vec2::new(position.x, position.y);
+    let mut near: Vec<(f32, &PickableEdge, SnapPoint)> = mesh
+        .edges
+        .iter()
+        .flat_map(|edge| corners(edge).map(move |corner| (edge, corner)))
+        .filter_map(|(edge, corner)| {
+            let distance = to_screen(camera, bounds, corner.at)?.distance(cursor);
+            (distance <= radius).then_some((distance, edge, corner))
+        })
+        .collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // Every edge that ends at a corner offers it, and what hides it takes a look at every triangle.
+    near.dedup_by(|a, b| a.2.at == b.2.at);
+    let clip = state.clip(mesh);
+    let mut visible = near
+        .into_iter()
+        .filter(|(_, _, corner)| point_visible(mesh, camera, bounds, corner.at, clip));
+    let first = visible.next()?;
+    // Looking along an edge puts both its corners under the cursor.
+    let reach = first.0 + 1.0;
+    let depth = |corner: &SnapPoint| camera.front().dot(corner.at);
+    std::iter::once(first)
+        .chain(visible.take_while(|(distance, ..)| *distance <= reach))
+        .min_by(|(_, _, a), (_, _, b)| depth(a).total_cmp(&depth(b)))
+        .map(|(_, edge, point)| SnapPick {
+            pick: edge_pick(edge),
+            point,
+            on: None,
+        })
+}
+
+/// The corners of the own face under the cursor, which show where to click.
+fn corners_of_face(
+    state: &ModelingViewportState,
+    mesh: &RichMesh,
+    position: iced::Point,
+    bounds: iced::Rectangle,
+) -> Vec<glam::Vec3> {
+    let ray = screen_ray(&state.view.camera, position, bounds);
+    let Some(hit) = face_hit(mesh, &ray, state.clip(mesh)) else {
+        return Vec::new();
+    };
+    mesh.faces
+        .iter()
+        .filter(|f| f.name == hit.name && f.fingerprint == hit.fingerprint)
+        .flat_map(|face| {
+            let around: HashSet<&TopoName> = face.edges.iter().collect();
+            mesh.edges
+                .iter()
+                .filter(move |e| around.contains(&e.name))
+                .flat_map(corners)
+        })
+        .map(|corner| corner.at)
+        .collect()
+}
+
 pub(super) fn edge_pick(edge: &PickableEdge) -> SelectedPick {
     SelectedPick {
         name: edge.name.clone(),
@@ -790,6 +870,9 @@ pub(super) fn model_hover(
             snap_hit(state, mesh, &face, &snaps, position, bounds)
         })
     } else {
+        if state.inbox.pick_mode == PickMode::Corners {
+            candidates = corners_of_face(state, mesh, position, bounds);
+        }
         model_hit(state, sketches, mesh, position, bounds)
     };
     state.view.snap_candidates = candidates;

@@ -788,6 +788,14 @@ impl Transformation {
         Self(transformation)
     }
 
+    /// `factor` times the size about `center`, which stays in place. `factor` is above 0.
+    #[must_use]
+    pub fn scaling(center: &Point, factor: f64) -> Self {
+        let mut transformation = ffi::Transformation_new();
+        ffi::Transformation_scale(transformation.pin_mut(), &center.0, factor);
+        Self(transformation)
+    }
+
     /// # Errors
     /// Returns [`TransformError`] when the kernel can't transform the object.
     pub fn apply<T: Transformable>(&self, object: &T) -> Result<T, TransformError> {

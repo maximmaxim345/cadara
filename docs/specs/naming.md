@@ -880,6 +880,61 @@ while the name still exists.
   mark on new lofts as `follows_turns` is one.
 - Tests: `tests/loft_order.rs`.
 
+## 15. Split pieces
+
+A Split (`split.md`) leaves every name on the piece that stays the body and
+renames every subshape of the others, so no two pieces share a name.
+
+- `SplitOff { side, index }` holds the name in the whole body as its first
+  parent. `side` is the side of the plane or face the piece lies on.
+- `SplitCut { side, index }` names a face the Split makes, its first parent
+  the seed of the body it split. It is wrapped in a `Twin { index: 0 }` whose
+  second parent is a face beside it that no other cut face of its piece
+  touches, of several the one with the fewest faces around it, then the
+  smallest name. This also holds for the only cut face of a piece, as the cut
+  may leave it and make another one. Cut faces without such a neighbor are
+  numbered as twins by the faces around them.
+- What lies on cut faces told apart this way is numbered apart: `untwined`
+  still gives the shared name, which body ids hold, but `untwined_parents`
+  and `unsplit` keep these twins.
+- The last parent of both is what the piece is known by, so a name follows
+  its piece and not the place the piece has among others. It is a face the
+  body had that lies on no other piece, else such an edge, else such a
+  vertex, else a face no other piece on the same side has. Of several it is
+  one of the earliest step, so what is added later doesn't take its place,
+  then the one whose corners stay farthest from the cut, so the plane passes
+  the others first, then the smallest name. A face with a place among others
+  in its name or its parents is never taken, an edge or vertex only while
+  nothing else is numbered alike. The parent holds the name without numbered
+  twins and without the `SplitOff` of earlier Splits, so names grow by a fixed
+  amount per Split.
+- Going straight to the faces no other piece on the side has is not enough.
+  The piece that is alone on its side then goes by the shared top of a comb,
+  which the next tooth has too.
+- The build keeps, per piece, all faces no other piece on its side has
+  (`SplitPieces`). A stored name or body id that no longer resolves is
+  rewritten to what the only piece with that face is known by now
+  (`NameRegistry::current_name`), also where it is a parent of a later name.
+  Nothing of this is saved.
+- The kept side is ordered by where the face, edge or vertex a piece is known
+  by was registered, not by all its faces, since any of the others may move to
+  another piece with the cut.
+- The parents of these names and of a twin with a neighbor have a meaning by
+  their place, so comparing names never sorts them. Else the side of a disc on
+  a piece known by the shaft and the shaft on a piece known by that side would
+  be one name.
+- `index` is `None` for a piece known by something. The others on a side are
+  numbered by their oldest face names, and that index counts as a place among
+  others: a pick whose fingerprint matches another one follows it with a
+  warning, as for `EdgeBetween`. One without any match stays where the number
+  is and warns too, as the piece may have moved on with the number.
+- A stored name that no longer resolves finds the subshapes holding it as
+  the first parent of a `SplitOff`, as it finds twins (section 13). So a
+  pick made before a Split was put in front of it stays on its face or edge
+  on whichever piece has it.
+- Saved format: two new `NameTag` variants, written only for Splits.
+- Tests: `tests/split.rs`.
+
 ## Tests
 
 Sections 1 to 5, in `tests/pickable_names.rs` with one shared

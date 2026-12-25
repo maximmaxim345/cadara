@@ -30,6 +30,7 @@ use modeling_module::operation::{
     pattern::PatternSource,
     revolve::RevolveExtent,
     rib::{Rib, RibSide},
+    scale::ScaleCenter,
     sweep::{RoundProfile, Sweep, SweepOrientation},
     ModelingOperation,
 };
@@ -371,6 +372,7 @@ impl PartWorkspace {
             modeling_module::operation::ModelingOperation::Import(_) => "Import",
             modeling_module::operation::ModelingOperation::Combine(_) => "Combine",
             modeling_module::operation::ModelingOperation::Coil(_) => "Coil",
+            modeling_module::operation::ModelingOperation::Split(_) => "Split",
             modeling_module::operation::ModelingOperation::Rib(_) => "Rib",
             modeling_module::operation::ModelingOperation::Draft(_) => "Draft",
             modeling_module::operation::ModelingOperation::DeleteFace(_) => "Delete face",
@@ -379,6 +381,7 @@ impl PartWorkspace {
             modeling_module::operation::ModelingOperation::ContourFlange(_) => "Contour flange",
             modeling_module::operation::ModelingOperation::Flange(_) => "Flange",
             modeling_module::operation::ModelingOperation::ConvertToSheet(_) => "Convert to sheet",
+            modeling_module::operation::ModelingOperation::Scale(_) => "Scale",
         };
         let drafting = Self::draft(cx).is_some();
         let blocker = drafting
@@ -465,6 +468,42 @@ impl PartWorkspace {
                 panel = panel.push(icara::checkbox("Keep tools", combine.keep_tools, |_| {
                     Message::Draft(DraftMessage::ToggleKeepTools)
                 }));
+            }
+            ModelingOperation::Split(split) => {
+                panel = panel.push(self.pick_field(cx, PickField::Bodies, &step.operation));
+                panel = panel.push(icara::short_end(self.pick_field(
+                    cx,
+                    PickField::Splitter,
+                    &step.operation,
+                )));
+                panel = panel.push(Self::origin_plane_buttons(
+                    crate::selection::split_plane_of(split).as_ref(),
+                    DraftMessage::SetPlane,
+                ));
+            }
+            ModelingOperation::Scale(scale) => {
+                let about = |label, center: ScaleCenter| {
+                    let active =
+                        std::mem::discriminant(&scale.center) == std::mem::discriminant(&center);
+                    icara::segment_button(
+                        label,
+                        active,
+                        Some(Message::Draft(DraftMessage::SetScaleCenter(center))),
+                    )
+                };
+                panel = panel.push(self.pick_field(cx, PickField::Bodies, &step.operation));
+                panel = panel.push(self.number_fields(cx, &step.operation));
+                panel = panel.push(caption(
+                    "Scale about",
+                    row![
+                        about("Body center", ScaleCenter::Bodies),
+                        about("Origin", ScaleCenter::Origin),
+                        about("Vertex", ScaleCenter::Vertex(None)),
+                    ],
+                ));
+                if matches!(scale.center, ScaleCenter::Vertex(_)) {
+                    panel = panel.push(self.pick_field(cx, PickField::Vertex, &step.operation));
+                }
             }
             ModelingOperation::Import(import) => {
                 let size = cx
@@ -909,6 +948,11 @@ impl PartWorkspace {
                 crate::selection::plane_in(field, operation)
                     .map(|plane| Self::sketch_plane_label(cx, plane))
             }
+            PickField::Splitter => match operation {
+                ModelingOperation::Split(split) => crate::selection::split_plane_of(split)
+                    .map(|plane| Self::sketch_plane_label(cx, &plane)),
+                _ => None,
+            },
             PickField::Axis | PickField::SecondAxis => crate::selection::axis_in(field, operation)
                 .map(|axis| Self::axis_label(cx, &axis.reference)),
             PickField::Centers => field.summary(&Self::without_lost_points(cx, operation)),
@@ -1534,8 +1578,14 @@ impl PartWorkspace {
             ModelingOperation::Move(m) if m.body.is_none() => Some(PickField::MoveBody),
             ModelingOperation::Combine(c) if c.target.is_none() => Some(PickField::Target),
             ModelingOperation::Combine(c) if c.tools.is_empty() => Some(PickField::Tools),
+            ModelingOperation::Split(s) if s.bodies.is_empty() => Some(PickField::Bodies),
+            ModelingOperation::Split(s) if s.tool.is_none() => Some(PickField::Splitter),
             ModelingOperation::Draft(d) if d.faces.is_empty() => Some(PickField::OpenFaces),
             ModelingOperation::Draft(d) if d.neutral.is_none() => Some(PickField::Plane),
+            ModelingOperation::Scale(s) if s.bodies.is_empty() => Some(PickField::Bodies),
+            ModelingOperation::Scale(s) if s.center == ScaleCenter::Vertex(None) => {
+                Some(PickField::Vertex)
+            }
             ModelingOperation::Pattern(p) => match p.source() {
                 PatternSource::Features(steps) if steps.is_empty() => Some(PickField::Features),
                 PatternSource::Bodies { bodies, .. } if bodies.is_empty() => {

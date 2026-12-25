@@ -31,6 +31,8 @@ pub enum StepKind {
     ContourFlange,
     Flange,
     ConvertToSheet,
+    Split,
+    Scale,
 }
 
 /// Step kind of an operation, for icons and per-kind tree controls.
@@ -53,6 +55,7 @@ pub const fn step_kind(operation: &ModelingOperation) -> StepKind {
         ModelingOperation::Import(_) => StepKind::Import,
         ModelingOperation::Combine(_) => StepKind::Combine,
         ModelingOperation::Coil(_) => StepKind::Coil,
+        ModelingOperation::Split(_) => StepKind::Split,
         ModelingOperation::Rib(_) => StepKind::Rib,
         ModelingOperation::Draft(_) => StepKind::Draft,
         ModelingOperation::DeleteFace(_) => StepKind::DeleteFace,
@@ -61,6 +64,7 @@ pub const fn step_kind(operation: &ModelingOperation) -> StepKind {
         ModelingOperation::ContourFlange(_) => StepKind::ContourFlange,
         ModelingOperation::Flange(_) => StepKind::Flange,
         ModelingOperation::ConvertToSheet(_) => StepKind::ConvertToSheet,
+        ModelingOperation::Scale(_) => StepKind::Scale,
     }
 }
 
@@ -84,6 +88,7 @@ pub const fn step_icon(kind: StepKind) -> Icon {
         StepKind::Move => Icon::Move,
         StepKind::Image => Icon::Image,
         StepKind::Import => Icon::Import,
+        StepKind::Split => Icon::Split,
         StepKind::Rib => Icon::Rib,
         StepKind::Draft => Icon::DraftFaces,
         StepKind::DeleteFace => Icon::DeleteFace,
@@ -92,5 +97,6 @@ pub const fn step_icon(kind: StepKind) -> Icon {
         StepKind::ContourFlange => Icon::ContourFlange,
         StepKind::Flange => Icon::Flange,
         StepKind::ConvertToSheet => Icon::ConvertToSheet,
+        StepKind::Scale => Icon::Scale,
     }
 }

@@ -1187,8 +1187,18 @@ fn measure_clicks_at(
     built: &BuiltModel,
     points: &[iced::Point],
 ) -> modeling_workspace::viewport::state::ModelingViewportState {
+    let measure = modeling_workspace::viewport::state::PickMode::Measure;
+    clicks_at(built, points, measure)
+}
+
+/// Clicks each of the window points `points` on `built` seen from above.
+fn clicks_at(
+    built: &BuiltModel,
+    points: &[iced::Point],
+    pick_mode: modeling_workspace::viewport::state::PickMode,
+) -> modeling_workspace::viewport::state::ModelingViewportState {
     use modeling_workspace::viewport::scene_nodes::UpdateStateNode;
-    use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+    use modeling_workspace::viewport::state::ModelingViewportState;
     use viewport::{ProjectState, ViewportEvent};
 
     let mut reg = project::ModuleRegistry::new();
@@ -1214,7 +1224,7 @@ fn measure_clicks_at(
         }
         .into(),
         inbox: modeling_workspace::viewport::state::Inbox {
-            pick_mode: PickMode::Measure,
+            pick_mode,
             ..Default::default()
         }
         .into(),
@@ -1275,6 +1285,49 @@ fn measure_takes_a_corner_within_16_px_on_a_narrow_face() {
     let snap = measured_point(&measure_clicks_at(&built, &[at]));
     assert!(matches!(snap.point.kind, SnapKind::EdgeEnd(_)), "{snap:?}");
     assert!(snap.point.at.distance(corner) < 1e-4, "{snap:?}");
+}
+
+#[test]
+fn a_corner_pick_takes_the_visible_corner_and_finds_it_again() {
+    use modeling_workspace::viewport::state::{PickMode, SnapPick};
+    let corner = Vec3::new(1.0, 1.0, 0.3);
+    let built = demo_box();
+    let at = screen_step(corner, Vec3::new(0.5, 0.5, 0.3), 8.0);
+    let state = clicks_at(&built, &[at], PickMode::Corners);
+    let snap = measured_point(&state);
+    assert!(snap.point.at.distance(corner) < 1e-4, "{snap:?}");
+    let vertex = snap.vertex(&built).expect("a corner is a vertex");
+    let again = SnapPick::of_vertex(&vertex, &built).expect("the vertex is a corner");
+    assert!(again.point.at.distance(corner) < 1e-4, "{again:?}");
+    assert_eq!(again.vertex(&built), Some(vertex));
+}
+
+#[test]
+fn a_corner_pick_down_an_edge_takes_its_near_corner() {
+    use modeling_workspace::viewport::state::PickMode;
+    // The camera looks down just beside the edge at (0.499, 0.499), so its far corner shows nearer the middle.
+    let built = box_data(0.499, 0.499, 0.3).build();
+    let middle = screen_point(Vec3::new(0.5, 0.5, 0.0));
+    let snap = measured_point(&clicks_at(&built, &[middle], PickMode::Corners));
+    let near = Vec3::new(0.499, 0.499, 0.3);
+    assert!(snap.point.at.distance(near) < 1e-4, "{snap:?}");
+}
+
+#[test]
+fn a_corner_pick_leaves_out_hidden_corners_faces_and_circle_centers() {
+    use modeling_workspace::viewport::state::PickMode;
+    let hidden = screen_point(Vec3::new(0.0, 0.0, 0.0));
+    let middle = screen_point(Vec3::new(0.5, 0.5, 0.3));
+    let center = screen_point(Vec3::new(0.0, 0.0, 1.0));
+    for (built, at) in [
+        (box_data(1.0, 1.0, 3.0).build(), hidden),
+        (demo_box(), middle),
+        (cylinder(), center),
+    ] {
+        let state = clicks_at(&built, &[at], PickMode::Corners);
+        assert!(state.view.picked_snaps.is_empty(), "{at:?}");
+        assert!(state.view.selected.is_empty(), "{at:?}");
+    }
 }
 
 #[test]
@@ -3038,6 +3091,45 @@ fn a_face_behind_an_origin_plane_takes_the_plane_pick() {
         ),
         "{:?}",
         picked_plane(&state)
+    );
+}
+
+#[test]
+fn a_curved_face_picks_beside_the_planes_only_where_the_field_takes_it() {
+    use modeling_workspace::viewport::plane_pick::plane_at;
+    use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+    let mesh = rich_mesh(&cylinder());
+    let camera = Camera {
+        yaw: 0.0,
+        pitch: 0.0,
+        aspect: 1.0,
+        ..Camera::default()
+    };
+    let camera = Camera {
+        pos: Vec3::new(0.0, 0.0, 0.5) - camera.front() * 5.0,
+        ..camera
+    };
+    let picked = |pick_mode| {
+        let state = ModelingViewportState {
+            view: modeling_workspace::viewport::state::ViewState {
+                camera: camera.clone(),
+                ..Default::default()
+            }
+            .into(),
+            inbox: modeling_workspace::viewport::state::Inbox {
+                pick_mode,
+                ..Default::default()
+            }
+            .into(),
+            ..Default::default()
+        };
+        plane_at(&state, &mesh, iced::Point::new(400.0, 400.0), test_bounds())
+    };
+    assert_eq!(picked(PickMode::Plane), None);
+    let wall = picked(PickMode::PlanesOrFaces);
+    assert!(
+        matches!(&wall, Some(PlaneCandidate::Face(face)) if !face.planar),
+        "{wall:?}"
     );
 }
 

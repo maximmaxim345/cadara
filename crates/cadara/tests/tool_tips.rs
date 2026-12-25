@@ -7,7 +7,7 @@ use cadara_lib::harness::WorkspaceHarness;
 fn every_create_tool_shows_what_it_does_also_while_a_dialog_greys_it() {
     let mut part = WorkspaceHarness::part();
     let tools = part.tool_help("Create");
-    assert_eq!(tools.len(), 25, "Select and the 24 step tools");
+    assert_eq!(tools.len(), 27, "Select and the 26 step tools");
     for (label, help) in &tools {
         let help = help.unwrap_or_else(|| panic!("{label} has no help"));
         assert!((1..=3).contains(&help.frames.len()), "{label}");

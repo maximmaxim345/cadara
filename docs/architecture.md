@@ -849,7 +849,7 @@ body names, parameters and units. `ModelingOperation` (`src/operation.rs`)
 has these kinds: Sketch, Extrude, Fillet, Chamfer, Datum, Hole, Shell, Revolve,
 Sweep, Loft, Pattern, Move, ReferenceImage, Import, Combine, Coil, Rib, Draft,
 DeleteFace, OffsetFace, Thicken, Lid, ContourFlange,
-Flange, ConvertToSheet.
+Flange, ConvertToSheet, Split, Scale.
 `ModelingTransaction`
 (`src/persistent_data/transaction.rs`) creates, deletes, renames, reorders,
 suppresses and edits steps, sets expressions and parameters, and replaces

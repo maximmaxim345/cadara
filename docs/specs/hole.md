@@ -158,9 +158,16 @@ frames (sketch.md).
    thread as a right-hand helix on the wall and three quarters of a circle
    at the thread's outer diameter around each flat opening, the sign for a
    thread on a drawing (`crates/model-mesh/src/thread.rs`). The copies of a
-   pattern and of an instance show it too. The ray traced view draws no
-   lines and so no thread, and zoomed far out the lines of a small hole run
-   together into a dark spot. A thread of over 100 turns skips some.
+   pattern and of an instance show it too, and so do a body that was moved
+   or mirrored and the pieces of a split one. The copies a Pattern below a
+   Move or Scale makes of a Hole above it show none, as their walls aren't
+   named after the Hole. After a Scale the thread is drawn as much larger or
+   smaller as the wall, with as many turns as before. The hole is then no M5
+   any more: the names of the thread in the dialog and in the bar are those
+   of the step, which still drills an M5 before the Scale. The ray traced
+   view draws no lines and so no thread, and zoomed far out the lines of a
+   small hole run together into a dark spot. A thread of over 100 turns
+   skips some.
    Another size brings its own thread, a clearance fit takes the thread
    away, and a typed diameter keeps it, so a printed hole can be drilled a
    little wider. The next new hole is threaded like the last one.

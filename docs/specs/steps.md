@@ -768,7 +768,7 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   translucent.
 - Extrude, Revolve, Sweep, Loft, Coil, Rib, Lid, Contour flange, Thicken, Pattern, Hole and Combine record
   their tool, every other step (Fillet, Chamfer, Flange, Convert to sheet, Shell, Draft, Move, Delete
-  face, Offset face) records the difference of the body before and after it,
+  face, Offset face, Split, Scale) records the difference of the body before and after it,
   and when those volumes don't add up its faces are tinted instead.
 - The removed volume and its edges also draw faded where the model hides
   them, so a pocket's depth shows from outside.

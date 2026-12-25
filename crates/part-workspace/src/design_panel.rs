@@ -1083,6 +1083,7 @@ impl PartWorkspace {
                         | crate::selection::PickField::SecondAxis
                         | crate::selection::PickField::Points
                         | crate::selection::PickField::Point
+                        | crate::selection::PickField::Splitter
                 )
             );
         let tip = match &draft {

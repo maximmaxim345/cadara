@@ -8,7 +8,8 @@
 
 use crate::body::{Body, BodyId};
 use crate::built_model::{
-    BuiltModel, Derived, HandleAnchor, Lookups, NextSide, PlacedImage, ToolPreview, WallThread,
+    BuiltModel, Derived, HandleAnchor, Lookups, ModelBounds, NextSide, PlacedImage, ToolPreview,
+    WallThread,
 };
 use crate::model_names::ModelNames;
 use crate::number::Number;
@@ -259,6 +260,7 @@ impl Reader {
         self.models.get(index.0)
     }
 
+    #[allow(clippy::too_many_lines)]
     fn build(&self, model: Model, shapes: &[Shape]) -> Option<BuiltModel> {
         let shape = |index: usize| shapes.get(index).cloned();
         let occurrences = model
@@ -293,10 +295,12 @@ impl Reader {
             })
             .collect::<Option<Vec<_>>>()?;
         let (shape_of_all, names) = match model.shape {
-            Some(index) => (
-                shape(index)?,
-                NameRegistry::from_entries(names, model.lofts).into(),
-            ),
+            Some(index) => {
+                let pieces = model.origins.split_pieces().clone();
+                let names =
+                    NameRegistry::from_entries(names, model.lofts).with_split_pieces(pieces);
+                (shape(index)?, names.into())
+            }
             None => placed(&occurrences)?,
         };
         let read_bodies = |bodies: Vec<WrittenBody>| {
@@ -358,6 +362,7 @@ impl Reader {
             origins: model.origins,
             preview,
             derived: Derived::default(),
+            bounds: ModelBounds::default(),
             lookups: Lookups::default(),
         })
     }

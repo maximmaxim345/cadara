@@ -13,15 +13,17 @@ use crate::operation::hole::Hole;
 use crate::operation::loft::Loft;
 use crate::operation::pattern::{AxisRef, Pattern, PatternSource};
 use crate::operation::point::PointRef;
+use crate::operation::scale::ScaleCenter;
 use crate::operation::sketch::{SketchEntity, SketchPlane};
+use crate::operation::split::SplitTool;
 use crate::operation::sweep::{PathCurve, Sweep};
 use crate::operation::ModelingOperation;
 use crate::persistent_data::{PersistentData, Step};
 use crate::step_error::{
     AxisError, ChamferError, CoilError, CombineError, ConvertError, DatumError, DeleteFaceError,
     DraftFacesError, ExtentError, FilletError, FlangeError, HoleError, LidError, MoveError,
-    OffsetFaceError, PatternError, PickedEdge, PlaneError, PointError, ProfileError, ShellError,
-    SketchError, ThickenError, WalkError,
+    OffsetFaceError, PatternError, PickedEdge, PlaneError, PointError, ProfileError, ScaleError,
+    ShellError, SketchError, SplitError, ThickenError, WalkError,
 };
 use crate::topo::name::TopoRef;
 use std::ops::Range;
@@ -193,6 +195,20 @@ impl ModelingOperation {
                 refs.steps.extend(coil_sketch(coil));
                 if let Some(axis) = &coil.axis {
                     axis_refs(&axis.reference, &mut refs);
+                }
+            }
+            Self::Split(split) => {
+                refs.steps.extend(split.bodies.iter().map(|body| body.step));
+                match &split.tool {
+                    Some(SplitTool::Datum(id)) => refs.steps.push(*id),
+                    Some(SplitTool::Face(face)) => topo_refs(face, &mut refs),
+                    Some(SplitTool::World(_)) | None => {}
+                }
+            }
+            Self::Scale(scale) => {
+                refs.steps.extend(scale.bodies.iter().map(|body| body.step));
+                if let ScaleCenter::Vertex(Some(vertex)) = &scale.center {
+                    topo_refs(vertex, &mut refs);
                 }
             }
             Self::Draft(draft) => {
@@ -386,6 +402,8 @@ impl ModelingOperation {
                 PatternError::Plane(PlaneError::MissingFace).into()
             }
             Self::Pattern(_) => PatternError::Axis(AxisError::MissingEdge).into(),
+            Self::Split(_) => SplitError::Tool(PlaneError::MissingFace).into(),
+            Self::Scale(_) => ScaleError::MissingVertex.into(),
             Self::DeleteFace(_) => DeleteFaceError::MissingFace.into(),
             Self::OffsetFace(_) => OffsetFaceError::MissingFace.into(),
             Self::Thicken(_) => ThickenError::MissingFace.into(),
@@ -592,6 +610,16 @@ impl ModelingOperation {
                     PathCurve::Sketch { .. } => None,
                 }));
             }
+            Self::Split(split) => {
+                if let Some(SplitTool::Face(face)) = &mut split.tool {
+                    refs.push(face);
+                }
+            }
+            Self::Scale(scale) => {
+                if let ScaleCenter::Vertex(Some(vertex)) = &mut scale.center {
+                    refs.push(vertex);
+                }
+            }
             Self::Loft(_)
             | Self::Import(_)
             | Self::Move(_)
@@ -643,7 +671,7 @@ pub fn body_before(steps: &[Step], step: Uuid) -> bool {
 }
 
 /// Whether the step at `index` creates a body: the first one adding material,
-/// a New body step, or a pattern of bodies or of steps adding material.
+/// a New body step, a Split, or a pattern of bodies or of steps adding material.
 fn creates_body(steps: &[Step], index: usize) -> bool {
     let adds = |step: &Step| {
         matches!(
@@ -658,6 +686,9 @@ fn creates_body(steps: &[Step], index: usize) -> bool {
                 .any(|step| sources.contains(&step.id) && adds(step)),
             PatternSource::Bodies { bodies, .. } => !bodies.is_empty(),
         };
+    }
+    if let ModelingOperation::Split(split) = &steps[index].operation {
+        return !split.bodies.is_empty();
     }
     match steps[index].operation.material_mode() {
         Some(ExtrudeMode::NewBody) => true,

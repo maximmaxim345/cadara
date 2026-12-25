@@ -242,6 +242,7 @@ impl<'a> StepTool<'a> {
                 | ModelingOperation::Lid(_)
                 | ModelingOperation::ContourFlange(_)
                 | ModelingOperation::Pattern(_)
+                | ModelingOperation::Split(_)
         ) {
             return None;
         }

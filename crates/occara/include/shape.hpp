@@ -175,6 +175,7 @@ struct Shape {
   // `false` without a solution, also once `stop`, when given, ended the search.
   bool distance(const Shape &other, double *out,
                 const StopSignal *stop = nullptr) const;
+  bool exact_box(double *out) const;
   ShapeList solids() const;
   ShapeList children() const;
 
@@ -267,6 +268,9 @@ struct Face {
   bool revolution_axis(geom::Axis &axis) const;
   // The axis points at the face's ends along the axis, then 1 when its outward normal points away from the axis.
   bool cylinder_span(double *out) const;
+  // The surface of this face as far as it can pass through `around`, false
+  // for an empty `around`.
+  bool whole_surface(const Shape &around, Face &whole) const;
   bool outer_wire(Wire &wire) const;
   // The centroid of the area inside the outer loop, read without writing into the face.
   bool outer_centroid(geom::Point &centroid) const;

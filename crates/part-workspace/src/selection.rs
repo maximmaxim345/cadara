@@ -24,8 +24,10 @@ use modeling_module::operation::{
     pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis},
     point::PointRef,
     rib::Rib,
+    scale::{Scale, ScaleCenter},
     shell::Shell,
     sketch::{Plane, PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPlane},
+    split::{Split, SplitTool},
     sweep::{CurveChain, PathCurve, Sweep},
     thicken::Thicken,
     ModelingOperation,
@@ -87,12 +89,16 @@ pub enum PickField {
     Target,
     /// The bodies a Combine merges into its target.
     Tools,
+    /// The plane or face a Split cuts with.
+    Splitter,
     /// The open curve of a Rib or Contour flange.
     Curve,
     /// The flat face a lid lies on, or one of its edges.
     Rim,
     /// The face of a hollow body that stays in place as it becomes a sheet.
     Face,
+    /// The vertex a Scale keeps in place.
+    Vertex,
 }
 
 impl PickField {
@@ -113,6 +119,8 @@ impl PickField {
             | Self::Cylinder
             | Self::Face => PickMode::Faces,
             Self::Plane | Self::SecondPlane => PickMode::Plane,
+            Self::Splitter => PickMode::PlanesOrFaces,
+            Self::Vertex => PickMode::Corners,
             Self::Edges | Self::SetEdges(_) | Self::References => PickMode::Edges,
             Self::Axis | Self::SecondAxis => PickMode::Axis,
             Self::Path => PickMode::CurvesAndEdges,
@@ -130,7 +138,7 @@ impl PickField {
             ChamferError, CoilError, CombineError, ContourFlangeError, ConvertError, DatumError,
             DeleteFaceError, DraftFacesError, ExtentError, FilletError, FlangeError, HoleError,
             LidError, MoveError, OffsetFaceError, PatternError, ProfileError, ProfileFeature,
-            RibError, ShellError, ThickenError,
+            RibError, ScaleError, ShellError, SplitError, ThickenError,
         };
         let picks_edges = |error: &FilletError| {
             matches!(
@@ -369,7 +377,9 @@ impl PickField {
             WalkError::Pattern(PatternError::MissingSource | PatternError::DeletedSource) => {
                 Self::Features
             }
-            WalkError::Pattern(PatternError::MissingBody) => Self::Bodies,
+            WalkError::Pattern(PatternError::MissingBody)
+            | WalkError::Split(SplitError::MissingBody)
+            | WalkError::Scale(ScaleError::MissingBody) => Self::Bodies,
             WalkError::Pattern(PatternError::Plane(_))
             | WalkError::Datum(DatumError::BaseAcrossCylinder)
             | WalkError::Draft(DraftFacesError::Neutral(_)) => Self::Plane,
@@ -381,6 +391,8 @@ impl PickField {
                 | CombineError::NothingLeft
                 | CombineError::NoCommonPart,
             ) => Self::Tools,
+            WalkError::Scale(ScaleError::MissingVertex) => Self::Vertex,
+            WalkError::Split(SplitError::Tool(_) | SplitError::Misses) => Self::Splitter,
             _ => return None,
         })
     }
@@ -395,6 +407,10 @@ impl PickField {
 
     /// Whether picking into the field turns the preview off. Fields of a datum and fields picking whole features, bodies, edges, a path or hole centers keep it.
     pub const fn hides_preview(self, operation: &ModelingOperation) -> bool {
+        // The pieces a previewed Split shows can't be the bodies it splits.
+        if matches!(operation, ModelingOperation::Split(_)) {
+            return true;
+        }
         !matches!(operation, ModelingOperation::Datum(_))
             && self.picks_model()
             && !matches!(
@@ -411,7 +427,7 @@ impl PickField {
 
     /// Whether the field picks planes, like the Plane and Second plane fields.
     pub(crate) const fn mode_is_plane(self) -> bool {
-        matches!(self, Self::Plane | Self::SecondPlane)
+        matches!(self, Self::Plane | Self::SecondPlane | Self::Splitter)
     }
 
     /// Whether the field picks axes, like the Axis and Second line fields.
@@ -432,9 +448,11 @@ impl PickField {
                 | Self::MoveBody
                 | Self::Target
                 | Self::Rim
+                | Self::Splitter
                 | Self::Point
                 | Self::Cylinder
                 | Self::Face
+                | Self::Vertex
         )
     }
 
@@ -518,9 +536,11 @@ impl PickField {
             Self::MoveBody => "Body",
             Self::Target => "Target",
             Self::Tools => "Tools",
+            Self::Splitter => "Split with",
             Self::Curve => "Curve",
             Self::Rim => "Rim",
             Self::Face => "Face",
+            Self::Vertex => "Vertex",
         }
     }
 
@@ -530,7 +550,8 @@ impl PickField {
                 "Pick regions or flat faces"
             }
             Self::Profiles => "Pick regions",
-            Self::EndFace => "Pick a face or plane",
+            Self::EndFace | Self::Splitter => "Pick a face or plane",
+            Self::Vertex => "Pick a vertex",
             Self::Plane | Self::SecondPlane => PLANE_PLACEHOLDER,
             Self::Features => "Pick faces of features",
             Self::Bodies | Self::Tools => "Pick faces or body rows",
@@ -602,6 +623,12 @@ impl PickField {
                 "Pick at least two sections: a region per sketch, or a sketch's Point at either end."
             },
             Self::Features => "Pick the features to pattern.",
+            Self::Bodies if matches!(operation, ModelingOperation::Split(_)) => {
+                "Pick the bodies to split."
+            }
+            Self::Bodies if matches!(operation, ModelingOperation::Scale(_)) => {
+                "Pick the bodies to scale."
+            }
             Self::Bodies => "Pick the bodies to pattern.",
             Self::Axis => match operation {
                 ModelingOperation::Pattern(Pattern::Linear { .. }) => {
@@ -652,9 +679,11 @@ impl PickField {
             Self::Curve if matches!(operation, ModelingOperation::ContourFlange(_)) => {
                 "Pick a sketch curve for the sheet."
             }
+            Self::Splitter => "Pick the plane or face to split with.",
             Self::Curve => "Pick a sketch curve for the rib.",
             Self::Rim => "Pick the flat rim around an opening.",
             Self::Face => "Pick the face that stays in place. The edges to bend come from it.",
+            Self::Vertex => "Pick the vertex that stays in place.",
         }
     }
 
@@ -684,6 +713,7 @@ impl PickField {
             ModelingOperation::Combine(_) => Some(Self::Target),
             ModelingOperation::Rib(_) | ModelingOperation::ContourFlange(_) => Some(Self::Curve),
             ModelingOperation::ConvertToSheet(_) => Some(Self::Face),
+            ModelingOperation::Split(_) | ModelingOperation::Scale(_) => Some(Self::Bodies),
             _ => None,
         }
     }
@@ -753,8 +783,14 @@ impl PickField {
             ModelingOperation::Move(_) => vec![Self::MoveBody],
             ModelingOperation::Combine(_) => vec![Self::Target, Self::Tools],
             ModelingOperation::Rib(_) | ModelingOperation::ContourFlange(_) => vec![Self::Curve],
+            ModelingOperation::Split(_) => vec![Self::Bodies, Self::Splitter],
             ModelingOperation::Draft(_) => vec![Self::OpenFaces, Self::Plane],
             ModelingOperation::ConvertToSheet(_) => vec![Self::Face, Self::Edges],
+            ModelingOperation::Scale(Scale {
+                center: ScaleCenter::Vertex(_),
+                ..
+            }) => vec![Self::Bodies, Self::Vertex],
+            ModelingOperation::Scale(_) => vec![Self::Bodies],
             _ => vec![],
         }
     }
@@ -913,6 +949,14 @@ impl PickField {
                 c.target.as_ref().map(|_| "1 body".into())
             }
             (Self::Tools, ModelingOperation::Combine(c)) => count(c.tools.len(), "body", "bodies"),
+            (Self::Bodies, ModelingOperation::Split(s)) => count(s.bodies.len(), "body", "bodies"),
+            (Self::Splitter, ModelingOperation::Split(s)) => {
+                split_plane_of(s).as_ref().map(plane_summary)
+            }
+            (Self::Bodies, ModelingOperation::Scale(s)) => count(s.bodies.len(), "body", "bodies"),
+            (Self::Vertex, ModelingOperation::Scale(s)) => {
+                matches!(s.center, ScaleCenter::Vertex(Some(_))).then(|| "1 vertex".into())
+            }
             (Self::Curve, ModelingOperation::Rib(r)) => {
                 count(r.curve.curves.len(), "curve", "curves")
             }
@@ -1011,8 +1055,12 @@ impl PickField {
             (Self::MoveBody, ModelingOperation::Move(m)) => m.body = None,
             (Self::Target, ModelingOperation::Combine(c)) => c.target = None,
             (Self::Tools, ModelingOperation::Combine(c)) => c.tools.clear(),
+            (Self::Bodies, ModelingOperation::Split(s)) => s.bodies.clear(),
+            (Self::Splitter, ModelingOperation::Split(s)) => s.tool = None,
             (Self::Curve, ModelingOperation::Rib(r)) => r.curve.curves.clear(),
             (Self::Curve, ModelingOperation::ContourFlange(f)) => f.curve.curves.clear(),
+            (Self::Bodies, ModelingOperation::Scale(s)) => s.bodies.clear(),
+            (Self::Vertex, ModelingOperation::Scale(s)) => s.center = ScaleCenter::Vertex(None),
             (Self::Plane, ModelingOperation::ReferenceImage(i)) => {
                 i.plane = SketchPlane::default();
             }
@@ -1284,6 +1332,40 @@ impl PickField {
                         .map(|face| to_pick(&face, SubshapeKind::Face)),
                 );
             }
+            (
+                Self::Bodies,
+                ModelingOperation::Split(Split { bodies, .. })
+                | ModelingOperation::Scale(Scale { bodies, .. }),
+            ) => {
+                let built = built();
+                state.view.selected.extend(
+                    bodies
+                        .iter()
+                        .flat_map(|id| built.body_faces(id))
+                        .map(|face| to_pick(&face, SubshapeKind::Face)),
+                );
+            }
+            (Self::Vertex, ModelingOperation::Scale(s)) => {
+                if let ScaleCenter::Vertex(Some(vertex)) = &s.center {
+                    state.view.picked_snaps =
+                        SnapPick::of_vertex(vertex, built()).into_iter().collect();
+                }
+            }
+            (Self::Splitter, ModelingOperation::Split(s)) => match &s.tool {
+                Some(SplitTool::Face(face)) => {
+                    state
+                        .view
+                        .selected
+                        .insert(to_pick(face, SubshapeKind::Face));
+                }
+                Some(SplitTool::World(plane)) => {
+                    state.inbox.held_plane = Some(PlaneCandidate::World(*plane));
+                }
+                Some(SplitTool::Datum(id)) => {
+                    state.inbox.held_plane = Some(PlaneCandidate::Datum(*id));
+                }
+                None => {}
+            },
             (Self::Centers, ModelingOperation::Hole(h)) => {
                 state.view.picked_points = seed_centers(h, steps, built);
             }
@@ -1403,7 +1485,9 @@ impl PickField {
         }
         picks.view.selected.retain(|p| match mode {
             PickMode::Edges | PickMode::CurvesAndEdges => p.kind == SubshapeKind::Edge,
-            PickMode::Faces | PickMode::FacesOrDatums => p.kind == SubshapeKind::Face,
+            PickMode::Faces | PickMode::FacesOrDatums | PickMode::PlanesOrFaces => {
+                p.kind == SubshapeKind::Face
+            }
             PickMode::Axis => matches!(p.kind, SubshapeKind::Edge | SubshapeKind::Face),
             PickMode::Rim => p.kind == SubshapeKind::Edge || p.planar,
             PickMode::Profiles | PickMode::Plane => p.kind == SubshapeKind::Face && p.planar,
@@ -1411,7 +1495,7 @@ impl PickField {
         });
         if !matches!(
             mode,
-            PickMode::Plane | PickMode::Axis | PickMode::FacesOrDatums
+            PickMode::Plane | PickMode::PlanesOrFaces | PickMode::Axis | PickMode::FacesOrDatums
         ) {
             picks.view.selected_datums.clear();
         }
@@ -1437,7 +1521,7 @@ impl PickField {
         ) {
             picks.view.picked_points.clear();
         }
-        if mode != PickMode::Snaps {
+        if !matches!(mode, PickMode::Snaps | PickMode::Corners) {
             picks.view.picked_snaps.clear();
         }
     }
@@ -1563,6 +1647,33 @@ impl PickField {
                     return;
                 };
                 read_bodies(bodies, state, context);
+            }
+            (
+                Self::Bodies,
+                ModelingOperation::Split(Split { bodies, .. })
+                | ModelingOperation::Scale(Scale { bodies, .. }),
+            ) => read_bodies(bodies, state, context),
+            (Self::Vertex, ModelingOperation::Scale(s)) => {
+                let Some(corner) = state.view.picked_snaps.pop() else {
+                    return;
+                };
+                if let Some(vertex) = (context.vertex_of)(&corner) {
+                    s.center = ScaleCenter::Vertex(Some(Box::new(vertex)));
+                }
+                state.view.picked_snaps = vec![corner];
+            }
+            (Self::Splitter, ModelingOperation::Split(s)) => {
+                if let Some(plane) = read_datum(state) {
+                    s.tool = Some(split_tool(plane));
+                    return;
+                }
+                let current = match &s.tool {
+                    Some(SplitTool::Face(face)) => Some(&face.name),
+                    _ => None,
+                };
+                if let Some(pick) = read_newest_pick(state, current) {
+                    s.tool = Some(SplitTool::Face(Box::new(pick.reference())));
+                }
             }
             (Self::Centers, ModelingOperation::Hole(h)) => read_centers(h, state, context),
             (Self::References, ModelingOperation::Hole(h)) => read_references(h, state, context),
@@ -1780,6 +1891,7 @@ struct ReadContext<'a> {
     circle_center: &'a dyn Fn(&TopoRef, Option<&TopoRef>) -> Option<PointPick>,
     body_of: &'a dyn Fn(&TopoName) -> Option<Body>,
     body_faces: &'a dyn Fn(&BodyId) -> Vec<TopoRef>,
+    vertex_of: &'a dyn Fn(&SnapPick) -> Option<TopoRef>,
     /// The edges carrying on smoothly from an edge and the edge itself, `None` when it is gone.
     edge_chain: &'a dyn Fn(&TopoRef) -> Option<Vec<TopoRef>>,
     /// Whether an edge is still there in one piece.
@@ -1941,6 +2053,7 @@ impl Preselection {
     /// it holds that no earlier field took. `row_face` is a face of the selected
     /// Design tree row's step. `true` when a field took one. A Datum without a `typed` type first
     /// takes the one its picks ask for, an Extrude with profiles ends on a picked datum.
+    #[allow(clippy::too_many_lines)]
     fn fill(
         &self,
         operation: &mut ModelingOperation,
@@ -1974,6 +2087,13 @@ impl Preselection {
         let mut took = false;
         for field in PickField::fields(operation) {
             let mut picks = left.clone();
+            // Faces picked beside a body row, or while the only body is taken, are what a Split cuts with.
+            let faces_cut = field == PickField::Bodies
+                && matches!(&*operation, ModelingOperation::Split(split)
+                    if body.is_some() || !split.bodies.is_empty());
+            if faces_cut {
+                picks.view.selected.clear();
+            }
             field.admit(
                 operation,
                 &mut picks,
@@ -1984,6 +2104,10 @@ impl Preselection {
             );
             if no_picks(&picks) {
                 continue;
+            }
+            // A face of the only body a new Scale starts with would take that body out again.
+            if let (PickField::Bodies, ModelingOperation::Scale(scale)) = (field, &mut *operation) {
+                scale.bodies.clear();
             }
             let before = operation.clone();
             field.read(operation, &mut picks, context);
@@ -1999,9 +2123,11 @@ impl Preselection {
             {
                 left.view.selected.retain(|p| p.kind != SubshapeKind::Face);
             }
-            left.view
-                .selected
-                .retain(|p| picks.view.selected.iter().all(|q| q.name != p.name));
+            if !faces_cut {
+                left.view
+                    .selected
+                    .retain(|p| picks.view.selected.iter().all(|q| q.name != p.name));
+            }
             left.view.picked_regions.retain(|(sketch, region)| {
                 picks
                     .view
@@ -2265,6 +2391,25 @@ pub const fn second_plane_of(operation: &ModelingOperation) -> Option<&SketchPla
     }
 }
 
+/// What `split` cuts with as the plane or face of a plane field.
+pub fn split_plane_of(split: &Split) -> Option<SketchPlane> {
+    Some(match split.tool.as_ref()? {
+        SplitTool::World(plane) => SketchPlane::World(*plane),
+        SplitTool::Datum(id) => SketchPlane::Datum(*id),
+        SplitTool::Face(face) => crate::sketch_plane::face_plane((**face).clone()),
+    })
+}
+
+/// What a Split cuts with for the `plane` picked into its field.
+fn split_tool(plane: SketchPlane) -> SplitTool {
+    match plane {
+        SketchPlane::World(plane) => SplitTool::World(plane),
+        SketchPlane::Offset { base, .. } => split_tool(*base),
+        SketchPlane::Datum(id) => SplitTool::Datum(id),
+        SketchPlane::Face { reference, .. } => SplitTool::Face(reference),
+    }
+}
+
 /// The plane `field` holds, for the Plane and Second plane fields.
 pub const fn plane_in(field: PickField, operation: &ModelingOperation) -> Option<&SketchPlane> {
     match field {
@@ -2291,7 +2436,10 @@ fn put_plane(field: PickField, operation: &mut ModelingOperation, plane: SketchP
             }),
             plane,
         ) => *second = Some(plane),
-        (PickField::SecondPlane | PickField::EndFace, ..) => {}
+        (PickField::Splitter, ModelingOperation::Split(split), plane) => {
+            split.tool = Some(split_tool(plane));
+        }
+        (PickField::SecondPlane | PickField::EndFace | PickField::Splitter, ..) => {}
         (_, ModelingOperation::Draft(d), plane) => {
             // Another plane faces another way, so Flip starts off like on another axis.
             d.flipped &= d.neutral.as_ref() == Some(&plane);
@@ -3399,6 +3547,7 @@ impl PartWorkspace {
             |edge: &TopoRef, face: Option<&TopoRef>| circle_center(&model, &steps, edge, face);
         let body_of = |face: &TopoName| model.body_of_face(face).cloned();
         let body_faces = |body: &BodyId| model.body_faces(body);
+        let vertex_of = |corner: &SnapPick| corner.vertex(&model);
         let gives_axis =
             |reference: &AxisRef| model.axis_line(&Axis::picked(reference.clone())).is_some();
         let edge_chain = |edge: &TopoRef| {
@@ -3422,6 +3571,7 @@ impl PartWorkspace {
                 body_faces: &body_faces,
                 edge_chain: &edge_chain,
                 holds_edge: &holds_edge,
+                vertex_of: &vertex_of,
             },
             &|faces| model.face_boundary_edges(faces),
             row_face.as_ref(),
@@ -4188,6 +4338,7 @@ impl PartWorkspace {
             |edge: &TopoRef, face: Option<&TopoRef>| circle_center(&built, &steps, edge, face);
         let body_of = |face: &TopoName| built.body_of_face(face).cloned();
         let body_faces = |id: &BodyId| built.body_faces(id);
+        let vertex_of = |corner: &SnapPick| corner.vertex(&built);
         // The picks lie on the body before the draft, which may have cut the chain apart.
         let before = (draft.preview)
             .then(|| {
@@ -4242,6 +4393,7 @@ impl PartWorkspace {
                 body_faces: &body_faces,
                 edge_chain: &edge_chain,
                 holds_edge: &holds_edge,
+                vertex_of: &vertex_of,
             },
         );
         if bring_faces(
@@ -4477,7 +4629,7 @@ impl PartWorkspace {
                 let bounds = bodies
                     .iter()
                     .filter_map(|id| built.bodies.iter().find(|b| b.id == *id))
-                    .filter_map(|b| b.shape.bounding_box())
+                    .filter_map(|b| b.shape.exact_box())
                     .reduce(|(a_min, a_max), (b_min, b_max)| {
                         (
                             std::array::from_fn(|i| a_min[i].min(b_min[i])),
@@ -4506,7 +4658,7 @@ impl PartWorkspace {
                 let built = Self::model_in_view(cx);
                 let body = built.body_of_steps(source_steps).unwrap_or(&built.shape);
                 if let (Some(body), Some(feature)) =
-                    (body.bounding_box(), built.steps_bounds(source_steps))
+                    (body.exact_box(), built.steps_bounds(source_steps))
                 {
                     let normal = source_steps
                         .first()

@@ -208,6 +208,12 @@ pub mod ffi {
         fn Transformation_translate(transformation: Pin<&mut Transformation>, vector: &Vector);
         #[namespace = "occara::geom"]
         fn Transformation_rotate(transformation: Pin<&mut Transformation>, axis: &Axis, angle: f64);
+        #[namespace = "occara::geom"]
+        fn Transformation_scale(
+            transformation: Pin<&mut Transformation>,
+            center: &Point,
+            factor: f64,
+        );
 
         // CylindricalSurface functions
         #[namespace = "occara::geom"]
@@ -745,6 +751,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Shape_enclosing_box(shape: &Shape, out: &mut [f64]) -> Result<bool>;
         #[namespace = "occara::shape"]
+        fn Shape_exact_box(shape: &Shape, out: &mut [f64]) -> Result<bool>;
+        #[namespace = "occara::shape"]
         fn Shape_solids(shape: &Shape) -> UniquePtr<ShapeList>;
         #[namespace = "occara::shape"]
         fn Shape_children(shape: &Shape) -> UniquePtr<ShapeList>;
@@ -895,6 +903,8 @@ pub mod ffi {
         fn Face_is_seam(face: &Face, edge: &Edge) -> bool;
         #[namespace = "occara::shape"]
         fn Face_cylinder_span(face: &Face, out: &mut [f64]) -> Result<bool>;
+        #[namespace = "occara::shape"]
+        fn Face_whole_surface(face: &Face, around: &Shape) -> Result<UniquePtr<Face>>;
         #[namespace = "occara::shape"]
         fn Face_edge_tangent(
             face: &Face,

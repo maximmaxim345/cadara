@@ -55,9 +55,10 @@ pub fn lines(
             .names
             .live_of(&Shape::from_face(face))
             .and_then(|(name, _)| thread_of(built, name));
-        let Some((thread, wall)) = thread.and_then(|t| Some((t, Wall::of(face, t)?))) else {
+        let Some((thread, wall)) = thread.zip(Wall::of(face)) else {
             continue;
         };
+        let thread = thread.on_wall(wall.radius * 2.0);
         lines.extend(wall.helix(thread.pitch, nodes, triangles));
         if thread.diameter > thread.bore {
             lines.extend(wall.arcs(thread.diameter / 2.0, face, &flat, nodes));
@@ -74,7 +75,9 @@ pub fn cut_lines(cut: &Shape, thread: &WallThread) -> Vec<Vec<Exact>> {
     let indices: Vec<u32> = mapped.indices().iter().map(|i| *i as u32).collect();
     let mut lines = Vec::new();
     for (span, face) in mapped.face_spans().iter().zip(cut.faces()) {
-        if let Some(wall) = Wall::of(&face, thread) {
+        // The cut has no names, so its other walls differ from the bore by their width only.
+        let bore = |wall: &Wall| (wall.radius - thread.bore / 2.0).abs() < SAME;
+        if let Some(wall) = Wall::of(&face).filter(bore) {
             let triangles = &indices[span.start..span.start + span.count];
             lines.extend(wall.helix(thread.pitch, mapped.vertices(), triangles));
         }
@@ -82,13 +85,22 @@ pub fn cut_lines(cut: &Shape, thread: &WallThread) -> Vec<Vec<Exact>> {
     lines
 }
 
-/// The thread of the hole wall `name` names, also of its copies in a pattern.
+/// The thread of the hole wall `name` names, also of its copies and the pieces it was split into.
 fn thread_of<'a>(built: &'a BuiltModel, name: &TopoName) -> Option<&'a WallThread> {
-    if let NameTag::HoleWall { section, .. } = name.tag {
-        let (_, thread) = built.threads.iter().find(|(step, _)| *step == name.step)?;
-        return (section == hole_section::BORE).then_some(thread);
+    match name.tag {
+        NameTag::HoleWall { section, .. } => {
+            let (_, thread) = built.threads.iter().find(|(step, _)| *step == name.step)?;
+            (section == hole_section::BORE).then_some(thread)
+        }
+        NameTag::PatternInstance { .. }
+        | NameTag::Inserted
+        | NameTag::CombineTool
+        | NameTag::SplitPiece { .. }
+        | NameTag::SplitOff { .. }
+        | NameTag::Twin { .. } => thread_of(built, name.parents.first()?),
+        // Made beside a wall, like the inside of a shell.
+        _ => None,
     }
-    thread_of(built, name.parents.first()?)
 }
 
 /// The cylinder a thread is cut into.
@@ -103,12 +115,9 @@ struct Wall {
 }
 
 impl Wall {
-    /// The wall of `face`, `None` unless it is as wide as the bore of `thread`.
-    fn of(face: &Face, thread: &WallThread) -> Option<Self> {
+    /// The wall of `face`, `None` unless it is a cylinder.
+    fn of(face: &Face) -> Option<Self> {
         let radius = face.cylinder_radius()?;
-        if (radius - thread.bore / 2.0).abs() > SAME {
-            return None;
-        }
         let span = face.cylinder_span()?;
         let start = Point3::from(span.start);
         let along = Point3::from(span.end) - start;

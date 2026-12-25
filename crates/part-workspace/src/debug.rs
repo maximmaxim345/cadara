@@ -26,6 +26,7 @@ use modeling_module::operation::{
     hole_size::{HoleFit, ISO_METRIC},
     pattern::WorldAxis,
     rib::RibSide,
+    scale::ScaleCenter,
     sketch::{Plane, SketchConstraint, SketchPlane},
     sweep::SweepOrientation,
     ModelingOperation,
@@ -973,11 +974,13 @@ impl PartWorkspace {
                 "pattern" => StepKind::Pattern,
                 "move" => StepKind::Move,
                 "combine" => StepKind::Combine,
+                "split" => StepKind::Split,
                 "rib" => StepKind::Rib,
                 "draft" => StepKind::Draft,
                 "deleteface" => StepKind::DeleteFace,
                 "offsetface" => StepKind::OffsetFace,
                 "thicken" => StepKind::Thicken,
+                "scale" => StepKind::Scale,
                 _ => return None,
             })),
             "flatpattern" => return Self::flat_pattern_debug(arg),
@@ -1060,6 +1063,12 @@ impl PartWorkspace {
                 Message::Draft(DraftMessage::SetGap(gap))
             }
             "snapfit" => Message::Draft(DraftMessage::ToggleSnapFit),
+            "scaleabout" => Message::Draft(DraftMessage::SetScaleCenter(match arg {
+                "bodies" => ScaleCenter::Bodies,
+                "origin" => ScaleCenter::Origin,
+                "vertex" => ScaleCenter::Vertex(None),
+                _ => return None,
+            })),
             "keeptools" => Message::Draft(DraftMessage::ToggleKeepTools),
             "chain" => Message::Draft(DraftMessage::ToggleSweepChain),
             "connected" => Message::Draft(DraftMessage::ToggleConnectedFaces),
@@ -1465,6 +1474,8 @@ impl PartWorkspace {
                     "target" => PickField::Target,
                     "tools" => PickField::Tools,
                     "rim" => PickField::Rim,
+                    "splitter" => PickField::Splitter,
+                    "vertex" => PickField::Vertex,
                     "curve" => PickField::Curve,
                     _ => match &Self::draft(cx)?.item.operation {
                         ModelingOperation::Fillet(f) => {

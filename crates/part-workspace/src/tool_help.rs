@@ -127,6 +127,16 @@ pub const fn step_help(kind: StepKind) -> Option<ToolHelp> {
             text: "Turns a body of flat walls into bent sheet metal. Pick the face that stays \
                    in place, then the edges to bend.",
         },
+        StepKind::Split => ToolHelp {
+            frames: &[d::SPLIT_1, d::SPLIT_2],
+            text: "Cuts a body into separate parts. Pick the body, then the plane or face to cut \
+                   along.",
+        },
+        StepKind::Scale => ToolHelp {
+            frames: &[d::SCALE_1, d::SCALE_2],
+            text: "Makes a body larger or smaller as a whole. Pick a face of the body, then type \
+                   how many times as large.",
+        },
         StepKind::Import => return None,
     };
     Some(help)

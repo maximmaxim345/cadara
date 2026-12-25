@@ -275,7 +275,7 @@ pub(super) fn hover_at(
         sketch_hover(state, position, active_tool, active_sketch, mesh, bounds);
     } else if state.inbox.pick_mode == PickMode::Calibrate {
         super::calibration::hover(state, position, bounds);
-    } else if state.inbox.pick_mode == PickMode::Plane {
+    } else if state.inbox.pick_mode.offers_planes() {
         state.view.plane_hover = plane_pick::plane_at(state, mesh, position, bounds);
         state.view.hovered_piece = match &state.view.plane_hover {
             Some(plane_pick::PlaneCandidate::Face(face)) => {
@@ -882,7 +882,7 @@ pub(super) fn handle_left_release(
                 }
             }
         }
-    } else if state.inbox.pick_mode == PickMode::Plane {
+    } else if state.inbox.pick_mode.offers_planes() {
         if let Some(plane) = plane_pick::plane_at(state, mesh, state.view.cursor_position, bounds) {
             state.outbox.replace(ViewRequest::PlanePicked(plane));
             state

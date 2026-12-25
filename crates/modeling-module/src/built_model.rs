@@ -81,8 +81,20 @@ pub struct BuiltModel {
     pub preview: Option<ToolPreview>,
     /// What a viewer derived from this model, such as its mesh.
     pub derived: Derived,
+    /// The box [`Self::bounds`] measured.
+    pub bounds: ModelBounds,
     /// What picks look up in `shape`, made on first use.
     pub lookups: Lookups,
+}
+
+/// The box around a model, measured once. A clone starts empty, like [`Derived`].
+#[derive(Debug, Default)]
+pub struct ModelBounds(OnceLock<Option<([f64; 3], [f64; 3])>>);
+
+impl Clone for ModelBounds {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
 }
 
 /// The side of the profile a To next extrude landed on, in a build where all its profiles run
@@ -336,6 +348,22 @@ pub struct WallThread {
     /// The outer diameter of the thread.
     pub diameter: f64,
     pub pitch: f64,
+}
+
+impl WallThread {
+    /// The thread on a wall `width` wide, larger or smaller with it when a Scale changed the wall.
+    #[must_use]
+    pub fn on_wall(&self, width: f64) -> Self {
+        let size = width / self.bore;
+        if (size - 1.0).abs() < 1e-6 {
+            return *self;
+        }
+        Self {
+            bore: width,
+            diameter: self.diameter * size,
+            pitch: self.pitch * size,
+        }
+    }
 }
 
 /// Where a previewed step's first number ends in the world, for its drag handle.
@@ -1254,6 +1282,13 @@ impl BuiltModel {
         })
     }
 
+    /// Minimum and maximum corner of the exact box around `shape`, the same whatever triangles it
+    /// holds, `None` for an empty shape. Measured on the first call.
+    #[must_use]
+    pub fn bounds(&self) -> Option<([f64; 3], [f64; 3])> {
+        *self.bounds.0.get_or_init(|| self.shape.exact_box())
+    }
+
     /// Bounding box of the faces `steps` named, `None` when they named none.
     #[must_use]
     pub fn steps_bounds(&self, steps: &[Uuid]) -> Option<([f64; 3], [f64; 3])> {
@@ -1265,7 +1300,7 @@ impl BuiltModel {
                     .name_of(sub)
                     .is_some_and(|n| steps.contains(&n.step))
             })
-            .filter_map(|sub| sub.bounding_box())
+            .filter_map(|sub| sub.exact_box())
             .reduce(|(min, max), (lo, hi)| {
                 (
                     std::array::from_fn(|i| min[i].min(lo[i])),

@@ -13,7 +13,7 @@ use modeling_module::persistent_data::{
     BuiltModel, Create, ModelingTransaction, PersistentData, Step,
 };
 use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
-use modeling_module::topo::name::{CapSide, NameTag, TopoName};
+use modeling_module::topo::name::{untwined_parents, CapSide, NameTag, TopoName};
 use modeling_module::topo::registry::NameRegistry;
 use module::DataSection;
 use occara::shape::Shape;
@@ -231,7 +231,11 @@ pub fn assert_numbered_apart(built: &BuiltModel) {
                 | NameTag::FaceExtrudeCapEdge { .. }
                 | NameTag::FaceExtrudeSpineEdge { .. }
         ) {
-            if let Some(other) = seen.insert(name.untwined(), name) {
+            let untwined = TopoName {
+                parents: untwined_parents(&name.parents),
+                ..name.clone()
+            };
+            if let Some(other) = seen.insert(untwined, name) {
                 assert_eq!(other, name, "two names untwin alike");
             }
         }

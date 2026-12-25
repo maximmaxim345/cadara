@@ -17,7 +17,7 @@ use modeling_module::expression::ParameterOverrides;
 use modeling_module::model_names::ModelNames;
 use modeling_module::number::Unit;
 use modeling_module::occurrence::{isometry, placement, CopyOf, Occurrence};
-use modeling_module::persistent_data::{BuiltModel, Derived, Lookups};
+use modeling_module::persistent_data::{BuiltModel, Derived, Lookups, ModelBounds};
 use modeling_module::placement::Placement;
 use modeling_module::snap::SnapError;
 use modeling_module::step_error::{InputError, StepError};
@@ -704,11 +704,11 @@ const INSERT_GAP: f64 = 10.0;
 /// A `source` without shape puts its origin there.
 #[must_use]
 pub fn placement_beside(scene: &BuiltModel, source: Option<&BuiltModel>) -> Placement {
-    let Some((_, scene_max)) = scene.shape.bounding_box() else {
+    let Some((_, scene_max)) = scene.bounds() else {
         return Placement::default();
     };
     let source_min = source
-        .and_then(|s| s.shape.bounding_box())
+        .and_then(BuiltModel::bounds)
         .map_or([0.0; 3], |(min, _)| min);
     Placement {
         translation: [scene_max[0] + INSERT_GAP - source_min[0], 0.0, 0.0],
@@ -1375,6 +1375,7 @@ impl BuildState {
         (together, trails)
     }
 
+    #[allow(clippy::too_many_lines)]
     fn into_built(
         mut self,
         hidden: Option<&BTreeSet<Uuid>>,
@@ -1458,6 +1459,7 @@ impl BuildState {
                 origins: modeling_module::body::Origins::default(),
                 preview: None,
                 derived: Derived::default(),
+                bounds: ModelBounds::default(),
                 lookups: Lookups::default(),
             }),
             instance_errors: self.instance_errors,

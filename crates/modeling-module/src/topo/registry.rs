@@ -4,10 +4,11 @@ use super::name::{
     sort_by_fingerprint, sort_parents, untwined_parents, Fingerprint, GeometryKey, NameTag,
     RefSelector, SubshapeKind, TopoName, TopoRef,
 };
-use occara::shape::{CurveType, Shape, ShapeHistory, SurfaceType};
+use super::split_pieces::{SplitPiece, SplitPieces};
+use occara::shape::{CurveType, Shape, ShapeCopy, ShapeHistory, SurfaceType};
 use std::borrow::Cow;
 use std::cell::OnceCell;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 use uuid::Uuid;
 
@@ -24,6 +25,8 @@ pub struct NameRegistry {
     repairable: Option<HashSet<Uuid>>,
     /// The loft steps, whose sides carry numbers that a changed section can hand to another side.
     lofts: BTreeSet<Uuid>,
+    /// The pieces of the Splits so far.
+    split_pieces: SplitPieces,
 }
 
 /// What the names in `entries` say about their order, boxed to keep the registry small.
@@ -62,6 +65,11 @@ impl NameRegistry {
     #[must_use]
     pub fn name_of(&self, sub: &Shape) -> Option<&TopoName> {
         self.live_of(sub).map(|(name, _)| name)
+    }
+
+    /// Where [`Self::name_of`] stands in registration order.
+    pub(crate) fn place_of(&self, sub: &Shape) -> Option<usize> {
+        self.by_name.get(self.name_of(sub)?).copied()
     }
 
     /// The name [`Self::name_of`] gives `sub`, with the fingerprint registered for `sub`.
@@ -124,11 +132,12 @@ impl NameRegistry {
         &self.entries
     }
 
-    /// An empty registry that knows the same lofts, for names copied over from this one.
+    /// An empty registry that knows the same lofts and pieces of Splits, for names copied over from this one.
     #[must_use]
     pub fn emptied(&self) -> Self {
         Self {
             lofts: self.lofts.clone(),
+            split_pieces: self.split_pieces.clone(),
             ..Self::default()
         }
     }
@@ -357,6 +366,26 @@ impl NameRegistry {
             }
         }
         self.reindex();
+    }
+
+    /// Registers the image `copy` gives of every subshape of `solid` that `of` names, under what
+    /// `rename` makes of each of its names.
+    pub(crate) fn insert_images(
+        &mut self,
+        of: &Self,
+        solid: &Shape,
+        copy: &ShapeCopy,
+        rename: impl Fn(&TopoName) -> TopoName,
+    ) {
+        let in_solid = ShapeMap::of([((), solid.clone())]);
+        for (name, live) in &of.entries {
+            for sub in live.iter().filter(|sub| in_solid.get(&sub.shape).is_some()) {
+                if let Some(shape) = copy.image(&sub.shape) {
+                    let fingerprint = sub.fingerprint;
+                    self.insert_live(rename(name), LiveSubshape { shape, fingerprint });
+                }
+            }
+        }
     }
 
     /// Registration positions of the names on the faces of `solid`, sorted.
@@ -637,7 +666,7 @@ impl NameRegistry {
     }
 
     /// Whether `r` resolves by its fingerprint to another subshape than its name, index or neighbors pick, or with its name gone,
-    /// or by a number on a loft that may have gone to another side since.
+    /// or by a number on a loft that may have gone to another side since, or only by a number a Split gave, without its fingerprint.
     #[must_use]
     pub fn found_by_fingerprint(&self, r: &TopoRef) -> bool {
         self.found_by(r) == FoundBy::Fingerprint
@@ -694,7 +723,9 @@ impl NameRegistry {
         let chosen_matches = live.iter().any(|l| {
             l.fingerprint.matches(&r.fingerprint) && chosen.is_some_and(|c| c.is_same(&l.shape))
         });
+        let by_split = r.name.numbered_by_split();
         let renumbered = (r.name.holds_order_index()
+            || by_split
             || matches!(r.selector, RefSelector::Fragment { .. }))
             && !chosen_matches;
         let matching = renumbered
@@ -714,8 +745,9 @@ impl NameRegistry {
             .and_then(|chosen| self.other_piece(r, chosen))
             .map_or_else(
                 || {
-                    let doubted =
-                        chosen.is_some_and(|c| !chosen_matches && self.numbered_anew(c, r));
+                    // The piece may have moved on with the number, which nothing but the user can tell.
+                    let doubted = chosen.is_some_and(|c| by_split || self.numbered_anew(c, r))
+                        && !chosen_matches;
                     let by = if doubted {
                         FoundBy::Fingerprint
                     } else {
@@ -891,7 +923,7 @@ impl NameRegistry {
         name: &TopoName,
         fingerprint: &Fingerprint,
     ) -> Option<&LiveSubshape> {
-        let ordered = name.holds_order_index();
+        let ordered = name.holds_order_index() || name.numbered_by_split();
         let alike = self
             .entries
             .iter()
@@ -976,12 +1008,21 @@ impl NameRegistry {
         (live, unresolved)
     }
 
-    /// The live subshapes of `name`, else of the twins it once named alike, see [`TopoName::untwins_to`].
+    /// The live subshapes of `name`, else of the names standing for it, see [`TopoName::untwins_to`],
+    /// else of [`Self::current_name`].
     #[must_use]
     pub fn resolve_or_twins(&self, name: &TopoName) -> Vec<&LiveSubshape> {
-        let live = self.resolve_as_before(name);
+        let find = |name: &TopoName| -> Vec<&LiveSubshape> {
+            let live = self.resolve_as_before(name);
+            if live.is_empty() {
+                self.twins_of(name)
+            } else {
+                live
+            }
+        };
+        let live = find(name);
         if live.is_empty() {
-            self.twins_of(name)
+            self.current_name(name).map_or_default(|name| find(&name))
         } else {
             live
         }
@@ -1011,7 +1052,33 @@ impl NameRegistry {
         found
     }
 
-    /// The live subshapes of the twins `shared` named alike before they had names of their own.
+    /// `name` after the pieces of Splits it is on are known by something else than when it was
+    /// stored, `None` when nothing in it changed.
+    #[must_use]
+    pub fn current_name(&self, name: &TopoName) -> Option<TopoName> {
+        self.split_pieces.current_name(name)
+    }
+
+    /// These names with the pieces of the Splits that made them, which the names alone do not tell.
+    #[must_use]
+    pub fn with_split_pieces(self, pieces: SplitPieces) -> Self {
+        Self {
+            split_pieces: pieces,
+            ..self
+        }
+    }
+
+    pub(crate) fn add_split_pieces(&mut self, pieces: impl IntoIterator<Item = SplitPiece>) {
+        self.split_pieces.extend(pieces);
+    }
+
+    #[must_use]
+    pub const fn split_pieces(&self) -> &SplitPieces {
+        &self.split_pieces
+    }
+
+    /// The live subshapes of the twins `shared` named alike before they had names of their own, and
+    /// of the pieces a Split took off it.
     fn twins_of(&self, shared: &TopoName) -> Vec<&LiveSubshape> {
         let mut twins = Vec::new();
         for (_, live) in self
@@ -1390,22 +1457,23 @@ impl Neighbors<'_> {
     /// The sorted names of the faces sharing a vertex with `sub`, `sub` itself left out.
     #[must_use]
     pub fn of(&self, sub: &Shape) -> Vec<TopoName> {
+        self.faces_of(sub).into_keys().cloned().collect()
+    }
+
+    /// The named faces sharing a vertex with `sub`, `sub` itself left out.
+    pub(crate) fn faces_of(&self, sub: &Shape) -> BTreeMap<&TopoName, &Shape> {
         let Surroundings {
             faces,
             vertices,
             vertex_faces,
         } = &*self.surroundings;
-        let mut names: Vec<TopoName> = sub
-            .vertices()
+        sub.vertices()
             .filter_map(|v| vertices.find(&Shape::from_vertex(&v)))
             .flat_map(|v| &vertex_faces[v])
             .map(|&f| &faces.shapes[f])
             .filter(|face| !face.is_same(sub))
-            .filter_map(|face| self.names.name_of(face).cloned())
-            .collect();
-        names.sort_unstable();
-        names.dedup();
-        names
+            .filter_map(|face| Some((self.names.name_of(face)?, face)))
+            .collect()
     }
 
     /// A reference to `sub`, see [`NameRegistry::reference`].
@@ -1496,7 +1564,7 @@ impl<T: Copy> ShapeMap<T> {
     }
 }
 
-fn subshapes_of_kind(shape: &Shape, kind: SubshapeKind) -> Vec<Shape> {
+pub(crate) fn subshapes_of_kind(shape: &Shape, kind: SubshapeKind) -> Vec<Shape> {
     match kind {
         SubshapeKind::Face => shape.faces().map(|f| Shape::from_face(&f)).collect(),
         SubshapeKind::Edge => shape.edges().map(|e| Shape::from_edge(&e)).collect(),

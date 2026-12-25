@@ -71,6 +71,10 @@ pub enum Icon {
     Combine,
     /// A spring seen from the side, its section at the start.
     Coil,
+    /// A box in two halves beside a dashed line, for splitting a body.
+    Split,
+    /// A small square growing into a large one, for scaling a body.
+    Scale,
     /// A bracket seen from the side, a wall across its corner.
     Rib,
     /// A block with one side leaning away from the upright it had.
@@ -231,6 +235,8 @@ impl Icon {
             Self::Lid => outlines::LID,
             Self::Combine => outlines::COMBINE,
             Self::Coil => outlines::COIL,
+            Self::Split => outlines::SPLIT,
+            Self::Scale => outlines::SCALE,
             Self::Rib => outlines::RIB,
             Self::DraftFaces => outlines::DRAFT_FACES,
             Self::ContourFlange => outlines::CONTOUR_FLANGE,

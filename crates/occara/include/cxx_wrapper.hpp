@@ -300,6 +300,10 @@ inline void Transformation_rotate(Transformation& t, const Axis& axis, double an
     t.rotate(axis, angle);
 }
 
+inline void Transformation_scale(Transformation& t, const Point& center, double factor) {
+    t.scale(center, factor);
+}
+
 inline void Transformation_mirror(Transformation& t, const Axis& axis) {
     t.mirror(axis);
 }
@@ -552,6 +556,10 @@ inline bool Shape_bounding_box(const Shape& s, rust::Slice<double> out) {
 
 inline bool Shape_enclosing_box(const Shape& s, rust::Slice<double> out) {
     return out.size() == 6 && s.enclosing_box(out.data());
+}
+
+inline bool Shape_exact_box(const Shape& s, rust::Slice<double> out) {
+    return out.size() == 6 && s.exact_box(out.data());
 }
 
 inline bool Shape_distance(const Shape& s, const Shape& other, rust::Slice<double> out) {
@@ -1382,6 +1390,14 @@ inline bool Face_edge_ends(const Face& f, const Edge& edge, rust::Slice<double> 
 
 inline bool Face_cylinder_span(const Face& f, rust::Slice<double> out) {
     return out.size() == 7 && f.cylinder_span(out.data());
+}
+
+inline std::unique_ptr<Face> Face_whole_surface(const Face& f, const Shape& around) {
+    Face whole;
+    if (!f.whole_surface(around, whole)) {
+        return nullptr;
+    }
+    return std::make_unique<Face>(whole);
 }
 
 inline bool Face_edge_tangent(const Face& f, const Edge& edge, const Vertex& vertex, rust::Slice<double> out) {

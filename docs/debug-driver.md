@@ -583,7 +583,7 @@ edited, so a set shot on another day can differ there.
 ## Steps
 
 `msg add:NAME` takes `sketch`, `extrude`, `fillet`, `chamfer`, `hole`,
-`datum`, `shell`, `draft`, `combine`, `revolve`, `sweep`, `loft`, `coil`, `rib`, `contourflange`, `flange`, `converttosheet`, `pattern`, `move`, `deleteface`, `offsetface`, `thicken` and `lid`,
+`datum`, `shell`, `draft`, `combine`, `split`, `revolve`, `sweep`, `loft`, `coil`, `rib`, `contourflange`, `flange`, `converttosheet`, `pattern`, `move`, `deleteface`, `offsetface`, `thicken`, `lid` and `scale`,
 and `pipe` for a Sweep with a round profile, like the tool search's `Pipe or tube`. The Move dialog starts on the picked or only body,
 `msg field:body` then takes the body of the next face clicked, and the
 manipulator or `msg value:x=<mm>` / `msg value:rotate_z=<deg>` place it.
@@ -663,6 +663,10 @@ and `msg pnewbody` toggles New body for copied bodies.
 `msg cmode:<join|cut|intersect>` sets the Combine mode, `msg keeptools`
 toggles its Keep tools, and `msg field:target` and `msg field:tools` pick
 into its Target and Tools (a face click or `msg part:<n>` picks a body).
+`msg field:splitter` picks into a Split's "Split with", which a click
+on a plane or face or `msg plane:<xy|yz|xz>` fills.
+`msg scaleabout:<bodies|origin|vertex>` sets the point a Scale keeps in
+place (`vertex` picks into its Vertex field, like `msg field:vertex`).
 `msg chain` toggles Chain selection under the Sweep dialog's Path field,
 `msg closed` the Closed checkbox of the Loft dialog, whose section list
 `msg sectionup:<n>` and `msg sectiondown:<n>` click the arrows of row n of, counted
