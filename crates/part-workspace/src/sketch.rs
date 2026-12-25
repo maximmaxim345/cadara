@@ -134,7 +134,7 @@ impl PartWorkspace {
         let input = crate::numbers::Input::Dimension(id);
         if sketch.is_driven(id) {
             format!("({label})")
-        } else if step.is_some_and(|step| step.expressions.iter().any(|(i, _)| *i == input)) {
+        } else if step.is_some_and(|step| step.formula(&input).is_some()) {
             format!("fx: {label}")
         } else {
             label
@@ -153,7 +153,7 @@ impl PartWorkspace {
             pattern: id,
             value: modeling_module::operation::sketch_pattern::PatternValue::Distance,
         };
-        if step.is_some_and(|step| step.expressions.iter().any(|(i, _)| *i == input)) {
+        if step.is_some_and(|step| step.formula(&input).is_some()) {
             format!("fx: {label}")
         } else {
             label

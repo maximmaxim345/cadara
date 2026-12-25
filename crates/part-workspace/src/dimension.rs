@@ -174,10 +174,7 @@ impl PartWorkspace {
             .and_then(|id| {
                 let (step_id, _) = Self::active_sketch(cx)?;
                 let step = Self::step(cx, step_id)?;
-                step.expressions
-                    .into_iter()
-                    .find(|(input, _)| *input == Input::Dimension(id))
-                    .map(|(_, e)| e.text)
+                step.formula(&Input::Dimension(id)).map(|e| e.text.clone())
             })
             .unwrap_or_else(|| Self::value_text(cx, measure_unit(ruler.measure), ruler.value))
     }

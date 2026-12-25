@@ -241,6 +241,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     unchanged.
   - 42 of the Part module: the dimension on the other side of a spline's arm
     (`docs/specs/sketch-splines.md`). Older args and drafts read unchanged.
+  - 43 of the Part module: `unsolved` in what a `DeleteParameter` stores
+    (section 13). Older args and drafts read unchanged.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.
@@ -969,7 +971,8 @@ message:
   also after another session undoes a change below it, while a change
   without one still solves. A test in `crates/cadara/tests/part_workspace.rs`
   deletes a parameter through the app and finds the stored solve in the
-  saved log.
+  saved log, and `lost_parameter.rs` beside it deletes one a sketch
+  contradicting itself reads.
 - `crates/assembly-module/tests/patterns.rs` and `pattern_tool.rs`: the
   ids of copies, what a switched pattern type keeps and drops, also through
   an edit in the dialog, a kept draft and two merges in both orders.
@@ -1328,6 +1331,14 @@ replay applies that without running the solver.
   moved nothing as `{"step":"S2"}`, and `"settled":{}` records a solve
   that moved nothing or did not converge. A sketch the list leaves out was
   not solved when the change was made and moves nothing on replay.
+- From modeling version 3 `{"step":"S2","unsolved":true}` in a
+  `DeleteParameter` list marks a sketch that does not solve with the
+  parameter's value. It keeps the value as its expression, text in place of
+  the parameter's name, so the walk goes on solving it and reports that its
+  constraints don't solve (`sketch.md` section 3, "Over defined sketches").
+  The next change that settles it with constraints that solve stores plain
+  numbers. A sketch listed without the mark replays as before, also one
+  that did not solve, so an older delete still shows no error.
 - `settled` left out means the solver runs on replay as before. Every
   entry written before modeling version 2 is like that and is never
   rewritten (a migration that rewrites old entries could come out
