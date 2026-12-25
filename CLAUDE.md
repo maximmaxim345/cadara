@@ -394,6 +394,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `combine.md`: the Combine step joining, cutting or intersecting existing bodies
 - `contour-flange.md`: the Contour flange step, a bent sheet along an open sketch curve
 - `delete-face.md`: the Delete face step removing holes, pockets, bosses, fillets and chamfers of any body
+- `convert-to-sheet.md`: the Convert to sheet step, a hollow body of flat walls made into a sheet with bends and rips
 - `design-panel.md`: the Design tree, the Parts and Parameters panels and the document title
 - `document-kinds.md`: Part, Assembly and Drawing documents, their data, inline parts and the workspace boundary
 - `draft.md`: the Draft step, faces tilted about a neutral plane

@@ -812,3 +812,8 @@ fn contour_flange_project_builds_as_recorded() {
 fn flange_project_builds_as_recorded() {
     check("flange");
 }
+
+#[test]
+fn convert_to_sheet_project_builds_as_recorded() {
+    check("convert-to-sheet");
+}

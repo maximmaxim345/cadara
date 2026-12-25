@@ -9,7 +9,7 @@ use crate::step_error::{EdgeRefusal, FlangeError, MeetRefusal, PickedEdge, StepN
 use crate::topo::name::{BendSide, CapSide, NameTag, ReliefWall, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Point3, Vector3};
-use occara::geom::Vector;
+use occara::geom::{Direction, Vector};
 use occara::shape::{Edge, PointState, Shape};
 use rim::{End, Rim};
 use std::f64::consts::SQRT_2;
@@ -29,7 +29,7 @@ const LEAST: f64 = 1e-3;
 const SPARE: f64 = 1e-2;
 /// Material this close to the faces of the sheet still counts as the sheet, in mm.
 const LEVEL: f64 = 2e-5;
-const SIDES: [CapSide; 2] = [CapSide::Start, CapSide::End];
+pub(super) const SIDES: [CapSide; 2] = [CapSide::Start, CapSide::End];
 
 impl WalkState<'_> {
     pub(super) fn apply_flange(&mut self, step: Uuid, flange: &Flange) {
@@ -263,7 +263,7 @@ impl WalkState<'_> {
 }
 
 /// The parent of the names of a flange: the picked edge's `name`, as piece `number` of it when picks share it.
-fn numbered(step: Uuid, name: TopoName, number: u32) -> TopoName {
+pub(super) fn numbered(step: Uuid, name: TopoName, number: u32) -> TopoName {
     if number == 0 {
         return name;
     }
@@ -818,15 +818,15 @@ impl<'a> Bend<'a> {
         let (angle, thickness) = (self.flange.angle, self.rim.thickness);
         let line =
             |a: Point3<f64>, b: Point3<f64>| Edge::line(&kernel_point(&a), &kernel_point(&b)).ok();
-        let arc = |a: Point3<f64>, through: Point3<f64>, b: Point3<f64>| {
-            Edge::arc_of_circle(
-                &kernel_point(&a),
-                &kernel_point(&through),
-                &kernel_point(&b),
-            )
-            .ok()
-        };
         let [from, to] = self.bent();
+        // The bend turns from out to up, around the axis it is extruded along or its faces are no cylinders.
+        let along = self.rim.along;
+        let turn = along * self.rim.out.cross(&self.rim.up).dot(&along).signum();
+        let center = kernel_point(&self.rim.at(from, -self.setback, self.flange.bend_radius));
+        let arc = |a: Point3<f64>, b: Point3<f64>, normal: Vector3<f64>| {
+            let normal = Direction::new(normal.x, normal.y, normal.z).ok()?;
+            Edge::arc_around(&center, &normal, &kernel_point(&a), &kernel_point(&b))
+        };
         let (inside, outside) = (
             |turned| self.on_bend(from, turned, 0.0),
             |turned| self.on_bend(from, turned, thickness),
@@ -845,14 +845,14 @@ impl<'a> Bend<'a> {
                     Some(self.name(NameTag::FlangeBend {
                         face: BendSide::Inside,
                     })),
-                    arc(inside(0.0), inside(angle / 2.0), inside(angle))?,
+                    arc(inside(0.0), inside(angle), turn)?,
                 ),
                 (None, line(inside(angle), outside(angle))?),
                 (
                     Some(self.name(NameTag::FlangeBend {
                         face: BendSide::Outside,
                     })),
-                    arc(outside(angle), outside(angle / 2.0), outside(0.0))?,
+                    arc(outside(angle), outside(0.0), -turn)?,
                 ),
                 (None, line(outside(0.0), inside(0.0))?),
             ],
@@ -1101,7 +1101,7 @@ impl<'a> Outline<'a> {
     }
 }
 
-fn vector(v: &Vector3<f64>) -> Vector {
+pub(super) fn vector(v: &Vector3<f64>) -> Vector {
     Vector::new(v.x, v.y, v.z)
 }
 

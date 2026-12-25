@@ -377,6 +377,7 @@ impl PartWorkspace {
             modeling_module::operation::ModelingOperation::Thicken(_) => "Thicken",
             modeling_module::operation::ModelingOperation::ContourFlange(_) => "Contour flange",
             modeling_module::operation::ModelingOperation::Flange(_) => "Flange",
+            modeling_module::operation::ModelingOperation::ConvertToSheet(_) => "Convert to sheet",
         };
         let drafting = Self::draft(cx).is_some();
         let blocker = drafting
@@ -435,6 +436,11 @@ impl PartWorkspace {
             ModelingOperation::Flange(flange) => {
                 panel = panel.push(self.pick_field(cx, PickField::Edges, &step.operation));
                 panel = panel.push(self.flange_fields(cx, &step.operation, flange));
+            }
+            ModelingOperation::ConvertToSheet(_) => {
+                panel = panel.push(self.pick_field(cx, PickField::Face, &step.operation));
+                panel = panel.push(self.pick_field(cx, PickField::Edges, &step.operation));
+                panel = panel.push(self.number_fields(cx, &step.operation));
             }
             ModelingOperation::Combine(combine) => {
                 use modeling_module::operation::combine::CombineMode;
@@ -1443,6 +1449,7 @@ impl PartWorkspace {
             }
             ModelingOperation::ContourFlange(f) if f.curve.is_empty() => Some(PickField::Curve),
             ModelingOperation::Flange(f) if f.edges.is_empty() => Some(PickField::Edges),
+            ModelingOperation::ConvertToSheet(c) if c.face.is_none() => Some(PickField::Face),
             ModelingOperation::DeleteFace(d) if d.faces.is_empty() => Some(PickField::OpenFaces),
             ModelingOperation::OffsetFace(o) if o.faces.is_empty() => Some(PickField::OpenFaces),
             ModelingOperation::Thicken(t) if t.faces.is_empty() => Some(PickField::OpenFaces),

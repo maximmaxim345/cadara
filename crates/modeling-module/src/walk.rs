@@ -33,6 +33,7 @@ mod chamfer_sides;
 mod coil;
 mod combine;
 mod contour_flange;
+mod convert_to_sheet;
 mod crossing;
 mod datum;
 mod delete_face;
@@ -46,6 +47,7 @@ mod flange;
 mod hole;
 mod offset_face;
 mod overlaps;
+pub use convert_to_sheet::HollowSheet;
 pub use drill::{drilled_points, edge_line, followed_center, outward, plane_turned};
 pub use flange::sheet_thickness;
 mod import;
@@ -1142,6 +1144,7 @@ impl<'a> WalkState<'a> {
             ModelingOperation::Lid(l) => self.apply_lid(step.id, l),
             ModelingOperation::ContourFlange(f) => self.apply_contour_flange(step.id, f),
             ModelingOperation::Flange(f) => self.apply_flange(step.id, f),
+            ModelingOperation::ConvertToSheet(c) => self.apply_convert_to_sheet(step.id, c),
         }
         if let Some(name) = step
             .operation

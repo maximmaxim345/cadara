@@ -207,6 +207,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     and drafts read unchanged.
   - 35 of the Part module: the Flange step and its names. Older args and
     drafts read unchanged.
+  - 36 of the Part module: the Convert to sheet step and its names. Older args
+    and drafts read unchanged.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.
@@ -896,7 +898,9 @@ message:
   (`contour-flange`), flanges as a tray on a plate made thinner later,
   flush between reliefs, on another flange, on a bent sheet and on both pieces
   of a split edge with a fillet on the second one, whose first piece was
-  dropped later (`flange`), a Part and an Assembly with two
+  dropped later (`flange`), a shelled box with a slot over one edge made a
+  sheet, one edge swapped by hand and a flange on its rim (`convert-to-sheet`),
+  a Part and an Assembly with two
   named views each (`named-views`) and an Assembly with three exploded
   views, one with steps whose part was deleted (`exploded-views`), and
   drawings of a part with holes and of an assembly (`drawing`), these three

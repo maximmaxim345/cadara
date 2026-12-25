@@ -23,7 +23,7 @@ pub const OPEN_STEP_TIP: &str = "Press Accept or Cancel in the open dialog first
 const OPEN_SKETCH_TIP: &str = "Finish or cancel the open sketch first";
 
 /// The tools of the Create group, in order.
-pub const CREATE_TOOLS: [(&str, StepKind); 23] = [
+pub const CREATE_TOOLS: [(&str, StepKind); 24] = [
     ("Sketch", StepKind::Sketch),
     ("Extrude", StepKind::Extrude),
     ("Revolve", StepKind::Revolve),
@@ -33,6 +33,7 @@ pub const CREATE_TOOLS: [(&str, StepKind); 23] = [
     ("Rib", StepKind::Rib),
     ("Contour flange", StepKind::ContourFlange),
     ("Flange", StepKind::Flange),
+    ("Convert to sheet", StepKind::ConvertToSheet),
     ("Hole", StepKind::Hole),
     ("Fillet", StepKind::Fillet),
     ("Chamfer", StepKind::Chamfer),
@@ -103,6 +104,7 @@ const fn search_names(kind: StepKind) -> &'static [&'static str] {
         StepKind::OffsetFace => &["press pull", "push pull", "move face", "resize hole"],
         StepKind::Thicken => &["thick", "offset surface", "cover", "liner", "grip"],
         StepKind::Flange => &["sheet metal", "edge flange", "bend", "tab", "hem"],
+        StepKind::ConvertToSheet => &["sheet metal", "unfold", "rip", "bend", "box"],
         StepKind::ContourFlange => &["sheet metal", "bent sheet", "bend", "bracket"],
         StepKind::Sketch | StepKind::Loft | StepKind::Import => &[],
     }

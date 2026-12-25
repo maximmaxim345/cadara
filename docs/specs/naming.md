@@ -58,7 +58,8 @@ pub enum NameTag {
     // unchanged: ExtrudeCap, ExtrudeSide, ExtrudeCapEdge, ExtrudeSpineEdge,
     // FaceExtrude*, FilletFace, ChamferFace, HoleWall, ShellInnerFace,
     // SweepSide, LoftSide, PatternInstance, Imported, Inserted, SplitPiece
-    // added with their steps: Contour* (contour-flange.md), Flange* (flange.md)
+    // added with their steps: Contour* (contour-flange.md), Flange* (flange.md),
+    // SheetRip (convert-to-sheet.md)
     /// Face no step names on purpose. Parents: its named neighbor faces.
     FaceAmong { index: u32 },
     /// Edge no step names on purpose. Parents: the two faces it lies between.
@@ -469,8 +470,8 @@ selects both.
   A pick stands for the piece nearest its fingerprint
   (`ModelingViewportState::pick_is`), so a click selects and highlights one
   piece and a click on the other adds it. A step that names what it makes after
-  a picked edge has to tell the pieces apart itself. Flange does so with a
-  stored number per pick (`flange.md`, Face names).
+  a picked edge has to tell the pieces apart itself. Flange and Convert to
+  sheet do so with a stored number per pick (`flange.md`, Face names).
 
 ### Later twins
 
@@ -612,6 +613,9 @@ names of section 2:
 - Flange: `FlangeLeg`, `FlangeBend`, `FlangeTip`, `FlangeFlank`,
   `FlangeBendFlank` and `FlangeRelief`, with the picked edge as their only
   parent (`flange.md`, Face names).
+- Convert to sheet: `FlangeBend`, `FlangeFlank` and `FlangeRelief` for its
+  bends, and `SheetRip` for the end of a wall at an edge, with both walls as
+  parents (`convert-to-sheet.md`, Face names).
 
 ## 14. Extrude ends on a curved face
 

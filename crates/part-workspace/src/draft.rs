@@ -215,6 +215,7 @@ impl PartWorkspace {
         if filled {
             Self::size_to_first_pick(&cx.read(), &mut operation);
             Self::settle_curve(&cx.read(), None, &mut operation);
+            self.settle_sheet(cx, None, &mut operation);
         }
         // A datum whose other fields the selection filled still picks its base plane.
         let reads_base =
@@ -297,6 +298,9 @@ impl PartWorkspace {
             }
             ModelingOperation::Flange(flange) => {
                 modeling_module::tool::flange::start(flange, Self::last_sheet(cx));
+            }
+            ModelingOperation::ConvertToSheet(convert) => {
+                modeling_module::tool::convert_to_sheet::start(convert, Self::last_sheet(cx));
             }
             ModelingOperation::Revolve(revolve) => {
                 if let Some(sketch) = last_sketch {

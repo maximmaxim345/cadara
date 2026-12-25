@@ -323,7 +323,7 @@ macro_rules! recorder {
 
             // At least the newest version a baseline was saved at, or loading refuses it as newer.
             fn version() -> u32 {
-                5
+                6
             }
         }
     };
@@ -415,6 +415,7 @@ baselines!(
     "rib",
     "contour-flange",
     "flange",
+    "convert-to-sheet",
 );
 
 /// Every baseline of format version 1 is read. Those of version 2 replay in `crates/replay-check`,

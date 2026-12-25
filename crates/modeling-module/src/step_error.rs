@@ -104,6 +104,8 @@ pub enum WalkError {
     ContourFlange(#[from] ContourFlangeError),
     #[error(transparent)]
     Flange(#[from] FlangeError),
+    #[error(transparent)]
+    ConvertToSheet(#[from] ConvertError),
     /// A sketch the step builds from failed, so it gave nothing to build from.
     #[error("{input} failed, so {step} can't build.")]
     InputFailed {
@@ -134,9 +136,8 @@ impl WalkError {
                 | ChamferError::Corner(Corner { edge, .. })
                 | ChamferError::Touched(Corner { edge, .. }),
             )
-            | Self::Flange(FlangeError::Edge { edge, .. } | FlangeError::Meet { edge, .. }) => {
-                edge.0
-            }
+            | Self::Flange(FlangeError::Edge { edge, .. } | FlangeError::Meet { edge, .. })
+            | Self::ConvertToSheet(ConvertError::Edge { edge, .. }) => edge.0,
             _ => None,
         }
     }
@@ -1458,6 +1459,80 @@ impl MeetRefusal {
             Self::Crossing => format!(
                 "The flanges at {edge} and {other} run into each other. Make them shorter, or set them in at their corner."
             ),
+        }
+    }
+}
+
+/// Why a body could not be made into a sheet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum ConvertError {
+    #[error("The picked face is no longer in the model. Pick the face again.")]
+    MissingFace,
+    #[error("The picked face is curved. Pick a flat face of a wall.")]
+    CurvedFace,
+    #[error("The picked edges are no longer in the model. Pick the edges again.")]
+    MissingEdge,
+    #[error("The part is {0} thick behind the picked face, too thick for a sheet. Hollow it with Shell first, or pick a face of a thin wall.")]
+    TooThick(Length),
+    #[error("No other wall meets the picked one, so there is nothing to bend. Bend walls up with Flange instead.")]
+    OneWall,
+    #[error("One wall is {wall} thick, the picked one {sheet}. A sheet has one thickness. Make them equal first.")]
+    OtherThickness { wall: Length, sheet: Length },
+    #[error("A wall is only {left} thick in one place, {sheet} in the rest. A sheet has one thickness. Suppress the step that thins it.")]
+    Thinner { left: Length, sheet: Length },
+    #[error("Three walls meet in one line, and a sheet can't branch. Make the divider a part of its own.")]
+    Branches,
+    #[error("A corner is rounded already. Suppress that step, the bends get their own radius.")]
+    Rounded,
+    #[error("Something other than a sharp edge joins two walls, or stands at the rim or a hole of one. Suppress the step that made it.")]
+    NoSharpEdge,
+    #[error(
+        "Something stands on a wall where it is bent or ripped. Move that step after this one."
+    )]
+    InTheWay,
+    #[error("At an inward corner both walls would lie on the same spot once the sheet is flat. Cut one of the two walls off before this step and make it a part of its own.")]
+    InwardCorner,
+    #[error("A wall hangs on no bend. Pick one of its edges.")]
+    LooseWall,
+    #[error("The bends and rips cut a piece of the part off. Enter a smaller inside radius, corner gap or relief.")]
+    CutsOff,
+    #[error("{}", why.about(*edge))]
+    Edge { edge: PickedEdge, why: BendRefusal },
+    #[error("The bends could not be joined to the walls. Try a slightly different size.")]
+    Kernel,
+}
+
+/// Why no bend can be made at one picked edge of a hollow body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BendRefusal {
+    NotBetweenWalls,
+    /// The walls it joins hang together without it.
+    Ring,
+    NoRoom,
+    /// A groove runs into the bend.
+    Uneven,
+    /// The relief of another bend takes the sheet it starts at.
+    Relief,
+}
+
+impl BendRefusal {
+    fn about(self, edge: PickedEdge) -> String {
+        match self {
+            Self::NotBetweenWalls => {
+                format!("{edge} isn't where two walls meet. Take it out of Edges.")
+            }
+            Self::Ring => format!(
+                "{edge} closes a ring of walls, which can't lie flat. Take it out of Edges."
+            ),
+            Self::NoRoom => format!(
+                "Nothing is left of {edge} for a bend. Enter a smaller inside radius or relief."
+            ),
+            Self::Uneven => format!(
+                "The wall isn't equally thick along {edge}. Suppress the step that cuts into it there."
+            ),
+            Self::Relief => {
+                format!("A relief cuts into the bend at {edge}. Enter a smaller relief.")
+            }
         }
     }
 }

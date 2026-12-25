@@ -297,6 +297,10 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   this way, and of two picked edges on one chain the first says where the
   Distance lies (`edge-pick-preview.md`). A Flange takes its sizes from the sheet at the
   first edge (`flange.md`).
+- Convert to sheet takes one face, then picks its Edges, which that face
+  filled. A click there swaps edges so every wall still hangs on one
+  (`convert-to-sheet.md`). Of a face clicked there only the edges at other
+  walls count.
 - One selected face brings the faces of its hole, pocket, boss or run of
   fillets into Delete face (`delete-face.md`). Every selected face brings
   those it runs smoothly into to Offset face (`offset-face.md`).

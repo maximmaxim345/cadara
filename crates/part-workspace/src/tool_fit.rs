@@ -64,6 +64,7 @@ const fn takes(kind: StepKind) -> &'static str {
         StepKind::Thicken => "Thicken takes faces",
         StepKind::ContourFlange => "Contour flange takes a sketch curve",
         StepKind::Flange => "Flange takes edges",
+        StepKind::ConvertToSheet => "Convert to sheet takes a face",
     }
 }
 
@@ -93,7 +94,8 @@ const fn makes_body(kind: StepKind) -> bool {
         | StepKind::DeleteFace
         | StepKind::OffsetFace
         | StepKind::Thicken
-        | StepKind::Flange => false,
+        | StepKind::Flange
+        | StepKind::ConvertToSheet => false,
     }
 }
 
@@ -230,6 +232,7 @@ impl PartWorkspace {
             StepKind::Fillet
             | StepKind::Chamfer
             | StepKind::Flange
+            | StepKind::ConvertToSheet
             | StepKind::Shell
             | StepKind::Lid
             | StepKind::Hole

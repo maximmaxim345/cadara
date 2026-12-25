@@ -5,6 +5,7 @@ pub mod chamfer;
 pub mod coil;
 pub mod combine;
 pub mod contour_flange;
+pub mod convert_to_sheet;
 pub mod datum;
 pub mod datum_axis;
 pub mod datum_point;
@@ -19,6 +20,7 @@ pub mod import;
 pub mod lid;
 pub mod loft;
 pub mod move_body;
+mod numbered;
 pub mod offset_face;
 pub mod open_chain;
 pub mod pattern;
@@ -82,6 +84,7 @@ pub enum ModelingOperation {
     Lid(lid::Lid),
     ContourFlange(contour_flange::ContourFlange),
     Flange(flange::Flange),
+    ConvertToSheet(convert_to_sheet::ConvertToSheet),
 }
 
 /// A change to the operation of one step.
@@ -114,6 +117,7 @@ pub enum ModelingChange {
     Lid(lid::LidChange),
     ContourFlange(contour_flange::ContourFlangeChange),
     Flange(flange::FlangeChange),
+    ConvertToSheet(convert_to_sheet::ConvertToSheetChange),
 }
 
 impl ModelingChange {
@@ -145,6 +149,7 @@ impl ModelingChange {
             Self::Lid(c) => c.undo_name(),
             Self::ContourFlange(c) => c.undo_name(),
             Self::Flange(c) => c.undo_name(),
+            Self::ConvertToSheet(c) => c.undo_name(),
         }
     }
 
@@ -178,6 +183,7 @@ impl ModelingChange {
             (Self::Lid(a), Self::Lid(b)) => kind(a) == kind(b),
             (Self::ContourFlange(a), Self::ContourFlange(b)) => kind(a) == kind(b),
             (Self::Flange(a), Self::Flange(b)) => kind(a) == kind(b),
+            (Self::ConvertToSheet(a), Self::ConvertToSheet(b)) => kind(a) == kind(b),
             _ => false,
         }
     }
@@ -225,6 +231,7 @@ impl Operation for ModelingOperation {
             (Self::Lid(op), ModelingChange::Lid(c)) => op.apply_change(c),
             (Self::ContourFlange(op), ModelingChange::ContourFlange(c)) => op.apply_change(c),
             (Self::Flange(op), ModelingChange::Flange(c)) => op.apply_change(c),
+            (Self::ConvertToSheet(op), ModelingChange::ConvertToSheet(c)) => op.apply_change(c),
             (operation @ Self::Fillet(_), ModelingChange::ToChamfer) => {
                 if let Self::Fillet(fillet) = &*operation {
                     if let Some(chamfer) = fillet.to_chamfer() {
@@ -278,6 +285,9 @@ impl Operation for ModelingOperation {
                 wrap(a.changes_to(b), ModelingChange::ContourFlange)
             }
             (Self::Flange(a), Self::Flange(b)) => wrap(a.changes_to(b), ModelingChange::Flange),
+            (Self::ConvertToSheet(a), Self::ConvertToSheet(b)) => {
+                wrap(a.changes_to(b), ModelingChange::ConvertToSheet)
+            }
             (Self::Fillet(a), Self::Chamfer(b)) => a.to_chamfer().map_or_else(Vec::new, |a| {
                 std::iter::once(ModelingChange::ToChamfer)
                     .chain(wrap(a.changes_to(b), ModelingChange::Chamfer))

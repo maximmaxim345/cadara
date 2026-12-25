@@ -16,8 +16,9 @@ A body lies flat when it is one sheet of one thickness: flat parts joined by
 round bends whose inside and outside turn around one axis. In CADara that is
 an extruded profile with its corners rounded inside by the bend radius `r`
 and outside by `r` plus the thickness, which the Contour flange step makes
-from an open curve (`contour-flange.md`) and the Flange step at the edges of a
-sheet (`flange.md`).
+from an open curve (`contour-flange.md`), the Flange step at the edges of a
+sheet (`flange.md`) and the Convert to sheet step from a hollow body
+(`convert-to-sheet.md`).
 
 Anything else is refused with the reason, and the faces it is about light up
 in the view. A wrong flat sheet costs material, so nothing is guessed. Sizes
@@ -26,7 +27,7 @@ face, but 0.15748 in here."):
 
 | On the part | What the dialog says |
 |---|---|
-| A corner without its radii | "This edge has no bend. Round it inside by 2 mm and outside by 4 mm with Fillet." |
+| A corner without its radii | "This edge has no bend. Round it inside by 2 mm and outside by 4 mm with Fillet. Convert to sheet bends the edges of a hollow part at once." |
 | Rounded on one side only, or with other radii | "The outside of this bend doesn't follow its inside, which has a radius of 2 mm. Round it outside by 4 mm with Fillet." |
 | A corner that is a piece of a ball or a ring | "This corner is stretched, not bent. Cut a relief there first." |
 | A part of which the flat sheet would leave out more than half | "This part is not one bent sheet: its flat pattern would leave out 58 % of it. Pick another base face, or export a flat face of it as DXF." |

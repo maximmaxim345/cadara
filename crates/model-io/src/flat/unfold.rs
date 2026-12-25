@@ -189,9 +189,13 @@ fn change(thickness: f64, here: Option<f64>, unit: LengthUnit) -> String {
     format!("The sheet is {thickness} at the base face, {here}.")
 }
 
+/// Added where an edge is sharp on both sides, as on a shelled box.
+const CONVERT: &str = " Convert to sheet bends the edges of a hollow part at once.";
+
 fn sharp(inside: f64, outside: Option<f64>, unit: LengthUnit) -> String {
     let rounding = rounding(Some(inside), outside, unit);
-    format!("This edge has no bend. {rounding}")
+    let convert = outside.map_or("", |_| CONVERT);
+    format!("This edge has no bend. {rounding}{convert}")
 }
 
 fn uneven(inside: f64, outside: f64, unit: LengthUnit) -> String {

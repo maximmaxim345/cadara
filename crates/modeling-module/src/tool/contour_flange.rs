@@ -8,7 +8,7 @@ use crate::operation::open_chain::OpenChain;
 use crate::operation::ModelingOperation;
 use uuid::Uuid;
 
-/// What the sheets of a part have in common, in mm. A flange has the thickness of the sheet it is bent from, which isn't known here.
+/// What the sheets of a part have in common, in mm. A flange or conversion has the thickness of the sheet it is bent from, which isn't known here.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Sheet {
     pub thickness: Option<f64>,
@@ -16,7 +16,7 @@ pub struct Sheet {
 }
 
 impl StepTool<'_> {
-    /// The sheet of the newest unsuppressed contour flange or flange before the step `before`, or of all, with
+    /// The sheet of the newest unsuppressed contour flange, flange or conversion before the step `before`, or of all, with
     /// the values its expressions have now. `outer` holds the parameters of the assembly around the
     /// part.
     #[must_use]
@@ -30,7 +30,9 @@ impl StepTool<'_> {
             .find(|step| {
                 matches!(
                     step.operation,
-                    ModelingOperation::ContourFlange(_) | ModelingOperation::Flange(_)
+                    ModelingOperation::ContourFlange(_)
+                        | ModelingOperation::Flange(_)
+                        | ModelingOperation::ConvertToSheet(_)
                 )
             })
             .and_then(
@@ -42,6 +44,10 @@ impl StepTool<'_> {
                     ModelingOperation::Flange(flange) => Some(Sheet {
                         thickness: None,
                         bend_radius: flange.bend_radius,
+                    }),
+                    ModelingOperation::ConvertToSheet(convert) => Some(Sheet {
+                        thickness: None,
+                        bend_radius: convert.bend_radius,
                     }),
                     _ => None,
                 },

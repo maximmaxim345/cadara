@@ -33,7 +33,9 @@ use modeling_module::persistent_data::{BuiltModel, RoundSeat, Step};
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::{DraftOrigin, SessionChange};
 use modeling_module::step_error::WalkError;
-use modeling_module::tool::{contour_flange, datum, extrude, flange, StepTool};
+use modeling_module::tool::{
+    contour_flange, convert_to_sheet::size_to_walls, datum, extrude, flange, StepTool,
+};
 use modeling_module::topo::name::{
     Fingerprint, NameTag, RegionKey, SubshapeKind, TopoName, TopoRef,
 };
@@ -88,6 +90,8 @@ pub enum PickField {
     Curve,
     /// The flat face a lid lies on, or one of its edges.
     Rim,
+    /// The face of a hollow body that stays in place as it becomes a sheet.
+    Face,
 }
 
 impl PickField {
@@ -104,7 +108,8 @@ impl PickField {
             | Self::MoveBody
             | Self::Target
             | Self::Tools
-            | Self::Cylinder => PickMode::Faces,
+            | Self::Cylinder
+            | Self::Face => PickMode::Faces,
             Self::Plane | Self::SecondPlane => PickMode::Plane,
             Self::Edges | Self::SetEdges(_) | Self::References => PickMode::Edges,
             Self::Axis | Self::SecondAxis => PickMode::Axis,
@@ -120,10 +125,10 @@ impl PickField {
     #[allow(clippy::too_many_lines)]
     pub fn failed(error: &WalkError, operation: &ModelingOperation) -> Option<Self> {
         use modeling_module::step_error::{
-            ChamferError, CoilError, CombineError, ContourFlangeError, DatumError, DeleteFaceError,
-            DraftFacesError, ExtentError, FilletError, FlangeError, HoleError, LidError, MoveError,
-            OffsetFaceError, PatternError, ProfileError, ProfileFeature, RibError, ShellError,
-            ThickenError,
+            ChamferError, CoilError, CombineError, ContourFlangeError, ConvertError, DatumError,
+            DeleteFaceError, DraftFacesError, ExtentError, FilletError, FlangeError, HoleError,
+            LidError, MoveError, OffsetFaceError, PatternError, ProfileError, ProfileFeature,
+            RibError, ShellError, ThickenError,
         };
         let picks_edges = |error: &FilletError| {
             matches!(
@@ -159,7 +164,16 @@ impl PickField {
             )
             | WalkError::Flange(
                 FlangeError::MissingEdge | FlangeError::Edge { .. } | FlangeError::Meet { .. },
+            )
+            | WalkError::ConvertToSheet(
+                ConvertError::MissingEdge | ConvertError::LooseWall | ConvertError::Edge { .. },
             ) => Self::Edges,
+            WalkError::ConvertToSheet(
+                ConvertError::MissingFace
+                | ConvertError::CurvedFace
+                | ConvertError::TooThick(_)
+                | ConvertError::OneWall,
+            ) => Self::Face,
             WalkError::Shell(
                 ShellError::MissingFace | ShellError::FaceWithHoles | ShellError::SmoothOpening,
             )
@@ -402,6 +416,7 @@ impl PickField {
                 | Self::Rim
                 | Self::Point
                 | Self::Cylinder
+                | Self::Face
         )
     }
 
@@ -487,6 +502,7 @@ impl PickField {
             Self::Tools => "Tools",
             Self::Curve => "Curve",
             Self::Rim => "Rim",
+            Self::Face => "Face",
         }
     }
 
@@ -516,6 +532,7 @@ impl PickField {
             Self::MoveBody => "Pick a face",
             Self::Target => "Pick a face or body row",
             Self::Rim => "Pick a flat rim",
+            Self::Face => "Pick a flat face",
         }
     }
 
@@ -549,6 +566,9 @@ impl PickField {
                 }
                 ModelingOperation::Flange(_) => {
                     "Pick the edges of the sheet to bend flanges up at."
+                }
+                ModelingOperation::ConvertToSheet(_) => {
+                    "Pick the edges to bend, the others are ripped open."
                 }
                 _ => "Pick the edges to round, or faces for all their edges.",
             },
@@ -611,6 +631,7 @@ impl PickField {
             }
             Self::Curve => "Pick a sketch curve for the rib.",
             Self::Rim => "Pick the flat rim around an opening.",
+            Self::Face => "Pick the face that stays in place. The edges to bend come from it.",
         }
     }
 
@@ -639,6 +660,7 @@ impl PickField {
             ModelingOperation::Move(_) => Some(Self::MoveBody),
             ModelingOperation::Combine(_) => Some(Self::Target),
             ModelingOperation::Rib(_) | ModelingOperation::ContourFlange(_) => Some(Self::Curve),
+            ModelingOperation::ConvertToSheet(_) => Some(Self::Face),
             _ => None,
         }
     }
@@ -709,6 +731,7 @@ impl PickField {
             ModelingOperation::Combine(_) => vec![Self::Target, Self::Tools],
             ModelingOperation::Rib(_) | ModelingOperation::ContourFlange(_) => vec![Self::Curve],
             ModelingOperation::Draft(_) => vec![Self::OpenFaces, Self::Plane],
+            ModelingOperation::ConvertToSheet(_) => vec![Self::Face, Self::Edges],
             _ => vec![],
         }
     }
@@ -716,10 +739,13 @@ impl PickField {
     /// The field a dialog opens picking into: the first empty required one, else
     /// the first when it picks regions, sketch curves or edges, which keep the preview.
     pub fn opening(operation: &ModelingOperation) -> Option<Self> {
-        Self::fields(operation)
-            .into_iter()
-            .find(|f| f.waits(operation))
-            .or_else(|| Self::first(operation).filter(|f| !f.picks_model() || *f == Self::Edges))
+        let fields = Self::fields(operation);
+        let empty = fields.iter().find(|f| f.waits(operation));
+        empty.copied().or_else(|| {
+            Self::first(operation)
+                .filter(|f| !f.picks_model())
+                .or_else(|| fields.contains(&Self::Edges).then_some(Self::Edges))
+        })
     }
 
     /// Whether the step builds with the field empty.
@@ -834,6 +860,12 @@ impl PickField {
                 count(edges.len(), "edge", "edges")
             }
             (Self::Edges, ModelingOperation::Flange(f)) => count(f.edges.len(), "edge", "edges"),
+            (Self::Face, ModelingOperation::ConvertToSheet(c)) => {
+                c.face.as_ref().map(|_| "1 face".into())
+            }
+            (Self::Edges, ModelingOperation::ConvertToSheet(c)) => {
+                count(c.bends.len(), "edge", "edges")
+            }
             (Self::OpenFaces, ModelingOperation::Shell(s)) => count(s.faces.len(), "face", "faces"),
             (Self::OpenFaces, ModelingOperation::Draft(d)) => count(d.faces.len(), "face", "faces"),
             (Self::OpenFaces, ModelingOperation::DeleteFace(d)) => {
@@ -890,6 +922,12 @@ impl PickField {
                 c.target = ChamferTarget::Edges(vec![]);
             }
             (Self::Edges, ModelingOperation::Flange(f)) => f.edges.clear(),
+            // The edges came with the face, and another one brings its own.
+            (Self::Face, ModelingOperation::ConvertToSheet(c)) => {
+                c.face = None;
+                c.bends.clear();
+            }
+            (Self::Edges, ModelingOperation::ConvertToSheet(c)) => c.bends.clear(),
             (Self::OpenFaces, ModelingOperation::Shell(s)) => s.faces.clear(),
             (Self::OpenFaces, ModelingOperation::Draft(d)) => d.faces.clear(),
             (Self::Plane, ModelingOperation::Draft(d)) => d.neutral = None,
@@ -1046,6 +1084,11 @@ impl PickField {
                     .selected
                     .extend(f.edges.iter().map(|r| to_pick(r, SubshapeKind::Edge)));
             }
+            (Self::Face, ModelingOperation::ConvertToSheet(c)) => {
+                let face = c.face.iter().map(|r| to_pick(r, SubshapeKind::Face));
+                state.view.selected.extend(face);
+            }
+            (Self::Edges, ModelingOperation::ConvertToSheet(c)) => show_edges(state, &c.bends),
             (
                 Self::OpenFaces,
                 ModelingOperation::Shell(Shell { faces, .. })
@@ -1225,7 +1268,8 @@ impl PickField {
         boundary_edges: &dyn Fn(&[Fingerprint]) -> Vec<Vec<TopoRef>>,
     ) {
         let mode = self.mode(operation);
-        if mode == PickMode::Edges && self != Self::References {
+        let by_face = !matches!(operation, ModelingOperation::ConvertToSheet(_));
+        if mode == PickMode::Edges && self != Self::References && by_face {
             let faces: Vec<_> = picks
                 .view
                 .selected
@@ -1594,6 +1638,18 @@ impl PickField {
             (Self::Edges, ModelingOperation::Flange(f)) => {
                 f.edges = refs(state, SubshapeKind::Edge, &f.edges);
             }
+            (Self::Face, ModelingOperation::ConvertToSheet(c)) => {
+                let current = c.face.as_ref().map(|face| &face.name);
+                if let Some(pick) = read_newest_pick(state, current) {
+                    // The held reference stays while its face is picked again.
+                    if current != Some(&pick.name) {
+                        c.face = Some(pick.reference());
+                    }
+                }
+            }
+            (Self::Edges, ModelingOperation::ConvertToSheet(c)) => {
+                c.bends = refs(state, SubshapeKind::Edge, &c.bends);
+            }
             (
                 Self::OpenFaces,
                 ModelingOperation::Shell(Shell { faces, .. })
@@ -1899,7 +1955,9 @@ impl Preselection {
             }
             took = true;
             // Faces stand for their edges in an edge field.
-            if field.mode(operation) == PickMode::Edges {
+            if field.mode(operation) == PickMode::Edges
+                && !matches!(operation, ModelingOperation::ConvertToSheet(_))
+            {
                 left.view.selected.retain(|p| p.kind != SubshapeKind::Face);
             }
             left.view
@@ -2430,6 +2488,12 @@ fn read_face_plane(
         reference: Box::new(pick.reference()),
         frame_hint: PlaneFrame::new(pick.fingerprint.centroid, [1.0, 0.0, 0.0]),
     })
+}
+
+/// Picks `edges` in the view.
+fn show_edges(state: &mut ModelingViewportState, edges: &[TopoRef]) {
+    let picks = edges.iter().map(|r| to_pick(r, SubshapeKind::Edge));
+    state.view.selected.extend(picks);
 }
 
 /// The newest pick other than the one named `current`, dropping every other pick.
@@ -3358,7 +3422,7 @@ impl PartWorkspace {
             return;
         };
         let model = shown.model();
-        // A previewed Fillet, Chamfer, Flange, Hole or Sweep picks on the body before it, `None` until that lands.
+        // A previewed Fillet, Chamfer, Flange, Convert to sheet, Hole or Sweep picks on the body before it, `None` until that lands.
         let picked_on = if matches!(
             self.active_field,
             Some(
@@ -3936,8 +4000,8 @@ impl PartWorkspace {
         }
     }
 
-    /// Draws the edges of the open Fillet, Chamfer, Flange or Sweep as picked while the field holding them
-    /// does not pick, and the bodies of a Combine's Target or Tools while the other one picks.
+    /// Draws the edges of the open Fillet, Chamfer, Flange, Convert to sheet or Sweep as picked while the
+    /// field holding them does not pick, and the bodies of a Combine's Target or Tools while the other one picks.
     pub(crate) fn sync_held_picks(&self, cx: &ViewCx<'_>) {
         let held: Vec<SelectedPick> = Self::draft(cx)
             .filter(|_| Self::session(cx).active_sketch.is_none())
@@ -3961,6 +4025,7 @@ impl PartWorkspace {
                         .collect()
                 }
                 ModelingOperation::Flange(f) => f.edges.clone(),
+                ModelingOperation::ConvertToSheet(c) => c.bends.clone(),
                 _ => Vec::new(),
             })
             .iter()
@@ -4165,10 +4230,15 @@ impl PartWorkspace {
         // A pick of what the field holds ends picking too, like Plane and Axis.
         let ends = (field.takes_one() || face_hole || field == PickField::Points)
             && !field.waits(&operation);
-        // The Target's pick moves picking on to Tools while they are empty.
-        let next =
-            (ends && field == PickField::Target && PickField::Tools.summary(&operation).is_none())
-                .then_some(PickField::Tools);
+        // The Target's pick moves picking on to Tools while they are empty, the Face's to the Edges it brings.
+        let next = match field {
+            _ if !ends => None,
+            PickField::Target if PickField::Tools.summary(&operation).is_none() => {
+                Some(PickField::Tools)
+            }
+            PickField::Face => Some(PickField::Edges),
+            _ => None,
+        };
         let bodies = field.bodies(&operation);
         // A click in a field taking one body confirms the body it holds.
         found.extend(
@@ -4181,21 +4251,33 @@ impl PartWorkspace {
             .marked_edits(&operation, &built, &found)
             .is_empty()
         {
-            if ends {
+            if let (Some(next), PickField::Face) = (next, field) {
+                self.activate_field(cx, next);
+            } else if ends {
                 self.deactivate_field(cx);
             }
             return;
         }
-        // Fillet and chamfer keep the size their dialog shows, like Fusion. A contour flange and a
-        // flange size the numbers nobody typed yet.
+        // Fillet and chamfer keep the size their dialog shows, like Fusion. The steps of a sheet
+        // size the numbers nobody typed yet.
         let first_pick = ((field.summary(&draft.item.operation).is_none()
-            || matches!(&draft.item.operation, ModelingOperation::Flange(f)
-                if Self::flange_thickness(&cx.read(), f).is_none()))
+            || match &draft.item.operation {
+                ModelingOperation::Flange(f) => Self::flange_thickness(&cx.read(), f).is_none(),
+                ModelingOperation::ConvertToSheet(c) => {
+                    field == PickField::Face
+                        && c.face
+                            .as_ref()
+                            .is_none_or(|face| built.hollow_sheet(face).is_none())
+                }
+                _ => false,
+            })
             && matches!(draft.origin, DraftOrigin::New(_))
             && (self.numbers_edited.is_empty()
                 || matches!(
                     operation,
-                    ModelingOperation::ContourFlange(_) | ModelingOperation::Flange(_)
+                    ModelingOperation::ContourFlange(_)
+                        | ModelingOperation::Flange(_)
+                        | ModelingOperation::ConvertToSheet(_)
                 ))
             && !matches!(
                 operation,
@@ -4211,6 +4293,17 @@ impl PartWorkspace {
             }
         }
         Self::settle_curve(&cx.read(), Some(&draft.item.operation), &mut operation);
+        self.settle_sheet(cx, Some(&draft.item.operation), &mut operation);
+        if let (PickField::Edges, ModelingOperation::ConvertToSheet(c)) = (field, &operation) {
+            self.read_picks =
+                cx.viewport
+                    .state
+                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                        s.view.selected.clear();
+                        show_edges(s, &c.bends);
+                        pick_snapshot(s)
+                    });
+        }
         self.edit_draft_picking(cx, None, &found, |op| *op = operation);
         if first_pick {
             self.load_numbers();
@@ -4230,7 +4323,7 @@ impl PartWorkspace {
     }
 
     /// Scales a new draft's default size to what was picked first.
-    #[allow(clippy::too_many_lines, reason = "one arm per kind of step")]
+    #[expect(clippy::too_many_lines, reason = "one arm per operation")]
     pub(crate) fn size_to_first_pick(cx: &ViewCx<'_>, operation: &mut ModelingOperation) {
         match operation {
             ModelingOperation::Coil(coil) if coil.section == CoilSection::Sketch => {
@@ -4260,6 +4353,16 @@ impl PartWorkspace {
             ModelingOperation::Flange(f) => {
                 if let Some(thickness) = Self::flange_thickness(cx, f) {
                     flange::size_to_sheet(f, thickness, Self::last_sheet(cx));
+                }
+            }
+            ModelingOperation::ConvertToSheet(convert) => {
+                let built = Self::model_in_view(cx);
+                let sheet = convert
+                    .face
+                    .as_ref()
+                    .and_then(|face| built.hollow_sheet(face));
+                if let Some(sheet) = sheet {
+                    size_to_walls(convert, sheet.thickness(), Self::last_sheet(cx));
                 }
             }
             ModelingOperation::Extrude(e) => {
@@ -4378,6 +4481,58 @@ impl PartWorkspace {
         }
         if let Some(chain) = Self::model_in_view(cx).open_chain(&flange.curve) {
             contour_flange::take_curve(flange, &before, &chain);
+        }
+    }
+
+    /// Settles the edges a Convert to sheet bends: a face other than `before` held brings its own, and an edge
+    /// picked by hand takes the place of the one its walls hung on.
+    pub(crate) fn settle_sheet(
+        &self,
+        cx: &mut Cx<'_>,
+        before: Option<&ModelingOperation>,
+        operation: &mut ModelingOperation,
+    ) {
+        let ModelingOperation::ConvertToSheet(convert) = operation else {
+            return;
+        };
+        let (held, bends) = match before {
+            Some(ModelingOperation::ConvertToSheet(before)) => {
+                (before.face.as_ref(), before.bends.as_slice())
+            }
+            _ => (None, [].as_slice()),
+        };
+        let Some(face) = &convert.face else {
+            return;
+        };
+        let model = {
+            let read = cx.read();
+            // The preview made a sheet of the walls already.
+            if Self::draft(&read).is_some_and(|d| d.preview) {
+                let placed = Self::placed(&read);
+                self.cache
+                    .before_draft_placed_ready(read.view, read.data, placed)
+            } else {
+                Some(Self::model_in_view(&read))
+            }
+        };
+        let Some(sheet) = model.as_ref().and_then(|model| model.hollow_sheet(face)) else {
+            return;
+        };
+        // Edges picked before any face are the ones to bend.
+        let picked_first = held.is_none() && !convert.bends.is_empty();
+        if held.map(|held| &held.name) != Some(&face.name) && !picked_first {
+            convert.bends = sheet.proposed();
+            return;
+        }
+        let bends = if picked_first { [].as_slice() } else { bends };
+        let (settled, missed) = sheet.settled(bends, &convert.bends);
+        // A face clicked for its edges brings those at the rim too, which nobody meant.
+        let is_unchanged = settled == bends;
+        convert.bends = settled;
+        if missed && is_unchanged {
+            cx.request(workspace::Request::Notice(
+                "Pick an edge where two walls meet.".into(),
+            ));
         }
     }
 

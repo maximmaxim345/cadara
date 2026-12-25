@@ -767,6 +767,13 @@ pub mod ffi {
             start: &Point,
         ) -> Result<UniquePtr<Edge>>;
         #[namespace = "occara::shape"]
+        fn Edge_arc_around(
+            center: &Point,
+            normal: &Direction,
+            start: &Point,
+            end: &Point,
+        ) -> Result<UniquePtr<Edge>>;
+        #[namespace = "occara::shape"]
         fn Edge_centroid(edge: &Edge) -> Result<UniquePtr<Point>>;
         #[namespace = "occara::shape"]
         fn Edge_length(edge: &Edge, length: &mut f64) -> Result<()>;

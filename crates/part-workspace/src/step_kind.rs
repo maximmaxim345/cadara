@@ -30,6 +30,7 @@ pub enum StepKind {
     Thicken,
     ContourFlange,
     Flange,
+    ConvertToSheet,
 }
 
 /// Step kind of an operation, for icons and per-kind tree controls.
@@ -59,6 +60,7 @@ pub const fn step_kind(operation: &ModelingOperation) -> StepKind {
         ModelingOperation::Thicken(_) => StepKind::Thicken,
         ModelingOperation::ContourFlange(_) => StepKind::ContourFlange,
         ModelingOperation::Flange(_) => StepKind::Flange,
+        ModelingOperation::ConvertToSheet(_) => StepKind::ConvertToSheet,
     }
 }
 
@@ -89,5 +91,6 @@ pub const fn step_icon(kind: StepKind) -> Icon {
         StepKind::Thicken => Icon::Thicken,
         StepKind::ContourFlange => Icon::ContourFlange,
         StepKind::Flange => Icon::Flange,
+        StepKind::ConvertToSheet => Icon::ConvertToSheet,
     }
 }

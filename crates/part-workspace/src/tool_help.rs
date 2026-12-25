@@ -122,6 +122,11 @@ pub const fn step_help(kind: StepKind) -> Option<ToolHelp> {
             text: "Bends a wall up from a sheet. Pick the edges it starts at, then set its \
                    height and angle.",
         },
+        StepKind::ConvertToSheet => ToolHelp {
+            frames: &[d::CONVERT_TO_SHEET_1, d::CONVERT_TO_SHEET_2],
+            text: "Turns a body of flat walls into bent sheet metal. Pick the face that stays \
+                   in place, then the edges to bend.",
+        },
         StepKind::Import => return None,
     };
     Some(help)

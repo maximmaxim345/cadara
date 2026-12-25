@@ -1859,6 +1859,22 @@ impl Edge {
         ))
     }
 
+    /// An arc counterclockwise around `normal` from `start` to `end`, `None` when `start` lies on the axis or
+    /// `end` isn't on the circle. The whole circle when both are the same point.
+    ///
+    /// Extruded along `normal` it always makes a cylinder. The axis of [`Self::arc_of_circle`] is read from its
+    /// points, so a small arc far from the origin can make an extrusion surface instead.
+    #[must_use]
+    pub fn arc_around(
+        center: &geom::Point,
+        normal: &geom::Direction,
+        start: &geom::Point,
+        end: &geom::Point,
+    ) -> Option<Self> {
+        let edge = logged(ffi::Edge_arc_around(&center.0, &normal.0, &start.0, &end.0))?;
+        (!edge.is_null()).then(|| Self(edge))
+    }
+
     /// # Errors
     /// Returns [`EdgeError`] when the points coincide.
     pub fn line(p1: &geom::Point, p2: &geom::Point) -> Result<Self, EdgeError> {

@@ -580,7 +580,7 @@ edited, so a set shot on another day can differ there.
 ## Steps
 
 `msg add:NAME` takes `sketch`, `extrude`, `fillet`, `chamfer`, `hole`,
-`datum`, `shell`, `draft`, `combine`, `revolve`, `sweep`, `loft`, `coil`, `rib`, `contourflange`, `flange`, `pattern`, `move`, `deleteface`, `offsetface`, `thicken` and `lid`,
+`datum`, `shell`, `draft`, `combine`, `revolve`, `sweep`, `loft`, `coil`, `rib`, `contourflange`, `flange`, `converttosheet`, `pattern`, `move`, `deleteface`, `offsetface`, `thicken` and `lid`,
 and `pipe` for a Sweep with a round profile, like the tool search's `Pipe or tube`. The Move dialog starts on the picked or only body,
 `msg field:body` then takes the body of the next face clicked, and the
 manipulator or `msg value:x=<mm>` / `msg value:rotate_z=<deg>` place it.
@@ -628,7 +628,8 @@ sets its Direction, `msg emode:` its Operation, and its numbers type as
 `msg relief:<square|round|none>` its Relief, `msg field:edges` takes the edges
 clicked next, and its numbers type as `msg value:length=<mm>`, `angle` (degrees),
 `inside_radius`, `start_inset`, `end_inset`, `relief_width`, `relief_depth` and
-`corner_gap`.
+`corner_gap`. In Convert to sheet `msg field:face` and `msg field:edges` pick into
+its two fields, and its numbers type as `inside_radius`, `corner_gap` and `relief`.
 `msg rextent:<oneside|symmetric|twosides>` sets the Revolve Extent, and
 `msg value:second_angle=<deg>` types its Second angle. `dump` logs the drafted
 axis, the axes drawn in the view (`shown`) and the one under the cursor

@@ -128,6 +128,7 @@ impl Step {
                 edges.as_slice()
             }
             ModelingOperation::Flange(f) => &f.edges,
+            ModelingOperation::ConvertToSheet(c) => &c.bends,
             _ => return None,
         };
         Some(&edges.get(error.named_edge()?)?.name)
@@ -610,8 +611,10 @@ impl DataSection for PersistentData {
                     return;
                 }
                 let mut operation = c.operation;
-                if let ModelingOperation::Flange(flange) = &mut operation {
-                    flange.number_edges();
+                match &mut operation {
+                    ModelingOperation::Flange(flange) => flange.number_edges(),
+                    ModelingOperation::ConvertToSheet(convert) => convert.number_edges(),
+                    _ => {}
                 }
                 let step = Step {
                     id: c.id,

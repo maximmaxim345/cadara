@@ -509,6 +509,7 @@ baselines! {
     rib: "rib",
     contour_flange: "contour-flange",
     flange: "flange",
+    convert_to_sheet: "convert-to-sheet",
 }
 
 /// The copy of `settled-sketch` that `tests/upgrade.rs` upgraded natively, whose new changes
