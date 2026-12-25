@@ -38,6 +38,8 @@ the saved view in `saved-format.md` section 6.
   panel or out of the view, the view pans until the arrows and the scene lie
   in the free area, zooming out where they don't fit
   (`FitIfCovered::arrows`).
+- The size is the one the dialog has when the framing happens, also for a
+  sheet that grows to its short height in the frame after it first shows.
 - When the user zoomed since the last automatic framing, it only pans the
   scene into the free area at that zoom, unless the scene reaches behind
   the camera or past its far plane.
@@ -82,20 +84,45 @@ the saved view in `saved-format.md` section 6.
 
 ## A dialog closing
 
-- A dialog that closes (`view_frame::DialogFrame`) pans the scene out from
-  under the panels and the suggestion bar coming back
+- A dialog that closes (`view_frame::DialogFrame`), accepted or cancelled,
+  frames the scene again in the free area it leaves, zooming in too, when
+  the view was framed beside the dialog and still shows what that framing
+  left (`FitIfCovered::closed`,
+  `ModelingViewportState::framed_beside_dialog`). It is a new framing of
+  what the view then draws, in the direction the camera looks, never a
+  camera remembered from before the dialog.
+- After the user panned, zoomed or orbited beside the dialog, and when the
+  dialog opened without moving the view, closing it only pans the scene out
+  from under the panels and the suggestion bar coming back
   (`view_frame::idle_covers`) at the zoom it has, zooming out only when the
   scene is too large for the free area at a zoom framing chose and never in
   (`FitIfCovered::pan_first`).
 - A window moving between the places of a dialog (floating, bottom sheet,
   side sheet) while no dialog shows pans the scene out from under the
-  panels and the suggestion bar the same way.
+  panels and the suggestion bar like the second rule, never zooming in.
 - Leaving a sketch turns back to the view from before it (also for a
   sketch reopened after a relaunch) and frames the scene. While the model
   with the finished sketch still builds, it turns back at once and frames,
   animated, when that model shows. A press or wheel scroll before then
   drops the framing. A face view comes back orthographic until the next
   orbit, like after a face click.
+
+## A window changing its size
+
+- A window that gets another size brings the scene back out from under the
+  panels, the open dialog, the suggestion bar and the edges of the view
+  (`view_frame::DialogFrame::request`, `FitIfCovered::resized`): it pans at
+  the zoom it has when the scene fits the free area there, and frames it
+  when it doesn't. A scene that stays in the free area doesn't move.
+- Every further size starts from the view before the first one
+  (`ViewState::before_resize`), so a window made smaller and larger again
+  shows what it showed before, and one only made larger never zooms in.
+- It does so only while the camera shows what framing left
+  (`ModelingViewportState::view_is_framed`). A view the user panned, zoomed
+  or orbited to stays as it is until the next framing, Fit for example,
+  and so does the saved view a document opens with.
+- A window that only changes its height after a touch keeps the view, as a
+  browser shrinks the page while its on-screen keyboard is open.
 
 ## Sketches
 

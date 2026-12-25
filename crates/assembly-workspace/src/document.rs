@@ -489,6 +489,7 @@ impl AssemblyWorkspace {
         Self::commit_writes(cx, writes);
         if matches!(draft.draft.item, DraftItem::Instance(_)) {
             Self::select_instance(&cx.read(), Some(id));
+            self.inserted = matches!(draft.draft.origin, DraftOrigin::New(())).then_some(id);
         }
         if let (DraftItem::Joint(joint), DraftOrigin::New(()), Some(built)) =
             (&draft.draft.item, &draft.draft.origin, built)

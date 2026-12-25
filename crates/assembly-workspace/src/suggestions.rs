@@ -97,14 +97,7 @@ impl AssemblyWorkspace {
     }
 
     fn empty_suggestions(cx: &ViewCx<'_>) -> Vec<Suggestion<Message>> {
-        let mut suggestions = vec![
-            tile(
-                "Insert",
-                Icon::Insert,
-                Message::Picker(PickerMessage::Open(None)),
-            ),
-            tile("New part", Icon::NewPart, Message::NewPart),
-        ];
+        let mut suggestions = vec![insert(), tile("New part", Icon::NewPart, Message::NewPart)];
         if Self::assembly(cx).instances().len() >= 2 {
             suggestions.push(tile("Joint", Icon::Joint, Message::AddJoint));
         }
@@ -113,6 +106,7 @@ impl AssemblyWorkspace {
 
     /// Joint, Move or Edit joint, Pattern, Fill holes or Edit pattern, Open, Hide or Show, Ground or Unground,
     /// and Edit in place, each in its own slot whatever the part's state, so a second press never lands on another action.
+    /// Insert comes before them for the part it just placed.
     fn part_suggestions(&self, cx: &ViewCx<'_>, id: uuid::Uuid) -> Vec<Suggestion<Message>> {
         let assembly = Self::assembly(cx);
         let grounded = assembly.instance(id).is_some_and(|i| i.grounded);
@@ -172,7 +166,11 @@ impl AssemblyWorkspace {
             },
         );
         // The last ones are the tiles a short row moves behind More.
-        vec![joint, moves, pattern, open, hide, ground, in_place]
+        let mut suggestions = vec![joint, moves, pattern, open, hide, ground, in_place];
+        if self.inserted == Some(id) {
+            suggestions.insert(0, insert());
+        }
+        suggestions
     }
 
     /// Joint, Move with what holds the copy, Edit pattern, Leave out unless it is the pattern's last
@@ -231,6 +229,14 @@ impl AssemblyWorkspace {
             ),
         ]
     }
+}
+
+fn insert() -> Suggestion<Message> {
+    tile(
+        "Insert",
+        Icon::Insert,
+        Message::Picker(PickerMessage::Open(None)),
+    )
 }
 
 /// Joint between the origins of two selected parts and Measure between them, and Pattern of any

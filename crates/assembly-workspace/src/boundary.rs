@@ -1553,6 +1553,8 @@ impl AssemblyWorkspace {
             self.hovered_joint = None;
         }
         self.selected_joint = selected;
+        let selected = Self::selected_instance(&cx.read()).filter(|_| !covered);
+        self.inserted = self.inserted.filter(|id| selected == Some(*id));
         typing
     }
 

@@ -515,10 +515,9 @@ suggestion bar can never disagree with the toolbar.
 - `More` opens the tool gallery (5.3), which starts with a group `For this
   selection` holding every candidate.
 - Framing counts the bar as covered in every mode.
-- When a dialog closes and the bar comes back, the view pans what it draws
-  out from under the bar, the header, the left column and the view cube,
-  at the zoom it has. It zooms out only when the scene is too large for
-  the free area at a zoom framing chose, and never zooms in.
+- When a dialog closes and the bar comes back, the view frames the scene
+  again when it was framed beside the dialog, else it pans what it draws out
+  from under the bar and the panels (`framing.md`, A dialog closing).
 
 ### 3.2 What it shows
 
@@ -565,6 +564,7 @@ constraints) have their own checks.
 | Assembly, nothing selected, parts placed | Insert, New part, Joint |
 | Assembly, its parts shown apart | Put together, then the tiles of the selection, or Insert, New part and Joint with nothing selected (`assembly.md` section 12) |
 | One part | Joint (greyed with one part placed), Move (Edit joint, with its joint's glyph, for a part a joint places, greyed for a grounded or held one), Ground or Unground, Open, Hide or Show, Edit in place (greyed with its reason, `edit-in-place.md` section 1) |
+| The part Insert just placed | Insert, then as One part, until something else is selected or a dialog opens |
 | Two parts, or two faces on different parts | Joint (both snaps filled), Measure |
 | A joint row | Edit, Delete |
 
@@ -842,7 +842,7 @@ switcher next to the panel button, on the Projects page too (5.6).
   direction, shows largest next to the open dialog, also
   beside or below a floating dialog. A window moving between floating
   dialogs and sheets while no dialog shows pans the scene out from under
-  the panels and the suggestion bar, like a dialog closing.
+  the panels and the suggestion bar at the zoom it has.
 - The Joint sheet opens short down to Motion, so both snap fields and the
   choice that follows them show.
   Once both snaps are picked, the view moves only when the moved part
