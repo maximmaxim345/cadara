@@ -1023,8 +1023,11 @@ Making one:
   where they stand now. Only picked parts move, parts joined to them stay.
 - Arrows in the middle of the picked parts move them: X, Y and Z of the
   assembly, and for a part a joint placed the way it leaves that joint. A
-  joint on a flat face, a circle or a cylinder's end leaves out of the flat
-  face there, so a bolt leaves a counterbore through its mouth. Any other
+  part in a hole of the other one around the joint's axis leaves towards the
+  end where it is wider than the hole, so a bolt leaves towards its head
+  whichever side it was put in from and wherever the joint holds it. Any
+  other joint on a flat face, a circle or a cylinder's end leaves out of the
+  flat face there, so a board leaves a tray through its opening. Any other
   joint leaves out of the side of the other part it sits on, or away from
   the other part for a joint on its origin. That way out is chosen from the
   start, else Z. Pulling an arrow sets direction and distance together,
@@ -1047,14 +1050,15 @@ Making one:
 - `Suggest steps`, shown while no step has parts, fills the list with
   ordinary steps to change or delete, as one Undo in the dialog. Grounded
   parts stay, or the largest part when none or all are grounded. A part held
-  by a joint leaves along it with the parts joined onto it, another one
-  along the axis of the assembly it lies farthest off the parts that stay.
+  by a joint leaves along it, the way its arrow points, with the parts joined
+  onto it, which never change that way. Another one leaves along the axis of
+  the assembly it lies farthest off the parts that stay.
   The copies of a pattern leave as the part they copy does, turned as they
   are, and stay when it is grounded. Copies of one part leaving the same way
   share a step, spaced evenly when they lie in line. Each goes as far as its box needs to clear the ones it
   passes, plus a tenth of the assembly's size, and the outermost parts come
-  off first. It checks no collisions on the way, so a hinge in a housing
-  needs a hand.
+  off first. It checks no collisions on the way, so a hinge in a housing or a
+  bar joined to the underside of another one needs a hand.
 - `+ Next step` starts a step with nothing picked, greyed while a step
   moves nothing. Pulling another arrow of a step that has a distance starts
   one with the same parts, so an L shaped way out is two pulls.
