@@ -395,8 +395,14 @@ impl WalkState<'_> {
         let reach = |frame: &ResolvedFrame| self.resolve_reach(&other, None, frame, &[], &[]).ok();
         if e.faces.is_empty() {
             let sketch = self.sketch_outputs.get(&e.sketch_id)?;
-            let chosen =
-                choose_regions(e.sketch_id, &sketch.regions, &e.regions, &sketch.sketch, self.sources).chosen;
+            let chosen = choose_regions(
+                e.sketch_id,
+                &sketch.regions,
+                &e.regions,
+                &sketch.sketch,
+                self.sources,
+            )
+            .chosen;
             let selected = merge_regions(e.sketch_id, &sketch.sketch, &sketch.frame, chosen);
             let normal = sketch.frame.normal_dir();
             return match reach(&sketch.frame)? {

@@ -100,7 +100,8 @@ impl Draw {
 
     /// The profile found from `last`, after checking it against the one found from scratch.
     fn after(&self, last: &Profile) -> Profile {
-        let found = shown_profile_after(last, SKETCH, &self.sketch, &NoProject).expect("few curves cross");
+        let found =
+            shown_profile_after(last, SKETCH, &self.sketch, &NoProject).expect("few curves cross");
         let scratch = self.scratch();
         assert_eq!(found, scratch);
         assert_eq!(probes(&found), probes(&scratch));

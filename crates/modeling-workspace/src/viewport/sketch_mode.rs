@@ -526,9 +526,8 @@ pub fn edit_refusal(
         Snap::OnEntity(id, _) => Some(id),
         _ => None,
     };
-    let id = under(edit_snap(sketch, cursor.pos, cursor.px_per_world)).or_else(|| {
-        under(curve_snap(sketch, cursor.pos, cursor.px_per_world, inputs))
-    })?;
+    let id = under(edit_snap(sketch, cursor.pos, cursor.px_per_world))
+        .or_else(|| under(curve_snap(sketch, cursor.pos, cursor.px_per_world, inputs)))?;
     if sketch.text(id).is_some() {
         return Some(LETTERS_MOVE);
     }

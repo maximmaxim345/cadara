@@ -2596,7 +2596,11 @@ fn seed_regions(
     steps: &[Step],
     inputs: &dyn ProjectInputs,
 ) -> Vec<(Uuid, RegionRef)> {
-    regions_in(sketch_profile(state, sketch_id, steps, inputs), sketch_id, list)
+    regions_in(
+        sketch_profile(state, sketch_id, steps, inputs),
+        sketch_id,
+        list,
+    )
 }
 
 /// The regions the picks `list` cover in the sketch `shown` with its regions, the picks themselves without one.
@@ -3417,8 +3421,9 @@ impl PartWorkspace {
                 }
                 let mut profiles: HashMap<Uuid, Option<Profile>> = HashMap::new();
                 for (id, _) in s.view.picked_regions.iter().filter(|_| !in_profiles) {
-                    (profiles.entry(*id))
-                        .or_insert_with(|| sketch(*id).and_then(|s| shown_profile(*id, s, &**cx.view)));
+                    (profiles.entry(*id)).or_insert_with(|| {
+                        sketch(*id).and_then(|s| shown_profile(*id, s, &**cx.view))
+                    });
                 }
                 let mut lookups: HashMap<Uuid, RegionLookup> = (profiles.iter())
                     .filter_map(|(id, p)| Some((*id, RegionLookup::new(p.as_ref()?, sketch(*id)?))))
