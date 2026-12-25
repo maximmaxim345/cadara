@@ -381,8 +381,14 @@ impl PartWorkspace {
             DraftMessage::SetExtrudeExtent(kind) => self.set_extrude_extent(cx, *kind),
             DraftMessage::SetRevolveExtent(kind) => self.set_revolve_extent(cx, *kind),
             DraftMessage::SetExtrudeMode(mode) => {
+                let turn_back = Self::tool(&cx.read()).turns_back(&self.dialog, *mode);
                 if let Some(operation) = Self::tool(&cx.read()).with_mode(*mode) {
                     self.edit_draft(cx, |op| *op = operation);
+                }
+                if turn_back {
+                    self.dialog.cut_turned = false;
+                    Self::turn_extrude(cx);
+                    self.load_numbers();
                 }
             }
             DraftMessage::SetCoilSize(kind) => {
@@ -971,10 +977,15 @@ impl PartWorkspace {
         if !held && preview_typed(self, &cx.read()) {
             Self::commit_session(cx, SessionChange::SetDraftPreview(true));
         }
-        let Some(value) = parsed else {
+        let Some(mut value) = parsed else {
             self.put_back_typed_number(cx, number);
             return;
         };
+        let mut expression = expression;
+        if Self::tool(&cx.read()).types_into_body(&self.dialog, number, value) {
+            value = -value;
+            expression = expression.map(|e| e.negated());
+        }
         self.set_step_number(cx, batch, number, value);
         if held && !Self::preview_held(&cx.read()) && preview_typed(self, &cx.read()) {
             Self::commit_session(cx, SessionChange::SetDraftPreview(true));
@@ -1090,6 +1101,11 @@ impl PartWorkspace {
                 if dragged.signed {
                     self.set_edge_size(cx, dragged.value);
                 } else if fits {
+                    self.dialog.side_picked |= dragged.number == Number::Depth
+                        && Self::draft(&cx.read()).is_some_and(|d| {
+                            matches!(&d.item.operation, ModelingOperation::Extrude(e)
+                                if e.picked_mode == Some(ExtrudeMode::Subtract))
+                        });
                     let batch = DraftBatch::Number(dragged.number);
                     self.set_step_number(cx, batch, dragged.number, dragged.value);
                     // The dragged value replaces the number's expression.
@@ -1380,11 +1396,50 @@ impl PartWorkspace {
             return;
         };
         self.dialog.flipped = Some(extrude.clone());
+        self.dialog.side_picked = true;
         self.edit_draft(cx, |op| *op = ModelingOperation::Extrude(extrude));
         if negated.is_some() {
             Self::set_step_expression(cx, step_id, Input::Number(Number::Depth), negated);
         }
         self.load_numbers();
+    }
+
+    /// Runs the drafted Distance extrude the other way as part of the newest undo step, keeping
+    /// what is typed into its fields.
+    fn turn_extrude(cx: &mut Cx<'_>) {
+        let Some((extrude, negated)) = Self::tool(&cx.read()).flipped(None) else {
+            return;
+        };
+        let edits = Self::tool(&cx.read()).edits(&ModelingOperation::Extrude(extrude));
+        let Some(step_id) = Self::draft(&cx.read()).map(|d| d.item.id) else {
+            return;
+        };
+        let expression = negated.map(|expression| ModelingTransaction::SetExpression {
+            step_id,
+            input: Input::Number(Number::Depth),
+            expression: Some(expression),
+            settled: None,
+        });
+        Self::commit(cx, |data, cb| {
+            for edit in edits.into_iter().chain(expression) {
+                data.apply_session(SessionChange::EditDraft(edit), cb);
+            }
+        });
+    }
+
+    /// Turns a new Subtract that runs away from the body around once its build says so.
+    pub(crate) fn turn_landed_cut(&mut self, cx: &mut Cx<'_>) {
+        if !self.cut_runs_away(&cx.read()) {
+            return;
+        }
+        self.dialog.cut_turned = true;
+        Self::turn_extrude(cx);
+        if self.number_edit.is_none() {
+            self.load_numbers();
+        }
+        if self.accept_on_land.is_some() {
+            self.accept_on_land = Self::draft(&cx.read()).map(|d| d.item.operation.clone());
+        }
     }
 
     /// Mirrors the selected step into the viewport preview tint: red for

@@ -6,10 +6,14 @@ use super::{StepDialog, StepTool};
 use crate::built_model::{NextSide, Turned};
 use crate::expression::{Expression, Parameter};
 use crate::number::{Input, Number};
-use crate::operation::extrude::{Extrude, ExtrudeChange, ExtrudeExtent, RegionSelection};
+use crate::operation::extrude::{
+    Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection, CUTS_FLIPPED,
+};
 use crate::operation::sketch::Sketch;
 use crate::operation::{ModelingChange, ModelingOperation};
 use crate::persistent_data::{ModelingTransaction, Step};
+use crate::session_data::DraftOrigin;
+use crate::step_error::StepWarning;
 use crate::topo::name::TopoRef;
 use uuid::Uuid;
 
@@ -243,6 +247,48 @@ impl StepTool<'_> {
                 "Part of the profile misses the body the other way, so Flip changes nothing."
             }
         })
+    }
+
+    /// Whether the draft is a new Subtract of a depth along the profile normal whose side the
+    /// user has not picked, which turns around when its build says it [`Self::cuts_flipped`].
+    #[must_use]
+    pub fn may_turn_cut(&self, dialog: &StepDialog) -> bool {
+        !dialog.side_picked
+            && self
+                .draft()
+                .is_some_and(|d| matches!(d.origin, DraftOrigin::New(_)))
+            && self.drafted_extrude().is_some_and(|e| {
+                e.picked_mode == Some(ExtrudeMode::Subtract)
+                    && matches!(e.extent, ExtrudeExtent::Blind { depth } if depth > 0.0)
+            })
+    }
+
+    /// Whether `warning` says that the draft removes nothing until it turns around.
+    #[must_use]
+    pub fn cuts_flipped(&self, warning: &StepWarning) -> bool {
+        warning.message == CUTS_FLIPPED && self.draft().is_some_and(|d| d.item.id == warning.step)
+    }
+
+    /// Whether Subtract turned the drafted Extrude around and still runs it that way.
+    fn cut_turned(&self, dialog: &StepDialog) -> bool {
+        dialog.cut_turned
+            && !dialog.side_picked
+            && self.drafted_extrude().is_some_and(|e| {
+                e.picked_mode == Some(ExtrudeMode::Subtract) && e.extent.flipped() == Some(true)
+            })
+    }
+
+    /// Whether `value` typed into `number` runs against the profile normal, into the body, as the
+    /// cut Subtract turned around does.
+    #[must_use]
+    pub fn types_into_body(&self, dialog: &StepDialog, number: Number, value: f64) -> bool {
+        number == Number::Depth && value > 0.0 && self.cut_turned(dialog)
+    }
+
+    /// Whether picking `mode` turns the drafted Extrude back out of the body Subtract turned it into.
+    #[must_use]
+    pub fn turns_back(&self, dialog: &StepDialog, mode: ExtrudeMode) -> bool {
+        mode != ExtrudeMode::Subtract && self.cut_turned(dialog)
     }
 
     /// The drafted Extrude run the other way, and the expression its depth reads then, negated,

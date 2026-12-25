@@ -112,6 +112,7 @@ impl PartWorkspace {
     #[allow(clippy::too_many_lines)]
     pub(crate) fn catch_up(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
         self.cancelled.take_if(|c| !c.holds(cx.project));
+        self.turn_landed_cut(cx);
         self.accept_landed(cx);
         self.land_export(cx);
         self.guard_sketch(cx);

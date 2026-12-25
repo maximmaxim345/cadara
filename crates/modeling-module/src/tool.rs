@@ -84,6 +84,7 @@ pub enum Batch {
 }
 
 /// What a step dialog keeps beside its draft between actions.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StepDialog {
     /// The batch the last edit ran in.
@@ -96,6 +97,10 @@ pub struct StepDialog {
     /// A click into the Faces field of a Delete face takes the clicked face alone, not the ones
     /// making up a feature with it.
     pub single_faces: bool,
+    /// The user picked the side a cut runs to, by Flip or by dragging its depth.
+    pub side_picked: bool,
+    /// Subtract turned the new Extrude around into the body, so a typed depth runs that way too.
+    pub cut_turned: bool,
 }
 
 /// The errors, warnings and info lines a build gave one step, in its dialog's order.

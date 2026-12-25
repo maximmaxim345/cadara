@@ -122,7 +122,7 @@ pub struct PartWorkspace {
     left_draft: Option<modeling_module::persistent_data::Step>,
     /// What the step dialog keeps beside its draft: the running undo batch and a pending End face.
     dialog: modeling_module::tool::StepDialog,
-    /// The To next extrude whose Accept waits for its build.
+    /// The extrude whose Accept waits for its build.
     accept_on_land: Option<modeling_module::operation::ModelingOperation>,
     /// The open list of the Hole dialog's Size field.
     size_list: Option<size_field::SizeList>,

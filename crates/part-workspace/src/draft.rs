@@ -428,6 +428,20 @@ impl PartWorkspace {
         landed.is_none() && self.cache.building(cx.data)
     }
 
+    /// Whether the build of a new Subtract landed and says that it removes nothing until it turns
+    /// around, which [`Self::turn_landed_cut`] does.
+    pub(crate) fn cut_runs_away(&self, cx: &ViewCx<'_>) -> bool {
+        let tool = Self::tool(cx);
+        tool.may_turn_cut(&self.dialog)
+            && self
+                .cache
+                .landed(cx.view, cx.data, Self::placed(cx))
+                .is_some_and(|shown| {
+                    let warnings = &shown.model().warnings;
+                    warnings.iter().any(|w| tool.cuts_flipped(w))
+                })
+    }
+
     /// Accepts the draft whose Accept waited for its build once that landed, unless the draft
     /// changed meanwhile.
     pub(crate) fn accept_landed(&mut self, cx: &mut Cx<'_>) {
@@ -451,10 +465,14 @@ impl PartWorkspace {
     pub(crate) fn hides_warning(&self, cx: &ViewCx<'_>, warning: &StepWarning) -> bool {
         Self::prompts_offset(cx, &warning.message)
             || Self::tool(cx).chooses_side(warning, &self.dialog)
+            // The model from before the cut turned around stands in for the build that lands next.
+            || (self.dialog.cut_turned
+                && Self::tool(cx).cuts_flipped(warning)
+                && self.awaits_build(cx))
     }
 
     /// Commits the draft as one change batch and closes its dialog. A To next extrude waits for
-    /// its build, which says the side to store.
+    /// its build, which says the side to store, and a new Subtract for the one that may turn it around.
     pub(crate) fn accept_draft(&mut self, cx: &mut Cx<'_>) {
         if !self.finish_dimension_edit(cx) {
             return;
@@ -472,8 +490,8 @@ impl PartWorkspace {
         {
             return;
         }
-        // The build of a To next extrude says the side to store with it.
-        if matches!(&draft.item.operation, ModelingOperation::Extrude(e) if e.extent.ends_on_next())
+        let to_next = matches!(&draft.item.operation, ModelingOperation::Extrude(e) if e.extent.ends_on_next());
+        if (to_next || Self::tool(&cx.read()).may_turn_cut(&self.dialog))
             && self.awaits_build(&cx.read())
         {
             self.accept_on_land = Some(draft.item.operation);

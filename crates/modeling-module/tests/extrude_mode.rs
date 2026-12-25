@@ -412,6 +412,13 @@ fn notes(built: &BuiltModel) -> Vec<&str> {
 }
 
 #[test]
+fn a_cut_beside_the_body_names_no_flip() {
+    let built = cube_and_extrude_at(3.0, ExtrudeMode::Subtract).build();
+    let messages: Vec<&str> = built.warnings.iter().map(|w| w.message.as_str()).collect();
+    assert_eq!(messages, ["This cut removes nothing."]);
+}
+
+#[test]
 fn an_add_apart_from_the_body_builds_a_separate_part() {
     let built = cube_and_extrude_at(3.0, ExtrudeMode::Add).build();
     assert_eq!(built.bodies.len(), 2);

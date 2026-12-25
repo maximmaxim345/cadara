@@ -231,6 +231,9 @@ impl Extrude {
     }
 }
 
+/// The warning of a Subtract that removes nothing while Flip would run it into the body.
+pub const CUTS_FLIPPED: &str = "This cut removes nothing. Press Flip to cut the other way.";
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ExtrudeMode {
     #[default]
