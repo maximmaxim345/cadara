@@ -2677,6 +2677,7 @@ dependencies = [
  "glam 0.34.4",
  "iced",
  "image",
+ "indexmap",
  "js-sys",
  "log",
  "materials",

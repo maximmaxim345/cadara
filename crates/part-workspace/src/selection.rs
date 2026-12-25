@@ -39,7 +39,7 @@ use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::shared::Shared;
 use modeling_workspace::viewport::state::{
-    ModelingViewportState, PickMode, PointPick, SelectedPick, ShownAxis, SnapPick, ViewState,
+    ModelingViewportState, PickMode, Picks, PointPick, SelectedPick, ShownAxis, SnapPick, ViewState,
 };
 use std::borrow::Cow;
 use uuid::Uuid;
@@ -1182,7 +1182,7 @@ impl PickField {
         body: Option<&BodyId>,
         row_face: Option<&TopoRef>,
         context: &ReadContext,
-        boundary_edges: &dyn Fn(&[Fingerprint]) -> Vec<TopoRef>,
+        boundary_edges: &dyn Fn(&[Fingerprint]) -> Vec<Vec<TopoRef>>,
     ) {
         let mode = self.mode(operation);
         if mode == PickMode::Edges && self != Self::References {
@@ -1194,18 +1194,28 @@ impl PickField {
                 .map(|p| p.fingerprint)
                 .collect();
             if !faces.is_empty() {
-                let edges: Vec<SelectedPick> = boundary_edges(&faces)
-                    .iter()
-                    .filter(|e| {
-                        picks
-                            .view
-                            .selected
-                            .iter()
-                            .all(|p| p.fingerprint != e.fingerprint)
-                    })
-                    .map(|e| to_pick(e, SubshapeKind::Edge))
-                    .collect();
-                picks.view.selected.extend(edges);
+                let picked = &picks.view.selected;
+                let mut edges = Picks::default();
+                let mut around = boundary_edges(&faces).into_iter();
+                for pick in picked.iter() {
+                    if pick.kind != SubshapeKind::Face {
+                        edges.insert(pick.clone());
+                        continue;
+                    }
+                    for edge in around.next().unwrap_or_default() {
+                        let same = |p: &&SelectedPick| p.fingerprint == edge.fingerprint;
+                        if edges.iter().any(|e| same(&e)) {
+                            continue;
+                        }
+                        // An edge also picked by itself stays that pick.
+                        let own = picked.iter().filter(same).cloned();
+                        edges.extend(own);
+                        if !edges.iter().any(|e| same(&e)) {
+                            edges.insert(to_pick(&edge, SubshapeKind::Edge));
+                        }
+                    }
+                }
+                picks.view.selected = edges.into();
             }
         }
         // A circular edge stands for its center on the flat face it bounds.
@@ -1664,7 +1674,7 @@ impl Preselection {
             .iter()
             .filter(|p| p.kind == SubshapeKind::Face)
             .map(|face| {
-                let edges = model.face_boundary_edges(&[face.fingerprint]);
+                let edges = model.face_boundary_edges(&[face.fingerprint]).concat();
                 let edges = edges.iter().map(|e| to_pick(e, SubshapeKind::Edge));
                 (face.clone(), edges.collect())
             })
@@ -1792,7 +1802,7 @@ impl Preselection {
         operation: &mut ModelingOperation,
         typed: bool,
         context: &ReadContext,
-        boundary_edges: &dyn Fn(&[Fingerprint]) -> Vec<TopoRef>,
+        boundary_edges: &dyn Fn(&[Fingerprint]) -> Vec<Vec<TopoRef>>,
         mut row_face: Option<&TopoRef>,
     ) -> Filled {
         if let ModelingOperation::Datum(datum) = operation {
@@ -2267,7 +2277,7 @@ fn put_axis(
     }
 }
 
-/// The axis of the newest picked sketch line, else of the first picked edge or
+/// The axis of the first picked sketch line, else of the first picked edge or
 /// face that gives one, else the normal of the first picked datum, dropping every other pick.
 fn read_axis(
     field: PickField,
@@ -2312,7 +2322,7 @@ fn read_axis(
     }
 }
 
-/// The newest picked sketch line, dropping every other curve pick.
+/// The first picked sketch line, dropping every other curve pick.
 fn read_line(state: &mut ModelingViewportState, steps: &[Step]) -> Option<(Uuid, Uuid)> {
     state.view.picked_curves.retain(|(sketch, entity)| {
         sketch_of(steps, *sketch).is_some_and(|s| {
@@ -2321,9 +2331,9 @@ fn read_line(state: &mut ModelingViewportState, steps: &[Step]) -> Option<(Uuid,
                 .any(|(id, e)| id == entity && matches!(e, SketchEntity::Line { .. }))
         })
     });
-    let last = *state.view.picked_curves.last()?;
-    state.view.picked_curves = vec![last];
-    Some(last)
+    let first = *state.view.picked_curves.first()?;
+    state.view.picked_curves = vec![first];
+    Some(first)
 }
 
 /// The first picked datum as a plane, dropping every other pick.
@@ -2427,7 +2437,7 @@ fn unpick_pulled_sources(state: &mut ModelingViewportState, draft_id: Uuid) {
         .cloned()
         .collect();
     for pick in own {
-        state.view.selected.remove(&pick);
+        state.view.selected.shift_remove(&pick);
         if matches!(
             pick.name.tag,
             NameTag::FaceExtrudeCap { .. } | NameTag::FaceExtrudeSide { .. }

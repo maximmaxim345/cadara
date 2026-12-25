@@ -823,6 +823,7 @@ impl PartWorkspace {
         model
             .face_boundary_edges(&faces)
             .iter()
+            .flatten()
             .filter_map(|edge| model.names.resolve_single(edge)?.as_edge())
             .any(|edge| !model.shape.is_smooth_edge(&edge))
     }

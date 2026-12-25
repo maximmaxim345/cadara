@@ -280,8 +280,13 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   (`selection::Preselection`): each field in dialog order takes the picks
   it can hold that no earlier field took, picks no field holds are
   ignored.
+- A field holds the picks in the order of the clicks, so the edge clicked
+  first is Edge 1 of a Fillet or Chamfer, the first region the first
+  section of a Loft, the first body the Target of a Combine and the first
+  line, edge or face the Axis. A box adds what it catches after the picks
+  before it. Steps saved before keep the order they store.
 - Faces stand for their edges in Fillet and Chamfer (only the sharp ones
-  when a face has any), also when clicked while the Edges field picks (a
+  when a face has any), at the face's place among the clicks, also when clicked while the Edges field picks (a
   click on a face whose edges are all picked drops them), and a Fillet or
   Chamfer keeps the size its open dialog shows when edges are picked into
   it, like Fusion. A Chamfer of two sizes puts its Distance on a face picked

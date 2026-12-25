@@ -183,6 +183,27 @@ impl DraftItem {
         }
     }
 
+    /// The expressions of the item's numbers and overrides as typed.
+    pub fn texts(&self) -> impl Iterator<Item = &str> {
+        let (instance, joint, pattern) = match self {
+            Self::Instance(instance) => (Some(instance), None, None),
+            Self::Joint(joint) => (None, Some(joint), None),
+            Self::Pattern(pattern) => (None, None, Some(pattern)),
+            Self::Explosion(_) => (None, None, None),
+        };
+        let placed = instance.into_iter().flat_map(|instance| {
+            let numbers = instance.expressions.iter().map(|(_, e)| e);
+            numbers.chain(instance.overrides.values())
+        });
+        let joined = joint
+            .into_iter()
+            .flat_map(|joint| joint.expressions.iter().map(|(_, e)| e));
+        let copied = pattern
+            .into_iter()
+            .flat_map(|pattern| pattern.expressions.iter().map(|(_, e)| e));
+        placed.chain(joined).chain(copied).map(|e| e.text.as_str())
+    }
+
     /// Stores the values the item's expressions have in `parameters`.
     pub fn sync(&mut self, parameters: &[Parameter]) {
         match self {
@@ -284,7 +305,7 @@ impl AssemblyDraft {
     }
 
     /// Puts `to` in place of parameter `from` in the item, its undo steps and its recorded edits.
-    fn replace_parameter(&mut self, from: &str, to: &str, overrides: bool) {
+    pub fn replace_parameter(&mut self, from: &str, to: &str, overrides: bool) {
         let draft = &mut self.draft;
         draft.item.replace_parameter(from, to, overrides);
         let edits = match &mut draft.origin {

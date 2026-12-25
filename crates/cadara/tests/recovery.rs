@@ -768,6 +768,113 @@ fn assert_kept_and_reopened(operation: ModelingOperation) {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The expressions of the open dialog of the Part `part`, and of the one of the Assembly `table`.
+#[cfg(debug_driver)]
+fn dialog_texts(
+    view: &project::ProjectView,
+    table: project::DataId,
+    part: project::DataId,
+) -> [Vec<String>; 2] {
+    let part = view.open_data_by_id::<ModelingModule>(part).unwrap();
+    let draft = part.session_data.draft.as_ref().expect("the part's dialog");
+    let expressions = draft.item.expressions.iter();
+    let in_part = expressions.map(|(_, e)| e.text.clone()).collect();
+    let table = view
+        .open_data_by_id::<assembly_module::AssemblyModule>(table)
+        .unwrap();
+    let draft = table.session_data.draft.as_ref().expect("the Move dialog");
+    let in_table = draft.draft.item.texts().map(str::to_owned).collect();
+    [in_part, in_table]
+}
+
+#[cfg(debug_driver)]
+#[test]
+fn kept_dialogs_of_an_assembly_and_its_part_follow_parameters_changed_since() {
+    use assembly_module::assembly::AssemblyTransaction;
+    use assembly_module::AssemblyModule;
+    let mut a = cadara_lib::harness::WorkspaceHarness::assembly();
+    let table = a.data();
+    for parameter in ["gap=7", "depth=3", "old=5", "unread=1"] {
+        a.msg(&format!("addparam:{parameter}"));
+    }
+    a.msg("newpart");
+    let part = a
+        .view()
+        .open_data_by_id::<AssemblyModule>(table)
+        .unwrap()
+        .persistent
+        .instances()[0]
+        .source;
+    a.open_tab(part);
+    a.msg("add:sketch");
+    a.msg("plane:xy");
+    a.msg("tool:rect");
+    a.click_sketch(0.0, 0.0);
+    a.click_sketch(40.0, 25.0);
+    a.msg("finish");
+    a.msg("add:extrude");
+    a.msg("accept");
+    a.msg("add:extrude");
+    a.msg("value:depth * 3 + old");
+    a.show_tab_of(table);
+    a.msg("ground:0");
+    a.msg("move:0");
+    a.msg("value:y=gap");
+    a.msg("accept");
+    a.msg("move:0");
+    a.msg("value:x=gap + depth * 2 + old");
+    let dir = std::env::temp_dir().join(format!("cadara-recovery-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    a.save(&dir);
+    let reg = modules::registry();
+    let kept = storage::recovery::read(&dir, &reg).unwrap();
+    assert_eq!(kept.len(), 2);
+
+    let reopened = |changes: Vec<AssemblyTransaction>| {
+        let log = std::fs::read(log_path(&dir)).unwrap();
+        let mut project = deserialize_project(&log, &reg).unwrap();
+        for change in changes {
+            let view = project.create_view(&reg).unwrap();
+            let mut cb = project::ChangeBuilder::from(&view);
+            view.open_data_by_id::<AssemblyModule>(table)
+                .unwrap()
+                .apply_persistent(change, &mut cb);
+            project.apply_changes(cb, &reg).unwrap();
+        }
+        let mut guards = recovery::PreviewGuards::default();
+        let kept = kept.clone();
+        recovery::reopen(&dir, &mut project, &reg, &kinds(), kept, &mut guards).unwrap();
+        dialog_texts(&project.create_view(&reg).unwrap(), table, part)
+    };
+    assert_eq!(
+        reopened(vec![]),
+        [
+            vec!["depth * 3 + old"],
+            vec!["gap", "gap + depth * 2 + old"]
+        ]
+    );
+    let rename = |from: &str, to: &str| AssemblyTransaction::RenameParameter {
+        from: from.into(),
+        to: to.into(),
+    };
+    assert_eq!(
+        reopened(vec![
+            rename("gap", "waiting"),
+            rename("depth", "gap"),
+            rename("waiting", "depth"),
+            AssemblyTransaction::DeleteParameter {
+                name: "old".into(),
+                value: None,
+            },
+        ]),
+        [
+            vec!["gap * 3 + (5)"],
+            vec!["depth", "depth + gap * 2 + (5)"]
+        ]
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// A new sketch draft named `name`.
 fn sketch_draft(name: &str) -> Draft {
     Draft {

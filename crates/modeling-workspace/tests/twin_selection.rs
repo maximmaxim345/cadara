@@ -121,7 +121,7 @@ fn state_on(built: BuiltModel, selected: SelectedPick) -> ModelingViewportState 
     ModelingViewportState {
         view: modeling_workspace::viewport::state::ViewState {
             model: Some(SharedModel(Arc::new(built), true)),
-            selected: std::collections::BTreeSet::from([selected]).into(),
+            selected: std::iter::once(selected).collect(),
             ..Default::default()
         }
         .into(),

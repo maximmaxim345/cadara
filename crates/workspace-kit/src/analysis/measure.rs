@@ -311,7 +311,7 @@ impl Analysis {
                 for (old, new) in moved {
                     match (old, new) {
                         (Pick::Entity(old), Pick::Entity(new)) => {
-                            if s.view.selected.remove(&*old) {
+                            if s.view.selected.shift_remove(&*old) {
                                 s.view.selected.insert(*new);
                             }
                         }
@@ -408,7 +408,7 @@ impl Analysis {
                     for pick in &dropped {
                         match pick {
                             Pick::Entity(entity) => {
-                                s.view.selected.remove(entity);
+                                s.view.selected.shift_remove(entity.as_ref());
                             }
                             Pick::Point(point) => {
                                 s.view.picked_snaps.retain(|p| p != point.as_ref());

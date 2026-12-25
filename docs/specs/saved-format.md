@@ -544,6 +544,12 @@ step would revert it.
   a new step with a warning in its dialog status, and edits or picks that
   no longer apply show their step errors there, never dropped silently. Live collaboration later rebases open
   drafts onto incoming changes the same way.
+- An entry whose draft names a parameter also holds the `parameters` in
+  reach (for a part inside an Assembly those of the Assembly too). A
+  parameter renamed since, told by its id, takes its new name in the draft,
+  its undo steps and its recorded edits, and one deleted since the value it
+  had. A file written before has none and the draft keeps the names it
+  holds.
 
 ## 8. Sketches after a merge
 

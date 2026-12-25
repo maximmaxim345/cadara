@@ -53,6 +53,61 @@ pub struct EditError {
     pub unfinished: bool,
 }
 
+/// What stands in for each parameter of `was` that `now` holds under another name or no more:
+/// its name and the new name, or the value it had in `scope`, to be put in place in this order.
+#[must_use]
+pub fn replaced(
+    was: &[Parameter],
+    now: &[Parameter],
+    scope: &[Parameter],
+) -> Vec<(String, String)> {
+    let mut left: Vec<(String, String)> = was
+        .iter()
+        .filter_map(|p| {
+            let to = match now.iter().find(|n| n.id == p.id) {
+                Some(same) if same.name == p.name => return None,
+                Some(renamed) => renamed.name.clone(),
+                None if now.iter().any(|n| n.name == p.name) => return None,
+                None => expression::parameter_literal(&p.name, scope)?,
+            };
+            Some((p.name.clone(), to))
+        })
+        .collect();
+    // A name another parameter gave up is replaced before it is given again.
+    let mut ordered = Vec::new();
+    while !left.is_empty() {
+        let free = |(_, to): &(String, String)| left.iter().all(|(from, _)| from != to);
+        if let Some(next) = left.iter().position(free) {
+            ordered.push(left.remove(next));
+            continue;
+        }
+        // Parameters that swapped names: one of them waits under a name nothing has.
+        let mut waiting = format!("{}_swapped", left[0].0);
+        while [was, now, scope]
+            .iter()
+            .any(|all| all.iter().any(|p| p.name == waiting))
+        {
+            waiting.push('_');
+        }
+        let from = std::mem::replace(&mut left[0].0, waiting.clone());
+        ordered.push((from, waiting));
+    }
+    ordered
+}
+
+/// The parameters of `scope` a dialog showing `texts` is kept with, none when it names no parameter.
+#[must_use]
+pub fn kept_with<'a>(
+    mut texts: impl Iterator<Item = &'a str>,
+    scope: &[Parameter],
+) -> Vec<Parameter> {
+    if texts.any(|text| !expression::names(text).is_empty()) {
+        scope.to_vec()
+    } else {
+        Vec::new()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum ParamMessage {
     Add,

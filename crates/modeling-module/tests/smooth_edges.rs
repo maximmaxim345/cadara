@@ -189,7 +189,7 @@ fn a_fillet_seeded_from_a_cylinder_face_takes_its_rims_without_the_seam() {
         .map(|f| NameRegistry::fingerprint(&Shape::from_face(&f)))
         .find(|f| (f.centroid[2] - 1.0).abs() < 1e-6)
         .expect("the cylinder has a side face");
-    let rims = built.face_boundary_edges(&[side]);
+    let rims = built.face_boundary_edges(&[side]).concat();
     assert_eq!(rims.len(), 2);
     add(
         &mut pd,
@@ -210,7 +210,7 @@ fn a_fillet_seeded_from_a_face_beside_a_fillet_takes_its_sharp_edges_only() {
         .map(|f| NameRegistry::fingerprint(&Shape::from_face(&f)))
         .find(|f| (f.centroid[1] - 2.0).abs() < 1e-6 && f.centroid[0] < 1.0)
         .expect("the box has a back face beside the fillet");
-    let edges = built.face_boundary_edges(&[back]);
+    let edges = built.face_boundary_edges(&[back]).concat();
     assert_eq!(edges.len(), 3);
     add(
         &mut pd,

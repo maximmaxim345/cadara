@@ -908,7 +908,7 @@ fn toggle_face_edges(state: &mut ModelingViewportState, face: PickHit, edges: Ve
             .cloned()
             .collect();
         for p in &dropped {
-            state.view.selected.remove(p);
+            state.view.selected.shift_remove(p);
         }
     } else {
         state.view.last_pick = missing.last().map(|e| e.name.clone());
@@ -960,7 +960,7 @@ fn apply_model_hit(
                 .find(|p| state.pick_is(p, &entry.name, &entry.fingerprint))
                 .cloned()
             {
-                state.view.selected.remove(&existing);
+                state.view.selected.shift_remove(&existing);
             } else {
                 state.view.last_pick = Some(entry.name.clone());
                 state.view.selected.insert(entry);

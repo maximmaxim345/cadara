@@ -14,6 +14,7 @@ use assembly_module::session::{AssemblyDraft, DraftItem, DraftOrigin, SessionCha
 use assembly_module::tool::pattern::{PatternField, PatternType};
 use assembly_module::user_data::UserChange;
 use assembly_module::AssemblyModule;
+use modeling_module::expression::Parameter;
 use modeling_module::occurrence::isometry;
 use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::placement::Placement;
@@ -204,6 +205,10 @@ pub enum RowMessage {
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct KeptDraft {
     pub draft: AssemblyDraft,
+    /// The parameters when the recovery file was written, to follow one renamed or deleted
+    /// since. Empty when the draft names none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parameters: Vec<Parameter>,
     /// What the view showed apart when the Explode dialog opened, which the tab alone keeps.
     #[serde(skip)]
     pub before: Option<assembly_module::explosion::Exploded>,
@@ -212,11 +217,22 @@ pub struct KeptDraft {
 impl KeptDraft {
     /// The open draft of `data` with its whole undo history.
     pub fn of(data: &DataView<AssemblyModule>) -> Option<Self> {
-        let draft = data.session_data.draft.clone()?;
-        Some(Self {
+        data.session_data.draft.clone().map(|draft| Self {
             draft,
             before: None,
+            parameters: Vec::new(),
         })
+    }
+
+    fn with_parameters(mut self, scope: &[Parameter]) -> Self {
+        let draft = &self.draft.draft;
+        let checkpoints = draft.history.iter().chain(&draft.redo);
+        let texts = checkpoints
+            .map(|checkpoint| &checkpoint.snapshot)
+            .chain([&draft.item])
+            .flat_map(DraftItem::texts);
+        self.parameters = workspace_kit::parameters::kept_with(texts, scope);
+        self
     }
 
     /// The draft with only the newest checkpoints the recovery file keeps.
@@ -1736,8 +1752,11 @@ impl Workspace for AssemblyWorkspace {
 
     fn kept_draft(view: &ProjectView, data: DataId) -> Result<Option<String>, serde_json::Error> {
         view.open_data_by_id::<AssemblyModule>(data)
-            .and_then(|data| KeptDraft::of(&data))
-            .map(|kept| storage::sorted_json::to_string(&kept.capped()))
+            .and_then(|data| {
+                let parameters = data.persistent.parameters();
+                Some(KeptDraft::of(&data)?.capped().with_parameters(parameters))
+            })
+            .map(|kept| storage::sorted_json::to_string(&kept))
             .transpose()
     }
 
@@ -1748,10 +1767,21 @@ impl Workspace for AssemblyWorkspace {
         held: bool,
         cb: &mut ChangeBuilder,
     ) -> Result<(), RestoreError> {
-        let kept: KeptDraft = serde_json::from_value(draft)?;
+        let mut kept: KeptDraft = serde_json::from_value(draft)?;
         let data = view
             .open_data_by_id::<AssemblyModule>(data)
             .ok_or(RestoreError::Gone)?;
+        let source = match &kept.draft.draft.item {
+            DraftItem::Instance(instance) => Some(instance.source),
+            DraftItem::Joint(_) | DraftItem::Pattern(_) | DraftItem::Explosion(_) => None,
+        };
+        let (was, now) = (&kept.parameters, data.persistent.parameters());
+        // Before the draft is put on the item as it is now, which reads the new names already.
+        for (from, to) in workspace_kit::parameters::replaced(was, now, was) {
+            let overrides =
+                source.is_some_and(|part| Self::overrides_read(view, data.persistent, part, &from));
+            kept.draft.replace_parameter(&from, &to, overrides);
+        }
         kept.reopen(&data, held, cb);
         Ok(())
     }
