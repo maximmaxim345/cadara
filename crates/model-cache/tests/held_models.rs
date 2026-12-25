@@ -44,6 +44,10 @@ impl Remote for Wire {
 
     fn compare(&self, _id: u64, _request: Vec<u8>) {}
 
+    fn draw(&self, _id: u64, _request: Vec<u8>) {}
+
+    fn forget(&self, _id: u64) {}
+
     fn restart(&self) {
         self.sent.lock().unwrap().clear();
         self.restarts.fetch_add(1, Ordering::SeqCst);
