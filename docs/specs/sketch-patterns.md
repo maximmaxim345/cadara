@@ -485,7 +485,7 @@ handle colors of step drafts.
   it, taking the other side of its handle where that is clear. It hides
   while its handle's tip lies outside the view or under a panel, or no spot
   beside the tip is clear, so boxes never stack, cover a knob or take the
-  dialog's clicks.
+  dialog's clicks. A box being typed into stays until the typing ends.
 - A dragged handle keeps the shape it was grabbed in, so it follows the
   cursor even where the step of a Total spread or the room past the Spacing
   arrow changes with the count. It and its box show the value the dialog

@@ -30,8 +30,9 @@ impl Keyboard for FakeKeyboard {
     }
 }
 
-#[test]
-fn a_field_focused_for_a_finger_draws_its_selection_after_the_keyboard_takes_the_window_focus() {
+/// Focuses a field holding `value` for a finger and selects its text. Returns whether the field
+/// draws its selection and what the keyboard was given.
+fn opened(value: &str) -> (bool, Synced) {
     let keyboard = FakeKeyboard::default();
     icara::system_keyboard::install(keyboard.clone());
     icara::pointer::note_kind(icara::pointer::Kind::Touch);
@@ -42,10 +43,8 @@ fn a_field_focused_for_a_finger_draws_its_selection_after_the_keyboard_takes_the
     ))
     .expect("tiny-skia renders headless");
     let id = iced::widget::Id::new("value");
-    let mut element: Element<'_, ()> = icara::system_keyboard(
-        text_input("", "12.5").id(id.clone()).on_input(|_| ()),
-        "12.5",
-    );
+    let mut element: Element<'_, ()> =
+        icara::system_keyboard(text_input("", value).id(id.clone()).on_input(|_| ()), value);
     let mut tree = Tree::new(&element);
     let node = element.as_widget_mut().layout(
         &mut tree,
@@ -79,11 +78,20 @@ fn a_field_focused_for_a_finger_draws_its_selection_after_the_keyboard_takes_the
         );
         input_method = shell.input_method().clone();
     }
-    assert!(
-        matches!(input_method, InputMethod::Enabled { .. }),
-        "the field draws no caret or selection"
-    );
-    assert_eq!(*keyboard.synced.borrow(), Some(("12.5".to_owned(), 0..4)));
+    let synced = keyboard.synced.borrow().clone();
+    (matches!(input_method, InputMethod::Enabled { .. }), synced)
+}
+
+#[test]
+fn a_field_focused_for_a_finger_draws_its_selection_after_the_keyboard_takes_the_window_focus() {
+    let (drawn, synced) = opened("12.5");
+    assert!(drawn, "the field draws no caret or selection");
+    assert_eq!(synced, Some(("12.5".to_owned(), 0..4)));
+}
+
+#[test]
+fn an_empty_field_empties_the_keyboard_that_holds_the_text_of_the_field_before() {
+    assert_eq!(opened("").1, Some((String::new(), 0..0)));
 }
 
 #[test]
