@@ -170,6 +170,50 @@ fn a_bolt_joined_by_hand_keeps_its_hole() {
     assert_eq!(dumped(&harness, "copy").len(), 2);
 }
 
+#[test]
+fn a_second_pattern_leaves_the_filled_holes_alone() {
+    let mut harness = joined();
+    harness.msg("fillholes");
+    harness.msg("editpattern:0");
+    assert!(harness.ui_text("4 holes, 3 copies").is_some(), "its own");
+    harness.msg("cancel");
+
+    harness.msg("part:1");
+    harness.msg("pattern");
+    let line = "4 holes, 0 copies, 3 filled already";
+    assert!(harness.ui_text(line).is_none(), "opens on Linear");
+    harness.msg("ptype:holes");
+    assert!(harness.ui_text(line).is_some());
+    assert_eq!(dumped(&harness, "copy").len(), 3);
+}
+
+/// The second plate has more holes like the one the copy then lies in, but a copy fills none.
+#[test]
+fn joining_a_part_to_a_copy_selects_the_part() {
+    let mut harness = joined();
+    harness.msg("fillholes");
+    harness.msg("insertsrc:2");
+    harness.msg("value:x=0");
+    harness.msg("value:y=-100");
+    harness.msg("accept");
+    harness.msg("parthide:0");
+    harness.msg("view:top");
+    harness.msg("fit");
+    harness.msg("add:joint");
+    let (hole_x, hole_y) = HOLES[0];
+    harness.click_world([hole_x + 3.0, hole_y - 100.0, 5.0]);
+    let (copy_x, copy_y) = HOLES[1];
+    harness.click_world([copy_x + 3.0, copy_y, 5.0]);
+    let on = dumped(&harness, "joint").join("\n") + &dumped(&harness, "assembly").join("\n");
+    harness.msg("accept");
+    assert_eq!(assembly(&harness).joints().len(), 2, "{on}");
+    let copy = assembly(&harness).joints()[1].second.clone();
+    let copy = copy.expect("a second snap").instance;
+    assert!(assembly(&harness).instance(copy).is_none(), "on a copy");
+    let plate = assembly(&harness).instances()[2].id;
+    assert_eq!(selected(&harness), [plate]);
+}
+
 /// Two bolts selected together: the second stays in its hole, which counts as filled.
 #[test]
 fn two_joined_bolts_fill_the_holes_left_once() {

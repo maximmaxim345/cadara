@@ -1341,8 +1341,10 @@ The dialog:
   each, the first with free holes chosen. There are no numbers, the part
   decides how many.
 - A new pattern leaves out a hole another placement of the same part is
-  joined in or a copy of one lies in already, and the line says so
-  ("8 holes, 6 copies, 1 filled already"). So does the hole of a copied
+  joined in or a copy of the part lies in already, also a copy another pattern
+  made of the same placement, and the line says so
+  ("8 holes, 6 copies, 1 filled already"). `Pattern` on a part whose holes are
+  all filled opens on `Linear`. So does the hole of a copied
   part joined into another of the holes, as with two bolts of a plate
   selected together: that part stays there and does not go along.
 - More holes than a pattern holds copies for are not offered to be filled.
@@ -1356,7 +1358,8 @@ The dialog:
   with free ones like it, else on `Linear`.
 - Accepting a new joint that puts a part in such a hole selects the part,
   and its third tile reads `Fill 7 holes`. One click makes the pattern
-  without a dialog, as one undo step.
+  without a dialog, as one undo step. A new joint on a copy selects the part
+  joined to it, never the copy.
 - Moving the joint to another of the holes fills the one it left. Once
   the joint is deleted, on no hole or failed, the pattern places no copies
   and says why. A part with one hole left keeps its pattern without
@@ -1379,7 +1382,8 @@ of its copies, "Leg #2" to "Leg #6", numbered from the copied part on.
   copies or by a click on a copy while the dialog is open and no field
   picks, in a new pattern too, leaves its place empty. With several copied parts everything at
   that place goes. The other copies keep their numbers and ids. The dialog
-  says "2 left out" with `Restore`, which fills these places again.
+  says "2 left out" with `Restore`, which fills these places again, but not
+  a hole another pattern has filled since.
 - The last copy left, by a count of 2 or with the others left out, has no
   `Leave out` in its menu or among its tiles, since the pattern would place
   nothing. Delete on it deletes the pattern, as on the pattern's row.

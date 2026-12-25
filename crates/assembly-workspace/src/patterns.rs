@@ -259,19 +259,27 @@ impl AssemblyWorkspace {
     }
 
     /// Selects the part the new `joint` holds in a hole with free ones like it, so the suggestion
-    /// bar offers to fill them. `built` is a build with the joint.
+    /// bar offers to fill them, else the part it joins to a copy. `built` is a build with the joint.
     pub(crate) fn offer_filling(cx: &ViewCx<'_>, joint: &Joint, built: &BuiltAssembly) {
         let tool = Self::tool(cx);
         let ends = [&joint.first, &joint.second].into_iter().flatten();
-        let filling = ends.map(|snap| snap.instance).find(|part| {
-            Self::pattern_of(cx, *part).is_none()
+        let ends: Vec<Uuid> = ends.map(|snap| snap.instance).collect();
+        let own = |part: &Uuid| Self::assembly(cx).instance(*part).is_some();
+        let filling = ends.iter().copied().find(|part| {
+            own(part)
+                && Self::pattern_of(cx, *part).is_none()
                 && tool
                     .hole_joints(&[*part], built)
                     .iter()
                     .any(|by| by.joint == joint.id && by.free() > 0)
         });
-        if filling.is_some() {
-            Self::select_instance(cx, filling);
+        let on_copy = || {
+            let part = ends.iter().copied().find(own)?;
+            (!ends.iter().all(own)).then_some(part)
+        };
+        let selected = filling.or_else(on_copy);
+        if selected.is_some() {
+            Self::select_instance(cx, selected);
         }
     }
 

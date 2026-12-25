@@ -262,8 +262,8 @@ pub struct HoleJoint {
     pub holder: Uuid,
     /// The other holes like the one of the joint.
     pub others: Vec<CopyKey>,
-    /// Those of `others` another placement of the joined part, a copy of one or one of the copied
-    /// parts lies in.
+    /// Those of `others` that another placement of the joined part, a copy some other pattern
+    /// places or one of the copied parts lies in.
     pub taken: Vec<CopyKey>,
     /// Those of `taken` with one of the copied parts, which stays there alone.
     pub held: Vec<CopyKey>,
@@ -348,6 +348,7 @@ impl ItemTool<'_> {
         let (parts, patterns) = &self.copied_instances(parts);
         let placed = |c: &&PlacedCopy| patterns.contains(&c.pattern);
         let copied_copies = built.copies.iter().filter(placed).count();
+        let follow = self.following_draft();
         let occurrences = &built.model.occurrences;
         let joints = self.assembly.joints();
         let works = |joint: &Joint| built.joint_errors.iter().all(|(id, _)| *id != joint.id);
@@ -366,7 +367,7 @@ impl ItemTool<'_> {
                 .and_then(|part| occurrences.iter().find(|o| o.id == part))
                 .map(|o| o.placement.inverse() * holder.placement * holes.own.center);
             let copies = built.copies.iter();
-            let elsewhere = copies.filter(|c| !parts.contains(&c.of) && source(c.of) == own);
+            let elsewhere = copies.filter(|c| !follow.contains(&c.pattern) && source(c.of) == own);
             let points: Vec<Point3<f64>> = elsewhere
                 .filter_map(|copy| occurrences.iter().find(|o| o.id == copy.id))
                 .filter_map(|o| Some(holder.placement.inverse() * o.placement * middle?))
@@ -405,6 +406,21 @@ impl ItemTool<'_> {
             });
         }
         found
+    }
+
+    /// The drafted pattern and those copying it, whose copies go where it puts them.
+    fn following_draft(&self) -> Vec<Uuid> {
+        let Some(own) = self.pattern().map(|p| p.id) else {
+            return Vec::new();
+        };
+        let mut follow = vec![own];
+        // A pattern copies only earlier ones.
+        for pattern in self.assembly.patterns() {
+            if pattern.parts.iter().any(|part| follow.contains(part)) {
+                follow.push(pattern.id);
+            }
+        }
+        follow
     }
 
     /// The instances `parts`, instances and patterns, copy themselves, and the patterns among

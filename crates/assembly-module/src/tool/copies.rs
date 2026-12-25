@@ -191,7 +191,8 @@ impl ItemTool<'_> {
     }
 
     /// The places `pattern`, a committed or drafted one, leaves out that can be filled again:
-    /// those no part taken out and no part joined there by hand stands at.
+    /// those where no part taken out, no part joined there by hand and no copy of another pattern
+    /// stands.
     #[must_use]
     pub fn left_out(&self, pattern: &InstancePattern, built: &BuiltAssembly) -> Vec<CopyKey> {
         let originals = self.originals(pattern, built);

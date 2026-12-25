@@ -9,10 +9,10 @@ use assembly_module::assembly::{Assembly, AssemblyTransaction, InstanceChange};
 use assembly_module::build::BuiltAssembly;
 use assembly_module::joint::{Joint, JointChange, JointKind, Snap};
 use assembly_module::pattern::{
-    copy_id, CopyKey, InstancePattern, InstancePatternChange, InstancePatternKind, PatternError,
-    PlacedCopy,
+    copy_id, CopyKey, InstancePattern, InstancePatternChange, InstancePatternKind, PatternAxis,
+    PatternError, PlacedCopy,
 };
-use assembly_module::session::AssemblySession;
+use assembly_module::session::{AssemblySession, DraftItem};
 use assembly_module::tool::pattern::HoleJoint;
 use assembly_module::tool::ItemTool;
 use common::{add, drill_at, edge_at, instance, plate, source_bolt, source_tube, Fixed};
@@ -28,6 +28,7 @@ use modeling_module::snap::SnapGeometry;
 use modeling_module::topo::name::{
     CurveFragmentKey, FragmentStart, NameTag, SubshapeKind, TopoName,
 };
+use module::tool::Write;
 use module::DataSection;
 use nalgebra::{Isometry3, Point3, Vector3};
 use occara::shape::Shape;
@@ -226,6 +227,20 @@ impl Bolted {
 }
 
 impl Bolted {
+    /// The same with the dialog of the committed `pattern` open.
+    fn hole_joints_editing(&self, pattern: Uuid, part: u128) -> Vec<HoleJoint> {
+        let mut session = AssemblySession::default();
+        let closed = ItemTool::new(&self.assembly, &session);
+        let pattern = closed.pattern_to_edit(pattern).expect("the pattern");
+        for write in ItemTool::open(DraftItem::Pattern(pattern), false, false) {
+            if let Write::Session(change) = write {
+                session.apply(change);
+            }
+        }
+        let built = self.assembly.build(Some(&session), &self.sources);
+        ItemTool::new(&self.assembly, &session).hole_joints(&[id(part)], &built)
+    }
+
     /// Joins a washer to `copy`, origin on origin.
     fn put_washer_on(&mut self, copy: Uuid) {
         let washers = common::data_id();
@@ -880,11 +895,74 @@ fn holes_with_copies_of_another_bolt_count_as_filled() {
     };
     assert_eq!((by.others.len(), by.free()), (7, 1));
     assert!(!by.taken.contains(&hole(3)));
-    // The copies of the pattern itself fill nothing.
-    let [by] = &bolted.hole_joints(BOLT)[..] else {
+    // Editing the pattern counts all holes but this one as its own.
+    let [by] = &bolted.hole_joints_editing(PATTERN, BOLT)[..] else {
         panic!("the bolt has one joint");
     };
     assert_eq!(by.taken, [hole(2)]);
+}
+
+#[test]
+fn a_second_pattern_of_a_bolt_finds_the_holes_of_the_first_filled() {
+    let plate = drilled(4);
+    let mut bolted = Bolted::new(&plate, spot(0));
+    let [by] = &bolted.hole_joints(BOLT)[..] else {
+        panic!("the bolt has one joint");
+    };
+    assert_eq!((by.taken.len(), by.free()), (3, 0));
+    let built = bolted.build();
+    let session = AssemblySession::default();
+    let tool = ItemTool::new(&bolted.assembly, &session);
+    assert!(tool.fill_pattern(&[id(BOLT)], &built).is_none());
+    let second = tool.new_pattern(&[id(BOLT)], &built).expect("a pattern");
+    assert!(matches!(second.kind, InstancePatternKind::Linear { .. }));
+
+    // A hole the first leaves out is free for the second.
+    bolted.edit(InstancePatternChange::SetSkipped(hole(2), true));
+    let built = bolted.build();
+    let tool = ItemTool::new(&bolted.assembly, &session);
+    let second = tool.new_pattern(&[id(BOLT)], &built).expect("a pattern");
+    assert_eq!(
+        second.kind,
+        InstancePatternKind::Holes { joint: Some(JOINT) }
+    );
+    assert_eq!(second.skipped, [hole(1), hole(3)]);
+
+    // Once the second fills it, the first does not offer to restore it.
+    let left_out = |bolted: &Bolted| {
+        let pattern = bolted.assembly.pattern(PATTERN).expect("the first");
+        ItemTool::new(&bolted.assembly, &session).left_out(pattern, &bolted.build())
+    };
+    assert_eq!(left_out(&bolted), [hole(2)]);
+    let second = AssemblyTransaction::AddPattern(second);
+    bolted.assembly.apply(second);
+    assert!(left_out(&bolted).is_empty());
+}
+
+/// A pattern of the pattern puts its copies where that one puts them, so they fill none of its
+/// holes.
+#[test]
+fn copies_of_the_edited_pattern_do_not_fill_its_holes() {
+    let plate = drilled(4);
+    let mut bolted = Bolted::new(&plate, spot(0));
+    let copied = InstancePattern {
+        id: OTHER,
+        parts: vec![PATTERN],
+        kind: InstancePatternKind::Circular {
+            axis: PatternAxis::world(WorldAxis::Z),
+            count: 24,
+            angle_deg: 360.0,
+        },
+        ..filling(&[])
+    };
+    bolted
+        .assembly
+        .apply(AssemblyTransaction::AddPattern(copied));
+    assert!(bolted.build().copies.len() > 3 * 20);
+    let [by] = &bolted.hole_joints_editing(PATTERN, BOLT)[..] else {
+        panic!("the bolt has one joint");
+    };
+    assert_eq!((by.taken.len(), by.free()), (0, 3));
 }
 
 fn second_bolt(plate: &BuiltModel, at: (f64, f64)) -> AssemblyTransaction {
