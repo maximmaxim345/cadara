@@ -265,6 +265,18 @@ impl AssemblyWorkspace {
         new: bool,
         parameters_only: bool,
     ) {
+        let places = !parameters_only && !matches!(item, DraftItem::Explosion(_));
+        self.open_dialog(cx, places, ItemTool::open(item, new, parameters_only));
+    }
+
+    /// Opens the dialog of the draft `writes` open, which puts an exploded view together when it
+    /// `places` parts.
+    pub(crate) fn open_dialog(
+        &mut self,
+        cx: &mut Cx<'_>,
+        places: bool,
+        writes: assembly_module::tool::Writes,
+    ) {
         // History refuses its messages first, this catches what the view starts.
         if cx.refuses(false) {
             return;
@@ -276,10 +288,10 @@ impl AssemblyWorkspace {
         self.pattern_dialog = Some(PatternDialog::default());
         workspace_kit::box_select::end_box_next(cx.viewport);
         Self::select_instance(&cx.read(), None);
-        if !parameters_only && !matches!(item, DraftItem::Explosion(_)) {
+        if places {
             Self::put_together(cx, "place parts");
         }
-        Self::commit_writes(cx, ItemTool::open(item, new, parameters_only));
+        Self::commit_writes(cx, writes);
     }
 
     /// Edits the draft, starting a new undo step unless `batch` continues the newest one.

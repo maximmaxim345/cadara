@@ -8,9 +8,11 @@ use assembly_module::linkage::LinkageDrag;
 use assembly_module::number::Number;
 use assembly_module::session::{AssemblyDraft, AssemblySession, DraftItem, DraftOrigin, ItemDraft};
 use assembly_module::swing::Swing;
+use assembly_module::tool::ItemTool;
 use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::snap::SnapGeometry;
+use module::tool::Write;
 use module::DataSection;
 use nalgebra::Point3;
 use std::collections::BTreeMap;
@@ -427,6 +429,48 @@ fn a_hinge_that_can_not_reach_names_the_hinges_of_its_loop() {
     );
 }
 
+/// Bars joined from above, the last pin picked a bar's thickness too high or the wrong way round.
+#[test]
+fn a_joint_whose_snaps_stay_apart_says_how_far() {
+    let apart = |along, fix| {
+        format!("The snaps of this joint stay 5 mm apart{along}. {fix}, or pick another snap.")
+    };
+    let bars = |offset, flip| {
+        let [coupler, rocker] = [-42.0, 95.0];
+        let mut bars = four_bar([60.0, coupler, rocker]);
+        bars.joint(CLOSING).offset[2] = offset;
+        bars.joint(CLOSING).flip = flip;
+        bars
+    };
+    assert_built(&bars(-1.0, false).build());
+    let to = "Set its offset to -1 mm";
+    let along = " along its axis";
+    for (offset, flip, said) in [
+        (4.0, false, apart(along, to)),
+        (-6.0, false, apart(along, to)),
+        (
+            4.0,
+            true,
+            apart(along, "Flip it and set its offset to -1 mm"),
+        ),
+        (
+            -1.0,
+            true,
+            "This joint holds only the other way round. Flip it, or pick another snap.".into(),
+        ),
+    ] {
+        assert_eq!(failed(&bars(offset, flip).build()), (5, said));
+    }
+
+    // A slider's faces lie apart across the way it slides, where it has no offset.
+    let mut slider = slider_crank();
+    slider.joints.swap(2, 3);
+    slider.joints[3].offset[2] = 5.0;
+    let (joint, said) = failed(&slider.build());
+    assert_eq!(joint, 3);
+    assert_eq!(said, apart("", "Move one of its parts"));
+}
+
 #[test]
 fn the_joint_open_in_its_dialog_is_the_one_that_conflicts() {
     let bars = stack(3, 0.0);
@@ -450,6 +494,34 @@ fn the_joint_open_in_its_dialog_is_the_one_that_conflicts() {
         ..other
     });
     assert_eq!(failed(&broken.build_editing(9, |_| {})).0, 3);
+}
+
+/// The coupler got shorter after the joints were stored, and the build closed the loop again.
+#[test]
+fn a_dialog_opens_on_the_angle_at_which_its_joint_stands() {
+    let mut bars = closed_bars(60.0);
+    bars.joint(CLOSING).offset[0] = 75.0;
+    let built = bars.build();
+    assert_built(&built);
+    let assembly = bars.assembly();
+    for joint in [CRANK_JOINT, COUPLER_JOINT, ROCKER_JOINT, CLOSING] {
+        let joint = Uuid::from_u128(joint);
+        let mut session = AssemblySession::default();
+        let tool = ItemTool::new(&assembly, &session);
+        for write in tool.open_joint(joint, Some(&built)).unwrap() {
+            let Write::Session(change) = write else {
+                panic!("opening a dialog writes to the session only");
+            };
+            session.apply(change);
+        }
+        let tool = ItemTool::new(&assembly, &session);
+        let stands = built.stands(joint).unwrap();
+        assert!((tool.joint().unwrap().angle_deg - stands.angle_deg).abs() < 1e-9);
+        assert!(!tool.draft().unwrap().draft.has_changes());
+        assert_same_places(&assembly.build(Some(&session), &bars.sources()), &built);
+    }
+    let crank = turned(&built, CRANK);
+    assert!((crank - 60.0).abs() > 1.0, "{crank}");
 }
 
 #[test]

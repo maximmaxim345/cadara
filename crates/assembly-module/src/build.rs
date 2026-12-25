@@ -108,6 +108,9 @@ pub enum JointError {
     Conflict(String),
     #[error("This joint can't hold within {0}. Change them or delete this joint.")]
     Limits(String),
+    /// How far the snaps stay apart and what would close the joint.
+    #[error("{0}, or pick another snap.")]
+    Apart(String),
 }
 
 #[derive(Debug, Clone)]
@@ -922,6 +925,7 @@ impl LoopParts {
     fn why_open(mut self, holding: String) -> JointError {
         let why = match together::why_open(self.jointed(), &self.names, self.before()) {
             together::Failure::Limits(limits) => JointError::Limits(limits),
+            together::Failure::Apart(how) => JointError::Apart(how),
             together::Failure::Conflict(joints) => JointError::Conflict(joints.unwrap_or(holding)),
         };
         self.occurrences.clear();
@@ -990,7 +994,12 @@ impl BuildState {
 
     /// How many joints but `edited` don't hold with the others.
     fn others_open(&self, edited: Uuid) -> usize {
-        let open = |e: &JointError| matches!(e, JointError::Conflict(_) | JointError::Limits(_));
+        let open = |e: &JointError| {
+            matches!(
+                e,
+                JointError::Conflict(_) | JointError::Limits(_) | JointError::Apart(_)
+            )
+        };
         (self.joint_errors.iter())
             .filter(|(joint, e)| *joint != edited && open(e))
             .count()

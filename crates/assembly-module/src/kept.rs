@@ -2,7 +2,7 @@
 
 use crate::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
 use crate::build::{AppliedJoint, BuiltAssembly};
-use crate::joint::Joint;
+use crate::joint::{Joint, JointChange};
 use crate::linkage::{Bodies, JointValue, Jointed};
 use crate::number::{Number, Numbered};
 use modeling_module::occurrence::{isometry, placement, Occurrence};
@@ -39,6 +39,14 @@ impl BuiltAssembly {
             ..self.jointed()
         };
         Some(Bodies::of(parts).value(applied))
+    }
+
+    /// The changes giving `joint` the angle and offset at which it stands, none where it stands as
+    /// stored and for a number with an expression.
+    pub(crate) fn standing(&self, joint: &Joint) -> Vec<JointChange> {
+        let bodies = Bodies::of(self.jointed());
+        let applied = self.applied.iter().find(|applied| applied.id == joint.id);
+        applied.map_or_else(Vec::new, |applied| standing(&bodies, applied, joint))
     }
 
     /// The changes to `assembly`, built with the accepted `joint`, that store where the build put
@@ -157,21 +165,13 @@ impl BuiltAssembly {
                 ..self.jointed()
             });
             for applied in &self.applied {
-                if !of(applied.parts()[0]) || bodies.stands_as_stored(applied) {
+                if !of(applied.parts()[0]) {
                     continue;
                 }
                 let Some(joint) = assembly.joint(applied.id) else {
                     continue;
                 };
-                let mut at = bodies.value(applied);
-                for number in Number::JOINT {
-                    if joint.expressions.get(number).is_some() {
-                        if let Some(stored) = joint.value(number) {
-                            *at.number(number) = stored;
-                        }
-                    }
-                }
-                let changes = joint.moved_to(&at).into_iter();
+                let changes = standing(&bodies, applied, joint).into_iter();
                 kept.extend(changes.map(|change| AssemblyTransaction::EditJoint {
                     id: joint.id,
                     change,
@@ -195,6 +195,22 @@ impl BuiltAssembly {
             first.inverse()
         })
     }
+}
+
+/// See [`BuiltAssembly::standing`].
+fn standing(bodies: &Bodies<'_>, applied: &AppliedJoint, joint: &Joint) -> Vec<JointChange> {
+    if bodies.stands_as_stored(applied) {
+        return Vec::new();
+    }
+    let mut at = bodies.value(applied);
+    for number in Number::JOINT {
+        if joint.expressions.get(number).is_some() {
+            if let Some(stored) = joint.value(number) {
+                *at.number(number) = stored;
+            }
+        }
+    }
+    joint.moved_to(&at)
 }
 
 /// The change storing that `instance` lies `at`, `None` when it does or an expression places it.

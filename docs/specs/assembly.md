@@ -216,6 +216,12 @@ Rules:
   picks, the ghost leaves with the preview, and the message, in place of the
   field's prompt, and the disabled Accept stay until a pick changes the
   joint, also while editing a stored joint that fails.
+- A joint that turns or slides and would close its loop with its snaps
+  elsewhere says that instead, since no other joint is wrong: "The snaps of
+  this joint stay 5 mm apart along its axis. Set its offset to -5 mm, or
+  pick another snap.", or "This joint holds only the other way round. Flip it,
+  or pick another snap." Bars joined from above do that when the last snap is a
+  bar's thickness too high.
 - The joint that comes last in the list and can't hold with those before it
   is the one that fails. While a joint is open in its dialog it counts as
   the last, so an edit fails the joint being edited, not the one it breaks.
@@ -225,7 +231,9 @@ Rules:
   its part there. A placement with an expression stays as it is, and Accept
   stores nothing while the view still shows an older build.
 - Editing a joint (double-click its row) reopens the dialog with both snaps
-  filled, rolled back to that row.
+  filled, rolled back to that row. Its Angle and Offset are those at which
+  the joint stands, which a loop may have changed since they were stored, so
+  opening the dialog moves nothing. Accept stores them.
 - A joint between parts other joints already hold closes a loop: the motion
   it leaves free follows those joints, so `Angle` of a turning joint and
   `Offset` of a sliding one, or the two offsets across the axis of a Planar

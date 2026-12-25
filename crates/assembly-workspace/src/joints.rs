@@ -106,12 +106,15 @@ impl AssemblyWorkspace {
 
     /// Opens the dialog of a committed joint.
     pub(crate) fn edit_joint(&mut self, cx: &mut Cx<'_>, id: Uuid) {
-        let Some(joint) = Self::tool(&cx.read()).joint_to_edit(id) else {
+        let read = cx.read();
+        let shown = self.cache.shown_landed(read.view, self.data);
+        let built = self.built(&read).filter(|_| shown);
+        let Some(writes) = Self::tool(&read).open_joint(id, built.as_deref()) else {
             return;
         };
         self.picker = None;
         self.close_analysis(&cx.read());
-        self.open_draft(cx, DraftItem::Joint(joint), false, false);
+        self.open_dialog(cx, true, writes);
         self.joint_dialog.axis_chosen = true;
     }
 
