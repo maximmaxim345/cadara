@@ -64,6 +64,9 @@ pub struct CurveFragment {
     pub curve: FragmentCurve,
     /// Whether it is a full circle or a piece of one, not of an arc.
     pub of_circle: bool,
+    /// The curve that cut an arc trimmed from a circle where this piece starts, until that corner
+    /// got a fillet or a chamfer.
+    pub rounded: Option<Uuid>,
 }
 
 /// Endpoint identity of a fragment.
@@ -1581,6 +1584,10 @@ fn cut_curves<V: Fn(Point2D) -> ProfileVertex>(
                 only.push(FragmentStart::Own);
             }
         }
+        let rounded = circles.get(entity_id).and_then(|_| {
+            let other = sketch.rounded_with(*entity_id)?;
+            Some(circles.get(&other).copied().unwrap_or(other))
+        });
         let unique: Vec<f64> = unique.iter().map(|(p, _)| *p).collect();
         let spans = parameter_spans(geom, &unique);
         for ((p0, p1), starts) in spans.iter().zip(starts) {
@@ -1605,6 +1612,7 @@ fn cut_curves<V: Fn(Point2D) -> ProfileVertex>(
                 end: vertex(end_point),
                 curve,
                 of_circle: geom.is_full_circle(),
+                rounded: rounded.filter(|_| *p0 == 0.0),
             });
         }
     }
@@ -1646,6 +1654,7 @@ fn text_profile(sketch_id: Uuid, text: Uuid, placed: PlacedText) -> TextProfile 
                     },
                     collapsed: Vec::new(),
                     of_circle: false,
+                    rounded: None,
                 });
             }
             // The outline of an area runs counterclockwise and that of a hole clockwise, also in a mirrored text.
@@ -2211,7 +2220,13 @@ impl Profile {
             matches!(key.start, FragmentStart::Cut { by, .. }
                 if line(key.entity) && line(by) && self.fragments.iter().any(|f| f.runs_along(key.entity) && f.runs_along(by)))
         };
-        fragment.is_named(key) || fragment.runs_along(key.entity) && slipped()
+        // The corner that named the first piece of a trimmed circle is gone once it is rounded.
+        let rounded = || {
+            fragment.key.entity == key.entity
+                && matches!(key.start, FragmentStart::Cut { by, .. } if fragment.rounded == Some(by))
+                && !self.fragments.iter().any(|f| f.is_named(key))
+        };
+        fragment.is_named(key) || fragment.runs_along(key.entity) && slipped() || rounded()
     }
 
     /// Whether `now` has the outline of `stored`, cut at more points or with pieces named by another curve crossing where they start, such as where another curve touches it, or by another curve lying on them.

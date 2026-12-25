@@ -397,7 +397,9 @@ Deleting an arc never passes its names on to one that had left its circle:
 that one is then recorded with the id it goes by.
 
 The piece at the start of the arc keeps the name of the curve cutting there
-instead of `Own`. A pattern copy of such an arc is an arc of the copy the
+instead of `Own`. When a fillet or a chamfer takes that corner, the piece still
+stands for the wall of a picked region that has this name.
+A pattern copy of such an arc is an arc of the copy the
 pattern makes of the circle, whether or not that circle is in the pattern.
 
 What this does not keep:

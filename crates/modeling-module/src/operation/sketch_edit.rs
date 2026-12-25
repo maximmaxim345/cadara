@@ -79,6 +79,19 @@ impl Sketch {
         Some(*circle)
     }
 
+    /// The curve that met arc `id` at its start before a fillet or a chamfer took that corner.
+    pub(crate) fn rounded_with(&self, id: Uuid) -> Option<Uuid> {
+        let Some(SketchEntity::Arc { start, .. }) = self.entity(id) else {
+            return None;
+        };
+        let mut corners = self.fillets.iter().flat_map(|(_, fillet)| &fillet.corners);
+        corners.find_map(|corner| {
+            let at =
+                (corner.sides.iter()).position(|side| side.curve == id && side.end == start)?;
+            Some(corner.sides[1 - at].curve)
+        })
+    }
+
     /// The changes making `entity` the definition of entity `id`. They record its circle again, as
     /// an undo below them can take back the trim that did.
     pub(super) fn redefined(&self, id: Uuid, entity: SketchEntity) -> Vec<SketchChange> {
