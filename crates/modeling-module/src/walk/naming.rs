@@ -2,6 +2,7 @@ use crate::operation::sketch::{BoundaryEdge, SketchRegion};
 use crate::topo::name::{CapSide, CurveFragmentKey, NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use occara::shape::{Edge, Face, Shape, ShapeHistory, ShapeOperation};
+use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 pub(super) fn cap_name(step: Uuid, region: &SketchRegion, side: CapSide) -> TopoName {
@@ -76,6 +77,21 @@ pub(super) fn insert_told_apart<K: Ord>(
             name.clone()
         };
         names.insert(name, sub.clone());
+    }
+}
+
+/// Gives the subshapes of a part a name of their own where an earlier part uses that name.
+pub(super) fn tell_parts_apart(parts: &mut [(Shape, NameRegistry)]) {
+    if parts.len() < 2 {
+        return;
+    }
+    let mut used: HashMap<TopoName, u32> = HashMap::new();
+    for (_, names) in parts {
+        names.tell_apart_from(&used);
+        let held: HashSet<TopoName> = names.shared_names().collect();
+        for name in held {
+            *used.entry(name).or_default() += 1;
+        }
     }
 }
 

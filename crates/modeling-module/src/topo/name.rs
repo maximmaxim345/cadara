@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
+use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 use uuid::Uuid;
 
@@ -127,7 +128,8 @@ pub enum NameTag {
     /// vertices with the same parents.
     VertexOf { index: u32 },
     /// Subshape its step's naming rule names alike with others. The first
-    /// parent is that shared name, `index` tells the subshapes apart.
+    /// parent is that shared name, `index` tells the subshapes apart, from
+    /// [`LATER_TWIN`] on for those the shared name never resolved to.
     Twin { index: u32 },
     /// Flat floor of the hole at `center`: a blind bore's bottom or a counterbore's
     /// shoulder, for the [`hole_section`] `section`.
@@ -213,6 +215,13 @@ pub enum SnapPart {
     End,
 }
 
+/// The first index of twins merged after a subshape that keeps the shared name.
+///
+/// The extrudes of several faces with one name each came with names of their own, and builds before
+/// they were told apart took that name for the first one only. Other twins shared one entry, which
+/// resolved by neighbors and position.
+pub const LATER_TWIN: u32 = 1 << 31;
+
 /// The sections of a drilled hole its face names tell apart.
 pub mod hole_section {
     pub const BORE: u8 = 0;
@@ -259,6 +268,57 @@ impl TopoName {
             kind: self.kind,
             tag: NameTag::Twin { index },
             parents: vec![self],
+        }
+    }
+
+    /// This name for the `nth` subshape merged after the one that keeps it, see [`LATER_TWIN`].
+    #[must_use]
+    pub(crate) fn later_twin(self, nth: u32) -> Self {
+        self.twin(LATER_TWIN + nth)
+    }
+
+    /// Whether this is a later twin or a piece a split left of one.
+    #[must_use]
+    pub(crate) fn is_later_twin(&self) -> bool {
+        match self.tag {
+            NameTag::Twin { index } => index >= LATER_TWIN,
+            NameTag::SplitPiece { .. } => self.parents.first().is_some_and(Self::is_later_twin),
+            _ => false,
+        }
+    }
+
+    /// Whether this name or one of its parents is numbered from [`LATER_TWIN`] on.
+    #[must_use]
+    pub(crate) fn holds_later_twin(&self) -> bool {
+        matches!(self.tag, NameTag::Twin { index } if index >= LATER_TWIN)
+            || self.parents.iter().any(Self::holds_later_twin)
+    }
+
+    /// This name with every later twin replaced by its shared name and the parents in the order
+    /// that gives them, equal for all names that were one before later twins had names of their own.
+    #[must_use]
+    pub(crate) fn before_later_twins(&self) -> Self {
+        if let (NameTag::Twin { index }, Some(shared)) = (&self.tag, self.parents.first()) {
+            if *index >= LATER_TWIN {
+                return shared.before_later_twins();
+            }
+        }
+        let mut parents: Vec<Self> = self.parents.iter().map(Self::before_later_twins).collect();
+        // The first parent of these is the extruded face, whatever the others are.
+        let fixed = usize::from(matches!(
+            self.tag,
+            NameTag::FaceExtrudeSide { .. }
+                | NameTag::FaceExtrudeCapEdge { .. }
+                | NameTag::FaceExtrudeSpineEdge { .. }
+        ));
+        if let Some(sorted) = parents.get_mut(fixed..) {
+            sorted.sort_unstable();
+        }
+        Self {
+            step: self.step,
+            kind: self.kind,
+            tag: self.tag.clone(),
+            parents,
         }
     }
 
@@ -406,6 +466,17 @@ pub fn untwined_parents(parents: &[TopoName]) -> Vec<TopoName> {
     let mut untwined: Vec<TopoName> = parents.iter().map(TopoName::untwined).collect();
     untwined.sort_unstable();
     untwined
+}
+
+/// Sorts `parents` and keeps one of those that were one name before later twins had names of
+/// their own, so a name counts as many parents as it did.
+pub(crate) fn sort_parents(parents: &mut Vec<TopoName>) {
+    parents.sort_unstable();
+    parents.dedup();
+    if parents.iter().any(TopoName::holds_later_twin) {
+        let mut seen = HashSet::new();
+        parents.retain(|parent| seen.insert(parent.before_later_twins()));
+    }
 }
 
 /// Geometric snapshot used to repair references when a name no longer resolves.

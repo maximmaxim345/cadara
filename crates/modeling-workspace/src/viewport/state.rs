@@ -592,12 +592,8 @@ impl ModelingViewportState {
         let Some(names) = names() else {
             return same;
         };
-        let sharing: Vec<_> = if same {
-            names.resolve(name).iter().collect()
-        } else {
-            names.twins_of(&pick.name)
-        };
-        sharing
+        names
+            .resolve_or_twins(&pick.name)
             .iter()
             .min_by(|a, b| {
                 let to_pick = |f: &Fingerprint| f.distance(&pick.fingerprint);
