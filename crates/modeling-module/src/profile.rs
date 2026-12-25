@@ -1620,8 +1620,9 @@ impl Profile {
     ///
     /// Each region is judged by its probe: inside an outward copy of an outline and outside that
     /// outline it is filled when it lies inside an even number of the other loops of the curves
-    /// without offset copies, elsewhere when those curves fill it, and never inside an inward copy of
-    /// an outline. An outline is a source loop those curves fill just inside.
+    /// without such copies, elsewhere when those curves fill it, and never inside an inward copy of
+    /// an outline. An outline is a source loop those curves fill just inside. Copies of an open chain
+    /// have no outline to stand beside, so they bound regions like any other curve.
     #[must_use]
     pub fn offset_filled_regions(&self, sketch: &Sketch) -> Vec<&ProfileRegion> {
         let offsets: Vec<(Uuid, &[Uuid])> = sketch
@@ -1634,10 +1635,21 @@ impl Profile {
             return self.filled_regions();
         }
         let copy_of = |entity: Uuid| sketch.pattern_copy(entity);
-        let without_offsets = self.keeping(|fragment| {
-            copy_of(fragment.key.entity)
-                .is_none_or(|copy| offsets.iter().all(|(id, _)| *id != copy.pattern))
-        });
+        let source_loops: Vec<Vec<(Vec<Uuid>, Vec<Point2D>)>> = offsets
+            .iter()
+            .map(|(_, sources)| {
+                self.keeping(|fragment| sources.contains(&fragment.key.entity))
+                    .closed_loops()
+            })
+            .collect();
+        let copies_a_loop = |entity: Uuid| {
+            copy_of(entity).is_some_and(|copy| {
+                offsets.iter().zip(&source_loops).any(|((id, _), loops)| {
+                    *id == copy.pattern && loops.iter().any(|(of, _)| of.contains(&copy.source))
+                })
+            })
+        };
+        let without_offsets = self.keeping(|fragment| !copies_a_loop(fragment.key.entity));
         let filled_without = without_offsets.filled_regions();
         let fills = |p: Point2D| {
             without_offsets
@@ -1646,10 +1658,7 @@ impl Profile {
         };
         let loops = without_offsets.closed_loops();
         let mut walls: Vec<Wall> = Vec::new();
-        for (id, sources) in &offsets {
-            let source_loops = self
-                .keeping(|fragment| sources.contains(&fragment.key.entity))
-                .closed_loops();
+        for ((id, _), source_loops) in offsets.iter().zip(&source_loops) {
             let copies = self.keeping(|fragment| {
                 copy_of(fragment.key.entity).is_some_and(|copy| copy.pattern == *id)
             });

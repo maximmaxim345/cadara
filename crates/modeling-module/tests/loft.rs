@@ -210,6 +210,42 @@ fn loft_with_missing_sketch_reports_error() {
 }
 
 #[test]
+fn a_loft_over_a_sketch_that_lost_its_shape_says_which_way_to_mend_it() {
+    let mut pd = lofted_frustum();
+    let edit = |change| ModelingTransaction::Edit {
+        step_id: Uuid::from_u128(BOTTOM),
+        change: ModelingChange::Sketch(change),
+    };
+    let message = |pd: &PersistentData| {
+        let errors = pd.build().errors;
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(errors[0].step, Uuid::from_u128(LOFT));
+        errors[0].error.to_string()
+    };
+    let mut open = pd.clone();
+    open.apply(edit(SketchChange::DeleteEntity {
+        id: Uuid::from_u128(20),
+    }));
+    assert_eq!(
+        message(&open),
+        "A sketch of this loft has no closed region. Draw a closed shape in it."
+    );
+
+    let line = SketchEntity::Line {
+        start: Uuid::from_u128(10),
+        end: Uuid::from_u128(12),
+    };
+    pd.apply(edit(SketchChange::AddEntity {
+        id: Uuid::from_u128(30),
+        entity: line,
+    }));
+    assert_eq!(
+        message(&pd),
+        "Each section must be one region of its own sketch. Pick one region per sketch."
+    );
+}
+
+#[test]
 fn loft_with_single_section_builds_nothing_quietly() {
     let mut pd = PersistentData::default();
     add(
