@@ -30,16 +30,16 @@ fn drilled_disks() -> Vec<Shape> {
 }
 
 fn assert_agrees(volumes: &FaceVolumes, shape: &Shape) {
-    let (sum, kernel) = (volumes.volume(shape), shape.volume());
+    let (sum, whole) = (volumes.volume(shape), shape.measures().unwrap().volume);
     assert!(
-        (sum - kernel).abs() <= kernel.abs() * 1e-12,
-        "{sum} instead of {kernel}"
+        (sum - whole).abs() <= whole * 1e-12,
+        "{sum} instead of {whole}"
     );
 }
 
 #[test]
 #[wasm_bindgen_test]
-fn shared_faces_add_up_to_the_volume_of_the_kernel() {
+fn shared_faces_add_up_to_the_volume_of_the_whole() {
     wasm_libc::init();
     let volumes = FaceVolumes::default();
     let bodies = drilled_disks();
@@ -74,7 +74,7 @@ fn a_moved_or_mirrored_shape_keeps_its_volume() {
         assert_agrees(&volumes, copy);
         all.add(copy);
     }
-    // `moved_op` keeps the solid of `body`, and the kernel measures a solid that is in a shape twice once.
+    // `moved_op` keeps the solid of `body`, so the same one lies in two places.
     assert_agrees(&volumes, &all.build());
     let mut two = Compound::builder();
     for copy in &copies[1..] {
@@ -93,6 +93,10 @@ fn a_shape_without_volume_gets_the_volume_of_the_kernel() {
     let body = cylinder([0.0; 3], Direction::z(), 5.0, 2.0);
     for face in body.faces() {
         let face = Shape::from_face(&face);
-        assert_agrees(&volumes, &face);
+        let (alone, kernel) = (volumes.volume(&face), face.volume());
+        assert!(
+            (alone - kernel).abs() <= kernel.abs() * 1e-12,
+            "{alone} instead of {kernel}"
+        );
     }
 }

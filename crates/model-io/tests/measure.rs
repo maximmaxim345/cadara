@@ -8,6 +8,7 @@ use model_io::measure::{
 use modeling_module::operation::sketch::{Plane, ResolvedFrame};
 use nalgebra::{Isometry3, Vector3};
 use occara::geom::{Direction, Point, Transformation, Vector};
+use occara::pipe_shell::PipeShell;
 use occara::shape::{Compound, Edge, Face, Shape, Stop, Wire};
 use std::f64::consts::{FRAC_PI_2, PI};
 use std::time::Instant;
@@ -238,6 +239,51 @@ fn body_lists_volume_surface_area_and_center_of_mass() {
         ),
         "{quantities:?}"
     );
+}
+
+#[test]
+fn a_spring_cut_in_two_measures_as_much_as_the_whole_one() {
+    let disc = |center: &Point, normal: &Direction, radius: f64| {
+        let rim = Edge::circle(center, normal, radius).unwrap();
+        Face::from_wires(&Wire::new(&[&rim]).unwrap(), &[]).unwrap()
+    };
+    let (radius, turns) = (10.0, 3.0);
+    let axis = Point::origin().axis_with(&Direction::z());
+    let section = disc(&Point::new(radius, 0.0, 0.0), &Direction::y(), 1.0);
+    let spring = PipeShell::coil(&section, &axis, &Direction::x(), radius, 5.0, turns)
+        .shape()
+        .unwrap();
+    let plane = disc(&Point::new(0.0, 0.0, 2.5), &Direction::z(), 30.0);
+    let pieces = spring
+        .split_op(&[Shape::from_face(&plane)])
+        .shape()
+        .unwrap()
+        .solids();
+    assert_eq!(pieces.len(), 2);
+    let measured: Vec<(f64, [f64; 3])> = pieces
+        .iter()
+        .map(|piece| BodyProperties::of(piece).unwrap().solid.unwrap())
+        .collect();
+    let volume: f64 = measured.iter().map(|(volume, _)| volume).sum();
+    let expected = PI * 2.0 * PI * radius * turns;
+    assert!((volume - expected).abs() < 1e-6 * expected, "{measured:?}");
+    // The whole spring is centered half its rise above where its wire starts.
+    let height: f64 = measured.iter().map(|(volume, c)| volume * c[2]).sum();
+    assert!((height / volume - 7.5).abs() < 1e-4, "{measured:?}");
+    let skin = |shape: &Shape| -> f64 {
+        shape
+            .faces()
+            .filter(|face| face.surface().as_plane().is_none())
+            .map(|face| {
+                value(&measure(&[Target::Face(face)]), |q| match q {
+                    Quantity::Area(area) => Some(area),
+                    _ => None,
+                })
+            })
+            .sum()
+    };
+    let (parts, whole) = (pieces.iter().map(skin).sum::<f64>(), skin(&spring));
+    assert!((parts - whole).abs() < 1e-6 * whole, "{parts} != {whole}");
 }
 
 #[test]

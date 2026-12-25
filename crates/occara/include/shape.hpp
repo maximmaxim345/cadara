@@ -164,7 +164,8 @@ struct Shape {
   bool is_null() const;
   bool is_closed() const;
   double volume() const;
-  void centroid_and_volume(double *out) const;
+  // Area, volume and center of the volume in `out`.
+  void measures(double *out) const;
   bool has_two_sided_face(double step, const Shape *before) const;
   double area() const;
   bool bounding_box(double *out) const;
@@ -435,6 +436,10 @@ public:
   TopoDS_Shape copied(const TopoDS_Shape &sub) const;
 };
 
+// The volume between `origin` and `face`, taken forward, and the sum of the normals of `face`, as right as
+// `Shape::measures`.
+void measure_face(const TopoDS_Face &face, const gp_XYZ &origin, double &volume, gp_XYZ &normals);
+
 // Volumes of shapes summed from what each of their faces adds, which is measured once per face.
 class FaceVolumes {
   // An edge of a face with the curves the face is measured along.
@@ -454,7 +459,7 @@ class FaceVolumes {
     gp_XYZ origin;
     double volume;
     gp_XYZ area;
-    // The sum of the vertices the kernel takes the point it measures from from.
+    // The sum of the vertices, whose middle a body is measured from.
     gp_XYZ vertices;
     int vertex_count;
   };
@@ -465,7 +470,7 @@ class FaceVolumes {
   const Share *share_of(const TopoDS_Face &face);
 
 public:
-  // The volume `Shape::volume` gives, up to the rounding of its sum.
+  // The volume `Shape::measures` gives, or `Shape::volume` where a face can't be measured alone.
   double volume(const TopoDS_Shape &shape);
 };
 

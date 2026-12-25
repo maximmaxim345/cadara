@@ -591,8 +591,64 @@ fn a_bore_coil_running_past_the_tube_end_never_claims_to_change_nothing() {
     }
 }
 
+/// The share of a coil's round tube around Z, 2 mm thick and 20 mm across, that lies past a plane 9 mm from the axis.
+fn share_past_9_mm() -> f64 {
+    let (mut past, mut whole) = (0.0, 0.0);
+    for ring in 0..200 {
+        let from_middle = ((f64::from(ring) + 0.5) / 200.0).sqrt();
+        for spoke in 0..200 {
+            let around = (f64::from(spoke) + 0.5) / 200.0 * 2.0 * PI;
+            let radius = from_middle.mul_add(around.cos(), 10.0);
+            past += radius * (9.0 / radius).min(1.0).acos() / PI;
+            whole += radius;
+        }
+    }
+    past / whole
+}
+
+/// Cut across its wire, a coil has a volume the kernel's fixed points per face miss by a percent.
 #[test]
-fn a_coil_in_a_tube_wall_fails_cleanly_or_adds_only_its_start_below_the_tube() {
+fn a_coil_that_barely_sticks_out_of_a_block_joins_and_cuts_it() {
+    let mut block = PersistentData::default();
+    extrude(
+        &mut block,
+        200,
+        rect_sketch(
+            SketchPlane::World(Plane::XY),
+            10,
+            (-30.0, -9.0),
+            (30.0, 30.0),
+        ),
+        ExtrudeExtent::Symmetric { depth: 60.0 },
+        ExtrudeMode::Add,
+    );
+    let before = block.build().shape.volume();
+    let past = share_past_9_mm();
+    for (revolutions, mode, expected) in [
+        (3.0, ExtrudeMode::Add, past),
+        (1.0, ExtrudeMode::Add, past),
+        (3.0, ExtrudeMode::Subtract, past - 1.0),
+        (1.0, ExtrudeMode::Subtract, past - 1.0),
+    ] {
+        let mut pd = block.clone();
+        let coil = Coil {
+            revolutions,
+            mode,
+            ..spring(CoilSection::Circle, CoilSize::Pitch { pitch: 5.0 })
+        };
+        add(&mut pd, COIL, ModelingOperation::Coil(coil));
+        let built = pd.build();
+        assert!(built.errors.is_empty(), "{mode:?}: {:?}", built.errors);
+        assert!(built.warnings.is_empty(), "{mode:?}: {:?}", built.warnings);
+        assert!(built.shape.is_valid());
+        let tube = 2.0 * PI * PI * 10.0 * revolutions;
+        let share = (built.shape.measures().unwrap().volume - before) / tube;
+        assert!((share - expected).abs() < 1e-4, "{mode:?}: {share}");
+    }
+}
+
+#[test]
+fn a_coil_in_a_tube_wall_adds_only_its_start_below_the_tube() {
     let mut pd = tube();
     let before = pd.build().shape.volume();
     let coil = Coil {
@@ -601,14 +657,12 @@ fn a_coil_in_a_tube_wall_fails_cleanly_or_adds_only_its_start_below_the_tube() {
     };
     add(&mut pd, COIL, ModelingOperation::Coil(coil));
     let built = pd.build();
-    let errors: Vec<WalkError> = built.errors.into_iter().map(|e| e.error).collect();
-    let failed = errors
-        == [WalkError::Profile(ProfileError::Boolean(
-            ProfileFeature::Coil,
-        ))];
-    // The coil's part below the tube's end, measured against a plain cylinder.
-    let added = built.shape.volume() - before;
-    assert!(failed || (added - 1.47).abs() < 0.05, "{added} {errors:?}");
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!(built.shape.is_valid());
+    // Each point of the section's lower half turns until it reaches the tube's end.
+    let below = 4.0 * 2.0 / 3.0 * 0.5f64.powi(3) / (1.5 / (2.0 * PI));
+    let added = built.shape.measures().unwrap().volume - before;
+    assert!((added - below).abs() < 1e-4, "{added}, not {below}");
 }
 
 #[test]

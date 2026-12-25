@@ -57,23 +57,20 @@ impl BodyProperties {
     /// `None` when the kernel can't.
     #[must_use]
     pub fn of(shape: &Shape) -> Option<Self> {
-        let solid = shape
-            .is_closed_solid()
-            .then(|| shape.centroid_and_volume())
-            .flatten()
-            .filter(|(_, volume)| *volume > 0.0)
-            .map(|(centroid, volume)| (volume, centroid));
+        let measures = shape.measures()?;
+        let solid = (shape.is_closed_solid() && measures.volume > 0.0)
+            .then_some((measures.volume, measures.center));
         let solids = match (solid, shape.solids()) {
             (None, _) => Vec::new(),
             (Some(whole), solids) if solids.len() == 1 => vec![whole],
             (Some(_), solids) => solids
                 .iter()
-                .filter_map(Shape::centroid_and_volume)
-                .map(|(centroid, volume)| (volume, centroid))
+                .filter_map(Shape::measures)
+                .map(|of| (of.volume, of.center))
                 .collect(),
         };
         Some(Self {
-            area: shape.area()?,
+            area: measures.area,
             solid,
             solids,
         })
@@ -148,8 +145,11 @@ impl Target {
     fn quantities(&self) -> Vec<Quantity> {
         match self {
             Self::Face(face) => {
-                let mut quantities: Vec<Quantity> =
-                    face.area().map(Quantity::Area).into_iter().collect();
+                let mut quantities: Vec<Quantity> = Shape::from_face(face)
+                    .measures()
+                    .map(|m| Quantity::Area(m.area))
+                    .into_iter()
+                    .collect();
                 if let Some(radius) = face.cylinder_radius() {
                     quantities.extend([Quantity::Radius(radius), Quantity::Diameter(2.0 * radius)]);
                 }

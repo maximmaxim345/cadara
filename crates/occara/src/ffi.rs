@@ -666,7 +666,7 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Shape_volume(shape: &Shape) -> Result<f64>;
         #[namespace = "occara::shape"]
-        fn Shape_centroid_and_volume(shape: &Shape, out: &mut [f64]) -> Result<()>;
+        fn Shape_measures(shape: &Shape, out: &mut [f64]) -> Result<()>;
         #[namespace = "occara::shape"]
         fn Shape_area(shape: &Shape) -> Result<f64>;
         #[namespace = "occara::shape"]

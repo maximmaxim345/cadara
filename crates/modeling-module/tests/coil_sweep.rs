@@ -217,11 +217,12 @@ fn check(case: Case) -> Outcome {
     if built.shape.has_two_sided_face(2.5e-5) {
         return Outcome::Wrong("a face with the same side on both sides".into());
     }
-    let volumes: Vec<f64> = built.shape.solids().iter().map(Shape::volume).collect();
+    let volume = |shape: &Shape| shape.measures().expect("the body can be measured").volume;
+    let volumes: Vec<f64> = built.shape.solids().iter().map(volume).collect();
     if volumes.iter().any(|v| *v <= 0.0) {
         return Outcome::Wrong(format!("{volumes:?}"));
     }
-    let changed = volumes.iter().sum::<f64>() - before.volume();
+    let changed = volumes.iter().sum::<f64>() - volume(&before);
     let expected = match case.mode {
         ExtrudeMode::Subtract => -tool * share,
         _ => tool * (1.0 - share),

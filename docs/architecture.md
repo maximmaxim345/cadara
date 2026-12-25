@@ -938,12 +938,13 @@ they can't deadlock.
 made, and most faces of a body stay the same from step to step. So one walk
 measures each face once (`FaceVolumes` of `occara`, in `WalkState::volumes`)
 and sums the shares of a body's faces anew each time it asks for a volume,
-which keeps rounding from adding up over steps. A share holds the face's
-volume and area vector from a point of its own, so it moves without error to
-the point the kernel would measure the body from, and the sum is the kernel's
-volume up to its last digits. A face whose edges got other curves is measured
-again. Where the sum is only rounding, a face can't be measured alone or a
-solid lies in the shape twice, the kernel measures the whole shape. The
+which keeps rounding from adding up over steps. A share is measured until it
+settles, like `Shape::measures`, since the kernel's fixed points per face are a
+percent off where a cut runs along the wire of a coil, more than a sound
+boolean may be off. It holds the face's volume and area vector from a point of
+its own, so it moves without error to the middle of the body. A face whose
+edges got other curves is measured again. Where the sum is only rounding or a
+face can't be measured alone, the kernel measures the whole shape. The
 shares end with the walk, and a walk that goes past steps it reuses works on
 copies, so it measures every face of the body once more.
 

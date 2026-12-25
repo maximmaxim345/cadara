@@ -3,7 +3,11 @@ mod common;
 use assembly_module::interference::{compare, Check, Kept, Overlap};
 use common::{source_cube, source_rod, source_tube};
 use modeling_module::occurrence::Occurrence;
-use modeling_module::persistent_data::BuiltModel;
+use modeling_module::operation::coil::{Coil, CoilSection, CoilSize};
+use modeling_module::operation::extrude::ExtrudeMode;
+use modeling_module::operation::pattern::{Axis, WorldAxis};
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use nalgebra::Isometry3;
 use occara::geom::Point;
 use occara::shape::{Compound, Edge, Shape, Wire};
@@ -78,6 +82,32 @@ fn pin_a_tenth_of_a_millimeter_too_wide_interferes() {
         &overlap,
         std::f64::consts::PI * (0.25f64.powi(2) - 0.2f64.powi(2)) * 2.0,
     );
+}
+
+#[test]
+fn a_spring_shares_all_of_its_wire_with_the_blocks_above_and_below_a_height() {
+    let mut spring = PersistentData::default();
+    let coil = Coil {
+        axis: Some(Axis::world(WorldAxis::Z)),
+        diameter: 40.0,
+        revolutions: 3.0,
+        size: CoilSize::Pitch { pitch: 6.0 },
+        section: CoilSection::Circle,
+        section_size: 1.5,
+        mode: ExtrudeMode::NewBody,
+        profile: None,
+    };
+    common::add(&mut spring, 1, ModelingOperation::Coil(coil));
+    let spring = Arc::new(spring.build());
+    let block = source_rod(50.0, 100.0);
+    let shared = |z: f64| {
+        volume(&compare(
+            &placed(1, &spring, [0.0; 3]),
+            &placed(2, &block, [0.0, 0.0, z]),
+        ))
+    };
+    let (sum, wire) = (shared(2.0) + shared(-98.0), spring.shape.volume());
+    assert!((sum - wire).abs() < 1e-6 * wire, "{sum} != {wire}");
 }
 
 #[test]
