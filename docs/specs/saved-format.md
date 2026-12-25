@@ -1050,6 +1050,9 @@ message:
   no next clock opens and refuses changes, and its copy shows the same and
   takes them. `crates/project/tests/viewer.rs`: what a viewer turns and
   hides is in no entry, and a host takes the first edit after a promotion.
+- `crates/project/tests/damaged.rs`: a file with an entry that saw, merged
+  or copied itself or a later one is refused as damaged, and
+  `crates/cadara/tests/library.rs` lists such a project with that error.
 - `crates/project/tests/beside.rs` and `crates/cadara/tests/beside.rs`:
   a child that arrived before its parent joins the log after a restart
   between them, a lost or damaged file lets a resend in, the bounds hold
@@ -1651,9 +1654,9 @@ serializes as `{"lines":{"T":{"name":"Tall","parent":"<nil>"}}}`, with
 These rules follow from 14.1 to 14.10 and add nothing to what is stored.
 An entry breaking one is refused on receive (`history-semantics.md`
 section 3) and reported once on load, where the file still opens and the
-entry replays as written. A file that holds a key twice, which only damage
-or a hand can make, loads with the last entry of that key and is reported
-too. The rules:
+entry replays as written, unless it names a later entry (see below). A file
+that holds a key twice, which only damage or a hand can make, loads with
+the last entry of that key and is reported too. The rules:
 
 - In an entry with `seen`: a clock other than one above the highest clock
   `seen` names, or other than 0 when `seen` is empty (14.2).
@@ -1686,8 +1689,21 @@ and a hash could neither replay it once its history arrives nor take it
 when a peer sends it again, since it would count as held. A refused key is
 kept as the key and a hash of the content refused, which is all that
 telling a peer "not again" takes. Both are kept over a restart (14.16). What a peer says it holds counts a
-waiting entry only while the entry itself is there. A load never refuses:
-what its own file holds is exposed whole.
+waiting entry only while the entry itself is there. A load never refuses
+an entry alone: what its own file holds is exposed whole, or the file
+does not open.
+
+#### A file whose entries name later ones
+
+Every build gives an entry a clock above everything its project holds, so
+what an entry names, in its `seen` or as the `taken` of a merge or of a
+copied document, always has a lower key. A log holding an entry that names
+itself or a higher key was damaged or edited by hand, and a replay
+following such names may never end. The file does not open, with "The
+project file is damaged: an entry of its history names a later one.", and
+stays as it is on disk. The Projects page lists it like any project it
+can't read, and Import refuses such an archive. An entry of version 1
+names no other, so no upgraded file is refused for it.
 
 #### Clocks can't be used up by a peer
 

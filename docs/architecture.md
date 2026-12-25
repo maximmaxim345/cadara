@@ -600,8 +600,10 @@ the file format.
 - `receive.rs` takes entries of another peer (`Project::receive`): it
   refuses what the stored form makes invalid and other content at a held
   key, holds an entry aside until the entries it names are in the log, and
-  reports what a loaded file breaks (`load_reports`). An entry's clock has
-  to be one above what it names, so none can use up the clocks.
+  reports what a loaded file breaks (`load_reports`). A file with an entry
+  naming a later one does not load (`FromBytesError::NamesAhead`), so
+  following names always ends. An entry's clock has to be one above what it
+  names, so none can use up the clocks.
 - `private.rs` says what a project may write now (`Access`,
   `write_refusal`) and keeps the user state of a viewer beside the log,
   applied to the latest view and written as one entry once the viewer may

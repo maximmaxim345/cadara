@@ -238,6 +238,43 @@ fn unreadable_projects_stay_listed_with_their_error() {
 }
 
 #[test]
+fn a_project_with_an_entry_naming_a_later_one_lists_as_damaged() {
+    let reg = registry();
+    let root = fresh_root();
+    let mut project = project::Project::new();
+    let session = project.start_session().unwrap();
+    let key = project::LogKey {
+        lamport: 1,
+        session,
+    };
+    project.write_unchecked(project::LogEntry::new(
+        key,
+        0,
+        None,
+        Some(vec![key]),
+        project::LogPayload::Undo,
+    ));
+    let path = root.join("Broken");
+    std::fs::create_dir_all(&path).unwrap();
+    write_project(&log_path(&path), &project, &reg).unwrap();
+
+    let listing = scan(
+        &root,
+        &reg,
+        project::UserId::local(),
+        &Listing::default(),
+        &[],
+    );
+
+    let error = listing.project(&path).unwrap().error.as_deref();
+    assert_eq!(
+        error,
+        Some("The project file is damaged: an entry of its history names a later one.")
+    );
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
 fn moved_projects_list_in_their_new_collection_and_stay_recent() {
     let reg = registry();
     let root = fresh_root();

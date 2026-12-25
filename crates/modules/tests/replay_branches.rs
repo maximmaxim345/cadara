@@ -747,12 +747,18 @@ fn a_copy_that_took_a_later_entry_changes_with_it() {
     peer.apply_changes(cb, &reg).unwrap();
     let later = peer.log().last().unwrap().key();
     project.receive(peer.log(), &reg);
-    let edited = rewritten(&project, &reg, |entry| {
-        if let Some(copy) = entry.pointer_mut("/payload/Changes/0/DuplicateDocument") {
-            copy["branch"] = serde_json::to_value(tall).unwrap();
-            copy["taken"] = serde_json::to_value([later]).unwrap();
+    // No file with such an entry loads.
+    let mut edited = Project::for_guest(project.uuid(), project.root(), project.user());
+    for entry in project.log() {
+        let mut payload = entry.payload().clone();
+        if let LogPayload::Changes(changes) = &mut payload {
+            if let [Change::DuplicateDocument { branch, taken, .. }] = &mut changes[..] {
+                (*branch, *taken) = (tall, vec![later]);
+            }
         }
-    });
+        let seen = entry.seen().map(<[_]>::to_vec);
+        edited.write_unchecked(LogEntry::new(entry.key(), 0, entry.scope(), seen, payload));
+    }
     let copied = edited.log().iter().find(|entry| {
         matches!(entry.payload(), LogPayload::Changes(changes)
             if matches!(changes[..], [Change::DuplicateDocument { .. }]))
