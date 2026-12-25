@@ -139,19 +139,30 @@ impl AssemblyWorkspace {
             });
     }
 
-    /// Why the instance, its overrides or a joint on it failed to build, one line each. A part with nothing modeled yet has not failed.
+    /// Why the instance, its overrides or a joint on it failed to build, one line each.
+    /// A part without a body has not failed until a joint needs it.
     pub(crate) fn instance_error(&self, cx: &ViewCx<'_>, instance: &Instance) -> Option<String> {
         let id = instance.id;
         let built = self.built(cx)?;
         let overridden = self.override_failure(cx, instance);
-        let joints = Self::assembly(cx).joints();
-        let of_joints = built.joint_errors.iter().filter_map(|(j, e)| {
-            let joint = joints
-                .iter()
-                .find(|joint| joint.id == *j && joint.uses(id))?;
-            let why = self.joint_error_text(cx, joint, e);
-            Some(format!("{} failed: {why}", joint.name))
-        });
+        let joints: Vec<_> = (built.joint_errors.iter())
+            .filter_map(|(j, e)| {
+                let joints = Self::assembly(cx).joints().iter();
+                let joint = joints.into_iter().find(|joint| joint.id == *j)?;
+                joint.uses(id).then_some((joint, e))
+            })
+            .collect();
+        let empty = (built.instance_errors.iter())
+            .any(|(i, e)| *i == id && *e == SourceError::Empty)
+            && !joints.is_empty();
+        let no_body = (empty && overridden.is_none()).then(|| SourceError::Empty.to_string());
+        // The part's own line says why the joint misses it.
+        let of_joints = (joints.into_iter())
+            .filter(|(_, e)| !empty || **e != JointError::MissingPart)
+            .map(|(joint, e)| {
+                let why = self.joint_error_text(cx, joint, e);
+                format!("{} failed: {why}", joint.name)
+            });
         let typed = built
             .input_errors
             .iter()
@@ -159,6 +170,7 @@ impl AssemblyWorkspace {
             .map(|(_, e)| e.to_string());
         let lines: Vec<String> = overridden
             .into_iter()
+            .chain(no_body)
             .chain(self.failure_lines(cx, id))
             .chain(typed)
             .chain(of_joints)
@@ -1029,7 +1041,7 @@ impl AssemblyWorkspace {
         }
         if let Some((_, error)) = built.instance_errors.iter().find(|(i, _)| *i == id) {
             return Some(match error {
-                SourceError::Empty => "The part has no design yet".into(),
+                SourceError::Empty => "The part has no body".into(),
                 SourceError::Fails => "The part doesn't build, open it to fix it".into(),
                 SourceError::NothingWithValues => {
                     "The part builds nothing with its parameter values".into()

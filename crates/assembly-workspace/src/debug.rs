@@ -554,12 +554,14 @@ impl AssemblyWorkspace {
             let freedom = built
                 .as_ref()
                 .map_or("none", |b| freedom_text(&b.freedom(instance.id)));
+            let own = self.instance_error(cx, &instance);
             let errors: Vec<String> = built
                 .iter()
                 .flat_map(|b| b.instance_errors.iter())
                 .filter(|(i, e)| *i == instance.id && *e == SourceError::Empty)
                 .map(|(_, e)| e.to_string())
-                .chain(self.instance_error(cx, &instance))
+                .filter(|e| !own.iter().any(|own| own.contains(e)))
+                .chain(own.clone())
                 .collect();
             let bounds = model.as_ref().and_then(|m| {
                 m.0.occurrences

@@ -145,7 +145,7 @@ Handles on a selected part:
 - A grounded part and a part held by its joints show no handles and a lock mark, whose tip names what holds the part (`AssemblyWorkspace::move_blocker`), and a part whose group a drag moves shows none.
 - While a drag that started on such a part pans the view, that part shows its lock mark, selected or not and without its tip, and stops drawing hovered (`Tools::held_press`). The mark goes with the release.
 - At touch density these handles, the lock mark and the manipulator (`Manipulator::touch_sized`) draw one and a half times as large and take fingers within 22 px of their lines.
-- `Move` is a tool in the Assemble group and the tool gallery, after `Joint`, offered only while the part is free (`BuiltAssembly::freedom`). Otherwise it is greyed and its tip names what holds the part (the joint, the grounding, or a part with no design yet or that doesn't build), which M on such a part shows as a notice. While the assembly builds, a part the last model lacks, or one nothing holds any more, says "The model is building" and shows no lock mark.
+- `Move` is a tool in the Assemble group and the tool gallery, after `Joint`, offered only while the part is free (`BuiltAssembly::freedom`). Otherwise it is greyed and its tip names what holds the part (the joint, the grounding, or a part that has no body or doesn't build), which M on such a part shows as a notice. While the assembly builds, a part the last model lacks, or one nothing holds any more, says "The model is building" and shows no lock mark.
 - A Parts row reads `free` for a part no joint or grounding holds.
 
 ## 3. Joints
@@ -389,6 +389,8 @@ Rules:
   inserted or last moved, and their Parts rows show the error badge with "Revolute 1 failed: " and the
   reason as their tooltip. A joint on a part that is not placed names it
   ("Base doesn't build, so this joint can't hold it. Open it to fix it.").
+  The row of a part without a body that a joint uses says "This part has no
+  body. Open it to model one or to bring back a suppressed step."
 
 ```
 ┌ Joint ────────────────────────────┐
@@ -447,7 +449,7 @@ naming why and each failed joint on it ("Revolute 1 failed: ..."):
   makes ("Fillet 1 of Base fails. ... Open Base to fix it.").
 - A placed assembly says the same of the parts inside it, at any depth
   ("Base in Main doesn't build, ...").
-- A part with nothing modeled yet has not failed and shows no badge.
+- A part without a body has not failed and shows no badge while no joint uses it.
 - The Insert and Move dialogs show the same line in their status block.
 
 Parts panel actions for inserted parts: `Rename` (this instance), `Move` (M),

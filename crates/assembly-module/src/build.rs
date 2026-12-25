@@ -70,7 +70,7 @@ pub enum SourceError {
     NotInsertable,
     #[error("The placed assembly contains this assembly, so it can't be placed here.")]
     Loop,
-    #[error("The placed part has no design yet. Open it and model it.")]
+    #[error("This part has no body. Open it to model one or to bring back a suppressed step.")]
     Empty,
     #[error("The placed part doesn't build. Open it to fix it.")]
     Fails,

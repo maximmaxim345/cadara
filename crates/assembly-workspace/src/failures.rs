@@ -152,7 +152,7 @@ impl AssemblyWorkspace {
         let name = Self::instance_name(cx, id);
         match why {
             SourceError::Empty => {
-                format!("{name} has no design yet, so this joint can't hold it.")
+                format!("{name} has no body, so this joint can't hold it.")
             }
             SourceError::NothingWithValues => format!(
                 "{name} builds nothing with its values, so this joint can't hold it. Change its parameters."
