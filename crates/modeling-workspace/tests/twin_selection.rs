@@ -276,8 +276,9 @@ fn a_pick_on_the_cap_of_one_extruded_half_shows_on_that_cap_only() {
         };
         for (picked, other) in [(first, second), (second, first)] {
             let state = state_on(pd.build(), pick(&picked.name, picked.fingerprint));
-            assert!(state.is_selected(&picked.name, &picked.fingerprint));
-            assert!(!state.is_selected(&other.name, &other.fingerprint));
+            let model = state.view.model.as_ref();
+            assert!(state.is_selected(&picked.name, &picked.fingerprint, model));
+            assert!(!state.is_selected(&other.name, &other.fingerprint, model));
         }
     }
 }

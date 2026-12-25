@@ -791,6 +791,7 @@ pub(super) fn model_hover(
         PickMode::Snaps | PickMode::PartSnaps { .. }
     );
     let face = snaps.then(|| snap_face(state, mesh, position, bounds));
+    #[allow(clippy::option_if_let_else, reason = "both arms borrow the view")]
     let hit = if let Some(face) = face.flatten() {
         let snaps = joint_snaps(mesh, face.face);
         candidates = snaps.iter().map(|s| s.point.at).collect();

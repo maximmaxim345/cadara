@@ -34,7 +34,11 @@ fn a_whole_ellipse_makes_a_solid_with_one_side() {
         let solid = prism(&[&ellipse(a, b, [from, from + TAU])]);
         assert!(solid.is_valid());
         assert_eq!(solid.faces().count(), 3);
-        let (centroid, volume) = solid.centroid_and_volume().unwrap();
+        let Measures {
+            volume,
+            center: centroid,
+            ..
+        } = solid.measures().unwrap();
         assert!((volume / (PI * a * b * 2.0) - 1.0).abs() < 1e-9, "{volume}");
         assert!((centroid[0] - 1.0).abs() < 1e-9 && (centroid[1] - 2.0).abs() < 1e-9);
     }
@@ -52,7 +56,7 @@ fn a_part_runs_from_the_first_angle_to_the_second() {
         let solid = prism(&[&half, &chord]);
         assert!(solid.is_valid());
         assert!((solid.volume() / (PI * a * b) - 1.0).abs() < 1e-9);
-        let (centroid, _) = solid.centroid_and_volume().unwrap();
+        let centroid = solid.measures().unwrap().center;
         assert!(
             centroid[1] > 2.0,
             "the first half lies toward the second axis"

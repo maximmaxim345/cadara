@@ -29,7 +29,7 @@ use modeling_module::operation::{
     ModelingOperation,
 };
 use modeling_module::persistent_data::{BuiltModel, RoundSeat, Step};
-use modeling_module::profile::{shown_profile, Profile, ProfileRegion, RegionLookup, RegionRef};
+use modeling_module::profile::{shown_profile, Profile, RegionLookup, RegionRef};
 use modeling_module::session_data::{Draft, DraftOrigin, SessionChange};
 use modeling_module::step_error::WalkError;
 use modeling_module::tool::{datum, extrude, StepTool};

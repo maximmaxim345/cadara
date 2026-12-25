@@ -401,7 +401,10 @@ impl PickField {
             | Self::Plane
             | Self::SecondPlane
             | Self::Axis
-            | Self::Cylinder => "a face",
+            | Self::Cylinder
+            | Self::AlignFrom
+            | Self::AlignTo
+            | Self::Rim => "a face",
         }
     }
 }

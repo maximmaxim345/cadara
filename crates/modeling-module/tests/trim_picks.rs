@@ -173,7 +173,9 @@ fn trims(sketch: &Sketch, fresh: u128) -> Vec<(Sketch, Vec<Sketch>)> {
                         return None;
                     };
                     let mut back = after.clone();
-                    for change in extend_changes(&after, *id, if end { *last } else { *start })? {
+                    for change in
+                        extend_changes(&after, *id, if end { *last } else { *start }, Uuid::new_v4)?
+                    {
                         back.apply_change(change);
                     }
                     Some(back)

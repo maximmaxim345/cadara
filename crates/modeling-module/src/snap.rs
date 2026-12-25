@@ -349,7 +349,12 @@ pub(crate) fn axis_end(
 ) -> Option<TopoRef> {
     let wall = RoundWall::of(names, shape, reference).ok()?;
     let itself = Shape::from_face(&wall.face);
-    let age = |r: &TopoRef| names.entries().iter().position(|(name, _)| *name == r.name);
+    let age = |r: &TopoRef| {
+        names
+            .entries()
+            .iter()
+            .position(|(name, _)| **name == r.name)
+    };
     let own_age = age(reference);
     wall.rims()
         .filter_map(|rim| {

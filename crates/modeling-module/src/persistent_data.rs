@@ -600,6 +600,7 @@ impl PersistentData {
 impl DataSection for PersistentData {
     type Args = ModelingTransaction;
 
+    #[allow(clippy::too_many_lines)]
     fn apply(&mut self, args: Self::Args) {
         match args {
             ModelingTransaction::Create(c) => {

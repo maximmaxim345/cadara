@@ -696,7 +696,7 @@ pub fn shown(
 /// crossing its dimension line.
 /// Values left over another value then take their spots first when that leaves fewer so.
 #[must_use]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub fn layout(
     sketch: &Sketch,
     preview: &[(Uuid, Point2D)],

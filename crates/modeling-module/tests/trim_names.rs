@@ -12,8 +12,9 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::sketch_edit::{extend_changes, trim_changes};
 use modeling_module::operation::sketch_fillet::{fillet_changes, CornerSize};
 use modeling_module::operation::sketch_pattern::{
-    AngleSpread, PatternKind, PatternRow, SketchPattern,
+    AngleSpread, PatternKind, PatternRegion, PatternRow, SketchPattern,
 };
+use modeling_module::operation::sketch_spline::SplinePoint;
 use modeling_module::operation::{ModelingOperation, Operation};
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::profile::{
@@ -120,6 +121,11 @@ fn fragments(sketch: &Sketch) -> Vec<CurveFragment> {
 /// The start, middle and end of a fragment.
 fn spots(fragment: &CurveFragment) -> [Point2D; 3] {
     match fragment.curve {
+        FragmentCurve::Spline { .. } | FragmentCurve::Ellipse(_) => {
+            let points = fragment.curve.points(32);
+            let last = points.len() - 1;
+            [0, last / 2, last].map(|i| points[i])
+        }
         FragmentCurve::Line { from: a, to: b } => {
             let middle = Point2D::new(f64::midpoint(a.x, b.x), f64::midpoint(a.y, b.y));
             [a, middle, b]
@@ -133,7 +139,6 @@ fn spots(fragment: &CurveFragment) -> [Point2D; 3] {
             let p = at(radius, angle);
             Point2D::new(center.x + p.x, center.y + p.y)
         }),
-        FragmentCurve::Spline { .. } => unreachable!("the sketches here hold no spline"),
     }
 }
 
@@ -288,6 +293,7 @@ fn build(sketch: &Sketch, region: &ProfileRegion) -> BuiltModel {
         probe: region.probe,
         boundary: region.key.boundary.clone(),
         pattern: None,
+        must_keep_half: true,
         accepted: Vec::new(),
     };
     add(
@@ -296,13 +302,13 @@ fn build(sketch: &Sketch, region: &ProfileRegion) -> BuiltModel {
         ModelingOperation::Extrude(Extrude {
             sketch_id: Uuid::from_u128(1),
             extent: ExtrudeExtent::Blind { depth: 5.0 },
-            picked_mode: Some(ExtrudeMode::Add),
             owns_faces: false,
+            taper: 0.0,
+            picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::Regions(vec![pick]),
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
-            taper: 0.0,
         }),
     );
     part.build()
@@ -391,15 +397,7 @@ fn walls_of_trimmed_circles_are_found_after_a_fillet_of_their_corners() {
 
 /// `sketch` with a pattern `id` of `sources`.
 fn with_pattern(sketch: &Sketch, id: u128, sources: Vec<Uuid>, kind: PatternKind) -> Sketch {
-    let mixed_ids = false;
-    let (id, pattern) = (
-        Uuid::from_u128(id),
-        SketchPattern {
-            sources,
-            kind,
-            mixed_ids,
-        },
-    );
+    let (id, pattern) = (Uuid::from_u128(id), SketchPattern::new(sources, kind));
     applied(sketch, [SketchChange::SetPattern { id, pattern }])
 }
 
@@ -491,12 +489,23 @@ fn copies_of_one_arc_of_a_circle_have_the_regions_of_their_source() {
             sources.sort_unstable();
             sources.dedup();
             let copied = with_pattern(twice, 70, sources, row(60.0));
-            let family = copied.pattern_family(id(70), boundary);
-            let there = build_profile(id(1), &copied).regions;
-            let found = |stored: &Vec<_>| there.iter().any(|r| r.key.boundary == *stored);
-            let family = family.expect("the source is an instance");
-            assert_eq!(family.len(), 3);
-            assert!(family.iter().all(found), "{region:?} in {there:?}");
+            let there = build_profile(id(1), &copied);
+            for must_keep_half in [false, true] {
+                let pick = RegionRef {
+                    key: region.key.clone(),
+                    probe: region.probe,
+                    boundary: boundary.clone(),
+                    pattern: Some(PatternRegion {
+                        pattern: id(70),
+                        follows: true,
+                    }),
+                    must_keep_half,
+                    accepted: Vec::new(),
+                };
+                let family = there.picked_by(&copied, &pick);
+                let family = family.expect("the source is an instance");
+                assert_eq!(family.len(), 3, "{region:?} in {:?}", there.regions);
+            }
         }
     }
 }
@@ -536,7 +545,8 @@ fn extending_a_trimmed_circle_keeps_the_names_of_the_pieces_it_reaches() {
             let id = id(first + 5);
             open.apply_change(SketchChange::AddEntity { id, entity });
             for tip in [a, b] {
-                let changes = extend_changes(&open, CIRCLE, tip).expect("the line is ahead");
+                let changes =
+                    extend_changes(&open, CIRCLE, tip, Uuid::new_v4).expect("the line is ahead");
                 let longer = applied(&open, changes);
                 assert_eq!(fragments(&longer).len(), fragments(&open).len() + 2);
                 let kept = keeps_names(&fragments(&open), &longer, "extended");

@@ -1081,7 +1081,7 @@ fn the_only_region_a_tool_picks_itself_follows_the_count() {
         Point2D::new(14.0, 30.0),
     );
     set_pattern_of(&mut sketch, linear(1));
-    let pick = only_region(id(SKETCH), &sketch).unwrap();
+    let pick = only_region(id(SKETCH), &sketch, &NoProject).unwrap();
     let mut pd = slot_model(sketch, vec![pick]);
     set_count(&mut pd, 4);
     assert!((slot_count(&pd) - 4.0).abs() < 1e-6);

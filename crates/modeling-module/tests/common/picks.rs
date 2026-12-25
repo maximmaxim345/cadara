@@ -1,6 +1,7 @@
 //! An Extrude of one picked region of a sketch, and edits of that sketch.
 
 use super::rect_sketch;
+use modeling_module::inputs::NoProject;
 use modeling_module::operation::extrude::{
     Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
 };
@@ -43,6 +44,7 @@ pub fn region_ref_at(sketch: &Sketch, probe: Point2D) -> RegionRef {
         Uuid::from_u128(SKETCH_STEP),
         sketch,
         &ResolvedFrame::world(Plane::XY),
+        &NoProject,
     )
     .unwrap();
     let profile = modeling_module::profile::build_profile(Uuid::from_u128(SKETCH_STEP), sketch);

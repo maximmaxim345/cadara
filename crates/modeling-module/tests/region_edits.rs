@@ -681,7 +681,8 @@ fn patterns(table: &mut String) {
         ),
         Point2D::new(4.5, 4.7),
     );
-    let changes = extend_changes(&sketch(&extended), id(111), id(102)).expect("the plate stops it");
+    let changes = extend_changes(&sketch(&extended), id(111), id(102), Uuid::new_v4)
+        .expect("the plate stops it");
     apply(&mut extended, changes);
     // The corner moves along, so the side after it slants.
     row(
