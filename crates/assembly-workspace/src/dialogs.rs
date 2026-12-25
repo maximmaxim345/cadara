@@ -1244,10 +1244,7 @@ impl AssemblyWorkspace {
             }
         }
         // Clearing a snap or picking a shorter one keeps the rows below where they were.
-        fields = fields.push(icara::short_end(icara::held_height_top(
-            snaps,
-            joint.id.as_u64_pair().0,
-        )));
+        fields = fields.push(icara::held_height_top(snaps, joint.id.as_u64_pair().0));
         let kind = |label, kind| {
             icara::segment_button(
                 label,
@@ -1255,7 +1252,8 @@ impl AssemblyWorkspace {
                 Some(Message::Draft(DraftMessage::SetKind(kind))),
             )
         };
-        fields = fields.push(icara::caption(
+        // The next input after the snaps, so a short sheet shows it with them.
+        fields = fields.push(icara::short_end(icara::caption(
             "Motion",
             column![
                 row![
@@ -1270,7 +1268,7 @@ impl AssemblyWorkspace {
                 ],
             ]
             .spacing(4),
-        ));
+        )));
         let axis = |label, axis: JointAxis| {
             icara::colored_segment_button(
                 label,

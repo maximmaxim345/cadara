@@ -819,7 +819,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   beside or below a floating dialog. A window moving between floating
   dialogs and sheets while no dialog shows pans the scene out from under
   the panels and the suggestion bar, like a dialog closing.
-- The Joint sheet opens short down to Snap 2, so both snap fields show.
+- The Joint sheet opens short down to Motion, so both snap fields and the
+  choice that follows them show.
   Once both snaps are picked, the view moves only when the moved part
   reaches under a panel or out of the view: it pans the scene into the
   free area when it fits there, frames it at a zoom framing chose, else
