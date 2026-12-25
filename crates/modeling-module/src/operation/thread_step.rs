@@ -51,10 +51,10 @@ impl ThreadSize {
     /// The table row of the size, `None` for one this version doesn't list.
     #[must_use]
     pub fn row(&self) -> Option<&'static MetricSize> {
-        let table = match self.standard {
-            HoleStandard::IsoMetric => ISO_METRIC,
-        };
-        table.iter().find(|row| row.designation == self.designation)
+        ISO_METRIC
+            .iter()
+            .filter(|_| self.standard == HoleStandard::IsoMetric)
+            .find(|row| row.designation == self.designation)
     }
 }
 
