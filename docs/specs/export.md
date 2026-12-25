@@ -490,8 +490,9 @@ behind it say what goes through (`crates/model-io/src/flat.rs`):
   Export is greyed.
 - Parts shown apart in an exploded view export where they are placed
   (`assembly.md` section 12), without closing the view.
-- A placed sub-assembly exports as it shows, with every instance, since
-  what its own tab hides stays in that tab.
+- A placed sub-assembly exports as it shows, without the parts hidden inside
+  it here (`assembly.md`, section 16). What its own tab hides stays in that
+  tab.
 - The copies of a pattern (`assembly.md`, section 13) export like
   instances, named "Leg #2" after the part they copy.
 - Exports carry the names the Parts panel shows

@@ -33,6 +33,19 @@ impl AssemblyWorkspace {
             });
         }
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
+        let busy = state.view.dragging
+            || state.tools.part_drag.is_some()
+            || state.tools.manipulator_drag.is_some();
+        if let Some(path) = Self::selected_inside(cx) {
+            return Some(SuggestionBar {
+                label: Self::inside_name(cx, &path),
+                detail: Some(Self::inside_blocker(cx, &path)),
+                suggestions: Self::inside_suggestions(cx, &path),
+                done: None,
+                picks: Vec::new(),
+                busy,
+            });
+        }
         let assembly = Self::assembly(cx);
         let row = self.selected_joint(cx);
         let joint = row.and_then(|id| assembly.joint(id));
@@ -70,9 +83,7 @@ impl AssemblyWorkspace {
             suggestions,
             done: None,
             picks: Vec::new(),
-            busy: state.view.dragging
-                || state.tools.part_drag.is_some()
-                || state.tools.manipulator_drag.is_some(),
+            busy,
         })
     }
 
@@ -241,7 +252,7 @@ fn parts_suggestions(parts: usize, joinable: bool) -> Vec<Suggestion<Message>> {
 }
 
 /// The tile hiding what shows, or showing it again while `hidden`.
-fn hide_tile(hidden: bool, hide: &str, show: &str, message: RowMessage) -> Suggestion<Message> {
+pub fn hide_tile(hidden: bool, hide: &str, show: &str, message: RowMessage) -> Suggestion<Message> {
     let (label, icon) = if hidden {
         (show, Icon::Eye)
     } else {
@@ -292,7 +303,7 @@ fn greyed(label: &str, icon: Icon) -> Suggestion<Message> {
     }
 }
 
-fn tile(label: &str, icon: Icon, message: Message) -> Suggestion<Message> {
+pub fn tile(label: &str, icon: Icon, message: Message) -> Suggestion<Message> {
     Suggestion {
         label: label.to_owned(),
         icon,

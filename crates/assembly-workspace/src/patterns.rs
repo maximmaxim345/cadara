@@ -29,8 +29,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use uuid::Uuid;
 
-/// How far the rows of copies sit in from the row of their pattern.
-const COPY_INDENT: f32 = 14.0;
+/// How far the rows below another one sit in from it.
+pub const ROW_INDENT: f32 = 14.0;
 
 const fn icon(ty: PatternType) -> icara::Icon {
     match ty {
@@ -115,6 +115,7 @@ impl AssemblyWorkspace {
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 if s.inbox.pick_mode == PickMode::Normal {
                     s.view.selected = Shared::default();
+                    s.view.clear_parts();
                     s.view.selected_parts = copies;
                 }
             });
@@ -147,16 +148,20 @@ impl AssemblyWorkspace {
             return;
         };
         let assembly = Self::assembly(cx);
+        let inside = |path: &Vec<Uuid>| built.model.placed_at(path).is_some();
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                if s.inbox.pick_mode != PickMode::Normal || s.view.selected_parts.is_empty() {
+                if s.inbox.pick_mode != PickMode::Normal {
                     return;
                 }
-                let occurrences: HashSet<Uuid> =
-                    built.model.occurrences.iter().map(|o| o.id).collect();
-                (s.view.selected_parts)
-                    .retain(|id| occurrences.contains(id) || assembly.instance(*id).is_some());
+                if !s.view.selected_parts.is_empty() {
+                    let occurrences: HashSet<Uuid> =
+                        built.model.occurrences.iter().map(|o| o.id).collect();
+                    (s.view.selected_parts)
+                        .retain(|id| occurrences.contains(id) || assembly.instance(*id).is_some());
+                }
+                s.view.selected_inside.retain(inside);
             });
     }
 
@@ -383,6 +388,7 @@ impl AssemblyWorkspace {
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.view.selected = Shared::default();
+                s.view.clear_parts();
                 s.view.selected_parts = marks;
                 s.inbox.pick_mode = match field {
                     PatternField::Parts => PickMode::Parts,
@@ -405,7 +411,7 @@ impl AssemblyWorkspace {
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.inbox.pick_mode = PickMode::Normal;
                 s.inbox.axis_on_parts = false;
-                s.view.selected_parts.clear();
+                s.view.clear_parts();
                 s.view.axis_hover = None;
                 s.view.hovered = None;
                 s.view.hovered_piece = None;
@@ -1073,7 +1079,7 @@ impl AssemblyWorkspace {
             .collect();
         let whole = !copies.is_empty() && copies.iter().all(|c| selected.contains(&c.id));
         let note = self.pattern_note(cx, pattern);
-        let name = self.name_cell(target, pattern.name.clone(), note);
+        let name = self.name_cell(&target, pattern.name.clone(), note);
         let eye = icara::eye_toggle(
             self.copies_hidden(cx, id),
             (!copies.is_empty()).then_some(Message::Row(RowMessage::ToggleCopies(id))),
@@ -1096,7 +1102,7 @@ impl AssemblyWorkspace {
         .on_press(Message::Row(RowMessage::SelectPattern(id)))
         .toggles(exporting)
         .on_double_click(Message::Row(RowMessage::EditPattern(id)))
-        .on_right_press(move |at| Message::OpenMenu(target, at));
+        .on_right_press(move |at| Message::OpenMenu(target.clone(), at));
         let mut rows: Vec<iced::Element<'a, Message>> = vec![row![
             icara::gutter_chevron(open, Message::Row(RowMessage::TogglePattern(id))),
             with_tip(line, error.or(warning)),
@@ -1136,15 +1142,8 @@ impl AssemblyWorkspace {
             .on_press(Message::Row(RowMessage::Select(copy.id)))
             .toggles(exporting)
             .on_double_click(Message::Row(RowMessage::Open(of)))
-            .on_right_press(move |at| Message::OpenMenu(target, at));
-            rows.push(
-                container(line)
-                    .padding(iced::Padding {
-                        left: icara::timeline::GUTTER + COPY_INDENT,
-                        ..iced::Padding::ZERO
-                    })
-                    .into(),
-            );
+            .on_right_press(move |at| Message::OpenMenu(target.clone(), at));
+            rows.extend(self.row_with_inside(cx, copy.id, ROW_INDENT, line.into()));
         }
         if rows.len() == 1 && self.pattern_error(cx, id).is_none() {
             rows.push(
@@ -1154,7 +1153,7 @@ impl AssemblyWorkspace {
                         .color(icara::theme::DISABLED_INK),
                 )
                 .padding(iced::Padding {
-                    left: icara::timeline::GUTTER + COPY_INDENT + 6.0,
+                    left: icara::timeline::GUTTER + ROW_INDENT + 6.0,
                     ..iced::Padding::ZERO
                 })
                 .into(),

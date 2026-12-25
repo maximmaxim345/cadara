@@ -195,6 +195,12 @@ pub struct ViewState {
     pub selected_datums: Vec<Uuid>,
     /// The instances selected as whole parts, in the order they were selected.
     pub selected_parts: Vec<Uuid>,
+    /// The parts and assemblies selected as a whole inside placed assemblies, each as the
+    /// instances from the shown assembly down to it, at least two.
+    pub selected_inside: Vec<Vec<Uuid>>,
+    /// The instances down to the part the hovered pick list entry stands for, whose edges draw
+    /// hovered.
+    pub hovered_inside: Option<Vec<Uuid>>,
     /// The bodies of the part Measure picked as a whole, in the order they were picked.
     pub picked_bodies: Vec<modeling_module::body::BodyId>,
     /// The sketch selected as a whole from its Design tree row, set by the application.
@@ -564,6 +570,24 @@ pub struct ShownAxis {
     pub direction: glam::Vec3,
 }
 
+impl ViewState {
+    /// Selects no part as a whole, neither an instance nor one inside a placed assembly.
+    pub fn clear_parts(&mut self) {
+        self.selected_parts.clear();
+        self.selected_inside.clear();
+    }
+
+    /// Selects what the instances of `path` place as a whole and no other part.
+    pub fn select_placed(&mut self, path: Vec<Uuid>) {
+        self.clear_parts();
+        match path[..] {
+            [] => {}
+            [instance] => self.selected_parts.push(instance),
+            _ => self.selected_inside.push(path),
+        }
+    }
+}
+
 impl ModelingViewportState {
     /// Whether the piece `name` with `fingerprint` draws hovered.
     #[must_use]
@@ -875,6 +899,7 @@ impl ModelingViewportState {
         self.view.hover_camera = None;
         self.view.hovered = None;
         self.view.hovered_piece = None;
+        self.view.hovered_inside = None;
         self.view.hovered_region = None;
         self.view.hovered_curve = None;
         self.view.hovered_snap = None;
@@ -1079,7 +1104,7 @@ impl ModelingViewportState {
         self.view.selected = Shared::default();
         self.view.selected_datums.clear();
         self.view.picked_snaps.clear();
-        self.view.selected_parts.clear();
+        self.view.clear_parts();
         self.view.picked_bodies.clear();
         self.inbox.picked_body_faces.clear();
     }
@@ -1089,6 +1114,7 @@ impl ModelingViewportState {
             + self.view.selected_datums.len()
             + self.view.picked_snaps.len()
             + self.view.selected_parts.len()
+            + self.view.selected_inside.len()
             + self.view.picked_bodies.len()
     }
 
@@ -1101,28 +1127,39 @@ impl ModelingViewportState {
 
     /// Picks `body` into Measure, or drops it when it is picked beside another pick.
     pub fn toggle_measured_body(&mut self, body: modeling_module::body::BodyId) {
-        match self.view.picked_bodies.iter().position(|b| *b == body) {
-            Some(index) if self.measure_picks() > 1 => {
-                self.view.picked_bodies.remove(index);
-            }
-            Some(_) => {}
-            None => {
-                self.start_measurement_after_pair();
-                self.view.picked_bodies.push(body);
-            }
-        }
+        self.toggle_measured(body, |view| &mut view.picked_bodies);
     }
 
     /// Picks the instance `part` into Measure as a whole, or drops it when it is picked beside another pick.
     pub fn toggle_measured_part(&mut self, part: Uuid) {
-        match self.view.selected_parts.iter().position(|p| *p == part) {
-            Some(index) if self.measure_picks() > 1 => {
-                self.view.selected_parts.remove(index);
+        self.toggle_measured(part, |view| &mut view.selected_parts);
+    }
+
+    /// Picks what the instances of `path` place into Measure as a whole, or drops it when it is
+    /// picked beside another pick.
+    pub fn toggle_measured_placed(&mut self, path: Vec<Uuid>) {
+        match path[..] {
+            [] => {}
+            [instance] => self.toggle_measured_part(instance),
+            _ => self.toggle_measured(path, |view| &mut view.selected_inside),
+        }
+    }
+
+    fn toggle_measured<T: PartialEq>(
+        &mut self,
+        item: T,
+        picked: impl Fn(&mut ViewState) -> &mut Vec<T>,
+    ) {
+        let others = self.measure_picks() > 1;
+        let held = picked(&mut self.view).iter().position(|p| *p == item);
+        match held {
+            Some(index) if others => {
+                picked(&mut self.view).remove(index);
             }
             Some(_) => {}
             None => {
                 self.start_measurement_after_pair();
-                self.view.selected_parts.push(part);
+                picked(&mut self.view).push(item);
             }
         }
     }
@@ -1138,6 +1175,7 @@ impl ModelingViewportState {
             && self.view.last_active_sketch.is_none()
             && name.tag == NameTag::Inserted
             && !self.view.selected_parts.contains(&step)
+            && !(self.view.selected_inside.iter()).any(|path| name.placed_by(path))
             && !self
                 .view
                 .selected

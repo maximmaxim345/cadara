@@ -538,8 +538,7 @@ impl WrittenAssembly {
 impl Assembly {
     /// Places the instances and applies the joints in creation order, then the motion links, and
     /// fills the patterns. With a session, its draft, dragged item and animated joints are spliced
-    /// in, its hidden instances are left out of the shape and its exploded view moves the parts
-    /// apart.
+    /// in, what it hides is left out of the shape and its exploded view moves the parts apart.
     #[must_use]
     pub fn build(&self, session: Option<&AssemblySession>, sources: &dyn Sources) -> BuiltAssembly {
         self.build_shown(session.map(AssemblySession::shown), sources)
@@ -645,7 +644,7 @@ impl Assembly {
                 Some(DraftItem::Joint(joint)) => Some(joint.clone()),
                 _ => None,
             },
-            ..built.into_built(session.map(|s| s.hidden), exploded.zip(shown))
+            ..built.into_built(session, exploded.zip(shown))
         }
     }
 
@@ -1501,6 +1500,7 @@ impl BuildState {
                     id: instance.id,
                     data: instance.source,
                     source,
+                    drawn: None,
                     placement: isometry(&instance.placement),
                     grounded: instance.grounded,
                     shown: false,
@@ -1885,6 +1885,7 @@ impl BuildState {
                     id,
                     data: from.data,
                     source: Arc::clone(&from.source),
+                    drawn: None,
                     placement: motion * from.placement,
                     grounded: true,
                     shown: false,
@@ -2234,7 +2235,7 @@ impl BuildState {
     #[allow(clippy::too_many_lines)]
     fn into_built(
         mut self,
-        hidden: Option<&BTreeSet<Uuid>>,
+        session: Option<ShownSession<'_>>,
         exploded: Option<(&Explosion, Exploded)>,
     ) -> BuiltAssembly {
         self.moves = self.jointed().hung();
@@ -2245,7 +2246,17 @@ impl BuildState {
             .collect();
         let (together, trails) =
             exploded.map_or_default(|(explosion, shown)| self.explode(explosion, shown.extent));
-        let shown = |part: Uuid| hidden.is_none_or(|h| !h.contains(&part));
+        let shown = |part: Uuid| session.is_none_or(|s| !s.hidden.contains(&part));
+        if let Some(session) = session.filter(|s| !s.hidden_inside.is_empty()) {
+            for occurrence in &mut self.occurrences {
+                let inside: Vec<Vec<Uuid>> = (session.hidden_inside.iter())
+                    .filter_map(|path| path.split_first())
+                    .filter(|(id, _)| **id == occurrence.id)
+                    .map(|(_, below)| below.to_vec())
+                    .collect();
+                occurrence.hide_inside(&inside);
+            }
+        }
         let (model, misplaced) = placed_model(self.occurrences, &shown);
         for (instance, source) in misplaced {
             let error = SourceError::Placement;

@@ -196,6 +196,7 @@ pub enum InstanceChange { SetPlacement(Placement), SetGrounded(bool), SetTarget(
 pub struct AssemblySession {
     pub draft: Option<AssemblyDraft>,
     pub hidden: BTreeSet<Uuid>,
+    pub hidden_inside: BTreeSet<Vec<Uuid>>, // by path, assembly.md section 16
     pub draft_notice: Option<String>,
     pub drag: Option<DraftItem>,
     pub animated: Vec<Joint>,
@@ -212,12 +213,14 @@ pub struct AssemblyUserData {
     pub view: Option<SavedView>,
     pub sections: Vec<SectionView>,
     pub hidden: BTreeSet<Uuid>,
+    pub hidden_inside: BTreeSet<Vec<Uuid>>, // by path, assembly.md section 16
 }
 ```
 
 - Drafts work like step drafts: `SessionChange::{OpenDraft, EditDraft,
   CheckpointDraft, UndoDraft, RedoDraft, SetDraftPreview, NoteDraft,
-  CloseDraft}` plus `ToggleHidden(Uuid)`. `accept` returns `AddInstance` or
+  CloseDraft}` plus `ToggleHidden(Uuid)` and
+  `ToggleHiddenInside(Vec<Uuid>)`. `accept` returns `AddInstance` or
   `AddJoint` for a new draft, the recorded edits for an edit draft, as one
   entry. `rebased` replays recorded edits onto the current item, a vanished
   item turns an edit draft into a new one with a notice.

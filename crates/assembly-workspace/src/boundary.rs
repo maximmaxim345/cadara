@@ -31,6 +31,7 @@ use uuid::Uuid;
 use workspace::{Embedding, History, Panels, Read, RestoreError, Workspace};
 use workspace_kit::analysis::{AnalysisMessage, Hold, InterferenceMessage, SectionEscape};
 use workspace_kit::history::KEEPS_CHANGES;
+use workspace_kit::pick_list::PickListMessage;
 use workspace_kit::ui::recovery::PREVIEW_HELD;
 
 /// Why the toolbar greys out while a dialog is open.
@@ -52,6 +53,7 @@ pub enum Message {
     Row(RowMessage),
     OpenMenu(RowTarget, iced::Point),
     CloseMenu,
+    PickList(PickListMessage),
     /// Makes a new part of this assembly and opens it.
     NewPart,
     AddJoint,
@@ -190,11 +192,19 @@ pub enum RowMessage {
     Positions(Uuid),
     ToggleGround(Uuid),
     ToggleHidden(Uuid),
+    /// Hides what these instances down from the assembly place inside a placed one, or shows it.
+    ToggleHiddenInside(Vec<Uuid>),
     Delete(Uuid),
     /// Moves the inline part the instance places into a document of its own.
     OwnDocument(Uuid),
     /// Opens the Insert draft of an inline part.
     Place(DataId),
+    /// Selects a part or assembly inside a placed one, by the instances down to it.
+    SelectInside(Vec<Uuid>),
+    /// Shows or hides the rows of what a placed assembly holds.
+    ToggleInside(Vec<Uuid>),
+    /// Opens the document of a part or assembly inside a placed one.
+    OpenInside(Vec<Uuid>),
     /// Opens an inline part in its tab.
     OpenPart(DataId),
     PartOwnDocument(DataId),
@@ -378,6 +388,10 @@ impl AssemblyWorkspace {
                     | Row::OpenPart(_)
                     | Row::ToggleHidden(_)
                     | Row::ToggleExplosion(_)
+                    | Row::ToggleHiddenInside(_)
+                    | Row::SelectInside(_)
+                    | Row::ToggleInside(_)
+                    | Row::OpenInside(_)
                     | Row::SelectJoint(_)
                     | Row::PressOutsideJoints(_)
                     | Row::HoverJoint(_)
@@ -405,6 +419,7 @@ impl AssemblyWorkspace {
                     | Message::Export(_)
                     | Message::OpenMenu(..)
                     | Message::CloseMenu
+                    | Message::PickList(_)
                     | Message::ParamMenu(..)
                     | Message::TogglePartsPanel
                     | Message::ToggleJointsPanel
@@ -487,6 +502,7 @@ impl AssemblyWorkspace {
                 self.menu = None;
                 self.params.menu = None;
             }
+            Message::PickList(message) => workspace_kit::pick_list::update(cx.viewport, &message),
             Message::Params(message) => return self.update_parameters(cx, message),
             Message::ParamMenu(name, at) => self.params.menu = Some((name, at)),
             Message::ToggleParamsPanel if !cx.shared.params_collapsed => {
@@ -505,6 +521,8 @@ impl AssemblyWorkspace {
             Message::Move => {
                 if let Some(id) = Self::selected_part(&cx.read()) {
                     self.move_instance(cx, id);
+                } else {
+                    Self::refuse_inside(cx);
                 }
             }
             Message::Explode => self.open_explode(cx, None),
@@ -554,6 +572,7 @@ impl AssemblyWorkspace {
     fn ground_selected(&self, cx: &mut Cx<'_>) {
         let read = cx.read();
         let (Some(id), None) = (Self::selected_part(&read), Self::draft(&read)) else {
+            Self::refuse_inside(cx);
             return;
         };
         if Self::assembly(&read).instance(id).is_some() {
@@ -577,7 +596,7 @@ impl AssemblyWorkspace {
     fn confirm(&mut self, cx: &mut Cx<'_>) {
         if let Some(source) = self.picker.as_ref().and_then(|p| p.selected) {
             self.insert(cx, source);
-        } else if Self::draft(&cx.read()).is_some() {
+        } else if Self::draft(&cx.read()).is_some() && !self.overlay_open(&cx.read()) {
             self.accept_draft(cx);
         }
     }
@@ -705,12 +724,24 @@ impl AssemblyWorkspace {
         iced::Task::none()
     }
 
-    /// Esc backs out one level: an animation, a part, handle or arrow drag, the Export dialog, a menu or rename, the
+    /// Whether a menu or the pick list is open over the draft.
+    fn overlay_open(&self, cx: &ViewCx<'_>) -> bool {
+        self.menu.is_some()
+            || self.params.menu.is_some()
+            || cx
+                .viewport
+                .state
+                .plugin_state::<ModelingViewportState>()
+                .is_some_and(|s| s.tools.pick_list.is_some())
+    }
+
+    /// Esc backs out one level: the pick list, an animation, a part, handle or arrow drag, the Export dialog, a menu or rename, the
     /// picker, the Measure picks and panel, the Interference panel unless a draft hides it, the Section
     /// panel, the selection, the pick field, then an unchanged dialog. Only Cancel discards a
     /// changed draft, which Esc says. `false` when there was none of them.
     fn escape_key(&mut self, cx: &mut Cx<'_>) -> bool {
-        if self.stop_animation(cx)
+        if workspace_kit::pick_list::close(cx.viewport)
+            || self.stop_animation(cx)
             || Self::cancel_part_drag(cx)
             || self.cancel_pattern_drag(cx)
             || self.cancel_manipulator_drag(cx)
@@ -756,7 +787,9 @@ impl AssemblyWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .is_some_and(|s| !s.view.selected_parts.is_empty());
+            .is_some_and(|s| {
+                !s.view.selected_parts.is_empty() || !s.view.selected_inside.is_empty()
+            });
         if drafting.is_none() && (parts || Self::selected_part(&cx.read()).is_some()) {
             Self::select_instance(&cx.read(), None);
             return true;
@@ -1064,6 +1097,7 @@ impl AssemblyWorkspace {
         let instance = selected.and_then(|id| Self::assembly(cx).instance(id));
         let grounded = instance.is_some_and(|i| i.grounded);
         let move_blocker = selected.and_then(|id| self.move_blocker(cx, id));
+        let inside = Self::selected_inside(cx).map(|path| Self::inside_blocker(cx, &path));
         let moving = Self::draft(cx).is_some_and(|d| {
             !d.parameters_only
                 && matches!(
@@ -1147,7 +1181,9 @@ impl AssemblyWorkspace {
                     (false, _) if moving => None,
                     (false, _) => busy_tip.map(String::from),
                     (true, None) if several => Some("Select one part to move it".into()),
-                    (true, None) => Some("Select a part to move it".into()),
+                    (true, None) => inside
+                        .clone()
+                        .or_else(|| Some("Select a part to move it".into())),
                     (true, Some(_)) => move_blocker.clone(),
                 })
                 .fit(match (free, selected, &move_blocker) {
@@ -1169,7 +1205,7 @@ impl AssemblyWorkspace {
                 } else if several {
                     Some("Select one part to ground it".into())
                 } else if selected.is_none() {
-                    Some("Select a part to ground it".into())
+                    inside.or_else(|| Some("Select a part to ground it".into()))
                 } else {
                     move_blocker.clone().filter(|_| instance.is_none())
                 })
@@ -1254,6 +1290,7 @@ impl AssemblyWorkspace {
         let overlays: [Option<iced::Element<'a, Message>>; 3] = [
             self.insert_picker(cx),
             self.menu_layer(cx)
+                .or_else(|| Self::pick_list_layer(cx))
                 .or_else(|| self.parameter_menu(cx))
                 .or_else(|| self.delete_dialog(cx))
                 .or_else(|| self.delete_parameter_dialog(cx))
@@ -1295,8 +1332,8 @@ impl AssemblyWorkspace {
                 .or_else(|| {
                     self.analysis
                         .measure_panel(units, |part| match part {
-                            workspace_kit::analysis::MeasuredPart::Instance(id) => {
-                                Self::instance_name(cx, id)
+                            workspace_kit::analysis::MeasuredPart::Placed(path) => {
+                                Self::inside_name(cx, path)
                             }
                             workspace_kit::analysis::MeasuredPart::Body(_) => "Part".into(),
                         })
@@ -1431,6 +1468,14 @@ impl AssemblyWorkspace {
         self.sync_holes(&cx.read());
         self.drop_gone_selection(&cx.read());
         self.sync_export(&cx.read());
+        self.unfold_to_selection(&cx.read());
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                if !s.inbox.pick_list_offered {
+                    s.inbox.pick_list_offered = true;
+                }
+            });
         self.sync_manipulator(&cx.read());
         self.sync_part_motions(&cx.read());
         let dragging = !Self::session(&cx.read()).drag.is_empty()
@@ -1498,7 +1543,7 @@ impl AssemblyWorkspace {
         if self
             .renaming
             .as_ref()
-            .is_some_and(|(target, _)| !Self::row_exists(&cx.read(), *target))
+            .is_some_and(|(target, _)| !Self::row_exists(&cx.read(), target))
         {
             self.renaming = None;
         }
@@ -1543,7 +1588,7 @@ impl AssemblyWorkspace {
                 .model
                 .occurrences
                 .iter()
-                .any(|o| o.shown && crate::export::has_body(&o.source)),
+                .any(crate::export::shows_body),
         );
         let moved: Vec<glam::Vec3> = built
             .model
@@ -1600,14 +1645,14 @@ impl AssemblyWorkspace {
             });
     }
 
-    fn row_exists(cx: &ViewCx<'_>, target: RowTarget) -> bool {
+    fn row_exists(cx: &ViewCx<'_>, target: &RowTarget) -> bool {
         let assembly = Self::assembly(cx);
-        match target {
+        match *target {
             RowTarget::Instance(id) => assembly.instance(id).is_some(),
             RowTarget::Joint(id) => assembly.joint(id).is_some(),
             RowTarget::MotionLink(id) => assembly.motion_link(id).is_some(),
             RowTarget::Pattern(id) => assembly.pattern(id).is_some(),
-            RowTarget::Copy(_) => false,
+            RowTarget::Copy(_) | RowTarget::Inside(_) => false,
             RowTarget::Part(data) => assembly.parts().iter().any(|p| p.data == data),
             RowTarget::Explosion(id) => assembly.explosion(id).is_some(),
             RowTarget::Step(id) => Self::draft_explosion(cx)
@@ -1855,6 +1900,10 @@ impl Workspace for AssemblyWorkspace {
                 s.view
                     .selected_parts
                     .retain(|part| assembly.instance(*part).is_some());
+                s.view.selected_inside.retain(|path| {
+                    path.first()
+                        .is_some_and(|instance| assembly.instance(*instance).is_some())
+                });
             });
     }
 
@@ -1934,6 +1983,10 @@ impl Workspace for AssemblyWorkspace {
             if !cx.refuses(false) {
                 self.debug_add_parameter(cx, arg);
             }
+            return Some(iced::Task::none());
+        }
+        if name == "picklist" {
+            workspace_kit::pick_list::open_at_cursor(cx.viewport);
             return Some(iced::Task::none());
         }
         let message = self.debug_assembly_message(&cx.read(), name, arg)?;

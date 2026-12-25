@@ -129,7 +129,7 @@ Before a change, read its recipe in `docs/architecture.md` section 7 (extension 
 The project is organized as a Cargo workspace with the following key crates:
 
 - **`cadara`**: Main iced application, integrates all components, runs update loop. The shell (window, Projects page, tabs, header and history group, title box, the autosave loop, thumbnails, import, debug driver) lives in `crates/cadara/src/*.rs`, and `crates/cadara/src/workspaces.rs` lists the kinds of document the app opens and dispatches to the workspace of a tab
-- **`workspace-kit`**: What the shell and the workspaces share: the kinds of document and what the shell lends a workspace (`src/kinds.rs`), the settings of the projects folder and reopening the drafts of its recovery file (`src/ui/`), background work, Section, Measure and Interference (`src/analysis.rs`), export, the free part of the view, value boxes, the Parameters panel and undo notices
+- **`workspace-kit`**: What the shell and the workspaces share: the kinds of document and what the shell lends a workspace (`src/kinds.rs`), the settings of the projects folder and reopening the drafts of its recovery file (`src/ui/`), background work, Section, Measure and Interference (`src/analysis.rs`), export, the pick list, the free part of the view, value boxes, the Parameters panel and undo notices
 - **`part-workspace`**: The Part workspace, modeling one design with sketches, steps, the Design tree and the Parts and Parameters panels
 - **`assembly-workspace`**: The Assembly workspace, inserting, moving and joining parts, with the Parts, Joints and Parameters panels
 - **`drawing-workspace`**: The Drawing workspace, views of parts and assemblies on a sheet of paper with its own view of the sheet, the Sheets panel and the View dialog
@@ -385,7 +385,7 @@ Product principles every UI change is judged against:
 
 Each file in `docs/specs/` describes one area of what the user sees and does:
 
-- `assembly.md`: inserting parts, moving them, joints, motion links, grounding, limits and parameter overrides per instance in an Assembly
+- `assembly.md`: inserting parts, moving them, joints, motion links, grounding, limits, parameter overrides per instance, flexible sub-assemblies and the parts inside a placed Assembly
 - `assembly-parameters.md`: the parameters of an Assembly, expressions in its numbers and inline parts reading them
 - `attachments-and-step-import.md`: imported files kept in the project, STEP import and the `.cadara` export
 - `background-rebuild.md`: step reuse and builds that run off the drawing thread

@@ -144,7 +144,7 @@ impl AssemblyWorkspace {
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.inbox.pick_mode = PickMode::Snaps;
                 s.view.selected = Shared::default();
-                s.view.selected_parts.clear();
+                s.view.clear_parts();
                 s.view.picked_snaps = picks;
                 s.inbox.snaps_skip = skip;
                 s.inbox.snaps_refused = refused;
@@ -671,12 +671,12 @@ fn facing(n: nalgebra::Vector3<f64>) -> &'static str {
     }
 }
 
-/// The corners of the box `around` the part `occurrence` places, where the view shows them.
+/// The corners of the box `around` what the view shows of the part `occurrence` places.
 pub fn box_corners(
     occurrence: &modeling_module::occurrence::Occurrence,
     around: BoxOf,
 ) -> Vec<glam::Vec3> {
-    let Some((min, max)) = around(&occurrence.source) else {
+    let Some((min, max)) = around(occurrence.shown_source()) else {
         return Vec::new();
     };
     (0..8)

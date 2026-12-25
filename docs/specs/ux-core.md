@@ -89,7 +89,8 @@ Shift.
   lies under it, so a handle never takes a pick.
 - Long press: 500 ms without travelling past the drag threshold opens the
   pick list (`picking.md`) at the press point (everything under it:
-  face, edge, body, sketch region, sketch curve). With a mouse the same
+  face, edge, body, in an Assembly the part and each placed Assembly around
+  it, sketch region, sketch curve). With a mouse the same
   press and hold works, and so does a right click that doesn't travel.
 - Double click or double tap within 300 ms and 10 px: on empty space it
   fits the scene, on a sketch region or curve it opens that sketch, on a

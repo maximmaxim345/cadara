@@ -268,6 +268,10 @@ Builds on: the CRDT log of the `project` crate, attachments
     fraction and `"` in the text of an expression (`sketch.md` section 6),
     which an older build can't read. Every text of an older version that
     evaluated keeps its value, so older args and drafts read unchanged.
+  - 18 of the Assembly module: the parts a user hid inside placed Assemblies
+    (`SetHiddenInside` in the user data, the ids of the instances from the
+    Assembly down to the part, and whether it is hidden). Older args and
+    drafts read unchanged.
 - Versions of the project info module (section 17):
   - 1: descriptions.
   - 2: tags. Version 1 changes read unchanged.
@@ -530,7 +534,8 @@ step would revert it.
 - With the section rework it also holds the sections (several,
   each with its eye) and the steps and parts the user showed or hid, which
   left `.library/state.json` and now travel with the file and the history.
-  An assembly keeps its sections and hidden instances the same way. Each
+  An assembly keeps its sections, its hidden instances and the parts hidden
+  inside placed Assemblies the same way. Each
   toggle and each saved section is one `UserState` entry, written right
   away, except while the copy of section 3 is due: then user state waits
   for the next real change and is written with it. The session keeps the shown state the build reads, filled from the

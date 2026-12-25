@@ -921,6 +921,19 @@ pub(super) fn apply_candidate(
     bounds: iced::Rectangle,
 ) {
     let hit = match candidate {
+        // The list names a placed part beside its face, so the face needs no first pick of the part.
+        PickCandidate::Pick(hit)
+            if state.inbox.pick_mode == PickMode::Normal && hit.name.tag == NameTag::Inserted =>
+        {
+            let elsewhere =
+                |p: &SelectedPick| p.name.tag == NameTag::Inserted && p.name.step != hit.name.step;
+            if state.view.selected.iter().any(elsewhere) {
+                state.view.selected = Shared::default();
+                state.view.selected_datums.clear();
+            }
+            toggle_subshape(state, hit);
+            return;
+        }
         PickCandidate::Pick(hit) => ModelHit::Pick(hit),
         PickCandidate::FaceEdges(face, edges) => ModelHit::FaceEdges(face, edges),
         PickCandidate::Region(sketch, region) => ModelHit::Region(sketch, region),
@@ -948,6 +961,16 @@ pub(super) fn apply_candidate(
             }
             return;
         }
+        PickCandidate::Placed(path) if state.inbox.pick_mode == PickMode::Measure => {
+            state.toggle_measured_placed(path);
+            return;
+        }
+        PickCandidate::Placed(path) => {
+            apply_model_hit(state, None, bounds);
+            state.view.select_placed(path);
+            state.outbox.replace(ViewRequest::PlacedPicked);
+            return;
+        }
         PickCandidate::Body(face) => {
             apply_model_hit(state, None, bounds);
             state.outbox.replace(ViewRequest::BodyPicked(face.name));
@@ -959,7 +982,7 @@ pub(super) fn apply_candidate(
 
 /// Adds the `edges` of a clicked `face`, or drops them when all are picked.
 fn toggle_face_edges(state: &mut ModelingViewportState, face: PickHit, edges: Vec<SelectedPick>) {
-    state.view.selected_parts.clear();
+    state.view.clear_parts();
     state.view.selected_sketch = None;
     let missing: Vec<SelectedPick> = edges
         .iter()
@@ -992,6 +1015,30 @@ fn toggle_face_edges(state: &mut ModelingViewportState, face: PickHit, edges: Ve
     }
 }
 
+/// Adds a clicked face or edge, or drops it when it is picked.
+fn toggle_subshape(state: &mut ModelingViewportState, hit: PickHit) {
+    if state.inbox.pick_mode != PickMode::Measure {
+        state.view.clear_parts();
+    }
+    state.view.selected_sketch = None;
+    let entry = selected_pick(hit);
+    if state.unpick_repaired(&entry) {
+        return;
+    }
+    if let Some(existing) = state
+        .view
+        .selected
+        .iter()
+        .find(|p| state.pick_is(p, &entry.name, &entry.fingerprint))
+        .cloned()
+    {
+        state.view.selected.shift_remove(&existing);
+    } else {
+        state.view.last_pick = Some(entry.name.clone());
+        state.view.selected.insert(entry);
+    }
+}
+
 /// Removes `item` from `list` when it holds it, else appends it.
 fn toggle<T: PartialEq>(list: &mut Vec<T>, item: T) {
     if let Some(index) = list.iter().position(|i| *i == item) {
@@ -1018,35 +1065,14 @@ fn apply_model_hit(
         Some(ModelHit::Pick(hit)) if state.part_click_target(&hit.name).is_some() => {
             state.view.selected = Shared::default();
             state.view.selected_datums.clear();
-            state.view.selected_parts = vec![hit.name.step];
+            state.view.select_placed(vec![hit.name.step]);
             state.view.selected_sketch = None;
         }
-        Some(ModelHit::Pick(hit)) => {
-            if state.inbox.pick_mode != PickMode::Measure {
-                state.view.selected_parts.clear();
-            }
-            state.view.selected_sketch = None;
-            let entry = selected_pick(hit);
-            if state.unpick_repaired(&entry) {
-                return;
-            }
-            if let Some(existing) = state
-                .view
-                .selected
-                .iter()
-                .find(|p| state.pick_is(p, &entry.name, &entry.fingerprint))
-                .cloned()
-            {
-                state.view.selected.shift_remove(&existing);
-            } else {
-                state.view.last_pick = Some(entry.name.clone());
-                state.view.selected.insert(entry);
-            }
-        }
+        Some(ModelHit::Pick(hit)) => toggle_subshape(state, hit),
         Some(ModelHit::FaceEdges(face, edges)) => toggle_face_edges(state, face, edges),
         Some(ModelHit::Datum(id)) => {
             if state.inbox.pick_mode != PickMode::Measure {
-                state.view.selected_parts.clear();
+                state.view.clear_parts();
             }
             state.view.selected_sketch = None;
             toggle(&mut state.view.selected_datums, id);
@@ -1101,7 +1127,7 @@ fn apply_model_hit(
             if state.inbox.pick_mode == PickMode::Normal {
                 state.view.selected = Shared::default();
                 state.view.selected_datums.clear();
-                state.view.selected_parts.clear();
+                state.view.clear_parts();
                 state.view.selected_sketch = None;
                 state.view.picked_regions.clear();
                 state.view.picked_curves.clear();

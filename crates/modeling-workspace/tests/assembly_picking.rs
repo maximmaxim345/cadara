@@ -971,3 +971,162 @@ fn a_joint_saved_on_the_rim_of_a_socket_still_shows_it() {
     let again = shown.snap(&built).expect("the shown pick gives a snap");
     assert!(matches!(again.at, SnapGeometry::CircleCenter(rim) if rim.name == name));
 }
+
+/// A cube placed in an assembly, twice more by an assembly around that one, as the instances down
+/// to the first of them.
+fn stacked() -> (Fixture, DataId, [Uuid; 2]) {
+    let mut f = Fixture::new();
+    let cube = f.cube();
+    let inner = f.assembly_of(cube, 2.0);
+    let outer = f.assembly_of(inner, 3.0);
+    (f, outer, [Uuid::from_u128(PLACED); 2])
+}
+
+/// Looks down on the placed cube of [`stacked`], near its edge at `x` 6.
+fn above_stacked(f: &Fixture, outer: DataId, pick_mode: PickMode) -> ModelingViewportState {
+    ModelingViewportState {
+        view: modeling_workspace::viewport::state::ViewState {
+            camera: camera(
+                glam::Vec3::new(5.98, 0.5, 5.0),
+                (-std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2),
+            ),
+            model: Some(SharedModel(f.built(outer), true)),
+            ..Default::default()
+        }
+        .into(),
+        inbox: modeling_workspace::viewport::state::Inbox {
+            pick_mode,
+            pick_list_offered: true,
+            ..Default::default()
+        }
+        .into(),
+        ..ModelingViewportState::default()
+    }
+}
+
+/// Opens the pick list at the center of the view and picks its entry `index`.
+fn choose_listed(
+    f: &Fixture,
+    data: DataId,
+    mut state: ModelingViewportState,
+    index: usize,
+) -> ModelingViewportState {
+    use modeling_workspace::viewport::pick_list;
+    let bounds = iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(800.0, 800.0));
+    let mesh = rich_mesh(&f.built(data));
+    let at = iced::Point::new(400.0, 400.0);
+    assert!(pick_list::open(&mut state, &[], &mesh, at, bounds));
+    pick_list::hover(&mut state, Some(index));
+    pick_list::choose(&mut state, index);
+    state
+}
+
+#[test]
+fn the_pick_list_names_a_part_and_each_assembly_around_it_after_its_face() {
+    use modeling_module::topo::name::SubshapeKind;
+    use modeling_workspace::viewport::pick_list::{candidates, PickCandidate};
+    let (f, outer, path) = stacked();
+    let mesh = rich_mesh(&f.built(outer));
+    let bounds = iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(800.0, 800.0));
+    let at = iced::Point::new(400.0, 400.0);
+    for mode in [PickMode::Normal, PickMode::Measure] {
+        let state = above_stacked(&f, outer, mode);
+        let listed = candidates(&state, &[], &mesh, at, bounds);
+        let kinds: Vec<Option<SubshapeKind>> = listed
+            .iter()
+            .map(|c| match c {
+                PickCandidate::Pick(hit) => Some(hit.kind),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                Some(SubshapeKind::Edge),
+                Some(SubshapeKind::Face),
+                None,
+                None
+            ],
+            "{mode:?}"
+        );
+        assert_eq!(listed[2], PickCandidate::Placed(path.to_vec()));
+        assert_eq!(listed[3], PickCandidate::Placed(path[..1].to_vec()));
+    }
+    let faces = candidates(
+        &above_stacked(&f, outer, PickMode::Faces),
+        &[],
+        &mesh,
+        at,
+        bounds,
+    );
+    assert!(faces.is_empty(), "a feature takes no placed face");
+}
+
+#[test]
+fn a_listed_part_inside_a_placed_assembly_is_selected_and_the_next_click_takes_its_face() {
+    let (f, outer, path) = stacked();
+    let normal = || above_stacked(&f, outer, PickMode::Normal);
+    let inner = choose_listed(&f, outer, normal(), 2);
+    assert_eq!(inner.view.selected_inside, [path.to_vec()]);
+    assert!(inner.view.selected_parts.is_empty() && inner.view.selected.is_empty());
+
+    let face = f.run(outer, inner, &CLICK);
+    assert_eq!(face.view.selected.len(), 1);
+    assert!(face.view.selected_inside.is_empty());
+
+    let whole = choose_listed(&f, outer, normal(), 3);
+    assert_eq!(whole.view.selected_parts, path[..1]);
+    assert!(whole.view.selected_inside.is_empty());
+
+    let listed = choose_listed(&f, outer, normal(), 1);
+    assert_eq!(
+        listed.view.selected.len(),
+        1,
+        "the list names the part too, so its face is picked at once"
+    );
+}
+
+#[test]
+fn a_listed_face_replaces_those_of_another_part_and_joins_those_of_its_own() {
+    let (f, outer, _) = stacked();
+    let normal = || above_stacked(&f, outer, PickMode::Normal);
+    let face = (choose_listed(&f, outer, normal(), 1).view.selected.iter())
+        .next()
+        .cloned()
+        .expect("the face is picked");
+    // Another face of the part `step` is selected when the list picks `face`.
+    let picked_beside = |step: Uuid| {
+        let mut other = face.clone();
+        other.name.parents[0].step = Uuid::from_u128(77);
+        other.name.step = step;
+        let mut state = normal();
+        state.view.selected.insert(other);
+        choose_listed(&f, outer, state, 1).view.selected.len()
+    };
+    assert_eq!(
+        picked_beside(Uuid::from_u128(PLACED + 1)),
+        1,
+        "another part"
+    );
+    assert_eq!(picked_beside(face.name.step), 2, "the same part");
+}
+
+#[test]
+fn measure_takes_a_part_inside_a_placed_assembly_from_the_list() {
+    let (f, outer, path) = stacked();
+    let measuring = above_stacked(&f, outer, PickMode::Measure);
+    let inner = choose_listed(&f, outer, measuring, 2);
+    assert_eq!(inner.view.selected_inside, [path.to_vec()]);
+    let both = choose_listed(&f, outer, inner, 3);
+    assert_eq!(both.view.selected_inside, [path.to_vec()]);
+    assert_eq!(both.view.selected_parts, path[..1]);
+    let one = choose_listed(&f, outer, both, 2);
+    assert_eq!(
+        (
+            one.view.selected_inside.len(),
+            one.view.selected_parts.len()
+        ),
+        (0, 1),
+        "a picked part is dropped beside another pick"
+    );
+}

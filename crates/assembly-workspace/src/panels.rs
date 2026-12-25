@@ -35,7 +35,7 @@ const IN_THIS_ASSEMBLY: &str = "in this assembly";
 const RENAME_FIELD: &str = "assembly-rename";
 
 /// What a row menu or an inline rename is about.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RowTarget {
     Instance(Uuid),
     Joint(Uuid),
@@ -43,6 +43,8 @@ pub enum RowTarget {
     /// A copy a pattern places.
     Copy(Uuid),
     MotionLink(Uuid),
+    /// A part or assembly inside a placed one, as the instances from this assembly down to it.
+    Inside(Vec<Uuid>),
     /// An inline part of the assembly that no instance places.
     Part(project::DataId),
     Explosion(Uuid),
@@ -119,7 +121,9 @@ impl AssemblyWorkspace {
     /// than one that closes the drawer, a view selection or its deletion.
     pub(crate) fn selected_joint(&self, cx: &ViewCx<'_>) -> Option<Uuid> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
-        let view_selects = !state.view.selected_parts.is_empty() || !state.view.selected.is_empty();
+        let view_selects = !state.view.selected_parts.is_empty()
+            || !state.view.selected_inside.is_empty()
+            || !state.view.selected.is_empty();
         self.selected_joint.filter(|id| {
             let assembly = Self::assembly(cx);
             let listed = assembly.joint(*id).is_some() || assembly.motion_link(*id).is_some();
@@ -134,7 +138,7 @@ impl AssemblyWorkspace {
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 if s.inbox.pick_mode == PickMode::Normal {
                     s.view.selected = Shared::default();
-                    s.view.selected_parts = instance.into_iter().collect();
+                    s.view.select_placed(instance.into_iter().collect());
                 }
             });
     }
@@ -264,12 +268,12 @@ impl AssemblyWorkspace {
 
     pub(crate) fn name_cell(
         &self,
-        target: RowTarget,
+        target: &RowTarget,
         name: String,
         note: Option<String>,
     ) -> icara::NameCell<'_, Message> {
         match &self.renaming {
-            Some((renaming, text)) if *renaming == target => {
+            Some((renaming, text)) if renaming == target => {
                 icara::NameCell::Editor(icara::commit_outside(
                     icara::name_field(
                         icara::inline_text(
@@ -383,6 +387,7 @@ impl AssemblyWorkspace {
         for instance in &instances {
             let id = instance.id;
             let target = RowTarget::Instance(id);
+            let keyed = target.clone();
             let kind = cx
                 .view
                 .module_of(instance.source)
@@ -390,7 +395,7 @@ impl AssemblyWorkspace {
             let inline = Self::is_inline(cx, instance.source);
             let glyph = Kind::placeholder(kind);
             let note = self.row_note(cx, instance);
-            let name = self.name_cell(target, Self::instance_name(cx, id), Some(note));
+            let name = self.name_cell(&target, Self::instance_name(cx, id), Some(note));
             let trailing = self.row_marks(cx, instance, hidden.contains(&id));
             let error = self.instance_error(cx, instance);
             let row = icara::tree_row(
@@ -410,10 +415,10 @@ impl AssemblyWorkspace {
             .on_press(Message::Row(RowMessage::Select(id)))
             .toggles(exporting)
             .on_double_click(Message::Row(RowMessage::Open(id)))
-            .on_key(move |key| row_key(target, key))
-            .on_right_press(move |at| Message::OpenMenu(target, at));
-            let tip = error.or_else(|| self.instance_material_tip(cx, id, instance.source));
-            rows = rows.push(beside_gutter(with_tip(row, tip)));
+            .on_key(move |key| row_key(&keyed, key))
+            .on_right_press(move |at| Message::OpenMenu(target.clone(), at));
+            let tip = error.or_else(|| self.placed_material_tip(cx, &[id], instance.source));
+            rows = rows.extend(self.row_with_inside(cx, id, 0.0, with_tip(row, tip)));
             rows = rows.extend(pattern_rows(Some(id)));
         }
         rows = rows.extend(pattern_rows(None));
@@ -460,11 +465,12 @@ impl AssemblyWorkspace {
             }
             let data = part.data;
             let target = RowTarget::Part(data);
+            let keyed = target.clone();
             rows.push(
                 icara::tree_row(
                     icara::RowIcon::Icon(icara::Icon::Part),
                     self.name_cell(
-                        target,
+                        &target,
                         part.name.clone(),
                         Some(IN_THIS_ASSEMBLY.to_string()),
                     ),
@@ -476,8 +482,8 @@ impl AssemblyWorkspace {
                     free.then_some(Message::Row(RowMessage::Place(data))),
                 )))
                 .on_double_click(Message::Row(RowMessage::OpenPart(data)))
-                .on_key(move |key| row_key(target, key))
-                .on_right_press(move |at| Message::OpenMenu(target, at))
+                .on_key(move |key| row_key(&keyed, key))
+                .on_right_press(move |at| Message::OpenMenu(target.clone(), at))
                 .into(),
             );
         }
@@ -506,7 +512,8 @@ impl AssemblyWorkspace {
             let target = RowTarget::Joint(id);
             let error = self.joint_error(cx, id);
             let warning = self.joint_warning(cx, &joint);
-            let name = self.name_cell(target, joint.name.clone(), None);
+            let name = self.name_cell(&target, joint.name.clone(), None);
+            let keyed = target.clone();
             let row = icara::tree_row(icara::RowIcon::Icon(joint_icon(joint.kind)), name)
                 .error(error.is_some())
                 .warning(error.is_none() && warning.is_some())
@@ -518,8 +525,8 @@ impl AssemblyWorkspace {
                 .selected(selected == Some(id) || self.params.shown_uses.contains(&id))
                 .on_press(Message::Row(RowMessage::SelectJoint(id)))
                 .on_double_click(Message::Row(RowMessage::EditJoint(id)))
-                .on_key(move |key| row_key(target, key))
-                .on_right_press(move |at| Message::OpenMenu(target, at));
+                .on_key(move |key| row_key(&keyed, key))
+                .on_right_press(move |at| Message::OpenMenu(target.clone(), at));
             rows = rows.push(
                 mouse_area(with_tip(
                     row,
@@ -565,17 +572,19 @@ impl AssemblyWorkspace {
 
     /// Entries of a row's menu.
     #[expect(clippy::too_many_lines, reason = "one arm per kind of row")]
-    fn menu_items(&self, cx: &ViewCx<'_>, target: RowTarget) -> Vec<icara::MenuItem<Message>> {
+    fn menu_items(&self, cx: &ViewCx<'_>, target: &RowTarget) -> Vec<icara::MenuItem<Message>> {
         let free = Self::draft(cx).is_none();
         let when = |message| free.then_some(Message::Row(message));
-        match target {
+        let rename = || menu_item("Rename", when(RowMessage::StartRename(target.clone())));
+        match *target {
+            RowTarget::Inside(ref path) => Self::inside_menu(cx, path),
             RowTarget::Instance(id) => {
                 let grounded = Self::assembly(cx).instance(id).is_some_and(|i| i.grounded);
                 let inline = Self::assembly(cx)
                     .instance(id)
                     .is_some_and(|i| Self::is_inline(cx, i.source));
                 let mut items = vec![
-                    menu_item("Rename", when(RowMessage::StartRename(target))),
+                    rename(),
                     self.move_blocker(cx, id).map_or_else(
                         || menu_item("Move", when(RowMessage::Move(id))).shortcut("M"),
                         |reason| menu_item("Move", None).detail(reason),
@@ -652,7 +661,7 @@ impl AssemblyWorkspace {
                     },
                     |reason| menu_item("Motion link", None).detail(reason.note()),
                 ));
-                items.push(menu_item("Rename", when(RowMessage::StartRename(target))));
+                items.push(rename());
                 items.push(menu_item("Delete", when(RowMessage::DeleteJoint(id))).shortcut("Del"));
                 items
             }
@@ -672,7 +681,7 @@ impl AssemblyWorkspace {
             }
             RowTarget::Part(data) => vec![
                 menu_item("Open", Some(Message::Row(RowMessage::OpenPart(data)))),
-                menu_item("Rename", when(RowMessage::StartRename(target))),
+                rename(),
                 menu_item("Place", when(RowMessage::Place(data))),
                 menu_item(
                     "Move to own document",
@@ -686,7 +695,7 @@ impl AssemblyWorkspace {
     }
 
     pub(crate) fn menu_layer<'a>(&'a self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
-        let (target, position) = self.menu?;
+        let (target, position) = self.menu.as_ref()?;
         let items = cx.guard_menu(self.menu_items(cx, target), Self::reads);
         let window = cx.viewport.bounds();
         let height = icara::menu::menu_height(&items);
@@ -734,7 +743,7 @@ impl AssemblyWorkspace {
         &'a self,
         cx: &ViewCx<'a>,
     ) -> Option<iced::Element<'a, Message>> {
-        let question = match self.confirm_delete? {
+        let question = match *self.confirm_delete.as_ref()? {
             RowTarget::Instance(id) => self.delete_question(cx, id, &Self::instance_name(cx, id)),
             RowTarget::Pattern(id) => self.delete_question(cx, id, &Self::pattern_name(cx, id)),
             RowTarget::Part(part) => {
@@ -743,6 +752,7 @@ impl AssemblyWorkspace {
             RowTarget::Joint(_)
             | RowTarget::Copy(_)
             | RowTarget::MotionLink(_)
+            | RowTarget::Inside(_)
             | RowTarget::Explosion(_)
             | RowTarget::Step(_) => return None,
         };
@@ -800,6 +810,13 @@ impl AssemblyWorkspace {
             | RowMessage::EditExplosion(id)
             | RowMessage::DuplicateExplosion(id)
             | RowMessage::DeleteExplosion(id) => self.update_explosion_row(cx, id, &message),
+            RowMessage::SelectInside(path) => self.select_inside(cx, path),
+            RowMessage::ToggleInside(path) => {
+                if !self.open_inside.remove(&path) {
+                    self.open_inside.insert(path);
+                }
+            }
+            RowMessage::OpenInside(path) => Self::open_placed(cx, &path),
             RowMessage::Open(id) => {
                 if let Some(source) = Self::assembly(&cx.read()).instance(id).map(|i| i.source) {
                     if let Some(document) = cx.view.owner_of(source) {
@@ -817,6 +834,7 @@ impl AssemblyWorkspace {
             RowMessage::Positions(id) if editable => self.edit_positions(cx, id),
             RowMessage::ToggleGround(id) if editable => self.toggle_ground(cx, id),
             RowMessage::ToggleHidden(id) => Self::toggle_hidden(cx, id),
+            RowMessage::ToggleHiddenInside(path) => Self::toggle_hidden_inside(cx, path),
             RowMessage::Delete(id) if editable => {
                 if self.removal(&cx.read(), id).is_alone() {
                     self.commit_delete(cx, vec![AssemblyTransaction::RemoveInstance(id)]);
@@ -842,6 +860,7 @@ impl AssemblyWorkspace {
                     RowTarget::Joint(_)
                     | RowTarget::Copy(_)
                     | RowTarget::MotionLink(_)
+                    | RowTarget::Inside(_)
                     | RowTarget::Explosion(_)
                     | RowTarget::Step(_),
                 )
@@ -902,20 +921,21 @@ impl AssemblyWorkspace {
             }
             RowMessage::HoverJoint(id) => self.hovered_joint = id,
             RowMessage::StartRename(target) if editable => {
-                let text = match target {
+                let text = match &target {
                     RowTarget::Instance(id) | RowTarget::Copy(id) => {
-                        Self::instance_name(&cx.read(), id)
+                        Self::instance_name(&cx.read(), *id)
                     }
-                    RowTarget::Pattern(id) => Self::pattern_name(&cx.read(), id),
+                    RowTarget::Inside(path) => Self::placed_name(&cx.read(), path),
+                    RowTarget::Pattern(id) => Self::pattern_name(&cx.read(), *id),
                     RowTarget::Joint(id) => Self::assembly(&cx.read())
-                        .joint(id)
+                        .joint(*id)
                         .map_or_default(|j| j.name.clone()),
                     RowTarget::MotionLink(id) => Self::assembly(&cx.read())
-                        .motion_link(id)
+                        .motion_link(*id)
                         .map_or_default(|link| link.name.clone()),
-                    RowTarget::Part(part) => Self::source_name(&cx.read(), part),
+                    RowTarget::Part(part) => Self::source_name(&cx.read(), *part),
                     RowTarget::Explosion(id) => Self::assembly(&cx.read())
-                        .explosion(id)
+                        .explosion(*id)
                         .map_or_default(|e| e.name.clone()),
                     RowTarget::Step(_) => return iced::Task::none(),
                 };
@@ -1116,23 +1136,23 @@ impl AssemblyWorkspace {
 }
 
 /// What F2, Delete and H do with the keyboard's ring on the row of `target`.
-pub fn row_key(target: RowTarget, key: &Key) -> Option<Message> {
+pub fn row_key(target: &RowTarget, key: &Key) -> Option<Message> {
     let message = match (key.as_ref(), target) {
-        (Key::Named(Named::F2), _) => RowMessage::StartRename(target),
+        (Key::Named(Named::F2), _) => RowMessage::StartRename(target.clone()),
         (Key::Named(Named::Delete | Named::Backspace), RowTarget::Instance(id)) => {
-            RowMessage::Delete(id)
+            RowMessage::Delete(*id)
         }
         (Key::Named(Named::Delete | Named::Backspace), RowTarget::Joint(id)) => {
-            RowMessage::DeleteJoint(id)
+            RowMessage::DeleteJoint(*id)
         }
         (Key::Named(Named::Delete | Named::Backspace), RowTarget::Part(data)) => {
-            RowMessage::DeletePart(data)
+            RowMessage::DeletePart(*data)
         }
         (Key::Named(Named::Delete | Named::Backspace), RowTarget::Explosion(id)) => {
-            RowMessage::DeleteExplosion(id)
+            RowMessage::DeleteExplosion(*id)
         }
-        (Key::Character("h"), RowTarget::Instance(id)) => RowMessage::ToggleHidden(id),
-        (Key::Character("h"), RowTarget::Explosion(id)) => RowMessage::ToggleExplosion(id),
+        (Key::Character("h"), RowTarget::Instance(id)) => RowMessage::ToggleHidden(*id),
+        (Key::Character("h"), RowTarget::Explosion(id)) => RowMessage::ToggleExplosion(*id),
         _ => return None,
     };
     Some(Message::Row(message))

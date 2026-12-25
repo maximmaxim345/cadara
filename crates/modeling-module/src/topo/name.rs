@@ -416,6 +416,14 @@ impl TopoName {
         }
     }
 
+    /// Whether the subshape belongs to what the instances of `path` place, each inside the one
+    /// before it.
+    #[must_use]
+    pub fn placed_by(&self, path: &[Uuid]) -> bool {
+        let mut instances = self.instances();
+        !path.is_empty() && path.iter().all(|id| instances.next() == Some(*id))
+    }
+
     /// Whether this name or one of its parents is numbered by fingerprint order.
     #[must_use]
     pub fn holds_order_index(&self) -> bool {

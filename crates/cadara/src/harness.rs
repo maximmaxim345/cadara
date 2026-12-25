@@ -661,7 +661,8 @@ impl WorkspaceHarness {
         self.settle();
     }
 
-    /// Presses the character `key` no widget takes, which runs the workspace's shortcut for it.
+    /// Presses `key`, a character or a named key like `Enter`, that no widget takes, which runs the
+    /// workspace's shortcut for it.
     pub fn key(&mut self, key: &str) {
         self.letter_key(key, iced::keyboard::Modifiers::empty());
     }
@@ -672,7 +673,7 @@ impl WorkspaceHarness {
     }
 
     fn letter_key(&mut self, key: &str, modifiers: iced::keyboard::Modifiers) {
-        let key = iced::keyboard::Key::Character(key.into());
+        let key = crate::debug_driver::key_named(key);
         let message = self.workspace.shortcut(self.show(), &key, modifiers);
         if let Some(message) = message {
             self.send(message);
@@ -1528,6 +1529,14 @@ impl WorkspaceHarness {
             iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left),
             at,
         );
+        self.settle();
+    }
+
+    /// Turns the mouse wheel by `lines` where the pointer rests, which zooms there.
+    pub fn scroll(&mut self, lines: f32) {
+        let at = self.cursor();
+        let delta = iced::mouse::ScrollDelta::Lines { x: 0.0, y: lines };
+        self.pointer(iced::mouse::Event::WheelScrolled { delta }, at);
         self.settle();
     }
 

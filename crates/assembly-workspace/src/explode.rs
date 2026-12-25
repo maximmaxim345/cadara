@@ -278,7 +278,7 @@ impl AssemblyWorkspace {
                     || (s.inbox.pick_mode == PickMode::Axis && s.inbox.axis_on_parts);
                 if picks {
                     s.inbox.pick_mode = PickMode::Normal;
-                    s.view.selected_parts.clear();
+                    s.view.clear_parts();
                 }
                 s.inbox.axis_on_parts = false;
                 s.inbox.arrows.clear();
@@ -607,6 +607,7 @@ impl AssemblyWorkspace {
                     s.view.selected = Shared::default();
                 }
                 if let Some(parts) = parts {
+                    s.view.clear_parts();
                     s.view.selected_parts = parts;
                 }
                 if let Some(arrows) = arrows {
@@ -952,6 +953,7 @@ impl AssemblyWorkspace {
         let rows = explosions.iter().map(|explosion| {
             let id = explosion.id;
             let target = RowTarget::Explosion(id);
+            let keyed = target.clone();
             let problems: Vec<String> = explosion
                 .steps
                 .iter()
@@ -960,7 +962,7 @@ impl AssemblyWorkspace {
                 .collect();
             let row = icara::tree_row(
                 icara::RowIcon::Icon(icara::Icon::Explode),
-                self.name_cell(target, explosion.name.clone(), None),
+                self.name_cell(&target, explosion.name.clone(), None),
             )
             .state(if drafted == Some(id) {
                 icara::RowState::Draft
@@ -974,8 +976,8 @@ impl AssemblyWorkspace {
             ))
             .on_press(Message::CloseMenu)
             .on_double_click(Message::Row(RowMessage::EditExplosion(id)))
-            .on_key(move |key| crate::panels::row_key(target, key))
-            .on_right_press(move |at| Message::OpenMenu(target, at));
+            .on_key(move |key| crate::panels::row_key(&keyed, key))
+            .on_right_press(move |at| Message::OpenMenu(target.clone(), at));
             crate::panels::with_tip(row, (!problems.is_empty()).then(|| problems.join("\n")))
         });
         let body = scrollable(container(column(rows)).padding(iced::Padding {

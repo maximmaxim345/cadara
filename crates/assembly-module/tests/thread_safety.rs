@@ -39,6 +39,7 @@ fn check_runs_on_another_thread_while_this_one_reads_it() {
             id: Uuid::from_u128(i as u128),
             data: common::data_id(),
             source: Arc::clone(&cube),
+            drawn: None,
             placement: Isometry3::translation(x, 0.0, 0.0),
             grounded: false,
             shown: true,

@@ -65,6 +65,7 @@ impl Writer {
                 id: occurrence.id,
                 data: occurrence.data,
                 source: self.model(&occurrence.source),
+                drawn: occurrence.drawn.as_ref().map(|drawn| self.model(drawn)),
                 placement: occurrence.placement,
                 grounded: occurrence.grounded,
                 shown: occurrence.shown,
@@ -276,6 +277,10 @@ impl Reader {
                     id: placed.id,
                     data: placed.data,
                     source: Arc::clone(self.model(placed.source)?),
+                    drawn: match placed.drawn {
+                        Some(drawn) => Some(Arc::clone(self.model(drawn)?)),
+                        None => None,
+                    },
                     placement: placed.placement,
                     grounded: placed.grounded,
                     shown: placed.shown,
@@ -457,7 +462,15 @@ fn is_alike(
                 .zip(&built.occurrences)
                 // Sources are written before what places them.
                 .all(|(a, b)| {
-                    a.source.0 < index && is_alike(models, a.source.0, &b.source, compared)
+                    let mut same = |a: usize, b: &Arc<BuiltModel>| {
+                        a < index && is_alike(models, a, b, compared)
+                    };
+                    same(a.source.0, &b.source)
+                        && match (a.drawn, &b.drawn) {
+                            (None, None) => true,
+                            (Some(a), Some(b)) => same(a.0, b),
+                            _ => false,
+                        }
                 })
     });
     compared.insert(pair, alike);
@@ -539,6 +552,7 @@ struct PlacedSource {
     id: Uuid,
     data: DataId,
     source: ModelIndex,
+    drawn: Option<ModelIndex>,
     placement: Isometry3<f64>,
     grounded: bool,
     shown: bool,

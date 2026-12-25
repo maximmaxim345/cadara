@@ -62,6 +62,7 @@ impl Kind for AssemblyKind {
                 && session.drag.is_empty()
                 && session.animated.is_empty()
                 && session.hidden.is_empty()
+                && session.hidden_inside.is_empty()
                 && session.exploded.is_none(),
         )
     }

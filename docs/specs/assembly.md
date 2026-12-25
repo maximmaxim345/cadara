@@ -3,7 +3,7 @@
 Scope: assembly content inside a unified document (see projects.md): inserting
 parts or documents from the same project, placing and moving them with a
 manipulator, joints on geometry, grounding, patterns of placed parts (section
-12), how all of it shows in the Design timeline and Parts panel, and the
+12), the parts inside a placed Assembly (section 16), how all of it shows in the Design timeline and Parts panel, and the
 first-time experience.
 
 Builds on: drafts (every insert and joint is a draft with Cancel/Accept, one
@@ -482,6 +482,7 @@ Selection in the viewport while no tool is armed: the first click on an
 inserted part selects the whole part (highlight outline, Parts row selected).
 A second click on the same part selects the face under the cursor. This is
 Fusion's component-then-face behavior and fixes "just clicking parts is bad".
+In a placed Assembly the first click takes all of it (section 16).
 
 `+ Insert` browser: a small `+ Insert` link at the bottom of the Parts panel
 opens a compact list of project documents with thumbnails inside the panel,
@@ -1718,6 +1719,52 @@ on linked parts, gears on a part that is only fixed to the one its joint turns.
 
 Debug driver: `msg motionlink` opens the dialog, `docs/debug-driver.md` lists the
 others.
+
+## 16. The parts inside a placed Assembly
+
+An Assembly placed in another one, say Gearbox in Table, is one part of the
+Table: it moves, joins, grounds, hides and copies as a whole. The parts in it
+can be seen, selected and measured from the Table. Only Gearbox changes them,
+since every Gearbox placed anywhere shows the same (code:
+`crates/assembly-workspace/src/inside.rs`).
+
+- In the Parts panel the row of a placed Assembly, and the row of a copy of
+  one, has an arrow that opens the rows of the parts in it, closed at first
+  and again in a reopened tab. An Assembly among them unfolds the same way.
+  The rows have the names of the parts in Gearbox, "Bolt" and "Bolt 2", and an
+  eye, but no pin or `free` mark.
+- The eye hides one Bolt in this Gearbox only: the other Gearbox, the document
+  Gearbox and other users still show it. A hidden Bolt is out of the view,
+  picks, Section, Measure, Interference and the exports of the Table, like a
+  hidden part, and shows in the thumbnail like one. The camera frames Gearbox
+  without it. A joint on it still holds.
+  It stays hidden in a reopened tab, in History and when it is changed, moved
+  or renamed in Gearbox, but not when it is deleted there and inserted again.
+  Undo leaves it alone.
+- A click in the view selects all of Gearbox, the next one the face or edge
+  under the cursor, as for a part. To select a Bolt in it, click its row, or
+  hold the press (or right click) and choose it in the pick list
+  (`picking.md`), which names it "Bolt 2 in Gearbox" and has Gearbox after it.
+- The selected Bolt shows its outline and its row, which the pick list
+  unfolds. The next click on it in the view takes its face or edge, a click on
+  another part of Gearbox all of Gearbox. A click on empty space, Esc and a
+  box drop the selection.
+- The suggestion bar names it, says "Change it in Gearbox" and offers `Open`
+  for the Bolt, `Open Gearbox` and `Hide` or `Show`. A double click on its row
+  opens the Bolt.
+- The menu of its row has `Hide` or `Show`, `Open` and `Open Gearbox`, and
+  `Move`, `Ground` and `Delete` greyed with "Change it in Gearbox". The Move
+  and Ground tools say the same, and so does a notice on M or G.
+- Measure takes it like a part (`section-measure.md`).
+- While a Pattern's Parts field picks, a click on its row takes Gearbox.
+- A Bolt deleted in Gearbox leaves the selection.
+
+The path of a part inside is the ids of the instances from the open Assembly
+down to it (`Leaf` in `crates/modeling-module/src/occurrence.rs`), so it keeps
+its meaning when the parts are renamed, moved or built anew. Of all this only
+the paths of the hidden ones are saved, per user (`saved-format.md` section
+6). The build leaves them out of what it draws, but not out of what joints and
+patterns read (`Occurrence::shown_source`).
 
 ## icara mapping
 

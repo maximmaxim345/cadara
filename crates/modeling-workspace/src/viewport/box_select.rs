@@ -329,13 +329,13 @@ impl BoxDrag {
         if !add {
             state.view.selected = Shared::default();
             state.view.selected_datums.clear();
-            state.view.selected_parts.clear();
+            state.view.clear_parts();
             state.view.selected_sketch = None;
             state.view.picked_regions.clear();
             state.view.picked_curves.clear();
         }
         if !picks.picks.is_empty() {
-            state.view.selected_parts.clear();
+            state.view.clear_parts();
         }
         for pick in picks.picks {
             if !state
@@ -348,6 +348,7 @@ impl BoxDrag {
                 state.view.selected.insert(pick);
             }
         }
+        state.view.selected_inside.clear();
         for part in picks.parts {
             if !state.view.selected_parts.contains(&part) {
                 state.view.selected_parts.push(part);

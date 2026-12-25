@@ -10,7 +10,6 @@ use crate::params::{
     RevolveExtentKind,
 };
 use crate::parts_panel::PanelMessage;
-use crate::pick_list::PickListMessage;
 use crate::selection::PickField;
 use crate::sketch::SketchMessage;
 use crate::step_kind::StepKind;
@@ -39,6 +38,7 @@ use modeling_workspace::viewport::value_handle::{HandleShape, HandleTarget};
 use uuid::Uuid;
 use workspace::Read;
 use workspace_kit::analysis::{AnalysisMessage, SectionMessage};
+use workspace_kit::pick_list::PickListMessage;
 
 impl PartWorkspace {
     /// Adds a parameter from `name=expression` through the panel's own row editing.
@@ -883,13 +883,7 @@ impl PartWorkspace {
         match name {
             "addparam" | "image" | "dxf" if cx.refuses(false) => {}
             "addparam" => self.debug_add_parameter(cx, arg),
-            "picklist" => {
-                cx.viewport
-                    .state
-                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                        s.inbox.pick_list_at = Some(s.view.cursor_position);
-                    });
-            }
+            "picklist" => workspace_kit::pick_list::open_at_cursor(cx.viewport),
             "image" => self.add_reference_image_file(cx, std::path::Path::new(arg)),
             "dxf" => self.import_drawing_file(cx, std::path::Path::new(arg)),
             _ => {

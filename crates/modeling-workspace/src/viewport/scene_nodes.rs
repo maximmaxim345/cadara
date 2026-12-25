@@ -918,10 +918,7 @@ pub fn run(
             }
             GestureKind::LongPress => {
                 // A press held on a handle drags it once it moves.
-                let on_handle = state.tools.value_handle.is_some_and(|h| {
-                    h.grabs(&state.view.camera, event.bounds, at, state.grab_px(touch))
-                });
-                if pick_list::offered(&state) && !on_handle {
+                if pick_list::offered(&state) && clear_at(&state, at, event.bounds) {
                     pick_list::open(&mut state, &sketches, picks, at, event.bounds);
                 }
             }

@@ -161,15 +161,24 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
 
 ## The pick list
 
-- A long press, held in place for 0.5 s (`gesture::LONG_PRESS`) off a drag
-  handle, or a right click opens the pick list when more than one thing
+- A long press, held in place for 0.5 s (`gesture::LONG_PRESS`), or a right
+  click opens the pick list when more than one thing
   the pick mode takes lies under it: the edges near the cursor, the face in
   front (in an Edges field standing for its edges) and in plain selection
   and Measure its body and the shown datums, regions and curves of shown
-  sketches and, while a Plane field picks, every plane.
+  sketches and, while a Plane field picks, every plane. On a handle, an arrow
+  or ring of a part or body being moved included, and on the view cube it
+  opens nothing, so a press held there still drags. Enter under the open list
+  accepts no dialog.
+- In an Assembly the entry after the face is its part instead of a body, and
+  for a part inside a placed Assembly each Assembly around it follows: "Face
+  of Bolt 2", "Bolt 2 in Gearbox", "Gearbox". Choosing the face selects it
+  without a click on the part first, in place of faces and edges of another
+  part and beside those of its own, choosing the part or an Assembly selects
+  it as a whole, in Measure it picks that (`assembly.md` section 16).
 - Hovering an entry, or reaching it with Up and Down (`steps.md`, Menus),
-  shows it in the view (the body entry by all its edges in the hover color),
-  choosing it picks it like a click
+  shows it in the view (a body, part or Assembly by all its edges in the
+  hover color), choosing it picks it like a click
   (the body entry selects its Parts row, in Measure it picks the body),
   and the release of the held press picks the entry it lands on, like
   Fusion, else nothing.

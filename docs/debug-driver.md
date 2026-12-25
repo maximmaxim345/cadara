@@ -1119,6 +1119,20 @@ Motion link 1 ["Revolute 1 Angle per=40 at=0", "Revolute 2 Angle per=20
 at=4.5"] reversed=true teeth=Some([20, 40]) gears=Some(([20, 40], None,
 Some(true))) error=None`).
 
+What lies inside a placed Assembly is named by indices from 0 with `/`
+between them: `1/0` is the first part of what the second instance places,
+`1/0/2` the third part of that. Instances count in the order of the Parts
+panel, copies of patterns after them. `msg inside:<path>` clicks the row of
+such a part, `msg insidefold:<path>` the arrow of a placed Assembly
+(`msg insidefold:1`), `msg insidehide:<path>` its eye, `msg
+insideopen:<path>` opens the part's document and `msg insidemenu:<path>` its
+row's menu. `dump` logs the selected and the hidden parts inside and the
+unfolded rows (`debug dump inside: selected=["Bolt 2 in Gearbox"] hidden=[]
+unfolded=["Gearbox"]`). `msg picklist`, `msg pickhover:<n>` and
+`msg pickchoose:<n>` drive the pick list as in a Part (see Steps), with the
+same `debug dump pick list:` line, and `dump` logs the suggestion bar
+(`debug dump suggestions:`).
+
 A part drags with `move`/`press`/`move`/`release` on it while no dialog is
 open (`touch` with one finger the same), `key Escape` cancels the drag.
 A part selected with `msg part:<n>` shows its handles, which drag the same
@@ -1299,8 +1313,9 @@ which pick the edge or face. On a face the snap points are the ends and
 circle centers of its edges. A
 pick after two clears them and starts a new measurement. While it is open
 `msg part:<n>` picks the n-th part as a whole or drops it when it is
-picked beside another pick, in a Part also `msg pickchoose:<n>` on the
-pick list's body entry. `dump` logs the picks
+picked beside another pick, `msg inside:<path>` does the same for a part
+inside a placed Assembly, and `msg pickchoose:<n>` on the pick list's entry
+for a body, part or Assembly. `dump` logs the picks
 and quantities (`debug dump measure:`), whether they still compute and
 whether an exploded view shows the two picks apart, so they measure
 nothing.

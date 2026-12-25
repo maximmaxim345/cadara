@@ -361,7 +361,7 @@ impl AssemblyWorkspace {
                 .iter()
                 .filter(|o| {
                     let placed = o.copy.map_or(o.id, |copy| copy.instance);
-                    has_body(&o.source) && instances.iter().any(|i| i.id == placed)
+                    exports_body(o) && instances.iter().any(|i| i.id == placed)
                 })
                 .map(|o| Listed {
                     id: o.id,
@@ -473,6 +473,18 @@ impl AssemblyWorkspace {
     }
 }
 
-pub fn has_body(built: &modeling_module::persistent_data::BuiltModel) -> bool {
+/// Whether `placed` shows a body, itself or in a part it places.
+pub fn shows_body(placed: &Occurrence) -> bool {
+    placed.shown && exports_body(placed)
+}
+
+/// Whether an export of `placed` holds a body: a hidden one can be checked, what is hidden inside
+/// is left out.
+fn exports_body(placed: &Occurrence) -> bool {
+    let source = placed.shown_source();
+    !source.bodies.is_empty() || source.occurrences.iter().any(shows_body)
+}
+
+fn has_body(built: &modeling_module::persistent_data::BuiltModel) -> bool {
     !built.bodies.is_empty() || built.occurrences.iter().any(|o| has_body(&o.source))
 }

@@ -18,6 +18,7 @@ mod export;
 mod failures;
 mod in_place;
 mod inline;
+mod inside;
 mod joints;
 mod links;
 mod offset_box;
@@ -87,6 +88,12 @@ pub struct AssemblyWorkspace {
     holes: Option<patterns::SeenHoles>,
     /// The patterns whose copies have rows in the Parts panel.
     open_patterns: std::collections::BTreeSet<Uuid>,
+    /// The placed assemblies whose parts have rows in the Parts panel, each as the instances down
+    /// to it.
+    open_inside: std::collections::BTreeSet<Vec<Uuid>>,
+    /// The parts inside placed assemblies the view had selected last, to tell a new selection from
+    /// them.
+    shown_inside: Vec<Vec<Uuid>>,
     /// Text typed into the open dialog's number fields.
     numbers: BTreeMap<dialogs::Number, String>,
     /// The units the texts being typed are in, `None` before the first update.
@@ -187,6 +194,8 @@ impl AssemblyWorkspace {
             pattern_dialog: None,
             holes: None,
             open_patterns: std::collections::BTreeSet::new(),
+            open_inside: std::collections::BTreeSet::new(),
+            shown_inside: Vec::new(),
             numbers: BTreeMap::new(),
             typed_in: None,
             reads: workspace_kit::documents::HostReads::default(),

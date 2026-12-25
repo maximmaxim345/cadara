@@ -7,7 +7,7 @@ use crate::sketch_patterns::PatternMessage;
 use crate::sketch_transforms::TransformMessage;
 use crate::step_kind::StepKind;
 use crate::{
-    constraint_tool, design_panel, export, numbers, parameters, params, parts_panel, pick_list,
+    constraint_tool, design_panel, export, numbers, parameters, params, parts_panel,
     reference_images, sketch, sketch_fillets, sketch_patterns, Cx, PartSession, PartWorkspace,
     ViewCx,
 };
@@ -142,7 +142,7 @@ pub enum Message {
     CloseMenu,
     /// The pointer entered a row of the open menu.
     HoverMenu(Option<usize>),
-    PickList(pick_list::PickListMessage),
+    PickList(workspace_kit::pick_list::PickListMessage),
     /// A press outside the timeline, which takes the keys and selection from the Design panel.
     Blur,
     /// A press some widget captured.
@@ -314,7 +314,7 @@ impl PartWorkspace {
             Message::Step(message) => return self.update_tree(cx, &message),
             Message::OpenMenu(target, position) => self.open_menu(&cx.read(), &target, position),
             Message::CloseMenu => self.menu = None,
-            Message::PickList(message) => Self::update_pick_list(cx.viewport, &message),
+            Message::PickList(message) => workspace_kit::pick_list::update(cx.viewport, &message),
             Message::Blur => {
                 // A press anywhere can move focus off the number field being typed into.
                 self.dialog.batch.end();
@@ -382,7 +382,7 @@ impl PartWorkspace {
                         workspace_kit::analysis::MeasuredPart::Body(body) => {
                             Self::part_title(cx, &modeling_module::body::PartId::Body(body.clone()))
                         }
-                        workspace_kit::analysis::MeasuredPart::Instance(_) => "Part".into(),
+                        workspace_kit::analysis::MeasuredPart::Placed(_) => "Part".into(),
                     })
                     .map(|panel| workspace::Dialog::unmeasured(panel.map(Message::Analysis)))
             })

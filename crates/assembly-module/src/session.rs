@@ -20,6 +20,9 @@ pub struct AssemblySession {
     pub draft: Option<AssemblyDraft>,
     /// Instances hidden in the 3D view and left out of picking.
     pub hidden: BTreeSet<Uuid>,
+    /// Parts and assemblies hidden like that inside placed assemblies, each as the instances from
+    /// this assembly down to it.
+    pub hidden_inside: BTreeSet<Vec<Uuid>>,
     /// Why the open draft may not show what was drafted, shown in its dialog.
     pub draft_notice: Option<String>,
     /// The instance, joints or pattern a drag in the view changes, as the drag leaves them so far.
@@ -42,6 +45,7 @@ impl AssemblySession {
             animated: &self.animated,
             hidden: &self.hidden,
             exploded: self.exploded,
+            hidden_inside: &self.hidden_inside,
         }
     }
 }
@@ -57,6 +61,7 @@ pub struct ShownSession<'a> {
     pub animated: &'a [Joint],
     pub hidden: &'a BTreeSet<Uuid>,
     pub exploded: Option<Exploded>,
+    pub hidden_inside: &'a BTreeSet<Vec<Uuid>>,
 }
 
 /// An item open in its dialog, previewed by the build but not in the assembly until accepted.
@@ -425,6 +430,8 @@ pub enum SessionChange {
     NoteDraft(Option<String>),
     CloseDraft,
     ToggleHidden(Uuid),
+    /// Hides what these instances down from the assembly place inside a placed one, or shows it.
+    ToggleHiddenInside(Vec<Uuid>),
     /// Shows the items a part drag changes as dragged, empty when the drag ends.
     Drag(Vec<DraftItem>),
     /// Shows the joints an animation plays at these values, empty when it stops.
@@ -490,6 +497,11 @@ impl DataSection for AssemblySession {
                     self.hidden.insert(id);
                 }
             }
+            SessionChange::ToggleHiddenInside(path) => {
+                if !self.hidden_inside.remove(&path) {
+                    self.hidden_inside.insert(path);
+                }
+            }
             SessionChange::Drag(items) => self.drag = items,
             SessionChange::Animate(joints) => self.animated = joints,
             SessionChange::Explode(exploded) => self.exploded = exploded,
@@ -521,7 +533,9 @@ impl DataSection for AssemblySession {
             SessionChange::SetDraftPreview(_) => "Toggle preview",
             SessionChange::NoteDraft(_) => "Note in dialog",
             SessionChange::CloseDraft => "Close dialog",
-            SessionChange::ToggleHidden(_) => "Toggle part visibility",
+            SessionChange::ToggleHidden(_) | SessionChange::ToggleHiddenInside(_) => {
+                "Toggle part visibility"
+            }
             SessionChange::Drag(_) => "Drag part",
             SessionChange::Animate(_) => "Animate joints",
             SessionChange::Explode(_) => "Show exploded view",
