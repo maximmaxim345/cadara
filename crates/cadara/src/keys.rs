@@ -3,7 +3,7 @@
 use crate::project_io::FileMessage;
 use crate::tool_search::ToolSearchMessage;
 use crate::{home, App, Message};
-use iced::keyboard::{Key, Modifiers};
+use iced::keyboard::{key::Named, Key, Modifiers};
 use workspace_kit::kinds::WorkspaceState;
 use workspace_kit::modifiers::primary_held;
 
@@ -50,7 +50,7 @@ impl App {
         iced::Task::none()
     }
 
-    /// A key no widget captured: the open tool search's, else the workspace's shortcut first while no modal dialog like Export shows, then the shell's own.
+    /// A key no widget captured: the open tool search's, else what the modal dialog on screen does on Enter or without one the workspace's shortcut, then the shell's own.
     pub(crate) fn key(&mut self, key: &Key, modifiers: Modifiers) -> iced::Task<Message> {
         if let Some(answer) = self.closing_key(key) {
             return answer;
@@ -65,10 +65,13 @@ impl App {
         if let Some(message) = page_ring_key(key, modifiers) {
             return self.handle(message);
         }
-        if self.active_tab == home::ActiveTab::Document && !renaming && !self.history_only() {
-            let message = self
-                .shown_workspace()
-                .and_then(|(workspace, show)| workspace.shortcut(show, key, modifiers));
+        if self.active_tab == home::ActiveTab::Document && !renaming {
+            let message = self.shown_workspace().and_then(|(workspace, show)| {
+                match workspace.panels(show).dialog.filter(|dialog| dialog.modal) {
+                    Some(dialog) => dialog.enter.filter(|_| *key == Key::Named(Named::Enter)),
+                    None => workspace.shortcut(show, key, modifiers),
+                }
+            });
             if let Some(message) = message {
                 let allowed = self.tab().is_none_or(|tab| tab.workspace.allows(&message));
                 if !allowed {
@@ -85,7 +88,6 @@ impl App {
 /// F6 at any time, and Tab while a part of the page has the ring, which the workspace's numbers
 /// don't take from it.
 fn page_ring_key(key: &Key, modifiers: Modifiers) -> Option<Message> {
-    use iced::keyboard::key::Named;
     let direction = workspace_kit::modifiers::tab_direction(modifiers)?;
     let in_page = || {
         icara::focus::shown().is_some_and(|ring| matches!(ring.area, icara::focus::Area::Part(_)))
@@ -115,7 +117,6 @@ pub fn app_event(event: &iced::Event, status: iced::event::Status) -> Option<Mes
 
 /// The shell's message bound to a key press.
 fn shortcut(key: &Key, modifiers: Modifiers) -> Option<Message> {
-    use iced::keyboard::key::Named;
     let primary = primary_held(modifiers);
     match key.as_ref() {
         Key::Character("z") if primary && modifiers.shift() => Some(Message::Redo),

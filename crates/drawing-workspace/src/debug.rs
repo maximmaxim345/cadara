@@ -108,6 +108,7 @@ impl DrawingWorkspace {
             "exportformat" => Message::Export(ExportMessage::Format(format_named(arg)?)),
             "exportcontents" if arg == "sheet" => Message::Export(ExportMessage::View(None)),
             "exportcontents" => Message::Export(ExportMessage::View(Some(nth()?))),
+            "exportto" => Message::Export(ExportMessage::To(arg.into())),
             "exportlist" => Message::Export(ExportMessage::List),
             "exporttext" => Message::Export(ExportMessage::Text(match arg {
                 "text" => TextAs::Text,

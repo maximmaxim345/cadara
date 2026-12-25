@@ -724,10 +724,6 @@ impl Workspace for DrawingWorkspace {
 
     fn shortcut(&self, cx: &ViewCx<'_>, key: &Key, modifiers: Modifiers) -> Option<Message> {
         let plain = modifiers.is_empty();
-        if self.export.is_some() {
-            let enter = matches!(key, Key::Named(Named::Enter));
-            return enter.then_some(Message::Export(ExportMessage::Save));
-        }
         match key.as_ref() {
             Key::Named(Named::Enter) if self.dialog.is_some() => Some(Message::Confirm),
             Key::Named(Named::Delete | Named::Backspace) if plain && self.dialog.is_none() => {

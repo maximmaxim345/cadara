@@ -591,7 +591,7 @@ pub struct Panels<'a, M> {
     pub overlays: Vec<Element<'a, M>>,
     /// The open dialog, placed by the shell by size class. While a modal one
     /// shows, only it and Undo and Redo take presses and keys, and the view and the open
-    /// panels when it picks from them.
+    /// panels when it picks from them. What Enter does then is its `enter`.
     pub dialog: Option<Dialog<'a, M>>,
     /// Entries of the title box menu after Rename.
     pub title_menu: Vec<icara::MenuItem<M>>,

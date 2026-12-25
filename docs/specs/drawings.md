@@ -389,7 +389,8 @@ follows the part, and moving the part in its assembly changes nothing.
   the file has no number there.") or may measure something else, every view the sheet
   has no room for, which the file cuts off at the edge of the paper, else a view on
   the border or the title block, and letters the font lacks.
-- Esc closes the open list of `Contents` first, then the dialog.
+- Enter exports like the `Export` button, and does nothing while that is grey. Esc
+  closes the open list of `Contents` first, then the dialog.
 - While lines are worked out `Export` waits. A view that shows no lines, for one
   whose part was deleted, keeps the sheet from being written, and the dialog names
   it and says why with the mark of an error (`steps.md`), a failed step by its name

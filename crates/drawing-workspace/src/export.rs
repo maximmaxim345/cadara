@@ -57,6 +57,9 @@ pub struct ExportDialog {
     failed: Option<String>,
     /// What the file name ends in, the date and time of an earlier state shown in History.
     stamp: Option<String>,
+    /// Where `Export` writes without asking.
+    #[cfg(debug_driver)]
+    to: Option<std::path::PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -72,6 +75,9 @@ pub enum ExportMessage {
     /// Writes to `path` without asking, with the other choices of the open dialog.
     #[cfg(debug_driver)]
     SaveTo(Format, std::path::PathBuf),
+    /// Sets where `Save` writes without asking.
+    #[cfg(debug_driver)]
+    To(std::path::PathBuf),
     Close,
 }
 
@@ -181,9 +187,16 @@ impl DrawingWorkspace {
                 if let Some(dialog) = self.export.take() {
                     let format = dialog.format;
                     let kind = (format.label(), format.extension());
+                    #[cfg(debug_driver)]
+                    if let Some(path) = dialog.to.clone() {
+                        self.save(cx, dialog, |_, bytes| Ok(Some(save::write(&path, bytes)?)));
+                        return;
+                    }
                     self.save(cx, dialog, |stem, bytes| save::save(stem, kind, bytes));
                 }
             }
+            #[cfg(debug_driver)]
+            ExportMessage::To(path) => dialog.to = Some(path),
             ExportMessage::Close => self.export = None,
             _ => {}
         }
@@ -364,13 +377,15 @@ impl DrawingWorkspace {
         status.extend(warnings.into_iter().map(icara::StatusLine::warning));
         let below = (!status.is_empty()).then(|| icara::status_block(status));
         let below = column![].push(below).push(lines(says)).spacing(4);
+        let save = ready.then_some(Message::from(ExportMessage::Save));
         let content = icara::Dialog::new("Export", body)
             .hint(Some(below))
             .actions(
                 ("Cancel", Some(ExportMessage::Close.into())),
-                ("Export", ready.then_some(ExportMessage::Save.into())),
+                ("Export", save.clone()),
             );
-        Some(workspace::Dialog::unmeasured(content).modal())
+        let dialog = workspace::Dialog::unmeasured(content);
+        Some(dialog.modal().on_enter(save))
     }
 
     /// Why `dialog` makes no file, else what to know before and what it writes, or that it waits.

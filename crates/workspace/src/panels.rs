@@ -50,6 +50,8 @@ pub struct Dialog<'a, M> {
     /// The view and the workspace's panels take presses beside a modal dialog that picks from
     /// them, the workspace leaving out what it doesn't pick.
     pub picks: bool,
+    /// What Enter does while the dialog is modal. The workspace's shortcuts get no key then.
+    pub enter: Option<M>,
 }
 
 impl<'a, M: 'a> Dialog<'a, M> {
@@ -66,6 +68,7 @@ impl<'a, M: 'a> Dialog<'a, M> {
             resized: Some(Box::new(resized)),
             modal: false,
             picks: false,
+            enter: None,
         }
     }
 
@@ -77,6 +80,7 @@ impl<'a, M: 'a> Dialog<'a, M> {
             resized: None,
             modal: false,
             picks: false,
+            enter: None,
         }
     }
 
@@ -94,18 +98,27 @@ impl<'a, M: 'a> Dialog<'a, M> {
         self
     }
 
+    /// Enter sends `message` while the dialog is modal.
+    #[must_use]
+    pub fn on_enter(mut self, message: Option<M>) -> Self {
+        self.enter = message;
+        self
+    }
+
     /// The same dialog sending `f` of its messages.
     pub fn map<B: 'a>(self, f: impl Fn(M) -> B + Clone + 'a) -> Dialog<'a, B> {
         let resized = self.resized.map(|resized| {
             let f = f.clone();
             Box::new(move |size| f(resized(size))) as Box<dyn Fn(iced::Size) -> B + 'a>
         });
+        let enter = self.enter.map(&f);
         Dialog {
             content: self.content.map(f),
             key: self.key,
             resized,
             modal: self.modal,
             picks: self.picks,
+            enter,
         }
     }
 }
