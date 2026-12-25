@@ -48,7 +48,6 @@ use crate::number::{Input, Number};
 use crate::operation::extrude::{
     Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
 };
-use crate::operation::hole::Hole;
 use crate::operation::hole::{Hole, HoleKind};
 use crate::operation::hole_size::{HoleFit, HoleShape, HoleSize};
 use crate::operation::pattern::Axis;

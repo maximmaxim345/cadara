@@ -829,7 +829,7 @@ impl<'a> WalkState<'a> {
                 None => fuse_checked(&tool, (!previewed).then_some(&body))?,
             }
         };
-        if among.is_none() && self.preview_adds(step, &tool) {
+        if self.preview_adds(step, &tool) {
             self.keep_preview_model(&checked.body, names, &checked.history());
             return Ok(checked.body);
         }
@@ -943,19 +943,6 @@ impl<'a> WalkState<'a> {
         check: Option<Check>,
         picks: impl Fn(&Shape) -> bool,
     ) -> Result<(), CutError> {
-        self.subtract_from_solids(step, tools, names, check, None)
-    }
-
-    /// [`Self::subtract_from_body`] that leaves every solid but the ones `among` lists alone.
-    #[allow(clippy::too_many_lines)]
-    fn subtract_from_solids(
-        &mut self,
-        step: Uuid,
-        tools: &[Shape],
-        names: NameRegistry,
-        check: Option<Check>,
-        among: Option<&[Shape]>,
-    ) -> Result<(), CutError> {
         let body = self.body.clone();
         let volumes = Rc::clone(&self.volumes);
         let body_volume = self.volume_of(&body);
@@ -1001,7 +988,7 @@ impl<'a> WalkState<'a> {
                 .judged_body(arguments.as_ref(), &untouched)
                 .ok_or(CutError::Kernel)?;
             // What the tool shares with the solids left alone stays.
-            let samples = ToolSamples::new(&check, if among.is_some() { &target } else { &body });
+            let samples = ToolSamples::new(&check, &target);
             let slack = 1e-6 * (body_volume + tool_volume);
             let least = tool_volume * 1e-3;
             let shared = Shared::new(union.as_ref().unwrap_or(&target), tools, tool_volume);
