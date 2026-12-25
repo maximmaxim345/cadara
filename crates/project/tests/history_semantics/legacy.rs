@@ -406,7 +406,6 @@ baselines!(
     "shared-copy-ids",
     "sketch-fillets",
     "sketch-offset",
-    "sketch-offset-curves",
     "slider-crank",
     "sweep-chain",
     "taper",
@@ -414,7 +413,6 @@ baselines!(
     "tester-b-limits",
     "tester-b",
     "rib",
-    "text-on-curves",
 );
 
 /// Every baseline of format version 1 is read. Those of version 2 replay in `crates/replay-check`,
