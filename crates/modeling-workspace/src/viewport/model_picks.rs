@@ -910,7 +910,9 @@ pub(super) fn apply_candidate(
 fn toggle_face_edges(state: &mut ModelingViewportState, face: PickHit, edges: Vec<SelectedPick>) {
     state.view.selected_parts.clear();
     state.view.selected_sketch = None;
-    let picked = |p: &SelectedPick, e: &SelectedPick| state.pick_is(p, &e.name, &e.fingerprint);
+    let model = state.view.picks_model().cloned();
+    let picked =
+        |p: &SelectedPick, e: &SelectedPick| p.stands_for(&e.name, &e.fingerprint, model.as_ref());
     let missing: Vec<SelectedPick> = edges
         .iter()
         .filter(|e| state.view.selected.iter().all(|p| !picked(p, e)))
@@ -974,11 +976,12 @@ fn apply_model_hit(
             let at =
                 (hit.kind == modeling_module::topo::name::SubshapeKind::Face).then_some(hit.at);
             let entry = selected_pick(hit);
+            let model = state.view.picks_model();
             if let Some(existing) = state
                 .view
                 .selected
                 .iter()
-                .find(|p| state.pick_is(p, &entry.name, &entry.fingerprint))
+                .find(|p| p.stands_for(&entry.name, &entry.fingerprint, model))
                 .cloned()
             {
                 state.view.selected.shift_remove(&existing);

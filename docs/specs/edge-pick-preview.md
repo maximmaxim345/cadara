@@ -195,6 +195,9 @@ stored as before, as references to the body before the step.
 - Picking stays on after each edge and the preview updates per pick.
 - Picks land on the original edges, the preview's own edges never pick.
 - Picked edges stay highlighted where they were.
+- Only the picked piece of an edge a slot or rib splits is highlighted, also
+  once the preview rounds it away, and a click on the other piece adds it
+  (`SelectedPick::stands_for` compares on the model the picks land on).
 - An edited fillet opens with its edge selection active.
 
 ## Our choices

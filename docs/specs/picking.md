@@ -28,7 +28,7 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   tools hold their shape still.
 - A pick stands for one face or edge: the pieces a later step splits one
   into share its name, and a click selects and highlights only the piece
-  it hit (`ModelingViewportState::pick_is`, name and fingerprint), so a
+  it hit (`SelectedPick::stands_for`, name and fingerprint), so a
   click on another piece adds it. Hover lights only the piece under the
   cursor too.
 - Outside sketch mode, regions and curves of visible sketches are pickable

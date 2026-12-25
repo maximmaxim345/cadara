@@ -54,6 +54,53 @@ impl SelectedPick {
             adjacency: self.adjacency.clone(),
         }
     }
+
+    /// Whether this pick stands for the subshape `name` and `fingerprint`
+    /// describe in `model`: of the subshapes sharing its name there, the one
+    /// nearest its fingerprint. A name stored before twins had names of their
+    /// own stands for the nearest of them, a name numbered by rounding noise
+    /// for the one subshape numbered alike that matches its fingerprint, and a
+    /// name that went to another piece of a cut subshape for the piece picked.
+    #[must_use]
+    pub fn stands_for(
+        &self,
+        name: &TopoName,
+        fingerprint: &Fingerprint,
+        model: Option<&SharedModel>,
+    ) -> bool {
+        let same = self.name == *name;
+        if same && self.fingerprint == *fingerprint {
+            return true;
+        }
+        let names = || Some(model?.0.names.beside(&self.name));
+        if self.name.holds_order_index() && (same || name.alike_but_order(&self.name)) {
+            if let Some(found) =
+                names().and_then(|names| names.matching_alike(&self.name, &self.fingerprint))
+            {
+                return found.fingerprint == *fingerprint;
+            }
+        }
+        if name.alike_but_pieces(&self.name) {
+            let beside = model.and_then(|m| m.0.names.found_beside_name(&self.reference()));
+            if let Some(found) = beside {
+                return NameRegistry::fingerprint(found) == *fingerprint;
+            }
+        }
+        if !same && !name.untwins_to(&self.name) {
+            return false;
+        }
+        let Some(names) = names() else {
+            return same;
+        };
+        names
+            .resolve_or_twins(&self.name)
+            .iter()
+            .min_by(|a, b| {
+                let to_pick = |f: &Fingerprint| f.distance(&self.fingerprint);
+                to_pick(&a.fingerprint).total_cmp(&to_pick(&b.fingerprint))
+            })
+            .is_none_or(|nearest| nearest.fingerprint == *fingerprint)
+    }
 }
 
 /// The model geometry projected into the active sketch for snapping, for the
@@ -426,16 +473,14 @@ pub struct Inbox {
     pub held_plane: Option<PlaneCandidate>,
     /// The axes of the open step dialog, set by the application.
     pub shown_axes: Vec<ShownAxis>,
-    /// The reference edges of the open Hole, drawn picked, set by the application.
-    pub held_edges: Vec<TopoName>,
     /// The picked points of the open Datum, marked in the view, set by the application.
     pub held_points: Vec<glam::Vec3>,
-    /// The picked edges of the open Fillet, Chamfer or Sweep while its field is idle, drawn picked, set by the application.
+    /// The picked edges of the open Fillet, Chamfer or Sweep while its field is idle and the edges the open Hole follows or refers to, drawn picked, set by the application.
     pub held_picks: Vec<SelectedPick>,
     /// The bodies the idle Target or Tools field of an open Combine holds while the other one
     /// picks, drawn picked, set by the application.
     pub held_bodies: Vec<modeling_module::body::BodyId>,
-    /// Lines from those edges to the hole center, set by the application.
+    /// Lines from those reference edges to the hole center, set by the application.
     pub guide_lines: Vec<[glam::Vec3; 2]>,
     /// Part of the view not covered by floating panels, in fractions of
     /// its size, `None` until the application reports it.
@@ -585,6 +630,12 @@ impl ViewState {
             .into_iter()
             .map(|(place, pick)| (pick, place.and_then(|i| self.pick_order[i].at)))
     }
+
+    /// The model clicks pick on, the one before the draft while a previewed draft picks edges.
+    #[must_use]
+    pub fn picks_model(&self) -> Option<&SharedModel> {
+        self.before_draft.as_ref().or(self.model.as_ref())
+    }
 }
 
 impl ModelingViewportState {
@@ -600,67 +651,30 @@ impl ModelingViewportState {
                 .is_none_or(|(_, piece)| piece == fingerprint)
     }
 
-    /// Whether `pick` stands for the subshape `name` and `fingerprint`
-    /// describe: of the subshapes sharing its name, the one nearest its
-    /// fingerprint. A name stored before twins had names of their own stands
-    /// for the nearest of them, a name numbered by rounding noise for the
-    /// one subshape numbered alike that matches its fingerprint, and a name
-    /// that went to another piece of a cut subshape for the piece picked.
+    /// Whether the edge `name` of `model` is one the application holds picked for the open dialog.
     #[must_use]
-    pub fn pick_is(&self, pick: &SelectedPick, name: &TopoName, fingerprint: &Fingerprint) -> bool {
-        let same = pick.name == *name;
-        if same && pick.fingerprint == *fingerprint {
-            return true;
-        }
-        let edges_of = self.view.before_draft.as_ref();
-        let model = edges_of
-            .filter(|_| name.kind == SubshapeKind::Edge)
-            .or(self.view.model.as_ref());
-        let names = || Some(model?.0.names.beside(&pick.name));
-        if pick.name.holds_order_index() && (same || name.alike_but_order(&pick.name)) {
-            if let Some(found) =
-                names().and_then(|names| names.matching_alike(&pick.name, &pick.fingerprint))
-            {
-                return found.fingerprint == *fingerprint;
-            }
-        }
-        if name.alike_but_pieces(&pick.name) {
-            let beside = model.and_then(|m| m.0.names.found_beside_name(&pick.reference()));
-            if let Some(found) = beside {
-                return NameRegistry::fingerprint(found) == *fingerprint;
-            }
-        }
-        if !same && !name.untwins_to(&pick.name) {
-            return false;
-        }
-        let Some(names) = names() else {
-            return same;
-        };
-        names
-            .resolve_or_twins(&pick.name)
-            .iter()
-            .min_by(|a, b| {
-                let to_pick = |f: &Fingerprint| f.distance(&pick.fingerprint);
-                to_pick(&a.fingerprint).total_cmp(&to_pick(&b.fingerprint))
-            })
-            .is_none_or(|nearest| nearest.fingerprint == *fingerprint)
+    pub fn holds(
+        &self,
+        name: &TopoName,
+        fingerprint: &Fingerprint,
+        model: Option<&SharedModel>,
+    ) -> bool {
+        (self.inbox.held_picks.iter()).any(|pick| pick.stands_for(name, fingerprint, model))
     }
 
-    /// Whether the edge `name` is one the application holds picked for the open dialog.
+    /// Whether some pick of the selection or the picked snaps stands for `name` and `fingerprint` in `model`.
     #[must_use]
-    pub fn holds(&self, name: &TopoName, fingerprint: &Fingerprint) -> bool {
-        self.inbox.held_edges.contains(name)
-            || (self.inbox.held_picks.iter()).any(|pick| self.pick_is(pick, name, fingerprint))
-    }
-
-    /// Whether some pick of the selection or the picked snaps stands for `name` and `fingerprint`.
-    #[must_use]
-    pub fn is_selected(&self, name: &TopoName, fingerprint: &Fingerprint) -> bool {
+    pub fn is_selected(
+        &self,
+        name: &TopoName,
+        fingerprint: &Fingerprint,
+        model: Option<&SharedModel>,
+    ) -> bool {
         self.view
             .selected
             .iter()
             .chain(self.view.picked_snaps.iter().map(|snap| &snap.pick))
-            .any(|pick| self.pick_is(pick, name, fingerprint))
+            .any(|pick| pick.stands_for(name, fingerprint, model))
     }
 
     /// The `model_picks` that the hover, the armed constraint's picks, a

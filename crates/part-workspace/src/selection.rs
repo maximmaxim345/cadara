@@ -4008,8 +4008,7 @@ impl PartWorkspace {
             });
     }
 
-    /// Draws the round edge the open Hole follows and its reference edges picked, with a line from
-    /// each of those to the center it holds.
+    /// Draws a line from each reference edge of the open Hole to the center it holds.
     pub(crate) fn sync_hole_guides(&self, cx: &ViewCx<'_>) {
         let steps = Self::steps(cx);
         let hole = Self::draft(cx)
@@ -4018,17 +4017,6 @@ impl PartWorkspace {
                 ModelingOperation::Hole(hole) if hole.points.is_none() => Some(hole.clone()),
                 _ => None,
             });
-        let held: Vec<TopoName> = hole
-            .iter()
-            .flat_map(|h| {
-                h.followed_among(&steps)
-                    .ok()
-                    .flatten()
-                    .into_iter()
-                    .chain(h.references.iter().map(|r| &r.edge))
-            })
-            .map(|edge| edge.name.clone())
-            .collect();
         let guides = hole
             .zip(
                 self.model_before_draft(cx)
@@ -4038,9 +4026,6 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                if s.inbox.held_edges != held {
-                    s.inbox.held_edges = held;
-                }
                 if s.inbox.guide_lines != guides {
                     s.inbox.guide_lines = guides;
                 }
@@ -4084,8 +4069,9 @@ impl PartWorkspace {
     }
 
     /// Draws the edges of the open Fillet, Chamfer or Sweep as picked while the field holding them
-    /// does not pick, and the bodies of a Combine's Target or Tools while the other one picks.
+    /// does not pick, the round edge the open Hole follows and its reference edges, and the bodies of a Combine's Target or Tools while the other one picks.
     pub(crate) fn sync_held_picks(&self, cx: &ViewCx<'_>) {
+        let steps = Self::steps(cx);
         let held: Vec<SelectedPick> = Self::draft(cx)
             .filter(|_| Self::session(cx).active_sketch.is_none())
             .map_or_else(Vec::new, |d| match &d.item.operation {
@@ -4105,6 +4091,14 @@ impl PartWorkspace {
                             PathCurve::Edge { reference, .. } => Some((**reference).clone()),
                             PathCurve::Sketch { .. } => None,
                         })
+                        .collect()
+                }
+                ModelingOperation::Hole(hole) if hole.points.is_none() => {
+                    let followed = hole.followed_among(&steps).ok().flatten();
+                    followed
+                        .into_iter()
+                        .chain(hole.references.iter().map(|r| &r.edge))
+                        .cloned()
                         .collect()
                 }
                 _ => Vec::new(),

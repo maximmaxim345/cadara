@@ -345,11 +345,12 @@ impl BoxDrag {
             state.view.selected_parts.clear();
         }
         for pick in picks.picks {
+            let model = state.view.picks_model();
             if !state
                 .view
                 .selected
                 .iter()
-                .any(|p| state.pick_is(p, &pick.name, &pick.fingerprint))
+                .any(|p| p.stands_for(&pick.name, &pick.fingerprint, model))
             {
                 state.view.select(pick, None);
             }
