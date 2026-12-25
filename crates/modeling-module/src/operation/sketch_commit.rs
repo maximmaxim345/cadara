@@ -208,23 +208,13 @@ pub fn followed_changes(stored: &Sketch, walked: &Sketch) -> Vec<SketchChange> {
             .then_some(SketchChange::MovePoint { id: *id, pos: *w })
     });
     let radii = stored.entities.iter().filter_map(|(id, e)| {
-        let (
-            SketchEntity::Circle { radius: r, .. },
-            Some((_, SketchEntity::Circle { radius, .. })),
-        ) = (
-            e,
-            walked
-                .entities
-                .iter()
-                .find(|(i, _)| i == id && !copies.contains(id)),
-        )
-        else {
-            return None;
-        };
-        ((r - radius).abs() > 1e-12).then_some(SketchChange::SetCircleRadius {
-            id: *id,
-            radius: *radius,
-        })
+        let r = e.saved_radius()?;
+        let (_, walked) = walked
+            .entities
+            .iter()
+            .find(|(i, _)| i == id && !copies.contains(id))?;
+        let radius = walked.saved_radius()?;
+        ((r - radius).abs() > 1e-12).then_some(SketchChange::SetCircleRadius { id: *id, radius })
     });
     let values = stored.constraints.iter().filter_map(|(id, c)| {
         let (_, w) = walked.constraints.iter().find(|(i, _)| i == id)?;
@@ -447,7 +437,9 @@ fn add_fixes(sketch: &Sketch, fixes: Vec<SketchConstraint>) -> Result<Adding, Ad
 
 /// Whether the Fixes of other geometry already hold all of `geometry`.
 fn held(sketch: &Sketch, geometry: Uuid) -> bool {
-    !matches!(sketch.entity(geometry), Some(SketchEntity::Circle { .. }))
+    sketch
+        .entity(geometry)
+        .is_none_or(|entity| entity.saved_radius().is_none())
         && sketch
             .fixed_points(geometry)
             .iter()

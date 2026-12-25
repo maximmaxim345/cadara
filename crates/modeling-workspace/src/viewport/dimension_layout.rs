@@ -8,6 +8,7 @@ use super::ruler::{self, Measure, Ruler};
 use super::sketch_mode::{cursor_on_plane, LiveSize};
 use super::spot_grid::SpotGrid;
 use super::state::ModelingViewportState;
+use modeling_module::inputs::ProjectInputs;
 use modeling_module::operation::sketch::{
     DimensionPlacement, Point2D, ResolvedFrame, Sketch, SketchChange, SketchConstraint,
     SketchEntity,
@@ -148,7 +149,10 @@ impl Rect {
 
 /// The sketch's curves as straight segments, each with the id of its curve.
 #[must_use]
-pub fn curve_segments(sketch: &Sketch) -> Vec<(Uuid, (Point2D, Point2D))> {
+pub fn curve_segments(
+    sketch: &Sketch,
+    inputs: &dyn ProjectInputs,
+) -> Vec<(Uuid, (Point2D, Point2D))> {
     let mut out = vec![];
     let ring = |center: Point2D, radius: f64, start: f64, sweep: f64| {
         let steps = 24;
@@ -163,14 +167,14 @@ pub fn curve_segments(sketch: &Sketch) -> Vec<(Uuid, (Point2D, Point2D))> {
     };
     for (id, entity) in &sketch.entities {
         match entity {
-            SketchEntity::Spline { .. } => {
-                let points = super::sketch_mode::tessellate_entity(sketch, *id, &[], &[]);
-                out.extend(
-                    points
-                        .unwrap_or_default()
-                        .windows(2)
-                        .map(|pair| (*id, (pair[0], pair[1]))),
-                );
+            SketchEntity::Ellipse { .. }
+            | SketchEntity::EllipticalArc { .. }
+            | SketchEntity::Spline { .. }
+            | SketchEntity::Curve(_)
+            | SketchEntity::Text(_) => {
+                for points in super::sketch_mode::entity_strokes(sketch, *id, &[], &[], inputs) {
+                    out.extend(points.windows(2).map(|pair| (*id, (pair[0], pair[1]))));
+                }
             }
             SketchEntity::Line { start, end } => {
                 if let (Some(a), Some(b)) =
@@ -292,6 +296,7 @@ pub const DEFAULT_RULER_PILL: (f64, f64) = (DEFAULT_PILL_PX, 24.0);
 pub fn ruler_spot(
     ruler: &Ruler,
     sketch: &Sketch,
+    inputs: &dyn ProjectInputs,
     world_per_px: f64,
     pill: (f64, f64),
     covered: &[(Point2D, Point2D)],
@@ -309,7 +314,7 @@ pub fn ruler_spot(
     let reach_px = across_reach_px(ruler, pill) + super::inference::ENTITY_SNAP_PX;
     let offset_px = ruler::OFFSET_PX.max(reach_px);
     let offset = offset_px * world_per_px;
-    let curves = curve_segments(sketch);
+    let curves = curve_segments(sketch, inputs);
     let clashes = |((from, to), at): ((Point2D, Point2D), Point2D)| {
         let pill = Rect::pill_sized(at, world_per_px, width, height / 2.0);
         (
@@ -500,7 +505,7 @@ fn least_covered(
     best.map(|(_, at)| at)
 }
 
-/// Whether the two lengths of a rectangle show in one joined value, while both are shorter on screen than a pill.
+/// Whether the two lengths of a rectangle or ellipse show in one joined value, while both are shorter on screen than a pill.
 #[must_use]
 pub fn joined(sizes: &[LiveSize], world_per_px: f64) -> bool {
     sizes.len() == 2
@@ -639,6 +644,23 @@ fn candidates(
     }
 }
 
+/// Points tried last for an offset's value in a sketch with a text, past the copy and past the source, where letters
+/// around the copy leave none beside the span.
+fn past_ends(ruler: &Ruler, world_per_px: f64, width_px: f64, half_height_px: f64) -> [Point2D; 2] {
+    let span = ruler.span().max(1e-12);
+    let half = (width_px / 2.0).mul_add(
+        (ruler.to.x - ruler.from.x).abs(),
+        half_height_px * (ruler.to.y - ruler.from.y).abs(),
+    ) / span;
+    let along = (half + CLEAR_PX[0] + PILL_MARGIN_PX).mul_add(world_per_px, span / 2.0);
+    [along, -along].map(|along| {
+        ruler.placed_at(DimensionPlacement {
+            along: Some(along),
+            across: 0.0,
+        })
+    })
+}
+
 /// Where the values of the active `sketch` show in the view `state` at `world_per_px`, clear of the `covered` boxes.
 #[must_use]
 pub fn shown(
@@ -657,6 +679,7 @@ pub fn shown(
         dragged: state.tools.dimension_drag.and_then(|d| Some((d.id, d.at?))),
         covered,
         spots: &state.tools.dimension_spots,
+        files: &state.tools.sketch_files,
     })
 }
 
@@ -669,7 +692,8 @@ pub fn shown(
 /// and no curve, and no other such spot has fewer curves crossing a length's
 /// dimension line between its extension lines. Else they take, in constraint
 /// order, the first spot under the fewest panels, then over the fewest values,
-/// then on the fewest curves, then with the fewest crossing its dimension line.
+/// then on the fewest letters, then on the fewest curves, then with the fewest
+/// crossing its dimension line.
 /// Values left over another value then take their spots first when that leaves fewer so.
 #[must_use]
 #[allow(clippy::too_many_arguments)]
@@ -683,6 +707,7 @@ pub fn layout(
     dragged: Option<(Uuid, Point2D)>,
     covered: &[(Point2D, Point2D)],
     kept: &[(Uuid, usize)],
+    inputs: &dyn ProjectInputs,
 ) -> Vec<Placed> {
     let pill = |at: Point2D, width_px: f64| {
         Rect::pill_sized(at, world_per_px, width_px, pill_height_px / 2.0)
@@ -694,6 +719,11 @@ pub fn layout(
             .map_or(DEFAULT_PILL_PX, |(_, w)| *w)
     };
     let moved = ruler::moved(sketch, preview, radii);
+    let (letters, curves): (Vec<_>, Vec<_>) = curve_segments(&moved, inputs)
+        .into_iter()
+        .partition(|(id, _)| moved.text(*id).is_some());
+    let segments = |lines: Vec<(Uuid, _)>| lines.into_iter().map(|(_, s)| s).collect::<Vec<_>>();
+    let (letters, curves) = (segments(letters), segments(curves));
     let dimensions: Vec<(Uuid, Ruler, Vec<Point2D>)> = moved
         .constraints
         .iter()
@@ -718,12 +748,13 @@ pub fn layout(
         })
         .chain(moved.patterns.iter().filter_map(|(id, _)| {
             let ruler = ruler::of_offset(&moved, *id)?;
-            let spots = candidates(&ruler, None, world_per_px, width(*id), pill_height_px / 2.0);
+            let half_height = pill_height_px / 2.0;
+            let mut spots = candidates(&ruler, None, world_per_px, width(*id), half_height);
+            if !letters.is_empty() {
+                spots.extend(past_ends(&ruler, world_per_px, width(*id), half_height));
+            }
             Some((*id, ruler, spots))
         }))
-        .collect();
-    let curves: Vec<_> = (curve_segments(&moved).into_iter())
-        .map(|(_, segment)| segment)
         .collect();
     let covered: Vec<Rect> = covered
         .iter()
@@ -750,7 +781,7 @@ pub fn layout(
         DEFAULT_PILL_PX * world_per_px,
         pill_height_px * world_per_px,
     );
-    let (mut near_curves, taken) = grids(&curves, spots, fixed, cell);
+    let (mut near_lines, taken) = grids([&letters, &curves], spots, fixed, cell);
     let mut place = |order: &[usize]| {
         place_in_order(
             order,
@@ -758,7 +789,7 @@ pub fn layout(
             pill,
             taken.clone(),
             &covered,
-            &mut near_curves,
+            &mut near_lines,
             kept,
         )
     };
@@ -786,15 +817,16 @@ pub fn layout(
         .collect()
 }
 
-/// The segments `curves` and the values `fixed` by where they lie, in cells of about `cell` around the curves and `spots`.
+/// The segments of the letters and curves, `lines`, and the values `fixed` by where they lie, in cells of about `cell` around the segments and `spots`.
 fn grids(
-    curves: &[(Point2D, Point2D)],
+    lines: [&[(Point2D, Point2D)]; 2],
     spots: impl Iterator<Item = Point2D>,
     fixed: Vec<Rect>,
     cell: (f64, f64),
-) -> (SpotGrid<(Point2D, Point2D)>, SpotGrid<Rect>) {
-    let (low, high) = curves
-        .iter()
+) -> ([SpotGrid<(Point2D, Point2D)>; 2], SpotGrid<Rect>) {
+    let (low, high) = lines
+        .into_iter()
+        .flatten()
         .flat_map(|(a, b)| [*a, *b])
         .chain(spots)
         .map(|p| (p, p))
@@ -805,22 +837,25 @@ fn grids(
             )
         })
         .unwrap_or_default();
-    let mut near_curves = SpotGrid::new(low, high, cell);
-    for &(a, b) in curves {
-        near_curves.insert_segment((a, b), a, b);
-    }
+    let near_lines = lines.map(|segments| {
+        let mut near = SpotGrid::new(low, high, cell);
+        for &(a, b) in segments {
+            near.insert_segment((a, b), a, b);
+        }
+        near
+    });
     let mut taken = SpotGrid::new(low, high, cell);
     for rect in fixed {
         taken.insert_box(rect, rect.min, rect.max);
     }
-    (near_curves, taken)
+    (near_lines, taken)
 }
 
 /// Where a value shows and which of its automatic spots that is.
 type Spot = (Option<Point2D>, Option<usize>);
 
-/// How many panels, values and curves a value lies on at a spot and how many curves cross its dimension line.
-type Clashes = (usize, usize, usize, usize);
+/// How many panels, values, letters and curves a value lies on at a spot and how many lines cross its dimension line.
+type Clashes = (usize, usize, usize, usize, usize);
 
 /// Each value's spot when placed in `order`, and the values left on another value.
 fn place_in_order(
@@ -829,7 +864,7 @@ fn place_in_order(
     pill: impl Fn(Point2D, usize) -> Rect,
     mut taken: SpotGrid<Rect>,
     covered: &[Rect],
-    curves: &mut SpotGrid<(Point2D, Point2D)>,
+    [letters, curves]: &mut [SpotGrid<(Point2D, Point2D)>; 2],
     kept: &[(Uuid, usize)],
 ) -> (Vec<Spot>, Vec<usize>) {
     let mut placed = vec![(None, None); dimensions.len()];
@@ -840,7 +875,7 @@ fn place_in_order(
             placed[i] = (spots.first().copied(), None);
             continue;
         }
-        // The panels, values and curves at a spot and the curves across its dimension line, `None` where they are no fewer than `least`.
+        // The panels, values, letters and curves at a spot and the lines across its dimension line, `None` where they are no fewer than `least`.
         let mut clashes = |at: Point2D, least: Clashes| -> Option<Clashes> {
             let up_to = |tied: bool, count: usize| if tied { count } else { usize::MAX };
             let pill = pill(at, i);
@@ -852,29 +887,35 @@ fn place_in_order(
             let tied = panels == least.0;
             let values = taken.count(bounds, up_to(tied, least.1), |t| t.overlaps(&pill))?;
             let tied = tied && values == least.1;
+            let on_letters =
+                letters.count(bounds, up_to(tied, least.2), |(a, b)| pill.crosses(*a, *b))?;
+            let tied = tied && on_letters == least.2;
             let crossed =
-                curves.count(bounds, up_to(tied, least.2), |(a, b)| pill.crosses(*a, *b))?;
-            let most = if tied && crossed == least.2 {
-                least.3.checked_sub(1)?
+                curves.count(bounds, up_to(tied, least.3), |(a, b)| pill.crosses(*a, *b))?;
+            let most = if tied && crossed == least.3 {
+                least.4.checked_sub(1)?
             } else {
                 usize::MAX
             };
             let cut = if ruler.measure == Measure::Length {
                 let (from, to) = ruler.layout(Some(at), 0.0).0;
-                curves.count_along((from, to), most, |(a, b)| cuts(from, to, *a, *b))?
+                let across = |(a, b): &(Point2D, Point2D)| cuts(from, to, *a, *b);
+                let letters = letters.count_along((from, to), most, across)?;
+                letters + curves.count_along((from, to), most - letters, across)?
             } else {
                 0
             };
-            Some((panels, values, crossed, cut))
+            Some((panels, values, on_letters, crossed, cut))
         };
         let held = kept
             .iter()
             .find(|(k, _)| k == id)
-            .and_then(|(_, spot)| Some((clashes(*spots.get(*spot)?, (0, 0, 1, 0))?, *spot)));
+            .and_then(|(_, spot)| Some((clashes(*spots.get(*spot)?, (0, 0, 0, 1, 0))?, *spot)));
         // The held spot goes first, so only a spot that counts less takes the value from it.
-        let mut best = held.unwrap_or(((usize::MAX, usize::MAX, usize::MAX, usize::MAX), 0));
+        let most = usize::MAX;
+        let mut best = held.unwrap_or(((most, most, most, most, most), 0));
         for (n, at) in spots.iter().enumerate() {
-            if best.0 == (0, 0, 0, 0) {
+            if best.0 == (0, 0, 0, 0, 0) {
                 break;
             }
             if let Some(count) = clashes(*at, best.0) {

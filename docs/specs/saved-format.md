@@ -205,6 +205,37 @@ Builds on: the CRDT log of the `project` crate, attachments
     (`lid.md`). Older args and drafts read unchanged.
   - 34 of the Part module: `RegionRef::must_keep_half` (section 11). Older
     args and drafts read unchanged.
+  - 35 of the Part module: a projected edge may be of any shape on the
+    sketch plane (`docs/specs/sketch.md` section 7). What is saved is the
+    same reference to the edge, but an older build fails the sketch over
+    one that is no line, circle or arc.
+  - 36 of the Part module: texts in sketches (`docs/specs/sketch-text.md`).
+    Older args and drafts read unchanged.
+  - 37 of the Part module: ellipses and elliptical arcs in sketches
+    (`docs/specs/sketch-ellipses.md`), and a circle seen at a slant projects
+    as one. Older args and drafts read unchanged.
+  - 38 of the Part module: a point may be held on a spline, a projected curve
+    or an ellipse, and a Tangent may name any two curves
+    (`docs/specs/sketch-splines.md`, Points and Tangents along it). They are
+    the constraints saved before with other curves in them, which an older
+    build doesn't hold. Older args and drafts read unchanged. Trim replaces
+    the whole list of a spline's points (`SetEntity`), so a point another
+    writer added to the curve before seeing the cut stays in the sketch as a
+    loose point.
+  - 39 of the Part module: an offset may copy splines, projected curves and
+    ellipses (`docs/specs/sketch-offset.md`). What is saved is the same
+    pattern, but an older build makes no copy of such a source. Older args
+    and drafts read unchanged.
+  - 40 of the Part module: a text may use a font file attached to the project
+    (`SketchFont::File`), stand on an arc or a spline and be turned to its
+    other side (`SketchText::turned`, left out while false, and
+    `TextChange::Turned`) (`docs/specs/sketch-text.md`). A text not turned
+    runs the way its curve is stored and stands on the left of it: a line
+    from its start to its end, an arc counterclockwise and so on the inside,
+    a spline from its first point on. A turned one runs the other way and
+    stands on the right. The build only reads the field, it never works the
+    side out from where the curve lies. Older args and drafts read
+    unchanged.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.
@@ -812,6 +843,9 @@ promise covers more than the bytes:
   does, and `distance` is the perspective distance at a 60 degree
   vertical lens (`camera::SAVED_FOV`), whatever lens the view draws with,
   that shows as much as the orthographic view.
+- What a letter and a text may ask of a font (`LETTER` and `TEXT` in
+  `crates/sketch-text/src/work.rs`): a lower limit takes letters out of saved
+  parts.
 - The ids of copies: a copy a pattern of placed parts places is a UUID v5
   of the pattern, its place and the copied part (`copy_id` in
   `assembly-module`), by which hidden copies are saved. An Assembly that
@@ -881,7 +915,8 @@ message:
   (`settled-angle`), a tilted side with a fillet after it (`draft`), a
   profile with a hole tapered by a parameter and a tapered face on top
   (`taper`), sketch offsets of a rectangle by
-  a parameter, a circle and a slot (`sketch-offset`), a box with a lid (`lid`), bodies on datum
+  a parameter, a circle and a slot (`sketch-offset`), offsets of splines and
+  an ellipse (`sketch-offset-curves`), a box with a lid (`lid`), bodies on datum
   planes through three points, an edge and a point and along a cylinder
   after the plate under them grew (`datum-planes`), datum axes and points
   that a pattern and a datum plane pick (`datum-axes`), copies of a triangle
@@ -893,7 +928,8 @@ message:
   whose joints close a loop, three that have to be solved (`four-bar`,
   `slider-crank` and, solved together, `four-bar-together`), one that
   already holds (`door-on-two-hinges`) and one that can't hold
-  (`joint-conflict`), ribs along a line, along two joined
+  (`joint-conflict`), a text over an arc on its other side and one along a
+  spline (`text-on-curves`), ribs along a line, along two joined
   lines and on one side of the sketch's plane with a thickness from a
   parameter (`rib`), an imported plate with faces deleted
   (`delete-face`), moved (`offset-face`) or thickened (`thicken`), a Part and an Assembly with two

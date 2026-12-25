@@ -5,6 +5,7 @@ use super::{Profile, ProfileRegion, RegionRef};
 use crate::operation::sketch::Sketch;
 use crate::operation::sketch_pattern::CopyPick;
 use crate::topo::name::RegionKey;
+use uuid::Uuid;
 
 /// The regions a pick covers now.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,8 +34,35 @@ impl<'a, 's> RegionLookup<'a, 's> {
         }
     }
 
+    /// The letters `r` picks, a pick of `text`, with those of its copies when it follows a pattern.
+    fn letters(&self, r: &RegionRef, text: Uuid) -> Option<PickedRegions<'a>> {
+        let texts: Vec<Uuid> = match self.sketch.copy_pick(r, std::iter::empty()) {
+            Some(CopyPick::Family { all, .. }) => {
+                all.iter().flatten().map(|key| key.entity).collect()
+            }
+            Some(CopyPick::Dropped) => Vec::new(),
+            Some(CopyPick::Gone) => return None,
+            None => {
+                self.sketch.text(text)?;
+                vec![text]
+            }
+        };
+        let picked = self
+            .profile
+            .texts
+            .iter()
+            .filter(|t| texts.contains(&t.text));
+        Some(PickedRegions {
+            regions: picked.flat_map(|t| &t.letters.regions).collect(),
+            same_outline: true,
+        })
+    }
+
     /// The regions `r` picks, the ones a step building it uses. `None` when the pick is lost.
     pub fn pick(&mut self, r: &RegionRef) -> Option<PickedRegions<'a>> {
+        if let Some(text) = r.key.text() {
+            return self.letters(r, text);
+        }
         let (profile, sketch) = (self.profile, self.sketch);
         let as_picked = |regions| PickedRegions {
             regions,

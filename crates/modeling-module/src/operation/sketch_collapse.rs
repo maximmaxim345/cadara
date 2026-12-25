@@ -12,7 +12,7 @@ const COLLAPSE_TOLERANCE: f64 = 1e-6;
 /// Geometry shrunk to nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Collapse {
-    /// A line of zero length, or a circle or arc of zero radius.
+    /// A line of zero length, or a circle, arc or ellipse of zero radius.
     Curve(Uuid),
     /// The drawn lines of a closed loop, all on one straight line, in sketch order.
     Region(Vec<Uuid>),
@@ -37,12 +37,25 @@ impl Sketch {
                     SketchEntity::Line { start, end } => gap(start, end),
                     SketchEntity::Circle { radius, .. } => Some(radius),
                     SketchEntity::Arc { center, start, .. } => gap(center, start),
+                    SketchEntity::Ellipse {
+                        center,
+                        major,
+                        minor,
+                    }
+                    | SketchEntity::EllipticalArc {
+                        center,
+                        major,
+                        minor,
+                        ..
+                    } => gap(center, major).map(|radius| radius.min(minor)),
                     // The curve runs from one end to the other, so its points on one spot leave nothing.
                     SketchEntity::Spline { ref through, .. } => through
                         .iter()
                         .map(|p| gap(through[0].point, p.point))
                         .try_fold(0.0, |size: f64, gap| Some(size.max(gap?))),
-                    SketchEntity::Projected { .. } => None,
+                    SketchEntity::Projected { .. }
+                    | SketchEntity::Curve(_)
+                    | SketchEntity::Text(_) => None,
                 };
                 size.is_some_and(|size| size < COLLAPSE_TOLERANCE)
             })
@@ -94,6 +107,10 @@ impl Sketch {
                         }
                         SketchEntity::Circle { .. }
                         | SketchEntity::Spline { .. }
+                        | SketchEntity::Curve(_)
+                        | SketchEntity::Text(_)
+                        | SketchEntity::Ellipse { .. }
+                        | SketchEntity::EllipticalArc { .. }
                         | SketchEntity::Projected { .. } => {
                             return None;
                         }

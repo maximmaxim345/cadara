@@ -177,7 +177,7 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   selected, and Accept waits with "Pick the faces to remove." until one is
   picked. A Shell saved without a face still builds and hollows nothing.
 - The sketch dialog (in a Phone chip's popover too), the sketch pattern,
-  sketch Fillet and Chamfer and Polygon dialogs show the hints of their
+  sketch Fillet and Chamfer, Polygon and Text dialogs show the hints of their
   numbers above the footer too, the sketch dialog also its pick and tool
   prompts (a bottom sheet grows by that line), and its freedom line holds
   its place once it has a plane. The floating sketch dialog keeps the
@@ -191,7 +191,7 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   box where its label and the value fit beside it, else under the box on a
   line the field keeps while empty.
 - Text a number field of a step dialog, of the sketch pattern, sketch
-  Fillet and Chamfer or Polygon dialog or of an Assembly's Insert, Move or
+  Fillet and Chamfer, Polygon or Text dialog or of an Assembly's Insert, Move or
   Joint dialog refuses (a value past its limits, or a parameter not made yet)
   applies once another number entered in the dialog (Enter, Tab, leaving
   its field or leaving the tab) or a change in the Parameters panel gives

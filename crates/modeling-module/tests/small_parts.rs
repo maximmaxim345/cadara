@@ -5,6 +5,7 @@
 // Expected values come from the platform's math library, independent of `sketch_solver::math`.
 #![allow(clippy::disallowed_methods)]
 
+use modeling_module::inputs::NoProject;
 use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
@@ -568,6 +569,7 @@ fn region_ref_at(sketch_step: u128, sketch: &Sketch, probe: Point2D) -> RegionRe
         Uuid::from_u128(sketch_step),
         sketch,
         &ResolvedFrame::world(Plane::XY),
+        &NoProject,
     )
     .unwrap();
     let profile = modeling_module::profile::build_profile(Uuid::from_u128(sketch_step), sketch);

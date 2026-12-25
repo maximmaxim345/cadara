@@ -3,6 +3,7 @@
 
 mod common;
 use common::{add, rect_sketch};
+use modeling_module::inputs::NoProject;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::pattern::{Axis, AxisRef, WorldAxis};
 use modeling_module::operation::revolve::Revolve;
@@ -91,7 +92,7 @@ fn block(hole: Option<(f64, f64)>, projected: &[u128], drawn: Sketch) -> Persist
         push_circle(&mut base, HOLE, center, 2.0);
     }
     add(&mut pd, BASE, ModelingOperation::Sketch(base.clone()));
-    let regions = modeling_module::profile::shown_profile(id(BASE), &base)
+    let regions = modeling_module::profile::shown_profile(id(BASE), &base, &NoProject)
         .expect("the base sketch builds")
         .filled_regions()
         .iter()
@@ -147,10 +148,14 @@ fn circle(center: (f64, f64), radius: f64) -> Sketch {
 /// Adds `operation` as a new step with the region it picks by itself, returning its picks.
 fn open(pd: &mut PersistentData, mut operation: ModelingOperation) -> Vec<RegionRef> {
     let sketches = pd.build().sketches;
-    StepTool::new(pd, &SessionData::default()).seed_only_region(&mut operation, |step, _| {
-        let walked = sketches.iter().find(|(walked, _)| *walked == step);
-        walked.expect("the sketch builds").1.clone()
-    });
+    StepTool::new(pd, &SessionData::default()).seed_only_region(
+        &mut operation,
+        &NoProject,
+        |step, _| {
+            let walked = sketches.iter().find(|(walked, _)| *walked == step);
+            walked.expect("the sketch builds").1.clone()
+        },
+    );
     let regions = match &operation {
         ModelingOperation::Extrude(e) => &e.regions,
         ModelingOperation::Revolve(r) => &r.regions,
@@ -373,7 +378,7 @@ fn a_pick_changed_before_the_sketch_built_stays_as_the_user_left_it() {
     let seed = |walked: Option<Sketch>| {
         let mut operation = extrude();
         StepTool::new(&pd, &SessionData::default())
-            .seed_only_region(&mut operation, |_, stored| {
+            .seed_only_region(&mut operation, &NoProject, |_, stored| {
                 walked.unwrap_or_else(|| stored.clone())
             })
             .expect("the sketch has projections")

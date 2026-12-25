@@ -88,7 +88,8 @@ impl PartWorkspace {
             .is_some_and(|d| matches!(d.item.operation, ModelingOperation::Sketch(_)))
             && Self::pattern_draft(cx).is_none()
             && Self::fillet_draft(cx).is_none()
-            && Self::transform_draft(cx).is_none();
+            && Self::transform_draft(cx).is_none()
+            && Self::text_draft(cx).is_none();
         if sketch {
             cx.layout.chipped().with_strip()
         } else {
@@ -234,7 +235,8 @@ impl PartWorkspace {
             sketching: Self::session(cx).active_sketch.is_some(),
             pattern: Self::pattern_draft(cx).is_some()
                 || Self::fillet_draft(cx).is_some()
-                || Self::transform_draft(cx).is_some(),
+                || Self::transform_draft(cx).is_some()
+                || Self::text_draft(cx).is_some(),
             polygon: Self::polygon_draft(cx).is_some() || self.open_drawing().is_some(),
             section: self.analysis.section_edited(),
             flat_pattern: self.laying_out(),

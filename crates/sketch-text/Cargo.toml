@@ -1,0 +1,22 @@
+[package]
+name = "sketch-text"
+description = "The letters of a text in a sketch: the built in fonts, letter spacing and outlines."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+categories.workspace = true
+keywords.workspace = true
+publish = false
+
+[dependencies]
+# Another version may space letters differently and so change saved parts, so both stay pinned.
+harfrust = "=0.3.2"
+skrifa = { version = "=0.37.0", default-features = false, features = ["std"] }
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+blake3.workspace = true

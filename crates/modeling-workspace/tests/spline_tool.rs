@@ -4,17 +4,19 @@ mod common;
 
 use common::hand::{cursor, draw, draw_on, holds, point_at, position};
 use iced::time::Instant;
+use modeling_module::inputs::NoProject;
 use modeling_module::operation::sketch::{
     Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, ORIGIN, X_AXIS,
 };
+use modeling_module::operation::sketch_pattern::{copy_id, PatternKind, SketchPattern};
 use modeling_module::operation::sketch_spline::{arm_changes, held_by_arms};
 use modeling_module::operation::Operation;
 use modeling_module::session_data::{ConstraintKind, SketchTool};
 use modeling_workspace::viewport::constrain::{evaluate, Fit};
 use modeling_workspace::viewport::point_drag::PointDrag;
 use modeling_workspace::viewport::sketch_mode::{
-    delete_changes, edit_refusal, snap, spline_point_changes, tool_click, tool_hover, SketchPick,
-    Snap, ToolState,
+    delete_changes, edit_refusal, entity_strokes, moved_copies, snap, spline_point_changes,
+    tool_click, tool_hover, SketchPick, Snap, ToolState,
 };
 use modeling_workspace::viewport::spline_arms::{arms_of, ArmEnd};
 use uuid::Uuid;
@@ -188,22 +190,22 @@ fn an_undone_click_goes_on_from_the_point_before() {
 }
 
 #[test]
-fn the_curve_is_picked_where_it_runs_and_takes_no_point() {
+fn the_curve_is_picked_where_it_runs_and_holds_a_point() {
     let sketch = wave();
     let (id, ..) = spline(&sketch);
     let chain = modeling_module::free_curve::Chain::of_spline(&sketch, id).expect("it draws");
     let on = chain.at(1.5);
-    let Snap::OnEntity(hit, at) = snap(&sketch, on, cursor(on).px_per_world, false) else {
+    let Snap::OnEntity(hit, at) = snap(&sketch, on, cursor(on).px_per_world, false, &NoProject)
+    else {
         panic!("the curve is hit");
     };
     assert_eq!(hit, id);
     assert!(at.distance(on) < 1e-6);
-    // A line ending there stays loose.
+    // A line ending there is held on it.
     let lined = draw_on(sketch, &[(SketchTool::Line, &[(20.0, 40.0), (on.x, on.y)])]);
-    assert!(lined
-        .constraints
-        .iter()
-        .all(|(_, c)| !c.refs().contains(&id)));
+    assert!(lined.constraints.iter().any(
+        |(_, c)| matches!(c, SketchConstraint::PointOnEntity { entity, .. } if *entity == id)
+    ));
 }
 
 #[test]
@@ -579,15 +581,9 @@ fn a_spline_goes_tangent_to_a_curve_at_a_shared_end() {
 
 #[test]
 fn tools_that_take_no_spline_say_why() {
-    let sketch = draw_on(wave(), &[(SketchTool::Line, &[(50.0, 40.0), (60.0, 45.0)])]);
+    let sketch = wave();
     let (id, ..) = spline(&sketch);
     let pick = SketchPick::Entity(id);
-    let line = sketch
-        .entities
-        .iter()
-        .find(|(_, e)| matches!(e, SketchEntity::Line { .. }))
-        .map(|(id, _)| SketchPick::Entity(*id))
-        .expect("the line is drawn");
     let says = |kind, picks: &[SketchPick]| match evaluate(kind, &sketch, picks) {
         Fit::Invalid(reason) => reason,
         fit => panic!("{kind:?} takes it: {fit:?}"),
@@ -596,24 +592,126 @@ fn tools_that_take_no_spline_say_why() {
         says(ConstraintKind::Dimension, &[pick]),
         "A spline has no single size. Dimension its points."
     );
+    let own = sketch.spline_points(id).expect("it is a spline")[1].point;
     assert_eq!(
-        says(
-            ConstraintKind::Coincident,
-            &[SketchPick::Point(ORIGIN), pick]
-        ),
-        "A point can't stay on a spline yet. Use one of the spline's own points."
+        says(ConstraintKind::Coincident, &[SketchPick::Point(own), pick]),
+        "This point already shapes the spline"
     );
     assert_eq!(
         says(ConstraintKind::Parallel, &[pick]),
         "Parallel needs two lines"
     );
-    assert!(says(ConstraintKind::Tangent, &[pick, line]).contains("shares one of its ends"));
+    assert_eq!(
+        says(ConstraintKind::Coincident, &[pick, pick]),
+        "Coincident needs two points, a point and a curve, or two circles, arcs or ellipses"
+    );
+}
 
+#[test]
+fn a_spline_takes_a_point_on_it_and_a_tangent_anywhere() {
+    let sketch = draw_on(wave(), &[(SketchTool::Line, &[(50.0, 40.0), (60.0, 45.0)])]);
+    let (id, ..) = spline(&sketch);
+    let pick = SketchPick::Entity(id);
+    let (line, _) = *sketch
+        .entities
+        .iter()
+        .find(|(_, e)| matches!(e, SketchEntity::Line { .. }))
+        .expect("the line is drawn");
+    assert_eq!(
+        evaluate(
+            ConstraintKind::Coincident,
+            &sketch,
+            &[pick, SketchPick::Point(ORIGIN)]
+        ),
+        Fit::Complete(vec![SketchConstraint::PointOnEntity {
+            point: ORIGIN,
+            entity: id
+        }])
+    );
+    assert_eq!(
+        evaluate(
+            ConstraintKind::Tangent,
+            &sketch,
+            &[pick, SketchPick::Entity(line)]
+        ),
+        Fit::Complete(vec![SketchConstraint::Tangent {
+            a: line,
+            b: id,
+            internal: false
+        }])
+    );
     let chain = modeling_module::free_curve::Chain::of_spline(&sketch, id).expect("it draws");
     let on = cursor(chain.at(1.5));
-    assert!(edit_refusal(SketchTool::Trim, &sketch, on)
-        .is_some_and(|text| text.starts_with("Trim can't cut a spline yet.")));
-    assert!(edit_refusal(SketchTool::Extend, &sketch, on).is_some());
-    let away = cursor(Point2D::new(55.0, 42.5));
-    assert_eq!(edit_refusal(SketchTool::Trim, &sketch, away), None);
+    for tool in [SketchTool::Trim, SketchTool::Extend] {
+        assert_eq!(edit_refusal(tool, &sketch, on, &NoProject), None);
+    }
+}
+
+#[test]
+fn an_offset_copy_follows_its_source_while_a_point_is_dragged() {
+    let sketch = wave();
+    let (id, through, _) = spline(&sketch);
+    let pattern = Uuid::from_u128(77);
+    let kind = PatternKind::Offset {
+        distance: 2.0,
+        right: vec![],
+    };
+    let sources = vec![id];
+    let set = SketchChange::SetPattern {
+        id: pattern,
+        pattern: SketchPattern {
+            sources,
+            kind,
+            mixed_ids: false,
+        },
+    };
+    let sketch = apply(&sketch, vec![set]);
+    assert!(
+        moved_copies(&sketch, &[], &[]).is_none(),
+        "nothing is dragged"
+    );
+
+    let drawn =
+        |sketch: &Sketch| entity_strokes(sketch, copy_id(pattern, id, 1), &[], &[], &NoProject);
+    let to = Point2D::new(44.0, 33.0);
+    let dragged = [(through[3], to)];
+    let shown = moved_copies(&sketch, &dragged, &[]).expect("the copy has no points of its own");
+    let after = apply(
+        &sketch,
+        vec![SketchChange::MovePoint {
+            id: through[3],
+            pos: to,
+        }],
+    );
+    assert_ne!(drawn(&shown), drawn(&sketch));
+    assert_eq!(drawn(&shown), drawn(&after));
+}
+
+#[test]
+fn a_text_stands_on_the_offset_copy_of_a_spline() {
+    let mut sketch = wave();
+    let (source, ..) = spline(&sketch);
+    let offset = Uuid::from_u128(0x0ff);
+    let mut pattern = SketchPattern {
+        sources: vec![source],
+        kind: PatternKind::Offset {
+            distance: 6.0,
+            right: Vec::new(),
+        },
+        mixed_ids: false,
+    };
+    pattern.resolve_offset_sides(&sketch, None);
+    let id = offset;
+    sketch.apply_change(SketchChange::SetPattern { id, pattern });
+    let copy = copy_id(offset, source, 1);
+    let along = entity_strokes(&sketch, copy, &[], &[], &NoProject);
+    let middle = along[0][along[0].len() / 2];
+    let sketch = draw_on(sketch, &[(SketchTool::Text, &[(middle.x, middle.y)])]);
+    let mut texts = sketch
+        .entities
+        .iter()
+        .filter_map(|(id, _)| sketch.text(*id));
+    let text = texts.next().expect("the click places a text");
+    assert_eq!(text.on, copy);
+    assert!(texts.next().is_none(), "one text");
 }

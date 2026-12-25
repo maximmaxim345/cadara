@@ -837,6 +837,7 @@ impl PartWorkspace {
                 lines.push(format!("debug dump patterns: {}", self.pattern_dump(cx)));
                 lines.push(format!("debug dump polygons: {}", self.polygon_dump(cx)));
                 lines.push(format!("debug dump drawing: {}", self.drawing_dump()));
+                lines.push(format!("debug dump texts: {}", self.text_dump(cx)));
                 lines.push(format!("debug dump fillets: {}", self.fillet_dump(cx)));
                 lines.push(format!("debug dump move: {}", self.transform_dump(cx)));
                 lines.push(format!("debug dump typing: {}", self.typing_dump(cx)));
@@ -869,7 +870,7 @@ impl PartWorkspace {
         arg: &str,
     ) -> Option<iced::Task<Message>> {
         match name {
-            "addparam" | "image" | "dxf" if cx.refuses(false) => {}
+            "addparam" | "image" | "dxf" | "openfont" if cx.refuses(false) => {}
             "addparam" => self.debug_add_parameter(cx, arg),
             "picklist" => {
                 cx.viewport
@@ -880,6 +881,7 @@ impl PartWorkspace {
             }
             "image" => self.add_reference_image_file(cx, std::path::Path::new(arg)),
             "dxf" => self.import_drawing_file(cx, std::path::Path::new(arg)),
+            "openfont" => self.open_font_file(cx, std::path::Path::new(arg)),
             _ => {
                 let message = self.debug_part_message(&cx.read(), name, arg)?;
                 if cx.refuses(Self::reads(&message)) {
@@ -898,6 +900,9 @@ impl PartWorkspace {
             return Some(message);
         }
         if let Some(message) = Self::debug_polygon_message(cx, head, arg) {
+            return Some(message);
+        }
+        if let Some(message) = Self::debug_text_message(cx, head, arg) {
             return Some(message);
         }
         if let Some(message) = Self::debug_pattern_message(cx, head, arg) {
@@ -1580,6 +1585,7 @@ fn tool_named(name: &str) -> Option<SketchTool> {
         "line" => SketchTool::Line,
         "slot" => SketchTool::Slot,
         "spline" => SketchTool::Spline,
+        "text" => SketchTool::Text,
         "point" => SketchTool::Point,
         "trim" => SketchTool::Trim,
         "project" => SketchTool::Project,
@@ -1590,6 +1596,8 @@ fn tool_named(name: &str) -> Option<SketchTool> {
         "circle" => SketchTool::Circle,
         "circle-2pt" => SketchTool::TwoPointCircle,
         "circle-3pt" => SketchTool::ThreePointCircle,
+        "ellipse" => SketchTool::Ellipse,
+        "ellipse-arc" => SketchTool::EllipticalArc,
         "arc" => SketchTool::Arc,
         "arc-center" => SketchTool::CenterArc,
         "arc-tangent" => SketchTool::TangentArc,

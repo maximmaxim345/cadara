@@ -231,6 +231,7 @@ impl PartWorkspace {
             || Self::polygon_draft(cx).is_some()
             || Self::fillet_draft(cx).is_some()
             || Self::transform_draft(cx).is_some()
+            || Self::text_draft(cx).is_some()
             || self.calibration.is_some()
             || (self.dialog.end_face_pending && PickField::EndFace.summary(operation).is_none())
         {
@@ -324,6 +325,9 @@ impl PartWorkspace {
                 if let Some(task) = self.type_polygon_key(cx, text) {
                     return task;
                 }
+                if let Some(task) = self.type_text_height(cx, text) {
+                    return task;
+                }
                 if let Some(task) = self.type_pattern_key(cx, text) {
                     return task;
                 }
@@ -369,6 +373,13 @@ impl PartWorkspace {
             }
             self.update_sketch_polygon(cx, crate::sketch_polygons::PolygonMessage::Accept);
             return iced::Task::none();
+        }
+        if Self::text_draft(&cx.read()).is_some() {
+            if self.text_typing.take().is_some() {
+                self.params.typing = None;
+                return unfocus();
+            }
+            return self.update_sketch_text(cx, crate::sketch_texts::TextMessage::Accept);
         }
         if Self::pattern_draft(&cx.read()).is_some() {
             if self.pattern_edit.take().is_some() {
@@ -431,6 +442,10 @@ impl PartWorkspace {
             return;
         }
         if self.cancel_polygon_typing(cx) {
+            self.params.typing = None;
+            return;
+        }
+        if self.cancel_text_typing(cx) {
             self.params.typing = None;
             return;
         }

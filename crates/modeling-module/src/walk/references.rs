@@ -1,11 +1,14 @@
 use super::{kernel_direction, kernel_point, point3, WalkState};
+use crate::inputs::ProjectInputs;
 use crate::operation::datum_axis::WorldLine;
 use crate::operation::extrude::RegionSelection;
 use crate::operation::pattern::{Axis, AxisRef};
 use crate::operation::point::PointRef;
-use crate::operation::sketch::{PlaneFrame, ResolvedFrame, Sketch, SketchPlane, SketchRegion};
+use crate::operation::sketch::{
+    PlaneFrame, ResolvedFrame, Sketch, SketchEntity, SketchPlane, SketchRegion,
+};
 use crate::operation::sketch_pattern::CopyPick;
-use crate::profile::{build_profile, Profile, RegionLookup, RegionRef};
+use crate::profile::{profile_with_texts, Profile, RegionLookup, RegionRef};
 use crate::snap::FaceNormal;
 use crate::step_error::{AxisError, PlaneError, PointError, ProfileError, WalkError};
 use crate::topo::name::{RegionKey, TopoRef};
@@ -232,33 +235,111 @@ pub(super) struct ChosenRegions {
     pub chosen: Vec<(SketchRegion, RegionKey)>,
     /// Whether some picked region is gone.
     pub missing: bool,
+    /// Whether a picked text is gone.
+    pub text_gone: bool,
     /// The picks with the regions they cover now accepted, when some was found again by its curves or position.
     pub found_again: Option<Vec<RegionRef>>,
 }
 
+/// The letters of `text`, which `r` picks, with those of its copies a followed pattern makes, and whether letters that should be there are not.
+fn letters_picked<'a>(
+    regions: &'a [SketchRegion],
+    r: &RegionRef,
+    text: Uuid,
+    sketch: &Sketch,
+    inputs: &dyn ProjectInputs,
+) -> (Vec<&'a SketchRegion>, bool) {
+    let texts: Vec<Uuid> = match sketch.copy_pick(r, std::iter::empty()) {
+        Some(CopyPick::Family { all, .. }) => all.iter().flatten().map(|key| key.entity).collect(),
+        _ => vec![text],
+    };
+    let letters: Vec<&SketchRegion> = regions
+        .iter()
+        .filter(|region| region.text.is_some_and(|text| texts.contains(&text)))
+        .collect();
+    // The letters of a text that says nothing now are no lost pick.
+    let says = |text: &Uuid| {
+        let placed = sketch.placed_text(*text, inputs);
+        placed.is_some_and(|placed| !placed.letters.is_empty())
+    };
+    let lost = letters.is_empty() && texts.iter().any(says);
+    (letters, lost)
+}
+
+/// Whether `selection` picks a text whose font can't be read, so a step would build without its letters.
+pub(super) fn lacks_font(
+    selection: &RegionSelection,
+    regions: &[SketchRegion],
+    sketch: &Sketch,
+    inputs: &dyn ProjectInputs,
+) -> bool {
+    let unread = |id: Uuid| {
+        let text = sketch.text(id);
+        text.is_some_and(|text| text.font_problem(inputs).is_some())
+    };
+    match selection {
+        RegionSelection::Regions(refs) => refs.iter().filter_map(|r| r.key.text()).any(unread),
+        RegionSelection::All => {
+            regions.is_empty() && sketch.entities.iter().any(|(id, _)| unread(*id))
+        }
+    }
+}
+
 /// The regions `selection` picks.
+#[allow(
+    clippy::too_many_lines,
+    reason = "one branch per way a region is found again"
+)]
 pub(super) fn choose_regions(
     sketch_id: Uuid,
     regions: &[SketchRegion],
     selection: &RegionSelection,
     sketch: &Sketch,
+    inputs: &dyn ProjectInputs,
 ) -> ChosenRegions {
     let RegionSelection::Regions(refs) = selection else {
-        let chosen = regions.iter().map(|r| (r.clone(), r.key.clone())).collect();
+        // A text lies over what is drawn, so it is all of a sketch only on its own.
+        let drawn = regions.iter().any(|r| r.text.is_none());
+        let chosen = regions
+            .iter()
+            .filter(|r| r.text.is_none() || !drawn)
+            .map(|r| (r.clone(), r.key.clone()))
+            .collect();
         return ChosenRegions {
             chosen,
             missing: false,
+            text_gone: false,
             found_again: None,
         };
     };
     let mut chosen: Vec<(SketchRegion, RegionKey)> = Vec::new();
     let profile: OnceCell<Profile> = OnceCell::new();
-    let drawn = || profile.get_or_init(|| build_profile(sketch_id, sketch));
+    let drawn = || profile.get_or_init(|| profile_with_texts(sketch_id, sketch, inputs));
     let mut lookup: Option<RegionLookup> = None;
     let mut missing = false;
+    let mut text_gone = false;
     let mut now: Vec<RegionRef> = Vec::new();
     let mut found_again = false;
     for r in refs {
+        if let Some(text) = r.key.text() {
+            now.push(r.clone());
+            if sketch.text(text).is_none() {
+                // The rest of its family covers a copy a followed pattern no longer makes.
+                let dropped = r.pattern.is_some_and(|pattern| {
+                    pattern.follows && sketch.removed_copy_of(text) == Some(pattern.pattern)
+                });
+                text_gone |= !dropped;
+                continue;
+            }
+            let (letters, lost) = letters_picked(regions, r, text, sketch, inputs);
+            for letter in letters {
+                if chosen.iter().all(|(c, _)| c.key != letter.key) {
+                    chosen.push((letter.clone(), letter.key.clone()));
+                }
+            }
+            missing |= lost;
+            continue;
+        }
         match sketch.copy_pick(r, regions.iter().map(|reg| &reg.key)) {
             Some(CopyPick::Family { all, .. }) => {
                 now.push(r.clone());
@@ -320,9 +401,22 @@ pub(super) fn choose_regions(
             }
         }
     }
+    // A letter within an area picked beside it is part of that area.
+    let areas: Vec<RegionKey> = chosen
+        .iter()
+        .filter(|(region, _)| region.text.is_none())
+        .map(|(region, _)| region.key.clone())
+        .collect();
+    if !areas.is_empty() && areas.len() < chosen.len() {
+        let profile = drawn();
+        chosen.retain(|(region, _)| {
+            region.text.is_none() || !profile.holds_letter(&areas, &region.key)
+        });
+    }
     ChosenRegions {
         chosen,
         missing,
+        text_gone,
         found_again: found_again.then_some(now),
     }
 }

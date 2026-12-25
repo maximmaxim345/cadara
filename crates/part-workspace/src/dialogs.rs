@@ -309,6 +309,7 @@ impl PartWorkspace {
                 && Self::polygon_draft(cx).is_none()
                 && Self::fillet_draft(cx).is_none()
                 && Self::transform_draft(cx).is_none()
+                && Self::text_draft(cx).is_none()
                 && self.open_drawing().is_none();
             return Some((
                 "Plane",
@@ -338,6 +339,9 @@ impl PartWorkspace {
             }
             if Self::polygon_draft(cx).is_some() {
                 return self.polygon_dialog(cx);
+            }
+            if Self::text_draft(cx).is_some() {
+                return self.text_dialog(cx);
             }
             if Self::fillet_draft(cx).is_some() {
                 return self.fillet_dialog(cx);

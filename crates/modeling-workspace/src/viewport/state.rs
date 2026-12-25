@@ -89,10 +89,11 @@ impl Projectable {
                     .iter()
                     .map(|(_, at)| at.distance(first))
                     .fold(0.0, f64::max);
-                let radius = match p.curve {
-                    Some(SketchEntity::Circle { radius, .. }) => radius,
-                    _ => 0.0,
-                };
+                let radius = p
+                    .curve
+                    .as_ref()
+                    .and_then(SketchEntity::saved_radius)
+                    .unwrap_or(0.0);
                 (first, spread + radius)
             })
             .collect();
@@ -224,13 +225,7 @@ pub struct ViewState {
     /// Point under the cursor while a field picks exact points.
     pub point_hover: Option<super::point_pick::PointCandidate>,
     /// Profiles of the sketches shown in the 3D view, each kept until the one of its changed sketch is found.
-    pub sketch_profiles: Shared<
-        Vec<(
-            Uuid,
-            Sketch,
-            std::sync::Arc<modeling_module::profile::Profile>,
-        )>,
-    >,
+    pub sketch_profiles: Shared<Vec<super::sketch_picks::ShownProfile>>,
     /// The last build, for queries on its exact geometry.
     pub model: Option<SharedModel>,
     /// The model before a previewed draft whose edges are drawn and picked instead of `model`'s.
@@ -331,6 +326,8 @@ pub struct Tools {
     /// Sketches the walk solves as stored and as the last build walked them,
     /// mirrored for the application.
     pub walked_sketches: Shared<Vec<(Uuid, Sketch, Sketch)>>,
+    /// The files the active sketch reads.
+    pub sketch_files: modeling_module::inputs::HeldFiles,
     /// The model geometry the active sketch can snap onto.
     pub projectable: Option<Projectable>,
     /// Model vertices and edges a constraint pick can take, resolved into the

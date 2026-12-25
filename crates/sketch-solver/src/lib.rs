@@ -31,6 +31,7 @@
 
 mod conflicts;
 mod constraint;
+mod curve;
 mod jacobian;
 pub mod math;
 mod plan;
@@ -46,7 +47,8 @@ pub mod transform;
 use math::mul_add;
 
 pub use conflicts::Swap;
-pub use constraint::Constraint;
+pub use constraint::{Constraint, Ellipse, Touched};
+pub use curve::{beyond, end_of, Contact, Curve, CurveHandle, PlacedCurve, Seeds};
 pub use plan::Plan;
 pub use solve::{ConstraintState, Determination, Kept, SolveResult, SolveStatus};
 pub use system::{OffsetCurve, PointHandle, ScalarHandle, System};

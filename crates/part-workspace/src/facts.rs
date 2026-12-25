@@ -2,10 +2,13 @@
 
 use crate::sketch_plane::PlanePick;
 use crate::{PartWorkspace, ViewCx};
+use modeling_module::free_curve::Chain;
+use modeling_module::inputs::{HeldFiles, ProjectInputs};
 use modeling_module::number::Unit;
 use modeling_module::operation::extrude::{ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchConstraint, SketchEntity};
 use modeling_module::operation::ModelingOperation;
+use modeling_module::oval::OvalPart;
 use modeling_module::persistent_data::Step;
 use modeling_module::profile::{shown_profile, Profile, ProfileRegion, RegionLookup};
 use modeling_module::ModelingModule;
@@ -17,6 +20,8 @@ use workspace::Facts;
 #[derive(Debug)]
 pub struct Shapes {
     sketch: Sketch,
+    /// The font files of the texts of `sketch`.
+    fonts: HeldFiles,
     /// What each solid made from the sketch fills of it.
     fills: Vec<RegionSelection>,
     closed: usize,
@@ -24,8 +29,8 @@ pub struct Shapes {
 }
 
 impl Shapes {
-    fn of(id: Uuid, sketch: Sketch, fills: Vec<RegionSelection>) -> Self {
-        let profile = shown_profile(id, &sketch).unwrap_or_default();
+    fn of(id: Uuid, sketch: Sketch, fonts: HeldFiles, fills: Vec<RegionSelection>) -> Self {
+        let profile = shown_profile(id, &sketch, &fonts).unwrap_or_default();
         let openings = if fills.is_empty() {
             open_holes(&profile.drawn_filled_regions(&sketch))
         } else {
@@ -38,6 +43,7 @@ impl Shapes {
             closed: profile.regions.len(),
             openings,
             sketch,
+            fonts,
             fills,
         }
     }
@@ -89,7 +95,7 @@ fn solid(operation: &ModelingOperation) -> Option<(ExtrudeMode, RegionSelection)
 }
 
 /// The longer side of the box around the curves of `sketch`, in micrometers.
-fn longer_side(sketch: &Sketch) -> Option<u64> {
+fn longer_side(sketch: &Sketch, inputs: &dyn ProjectInputs) -> Option<u64> {
     let around = |center, radius: f64| {
         sketch.point_position(center).map(|c| {
             [
@@ -112,6 +118,14 @@ fn longer_side(sketch: &Sketch) -> Option<u64> {
                 .iter()
                 .map(|through| sketch.point_position(through.point))
                 .collect(),
+            curve @ SketchEntity::Curve(_) => {
+                let [left, low, right, high] = Chain::of(sketch, &curve)?.bounds();
+                Some(vec![Point2D::new(left, low), Point2D::new(right, high)])
+            }
+            curve @ (SketchEntity::Ellipse { .. } | SketchEntity::EllipticalArc { .. }) => {
+                Some(OvalPart::of(sketch, &curve)?.points(64))
+            }
+            SketchEntity::Text(_) => Some(sketch.placed_text(*id, inputs)?.corners),
             SketchEntity::Projected { .. } => None,
         })
         .flatten()
@@ -216,13 +230,13 @@ impl PartWorkspace {
             })
             .map(|step| step.name.clone());
         if let Some(sketch) = source.and_then(current) {
-            facts.size_um = longer_side(&sketch);
+            facts.size_um = longer_side(&sketch, &**cx.view);
             facts.size_number = facts
                 .size_um
                 .and_then(|um| sizing(&sketch, um))
                 .map(|value| Self::value_text(cx, Unit::Millimeter, value));
         }
-        self.count_shapes(&mut facts, &counted, drawn, current);
+        self.count_shapes(&mut facts, &**cx.view, &counted, drawn, current);
         facts
     }
 
@@ -230,6 +244,7 @@ impl PartWorkspace {
     fn count_shapes(
         &self,
         facts: &mut Facts,
+        inputs: &dyn ProjectInputs,
         counted: &[&Step],
         drawn: Option<&Step>,
         current: impl Fn(&Step) -> Option<Sketch>,
@@ -250,11 +265,14 @@ impl PartWorkspace {
                 .filter(|(mode, _)| *mode != ExtrudeMode::Subtract)
                 .map(|(_, regions)| regions)
                 .collect();
+            let fonts = HeldFiles::of(&sketch, inputs);
             let shapes = known
                 .iter()
-                .position(|(of, s)| *of == id && s.sketch == sketch && s.fills == fills)
+                .position(|(of, s)| {
+                    *of == id && s.sketch == sketch && s.fonts == fonts && s.fills == fills
+                })
                 .map_or_else(
-                    || Shapes::of(id, sketch, fills),
+                    || Shapes::of(id, sketch, fonts, fills),
                     |at| known.swap_remove(at).1,
                 );
             facts.sketches += 1;

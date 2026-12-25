@@ -697,6 +697,7 @@ impl PartWorkspace {
             dimension_layout::ruler_spot(
                 ruler,
                 &Self::active_sketch(cx)?.1,
+                &**cx.view,
                 world_per_px,
                 state
                     .inbox

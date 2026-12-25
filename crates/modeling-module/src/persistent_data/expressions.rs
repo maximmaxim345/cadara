@@ -3,7 +3,8 @@ use crate::expression::{
     parameter_value, Expression, ExpressionError, Parameter, ParameterOverrides, Quantity,
 };
 use crate::number::{Input, Number, Unit};
-use crate::operation::sketch::{SketchChange, SketchConstraint};
+use crate::operation::sketch::SketchChange;
+use crate::operation::sketch_text::{TextChange, TEXT_HEIGHT_HINT};
 use crate::operation::{ModelingOperation, Operation};
 use crate::step_error::InputError;
 use std::borrow::Cow;
@@ -208,6 +209,18 @@ fn resolve_input(
             }
             sketch.set_pattern_value(*pattern, *field, value);
         }
+        (Input::TextHeight(text), ModelingOperation::Sketch(sketch)) => {
+            if value <= 0.0 {
+                return Err(InputError::OutOfRange {
+                    label,
+                    hint: TEXT_HEIGHT_HINT,
+                });
+            }
+            sketch.apply_change(SketchChange::SetText {
+                entity: *text,
+                change: TextChange::Height(value),
+            });
+        }
         (Input::SketchOffset, ModelingOperation::Sketch(sketch)) => {
             sketch.plane = sketch.plane.with_offset(value);
         }
@@ -269,16 +282,11 @@ impl Step {
         for change in changes {
             after.apply_change(change.clone());
         }
-        let radius = |id: Uuid| {
-            after
-                .constraints
-                .iter()
-                .any(|(i, c)| *i == id && matches!(c, SketchConstraint::Radius { .. }))
-        };
+        let kept = |id: Uuid| after.constraints.iter().any(|(i, _)| *i == id);
         self.live_expressions()
             .filter(|(input, _)| {
                 matches!(input, Input::Dimension(id)
-                    if before.shows_diameter(*id) && radius(*id) && !after.shows_diameter(*id))
+                    if before.shows_diameter(*id) && kept(*id) && !after.shows_diameter(*id))
             })
             .map(|(input, expression)| (*input, expression.halved()))
             .collect()

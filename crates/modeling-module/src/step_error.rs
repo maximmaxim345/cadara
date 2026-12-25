@@ -268,12 +268,18 @@ pub enum SketchError {
     ProjectionsUnsolved,
     #[error("The constraints don't solve with these dimension values. Change a value or remove a constraint.")]
     Unsolved,
+    #[error("The font {font} is not here yet, so {text} can't be drawn. If it doesn't arrive, open the file again in the text's dialog.")]
+    MissingFont { font: String, text: String },
+    #[error(
+        "The font {font} can't be read, so {text} can't be drawn. Open another font in its dialog."
+    )]
+    UnreadableFont { font: String, text: String },
 }
 
 /// Why a model edge can't be projected into a sketch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum ProjectionError {
-    #[error("This edge projects to a curve that is not a line, circle or arc, which a sketch can't hold.")]
+    #[error("This edge has no curve that can be projected onto this plane.")]
     Unsupported,
 }
 
@@ -360,6 +366,8 @@ pub enum ProfileError {
     MissingSketch(ProfileFeature),
     #[error("A picked region is no longer in its sketch. Pick the regions again.")]
     MissingRegion(ProfileFeature),
+    #[error("A picked text was deleted from its sketch. Undo that, or pick the regions again.")]
+    MissingText(ProfileFeature),
     #[error("{}", no_regions(*.0))]
     NoRegions(ProfileFeature),
     #[error("A picked face is no longer in the model. Pick the faces again.")]
@@ -929,7 +937,7 @@ pub enum CombineError {
 pub enum RibError {
     #[error("The curves don't join end to end. Pick curves that form one chain without branches.")]
     Gap,
-    #[error("A rib can't follow a spline yet. Draw its edge with lines and arcs.")]
+    #[error("A rib can't follow a spline or an ellipse yet. Draw its edge with lines and arcs.")]
     Spline,
     #[error("The curve is closed. Pick an open curve, or extrude the closed shape.")]
     Closed,

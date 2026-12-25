@@ -110,7 +110,7 @@ remains in the scene. Modeling stays available while a build runs.
 
 `cargo make bundle-web` writes the release web app as one HTML file,
 `target/web-bundle/cadara-<commit>.html`, holding the program, its
-JavaScript and the page's scripts. It runs opened from disk or served,
+JavaScript, the page's scripts and the licenses of the fonts. It runs opened from disk or served,
 with the build workers, the ray traced view's worker and the build id of
 the served app.
 

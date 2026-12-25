@@ -432,6 +432,16 @@ impl PartWorkspace {
         draw.push(slot);
         draw.extend(polygon);
         draw.push(tool(Icon::Point, "Point", "N", SketchTool::Point));
+        draw.push(
+            Tool::new(
+                Icon::Text,
+                "Text",
+                active_tool == SketchTool::Text,
+                Some(Message::Sketch(SketchMessage::ToolButton(SketchTool::Text))),
+            )
+            .search_names(&["label", "letters", "engrave", "font"])
+            .tip(Some("Letters on a line, to engrave or raise")),
+        );
         let draw = ToolGroup::new("Draw", draw).narrows_last();
         let modify = ToolGroup::new(
             "Modify",
@@ -484,12 +494,13 @@ impl PartWorkspace {
         groups
     }
 
-    /// Whether a dialog of the sketch is open: a pattern, an offset, a fillet, a chamfer or a polygon.
+    /// Whether a dialog of the sketch is open: a pattern, an offset, a fillet, a chamfer, a polygon, a move or a text.
     pub(crate) fn sketch_dialog_open(cx: &ViewCx<'_>) -> bool {
         Self::pattern_draft(cx).is_some()
             || Self::fillet_draft(cx).is_some()
             || Self::polygon_draft(cx).is_some()
             || Self::transform_draft(cx).is_some()
+            || Self::text_draft(cx).is_some()
     }
 
     /// Whether an open dialog takes back what else changes the sketch, with its Cancel or its next choice.
@@ -552,6 +563,7 @@ impl PartWorkspace {
                 .into_iter()
                 .find(|tool| tool.label == constrain::name(ConstraintKind::Dimension))
         });
+        let text = draw.pop();
         let point = draw.pop();
         let polygon = draw.pop();
         let slot = draw.pop();
@@ -565,6 +577,7 @@ impl PartWorkspace {
             .chain(slot)
             .chain(polygon)
             .chain(point)
+            .chain(text)
             .chain(modify)
             .chain(pattern)
             .collect()
@@ -725,7 +738,10 @@ impl PartWorkspace {
             })
             .unwrap_or_default();
         let glyph = self.selected_constraint.take();
-        self.delete_from_sketch(cx, step_id, &sketch, picks, glyph, "the selection");
+        self.delete_from_sketch(cx, step_id, &sketch, picks.clone(), glyph, "the selection");
+        if let Some((_, after)) = Self::active_sketch(&cx.read()) {
+            self.notify_deleted_texts(&sketch, &after, &picks);
+        }
     }
 
     /// Sketch mode messages: entering a sketch, its tools, the ruler and the constraint glyphs.

@@ -27,7 +27,8 @@ impl WalkState<'_> {
                 );
                 return;
             };
-            let [region] = output.regions.as_slice() else {
+            let mut curves = output.regions.iter().filter(|r| r.text.is_none());
+            let (Some(region), None) = (curves.next(), curves.next()) else {
                 self.fail(
                     step,
                     if output.regions.is_empty() {

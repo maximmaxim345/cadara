@@ -1,4 +1,5 @@
 use crate::body::Marked;
+use crate::inputs::ProjectInputs;
 use crate::model_names::ModelNames;
 use crate::occurrence::{Leaf, Occurrence};
 use crate::operation::coil::Coil;
@@ -10,7 +11,8 @@ use crate::operation::open_chain::OpenChain;
 use crate::operation::pattern::{Axis, AxisRef};
 use crate::operation::point::PointRef;
 use crate::operation::sketch::{
-    PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPlane,
+    oval_start_id, projected_axis_id, PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchEntity,
+    SketchPlane,
 };
 use crate::operation::sweep::CurveChain;
 use crate::persistent_data::Step;
@@ -281,15 +283,20 @@ impl ModelProjection {
     /// Whether `other` resolves to the same geometry, up to rounding.
     fn overlaps(&self, other: &Self) -> bool {
         const TOLERANCE: f64 = 1e-6;
-        let at = |p: &Self| p.points.iter().map(|(_, at)| *at).collect::<Vec<_>>();
+        // Where along the same ellipse an edge starts makes no other geometry.
+        let at = |p: &Self| -> Vec<Point2D> {
+            let start = oval_start_id(projected_axis_id(p.id));
+            let points = p.points.iter().filter(|(id, _)| *id != start);
+            points.map(|(_, at)| *at).collect()
+        };
         let (a, b) = (at(self), at(other));
         let same = |a: &[Point2D], b: &[Point2D]| {
             a.len() == b.len() && a.iter().zip(b).all(|(p, q)| p.distance(*q) <= TOLERANCE)
         };
         let reversed: Vec<Point2D> = b.iter().rev().copied().collect();
-        let radius = |p: &Self| match p.curve {
-            Some(SketchEntity::Circle { radius, .. }) => radius,
-            _ => 0.0,
+        let radius = |p: &Self| {
+            let curve = p.curve.as_ref();
+            curve.and_then(SketchEntity::saved_radius).unwrap_or(0.0)
         };
         self.curve.as_ref().map(std::mem::discriminant)
             == other.curve.as_ref().map(std::mem::discriminant)
@@ -695,7 +702,7 @@ impl BuiltModel {
 
     /// How far the picked regions of a coil's profile reach along its axis, `None` before both are picked.
     #[must_use]
-    pub fn coil_profile_length(&self, coil: &Coil) -> Option<f64> {
+    pub fn coil_profile_length(&self, coil: &Coil, inputs: &dyn ProjectInputs) -> Option<f64> {
         let profile = coil.profile.as_ref()?;
         let (_, direction) = self.axis_line(coil.axis.as_ref()?)?;
         let direction = Vector3::from(direction);
@@ -707,8 +714,9 @@ impl BuiltModel {
             .sketch_frames
             .iter()
             .find(|(id, _)| *id == profile.sketch_id)?;
-        let shown = crate::profile::shown_profile(profile.sketch_id, sketch)?;
+        let shown = crate::profile::shown_profile(profile.sketch_id, sketch, inputs)?;
         let regions: Vec<&ProfileRegion> = match &profile.regions {
+            RegionSelection::All if shown.regions.is_empty() => shown.all_regions().collect(),
             RegionSelection::All => shown.regions.iter().collect(),
             RegionSelection::Regions(list) => {
                 let mut lookup = RegionLookup::new(&shown, sketch);
@@ -720,7 +728,7 @@ impl BuiltModel {
         let (low, high) = regions
             .iter()
             .flat_map(|region| &region.outer.fragments)
-            .filter_map(|(key, _)| shown.fragments.iter().find(|f| f.key == *key))
+            .filter_map(|(key, _)| shown.fragment(key))
             .flat_map(|fragment| fragment.curve.points(64))
             .map(|p| {
                 let lifted = frame.origin + frame.x_axis * p.x + frame.y_axis * p.y;
@@ -937,7 +945,7 @@ impl BuiltModel {
     /// The named vertices and edges of the model projected into sketch
     /// `sketch`, nearest its plane first. Where several project onto the same
     /// geometry only the one nearest the plane is kept. Seams and edges that
-    /// project to a point or can't be projected are left out.
+    /// project to a point or to no line, circle or arc are left out.
     #[must_use]
     pub fn projectable(&self, sketch: Uuid) -> Vec<ModelProjection> {
         let Some((_, frame)) = self.sketch_frames.iter().find(|(id, _)| *id == sketch) else {
@@ -992,6 +1000,10 @@ impl BuiltModel {
             let Ok(Some((points, curve))) = project_edge(&edge, frame, id) else {
                 continue;
             };
+            // Drawing holds nothing on such a curve, so it would only cost time.
+            if matches!(curve, SketchEntity::Curve(_)) {
+                continue;
+            }
             let Some(middle) = edge.centroid() else {
                 continue;
             };

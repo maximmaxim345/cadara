@@ -132,6 +132,7 @@ pub enum Message {
     Constraint(constraint_tool::ConstraintMessage),
     SketchPattern(sketch_patterns::PatternMessage),
     SketchPolygon(crate::sketch_polygons::PolygonMessage),
+    SketchText(crate::sketch_texts::TextMessage),
     SketchFillet(sketch_fillets::FilletMessage),
     Drawing(crate::drawing_import::DrawingMessage),
     SketchTransform(TransformMessage),
@@ -307,6 +308,7 @@ impl PartWorkspace {
             }
             Message::SketchPattern(message) => self.update_sketch_pattern(cx, message),
             Message::SketchPolygon(message) => self.update_sketch_polygon(cx, message),
+            Message::SketchText(message) => return self.update_sketch_text(cx, message),
             Message::SketchFillet(message) => self.update_sketch_fillet(cx, message),
             Message::Drawing(message) => return self.update_drawing(cx, message),
             Message::SketchTransform(message) => self.update_sketch_transform(cx, message),
@@ -584,6 +586,12 @@ impl Workspace for PartWorkspace {
             }
             self.update_sketch_polygon(cx, crate::sketch_polygons::PolygonMessage::Cancel);
             Some("Undid the polygon change".into())
+        } else if Self::text_draft(&cx.read()).is_some() {
+            if redo {
+                return None;
+            }
+            self.cancel_text(cx);
+            Some("Undid the text".into())
         } else if Self::fillet_draft(&cx.read()).is_some() {
             if redo {
                 return None;

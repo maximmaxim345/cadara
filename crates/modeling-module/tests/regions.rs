@@ -1,6 +1,7 @@
 // Expected values come from the platform's math library, independent of `sketch_solver::math`.
 #![allow(clippy::disallowed_methods)]
 
+use modeling_module::inputs::NoProject;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::pattern::{Axis, Pattern, PatternSource, WorldAxis};
@@ -95,7 +96,13 @@ fn square_with_hole() -> Sketch {
 #[test]
 fn overlapping_circles_expose_three_regions() {
     let sketch = overlapping_circles();
-    let regions = compute_regions(sketch_id(), &sketch, &ResolvedFrame::world(Plane::XY)).unwrap();
+    let regions = compute_regions(
+        sketch_id(),
+        &sketch,
+        &ResolvedFrame::world(Plane::XY),
+        &NoProject,
+    )
+    .unwrap();
     assert_eq!(regions.len(), 3);
 
     // Boundaries carry the exact profile fragment keys of each region.
@@ -113,11 +120,16 @@ fn overlapping_circles_expose_three_regions() {
 #[test]
 fn lone_points_leave_regions_and_their_keys_unchanged() {
     let keys = |sketch: &Sketch| {
-        compute_regions(sketch_id(), sketch, &ResolvedFrame::world(Plane::XY))
-            .unwrap()
-            .into_iter()
-            .map(|region| region.key)
-            .collect::<Vec<_>>()
+        compute_regions(
+            sketch_id(),
+            sketch,
+            &ResolvedFrame::world(Plane::XY),
+            &NoProject,
+        )
+        .unwrap()
+        .into_iter()
+        .map(|region| region.key)
+        .collect::<Vec<_>>()
     };
     let plain = overlapping_circles();
     let mut dotted = plain.clone();
@@ -138,7 +150,13 @@ fn lone_points_leave_regions_and_their_keys_unchanged() {
 #[test]
 fn square_with_hole_boundaries_are_attributed() {
     let sketch = square_with_hole();
-    let regions = compute_regions(sketch_id(), &sketch, &ResolvedFrame::world(Plane::XY)).unwrap();
+    let regions = compute_regions(
+        sketch_id(),
+        &sketch,
+        &ResolvedFrame::world(Plane::XY),
+        &NoProject,
+    )
+    .unwrap();
     assert_eq!(regions.len(), 2);
 
     let circle = Uuid::from_u128(15);
@@ -1103,8 +1121,13 @@ fn a_ring_cut_once_keeps_its_hole() {
         ],
         ..Sketch::default()
     };
-    let regions = compute_regions(sketch_id(), &sketch, &ResolvedFrame::world(Plane::XY))
-        .expect("every region builds");
+    let regions = compute_regions(
+        sketch_id(),
+        &sketch,
+        &ResolvedFrame::world(Plane::XY),
+        &NoProject,
+    )
+    .expect("every region builds");
     let mut areas: Vec<f64> = regions
         .iter()
         .map(|r| r.face.area().expect("planar faces have an area"))
@@ -1233,8 +1256,13 @@ fn internally_tangent_circles_build_the_crescent_without_the_disk() {
         ],
         ..Sketch::default()
     };
-    let regions = compute_regions(sketch_id(), &sketch, &ResolvedFrame::world(Plane::XY))
-        .expect("every region builds");
+    let regions = compute_regions(
+        sketch_id(),
+        &sketch,
+        &ResolvedFrame::world(Plane::XY),
+        &NoProject,
+    )
+    .expect("every region builds");
     let mut areas: Vec<f64> = regions
         .iter()
         .map(|r| r.face.area().expect("planar faces have an area"))

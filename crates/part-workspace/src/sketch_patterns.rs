@@ -208,7 +208,8 @@ impl PartWorkspace {
         let (icon, label) = pattern_symbol(kind);
         let other_dialog = Self::fillet_draft(cx).is_some()
             || Self::polygon_draft(cx).is_some()
-            || Self::transform_draft(cx).is_some();
+            || Self::transform_draft(cx).is_some()
+            || Self::text_draft(cx).is_some();
         let fixed = other_dialog
             || open.is_some_and(|(open, existing)| {
                 open != kind
@@ -667,14 +668,18 @@ impl PartWorkspace {
                     edit.pattern = pattern;
                 }
             });
-            let spline = boundary
+            let grew = Self::pattern_draft(&cx.read()).is_some_and(|edit| {
+                matches!(edit.pattern.kind, PatternKind::Offset { .. })
+                    && before
+                        .as_ref()
+                        .is_some_and(|b| b.sources.len() < edit.pattern.sources.len())
+            });
+            let text = boundary
                 .iter()
                 .map(|key| key.entity)
-                .find(|id| sketch.spline_points(*id).is_some());
-            let offsets = Self::pattern_draft(&cx.read())
-                .is_some_and(|edit| matches!(edit.pattern.kind, PatternKind::Offset { .. }));
-            if let Some(spline) = spline.filter(|_| added && offsets) {
-                self.notify(spline_left_out(&sketch, spline));
+                .find(|id| never_offset(&sketch, *id));
+            if let Some(text) = text.filter(|_| grew) {
+                self.notify(text_left_out(&sketch, text));
             }
             if follows {
                 self.notify(follows_refusal(field));
@@ -746,19 +751,6 @@ impl PartWorkspace {
                     continue;
                 }
             };
-            let spline = match (field, pick) {
-                (PatternField::Curves, SketchPick::Entity(id)) if !boxed => sketch
-                    .connected_chain(id)
-                    .into_iter()
-                    .find(|c| sketch.spline_points(*c).is_some()),
-                _ => None,
-            };
-            if let (Some(spline), Some(PatternKind::Offset { .. })) = (
-                spline,
-                Self::pattern_draft(&cx.read()).map(|edit| &edit.pattern.kind),
-            ) {
-                self.notify(spline_left_out(&sketch, spline));
-            }
             let mut taken = true;
             Self::change_pattern(cx, |edit| match (field, pick) {
                 (PatternField::Curves, SketchPick::Entity(id))
@@ -1500,7 +1492,11 @@ fn follows_refusal(field: PatternField) -> String {
 fn toggle_chain(sketch: &Sketch, edit: &mut PatternDraft, id: Uuid) -> bool {
     let coverings = sketch.coverings();
     let id = coverings.of(id).unwrap_or(id);
-    let mut chain = if matches!(sketch.entity(id), Some(SketchEntity::Circle { .. })) {
+    let closed = matches!(
+        sketch.entity(id),
+        Some(SketchEntity::Circle { .. } | SketchEntity::Ellipse { .. })
+    );
+    let mut chain = if closed {
         vec![id]
     } else {
         // A projected edge under another curve would branch the chain of that one.
@@ -1566,31 +1562,32 @@ fn entities(picks: Vec<SketchPick>) -> impl Iterator<Item = Uuid> {
     })
 }
 
-/// Where the lines and arcs among `curves` end.
+/// Where the open ones among `curves` end.
 fn curve_ends(sketch: &Sketch, curves: &[Uuid]) -> Vec<Point2D> {
     curves
         .iter()
-        .filter_map(|id| match sketch.entity(*id)? {
-            SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. } => {
-                Some([sketch.point_position(start)?, sketch.point_position(end)?])
-            }
-            _ => None,
-        })
+        .filter_map(|id| sketch.end_points(*id))
         .flatten()
+        .filter_map(|end| sketch.point_position(end))
         .collect()
-}
-
-/// That an offset passed over spline `id`.
-fn spline_left_out(sketch: &Sketch, id: Uuid) -> String {
-    format!(
-        "Offset takes lines, arcs and circles. {} is left out.",
-        crate::glyphs::element_name(sketch, SketchPick::Entity(id))
-    )
 }
 
 /// Whether three or more of `ends` lie at `at`.
 fn crowded(ends: &[Point2D], at: Point2D) -> bool {
     ends.iter().filter(|b| at.distance(**b) <= 1e-6).count() > 2
+}
+
+/// Whether `id` is a text, whose letters Offset can't follow.
+fn never_offset(sketch: &Sketch, id: Uuid) -> bool {
+    sketch.text(id).is_some()
+}
+
+/// That an offset passed over text `id`.
+fn text_left_out(sketch: &Sketch, id: Uuid) -> String {
+    format!(
+        "Offset can't follow letters. {} is left out.",
+        crate::glyphs::element_name(sketch, SketchPick::Entity(id))
+    )
 }
 
 /// Whether three or more of an offset's curves share one end, which it cannot join.
@@ -1631,10 +1628,8 @@ fn curve_refusal(sketch: &Sketch, pattern: &SketchPattern, id: Uuid) -> Option<S
     if sketch.pattern_copy(id).is_some() {
         return Some("A pattern's copies can't be copied again. Pick the curves they copy.".into());
     }
-    if sketch.spline_points(id).is_some() && matches!(pattern.kind, PatternKind::Offset { .. }) {
-        return Some(spline_left_out(sketch, id));
-    }
-    None
+    (never_offset(sketch, id) && matches!(pattern.kind, PatternKind::Offset { .. }))
+        .then(|| text_left_out(sketch, id))
 }
 
 /// What a click fills `field` of the dialog `edit` with: curves to copy, or a line or point outside the pattern.

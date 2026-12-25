@@ -18,6 +18,8 @@ type Read = (
 #[derive(Debug, Clone, PartialEq)]
 struct Shape {
     points: Vec<PointDef>,
+    /// The points and scalars each curve is worked out from.
+    curves: Vec<(Vec<PointHandle>, Vec<ScalarHandle>)>,
     scalars: Vec<ScalarDef>,
     frozen: Vec<bool>,
     reads: Vec<Read>,
@@ -39,7 +41,12 @@ pub struct Plan(Option<Box<Layout>>);
 impl Shape {
     fn new(sys: &System) -> Self {
         Self {
-            points: sys.point_defs().to_vec(),
+            points: sys.point_defs().iter().map(PointDef::unseeded).collect(),
+            curves: sys
+                .curve_defs()
+                .iter()
+                .map(|curve| (curve.points.clone(), curve.scalars.clone()))
+                .collect(),
             scalars: sys.scalar_defs().to_vec(),
             frozen: sys.frozen.clone(),
             reads: sys

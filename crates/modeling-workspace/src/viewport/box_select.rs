@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use glam::{Vec2, Vec3};
 use iced::time::{Duration, Instant};
+use modeling_module::inputs::HeldFiles;
 use modeling_module::operation::sketch::{ResolvedFrame, Sketch, ORIGIN, X_AXIS, Y_AXIS};
 use modeling_module::profile::{FragmentCurve, Profile, RegionRef};
 use modeling_module::session_data::SketchTool;
@@ -20,7 +21,7 @@ use super::model_picks::{edge_pick, face_pick};
 use super::picking::face_triangles;
 use super::section::clipped;
 use super::shared::Shared;
-use super::sketch_mode::{tessellate_entity, SketchPick};
+use super::sketch_mode::{entity_strokes, SketchPick};
 use super::sketch_picks::VisibleSketch;
 use super::state::{ModelingViewportState, PickMode, PointPick, SelectedPick};
 use model_mesh::rich_mesh::RichMesh;
@@ -200,9 +201,14 @@ impl BoxDrag {
         }
         match (mode, active) {
             (BoxMode::Sketch, Some((sketch, frame))) => {
-                sketch_items(&mut items, &view, sketch, frame, |pick| {
-                    Some(Target::Sketch(pick))
-                });
+                sketch_items(
+                    &mut items,
+                    &view,
+                    sketch,
+                    frame,
+                    &state.tools.sketch_files,
+                    |pick| Some(Target::Sketch(pick)),
+                );
             }
             (
                 BoxMode::Field(
@@ -217,6 +223,7 @@ impl BoxDrag {
                         &view,
                         &shown.sketch,
                         &shown.frame,
+                        &shown.files,
                         |pick| match (kind, pick) {
                             (
                                 PickMode::Curves | PickMode::CurvesAndEdges,
@@ -771,6 +778,7 @@ fn sketch_items(
     view: &Projector,
     sketch: &Sketch,
     frame: &ResolvedFrame,
+    files: &HeldFiles,
     target: impl Fn(SketchPick) -> Option<Target>,
 ) {
     for (id, point) in sketch.drawn_points().filter(|(id, _)| *id != ORIGIN) {
@@ -789,22 +797,50 @@ fn sketch_items(
         .iter()
         .filter(|(id, _)| ![X_AXIS, Y_AXIS].contains(id))
     {
-        let (Some(target), Some(polyline)) = (
-            target(SketchPick::Entity(*id)),
-            tessellate_entity(sketch, *id, &[], &[]),
-        ) else {
+        let strokes = entity_strokes(sketch, *id, &[], &[], files);
+        let Some(target) = target(SketchPick::Entity(*id)).filter(|_| !strokes.is_empty()) else {
             continue;
         };
-        let world: Vec<Vec3> = polyline.iter().map(|p| lift(frame, *p)).collect();
+        let world: Vec<Vec<Vec3>> = strokes
+            .into_iter()
+            .map(|stroke| stroke.into_iter().map(|p| lift(frame, p)).collect())
+            .collect();
         let mut item = Item::new(target);
-        item.span = span_of(view, world.iter().copied());
-        item.shown = samples(view, &world).map(|(_, at, _)| at).collect();
+        item.span = span_of(view, world.iter().flatten().copied());
+        item.shown = world
+            .iter()
+            .flat_map(|stroke| samples(view, stroke).map(|(_, at, _)| at))
+            .collect();
         items.push(item);
     }
 }
 
-/// The regions of a shown sketch, outlined by their outer loop.
+/// The regions of a shown sketch, outlined by their outer loop, and its texts, each as one.
 fn region_items(items: &mut Vec<Item>, view: &Projector, shown: &VisibleSketch) {
+    for text in &shown.profile.texts {
+        let Some(first) = text.letters.regions.first() else {
+            continue;
+        };
+        let pick = shown.profile.pick(first, first.probe);
+        let mut item = Item::new(Target::Region(shown.step_id, pick));
+        let letters: Vec<Vec<Vec3>> = text
+            .letters
+            .regions
+            .iter()
+            .map(|letter| {
+                outline(&text.letters, &letter.outer)
+                    .into_iter()
+                    .map(|p| lift(&shown.frame, p))
+                    .collect()
+            })
+            .collect();
+        item.span = span_of(view, letters.iter().flatten().copied());
+        item.shown = letters
+            .iter()
+            .flat_map(|letter| samples(view, letter).map(|(_, at, _)| at))
+            .collect();
+        items.push(item);
+    }
     for region in &shown.profile.regions {
         let world: Vec<Vec3> = outline(&shown.profile, &region.outer)
             .into_iter()
@@ -812,7 +848,7 @@ fn region_items(items: &mut Vec<Item>, view: &Projector, shown: &VisibleSketch) 
             .collect();
         let mut item = Item::new(Target::Region(
             shown.step_id,
-            RegionRef::new(region.key.clone(), region.probe),
+            shown.profile.pick(region, region.probe),
         ));
         item.span = span_of(view, world.iter().copied());
         item.shown = samples(view, &world).map(|(_, at, _)| at).collect();
@@ -837,6 +873,7 @@ fn outline(
             FragmentCurve::Spline { ref pieces } => {
                 modeling_module::free_curve::sampled(pieces, 64)
             }
+            FragmentCurve::Ellipse(ref part) => part.points(64),
             FragmentCurve::Line { from, to } => vec![from, to],
             FragmentCurve::Arc {
                 center,

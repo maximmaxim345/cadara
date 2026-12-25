@@ -88,7 +88,7 @@ impl<'a> RegionWalls<'a> {
 
     /// The side the pick is on now, `None` when no side keeps half of the walls or several could be it.
     pub(super) fn picked(&self, probe: Point2D) -> Option<Side<'a>> {
-        let probed = self.profile.region_containing(probe);
+        let probed = self.profile.area_containing(probe);
         let touching = self
             .profile
             .regions
@@ -124,7 +124,7 @@ impl<'a> RegionWalls<'a> {
 
     /// The regions around `probe` when the walls enclose them.
     pub(super) fn enclosed_at(&self, probe: Point2D) -> Option<Side<'a>> {
-        let side = self.side(self.profile.region_containing(probe)?);
+        let side = self.side(self.profile.area_containing(probe)?);
         side.enclosed().then_some(side)
     }
 

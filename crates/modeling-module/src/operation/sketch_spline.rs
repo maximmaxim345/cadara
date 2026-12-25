@@ -2,9 +2,9 @@
 
 use super::sketch::{Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint};
 use super::sketch_pattern::PatternCopy;
-use super::sketch_solve::arms_tied;
+use super::sketch_solve::{arms_tied, is_met};
 use super::Operation;
-use crate::free_curve::{usable_length, Chain};
+use crate::free_curve::{usable_length, Chain, Cubic};
 use serde::{Deserialize, Serialize};
 use sketch_solver::math;
 use std::collections::{HashMap, HashSet};
@@ -105,6 +105,15 @@ impl Sketch {
         })
     }
 
+    /// Whether `id` is a spline, a fixed curve or a text, which bend freely where lines, circles and arcs don't.
+    #[must_use]
+    pub fn bends_freely(&self, id: Uuid) -> bool {
+        matches!(
+            self.entity(id),
+            Some(SketchEntity::Spline { .. } | SketchEntity::Curve(_) | SketchEntity::Text(_))
+        )
+    }
+
     fn splines(&self) -> impl Iterator<Item = (Uuid, &Vec<SplinePoint>)> {
         self.entities
             .iter()
@@ -162,10 +171,13 @@ impl Sketch {
         usable_length(Some(end.distance(at))).map(|_| handle)
     }
 
-    /// The points but the ends of used arms, which draw and pick only while their spline is worked on.
+    /// The points but the ends of used arms, which draw and pick only while their spline is worked on, and what a projected ellipse only starts at.
     pub fn drawn_points(&self) -> impl Iterator<Item = &(Uuid, SketchPoint)> {
-        let arms: HashSet<Uuid> = self.used_arms().into_iter().map(|(_, end)| end).collect();
-        self.points.iter().filter(move |(id, _)| !arms.contains(id))
+        let mut hidden = self.unoffered_points();
+        hidden.extend(self.used_arms().into_iter().map(|(_, end)| end));
+        self.points
+            .iter()
+            .filter(move |(id, _)| !hidden.contains(id))
     }
 
     /// The ends of the arms of the point at place `index` of spline `id`, toward the next and toward the previous point, used or not.
@@ -393,11 +405,50 @@ impl Sketch {
     }
 }
 
-/// Moves the arms of spline points in `positions` along with their points, but for the ones in `pulled`.
+/// An ellipse a drag moves by its center.
+pub(super) struct MovedOval {
+    pub(super) id: Uuid,
+    pub(super) center: Uuid,
+    /// Its radius beside the axis point.
+    pub(super) minor: f64,
+    /// Its other points.
+    points: Vec<Uuid>,
+}
+
+/// The ellipses that move whole when their center does.
+///
+/// A drag that pulls its other points or its outline resizes it instead.
+pub(super) fn moved_ovals(sketch: &Sketch, pulled: &[Uuid]) -> Vec<MovedOval> {
+    sketch
+        .entities
+        .iter()
+        .filter_map(|(id, entity)| {
+            let center = entity.oval()?.center;
+            let mut points = entity.points();
+            points.retain(|p| *p != center);
+            let outline_pulled = sketch.constraints.iter().any(|(_, c)| {
+                matches!(c, SketchConstraint::PointOnEntity { point, entity }
+                    if entity == id && pulled.contains(point))
+            });
+            let resized = outline_pulled || points.iter().any(|p| pulled.contains(p));
+            (!resized).then_some(MovedOval {
+                id: *id,
+                center,
+                minor: entity.saved_radius()?,
+                points,
+            })
+        })
+        .collect()
+}
+
+/// Moves the arms of spline points and the points of ellipses in `positions` along with the points they belong to, but for the ones in `pulled`.
 ///
 /// The solver moves as little as it can, so it would leave them behind and bend the curve.
 pub(super) fn carry_arms(sketch: &Sketch, pulled: &[Uuid], positions: &mut [(Uuid, Point2D)]) {
-    let arms = sketch.used_arms();
+    let mut arms = sketch.used_arms();
+    for oval in moved_ovals(sketch, pulled) {
+        arms.extend(oval.points.iter().map(|point| (oval.center, *point)));
+    }
     if arms.is_empty() {
         return;
     }
@@ -475,6 +526,231 @@ pub(super) fn carry_arms(sketch: &Sketch, pulled: &[Uuid], positions: &mut [(Uui
             *pos = *at;
         }
     }
+}
+
+/// A place that ends the kept part of a cut spline: where on the spline, and the sketch point there.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct CutEnd {
+    pub param: f64,
+    pub point: Uuid,
+}
+
+/// A place along the curve of a spline: one of its own points, by the count of pieces before it, or a cut.
+#[derive(Clone, Copy)]
+enum Stop {
+    Own(usize),
+    Cut(CutEnd),
+}
+
+/// The changes that put the end of an arm at `pos`, `handle` being the one it has, and its id.
+fn arm_end(
+    sketch: &Sketch,
+    handle: Option<Uuid>,
+    pos: Point2D,
+    next_id: &mut impl FnMut() -> Uuid,
+) -> (Uuid, Option<SketchChange>) {
+    let Some(id) = handle else {
+        let id = next_id();
+        let point = SketchPoint { pos, fixed: false };
+        return (id, Some(SketchChange::AddPoint { id, point }));
+    };
+    let moves = sketch.point_position(id) != Some(pos);
+    (id, moves.then_some(SketchChange::MovePoint { id, pos }))
+}
+
+/// The points of the part of spline `id` from `from` to `to`, each `None` for the end the spline has there, and the changes storing its arms.
+///
+/// The part runs exactly where the spline runs: each cut end and the point next to it get an arm that holds the direction and the lengths the curve has there. A closed spline runs on past its first point.
+pub(super) fn part_of(
+    sketch: &Sketch,
+    id: Uuid,
+    from: Option<CutEnd>,
+    to: Option<CutEnd>,
+    next_id: &mut impl FnMut() -> Uuid,
+) -> Option<(Vec<SplinePoint>, Vec<SketchChange>)> {
+    /// Cuts this near to a point of the spline lie on it.
+    const NEAR: f64 = 1e-9;
+    let chain = Chain::of_spline(sketch, id)?;
+    let through = sketch.spline_points(id)?;
+    let pieces = chain.pieces();
+    // A cut that reuses a point of the spline lies on it, however far off a solve left the two.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a place on the curve is a small count"
+    )]
+    let on_own = |cut: CutEnd| {
+        let joint = cut.param.round();
+        let own = through.get(chain.joint(joint as usize))?;
+        (own.point == cut.point).then_some(CutEnd {
+            param: joint,
+            ..cut
+        })
+    };
+    let [from, to] = [from, to].map(|cut| cut.map(|cut| on_own(cut).unwrap_or(cut)));
+    let start = from.map_or(0.0, |cut| cut.param);
+    let mut end = to.map_or_else(|| chain.end(), |cut| cut.param);
+    if chain.is_closed() && end <= start {
+        end += chain.end();
+    }
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let inside = {
+        let first = from.map_or(0, |_| (start + NEAR) as usize + 1);
+        let after = to.map_or(pieces.len() + 1, |_| (end - NEAR).ceil() as usize);
+        first..after
+    };
+    #[allow(clippy::cast_precision_loss)]
+    let stops: Vec<(f64, Stop)> = from
+        .map(|cut| (start, Stop::Cut(cut)))
+        .into_iter()
+        .chain(inside.map(|joint| (joint as f64, Stop::Own(joint))))
+        .chain(to.map(|cut| (end, Stop::Cut(cut))))
+        .collect();
+    if stops.len() < 2 {
+        return None;
+    }
+    // The curve from each stop to the next, and whether it is less than the piece the spline had there.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss
+    )]
+    let gaps: Vec<(Cubic, bool)> = stops
+        .windows(2)
+        .map(|pair| {
+            let joint = (pair[0].0 + NEAR) as usize;
+            let on_piece = |param: f64| (param - joint as f64).clamp(0.0, 1.0);
+            let (t0, t1) = (on_piece(pair[0].0), on_piece(pair[1].0));
+            let gap = pieces[joint % pieces.len()].part(t0, t1);
+            (gap, t1 - t0 < 1.0 - NEAR)
+        })
+        .collect();
+    let mut points = Vec::new();
+    let mut changes = Vec::new();
+    for (i, (_, stop)) in stops.iter().enumerate() {
+        let before = i.checked_sub(1).map(|i| gaps[i]);
+        let after = gaps.get(i).copied();
+        let (own, needs_arm) = match *stop {
+            Stop::Cut(cut) => (SplinePoint::new(cut.point), true),
+            Stop::Own(joint) => {
+                let place = chain.joint(joint);
+                let shorter = [before, after]
+                    .iter()
+                    .flatten()
+                    .any(|(_, shorter)| *shorter);
+                // The bend fades out at a free end however long the curve is after it.
+                let free = before.is_none() || after.is_none();
+                let used = sketch.used_arm(id, place).is_some();
+                (through[place], shorter && (used || !free))
+            }
+        };
+        if !needs_arm {
+            points.push(own);
+            continue;
+        }
+        let ahead = after.map(|(gap, _)| (gap.control[0], gap.control[1]));
+        let behind = before.map(|(gap, _)| (gap.control[3], gap.control[2]));
+        let (at, end) = ahead.or(behind)?;
+        let pos = if ahead.is_some() {
+            end
+        } else {
+            Point2D::new(at.x + (at.x - end.x), at.y + (at.y - end.y))
+        };
+        let (handle, stored) = arm_end(sketch, own.handle, pos, next_id);
+        changes.extend(stored);
+        points.push(SplinePoint {
+            handle: Some(handle),
+            back: behind.or(ahead).map(|(at, end)| end.distance(at)),
+            ..own
+        });
+    }
+    Some((points, changes))
+}
+
+/// Changes deleting what held the length or the end of an arm that `changes` make shorter, so it can't pull the curve off its place.
+pub(super) fn freed_arms(sketch: &Sketch, changes: &[SketchChange]) -> Vec<SketchChange> {
+    let moved: Vec<Uuid> = changes
+        .iter()
+        .filter_map(|change| match change {
+            SketchChange::MovePoint { id, .. } => sketch.arm_of(*id).map(|_| *id),
+            _ => None,
+        })
+        .collect();
+    if moved.is_empty() {
+        return vec![];
+    }
+    let mut after = sketch.clone();
+    for change in changes {
+        after.apply_change(change.clone());
+    }
+    after
+        .constraints
+        .iter()
+        .filter(|(id, held)| {
+            !after.is_driven(*id)
+                && held.refs().iter().any(|r| moved.contains(r))
+                && !is_met(&after, *id)
+        })
+        .map(|(id, _)| SketchChange::DeleteConstraint { id: *id })
+        .collect()
+}
+
+/// Changes running spline `id` straight on from its end at `endpoint` to `target`, which lies ahead of it. The rest of the curve stays.
+///
+/// The old end stays a point of the curve, with an arm a third of the way to the new one.
+pub(super) fn run_on_changes(
+    sketch: &Sketch,
+    id: Uuid,
+    endpoint: Uuid,
+    target: Point2D,
+    mut next_id: impl FnMut() -> Uuid,
+) -> Option<Vec<SketchChange>> {
+    let chain = Chain::of_spline(sketch, id)?;
+    let through = sketch.spline_points(id)?;
+    let ahead = through.last()?.point == endpoint;
+    let own = if ahead {
+        through.last()?
+    } else {
+        through.first()?
+    };
+    let at = sketch.point_position(own.point)?;
+    let third = at.distance(target) / 3.0;
+    let (pos, back) = if ahead {
+        let onward = |at: f64, to: f64| math::mul_add(to - at, 1.0 / 3.0, at);
+        let pos = Point2D::new(onward(at.x, target.x), onward(at.y, target.y));
+        (pos, chain.pieces().last()?.control[2].distance(at))
+    } else {
+        (chain.pieces().first()?.control[1], third)
+    };
+    let point = next_id();
+    let mut changes = vec![
+        SketchChange::AddPoint {
+            id: point,
+            point: SketchPoint {
+                pos: target,
+                fixed: false,
+            },
+        },
+        SketchChange::AddSplinePoint {
+            entity: id,
+            between: if ahead {
+                [Some(own.point), None]
+            } else {
+                [None, Some(own.point)]
+            },
+            point: SplinePoint::new(point),
+        },
+    ];
+    let (handle, stored) = arm_end(sketch, own.handle, pos, &mut next_id);
+    changes.extend(stored);
+    changes.push(SketchChange::SetSplineHandle {
+        entity: id,
+        point: own.point,
+        handle: Some(handle),
+        back: Some(back),
+    });
+    changes.extend(freed_arms(sketch, &changes));
+    Some(changes)
 }
 
 /// Changes adding a point to spline `id` where it runs at `param`.

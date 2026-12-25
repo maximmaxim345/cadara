@@ -6,8 +6,7 @@
 use crate::expression::{self, Expression, Parameter};
 use crate::fields::{body_material_target, body_of_target};
 use crate::operation::sketch::{
-    projected_point_ids, Sketch, SketchChange, SketchConstraint, SketchEntity, ORIGIN, X_AXIS,
-    Y_AXIS,
+    projection_points, Sketch, SketchChange, SketchConstraint, SketchEntity, ORIGIN, X_AXIS, Y_AXIS,
 };
 use crate::operation::sketch_fillet::{corner_center, corner_removal, FilletSide, SketchFillet};
 use crate::operation::sketch_polygon::{polygon_part, PolygonPart};
@@ -63,6 +62,14 @@ fn setting(operation: &ModelingOperation, field: &str, written: &Value) -> Optio
     )
 }
 
+/// The points of `entity` and the line a text stands on.
+fn stands_on(entity: &SketchEntity) -> Vec<Uuid> {
+    match entity {
+        SketchEntity::Text(text) => vec![text.on],
+        entity => entity.points(),
+    }
+}
+
 /// The points, entities and constraints of a sketch `change` edits, which must exist for it
 /// to take effect.
 fn sketch_objects(change: &SketchChange) -> Vec<Uuid> {
@@ -76,14 +83,16 @@ fn sketch_objects(change: &SketchChange) -> Vec<Uuid> {
         | SketchChange::SetAutomatic { id, .. }
         | SketchChange::PlaceDimension { id, .. }
         | SketchChange::SetDistanceAxis { id, .. } => vec![*id],
-        SketchChange::AddEntity { entity, .. } => entity.points(),
+        SketchChange::AddEntity { entity, .. } => stands_on(entity),
         SketchChange::SetEntity { id, entity } => {
-            std::iter::once(*id).chain(entity.points()).collect()
+            std::iter::once(*id).chain(stands_on(entity)).collect()
         }
         SketchChange::AddSplinePoint { entity, point, .. } => vec![*entity, point.point],
         SketchChange::RemoveSplinePoint { entity, point }
         | SketchChange::SetSplineHandle { entity, point, .. } => vec![*entity, *point],
-        SketchChange::SetSplineClosed { entity, .. } => vec![*entity],
+        SketchChange::SetSplineClosed { entity, .. } | SketchChange::SetText { entity, .. } => {
+            vec![*entity]
+        }
         SketchChange::AddConstraint { constraint, .. } => constraint.refs(),
         SketchChange::SetConstraint { id, constraint } => {
             std::iter::once(*id).chain(constraint.refs()).collect()
@@ -100,6 +109,7 @@ const fn removes_in_sketch(change: &SketchChange) -> bool {
         SketchChange::MovePoint { .. }
             | SketchChange::SetPointFixed { .. }
             | SketchChange::SetCircleRadius { .. }
+            | SketchChange::SetText { .. }
             | SketchChange::SetConstraintValue { .. }
             | SketchChange::SetDriven { .. }
             | SketchChange::SetAutomatic { .. }
@@ -285,14 +295,12 @@ fn since(whole: &Sketch, sketch: &Sketch, edited: &Sketch) -> Vec<SketchChange> 
             (Some(was), _) if was.points() != now.points() => {
                 changes.push(SketchChange::SetEntity { id, entity });
             }
-            (
-                Some(SketchEntity::Circle { radius: was, .. }),
-                SketchEntity::Circle { radius, .. },
-            ) if (was - radius).abs() > MOVED => {
-                let radius = *radius;
-                changes.push(SketchChange::SetCircleRadius { id, radius });
+            (Some(was), _) => {
+                let radii = was.saved_radius().zip(now.saved_radius());
+                if let Some((_, radius)) = radii.filter(|(was, now)| (was - now).abs() > MOVED) {
+                    changes.push(SketchChange::SetCircleRadius { id, radius });
+                }
             }
-            _ => {}
         }
         let construction = sketch.construction.contains(&id);
         if construction != whole.construction.contains(&id) {
@@ -614,7 +622,7 @@ impl EditsObjects for ModelingModule {
             || sketch.entities.iter().any(|(i, entity)| {
                 *i == id
                     || (matches!(entity, SketchEntity::Projected { .. })
-                        && projected_point_ids(*i).contains(&id))
+                        && projection_points(*i).contains(&id))
             })
             || made_of_others(sketch).any(|i| i == id)
     }
@@ -649,7 +657,7 @@ impl EditsObjects for ModelingModule {
                 SketchChange::AddEntity { id, entity } => {
                     let mut ids = vec![*id];
                     if matches!(entity, SketchEntity::Projected { .. }) {
-                        ids.extend(projected_point_ids(*id));
+                        ids.extend(projection_points(*id));
                     }
                     ids.into_iter().map(|id| in_sketch(step_id, id)).collect()
                 }
@@ -669,7 +677,7 @@ impl EditsObjects for ModelingModule {
                 change: ModelingChange::Sketch(SketchChange::DeleteEntity { id }),
             } => {
                 // A projected point goes with its projection.
-                let ids = std::iter::once(*id).chain(projected_point_ids(*id));
+                let ids = std::iter::once(*id).chain(projection_points(*id));
                 ids.map(|id| in_sketch(step_id, id)).collect()
             }
             ModelingTransaction::Edit {

@@ -1195,7 +1195,9 @@ impl PartWorkspace {
             .iter()
             .rev()
             .find_map(|s| match &s.operation {
-                ModelingOperation::Sketch(sketch) => Some(crate::draft::default_depth(sketch)),
+                ModelingOperation::Sketch(sketch) => {
+                    Some(crate::draft::default_depth(sketch, &**cx.view))
+                }
                 _ => None,
             })
             .map_or(1.0, |half| half * 4.0);
@@ -1364,7 +1366,7 @@ impl PartWorkspace {
 
     /// Switches the drafted extrude's extent. `To face` waits for a face pick.
     fn set_extrude_extent(&mut self, cx: &mut Cx<'_>, kind: ExtentKind) {
-        let Some(choice) = Self::tool(&cx.read()).extent(kind) else {
+        let Some(choice) = Self::tool(&cx.read()).extent(kind, &**cx.view) else {
             return;
         };
         let extrude = match choice {

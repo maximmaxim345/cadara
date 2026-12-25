@@ -16,7 +16,7 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::Step;
 use modeling_module::step_error::{SketchError, WalkError};
 use modeling_workspace::viewport::ruler;
-use modeling_workspace::viewport::sketch_mode::tessellate_entity;
+use modeling_workspace::viewport::sketch_mode::entity_strokes;
 use modeling_workspace::viewport::sketch_overlay::FREEDOM_MARK_REACH;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use sketch_solver::{ConstraintState, SolveStatus};
@@ -413,7 +413,7 @@ impl PartWorkspace {
             .entities
             .iter()
             .filter(|(id, _)| definition.conflicts.is_empty() && !definition.defined.contains(id))
-            .filter_map(|(id, _)| tessellate_entity(&sketch, *id, &[], &[]))
+            .flat_map(|(id, _)| entity_strokes(&sketch, *id, &[], &[], &**cx.view))
             .flatten();
         #[allow(clippy::cast_possible_truncation)]
         free_points

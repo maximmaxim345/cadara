@@ -211,17 +211,18 @@ the `nth` crossing by `by` counted from the entity's start. Several entities
 crossing at one point: `by` is the smallest id. A cut full circle has only
 `Cut` fragments, and so has a cut closed spline. Where both curves are closed
 neither has a start to count from. Two circles go by the side of the line
-through their centers. A closed spline and another closed curve that cross
-twice go by the way: `nth` is `1 << 30` where the cut curve runs into the
-other and one more where it runs out, numbers no count reaches. So when one of
-the two is trimmed or closed later, its cuts get new names and none is passed
-on. For more crossings, and where one of the two crosses itself and so has no
-fixed inside, `nth` holds a hash and the count along the spline, with the
-highest bit set. The hash is of the spline points the crossings lie behind and
-of the way in or out at each, left out where the other curve crosses itself.
-So a name stays while the crossings keep to their gaps, and is gone once a
-point added, deleted or passed changes that. The repair then finds the piece
-by place.
+through their centers. A closed spline or a whole ellipse and another closed
+curve that cross twice go by the way: `nth` is `1 << 30` where the cut curve
+runs into the other and one more where it runs out, numbers no count reaches. So
+when one of the two is trimmed or closed later, its cuts get new names and none
+is passed on. For more crossings, and where one of the two crosses itself and so
+has no fixed inside, `nth` holds a hash and the count along that curve, with the
+highest bit set. The hash is of the spline points the crossings lie behind, or
+of the quarters of the ellipse (from its axis end, for a projected one from
+where the model's edge starts), and of the way in or out at each, left out where
+the other curve crosses itself. So a name stays while the crossings keep to
+their gaps, and is gone once a point added, deleted or passed or a turned
+ellipse changes that. The repair then finds the piece by place.
 
 A name of more than two crossings goes to another piece in two rare cases. One
 is a change that takes every crossing past so many points that the same list

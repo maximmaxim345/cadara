@@ -328,7 +328,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
 - Finish and extrude picks the sketch's filled regions
   (`Profile::filled_regions`), and an Extrude, Revolve or Sweep opened
   without regions on a sketch nothing builds from yet picks its filled
-  region when it has exactly one. A region inside an odd number of hole
+  region when it has exactly one, or its only text when no curve closes a
+  region. A region inside an odd number of hole
   loops stays out and one inside an even number (an island in a hole) is
   picked, so holes stay holes until clicked. Picks in every copy of a sketch
   pattern follow its count, like clicked ones (`sketch-patterns.md`

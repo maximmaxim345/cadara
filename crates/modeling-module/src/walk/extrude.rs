@@ -3,7 +3,7 @@ use super::naming::{
     cap_edges_along, cap_name, edge_touches_vertex, face_has_edge, insert_told_apart,
     name_prism_caps, name_prism_sides_and_spines, tell_parts_apart,
 };
-use super::references::{choose_regions, ChosenRegions};
+use super::references::{choose_regions, lacks_font, ChosenRegions};
 use super::split_face::SplitWords;
 use super::{
     body_is_empty, kernel_point, overlaps, point3, scaled_vector, solid_volume, sound_boolean,
@@ -396,7 +396,7 @@ impl WalkState<'_> {
         if e.faces.is_empty() {
             let sketch = self.sketch_outputs.get(&e.sketch_id)?;
             let chosen =
-                choose_regions(e.sketch_id, &sketch.regions, &e.regions, &sketch.sketch).chosen;
+                choose_regions(e.sketch_id, &sketch.regions, &e.regions, &sketch.sketch, self.sources).chosen;
             let selected = merge_regions(e.sketch_id, &sketch.sketch, &sketch.frame, chosen);
             let normal = sketch.frame.normal_dir();
             return match reach(&sketch.frame)? {
@@ -868,11 +868,22 @@ impl WalkState<'_> {
             self.fail_without(step, sketch_id, ProfileError::MissingSketch(feature));
             return;
         };
+        if lacks_font(selection, &sketch.regions, &sketch.sketch, self.sources) {
+            self.fail_without(step, sketch_id, ProfileError::MissingRegion(feature));
+            return;
+        }
         let ChosenRegions {
             chosen,
             missing,
+            text_gone,
             found_again,
-        } = choose_regions(sketch_id, &sketch.regions, selection, &sketch.sketch);
+        } = choose_regions(
+            sketch_id,
+            &sketch.regions,
+            selection,
+            &sketch.sketch,
+            self.sources,
+        );
         let picked: Vec<(RegionKey, RegionKey)> = chosen
             .iter()
             .map(|(region, stored)| (region.key.clone(), stored.clone()))
@@ -919,7 +930,9 @@ impl WalkState<'_> {
         }
         let frame = sketch.frame.clone();
         let built = (!selected.is_empty()).then(|| tools(self, &frame, &selected));
-        if missing {
+        if text_gone {
+            self.fail(step, ProfileError::MissingText(feature));
+        } else if missing {
             self.fail(step, ProfileError::MissingRegion(feature));
         }
         match built {

@@ -5,15 +5,20 @@ trimmed line keeps its id and constraints is in `naming.md` section 11.
 
 ## Trim
 
-- Trim acts only on the editable line, arc or circle under the cursor
-  (within the entity snap radius). Clicks on empty space do nothing.
+- Trim acts only on the editable curve under the cursor (within the entity
+  snap radius). Clicks on empty space do nothing. A text says to work on the
+  line below it.
 - Trim removes the piece between the crossings around the click (a circle
-  becomes an arc), keeps the id on the piece at the start and holds each
-  new end on the curve that cut it. A new end takes a point already there,
-  but not one that moves with a pattern measured from the trimmed curve
-  (`sketch-patterns.md` section 1).
+  becomes an arc, an ellipse an elliptical arc), keeps the id on the piece at
+  the start and holds each new end on the curve that cut it. A new end takes a
+  point already there, but not one that moves with a pattern measured from the
+  trimmed curve (`sketch-patterns.md` section 1).
 - Construction curves cut and get trimmed too.
-- A line or arc crossing nothing, or a circle crossed at most once, is
+- What is left of a spline runs exactly where it ran. Points held on it and
+  Tangents along it go with the part they lie on, and those on the removed
+  piece go (`sketch-splines.md`, Trim and Extend). A length dimension on an arm
+  the cut shortens goes too.
+- A line, arc or spline crossing nothing, or a circle crossed at most once, is
   deleted.
 - A removed end another curve still uses stays, held on the trimmed curve,
   and a removed end hands its constraints and dimensions to the point it
@@ -32,10 +37,12 @@ trimmed line keeps its id and constraints is in `naming.md` section 11.
 
 ## Extend
 
-- Extend acts only on the editable line, arc or circle under the cursor
-  (within the entity snap radius). Clicks on empty space do nothing.
-- It moves the nearer end of the line or arc along its line or circle to
-  the first curve it meets.
+- Extend acts only on the editable line, arc, elliptical arc or spline under
+  the cursor (within the entity snap radius). Clicks on empty space do nothing.
+- It moves the nearer end of a line or arc along its line, circle or ellipse
+  to the first curve it meets. A spline runs straight on from its nearer end to
+  a new point there, and its old end stays one of its points. An arm that gets
+  shorter loses its length dimension, as in Trim.
 - While Extend is armed the piece a click adds draws like a drawing
   preview (`sketch_mode::edit_preview`).
 

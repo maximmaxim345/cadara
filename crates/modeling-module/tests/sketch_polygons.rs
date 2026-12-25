@@ -1,6 +1,7 @@
 // Expected values come from the platform's math library, independent of `sketch_solver::math`.
 #![allow(clippy::disallowed_methods)]
 
+use modeling_module::inputs::NoProject;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::sketch::{
@@ -339,7 +340,13 @@ fn taking_control_keeps_the_shape_and_its_freedom() {
 }
 
 fn model(sketch: Sketch) -> PersistentData {
-    let regions = compute_regions(SKETCH, &sketch, &ResolvedFrame::world(Plane::XY)).unwrap();
+    let regions = compute_regions(
+        SKETCH,
+        &sketch,
+        &ResolvedFrame::world(Plane::XY),
+        &NoProject,
+    )
+    .unwrap();
     let probe = Point2D::new(1.0, 1.0);
     let key = build_profile(SKETCH, &sketch)
         .region_containing(probe)

@@ -3,6 +3,7 @@
 use super::sketch::{Point2D, Sketch, SketchConstraint, SketchEntity};
 use super::sketch_polygon::PolygonPart;
 use crate::free_curve::Chain;
+use crate::oval::OvalPart;
 use crate::step_error::PathError;
 use sketch_solver::math;
 use std::collections::VecDeque;
@@ -216,20 +217,24 @@ impl Sketch {
         Some((path, joined))
     }
 
-    /// The points an open curve starts and ends at, `None` for closed curves and projections.
+    /// The points an open curve starts and ends at, `None` for closed curves and projections the walk has yet to resolve.
     #[must_use]
     pub fn end_points(&self, id: Uuid) -> Option<[Uuid; 2]> {
         match self.entity(id)? {
-            SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. } => {
-                Some([start, end])
-            }
+            SketchEntity::Line { start, end }
+            | SketchEntity::Arc { start, end, .. }
+            | SketchEntity::EllipticalArc { start, end, .. } => Some([start, end]),
             SketchEntity::Spline { through, closed } => {
                 let [first, .., last] = through.as_slice() else {
                     return None;
                 };
                 (!closed).then_some([first.point, last.point])
             }
-            SketchEntity::Circle { .. } | SketchEntity::Projected { .. } => None,
+            SketchEntity::Curve(curve) => curve.ends,
+            SketchEntity::Circle { .. }
+            | SketchEntity::Ellipse { .. }
+            | SketchEntity::Text(_)
+            | SketchEntity::Projected { .. } => None,
         }
     }
 
@@ -282,7 +287,7 @@ impl Sketch {
                 let (ex, ey) = unit(e.x - c.x, e.y - c.y)?;
                 Some([(s, (sy, -sx)), (e, (-ey, ex))])
             }
-            entity @ SketchEntity::Spline { .. } => {
+            entity @ (SketchEntity::Spline { .. } | SketchEntity::Curve(_)) => {
                 let chain = Chain::of(self, &entity).filter(|chain| !chain.is_closed())?;
                 let (from, to) = (chain.direction(0.0), chain.direction(chain.end()));
                 let (sx, sy) = unit(from.x, from.y)?;
@@ -291,7 +296,22 @@ impl Sketch {
                     (chain.at(chain.end()), unit(to.x, to.y)?),
                 ])
             }
-            SketchEntity::Circle { .. } | SketchEntity::Projected { .. } => None,
+            entity @ SketchEntity::EllipticalArc { .. } => {
+                let part = OvalPart::of(self, &entity)?;
+                let way = |param: f64| {
+                    let d = part.oval.direction(part.start + param);
+                    unit(d.x, d.y)
+                };
+                let (sx, sy) = way(0.0)?;
+                Some([
+                    (part.at(0.0), (-sx, -sy)),
+                    (part.at(part.sweep), way(part.sweep)?),
+                ])
+            }
+            SketchEntity::Circle { .. }
+            | SketchEntity::Ellipse { .. }
+            | SketchEntity::Text(_)
+            | SketchEntity::Projected { .. } => None,
         }
     }
 }

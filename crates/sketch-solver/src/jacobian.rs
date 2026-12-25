@@ -254,7 +254,7 @@ impl<F: Fn(usize) -> Dual> Equations for Slopes<'_, F> {
         scalars: [ScalarHandle; SCALARS],
         residuals: impl Fn([Vec2<Dual>; POINTS], [Dual; SCALARS]) -> [Dual; ROWS],
     ) {
-        let points = points.map(|p| self.sys.point_at(p, &self.var));
+        let points = self.sys.points_at(points, &self.var);
         let scalars = scalars.map(|s| self.sys.scalar_at(s, &self.var));
         self.out
             .extend(residuals(points, scalars).map(|residual| residual.slope));

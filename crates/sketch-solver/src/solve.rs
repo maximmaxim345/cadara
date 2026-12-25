@@ -241,7 +241,7 @@ impl System {
         if sys.constraints.is_empty() {
             return ConstraintState::UnderConstrained { dof: free.len() };
         }
-        let rows = sys.jacobian_rows(&free);
+        let rows = sys.holding_rows(&free);
         let rank = Triangular::new(free.len(), &rows, SINGULAR).rank();
         let dof = free.len() - rank;
         let repeats = || {
@@ -262,13 +262,15 @@ impl System {
         }
     }
 
-    /// The Jacobian `rows` that must not repeat each other, see [`crate::Constraint::may_repeat`].
+    /// The rows of [`Self::holding_rows`] that must not repeat each other, see [`crate::Constraint::may_repeat`].
     pub(crate) fn binding_rows(&self, rows: Vec<Row>) -> Vec<Row> {
-        let mut residuals = Vec::new();
+        let mut holding = Vec::new();
         let mut binding = Vec::with_capacity(rows.len());
         for c in &self.constraints {
-            c.residuals(self, &mut residuals);
-            binding.resize(residuals.len(), !c.may_repeat());
+            holding.clear();
+            c.holding(self, &mut holding);
+            let rows = holding.iter().filter(|holds| **holds).count();
+            binding.resize(binding.len() + rows, !c.may_repeat());
         }
         rows.into_iter()
             .zip(binding)
@@ -286,7 +288,7 @@ impl System {
         for (at, &slot) in free.iter().enumerate() {
             column[slot] = Some(at);
         }
-        let moves = Triangular::motions(free.len(), &sys.jacobian_rows(&free), SINGULAR);
+        let moves = Triangular::motions(free.len(), &sys.holding_rows(&free), SINGULAR);
         let points = (0..sys.point_defs().len())
             .map(|h| {
                 let mut motions: BTreeMap<usize, (f64, f64)> = BTreeMap::new();
@@ -340,6 +342,23 @@ impl System {
         sys.constraints
             .retain(|c| !matches!(c, crate::Constraint::Drag { .. }));
         sys
+    }
+
+    /// Whether each equation holds something at the current values, see [`crate::Constraint::Touch`].
+    pub(crate) fn holding(&self) -> Vec<bool> {
+        let mut out = Vec::new();
+        for c in &self.constraints {
+            c.holding(self, &mut out);
+        }
+        out
+    }
+
+    /// The Jacobian rows of the equations that hold something at the current values.
+    pub(crate) fn holding_rows(&self, free: &[usize]) -> Vec<Row> {
+        let holding = self.holding();
+        let rows = self.jacobian_rows(free).into_iter().zip(holding);
+        rows.filter_map(|(row, holds)| holds.then_some(row))
+            .collect()
     }
 
     pub(crate) fn free_slots(&self) -> Vec<usize> {

@@ -951,6 +951,8 @@ pub enum Input {
         pattern: Uuid,
         value: PatternValue,
     },
+    /// The height of a text in a sketch.
+    TextHeight(Uuid),
 }
 
 impl Input {
@@ -968,7 +970,7 @@ impl Input {
                 Unit::Degree
             }
             (Self::SketchPattern { value, .. }, _) => value.number().unit(),
-            (Self::Dimension(_) | Self::SketchOffset, _) => Unit::Millimeter,
+            (Self::Dimension(_) | Self::SketchOffset | Self::TextHeight(_), _) => Unit::Millimeter,
         }
     }
 
@@ -988,6 +990,7 @@ impl Input {
             Self::Dimension(_) => "Dimension",
             Self::SketchOffset => "Offset",
             Self::SketchPattern { value, .. } => value.label(),
+            Self::TextHeight(_) => "Height",
         }
     }
 
@@ -1012,6 +1015,9 @@ impl Input {
             (Self::SketchPattern { pattern, value }, ModelingOperation::Sketch(sketch)) => sketch
                 .pattern(pattern)
                 .is_some_and(|p| PatternValue::of(&p.kind).contains(&value)),
+            (Self::TextHeight(text), ModelingOperation::Sketch(sketch)) => {
+                sketch.text(text).is_some()
+            }
             _ => false,
         }
     }

@@ -5,7 +5,9 @@ use super::sketch_mode::cursor_on_plane;
 use super::state::ModelingViewportState;
 use iced::time::Instant;
 use modeling_module::free_curve::Chain;
+use modeling_module::inputs::ProjectInputs;
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchEntity};
+use modeling_module::oval::OvalPart;
 use std::collections::HashMap;
 use uuid::Uuid;
 
@@ -72,7 +74,7 @@ pub fn follow(
         state.view.sketch_follow = None;
         return;
     }
-    let view = &mut *state.view;
+    let (view, files) = (&mut *state.view, &state.tools.sketch_files);
     let Some(follow) = &mut view.sketch_follow else {
         return;
     };
@@ -89,7 +91,12 @@ pub fn follow(
     let Some(frame) = view.last_sketch_frame.clone() else {
         return;
     };
-    let (points, anchor) = changed(follow, shown, view.camera.world_per_pixel(bounds.height));
+    let (points, anchor) = changed(
+        follow,
+        shown,
+        view.camera.world_per_pixel(bounds.height),
+        files,
+    );
     state.view.sketch_follow = None;
     let screen = |p: Point2D| {
         let world = frame.lift(p);
@@ -115,15 +122,6 @@ pub fn follow(
         return;
     }
     let fill = state.free_screen_rect(bounds);
-    let limit = |p: f32, c: f32, lo: f32, hi: f32| {
-        if p > hi {
-            (hi - c) / (p - c)
-        } else if p < lo {
-            (c - lo) / (c - p)
-        } else {
-            1.0
-        }
-    };
     let scale_about = |center: iced::Point| {
         points
             .iter()
@@ -165,6 +163,17 @@ pub fn follow(
     state.animate_to(from);
 }
 
+/// How far zooming out about `c` brings `p` between `lo` and `hi`, 1 while it lies there.
+fn limit(p: f32, c: f32, lo: f32, hi: f32) -> f32 {
+    if p > hi {
+        (hi - c) / (p - c)
+    } else if p < lo {
+        (c - lo) / (c - p)
+    } else {
+        1.0
+    }
+}
+
 /// The points spanning the curves of `after` that moved from the sketch `follow` saw before by
 /// more than [`MOVED_PX`] at `world_per_px`, or are new, and the point that stays on screen:
 /// the anchor of `follow`, else the changed point that moved least.
@@ -172,6 +181,7 @@ fn changed(
     follow: &SketchFollow,
     after: &Sketch,
     world_per_px: f32,
+    inputs: &dyn ProjectInputs,
 ) -> (Vec<Point2D>, Option<Point2D>) {
     let (before, anchor) = (&follow.before, follow.anchor);
     let moved = MOVED_PX * f64::from(world_per_px);
@@ -179,10 +189,7 @@ fn changed(
     let radius: HashMap<Uuid, f64> = before
         .entities
         .iter()
-        .filter_map(|(id, e)| match e {
-            SketchEntity::Circle { radius, .. } => Some((*id, *radius)),
-            _ => None,
-        })
+        .filter_map(|(id, e)| Some((*id, e.saved_radius()?)))
         .collect();
     let travel = |id: Uuid| {
         let now = after.point_position(id)?;
@@ -192,22 +199,17 @@ fn changed(
     let mut still: Option<(f64, Point2D)> = None;
     for (id, entity) in &after.entities {
         let ends: Vec<Uuid> = match entity {
-            SketchEntity::Line { start, end } => vec![*start, *end],
-            SketchEntity::Circle { center, .. } => vec![*center],
-            SketchEntity::Arc { center, start, end } => vec![*center, *start, *end],
-            SketchEntity::Spline { .. } => entity.points(),
+            SketchEntity::Text(text) => after.entity(text.on).map_or_default(|line| line.points()),
             SketchEntity::Projected { .. } => continue,
+            _ => entity.points(),
         };
         let travels: Vec<(Point2D, f64)> = ends
             .iter()
             .filter_map(|p| Some((after.point_position(*p)?, travel(*p)?)))
             .collect();
-        let resized = match entity {
-            SketchEntity::Circle { radius: r, .. } => {
-                radius.get(id).is_none_or(|old| (old - r).abs() > moved)
-            }
-            _ => false,
-        };
+        let resized = entity
+            .saved_radius()
+            .is_some_and(|r| radius.get(id).is_none_or(|old| (old - r).abs() > moved));
         if !resized && travels.iter().all(|(_, d)| *d <= moved) {
             continue;
         }
@@ -216,14 +218,19 @@ fn changed(
                 still = Some((d, at));
             }
         }
-        points.extend(extent(after, entity));
+        points.extend(extent(after, *id, entity, inputs));
     }
     let anchor = anchor.or_else(|| still.map(|(_, at)| at));
     (points, anchor)
 }
 
-/// Points spanning `entity`: a line's ends, the box around a circle or the arc's sweep.
-fn extent(sketch: &Sketch, entity: &SketchEntity) -> Vec<Point2D> {
+/// Points spanning `entity`: a line's ends, the box around a circle or points along other curves.
+fn extent(
+    sketch: &Sketch,
+    id: Uuid,
+    entity: &SketchEntity,
+    inputs: &dyn ProjectInputs,
+) -> Vec<Point2D> {
     let at = |id: Uuid| sketch.point_position(id);
     match *entity {
         SketchEntity::Line { start, end } => [at(start), at(end)].into_iter().flatten().collect(),
@@ -251,8 +258,14 @@ fn extent(sketch: &Sketch, entity: &SketchEntity) -> Vec<Point2D> {
                 })
                 .collect()
         }
-        SketchEntity::Spline { .. } => Chain::of(sketch, entity)
+        SketchEntity::Ellipse { .. } | SketchEntity::EllipticalArc { .. } => {
+            OvalPart::of(sketch, entity).map_or_default(|part| part.points(16))
+        }
+        SketchEntity::Spline { .. } | SketchEntity::Curve(_) => Chain::of(sketch, entity)
             .map_or_default(|chain| modeling_module::free_curve::sampled(chain.pieces(), 16)),
+        SketchEntity::Text(_) => sketch
+            .placed_text(id, inputs)
+            .map_or_default(|text| text.corners),
         SketchEntity::Projected { .. } => vec![],
     }
 }

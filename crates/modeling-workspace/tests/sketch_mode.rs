@@ -1,3 +1,4 @@
+use modeling_module::inputs::NoProject;
 use modeling_module::operation::sketch::{
     projected_point_ids, DistanceAxis, Point2D, Sketch, SketchEntity, SketchPoint,
 };
@@ -93,22 +94,22 @@ fn snapping_prefers_points_within_radius() {
 
     // Exactly on the endpoint.
     assert_eq!(
-        snap(&sketch, Point2D::new(1.0, 0.0), px, false),
+        snap(&sketch, Point2D::new(1.0, 0.0), px, false, &NoProject),
         Snap::Point(Uuid::from_u128(3), Point2D::new(1.0, 0.0))
     );
     // Near the endpoint AND on the line: the point wins.
     assert!(matches!(
-        snap(&sketch, Point2D::new(0.95, 0.0), px, false),
+        snap(&sketch, Point2D::new(0.95, 0.0), px, false, &NoProject),
         Snap::Point(id, _) if id == Uuid::from_u128(3)
     ));
     // On the line, far from both endpoints.
     assert!(matches!(
-        snap(&sketch, Point2D::new(0.5, 0.03), px, false),
+        snap(&sketch, Point2D::new(0.5, 0.03), px, false, &NoProject),
         Snap::OnEntity(id, p) if id == Uuid::from_u128(12) && p.y.abs() < 1e-9
     ));
     // 11 px away from everything: free.
     assert!(matches!(
-        snap(&sketch, Point2D::new(0.5, 0.11), px, false),
+        snap(&sketch, Point2D::new(0.5, 0.11), px, false, &NoProject),
         Snap::Free(_)
     ));
 }
@@ -137,11 +138,14 @@ fn a_small_circle_takes_a_click_on_its_rim_outside_its_center_dot() {
     // 10 px per world unit: a 6 px circle lies inside its center's 10 px point radius.
     let sketch = circle_at(Point2D::new(1.0, 2.0), 0.6);
     assert!(snaps_to(
-        &snap(&sketch, Point2D::new(1.6, 2.0), 10.0, false),
+        &snap(&sketch, Point2D::new(1.6, 2.0), 10.0, false, &NoProject),
         11
     ));
     assert!(
-        snaps_to(&snap(&sketch, Point2D::new(1.4, 2.0), 10.0, false), 1),
+        snaps_to(
+            &snap(&sketch, Point2D::new(1.4, 2.0), 10.0, false, &NoProject),
+            1
+        ),
         "4 px off the center lies on its dot, though nearer the rim"
     );
 }
@@ -152,14 +156,14 @@ fn a_rim_within_its_center_dot_takes_a_click_that_passes_over_points() {
     // 10 px per world unit: a 4 px rim lies inside its center's 5 px dot.
     let sketch = circle_at(Point2D::new(1.0, 2.0), 0.4);
     let rim = Point2D::new(1.4, 2.0);
-    assert!(snaps_to(&curve_snap(&sketch, rim, 10.0), 11));
+    assert!(snaps_to(&curve_snap(&sketch, rim, 10.0, &NoProject), 11));
 }
 
 #[test]
 fn a_finger_takes_the_center_of_a_small_circle_from_its_rim() {
     let sketch = circle_at(Point2D::new(1.0, 2.0), 0.6);
     assert!(snaps_to(
-        &snap(&sketch, Point2D::new(1.6, 2.0), 10.0, true),
+        &snap(&sketch, Point2D::new(1.6, 2.0), 10.0, true, &NoProject),
         1
     ));
 }
@@ -176,7 +180,7 @@ fn the_smaller_of_concentric_circles_takes_a_click_on_its_rim() {
         },
     ));
     for (x, rim) in [(0.6, 11), (0.9, 12)] {
-        let hit = snap(&sketch, Point2D::new(x, 0.0), 10.0, false);
+        let hit = snap(&sketch, Point2D::new(x, 0.0), 10.0, false, &NoProject);
         assert!(snaps_to(&hit, rim), "{x}: {hit:?}");
     }
 }
@@ -186,7 +190,7 @@ fn a_rim_around_the_origin_wins_over_the_origin() {
     use modeling_workspace::viewport::sketch_mode::{pick_at, SketchPick};
     let sketch = circle_at(Point2D::new(0.0, 0.0), 0.6);
     let cursor = Point2D::new(0.6, 0.0);
-    let hit = snap(&sketch, cursor, 10.0, false);
+    let hit = snap(&sketch, cursor, 10.0, false, &NoProject);
     assert_eq!(
         pick_at(&sketch, &hit, cursor, 10.0),
         Some(SketchPick::Entity(Uuid::from_u128(11)))
@@ -218,11 +222,11 @@ fn a_drawn_line_wins_over_the_projected_edge_under_it() {
         ..Sketch::default()
     };
     assert!(matches!(
-        snap(&sketch, Point2D::new(0.4, 0.03), 100.0, false),
+        snap(&sketch, Point2D::new(0.4, 0.03), 100.0, false, &NoProject),
         Snap::OnEntity(id, _) if id == Uuid::from_u128(12)
     ));
     assert!(matches!(
-        snap(&sketch, Point2D::new(0.8, 0.03), 100.0, false),
+        snap(&sketch, Point2D::new(0.8, 0.03), 100.0, false, &NoProject),
         Snap::OnEntity(id, _) if id == Uuid::from_u128(11)
     ));
 }

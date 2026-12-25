@@ -1,6 +1,7 @@
 // Expected values come from the platform's math library, independent of `sketch_solver::math`.
 #![allow(clippy::disallowed_methods)]
 
+use modeling_module::inputs::NoProject;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
     compute_regions, DimensionPlacement, Plane, Point2D, ResolvedFrame, Sketch, SketchChange,
@@ -88,7 +89,7 @@ fn construction_rectangle_constrains_but_forms_no_region() {
         });
     }
     let frame = ResolvedFrame::world(Plane::XY);
-    let regions = compute_regions(Uuid::nil(), &sketch, &frame).unwrap();
+    let regions = compute_regions(Uuid::nil(), &sketch, &frame, &NoProject).unwrap();
     assert_eq!(regions.len(), 1, "only the circle encloses a region");
     // The construction lines still participate in solving.
     let solved = solve_sketch(&sketch, None);
@@ -331,7 +332,7 @@ fn trimming_grid_overhangs_leaves_closed_square() {
     // What remains is exactly the unit square: one region, four entities,
     // every endpoint on a corner.
     let frame = ResolvedFrame::world(Plane::XY);
-    let regions = compute_regions(Uuid::nil(), &sketch, &frame).unwrap();
+    let regions = compute_regions(Uuid::nil(), &sketch, &frame, &NoProject).unwrap();
     assert_eq!(regions.len(), 1);
     assert_eq!(sketch.entities.len(), 4);
     let corner = |v: f64| v.abs() < 1e-9 || (v - 1.0).abs() < 1e-9;
@@ -374,8 +375,13 @@ fn extend_moves_endpoint_to_first_hit() {
         fillets: vec![],
         settles: false,
     };
-    let changes = extend_changes(&sketch, Uuid::from_u128(11), Uuid::from_u128(2))
-        .expect("the extended line hits the vertical line");
+    let changes = extend_changes(
+        &sketch,
+        Uuid::from_u128(11),
+        Uuid::from_u128(2),
+        Uuid::new_v4,
+    )
+    .expect("the extended line hits the vertical line");
     let [SketchChange::MovePoint { id, pos }] = changes.as_slice() else {
         panic!("extend produces one move: {changes:?}");
     };
@@ -586,8 +592,8 @@ fn extending_an_arc_follows_its_circle_to_the_line() {
     };
     let half = 3f64.sqrt() / 2.0;
     for (endpoint, expected) in [(3, (-0.5, half)), (2, (-0.5, -half))] {
-        let changes =
-            extend_changes(&sketch, id(10), id(endpoint)).expect("the arc reaches the line");
+        let changes = extend_changes(&sketch, id(10), id(endpoint), Uuid::new_v4)
+            .expect("the arc reaches the line");
         let [SketchChange::MovePoint { id: moved, pos }] = changes.as_slice() else {
             panic!("extend produces one move: {changes:?}");
         };
@@ -978,7 +984,8 @@ fn extending_a_line_stops_at_a_circle() {
         ],
         ..Sketch::default()
     };
-    let changes = extend_changes(&sketch, id(10), id(2)).expect("the line reaches the circle");
+    let changes =
+        extend_changes(&sketch, id(10), id(2), Uuid::new_v4).expect("the line reaches the circle");
     assert_eq!(
         changes,
         vec![SketchChange::MovePoint {

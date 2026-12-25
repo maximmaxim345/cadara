@@ -29,10 +29,10 @@ pub const SERIF_SEMIBOLD: Font = Font {
 /// The files of [`SANS`] (next to its Regular, which iced bundles) and [`SERIF`], and `DejaVu Sans`
 /// cut down to symbols they lack, like the diameter sign.
 const FILES: [&[u8]; 5] = [
-    include_bytes!("../fonts/FiraSans-SemiBold.ttf"),
+    sketch_text::FIRA_SANS_SEMIBOLD,
     include_bytes!("../fonts/FiraSans-Italic.ttf"),
     include_bytes!("../fonts/SourceSerif4-Regular.ttf"),
-    include_bytes!("../fonts/SourceSerif4-Semibold.ttf"),
+    sketch_text::SOURCE_SERIF_SEMIBOLD,
     include_bytes!("../fonts/DejaVuSans-Symbols.ttf"),
 ];
 

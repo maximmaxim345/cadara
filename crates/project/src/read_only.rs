@@ -116,6 +116,7 @@ impl Project {
             shared_data: HashMap::new(),
             session_data: HashMap::new(),
             attachments: Arc::clone(&self.attachments),
+            unlogged: self.unlogged.clone(),
             uuid: uuid::Uuid::new_v4(),
             copy_of: Some(self.copy_of.unwrap_or(self.uuid)),
             history: Mutex::default(),

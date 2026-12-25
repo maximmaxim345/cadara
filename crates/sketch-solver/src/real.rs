@@ -27,6 +27,10 @@ pub trait Real:
     #[must_use]
     fn wrapped(self, period: f64) -> Self;
 
+    /// What `f` gives, which reads each number as a plain one through the function it is handed. For what can only be worked out in plain numbers.
+    #[must_use]
+    fn lifted<const N: usize>(f: impl Fn(&dyn Fn(Self) -> f64) -> [f64; N]) -> [Self; N];
+
     #[must_use]
     fn abs(self) -> Self {
         if self.value().is_sign_negative() {
@@ -76,6 +80,10 @@ impl Real for f64 {
 
     fn wrapped(self, period: f64) -> Self {
         self.rem_euclid(period)
+    }
+
+    fn lifted<const N: usize>(f: impl Fn(&dyn Fn(Self) -> Self) -> [Self; N]) -> [Self; N] {
+        f(&|number| number)
     }
 }
 
@@ -216,5 +224,16 @@ impl Real for Dual {
             value: self.value.rem_euclid(period),
             slope: self.slope,
         }
+    }
+
+    /// The slopes are difference quotients, over a step that keeps their rounding below what a rank is judged by.
+    fn lifted<const N: usize>(f: impl Fn(&dyn Fn(Self) -> f64) -> [f64; N]) -> [Self; N] {
+        const STEP: f64 = 1e-6;
+        let at = |step: f64| f(&|number| math::mul_add(number.slope, step, number.value));
+        let (values, plus, minus) = (at(0.0), at(STEP), at(-STEP));
+        std::array::from_fn(|i| Self {
+            value: values[i],
+            slope: (plus[i] - minus[i]) / (2.0 * STEP),
+        })
     }
 }

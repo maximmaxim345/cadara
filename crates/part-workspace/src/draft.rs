@@ -273,9 +273,10 @@ impl PartWorkspace {
         // A datum type chosen by name wins over the type its picks ask for.
         let typed = matches!(preset, Some(Preset::Datum(_)));
         let mut filled = Self::preselect(cx, preselection, operation, id, typed);
-        filled.only_region = Self::tool(cx).seed_only_region(operation, |sketch_id, stored| {
-            Self::shown_sketch(cx, sketch_id, stored)
-        });
+        filled.only_region =
+            Self::tool(cx).seed_only_region(operation, &**cx.view, |sketch_id, stored| {
+                Self::shown_sketch(cx, sketch_id, stored)
+            });
         filled
     }
 
@@ -290,7 +291,7 @@ impl PartWorkspace {
         let size = |fraction| Self::body_fraction(cx, fraction);
         match operation {
             ModelingOperation::Extrude(extrude) => {
-                modeling_module::tool::extrude::start(extrude, built);
+                modeling_module::tool::extrude::start(extrude, built, &**cx.view);
             }
             ModelingOperation::Revolve(revolve) => {
                 if let Some(sketch) = last_sketch {
@@ -496,13 +497,14 @@ impl PartWorkspace {
         self.release_fields(&cx.read());
         self.size_list = None;
         Self::end_preview_hold(cx);
+        let new_fonts = Self::new_font_files(cx, &draft.item.operation);
         self.sizes_to_remember = Some((draft.item.id, draft.item.operation));
         // Opened again, the step keeps its pick and the warning about it.
         self.only_region = None;
         let picked_image = Self::picked_image_file(&cx.read());
         let writes = Self::tool(&cx.read()).accept_landed(landed);
         Self::commit(cx, |data, cb| {
-            if let Some(bytes) = picked_image {
+            for bytes in picked_image.into_iter().chain(new_fonts) {
                 cb.add_attachment(bytes);
             }
             modeling_module::tool::record(writes, data, cb);
