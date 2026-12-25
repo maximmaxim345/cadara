@@ -7,9 +7,13 @@ use crate::swing::{nearest, BallTurn, Swing, MOST_TILT};
 use modeling_module::expression::Parameter;
 use modeling_module::occurrence::Occurrence;
 use modeling_module::persistent_data::BuiltModel;
-use modeling_module::snap::{open_cylinder_end, FaceNormal, SnapError, SnapGeometry};
+use modeling_module::snap::{
+    open_cylinder_end, picked_in, settled, FaceNormal, SnapError, SnapGeometry,
+};
 use modeling_module::topo::name::TopoRef;
+use modeling_module::topo::registry::NameRegistry;
 use nalgebra::{Isometry3, Quaternion, UnitQuaternion, Vector3};
+use occara::shape::Shape;
 use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 use uuid::Uuid;
@@ -195,6 +199,10 @@ impl JointLimits {
     }
 }
 
+/// Names the subshapes of a snap anew on the part it lies on.
+type Rename =
+    fn(&NameRegistry, &Shape, &SnapGeometry, Option<&TopoRef>) -> (SnapGeometry, Option<TopoRef>);
+
 /// A point with a full frame on one instance, named in the instance's source.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Snap {
@@ -294,6 +302,35 @@ impl Snap {
             turned,
             ..self.clone()
         })
+    }
+
+    /// The snap naming what it uses in the assembly `model`, also where the model repaired it.
+    #[must_use]
+    pub fn settled(&self, model: &BuiltModel) -> Self {
+        self.renamed(model, settled)
+    }
+
+    /// The snap as picked in the assembly `model`, which stores where it lies on its part.
+    #[must_use]
+    pub fn picked_in(&self, model: &BuiltModel) -> Self {
+        self.renamed(model, picked_in)
+    }
+
+    fn renamed(&self, model: &BuiltModel, rename: Rename) -> Self {
+        let occurrence = model.occurrences.iter().find(|o| o.id == self.instance);
+        occurrence.map_or_else(
+            || self.clone(),
+            |o| {
+                let placed = self.at.map(|r| o.placed_reference(r));
+                let on = self.on.as_ref().map(|r| o.placed_reference(r));
+                let (at, on) = rename(&o.source.names, &o.source.shape, &placed, on.as_ref());
+                Self {
+                    at: at.map(|r| o.stored_reference(r)),
+                    on: on.map(|r| o.stored_reference(&r)),
+                    ..self.clone()
+                }
+            },
+        )
     }
 }
 

@@ -13,7 +13,7 @@ use model_mesh::mesh_cache::SharedModel;
 use model_mesh::snap::{SnapKind, SnapPoint};
 use modeling_module::operation::point::PointRef;
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchConstraint, SketchEntity};
-use modeling_module::persistent_data::BuiltModel;
+use modeling_module::persistent_data::{BuiltModel, ModelingTransaction};
 use modeling_module::persistent_user_data::SavedView;
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::SketchTool;
@@ -52,6 +52,12 @@ impl SelectedPick {
             fingerprint: self.fingerprint,
             adjacency: self.adjacency.clone(),
         }
+    }
+
+    /// Whether [`Self::reference`] is the pick `reference` stores.
+    #[must_use]
+    pub fn stores(&self, reference: &TopoRef) -> bool {
+        self.name == reference.name && self.fingerprint == reference.fingerprint
     }
 }
 
@@ -435,16 +441,14 @@ pub struct Inbox {
     pub held_plane: Option<PlaneCandidate>,
     /// The axes of the open step dialog, set by the application.
     pub shown_axes: Vec<ShownAxis>,
-    /// The reference edges of the open Hole, drawn picked, set by the application.
-    pub held_edges: Vec<TopoName>,
     /// The picked points of the open Datum, marked in the view, set by the application.
     pub held_points: Vec<glam::Vec3>,
-    /// The picked edges of the open Fillet, Chamfer or Sweep while its field is idle, drawn picked, set by the application.
+    /// The picked edges of the open Fillet, Chamfer or Sweep while its field is idle, and the round edge the open Hole follows with its reference edges, drawn picked, set by the application.
     pub held_picks: Vec<SelectedPick>,
     /// The bodies the idle Target or Tools field of an open Combine holds while the other one
     /// picks, drawn picked, set by the application.
     pub held_bodies: Vec<modeling_module::body::BodyId>,
-    /// Lines from those edges to the hole center, set by the application.
+    /// Lines from those reference edges to the hole center, set by the application.
     pub guide_lines: Vec<[glam::Vec3; 2]>,
     /// Part of the view not covered by floating panels, in fractions of
     /// its size, `None` until the application reports it.
@@ -620,8 +624,67 @@ impl ModelingViewportState {
     /// Whether the edge `name` is one the application holds picked for the open dialog.
     #[must_use]
     pub fn holds(&self, name: &TopoName, fingerprint: &Fingerprint) -> bool {
-        self.inbox.held_edges.contains(name)
-            || (self.inbox.held_picks.iter()).any(|pick| self.pick_is(pick, name, fingerprint))
+        (self.inbox.held_picks.iter()).any(|pick| self.uses(pick, name, fingerprint))
+    }
+
+    /// Whether `pick` stands for the subshape `name` and `fingerprint` describe or the last build found it again there.
+    #[must_use]
+    pub fn uses(&self, pick: &SelectedPick, name: &TopoName, fingerprint: &Fingerprint) -> bool {
+        self.pick_is(pick, name, fingerprint)
+            || (self.repaired_to(name, fingerprint).iter()).any(|from| pick.stores(from))
+    }
+
+    /// The lost references the last build repaired to the subshape `name` and `fingerprint` describe.
+    pub(crate) fn repaired_to(&self, name: &TopoName, fingerprint: &Fingerprint) -> Vec<&TopoRef> {
+        self.repairs()
+            .filter(|(_, to)| to.name == *name && to.fingerprint == *fingerprint)
+            .map(|(from, _)| from)
+            .collect()
+    }
+
+    /// Takes `entry` out of the picks it was repaired for, leaving the other pieces each of them
+    /// was cut into, `false` when it was repaired for none or a click replaces the only pick.
+    pub(crate) fn unpick_repaired(&mut self, entry: &SelectedPick) -> bool {
+        if !matches!(
+            self.inbox.pick_mode,
+            PickMode::Edges | PickMode::Faces | PickMode::Profiles
+        ) {
+            return false;
+        }
+        let lost: Vec<TopoRef> = (self.repaired_to(&entry.name, &entry.fingerprint))
+            .into_iter()
+            .filter(|from| self.view.selected.iter().any(|pick| pick.stores(from)))
+            .cloned()
+            .collect();
+        if lost.is_empty() {
+            return false;
+        }
+        let pieces: Vec<SelectedPick> = self
+            .repairs()
+            .filter(|(from, to)| lost.contains(from) && !entry.stores(to))
+            .map(|(_, to)| SelectedPick {
+                name: to.name.clone(),
+                kind: to.name.kind,
+                fingerprint: to.fingerprint,
+                planar: true,
+                adjacency: to.adjacency.clone(),
+            })
+            .collect();
+        let selected = &mut self.view.selected;
+        selected.retain(|pick| !lost.iter().any(|from| pick.stores(from)) && pick != entry);
+        selected.extend(pieces);
+        true
+    }
+
+    /// The references the last build repaired, each with what it takes in its place.
+    pub(crate) fn repairs(&self) -> impl Iterator<Item = &(TopoRef, TopoRef)> {
+        let accepts = self.outbox.step_warnings.iter().flat_map(|w| &w.accept);
+        accepts
+            .filter_map(|accept| match accept {
+                ModelingTransaction::ReplaceReferences { replacements, .. } => Some(replacements),
+                _ => None,
+            })
+            .flatten()
     }
 
     /// Whether some pick of the selection or the picked snaps stands for `name` and `fingerprint`.
@@ -631,7 +694,7 @@ impl ModelingViewportState {
             .selected
             .iter()
             .chain(self.view.picked_snaps.iter().map(|snap| &snap.pick))
-            .any(|pick| self.pick_is(pick, name, fingerprint))
+            .any(|pick| self.uses(pick, name, fingerprint))
     }
 
     /// The `model_picks` that the hover, the armed constraint's picks, a
@@ -1633,11 +1696,8 @@ impl SnapPick {
         };
         let part = built.occurrences.iter().find(|o| o.id == instance)?;
         let on = on.map(|face| part.stored_reference(&face));
-        Some(Snap::new(
-            instance,
-            at.map(|r| part.stored_reference(r)),
-            on,
-        ))
+        let at = at.map(|r| part.stored_reference(r));
+        Some(Snap::new(instance, at, on).picked_in(built))
     }
 
     /// The picked snap's frame in `built`, `None` when its part or geometry is gone.
@@ -1657,6 +1717,7 @@ impl SnapPick {
     /// The pick showing a stored snap, `None` when `built` lacks its instance or geometry.
     #[must_use]
     pub fn of(snap: &Snap, built: &BuiltModel) -> Option<Self> {
+        let snap = &snap.settled(built);
         let (kind, reference) = match &snap.at {
             SnapGeometry::FaceCenter(r) => (SnapKind::FaceCenter, r),
             SnapGeometry::CircleCenter(r) => (SnapKind::CircleCenter, r),
@@ -1674,6 +1735,11 @@ impl SnapPick {
             }
             SnapGeometry::Origin { .. } => return None,
         };
+        // A rounded circle shows as the one that took its place.
+        let source = part_model(Some(snap.instance), built)?;
+        let rounded = source.names.rounded_rim(reference);
+        let rounded = rounded.and_then(|rim| source.names.reference(rim.circle, &source.shape));
+        let reference = rounded.as_ref().unwrap_or(reference);
         let at = snap.frame(built)?.translation.vector;
         let at = glam::Vec3::new(at.x as f32, at.y as f32, at.z as f32);
         let on = match &snap.at {

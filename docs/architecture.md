@@ -964,7 +964,8 @@ neighbors. Names never hold B-Rep indices or coordinates. `NameRegistry`
 follows kernel history (`apply_history`), names what no rule names
 (`name_unnamed`) and resolves stored refs, repairing by neighbors or
 fingerprint and reporting when it did (`repaired_by_neighbors`,
-`found_by_fingerprint`). A picked body is stored as a `BodyId`, and a piece
+`found_by_fingerprint`). A new pick's selector also holds where it lay
+(`RefSelector::Near`, `src/topo/place.rs`), which keeps its repair there. A picked body is stored as a `BodyId`, and a piece
 of a cut body with a `PieceMark` on its step (`src/body.rs`), which tells it
 from the other pieces. A front end gets the marks with the edits of a draft
 from `StepTool::marked_edits` and for a new step from

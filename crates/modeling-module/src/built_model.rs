@@ -18,7 +18,7 @@ use crate::persistent_data::Step;
 use crate::profile::ProfileRegion;
 use crate::step_error::{AxisError, PointError, ProjectionError, StepError, StepNote, StepWarning};
 use crate::topo::name::{GeometryKey, LidPart, TopoName, TopoRef};
-use crate::topo::registry::{Neighbors, Surroundings};
+use crate::topo::registry::{LiveSubshape, Neighbors, Surroundings};
 use crate::walk::{
     axis_line, face_frame, face_normal_line, point_at, project_edge, project_vertex, ChainEdges,
 };
@@ -1236,6 +1236,17 @@ impl BuiltModel {
             }
         }
         refs
+    }
+
+    /// Gives a reference just picked in this model the place it lies at, which its later repair
+    /// holds to, `None` when the model lacks it.
+    pub fn placing(&self) -> impl Fn(&TopoRef) -> Option<TopoRef> + '_ {
+        move |reference| {
+            let apart = |l: &&LiveSubshape| l.fingerprint.distance(&reference.fingerprint);
+            let live = self.names.resolve(&reference.name).iter();
+            let picked = live.min_by(|a, b| apart(a).total_cmp(&apart(b)))?;
+            Some((self.neighbors()).placed(reference.clone(), &picked.shape))
+        }
     }
 
     /// A semantic reference to one face made by `step`, `None` when none is left.

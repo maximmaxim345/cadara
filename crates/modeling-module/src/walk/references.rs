@@ -154,7 +154,7 @@ fn reference_line(
         }
         AxisRef::Edge(reference) => {
             let edge = names
-                .resolve_single(reference)
+                .resolve_axis_edge(reference)
                 .and_then(Shape::as_edge)
                 .ok_or(AxisError::MissingEdge)?;
             if let Some(axis) = edge.circle_axis() {
@@ -172,7 +172,7 @@ fn reference_line(
         }
         AxisRef::Face(reference) => {
             let face = names
-                .resolve_single(reference)
+                .resolve_nearest(reference)
                 .and_then(Shape::as_face)
                 .ok_or(AxisError::MissingFace)?;
             if let Some(normal) = face_normal.of(&face) {
@@ -188,7 +188,7 @@ fn reference_line(
 /// The line through the center of the flat face `reference` names, pointing out of the part, `None`
 /// for any other face.
 pub fn face_normal_line(names: &NameRegistry, reference: &TopoRef) -> Option<WorldLine> {
-    let face = names.resolve_single(reference)?.as_face()?;
+    let face = names.resolve_nearest(reference)?.as_face()?;
     let normal = FaceNormal::Outward.of(&face)?;
     WorldLine::new(crate::snap::face_center(&face)?, normal)
 }
@@ -213,7 +213,7 @@ pub fn point_at(
         PointRef::Datum(id) => datum(id).ok_or(PointError::MissingDatum),
         PointRef::CircleCenter(reference) => {
             let edge = names
-                .resolve_single(reference)
+                .resolve_axis_edge(reference)
                 .and_then(Shape::as_edge)
                 .ok_or(PointError::MissingCircle)?;
             let axis = edge.circle_axis().ok_or(PointError::NotCircular)?;
@@ -398,7 +398,7 @@ pub fn face_frame(
     reference: &TopoRef,
     hint: &PlaneFrame,
 ) -> Option<ResolvedFrame> {
-    let face = names.resolve_single(reference)?.as_face()?;
+    let face = names.resolve_nearest(reference)?.as_face()?;
     let location = face.surface().as_plane()?.location();
     Some(ResolvedFrame::on_plane(
         Point3::new(location.x(), location.y(), location.z()),

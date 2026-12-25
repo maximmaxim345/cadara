@@ -3,7 +3,7 @@
 use crate::persistent_data::BuiltModel;
 use crate::placement::Placement;
 use crate::snap::{frame_at, FaceNormal, SnapError, SnapGeometry};
-use crate::topo::name::{Fingerprint, NameTag, TopoName, TopoRef};
+use crate::topo::name::{NameTag, RefSelector, TopoName, TopoRef};
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use occara::geom::{self, Direction, Point, Vector};
 use occara::shape::Shape;
@@ -70,29 +70,35 @@ impl<'a> Leaf<'a> {
     }
 }
 
-/// The fingerprint of the subshape `name`, which lies at `fingerprint` in the placed assembly
-/// `from`, where the assembly `to` with the same instances has it.
-fn reposed(
-    name: &TopoName,
-    fingerprint: Fingerprint,
-    from: &BuiltModel,
-    to: &BuiltModel,
-) -> Fingerprint {
+/// Moves `reference` from where its subshape lies in the placed assembly `from` to where the
+/// assembly `to` with the same instances has it.
+fn repose(reference: &mut TopoRef, from: &BuiltModel, to: &BuiltModel) {
+    let Some(by) = moved_between(&reference.name, from, to) else {
+        return;
+    };
+    let geometry = reference.fingerprint.geometry;
+    reference.fingerprint = reference.fingerprint.transformed(&by);
+    if let RefSelector::Near(place) = &mut reference.selector {
+        **place = place.transformed(&geometry, &by);
+    }
+}
+
+/// How the part holding the subshape `name` moved from the placed assembly `from` to the assembly
+/// `to` with the same instances, `None` when it stands where it was.
+fn moved_between(name: &TopoName, from: &BuiltModel, to: &BuiltModel) -> Option<Isometry3<f64>> {
     let placed = |model: &'_ BuiltModel| {
         let part = model.occurrences.iter().find(|o| o.id == name.step)?;
         Some((part.placement, Arc::clone(&part.source)))
     };
     let (Some(inner), NameTag::Inserted) = (name.parents.first(), &name.tag) else {
-        return fingerprint;
+        return None;
     };
-    let (Some((there, from)), Some((here, to))) = (placed(from), placed(to)) else {
-        return fingerprint;
-    };
+    let ((there, from), (here, to)) = (placed(from)?, placed(to)?);
     if there == here && Arc::ptr_eq(&from, &to) {
-        return fingerprint;
+        return None;
     }
-    let own = fingerprint.transformed(&there.inverse());
-    reposed(inner, own, &from, &to).transformed(&here)
+    let inside = moved_between(inner, &from, &to).unwrap_or_else(Isometry3::identity);
+    Some(here * inside * there.inverse())
 }
 
 /// Where the part holding the subshape `name` lies in `model`, inside all assemblies placed in it.
@@ -203,7 +209,7 @@ impl Occurrence {
     pub fn stored_reference(&self, reference: &TopoRef) -> TopoRef {
         let mut stored = reference.clone();
         if let Some(document) = &self.document {
-            stored.fingerprint = reposed(&stored.name, stored.fingerprint, &self.source, document);
+            repose(&mut stored, &self.source, document);
         }
         stored
     }
@@ -213,7 +219,7 @@ impl Occurrence {
     pub fn placed_reference(&self, reference: &TopoRef) -> TopoRef {
         let mut placed = reference.clone();
         if let Some(document) = &self.document {
-            placed.fingerprint = reposed(&placed.name, placed.fingerprint, document, &self.source);
+            repose(&mut placed, document, &self.source);
         }
         placed
     }

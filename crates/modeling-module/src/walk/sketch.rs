@@ -118,7 +118,7 @@ impl WalkState<'_> {
                 if (reference.name.kind == SubshapeKind::Vertex) != vertices {
                     continue;
                 }
-                let shape = self.names.resolve_single(reference);
+                let shape = self.names.resolve_nearest(reference);
                 if let Some(vertex) = shape.and_then(Shape::as_vertex) {
                     let (pid, pos) = project_vertex(&vertex, frame, *id);
                     ends.push((pid, pos));

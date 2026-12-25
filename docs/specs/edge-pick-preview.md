@@ -15,7 +15,10 @@ picking on the original edges.
   rounded or cut body, with the removed material in red and added material
   (a concave edge) in green, and the knob with its value box on the edge
   under the largest rounded or cut face.
-- A click on a picked edge removes it, and the preview follows. Picking and
+- A click on a picked edge removes it, and the preview follows. An edge found
+  again for a lost pick draws as picked too, and a click on it removes it.
+  Where the picked edge was cut in two, the click removes only the clicked
+  piece. Picking and
   removing edges is one undo step each in the dialog's own history, as
   today.
 - Edges pick on the body before the step, never on the preview: the
@@ -195,6 +198,8 @@ stored as before, as references to the body before the step.
 - Picking stays on after each edge and the preview updates per pick.
 - Picks land on the original edges, the preview's own edges never pick.
 - Picked edges stay highlighted where they were.
+- Of a pick the step found again, every piece it uses is highlighted, also
+  after Esc and for the edges a Hole keeps its distances to.
 - An edited fillet opens with its edge selection active.
 
 ## Our choices

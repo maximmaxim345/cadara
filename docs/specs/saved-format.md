@@ -207,6 +207,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     can hold a gear's name too, but the project then holds the part's log,
     so an older build refuses it by its version of the Part module. Older
     args and drafts read unchanged.
+  - 35 of the Part module: where a pick lay (`RefSelector::Near`, section
+    11). Older args and drafts read unchanged.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.
@@ -253,6 +255,9 @@ Builds on: the CRDT log of the `project` crate, attachments
   - 14 of the Assembly module: patterns filling holes (the kind `Holes`,
     `SetJoint` and the key of a copy in a hole). Older args and drafts
     read unchanged.
+  - 15 of the Assembly module: where a pick of a joint's snap lay
+    (`RefSelector::Near`, section 11). Older args and drafts read
+    unchanged.
 - Versions of the project info module (section 17):
   - 1: descriptions.
   - 2: tags. Version 1 changes read unchanged.
@@ -733,6 +738,14 @@ promise covers more than the bytes:
   subshape numbered alike that does, warning that it was repaired. A pick of
   a piece of a cut subshape (`SplitPiece`) or of a twin does the same, unless
   its neighbors speak for the named one (`naming.md` section 10).
+- Repair of lost picks: a pick saved with `RefSelector::Single` is repaired
+  to the best candidate however far away it is, with its warning, so a
+  saved project builds as it did. One made from modeling version 31 on
+  holds its place (`RefSelector::Near`) and is only repaired to what lies
+  there (`naming.md` section 10). A saved pick takes the new rule when it
+  is picked again or accepted with Looks right, one that is only edited
+  around keeps its own. The snaps of a joint do the same from assembly
+  version 10 on.
 - Face normals: a face plane, a face extrude, a joint snap and the axis
   of a Revolve, Coil, Pattern or Angle datum saved without
   `PlaneFrame::oriented`, `Extrude::faces_oriented`, `Snap::oriented` or
@@ -1031,6 +1044,9 @@ message:
   same shapes, bodies, part numbers and warnings, and their references resolve
   as they did. The picks that led to another piece than the one picked are
   listed with where they lead now, each with the warning.
+- `crates/modeling-module/tests/lost_picks.rs`: a pick saved without its
+  place still moves to the edge it was repaired to before places were
+  stored.
 - `crates/modeling-module/tests/fragment_order.rs`: rounding noise that
   turns the exact order of mirrored edges around keeps their names and
   picks, and a pick numbered by such noise resolves by its fingerprint and

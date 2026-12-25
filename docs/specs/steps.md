@@ -213,9 +213,11 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   smooth edges (`Shape::is_smooth_edge`), which stay as they are while the
   sharp ones build.
 - Looks right accepts a pick repaired from its neighbors, its position or
-  its profile, and that warning stays while a pick field turns the preview
+  its profile, or the piece used of a cut edge or face, and that warning stays while a pick field turns the preview
   off. Each Looks right keeps the picks of its own warning, and further
-  picks into the field leave them as confirmed. On an Extrude that turned to the other side of its profile it stores that side
+  picks into the field leave them as confirmed. A new pick is only repaired
+  to something near it that faces alike, else it is lost (`naming.md`
+  section 10). On an Extrude that turned to the other side of its profile it stores that side
   (`sketch.md` section 7).
 - A step that picked one piece of a cut body keeps to it when a line of the
   body or of the cut is drawn again, and warns when it had to find it under

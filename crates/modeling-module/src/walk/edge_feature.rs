@@ -551,18 +551,13 @@ impl WalkState<'_> {
                 let picks = vec![None; edges.len()];
                 (edges, picks, false)
             }
-            FilletTarget::Face(r) => self
-                .names
-                .resolve_single(r)
-                .and_then(Shape::as_face)
-                .map_or_else(
-                    || (Vec::new(), Vec::new(), true),
-                    |face| {
-                        let edges: Vec<Edge> = face.edges().collect();
-                        let picks = vec![None; edges.len()];
-                        (edges, picks, false)
-                    },
-                ),
+            FilletTarget::Face(r) => {
+                let (faces, unresolved) =
+                    (self.names).resolve_each(std::slice::from_ref(r), Shape::as_face);
+                let edges: Vec<Edge> = faces.iter().flat_map(Face::edges).collect();
+                let picks = vec![None; edges.len()];
+                (edges, picks, unresolved)
+            }
             FilletTarget::Edges(refs) => resolve_picks(&self.names, refs),
         };
         if unresolved {

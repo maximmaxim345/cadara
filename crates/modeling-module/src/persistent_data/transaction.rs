@@ -53,7 +53,8 @@ pub enum ModelingTransaction {
         settled: Option<Vec<SettledStep>>,
     },
     SetUnits(Units),
-    /// Puts each second reference in place of the first wherever the step holds it.
+    /// Puts each second reference in place of the first wherever the step holds it. Of several for
+    /// one, a list of picks takes all and any other field the first.
     ReplaceReferences {
         step_id: Uuid,
         replacements: Vec<(TopoRef, TopoRef)>,

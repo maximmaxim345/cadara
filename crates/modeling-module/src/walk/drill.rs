@@ -38,7 +38,7 @@ impl WalkState<'_> {
         } = match self.hole_centers(hole) {
             Ok(placed) => placed,
             Err(e) => {
-                self.fail(step, e);
+                self.fail_hole(step, hole, e);
                 return;
             }
         };
@@ -275,6 +275,7 @@ impl WalkState<'_> {
         } else {
             Vec::new()
         };
+        self.check_found_face(hole, &frame, &centers)?;
         Ok(Placed {
             frame,
             centers,
@@ -744,7 +745,7 @@ pub fn edge_line(
     frame: &ResolvedFrame,
 ) -> Result<EdgeLine, HoleError> {
     let edge = names
-        .resolve_single(edge)
+        .resolve_nearest(edge)
         .and_then(Shape::as_edge)
         .ok_or(HoleError::MissingEdge)?;
     if !edge.is_line() {
@@ -772,7 +773,7 @@ pub fn plane_turned(names: &NameRegistry, plane: &SketchPlane, frame: &ResolvedF
 
 /// The direction out of the material at `at` on `face`.
 pub fn outward(names: &NameRegistry, face: &TopoRef, at: &Point3<f64>) -> Option<Vector3<f64>> {
-    let face = names.resolve_single(face)?.as_face()?;
+    let face = names.resolve_nearest(face)?.as_face()?;
     let (x, y, z) = face.normal_at(&kernel_point(at))?.get_components();
     Some(Vector3::new(x, y, z))
 }
@@ -821,7 +822,7 @@ fn round_center(
     frame: &ResolvedFrame,
 ) -> Result<Point2D, HoleError> {
     let axis = names
-        .resolve_single(edge)
+        .resolve_nearest(edge)
         .ok_or(HoleError::MissingRound)?
         .as_edge()
         .and_then(|edge| edge.circle_axis())

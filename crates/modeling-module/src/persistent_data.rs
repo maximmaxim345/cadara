@@ -228,9 +228,7 @@ impl Step {
                 }
             }
             ModelingTransaction::ReplaceReferences { replacements, .. } => {
-                for (from, to) in &replacements {
-                    self.operation.replace_reference(from, to);
-                }
+                self.operation.replace_references(&replacements);
             }
             ModelingTransaction::MarkPieces { marks, .. } => self.piece_marks = marks,
             ModelingTransaction::SetExpression {

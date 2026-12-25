@@ -3651,6 +3651,31 @@ impl PartWorkspace {
         })
     }
 
+    /// `reference`, just picked in the view, holding its later repair to where it lies.
+    pub(crate) fn place_pick(&self, cx: &ViewCx<'_>, reference: &TopoRef) -> Option<TopoRef> {
+        (self.model_before_draft(cx))
+            .and_then(|model| model.placing()(reference))
+            .or_else(|| Self::model_in_view(cx).placing()(reference))
+    }
+
+    /// Has the picks of `operation` that `before` lacks, just made in the view, hold their later
+    /// repair to where they lie.
+    pub(crate) fn place_new_picks(
+        &self,
+        cx: &ViewCx<'_>,
+        operation: &mut ModelingOperation,
+        before: Option<&ModelingOperation>,
+    ) {
+        // A field that keeps the preview on picks on the body before the draft.
+        let base = self.model_before_draft(cx);
+        let shown = Self::model_in_view(cx);
+        let (on_base, on_shown) = (base.as_ref().map(|m| m.placing()), shown.placing());
+        operation.place_new_picks(before, |r| {
+            let on_base = on_base.as_ref().and_then(|place| place(r));
+            on_base.or_else(|| on_shown(r))
+        });
+    }
+
     /// The model the picks of `field` lie on: before the draft for a hole's placement, whose own
     /// cut may take the edges it is placed on away, else the one in view.
     fn model_picked_on(&self, cx: &ViewCx<'_>, field: PickField) -> std::sync::Arc<BuiltModel> {
@@ -3966,8 +3991,7 @@ impl PartWorkspace {
             });
     }
 
-    /// Draws the round edge the open Hole follows and its reference edges picked, with a line from
-    /// each of those to the center it holds.
+    /// Draws a line from each reference edge of the open Hole to the center it holds.
     pub(crate) fn sync_hole_guides(&self, cx: &ViewCx<'_>) {
         let steps = Self::steps(cx);
         let hole = Self::draft(cx)
@@ -3976,17 +4000,6 @@ impl PartWorkspace {
                 ModelingOperation::Hole(hole) if hole.points.is_none() => Some(hole.clone()),
                 _ => None,
             });
-        let held: Vec<TopoName> = hole
-            .iter()
-            .flat_map(|h| {
-                h.followed_among(&steps)
-                    .ok()
-                    .flatten()
-                    .into_iter()
-                    .chain(h.references.iter().map(|r| &r.edge))
-            })
-            .map(|edge| edge.name.clone())
-            .collect();
         let guides = hole
             .zip(
                 self.model_before_draft(cx)
@@ -3996,9 +4009,6 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                if s.inbox.held_edges != held {
-                    s.inbox.held_edges = held;
-                }
                 if s.inbox.guide_lines != guides {
                     s.inbox.guide_lines = guides;
                 }
@@ -4042,7 +4052,7 @@ impl PartWorkspace {
     }
 
     /// Draws the edges of the open Fillet, Chamfer or Sweep as picked while the field holding them
-    /// does not pick, and the bodies of a Combine's Target or Tools while the other one picks.
+    /// does not pick, the round edge the open Hole follows with its reference edges, and the bodies of a Combine's Target or Tools while the other one picks.
     pub(crate) fn sync_held_picks(&self, cx: &ViewCx<'_>) {
         let held: Vec<SelectedPick> = Self::draft(cx)
             .filter(|_| Self::session(cx).active_sketch.is_none())
@@ -4056,6 +4066,12 @@ impl PartWorkspace {
                 ModelingOperation::Chamfer(c) if self.active_field != Some(PickField::Edges) => {
                     let ChamferTarget::Edges(edges) = &c.target;
                     edges.clone()
+                }
+                ModelingOperation::Hole(hole) => {
+                    let followed = hole.followed_among(&Self::steps(cx)).ok().flatten();
+                    let references = hole.references.iter().filter(|_| hole.points.is_none());
+                    let edges = followed.into_iter().chain(references.map(|r| &r.edge));
+                    edges.cloned().collect()
                 }
                 ModelingOperation::Sweep(s) if self.active_field != Some(PickField::Path) => {
                     (s.along.iter())
@@ -4231,6 +4247,7 @@ impl PartWorkspace {
                 .map(|face| to_pick(face, SubshapeKind::Face))
                 .collect();
         }
+        self.place_new_picks(&cx.read(), &mut operation, Some(&draft.item.operation));
         let picked_on = self.edges_picked_on(&cx.read());
         crate::fillet_sets::take_from_others(
             &mut operation,
@@ -4287,6 +4304,7 @@ impl PartWorkspace {
         let next =
             (ends && field == PickField::Target && PickField::Tools.summary(&operation).is_none())
                 .then_some(PickField::Tools);
+        self.place_new_picks(&cx.read(), &mut operation, Some(&draft.item.operation));
         let bodies = field.bodies(&operation);
         // A click in a field taking one body confirms the body it holds.
         found.extend(

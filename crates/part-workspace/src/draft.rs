@@ -118,6 +118,7 @@ impl PartWorkspace {
         };
         let mut operation = draft.item.operation.clone();
         edit(&mut operation);
+        self.place_new_picks(&cx.read(), &mut operation, Some(&draft.item.operation));
         let model = Self::model_in_view(&cx.read());
         let edits = Self::tool(&cx.read()).marked_edits(&operation, &model, picked);
         self.write_draft_edits(cx, batch, edits);
@@ -203,6 +204,7 @@ impl PartWorkspace {
             faces,
             ..
         } = Self::fill_new_step(&cx.read(), &mut operation, preselection, id, preset);
+        self.place_new_picks(&cx.read(), &mut operation, None);
         let clicked = crate::chamfer_sizes::FaceClick::at_first(&operation, faces);
         self.only_region = only_region.map(|region| (id, region));
         if matches!(
@@ -234,6 +236,7 @@ impl PartWorkspace {
         let shown = Self::parts(&cx.read())
             .into_iter()
             .map(|(_, number)| number);
+        self.place_new_picks(&cx.read(), &mut operation, None);
         let part_number = Self::tool(&cx.read()).part_number(&operation, before, shown);
         let mut draft = StepTool::new_draft(id, name, operation, before, part_number);
         let model = Self::model_in_view(&cx.read());

@@ -110,7 +110,7 @@ pub fn add(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
     }));
 }
 
-fn sketch(points: Vec<(u128, f64, f64)>, entities: Vec<(u128, SketchEntity)>) -> Sketch {
+pub fn sketch(points: Vec<(u128, f64, f64)>, entities: Vec<(u128, SketchEntity)>) -> Sketch {
     Sketch {
         plane: SketchPlane::World(Plane::XY),
         points: points
@@ -133,7 +133,7 @@ fn sketch(points: Vec<(u128, f64, f64)>, entities: Vec<(u128, SketchEntity)>) ->
     }
 }
 
-fn extrude(sketch: u128, depth: f64) -> ModelingOperation {
+pub fn extrude(sketch: u128, depth: f64) -> ModelingOperation {
     ModelingOperation::Extrude(Extrude {
         sketch_id: Uuid::from_u128(sketch),
         extent: ExtrudeExtent::Blind { depth },
