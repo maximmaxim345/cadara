@@ -1,5 +1,6 @@
 //! The notes a part edited in place shows about its placements, in the words of
 //! `docs/specs/edit-in-place.md` section 3.3.
+#![cfg(not(target_arch = "wasm32"))]
 
 use modeling_module::expression::{Expression, Parameter, ParameterOverrides, Units};
 use modeling_module::number::Unit;
