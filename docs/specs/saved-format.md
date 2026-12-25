@@ -39,10 +39,11 @@ Builds on: the CRDT log of the `project` crate, attachments
   What waits for entries of others and what a viewer keeps to themselves
   are two more files of this device (section 14.16).
   Once the desktop app wrote the log, the folder also holds an empty
-  `project.lock`, the lock of section 12, and after an upgrade `backups/`
-  (section 3). Neither is read when a project opens or lists, neither goes
-  into a `.cadara` export or a copy of the project, and the browser has
-  neither file (its copy is a record, its check a marker).
+  `project.lock`, once it kept a draft an empty `draft.lock`, the locks of
+  section 12, and after an upgrade `backups/` (section 3). None is read
+  when a project opens or lists, none goes into a `.cadara` export or a copy
+  of the project, and the browser has none of these files (its copy is a
+  record, its check a marker).
 - Once the app listed or wrote a project, its folder also holds
   `card.cache` (a record at that path in the browser): what the project's
   card on the Projects page shows (its documents with their names, kinds,
@@ -494,8 +495,8 @@ step would revert it.
 
 - `draft.recovery` in the project folder next to `project.log` (a second
   record in the browser build). Same prefix, format and module versions and
-  compression. Body: `modules` and one entry per branch and data with an
-  open draft, holding the branch and the data it was made on and the
+  compression. Body: `modules` and one entry per open draft, naming the
+  branch, document, data and module it was made on and holding the
   serialized `Draft` with `history` and `redo` each capped to the newest 50
   checkpoints (section 14.13). So a draft left open on Main and another in
   the same document on the branch Tall both come back. An open Assembly draft (Insert,
@@ -512,6 +513,14 @@ step would revert it.
   a sketch) or Cancel (the file goes with the last one). The draft a tab
   keeps for Undo after Cancel (`steps.md`, Undo) is never written, so it
   doesn't come back after a restart or a crash.
+- The file holds the drafts of every window that has the project open. A
+  window replaces only its own entries (section 12), so another window's
+  draft stays when this one accepts or cancels, quits or crashes. Entries
+  don't expire: whichever window opens the project next, a week later or
+  after a crash, reopens them.
+- Two windows may keep a draft of the same part. The one written last
+  reopens. The other stays in the file, with its pencil mark in the Projects
+  page, and opens the next time the project opens after the first ended.
 - On open the draft comes back as session data, never as a log entry, and
   its dialog reopens silently (no notice). Only Accept (Finish for a
   sketch) or Cancel end a draft. A kept draft shows a pencil mark on its
@@ -598,20 +607,47 @@ deterministic across native and wasm, which one math library gives
 - Browser storage is `IndexedDB`, which has no synchronous write. The
   writes are issued inside the event, from the app's update that the event
   triggers before the browser goes on, and committed at once
-  (`IDBTransaction.commit`), so the browser keeps them after the page is
-  gone. Seen in headless Chromium for a reload, a closed tab and a link,
-  each 13 to 31 ms after accepting a step, before autosave wrote it. Not
-  guaranteed: WebKit (the engine of Safari and every browser on iPhone and
-  iPad), which drops them when the page unloads (seen in
-  Playwright's WebKit on macOS for the same three, not checked in Safari
-  or on iPhone and iPad), so there only what autosave wrote before stays;
-  a browser or system that ends the process outright; and a tab closed
-  while an imported image or STEP file is still being stored, whose writes
-  wait for it, and a write of a project whose previous write is still in
-  flight, which waits for that one (section 12). A page that only hides
-  (another tab, another app, a locked phone) stays alive while the writes
-  land: seen with a synthetic hide in headless Chromium and WebKit, not
-  checked on a real phone.
+  (`IDBTransaction.commit`), so the browser can keep them after the page is
+  gone.
+- That is not enough for the log. WebKit (the engine of Safari and every
+  browser on iPhone and iPad) drops the writes when the page unloads (seen
+  in Playwright's WebKit on macOS, not checked in Safari or on iPhone and
+  iPad), Chrome drops a log of more than about 64 KB it has not taken over
+  yet (seen in headless Chrome 158 from 100 KB on), and a write may be
+  refused or wait for the one before it (section 12). So a page that hides
+  or goes away before its log landed also sets the log aside: it puts the
+  bytes into `localStorage`, which has them when the call returns, under
+  `cadara aside <hash of the bytes> <path of the log>`, and removes them
+  once the log landed.
+- A log set aside is joined into the project (`merge_remote`) and stored
+  with it when a tab opens the project, or when a tab that has it open
+  hides or shows. One that holds nothing new is removed, one that does not
+  join (a newer CADara made it) stays. Until then the Projects page and
+  its search show the project without it. Once a move or a deletion of its
+  project landed, it moves along or goes. When the app starts and when a tab
+  hides or shows, it looks for logs set aside where their project, known by
+  its id, is not any more (`Store::find_aside`). Such a log follows a
+  project another tab moved (section 12). For a project deleted meanwhile it
+  is stored again, with the notice "“<name>” was deleted while another
+  window still had changes to it, so it is back.", which ends in "so it is
+  back as “<name> (2)”." where another project has the name by then. A log
+  with no change beyond the view (its name ends in `-view`) or that is no
+  log is dropped, and one of a newer CADara stays for that.
+- Seen in headless Chrome 158 (closing and reloading a tab) and Firefox 162
+  (closing one) with logs of 50 KB to 4.5 MB, also while another tab had
+  stored its own log first. Not checked in Safari. Still lost: a log for
+  which `localStorage` has no room, and whatever a browser or system that
+  ends the process outright takes with it. The room is about 5 MB for all
+  projects together, so of two tabs that close with 3 MB each only one keeps
+  its log. A tab whose log finds no room gives up the one it set aside
+  before.
+- The drafts of the recovery file and an imported image or STEP file still
+  being stored are not set aside. A log set aside then names a file that
+  never landed, so the project opens with the import step and its file
+  missing.
+- A page that only hides (another tab, another app, a locked phone) stays
+  alive while the writes land: seen with a synthetic hide in headless
+  Chromium and WebKit, not checked on a real phone.
 
 ## 11. What the compatibility promise covers
 
@@ -1019,9 +1055,15 @@ write checks that it replaces what its window read.
   the `blobs` store in the transaction that stores the log. Adding a key
   that exists aborts the transaction, so of two tabs replacing the same
   content only the first lands, and the transaction is still committed at
-  once (section 10). One write per project is in flight, later ones wait
-  for it and store what the tab holds then, so a page that goes away while
-  one is in flight drops the edits of the waiting one (section 10). After a
+  once (section 10). The marker is the last request of the transaction:
+  after an explicit commit Firefox (seen in 162) aborts only when the last
+  request fails, and stores the rest when an earlier one does. The write
+  counts as refused when the error of the transaction or of any request is
+  a `ConstraintError`: Firefox names it on the request only, and a browser
+  may name it on the transaction only. For the
+  same reason a write whose transaction completed counts as failed when one
+  of its requests did, such as when storage is full. One write per project
+  is in flight, later ones wait for it and store what the tab holds then. After a
   refusal the tab holds its writes until it joined the stored log, and
   while they are held the banner of a failed write stays (when the join or
   the copy failed). When reading the stored log fails, the write is tried
@@ -1029,14 +1071,15 @@ write checks that it replaces what its window read.
   is about 100 bytes, one per log write, and nothing removes them yet,
   except a marker whose log is gone: when the stored bytes still hash to
   the write's revision (a project deleted and made again from the same
-  file), the write deletes the marker and stores again. The check is on
-  markers, not on the stored bytes: a log stored without a marker (by a
-  tab of a build before this one, or a project made again at the same
-  place from another file) is overwritten, and those older tabs still
-  write without a check.
+  file), the write stores again. The read and that write are one transaction,
+  so another tab doing the same finds the log this one stored. The check is on
+  markers, not on the stored bytes: a log a tab of a build before this one
+  stored without a marker is overwritten, and those older tabs still write
+  without a check. In Firefox a tab of a build that adds the marker
+  first still overwrites what another tab stored.
 - A write that finds another log leaves it as it is. The window reads it and
   joins it into the open project (`merge_remote`), so the edits of both
-  windows are kept in one history, writes the joined log, and the banner
+  windows are kept in one history, writes the joined log at once, and the banner
   says, in the calm style of section 3: "This project was also saved from
   another window. Its changes and yours are both kept." Every join shows
   it, also after the banner of an earlier one was closed. Tabs of documents
@@ -1061,8 +1104,93 @@ write checks that it replaces what its window read.
 - A window that closes, or lets go of a project, writes the joined log
   before it goes. A browser tab learns that its write was refused only
   after the write ends, so a tab that goes away right then (a reload, a
-  closed tab) loses the edits it made since its last stored write, and
-  the other tab's log stays.
+  closed tab) sets its log aside for the next one (section 10), and the
+  other tab's log stays.
+
+Renaming, moving and deleting a project or a collection in the browser
+(`crates/storage/src/fs/browser/folders.rs`). A tab knows only what storage
+held when it loaded:
+
+- A move takes what storage holds in the folder by then, read and written
+  in one transaction, so it also takes along what another tab saved. Where
+  that differs from what the tab held, the tab joins it as above.
+- The move leaves a record `moved <project id> <old path>` with the new
+  path in the `blobs` store for each project in the folder, and a marker for
+  its log at the old place, which refuses the next write of a tab that still
+  has the project there. That tab follows the records to the new place,
+  joins the log there, moves its tabs, drafts and recents along and says:
+  "Another window renamed “<old>” to “<new>”. Its changes and yours are both
+  kept." For another collection: "Another window moved “<name>” to the
+  collection <collection>." When its copy could not be joined there, only
+  the notice of that shows.
+- A name may belong to another project by then. A tab compares the id at the
+  start of the log it finds, goes on along the records of its project until
+  a place holds it, and otherwise treats it as deleted. It never writes to,
+  moves or deletes the other project, and lists it from then on. A moved
+  collection leaves a record `moved <old path>`, which counts only where the
+  new place holds a project the tab knows.
+- When another tab already has a folder of the new name, the moved one gets
+  the next free number: "Another window already uses the name “<new>”, so
+  this is “<new> (2)”." A project created, brought back, imported or kept as
+  a copy gets it in the same way: its folder and log are stored in one
+  transaction that fails when the folder exists.
+- Deleting takes out what storage holds in the folder and leaves the
+  markers. When storage has no room for them it deletes without, and adds
+  them after. A tab that has the project open learns of it when it hides or
+  shows or with its next write. When it has changes it does not know to be
+  stored, or a draft open, it stores the project again: "Another window
+  deleted “<name>”. It had changes of yours, so it is kept.", or "so it is
+  kept as “<name> (2)”." Otherwise its tabs close: "Another window deleted
+  “<name>”." A changed camera or section alone brings nothing back.
+- A tab whose write meets no marker and finds the folder gone, since a build
+  before this one renamed or deleted the project, lists the project again
+  and says that it is back (section 10).
+- Deleting a collection leaves a project another tab put there that this
+  one did not know, and lists it. Deleting a project another tab moved
+  leaves it at its new place and says so.
+- A creation, move or deletion that fails is tried again before any later
+  one of the same place, and looks at the project ids again.
+- A record is about 100 bytes, and nothing removes it. A tab of a build
+  before this one still moves what it held and writes to the old place.
+- A tab learns of a rename in the same way, and only of a project it has
+  open, so until then its Projects page shows the old name.
+- On the desktop a window whose project another one renamed or deleted does
+  not follow it yet: its autosave fails, and closing it keeps a copy.
+
+The recovery file (section 7) is shared by the windows as well:
+
+- It names no window, and its format did not change for this. A window
+  knows its entries by their content: a write reads the file, takes out what
+  this window wrote or reopened itself, adds the drafts it has open now and
+  leaves every other entry (`OpenDrafts` in `crates/storage/src/recovery.rs`).
+  Its own entries go last. The file goes when no entry is left.
+- Natively the read and the write are one step under a lock on `draft.lock`
+  beside it, waited for like the one of the log, so of two windows writing in
+  the same moment the second keeps what the first wrote.
+- A window that opens a project reopens its drafts, also those another window
+  still has open. Such a copy counts as the window's own only once it is
+  changed: when the other window accepts or cancels the draft, an unchanged
+  copy never writes it back.
+- When a window saves at once (it quits, a browser tab hides or shows, the
+  desktop app lets the project go), it looks whether the drafts it has open are still in the file
+  and puts back those another window took out, by cancelling its copy or, as
+  the builds before this one do, by writing the file whole.
+- A file this build can't read (damaged, or saved by a newer CADara) is
+  overwritten once a draft is open, as before, and otherwise stays.
+- In the browser a tab writes from what it knows of the file and commits at
+  once, since a page that goes away drops a transaction that waits for a
+  read. The same transaction reads what it replaced. When that is not what
+  the tab knew, another tab had written, and it joins those entries in a
+  second write a moment later (`Store::rewrite`). A tab looks at the stored
+  file when it shows or hides. So a draft of another tab is lost only when
+  that tab wrote it since this one last wrote or looked, this one changes a
+  draft and goes away before the second write, and the other tab never saves
+  again. In the same way a draft the other tab finished since then can come
+  back.
+- A window of a build before this one still writes the file whole. While it
+  runs beside a window of this build, its last write wins until that window
+  saves at once. Such a build reopens only the last of two drafts of one
+  part and drops the other when it writes.
 
 Tests: `crates/storage/tests/upgrade.rs` (opening alone writes nothing,
 the first upgraded write keeps the old log once and byte equal, the camera
@@ -1070,18 +1198,32 @@ alone leaves an upgraded file, a failed copy blocks the write and its
 retries keep one copy, two writers from one file and across an upgrade,
 two writers in the same moment, a write that waits briefly for the lock,
 kept drafts across an upgrade),
+`crates/storage/tests/two_recoveries.rs` (the drafts of two windows in one
+recovery file, also written in the same moment, a cancelled copy, two
+drafts of one part and a file that does not read),
 `crates/cadara/tests/two_windows.rs` (two app windows saving one project,
-also when one lets the project go, and an older window, or one meeting an
-entry it can't take in, keeping its edits as a copy with every open draft
-and a viewer's role), `crates/cadara/tests/closing.rs` (closing the window after
+also when one lets the project go and when only autosave writes, an older
+window, or one meeting an entry it can't take in, keeping its edits as a copy
+with every open draft and a viewer's role, and sketches open in two windows
+reopening after one quit and one crashed), `crates/cadara/tests/going_away.rs`
+(the app sets a log aside as its page goes away and takes it in when it opens
+or shows the project), `crates/cadara/tests/folders_of_two_windows.rs` (one
+window renames, moves or deletes what another has open),
+`crates/cadara/tests/closing.rs` (closing the window after
 only looking leaves an older file and a read only project, closing with
 a blocked save keeps a copy, closing while another window saves keeps
 none), `crates/cadara/tests/running_saves.rs` (deleting a project while it
 is saved, a save that takes long), `crates/storage/tests/save_on_thread.rs`
 (a dialog accepted while another writer's log waits to be joined) and
 `crates/storage/tests/browser_store.rs`
-(two tabs across an upgrade with the held writes, and a project deleted and made again from the same file, in a
-real `IndexedDB`, run by `cargo make test-wasm` in headless Chrome).
+(two tabs editing in turn and at the same moment, also over a stale marker, a tab that goes away with
+its write refused, what is set aside with little room and for a project that is gone, one tab renaming,
+moving or deleting what another edits, also where the name is another project's by then, two tabs
+creating one name, a folder change that fails, a deletion without room for markers, two tabs across an upgrade with the held writes, a project
+deleted and made again from the same file, and the open drafts of two tabs,
+in a real `IndexedDB`, run by `cargo make test-wasm` in headless Chrome. Only
+Firefox fails the first one when the marker is not the last request, so a
+change to the writes also runs there).
 
 ## 13. Settled sketch positions
 

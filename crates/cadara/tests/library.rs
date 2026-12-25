@@ -224,6 +224,45 @@ fn moved_projects_list_in_their_new_collection_and_stay_recent() {
 }
 
 #[test]
+fn projects_two_windows_move_or_rename_to_one_name_at_once_both_stay() {
+    let reg = registry();
+    let root = fresh_root();
+    create_collection(&root, "Work").unwrap();
+    for round in 0..20 {
+        let name = format!("Drone {round}");
+        let moved = ["Left", "Right"].map(|collection| {
+            let (root, from) = (root.clone(), root.join(collection).join(&name));
+            write_part(&reg, &from, "/Frame");
+            std::thread::spawn(move || move_project(&root, &from, "Work").unwrap())
+        });
+        let mut moved = moved.map(|moved| moved.join().unwrap());
+        moved.sort();
+        let second = format!("{name} (2)");
+        assert_eq!(
+            moved,
+            [&name, &second].map(|name| root.join("Work").join(name))
+        );
+        assert!(moved.iter().all(|path| log_path(path).exists()));
+
+        let (left, right) = (format!("Left {round}"), format!("Right {round}"));
+        write_part(&reg, &root.join(&left).join("Drone"), "/Frame");
+        write_part(&reg, &root.join(&right).join("Drone"), "/Arm");
+        let renamed = [left, right].map(|from| {
+            let (root, to) = (root.clone(), format!("Shop {round}"));
+            std::thread::spawn(move || {
+                let renamed = rename_collection(&root, &from, &to);
+                let refused = matches!(renamed, Err(RenameCollectionError::Exists));
+                assert_ne!(refused, !root.join(&from).exists(), "one is refused");
+                refused
+            })
+        });
+        let refused = renamed.map(|renamed| renamed.join().unwrap());
+        assert_eq!(refused.iter().filter(|refused| **refused).count(), 1);
+    }
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
 fn a_renamed_collection_keeps_its_projects_recents_and_details_and_leaves_its_neighbours() {
     let reg = registry();
     let root = fresh_root();

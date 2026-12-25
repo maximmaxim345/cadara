@@ -4,7 +4,9 @@
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use storage::fs::{DiskStore, GuardedWriteError, MemoryFs, MemoryStore, Revision, Store};
+use storage::fs::{
+    DiskStore, GuardedWriteError, MemoryFs, MemoryStore, Revision, Rewritten, Store,
+};
 use uuid::Uuid;
 
 /// Runs `check` on a disk store over a fresh temp folder and on a memory store, each with an
@@ -140,5 +142,74 @@ fn files_folders_and_blobs_behave_alike() {
         assert!(store.take_blobs().is_empty());
         assert!(!store.busy());
         assert!(store.poll_writes().is_none());
+    });
+}
+
+#[test]
+fn a_rewrite_makes_a_file_from_what_it_holds() {
+    on_every_store(|store, root| {
+        let file = root.join("notes");
+        let append = |line: &'static str| {
+            store.rewrite(
+                &file,
+                Box::new(move |stored| {
+                    let mut bytes = stored.last().cloned().unwrap_or_default();
+                    bytes.extend_from_slice(line.as_bytes());
+                    Ok(Rewritten::Bytes(bytes))
+                }),
+            )
+        };
+        store
+            .rewrite(&file, Box::new(|_| Ok(Rewritten::Same)))
+            .unwrap();
+        assert!(!store.exists(&file));
+        append("one ").unwrap();
+        append("two").unwrap();
+        assert_eq!(store.read(&file).unwrap(), b"one two");
+
+        let refused = store.rewrite(&file, Box::new(|_| Err(ErrorKind::InvalidData.into())));
+        assert_eq!(refused.unwrap_err().kind(), ErrorKind::InvalidData);
+        assert_eq!(store.read(&file).unwrap(), b"one two");
+        store
+            .rewrite(&file, Box::new(|_| Ok(Rewritten::Removed)))
+            .unwrap();
+        assert!(!store.exists(&file));
+    });
+}
+
+#[test]
+fn folders_created_with_one_name_at_once_all_get_a_place_with_their_file() {
+    on_every_store(|store, root| {
+        let lamp = root.join("Collection").join("Lamp");
+        for round in 0..20 {
+            let lamp = lamp.with_file_name(format!("Lamp {round}"));
+            let made: Vec<(PathBuf, Vec<u8>)> = std::thread::scope(|scope| {
+                let windows: Vec<_> = (0..4_u8)
+                    .map(|window| {
+                        let lamp = &lamp;
+                        scope.spawn(move || {
+                            let bytes = vec![window; 1000];
+                            let file = Some(("project.log", &bytes[..]));
+                            (store.create_folder(lamp, file).unwrap(), bytes)
+                        })
+                    })
+                    .collect();
+                windows.into_iter().map(|w| w.join().unwrap()).collect()
+            });
+            let mut names: Vec<_> = made.iter().map(|(path, _)| path.clone()).collect();
+            names.sort();
+            let numbered = |n| lamp.with_file_name(format!("Lamp {round} ({n})"));
+            let expected = [lamp.clone(), numbered(2), numbered(3), numbered(4)];
+            assert_eq!(names, expected);
+            for (path, bytes) in made {
+                assert_eq!(store.read(&path.join("project.log")).unwrap(), bytes);
+            }
+        }
+        let listed = store.list(lamp.parent().unwrap()).unwrap();
+        assert_eq!(listed.len(), 80, "nothing half made stays");
+        let empty = store.create_folder(&lamp, None).unwrap();
+        assert_eq!(empty, lamp);
+        assert!(store.list(&empty).unwrap().is_empty());
+        assert_ne!(store.create_folder(&lamp, None).unwrap(), lamp);
     });
 }

@@ -3280,6 +3280,19 @@ impl ShellHarness {
             .collect()
     }
 
+    /// Lets the time pass that the shell waits for, such as before an autosave, with no other event.
+    ///
+    /// # Panics
+    /// Panics when the shell still waits after 30 s.
+    pub fn pass_time(&mut self) {
+        let start = std::time::Instant::now();
+        while self.app.waits_on_time() {
+            assert!(start.elapsed().as_secs() < 30, "the shell still waits");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            self.run(crate::Message::Poll);
+        }
+    }
+
     /// The tools the tool search lists for `text`, each with the key it shows.
     #[must_use]
     pub fn found_tool_keys(&self, text: &str) -> Vec<(String, Option<&'static str>)> {

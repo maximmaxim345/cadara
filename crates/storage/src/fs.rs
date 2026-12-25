@@ -17,7 +17,7 @@ mod memory;
 pub use browser::BrowserStore;
 #[cfg(all(target_arch = "wasm32", debug_assertions))]
 #[doc(hidden)]
-pub use browser::{close_storage, swap_tab, OtherTab};
+pub use browser::{close_storage, refused, swap_tab, OtherTab};
 #[cfg(not(target_arch = "wasm32"))]
 pub use disk::DiskStore;
 pub use memory::{Change, MemoryFs, MemoryStore, Node};
@@ -111,8 +111,58 @@ pub trait Store: Send + Sync {
         backup: Option<&Path>,
     ) -> Result<bool, GuardedWriteError>;
 
+    /// Replaces the file at `path` with what `rewrite` makes of what it holds, in one step
+    /// against other windows.
+    ///
+    /// A store whose writes finish later may learn only then that another window had stored
+    /// something else. It then runs `rewrite` again on that and stores the outcome.
+    ///
+    /// # Errors
+    /// Returns the error of `rewrite`, or the [`io::Error`] of the failed read or write.
+    fn rewrite(&self, path: &Path, rewrite: Rewrite) -> io::Result<()>;
+
     /// The files guarded writes found replaced since the last call.
     fn take_changed(&self) -> Vec<Changed>;
+
+    /// The project folders found moved, deleted or stored again by another window since the last
+    /// call, those of guarded writes before [`Store::take_changed`] gives what they hold.
+    fn take_folders(&self) -> Vec<FolderChange> {
+        Vec::new()
+    }
+
+    /// Whether a guarded write of `path` has yet to land, so the window may still lose it.
+    fn unsettled(&self, _path: &Path) -> bool {
+        false
+    }
+
+    /// Keeps `bytes`, meant for the file at `path`, as `name`, where a window that goes away
+    /// right now still leaves them for others.
+    ///
+    /// `false` for a store whose writes are over when they return, which never needs this.
+    ///
+    /// # Errors
+    /// Returns the [`io::Error`] of the failed write, as when there is no room.
+    fn set_aside(&self, _path: &Path, _name: &str, _bytes: &[u8]) -> io::Result<bool> {
+        Ok(false)
+    }
+
+    /// The names of what windows set aside for the file at `path`.
+    fn aside(&self, _path: &Path) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// What was set aside for the file at `path` as `name`.
+    fn read_aside(&self, _path: &Path, _name: &str) -> Option<Vec<u8>> {
+        None
+    }
+
+    /// Drops what was set aside for the file at `path` as `name`.
+    fn drop_aside(&self, _path: &Path, _name: &str) {}
+
+    /// Finds the projects of what was set aside where their project is not any more, since
+    /// another window moved or deleted it, which a later [`Store::take_folders`] tells. What
+    /// is named [`VIEW_ONLY`] brings no deleted project back.
+    fn find_aside(&self) {}
 
     fn exists(&self, path: &Path) -> bool;
 
@@ -130,6 +180,17 @@ pub trait Store: Send + Sync {
     /// # Errors
     /// Returns the [`io::Error`] of the failed creation.
     fn create_dir_all(&self, path: &Path) -> io::Result<()>;
+
+    /// Creates the folder `path`, or beside it with the next free number in its name when that is
+    /// taken, holding `file` by its name and bytes, and returns where. Other windows see it with
+    /// its file or not at all, and nothing stays when it fails.
+    ///
+    /// A store whose writes finish later may learn only then that another window took the name. The
+    /// folder then gets the next number, which a later [`Store::take_folders`] tells.
+    ///
+    /// # Errors
+    /// Returns the [`io::Error`] of the failed creation.
+    fn create_folder(&self, path: &Path, file: Option<(&str, &[u8])>) -> io::Result<PathBuf>;
 
     /// Moves a file, or a folder with everything inside it.
     ///
@@ -177,10 +238,25 @@ pub trait Store: Send + Sync {
         None
     }
 
-    /// Writes are in flight or due again, or their outcome waits for [`Store::poll_writes`].
+    /// Writes are in flight or due again, or their outcome waits for [`Store::poll_writes`] or
+    /// [`Store::take_changed`].
     fn busy(&self) -> bool {
         false
     }
+}
+
+/// Makes the content of a file from the versions of it that count, none when there is no file.
+///
+/// They are more than one when windows wrote over each other. The last one is the latest.
+pub type Rewrite = Box<dyn Fn(&[Vec<u8>]) -> io::Result<Rewritten>>;
+
+/// What a [`Rewrite`] makes of a file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Rewritten {
+    /// The last version stays.
+    Same,
+    Bytes(Vec<u8>),
+    Removed,
 }
 
 /// One entry of a folder.
@@ -221,6 +297,30 @@ pub struct Changed {
     pub path: std::path::PathBuf,
     /// What the other writer stored.
     pub stored: Vec<u8>,
+}
+
+/// How the name of a log set aside ends when it holds no change beyond the view.
+pub const VIEW_ONLY: &str = "-view";
+
+/// Whether two logs with these ids are of different projects, as far as both read.
+fn another_project(one: Option<uuid::Uuid>, other: Option<uuid::Uuid>) -> bool {
+    one.is_some() && other.is_some() && one != other
+}
+
+/// What became of a project folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FolderChange {
+    /// Another window moved it, with everything in it.
+    Moved { from: PathBuf, to: PathBuf },
+    /// Another window deleted it.
+    Deleted(PathBuf),
+    /// This window created it at or moved it to `from`, where another window has a folder, so it
+    /// is at `to`.
+    Renamed { from: PathBuf, to: PathBuf },
+    /// It was deleted at `from` and is stored again at `to`, since another window had changed it.
+    Restored { from: PathBuf, to: PathBuf },
+    /// Something was set aside for it at the place it was before.
+    Aside(PathBuf),
 }
 
 /// Error of a guarded write.

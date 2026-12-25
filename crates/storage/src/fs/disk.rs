@@ -1,8 +1,8 @@
 //! Storage on the file system.
 
-use super::{Changed, Entry, GuardedWriteError, Revision};
+use super::{Changed, Entry, GuardedWriteError, Revision, Rewrite, Rewritten};
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// # Errors
 /// Returns the [`io::Error`] of the failed read.
@@ -22,6 +22,21 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     through_temp(path, bytes, |temp| std::fs::rename(temp, path))
 }
 
+/// A hidden path beside `path` that no other writer uses.
+fn temp_beside(path: &Path) -> PathBuf {
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static WRITES: AtomicU64 = AtomicU64::new(0);
+    let mut name = std::ffi::OsString::from(".");
+    name.push(path.file_name().unwrap_or_default());
+    name.push(format!(
+        ".{}-{}.tmp",
+        std::process::id(),
+        WRITES.fetch_add(1, Ordering::Relaxed)
+    ));
+    path.with_file_name(name)
+}
+
 /// Writes `bytes` to a hidden temp file beside `path` and has `place` put it there.
 fn through_temp(
     path: &Path,
@@ -29,17 +44,8 @@ fn through_temp(
     place: impl FnOnce(&Path) -> io::Result<()>,
 ) -> io::Result<()> {
     use std::io::Write;
-    use std::sync::atomic::{AtomicU64, Ordering};
 
-    static WRITES: AtomicU64 = AtomicU64::new(0);
-    let mut temp_name = std::ffi::OsString::from(".");
-    temp_name.push(path.file_name().unwrap_or_default());
-    temp_name.push(format!(
-        ".{}-{}.tmp",
-        std::process::id(),
-        WRITES.fetch_add(1, Ordering::Relaxed)
-    ));
-    let temp = path.with_file_name(temp_name);
+    let temp = temp_beside(path);
     let written = std::fs::File::create(&temp).and_then(|mut file| {
         file.write_all(bytes)?;
         file.sync_all()?;
@@ -202,6 +208,44 @@ fn create_dir(path: &Path) -> io::Result<()> {
     std::fs::create_dir(path)
 }
 
+/// Creates the folder `path` holding `file`, or with the next free number in its name.
+///
+/// Making an empty folder fails when something is there. A folder with a file is made under a
+/// hidden name and moved into place, which fails when a folder that is not empty is there. So of
+/// two windows picking one name only one gets it.
+///
+/// # Errors
+/// Returns the [`io::Error`] of the failed file operation.
+fn create_folder(path: &Path, file: Option<(&str, &[u8])>) -> io::Result<PathBuf> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let Some((name, bytes)) = file else {
+        return place_folder(path, |at| std::fs::create_dir(at));
+    };
+    let made = temp_beside(path);
+    std::fs::create_dir(&made)?;
+    let created = write_atomic(&made.join(name), bytes)
+        .and_then(|()| place_folder(path, |at| std::fs::rename(&made, at)));
+    if created.is_err() {
+        let _ = std::fs::remove_dir_all(&made);
+    }
+    created
+}
+
+/// Runs `place` with `path`, or with the next free number in its name, until it succeeds.
+fn place_folder(path: &Path, place: impl Fn(&Path) -> io::Result<()>) -> io::Result<PathBuf> {
+    loop {
+        let at = crate::layout::free_folder(path, exists);
+        match place(&at) {
+            Ok(()) => return Ok(at),
+            // Another window took the name since.
+            Err(_) if exists(&at) => {}
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 #[must_use]
 fn exists(path: &Path) -> bool {
     path.exists()
@@ -230,7 +274,7 @@ fn list(dir: &Path) -> io::Result<Vec<Entry>> {
 }
 
 thread_local! {
-    static READ_BLOBS: std::cell::RefCell<Vec<(std::path::PathBuf, io::Result<Vec<u8>>)>> =
+    static READ_BLOBS: std::cell::RefCell<Vec<(PathBuf, io::Result<Vec<u8>>)>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
@@ -242,7 +286,7 @@ fn request_blob(path: &Path) {
 
 /// The blobs read since the last call.
 #[must_use]
-fn take_blobs() -> Vec<(std::path::PathBuf, io::Result<Vec<u8>>)> {
+fn take_blobs() -> Vec<(PathBuf, io::Result<Vec<u8>>)> {
     READ_BLOBS.take()
 }
 
@@ -313,6 +357,36 @@ fn write_guarded(
     Ok(true)
 }
 
+/// Replaces the file at `path` with what `rewrite` makes of it.
+///
+/// It holds the lock of [`write_guarded`] from the read to the rename. A file that stays the
+/// same takes no lock, so looking leaves the folder as it was.
+///
+/// # Errors
+/// Returns the error of `rewrite`, or the [`io::Error`] of the failed read or write.
+fn rewrite(path: &Path, rewrite: &Rewrite) -> io::Result<()> {
+    let stored = || match std::fs::read(path) {
+        Ok(stored) => Ok(vec![stored]),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(e),
+    };
+    let seen = stored()?;
+    let mut made = rewrite(&seen)?;
+    if made == Rewritten::Same {
+        return Ok(());
+    }
+    let _lock = lock_beside(path)?;
+    let now = stored()?;
+    if now != seen {
+        made = rewrite(&now)?;
+    }
+    match made {
+        Rewritten::Same => Ok(()),
+        Rewritten::Bytes(bytes) => write_atomic(path, &bytes),
+        Rewritten::Removed => remove_file(path),
+    }
+}
+
 /// The files guarded writes found replaced since the last call.
 #[must_use]
 fn take_changed() -> Vec<Changed> {
@@ -351,6 +425,10 @@ impl super::Store for DiskStore {
         write_guarded(path, bytes, base, backup)
     }
 
+    fn rewrite(&self, path: &Path, rewrite: Rewrite) -> io::Result<()> {
+        self::rewrite(path, &rewrite)
+    }
+
     fn take_changed(&self) -> Vec<Changed> {
         take_changed()
     }
@@ -369,6 +447,10 @@ impl super::Store for DiskStore {
 
     fn create_dir_all(&self, path: &Path) -> io::Result<()> {
         create_dir_all(path)
+    }
+
+    fn create_folder(&self, path: &Path, file: Option<(&str, &[u8])>) -> io::Result<PathBuf> {
+        create_folder(path, file)
     }
 
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
@@ -395,7 +477,7 @@ impl super::Store for DiskStore {
         request_blob(path);
     }
 
-    fn take_blobs(&self) -> Vec<(std::path::PathBuf, io::Result<Vec<u8>>)> {
+    fn take_blobs(&self) -> Vec<(PathBuf, io::Result<Vec<u8>>)> {
         take_blobs()
     }
 

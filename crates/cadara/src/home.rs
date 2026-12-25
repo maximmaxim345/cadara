@@ -878,9 +878,9 @@ impl App {
         let root = storage::layout::projects_root();
         match draft {
             Draft::NewCollection(name) => match library::create_collection(&root, &name) {
-                Ok(()) => {
+                Ok(name) => {
                     self.rescan();
-                    self.navigate(HomeView::Collection(name.trim().to_string()));
+                    self.navigate(HomeView::Collection(name));
                 }
                 Err(e) => self.report_file_error(format!("Creating the collection failed. {e}")),
             },
@@ -996,15 +996,18 @@ impl App {
     pub(crate) fn create_project(&mut self, collection: &str, name: &str) -> Option<PathBuf> {
         let root = storage::layout::projects_root();
         let dir = storage::layout::collection_dir(&root, collection);
-        let path = storage::layout::free_project_path(&dir, name);
-        let written =
-            storage::files::create_project_folder(&path, &project::Project::new(), &self.reg);
-        if let Err(e) = written {
-            log::error!("saving new project failed: {e}");
-            self.report_file_error(format!("Creating the project failed. {e}"));
-            return None;
+        match storage::files::create_project_folder(
+            &dir.join(name),
+            &project::Project::new(),
+            &self.reg,
+        ) {
+            Ok(path) => Some(path),
+            Err(e) => {
+                log::error!("saving new project failed: {e}");
+                self.report_file_error(format!("Creating the project failed. {e}"));
+                None
+            }
         }
-        Some(path)
     }
 
     /// Renames a project folder, moving open tabs and recents along.
@@ -1036,7 +1039,13 @@ impl App {
             return;
         }
         if let Err(e) = storage::fs::store().rename(from, &to) {
-            self.report_file_error(format!("Renaming the project failed: {e}."));
+            // Another window took the name since.
+            let taken = !case_only && storage::fs::store().exists(&to);
+            self.report_file_error(if taken {
+                format!("A project named {name} already exists here.")
+            } else {
+                format!("Renaming the project failed: {e}.")
+            });
             return;
         }
         let _ = library::rename_opened(&storage::layout::projects_root(), from, &to);
@@ -1050,6 +1059,12 @@ impl App {
             self.report_file_error(format!("Deleting the project failed: {e}."));
             return;
         }
+        self.forget_project(path);
+    }
+
+    /// Closes the tabs of the project at `path`, which is gone, and drops it from the recents and
+    /// the page history.
+    pub(crate) fn forget_project(&mut self, path: &Path) {
         self.drop_deleted_project(path);
         self.home.hovered_project = None;
         self.forget_project_pages(path);
@@ -1140,6 +1155,12 @@ impl App {
             self.report_file_error(format!("Renaming the collection failed. {e}"));
             return;
         }
+        self.follow_collection(from, name);
+    }
+
+    /// Moves the open tabs, autosaves and pages of the collection `from` along to `name`.
+    pub(crate) fn follow_collection(&mut self, from: &str, name: &str) {
+        let root = storage::layout::projects_root();
         for path in self.collection_projects(from) {
             let to = root.join(name).join(project_name(&path));
             self.follow_project_paths(&path, &to);
@@ -1230,7 +1251,7 @@ impl App {
         self.rescan();
     }
 
-    fn follow_project_paths(&mut self, from: &Path, to: &Path) {
+    pub(crate) fn follow_project_paths(&mut self, from: &Path, to: &Path) {
         let to = to.to_path_buf();
         self.home.hovered_project = None;
         if let Some(autosave) = self.autosave.as_mut().filter(|a| a.path() == from) {

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use storage::fs::Revision;
 use storage::layout::{
     card_cache_path, card_key_path, collection_dir, epoch_secs, free_project_path, library_dir,
-    log_path, valid_name, PERSONAL, PROJECT_LOG, RECOVERY,
+    log_path, unnumbered, valid_name, PERSONAL, PROJECT_LOG, RECOVERY,
 };
 
 /// Line icon older builds drew on a collection card, still read and written with the library.
@@ -667,12 +667,13 @@ pub fn describe_collection(root: &Path, name: &str, text: &str) -> Result<(), Sa
     save_state(root, &state)
 }
 
-/// Creates the folder of a new collection and stores its details.
+/// Creates the folder of a new collection, stores its details and returns its name, which has a
+/// number when another window took the name in the same moment.
 ///
 /// # Errors
 /// Returns [`CreateCollectionError`] for taken or invalid names and
 /// failed writes.
-pub fn create_collection(root: &Path, name: &str) -> Result<(), CreateCollectionError> {
+pub fn create_collection(root: &Path, name: &str) -> Result<String, CreateCollectionError> {
     let name = name.trim();
     if !valid_name(name) {
         return Err(CreateCollectionError::InvalidName);
@@ -681,13 +682,13 @@ pub fn create_collection(root: &Path, name: &str) -> Result<(), CreateCollection
     if name == PERSONAL || storage::fs::store().exists(&dir) {
         return Err(CreateCollectionError::Exists);
     }
-    storage::fs::store().create_dir_all(&dir)?;
+    let name = project_name(&storage::fs::store().create_folder(&dir, None)?);
     let mut state = load_state(root);
     state
         .collections
-        .insert(name.to_string(), CollectionMeta::default());
+        .insert(name.clone(), CollectionMeta::default());
     save_state(root, &state)?;
-    Ok(())
+    Ok(name)
 }
 
 /// Moves the project folder at `from` into `collection` under its name
@@ -705,13 +706,16 @@ pub fn move_project(
     let name = from
         .file_name()
         .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-    let base = name
-        .strip_suffix(')')
-        .and_then(|rest| rest.rsplit_once(" ("))
-        .filter(|(_, n)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
-        .map_or(name.as_str(), |(base, _)| base);
-    let to = free_project_path(&collection_dir(root, collection), base);
-    storage::fs::store().rename(from, &to)?;
+    let dir = collection_dir(root, collection);
+    let to = loop {
+        let to = free_project_path(&dir, unnumbered(&name));
+        match storage::fs::store().rename(from, &to) {
+            Ok(()) => break to,
+            // Another window took the name since.
+            Err(_) if storage::fs::store().exists(&to) => {}
+            Err(e) => return Err(e.into()),
+        }
+    };
     rename_opened(root, from, &to)?;
     Ok(to)
 }
@@ -741,7 +745,24 @@ pub fn rename_collection(root: &Path, from: &str, to: &str) -> Result<(), Rename
     if to == PERSONAL || (storage::fs::store().exists(&new) && (!case_only || spelled_exactly)) {
         return Err(RenameCollectionError::Exists);
     }
-    storage::fs::store().rename(&old, &new)?;
+    if let Err(e) = storage::fs::store().rename(&old, &new) {
+        // Another window took the name since.
+        let taken = !case_only && storage::fs::store().exists(&new);
+        return Err(if taken {
+            RenameCollectionError::Exists
+        } else {
+            e.into()
+        });
+    }
+    follow_collection(root, from, to)?;
+    Ok(())
+}
+
+/// Takes the icon, description and recents of the collection `from` along to its new name `to`.
+///
+/// # Errors
+/// Returns [`SaveStateError`] when the state can not be written.
+pub fn follow_collection(root: &Path, from: &str, to: &str) -> Result<(), SaveStateError> {
     let mut state = load_state(root);
     if let Some(meta) = state.collections.remove(from) {
         state.collections.insert(to.to_string(), meta);
@@ -759,8 +780,7 @@ pub fn rename_collection(root: &Path, from: &str, to: &str) -> Result<(), Rename
     let lessons = &mut state.lessons;
     let paths = lessons.open.iter_mut().map(|lesson| &mut lesson.path);
     paths.chain(&mut lessons.project).for_each(moved);
-    save_state(root, &state)?;
-    Ok(())
+    save_state(root, &state)
 }
 
 /// Moves the folder of a collection with its projects to the Trash, or

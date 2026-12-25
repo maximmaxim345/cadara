@@ -458,7 +458,7 @@ fn kept_drafts_come_back_across_an_upgrade_and_rewriting_them_keeps_the_log() {
     let read = storage::recovery::read(&folder.path, &reg).unwrap();
     assert_eq!(read, [draft(1)]);
     let mut writer = folder.open(reg);
-    writer.autosave.note_kept(&read, &[], &writer.reg);
+    writer.autosave.note_kept(&read, &[]);
     DRAFTS.with_borrow_mut(|drafts| *drafts = vec![draft(1)]);
     writer.flush().unwrap();
     assert_eq!(

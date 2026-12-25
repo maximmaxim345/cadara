@@ -3,7 +3,7 @@
 
 use crate::files::{KeepDrafts, SaveError};
 use crate::fs::{store, Changed, GuardedWriteError, Revision};
-use crate::recovery::{DraftsMark, OpenDraft};
+use crate::recovery::{OpenDraft, OpenDrafts};
 use project::{
     Attachment, AttachmentId, BranchId, GrowingLog, ModuleRegistry, ProjectView, ToBytesError,
 };
@@ -51,18 +51,25 @@ pub struct SaveDrafts {
     pub others: Vec<OpenDraft>,
     pub keep: KeepDrafts,
     pub registry: ModuleRegistry,
-    /// What the recovery file holds, `None` when that is not known.
-    pub stored: Option<DraftsMark>,
+    /// The drafts of this window in the recovery file.
+    pub(crate) file: OpenDrafts,
+    /// The file may not hold those the last save took.
+    pub due: bool,
+    /// Whether to look into the file though no draft changed, as another window may have dropped
+    /// one that is still open here.
+    pub check: bool,
 }
 
 /// What a save did with the drafts of a view.
 #[derive(Debug)]
 pub enum SavedDrafts {
-    Written(DraftsMark),
+    Written(OpenDrafts),
+    /// None changed, so the file was looked at and written only if another window dropped one.
+    Looked(OpenDrafts),
     /// The recovery file held them already.
     Same,
     /// Left for a later save, since the log does not hold the changes made of the ones before.
-    Held(DraftsMark),
+    Held,
 }
 
 #[derive(Debug)]
@@ -150,17 +157,22 @@ impl Save {
         }
         // Only once the log is stored, so a draft that became a change and an entry that waited
         // are in one of the files at any moment. A browser has only queued that write by now.
-        if let Some(drafts) = self.drafts {
+        if let Some(mut drafts) = self.drafts {
             let mut kept = (drafts.keep)(&drafts.view, drafts.branch)?;
             kept.extend(drafts.others);
-            let (body, mark) = crate::recovery::body(&kept, &drafts.registry)?;
-            let end = if drafts.stored == Some(mark) {
+            let changed = drafts.due || drafts.file.changed(&kept);
+            let end = if !changed && !drafts.check {
                 SavedDrafts::Same
             } else if held {
-                SavedDrafts::Held(mark)
+                SavedDrafts::Held
             } else {
-                crate::recovery::replace(&self.folder, body.as_deref())?;
-                SavedDrafts::Written(mark)
+                let file = &mut drafts.file;
+                file.write(&self.folder, kept.clone(), &drafts.registry)?;
+                if changed {
+                    SavedDrafts::Written(drafts.file)
+                } else {
+                    SavedDrafts::Looked(drafts.file)
+                }
             };
             saved.drafts = Some((Arc::downgrade(&drafts.view), kept, end));
         }

@@ -1,5 +1,6 @@
 //! The saved form of `CADara` files: a version prefix and a deflated JSON body.
 
+use serde::Deserializer;
 use std::io::{Read, Write};
 
 /// Version of the prefix, compression, body and log entry encoding.
@@ -49,6 +50,43 @@ pub fn encode(json: &[u8]) -> Vec<u8> {
 /// Returns [`DecodeError`] for a missing prefix, a newer format version or a damaged body.
 pub fn decode(bytes: &[u8]) -> Result<Vec<u8>, DecodeError> {
     Ok(decode_with_version(bytes)?.1)
+}
+
+/// The id of the project whose log `bytes` are, also of one a newer version saved, `None` for
+/// anything else. It is read without the entries behind it.
+#[must_use]
+pub fn project_id(bytes: &[u8]) -> Option<uuid::Uuid> {
+    let (prefix, body) = bytes.split_at_checked(PREFIX_LEN)?;
+    if &prefix[..MAGIC.len()] != MAGIC {
+        return None;
+    }
+    let json = std::io::BufReader::new(flate2::read::ZlibDecoder::new(body));
+    let mut id = None;
+    // An error since the rest of the body is left out.
+    let _ = serde_json::Deserializer::from_reader(json).deserialize_map(FindId(&mut id));
+    id
+}
+
+/// Reads a JSON body up to the id of its project.
+struct FindId<'a>(&'a mut Option<uuid::Uuid>);
+
+impl<'de> serde::de::Visitor<'de> for FindId<'_> {
+    type Value = ();
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+        formatter.write_str("the body of a project")
+    }
+
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
+        while let Some(key) = map.next_key::<String>()? {
+            if key == "uuid" {
+                *self.0 = Some(map.next_value()?);
+                return Ok(());
+            }
+            map.next_value::<serde::de::IgnoredAny>()?;
+        }
+        Ok(())
+    }
 }
 
 /// The format version and JSON body of bytes written by [`encode`] of this or an older version.

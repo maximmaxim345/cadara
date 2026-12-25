@@ -1795,9 +1795,12 @@ through the parts (`overlay_layer/ghosts.rs`).
   `storage::fs::Store`, a trait over paths: read, the atomic write, the
   write of a file only while none is there (`create_file`), the
   guarded write of a log with its base `Revision` and backup (`take_changed`
-  reports refusals), lists, folders, moves, deletes and the Trash, blobs for
+  reports refusals), the write of a file made from what it holds
+  (`rewrite`), lists, folders, moves, deletes and the Trash, blobs for
   attachments (`write_blob`, `request_blob` and `take_blobs`, `read_blob`),
-  and `poll_writes` and `busy` for writes that land later. Logs, the
+  and `poll_writes` and `busy` for writes that land later, with `unsettled`,
+  `set_aside`, `aside` and `drop_aside` for a log whose window goes away
+  before its write landed. Logs, the
   recovery file, thumbnails and `.library/state.json` are files to it.
   `DiskStore` (`fs/disk.rs`) writes the file system, `BrowserStore`
   (`fs/browser.rs`) a mirror in memory that `load` fills from IndexedDB and
@@ -1816,6 +1819,12 @@ through the parts (`overlay_layer/ghosts.rs`).
     hands the stored bytes once to `take_changed`. Of two writers replacing
     the same content, at most one lands (a lock beside the log on disk, a
     marker record in the browser).
+  - `rewrite` replaces a file with what a function makes of its content, and
+    of two writers the second starts from what the first stored. A store
+    whose writes land later may write first and find out then that another
+    writer had stored something else: it runs the function again on that and
+    stores the outcome. So the function gives the same for the same versions
+    and never calls the store.
   - The copy at `backup` is stored before the new bytes or in the same
     transaction. When it can not be kept, nothing is written and the write
     returns `GuardedWriteError::Backup`. A retry with the same backup path
@@ -1825,7 +1834,32 @@ through the parts (`overlay_layer/ghosts.rs`).
   - A write that lands later returns once issued, keeps `busy` true until
     it landed or failed, retries a failed write itself and reports the
     failure and the recovery through `poll_writes`. Nothing in the app
-    awaits a write.
+    awaits a write. `busy` also stays true until `take_changed` gave what
+    the write found.
+  - What `set_aside` keeps is there for other windows when it returns, and
+    follows its project once a move of that landed. `Autosave::leave` calls it while `unsettled` says
+    that a write may not land, `join_aside` takes it in, and `Autosave`
+    drops it once a log holding its edits landed. A store whose writes are
+    over when they return keeps the defaults, which do nothing.
+  - `rename` and `remove_dir_all` of a folder act on what storage holds,
+    also what another window wrote there that this one does not know. A
+    guarded write to a folder another window moved or deleted leaves
+    storage as it is, returns `false` or reports later, and
+    `take_folders` tells once what became of the folder. `busy` stays true
+    and `unsettled` says that the write did not land until then. A moved
+    folder's log is handed to `take_changed` under its new path. The disk
+    has no such report yet, so there the write fails.
+  - A project is the one with its id, `project::format::project_id`, not the
+    one at its path, since another may have the name by now. The browser's
+    folder writes (`fs/browser/folders.rs`) check it in the transaction that
+    moves, deletes or looks, and those of one place run in the order they
+    were asked for, also after one failed.
+  - `create_folder` makes a folder with its first file in one step or not at
+    all, and never where one is: it takes the next free number and returns
+    the path. In the browser the number may come later, through
+    `take_folders`.
+  - `find_aside` looks for the projects of what was set aside where they are
+    not any more, and `take_folders` tells what it found.
   - `create_file` stores a file only while none is there, or one with the
     bytes the caller names as unusable, which it keeps first. Of several
     writers one stores and all get its bytes. A store whose writes land
@@ -1889,14 +1923,15 @@ through the parts (`overlay_layer/ghosts.rs`).
   running save off. That leaves the old files or
   the new ones by the same rules.
 - **Recovery.** `crates/storage/src/recovery.rs` reads and writes
-  `draft.recovery`, and `ui/recovery.rs` of `workspace-kit` finds the open drafts through the
-  workspaces, reopens them and guards a draft whose preview crashed the
-  app (`draft.opening`). Autosave writes the drafts of the open branch
+  `draft.recovery`, which windows of one project share: `OpenDrafts` replaces
+  the entries of this window and keeps the others. `ui/recovery.rs` of
+  `workspace-kit` finds the open drafts through the workspaces, reopens them
+  and guards a draft whose preview crashed the app (`draft.opening`). Autosave writes the drafts of the open branch
   and keeps those of the other branches as it last wrote them, reopening
   puts each branch's drafts into that branch's parked session data, and
   `PreviewGuards` key a guard by folder, branch and data, the branch being
   the one open in the folder (`PreviewGuards::open_branch`). Spec:
-  `docs/specs/saved-format.md` section 7.
+  `docs/specs/saved-format.md` sections 7 and 12.
 - **Duplicate.** `duplicate.rs` copies a document from its row menu or
   title menu: the name, `Project::duplicate_document`, the user state
   and thumbnails of the copy, revealing its row with a widget operation

@@ -47,13 +47,21 @@ const CLOSING_KEEPS_A_COPY: &str = if cfg!(target_arch = "wasm32") {
 /// What a failed save adds to its message after closing the window could keep no copy.
 const COPY_FAILED: &str = " Keeping your changes as a copy failed too. If neither works by then, closing CADara again loses them.";
 
-/// A free project folder beside the project folder `path`, named for it and the local time.
+/// A project folder beside the project folder `path`, named for it and the local time.
 fn copy_beside(path: &std::path::Path) -> std::path::PathBuf {
     let now = std::time::Duration::from_secs(storage::layout::now_secs());
     let time = crate::history_mode::Local::of(std::time::UNIX_EPOCH + now).stamp();
     let name = format!("{} ({time})", ui::library::project_name(path));
-    let dir = path.parent().map_or_default(std::path::Path::to_path_buf);
-    storage::layout::free_project_path(&dir, &name)
+    path.with_file_name(name)
+}
+
+/// Says that something is kept under `name` where that is not the name it had.
+fn name_unless(name: &str, had: &str) -> String {
+    if name == had {
+        String::new()
+    } else {
+        format!(" as \u{201c}{name}\u{201d}")
+    }
 }
 
 /// Times a flush joins a log another window saved and writes again, in case it keeps saving.
@@ -207,12 +215,53 @@ impl App {
     /// camera from before it.
     #[cfg(any(target_arch = "wasm32", debug_driver))]
     pub(crate) fn save_now(&mut self) {
+        self.take_in_aside();
+        storage::fs::store().find_aside();
         self.store_typed_text();
         self.in_present(|app| {
             app.with_workspace(WorkspaceState::leave);
             let _ = app.flush_autosave();
+            app.leave_projects();
             app.with_workspace(WorkspaceState::enter);
         });
+    }
+
+    /// Takes in the logs other tabs set aside for the open projects as they went away.
+    #[cfg(any(target_arch = "wasm32", debug_driver))]
+    fn take_in_aside(&mut self) {
+        let paths: Vec<std::path::PathBuf> = self
+            .autosave
+            .iter()
+            .chain(self.open_projects.iter().map(|open| &open.autosave))
+            .map(|autosave| autosave.path().to_path_buf())
+            .collect();
+        let reg = self.reg.clone();
+        for path in paths {
+            let Some((project, _, autosave)) = self.open_project_mut(&path) else {
+                continue;
+            };
+            let joined = storage::files::join_aside(&path, project, &reg, &autosave.known_aside());
+            let grew = joined.grew;
+            autosave.note_aside(joined);
+            if grew {
+                self.show_joined(&path);
+            }
+        }
+    }
+
+    /// Sets the logs that may not be stored before the page is gone aside.
+    #[cfg(any(target_arch = "wasm32", debug_driver))]
+    fn leave_projects(&mut self) {
+        let mut results = Vec::new();
+        if let Some(autosave) = &mut self.autosave {
+            results.push(autosave.leave(&self.project, &self.reg));
+        }
+        for open in &mut self.open_projects {
+            results.push(open.autosave.leave(&open.project, &self.reg));
+        }
+        for e in results.into_iter().filter_map(Result::err) {
+            log::error!("setting a project aside failed: {e}");
+        }
     }
 
     /// Reads or stores the user of the install when an attempt is due.
@@ -295,7 +344,6 @@ impl App {
         }
         self.keep_cards();
         self.receive_attachments();
-        self.receive_saves();
         for result in results {
             match result {
                 Ok(()) => self.end_save_error(),
@@ -307,6 +355,10 @@ impl App {
                     );
                 }
             }
+        }
+        if self.receive_saves() && cfg!(target_arch = "wasm32") {
+            // Nothing else may ask for a write of what was joined before the page goes.
+            let _ = self.flush_autosave();
         }
         match storage::fs::store().poll_writes() {
             Some(Ok(())) => self.end_save_error(),
@@ -395,9 +447,11 @@ impl App {
         patience: std::time::Duration,
     ) -> Result<(), storage::files::SaveError> {
         let mut result = self.autosave.as_mut().map_or(Ok(()), |a| {
+            a.check_drafts();
             a.flush_within(patience, &self.project, &self.project_view, &self.reg)
         });
         for open in &mut self.open_projects {
+            open.autosave.check_drafts();
             let flushed =
                 open.autosave
                     .flush_within(patience, &open.project, &open.view, &self.reg);
@@ -432,13 +486,134 @@ impl App {
         for backup in backups {
             self.report_error_on(upgrade_notice(&backup), ErrorOn::Notice);
         }
-        changed.extend(storage::fs::store().take_changed());
-        for changed in &changed {
-            if let Some(folder) = changed.path.parent() {
-                self.take_in_stored(folder, &changed.stored);
+        let folders = storage::fs::store().take_folders();
+        let (mut notices, mut errors) = (Vec::new(), Vec::new());
+        for change in &folders {
+            match self.follow_folder(change) {
+                Ok(notice) => notices.extend(notice),
+                Err(error) => errors.push(error),
             }
         }
-        !changed.is_empty()
+        changed.extend(storage::fs::store().take_changed());
+        let mut copies = Vec::new();
+        for changed in &changed {
+            if let Some(folder) = changed.path.parent() {
+                match self.take_in_stored(folder, &changed.stored) {
+                    Ok(copy) => copies.extend(copy),
+                    Err(error) => errors.push(error),
+                }
+            }
+        }
+        if folders.is_empty() && changed.is_empty() {
+            return false;
+        }
+        #[cfg(any(target_arch = "wasm32", debug_driver))]
+        self.take_in_aside();
+        self.rescan();
+        // Where the changes went matters more than what became of the folder.
+        if !copies.is_empty() {
+            notices = copies;
+        }
+        if !errors.is_empty() {
+            self.report_error_on(errors.join(" "), ErrorOn::Saving);
+        } else if !notices.is_empty() {
+            self.report_error_on(notices.join(" "), ErrorOn::Notice);
+        }
+        true
+    }
+
+    /// Follows a project folder another window moved or deleted, and what to say about it, or the
+    /// error of keeping the changes to it.
+    fn follow_folder(
+        &mut self,
+        change: &storage::fs::FolderChange,
+    ) -> Result<Option<String>, String> {
+        use storage::fs::FolderChange;
+        let name = ui::library::project_name;
+        let root = storage::layout::projects_root();
+        Ok(match change {
+            FolderChange::Moved { from, to } => {
+                let kept = if self.project_view_of(from).is_some() {
+                    " Its changes and yours are both kept."
+                } else {
+                    ""
+                };
+                self.follow_moved(from, to);
+                let (from_name, to_name) = (name(from), name(to));
+                Some(if from_name == to_name {
+                    let collection = to.parent().filter(|dir| **dir != root);
+                    let collection =
+                        collection.map_or_else(|| storage::layout::PERSONAL.to_string(), name);
+                    format!("Another window moved \u{201c}{from_name}\u{201d} to the collection {collection}.{kept}")
+                } else {
+                    format!("Another window renamed \u{201c}{from_name}\u{201d} to \u{201c}{to_name}\u{201d}.{kept}")
+                })
+            }
+            FolderChange::Renamed { from, to } => {
+                self.follow_moved(from, to);
+                let (from, to) = (name(from), name(to));
+                Some(format!("Another window already uses the name \u{201c}{from}\u{201d}, so this is \u{201c}{to}\u{201d}."))
+            }
+            FolderChange::Deleted(path) => {
+                let deleted = name(path);
+                match self.keep_deleted(path) {
+                    Ok(Some(kept)) => {
+                        let place = name_unless(&name(&kept), &deleted);
+                        Some(format!("Another window deleted \u{201c}{deleted}\u{201d}. It had changes of yours, so it is kept{place}."))
+                    }
+                    Ok(None) => {
+                        self.forget_project(path);
+                        Some(format!("Another window deleted \u{201c}{deleted}\u{201d}."))
+                    }
+                    Err(e) => {
+                        return Err(format!("Another window deleted \u{201c}{deleted}\u{201d}, and keeping your changes failed. {e}"));
+                    }
+                }
+            }
+            FolderChange::Restored { from, to } => {
+                let deleted = name(from);
+                let place = name_unless(&name(to), &deleted);
+                Some(format!("\u{201c}{deleted}\u{201d} was deleted while another window still had changes to it, so it is back{place}."))
+            }
+            FolderChange::Aside(_) => None,
+        })
+    }
+
+    /// Points everything that shows the project or collection folder `from` to `to`.
+    fn follow_moved(&mut self, from: &std::path::Path, to: &std::path::Path) {
+        let root = storage::layout::projects_root();
+        let name = ui::library::project_name;
+        let followed = if storage::fs::store().exists(&storage::layout::log_path(to)) {
+            self.follow_project_paths(from, to);
+            if let Some((_, _, autosave)) = self.open_project_mut(to) {
+                // Its drafts were written beside the log at the old place.
+                autosave.check_drafts();
+            }
+            ui::library::rename_opened(&root, from, to)
+        } else {
+            self.follow_collection(&name(from), &name(to));
+            ui::library::follow_collection(&root, &name(from), &name(to))
+        };
+        if let Err(e) = followed {
+            log::error!("updating the recents failed: {e}");
+        }
+    }
+
+    /// Stores the open project at `path`, which another window deleted, again when this window
+    /// has changes to it that the other could not know, and returns where.
+    fn keep_deleted(
+        &mut self,
+        path: &std::path::Path,
+    ) -> Result<Option<std::path::PathBuf>, storage::files::SaveError> {
+        let holds_changes = self
+            .open_project_mut(path)
+            .is_some_and(|(project, view, autosave)| autosave.holds_changes(project, view));
+        let Some((project, _)) = self.project_of(path).filter(|_| holds_changes) else {
+            return Ok(None);
+        };
+        let target = storage::files::create_project_folder(path, project, &self.reg)?;
+        self.follow_project_copy(path, &target);
+        Ok(Some(target))
     }
 
     /// The open project at `path`, its view and its autosave, to change them.
@@ -463,17 +638,15 @@ impl App {
     /// Joins the log `stored`, which another window saved in the project folder `path` since this
     /// one last read or wrote it, into the open project, so the next write keeps the edits of
     /// both. A log this build can not join stays where it is and the open project is kept
-    /// beside it as a copy.
-    fn take_in_stored(&mut self, path: &std::path::Path, stored: &[u8]) {
+    /// beside it as a copy, which the returned notice or error tells.
+    fn take_in_stored(
+        &mut self,
+        path: &std::path::Path,
+        stored: &[u8],
+    ) -> Result<Option<String>, String> {
         let reg = self.reg.clone();
-        let shown: Vec<_> = self
-            .tabs
-            .iter()
-            .filter(|tab| tab.path == path)
-            .map(|tab| (tab.home().1, self.tab_name(tab)))
-            .collect();
-        let Some((project, view, autosave)) = self.open_project_mut(path) else {
-            return;
+        let Some((project, _, autosave)) = self.open_project_mut(path) else {
+            return Ok(None);
         };
         let joined = project::Project::load(stored, &reg)
             .map_err(|e| e.to_string())
@@ -497,11 +670,26 @@ impl App {
             Ok(upgraded) => upgraded,
             Err(e) => {
                 log::error!("joining the project another window saved failed: {e}");
-                self.keep_as_copy(path, &e);
-                return;
+                return self.keep_as_copy(path, &e);
             }
         };
         autosave.rebase(stored, upgraded);
+        self.show_joined(path);
+        Ok(None)
+    }
+
+    /// Shows what was joined into the open project at `path` from another window, and says so.
+    fn show_joined(&mut self, path: &std::path::Path) {
+        let reg = self.reg.clone();
+        let shown: Vec<_> = self
+            .tabs
+            .iter()
+            .filter(|tab| tab.path == path)
+            .map(|tab| (tab.home().1, self.tab_name(tab)))
+            .collect();
+        let Some((project, view, _)) = self.open_project_mut(path) else {
+            return;
+        };
         let before = Arc::clone(view);
         *view = Arc::new(
             project
@@ -604,9 +792,8 @@ impl App {
             let Some((project, view)) = self.project_of(&path) else {
                 continue;
             };
-            let target = copy_beside(&path);
-            match storage::files::create_project_folder(&target, project, &self.reg) {
-                Ok(()) => {
+            match storage::files::create_project_folder(&copy_beside(&path), project, &self.reg) {
+                Ok(target) => {
                     log::warn!(
                         "kept the changes autosave could not store in {} as {}",
                         path.display(),
@@ -635,25 +822,24 @@ impl App {
     }
 
     /// Writes the open project at `path` to a new project folder beside it and follows it there,
-    /// leaving the folder to the log another window saved, which reads with `error`.
-    fn keep_as_copy(&mut self, path: &std::path::Path, error: &str) {
-        let target = copy_beside(path);
+    /// leaving the folder to the log another window saved, which reads with `error`. Returns the
+    /// notice or the error about it.
+    fn keep_as_copy(
+        &mut self,
+        path: &std::path::Path,
+        error: &str,
+    ) -> Result<Option<String>, String> {
         let Some((project, _)) = self.project_of(path) else {
-            return;
+            return Ok(None);
         };
-        if let Err(e) = storage::files::create_project_folder(&target, project, &self.reg) {
-            self.report_error_on(
-                format!("Another window saved this project in a way this CADara can't join, and keeping your changes as a copy failed. {e}"),
-                ErrorOn::Saving,
-            );
-            return;
+        let target = storage::files::create_project_folder(&copy_beside(path), project, &self.reg)
+            .map_err(|e| format!("Another window saved this project in a way this CADara can't join, and keeping your changes as a copy failed. {e}"))?;
+        if let Some((_, _, autosave)) = self.open_project_mut(path) {
+            autosave.drop_aside();
         }
         self.follow_project_copy(path, &target);
         let copy = ui::library::project_name(&target);
-        self.report_error_on(
-            format!("Another window saved this project in a way this CADara can't join, so your changes are kept as \u{201c}{copy}\u{201d}. {error}"),
-            ErrorOn::Notice,
-        );
+        Ok(Some(format!("Another window saved this project in a way this CADara can't join, so your changes are kept as \u{201c}{copy}\u{201d}. {error}")))
     }
 
     /// Ends the banner of a failed save, unless a project's writes are still held back since
@@ -739,6 +925,12 @@ impl App {
             Ok((mut project, _, stored, upgraded)) => {
                 // Undo must not unwind the load itself.
                 project.reset_session();
+                let joined_aside = storage::files::join_aside(
+                    path,
+                    &mut project,
+                    &self.reg,
+                    &storage::files::Aside::new(),
+                );
                 let stored_len = project.log_len();
                 storage::beside::read(path, &mut project, &self.reg);
                 // Reopening a draft starts a session too, which is no reason to write the log.
@@ -752,6 +944,7 @@ impl App {
                 let mut dropped = Vec::new();
                 match storage::recovery::read(path, &self.reg) {
                     Ok(read) => {
+                        let read = storage::recovery::last_of_each_data(read);
                         kept.clone_from(&read);
                         let reopened = ui::recovery::reopen(
                             path,
@@ -785,10 +978,11 @@ impl App {
                     upgraded,
                 )
                 .on_threads();
-                autosave.note_kept(&kept, &dropped, &self.reg);
+                autosave.note_kept(&kept, &dropped);
                 if joined {
                     autosave.note_joined(stored_len);
                 }
+                autosave.note_aside(joined_aside);
                 let root = storage::layout::projects_root();
                 for id in project.missing_attachments() {
                     if self.loading_attachments.insert(id) {
@@ -1006,6 +1200,10 @@ impl App {
                 continue;
             }
             let open = &mut self.open_projects[index];
+            // In the browser the look is a transaction, which would hold the project open below.
+            if cfg!(not(target_arch = "wasm32")) {
+                open.autosave.check_drafts();
+            }
             if let Err(e) = open.autosave.flush(&open.project, &open.view, &self.reg) {
                 self.report_failed_save(&e);
                 index += 1;
@@ -1181,16 +1379,20 @@ impl App {
         let Some((project, _)) = self.project_of(path) else {
             return;
         };
-        let target = copy_beside(path);
         let copy = project.editable_copy();
         // Autosave may not have stored an attachment added just before.
-        if let Err(e) =
+        let written =
             storage::files::store_attachments(&copy, &mut std::collections::BTreeSet::new())
-                .and_then(|()| storage::files::create_project_folder(&target, &copy, &self.reg))
-        {
-            self.report_file_error(format!("Saving a copy failed. {e}"));
-            return;
-        }
+                .and_then(|()| {
+                    storage::files::create_project_folder(&copy_beside(path), &copy, &self.reg)
+                });
+        let target = match written {
+            Ok(target) => target,
+            Err(e) => {
+                self.report_file_error(format!("Saving a copy failed. {e}"));
+                return;
+            }
+        };
         // What the banner said of the project copied is not true of the copy, but a failed save
         // still is of the project, and an unstored user of the install.
         if !matches!(
@@ -1276,20 +1478,22 @@ impl App {
             .file_stem()
             .map_or_else(|| "Imported".into(), |s| s.to_string_lossy().into_owned());
         let root = storage::layout::projects_root();
-        let target = storage::layout::free_project_path(&root, &stem);
         let stored = attachments
             .iter()
             .try_for_each(|(id, bytes)| storage::layout::store_attachment(&root, *id, bytes));
-        if let Err(e) = stored
+        let imported = stored
             .map_err(storage::files::SaveError::from)
-            .and_then(|()| storage::files::create_project_folder(&target, &project, &self.reg))
-        {
-            self.report_file_error(format!("Import failed. {e}"));
-            return;
+            .and_then(|()| {
+                storage::files::create_project_folder(&root.join(&stem), &project, &self.reg)
+            });
+        match imported {
+            Ok(target) => {
+                self.forget_thumbnails(&target);
+                self.rescan();
+                self.open_project_file(&target);
+            }
+            Err(e) => self.report_file_error(format!("Import failed. {e}")),
         }
-        self.forget_thumbnails(&target);
-        self.rescan();
-        self.open_project_file(&target);
     }
 
     /// Reads the log of a project folder, its view, the bytes it was read from and whether

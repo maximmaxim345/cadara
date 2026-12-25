@@ -4,7 +4,6 @@
 use std::collections::BTreeSet;
 use std::io::{Read, Write};
 
-use crate::recovery::DraftsMark;
 use crate::save::{Save, SaveBeside, SaveDrafts, SaveLog, Saved, SavedDrafts, SavedLog, Saving};
 
 /// Error loading a project file.
@@ -81,8 +80,12 @@ pub fn write_project(
     Ok(())
 }
 
-/// Creates the project folder `path` holding `project` and what it keeps beside its log, leaving
-/// no folder behind when that fails.
+/// Creates a project folder holding `project` and what it keeps beside its log at `path`, or with
+/// the next free number in its name.
+///
+/// Returns where it is. No other window sees it without its log, and nothing stays when it fails.
+/// In the browser another tab may turn out to have taken the name, which a later
+/// [`crate::fs::Store::take_folders`] tells.
 ///
 /// # Errors
 /// Returns [`SaveError`] when creating the folder or writing into it fails.
@@ -90,15 +93,16 @@ pub fn create_project_folder(
     path: &std::path::Path,
     project: &project::Project,
     registry: &project::ModuleRegistry,
-) -> Result<(), SaveError> {
-    crate::fs::store().create_dir_all(path)?;
-    let written = write_project(&crate::layout::log_path(path), project, registry)
-        .and_then(|()| crate::beside::write(path, project, registry));
-    if written.is_err() {
-        // A folder without a log would list as a collection.
-        let _ = crate::fs::store().remove_dir_all(path);
+) -> Result<std::path::PathBuf, SaveError> {
+    let log = serialize_project(project, registry)?;
+    let beside = crate::beside::Files::of(project, registry)?;
+    let file = (crate::layout::PROJECT_LOG, &log[..]);
+    let folder = crate::fs::store().create_folder(path, Some(file))?;
+    if let Err(e) = beside.write(&folder) {
+        let _ = crate::fs::store().remove_dir_all(&folder);
+        return Err(e);
     }
-    written
+    Ok(folder)
 }
 
 const ARCHIVED_PROJECT: &str = crate::layout::PROJECT_LOG;
@@ -184,6 +188,73 @@ pub fn store_attachments(
     Ok(())
 }
 
+/// Names of logs set aside beside the stored one ([`crate::fs::Store::set_aside`]).
+pub type Aside = BTreeSet<String>;
+
+/// What [`join_aside`] took in.
+#[derive(Debug, Default)]
+pub struct JoinedAside {
+    names: Aside,
+    /// Those that do not join.
+    strange: Aside,
+    /// The project holds edits it did not hold before.
+    pub grew: bool,
+}
+
+/// Joins into `project`, open from the project folder `path`, the logs set aside there by windows
+/// that went away before theirs was stored, except the `known` ones.
+///
+/// A log that does not join stays set aside, and one that holds nothing new leaves the project
+/// and its undo alone.
+pub fn join_aside(
+    path: &std::path::Path,
+    project: &mut project::Project,
+    registry: &project::ModuleRegistry,
+    known: &Aside,
+) -> JoinedAside {
+    let mut joined = JoinedAside::default();
+    let log = crate::layout::log_path(path);
+    for name in crate::fs::store().aside(&log) {
+        if known.contains(&name) {
+            continue;
+        }
+        let Some(bytes) = crate::fs::store().read_aside(&log, &name) else {
+            continue;
+        };
+        let merged = project::Project::load(&bytes, registry)
+            .map_err(|e| e.to_string())
+            .and_then(|loaded| {
+                // An entry the merge leaves out would be lost with the log it is in.
+                let mut both = project.fork_replica(project::UserId::local());
+                both.merge_remote(&loaded.project, registry)
+                    .map_err(|e| e.to_string())?;
+                let held: std::collections::HashSet<_> =
+                    both.log().iter().map(project::LogEntry::key).collect();
+                if !loaded.project.log().iter().all(|e| held.contains(&e.key())) {
+                    return Err("Some of its changes do not fit the rest of the project.".into());
+                }
+                let grew = both.log_len() > project.log_len();
+                if grew {
+                    project
+                        .merge_remote(&loaded.project, registry)
+                        .map_err(|e| e.to_string())?;
+                }
+                Ok(grew)
+            });
+        match merged {
+            Ok(grew) => {
+                joined.names.insert(name);
+                joined.grew |= grew;
+            }
+            Err(e) => {
+                log::warn!("a log set aside in {} does not join: {e}", path.display());
+                joined.strange.insert(name);
+            }
+        }
+    }
+    joined
+}
+
 /// The drafts open in a view of a branch that the recovery file keeps.
 pub type KeepDrafts = fn(
     &project::ProjectView,
@@ -208,16 +279,18 @@ pub struct Autosave {
     stored: BTreeSet<project::AttachmentId>,
     saved_len: usize,
     seen_len: usize,
-    /// Drafts in the recovery file.
-    kept: DraftsMark,
-    /// The recovery file doesn't hold exactly `kept` yet.
-    kept_due: bool,
+    /// The drafts of this window in the recovery file.
+    file: crate::recovery::OpenDrafts,
+    /// The recovery file doesn't hold exactly `drafts` for this window yet.
+    drafts_due: bool,
+    /// The next save looks whether the recovery file still holds the drafts of this window.
+    check_drafts: bool,
     /// [`project::Project::beside_mark`] of what the files beside the log hold.
     saved_beside: (u64, u64),
     seen_beside: (u64, u64),
-    /// The view whose drafts `kept` holds.
+    /// The view whose drafts `drafts` holds.
     kept_view: std::sync::Weak<project::ProjectView>,
-    /// The drafts in `kept`, those of every branch: a view shows only those of the open one.
+    /// The open drafts of every branch: a view shows only those of the open one.
     drafts: Vec<crate::recovery::OpenDraft>,
     /// The last view seen, whose replacement may hold changed drafts.
     seen_view: std::sync::Weak<project::ProjectView>,
@@ -235,6 +308,12 @@ pub struct Autosave {
     backup_at: Option<std::path::PathBuf>,
     /// The last log write was held back, since another writer replaced the log first.
     held: bool,
+    /// How much of the log storage is known to hold, `usize::MAX` for none of it.
+    landed_len: usize,
+    /// Logs set aside whose edits the project holds, dropped once its own log is stored.
+    aside: Aside,
+    /// Logs set aside that do not join.
+    strange: Aside,
     /// The log the last write stored or issued, not yet taken.
     written: Option<crate::fs::Revision>,
     /// The logs of other writers the saves on threads found, not yet taken.
@@ -289,14 +368,18 @@ impl Autosave {
             backed_up: None,
             backup_at: None,
             held: false,
+            landed_len: project.log_len(),
+            aside: Aside::new(),
+            strange: Aside::new(),
             written: None,
             path,
             keep,
             stored: project.attachments().map(|(id, _)| id).collect(),
             saved_len: project.log_len(),
             seen_len: project.log_len(),
-            kept: DraftsMark::default(),
-            kept_due: false,
+            file: crate::recovery::OpenDrafts::default(),
+            drafts_due: false,
+            check_drafts: false,
             saved_beside: project.beside_mark(),
             seen_beside: project.beside_mark(),
             kept_view: std::sync::Weak::new(),
@@ -317,8 +400,7 @@ impl Autosave {
     pub fn copy_at(&self, path: std::path::PathBuf, project: &project::Project) -> Self {
         let mut copy = Self::new(path, project, self.keep);
         copy.drafts.clone_from(&self.drafts);
-        copy.kept = self.kept;
-        copy.kept_due = self.kept.any();
+        copy.drafts_due = !copy.drafts.is_empty();
         copy.on_threads = self.on_threads;
         copy
     }
@@ -349,9 +431,114 @@ impl Autosave {
         self.backup_due = upgraded;
         self.backup_at = None;
         self.held = false;
+        self.landed_len = usize::MAX;
         self.retry = None;
         self.saved_len = usize::MAX;
         self.seen_len = usize::MAX;
+    }
+
+    /// Sets the log aside when it may go away with the window before it is stored, for the next
+    /// window that opens the project or shows it.
+    ///
+    /// # Errors
+    /// Returns [`SaveError`] when serializing or writing fails.
+    pub fn leave(
+        &mut self,
+        project: &project::Project,
+        registry: &project::ModuleRegistry,
+    ) -> Result<(), SaveError> {
+        if self.stored(project) {
+            return Ok(());
+        }
+        let log = crate::layout::log_path(&self.path);
+        let store = crate::fs::store();
+        // The page is going, so a log just handed to the store is not serialized again.
+        let issued = store.read(&log).ok().filter(|bytes| {
+            !self.log_due(project) && Some(crate::fs::Revision::of(bytes)) == self.base
+        });
+        let bytes = match issued {
+            Some(bytes) => bytes,
+            None => serialize_project(project, registry)?,
+        };
+        let mut name = crate::fs::Revision::of(&bytes).hex();
+        if !self.changed_since_landed(project) {
+            name.push_str(crate::fs::VIEW_ONLY);
+        }
+        if self.aside.contains(&name) {
+            return Ok(());
+        }
+        let mut set = store.set_aside(&log, &name, &bytes);
+        if set.is_err() && !self.aside.is_empty() {
+            // Those before it may take the room, and it holds what they hold.
+            let before: Vec<(&String, Vec<u8>)> = self
+                .aside
+                .iter()
+                .filter_map(|name| Some((name, store.read_aside(&log, name)?)))
+                .collect();
+            for name in &self.aside {
+                store.drop_aside(&log, name);
+            }
+            set = store.set_aside(&log, &name, &bytes);
+            if set.is_err() {
+                for (name, bytes) in before {
+                    store.set_aside(&log, name, &bytes)?;
+                }
+            }
+        }
+        if set? {
+            self.drop_aside();
+            self.aside.insert(name);
+        }
+        Ok(())
+    }
+
+    /// The logs set aside that [`join_aside`] need not look at again.
+    #[must_use]
+    pub fn known_aside(&self) -> Aside {
+        self.aside.union(&self.strange).cloned().collect()
+    }
+
+    /// Notes what [`join_aside`] took into the project, which the next write stores.
+    pub fn note_aside(&mut self, mut joined: JoinedAside) {
+        self.aside.append(&mut joined.names);
+        self.strange.append(&mut joined.strange);
+        if joined.grew {
+            self.landed_len = usize::MAX;
+            self.saved_len = usize::MAX;
+            self.seen_len = usize::MAX;
+        }
+    }
+
+    /// Drops the logs set aside whose edits the project holds.
+    pub fn drop_aside(&mut self) {
+        let log = crate::layout::log_path(&self.path);
+        for name in std::mem::take(&mut self.aside) {
+            crate::fs::store().drop_aside(&log, &name);
+        }
+    }
+
+    /// Storage holds every edit of `project` that calls for a write.
+    fn stored(&self, project: &project::Project) -> bool {
+        !self.held
+            && !self.log_due(project)
+            && !crate::fs::store().unsettled(&crate::layout::log_path(&self.path))
+    }
+
+    /// `project` has changes beyond per-user state that storage may not hold, or drafts open in
+    /// `view` or on another branch, which go with the window when another one deleted the project.
+    #[must_use]
+    pub fn holds_changes(
+        &self,
+        project: &project::Project,
+        view: &std::sync::Arc<project::ProjectView>,
+    ) -> bool {
+        self.changed_since_landed(project)
+            || (self.keep)(view, project.current_branch()).is_ok_and(|drafts| !drafts.is_empty())
+            || (self.drafts.iter()).any(|draft| draft.branch != project.current_branch())
+    }
+
+    fn changed_since_landed(&self, project: &project::Project) -> bool {
+        self.landed_len == usize::MAX || project.changes_since(self.landed_len)
     }
 
     /// The last log write was held back, since another writer replaced the log first, and the
@@ -378,7 +565,7 @@ impl Autosave {
     pub fn unsaved(&self, project: &project::Project) -> bool {
         let changes = project.log_len() != self.saved_len
             && (self.saved_len == usize::MAX || project.changes_since(self.saved_len));
-        changes || self.held && self.kept_due && self.kept.any()
+        changes || self.held && self.drafts_due && !self.drafts.is_empty()
     }
 
     /// The log the last write stored, or issued where writes land later, once.
@@ -407,21 +594,26 @@ impl Autosave {
         self.stored.insert(id);
     }
 
-    /// Notes the drafts read back from the recovery file, which need no write unless some of
+    /// Notes the drafts reopened from the recovery file, which need no write unless some of
     /// them are `dropped`: those leave the file with the next write.
     pub fn note_kept(
         &mut self,
         kept: &[crate::recovery::KeptDraft],
         dropped: &[(project::BranchId, project::DataId)],
-        registry: &project::ModuleRegistry,
     ) {
         // Drafts that were read as JSON are written as such again.
+        self.file = crate::recovery::OpenDrafts::read_back(kept.iter().map(Into::into).collect());
         self.drafts = (kept.iter())
             .filter(|draft| !dropped.contains(&(draft.branch, draft.data)))
             .map(Into::into)
             .collect();
-        self.kept = crate::recovery::body(&self.drafts, registry).map_or_default(|(_, mark)| mark);
-        self.kept_due = !dropped.is_empty();
+        self.drafts_due = !dropped.is_empty();
+    }
+
+    /// Has the next save look into the recovery file even if no draft changed, since another
+    /// window may have dropped one this window still has open.
+    pub const fn check_drafts(&mut self) {
+        self.check_drafts = true;
     }
 
     /// Notes that entries that waited beside the stored log, which holds `stored`, joined it, so
@@ -454,6 +646,7 @@ impl Autosave {
         registry: &project::ModuleRegistry,
         now: web_time::Instant,
     ) -> Option<Result<(), SaveError>> {
+        self.note_landed(project);
         let view_changed = !std::ptr::eq(self.seen_view.as_ptr(), std::sync::Arc::as_ptr(view));
         if project.log_len() != self.seen_len
             || project.beside_mark() != self.seen_beside
@@ -535,6 +728,14 @@ impl Autosave {
         self.flush_within(web_time::Duration::ZERO, project, view, registry)
     }
 
+    /// Notes whether the writes before landed, and then drops the logs set aside until they did.
+    fn note_landed(&mut self, project: &project::Project) {
+        if self.stored(project) {
+            self.landed_len = project.log_len();
+            self.drop_aside();
+        }
+    }
+
     /// Like [`Self::flush`], trying again for `patience` while another window saves the project.
     ///
     /// # Errors
@@ -592,6 +793,7 @@ impl Autosave {
         view: &std::sync::Arc<project::ProjectView>,
         registry: &project::ModuleRegistry,
     ) -> Result<Save, SaveError> {
+        self.note_landed(project);
         let log = self.due_log(project, registry)?;
         let mark = project.beside_mark();
         let stored = log.is_some() || (!self.held && self.saved_len == project.log_len());
@@ -638,7 +840,8 @@ impl Autosave {
         }))
     }
 
-    /// The drafts of `view` for the recovery file, `None` when it is known to hold them.
+    /// The drafts of `view` for the recovery file, `None` when it is known to hold them and no
+    /// look into it is due.
     fn due_drafts(
         &self,
         project: &project::Project,
@@ -647,7 +850,7 @@ impl Autosave {
     ) -> Option<SaveDrafts> {
         let seen = std::ptr::eq(self.kept_view.as_ptr(), std::sync::Arc::as_ptr(view));
         let open = project.current_branch();
-        (self.kept_due || !seen).then(|| SaveDrafts {
+        (self.drafts_due || self.check_drafts || !seen).then(|| SaveDrafts {
             view: view.clone(),
             branch: open,
             others: (self.drafts.iter())
@@ -656,7 +859,9 @@ impl Autosave {
                 .collect(),
             keep: self.keep,
             registry: registry.clone(),
-            stored: (!self.kept_due).then_some(self.kept),
+            file: self.file.clone(),
+            due: self.drafts_due,
+            check: self.check_drafts,
         })
     }
 
@@ -680,8 +885,12 @@ impl Autosave {
         if let Some((view, drafts, end)) = saved.drafts {
             self.drafts = drafts;
             match end {
-                SavedDrafts::Written(kept) => (self.kept, self.kept_due) = (kept, false),
-                SavedDrafts::Held(kept) => (self.kept, self.kept_due) = (kept, true),
+                SavedDrafts::Written(file) | SavedDrafts::Looked(file) => {
+                    self.file = file;
+                    self.drafts_due = false;
+                    self.check_drafts = false;
+                }
+                SavedDrafts::Held => self.drafts_due = true,
                 SavedDrafts::Same => {}
             }
             self.kept_view = view;
