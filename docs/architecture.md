@@ -2438,9 +2438,10 @@ reaches (section 2).
 
 **Undo.** Per data and per session: `apply_changes_in` scopes an entry to a
 data, `undo_in` and `redo_in` cancel and restore this session's entries of
-that data (`crates/project/src/lib.rs`). Changes to documents and folders
-are project scoped. Inside an open draft, undo steps the draft's own
-checkpoints in session data, and Accept makes the draft one log entry.
+that data (`crates/project/src/lib.rs`), and write nothing when they reach
+none. Changes to documents and folders are project scoped. Inside an open
+draft, undo steps the draft's own checkpoints in session data, and Accept
+makes the draft one log entry.
 Cancel leaves the draft with its checkpoints in its tab's workspace
 (`history::Cancelled` in `crates/workspace-kit`), and Undo reopens it
 through the recovery file's `KeptDraft::reopen` while

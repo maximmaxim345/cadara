@@ -98,6 +98,8 @@ struct Point {
     label: String,
     /// When the change was made, `None` at a separate `Present`.
     time: Option<SystemTime>,
+    /// At a separate `Present`, a change after the newest mark was made in another document.
+    others_changed: bool,
 }
 
 /// The earlier state a tab shows in History.
@@ -151,6 +153,15 @@ impl HistoryMode {
         self.points
             .last()
             .is_some_and(|point| point.kind == timeline::Kind::Present)
+    }
+
+    /// What a separate `Present` holds beyond the newest mark.
+    fn later_changes(&self) -> &'static str {
+        if self.points[self.present()].others_changed {
+            "Includes later changes of other documents"
+        } else {
+            "Includes later changes without a mark here"
+        }
     }
 
     /// The number of changes, `Present` not counted where it is a point of its own.
@@ -246,30 +257,42 @@ fn points(
                     name(changed_data(changes).unwrap_or(data), changes)
                 }),
                 time: Some(entry.time),
+                others_changed: false,
             })
         })
         .collect();
     let entries = history.entries();
-    let newest = entries.iter().rposition(|entry| {
-        matches!(
-            entry.kind,
-            EntryKind::Edit { .. }
-                | EntryKind::Undo { .. }
-                | EntryKind::Redo { .. }
-                | EntryKind::Merge { .. }
-        )
-    });
+    let newest = entries.iter().rposition(changes_project);
     let last = points.last()?.clone();
     if let Some(newest) = newest.filter(|newest| *newest != last.position) {
+        let own = view.owner_of(data);
+        let others_changed = entries[last.position + 1..]
+            .iter()
+            .filter(|entry| changes_project(entry))
+            .flat_map(|entry| &entry.documents)
+            .any(|document| Some(*document) != own);
         points.push(Point {
             key: entries[newest].key,
             position: newest,
             kind: timeline::Kind::Present,
             label: last.label,
             time: None,
+            others_changed,
         });
     }
     Some(points)
+}
+
+/// Whether `entry` changes what every user sees of the project. An Undo or a Redo that had nothing
+/// left to reach, which earlier versions wrote, does not.
+const fn changes_project(entry: &EntryDescription) -> bool {
+    matches!(
+        entry.kind,
+        EntryKind::Edit { .. }
+            | EntryKind::Undo { target: Some(_) }
+            | EntryKind::Redo { target: Some(_) }
+            | EntryKind::Merge { .. }
+    )
 }
 
 /// What `entry` did as the tip of Undo names it, a change of a used part led by its name.
@@ -972,7 +995,7 @@ impl App {
         if at_present {
             place.push("Present".into());
             if history.separate_present() {
-                place.push("Includes later changes of other documents".into());
+                place.push(history.later_changes().into());
             }
         } else {
             place.push(history.when(history.selected));
@@ -1204,6 +1227,12 @@ impl App {
             history.scale.zoom,
             history.scale.offset,
         ));
+        if history.separate_present() {
+            lines.push(format!(
+                "debug dump history: present {}",
+                history.later_changes()
+            ));
+        }
         lines.extend(history.points.iter().enumerate().map(|(index, point)| {
             format!(
                 "debug dump history mark {}: {:?} position {} \"{}\"",

@@ -377,3 +377,47 @@ fn history_mark_moves_with_every_history_entry_but_user_state() {
         assert_ne!(pair[0], pair[1]);
     }
 }
+
+#[test]
+fn undo_and_redo_with_nothing_left_write_nothing() {
+    let mut reg = ModuleRegistry::new();
+    reg.register::<MinimalTestModule>();
+    let (mut project, doc, [a, b]) = two_data(&reg);
+    project.reset_session();
+    let step_all = |project: &mut Project| {
+        project.undo();
+        project.redo();
+        project.undo_in(a);
+        project.redo_in(a);
+    };
+    let fresh = project.log().len();
+    step_all(&mut project);
+    assert_eq!(project.log().len(), fresh, "not even a session starts");
+
+    set_in(&mut project, &reg, b, 1);
+    let of_other_data = project.log().len();
+    step_all(&mut project);
+    assert_eq!(project.log().len(), of_other_data);
+
+    set_in(&mut project, &reg, a, 2);
+    let mut cb = ChangeBuilder::from(&project);
+    let view = project.create_view(&reg).unwrap();
+    view.open_document(doc).unwrap().rename(&mut cb, "renamed");
+    project.apply_changes(cb, &reg).unwrap();
+    let edited = project.log().len();
+    for _ in 0..3 {
+        project.undo_in(a);
+        project.undo();
+    }
+    assert!(!project.can_undo_in(a));
+    assert_eq!(project.log().len(), edited + 2, "one Undo per change");
+    for _ in 0..3 {
+        project.redo_in(a);
+        project.redo();
+    }
+    assert!(!project.can_redo_in(a));
+    assert_eq!(project.log().len(), edited + 4, "one Redo per change");
+    assert_eq!(num(&project, &reg, a), 2);
+    let view = project.create_view(&reg).unwrap();
+    assert_eq!(view.open_document(doc).unwrap().name(), "renamed");
+}

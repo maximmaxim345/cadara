@@ -154,8 +154,10 @@ proposal: where the text below depends on one, it names the open point.
   once the app knows users by name (one id and display name per install,
   plan decision 19), and only the date and time until then. At `Present`
   the row names the timeline's newest change and reads "Present" in place
-  of its date and time, with "Includes later changes of other documents"
-  after it while `Present` and the newest mark differ.
+  of its date and time. While `Present` and the newest mark differ,
+  "Includes later changes of other documents" follows where a later change
+  was made in another document, else "Includes later changes without a mark
+  here".
 - `Present` is a point of its own: the whole project as it is now, every
   document and folder included. While the project's newest change has a
   mark on this timeline, `Present` is that mark. Once a later change has
@@ -208,7 +210,9 @@ proposal: where the text below depends on one, it names the open point.
     log.
   - Changes of other documents the document doesn't use, and of the
     project's folders.
-- Undo and Redo: open point 3.
+- Undo and Redo: open point 3. One with nothing left to take back or
+  bring back writes nothing. Earlier versions wrote an entry for it, which
+  is no change here: it has no mark and no part in where `Present` sits.
 - A Part made by `Move to own document`: open point 10.
 - Merges between branches: `branches.md`.
 

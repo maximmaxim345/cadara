@@ -1208,44 +1208,61 @@ impl Project {
         Ok(())
     }
 
-    /// Record an `Undo` for the current session.
+    /// Record an `Undo` for the current session, or nothing when it has nothing to undo.
     ///
     /// Cancels the most recent live project-level `Changes` or `MergeBranch` entry emitted by
     /// this session, per the spec's per-session undo/redo algorithm. Has no
     /// effect on other sessions' entries, and none while [`Project::write_refusal`] names a
     /// reason.
     pub fn undo(&mut self) {
-        self.push_scoped(None, LogPayload::Undo);
+        self.step(None, false);
     }
 
-    /// Record a `Redo` for the current session.
+    /// Record a `Redo` for the current session, or nothing when it has nothing to redo.
     ///
     /// Restores the most recently undone project-level entry by this session (LIFO from the
     /// per-session redo buffer).
     pub fn redo(&mut self) {
-        self.push_scoped(None, LogPayload::Redo);
+        self.step(None, true);
     }
 
     /// Like [`Project::undo`], but for the entries applied with [`Project::apply_changes_in`] to `scope`.
     pub fn undo_in(&mut self, scope: DataId) {
-        self.push_scoped(Some(scope), LogPayload::Undo);
+        self.step(Some(scope), false);
     }
 
     /// Like [`Project::redo`], but for the entries undone with [`Project::undo_in`] on `scope`.
     pub fn redo_in(&mut self, scope: DataId) {
-        self.push_scoped(Some(scope), LogPayload::Redo);
+        self.step(Some(scope), true);
+    }
+
+    fn step(&mut self, scope: Option<DataId>, redo: bool) {
+        if !self.reaches(scope, redo) {
+            return;
+        }
+        let payload = if redo {
+            LogPayload::Redo
+        } else {
+            LogPayload::Undo
+        };
+        self.push_scoped(scope, payload);
+    }
+
+    /// Whether an Undo of `scope`, or a Redo for `redo`, reaches an entry of this session.
+    fn reaches(&self, scope: Option<DataId>, redo: bool) -> bool {
+        self.next_in_history(scope, redo).is_some()
     }
 
     /// Whether [`Project::undo_in`] on `scope` would cancel an entry of this session.
     #[must_use]
     pub fn can_undo_in(&self, scope: DataId) -> bool {
-        self.next_in_history(Some(scope), false).is_some()
+        self.reaches(Some(scope), false)
     }
 
     /// Whether [`Project::redo_in`] on `scope` would restore an entry of this session.
     #[must_use]
     pub fn can_redo_in(&self, scope: DataId) -> bool {
-        self.next_in_history(Some(scope), true).is_some()
+        self.reaches(Some(scope), true)
     }
 
     /// Where the history stands, which every later change, undo, redo or merge moves, but no user state.

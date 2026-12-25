@@ -7,6 +7,7 @@
 use cadara_lib::harness::{ShellHarness, WorkspaceHarness};
 use modeling_workspace::viewport::navigation::view_cube::{PHONE_VIEW_CUBE_SIZE, VIEW_CUBE_MARGIN};
 use part_workspace::PartWorkspace;
+use project::{DataId, LogPayload, Project};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use workspace_kit::kinds::WorkspaceMessage;
 use workspace_kit::parameters::ParamMessage;
@@ -18,6 +19,9 @@ fn serial() -> MutexGuard<'static, ()> {
 }
 
 const READ_ONLY: &str = "Viewing history. Back to present to edit.";
+
+const OF_OTHER_DOCUMENTS: &str = "Includes later changes of other documents";
+const WITHOUT_A_MARK: &str = "Includes later changes without a mark here";
 
 fn has(dump: &[String], text: &str) -> bool {
     dump.iter().any(|line| line.contains(text))
@@ -168,6 +172,156 @@ fn present_is_a_point_of_its_own_after_a_change_of_another_document() {
     let dump = shell.history_dump();
     assert!(has(&dump, "separate true"), "{dump:?}");
     assert!(has(&dump, "mark 5: Present"), "{dump:?}");
+}
+
+#[test]
+fn present_names_other_documents_only_when_one_changed() {
+    let _serial = serial();
+    let mut shell = part_with_a_draft();
+    shell.msg("newfolder:Fixtures");
+    shell.msg("tab:1");
+    shell.msg("history");
+    let dump = shell.history_dump();
+    assert!(has(&dump, "separate true"), "{dump:?}");
+    assert!(has(&dump, WITHOUT_A_MARK), "{dump:?}");
+    shell.msg("newdoc");
+    shell.msg("tab:1");
+    let dump = shell.history_dump();
+    assert!(has(&dump, OF_OTHER_DOCUMENTS), "{dump:?}");
+}
+
+#[test]
+fn a_change_of_the_assembly_around_an_inline_part_is_not_one_of_another_document() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newproject:History test");
+    shell.msg("newassembly");
+    shell.workspace_msg("newpart");
+    shell.msg("tab:1");
+    shell.workspace_msg("addparam:width=10 mm");
+    shell.msg("tab:2");
+    shell.msg("history");
+    let dump = shell.history_dump();
+    assert!(has(&dump, "separate true"), "{dump:?}");
+    assert!(has(&dump, WITHOUT_A_MARK), "{dump:?}");
+}
+
+/// The entries of the log saved for the only project of the collection `History test`.
+fn saved_entries(shell: &mut ShellHarness) -> usize {
+    shell.msg("save");
+    let log = storage::layout::log_path(&shell.projects_dir().join("History test/New project"));
+    let project = Project::from_bytes(&std::fs::read(log).unwrap(), &modules::registry()).unwrap();
+    project.log().len()
+}
+
+/// Undoes and redoes more often than there are changes, by the message of the buttons and by key.
+fn undo_and_redo_past_the_ends(shell: &mut ShellHarness, on: &str) {
+    for _ in 0..6 {
+        shell.msg("undo");
+        shell.command_key("z");
+    }
+    let undone = saved_entries(shell);
+    shell.msg("undo");
+    shell.command_key("z");
+    assert_eq!(
+        saved_entries(shell),
+        undone,
+        "an Undo with nothing left on {on}"
+    );
+    for _ in 0..12 {
+        shell.msg("redo");
+    }
+    let redone = saved_entries(shell);
+    shell.msg("redo");
+    shell.command_key("y");
+    assert_eq!(
+        saved_entries(shell),
+        redone,
+        "a Redo with nothing left on {on}"
+    );
+    assert_eq!(redone - undone, 2, "each change once on {on}");
+}
+
+#[test]
+fn undo_and_redo_with_nothing_left_write_nothing() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newproject:History test");
+    shell.msg("newdoc");
+    shell.msg("home");
+    shell.msg("newassembly");
+    shell.msg("tab:1");
+    add_datum(&mut shell);
+    add_datum(&mut shell);
+    undo_and_redo_past_the_ends(&mut shell, "the Part");
+    shell.msg("history");
+    let dump = shell.history_dump();
+    assert!(has(&dump, "separate false"), "{dump:?}");
+    shell.msg("present");
+
+    shell.msg("tab:2");
+    for (name, value) in [("width", "10 mm"), ("depth", "20 mm")] {
+        shell.workspace_msg(&format!("addparam:{name}={value}"));
+    }
+    undo_and_redo_past_the_ends(&mut shell, "the Assembly");
+
+    // The project's own history holds the two documents.
+    shell.msg("home");
+    undo_and_redo_past_the_ends(&mut shell, "the Projects page");
+}
+
+/// Writes `payload` into the undo history of `scope` at the end of the log of the project in
+/// `folder`, as versions before this rule did for an Undo or a Redo with nothing left.
+fn write_entry(folder: &std::path::Path, scope: Option<DataId>, payload: &LogPayload) {
+    let file = storage::layout::log_path(folder);
+    let reg = modules::registry();
+    let mut project = Project::from_bytes(&std::fs::read(&file).unwrap(), &reg).unwrap();
+    let seen = project.heads();
+    let last = *seen.last().unwrap();
+    let entry = serde_json::json!({
+        "lamport": last.lamport + 1,
+        "session": last.session,
+        "wall_clock": 0,
+        "scope": scope,
+        "seen": seen,
+        "payload": payload,
+    });
+    project.write_unchecked(serde_json::from_value(entry).unwrap());
+    std::fs::write(&file, project.to_bytes(&reg).unwrap()).unwrap();
+}
+
+#[test]
+fn an_undo_of_nothing_an_earlier_version_wrote_is_no_change_in_history() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    std::fs::remove_dir_all(shell.projects_dir().join("Examples")).unwrap();
+    shell.msg("newproject:History test");
+    shell.msg("newdoc");
+    add_datum(&mut shell);
+    let data = shell.tab_data();
+    let marks = |shell: &mut ShellHarness| -> Vec<String> {
+        shell.msg("history");
+        let dump = shell.history_dump();
+        assert!(has(&dump, "separate false"), "{dump:?}");
+        dump.into_iter().filter(|l| l.contains(" mark ")).collect()
+    };
+    let before = marks(&mut shell);
+    shell.msg("present");
+    shell.quit();
+    let folder = shell.projects_dir().join("History test/New project");
+    for scope in [data, None] {
+        write_entry(&folder, scope, &LogPayload::Redo);
+    }
+    let gone = DataId::from_uuid(uuid::Uuid::from_u128(1));
+    write_entry(&folder, Some(gone), &LogPayload::Undo);
+    shell.restart();
+    shell.resize(1280.0, 800.0);
+    shell.msg("openproject:0");
+    shell.msg("opendoc:0");
+    assert_eq!(marks(&mut shell), before);
 }
 
 #[test]
