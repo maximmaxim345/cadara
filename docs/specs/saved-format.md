@@ -718,7 +718,9 @@ promise covers more than the bytes:
   included. Changing what a stored change does changes saved projects.
 - How the walk builds a step from its stored inputs, also the view's mesh
   deflection (`VIEW_DEFLECTION`), at which a Fillet or Chamfer leaving a
-  face without triangles fails.
+  face without triangles fails, and the list of tries a Fillet broken in a
+  corner takes (`NUDGES` in `walk/edge_feature.rs`), which decides the
+  radius it builds with.
 - Solver results: the walk solves a sketch with projections or dimension
   expressions from its stored positions (`Step::solves_in_walk`), and
   `apply` solves a sketch and stores the result when a dimension
