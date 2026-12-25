@@ -301,6 +301,7 @@ fn a_boss_added_to_the_far_end_keeps_the_ids_of_the_pieces() {
             operation,
             part_number: None,
             folder: None,
+            joins_touching: true,
         }));
     }
     let built = pd.build();
@@ -964,6 +965,7 @@ fn a_fillet_in_front_of_a_split_leaves_the_pieces_their_names() {
         }),
         part_number: None,
         folder: None,
+        joins_touching: true,
     }));
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
@@ -1180,6 +1182,7 @@ fn a_pick_made_before_a_split_is_put_in_front_of_it_still_resolves() {
         }),
         part_number: None,
         folder: None,
+        joins_touching: true,
     }));
     let built = pd.build();
     let corner = (1.0 - PI / 4.0) * 0.25;
@@ -1299,6 +1302,7 @@ fn a_split_split_again_keeps_names_apart() {
         }),
         part_number: None,
         folder: None,
+        joins_touching: true,
     }));
     let built = pd.build();
     assert_sound(&built, &[12.0, 36.0, 28.0, 84.0]);
@@ -1451,6 +1455,7 @@ fn the_part_stays_on_its_front_piece_when_a_step_before_the_split_takes_a_shared
             operation,
             part_number: None,
             folder: None,
+            joins_touching: true,
         }));
     }
     let built = pd.build();

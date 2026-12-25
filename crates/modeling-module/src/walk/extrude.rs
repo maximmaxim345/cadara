@@ -1005,6 +1005,7 @@ pub(super) enum Reach {
 }
 
 /// How a prism from a profile toward one side meets the shape it ends on.
+#[allow(clippy::large_enum_variant)]
 pub(super) enum Meeting {
     /// The pieces from the profile up to the target, named.
     Lands((Shape, NameRegistry)),

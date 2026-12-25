@@ -52,6 +52,7 @@ fn a_lid_whose_roundings_close_is_given_up_on_in_time() {
             gap: 1.0,
         }),
         part_number: None,
+        joins_touching: true,
     }));
     let started = Instant::now();
     let built = pd.build_with(&view);

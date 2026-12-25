@@ -415,6 +415,7 @@ impl Number {
     }
 
     /// The inputs every operation of this kind and extent has.
+    #[allow(clippy::too_many_lines)]
     fn fixed(operation: &ModelingOperation) -> &'static [Self] {
         match operation {
             ModelingOperation::Extrude(e) => match e.extent {
@@ -543,6 +544,7 @@ impl Number {
 
     /// The value this input shows for the operation.
     #[must_use]
+    #[allow(clippy::too_many_lines)]
     pub fn get(self, operation: &ModelingOperation) -> Option<f64> {
         match (self, operation) {
             (Self::Depth, ModelingOperation::Extrude(e)) => match e.extent {

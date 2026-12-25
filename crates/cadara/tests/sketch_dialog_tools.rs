@@ -350,6 +350,7 @@ fn saved_with_a_lost_end() -> WorkspaceHarness {
             operation: ModelingOperation::Sketch(sketch),
             part_number: None,
             folder: None,
+            joins_touching: true,
         }),
         &mut cb,
     );

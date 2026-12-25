@@ -73,6 +73,7 @@ fn laid_flat_along(sketch: Sketch, flipped: bool) -> Unfolded {
             operation,
             part_number: None,
             folder: None,
+            joins_touching: true,
         }));
     }
     let built = part.build();

@@ -8,7 +8,7 @@ use modeling_module::operation::coil::{Coil, CoilSection, CoilSize};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::hole::{Hole, HoleKind};
 use modeling_module::operation::import::Import;
-use modeling_module::operation::loft::Loft;
+use modeling_module::operation::loft::{Loft, LoftEnd};
 use modeling_module::operation::pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::revolve::{Revolve, RevolveExtent};
 use modeling_module::operation::sketch::{
@@ -252,6 +252,12 @@ fn a_twisted_sweep_and_a_loft_on_two_touching_boxes_are_sound() {
             mode: ADD,
             owns_faces: false,
             centerline: CurveChain::default(),
+            points: vec![],
+            closed: false,
+            follows_turns: true,
+            makes_planes: true,
+            start: LoftEnd::default(),
+            end: LoftEnd::default(),
         }),
     );
     sound(&lofted, 16.0 + 7.0 / 3.0);
@@ -510,6 +516,8 @@ fn a_hole_on_the_seam_of_two_touching_boxes_drills_both() {
             size: None,
             thread: None,
             concentric: None,
+            cylinder: None,
+            along: None,
         }),
     );
     gives(&pd, 2, 16.0 - 0.08 * PI);

@@ -176,7 +176,10 @@ fn is_corner(legs: &[Leg], i: usize, closed: bool) -> bool {
 }
 
 fn legs(edges: &[Edge], keys: &[CurveFragmentKey]) -> Option<Vec<Leg>> {
-    let ends = edges.iter().map(Edge::curve_ends).collect::<Option<Vec<_>>>()?;
+    let ends = edges
+        .iter()
+        .map(Edge::curve_ends)
+        .collect::<Option<Vec<_>>>()?;
     let points: Vec<[Point3<f64>; 2]> = ends
         .iter()
         .map(|ends| ends.map(|end| end.point.into()))

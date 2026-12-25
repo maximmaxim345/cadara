@@ -674,6 +674,7 @@ impl<'a> WalkState<'a> {
     }
 
     /// [`Self::fuse_into_body`] with only the solids of the body that `picks` accepts.
+    #[allow(clippy::too_many_lines)]
     fn fuse_into_solids(
         &mut self,
         step: Uuid,
@@ -915,6 +916,7 @@ impl<'a> WalkState<'a> {
     }
 
     /// [`Self::subtract_from_body`] from only the solids of the body that `picks` accepts.
+    #[allow(clippy::too_many_lines)]
     fn subtract_from_solids(
         &mut self,
         step: Uuid,
@@ -1374,6 +1376,7 @@ impl<'a> WalkState<'a> {
 
 /// The model the previewed draft's additions make, which stay out of the body.
 #[derive(Clone, Default)]
+#[allow(clippy::large_enum_variant)]
 enum PreviewModel {
     #[default]
     None,

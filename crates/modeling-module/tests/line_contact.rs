@@ -399,6 +399,7 @@ fn joined_to(
         tools: picked.iter().map(|i| body(*i)).collect(),
         mode: CombineMode::Join,
         keep_tools,
+        gap: 0.0,
     };
     add(&mut pd, 50, ModelingOperation::Combine(combine));
     pd.build()

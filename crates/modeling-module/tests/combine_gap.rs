@@ -391,6 +391,7 @@ fn the_preview_removes_what_the_grown_tool_takes() {
                 expressions: vec![],
                 suppressed: false,
                 piece_marks: vec![],
+                joins_touching: true,
             },
             origin: DraftOrigin::New(None),
             preview: true,

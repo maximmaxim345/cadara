@@ -1504,6 +1504,7 @@ fn the_handles_run_from_the_end_and_around_the_axis() {
                 expressions: vec![],
                 suppressed: false,
                 piece_marks: vec![],
+                joins_touching: true,
             },
             origin: DraftOrigin::New(None),
             preview: true,

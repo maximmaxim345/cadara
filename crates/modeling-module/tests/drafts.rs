@@ -720,6 +720,7 @@ fn flipped_old_hole(depth: f64, text: &str) -> (Step, Step) {
                 }),
                 part_number: None,
                 folder: None,
+                joins_touching: true,
             }),
             ModelingTransaction::SetExpression {
                 step_id: id,

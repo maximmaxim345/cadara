@@ -468,6 +468,7 @@ fn preview(pd: &PersistentData, sweep: Sweep) -> ToolPreview {
                 expressions: vec![],
                 suppressed: false,
                 piece_marks: vec![],
+                joins_touching: true,
             },
             origin: DraftOrigin::New(None),
             preview: true,

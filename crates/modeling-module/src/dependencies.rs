@@ -330,6 +330,7 @@ fn loft_sketches(loft: &Loft) -> Vec<Uuid> {
 impl ModelingOperation {
     /// The failure naming the input that holds `reference`, which picking again repairs.
     #[must_use]
+    #[allow(clippy::too_many_lines)]
     pub fn pick_again(&self, reference: &TopoRef) -> Option<WalkError> {
         let on = |plane: &SketchPlane| {
             let mut refs = Refs::default();

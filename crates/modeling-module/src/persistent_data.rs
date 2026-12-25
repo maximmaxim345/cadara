@@ -182,6 +182,7 @@ impl Step {
 
     /// Applies an edit or expression transaction, ignoring every other transaction. What the
     /// sketch solve of an expression settled on, when it solved or took the stored one.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn apply_edit(&mut self, edit: ModelingTransaction) -> Option<Settled> {
         match edit {
             ModelingTransaction::Edit { change, .. } => {

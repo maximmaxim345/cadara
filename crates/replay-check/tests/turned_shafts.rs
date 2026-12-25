@@ -68,6 +68,7 @@ fn add(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
         operation,
         part_number: None,
         folder: None,
+        joins_touching: true,
     }));
 }
 

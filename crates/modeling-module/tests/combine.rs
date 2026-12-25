@@ -600,6 +600,7 @@ fn joined_to_a_cut_spring(pitch: f64, min: (f64, f64), max: (f64, f64)) -> (Buil
                 tools: vec![bodies[1].id.clone()],
                 mode,
                 keep_tools: false,
+                gap: 0.0,
             }),
         );
     };
