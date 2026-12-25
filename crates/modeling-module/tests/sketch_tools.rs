@@ -73,6 +73,7 @@ fn construction_rectangle_constrains_but_forms_no_region() {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        from_circles: vec![],
     };
     sketch.points.push((Uuid::from_u128(5), point(0.0, 0.0)));
     sketch.entities.push((
@@ -122,6 +123,7 @@ fn projected_slab_model() -> PersistentData {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        from_circles: vec![],
     };
     let mut pd = PersistentData::default();
     add_step(&mut pd, SKETCH_A, ModelingOperation::Sketch(base));
@@ -185,6 +187,7 @@ fn projected_slab_model() -> PersistentData {
             polygons: vec![],
             fillets: vec![],
             settles: false,
+            from_circles: vec![],
         }),
     );
     add_step(
@@ -271,6 +274,7 @@ fn grid_sketch() -> Sketch {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        from_circles: vec![],
     }
 }
 
@@ -374,6 +378,7 @@ fn extend_moves_endpoint_to_first_hit() {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        from_circles: vec![],
     };
     let changes = extend_changes(
         &sketch,

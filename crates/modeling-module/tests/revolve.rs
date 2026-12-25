@@ -84,6 +84,7 @@ fn ring_sketch() -> Sketch {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        from_circles: vec![],
     }
 }
 

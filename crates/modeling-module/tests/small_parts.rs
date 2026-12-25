@@ -66,6 +66,7 @@ fn rect_sketch(plane: SketchPlane, id_base: u128, corners: [(f64, f64); 4]) -> S
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        from_circles: vec![],
     }
 }
 
@@ -304,6 +305,7 @@ fn l_bracket() -> PersistentData {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        from_circles: vec![],
     };
     cut.construction.clear();
     add(&mut pd, 500, ModelingOperation::Sketch(cut));
@@ -643,6 +645,7 @@ fn lens_cut_plate() -> PersistentData {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        from_circles: vec![],
     };
     let lens_region = region_ref_at(300, &lens, Point2D::new(1.15, 1.0));
     add(&mut pd, 300, ModelingOperation::Sketch(lens));

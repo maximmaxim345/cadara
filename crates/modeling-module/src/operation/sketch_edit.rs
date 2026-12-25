@@ -72,6 +72,24 @@ pub fn trim_changes(
     Some(changes)
 }
 
+impl Sketch {
+    /// The circle arc `id` was trimmed from.
+    fn circle_of(&self, id: Uuid) -> Option<Uuid> {
+        let (_, circle) = self.from_circles.iter().find(|(arc, _)| *arc == id)?;
+        Some(*circle)
+    }
+
+    /// The changes making `entity` the definition of entity `id`. They record its circle again, as
+    /// an undo below them can take back the trim that did.
+    pub(super) fn redefined(&self, id: Uuid, entity: SketchEntity) -> Vec<SketchChange> {
+        let circle = self.circle_of(id);
+        let recorded = circle.map(|circle| SketchChange::SetFromCircle { id, circle });
+        let mut changes = vec![SketchChange::SetEntity { id, entity }];
+        changes.extend(recorded);
+        changes
+    }
+}
+
 /// The constraints left after `changes` that refer to geometry they delete.
 fn orphaned(sketch: &Sketch, changes: &[SketchChange]) -> Vec<Uuid> {
     let mut after = sketch.clone();
@@ -165,6 +183,10 @@ fn trim_steps(
                 id: entity,
                 entity: piece(start, end),
             });
+            changes.push(SketchChange::SetFromCircle {
+                id: entity,
+                circle: entity,
+            });
             vec![start, end]
         }
         (
@@ -174,10 +196,7 @@ fn trim_steps(
             Some(cut),
             resume,
         ) => {
-            changes.push(SketchChange::SetEntity {
-                id: entity,
-                entity: piece(*start, cut),
-            });
+            changes.extend(sketch.redefined(entity, piece(*start, cut)));
             let mut ends = vec![cut];
             if let Some(resume) = resume {
                 let id = next_id();
@@ -186,6 +205,10 @@ fn trim_steps(
                     entity: piece(resume, *end),
                 });
                 changes.extend(split_fix(sketch, entity, id, &mut next_id));
+                changes.extend(
+                    (sketch.circle_of(entity))
+                        .map(|circle| SketchChange::SetFromCircle { id, circle }),
+                );
                 if !matches!(definition, SketchEntity::Line { .. }) {
                     changes.push(SketchChange::AddConstraint {
                         id: next_id(),
@@ -209,10 +232,7 @@ fn trim_steps(
             None,
             Some(resume),
         ) => {
-            changes.push(SketchChange::SetEntity {
-                id: entity,
-                entity: piece(resume, *end),
-            });
+            changes.extend(sketch.redefined(entity, piece(resume, *end)));
             if used_elsewhere(sketch, entity, *start) {
                 left_behind = Some(*start);
             } else {

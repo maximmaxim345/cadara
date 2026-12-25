@@ -236,6 +236,9 @@ Builds on: the CRDT log of the `project` crate, attachments
     stands on the right. The build only reads the field, it never works the
     side out from where the curve lies. Older args and drafts read
     unchanged.
+  - 41 of the Part module: the circle an arc was trimmed from
+    (`SetFromCircle`, `Sketch::from_circles`). Older args and drafts read
+    unchanged.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.
@@ -1029,6 +1032,9 @@ message:
   same shapes, bodies, part numbers and warnings, and their references resolve
   as they did. The picks that led to another piece than the one picked are
   listed with where they lead now, each with the warning.
+- `crates/modeling-module/tests/trim_names.rs`: a trim of a circle saved
+  without `SetFromCircle` gives the pieces of the curves crossing it the
+  names it gave them before.
 - `crates/modeling-module/tests/fragment_order.rs`: rounding noise that
   turns the exact order of mirrored edges around keeps their names and
   picks, and a pick numbered by such noise resolves by its fingerprint and

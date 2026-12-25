@@ -14,6 +14,8 @@ trimmed line keeps its id and constraints is in `naming.md` section 11.
   point already there, but not one that moves with a pattern measured from the
   trimmed curve (`sketch-patterns.md` section 1).
 - Construction curves cut and get trimmed too.
+- Trimming a circle changes no other piece of the sketch, so bodies built
+  on the regions beside the removed piece stay as they are.
 - What is left of a spline runs exactly where it ran. Points held on it and
   Tangents along it go with the part they lie on, and those on the removed
   piece go (`sketch-splines.md`, Trim and Extend). A length dimension on an arm
