@@ -642,6 +642,7 @@ impl PickField {
         self.single_hint(operation).into()
     }
 
+    #[allow(clippy::too_many_lines)]
     const fn single_hint(self, operation: &ModelingOperation) -> &'static str {
         match self {
             Self::Profiles => match operation {

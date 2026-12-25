@@ -1157,6 +1157,7 @@ impl PartWorkspace {
     }
 
     /// The operation and name of a new step of `kind`, `None` for kinds that start elsewhere.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn new_step_operation(
         cx: &ViewCx<'_>,
         kind: StepKind,
