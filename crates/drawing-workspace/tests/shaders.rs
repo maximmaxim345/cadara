@@ -4,10 +4,7 @@
 use drawing_workspace::sheet_view::shaders;
 use iced::wgpu::{
     self,
-    naga::{
-        front::wgsl,
-        valid::{Capabilities, ValidationFlags, Validator},
-    },
+    naga::{front::wgsl, valid::ValidationFlags},
     wgc::device::create_validator,
 };
 
@@ -30,7 +27,12 @@ fn every_module_validates_on_a_device_without_downlevel_capabilities() {
 #[cfg(target_os = "linux")]
 #[test]
 fn every_entry_point_can_be_written_for_web_gl() {
-    use wgpu::naga::{back::glsl, proc::BoundsCheckPolicies, ShaderStage};
+    use wgpu::naga::{
+        back::glsl,
+        proc::BoundsCheckPolicies,
+        valid::{Capabilities, Validator},
+        ShaderStage,
+    };
     for (label, source) in shaders() {
         let module = wgsl::parse_str(source).expect("checked above");
         let info = Validator::new(ValidationFlags::all(), Capabilities::empty())

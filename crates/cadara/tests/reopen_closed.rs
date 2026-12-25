@@ -60,7 +60,7 @@ fn project_folder(shell: &ShellHarness, name: &str) -> std::path::PathBuf {
 #[test]
 fn the_key_brings_closed_tabs_back_at_their_places_last_first() {
     let _serial = serial();
-    let mut shell = open_documents(&["Base", "Lid", "Pin", "Rod"]);
+    let mut shell = open_documents(&["Base", "Cover", "Pin", "Rod"]);
     shell.msg("closetab:2");
     shell.msg("closetab:1");
     assert_eq!(shell.tab_names(), ["Pin", "Rod"]);
@@ -70,17 +70,17 @@ fn the_key_brings_closed_tabs_back_at_their_places_last_first() {
     assert_eq!(shell.shown_tab().as_deref(), Some("Base"));
 
     shell.tab_bar_key("T");
-    assert_eq!(shell.tab_names(), ["Base", "Lid", "Pin", "Rod"]);
-    assert_eq!(shell.shown_tab().as_deref(), Some("Lid"));
+    assert_eq!(shell.tab_names(), ["Base", "Cover", "Pin", "Rod"]);
+    assert_eq!(shell.shown_tab().as_deref(), Some("Cover"));
 
     shell.tab_bar_key("t");
-    assert_eq!(shell.tab_names(), ["Base", "Lid", "Pin", "Rod"]);
+    assert_eq!(shell.tab_names(), ["Base", "Cover", "Pin", "Rod"]);
 }
 
 #[test]
 fn a_tab_whose_place_is_gone_comes_back_at_the_end() {
     let _serial = serial();
-    let mut shell = open_documents(&["Base", "Lid", "Pin"]);
+    let mut shell = open_documents(&["Base", "Cover", "Pin"]);
     shell.msg("closetab:3");
     shell.msg("closetab:1");
     shell.msg("opendoc:0");
@@ -89,17 +89,17 @@ fn a_tab_whose_place_is_gone_comes_back_at_the_end() {
 
     shell.tab_bar_key("t");
     shell.tab_bar_key("t");
-    assert_eq!(shell.tab_names(), ["Lid", "Base", "Pin"]);
+    assert_eq!(shell.tab_names(), ["Cover", "Base", "Pin"]);
 }
 
 #[test]
 fn a_document_opened_again_is_no_longer_a_closed_one() {
     let _serial = serial();
-    let mut shell = open_documents(&["Base", "Lid"]);
+    let mut shell = open_documents(&["Base", "Cover"]);
     shell.msg("closetab:2");
     shell.msg("tab:0");
     shell.msg("opendoc:1");
-    assert_eq!(shell.tab_names(), ["Base", "Lid"]);
+    assert_eq!(shell.tab_names(), ["Base", "Cover"]);
 
     shell.right_click_text("Projects");
     assert!(shell.shows_text(NOTHING_CLOSED));
@@ -108,7 +108,7 @@ fn a_document_opened_again_is_no_longer_a_closed_one() {
 #[test]
 fn a_document_deleted_since_is_passed_over() {
     let _serial = serial();
-    let mut shell = open_documents(&["Base", "Lid", "Pin"]);
+    let mut shell = open_documents(&["Base", "Cover", "Pin"]);
     shell.msg("closetab:1");
     shell.msg("closetab:1");
     shell.msg("tab:0");
@@ -121,13 +121,13 @@ fn a_document_deleted_since_is_passed_over() {
     shell.msg("tab:0");
     shell.msg("undo");
     shell.tab_bar_key("t");
-    assert_eq!(shell.tab_names(), ["Lid", "Base", "Pin"]);
+    assert_eq!(shell.tab_names(), ["Cover", "Base", "Pin"]);
 }
 
 #[test]
 fn a_document_deleted_in_a_project_closed_since_is_passed_over() {
     let _serial = serial();
-    let mut shell = open_documents(&["Base", "Lid"]);
+    let mut shell = open_documents(&["Base", "Cover"]);
     shell.msg("closetab:2");
     shell.msg("closetab:1");
     shell.msg("deldoc:0");
@@ -136,7 +136,7 @@ fn a_document_deleted_in_a_project_closed_since_is_passed_over() {
 
     shell.right_click_text("Projects");
     shell.click_text(REOPEN);
-    assert_eq!(shell.tab_names(), ["Lid"]);
+    assert_eq!(shell.tab_names(), ["Cover"]);
     shell.right_click_text("Projects");
     assert!(shell.shows_text(NOTHING_CLOSED));
 }
@@ -210,19 +210,19 @@ fn an_inline_part_comes_back_after_it_moved_to_its_own_document() {
 #[test]
 fn a_right_click_on_a_tab_offers_to_close_it_and_to_reopen_the_last() {
     let _serial = serial();
-    let mut shell = open_documents(&["Base", "Lid"]);
-    shell.right_click_text("Lid");
+    let mut shell = open_documents(&["Base", "Cover"]);
+    shell.right_click_text("Cover");
     shell.click_text(NOTHING_CLOSED);
-    assert_eq!(shell.tab_names(), ["Base", "Lid"]);
+    assert_eq!(shell.tab_names(), ["Base", "Cover"]);
 
-    shell.right_click_text("Lid");
+    shell.right_click_text("Cover");
     shell.click_text(CLOSE);
     assert_eq!(shell.tab_names(), ["Base"]);
     assert!(!shell.shows_text(CLOSE));
 
     shell.right_click_text("Base");
     shell.click_text(REOPEN);
-    assert_eq!(shell.tab_names(), ["Base", "Lid"]);
+    assert_eq!(shell.tab_names(), ["Base", "Cover"]);
     assert!(!shell.shows_text(REOPEN));
     assert!(!shell.shows_text(NOTHING_CLOSED));
 }
@@ -263,7 +263,7 @@ fn escape_closes_only_the_menu() {
 #[test]
 fn the_list_of_open_documents_on_a_phone_ends_with_it() {
     let _serial = serial();
-    let mut shell = open_documents(&["Base", "Lid"]);
+    let mut shell = open_documents(&["Base", "Cover"]);
     shell.resize(390.0, 844.0);
     shell.msg("switcher");
     shell.click_text(NOTHING_CLOSED);
