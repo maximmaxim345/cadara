@@ -3183,8 +3183,38 @@ impl ShellHarness {
     /// where `true` stands beside it, without running what the clicks send.
     #[must_use]
     pub fn tips_after(&self, points: &[(iced::Point, bool)]) -> Vec<iced::Rectangle> {
-        use iced::advanced::{layout, widget, Layout, Shell};
         use iced::mouse::{Button, Event as Mouse};
+        let events: Vec<_> = points
+            .iter()
+            .flat_map(|(at, clicked)| {
+                let click = [
+                    Mouse::ButtonPressed(Button::Left),
+                    Mouse::ButtonReleased(Button::Left),
+                ];
+                std::iter::once(Mouse::CursorMoved { position: *at })
+                    .chain(click.into_iter().filter(|_| *clicked))
+                    .map(|event| (*at, iced::Event::Mouse(event)))
+            })
+            .collect();
+        self.tips_after_events(&events)
+    }
+
+    /// Where the tips lie after a finger tapped `at`, without running what the tap sends.
+    #[must_use]
+    pub fn tips_after_tap(&self, at: iced::Point) -> Vec<iced::Rectangle> {
+        use iced::touch::{Event as Touch, Finger};
+        let (id, position) = (Finger(1), at);
+        self.tips_after_events(&[
+            (
+                at,
+                iced::Event::Touch(Touch::FingerPressed { id, position }),
+            ),
+            (at, iced::Event::Touch(Touch::FingerLifted { id, position })),
+        ])
+    }
+
+    fn tips_after_events(&self, events: &[(iced::Point, iced::Event)]) -> Vec<iced::Rectangle> {
+        use iced::advanced::{layout, widget, Layout, Shell};
         fn collect(node: &layout::Node, window: iced::Size, tips: &mut Vec<iced::Rectangle>) {
             // Several overlays share a group over the whole window.
             if node.size() == window {
@@ -3202,38 +3232,30 @@ impl ShellHarness {
         let mut tree = widget::Tree::new(&root);
         let limits = layout::Limits::new(iced::Size::ZERO, window);
         let node = root.as_widget_mut().layout(&mut tree, &renderer, &limits);
-        for (at, clicked) in points {
-            let click = [
-                Mouse::ButtonPressed(Button::Left),
-                Mouse::ButtonReleased(Button::Left),
-            ];
-            let events = std::iter::once(Mouse::CursorMoved { position: *at })
-                .chain(click.into_iter().filter(|_| *clicked));
-            for event in events {
-                root.as_widget_mut().update(
-                    &mut tree,
-                    &iced::Event::Mouse(event),
-                    Layout::new(&node),
-                    iced::mouse::Cursor::Available(*at),
-                    &renderer,
-                    &mut iced::advanced::clipboard::Null,
-                    &mut Shell::new(&mut Vec::new()),
-                    &viewport,
-                );
-                // A tool's tip opens with the frame after the pointer came.
-                root.as_widget_mut().update(
-                    &mut tree,
-                    &iced::Event::Window(iced::window::Event::RedrawRequested(
-                        iced::time::Instant::now(),
-                    )),
-                    Layout::new(&node),
-                    iced::mouse::Cursor::Available(*at),
-                    &renderer,
-                    &mut iced::advanced::clipboard::Null,
-                    &mut Shell::new(&mut Vec::new()),
-                    &viewport,
-                );
-            }
+        for (at, event) in events {
+            root.as_widget_mut().update(
+                &mut tree,
+                event,
+                Layout::new(&node),
+                iced::mouse::Cursor::Available(*at),
+                &renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut Shell::new(&mut Vec::new()),
+                &viewport,
+            );
+            // A tool's tip opens with the frame after the pointer came.
+            root.as_widget_mut().update(
+                &mut tree,
+                &iced::Event::Window(iced::window::Event::RedrawRequested(
+                    iced::time::Instant::now(),
+                )),
+                Layout::new(&node),
+                iced::mouse::Cursor::Available(*at),
+                &renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut Shell::new(&mut Vec::new()),
+                &viewport,
+            );
         }
         let mut tips = Vec::new();
         let overlay = root.as_widget_mut().overlay(

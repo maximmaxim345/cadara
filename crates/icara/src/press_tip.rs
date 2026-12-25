@@ -2,6 +2,7 @@
 //! keyboard's ring.
 
 use crate::focus::{EndOfTip, Tip};
+use crate::pointer::Tracker;
 use crate::theme::{panel_style, TEXT_SMALL};
 use crate::tip_overlay::TipOverlay;
 use iced::advanced::layout::{self, Layout};
@@ -9,7 +10,7 @@ use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
 use iced::time::{Duration, Instant};
 use iced::widget::{container, text};
-use iced::{touch, window, Element, Event, Length, Rectangle, Size, Vector};
+use iced::{touch, window, Element, Event, Length, Padding, Rectangle, Size, Vector};
 use std::cell::Cell;
 
 /// How long a press keeps the tip open.
@@ -18,6 +19,14 @@ const SHOWN_FOR: Duration = Duration::from_secs(3);
 thread_local! {
     /// The tip a press opened last, 0 once it closed, and the last number given to one.
     static OPEN: Cell<(u64, u64)> = const { Cell::new((0, 0)) };
+    /// The number of the last tip a [`finger_tip`] opened.
+    static TAPPED: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Whether the tip that shows is one a [`finger_tip`] opened.
+pub fn tapped_open() -> bool {
+    let (open, _) = OPEN.get();
+    open != 0 && open == TAPPED.get()
 }
 
 /// Closes the tip a press opened, if one shows, and tells whether it did.
@@ -33,7 +42,26 @@ pub fn press_tip<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
     tip: impl text::IntoFragment<'a>,
 ) -> Element<'a, Message> {
+    opened_by(content, tip, None)
+}
+
+/// A [`press_tip`] that only a finger tapping within `reach` around `content` opens, so a mouse
+/// keeps the hover tip and a scroll or a long press starting there opens nothing.
+pub fn finger_tip<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    tip: impl text::IntoFragment<'a>,
+    reach: Padding,
+) -> Element<'a, Message> {
+    opened_by(content, tip, Some(reach))
+}
+
+fn opened_by<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    tip: impl text::IntoFragment<'a>,
+    reach: Option<Padding>,
+) -> Element<'a, Message> {
     Element::new(PressTip {
+        reach,
         content: content.into(),
         tip: tip_panel(tip),
         opens: Opens::Press,
@@ -53,6 +81,7 @@ pub fn ring_tip<'a, Message: 'a>(
         told: Some(Tip(tip.to_string())),
         tip: tip_panel(tip),
         opens: Opens::Ring,
+        reach: None,
     })
 }
 
@@ -71,6 +100,8 @@ enum Opens {
 }
 
 struct PressTip<'a, Message> {
+    /// How far around the content a finger's tap opens the tip, `None` where any press on it does.
+    reach: Option<Padding>,
     content: Element<'a, Message>,
     tip: Element<'a, Message>,
     opens: Opens,
@@ -104,6 +135,7 @@ struct State {
     number: u64,
     /// Whether the cursor has left the content since it appeared, which the hover tip waits for.
     left: bool,
+    tracker: Tracker,
 }
 
 impl State {
@@ -222,13 +254,32 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PressTip<'_, Mess
         if !cursor.is_over(layout.bounds()) {
             state.left = true;
         }
+        let opened = match self.reach {
+            Some(reach) => state
+                .tracker
+                .update(
+                    event,
+                    cursor,
+                    layout.bounds().expand(reach),
+                    (true, false),
+                    shell,
+                )
+                .is_some(),
+            None => {
+                matches!(
+                    event,
+                    Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+                        | Event::Touch(touch::Event::FingerPressed { .. })
+                ) && cursor.is_over(layout.bounds())
+            }
+        };
         match event {
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
-            | Event::Touch(touch::Event::FingerPressed { .. })
-                if cursor.is_over(layout.bounds()) =>
-            {
+            _ if opened => {
                 let until = Instant::now() + SHOWN_FOR;
                 state.open(until);
+                if self.reach.is_some() {
+                    TAPPED.set(state.number);
+                }
                 shell.request_redraw_at(until);
                 shell.invalidate_layout();
             }

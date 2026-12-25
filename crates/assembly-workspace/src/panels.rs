@@ -1018,5 +1018,5 @@ pub fn with_tip(
     row: icara::TreeRow<'_, Message>,
     tip: Option<String>,
 ) -> iced::Element<'_, Message> {
-    row.tip(tip).into()
+    row.mark_tip(tip.clone()).tip(tip).into()
 }

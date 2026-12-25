@@ -1110,6 +1110,9 @@ switcher next to the panel button, on the Projects page too (5.6).
   in the branch whether iced 0.14's `scrollable` scrolls on finger drags
   once the rows stop capturing them, else the panel's scrollable is wrapped
   in a small drag-scroll widget.
+- A tap on the error or warning badge of a row (Design, Parts of an Assembly,
+  Joints) shows its text below the row for 3 seconds or until the next press,
+  and does not select the row.
 - Long press on a row opens its menu (today a right click). Reordering the
   timeline marker and moving explorer rows starts with a long press, then
   a drag. A mouse drag of a row or the marker held near the top or bottom

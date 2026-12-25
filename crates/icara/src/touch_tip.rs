@@ -174,11 +174,23 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for TouchTip<'_, Mess
             }
             _ => None,
         };
+        // The tip a tap opened inside the content shows alone, without the one under the finger.
+        let alone = matches!(
+            event,
+            Event::Window(iced::window::Event::RedrawRequested(_))
+        ) && !state.held
+            && crate::pointer::last_kind() == Kind::Touch
+            && crate::press_tip::tapped_open();
+        let content_cursor = if alone {
+            mouse::Cursor::Unavailable
+        } else {
+            cursor
+        };
         self.content.as_widget_mut().update(
             &mut tree.children[0],
             lifted.as_ref().unwrap_or(event),
             layout,
-            cursor,
+            content_cursor,
             renderer,
             clipboard,
             shell,
@@ -227,7 +239,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for TouchTip<'_, Mess
     ) -> Option<overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
         // The content still sees the finger as hover, so a button lights up under it.
         let held = tree.state.downcast_ref::<State>().held;
-        if !held && crate::pointer::last_kind() == Kind::Touch {
+        if !held && crate::pointer::last_kind() == Kind::Touch && !crate::press_tip::tapped_open() {
             return None;
         }
         let tip = self.content.as_widget_mut().overlay(
