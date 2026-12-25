@@ -1327,6 +1327,90 @@ async fn a_folder_change_that_failed_never_reaches_what_came_after_it() {
     let _ = data;
 }
 
+/// Waits until a write of the current tab failed, which it tries again only when asked how its
+/// writes went.
+async fn failed() {
+    for _ in 0..500 {
+        if matches!(fs::store().poll_writes(), Some(Err(_))) {
+            return;
+        }
+        pause().await;
+    }
+    panic!("no write failed after 5 s");
+}
+
+#[wasm_bindgen_test]
+async fn a_tab_that_goes_away_before_its_rename_landed_leaves_one_project_with_its_edit() {
+    let (dir, mut other, old, data) = two_tabs().await;
+    let mut leaving = Writer::open(&old, data, registry(false));
+    let new = dir.join("New");
+    failing("delete", &old.to_string_lossy(), 1);
+    fs::store().rename(&old, &new).unwrap();
+    leaving.autosave.move_to(new.clone());
+    failed().await;
+    leaving.add_sketch("Last");
+    leaving.leave();
+    drop(leaving);
+
+    // The tab that stays has the project open, and the next page finds the edit too.
+    fs::swap_tab(&mut other);
+    fs::store().find_aside();
+    stored_or_told().await;
+    assert_eq!(told(), []);
+    let mut next = OtherTab::new();
+    fs::swap_tab(&mut next);
+    fs::store().load().await;
+    stored_or_told().await;
+    assert_eq!(told(), []);
+    assert_eq!(projects_in(&dir).await, [old.clone()]);
+    let mut reopened = Writer::open(&old, data, registry(false));
+    reopened.join_aside();
+    reopened.save();
+    settle(&mut reopened).await;
+    reopened.save();
+    assert_eq!(steps(&in_storage(&old).await, data), ["Last"]);
+    assert_eq!((aside(&old), aside(&new)), (0, 0));
+}
+
+#[wasm_bindgen_test]
+async fn what_a_tab_set_aside_before_its_rename_landed_stays_with_its_project() {
+    let (dir, _, old, data) = two_tabs().await;
+    let mut hiding = Writer::open(&old, data, registry(false));
+    let new = dir.join("New");
+    failing("delete", &old.to_string_lossy(), 1);
+    fs::store().rename(&old, &new).unwrap();
+    hiding.autosave.move_to(new.clone());
+    failed().await;
+    hiding.add_sketch("Hidden");
+    hiding.leave();
+    assert_eq!(aside(&new), 1);
+
+    // The page was only hidden, so its rename lands after all.
+    stored_or_told().await;
+    settle(&mut hiding).await;
+    assert_eq!(projects_in(&dir).await, [new.clone()]);
+    assert_eq!(steps(&in_storage(&new).await, data), ["Hidden"]);
+    hiding.save();
+    assert_eq!((aside(&old), aside(&new)), (0, 0));
+
+    // Renamed again and deleted before that landed: nothing is left to bring it back.
+    failing("delete", &new.to_string_lossy(), 1);
+    fs::store().rename(&new, &old).unwrap();
+    hiding.autosave.move_to(old.clone());
+    failed().await;
+    hiding.add_sketch("Gone");
+    hiding.leave();
+    drop(hiding);
+    fs::store().remove_dir_all(&old).unwrap();
+    stored_or_told().await;
+    let mut next = OtherTab::new();
+    fs::swap_tab(&mut next);
+    fs::store().load().await;
+    stored_or_told().await;
+    assert_eq!(told(), []);
+    assert!(projects_in(&dir).await.is_empty());
+}
+
 #[wasm_bindgen_test]
 async fn deleting_a_project_needs_no_room() {
     let (dir, mut other, old, data) = two_tabs().await;
@@ -1384,11 +1468,14 @@ async fn what_is_set_aside_moves_and_goes_only_with_its_project() {
     while fs::store().poll_writes().is_none() {
         pause().await;
     }
+    assert_eq!(aside(&new), 1, "this tab finds it at the new name");
+    fs::swap_tab(&mut other);
     assert_eq!(
         (aside(&old), aside(&new)),
         (1, 0),
         "the project is still there"
     );
+    fs::swap_tab(&mut other);
     stored_or_told().await;
     assert_eq!((aside(&old), aside(&new)), (0, 1));
 

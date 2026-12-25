@@ -1235,6 +1235,12 @@ fn unsettled(path: &Path) -> bool {
 
 const ASIDE: &str = "cadara aside ";
 
+/// Where a page finds the file `path` of this tab if this one goes away now, without the moves
+/// that have not landed.
+fn stored_at(path: &Path) -> PathBuf {
+    STATE.with_borrow(|state| folders::stored_at(state, path))
+}
+
 fn local_storage() -> io::Result<web_sys::Storage> {
     web_sys::window()
         .ok_or_else(|| io::Error::other("The page has no window."))?
@@ -1505,19 +1511,19 @@ impl super::Store for BrowserStore {
     }
 
     fn set_aside(&self, path: &Path, name: &str, bytes: &[u8]) -> io::Result<bool> {
-        set_aside(path, name, bytes).map(|()| true)
+        set_aside(&stored_at(path), name, bytes).map(|()| true)
     }
 
     fn aside(&self, path: &Path) -> Vec<String> {
-        aside(path)
+        aside(&stored_at(path))
     }
 
     fn read_aside(&self, path: &Path, name: &str) -> Option<Vec<u8>> {
-        read_aside(path, name)
+        read_aside(&stored_at(path), name)
     }
 
     fn drop_aside(&self, path: &Path, name: &str) {
-        drop_aside(path, name);
+        drop_aside(&stored_at(path), name);
     }
 
     fn find_aside(&self) {

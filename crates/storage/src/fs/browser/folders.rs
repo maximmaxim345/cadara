@@ -639,6 +639,15 @@ pub(super) fn must_wait(state: &State, path: &Path) -> bool {
     })
 }
 
+/// Where storage has `path`, which moves that are not over yet have elsewhere in the mirror.
+pub(super) fn stored_at(state: &State, path: &Path) -> PathBuf {
+    let writes = state.folder_writes.iter().rev();
+    writes.fold(path.to_path_buf(), |path, pending| match &pending.write {
+        FolderWrite::Move(write) => followed_path(&path, &write.to, &write.from),
+        FolderWrite::Create(_) | FolderWrite::Remove(_) => path,
+    })
+}
+
 /// Issues `write` after those before it of the same place.
 fn submit(state: &mut State, write: FolderWrite) {
     state.last_ticket += 1;
@@ -962,13 +971,18 @@ pub(super) fn remove_folder(path: &Path) -> io::Result<()> {
         let known = logs_of(&state.fs.inside(path), path);
         state.fs.remove_dir_all(path)?;
         drop_waiting(state, path);
+        // What this tab set aside is still where the project was before a move that waits.
+        let moving = known
+            .keys()
+            .flat_map(|log| aside(&stored_at(state, &path.join(log))));
         let write = Remove {
             path: path.to_path_buf(),
-            known,
             aside: aside_inside(path)
                 .into_iter()
                 .map(|(name, _)| name)
+                .chain(moving)
                 .collect(),
+            known,
             bare: false,
         };
         submit(state, FolderWrite::Remove(write));
