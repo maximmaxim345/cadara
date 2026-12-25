@@ -5,6 +5,7 @@ use assembly_module::assembly::Instance;
 use assembly_module::session::{AssemblyDraft, DraftItem};
 use assembly_module::AssemblyModule;
 use cadara_lib::harness::WorkspaceHarness;
+use iced::Point;
 
 fn draft(assembly: &WorkspaceHarness) -> Option<AssemblyDraft> {
     let view = assembly.view();
@@ -285,6 +286,24 @@ fn the_parts_rows_of_one_frame_check_the_built_assembly_once() {
         checks <= 4,
         "one frame of 20 rows checked the kept builds {checks} times"
     );
+}
+
+#[test]
+fn a_joint_picked_with_a_finger_is_dark_again_after_the_next_dialog() {
+    let mut assembly = assembly_with_a_free_box();
+    assembly.msg("boxselect");
+    assembly.ui_drag(Point::new(330.0, 90.0), Point::new(1270.0, 790.0));
+    assembly.msg("joint");
+    assembly.msg("jtype:slider");
+    assembly.msg("accept");
+    assembly.show_side_panels();
+    let row = assembly.ui_text("Slider 1").expect("the joint has a row");
+    let lit = |assembly: &WorkspaceHarness| assembly.view_state().inbox.outlined_parts.len();
+    assembly.ui_tap(row.center());
+    assert_eq!(lit(&assembly), 2);
+    assembly.msg("insertsrc:0");
+    assembly.msg("cancel");
+    assert_eq!(lit(&assembly), 0);
 }
 
 /// Types `text` into the dialog's text field `index`, then presses Enter, which keeps it.

@@ -314,8 +314,9 @@ Rules:
   special place, the Angle goes on through it. Upside down the Angle and the
   Direction may jump, the part doesn't.
 - The axis line goes through Snap 2 moved by the joint's offset, in the
-  dialog and on a Joints row hover. The chip of the part the build moves
-  says "moves", and that part is outlined in `ACCENT`.
+  dialog and on a Joints row hover. A tap on the row shows it too, until the
+  joint is no longer selected or a dialog opens. The chip of the part the
+  build moves says "moves", and that part is outlined in `ACCENT`.
 - A value box beside the Offset arrow's tip (`crates/assembly-workspace/src/offset_box.rs`,
   `AssemblyWorkspace::offset_handle`) reads the Offset with its sign, live
   while the arrow drags, as the dialog's Offset field does, and takes
