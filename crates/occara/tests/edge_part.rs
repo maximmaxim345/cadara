@@ -12,7 +12,7 @@ fn a_part_runs_between_two_lengths_of_the_edge() {
     wasm_libc::init();
     let line = Edge::line(&Point::new(1.0, 0.0, 0.0), &Point::new(1.0, 0.0, 10.0)).unwrap();
     let part = line.part(2.0, 5.0).unwrap();
-    let [first, last] = part.ends().unwrap();
+    let [first, last] = part.curve_ends().unwrap();
     assert!(near(first.point, [1.0, 0.0, 2.0]), "{first:?}");
     assert!(near(last.point, [1.0, 0.0, 5.0]), "{last:?}");
     assert!(line.part(5.0, 11.0).is_none(), "a line ends at its end");
@@ -26,7 +26,7 @@ fn a_part_runs_between_two_lengths_of_the_edge() {
     .unwrap();
     let part = arc.part(0.0, PI).unwrap();
     assert!((part.length().unwrap() - PI).abs() < 1e-9);
-    assert!(near(part.ends().unwrap()[1].point, [0.0, 2.0, 0.0]));
+    assert!(near(part.curve_ends().unwrap()[1].point, [0.0, 2.0, 0.0]));
 }
 
 #[wasm_bindgen_test(unsupported = test)]
@@ -37,7 +37,7 @@ fn a_part_of_a_circle_runs_across_its_seam() {
     for (from, to) in [(0.75 * TAU, 1.25 * TAU), (-0.25 * TAU, 0.25 * TAU)] {
         let part = circle.part(from, to).unwrap();
         assert!((part.length().unwrap() - PI).abs() < 1e-9);
-        let [first, last] = part.ends().unwrap();
+        let [first, last] = part.curve_ends().unwrap();
         assert!(near(first.point, [0.0, -1.0, 0.0]), "{first:?}");
         assert!(near(last.point, [0.0, 1.0, 0.0]), "{last:?}");
     }

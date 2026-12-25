@@ -85,6 +85,13 @@ fn mean(count: u32, f: impl Fn(f64) -> f64) -> f64 {
     sum / count
 }
 
+fn assert_close(actual: f64, expected: f64) {
+    assert!(
+        (actual - expected).abs() <= 1e-9 * expected.abs().max(1.0),
+        "{actual} != {expected}"
+    );
+}
+
 /// Checks that `shape` measures as `expected`, off by at most `digits` of it.
 fn assert_measures(shape: &Shape, expected: Measures, digits: f64) {
     let measured = shape.measures().unwrap();

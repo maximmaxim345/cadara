@@ -153,7 +153,10 @@ impl<'a> Route<'a> {
         let edges = &path.edges[..];
         let ends: Vec<[Point3<f64>; 2]> = edges
             .iter()
-            .map(|edge| edge.ends().map(|ends| ends.map(|end| end.point.into())))
+            .map(|edge| {
+                edge.curve_ends()
+                    .map(|ends| ends.map(|end| end.point.into()))
+            })
             .collect::<Option<_>>()?;
         let mut stretches = Vec::with_capacity(edges.len());
         for ((curve, edge), backward) in edges.iter().enumerate().zip(runs_backward(&ends)) {
@@ -442,11 +445,11 @@ impl<'a> Route<'a> {
 
 /// The point on `edge` at a length from its first end.
 fn point_at(edge: &Edge, length: f64) -> Option<Point3<f64>> {
-    let [first, _] = edge.ends()?;
+    let [first, _] = edge.curve_ends()?;
     if length <= SHORTEST {
         return Some(first.point.into());
     }
-    let [_, last] = edge.part(0.0, length)?.ends()?;
+    let [_, last] = edge.part(0.0, length)?.curve_ends()?;
     Some(last.point.into())
 }
 
@@ -460,7 +463,7 @@ fn crossings(edge: &Edge, frame: &ResolvedFrame, tolerance: f64) -> Vec<(f64, Po
     let mut found: Vec<_> = (lengths.into_iter())
         .filter_map(|at| Some((at, point_at(edge, at)?)))
         .collect();
-    if let Some((ends, length)) = edge.ends().zip(edge.length()) {
+    if let Some((ends, length)) = edge.curve_ends().zip(edge.length()) {
         for (end, at) in ends.iter().zip([0.0, length]) {
             let p = Point3::from(end.point);
             if (p - frame.origin).dot(&frame.normal).abs() <= tolerance {
