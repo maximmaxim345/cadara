@@ -380,7 +380,7 @@ pub struct SheetPlugin;
 #[derive(Clone, Debug)]
 pub struct SheetPluginOutput;
 
-#[node(SheetPlugin -> (scene, output))]
+#[node(SheetPlugin -> (!scene, !output))]
 fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, SheetPluginOutput) {
     let mut graph = ComputeGraph::new();
     let init = graph
