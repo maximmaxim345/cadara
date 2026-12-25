@@ -501,6 +501,28 @@ fn zoomed_out_a_finger_drags_a_small_length_by_1_mm_steps() {
 }
 
 #[test]
+fn a_finger_pulls_an_arrow_of_an_exploded_view_as_far_as_it_travels() {
+    let camera = front(400.0);
+    for (from, to) in [(0.0, 55.0), (0.0, -55.0), (40.0, 12.0)] {
+        let handle = ValueHandle {
+            target: HandleTarget::Explode(2),
+            ..arrow(Number::Distance, from, Vec3::Z)
+        };
+        let press = screen(&camera, handle.at(from));
+        let mut drag = ValueDrag::new(handle, &camera, bounds(), press, true);
+        let end = screen(&camera, handle.at(to));
+        let dragged = drag.update(&camera, bounds(), end, false, None);
+        let value = dragged.expect("the view answers the drag").value;
+        let step = drag.step.expect("the drag snaps");
+        assert!(step <= 10.0, "{from} to {to} snaps by {step}");
+        assert!(
+            (value - to).abs() <= step / 2.0 + 0.05,
+            "{from} to {to}: {value}"
+        );
+    }
+}
+
+#[test]
 fn an_arc_drag_on_a_large_knob_circle_turns_in_5_degree_steps() {
     let mut camera = iso();
     camera.set_view(StandardView::Top);

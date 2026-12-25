@@ -313,11 +313,12 @@ impl ValueHandle {
         match (self.shape, self.number.unit()) {
             (HandleShape::Arrow { .. } | HandleShape::Knob { .. }, Unit::Millimeter) => {
                 self.travel(camera, bounds).map_or(1.0, |travel| {
-                    if touch {
-                        length_floor(travel.finger_rate(self.value), true)
+                    let rate = if self.slowed(touch) {
+                        travel.finger_rate(self.value)
                     } else {
-                        length_floor(travel.along, false)
-                    }
+                        travel.along
+                    };
+                    length_floor(rate, touch)
                 })
             }
             (HandleShape::Arc { center, axis, .. }, _) if self.number != Number::DraftAngle => {
@@ -327,6 +328,12 @@ impl ValueHandle {
             }
             _ => 1.0,
         }
+    }
+
+    /// Whether a drag takes a finger's [`Travel`] instead of following the pointer. The arrows of
+    /// an exploded view follow it, as their parts move far from a distance of 0.
+    const fn slowed(&self, touch: bool) -> bool {
+        touch && !matches!(self.target, HandleTarget::Explode(_))
     }
 
     /// How an arrow or knob runs on screen at its value, `None` for an arc or where the view gives it no length.
@@ -492,7 +499,7 @@ pub struct ValueDrag {
     pub step: Option<f64>,
     /// A finger drags the handle.
     pub touch: bool,
-    /// Where a finger pressed a length's arrow or knob and how the handle runs on screen.
+    /// Where a finger pressed a length's arrow or knob that lags it and how the handle runs on screen.
     finger: Option<(iced::Point, Travel)>,
 }
 
@@ -508,7 +515,7 @@ impl ValueDrag {
         let floor = handle.floor(camera, bounds, touch);
         let finger = handle
             .travel(camera, bounds)
-            .filter(|_| touch && handle.number.unit() == Unit::Millimeter)
+            .filter(|_| handle.slowed(touch) && handle.number.unit() == Unit::Millimeter)
             .map(|travel| (cursor, travel));
         Self {
             handle,

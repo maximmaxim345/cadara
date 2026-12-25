@@ -448,7 +448,8 @@ suggestion bar can never disagree with the toolbar.
   tenth of the value, at least 1 mm, spans 8 px. A fillet knob seen nearly
   end on, or a 2 mm fillet on a small part seen whole on a tablet, then
   steps by 1 mm, and the knob lags the finger, which covers it anyway
-  (`value_handle::Travel`).
+  (`value_handle::Travel`). The arrows of an exploded view follow the finger
+  one to one like the Move arrows, since their parts move far from 0.
 - An angle step is 15 degrees while the knob's circle is under 150 px in
   radius on screen, 5 degrees under 600 px and 1 degree above. The angle
   of a Draft is a few degrees, so its knob always steps by 1.
