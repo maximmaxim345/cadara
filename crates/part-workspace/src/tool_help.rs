@@ -147,6 +147,11 @@ pub const fn step_help(kind: StepKind) -> Option<ToolHelp> {
             text: "Makes a body larger or smaller as a whole. Pick a face of the body, then type \
                    how many times as large.",
         },
+        StepKind::MoveFace => ToolHelp {
+            frames: &[d::MOVE_FACE_1, d::MOVE_FACE_2],
+            text: "Moves or turns faces, and the body follows. Pick a face, like the wall of a \
+                   hole, then an axis and how far.",
+        },
         StepKind::Import => return None,
     };
     Some(help)

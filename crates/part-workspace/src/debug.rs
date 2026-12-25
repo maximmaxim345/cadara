@@ -26,6 +26,7 @@ use modeling_module::operation::{
     flange::{FlangePosition, Relief},
     gear::GearType,
     hole_size::{HoleFit, HoleStandard},
+    move_face::MoveFaceKind,
     pattern::WorldAxis,
     rib::RibSide,
     scale::ScaleCenter,
@@ -1027,6 +1028,7 @@ impl PartWorkspace {
                 "draft" => StepKind::Draft,
                 "deleteface" => StepKind::DeleteFace,
                 "offsetface" => StepKind::OffsetFace,
+                "moveface" => StepKind::MoveFace,
                 "thicken" => StepKind::Thicken,
                 "scale" => StepKind::Scale,
                 _ => return None,
@@ -1090,6 +1092,11 @@ impl PartWorkspace {
                 "plane" => crate::params::DatumGroup::Plane,
                 "axis" => crate::params::DatumGroup::Axis,
                 "point" => crate::params::DatumGroup::Point,
+                _ => return None,
+            })),
+            "mtype" => Message::Draft(DraftMessage::SetMoveFaceKind(match arg {
+                "along" => MoveFaceKind::Along,
+                "turn" => MoveFaceKind::Turn,
                 _ => return None,
             })),
             "psource" => Message::Draft(DraftMessage::SetPatternObjects(match arg {

@@ -16,6 +16,7 @@ use crate::operation::{
     lid::Lid,
     loft::LoftEnd,
     move_body::MoveBody,
+    move_face::MoveFaceKind,
     pattern::Pattern,
     revolve::{Revolve, RevolveExtent},
     sweep::{PartLength, RoundProfile, Sweep, SweepOrientation, SweepPart},
@@ -78,7 +79,7 @@ pub enum Number {
     Taper,
     /// A sweep's twist angle.
     Twist,
-    /// An Angle datum's turn from its base plane.
+    /// An Angle datum's turn from its base plane, or the turn of moved faces.
     DatumAngle,
     /// A coil's turns, fractions allowed.
     Revolutions,
@@ -96,6 +97,8 @@ pub enum Number {
     AcrossFlat,
     /// How far a hexagon or D is turned, or a gear about its center.
     Turn,
+    /// How far faces move along an axis, against it below 0.
+    Travel,
     /// The slope of a Draft's faces from the pull direction.
     DraftAngle,
     /// The radius of a fillet's further set of edges with this id.
@@ -175,7 +178,7 @@ impl Number {
             Self::Depth | Self::HoleDepth => "Depth",
             Self::Radius | Self::RadiusOf(_) => "Radius",
             Self::EndRadius | Self::EndRadiusOf(_) => "End radius",
-            Self::Distance => "Distance",
+            Self::Distance | Self::Travel => "Distance",
             Self::SecondDistance => "Distance 2",
             Self::Thickness => "Thickness",
             Self::Diameter => "Diameter",
@@ -389,7 +392,8 @@ impl Number {
             | Self::FromEnd
             | Self::Module
             | Self::ThreadLength
-            | Self::Play => Unit::Millimeter,
+            | Self::Play
+            | Self::Travel => Unit::Millimeter,
         }
     }
 
@@ -469,6 +473,10 @@ impl Number {
                 | DatumKind::Point(_) => &[],
             },
             ModelingOperation::OffsetFace(_) => &[Self::Offset],
+            ModelingOperation::MoveFace(m) => match m.kind {
+                MoveFaceKind::Along => &[Self::Travel],
+                MoveFaceKind::Turn => &[Self::DatumAngle],
+            },
             ModelingOperation::Pattern(Pattern::Linear { .. }) => &[Self::Count, Self::Spacing],
             ModelingOperation::Pattern(Pattern::Circular { .. }) => &[Self::Count, Self::Angle],
             ModelingOperation::Move(_) => &[
@@ -601,6 +609,8 @@ impl Number {
                 _ => None,
             },
             (Self::Offset, ModelingOperation::OffsetFace(o)) => Some(o.offset),
+            (Self::Travel, ModelingOperation::MoveFace(m)) => Some(m.distance),
+            (Self::DatumAngle, ModelingOperation::MoveFace(m)) => Some(m.angle.to_degrees()),
             (Self::DatumAngle, ModelingOperation::Datum(d)) => match d.kind {
                 DatumKind::Angle { angle, .. } | DatumKind::Tangent { angle, .. } => {
                     Some(angle.to_degrees())
@@ -758,6 +768,8 @@ impl Number {
             ) => self.set_part(length, value),
             (Self::Offset, ModelingOperation::Datum(d)) => d.offset = value,
             (Self::Offset, ModelingOperation::OffsetFace(o)) => o.offset = value,
+            (Self::Travel, ModelingOperation::MoveFace(m)) => m.distance = value,
+            (Self::DatumAngle, ModelingOperation::MoveFace(m)) => m.angle = value.to_radians(),
             (Self::DatumAngle, ModelingOperation::Datum(d)) => {
                 if let DatumKind::Angle { angle, .. } | DatumKind::Tangent { angle, .. } =
                     &mut d.kind
@@ -1246,6 +1258,7 @@ impl Number {
             Self::Twist => value.abs() <= 36000.0,
             Self::StartWeight | Self::EndWeight => (0.01..=20.0).contains(&value),
             Self::Offset
+            | Self::Travel
             | Self::X
             | Self::Y
             | Self::Z
@@ -1361,7 +1374,9 @@ impl Number {
             }
             Self::Taper => "Enter an angle from -89 to 89, like 5 or -10 deg.",
             Self::DraftAngle => "Enter an angle from -89 to 89 other than 0, like 3 or -5 deg.",
-            Self::Offset | Self::X | Self::Y | Self::Z => "Enter a length, like 10 or -5 mm.",
+            Self::Offset | Self::Travel | Self::X | Self::Y | Self::Z => {
+                "Enter a length, like 10 or -5 mm."
+            }
             Self::RotateX | Self::RotateY | Self::RotateZ | Self::Rotation => {
                 "Enter an angle, like 90 or -45 deg."
             }

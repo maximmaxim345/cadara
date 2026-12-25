@@ -476,6 +476,25 @@ pub mod ffi {
             numbers: &[f64],
         ) -> Result<UniquePtr<ShapeOperation>>;
         #[namespace = "occara::shape"]
+        fn Shape_move_faces_op(
+            solid: &Shape,
+            faces: &ShapeList,
+            axis: &Axis,
+            amount: f64,
+            turns: bool,
+        ) -> Result<UniquePtr<ShapeOperation>>;
+        #[namespace = "occara::shape"]
+        fn edge_follows(
+            edge: &Edge,
+            moved: &Face,
+            still: &Face,
+            axis: &Axis,
+            amount: f64,
+            turns: bool,
+        ) -> Result<bool>;
+        #[namespace = "occara::shape"]
+        fn face_slides(face: &Face, axis: &Axis, amount: f64, turns: bool) -> Result<bool>;
+        #[namespace = "occara::shape"]
         fn Face_extrude_op(face: &Face, vector: &Vector) -> Result<UniquePtr<ShapeOperation>>;
         #[namespace = "occara::shape"]
         fn Face_revolve_op(

@@ -849,7 +849,7 @@ body names, parameters and units. `ModelingOperation` (`src/operation.rs`)
 has these kinds: Sketch, Extrude, Fillet, Chamfer, Datum, Hole, Shell, Revolve,
 Sweep, Loft, Pattern, Move, ReferenceImage, Import, Combine, Coil, Gear, Rib,
 Draft, DeleteFace, OffsetFace, Thicken, Lid, ContourFlange,
-Flange, ConvertToSheet, Split, Scale, Thread.
+Flange, ConvertToSheet, Split, Scale, Thread, MoveFace.
 `ModelingTransaction`
 (`src/persistent_data/transaction.rs`) creates, deletes, renames, reorders,
 suppresses and edits steps, sets expressions and parameters, and replaces
@@ -2580,7 +2580,7 @@ each on five bodies: `triangulate` (and the meshing that calls it),
 `fillet`, `chamfer`, `shell`, `Face::extrude_op`, `Face::from_wires` and
 `Compound::add` (one flag). The queries, the copies, `transform_op`,
 `moved_op`, `remove_faces_op`, `offset_faces_op`, `offset_patch_op`,
-`thicken_op` (which offsets a copy of its faces) and a boolean that
+`move_faces_op`, `thicken_op` (which offsets a copy of its faces) and a boolean that
 crosses the body wrote nothing, and neither did `FaceDraft` on two bodies
 (`crates/occara/tests/draft.rs`). Every caller
 outside the walk hands the writing ones shapes no other thread holds yet,

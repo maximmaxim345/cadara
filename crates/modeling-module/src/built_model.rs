@@ -8,7 +8,7 @@ use crate::operation::extrude::RegionSelection;
 use crate::operation::hole::{held_center, Along, Hole, SketchPoints};
 use crate::operation::on_cylinder::OnCylinder;
 use crate::operation::open_chain::OpenChain;
-use crate::operation::pattern::{Axis, AxisRef};
+use crate::operation::pattern::{Axis, AxisRef, WorldAxis};
 use crate::operation::point::PointRef;
 use crate::operation::sketch::{
     PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPlane,
@@ -17,6 +17,7 @@ use crate::operation::sweep::CurveChain;
 use crate::operation::thread_step::{RoundWall, MIN_COVER};
 use crate::persistent_data::Step;
 use crate::profile::ProfileRegion;
+use crate::snap::FaceNormal;
 use crate::step_error::{AxisError, PointError, ProjectionError, StepError, StepNote, StepWarning};
 use crate::topo::name::{GeometryKey, LidPart, TopoName, TopoRef};
 use crate::topo::registry::{Neighbors, Surroundings};
@@ -885,6 +886,49 @@ impl BuiltModel {
     #[must_use]
     pub fn smooth_faces(&self, face: &TopoRef) -> Vec<TopoRef> {
         self.faces_with(face, crate::connected_faces::smooth_faces)
+    }
+
+    /// `face` with the other pieces of the round surface it is part of, like the second half of a hole's wall,
+    /// empty when the model does not hold it.
+    #[must_use]
+    pub fn round_pieces(&self, face: &TopoRef) -> Vec<TopoRef> {
+        self.faces_with(face, crate::connected_faces::round_pieces)
+    }
+
+    /// The axis `face` starts to move along: its own normal out of the body when it is flat, else the origin axis
+    /// most across the axis it goes around.
+    #[must_use]
+    pub fn start_direction(&self, face: &TopoRef) -> Axis {
+        let of_face = Axis {
+            reference: AxisRef::Face(Box::new(face.clone())),
+            flip: false,
+            oriented: false,
+        };
+        let Some((_, direction)) = self.axis_line(&of_face) else {
+            return Axis::world(WorldAxis::Z);
+        };
+        let normal = |normal: FaceNormal| {
+            let face = self.names.resolve_single(face)?.as_face()?;
+            normal.of(&face)
+        };
+        if let (Some(axis), Some(outward)) = (normal(FaceNormal::Axis), normal(FaceNormal::Outward))
+        {
+            return Axis {
+                flip: axis.dot(&outward) < 0.0,
+                ..of_face
+            };
+        }
+        let along = |axis: WorldAxis| axis.direction().dot(&Vector3::from(direction)).abs();
+        let across = [WorldAxis::X, WorldAxis::Y, WorldAxis::Z]
+            .into_iter()
+            .reduce(|best, axis| {
+                if along(axis) < along(best) - 1e-6 {
+                    axis
+                } else {
+                    best
+                }
+            });
+        Axis::world(across.unwrap_or(WorldAxis::X))
     }
 
     fn faces_with(&self, face: &TopoRef, find: fn(&Shape, &Face) -> Vec<Face>) -> Vec<TopoRef> {

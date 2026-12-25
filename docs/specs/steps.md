@@ -827,7 +827,7 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   translucent.
 - Extrude, Revolve, Sweep, Loft, Coil, Gear, Rib, Lid, Contour flange, Thicken, Pattern, Hole and Combine record
   their tool, every other step (Fillet, Chamfer, Flange, Convert to sheet, Shell, Draft, Move, Delete
-  face, Offset face, Split, Scale) records the difference of the body before and after it,
+  face, Offset face, Split, Scale, Move face) records the difference of the body before and after it,
   and when those volumes don't add up its faces are tinted instead.
   The faces of a Thread are always tinted, since what it removes would cover
   it (`thread.md`).

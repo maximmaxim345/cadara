@@ -586,7 +586,7 @@ edited, so a set shot on another day can differ there.
 ## Steps
 
 `msg add:NAME` takes `sketch`, `extrude`, `fillet`, `chamfer`, `hole`, `thread`,
-`datum`, `shell`, `draft`, `combine`, `split`, `revolve`, `sweep`, `loft`, `coil`, `gear`, `rib`, `contourflange`, `flange`, `converttosheet`, `pattern`, `move`, `deleteface`, `offsetface`, `thicken`, `lid` and `scale`,
+`datum`, `shell`, `draft`, `combine`, `split`, `revolve`, `sweep`, `loft`, `coil`, `gear`, `rib`, `contourflange`, `flange`, `converttosheet`, `pattern`, `move`, `deleteface`, `offsetface`, `moveface`, `thicken`, `lid` and `scale`,
 and `pipe` for a Sweep with a round profile, like the tool search's `Pipe or tube`. The Move dialog starts on the picked or only body,
 `msg field:body` then takes the body of the next face clicked, and the
 manipulator or `msg value:x=<mm>` / `msg value:rotate_z=<deg>` place it.
@@ -669,8 +669,11 @@ axis, the axes drawn in the view (`shown`) and the one under the cursor
 `msg field:rim` picks the Rim of a Lid, `msg gap:<tight|sliding|loose>` presses a
 button under its Gap, `msg snapfit` toggles its Snap fit, and its numbers type
 by label, such as `msg value:lip_height=6` or `msg value:snap_size=0.6`.
-`msg connected` presses the Connected faces checkbox of the Delete face dialog,
-whose Faces `msg field:faces` picks, as in the Offset face and Thicken dialogs.
+`msg connected` presses the Connected faces checkbox of the Delete face and
+Move face dialogs, whose Faces `msg field:faces` picks, as in the Offset face
+and Thicken dialogs. `msg mtype:<along|turn>` sets the Type of Move face,
+`msg axis:<x|y|z>`, `msg flip` and `msg field:axis` its Direction or Axis, and
+`msg value:<n>` its Distance in mm or its Angle in degrees.
 `msg side:<outside|inside>` sets the Side of a Thicken.
 `msg dgroup:<plane|axis|point>` sets the Type of a Datum and
 `msg dtype:<offset|angle|midway|points|edgepoint|tangent|axis|axispoints|axisplanes|point|pointlines|pointplane>`
@@ -721,8 +724,8 @@ shape may be wrong" warning, keeping the repaired picks, and `msg looksright:<n>
 presses the n-th Looks right of the step, counted from 0.
 
 Value handles: a previewed Extrude (Distance or Symmetric), Revolve, Fillet,
-Chamfer, Shell, Lid, Draft, Offset face, Thicken or Flange shows a drag handle on its number (an arrow, or a knob
-on the arc of a Revolve or Draft). `dump` logs the label and value its box shows and its `grab` point: drag it
+Chamfer, Shell, Lid, Draft, Offset face, Move face, Thicken or Flange shows a drag handle on its number (an arrow, or a knob
+on the arc of a Revolve, a Draft or a turned face). `dump` logs the label and value its box shows and its `grab` point: drag it
 with `move`/`press`/`move`/`release` split over several command files. Drags
 snap to steps by the distance dragged, the value and zoom (see `docs/specs/ux-core.md` section 2.5), Shift drags freely. The
 same line names the handle on the selection (`Selection(Extrude)` or

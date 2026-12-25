@@ -23,8 +23,9 @@ use crate::persistent_data::{PersistentData, Step};
 use crate::step_error::{
     AxisError, ChamferError, CoilError, CombineError, ConvertError, DatumError, DeleteFaceError,
     DraftFacesError, ExtentError, FilletError, FlangeError, GearError, HoleError, LidError,
-    MoveError, OffsetFaceError, PatternError, PickedEdge, PlaneError, PointError, ProfileError,
-    ScaleError, ShellError, SketchError, SplitError, ThickenError, ThreadError, WalkError,
+    MoveError, MoveFaceError, OffsetFaceError, PatternError, PickedEdge, PlaneError, PointError,
+    ProfileError, ScaleError, ShellError, SketchError, SplitError, ThickenError, ThreadError,
+    WalkError,
 };
 use crate::topo::name::TopoRef;
 use std::ops::Range;
@@ -65,6 +66,7 @@ impl ModelingOperation {
         let axis = match self {
             Self::Revolve(revolve) => revolve.axis.as_ref(),
             Self::Datum(datum) => datum.kind.line(),
+            Self::MoveFace(m) => m.axis.as_ref(),
             Self::Pattern(
                 Pattern::Linear {
                     direction: axis, ..
@@ -243,6 +245,14 @@ impl ModelingOperation {
             Self::OffsetFace(offset) => {
                 for face in &offset.faces {
                     topo_refs(face, &mut refs);
+                }
+            }
+            Self::MoveFace(m) => {
+                for face in &m.faces {
+                    topo_refs(face, &mut refs);
+                }
+                if let Some(axis) = &m.axis {
+                    axis_refs(&axis.reference, &mut refs);
                 }
             }
             Self::Thicken(thicken) => {
@@ -440,6 +450,8 @@ impl ModelingOperation {
             Self::Scale(_) => ScaleError::MissingVertex.into(),
             Self::DeleteFace(_) => DeleteFaceError::MissingFace.into(),
             Self::OffsetFace(_) => OffsetFaceError::MissingFace.into(),
+            Self::MoveFace(m) if m.faces.contains(reference) => MoveFaceError::MissingFace.into(),
+            Self::MoveFace(_) => MoveFaceError::Axis(AxisError::MissingEdge).into(),
             Self::Thicken(_) => ThickenError::MissingFace.into(),
             _ => return None,
         })
@@ -648,6 +660,12 @@ impl ModelingOperation {
             },
             Self::DeleteFace(delete) => refs.extend(&mut delete.faces),
             Self::OffsetFace(offset) => refs.extend(&mut offset.faces),
+            Self::MoveFace(m) => {
+                refs.extend(&mut m.faces);
+                if let Some(axis) = &mut m.axis {
+                    axis_refs_mut(&mut axis.reference, &mut refs);
+                }
+            }
             Self::Thicken(thicken) => refs.extend(&mut thicken.faces),
             Self::Sweep(sweep) => {
                 refs.extend(sweep.along.iter_mut().filter_map(|curve| match curve {
@@ -683,7 +701,8 @@ impl ModelingOperation {
             | Self::Hole(_)
             | Self::Rib(_)
             | Self::DeleteFace(_)
-            | Self::OffsetFace(_) => true,
+            | Self::OffsetFace(_)
+            | Self::MoveFace(_) => true,
             Self::Loft(loft) if loft.is_tangent() => true,
             _ => self.material_mode() == Some(ExtrudeMode::Subtract),
         }

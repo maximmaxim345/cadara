@@ -48,8 +48,10 @@ use crate::number::{Input, Number};
 use crate::operation::extrude::{
     Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
 };
+use crate::operation::hole::Hole;
 use crate::operation::hole::{Hole, HoleKind};
 use crate::operation::hole_size::{HoleFit, HoleShape, HoleSize};
+use crate::operation::pattern::Axis;
 use crate::operation::sketch::Sketch;
 use crate::operation::thread_step::ByHand;
 use crate::operation::{ModelingChange, ModelingOperation, Operation};
@@ -98,9 +100,11 @@ pub struct StepDialog {
     pub end_face_pending: bool,
     /// The Extrude the last Flip made, whose status says when Flip changes nothing.
     pub flipped: Option<Extrude>,
-    /// A click into the Faces field of a Delete face takes the clicked face alone, not the ones
-    /// making up a feature with it.
+    /// A click into the Faces field of a Delete face or Move face takes the clicked face alone, not
+    /// the ones making up a feature with it.
     pub single_faces: bool,
+    /// The axis the user chose, also when a Move face would have started with the same one.
+    pub chosen_axis: Option<Axis>,
     /// The user picked the side a cut runs to, by Flip or by dragging its depth.
     pub side_picked: bool,
     /// Subtract turned the new Extrude around into the body, so a typed depth runs that way too.

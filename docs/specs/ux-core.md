@@ -522,7 +522,7 @@ constraints) have their own checks.
 | A flat face that is mostly opening | Extrude, Sketch on face, Lid, Delete face, Measure, Fillet its edges, Export DXF |
 | Several flat faces | Extrude, Shell with these faces open, Delete faces, Measure (two faces), Fillet their edges |
 | A thread (`thread.md`) | Edit thread, Measure |
-| A curved face | Thread (a round one), Fillet its edges, Offset face, Thicken, Delete face, Shell with this face open, Measure |
+| A curved face | Thread (a round one), Fillet its edges, Offset face, Move face, Thicken, Delete face, Shell with this face open, Measure |
 | One straight edge | Fillet, Chamfer, Measure |
 | A circular edge | Fillet, Chamfer, Circular pattern around its axis, Hole at its center, Measure |
 | Several edges | Fillet, Chamfer |
@@ -946,7 +946,8 @@ switcher next to the panel button, on the Projects page too (5.6).
     enlarge, shrink. Datum by plane, work plane, construction plane,
     reference plane, and by axis and point with the same three words. Image by canvas, picture, photo, reference
     image. Delete face by remove face, heal, defeature, fill hole.
-    Offset face by press pull, push pull, move face, resize hole.
+    Offset face by press pull, push pull, resize hole. Move face by move
+    hole, rotate face, tilt face, draft angle.
     Thicken by thick, offset surface, cover, liner, grip.
   - Sketch: Rect by square. Polygon by hexagon. Slot by obround, oblong.
     Offset by inset. Construction by centerline. Project by include,

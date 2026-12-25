@@ -21,6 +21,7 @@ pub mod import;
 pub mod lid;
 pub mod loft;
 pub mod move_body;
+pub mod move_face;
 mod numbered;
 pub mod offset_face;
 pub mod on_cylinder;
@@ -87,6 +88,7 @@ pub enum ModelingOperation {
     Draft(draft::DraftFaces),
     DeleteFace(delete_face::DeleteFace),
     OffsetFace(offset_face::OffsetFace),
+    MoveFace(move_face::MoveFace),
     Thicken(thicken::Thicken),
     Lid(lid::Lid),
     ContourFlange(contour_flange::ContourFlange),
@@ -124,6 +126,7 @@ pub enum ModelingChange {
     Draft(draft::DraftFacesChange),
     DeleteFace(delete_face::DeleteFaceChange),
     OffsetFace(offset_face::OffsetFaceChange),
+    MoveFace(move_face::MoveFaceChange),
     Thicken(thicken::ThickenChange),
     Lid(lid::LidChange),
     ContourFlange(contour_flange::ContourFlangeChange),
@@ -160,6 +163,7 @@ impl ModelingChange {
             Self::Draft(c) => c.undo_name(),
             Self::DeleteFace(c) => c.undo_name(),
             Self::OffsetFace(c) => c.undo_name(),
+            Self::MoveFace(c) => c.undo_name(),
             Self::Thicken(c) => c.undo_name(),
             Self::Lid(c) => c.undo_name(),
             Self::ContourFlange(c) => c.undo_name(),
@@ -196,6 +200,7 @@ impl ModelingChange {
             (Self::Draft(a), Self::Draft(b)) => kind(a) == kind(b),
             (Self::DeleteFace(a), Self::DeleteFace(b)) => kind(a) == kind(b),
             (Self::OffsetFace(a), Self::OffsetFace(b)) => kind(a) == kind(b),
+            (Self::MoveFace(a), Self::MoveFace(b)) => kind(a) == kind(b),
             (Self::Thicken(a), Self::Thicken(b)) => kind(a) == kind(b),
             (Self::Lid(a), Self::Lid(b)) => kind(a) == kind(b),
             (Self::ContourFlange(a), Self::ContourFlange(b)) => kind(a) == kind(b),
@@ -250,6 +255,7 @@ impl Operation for ModelingOperation {
             (Self::Draft(op), ModelingChange::Draft(c)) => op.apply_change(c),
             (Self::DeleteFace(op), ModelingChange::DeleteFace(c)) => op.apply_change(c),
             (Self::OffsetFace(op), ModelingChange::OffsetFace(c)) => op.apply_change(c),
+            (Self::MoveFace(op), ModelingChange::MoveFace(c)) => op.apply_change(c),
             (Self::Thicken(op), ModelingChange::Thicken(c)) => op.apply_change(c),
             (Self::Lid(op), ModelingChange::Lid(c)) => op.apply_change(c),
             (Self::ContourFlange(op), ModelingChange::ContourFlange(c)) => op.apply_change(c),
@@ -305,6 +311,9 @@ impl Operation for ModelingOperation {
             }
             (Self::OffsetFace(a), Self::OffsetFace(b)) => {
                 wrap(a.changes_to(b), ModelingChange::OffsetFace)
+            }
+            (Self::MoveFace(a), Self::MoveFace(b)) => {
+                wrap(a.changes_to(b), ModelingChange::MoveFace)
             }
             (Self::Thicken(a), Self::Thicken(b)) => wrap(a.changes_to(b), ModelingChange::Thicken),
             (Self::Lid(a), Self::Lid(b)) => wrap(a.changes_to(b), ModelingChange::Lid),

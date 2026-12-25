@@ -429,6 +429,10 @@ struct ShapeOperation {
   static ShapeOperation ridges(const Shape &solid, const ShapeList &edges,
                                const occara::geom::Vector &down,
                                const std::vector<double> &numbers);
+  // `solid` with `faces` moved along `axis` by `amount`, or turned about it by that angle, the faces around them
+  // following on the surface they have.
+  static ShapeOperation move_faces(const Shape &solid, const ShapeList &faces, const occara::geom::Axis &axis,
+                                   double amount, bool turns);
   static ShapeOperation extrude(const Face &face,
                                 const occara::geom::Vector &vector);
   static ShapeOperation revolve(const Face &face, const occara::geom::Axis &axis,
@@ -615,5 +619,12 @@ struct MappedMesh {
   std::vector<size_t> edge_starts; // per edge: first point in edge_points
   std::vector<size_t> edge_counts; // per edge: number of points
 };
+
+// Whether `edge`, where a moved face meets a still one, keeps its curve when `moved` goes along `axis` by `amount` or
+// turns about it: the curve slides along the still face, or the moved face slides along the curve.
+bool edge_follows(const Edge &edge, const Face &moved, const Face &still, const geom::Axis &axis, double amount,
+                  bool turns);
+// Whether `face` stays on its own surface when moved so.
+bool face_slides(const Face &face, const geom::Axis &axis, double amount, bool turns);
 
 } // namespace occara::shape

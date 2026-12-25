@@ -677,8 +677,13 @@ fn imported_plate_with_deleted_faces_builds_as_recorded() {
 }
 
 #[test]
-fn imported_plate_with_moved_faces_builds_as_recorded() {
+fn imported_plate_with_offset_faces_builds_as_recorded() {
     check("offset-face");
+}
+
+#[test]
+fn imported_plate_with_moved_and_turned_faces_builds_as_recorded() {
+    check("move-face");
 }
 
 #[test]

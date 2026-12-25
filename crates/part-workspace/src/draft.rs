@@ -205,7 +205,10 @@ impl PartWorkspace {
         let name = draft.item.name.clone();
         self.numbers_edited.clear();
         self.face_clicks = Vec::new();
-        self.dialog = StepDialog::default();
+        self.dialog = StepDialog {
+            single_faces: matches!(draft.item.operation, ModelingOperation::MoveFace(_)),
+            ..StepDialog::default()
+        };
         self.size_list = None;
         self.loft_rows = crate::loft_sections::LoftRows::default();
         self.number_target = None;
@@ -242,10 +245,13 @@ impl PartWorkspace {
         self.only_region = only_region.map(|region| (id, region));
         if matches!(
             operation,
-            ModelingOperation::DeleteFace(_) | ModelingOperation::OffsetFace(_)
+            ModelingOperation::DeleteFace(_)
+                | ModelingOperation::OffsetFace(_)
+                | ModelingOperation::MoveFace(_)
         ) {
             let built = Self::model_in_view(&cx.read());
-            crate::selection::bring_faces(&built, false, None, &mut operation);
+            let single = matches!(operation, ModelingOperation::MoveFace(_));
+            crate::selection::bring_faces(&built, single, None, &mut operation);
         }
         if filled {
             let model = Self::model_in_view(&cx.read());
@@ -317,6 +323,9 @@ impl PartWorkspace {
             if hole.is_pocket() {
                 hole.line_up(&Self::model_in_view(cx), &Self::steps(cx));
             }
+        }
+        if matches!(operation, ModelingOperation::MoveFace(_)) {
+            crate::selection::start_direction(&Self::model_in_view(cx), None, &[], operation);
         }
         filled
     }
@@ -391,6 +400,9 @@ impl PartWorkspace {
             }
             ModelingOperation::OffsetFace(offset) => {
                 offset.offset = size(0.05).unwrap_or(offset.offset);
+            }
+            ModelingOperation::MoveFace(m) => {
+                m.distance = size(0.1).unwrap_or(m.distance);
             }
             ModelingOperation::Hole(hole) => {
                 if let Some(last) = &cx.shared.last_sizes.hole {

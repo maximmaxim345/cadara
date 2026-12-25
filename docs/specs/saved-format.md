@@ -250,6 +250,7 @@ Builds on: the CRDT log of the `project` crate, attachments
     Older args and drafts read unchanged.
   - 53 of the Part module: the Jar lid kind of a Thread and the names of
     its ridge (`thread.md`). Older args and drafts read unchanged.
+  - 54 of the Part module: the Move face step (`move-face.md`).
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.
@@ -971,7 +972,8 @@ message:
   (`gears`), ribs along a line, along two joined
   lines and on one side of the sketch's plane with a thickness from a
   parameter (`rib`), an imported plate with faces deleted
-  (`delete-face`), moved (`offset-face`) or thickened (`thicken`), bent sheets along
+  (`delete-face`), moved (`offset-face`), moved
+  and turned (`move-face`) or thickened (`thicken`), bent sheets along
   lines with an added corner, along a drawn arc and cut out of a plate
   (`contour-flange`), flanges as a tray on a plate made thinner later,
   flush between reliefs, on another flange, on a bent sheet and on both pieces

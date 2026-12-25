@@ -1147,6 +1147,7 @@ fn round_face_candidates(n: usize, fillet: Option<Candidate>) -> Vec<Option<Cand
             StepKind::OffsetFace,
             by_count("Offset face", "Offset faces"),
         ),
+        tool(StepKind::MoveFace, by_count("Move face", "Move faces")),
         tool(StepKind::Thicken, "Thicken"),
         tool(
             StepKind::DeleteFace,

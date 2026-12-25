@@ -49,6 +49,8 @@ mod flange;
 mod gear;
 mod grow;
 mod hole;
+mod move_face;
+mod moved_faces;
 mod offset_face;
 mod overlaps;
 pub use convert_to_sheet::HollowSheet;
@@ -1318,6 +1320,7 @@ impl<'a> WalkState<'a> {
             ModelingOperation::Draft(d) => self.apply_draft(step.id, d),
             ModelingOperation::DeleteFace(d) => self.apply_delete_face(step.id, d),
             ModelingOperation::OffsetFace(o) => self.apply_offset_face(step.id, o),
+            ModelingOperation::MoveFace(m) => self.apply_move_face(step.id, m),
             ModelingOperation::Thicken(t) => self.apply_thicken(step.id, t),
             ModelingOperation::Lid(l) => self.apply_lid(step.id, l),
             ModelingOperation::ContourFlange(f) => self.apply_contour_flange(step.id, f),

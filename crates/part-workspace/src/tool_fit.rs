@@ -65,6 +65,7 @@ const fn takes(kind: StepKind) -> &'static str {
         StepKind::Draft => "Draft takes faces and a plane",
         StepKind::DeleteFace => "Delete face takes faces",
         StepKind::OffsetFace => "Offset face takes faces",
+        StepKind::MoveFace => "Move face takes faces and an axis",
         StepKind::Thicken => "Thicken takes faces",
         StepKind::ContourFlange => "Contour flange takes a sketch curve",
         StepKind::Flange => "Flange takes edges",
@@ -103,7 +104,8 @@ const fn makes_body(kind: StepKind) -> bool {
         | StepKind::Thicken
         | StepKind::Flange
         | StepKind::ConvertToSheet
-        | StepKind::Thread => false,
+        | StepKind::Thread
+        | StepKind::MoveFace => false,
     }
 }
 
@@ -255,6 +257,7 @@ impl PartWorkspace {
             | StepKind::DeleteFace
             | StepKind::OffsetFace
             | StepKind::Thicken
+            | StepKind::MoveFace
                 if !has_solid() =>
             {
                 Some("Make a body first")

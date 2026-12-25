@@ -206,6 +206,8 @@ pub enum Icon {
     OffsetFace,
     /// An arc with a second one inside it, closed at both ends, for thickening faces.
     Thicken,
+    /// A block with an arrow to its dashed side, moved and leaning, for moving faces.
+    MoveFace,
 }
 
 impl Icon {
@@ -337,6 +339,7 @@ impl Icon {
             Self::DeleteFace => outlines::DELETE_FACE,
             Self::OffsetFace => outlines::OFFSET_FACE,
             Self::Thicken => outlines::THICKEN,
+            Self::MoveFace => outlines::MOVE_FACE,
         };
         (outline, matches!(self, Self::ChevronUp))
     }

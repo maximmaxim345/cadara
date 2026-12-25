@@ -30,6 +30,7 @@ use modeling_module::operation::{
     hole::{Hole, HoleKind, HoleTip},
     lid::Lid,
     loft::Loft,
+    move_face::MoveFaceKind,
     pattern::PatternSource,
     revolve::RevolveExtent,
     rib::{Rib, RibSide},
@@ -429,6 +430,7 @@ impl PartWorkspace {
             modeling_module::operation::ModelingOperation::Draft(_) => "Draft",
             modeling_module::operation::ModelingOperation::DeleteFace(_) => "Delete face",
             modeling_module::operation::ModelingOperation::OffsetFace(_) => "Offset face",
+            modeling_module::operation::ModelingOperation::MoveFace(_) => "Move face",
             modeling_module::operation::ModelingOperation::Thicken(_) => "Thicken",
             modeling_module::operation::ModelingOperation::ContourFlange(_) => "Contour flange",
             modeling_module::operation::ModelingOperation::Flange(_) => "Flange",
@@ -702,6 +704,30 @@ impl PartWorkspace {
                     let size = Number::SnapSize;
                     panel = panel.push(self.step_number_field(cx, &step.operation, size));
                 }
+            }
+            ModelingOperation::MoveFace(m) => {
+                let kind = |label, kind| {
+                    icara::segment_button(
+                        label,
+                        m.kind == kind,
+                        Some(Message::Draft(DraftMessage::SetMoveFaceKind(kind))),
+                    )
+                };
+                panel = panel.push(self.pick_field(cx, PickField::Faces, &step.operation));
+                panel = panel.push(icara::checkbox(
+                    "Connected faces",
+                    !self.dialog.single_faces,
+                    |_| Message::Draft(DraftMessage::ToggleConnectedFaces),
+                ));
+                panel = panel.push(caption(
+                    "Type",
+                    row![
+                        kind("Move", MoveFaceKind::Along),
+                        kind("Turn", MoveFaceKind::Turn),
+                    ],
+                ));
+                panel = panel.push(self.axis_field(cx, &step.operation));
+                panel = panel.push(self.number_fields(cx, &step.operation));
             }
             ModelingOperation::Revolve(revolve) => {
                 panel = panel.push(self.pick_field(cx, PickField::Profiles, &step.operation));
@@ -1816,6 +1842,8 @@ impl PartWorkspace {
             ModelingOperation::ConvertToSheet(c) if c.face.is_none() => Some(PickField::Face),
             ModelingOperation::DeleteFace(d) if d.faces.is_empty() => Some(PickField::Faces),
             ModelingOperation::OffsetFace(o) if o.faces.is_empty() => Some(PickField::Faces),
+            ModelingOperation::MoveFace(m) if m.faces.is_empty() => Some(PickField::Faces),
+            ModelingOperation::MoveFace(m) if m.axis.is_none() => Some(PickField::Axis),
             ModelingOperation::Thicken(t) if t.faces.is_empty() => Some(PickField::Faces),
             ModelingOperation::Rib(r) if r.curve.is_empty() => Some(PickField::Curve),
             ModelingOperation::Datum(d) => datum::missing(d).map(|input| match input {

@@ -172,6 +172,7 @@ baselines! {
     holes: "holes",
     joint_conflict: "joint-conflict",
     lid: "lid",
+    move_face: "move-face",
     materials: "materials",
     named_views: "named-views",
     offset_face: "offset-face",
