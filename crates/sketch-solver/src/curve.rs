@@ -21,7 +21,7 @@ pub trait Curve: Debug + Send + Sync {
 }
 
 /// A curve in the plane over a parameter from 0 on.
-pub trait PlacedCurve {
+pub trait PlacedCurve: Send + Sync {
     /// The parameter where it ends, or comes back to its start when it is closed.
     fn end(&self) -> f64;
     fn is_closed(&self) -> bool;
@@ -29,6 +29,11 @@ pub trait PlacedCurve {
     fn at(&self, param: f64) -> [Vec2; 3];
     /// The parameter of the place nearest to `p`.
     fn nearest(&self, p: Vec2) -> f64;
+    /// The same as [`Self::nearest`] to the last bit, `start` being a parameter it likely lies near.
+    fn nearest_from(&self, p: Vec2, start: f64) -> f64 {
+        let _ = start;
+        self.nearest(p)
+    }
 }
 
 /// Where the search for the touch of two curves starts.
@@ -38,6 +43,17 @@ pub struct Seeds {
     pub at: (f64, f64),
     /// The gap that counts as much as turning by a whole quarter, about as wide as the smaller curve.
     pub turn: f64,
+}
+
+impl Seeds {
+    /// The same seen from the other curve.
+    #[must_use]
+    pub const fn mirrored(self) -> Self {
+        Self {
+            at: (self.at.1, self.at.0),
+            turn: self.turn,
+        }
+    }
 }
 
 /// Which place of a curve a computed point takes.
@@ -59,19 +75,20 @@ pub enum Contact {
 }
 
 impl Contact {
-    /// The same contact with every search starting at 0.
+    /// The same with every search starting at 0.
     pub(crate) const fn unseeded(self) -> Self {
         match self {
+            Self::Nearest(p) => Self::Nearest(p),
             Self::AlongLine { line, .. } => Self::AlongLine { line, seed: 0.0 },
             Self::Around { center, .. } => Self::Around { center, seed: 0.0 },
             Self::Beside { other, .. } => Self::Beside {
                 other,
                 seeds: Seeds {
                     at: (0.0, 0.0),
-                    turn: 0.0,
+                    turn: 1.0,
                 },
             },
-            Self::Nearest(_) | Self::End(_) => self,
+            Self::End(end) => Self::End(end),
         }
     }
 }
@@ -346,7 +363,8 @@ fn beyond_both(curve: &dyn PlacedCurve, param: f64) -> ([f64; 2], f64) {
 
 /// What a contact is measured from, with every point at its place.
 pub enum Against<'a> {
-    Point(Vec2),
+    /// A point, with the parameter found for it before.
+    Point(Vec2, Option<f64>),
     Line(Vec2, Vec2, f64),
     Center(Vec2, f64),
     Curve(&'a dyn PlacedCurve, Seeds),
@@ -375,6 +393,7 @@ pub fn beyond(curve: &dyn PlacedCurve, param: f64) -> [Vec2; 2] {
 /// The place of a curve in contact with something.
 #[derive(Debug, Clone, Copy)]
 pub struct Touch {
+    pub param: f64,
     pub at: Vec2,
     /// A unit further along the curve's direction there.
     pub ahead: Vec2,
@@ -385,15 +404,27 @@ pub struct Touch {
 /// The place of `curve` in contact with `against`.
 pub fn contact(curve: &dyn PlacedCurve, against: &Against<'_>) -> Touch {
     let param = match *against {
-        Against::Point(p) => curve.nearest(p),
+        Against::Point(p, None) => curve.nearest(p),
+        Against::Point(p, Some(before)) => curve.nearest_from(p, before),
         Against::Line(a, b, seed) => settled(curve, seed, off_line(from(a, b))),
         Against::Center(center, seed) => settled(curve, seed, off_circle(center)),
         Against::Curve(other, seeds) => nearly_touching(curve, other, seeds).0,
         Against::End(end) => end_of(curve, end),
     };
+    touch_at(curve, param)
+}
+
+/// Where two curves are in contact with each other, on both. One search gives the same places as one from each side, since they mirror each other step by step.
+pub fn contacts(a: &dyn PlacedCurve, b: &dyn PlacedCurve, seeds: Seeds) -> [Touch; 2] {
+    let (on_a, on_b) = nearly_touching(a, b, seeds);
+    [touch_at(a, on_a), touch_at(b, on_b)]
+}
+
+fn touch_at(curve: &dyn PlacedCurve, param: f64) -> Touch {
     let [at, first, _] = curve.at(param);
     let speed = length(first).max(1e-12);
     Touch {
+        param,
         at,
         ahead: (at.0 + first.0 / speed, at.1 + first.1 / speed),
         is_end: at_end(curve, param),

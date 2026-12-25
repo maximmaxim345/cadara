@@ -3,7 +3,9 @@
 use crate::constraint::{held_gaps, Equations, Vec2};
 use crate::real::Dual;
 use crate::sparse::Symbolic;
-use crate::system::{PointHandle, ScalarHandle, System};
+use crate::system::{PointHandle, ScalarHandle, System, Values};
+use std::collections::HashMap;
+use std::ops::Range;
 
 /// The residual rows of one constraint and the free columns they read.
 #[derive(Debug, Clone)]
@@ -12,12 +14,16 @@ pub struct Block {
     pub rows: usize,
     /// Free columns read, ascending.
     pub columns: Vec<usize>,
+    /// Whether its derivatives by one column share the work of placing a curve with those of others.
+    shares_curves: bool,
 }
 
 /// Which free columns each constraint's rows depend on.
 #[derive(Debug, Clone)]
 pub struct Structure {
     pub blocks: Vec<Block>,
+    /// Each block sharing curves with the place in it of a column it reads, by column.
+    shared: Vec<(usize, usize)>,
     /// Number of free columns.
     columns: usize,
 }
@@ -46,24 +52,31 @@ impl Structure {
             column[slot] = at;
         }
         let mut values = Vec::new();
-        let blocks = sys
+        let blocks: Vec<Block> = sys
             .constraints
             .iter()
             .map(|c| {
                 let first_row = values.len();
                 c.residuals(sys, &mut values);
-                let mut columns: Vec<usize> = sys.reads(c).into_iter().map(|s| column[s]).collect();
-                columns.sort_unstable();
-                columns.dedup();
+                let columns = sys.reads(c).into_iter().map(|s| column[s]).collect();
                 Block {
                     first_row,
                     rows: values.len() - first_row,
                     columns,
+                    shares_curves: sys.may_share_curves(&c.operands().0),
                 }
             })
             .collect();
+        let mut shared: Vec<(usize, usize)> = blocks
+            .iter()
+            .enumerate()
+            .filter(|(_, block)| block.shares_curves)
+            .flat_map(|(i, block)| (0..block.columns.len()).map(move |at| (i, at)))
+            .collect();
+        shared.sort_by_key(|&(i, at)| blocks[i].columns[at]);
         Self {
             blocks,
+            shared,
             columns: free.len(),
         }
     }
@@ -152,11 +165,12 @@ impl Normal {
     }
 }
 
-/// Fills `values` with the central-difference derivatives of the rows of `block`.
+/// Fills `values` with the central-difference derivatives of the rows of `block` by its columns at `places`.
 struct Differences<'a> {
     sys: &'a mut System,
     free: &'a [usize],
     block: &'a Block,
+    places: Range<usize>,
     values: &'a mut [f64],
 }
 
@@ -174,21 +188,25 @@ impl Equations for Differences<'_> {
             sys,
             free,
             block,
+            places: wanted,
             values,
         } = self;
         let width = block.columns.len();
-        let (stored, places) = (sys.values(points, scalars), sys.places(points, scalars));
-        for (at, &column) in block.columns.iter().enumerate() {
-            let slot = free[column];
+        // Values worked out from others are worked out for every move, so looking them up first is only waste.
+        let stored = sys
+            .places(points, scalars)
+            .map(|places| (places, sys.values(points, scalars)));
+        for at in wanted {
+            let slot = free[block.columns[at]];
             let original = sys.vars[slot];
             let h = 1e-7 * original.abs().max(1.0);
             let mut moved = |value: f64| {
-                let Some((point_slots, scalar_slots)) = &places else {
+                let Some(((point_slots, scalar_slots), values)) = &stored else {
                     sys.vars[slot] = value;
                     let (points, scalars) = sys.values(points, scalars);
                     return residuals(points, scalars);
                 };
-                let (mut points, mut scalars) = stored;
+                let (mut points, mut scalars) = *values;
                 for (point, first) in points.iter_mut().zip(point_slots) {
                     if *first == slot {
                         point.0 = value;
@@ -218,11 +236,12 @@ impl Equations for Differences<'_> {
             sys,
             free,
             block,
+            places: wanted,
             values,
         } = self;
         let width = block.columns.len();
-        for (at, &column) in block.columns.iter().enumerate() {
-            let slot = free[column];
+        for at in wanted {
+            let slot = free[block.columns[at]];
             let original = sys.vars[slot];
             let h = 1e-7 * original.abs().max(1.0);
             sys.vars[slot] = original + h;
@@ -237,14 +256,59 @@ impl Equations for Differences<'_> {
     }
 }
 
-/// Reads the derivatives of the rows by the variable `var` gives a slope.
-struct Slopes<'a, F> {
+/// Where a point on a curve lies and how it moves with each free variable it reads, by slot.
+#[derive(Debug)]
+struct Place {
+    at: Vec2<f64>,
+    slopes: Vec<(usize, Vec2<f64>)>,
+}
+
+/// The places on curves that constraints read, with how they move, found once for all that ask.
+#[derive(Debug, Default)]
+pub struct Places(HashMap<PointHandle, Place>);
+
+/// The variables with the one at `slot` as the one derivatives are taken by.
+struct Along<'a> {
     sys: &'a System,
-    var: F,
+    slot: usize,
+    places: &'a Places,
+}
+
+impl Values for Along<'_> {
+    type Number = Dual;
+
+    fn var(&self, slot: usize) -> Dual {
+        let value = self.sys.vars[slot];
+        if slot == self.slot {
+            Dual::variable(value)
+        } else {
+            value.into()
+        }
+    }
+
+    fn place(&self, h: PointHandle) -> Vec2<Dual> {
+        let (at, slope) = self.places.0.get(&h).map_or_else(
+            || {
+                let slopes = self.sys.clone().slopes(&[h], self.slot);
+                (self.sys.point(h), slopes[0])
+            },
+            |place| {
+                let found = place.slopes.binary_search_by_key(&self.slot, |(s, _)| *s);
+                let slope = found.map_or((0.0, 0.0), |at| place.slopes[at].1);
+                (place.at, slope)
+            },
+        );
+        (Dual::new(at.0, slope.0), Dual::new(at.1, slope.1))
+    }
+}
+
+/// Reads the derivatives of the rows by the variable of `along`.
+struct Slopes<'a> {
+    along: Along<'a>,
     out: &'a mut Vec<f64>,
 }
 
-impl<F: Fn(usize) -> Dual> Equations for Slopes<'_, F> {
+impl Equations for Slopes<'_> {
     type Number = Dual;
     type Output = ();
 
@@ -254,20 +318,20 @@ impl<F: Fn(usize) -> Dual> Equations for Slopes<'_, F> {
         scalars: [ScalarHandle; SCALARS],
         residuals: impl Fn([Vec2<Dual>; POINTS], [Dual; SCALARS]) -> [Dual; ROWS],
     ) {
-        let points = self.sys.points_at(points, &self.var);
-        let scalars = scalars.map(|s| self.sys.scalar_at(s, &self.var));
+        let sys = self.along.sys;
+        let points = points.map(|p| sys.point_by(p, &self.along));
+        let scalars = scalars.map(|s| sys.scalar_by(s, &self.along));
         self.out
             .extend(residuals(points, scalars).map(|residual| residual.slope));
     }
 
     fn held(self, points: &[(PointHandle, Vec2<f64>)], scalars: &[(ScalarHandle, f64)]) {
+        let sys = self.along.sys;
         for (p, _) in points {
-            let (x, y) = self.sys.point_at(*p, &self.var);
+            let (x, y) = sys.point_by(*p, &self.along);
             self.out.extend([x.slope, y.slope]);
         }
-        let scalars = scalars
-            .iter()
-            .map(|(s, _)| self.sys.scalar_at(*s, &self.var));
+        let scalars = scalars.iter().map(|(s, _)| sys.scalar_by(*s, &self.along));
         self.out.extend(scalars.map(|scalar| scalar.slope));
     }
 }
@@ -292,45 +356,51 @@ impl System {
         values: &mut Jacobian,
     ) {
         let constraints = std::mem::take(&mut self.constraints);
-        for ((constraint, block), values) in constraints.iter().zip(&structure.blocks).zip(values) {
-            constraint.equations(Differences {
+        let mut fill = |i: usize, places: Range<usize>| {
+            constraints[i].equations(Differences {
                 sys: self,
                 free,
-                block,
-                values,
+                block: &structure.blocks[i],
+                places,
+                values: &mut values[i],
             });
+        };
+        for (i, block) in structure.blocks.iter().enumerate() {
+            if !block.shares_curves {
+                fill(i, 0..block.columns.len());
+            }
+        }
+        // Column by column, a curve moved by one is placed once for all that read it.
+        for &(i, at) in &structure.shared {
+            fill(i, at..at + 1);
         }
         self.constraints = constraints;
     }
 
-    /// The rows of the exact Jacobian over `free` as `(column, derivative)` lists.
+    /// The rows of the Jacobian over `free` as `(column, derivative)` lists, exact but for how `places` move.
     ///
     /// The rounding of a difference quotient can make a constraint that repeats another look independent.
     /// Steps of a solve keep [`Self::sparse_jacobian`], since saved sketches rest on every bit of where they end.
-    pub(crate) fn jacobian_rows(&self, free: &[usize]) -> Vec<Vec<(usize, f64)>> {
+    pub(crate) fn jacobian_rows(&self, free: &[usize], places: &Places) -> Vec<Vec<(usize, f64)>> {
         let mut column = vec![None; self.vars.len()];
         for (at, &slot) in free.iter().enumerate() {
             column[slot] = Some(at);
         }
         let mut rows = Vec::new();
-        let (mut values, mut residuals) = (Vec::new(), Vec::new());
+        let mut slopes = Vec::new();
         for c in &self.constraints {
-            let mut slots = self.reads(c);
-            slots.sort_unstable();
-            slots.dedup();
+            let (points, scalars, count) = c.operands();
             let first = rows.len();
-            c.residuals(self, &mut values);
-            rows.resize(values.len(), Vec::new());
-            for slot in slots {
-                residuals.clear();
+            rows.resize(first + count, Vec::new());
+            for slot in self.slots(&points, &scalars) {
+                slopes.clear();
                 c.equations(Slopes {
-                    sys: self,
-                    var: self.along(slot),
-                    out: &mut residuals,
+                    along: self.along(slot, places),
+                    out: &mut slopes,
                 });
                 let column = column[slot].expect("a constraint reads free slots only");
-                for (row, residual) in rows[first..].iter_mut().zip(&residuals) {
-                    row.push((column, *residual));
+                for (row, slope) in rows[first..].iter_mut().zip(&slopes) {
+                    row.push((column, *slope));
                 }
             }
         }
@@ -342,28 +412,68 @@ impl System {
         &self,
         h: PointHandle,
         column: &[Option<usize>],
+        places: &Places,
     ) -> Vec<(usize, (f64, f64))> {
-        let mut slots = Vec::new();
-        self.point_slots(h, &mut slots);
-        slots.sort_unstable();
-        slots.dedup();
-        slots
+        self.slots(&[h], &[])
             .into_iter()
             .filter_map(|slot| {
-                let (x, y) = self.point_at(h, &self.along(slot));
-                Some((column[slot]?, (x.slope, y.slope)))
+                let column = column[slot]?;
+                let (x, y) = self.point_by(h, &self.along(slot, places));
+                Some((column, (x.slope, y.slope)))
             })
             .collect()
     }
 
-    /// The variables, that of `slot` as the one derivatives are taken along.
-    fn along(&self, slot: usize) -> impl Fn(usize) -> Dual + '_ {
-        move |at| {
-            if at == slot {
-                Dual::variable(self.vars[at])
-            } else {
-                self.vars[at].into()
+    const fn along<'a>(&'a self, slot: usize, places: &'a Places) -> Along<'a> {
+        Along {
+            sys: self,
+            slot,
+            places,
+        }
+    }
+
+    /// The places on curves the constraints read. No formula tells how they move, so it is measured like a step of a solve does.
+    pub(crate) fn places_read(&self) -> Places {
+        let mut places = Places::default();
+        if !self.has_curves() {
+            return places;
+        }
+        let (mut groups, mut moves) = (Vec::new(), Vec::new());
+        for c in &self.constraints {
+            let (mut group, ..) = c.operands();
+            group.retain(|p| self.is_on_curve(*p) && !places.0.contains_key(p));
+            for (p, at) in group.iter().zip(self.points_at(&group)) {
+                let slopes = Vec::new();
+                places.0.insert(*p, Place { at, slopes });
+            }
+            let slots = self.slots(&group, &[]);
+            moves.extend(slots.into_iter().map(|slot| (slot, groups.len())));
+            groups.push(group);
+        }
+        // Slot by slot, a curve moved by one is placed once for all points on it.
+        moves.sort_unstable();
+        let mut sys = self.clone();
+        for (slot, group) in moves {
+            for (p, slope) in groups[group].iter().zip(sys.slopes(&groups[group], slot)) {
+                let place = places.0.get_mut(p);
+                place.expect("inserted above").slopes.push((slot, slope));
             }
         }
+        places
+    }
+
+    /// The central-difference derivatives of `points` by the variable at `slot`.
+    fn slopes(&mut self, points: &[PointHandle], slot: usize) -> Vec<Vec2<f64>> {
+        let original = self.vars[slot];
+        let h = 1e-7 * original.abs().max(1.0);
+        self.vars[slot] = original + h;
+        let plus = self.points_at(points);
+        self.vars[slot] = original - h;
+        let minus = self.points_at(points);
+        self.vars[slot] = original;
+        plus.iter()
+            .zip(&minus)
+            .map(|(p, q)| ((p.0 - q.0) / (2.0 * h), (p.1 - q.1) / (2.0 * h)))
+            .collect()
     }
 }

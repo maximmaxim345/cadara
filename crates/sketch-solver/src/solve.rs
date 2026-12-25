@@ -1,6 +1,6 @@
 //! Damped least-squares (Levenberg-Marquardt) solving.
 
-use crate::jacobian::{Metric, Normal, Structure};
+use crate::jacobian::{Metric, Normal, Places, Structure};
 use crate::math;
 use crate::rank::{Row, Triangular};
 use crate::system::{PointHandle, ScalarDef, ScalarHandle, System};
@@ -241,7 +241,7 @@ impl System {
         if sys.constraints.is_empty() {
             return ConstraintState::UnderConstrained { dof: free.len() };
         }
-        let rows = sys.holding_rows(&free);
+        let rows = sys.holding_rows(&free, &sys.places_read());
         let rank = Triangular::new(free.len(), &rows, SINGULAR).rank();
         let dof = free.len() - rank;
         let repeats = || {
@@ -288,11 +288,13 @@ impl System {
         for (at, &slot) in free.iter().enumerate() {
             column[slot] = Some(at);
         }
-        let moves = Triangular::motions(free.len(), &sys.holding_rows(&free), SINGULAR);
+        let places = sys.places_read();
+        let rows = sys.holding_rows(&free, &places);
+        let moves = Triangular::motions(free.len(), &rows, SINGULAR);
         let points = (0..sys.point_defs().len())
             .map(|h| {
                 let mut motions: BTreeMap<usize, (f64, f64)> = BTreeMap::new();
-                for (at, (x, y)) in sys.point_slopes(PointHandle(h), &column) {
+                for (at, (x, y)) in sys.point_slopes(PointHandle(h), &column, &places) {
                     for &(direction, share) in &moves[at] {
                         let motion = motions.entry(direction).or_default();
                         motion.0 = math::mul_add(share, x, motion.0);
@@ -354,9 +356,9 @@ impl System {
     }
 
     /// The Jacobian rows of the equations that hold something at the current values.
-    pub(crate) fn holding_rows(&self, free: &[usize]) -> Vec<Row> {
+    pub(crate) fn holding_rows(&self, free: &[usize], places: &Places) -> Vec<Row> {
         let holding = self.holding();
-        let rows = self.jacobian_rows(free).into_iter().zip(holding);
+        let rows = self.jacobian_rows(free, places).into_iter().zip(holding);
         rows.filter_map(|(row, holds)| holds.then_some(row))
             .collect()
     }

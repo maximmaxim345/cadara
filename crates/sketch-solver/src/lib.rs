@@ -34,6 +34,7 @@ mod constraint;
 mod curve;
 mod jacobian;
 pub mod math;
+mod placements;
 mod plan;
 #[doc(hidden)]
 pub mod rank;

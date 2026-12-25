@@ -27,10 +27,6 @@ pub trait Real:
     #[must_use]
     fn wrapped(self, period: f64) -> Self;
 
-    /// What `f` gives, which reads each number as a plain one through the function it is handed. For what can only be worked out in plain numbers.
-    #[must_use]
-    fn lifted<const N: usize>(f: impl Fn(&dyn Fn(Self) -> f64) -> [f64; N]) -> [Self; N];
-
     #[must_use]
     fn abs(self) -> Self {
         if self.value().is_sign_negative() {
@@ -79,11 +75,14 @@ impl Real for f64 {
     }
 
     fn wrapped(self, period: f64) -> Self {
-        self.rem_euclid(period)
-    }
-
-    fn lifted<const N: usize>(f: impl Fn(&dyn Fn(Self) -> Self) -> [Self; N]) -> [Self; N] {
-        f(&|number| number)
+        // Angles within a turn, nearly all of them, skip the slow remainder.
+        if self.abs() >= period {
+            self.rem_euclid(period)
+        } else if self < 0.0 {
+            self + period
+        } else {
+            self
+        }
     }
 }
 
@@ -95,6 +94,10 @@ pub(crate) struct Dual {
 }
 
 impl Dual {
+    pub(crate) const fn new(value: f64, slope: f64) -> Self {
+        Self { value, slope }
+    }
+
     /// The variable the derivatives are by, at `value`.
     pub(crate) const fn variable(value: f64) -> Self {
         Self { value, slope: 1.0 }
@@ -224,16 +227,5 @@ impl Real for Dual {
             value: self.value.rem_euclid(period),
             slope: self.slope,
         }
-    }
-
-    /// The slopes are difference quotients, over a step that keeps their rounding below what a rank is judged by.
-    fn lifted<const N: usize>(f: impl Fn(&dyn Fn(Self) -> f64) -> [f64; N]) -> [Self; N] {
-        const STEP: f64 = 1e-6;
-        let at = |step: f64| f(&|number| math::mul_add(number.slope, step, number.value));
-        let (values, plus, minus) = (at(0.0), at(STEP), at(-STEP));
-        std::array::from_fn(|i| Self {
-            value: values[i],
-            slope: (plus[i] - minus[i]) / (2.0 * STEP),
-        })
     }
 }

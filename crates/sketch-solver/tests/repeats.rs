@@ -4,8 +4,10 @@
 
 mod common;
 
+use common::eggs::Egg;
 use common::Random;
-use sketch_solver::{Constraint, ConstraintState, PointHandle, SolveStatus, System};
+use sketch_solver::{Constraint, ConstraintState, Contact, PointHandle, SolveStatus, System};
+use std::sync::Arc;
 
 type Sides = [(PointHandle, PointHandle); 2];
 
@@ -68,6 +70,34 @@ fn the_length_of_a_mirrored_line_repeats_that_of_its_source() {
         assert_eq!(
             sized_once_and_twice(sys, sides, length),
             [ConstraintState::UnderConstrained { dof: 7 }; 2]
+        );
+    }
+}
+
+#[test]
+fn a_repeated_length_shows_beside_a_point_held_on_a_curve() {
+    let mut random = Random::new(3);
+    for _ in 0..60 {
+        let mut sys = System::new();
+        let foot = somewhere(&mut random, &mut sys);
+        let egg = Arc::new(Egg {
+            wide: 60.0,
+            high: 40.0,
+        });
+        let curve = sys.add_curve(vec![foot], vec![], egg);
+        let [a, b, from, to] = [(); 4].map(|()| somewhere(&mut random, &mut sys));
+        let (at, ahead) = sys.add_contact(curve, Contact::Nearest(a));
+        sys.constrain(Constraint::PointOnLine {
+            point: a,
+            a: at,
+            b: ahead,
+        });
+        let copies = [a, b].map(|p| sys.add_mirrored_point(p, (from, to)));
+        let sides = [(a, b), (copies[0], copies[1])];
+        let length = random.range(5.0, 200.0);
+        assert_eq!(
+            sized_once_and_twice(sys, sides, length),
+            [ConstraintState::UnderConstrained { dof: 8 }; 2]
         );
     }
 }

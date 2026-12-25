@@ -166,12 +166,19 @@ impl System {
 
     /// The free variable slots the residuals of `c` read.
     pub(crate) fn reads(&self, c: &Constraint) -> Vec<usize> {
-        let (points, scalars) = c.operands();
+        let (points, scalars, _) = c.operands();
+        self.slots(&points, &scalars)
+    }
+
+    /// The free variable slots `points` and `scalars` depend on, ascending.
+    pub(crate) fn slots(&self, points: &[PointHandle], scalars: &[ScalarHandle]) -> Vec<usize> {
         let mut slots: Vec<usize> = scalars.iter().map(|&s| self.scalar_slot(s)).collect();
-        for p in points {
+        for &p in points {
             self.point_slots(p, &mut slots);
         }
         slots.retain(|&slot| !self.frozen[slot]);
+        slots.sort_unstable();
+        slots.dedup();
         slots
     }
 
@@ -238,7 +245,7 @@ impl System {
     }
 
     fn curve_slots(&self, curve: CurveHandle, out: &mut Vec<usize>) {
-        let def = &self.curve_defs()[curve.0];
+        let def = self.curve_def(curve);
         for p in &def.points {
             self.point_slots(*p, out);
         }
@@ -412,7 +419,7 @@ impl Part<'_> {
         if free.is_empty() || sys.constraints.is_empty() {
             return Some(false);
         }
-        let rows = sys.binding_rows(sys.holding_rows(&free));
+        let rows = sys.binding_rows(sys.holding_rows(&free, &sys.places_read()));
         Some(Triangular::new(free.len(), &rows, RANK_TOLERANCE).rank() < rows.len())
     }
 
@@ -450,7 +457,7 @@ impl Part<'_> {
             });
             let m = owners.len();
             let mut columns = vec![Vec::new(); free.len()];
-            let rows = sys.binding_rows(sys.holding_rows(&free));
+            let rows = sys.binding_rows(sys.holding_rows(&free, &sys.places_read()));
             for (row, entries) in rows.into_iter().enumerate() {
                 for (col, value) in entries {
                     columns[col].push((row, value));

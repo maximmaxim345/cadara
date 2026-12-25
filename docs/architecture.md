@@ -459,6 +459,9 @@ The complete list found, since it is the part most likely to matter:
   (`DragSolver` from `viewport/point_drag.rs` and `curve_drag.rs`, inside
   `UpdateStateNode`). Where the constraints keep the point from the cursor,
   the solve may take all 200 of its steps.
+  For each spline points are held on, the system remembers its last two
+  placements and where on it each point was found, which saves time and
+  changes no result (`crates/sketch-solver/src/placements.rs`).
 - The sketch solve of every committed edit (`sketch_commit::solve_edit`).
 - The hover pick of a frame, a click's pick and the pick a zoom starts
   from, through the mesh's index of boxes (`picking.rs`, section 3.7).
