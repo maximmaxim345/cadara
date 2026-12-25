@@ -603,6 +603,8 @@ and then the distance values of the sketch's offsets:
   what it measures never sits on that line while a spot beside it is
   free. Values left on another value take their spots first in a second
   try.
+- Of values left lying on each other a press takes the one drawn on top, a
+  finger's like the mouse's.
 - The value of a length's ruler or of a new length being typed takes the
   other side of its span when its usual spot lies under more panels and
   values, under as many while its pill lies on more curves, or on as many

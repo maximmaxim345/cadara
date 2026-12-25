@@ -1,8 +1,10 @@
+use icara::icon::Icon;
+use icara::toolbar::{scrolling_toolbar, Tool, ToolGroup};
 use iced::advanced::renderer::Headless;
 use iced::advanced::widget::Tree;
 use iced::advanced::{clipboard, layout, mouse, Layout, Shell};
-use iced::widget::{button, row, text};
-use iced::{Element, Event, Font, Pixels, Point, Rectangle, Size, Vector};
+use iced::widget::{button, row, space, text};
+use iced::{touch, Element, Event, Font, Pixels, Point, Rectangle, Size, Vector};
 
 fn renderer() -> iced::Renderer {
     iced::futures::executor::block_on(iced::Renderer::new(
@@ -110,4 +112,59 @@ fn a_press_outside_a_scrolled_timeline_reports_its_window_position() {
         )],
     );
     assert_eq!(messages, vec![window]);
+}
+
+/// The tools in view once a toolbar 280 wide is scrolled to its last group, after a finger
+/// dragged to the left from `from`.
+fn last_tools_after_drag(from: Option<Point>) -> Vec<String> {
+    let named = |caption: &str, tools: usize| {
+        ToolGroup::new(
+            caption,
+            (0..tools)
+                .map(|i| {
+                    let label = format!("{caption} {i}");
+                    Tool::new(Icon::Check, label.clone(), false, Some(label))
+                })
+                .collect(),
+        )
+    };
+    let groups = [named("A", 1).narrows_last(), named("B", 8), named("C", 8)];
+    let end: Element<'_, String> = space().width(60).height(40).into();
+    let mut toolbar = scrolling_toolbar(&groups, end, |_, _| String::new());
+    let mut events = Vec::new();
+    // The caption row above the tools scrolls the groups as a whole.
+    let to_the_last_group = (Point::new(200.0, 5.0), 1000.0);
+    for (from, travel) in from
+        .map(|from| (from, 80.0))
+        .into_iter()
+        .chain([to_the_last_group])
+    {
+        let id = touch::Finger(1);
+        let to = Point::new(from.x - travel, from.y);
+        for (event, at) in [
+            (touch::Event::FingerPressed { id, position: from }, from),
+            (touch::Event::FingerMoved { id, position: to }, to),
+            (touch::Event::FingerLifted { id, position: to }, to),
+        ] {
+            events.push((Event::Touch(event), mouse::Cursor::Available(at)));
+        }
+    }
+    for x in (0..280u16).step_by(10) {
+        events.extend(click(Point::new(f32::from(x), 35.0)));
+    }
+    let room = Size::new(280.0, 200.0);
+    let mut taken = send(&mut toolbar, room, Vector::ZERO, &events);
+    taken.dedup();
+    taken
+}
+
+#[test]
+fn a_finger_dragged_beside_the_groups_scrolls_none_out_of_view() {
+    let still = last_tools_after_drag(None);
+    assert!(still.contains(&"C 0".to_owned()), "{still:?}");
+    // The end lies 60 wide over the groups scrolled out of view.
+    for x in [225.0, 235.0, 245.0] {
+        let end = Point::new(x, 35.0);
+        assert_eq!(last_tools_after_drag(Some(end)), still, "from {end}");
+    }
 }

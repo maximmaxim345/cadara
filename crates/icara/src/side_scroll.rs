@@ -396,8 +396,8 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SideScroll<'_, Me
     ) {
         let bounds = layout.bounds();
         let hidden = hidden(layout);
-        if let Event::Touch(touch::Event::FingerPressed { id, position }) = *event {
-            if bounds.contains(position) && hidden > 0.0 {
+        if let Some((id, position)) = crate::pointer::finger_down(event, cursor, bounds) {
+            if hidden > 0.0 {
                 tree.state.downcast_mut::<State>().finger = Some((id, position.x, false));
             }
         }
