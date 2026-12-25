@@ -35,6 +35,7 @@ mod native_pinch;
 #[cfg(target_os = "macos")]
 mod native_quit;
 mod place_drop;
+mod project_import;
 mod project_io;
 #[cfg(target_os = "linux")]
 mod reader;
@@ -121,6 +122,9 @@ struct App {
     tab_strip: tabs::TabStrip,
     /// STEP files being read for their import, oldest first.
     step_reads: Vec<step_import::StepRead>,
+    /// `.cadara` archives being read for their import, oldest first.
+    #[cfg(not(target_arch = "wasm32"))]
+    archive_reads: Vec<project_import::ArchiveRead>,
     /// Files read for an Assembly that still builds.
     step_placings: Vec<step_import::StepPlacing>,
     /// Files read that wait for the user to say how to import them.
@@ -200,6 +204,8 @@ enum Message {
     StopExport,
     /// Closes the window though an export runs, or keeps it open.
     AnswerClosing(bool),
+    #[cfg(not(target_arch = "wasm32"))]
+    CancelArchiveRead(uuid::Uuid),
     StepImport(step_dialog::StepImportMessage),
     /// The header of the document tab on screen got this size.
     HeaderResized(iced::Size),
@@ -401,6 +407,8 @@ impl App {
             active_doc: None,
             tab_strip: tabs::TabStrip::default(),
             step_reads: Vec::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            archive_reads: Vec::new(),
             step_placings: Vec::new(),
             step_imports: Vec::new(),
             step_asked: None,
@@ -502,6 +510,8 @@ impl App {
             Message::BuildAgain => self.build_again(),
             Message::StopExport => self.stop_export(),
             Message::AnswerClosing(close) => return self.answer_closing(close),
+            #[cfg(not(target_arch = "wasm32"))]
+            Message::CancelArchiveRead(id) => self.cancel_archive_read(id),
             Message::StepImport(message) => self.update_step_import(message),
             Message::Touched => icara::density::set_touched(true),
             Message::TogglePanels => self.show_panels(!self.panels_shown()),
@@ -730,7 +740,7 @@ impl App {
         {
             subscriptions.push(time::every(time::Duration::from_millis(20)).map(|_| Message::Poll));
         } else if !self.model_cache.idle()
-            || workspace_kit::step_file::working()
+            || workspace_kit::picked_file::working()
             || self.tab().is_some_and(|tab| tab.viewport.state.pending())
             || workspace_kit::export::running()
         {

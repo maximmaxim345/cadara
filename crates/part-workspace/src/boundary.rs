@@ -349,22 +349,24 @@ impl PartWorkspace {
         iced::Task::none()
     }
 
+    /// The dialog of the section being edited.
+    fn section_dialog<'a>(&'a self, cx: &ViewCx<'a>) -> Option<icara::Dialog<'a, Message>> {
+        self.analysis.section_dialog(
+            |plane| Self::section_plane_label(cx, plane),
+            self.number_field(
+                cx,
+                Field::SectionOffset,
+                "Offset",
+                self.analysis.section_offset_input().unwrap_or_default(),
+                None,
+                None,
+            ),
+            Message::Analysis,
+        )
+    }
+
     /// The open dialog of the part on screen.
     fn dialog<'a>(&'a self, cx: &ViewCx<'a>) -> Option<workspace::Dialog<'a, Message>> {
-        let section = || {
-            self.analysis.section_dialog(
-                |plane| Self::section_plane_label(cx, plane),
-                self.number_field(
-                    cx,
-                    Field::SectionOffset,
-                    "Offset",
-                    self.analysis.section_offset_input().unwrap_or_default(),
-                    None,
-                    None,
-                ),
-                Message::Analysis,
-            )
-        };
         self.export_dialog(cx)
             .or_else(|| {
                 let side = || {
@@ -467,7 +469,11 @@ impl PartWorkspace {
             strip: self.tool_strip(cx),
             controls: None,
             bar,
-            notice: self.sketch_notice.as_ref().map(|n| n.text.clone()),
+            notice: self
+                .sketch_notice
+                .as_ref()
+                .map(|n| n.text.clone().into())
+                .or_else(|| self.picked_image_notice(cx)),
         }
     }
 }

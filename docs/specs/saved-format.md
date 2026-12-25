@@ -103,6 +103,9 @@ Builds on: the CRDT log of the `project` crate, attachments
   (`attachments-and-step-import.md`, What was read from a large file).
 - The store deflates each attachment with the same codec as `project.log`
   (a zlib stream, no prefix), since STEP files are text and shrink a lot.
+  A file of 256 KB or more that doesn't shrink, like a photo, goes into the
+  stream as stored blocks, which every reader of zlib takes. Parts of 32 KB from
+  its start, middle and end tell: all three stay above 95% of their size.
   The name stays the BLAKE3 hash of the uncompressed bytes, so ids and
   dedup do not change, and a read inflates and checks the hash. The
   `.cadara` zip keeps deflating attachments as today.

@@ -135,6 +135,8 @@ pub struct PartWorkspace {
     rows: crate::row_selection::RowSelection,
     /// Folders the rollback marker held open when its drag started, which stay open until it ends.
     kept_open: Option<Vec<Uuid>>,
+    /// The image file picked for a new reference image, until its dialog opens.
+    picked_image: Option<crate::reference_images::PickedImage>,
     /// Body row selected in the Parts panel.
     body_selected: Option<modeling_module::body::BodyId>,
     /// The view offers the origin planes of an empty part without a tool.
@@ -309,6 +311,7 @@ impl PartWorkspace {
             new_file: None,
             rows: crate::row_selection::RowSelection::default(),
             kept_open: None,
+            picked_image: None,
             body_selected: None,
             origin_planes: false,
             tree_focused: false,

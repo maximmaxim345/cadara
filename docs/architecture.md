@@ -527,8 +527,9 @@ The complete list found, since it is the part most likely to matter:
 What does not run there: walks (natively on build threads, on the web in
 the worker), reading a picked STEP file and comparing it with the imports it
 replaces (the same, `crates/workspace-kit/src/step_file.rs`, `Replica::read`,
-`Replica::compare`) and, natively, meshing
-of built models.
+`Replica::compare`) and, natively, reading, hashing and compressing the file of
+a reference image or a `.cadara` archive (`crates/workspace-kit/src/picked_file.rs`,
+which any file the user picks can go through) and meshing of built models.
 
 ## 3. The areas
 
@@ -2011,7 +2012,8 @@ through the parts (`overlay_layer/ghosts.rs`).
   windows that are gone. `builds.rs` joins what the model caches of the open
   projects build into it and hands what is left over to each new cache. Spec:
   `docs/specs/pending-nodes.md`, After the app closed during a build.
-- **Import and export.** `project_io.rs` (projects and `.cadara` archives),
+- **Import and export.** `project_io.rs` (projects and writing `.cadara`
+  archives), `project_import.rs` (reading an archive into a new project),
   `step_import.rs` (the file picker and the reads ahead of an import), and export (STEP, STL, 3MF, OBJ, DXF) in the
   `export.rs` of `workspace-kit`, `part-workspace` and `assembly-workspace`.
   The dialog the Part and the Assembly workspace open is `export/dialog.rs` of `workspace-kit`

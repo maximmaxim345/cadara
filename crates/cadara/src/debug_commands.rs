@@ -205,8 +205,8 @@ impl App {
         if self.model_cache.drawing_lines() {
             running.push("the lines of a view".into());
         }
-        if workspace_kit::step_file::working() {
-            running.push("a STEP file being read or compared".into());
+        if workspace_kit::picked_file::working() {
+            running.push("a file being read or compared".into());
         }
         if !self.step_placings.is_empty() {
             running.push("a STEP file waiting for its assembly".into());
@@ -580,10 +580,7 @@ impl App {
                 } else if let Some(file) = name.strip_prefix("replaceassembly:") {
                     self.debug_replace_file(std::path::Path::new(file));
                 } else if let Some(file) = name.strip_prefix("importproject:") {
-                    match std::fs::read(file) {
-                        Ok(bytes) => self.import_project_bytes(std::path::Path::new(file), &bytes),
-                        Err(e) => log::error!("debug importproject: {e}"),
-                    }
+                    self.read_archive(file.into());
                 } else if let Some(text) = name.strip_prefix("kbtype:") {
                     debug_driver::DebugKeyboard::type_text(text.replace('_', " "));
                 } else if name == "kbdismiss" {

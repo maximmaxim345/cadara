@@ -3,40 +3,18 @@
 // Reading from a pipe holds a read until the test writes the file.
 #![cfg(all(debug_driver, unix))]
 
+#[path = "common/pipe.rs"]
+mod pipe;
+
 use cadara_lib::harness::ShellHarness;
-use std::ffi::CString;
-use std::io::Write;
-use std::path::PathBuf;
+use pipe::Pipe;
 
 const PLATE: &[u8] = include_bytes!("../../occara/tests/data/plate.step");
 /// A frame of 4 parts, 2 of them in a leg placed twice.
 const FRAME: &[u8] = include_bytes!("../../occara/tests/data/frame-shared.step");
 
-/// A pipe named like a STEP file, whose reader waits for [`Self::feed`].
-struct Pipe(PathBuf);
-
-impl Pipe {
-    fn new(shell: &ShellHarness, name: &str) -> Self {
-        let folder = shell.projects_dir().with_extension("files");
-        std::fs::create_dir_all(&folder).unwrap();
-        let path = folder.join(name);
-        let c_path = CString::new(path.to_str().unwrap()).unwrap();
-        // SAFETY: the path is a string that ends in a zero byte.
-        assert_eq!(unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) }, 0);
-        Self(path)
-    }
-
-    fn feed(&self, bytes: &[u8]) {
-        let mut pipe = std::fs::OpenOptions::new()
-            .write(true)
-            .open(&self.0)
-            .unwrap();
-        pipe.write_all(bytes).unwrap();
-    }
-
-    fn import(&self, shell: &mut ShellHarness) {
-        shell.import_step(&self.0);
-    }
+fn import(pipe: &Pipe, shell: &mut ShellHarness) {
+    shell.import_step(&pipe.0);
 }
 
 fn shell_with_project() -> ShellHarness {
@@ -56,7 +34,7 @@ fn wait_for_notice(shell: &ShellHarness, notice: &str) {
 fn asked_about_the_frame() -> ShellHarness {
     let mut shell = shell_with_project();
     let pipe = Pipe::new(&shell, "frame.step");
-    pipe.import(&mut shell);
+    import(&pipe, &mut shell);
     pipe.feed(FRAME);
     shell.settle();
     shell
@@ -70,7 +48,7 @@ fn documents(shell: &ShellHarness) -> usize {
 fn an_imported_file_opens_as_a_part_with_its_body() {
     let mut shell = shell_with_project();
     let pipe = Pipe::new(&shell, "plate.step");
-    pipe.import(&mut shell);
+    import(&pipe, &mut shell);
     assert_eq!(
         documents(&shell),
         0,
@@ -91,7 +69,7 @@ fn an_imported_file_opens_as_a_part_with_its_body() {
 fn a_stopped_read_leaves_the_project_as_it_was() {
     let mut shell = shell_with_project();
     let pipe = Pipe::new(&shell, "plate.step");
-    pipe.import(&mut shell);
+    import(&pipe, &mut shell);
     wait_for_notice(&shell, "Reading plate.step, 0 %");
 
     shell.click_text("Stop");
@@ -110,7 +88,7 @@ fn a_stopped_read_leaves_the_project_as_it_was() {
 fn a_file_that_is_no_step_file_adds_nothing_and_says_so() {
     let mut shell = shell_with_project();
     let pipe = Pipe::new(&shell, "notes.step");
-    pipe.import(&mut shell);
+    import(&pipe, &mut shell);
     pipe.feed(b"no STEP file");
     shell.settle();
 
@@ -125,7 +103,7 @@ fn a_file_that_is_no_step_file_adds_nothing_and_says_so() {
 fn a_file_read_while_the_user_works_elsewhere_leaves_the_tab_on_screen() {
     let mut shell = shell_with_project();
     let pipe = Pipe::new(&shell, "plate.step");
-    pipe.import(&mut shell);
+    import(&pipe, &mut shell);
     shell.msg("newdoc");
     let working = shell.tab_data();
     wait_for_notice(&shell, "Reading plate.step, 0 %");
@@ -145,7 +123,7 @@ fn a_file_read_while_the_user_works_elsewhere_leaves_the_tab_on_screen() {
 fn a_project_left_while_a_file_is_read_for_it_still_gets_the_file() {
     let mut shell = shell_with_project();
     let pipe = Pipe::new(&shell, "plate.step");
-    pipe.import(&mut shell);
+    import(&pipe, &mut shell);
     shell.msg("nav:0");
 
     pipe.feed(PLATE);
@@ -165,7 +143,7 @@ fn a_file_read_into_a_folder_follows_its_new_name() {
     shell.msg("newfolder:Parts");
     shell.msg("openfolder:Parts");
     let pipe = Pipe::new(&shell, "plate.step");
-    pipe.import(&mut shell);
+    import(&pipe, &mut shell);
     shell.msg("nav:2");
     shell.click_text("0 items");
     shell.key("F2");
@@ -228,7 +206,7 @@ fn frame_without_its_bolts() -> Vec<u8> {
 fn an_assembly_keeps_which_files_its_import_lacked() {
     let mut shell = shell_with_project();
     let pipe = Pipe::new(&shell, "frame.step");
-    pipe.import(&mut shell);
+    import(&pipe, &mut shell);
     pipe.feed(&frame_without_its_bolts());
     shell.settle();
     let left_out = "Parts in other files are left out: bolt.step.";
@@ -274,7 +252,7 @@ fn cancel_and_esc_leave_the_project_as_it_was() {
 fn a_file_with_several_parts_waits_in_a_notice_while_the_user_works_elsewhere() {
     let mut shell = shell_with_project();
     let pipe = Pipe::new(&shell, "frame.step");
-    pipe.import(&mut shell);
+    import(&pipe, &mut shell);
     shell.msg("newdoc");
     let working = shell.tab_data();
     pipe.feed(FRAME);

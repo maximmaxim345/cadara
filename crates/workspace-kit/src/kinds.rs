@@ -938,6 +938,6 @@ fn map_panels<'a, M: 'a>(
             content: map(controls.content),
             height: controls.height,
         }),
-        notice: panels.notice,
+        notice: panels.notice.map(|notice| notice.map(wrap)),
     }
 }

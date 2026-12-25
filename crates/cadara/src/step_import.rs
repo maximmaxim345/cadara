@@ -8,9 +8,10 @@
 use crate::home::ActiveTab;
 use crate::project_io::ErrorOn;
 use crate::step_dialog::{StepImport, StepImportMessage};
+use crate::undo::{notice_panel, notice_text};
 use crate::{App, Message};
 use assembly_module::AssemblyModule;
-use iced::time::{Duration, Instant};
+use iced::time::Instant;
 use model_io::step_import;
 use modeling_module::operation::import::Outline;
 use modeling_module::placement::Placement;
@@ -21,11 +22,9 @@ use project::{
 };
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
+use workspace_kit::picked_file::SHOW_AFTER;
 use workspace_kit::step_file::{self, Reading, StepFile};
 use workspace_kit::view_frame;
-
-/// How long a read runs before its notice shows.
-const SHOW_AFTER: Duration = Duration::from_millis(300);
 
 /// A picked file and where it is imported.
 pub struct StepTarget {
@@ -443,23 +442,7 @@ impl App {
     /// A notice for each file being read, once its read ran [`SHOW_AFTER`], and for each one that
     /// waits for an answer elsewhere. A `shielded` notice keeps presses from what lies under it.
     pub(crate) fn read_notice(&self, shielded: bool) -> Option<iced::Element<'_, Message>> {
-        let notice = |text: String, answers: Vec<iced::Element<'static, Message>>| {
-            let text = iced::widget::text(text)
-                .size(icara::theme::TEXT_BODY)
-                .wrapping(iced::widget::text::Wrapping::WordOrGlyph);
-            let line = iced::widget::row![text]
-                .extend(answers)
-                .spacing(12)
-                .align_y(iced::Alignment::Center);
-            let notice = iced::widget::container(line)
-                .style(icara::theme::panel_style)
-                .padding([6, 12]);
-            if shielded {
-                icara::shield(notice)
-            } else {
-                notice.into()
-            }
-        };
+        let notice = |text, answers: Vec<_>| notice_panel(notice_text(text), answers, shielded);
         let answer = |label: &'static str, message| {
             iced::Element::from(icara::pill_button(label, Some(message)))
         };
@@ -474,6 +457,13 @@ impl App {
                     vec![answer("Stop", Message::StopStepRead(read.id))],
                 )
             });
+        #[cfg(target_arch = "wasm32")]
+        let unpacking = std::iter::empty();
+        #[cfg(not(target_arch = "wasm32"))]
+        let unpacking = self.slow_archive_reads().into_iter().map(|(id, name)| {
+            let cancel = answer("Cancel", Message::CancelArchiveRead(id));
+            notice(format!("Reading {name}"), vec![cancel])
+        });
         let shown = self.shown_step_import().map(|import| import.id);
         let waiting = self
             .step_imports
@@ -496,7 +486,8 @@ impl App {
                     ],
                 )
             });
-        let notices: Vec<iced::Element<'_, Message>> = reading.chain(waiting).collect();
+        let notices: Vec<iced::Element<'_, Message>> =
+            reading.chain(unpacking).chain(waiting).collect();
         (!notices.is_empty()).then(|| {
             iced::widget::column(notices)
                 .spacing(8)

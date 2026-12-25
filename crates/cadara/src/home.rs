@@ -808,6 +808,7 @@ impl App {
             && self.home.confirm_delete_project.take().is_none()
             && self.home.confirm_delete_collection.take().is_none()
             && self.home.draft.take().is_none()
+            && !self.cancel_last_archive_read()
         {
             self.home.filter.clear();
             self.home.tag_filter.clear();

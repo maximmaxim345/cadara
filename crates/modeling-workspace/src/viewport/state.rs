@@ -418,7 +418,7 @@ pub struct Inbox {
     /// The instance whose faces snap picks pass over, the part of a joint's other snap.
     pub snaps_skip: Option<Uuid>,
     /// An image file picked for a draft, drawn until the project stores it.
-    pub picked_image: Option<(project::AttachmentId, std::sync::Arc<[u8]>)>,
+    pub picked_image: Option<std::sync::Arc<project::Attachment>>,
     /// Image files of every open document, kept decoded while this view doesn't draw them.
     pub retained_images: std::collections::BTreeSet<project::AttachmentId>,
     /// An undo or redo changed the model, so a body it brings into an empty scene keeps the view.

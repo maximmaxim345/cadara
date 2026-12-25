@@ -28,7 +28,30 @@ pub struct Panels<'a, M> {
     /// The controls the shell shows on the suggestion bar, as wide as it.
     pub controls: Option<Controls<'a, M>>,
     /// A short notice the shell floats above the suggestion bar.
-    pub notice: Option<String>,
+    pub notice: Option<Notice<M>>,
+}
+
+/// A line of text the shell floats, with a button beside it.
+pub struct Notice<M> {
+    pub text: String,
+    pub button: Option<(&'static str, M)>,
+}
+
+impl<M> From<String> for Notice<M> {
+    fn from(text: String) -> Self {
+        Self { text, button: None }
+    }
+}
+
+impl<M> Notice<M> {
+    /// The notice with `map` over its message.
+    #[must_use]
+    pub fn map<N>(self, map: impl FnOnce(M) -> N) -> Notice<N> {
+        Notice {
+            text: self.text,
+            button: self.button.map(|(label, message)| (label, map(message))),
+        }
+    }
 }
 
 /// Controls of what the view shows, on the suggestion bar.

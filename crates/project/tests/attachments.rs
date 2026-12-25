@@ -93,6 +93,46 @@ fn the_deflated_bytes_are_kept_until_they_are_taken() {
     assert_eq!(attachment.take_deflated(), deflated);
 }
 
+/// `len` bytes no compression shortens, like those of a photo.
+fn noise(len: usize) -> Vec<u8> {
+    let mut state = 88_172_645_463_325_252_u64;
+    let next = |_| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state.to_le_bytes()[4]
+    };
+    (0..len).map(next).collect()
+}
+
+#[test]
+fn a_file_that_does_not_shrink_is_stored_as_it_is() {
+    let photo = noise(1_000_000);
+    let stored = project::format::deflate(&photo);
+    assert_eq!(stored[2] >> 1 & 3, 0, "the first block is a stored one");
+    assert!((1_000_000..1_001_000).contains(&stored.len()));
+    assert_eq!(project::format::inflate(&stored).unwrap(), photo);
+
+    let mut read = Vec::new();
+    std::io::Read::read_to_end(&mut flate2::read::ZlibDecoder::new(&stored[..]), &mut read)
+        .expect("the decoder every version reads files with takes it");
+    assert_eq!(read, photo);
+}
+
+#[test]
+fn a_file_that_shrinks_in_one_place_is_deflated() {
+    let text = b"#10=CARTESIAN_POINT('',(0.,0.,0.));\n".repeat(20_000);
+    for file in [
+        [noise(300_000), text.clone()].concat(),
+        [text.clone(), noise(300_000)].concat(),
+        [noise(300_000), text, noise(300_000)].concat(),
+    ] {
+        let stored = project::format::deflate(&file);
+        assert!(stored.len() < 650_000, "{}", stored.len());
+        assert_eq!(project::format::inflate(&stored).unwrap(), file);
+    }
+}
+
 #[test]
 fn memo_computes_once_per_type() {
     let reg = registry();

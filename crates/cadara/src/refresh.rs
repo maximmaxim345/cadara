@@ -12,6 +12,8 @@ impl App {
     pub(crate) fn refresh(&mut self) -> iced::Task<Message> {
         self.poll_autosave();
         self.poll_step_reads();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.poll_archive_reads();
         self.poll_file_replaces();
         self.poll_thumbnails();
         self.close_stale_submenu();

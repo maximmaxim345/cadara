@@ -96,6 +96,15 @@ fn export_pair(shell: &mut ShellHarness) -> Vec<u8> {
     std::fs::read(archive).expect("the export is written")
 }
 
+/// Imports `archive` from a file named `name`.
+fn import(shell: &mut ShellHarness, name: &str, archive: &[u8]) {
+    let file = shell.projects_dir().join(name);
+    std::fs::write(&file, archive).expect("the file is written");
+    shell.import_archive(&file);
+    workspace_kit::background::finish();
+    shell.settle();
+}
+
 #[test]
 fn an_import_renders_its_own_thumbnails() {
     let mut shell = pair();
@@ -105,7 +114,7 @@ fn an_import_renders_its_own_thumbnails() {
         .project_thumbnail("Pair", PLATE)
         .expect("the plate renders");
 
-    shell.import_project("Second.cadara", &archive);
+    import(&mut shell, "Second.cadara", &archive);
     shell.render_thumbnails();
 
     assert_eq!(
@@ -129,7 +138,7 @@ fn an_import_in_the_place_of_a_project_deleted_outside_renders_its_own_thumbnail
     std::fs::remove_dir_all(shell.projects_dir().join("Pair")).expect("the project is there");
     restart(&mut shell);
 
-    shell.import_project("Pair.cadara", &archive);
+    import(&mut shell, "Pair.cadara", &archive);
     shell.render_thumbnails();
 
     let thin = shell

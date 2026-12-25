@@ -271,7 +271,7 @@ impl Workspace for PostWorkspace {
             bar: None,
             strip: Vec::new(),
             controls: None,
-            notice: Some(format!("handled {}", cx.shared.handled)),
+            notice: Some(format!("handled {}", cx.shared.handled).into()),
         }
     }
 

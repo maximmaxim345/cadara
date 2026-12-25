@@ -1663,7 +1663,10 @@ impl WorkspaceHarness {
     /// The notice the workspace shows at the bottom of the page.
     #[must_use]
     pub fn notice(&self) -> Option<String> {
-        self.workspace.panels(self.show()).notice
+        self.workspace
+            .panels(self.show())
+            .notice
+            .map(|notice| notice.text)
     }
 
     #[must_use]
@@ -2260,6 +2263,12 @@ impl ShellHarness {
         self.app.project_view_of(path).cloned()
     }
 
+    /// Imports the `.cadara` archive `file` as a new project, without the picker.
+    pub fn import_archive(&mut self, file: &std::path::Path) {
+        self.app.read_archive(file.to_path_buf());
+        self.frame();
+    }
+
     /// Opens `data` of the project of the tab on screen in its own tab, or shows that tab.
     ///
     /// # Panics
@@ -2488,13 +2497,6 @@ impl ShellHarness {
         let mut names: Vec<String> = view.documents().map(|d| d.name().to_string()).collect();
         names.sort();
         names
-    }
-
-    /// Imports the `.cadara` archive `bytes` of a file named `name`, as picking it in Import does.
-    pub fn import_project(&mut self, name: &str, bytes: &[u8]) {
-        self.app
-            .import_project_bytes(std::path::Path::new(name), bytes);
-        self.frame();
     }
 
     /// The pixels of the thumbnail the shell holds for `document` of the project in the folder

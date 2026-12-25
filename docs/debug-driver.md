@@ -809,7 +809,7 @@ filled with `msg draft:<text>` and `msg submitdraft`), `msg removetag:<tag>`,
 writes the `.cadara` archive of the n-th listed project to `path` without
 the save dialog, `msg copyproject:<n>` chooses its `Save a copy`, and
 `msg importproject:<path>` imports a `.cadara` archive
-without the picker. `msg quit` closes the window like the close button,
+without the picker and opens it once it is read, which `shot` and `dump` wait for. `msg quit` closes the window like the close button,
 writing pending changes and open drafts first. `msg importstep:<path>`
 imports a STEP or STL file as a new document in the shown project and folder,
 like `Import STEP or STL…`, and opens it once it is read, which `shot` and `dump` wait
@@ -1255,7 +1255,7 @@ the step has, and `msg replacepart:<n>` picks the n-th part of the new file, cou
 lists what the dialog says of it.
 
 `msg image:<path>` opens an Image draft with the PNG or JPEG file at `path`,
-without the file picker, and offers planes: `msg plane:<xy|yz|xz>` or a click
+without the file picker, once it is read, which `shot` and `dump` wait for, and offers planes: `msg plane:<xy|yz|xz>` or a click
 on a planar face picks one. `msg value:<x|y|rotation|width|opacity>=<value>`
 sets the numbers and `msg flip` toggles Flip. Once it has a plane, the draft
 shows the manipulator in the image's plane: its two arrows, the ring about

@@ -880,7 +880,7 @@ impl PartWorkspace {
                         s.inbox.pick_list_at = Some(s.view.cursor_position);
                     });
             }
-            "image" => self.add_reference_image_file(cx, std::path::Path::new(arg)),
+            "image" => self.read_reference_image(std::path::Path::new(arg)),
             "dxf" => self.import_drawing_file(cx, std::path::Path::new(arg)),
             "replacefile" if arg == "drop" => {
                 return Some(self.handle(cx, Message::File(FileMessage::Drop)));

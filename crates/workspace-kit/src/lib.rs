@@ -20,6 +20,7 @@ pub mod kinds;
 pub mod materials;
 pub mod modifiers;
 pub mod parameters;
+pub mod picked_file;
 pub mod placements;
 pub mod save;
 pub mod step_file;

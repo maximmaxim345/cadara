@@ -1307,31 +1307,6 @@ impl App {
         }
     }
 
-    /// Unpacks a picked `.cadara` archive into the projects root and opens it.
-    pub(crate) fn import_project(&mut self) -> iced::Task<Message> {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let Some(source) = rfd::FileDialog::new()
-                .add_filter("CADara project", &["cadara"])
-                .pick_file()
-            else {
-                return iced::Task::none();
-            };
-            match std::fs::read(&source) {
-                Ok(bytes) => self.import_project_bytes(&source, &bytes),
-                Err(e) => {
-                    self.report_file_error(format!(
-                        "Import failed. {}",
-                        storage::files::LoadError::from(e)
-                    ));
-                }
-            }
-            iced::Task::none()
-        }
-        #[cfg(target_arch = "wasm32")]
-        iced::Task::perform(ui::upload::pick(None), Message::ProjectPicked)
-    }
-
     /// Offers the archive of the project at `path`: a save dialog natively, a download in the browser.
     pub(crate) fn export_project(&mut self, path: &std::path::Path) -> iced::Task<Message> {
         self.home.menu = None;
@@ -1496,43 +1471,6 @@ impl App {
         }
     }
 
-    /// Stores the picked `.cadara` archive `name` as a new project and opens it.
-    pub(crate) fn import_project_bytes(&mut self, name: &std::path::Path, bytes: &[u8]) {
-        let parsed = storage::files::unarchive_project(bytes).and_then(|archive| {
-            Ok((
-                self.parse_project(&archive.project_file)?.0,
-                archive.attachments,
-            ))
-        });
-        let (project, attachments) = match parsed {
-            Ok(parsed) => parsed,
-            Err(e) => {
-                self.report_file_error(format!("Import failed. {e}"));
-                return;
-            }
-        };
-        let stem = name
-            .file_stem()
-            .map_or_else(|| "Imported".into(), |s| s.to_string_lossy().into_owned());
-        let root = storage::layout::projects_root();
-        let stored = attachments
-            .iter()
-            .try_for_each(|(id, bytes)| storage::layout::store_attachment(&root, *id, bytes));
-        let imported = stored
-            .map_err(storage::files::SaveError::from)
-            .and_then(|()| {
-                storage::files::create_project_folder(&root.join(&stem), &project, &self.reg)
-            });
-        match imported {
-            Ok(target) => {
-                self.forget_thumbnails(&target);
-                self.rescan();
-                self.open_project_file(&target);
-            }
-            Err(e) => self.report_file_error(format!("Import failed. {e}")),
-        }
-    }
-
     /// Reads the log of a project folder, its view, the bytes it was read from and whether
     /// loading upgraded them from an older version.
     fn read_project(
@@ -1550,7 +1488,7 @@ impl App {
         Ok((loaded.project, view, stored, loaded.upgraded))
     }
 
-    fn parse_project(
+    pub(crate) fn parse_project(
         &self,
         bytes: &[u8],
     ) -> Result<(project::Project, Arc<project::ProjectView>), storage::files::LoadError> {
