@@ -613,8 +613,9 @@ pub(super) fn sketch_snap_at(
             )
         })
         .flatten();
-    let hit = if let Some((handle, at)) = arm.and_then(|end| Some((end.handle?, end.at))) {
-        Snap::Point(handle, at)
+    let arm = arm.and_then(|end| Some((end.picked_id(sketch, state.tools.last_tool)?, end.at)));
+    let hit = if let Some((end, at)) = arm {
+        Snap::Point(end, at)
     } else if matches!(state.tools.last_tool, SketchTool::Trim | SketchTool::Extend) {
         edit_snap(sketch, cursor, px_per_world)
     } else if pick && state.inbox.sketch_curves_only && state.tools.last_tool == SketchTool::Select

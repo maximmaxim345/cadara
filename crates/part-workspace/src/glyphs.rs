@@ -214,6 +214,13 @@ pub fn element_name(sketch: &Sketch, pick: SketchPick) -> String {
             });
             format!("Arm of {}", own.unwrap_or_default())
         }
+        SketchPick::Point(id) if sketch.arm_behind(id).is_some() => {
+            let arm = sketch.arm_behind(id).unwrap_or(id);
+            format!(
+                "{}, other side",
+                element_name(sketch, SketchPick::Point(arm))
+            )
+        }
         SketchPick::Point(id) => {
             let number = sketch.drawn_points().take_while(|(i, _)| *i != id).count() + 1;
             format!("Point {number}")
@@ -259,6 +266,7 @@ pub const fn glyph_icon(constraint: &SketchConstraint, automatic: bool) -> Optio
         | C::Distance { .. }
         | C::PointLineDistance { .. }
         | C::Radius { .. }
+        | C::ArmLength { .. }
         | C::Angle { .. } => return None,
     })
 }

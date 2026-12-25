@@ -75,7 +75,8 @@ pub const fn constraint_value(constraint: &SketchConstraint) -> Option<f64> {
     match constraint {
         SketchConstraint::Distance { value, .. }
         | SketchConstraint::PointLineDistance { value, .. }
-        | SketchConstraint::Radius { value, .. } => Some(*value),
+        | SketchConstraint::Radius { value, .. }
+        | SketchConstraint::ArmLength { value, .. } => Some(*value),
         SketchConstraint::Angle { radians, .. } => Some(*radians),
         _ => None,
     }
@@ -218,13 +219,7 @@ pub fn followed_changes(stored: &Sketch, walked: &Sketch) -> Vec<SketchChange> {
     });
     let values = stored.constraints.iter().filter_map(|(id, c)| {
         let (_, w) = walked.constraints.iter().find(|(i, _)| i == id)?;
-        let value = match w {
-            SketchConstraint::Distance { value, .. }
-            | SketchConstraint::PointLineDistance { value, .. }
-            | SketchConstraint::Radius { value, .. } => *value,
-            SketchConstraint::Angle { radians, .. } => *radians,
-            _ => return None,
-        };
+        let value = constraint_value(w)?;
         (c != w).then_some(SketchChange::SetConstraintValue { id: *id, value })
     });
     let patterns = stored.patterns.iter().filter_map(|(id, p)| {

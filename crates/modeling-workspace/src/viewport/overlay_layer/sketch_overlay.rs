@@ -16,7 +16,7 @@ use crate::viewport::{
     point_drag::PointDrag,
     ruler,
     sketch_mode::{entity_strokes, moved_copies, PreviewLine},
-    spline_arms::{shown_arms, ArmEnd},
+    spline_arms::{free_ends, shown_arms, ArmEnd},
     state::ModelingViewportState,
     value_floor,
 };
@@ -296,12 +296,12 @@ fn overlay_line_list(
     let at = |point| {
         crate::viewport::sketch_mode::point_pos(&active.sketch, point, &state.tools.drag_preview)
     };
-    let point_tether = state
-        .tools
-        .point_drag
-        .as_ref()
-        .filter(|d| d.gap_px > tether_px)
-        .and_then(|drag| Some((at(drag.point)?, drag.cursor)));
+    let point_tether = state.tools.point_drag.as_ref().and_then(|drag| {
+        drag.locked().or_else(|| {
+            let from = at(drag.point).filter(|_| drag.gap_px > tether_px)?;
+            Some((from, drag.cursor))
+        })
+    });
     let curve_tethers = state
         .tools
         .curve_drag
@@ -339,10 +339,14 @@ fn arm_strokes(
         .flat_map(|end| {
             let [from, at] = [end.from, end.at].map(|p| lift_vec3(&active.frame, p));
             let under = |other: &ArmEnd| other.is(&end);
-            let stroke = if end.handle.is_some_and(|handle| {
-                let pick = crate::viewport::sketch_mode::SketchPick::Point(handle);
+            let own = end.own_id(&active.sketch);
+            let picked = end.picked_id(&active.sketch, state.tools.last_tool);
+            let selected = |id: uuid::Uuid| {
+                let pick = crate::viewport::sketch_mode::SketchPick::Point(id);
                 sketch_stroke(state, &pick) == Stroke::Selected
-            }) {
+            };
+            let mut width = None;
+            let stroke = if picked.is_some_and(selected) {
                 Stroke::Selected
             } else if pulled
                 .as_ref()
@@ -350,8 +354,15 @@ fn arm_strokes(
                 .is_some_and(under)
             {
                 Stroke::Hovered
-            } else {
+            } else if !state.tools.show_free {
                 Stroke::Free
+            } else if own
+                .is_none_or(|own| active.definition.free_points.binary_search(&own).is_ok())
+            {
+                width = Some(SHOWN_FREE_DOT);
+                Stroke::Free
+            } else {
+                Stroke::Faded
             };
             [
                 (
@@ -367,7 +378,7 @@ fn arm_strokes(
                     vec![Segment {
                         a: at,
                         b: at,
-                        width: stroke.dot_width(),
+                        width: width.unwrap_or_else(|| stroke.dot_width()),
                     }],
                 ),
             ]
@@ -759,6 +770,15 @@ pub(super) fn build_overlay_buffers(
         }
     }
     if state.tools.show_free {
+        for (end, slide) in free_ends(state, &active.sketch, active.freedom()) {
+            strokes.extend(haloed(freedom_mark(
+                &active.frame,
+                end.at,
+                Some(slide),
+                false,
+                world_per_px,
+            )));
+        }
         for group in &active.freedom().groups {
             strokes.extend(haloed(freedom_mark(
                 &active.frame,

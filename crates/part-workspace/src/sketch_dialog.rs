@@ -402,12 +402,13 @@ impl PartWorkspace {
                 * FREEDOM_MARK_REACH,
         );
         let definition = sketch_definition(&sketch);
-        let free_points = sketch
-            .drawn_points()
-            .filter(|(id, _)| definition.free_points.binary_search(id).is_ok())
-            .flat_map(|(_, p)| {
+        let free_points = definition
+            .free_points
+            .iter()
+            .filter_map(|id| sketch.point_position(*id))
+            .flat_map(|p| {
                 [(reach, 0.0), (-reach, 0.0), (0.0, reach), (0.0, -reach)]
-                    .map(|(x, y)| Point2D::new(p.pos.x + x, p.pos.y + y))
+                    .map(|(x, y)| Point2D::new(p.x + x, p.y + y))
             });
         let free_curves = sketch
             .entities

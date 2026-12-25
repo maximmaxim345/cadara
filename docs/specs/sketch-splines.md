@@ -32,10 +32,13 @@ Afterwards, with the Select tool:
   bends one side of the curve only. At a free end of the curve the arm has one
   length for both sides, so a pull on either end bends the curve and a
   dimension on the arm does too. While a constraint holds the arm's direction,
-  a pull changes the length alone. The point never moves with its arm's end.
-  An arm end snaps to nothing. The arms start where the curve has them, so the
-  first pull bends from there. With an arm in place, dragging the points on
-  one side of it leaves the curve on the other alone.
+  a pull changes the length alone. While a dimension holds the length of the
+  pulled side, a pull only turns the arm, and one along the arm does nothing.
+  A dashed line then runs from the held end to the cursor, with a lock beside
+  the end, clear of the values and points. The point never moves with its
+  arm's end. An arm end snaps to nothing. The arms start where the curve has
+  them, so the first pull bends from there. With an arm in place, dragging the
+  points on one side of it leaves the curve on the other alone.
 - A double click on the curve adds a point there. The curve shifts a little
   beside it, as it now bends evenly across one more point (0.3 to 1.6 mm on a
   test curve 41 mm wide). Next to an arm it stays as it was on the arm's
@@ -63,6 +66,22 @@ Constraints:
   Vertical, Parallel, Perpendicular and Tangent take it as its arm, also
   with the arm's own point picked beside it. An arm end, its point and a line
   take an Angle. A click on an arm end nobody used yet stores the arm first.
+- A dimension holds the length of each side of an arm. A click with
+  `Dimension` on the arm end toward the next point and on the arm's point
+  gives the length there, a click on the other end alone the length on that
+  side. It is a dimension like every other one: a value with a unit, an
+  expression, parentheses when something else sets it, and a value of 0 or
+  less is refused. At a free end of the curve both sides are one and take one
+  dimension. When points go and a middle point becomes the last, a dimension
+  on the side toward the point before stays as that one. The other end takes
+  nothing but its own length and that angle: "Only its own length can be set
+  on this side of an arm. Pick the arm's other end instead."
+- Both sides of a used arm (one at a free end) count as free until something
+  holds them, also at splines saved before that dimension existed. Such a
+  sketch may have read `Fully defined` and now says what is still free, though
+  nothing in it moved. An arm nobody used follows the points and counts for
+  nothing. `Show what is still free` shows every used arm, with its free ends
+  marked.
 - `Tangent` on a spline and a line, arc or other spline that share an end
   turns the spline's arm there into the direction of the other curve and
   holds it. Two curves that share both ends take one Tangent per corner, the
@@ -146,6 +165,13 @@ profile.
   spline of two points open. `AddSplinePoint` puts its point between the two
   neighbors in the order points lie along the line from one to the other, by
   their ids where they lie alike.
+- `SketchConstraint::ArmLength { arm, value }` holds `back` of the arm whose
+  stored end is `arm`. While it drives, the arm's `back` is that value after
+  every change of the sketch. It goes with the arm, and when the arm's point
+  becomes the first of an open curve. When the point becomes the last, it
+  turns into the `Distance` from the point to the arm's end with the same id
+  and value, as the side it held shapes the curve there. Other dimensions that
+  held the arm's end go, also where both sides were as long.
 - An arm's end belongs to its spline: it goes with its point, with the spline
   and when the arm is given back, with the constraints on it.
 - After a solve the arms of moved points move along with them, unless the
@@ -244,8 +270,9 @@ are.
 
 - `crates/modeling-module/tests/splines.rs`: the curve, areas, crossings,
   bodies with Fillet and Shell, arms, arms at a free end, patterns, edits of
-  two writers and Tangent. `spline_names.rs`: the names of the pieces while
-  points come and go.
+  two writers and Tangent. `arm_length.rs`: the dimension on an arm's other
+  side, what it holds, when it goes and what is free without it.
+  `spline_names.rs`: the names of the pieces while points come and go.
 - `crates/modeling-module/tests/held_on_curves.rs`: points and Tangents along
   every curve, drags and what a cut does to them.
   `crates/sketch-solver/tests/curves.rs`: the same in the solver alone.

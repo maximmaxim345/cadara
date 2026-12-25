@@ -239,6 +239,8 @@ Builds on: the CRDT log of the `project` crate, attachments
   - 41 of the Part module: the circle an arc was trimmed from
     (`SetFromCircle`, `Sketch::from_circles`). Older args and drafts read
     unchanged.
+  - 42 of the Part module: the dimension on the other side of a spline's arm
+    (`docs/specs/sketch-splines.md`). Older args and drafts read unchanged.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.
