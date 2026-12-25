@@ -447,7 +447,10 @@ Two search surfaces, as the mockups draw both:
 - Each document gets one tab: small thumbnail or document glyph, name
   truncated in the middle ("6 cylinder inline...grabcad", as in the mockup),
   close `✕` always visible (mockup), tooltip with full name and
-  `Collection / Project / Folder` path.
+  `Collection / Project / Folder` path. The name is cut only where it doesn't
+  fit the room before the close button, and tabs narrower than 150 px leave
+  out the thumbnail or glyph, so "Untitled 12" reads whole on the narrowest
+  tab.
 - Click: switch to that document. Its camera, selection, open draft and
   cursor position are kept per tab.
 - Close: `✕`, middle-click, or Ctrl/Cmd+W. Autosave means no save prompt,
@@ -459,7 +462,7 @@ Two search surfaces, as the mockups draw both:
 - Ctrl/Cmd+Tab and Ctrl/Cmd+Shift+Tab cycle tabs, Ctrl/Cmd+1..9 jump.
 - Drag a document tab horizontally to reorder (4 px threshold, insertion gap
   animates). Esc cancels.
-- Overflow: tabs shrink from 240 px to a minimum of 120 px (Chrome). Beyond
+- Overflow: tabs shrink from 240 px to a minimum of 124 px (about Chrome's). Beyond
   that the strip scrolls horizontally with the wheel, and a `⌄` button at the
   right end lists all open tabs with thumbnails (VS Code "open editors"
   menu).
@@ -534,7 +537,7 @@ New debug messages needed: `msg newdoc`, `msg newfolder:<name>`, `msg closetab:<
    and the remaining document tab is active.
 6. With a draft open, `msg closetab:1` closes the tab without a dialog, and
    opening the document again shows the draft's dialog.
-7. Open 12 documents in a 1280 px window: no tab is narrower than 120 px and
+7. Open 12 documents in a 1280 px window: no tab is narrower than 124 px and
    the strip does not overflow the window (scrolls).
 8. Type a document name into the header search on Home: the dropdown lists
    it under `Documents` with its path, Enter opens it in a tab.
