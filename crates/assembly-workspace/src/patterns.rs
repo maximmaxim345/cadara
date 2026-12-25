@@ -18,7 +18,8 @@ use assembly_module::pattern::{
 use assembly_module::removal::Removal;
 use assembly_module::session::DraftItem;
 use assembly_module::tool::pattern::{
-    selected_pattern, HoleJoint, PatternDialog, PatternField, PatternRefusal, PatternType,
+    emptied_pattern, selected_pattern, HoleJoint, PatternDialog, PatternField, PatternRefusal,
+    PatternType,
 };
 use modeling_module::operation::pattern::{AxisRef, WorldAxis};
 use modeling_workspace::viewport::outbox::ViewRequest;
@@ -457,6 +458,18 @@ impl AssemblyWorkspace {
             .zip(self.built(&read))
             .map_or_default(|(pattern, built)| Self::tool(&read).restore_places(pattern, &built));
         self.edit_draft(cx, None, edits);
+    }
+
+    /// The pattern of the selected copies, when leaving them out would leave it none.
+    pub(crate) fn emptied_pattern(&self, cx: &ViewCx<'_>) -> Option<Uuid> {
+        emptied_pattern(&Self::selected_parts(cx), &*self.built(cx)?)
+    }
+
+    /// Whether the pattern of `copy` keeps other copies when it is left out. Its last one goes with
+    /// the pattern instead.
+    pub(crate) fn can_leave_out(&self, cx: &ViewCx<'_>, copy: Uuid) -> bool {
+        self.built(cx)
+            .is_some_and(|built| emptied_pattern(&[copy], &built).is_none())
     }
 
     /// Whether copies are selected and nothing else.
@@ -1200,7 +1213,7 @@ impl AssemblyWorkspace {
                 let edits = self.built(&read);
                 let edits =
                     edits.map_or_default(|built| Self::tool(&read).leave_out(&copies, &built));
-                Self::commit_copies(cx, edits);
+                self.commit_delete(cx, edits);
             }
             RowMessage::TakeOut(id) if editable => {
                 let read = cx.read();
@@ -1218,7 +1231,7 @@ impl AssemblyWorkspace {
             }
             RowMessage::DeletePattern(id) if editable => {
                 if self.removal(&cx.read(), id).is_alone() {
-                    self.commit_delete(cx, AssemblyTransaction::RemovePattern(id));
+                    self.commit_delete(cx, vec![AssemblyTransaction::RemovePattern(id)]);
                 } else {
                     self.confirm_delete = Some(RowTarget::Pattern(id));
                     cx.request(workspace::Request::ShowView);
@@ -1284,15 +1297,18 @@ impl AssemblyWorkspace {
         let free = Self::draft(cx).is_none();
         let when = |message| free.then_some(Message::Row(message));
         let hidden = Self::session(cx).hidden.contains(&id);
-        vec![
-            menu_item(
-                if hidden { "Show" } else { "Hide" },
-                Some(Message::Row(RowMessage::ToggleHidden(id))),
-            ),
-            menu_item("Leave out", when(RowMessage::LeaveOut(id))),
+        let mut items = vec![menu_item(
+            if hidden { "Show" } else { "Hide" },
+            Some(Message::Row(RowMessage::ToggleHidden(id))),
+        )];
+        if self.can_leave_out(cx, id) {
+            items.push(menu_item("Leave out", when(RowMessage::LeaveOut(id))));
+        }
+        items.extend([
             menu_item("Take out of pattern", when(RowMessage::TakeOut(id))),
             menu_item("Edit pattern", when(RowMessage::EditPattern(copy.pattern))),
             menu_item("Open", Some(Message::Row(RowMessage::Open(copy.of)))),
-        ]
+        ]);
+        items
     }
 }

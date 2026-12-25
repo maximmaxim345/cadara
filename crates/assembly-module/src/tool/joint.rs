@@ -315,13 +315,25 @@ impl ItemTool<'_> {
         Some(writes)
     }
 
+    /// Why `field` of the drafted joint takes no snap on `instance`: the other snap is on it too, or
+    /// both would be on copies.
+    #[must_use]
+    pub fn snap_refusal(&self, field: SnapField, instance: Uuid) -> Option<SnapRefusal> {
+        let other = field.other().snap(self.joint()?)?.instance;
+        let copy = |id| self.assembly.instance(id).is_none();
+        if other == instance {
+            Some(SnapRefusal::SamePart { instance })
+        } else {
+            (copy(instance) && copy(other)).then_some(SnapRefusal::BothCopies { copy: instance })
+        }
+    }
+
     /// The edits putting `snap` into `field` of the drafted joint. The motion axis follows the
     /// second snap until the user chooses one.
     ///
     /// # Errors
     ///
-    /// Refuses a snap on the part of the other snap and one on a copy when the other one is on a
-    /// copy too.
+    /// Refuses a snap as [`Self::snap_refusal`] says.
     pub fn pick_snap(
         &self,
         dialog: &JointDialog,
@@ -331,17 +343,8 @@ impl ItemTool<'_> {
         let Some(joint) = self.joint() else {
             return Ok(Vec::new());
         };
-        let other = field.other().snap(joint).map(|s| s.instance);
-        if other == Some(snap.instance) {
-            return Err(SnapRefusal::SamePart {
-                instance: snap.instance,
-            });
-        }
-        let copy = |id| self.assembly.instance(id).is_none();
-        if copy(snap.instance) && other.is_some_and(copy) {
-            return Err(SnapRefusal::BothCopies {
-                copy: snap.instance,
-            });
+        if let Some(refusal) = self.snap_refusal(field, snap.instance) {
+            return Err(refusal);
         }
         let axis = default_axis(&snap);
         let mut changes = vec![field.change(Some(snap))];

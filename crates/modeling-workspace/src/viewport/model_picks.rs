@@ -802,6 +802,10 @@ pub(super) fn model_hover(
     let mut candidates = Vec::new();
     let hit = if state.inbox.pick_mode == PickMode::Snaps {
         snap_face(state, mesh, position, bounds).and_then(|face| {
+            let part = &face.face.name;
+            if part.tag == NameTag::Inserted && state.inbox.snaps_refused.contains(&part.step) {
+                return None;
+            }
             let snaps = joint_snaps(mesh, face.face);
             candidates = snaps.iter().map(|s| s.point.at).collect();
             snap_hit(state, mesh, &face, &snaps, position, bounds)

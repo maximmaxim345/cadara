@@ -37,6 +37,24 @@ pub struct KeptFields {
     pattern: Option<PatternDialog>,
 }
 
+/// The notice of an undo or redo that changed one of the named items, given before and after it.
+fn changed<T: PartialEq>(
+    undo: bool,
+    [before, after]: &[Vec<(Uuid, String, T)>; 2],
+) -> Option<String> {
+    workspace_kit::history::change_notice(undo, before, after)
+}
+
+/// The notice of an undo or redo that brought or took one of the named items, given before and
+/// after it.
+fn came_or_went<T>(undo: bool, [before, after]: &[Vec<(Uuid, String, T)>; 2]) -> Option<String> {
+    let names = |items: &[(Uuid, String, T)]| -> Vec<(Uuid, String, ())> {
+        let names = items.iter().map(|(id, name, _)| (*id, name.clone(), ()));
+        names.collect()
+    };
+    workspace_kit::history::change_notice(undo, &names(before), &names(after))
+}
+
 impl AssemblyWorkspace {
     pub(crate) fn assembly<'v>(cx: &ViewCx<'v>) -> &'v Assembly {
         cx.view
@@ -212,23 +230,15 @@ impl AssemblyWorkspace {
         cx.shared.deleted_names.extend(names);
     }
 
-    /// Deletes a part, joint or pattern with `removed`, keeping its name for the Undo tip and, in the same
-    /// undo step, the parts this frees or loosens where the view shows them.
-    pub(crate) fn commit_delete(&self, cx: &mut Cx<'_>, removed: AssemblyTransaction) {
-        self.commit_deletes(cx, vec![removed]);
-    }
-
-    /// Like [`Self::commit_delete`] for everything `removed` deletes together.
-    pub(crate) fn commit_deletes(&self, cx: &mut Cx<'_>, removed: Vec<AssemblyTransaction>) {
-        let kept = self
-            .built(&cx.read())
-            .map_or_default(|built| Self::assembly(&cx.read()).kept_without(&removed, &built));
-        Self::remember_names(cx);
-        Self::commit(cx, |data, cb| {
-            for tx in removed.into_iter().chain(kept) {
-                data.apply_persistent(tx, cb);
-            }
-        });
+    /// Deletes parts, joints or patterns or leaves copies out with `removed`, keeping the names for
+    /// the Undo tip and, in the same undo step, the parts this frees or loosens where the view
+    /// shows them.
+    pub(crate) fn commit_delete(&self, cx: &mut Cx<'_>, mut removed: Vec<AssemblyTransaction>) {
+        let read = cx.read();
+        if let Some(built) = self.built(&read) {
+            removed.extend(Self::assembly(&read).kept_without(&removed, &built));
+        }
+        Self::commit_copies(cx, removed);
     }
 
     pub(crate) fn commit_session(cx: &mut Cx<'_>, change: SessionChange) {
@@ -445,9 +455,14 @@ impl AssemblyWorkspace {
         let built = self.standing(cx);
         let apart = self.finish_explosion(cx);
         let accepted = Self::tool(&cx.read()).accept(built.as_deref());
-        let writes = crate::explode::and_then(accepted, apart);
+        let mut writes = crate::explode::and_then(accepted, apart);
         let id = draft.draft.item.id();
         let built = self.built(&cx.read());
+        if let Some(built) = &built {
+            for tx in Self::assembly(&cx.read()).kept_accepting(&draft.draft.item, built) {
+                writes.persistent(tx);
+            }
+        }
         self.close_dialog_state(cx);
         cx.shared.preview_guards.forget(cx.path, cx.data);
         Self::commit_writes(cx, writes);
@@ -932,35 +947,22 @@ fn items_notice(
             .map(|e| (e.id, e.name.clone(), e.clone()))
             .collect()
     };
-    let parts = || {
-        workspace_kit::history::change_notice(
-            undo,
-            &instances(view_before, before),
-            &instances(view, after),
-        )
-    };
-    let joints = || workspace_kit::history::change_notice(undo, &joints(before), &joints(after));
-    let links = || workspace_kit::history::change_notice(undo, &links(before), &links(after));
-    // A new or edited joint also stores where it puts the parts, and a motion link where it
-    // puts both, so they name the change first only when one came or went.
-    let part_ids =
-        |assembly: &Assembly| -> Vec<Uuid> { assembly.instances().iter().map(|i| i.id).collect() };
-    let joint_ids =
-        |assembly: &Assembly| -> Vec<Uuid> { assembly.joints().iter().map(|j| j.id).collect() };
-    let notice = if part_ids(before) != part_ids(after) {
-        parts()
-    } else if joint_ids(before) == joint_ids(after) {
-        links().or_else(joints).or_else(parts)
-    } else {
-        joints()
-    };
-    notice
-        .or_else(|| {
-            workspace_kit::history::change_notice(undo, &explosions(before), &explosions(after))
-        })
-        .or_else(|| {
-            workspace_kit::history::change_notice(undo, &patterns(before), &patterns(after))
-        })
+    let parts = [instances(view_before, before), instances(view, after)];
+    let joints = [joints(before), joints(after)];
+    let links = [links(before), links(after)];
+    let patterns = [patterns(before), patterns(after)];
+    let explosions = [explosions(before), explosions(after)];
+    // What came or went before what changed, and joints and motion links before parts, as a new or
+    // edited one, a deletion and a pattern without a copy also store where they leave the parts.
+    came_or_went(undo, &parts)
+        .or_else(|| came_or_went(undo, &joints))
+        .or_else(|| came_or_went(undo, &links))
+        .or_else(|| came_or_went(undo, &patterns))
+        .or_else(|| changed(undo, &patterns))
+        .or_else(|| changed(undo, &links))
+        .or_else(|| changed(undo, &joints))
+        .or_else(|| changed(undo, &parts))
+        .or_else(|| changed(undo, &explosions))
 }
 
 /// The name the user sees for the item `draft` adds or edits.

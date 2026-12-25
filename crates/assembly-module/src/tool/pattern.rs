@@ -217,6 +217,19 @@ pub fn copied_corners(parts: &[Uuid], built: &BuiltAssembly) -> Vec<Point3<f64>>
         .collect()
 }
 
+/// The pattern of `copies`, when it would place nothing with their places left out. `None` while it
+/// keeps another place and unless `copies` are all its own.
+#[must_use]
+pub fn emptied_pattern(copies: &[Uuid], built: &BuiltAssembly) -> Option<Uuid> {
+    let left_out = built.copies.iter().filter(|c| copies.contains(&c.id));
+    let left_out: Vec<&PlacedCopy> = left_out.collect();
+    let pattern = left_out.first()?.pattern;
+    let own = left_out.len() == copies.len() && left_out.iter().all(|c| c.pattern == pattern);
+    let mut placed = built.copies.iter().filter(|c| c.pattern == pattern);
+    let emptied = placed.all(|c| left_out.iter().any(|out| out.key == c.key));
+    (own && emptied).then_some(pattern)
+}
+
 /// One and a half times the size of `parts` along `direction`, in whole millimeters from 1 up,
 /// so copies never start inside each other. `None` when `built` places none of them.
 #[must_use]

@@ -1747,7 +1747,7 @@ impl Workspace for AssemblyWorkspace {
                     }
                 })
                 .or_else(|| Self::deletable_instance(cx).map(RowMessage::Delete))
-                .or_else(|| self.selected_pattern(cx).map(RowMessage::DeletePattern))
+                .or_else(|| self.emptied_pattern(cx).map(RowMessage::DeletePattern))
                 .or_else(|| {
                     self.only_copies_selected(cx)
                         .then_some(RowMessage::LeaveOutSelected)

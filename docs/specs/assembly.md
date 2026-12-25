@@ -1217,7 +1217,8 @@ bolt in every hole.
 - A part can be joined to a copy, by the `Joint` tile or a snap on it. The
   part moves onto the copy, never the copy, and follows it like any joined
   part: a cap on "Bolt #4" stays on it when the first bolt moves. Two
-  copies can't be joined, a notice says so at the second pick.
+  copies can't be joined: with one snap on a copy, the other copies show no
+  snap, and a click on one says why in a notice.
 - Joints on a copy are placed after its pattern, so they can't move a part
   the pattern was computed from: a copied part, or the one holding its
   axis or holes. Such a joint fails with "This joint would move Plate,
@@ -1227,9 +1228,16 @@ bolt in every hole.
 - When a copy goes, by a lower count, a lost hole or `Leave out`, the
   joints on it stay and fail with "A part this joint uses is gone or could
   not be placed." until it returns. Deleting the pattern or the copied part
-  deletes them after a question naming them, also those whose copy was gone
-  already, and one Undo brings all back. Only a joint on a copy in a hole
-  that is gone too can stay, while another pattern fills holes.
+  deletes these joints after a question naming them, also those whose copy
+  was gone already, and one Undo brings all back. Only a joint on a copy in
+  a hole that is gone too can stay, while another pattern fills holes.
+- A part joined to a copy that goes stays where it shows, with what is
+  joined to it, already in the preview of the Pattern dialog. In the same undo
+  step it stores its placement, or the angle and offset of a joint that still
+  holds it, as after deleting a joint. This covers a lower count, `Leave out`
+  and deleting the pattern, the copied part or the joint a Holes pattern
+  follows. A hole lost by a change of the part it is in edits nothing in the
+  assembly, so there the part goes back to its stored placement.
 - A grounded part joined to a copy it doesn't lie at fails with "Bolt #4
   holds still and Plate is grounded, so the joint can't move either."
 - A copy moves with the part holding the axis or the holes its pattern
@@ -1256,7 +1264,8 @@ The dialog:
   takes that whole pattern, and refuses one that comes after this one. The
   copies of the open pattern can't be picked. It opens with the selected
   parts and then picks its direction, or picks parts when none was
-  selected.
+  selected. While it is empty the dialog shows only what to click, no
+  error, and the pattern's row carries no red mark.
 - `Direction` or `Axis` takes a straight or round edge or a flat or round
   face of a placed part, or an origin axis, by click or by `X`, `Y`, `Z`
   under it. A pick ends picking. The axis follows the part it lies on,
@@ -1371,6 +1380,9 @@ of its copies, "Leg #2" to "Leg #6", numbered from the copied part on.
   picks, in a new pattern too, leaves its place empty. With several copied parts everything at
   that place goes. The other copies keep their numbers and ids. The dialog
   says "2 left out" with `Restore`, which fills these places again.
+- The last copy left, by a count of 2 or with the others left out, has no
+  `Leave out` in its menu or among its tiles, since the pattern would place
+  nothing. Delete on it deletes the pattern, as on the pattern's row.
 - `Take out of pattern` makes the copy, and what the pattern copies with
   it, parts of their own where they lie. They keep their ids, so a hidden
   one stays hidden, and take the next free number, or the copy's name when

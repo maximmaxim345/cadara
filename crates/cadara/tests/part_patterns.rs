@@ -294,6 +294,46 @@ fn two_copies_are_not_joined() {
     assert!(notices[0].contains("copies hold still"), "{notices:?}");
 }
 
+/// What a click would pick for the joint at `at`, with the snaps shown for it.
+fn offered(harness: &mut WorkspaceHarness, at: [f64; 3]) -> (bool, usize) {
+    let at = harness.on_screen(at);
+    harness.move_to(at);
+    let view = harness.view_state();
+    let shown = view.view.hovered_snap.is_some();
+    assert_eq!(shown, view.view.hovered.is_some(), "a face lights up");
+    assert_eq!(shown, !dumped(harness, "hovered snap").is_empty());
+    (shown, view.view.snap_candidates.len())
+}
+
+#[test]
+fn a_second_copy_offers_no_snap_and_its_click_says_why() {
+    let copy = [-50.0, -5.0, 5.0];
+    let other = [25.0, 25.0 * 3f64.sqrt(), 5.0];
+    let leg = [50.0, 0.0, 5.0];
+    let mut harness = six_legs();
+    harness.click_world([200.0, 200.0, 0.0]);
+    harness.msg("add:joint");
+    for at in [copy, other, leg] {
+        let (shown, candidates) = offered(&mut harness, at);
+        assert!(shown && candidates > 0, "every part can be the first one");
+    }
+
+    harness.click_world(copy);
+    assert_eq!(offered(&mut harness, other), (false, 0));
+    assert!(offered(&mut harness, leg).0, "a part can be joined to it");
+    harness.take_notices();
+    harness.click_world(other);
+    let notices = harness.take_notices();
+    assert!(notices[0].contains("copies hold still"), "{notices:?}");
+    assert_eq!(offered(&mut harness, other), (false, 0), "still picks");
+
+    // With Snap 1 on a part, copies offer their snaps again.
+    harness.msg("clear:first");
+    harness.click_world(leg);
+    let (shown, candidates) = offered(&mut harness, other);
+    assert!(shown && candidates > 0);
+}
+
 #[test]
 fn a_new_pattern_of_a_copy_copies_its_whole_pattern() {
     let mut harness = six_legs();
@@ -483,6 +523,34 @@ fn a_pattern_without_parts_is_not_accepted() {
 }
 
 #[test]
+fn an_empty_parts_field_shows_its_hint_and_no_error() {
+    let mut harness = stool();
+    harness.click_world([200.0, 200.0, 0.0]);
+    harness.msg("pattern");
+    let waits = |harness: &mut WorkspaceHarness, hint: &str| {
+        assert!(harness.ui_text(hint).is_some(), "says {hint:?}");
+        let status = dumped(harness, "status");
+        assert!(status.is_empty(), "{status:?}");
+        let row = dumped(harness, "pattern")[0].clone();
+        assert!(row.contains("error=None"), "no mark on its row: {row}");
+    };
+    for ty in ["linear", "circular", "holes"] {
+        harness.msg(&format!("ptype:{ty}"));
+        waits(&mut harness, "Click the parts to copy.");
+    }
+    harness.msg("ptype:linear");
+    harness.click_world([50.0, 0.0, 5.0]);
+    assert!(!dumped(&harness, "copy").is_empty());
+    harness.msg("pclear:parts");
+    waits(&mut harness, "Click the parts to copy.");
+    harness.msg("pfield:axis");
+    waits(
+        &mut harness,
+        "Click a straight edge, a flat face or an origin axis.",
+    );
+}
+
+#[test]
 fn the_rows_of_the_copies_open_below_the_pattern() {
     let mut harness = six_legs();
     harness.show_side_panels();
@@ -580,6 +648,109 @@ fn delete_leaves_the_selected_copies_out() {
     assert!(harness.view_state().view.selected_parts.is_empty());
     harness.msg("undo");
     assert_eq!(dumped(&harness, "copy").len(), 5);
+}
+
+/// Whether the first copy shown offers `Leave out` among its tiles and as the second entry of its
+/// menu, where `Take out of pattern` stands without it.
+fn offers_leave_out(harness: &mut WorkspaceHarness) -> bool {
+    harness.msg("copy:0");
+    let tile = dumped(harness, "suggestions")[0].contains(r#""Leave out""#);
+    let height = |entries: usize| {
+        let entries = vec![icara::menu_item("", Some(())); entries];
+        icara::menu::menu_height(&entries)
+    };
+    let parts = assembly(harness).instances().len();
+    harness.msg("copymenu:0");
+    harness.ui_click(iced::Point::new(260.0, 300.0 + height(2) - height(1) / 2.0));
+    let entry = assembly(harness).instances().len() == parts;
+    assert_eq!(dumped(harness, "copy").len(), usize::from(tile), "it ran");
+    harness.msg("undo");
+    assert_eq!(tile, entry, "the tiles and the menu agree");
+    tile
+}
+
+#[test]
+fn the_last_copy_of_a_pattern_is_not_left_out_and_delete_takes_the_pattern() {
+    let mut by_count = six_legs();
+    by_count.msg("editpattern:0");
+    by_count.msg("value:count=3");
+    by_count.msg("accept");
+    assert!(offers_leave_out(&mut by_count), "one of two copies");
+    // The same with the second one left out by hand.
+    let mut by_hand = by_count;
+    by_hand.msg("copyout:1");
+    assert_eq!(dumped(&by_hand, "copy").len(), 1);
+    assert!(!offers_leave_out(&mut by_hand));
+
+    let mut by_count = six_legs();
+    by_count.msg("editpattern:0");
+    by_count.msg("value:count=2");
+    by_count.msg("accept");
+    assert!(!offers_leave_out(&mut by_count));
+
+    let far = [-50.0, 0.0, 5.0];
+    let third = [-25.0, 25.0 * 3f64.sqrt(), 5.0];
+    for (mut harness, at) in [(by_count, far), (by_hand, third)] {
+        for select in ["copy:0", "patternrow:0"] {
+            harness.msg(select);
+            harness.ui_key("Delete");
+            assert!(assembly(&harness).patterns().is_empty(), "{select}");
+            harness.msg("undo");
+            assert_eq!(dumped(&harness, "copy").len(), 1);
+        }
+        // A click on the selected copy selects the face there.
+        harness.msg("copy:0");
+        harness.wait(1000);
+        harness.click_world(at);
+        let view = harness.view_state();
+        assert!(view.view.selected_parts.is_empty() && !view.view.selected.is_empty());
+        harness.ui_key("Delete");
+        assert!(assembly(&harness).patterns().is_empty(), "a face");
+    }
+}
+
+/// The Delete tile sends the message `delpattern` sends.
+#[test]
+fn delete_on_a_selected_pattern_deletes_it_like_its_tile() {
+    let mut by_tile = six_legs();
+    by_tile.msg("patternrow:0");
+    assert!(dumped(&by_tile, "suggestions")[0].contains(r#""Delete""#));
+    by_tile.msg("delpattern:0");
+    let after = assembly(&by_tile);
+    assert!(after.patterns().is_empty() && after.instances().len() == 2);
+    let undo = by_tile.history_names().0;
+
+    for key in ["Delete", "Backspace"] {
+        let mut harness = six_legs();
+        harness.msg("patternrow:0");
+        harness.ui_key(key);
+        let left = assembly(&harness);
+        assert!(left.patterns().is_empty(), "{key}");
+        assert_eq!(left.instances().len(), 2, "{key}");
+        assert_eq!(harness.history_names().0, undo, "{key}");
+        harness.msg("undo");
+        assert_eq!(assembly(&harness).patterns().len(), 1, "{key}: one step");
+        assert_eq!(dumped(&harness, "copy").len(), 5, "{key}");
+    }
+}
+
+#[test]
+fn delete_on_a_selected_pattern_asks_before_a_joint_on_its_copy_goes() {
+    for key in ["Delete", "Backspace"] {
+        let mut harness = six_legs();
+        plate_on_a_copy(&mut harness, -50.0, 0.0);
+        let before = assembly(&harness);
+        harness.msg("patternrow:0");
+        harness.ui_key(key);
+        assert_eq!(assembly(&harness), before, "{key} asks first");
+        let question = "Delete Pattern 1? Rigid 1 joins its copies and will be deleted with it.";
+        confirm(&mut harness, question);
+        let left = assembly(&harness);
+        assert!(
+            left.patterns().is_empty() && left.joints().is_empty(),
+            "{key}"
+        );
+    }
 }
 
 #[test]
@@ -1112,4 +1283,99 @@ fn a_saved_loop_over_a_copy_between_two_free_legs_opens() {
         let line = format!("instance: {leg} grounded=false freedom={freedom} ");
         assert!(placed.iter().any(|p| p.contains(&line)), "{placed:#?}");
     }
+}
+
+/// The six legs with the plate's hole on the one opposite the first, Leg #4.
+fn legs_with_a_plate() -> WorkspaceHarness {
+    let mut harness = six_legs();
+    harness.msg("add:joint");
+    harness.click_world([5.0, 0.0, 5.0]);
+    harness.click_world([-50.0, 0.0, 5.0]);
+    harness.msg("accept");
+    assert_eq!(assembly(&harness).joints().len(), 1);
+    assert_eq!(failed_joints(&harness), 0);
+    harness
+}
+
+fn failed_joints(harness: &WorkspaceHarness) -> usize {
+    let joints = dumped(harness, "joint");
+    let failed = joints.iter().filter(|line| !line.contains("error=None"));
+    failed.count()
+}
+
+/// The world bounds the dump gives the plate, the lower corner before the upper one.
+fn plate_bounds(harness: &WorkspaceHarness) -> Vec<f64> {
+    let lines = dumped(harness, "instance");
+    let line = lines.iter().find(|line| line.contains(": Plate "));
+    let (_, bounds) = line
+        .expect("the plate is placed")
+        .split_once(" bounds=")
+        .expect("the dump gives bounds");
+    let (bounds, _) = bounds.split_once(" overrides=").expect("the end of them");
+    let numbers = bounds.split(|c: char| !c.is_ascii_digit() && !"+-.e".contains(c));
+    let bounds: Vec<f64> = numbers.filter_map(|n| n.parse().ok()).collect();
+    assert_eq!(bounds.len(), 6, "{line:?}");
+    bounds
+}
+
+/// Asserts that the plate has the `bounds` it had.
+#[track_caller]
+fn assert_plate_at(harness: &WorkspaceHarness, bounds: &[f64]) {
+    let now = plate_bounds(harness);
+    let near = now.iter().zip(bounds).all(|(a, b)| (a - b).abs() < 1e-6);
+    assert!(near, "{now:?} != {bounds:?}");
+}
+
+#[test]
+fn a_part_stays_when_the_copy_it_is_on_is_left_out() {
+    let mut harness = legs_with_a_plate();
+    let on_copy = plate_bounds(&harness);
+    harness.msg("copyout:2");
+    assert_eq!(dumped(&harness, "copy").len(), 4);
+    assert_plate_at(&harness, &on_copy);
+    assert_eq!(failed_joints(&harness), 1, "it says that the part is gone");
+    let undo = harness.history_names().0;
+    assert_eq!(undo.as_deref(), Some("editing Pattern 1"));
+
+    let notice = harness.undo_notice(false);
+    assert_eq!(notice.as_deref(), Some("Undid the change to Pattern 1"));
+    assert_eq!(dumped(&harness, "copy").len(), 5);
+    assert_plate_at(&harness, &on_copy);
+    assert_eq!(failed_joints(&harness), 0);
+
+    harness.msg("delpattern:0");
+    harness.msg("confirmdelete");
+    assert!(assembly(&harness).patterns().is_empty());
+    assert_plate_at(&harness, &on_copy);
+}
+
+#[test]
+fn a_part_stays_in_the_dialog_and_after_accept_when_its_copy_goes() {
+    let mut harness = legs_with_a_plate();
+    let on_copy = plate_bounds(&harness);
+    let undo = |harness: &mut WorkspaceHarness| {
+        harness.msg("undo");
+        assert_eq!(dumped(harness, "copy").len(), 5);
+        assert_eq!(failed_joints(harness), 0);
+    };
+    harness.msg("editpattern:0");
+    harness.msg("value:count=3");
+    harness.msg("value:angle=120");
+    assert_eq!(dumped(&harness, "copy").len(), 2);
+    assert_plate_at(&harness, &on_copy);
+    harness.msg("accept");
+    assert_plate_at(&harness, &on_copy);
+    assert_eq!(failed_joints(&harness), 1);
+    undo(&mut harness);
+
+    harness.msg("editpattern:0");
+    harness.msg("copy:2");
+    assert_eq!(dumped(&harness, "copy").len(), 4);
+    assert_plate_at(&harness, &on_copy);
+    harness.msg("restoreplaces");
+    assert_eq!(failed_joints(&harness), 0);
+    harness.msg("copy:2");
+    harness.msg("accept");
+    assert_plate_at(&harness, &on_copy);
+    undo(&mut harness);
 }

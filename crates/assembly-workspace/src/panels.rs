@@ -788,7 +788,7 @@ impl AssemblyWorkspace {
             RowMessage::ToggleHidden(id) => Self::toggle_hidden(cx, id),
             RowMessage::Delete(id) if editable => {
                 if self.removal(&cx.read(), id).is_alone() {
-                    self.commit_delete(cx, AssemblyTransaction::RemoveInstance(id));
+                    self.commit_delete(cx, vec![AssemblyTransaction::RemoveInstance(id)]);
                 } else {
                     self.confirm_delete = Some(RowTarget::Instance(id));
                     cx.request(workspace::Request::ShowView);
@@ -803,7 +803,7 @@ impl AssemblyWorkspace {
                 Some(RowTarget::Instance(id) | RowTarget::Pattern(id)) => {
                     let removal = self.removal(&cx.read(), id);
                     let edits = Self::assembly(&cx.read()).remove(&removal);
-                    self.commit_deletes(cx, edits);
+                    self.commit_delete(cx, edits);
                 }
 
                 Some(RowTarget::Part(part)) => self.delete_part(cx, part),
@@ -848,7 +848,7 @@ impl AssemblyWorkspace {
                 if self.selected_joint == Some(id) {
                     self.selected_joint = None;
                 }
-                self.commit_delete(cx, AssemblyTransaction::RemoveJoint(id));
+                self.commit_delete(cx, vec![AssemblyTransaction::RemoveJoint(id)]);
             }
             RowMessage::EditLink(id) => self.edit_link(cx, id),
             RowMessage::UpdateLink(id) if editable => self.update_link(cx, id),
@@ -856,7 +856,7 @@ impl AssemblyWorkspace {
                 if self.selected_joint == Some(id) {
                     self.selected_joint = None;
                 }
-                self.commit_delete(cx, AssemblyTransaction::RemoveMotionLink(id));
+                self.commit_delete(cx, vec![AssemblyTransaction::RemoveMotionLink(id)]);
             }
             RowMessage::SolveTogether if editable => {
                 let Some(built) = self.standing(cx) else {
