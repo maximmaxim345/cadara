@@ -20,6 +20,8 @@ const TITLE_INSET: f32 = 4.0;
 const SIDE_MAIN_SHARE: f32 = 0.4;
 /// Least height the side panels after the first keep when the panels don't fit.
 const SIDE_PANEL_FLOOR: f32 = 120.0;
+/// [`SIDE_PANEL_FLOOR`] at touch density: a panel's header and two and a half finger rows.
+const SIDE_PANEL_FLOOR_TOUCH: f32 = 180.0;
 /// Width the button back to the assembly of a part edited in place takes in the bottom row.
 const BACK_WIDTH: f32 = 96.0;
 
@@ -428,13 +430,18 @@ impl App {
         live: Live,
     ) -> (Layer<'a>, Layer<'a>, Layer<'a>) {
         let title = icara::waiting_panel(self.doc_title(), live != Live::All);
+        let floor = if icara::density::touch() {
+            SIDE_PANEL_FLOOR_TOUCH
+        } else {
+            SIDE_PANEL_FLOOR
+        };
         let side = icara::share_column(
             std::iter::once(self.page_part(Part::Title, title))
                 .chain(side)
                 .collect(),
             1,
             SIDE_MAIN_SHARE,
-            SIDE_PANEL_FLOOR,
+            floor,
             10.0,
         )
         .fold_last(folded);
