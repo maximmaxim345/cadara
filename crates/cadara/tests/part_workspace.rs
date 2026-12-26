@@ -3865,7 +3865,8 @@ fn a_flange_from_a_selected_edge_is_sized_to_the_sheet() {
     let edge = only_selected(&part);
     part.msg("add:flange");
     let flange = drafted_bend(&part);
-    assert_eq!(flange.edges, [edge.reference()]);
+    let edges: Vec<_> = flange.edges.iter().map(|edge| &edge.name).collect();
+    assert_eq!(edges, [&edge.reference().name]);
     assert_eq!((flange.length, flange.bend_radius), (20.0, 2.0));
     part.msg("accept");
     assert_eq!(draft(&part), None, "Accept closes the dialog");
@@ -4051,7 +4052,8 @@ fn a_wall_selected_first_fills_the_conversion() {
     let face = only_selected(&part);
     part.msg("add:converttosheet");
     let convert = drafted_sheet(&part);
-    assert_eq!(convert.face, Some(face.reference()));
+    let start = convert.face.as_ref().map(|face| &face.name);
+    assert_eq!(start, Some(&face.reference().name));
     assert_eq!(convert.bends.len(), 4);
 }
 

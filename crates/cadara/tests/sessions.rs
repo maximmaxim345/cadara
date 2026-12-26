@@ -492,7 +492,7 @@ fn a_guest_opens_the_project_on_the_branch_they_may_edit() {
     let arrived = "You edit the branch Alex. Main changes only when someone who may edit it merges your work.";
     assert_eq!(both.shell.file_banner(), Some(arrived));
     both.shell.msg("newdoc");
-    assert_eq!(both.shell.file_banner(), Some(arrived));
+    assert_eq!(both.shell.file_banner(), None, "it ends with its page");
     let on_branch = |app: &App| {
         let mut copy = app.project().fork_replica(app.user());
         copy.switch_branch(branch);

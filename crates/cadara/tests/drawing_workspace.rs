@@ -1915,7 +1915,7 @@ fn enter_exports_while_the_export_button_does() {
     shell.key("Delete");
     assert!(shell.shows_text("Format"), "other keys do nothing");
     shell.key("Enter");
-    assert!(pdf.0.exists());
+    assert!(pdf.0.exists(), "{:?}", shell.texts());
     assert!(!shell.shows_text("Format"), "the dialog closed");
     let name = pdf.0.file_name().expect("it has one").to_string_lossy();
     assert_eq!(shell.notice(), Some(format!("Exported {name}")));

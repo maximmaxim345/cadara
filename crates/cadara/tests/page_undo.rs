@@ -34,7 +34,7 @@ fn menu_entry(shell: &mut ShellHarness) -> String {
     let entry = shell
         .texts()
         .into_iter()
-        .skip_while(|text| !text.starts_with("Import STEP here"))
+        .skip_while(|text| !text.starts_with("Import STEP or STL here"))
         .find(|text| text.starts_with("Undo"))
         .expect("the menu of the page has an entry for Undo");
     shell.click_at(iced::Point::new(380.0, 830.0));

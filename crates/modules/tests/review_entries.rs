@@ -43,6 +43,7 @@ const NO_FIELD: &[&str] = &[
     "Edit Extrude SetOwnsFaces",
     "Edit Revolve SetOwnsFaces",
     "Edit Loft SetOwnsFaces",
+    "Edit Loft SetMakesPlanes",
     "Edit Sketch AddPoint",
     "Edit Sketch MovePoint",
     "Edit Sketch SetPointFixed",
@@ -96,6 +97,7 @@ const NO_WORDS: &[&str] = &[
     "Edit Hole SetConcentric",
     "Edit Move SetBody",
     "Edit Revolve SetAxis",
+    "Edit MoveFace SetAxis",
     "Edit Sweep SetGuide",
     // These name the placed part they are on, which the log has not.
     "EditJoint SetFirst",
@@ -257,6 +259,7 @@ fn aimed(args: &Value, ids: &BTreeMap<String, Value>) -> Value {
         "Suppress" => ("step_id", "Sketch".into()),
         "Rename" => ("id", "Sketch".into()),
         "RenameInlinePart" => ("data", "AddInlinePart".into()),
+        "ReplaceFile" => ("id", "AddFile".into()),
         name => match name.strip_prefix("Edit") {
             Some(object) => ("id", format!("Add{object}")),
             None => return args,
@@ -277,8 +280,9 @@ fn aimed(args: &Value, ids: &BTreeMap<String, Value>) -> Value {
         change["entity"] = json!(TEXT);
     }
     for name in ["SetEdgesOf", "SetRadiusOf", "SetEnd", "SetEndRadius"] {
-        if let Some(change) = change.get_mut(name) {
-            change["set"] = ids["AddSet"].clone();
+        // An end of another step names no set.
+        if let Some(set) = change.get_mut(name).and_then(|c| c.get_mut("set")) {
+            *set = ids["AddSet"].clone();
         }
     }
     args

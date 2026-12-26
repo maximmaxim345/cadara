@@ -177,7 +177,7 @@ fn a_press_meant_for_one_request_never_answers_the_next() {
     both.shell.click_text("Admit Kim");
     both.shell.click_text("Decline");
     assert!(both.shell.shows_text("Kim wants to join Workshop"));
-    assert_eq!(dumped(&both.shell, "person "), 1);
+    assert_eq!(dumped(&both.shell, "session: person "), 1);
 }
 
 #[test]
@@ -257,6 +257,7 @@ fn a_viewer_finds_what_writes_greyed_on_the_page_of_the_project() {
     assert!(greyed.count() >= 2, "{texts:?}");
     both.shell.click_text("Delete");
     assert_eq!(both.shell.delete_question(), None);
+    both.shell.key("Escape");
     let who = both.host.participants()[0].id;
     both.host.set_access(who, Access::Edit);
     both.until("the access", |shell, _, _| {
