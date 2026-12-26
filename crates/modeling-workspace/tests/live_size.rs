@@ -432,3 +432,99 @@ fn enter_places_the_typed_length_over_the_first_point() {
     let lengths: Vec<f64> = lengths(&sketch).iter().map(|(value, ..)| *value).collect();
     assert_eq!(lengths, [0.5]);
 }
+
+/// Two sides of a triangle from the origin, with `length` typed into the third while the pointer
+/// lies on the way back to the first point, placed with Enter.
+fn entered_third_side(length: f64) -> (Sketch, bool) {
+    let (mut sketch, mut state) = typed_on_the_first_point();
+    tool_hover(SketchTool::Line, &mut state, at(0.4, 0.41), &sketch);
+    type_size(SketchTool::Line, &mut state, 0, Some(length), &sketch);
+    let out = place_at_cursor(SketchTool::Line, &mut state, &sketch).expect("hovered");
+    assert!(out.committed);
+    for change in out.changes {
+        sketch.apply_change(change);
+    }
+    (sketch, out.finished)
+}
+
+#[test]
+fn a_typed_length_that_reaches_the_first_point_joins_it() {
+    let (sketch, finished) = entered_third_side(2.0_f64.sqrt());
+    assert!(finished, "the loop ends the chain");
+    assert_eq!(sketch.points.len(), 3);
+    let lengths: Vec<f64> = lengths(&sketch).iter().map(|(value, ..)| *value).collect();
+    assert_eq!(lengths, [2.0_f64.sqrt()], "nothing else gives the length");
+}
+
+#[test]
+fn a_typed_length_short_of_the_first_point_goes_on() {
+    let (sketch, finished) = entered_third_side(2.0_f64.sqrt() - 0.01);
+    assert!(!finished);
+    assert_eq!(sketch.points.len(), 4);
+}
+
+/// A half circle from (1, 0) to (-1, 0) over the origin, the line running from one of its ends to
+/// `cursor` with `length` typed.
+fn line_off_an_arc(cursor: (f64, f64), length: f64) -> (Sketch, ToolState) {
+    let mut sketch = Sketch::default();
+    let ids = [(0.0, 0.0), (1.0, 0.0), (-1.0, 0.0)].map(|(x, y)| {
+        let id = Uuid::new_v4();
+        let pos = Point2D::new(x, y);
+        sketch.points.push((id, SketchPoint { pos, fixed: false }));
+        id
+    });
+    sketch.entities.push((
+        Uuid::new_v4(),
+        SketchEntity::Arc {
+            center: ids[0],
+            start: ids[1],
+            end: ids[2],
+        },
+    ));
+    let mut state = ToolState::default();
+    let first = tool_click(SketchTool::Line, &mut state, at(1.0, 0.0), &sketch);
+    assert!(first.changes.is_empty(), "the line starts on the arc's end");
+    tool_hover(SketchTool::Line, &mut state, at(0.0, -0.2), &sketch);
+    type_size(SketchTool::Line, &mut state, 0, Some(length), &sketch);
+    tool_hover(
+        SketchTool::Line,
+        &mut state,
+        at(cursor.0, cursor.1),
+        &sketch,
+    );
+    (sketch, state)
+}
+
+#[test]
+fn a_first_line_closes_an_arc_over_its_typed_length() {
+    let (mut sketch, mut state) = line_off_an_arc((-0.98, 0.02), 0.5);
+    assert_eq!(state.closing, [Point2D::new(-1.0, 0.0)]);
+    let out = tool_click(SketchTool::Line, &mut state, at(-0.98, 0.02), &sketch);
+    assert!(out.finished, "the line closes the arc");
+    for change in out.changes {
+        sketch.apply_change(change);
+    }
+    assert_eq!(sketch.points.len(), 3);
+    assert!(lengths(&sketch).is_empty());
+}
+
+#[test]
+fn a_first_line_whose_length_reaches_the_end_of_an_arc_joins_it() {
+    let (mut sketch, mut state) = line_off_an_arc((-0.5, 0.0), 2.0);
+    let out = place_at_cursor(SketchTool::Line, &mut state, &sketch).expect("hovered");
+    assert!(out.finished, "the line closes the arc");
+    for change in out.changes {
+        sketch.apply_change(change);
+    }
+    assert_eq!(sketch.points.len(), 3);
+    assert_eq!(lengths(&sketch).len(), 1, "nothing else gives the length");
+}
+
+#[test]
+fn a_first_line_off_no_curve_closes_nothing() {
+    let sketch = Sketch::default();
+    let mut state = ToolState::default();
+    let _ = tool_click(SketchTool::Line, &mut state, at(1.0, 0.0), &sketch);
+    tool_hover(SketchTool::Line, &mut state, at(0.0, 0.0), &sketch);
+    assert!(state.closing.is_empty());
+}

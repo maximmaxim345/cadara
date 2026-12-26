@@ -4,9 +4,14 @@
 
 use cadara_lib::harness::WorkspaceHarness;
 use iced::{Point, Rectangle};
-use modeling_module::operation::sketch::{Sketch, SketchConstraint, SketchEntity};
+use modeling_module::inputs::NoProject;
+use modeling_module::operation::sketch::{
+    compute_regions, Plane, ResolvedFrame, Sketch, SketchConstraint, SketchEntity,
+};
+use modeling_module::operation::sketch_solve::sketch_definition;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::ModelingModule;
+use uuid::Uuid;
 
 fn sketching() -> WorkspaceHarness {
     let mut part = WorkspaceHarness::part();
@@ -264,4 +269,69 @@ fn a_typed_length_at_the_last_point_lets_the_mouse_through() {
         part.view_state().view.pointer_free,
         "the next line stops at its length"
     );
+}
+
+/// Draws lines from the first corner by typing the length of each and Enter, the pointer on its way
+/// to the next corner.
+fn type_sides(part: &mut WorkspaceHarness, corners: &[(f64, f64)], lengths: &[&str]) {
+    part.msg("tool:line");
+    let mut from = part.sketch_on_screen(corners[0].0, corners[0].1);
+    part.ui_click(from);
+    let to = corners.iter().cycle().skip(1);
+    for (length, &(x, y)) in lengths.iter().zip(to) {
+        let at = part.sketch_on_screen(x, y);
+        travel(part, from, at, 1.0);
+        part.ui_type(length);
+        part.ui_key("Enter");
+        from = at;
+    }
+}
+
+/// The values of the sketch's lengths, whether they are without conflict and how many closed regions it has.
+fn solved(part: &WorkspaceHarness) -> (Vec<f64>, bool, usize) {
+    let sketch = open_sketch(part);
+    let lengths = (sketch.constraints.iter())
+        .filter_map(|(_, c)| match c {
+            SketchConstraint::Distance { value, .. } => Some(*value),
+            _ => None,
+        })
+        .collect();
+    let solves = sketch_definition(&sketch).conflicts.is_empty();
+    let regions = compute_regions(
+        Uuid::nil(),
+        &sketch,
+        &ResolvedFrame::world(Plane::XY),
+        &NoProject,
+    )
+    .expect("the regions");
+    (lengths, solves, regions.len())
+}
+
+#[test]
+fn a_square_typed_all_around_closes_with_enter() {
+    let corners = [(12.0, 7.0), (22.0, 7.0), (22.0, 17.0), (12.0, 17.0)];
+    let mut part = sketching();
+    type_sides(&mut part, &corners, &["10", "10", "10", "10"]);
+    assert_eq!(drawn(&part), (4, true));
+    assert!(part.view_state().tools.tool_state.chain_end().is_none());
+    assert_eq!(solved(&part), (vec![10.0; 3], true, 1));
+}
+
+#[test]
+fn a_triangle_typed_all_around_closes_with_enter() {
+    let corners = [(12.0, 7.0), (42.0, 7.0), (42.0, 47.0)];
+    let mut part = sketching();
+    type_sides(&mut part, &corners, &["30", "40", "50"]);
+    assert_eq!(drawn(&part), (3, true));
+    assert_eq!(solved(&part), (vec![30.0, 40.0], true, 1));
+}
+
+#[test]
+fn a_typed_last_side_1_mm_short_leaves_the_square_open() {
+    let corners = [(12.0, 7.0), (22.0, 7.0), (22.0, 17.0), (12.0, 17.0)];
+    let mut part = sketching();
+    type_sides(&mut part, &corners, &["10", "10", "10", "9"]);
+    assert_eq!(drawn(&part), (4, false));
+    assert!(part.view_state().tools.tool_state.chain_end().is_some());
+    assert_eq!(solved(&part), (vec![10.0, 10.0, 10.0, 9.0], true, 0));
 }
