@@ -152,6 +152,18 @@ the saved view in `saved-format.md` section 6.
   and so does the saved view a document opens with.
 - A window that only changes its height after a touch keeps the view, as a
   browser shrinks the page while its on-screen keyboard is open.
+- What is typed on that keyboard is framed into the room above it. Once the
+  window has its height back, the view returns, animated, to the one from
+  before the keyboard and follows what was typed again by the same rules,
+  now with all the room (`keyboard_view.rs`). So a part or a sketch looks as if
+  the value had been typed without the keyboard.
+  - It does so only when framing moved the view meanwhile. After a drag, a
+    pinch, a turn, `F` or the view cube the view stays as the user left it.
+  - When another dialog showed or the dialog closed meanwhile, the scene is
+    framed as after a dialog that closes.
+  - The keyboard counts from 100 px of height on, since the bars of a browser
+    come and go too. A window that gets another width meanwhile, like a phone
+    turned on its side, follows the rules above.
 
 ## Sketches
 

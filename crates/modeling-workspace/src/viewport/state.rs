@@ -349,6 +349,8 @@ pub struct ViewState {
     /// The framed camera before a resized window moved it, and the size of the view it was framed
     /// in, which every further size starts from.
     pub before_resize: Option<(Camera, iced::Size)>,
+    /// The view before the on-screen keyboard made the window lower, until the user moves it.
+    pub before_keyboard: Option<super::keyboard_view::BeforeKeyboard>,
     /// The active sketch waits for the free part of the view to look onto its plane.
     pub sketch_view_pending: bool,
     /// The faces and edges of `selected` a pick in the view added, in the order picked, also
@@ -576,6 +578,9 @@ pub struct Inbox {
     pub view_size: iced::Size,
     /// A just opened dialog asking to frame the scene once if it reaches under a floating panel.
     pub fit_if_covered: Option<FitIfCovered>,
+    /// The panels' areas, in fractions of the view's size, once the on-screen keyboard closed and
+    /// the view from before it may come back.
+    pub keyboard_closed: Option<Vec<iced::Rectangle>>,
     /// Floating panels over the sketch, in fractions of the view's size, which dimension values keep clear of.
     pub panel_covers: Vec<iced::Rectangle>,
     /// The unit whose round numbers drags and the ground grid use, set by the application.
