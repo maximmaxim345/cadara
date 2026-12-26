@@ -339,7 +339,7 @@ impl PartWorkspace {
                 self.take_image(cx, name, read);
             }
         }
-        let free = !cx.read_only && Self::draft(&cx.read()).is_none();
+        let free = cx.read_only.is_none() && Self::draft(&cx.read()).is_none();
         let ready = self
             .picked_image
             .take_if(|picked| free && matches!(picked.state, PickedState::Read(_)));
@@ -378,12 +378,13 @@ impl PartWorkspace {
             PickedState::Reading(_, since) if since.elapsed() < SHOW_AFTER => return None,
             #[cfg(not(target_arch = "wasm32"))]
             PickedState::Reading(..) => format!("Reading {name}"),
-            PickedState::Read(_) if cx.read_only => {
-                format!("{name} is ready. It opens once you leave History.")
-            }
-            PickedState::Read(_) => {
-                format!("{name} is ready. It opens once this dialog is closed.")
-            }
+            PickedState::Read(_) => match cx.read_only {
+                Some(why) if *why == workspace::ReadOnly::HISTORY => {
+                    format!("{name} is ready. It opens once you leave History.")
+                }
+                Some(why) => format!("{name} is ready. {}", why.text),
+                None => format!("{name} is ready. It opens once this dialog is closed."),
+            },
         };
         Some(workspace::Notice {
             text,

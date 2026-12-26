@@ -14,6 +14,7 @@ use super::{
         end_orbit, fit_after_sketch, fit_if_covered, fit_new_body, navigate, orbit, pan, roll,
         touch_orbit_rate, update_pivot_dot, view_cube_gesture, zoom, ORBIT_RATE,
     },
+    others_drafts::OthersGhost,
     outbox::ViewRequest,
     overlays::OverlayContent,
     part_picks::part_gesture,
@@ -399,6 +400,7 @@ pub fn run(
     before_draft: &Option<std::sync::Arc<RichMesh>>,
     sketch: &std::sync::Arc<SketchDrawData>,
     images: &ImageDrawData,
+    others: &OthersGhost,
     backdrop: &Option<scene::Backdrop>,
 ) -> Box<dyn ErasedPrimitive> {
     let mut appearance = state.view.appearance.clone();
@@ -424,6 +426,7 @@ pub fn run(
             before_draft: before_draft.clone(),
             sketch: std::sync::Arc::clone(sketch),
             images: (*images).clone(),
+            others: others.clone(),
         },
     })
 }
@@ -514,6 +517,10 @@ pub fn run(
     let before = before_draft.as_ref().and_then(|mesh| mesh.model.as_ref());
     if state.view.before_draft.as_ref() != before {
         state.view.before_draft = before.cloned();
+    }
+    let drawn = super::state::DrawnMesh(std::sync::Arc::clone(mesh));
+    if state.view.mesh.as_ref() != Some(&drawn) {
+        state.view.mesh = Some(drawn);
     }
     let named_shown = state.inbox.named.as_ref().is_some_and(|named| {
         model.0.errors.iter().any(|e| {

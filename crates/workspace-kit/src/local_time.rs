@@ -1,4 +1,4 @@
-//! Wall clock times as the local date and time labels of the History timeline.
+//! Wall clock times as the local date and time labels of the History timeline and of comments.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -18,6 +18,12 @@ const MONTHS: [&str; 12] = [
 ];
 
 impl Local {
+    #[must_use]
+    pub fn now() -> Self {
+        local(i64::try_from(project::now_wall_clock()).unwrap_or(i64::MAX))
+    }
+
+    #[must_use]
     pub fn of(time: SystemTime) -> Self {
         let millis = time
             .duration_since(UNIX_EPOCH)
@@ -25,27 +31,78 @@ impl Local {
         local(i64::try_from(millis).unwrap_or(i64::MAX))
     }
 
+    /// `millis` milliseconds since 1970.
+    #[must_use]
+    pub fn of_millis(millis: u64) -> Self {
+        local(i64::try_from(millis).unwrap_or(i64::MAX))
+    }
+
+    #[must_use]
     pub const fn same_day(self, other: Self) -> bool {
         self.year == other.year && self.month == other.month && self.day == other.day
     }
 
     /// Like "17 Dec".
+    #[must_use]
     pub fn date(self) -> String {
         let month = MONTHS[(self.month.clamp(1, 12) - 1) as usize];
         format!("{} {month}", self.day)
     }
 
+    /// The day as a label under the timeline on the day of `today`: "Today", "Yesterday",
+    /// "Tue 15 Dec", or "15 Dec 2025" in another year.
+    #[must_use]
+    pub fn day(self, today: Self) -> String {
+        match today.days() - self.days() {
+            0 => "Today".into(),
+            1 => "Yesterday".into(),
+            _ if self.year == today.year => format!("{} {}", self.weekday(), self.date()),
+            _ => format!("{} {}", self.date(), self.year),
+        }
+    }
+
+    /// The days since 1970, after Howard Hinnant's `days_from_civil`.
+    fn days(self) -> i64 {
+        let (month, day) = (i64::from(self.month), i64::from(self.day));
+        let year = i64::from(self.year) - i64::from(month <= 2);
+        let era = year.div_euclid(400);
+        let of_era = year.rem_euclid(400);
+        let of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+        era * 146_097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719_468
+    }
+
+    fn weekday(self) -> &'static str {
+        // 1970 started on a Thursday.
+        const DAYS: [&str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
+        DAYS[usize::try_from(self.days().rem_euclid(7)).unwrap_or(0)]
+    }
+
     /// Like "10:38".
+    #[must_use]
     pub fn clock(self) -> String {
         format!("{:02}:{:02}", self.hour, self.minute)
     }
 
     /// Like "17 Dec, 10:38".
+    #[must_use]
     pub fn label(self) -> String {
         format!("{}, {}", self.date(), self.clock())
     }
 
+    /// Like "Today 10:38" on the day of `now`, else [`Self::label`] with the year if it differs.
+    #[must_use]
+    pub fn when(self, now: Self) -> String {
+        if self.same_day(now) {
+            format!("Today {}", self.clock())
+        } else if self.year == now.year {
+            self.label()
+        } else {
+            format!("{} {}, {}", self.date(), self.year, self.clock())
+        }
+    }
+
     /// Like "2026-12-17 10-38", for a file name.
+    #[must_use]
     pub fn stamp(self) -> String {
         format!(
             "{}-{:02}-{:02} {:02}-{:02}",

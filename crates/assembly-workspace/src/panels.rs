@@ -24,6 +24,7 @@ use assembly_module::session::DraftItem;
 use assembly_module::tool::pattern::PatternField;
 use icara::menu_item;
 use iced::keyboard::{key::Named, Key};
+use modeling_module::expression::Values;
 use modeling_workspace::viewport::shared::Shared;
 use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
 use std::collections::HashSet;
@@ -130,6 +131,43 @@ impl AssemblyWorkspace {
             let listed = assembly.joint(*id).is_some() || assembly.motion_link(*id).is_some();
             !view_selects && Self::draft(cx).is_none() && listed
         })
+    }
+
+    /// Selects the placement, joint or parameter `object` names, or nothing, `false` when the
+    /// assembly has none.
+    pub(crate) fn select_named(
+        &mut self,
+        cx: &ViewCx<'_>,
+        object: Option<&serde_json::Value>,
+    ) -> bool {
+        let assembly = Self::assembly(cx);
+        let named = |key| object.and_then(|object| object.get(key)?.as_str());
+        let id = |key| named(key).and_then(|id| Uuid::parse_str(id).ok());
+        let parameter = named("parameter");
+        let instance = id("instance").filter(|id| assembly.instance(*id).is_some());
+        let joint = id("joint").filter(|id| assembly.joint(*id).is_some());
+        self.params.selected = parameter
+            .filter(|name| assembly.parameters().iter().any(|row| row.name == *name))
+            .map(str::to_owned);
+        self.params.shown_uses.clear();
+        self.selected_joint = joint;
+        Self::select_instance(cx, instance);
+        if let Some(pattern) = id("pattern") {
+            self.select_copies(cx, pattern);
+            return assembly.pattern(pattern).is_some();
+        }
+        if let Some(explosion) = id("explosion") {
+            return assembly.explosion(explosion).is_some();
+        }
+        if let Some(part) = named("part") {
+            let mut parts = assembly.parts().iter();
+            return parts.any(|inline| inline.data.uuid().to_string() == part);
+        }
+        let asked = ["instance", "joint", "parameter"];
+        !asked.into_iter().any(|key| named(key).is_some())
+            || instance.is_some()
+            || joint.is_some()
+            || self.params.selected.is_some()
     }
 
     /// Selects `instance` as a whole part, or nothing.
@@ -241,9 +279,9 @@ impl AssemblyWorkspace {
         number: Number,
     ) -> Option<String> {
         let units = Self::units(cx);
-        let parameters = Self::assembly(cx).parameters();
+        let values = Values::new(Self::assembly(cx).parameters());
         let expression = joint.expressions.get(number)?;
-        let value = expression.evaluate(number.unit(), parameters).ok()?;
+        let value = expression.evaluate_with(number.unit(), &values).ok()?;
         if built.joint_moves.contains(&(joint.id, None)) {
             return None;
         }
@@ -253,7 +291,7 @@ impl AssemblyWorkspace {
         let held = if let Some(held) = held {
             format!("at {} by the other joints", text(held.at))
         } else {
-            let own = joint.resolved(parameters).0.value(number)?;
+            let own = joint.resolved(&values).0.value(number)?;
             if (value - own).abs() < 1e-9 {
                 return None;
             }
@@ -312,19 +350,34 @@ impl AssemblyWorkspace {
         }
     }
 
-    /// What a Parts row shows after its name: a pencil while its part keeps an open draft,
-    /// grounded or free, and the eye.
     /// Whether the Parts row of `instance` shows the pencil: its part keeps an open draft, made
     /// while it is edited in place at any of its placements or in its own tab.
     pub(crate) fn keeps_draft(cx: &ViewCx<'_>, instance: &Instance) -> bool {
         cx.shared.kinds.has_draft(cx.view, instance.source)
     }
 
+    /// The `count` of open comments on `source` in its own tab, which a press on it opens. `None`
+    /// without any.
+    fn comments_mark<'a>(
+        cx: &ViewCx<'_>,
+        source: project::DataId,
+        count: usize,
+    ) -> Option<iced::Element<'a, Message>> {
+        workspace_kit::comments::count_mark(
+            count,
+            &Self::source_name(cx, source),
+            Message::Row(RowMessage::OpenComments(source)),
+        )
+    }
+
+    /// What a Parts row shows after its name: the comments on its part, a pencil while the part
+    /// keeps an open draft, grounded or free, and the eye.
     fn row_marks<'a>(
         &self,
         cx: &ViewCx<'_>,
         instance: &Instance,
         hidden: bool,
+        comments: usize,
     ) -> iced::Element<'a, Message> {
         use iced::widget::{row, text};
         let id = instance.id;
@@ -342,6 +395,7 @@ impl AssemblyWorkspace {
             .then(|| icara::icon(icara::Icon::Draft, 14.0, icara::theme::INK))
             .map(|icon| icara::focus::said("open draft", icon));
         row![]
+            .push(Self::comments_mark(cx, instance.source, comments))
             .push(kept)
             .push(mark)
             .push(eye)
@@ -407,6 +461,7 @@ impl AssemblyWorkspace {
                 .color(icara::theme::DISABLED_INK);
             rows = rows.push(beside_gutter(container(none).padding([6, 6]).into()));
         }
+        let comments = annotations::open_counts(cx.view);
         for instance in &instances {
             let id = instance.id;
             let target = RowTarget::Instance(id);
@@ -419,7 +474,8 @@ impl AssemblyWorkspace {
             let glyph = Kind::placeholder(kind);
             let note = self.row_note(cx, instance);
             let name = self.name_cell(&target, Self::instance_name(cx, id), Some(note));
-            let trailing = self.row_marks(cx, instance, hidden.contains(&id));
+            let commented = comments.get(&instance.source).copied().unwrap_or_default();
+            let trailing = self.row_marks(cx, instance, hidden.contains(&id), commented);
             let error = self.instance_error(cx, instance);
             let row = icara::tree_row(
                 if inline {
@@ -451,10 +507,13 @@ impl AssemblyWorkspace {
         let mut below = column![];
         below = below.push(icara::link_button(
             "+ Insert",
-            (Self::draft(cx).is_none() && self.export.is_none())
-                .then_some(Message::Picker(super::boundary::PickerMessage::Open(None))),
+            cx.writing(
+                (Self::draft(cx).is_none() && self.export.is_none())
+                    .then_some(Message::Picker(super::boundary::PickerMessage::Open(None))),
+            ),
         ));
-        if Self::assembly(cx).instances().len() == 1 && Self::draft(cx).is_none() {
+        let alone = Self::assembly(cx).instances().len() == 1;
+        if alone && Self::draft(cx).is_none() && cx.read_only.is_none() {
             below = below.push(
                 container(
                     text("Insert a second part to join them")
@@ -504,7 +563,7 @@ impl AssemblyWorkspace {
                 .says(Some("not placed"))
                 .trailing(iced::Element::from(icara::link_button(
                     "Place",
-                    free.then_some(Message::Row(RowMessage::Place(data))),
+                    cx.writing(free.then_some(Message::Row(RowMessage::Place(data)))),
                 )))
                 .on_double_click(Message::Row(RowMessage::OpenPart(data)))
                 .on_key(move |key| row_key(&keyed, key))
@@ -817,6 +876,16 @@ impl AssemblyWorkspace {
         }
     }
 
+    /// Opens the part or assembly `source` in its own tab.
+    fn open_source(cx: &mut Cx<'_>, source: project::DataId) {
+        if let Some(document) = cx.view.owner_of(source) {
+            cx.request(workspace::Request::OpenTab {
+                document,
+                data: source,
+            });
+        }
+    }
+
     /// Row actions of the parts, joints and exploded views.
     #[expect(clippy::too_many_lines, reason = "one arm per row action")]
     pub(crate) fn update_rows(
@@ -830,7 +899,12 @@ impl AssemblyWorkspace {
         }
         let editable = Self::draft(&cx.read()).is_none();
         match message {
-            RowMessage::Select(id) => self.select_row(cx, id),
+            RowMessage::Select(id) => {
+                if let Some(task) = self.comment_on_row(cx, id) {
+                    return task;
+                }
+                self.select_row(cx, id);
+            }
             RowMessage::ToggleExplosion(id)
             | RowMessage::EditExplosion(id)
             | RowMessage::DuplicateExplosion(id)
@@ -844,12 +918,7 @@ impl AssemblyWorkspace {
             RowMessage::OpenInside(path) => Self::open_placed(cx, &path),
             RowMessage::Open(id) => {
                 if let Some(source) = Self::assembly(&cx.read()).instance(id).map(|i| i.source) {
-                    if let Some(document) = cx.view.owner_of(source) {
-                        cx.request(workspace::Request::OpenTab {
-                            document,
-                            data: source,
-                        });
-                    }
+                    Self::open_source(cx, source);
                 }
             }
             RowMessage::EditInPlace(id) if editable => Self::edit_in_place(cx, id),
@@ -892,10 +961,8 @@ impl AssemblyWorkspace {
                 | None => {}
             },
             RowMessage::Place(part) if editable => self.insert(cx, part),
-            RowMessage::OpenPart(part) => cx.request(workspace::Request::OpenTab {
-                document: cx.document,
-                data: part,
-            }),
+            RowMessage::OpenPart(part) => Self::open_source(cx, part),
+            RowMessage::OpenComments(data) => cx.request(workspace::Request::OpenComments(data)),
             RowMessage::PartOwnDocument(part) if editable => Self::move_to_own_document(cx, part),
             RowMessage::DeletePart(part) if editable => {
                 self.confirm_delete = Some(RowTarget::Part(part));

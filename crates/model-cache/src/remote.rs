@@ -350,12 +350,15 @@ impl ModelCache {
     }
 
     /// Asks the replica to build `key` on `view`, or notes `view` for after the request running.
+    /// It serves one request after the other, so a draft somebody else has open waits here until
+    /// no request is left, for the frame after the last one landed to ask again.
     pub(crate) fn send(&self, view: &Arc<ProjectView>, key: (DataId, Build)) {
         let mut running = self.running();
+        if key.1.is_others() && !running.is_empty() && !running.contains_key(&key) {
+            return;
+        }
         if let Some(run) = running.get_mut(&key) {
-            if !Arc::ptr_eq(&run.view, view) {
-                run.next = Some(Arc::clone(view));
-            }
+            run.ask(view);
             return;
         }
         let (request, held) = self.dispatch(view, key);
@@ -365,6 +368,40 @@ impl ModelCache {
     /// The steps builds leave out, for a replica to leave out as well.
     pub(crate) fn listed_halts(&self) -> Vec<(PartStep, Halt)> {
         self.halts().iter().map(|(s, h)| (*s, *h)).collect()
+    }
+
+    /// Takes the draft of somebody else the replica has built for long from it when a build of the
+    /// user waits behind it or `view` shows it no more, and doesn't ask for it again until it
+    /// changes. A new replica starts without the walks of the last one, so a quick one lands.
+    pub(crate) fn make_way(&self, view: &ProjectView) {
+        let Some(link) = self.remote.as_ref().filter(|link| !link.abandoned()) else {
+            return;
+        };
+        let mut running = self.running();
+        let Some((&key, served)) = served_entry(&running) else {
+            return;
+        };
+        let Build::Others(id) = key.1 else {
+            return;
+        };
+        let waits = running.len() > 1;
+        let gone = !view.is_read_only_copy() && crate::OthersDraft::of(view, key.0, id).is_none();
+        // The replica reads a file before it.
+        if link
+            .first_read()
+            .is_some_and(|read| Some(read) < served.request())
+        {
+            return;
+        }
+        if !served.is_long() || !(waits || gone) {
+            return;
+        }
+        self.note_failed(key, Failed::on(&self.kinds, &served.view, key));
+        running.remove(&key);
+        drop(running);
+        link.remote.restart();
+        self.resend_waiting();
+        self.notify_landed();
     }
 
     /// Sends a request, and returns its id and the models it named as held here.
@@ -564,7 +601,8 @@ impl ModelCache {
         let landed = reply.is_some()
             && (unwanted || matches!(added, Some(Ok(()))) && self.insert_taken(&view, key, taken));
         if !landed {
-            if let Some(step) = walking.filter(|_| reply.is_none() && !released) {
+            let own = !released && !key.1.is_others();
+            if let Some(step) = walking.filter(|_| reply.is_none() && own) {
                 if !self.crashed().insert(step) {
                     self.halts().insert(step, Halt::Crashed);
                 }
@@ -575,12 +613,13 @@ impl ModelCache {
                     link.remote.restart();
                 }
                 if !released {
-                    self.failed()
-                        .insert(key, Failed::on(&self.kinds, &view, key));
+                    self.note_failed(key, Failed::on(&self.kinds, &view, key));
                 }
                 self.resend_waiting();
             }
         }
+        // The next frame asks for a draft of somebody else again, behind what the user waits for.
+        next.take_if(|_| key.1.is_others());
         if let Some(next) = next.filter(|next| self.cached(next, key).is_none()) {
             self.send(&next, key);
         }
@@ -631,21 +670,28 @@ impl ModelCache {
     pub(crate) fn stop_remote(&self, link: &Link, data: DataId) {
         let mut running = self.running();
         let answered: Vec<_> = running
-            .extract_if(|(running, _), run| *running == data && run.answered && run.wanted())
+            .extract_if(|(running, build), run| {
+                *running == data && run.answered && run.wanted() && !build.is_others()
+            })
             .collect();
         if !answered.is_empty() {
             drop(running);
             for (key, run) in answered {
-                if key.1 != Build::BeforeDraft {
-                    let newest = run.next.as_ref().unwrap_or(&run.view);
-                    self.failed()
-                        .insert(key, Failed::on(&self.kinds, newest, key));
+                if key.1.beside() {
+                    continue;
+                }
+                if run.newest().is_read_only_copy() {
+                    self.stop_for_copies(key, &run);
+                } else {
+                    self.note_failed(key, Failed::on(&self.kinds, run.newest(), key));
                 }
             }
             self.notify_landed();
             return;
         }
-        let waits = |(key, run): (&(DataId, Build), &Running)| key.0 == data && run.wanted();
+        let waits = |(key, run): (&(DataId, Build), &Running)| {
+            key.0 == data && run.wanted() && !key.1.is_others()
+        };
         if !running.iter().any(waits) {
             return;
         }
@@ -654,20 +700,18 @@ impl ModelCache {
             return;
         };
         let reads_first = link.first_read() < served.request() && link.first_read().is_some();
-        if key.1 == Build::BeforeDraft {
-            running.remove(&key);
-        } else {
-            let newest = Arc::clone(served.next.as_ref().unwrap_or(&served.view));
-            if newest.is_read_only_copy() {
-                running.remove(&key);
-                self.failed()
-                    .insert(key, Failed::on(&self.kinds, &newest, key));
-            } else if let Some(step) = served.walking() {
-                self.halts().insert(step, Halt::Stopped);
-            } else if let Some(run) = running.remove(&key) {
-                self.failed()
-                    .insert(key, Failed::on(&self.kinds, &run.view, key));
+        if key.1.beside() {
+            if key.1.is_others() {
+                self.note_failed(key, Failed::on(&self.kinds, &served.view, key));
             }
+            running.remove(&key);
+        } else if served.newest().is_read_only_copy() {
+            self.stop_for_copies(key, served);
+            running.remove(&key);
+        } else if let Some(step) = served.walking() {
+            self.halts().insert(step, Halt::Stopped);
+        } else if let Some(run) = running.remove(&key) {
+            self.note_failed(key, Failed::on(&self.kinds, &run.view, key));
         }
         drop(running);
         // A file read before the builds keeps its replica, whose reply to the stopped build is dropped.
@@ -742,11 +786,7 @@ impl ModelCache {
                     .value,
             );
         }
-        if self
-            .failed()
-            .get(&key)
-            .is_some_and(|failed| failed.holds(&self.kinds, key, view))
-        {
+        if self.fails(view, key) {
             return Soon::Failed;
         }
         match self.background.clone() {
@@ -790,7 +830,8 @@ impl ModelCache {
             .expect("nothing panics while holding the lock")
     }
 
-    /// Sends every request still waiting to a new replica.
+    /// Sends every request still waiting to a new replica, without the drafts of others, which
+    /// are asked for again behind them.
     fn resend_waiting(&self) {
         self.cut_off_lines();
         if let Some(link) = &self.remote {
@@ -803,7 +844,7 @@ impl ModelCache {
             }
         }
         let mut running = self.running();
-        running.retain(|_, run| run.skip_released());
+        running.retain(|key, run| !key.1.is_others() && run.skip_released());
         let waiting: Vec<_> = running
             .iter()
             .filter(|(_, run)| run.request().is_some())

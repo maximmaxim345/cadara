@@ -107,9 +107,10 @@ impl AssemblyWorkspace {
             .map_or_default(|p| p.name.clone())
     }
 
-    /// Selects every copy of the pattern `id`.
-    fn select_copies(&self, cx: &ViewCx<'_>, id: Uuid) {
-        let copies = self.copies_of(cx, id);
+    /// Selects every copy of the pattern `id`, also those of a model that still builds.
+    pub(crate) fn select_copies(&self, cx: &ViewCx<'_>, id: Uuid) {
+        let counted = Self::assembly(cx).copies_of(id);
+        let copies = counted.unwrap_or_else(|| self.copies_of(cx, id));
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {

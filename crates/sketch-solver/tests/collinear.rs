@@ -26,7 +26,7 @@ fn collinear_puts_both_ends_of_a_line_on_the_other() {
     assert!(off(&sys, b.1, a).abs() < 1e-7);
     assert_eq!(
         sys.analyze(),
-        ConstraintState::UnderConstrained { dof: 6 },
+        Some(ConstraintState::UnderConstrained { dof: 6 }),
         "the lines still slide along each other"
     );
 }
@@ -44,7 +44,7 @@ fn collinear_on_two_level_lines_does_not_over_define() {
     sys.constrain(Constraint::Collinear { a, b });
     assert_eq!(sys.solve().status, SolveStatus::Converged);
     assert!(sys.point(b.0).1.abs() < 1e-9);
-    assert_eq!(sys.analyze(), ConstraintState::FullyConstrained);
+    assert_eq!(sys.analyze(), Some(ConstraintState::FullyConstrained));
     assert_eq!(sys.conflicts(&[0, 1, 2, 3, 4, 5], &[]), Vec::<usize>::new());
 }
 
@@ -57,11 +57,14 @@ fn collinear_on_level_lines_that_meet_does_not_over_define() {
     sys.constrain(Constraint::Horizontal(b.0, b.1));
     sys.constrain(Constraint::Collinear { a, b });
     sys.constrain(Constraint::Coincident(a.1, b.0));
-    assert_eq!(sys.analyze(), ConstraintState::UnderConstrained { dof: 2 });
+    assert_eq!(
+        sys.analyze(),
+        Some(ConstraintState::UnderConstrained { dof: 2 })
+    );
     sys.constrain(Constraint::Distance(a.0, a.1, 10.0));
     sys.constrain(Constraint::Distance(b.0, b.1, 15.0));
     assert_eq!(sys.solve().status, SolveStatus::Converged);
-    assert_eq!(sys.analyze(), ConstraintState::FullyConstrained);
+    assert_eq!(sys.analyze(), Some(ConstraintState::FullyConstrained));
     assert_eq!(sys.conflicts(&[0, 1, 2, 3, 4, 5], &[]), Vec::<usize>::new());
 }
 
@@ -78,7 +81,7 @@ fn a_repeated_distance_beside_a_collinear_still_over_defines() {
     sys.constrain(Constraint::HorizontalDistance(a.1, b.0, 5.0));
     sys.constrain(Constraint::HorizontalDistance(a.0, b.0, 15.0));
     assert_eq!(sys.solve().status, SolveStatus::Converged);
-    assert_eq!(sys.analyze(), ConstraintState::Redundant);
+    assert_eq!(sys.analyze(), Some(ConstraintState::Redundant));
     assert_eq!(sys.conflicts(&[0, 1, 2, 3], &[]), [2, 3]);
 }
 

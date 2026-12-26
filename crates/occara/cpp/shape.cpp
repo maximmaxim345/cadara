@@ -258,6 +258,18 @@ void throw_not_done(const BRepBuilderAPI_MakeShape &maker) {
   throw StdFail_NotDone(message.c_str());
 }
 
+bool is_within_reach(const TopoDS_Shape &shape) {
+  for (TopExp_Explorer it(shape, TopAbs_VERTEX); it.More(); it.Next()) {
+    const gp_Pnt at = BRep_Tool::Pnt(TopoDS::Vertex(it.Current()));
+    for (const double along : {at.X(), at.Y(), at.Z()}) {
+      if (!std::isfinite(along) || Precision::IsInfinite(along)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 Edge edge_of(BRepBuilderAPI_MakeEdge &maker) {
   if (!maker.IsDone()) {
     throw StdFail_NotDone(
@@ -460,6 +472,9 @@ Shape Shape::common(const Shape &other) const {
     tools.Append(explorer.Current());
   }
   BRepAlgoAPI_Common common;
+  if (!is_within_reach(shape) || !is_within_reach(other.shape)) {
+    throw_not_done(common);
+  }
   common.SetArguments(arguments);
   common.SetTools(tools);
   return built_shape(common);
@@ -1224,6 +1239,9 @@ bool Shape::new_faces_bound(const Shape &before, const ShapeList &cuts, double t
 
 ShapeList Shape::differences(const Shape &other) const {
   ShapeList list;
+  if (!is_within_reach(shape) || !is_within_reach(other.shape)) {
+    return list;
+  }
   NCollection_List<TopoDS_Shape> arguments;
   arguments.Append(shape);
   arguments.Append(other.shape);
@@ -1333,22 +1351,26 @@ Vertex Shape::as_vertex() const { return Vertex{TopoDS::Vertex(shape)}; }
 
 // ShapeOperation
 
-ShapeOperation ShapeOperation::fuse(const Shape &a, const Shape &b) {
+// The boolean of two shapes, left unfinished when one of them is out of reach.
+template <typename Algo>
+static ShapeOperation with_tool(const Shape &a, const Shape &b) {
   ShapeOperation op;
-  op.maker = std::make_unique<BRepAlgoAPI_Fuse>(a.shape, b.shape);
+  op.maker = is_within_reach(a.shape) && is_within_reach(b.shape)
+                 ? std::make_unique<Algo>(a.shape, b.shape)
+                 : std::make_unique<Algo>();
   return op;
+}
+
+ShapeOperation ShapeOperation::fuse(const Shape &a, const Shape &b) {
+  return with_tool<BRepAlgoAPI_Fuse>(a, b);
 }
 
 ShapeOperation ShapeOperation::subtract(const Shape &a, const Shape &b) {
-  ShapeOperation op;
-  op.maker = std::make_unique<BRepAlgoAPI_Cut>(a.shape, b.shape);
-  return op;
+  return with_tool<BRepAlgoAPI_Cut>(a, b);
 }
 
 ShapeOperation ShapeOperation::intersect(const Shape &a, const Shape &b) {
-  ShapeOperation op;
-  op.maker = std::make_unique<BRepAlgoAPI_Common>(a.shape, b.shape);
-  return op;
+  return with_tool<BRepAlgoAPI_Common>(a, b);
 }
 
 template <typename Algo>
@@ -1357,10 +1379,17 @@ static ShapeOperation with_tools(const Shape &a, const ShapeList &tools,
   NCollection_List<TopoDS_Shape> arguments;
   arguments.Append(a.shape);
   NCollection_List<TopoDS_Shape> list;
+  bool within_reach = is_within_reach(a.shape);
   for (const Shape &tool : tools.shapes) {
     list.Append(tool.shape);
+    within_reach = within_reach && is_within_reach(tool.shape);
   }
   auto algo = std::make_unique<Algo>();
+  if (!within_reach) {
+    ShapeOperation unfinished;
+    unfinished.maker = std::move(algo);
+    return unfinished;
+  }
   algo->SetArguments(arguments);
   algo->SetTools(list);
   if (fuzzy > 0.0) {

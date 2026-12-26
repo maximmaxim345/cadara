@@ -343,20 +343,20 @@ fn the_dialog_undoes_its_choices_and_cancel_changes_nothing() {
 #[test]
 fn the_dialog_greys_undo_and_redo_only_where_the_drawing_has_a_step() {
     let _serial = serial();
-    let held = Some("Press Accept or Cancel in the open dialog first");
+    let held = || Some("Press Accept or Cancel in the open dialog first".to_string());
     let mut shell = showing("Plate drawing");
     shell.workspace_msg("deleteview:2");
     shell.workspace_msg("deleteview:1");
     shell.msg("undo");
-    assert_eq!(shell.undo_tips(), [None; 2]);
+    assert_eq!(shell.undo_tips(), [None, None]);
     shell.workspace_msg("editview:0");
-    assert_eq!(shell.undo_tips(), [held; 2]);
+    assert_eq!(shell.undo_tips(), [held(), held()]);
     shell.workspace_msg("viewfrom:left");
-    assert_eq!(shell.undo_tips(), [None, held], "the dialog has a step");
+    assert_eq!(shell.undo_tips(), [None, held()], "the dialog has a step");
     shell.workspace_msg("cancel");
     shell.msg("redo");
     shell.workspace_msg("editview:0");
-    assert_eq!(shell.undo_tips(), [held, None], "nothing to redo");
+    assert_eq!(shell.undo_tips(), [held(), None], "nothing to redo");
 }
 
 #[test]

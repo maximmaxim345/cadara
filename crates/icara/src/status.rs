@@ -16,7 +16,7 @@ pub enum StatusLevel {
 pub struct StatusLine<'a, Message> {
     level: StatusLevel,
     message: String,
-    actions: Vec<(&'a str, Message)>,
+    actions: Vec<(&'a str, Result<Message, &'a str>)>,
     below: Option<Element<'a, Message>>,
     hover: Option<(Message, Message)>,
 }
@@ -60,7 +60,15 @@ impl<'a, Message> StatusLine<'a, Message> {
     /// Adds a pill beside the message that sends `message` when pressed, none for `None`.
     #[must_use]
     pub fn action(mut self, label: &'a str, message: Option<Message>) -> Self {
-        self.actions.extend(message.map(|message| (label, message)));
+        self.actions
+            .extend(message.map(|message| (label, Ok(message))));
+        self
+    }
+
+    /// Adds a pill beside the message that is off, with `tip` saying why.
+    #[must_use]
+    pub fn greyed_action(mut self, label: &'a str, tip: &'a str) -> Self {
+        self.actions.push((label, Err(tip)));
         self
     }
 
@@ -95,10 +103,13 @@ pub fn status_block<'a, Message: Clone + 'a>(
             let actions: Vec<Element<'a, Message>> = line
                 .actions
                 .into_iter()
-                .map(|(label, message)| {
-                    crate::pill_button(label, Some(message))
+                .map(|(label, message)| match message {
+                    Ok(message) => crate::pill_button(label, Some(message))
                         .name(name(label))
-                        .into()
+                        .into(),
+                    Err(tip) => {
+                        crate::tooltip(crate::pill_button(label, None).name(name(label)), tip)
+                    }
                 })
                 .collect();
             let message = text(line.message)

@@ -116,6 +116,11 @@ pub enum ScalarDef {
     Offset { base: ScalarHandle, delta: f64 },
 }
 
+/// The most points one computed point may read, counting one as often as it is read, and the most
+/// scalars one computed scalar may read. Copies of copies multiply it, and one that would read more
+/// holds still where it is.
+const MAX_READS: u32 = 1_000;
+
 /// A 2D constraint system: variables plus constraints between them.
 #[derive(Debug, Clone, Default)]
 pub struct System {
@@ -124,7 +129,11 @@ pub struct System {
     /// Var indices that must not move (fixed points, driven scalars).
     pub(crate) frozen: Vec<bool>,
     points: Vec<PointDef>,
+    /// How many points each point reads, itself included.
+    reads: Vec<u32>,
     scalars: Vec<ScalarDef>,
+    /// How many scalars each scalar reads, itself included.
+    scalar_reads: Vec<u32>,
     curves: Vec<CurveDef>,
     pub(crate) constraints: Vec<Constraint>,
 }
@@ -482,7 +491,12 @@ impl System {
 
     /// Adds a scalar without a variable of its own: `base` plus `delta`.
     pub fn add_offset_scalar(&mut self, base: ScalarHandle, delta: f64) -> ScalarHandle {
+        let reads = 1 + self.scalar_reads[base.0];
+        if reads > MAX_READS {
+            return self.push_scalar(self.scalar(base) + delta, true);
+        }
         self.scalars.push(ScalarDef::Offset { base, delta });
+        self.scalar_reads.push(reads);
         ScalarHandle(self.scalars.len() - 1)
     }
 
@@ -498,6 +512,7 @@ impl System {
 
     fn push_scalar(&mut self, value: f64, fixed: bool) -> ScalarHandle {
         self.scalars.push(ScalarDef::Var(self.vars.len()));
+        self.scalar_reads.push(1);
         self.vars.push(value);
         self.frozen.push(fixed);
         ScalarHandle(self.scalars.len() - 1)
@@ -731,8 +746,78 @@ impl System {
         self.push_def(PointDef::Var(slot))
     }
 
+    /// The points and scalars `def` is computed from.
+    pub(crate) fn operands_of(&self, def: PointDef) -> (Vec<PointHandle>, Vec<ScalarHandle>) {
+        let mut points = Vec::new();
+        let mut curves = Vec::new();
+        match def {
+            PointDef::Var(_) => {}
+            PointDef::Translated { base, along, .. } => points.extend([base, along.0, along.1]),
+            PointDef::Rotated { base, center, .. }
+            | PointDef::RadialOffset { base, center, .. } => points.extend([base, center]),
+            PointDef::Mirrored { base, axis } => points.extend([base, axis.0, axis.1]),
+            PointDef::LineOffset { base, line, .. } => points.extend([base, line.0, line.1]),
+            PointDef::Corner {
+                near,
+                first,
+                second,
+            } => {
+                points.push(near);
+                for curve in [first, second] {
+                    match curve {
+                        OffsetCurve::Free { curve, .. } => curves.push(curve),
+                        OffsetCurve::Line { a, b, .. } => points.extend([a, b]),
+                        OffsetCurve::Circle {
+                            center, through, ..
+                        } => points.extend([center, through]),
+                    }
+                }
+            }
+            PointDef::OnCurve { curve, contact, .. } => {
+                curves.push(curve);
+                match contact {
+                    Contact::Nearest(p) | Contact::Around { center: p, .. } => points.push(p),
+                    Contact::AlongLine { line, .. } => points.extend(<[_; 2]>::from(line)),
+                    Contact::Beside { other, .. } => curves.push(other),
+                    Contact::End(_) => {}
+                }
+            }
+        }
+        let mut scalars = Vec::new();
+        for curve in curves {
+            let def = self.curve_def(curve);
+            points.extend(&def.points);
+            scalars.extend(&def.scalars);
+        }
+        (points, scalars)
+    }
+
     fn push_def(&mut self, def: PointDef) -> PointHandle {
+        let (points, scalars) = self.operands_of(def);
+        let points = points.iter().map(|p| self.reads_of(*p));
+        let scalars = scalars.iter().map(|s| self.scalar_reads_of(*s));
+        let reads = 1 + points.chain(scalars).sum::<u32>();
         self.points.push(def);
-        PointHandle(self.points.len() - 1)
+        self.reads.push(reads);
+        let handle = PointHandle(self.points.len() - 1);
+        if reads > MAX_READS {
+            let (x, y) = self.point(handle);
+            self.points[handle.0] = PointDef::Var(self.vars.len());
+            self.reads[handle.0] = 1;
+            self.vars.push(x);
+            self.vars.push(y);
+            self.frozen.extend([true, true]);
+        }
+        handle
+    }
+
+    /// How many points evaluating `h` reads, itself included.
+    pub(crate) fn reads_of(&self, h: PointHandle) -> u32 {
+        self.reads[h.0]
+    }
+
+    /// How many scalars evaluating `h` reads, itself included.
+    pub(crate) fn scalar_reads_of(&self, h: ScalarHandle) -> u32 {
+        self.scalar_reads[h.0]
     }
 }

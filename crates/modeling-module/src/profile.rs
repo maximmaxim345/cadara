@@ -1484,9 +1484,17 @@ fn side_of(own: Point2D, other: Point2D, p: Point2D) -> f64 {
 /// Most points where curves of a sketch cross for its regions to be found while drawing it.
 pub const REGION_CROSSING_LIMIT: usize = 1500;
 
+/// Most points where curves of a sketch cross for a build to find its regions, about ten seconds of work.
+pub const MAX_CROSSINGS: usize = 20_000;
+
 /// Whether the curves of `sketch` cross at more than [`REGION_CROSSING_LIMIT`] points, ends two curves share left out.
 #[must_use]
 pub fn too_busy_for_regions(sketch: &Sketch) -> bool {
+    crosses_more_than(sketch, REGION_CROSSING_LIMIT)
+}
+
+/// Whether the curves of `sketch` cross at more than `limit` points, ends two curves share left out.
+fn crosses_more_than(sketch: &Sketch, limit: usize) -> bool {
     let geoms: Vec<(EntityGeom, Bounds)> = sketch
         .entities
         .iter()
@@ -1514,7 +1522,7 @@ pub fn too_busy_for_regions(sketch: &Sketch) -> bool {
                 .into_iter()
                 .filter(|(p, _, _)| !shared(*p))
                 .count();
-            if crossings > REGION_CROSSING_LIMIT {
+            if crossings > limit {
                 return true;
             }
         }
@@ -1529,7 +1537,7 @@ pub fn shown_profile(
     sketch: &Sketch,
     inputs: &dyn ProjectInputs,
 ) -> Option<Profile> {
-    (!too_busy_for_regions(sketch)).then(|| profile_with_texts(sketch_id, sketch, inputs))
+    shown_profile_after(&Profile::default(), sketch_id, sketch, inputs)
 }
 
 /// [`shown_profile`] of a sketch that had the profile `last` before a change, the same but found
@@ -1547,7 +1555,17 @@ pub fn shown_profile_after(
 /// [`build_profile`] with the letters of the texts of `sketch`.
 #[must_use]
 pub fn profile_with_texts(sketch_id: Uuid, sketch: &Sketch, inputs: &dyn ProjectInputs) -> Profile {
-    with_texts(&Profile::default(), sketch_id, sketch, inputs)
+    bounded_profile(sketch_id, sketch, inputs).unwrap_or_default()
+}
+
+/// [`profile_with_texts`], `None` for a sketch whose curves cross at more than [`MAX_CROSSINGS`] points.
+pub(crate) fn bounded_profile(
+    sketch_id: Uuid,
+    sketch: &Sketch,
+    inputs: &dyn ProjectInputs,
+) -> Option<Profile> {
+    (!crosses_more_than(sketch, MAX_CROSSINGS))
+        .then(|| with_texts(&Profile::default(), sketch_id, sketch, inputs))
 }
 
 fn with_texts(
@@ -1576,9 +1594,12 @@ fn with_texts(
     }
 }
 
-/// Builds deterministic curve fragments and regions, coincident curve spans collapsing into one fragment. Leaves out the texts.
+/// Builds deterministic curve fragments and regions, coincident curve spans collapsing into one fragment. Leaves out the texts, and is empty for a sketch whose curves cross at more than [`MAX_CROSSINGS`] points.
 #[must_use]
 pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
+    if crosses_more_than(sketch, MAX_CROSSINGS) {
+        return Profile::default();
+    }
     profile_after(&Profile::default(), sketch_id, sketch)
 }
 

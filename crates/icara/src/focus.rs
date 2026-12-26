@@ -150,11 +150,16 @@ fn types_number(key: &Key, modifiers: Modifiers) -> bool {
         && (modifiers - Modifiers::SHIFT).is_empty()
 }
 
-/// Whether the last Esc only took the ring away, for an app that hears of every key. Asking again
-/// says no.
+/// Whether the last Esc only took the ring away or went to [`on_escape`](crate::on_escape), for an
+/// app that hears of every key. Asking again says no.
 #[must_use]
 pub fn took_esc() -> bool {
     TOOK_ESC.take()
+}
+
+/// Notes that a widget took the Esc of now.
+pub(crate) fn take_esc() {
+    TOOK_ESC.set(true);
 }
 
 /// Whether `state`, which an operation got from a widget, is a control with the ring.

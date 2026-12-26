@@ -7,7 +7,7 @@
 
 use core::fmt;
 use dyn_clone::DynClone;
-use module::{DataSection, Module};
+use module::{CheckError, DataSection, Module};
 use paste::paste;
 use serde::de::{DeserializeSeed, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -318,6 +318,8 @@ pub trait DataCompare {
     fn persistent_user_eq(&self, other: &dyn DataTrait) -> bool;
     fn session_eq(&self, other: &dyn DataTrait) -> bool;
     fn shared_eq(&self, other: &dyn DataTrait) -> bool;
+    /// Feeds the persistent section as JSON to `hasher`.
+    fn hash_persistent(&self, hasher: &mut blake3::Hasher);
 }
 
 /// Complete state of the data of a module, publicly accessible through a [`crate::DataView`].
@@ -360,6 +362,10 @@ impl<M: Module> DataCompare for Data<M> {
             .as_any()
             .downcast_ref::<Self>()
             .is_some_and(|other| self.shared == other.shared)
+    }
+    fn hash_persistent(&self, hasher: &mut blake3::Hasher) {
+        serde_json::to_writer(hasher, &self.persistent)
+            .expect("persistent data is saved as JSON, and a hasher takes every write");
     }
 }
 
@@ -435,6 +441,14 @@ pub enum ModuleRegistryError {
     ArgsDowncastError,
 }
 
+/// How the objects, fields and values of a module's data read to the user.
+#[derive(Clone, Copy, Debug)]
+pub struct Describe {
+    pub object_name: fn(&ErasedData, &serde_json::Value) -> Option<String>,
+    pub field_name: fn(&ErasedData, &serde_json::Value) -> Option<String>,
+    pub value_text: fn(&ErasedData, &serde_json::Value, &serde_json::Value) -> Option<String>,
+}
+
 /// Registry entry containing type-erased functions for module specific operations.
 ///
 /// This is effectively a v-table for runtime polymorphism.
@@ -483,12 +497,18 @@ pub struct ModuleRegistryEntry {
         &mut ErasedSharedData,
         &ErasedSharedDataTransactionArgs,
     ) -> Result<(), ModuleRegistryError>,
+    /// How its objects, fields and values read, see [`Module::object_name`].
+    pub(crate) describe: Describe,
     /// The data the persistent data reads, `None` for modules registered without references.
     pub(crate) references: Option<crate::references::ReferencesFn>,
     /// The optional hooks the history rules read.
     pub(crate) hooks: crate::hooks::Hooks,
     /// Resets [`Data::persistent_user`] to its default.
     pub(crate) reset_user: fn(&mut ErasedData),
+    /// [`DataSection::check`] of a transaction on [`Module::PersistentData`].
+    pub(crate) check: fn(&ErasedDataTransactionArgs) -> Result<(), CheckError>,
+    /// [`DataSection::check`] of a transaction on [`Module::PersistentUserData`].
+    pub(crate) check_user: fn(&ErasedUserDataTransactionArgs) -> Result<(), CheckError>,
     /// [`DataSection::undo_history_name`] of a transaction on [`Module::PersistentData`].
     pub(crate) history_name: fn(&ErasedDataTransactionArgs) -> Option<String>,
     /// [`DataSection::undo_history_name`] of a transaction on [`Module::PersistentUserData`].
@@ -737,12 +757,31 @@ impl ModuleRegistry {
                     DataSection::apply(&mut data.0, args.0.clone());
                     Ok(())
                 },
+                describe: Describe {
+                    object_name: |data, object| {
+                        M::object_name(&data.downcast_ref::<M>()?.persistent, object)
+                    },
+                    field_name: |data, target| {
+                        M::field_name(&data.downcast_ref::<M>()?.persistent, target)
+                    },
+                    value_text: |data, target, value| {
+                        M::value_text(&data.downcast_ref::<M>()?.persistent, target, value)
+                    },
+                },
                 references,
                 hooks,
                 reset_user: |data| {
                     if let Some(data) = data.downcast_mut::<M>() {
                         data.persistent_user = M::PersistentUserData::default();
                     }
+                },
+                check: |args| {
+                    args.downcast_ref::<M>()
+                        .map_or(Ok(()), |args| M::PersistentData::check(&args.0))
+                },
+                check_user: |args| {
+                    args.downcast_ref::<M>()
+                        .map_or(Ok(()), |args| M::PersistentUserData::check(&args.0))
                 },
                 history_name: |args| {
                     args.downcast_ref::<M>()

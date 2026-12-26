@@ -8,7 +8,7 @@
 use crate::body::BodyId;
 use crate::operation::sketch::{ResolvedFrame, SketchPlane};
 use crate::persistent_data::BuiltModel;
-use crate::placement::Placement;
+use crate::placement::{MovedNumbers, Placement};
 use crate::snap::{axis_end, body_axis_frame, frame_at, FaceNormal, SnapError, SnapGeometry};
 use crate::topo::name::TopoRef;
 use crate::topo::registry::NameRegistry;
@@ -209,7 +209,10 @@ pub enum MoveBodyChange {
         body: Option<BodyId>,
         pivot: [f64; 3],
     },
+    /// The whole placement, which builds before [`Self::MoveNumbers`] wrote for every move.
     SetPlacement(Placement),
+    /// Only the numbers that moved, so moves along other axes made apart both stay.
+    MoveNumbers(MovedNumbers),
     /// Aligns the body, or moves it by its placement with `None`.
     SetAlign(Option<Box<Align>>),
 }
@@ -230,8 +233,12 @@ impl Hash for MoveBodyChange {
                 1u8.hash(state);
                 placement.hash(state);
             }
-            Self::SetAlign(align) => {
+            Self::MoveNumbers(moved) => {
                 2u8.hash(state);
+                moved.hash(state);
+            }
+            Self::SetAlign(align) => {
+                3u8.hash(state);
                 align.hash(state);
             }
         }
@@ -248,6 +255,7 @@ impl crate::operation::Operation for MoveBody {
                 self.pivot = pivot;
             }
             MoveBodyChange::SetPlacement(placement) => self.placement = placement,
+            MoveBodyChange::MoveNumbers(moved) => moved.apply(&mut self.placement),
             MoveBodyChange::SetAlign(align) => self.align = align,
         }
     }
@@ -262,8 +270,9 @@ impl crate::operation::Operation for MoveBody {
                 pivot: target.pivot,
             });
         }
-        if self.placement != target.placement {
-            changes.push(MoveBodyChange::SetPlacement(target.placement));
+        let moved = MovedNumbers::between(&self.placement, &target.placement);
+        if !moved.is_empty() {
+            changes.push(MoveBodyChange::MoveNumbers(moved));
         }
         if self.align != target.align {
             changes.push(MoveBodyChange::SetAlign(target.align.clone()));
@@ -277,8 +286,20 @@ impl MoveBodyChange {
     pub const fn undo_name(&self) -> &'static str {
         match self {
             Self::SetBody { .. } => "Set moved body",
-            Self::SetPlacement(_) => "Move body",
+            Self::SetPlacement(_) | Self::MoveNumbers(_) => "Move body",
             Self::SetAlign(_) => "Align body",
+        }
+    }
+
+    /// Whether this sets all that `earlier` set.
+    #[must_use]
+    pub fn covers(&self, earlier: &Self) -> bool {
+        match (self, earlier) {
+            (Self::SetPlacement(_), Self::SetPlacement(_) | Self::MoveNumbers(_))
+            | (Self::SetBody { .. }, Self::SetBody { .. })
+            | (Self::SetAlign(_), Self::SetAlign(_)) => true,
+            (Self::MoveNumbers(own), Self::MoveNumbers(earlier)) => own.covers(earlier),
+            _ => false,
         }
     }
 }

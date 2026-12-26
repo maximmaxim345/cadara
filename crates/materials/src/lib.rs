@@ -41,8 +41,8 @@ mod look;
 mod write;
 
 pub use bodies::{
-    densities, library_in, of_bodies, of_occurrence, of_solids, recolored, Preview, Previewed,
-    Resolved, Source, Unweighed,
+    colors_named, densities, library_in, of_bodies, of_occurrence, of_solids, recolored, Preview,
+    Previewed, Resolved, Source, Unweighed,
 };
 pub use built_in::{built_in, built_in_named, BuiltIn, BUILT_IN};
 pub use density::DensityUnit;

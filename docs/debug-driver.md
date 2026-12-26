@@ -192,6 +192,7 @@ read the PNG to inspect the UI state.
 
 ## General
 
+`shot` captures the window once it drew again after its line.
 `shot`, `dump` and `meshdump` wait for the next tick when a line ran
 before them in this one, then until no model build runs in the background,
 no measurement computes, no interference check runs, no reference image decodes, the tab draws no stand-in for a background
@@ -210,7 +211,7 @@ after the lines before them, since what those start, such as a preview
 build, only shows from the view's next frame on (`debug: shot waited 5.00
 s, still running: the view drawing the lines before it`). On the Projects
 page, where no view draws, they skip that and wait instead until the
-thumbnails of the shown project are drawn.
+thumbnails of the shown project, or of the cards shown, are drawn.
 
 `msg build:stop` stops the build of the tab on screen like the Stop of its
 notice, which shows once a build runs 0.3 s and offers Stop from 2 s on.
@@ -791,8 +792,8 @@ or `msg edit:<n>` opens its step like Edit in its menu (a sketch in sketch
 mode), `msg menu:<n>` opens its context menu, `msg rename:<n>`, `msg renametext:<text>` and
 `msg renamecommit` rename it, and
 `msg treekey:<up|down|shiftup|shiftdown|left|right|enter|f2|delete|h|group|ungroup>`
-sends a tree key. `msg delete` deletes the selected rows. `msg rollback:<n>`
-puts the rollback marker below step `n` and `msg rollback:end` at the end.
+sends a tree key. `msg delete` deletes the selected rows, `msg confirmstep`
+answers its question. `msg rollback:<n>` puts the rollback marker below step `n` and `msg rollback:end` at the end.
 `msg suppress:<n>`
 and `msg unsuppress:<n>` suppress or unsuppress step `n` like its menu,
 and `dump` lists the suppressed steps.
@@ -832,8 +833,10 @@ that project to the branch, closing those whose data it lacks until the
 branch they came from opens again, and `msg branch:merge:<name>` merges
 that branch into the open one, one step of the project's Undo
 (`docs/specs/branches.md`). Each tab that stays open keeps its camera.
-Names ignore case, two branches of one name take the first listed, and
-`_` types a space.
+`msg branch:rename:<name>=<new>` renames a branch and
+`msg branch:delete:<name>` deletes one that isn't open, with the drafts
+kept on it. Names ignore case, two branches of one name take the first
+listed, and `_` types a space.
 `dump` logs the branches with their authors, the open one starred
 (`debug dump branches: Main by -, *Tall by Robin`, `-` for no display
 name).
@@ -900,6 +903,15 @@ filter (empty clears it). `dump` logs `debug dump page: selected document
 selected folder or inline part, or `nothing`), and `debug dump document:
 "<name>" <id> in "<folder>" duplicated <true|false>` in a document tab,
 `true` when Duplicate opened it.
+
+`msg movedoc:<n>:<folder>` moves the n-th document of the shown project
+into the folder like `Move to` (no folder after the colon moves it to the
+top level), and `msg pagemenu` opens the menu of the page's empty space at the
+cursor. `msg undo` and `msg redo` step the project page while it shows, and
+two fingers tap it with four `uitouch` lines in one command file (`1 down`,
+`2 down`, `1 up`, `2 up`). `dump` there logs `debug dump page undo:
+next=Some("deleting Block") notice=Some(("Deleted Block.", Some("Undo")))`,
+what Undo reaches, and the notice at the bottom with its button.
 
 Inline parts on the Projects page count by assembly name, then part name.
 `msg docparts:<n>` toggles the inline parts under the n-th document,
@@ -1420,6 +1432,63 @@ control the step names. `dump` logs `debug dump lesson:` with `none`,
 (`key-tag at hole, done start-sketch outline`, `again` behind the step
 that comes up a second time).
 
+## Sessions
+
+`CADARA_SESSIONS_HERE=1`
+keeps every connection within this device and the local network off, so two
+instances with a projects folder each can meet over a `cadara-signaling` on
+this device (`docs/signaling.md`). Set it in every debug session that doesn't
+test the network itself. The messages act on the project of the tab on
+screen, else on the shown project, `_` types a space in a name, and people
+and requests count from 0 as `dump` lists them.
+
+- `msg signaling:<address>` uses this signaling service
+  (`ws://127.0.0.1:8900`), without an address none, `msg
+  relay:<address>:<user>:<password>` a relay, and `msg localnetwork:on` or
+  `:off` the local network. The projects folder keeps them.
+- `msg invite`, `msg join` and `msg connection` open the Invite or session box
+  of the project, the Join box and the connection settings. `msg
+  boxtype:<field>:<text>` fills a field of the open box: `code`, `name`,
+  `service`, `relay`, `relayuser` or `relaypassword`. Its buttons take `ui*`
+  clicks, and `key Escape` closes it.
+- `msg invite:<name>` hosts a session of the project under this name of the
+  user, `msg replacecode` gives it a new code and `msg endsession` ends it.
+  `msg sessioncode:<path>` writes its code to a file. A code lets people in,
+  so the log never holds it.
+- `msg join:<code>:<name>` asks to join, `msg canceljoin` gives up. Once
+  admitted, the project shows as soon as all of it arrived.
+- `msg admit:<n>:<view|own|shared>` lets the n-th request in to view, with a
+  branch of its own or to edit shared branches, with `:same` after it as the
+  person with the same user id from before. `msg decline:<n>` declines it.
+- `msg access:<n>:<view|own|shared>` changes what the n-th person may do and
+  `msg removeguest:<n>` removes them.
+- `msg disconnect` ends the connection of a guest until `msg reconnect`,
+  which also takes a session back that another browser tab or a window with
+  a lock of its own took. While another window holds it that does nothing.
+- `msg hidedraft:<n>` hides the n-th draft of somebody else in the shown
+  tab, or shows it again.
+
+`dump` logs the open box, the request on screen with the role chosen for it,
+whether its buttons take presses (`ready`) and whether it is folded,
+and a line for each service, request and person, how far a guest is
+and what this copy may write. `looks` counts how often it looked for refused
+changes to move into a copy. `returns` says whether a person comes back by
+themselves, which nobody does after the session ended. `draft` is the label
+of a draft somebody else has open in the shown tab. `status` is what the
+card and the title box of the shown project say, with its tip after it:
+
+```text
+debug dump session: box session
+debug dump session: box request code=HNC PG5 role=ViewOnly before=None ready=true folded=false
+debug dump session: hosting runs=true code=true elsewhere=false stored=true
+debug dump session: request 0 Robin code=HNC PG5
+debug dump session: person 0 Kim code=K4W 7TR access=own connected=true removed=false returns=true
+debug dump session: guest host=Alex arrived=true stage=In
+debug dump session: sync waiting=0 refused=0 looks=1
+debug dump session: draft 0 Alex: Adding Extrude 2 hidden=false
+debug dump session: status "Up to date": Connected to Alex
+```
+
 ## Goals
 
 `msg goal:open:<title>` opens the card of the goal with that title as its
@@ -1567,19 +1636,64 @@ others hold, whose size and place the line then gives), what holds each other
 (`debug dump print held: Kept together: Pin, Leaf bodies=[0, 1]`) and every
 warning.
 
+## Comments
+
+These work in a Part and an Assembly (`docs/specs/comments.md`). `msg comment`
+presses the tool, which comments on the picked face, edge or placed part or
+waits for a face or an edge, and `msg
+commentwhole` takes the whole document. `msg commenttext:<text>` pastes into
+the field of the open card (`\n` starts a line), `msg commentpost` posts or
+saves it. `msg commentopen:<n>` opens thread n by its number, `msg
+commentclose` closes the card, and `msg commentresolve`, `commentreopen`,
+`commentaccept` (Looks right), `commentrepick` (Pick again) and
+`commentlook` (Look at) press its buttons. `msg commentmenu:<n>`,
+`commentedit:<n>` and `commentdelete:<n>` mean the n-th comment of the open
+thread, from 1, and `msg commentdeletenow` confirms the question. `msg
+commentpins:<on|off>` ticks `Pins shown`, `msg commentmine:<on|off>` presses
+`Mine` or `All`, `msg commentpanel` folds the panel and `msg
+commentresolved` its Resolved rows.
+
+`dump` logs the open card, what waits for a pick and the unposted text
+(`debug dump comments: threads=3 card=Some("2") waiting=None pins=true
+mine=false text=Some("")`), then every thread with what it sits on, the
+state of its pin, where the pin shows and whether the model hides it (`debug
+dump comment 2: "Edge of Hole 1" state=Unsure { at: [22.5, 12.0, 8.0] }
+screen=Some((904.0, 603.0)) behind=false resolved=false comments=1
+first="Which screw goes in here?"`).
+
 ## History
 
 `msg history` opens History on the tab on screen, like `History` in the
 title menu (it shows "Finish the sketch first" while a sketch is open),
-and `msg present` leaves it like `Back to present`. `msg historypoint:<n>`
-selects change n (1 is the document's creation) and `msg
-historypoint:present` goes to `Present`. `msg historyprev` and `msg
+and `msg present` leaves it like `Back to present` or `Close History`.
+`msg historypoint:<n>` selects change n (1 is the document's creation) and
+`msg historypoint:present` goes to `Present`. `msg historyprev` and `msg
 historynext` step like the timeline's arrows. `msg historydrag:<n>` passes
 change n like a drag along the line, which builds a model not kept only
 once it rests there, and `msg historyrest` lets go. `msg historyzoom:<factor>`
 zooms the timeline around the selected point, and `msg historytools`
 presses `Tools`, which opens the gallery with the tools History allows.
 The keys Left, Right, Home and End step too.
+
+`msg allbranches` presses `All branches` or `One line`, `msg branchmenu`
+opens the branch menu and `msg branchpick:<name>` picks a branch in it.
+`msg branchfromhere`, `msg branchrename:<name>`, `msg switchproject` (the
+previewed branch) and `msg branchdelete:<name>` open their dialogs, `msg
+branchname:<name>` types into the open one's name field, `_` for a space,
+and `msg branchaccept` and `msg branchcancel` press its buttons.
+
+`msg reviewmerge` opens the review of the merge of the previewed branch into
+the open one, like `Review merge…`. `msg reviewstate:<dest|source|result>`
+presses one of its three buttons, `msg reviewitem:<n>` presses item n of the
+list (1 is the first), and `msg reviewchoose:<n>=<value>` presses an input of
+it, by its text with `_` for a space (`msg reviewchoose:1=20_mm`) or by its
+number, which takes the choice back when it is the chosen one. `msg
+mergeaccept` and `msg mergecancel` press `Merge` and `Cancel`. `shot` and
+`dump` wait until the merge is worked out and its models are checked.
+
+`msg reviewleft` presses `Review 1 item`, while the open branch has items left
+to review. There `msg reviewitem` and `msg reviewchoose` work the same, a
+choice is written at once, and `msg mergecancel` presses `Close`.
 
 `dump` logs the selected point with its description, time, log position
 and the view's tag (`debug dump history: selected change 3 of 11 "Sketch
@@ -1588,12 +1702,22 @@ whose model is on screen while another one builds (`debug dump history: on
 screen ...`), the log position of `Present` and whether it is a point of
 its own, the timeline's zoom and offset, what such a `Present` holds beyond
 the newest mark (`debug dump history: present Includes later changes of
-other documents`), and each mark with its kind (`Own`, `Used` or
-`Present`), log position and description (`debug dump history mark 2: Own
-position 2 "Renamed to Bracket"`). The last line counts the
-models kept for the points visited in all projects (`debug dump history:
-keeps 3 models of points visited, about 120 kB`). In the present it logs no
-History lines.
+other documents`), and each mark with its kind (`Own`, `Used`,
+`Merge`, `Fork` or `Present`), log position and description (`debug dump history
+mark 2: Own position 2 "Renamed to Bracket"`). With two branches a line
+names the one shown (`debug dump history: branch Tall, the project on Main,
+one line`), and one says when the document doesn't exist at the point. One
+counts the items the open branch has left (`debug dump history: 1 item left to
+review`). The last line counts the models kept for the points visited in all
+projects (`debug dump history: keeps 3 models of points visited, about 120
+kB`). In the present it logs no History lines. While a review is open its lines take their place: the merge
+with the label of `Merge` (`grey` while it takes no press) and the view's
+tag (`debug dump review: merge Tall into Main, action "Merge, 1 left open",
+tag "Result preview"`) or the items left (`debug dump review: items left on
+Main, tag "Main"`), what the dialog says below, and each item with its
+document, object and text, a field with its label and its inputs, the chosen
+one starred (`debug dump review item 1: Leg · Extrude 1 "Both branches
+changed this. The result uses 30 mm." selected Depth [*20 mm | 30 mm]`).
 
 ## Parameters
 

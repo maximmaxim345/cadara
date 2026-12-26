@@ -94,6 +94,7 @@ fn lit(part: &WorkspaceHarness) -> Vec<f64> {
         before_draft: Some(Arc::clone(&mesh)),
         sketch: Arc::default(),
         images: Default::default(),
+        others: Default::default(),
     };
     let input = OverlayInput {
         view: &content.state.view.camera.view(),

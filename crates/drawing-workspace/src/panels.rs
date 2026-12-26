@@ -137,7 +137,9 @@ impl DrawingWorkspace {
             empty_state: blank.then(|| {
                 icara::empty_state(
                     "Add a view of a part or an assembly.",
-                    (!cx.read_only).then_some(("Base view", Message::AddView)),
+                    cx.read_only
+                        .is_none()
+                        .then_some(("Base view", Message::AddView)),
                 )
             }),
             side: vec![self.sheets_panel(cx).into()],
@@ -244,7 +246,7 @@ impl DrawingWorkspace {
         }
         rows = rows.push(icara::link_button(
             "+ Base view",
-            (!self.busy() && !cx.read_only).then_some(Message::AddView),
+            (!self.busy() && cx.read_only.is_none()).then_some(Message::AddView),
         ));
         icara::collapsible_panel(
             "Sheets",
@@ -338,12 +340,12 @@ impl DrawingWorkspace {
         let selected = id.and_then(|id| Some(drawing.view(id)?.1));
         let has_sides = self.side_parent(cx).is_some();
         let tile = |label: &str, icon, message| {
-            let refused = cx.read_only && !self.reads_only(&message);
+            let refused = cx.read_only.filter(|_| !self.reads_only(&message));
             Suggestion {
                 label: label.into(),
                 icon,
-                message: (!refused).then_some(message),
-                reason: refused.then(|| workspace::READ_ONLY_SHORT.into()),
+                message: refused.is_none().then_some(message),
+                reason: refused.map(|why| why.short.into()),
             }
         };
         let edit = |icon, message, id| {

@@ -2,7 +2,6 @@
 //! inline rename.
 
 use crate::{Cx, Message, PartWorkspace, ViewCx};
-use modeling_module::session_data::StepDraft;
 use workspace::Read;
 
 use crate::export::ExportMessage;
@@ -740,6 +739,33 @@ impl PartWorkspace {
         }
     }
 
+    /// Selects the row of the step or parameter `object` names, or of nothing, `false` when the
+    /// part has none.
+    pub(crate) fn select_named(
+        &mut self,
+        cx: &ViewCx<'_>,
+        object: Option<&serde_json::Value>,
+    ) -> bool {
+        self.blur_tree();
+        let part = Self::persistent(cx);
+        let named = |key| object.and_then(|object| object.get(key)?.as_str());
+        let mut exists = true;
+        if let Some(name) = named("parameter") {
+            exists = part.parameters().iter().any(|row| row.name == name);
+            self.params.selected = exists.then(|| name.to_owned());
+        } else if let Some(id) = named("step").or_else(|| named("before")) {
+            let step = part.steps().iter().find(|step| step.id.to_string() == id);
+            exists = step.is_some();
+            if let Some(step) = step {
+                self.rows = RowSelection::only(step.id);
+                let around = part.folder_of(step.id).map(|f| f.id);
+                self.rows.hold(around.into_iter().collect());
+            }
+        }
+        self.select_row_sketch(cx);
+        exists
+    }
+
     /// Scrolls the tree to a step once its dialog opens or once something it made is selected in
     /// the view.
     pub(crate) fn show_new_row(&mut self, cx: &ViewCx<'_>) -> iced::Task<Message> {
@@ -946,7 +972,7 @@ impl PartWorkspace {
                     self.can_group(cx)
                         .then_some(Message::Step(StepMessage::Group)),
                 )
-                .shortcut(format!("{}+G", workspace_kit::modifiers::primary_name())),
+                .shortcut(format!("{}+G", icara::modifiers::primary_name())),
             );
         }
         let suppress = steps.iter().any(|s| rows.contains(&s.id) && !s.suppressed);
@@ -956,9 +982,8 @@ impl PartWorkspace {
         ));
         if let Some(folder) = folder {
             items.push(
-                menu_item("Ungroup", Some(Message::Step(StepMessage::Ungroup(folder)))).shortcut(
-                    format!("{}+Shift+G", workspace_kit::modifiers::primary_name()),
-                ),
+                menu_item("Ungroup", Some(Message::Step(StepMessage::Ungroup(folder))))
+                    .shortcut(format!("{}+Shift+G", icara::modifiers::primary_name())),
             );
         }
         items.push(
@@ -1060,7 +1085,7 @@ impl PartWorkspace {
             .plugin_state::<ModelingViewportState>()
             .map_or_default(|s| picked_steps(&s));
         let mut steps = Self::steps(cx);
-        if let Some(draft) = &draft {
+        if let Some(draft) = session.shown().draft {
             draft.splice_into(&mut steps);
         }
         let draft_index = draft
@@ -1166,16 +1191,18 @@ impl PartWorkspace {
         }
         if steps.is_empty() {
             rows.push(cursor_row());
-            rows.push((
-                iced::widget::container(
-                    text(icara::pointer::tap_word("Click a plane, then Sketch").into_owned())
-                        .size(icara::theme::TEXT_ROW)
-                        .color(icara::theme::DISABLED_INK),
-                )
-                .padding([6, 6])
-                .into(),
-                RailMark::RolledBack,
-            ));
+            if cx.read_only.is_none() {
+                rows.push((
+                    iced::widget::container(
+                        text(icara::pointer::tap_word("Click a plane, then Sketch").into_owned())
+                            .size(icara::theme::TEXT_ROW)
+                            .color(icara::theme::DISABLED_INK),
+                    )
+                    .padding([6, 6])
+                    .into(),
+                    RailMark::RolledBack,
+                ));
+            }
         } else if !cursor_shown {
             rows.push(cursor_row());
         }
@@ -1183,7 +1210,7 @@ impl PartWorkspace {
         if !self.rows.more() {
             timeline = timeline.on_press_outside(|at| Message::Step(StepMessage::PressOutside(at)));
         }
-        if draft.is_none() && !steps.is_empty() {
+        if draft.is_none() && !steps.is_empty() && cx.read_only.is_none() {
             let design = Self::persistent(cx).clone();
             let tree = std::rc::Rc::new(tree);
             let dropped = std::rc::Rc::clone(&tree);
@@ -1360,7 +1387,7 @@ pub fn held_press(modifiers: iced::keyboard::Modifiers, id: Uuid) -> Option<Mess
     if modifiers.shift() {
         Some(Message::Step(StepMessage::SelectRowsTo(id)))
     } else {
-        workspace_kit::modifiers::primary_held(modifiers)
+        icara::modifiers::primary_held(modifiers)
             .then_some(Message::Step(StepMessage::ToggleRow(id)))
     }
 }
@@ -1413,7 +1440,7 @@ pub fn tree_key(
     if modifiers.alt() {
         return None;
     }
-    if workspace_kit::modifiers::primary_held(modifiers) {
+    if icara::modifiers::primary_held(modifiers) {
         return match key.as_ref() {
             Key::Character(c) if c.eq_ignore_ascii_case("g") => Some(if modifiers.shift() {
                 TreeKey::Ungroup

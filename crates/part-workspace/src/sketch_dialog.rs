@@ -11,7 +11,9 @@ use crate::sketch::SketchMessage;
 use crate::sketch_plane::PlanePick;
 
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchChange, SketchPlane};
-use modeling_module::operation::sketch_solve::{sketch_definition, solve_sketch};
+use modeling_module::operation::sketch_solve::{
+    sketch_definition, solve_sketch, TOO_LARGE_TO_SOLVE,
+};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::Step;
 use modeling_module::step_error::{SketchError, WalkError};
@@ -132,7 +134,7 @@ impl PartWorkspace {
         cx: &ViewCx<'a>,
         sketch: &Sketch,
     ) -> iced::widget::Column<'a, Message> {
-        let key = workspace_kit::modifiers::primary_name();
+        let key = icara::modifiers::primary_name();
         iced::widget::column![
             self.show_free_box(cx, sketch),
             icara::checkbox("Show all constraints", cx.shared.show_constraints, |show| {
@@ -210,7 +212,11 @@ impl PartWorkspace {
         let lines = self.status_lines(cx, step, |error| {
             matches!(
                 error,
-                WalkError::Sketch(SketchError::Unsolved | SketchError::ProjectionsUnsolved)
+                WalkError::Sketch(
+                    SketchError::Unsolved
+                        | SketchError::ProjectionsUnsolved
+                        | SketchError::MergeContradicts
+                )
             )
         });
         icara::status_block(
@@ -291,7 +297,7 @@ impl PartWorkspace {
         if plane == sketch.plane {
             self.type_draft_expression(cx, None, step.id, Input::SketchOffset, expression);
         } else {
-            Self::edit_sketch(cx, step.id, vec![SketchChange::SetPlane(plane)]);
+            Self::edit_sketch(cx, step.id, vec![SketchChange::SetOffset(distance)]);
             Self::set_step_expression(cx, step.id, Input::SketchOffset, expression);
         }
         self.sync_offset_input(&cx.read());
@@ -427,6 +433,15 @@ impl PartWorkspace {
     }
 }
 
+/// Why a sketch dialog that leaves the sketch with `status` can't be accepted, `None` when it solves.
+pub const fn unsolved(status: SolveStatus) -> Option<&'static str> {
+    match status {
+        SolveStatus::Converged => None,
+        SolveStatus::Inconsistent => Some("This would over define the sketch."),
+        SolveStatus::TooLarge => Some(TOO_LARGE_TO_SOLVE),
+    }
+}
+
 fn dof_line<'a>(status: SolveStatus, state: Option<ConstraintState>) -> iced::Element<'a, Message> {
     use iced::widget::text;
     match (status, state) {
@@ -447,6 +462,16 @@ fn dof_line<'a>(status: SolveStatus, state: Option<ConstraintState>) -> iced::El
         .spacing(4)
         .align_y(iced::Alignment::Center)
         .into(),
+        (SolveStatus::Converged, None) => icara::tooltip(
+            text("Solved").size(icara::theme::TEXT_SMALL),
+            "The sketch is too large to tell what is still free.".to_string(),
+        ),
+        (SolveStatus::TooLarge, _) => icara::tooltip(
+            text("Too large to solve")
+                .size(icara::theme::TEXT_SMALL)
+                .color(icara::theme::DANGER),
+            "The curves stay where they are. Split the sketch into several.".to_string(),
+        ),
         _ => text("Over defined")
             .size(icara::theme::TEXT_SMALL)
             .color(icara::theme::DANGER)

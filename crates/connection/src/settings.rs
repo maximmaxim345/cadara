@@ -1,0 +1,115 @@
+//! The addresses a user enters under `Connection settings…`.
+
+use signaling::MAX_SEALED;
+use url::{Host, Url};
+
+/// An address the app can't use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum BadAddress {
+    #[error("Enter an address that starts with wss://.")]
+    Service,
+    #[error("Enter an address that starts with turn: or turns:.")]
+    Relay,
+}
+
+/// The address of a signaling service.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServiceAddress(Url);
+
+impl ServiceAddress {
+    /// Takes `wss://`, and natively also `ws://`, which a service on the local network has.
+    ///
+    /// # Errors
+    /// Returns [`BadAddress::Service`] for anything else.
+    pub fn parse(text: &str) -> Result<Self, BadAddress> {
+        let url = Url::parse(text.trim()).map_err(|_| BadAddress::Service)?;
+        let plain = url.scheme() == "ws" && cfg!(not(target_arch = "wasm32"));
+        let secret = !url.username().is_empty() || url.password().is_some();
+        if !(plain || url.scheme() == "wss") || url.host().is_none() || secret {
+            return Err(BadAddress::Service);
+        }
+        Ok(Self(url))
+    }
+
+    /// One on this device or on its local network.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn here(at: std::net::SocketAddr) -> Self {
+        Self(Url::parse(&format!("ws://{at}")).expect("an address and a port make a URL"))
+    }
+
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        self.0.as_str()
+    }
+
+    /// Where its STUN responder answers, on the UDP port `port`.
+    #[must_use]
+    pub fn stun(&self, port: u16) -> String {
+        let host = self.0.host().map(|host| host.to_string());
+        format!("stun:{}:{port}", host.unwrap_or_default())
+    }
+}
+
+/// A relay (TURN) of the user, for networks that let no direct connection through.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Relay {
+    pub(crate) address: String,
+    pub(crate) user: String,
+    pub(crate) password: String,
+}
+
+impl Relay {
+    /// # Errors
+    /// Returns [`BadAddress::Relay`] when `address` is not one of a relay.
+    pub fn new(address: &str, user: &str, password: &str) -> Result<Self, BadAddress> {
+        let address = address.trim();
+        let (scheme, rest) = address.split_once(':').ok_or(BadAddress::Relay)?;
+        // A relay has no `//`, with which `Url` reads host and port.
+        let url = Url::parse(&format!("wss://{rest}")).map_err(|_| BadAddress::Relay)?;
+        let named = match url.host() {
+            Some(Host::Domain(name)) => !name.is_empty(),
+            host => host.is_some(),
+        };
+        let known = matches!(scheme, "turn" | "turns") && !rest.starts_with('/');
+        let query = matches!(url.query(), None | Some("transport=udp" | "transport=tcp"));
+        let bare = url.path() == "/" && url.fragment().is_none() && url.username().is_empty();
+        let fits = address.len() + user.len() + password.len() < MAX_SEALED;
+        if !(known && named && query && bare && fits) {
+            return Err(BadAddress::Relay);
+        }
+        Ok(Self {
+            address: address.to_owned(),
+            user: user.to_owned(),
+            password: password.to_owned(),
+        })
+    }
+
+    #[must_use]
+    pub fn address(&self) -> &str {
+        &self.address
+    }
+
+    #[must_use]
+    pub fn user(&self) -> &str {
+        &self.user
+    }
+
+    #[must_use]
+    pub fn password(&self) -> &str {
+        &self.password
+    }
+}
+
+impl std::fmt::Debug for Relay {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Relay")
+    }
+}
+
+/// What helps two devices to find a way to each other.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Ice {
+    /// A STUN address, which tells this device its public one.
+    pub stun: Option<String>,
+    pub relay: Option<Relay>,
+}

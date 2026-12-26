@@ -103,6 +103,10 @@ fn render_setup() -> String {
     <render_setup::RenderSetupModule as module::Module>::uuid().to_string()
 }
 
+fn annotations() -> String {
+    <annotations::AnnotationsModule as module::Module>::uuid().to_string()
+}
+
 fn info() -> String {
     <project_info::ProjectInfoModule as module::Module>::uuid().to_string()
 }
@@ -113,7 +117,16 @@ const SESSION: &str = "5e55107e-0000-4000-8000-000000000002";
 /// The log as a saved project, every module at the version 1 it had when the log was written.
 fn saved(log: &[String]) -> Vec<u8> {
     let head = json!({
-        "modules": { modeling(): 1, assembly(): 1, branches(): 1, drawing(): 1, info(): 1, materials(): 1, render_setup(): 1 },
+        "modules": {
+            modeling(): 1,
+            assembly(): 1,
+            branches(): 1,
+            drawing(): 1,
+            info(): 1,
+            materials(): 1,
+            render_setup(): 1,
+            annotations(): 1,
+        },
         "uuid": "7e57da7a-0000-4000-8000-000000000001",
     })
     .to_string();
@@ -162,6 +175,8 @@ fn state(view: &project::ProjectView) -> Value {
             json!({ "id": id, "materials": library.persistent, "user": library.persistent_user })
         } else if let Some(setup) = view.open_data_by_id::<render_setup::RenderSetupModule>(id) {
             json!({ "id": id, "render_setup": setup.persistent })
+        } else if let Some(comments) = view.open_data_by_id::<annotations::AnnotationsModule>(id) {
+            json!({ "id": id, "annotations": comments.persistent })
         } else if let Some(info) = view.open_data_by_id::<project_info::ProjectInfoModule>(id) {
             json!({ "id": id, "info": info.persistent })
         } else {
@@ -494,6 +509,9 @@ fn trace_entry(seen: &Seen, entry: &Value) -> Result<(), String> {
             ("Transaction", m) if m == render_setup() => seen
                 .trace::<render_setup::RenderSetupChange>(data)
                 .map(drop),
+            ("Transaction", m) if m == annotations() => {
+                seen.trace::<annotations::AnnotationsChange>(data).map(drop)
+            }
             ("Transaction", m) if m == info() => {
                 seen.trace::<project_info::InfoChange>(data).map(drop)
             }

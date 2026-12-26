@@ -66,6 +66,7 @@ fn previewed_block() -> Arc<modeling_module::persistent_data::BuiltModel> {
         part_number: None,
         expressions: vec![],
         suppressed: false,
+        merged: false,
         joins_touching: true,
         piece_marks: vec![],
     };

@@ -248,6 +248,7 @@ baselines! {
     body_materials: "body-materials",
     closed_loft: "closed-loft",
     coil: "coil",
+    comments: "comments",
     combine_gap: "combine-gap",
     datum_axes: "datum-axes",
     draft: "draft",

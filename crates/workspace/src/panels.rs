@@ -54,6 +54,26 @@ impl<M> Notice<M> {
     }
 }
 
+impl<M> Default for Panels<'_, M> {
+    /// Nothing over the viewport.
+    fn default() -> Self {
+        Self {
+            annotations: Vec::new(),
+            empty_state: None,
+            side: Vec::new(),
+            view_controls: None,
+            dialog: None,
+            overlays: Vec::new(),
+            asks: false,
+            title_menu: Vec::new(),
+            bar: None,
+            strip: Vec::new(),
+            controls: None,
+            notice: None,
+        }
+    }
+}
+
 /// A panel of the left column.
 pub struct SidePanel<'a, M> {
     pub panel: Element<'a, M>,
@@ -253,9 +273,9 @@ pub struct History<M> {
     pub can_undo: bool,
     pub can_redo: bool,
     /// Why Undo is greyed out, shown on hover instead of its shortcut.
-    pub undo_tip: Option<&'static str>,
+    pub undo_tip: Option<std::borrow::Cow<'static, str>>,
     /// Why Redo is greyed out, shown on hover instead of its shortcut.
-    pub redo_tip: Option<&'static str>,
+    pub redo_tip: Option<std::borrow::Cow<'static, str>>,
     /// What Undo takes back, named in its tip.
     pub undo_name: Option<String>,
     /// What Redo brings back, named in its tip.

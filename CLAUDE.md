@@ -143,14 +143,17 @@ The project is organized as a Cargo workspace with the following key crates:
 - **`project`**: Project, document, and data management with change tracking and undo/redo
 - **`workspace`**: The `Workspace` trait between the shell and a workspace, with its `Context`, `ViewContext`, `Request`, `Panels`, `History` and `Embedding`
 - **`modeling-module`**: Concrete module implementation for parametric modeling features
+- **`annotations`**: The module of a document's comments, data beside its primary data at an id fixed by the document: threads pinned to a face, an edge, a placed part or the whole document, and `PartPins` and `AssemblyPins`, which look a pin up in the finished part and on the parts an assembly places
 - **`assembly-module`**: The module of Assembly documents: placed instances of parts and assemblies held together by joints
 - **`materials`**: The Materials module: one material library per project, a data without a document at an id fixed by the project's root, and the built in materials a project copies on first use, without a UI crate
 - **`render-setup`**: The module of a document's render setup, data beside its primary data at an id fixed by the document: the named views, `SavedView` (the camera convention) and the `ViewKind` trait through which a kind's module writes and recalls what a view shows
 - **`drawing-module`**: The module of Drawing documents: sheets of paper with views of parts and assemblies, dimensions and notes. Saved data only
+- **`merge-review`**: What the review of a merge or of a branch lists (competing fields, changes without effect, what fails in the result alone), grouped by document and worded, without a UI crate
 - **`model-cache`**: The built parts and assemblies of one project, shared by every tab, instance, thumbnail and export that shows them
 - **`scene`**: What a renderer draws of a shown model, without a UI crate: source meshes, occurrences with stable paths and transforms, a material slot per body, clip planes, the view and a revision, plus the depth convention the overlays draw against. The rasterizer draws from it, and a second renderer reads the same `Scene`
 - **`model-io`**: STL, 3MF and OBJ export of solids, DXF export of flat faces, sketches and views, the reading of DXF drawings, the quantities Measure shows and the document a STEP file imports as (`step_import::add_document`), without a UI crate
 - **`storage`**: The projects root and its project folders on disk and in the browser's IndexedDB: the folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI crate
+- **`sync`**: What peers of one project send each other over a transport the caller lends: the version handshake, summaries, entries, attachments by hash and unsaved values, without a transport or a UI crate (`docs/specs/sync.md`)
 - **`model-mesh`**: The mesh of a built model with its faces and edges named for picking, and the mesh cache, without a UI crate. The model cache triangulates every model it builds before publishing it
 - **`project-info`**: What a project says about itself (its description and tags), one data of its own module that belongs to no document
 - **`view-lines`**: The visible and hidden lines of solids seen from a direction, worked out from their triangles in slices, without a UI crate
@@ -161,6 +164,11 @@ The project is organized as a Cargo workspace with the following key crates:
 - **`sketch-text`**: The outlines of letters in the four built in fonts and in font files, without a UI crate. `icara` takes its semibold fonts from it
 - **`shots`**: `cargo make shots`, which turns debug driver shots into PNG files, compares two sets of shots and runs a driver script that takes a set (`docs/debug-driver.md`, Picture comparison)
 - **`replay-check`**: Tests only, the baseline projects replay to the saved data recorded natively, each floating point number within 1e-6 of its size (within 1e-6 below a size of 1) and everything else exactly, and a printable screw fits its nut, on every platform and on the web (`cargo make test-wasm`)
+- **`web-check`**: Tests only, the shell of the app runs in a browser (`cargo make test-wasm`, skipped without `chromedriver` in `PATH`)
+- **`signaling`**: The service that introduces two devices of a session to each other, `cadara-signaling`: its messages (also for the web), what it does with them without a network or a clock (`Rooms`) and the service over `WebSocket` with a STUN responder, without a UI crate (`docs/signaling.md`)
+- **`joining`**: How a guest proves itself to the host of a session and comes back, without a network, a clock or a UI crate, also for the web: the code, the steps of both sides (`Host`, `Guest`) and all the cryptography in one module (`src/proof.rs`)
+- **`connection`**: Connects the devices of a session, without a UI crate: to signaling services, and through them directly to each other over `WebRTC` (`Connection`, a `Transport` of `sync`), natively on a thread of its own (`src/native.rs`), on the web through the browser (`src/web.rs`, tested in headless Chrome by `cargo make test-wasm`). `Hosting` and `Visiting` run the steps of `joining` over it, and natively `Nearby` and `Search` let them find each other on the local network
+- **`session`**: The live session of one project, without a UI crate, also for the web: who hosts it (`HostSession`) and who takes part (`GuestSession`), over `connection`, `joining` and `sync`, and the file with its secrets each side keeps in the project folder. The app runs them in `crates/cadara/src/sessions.rs`, so far only for the debug driver
 - **`wasm-libc`**: The libc and libc++ functions `wasm32-unknown-unknown-libcxx` leaves to the wasm build
 
 ### Core Architectural Concepts
@@ -276,9 +284,9 @@ A C++ wrapper layer (a parse-able subset of C++) for performance-critical code, 
 - **`expect()` messages** state the invariant being relied on (`.expect("already checked above")`), not "should never happen"
 - **Tests** live in `tests/` integration directories, split by concern (`caching.rs`, `thread_safety.rs`, `undo_redo.rs`). Do **not** add inline `#[cfg(test)] mod tests`: `ci/check-inline-tests.sh` fails on a test in `src/`. Shared fixtures go in `tests/common/`. Runnable doctests in crate-level `//!` docs are encouraged.
 - **Part and Assembly workspace tests** drive `cadara_lib::harness::WorkspaceHarness` in `crates/cadara/tests/part_workspace.rs` and `assembly_workspace.rs`: debug driver messages and sketch clicks without a window (`docs/architecture.md` section 3.9).
-- **Layers**: only the UI crates (`cadara`, `icara`, `viewport`, `workspace`, `workspace-kit`, `part-workspace`, `assembly-workspace`, `drawing-workspace`, `modeling-workspace`) depend on an iced or wgpu crate or on a UI crate, also through dev, build or web only dependencies. `ci/check-layers.sh` checks every other workspace crate and names the UI crates, so a new front end, view or workspace crate is added there (`docs/architecture.md` section 4). It also fails when a crate `scene` is made from depends on `scene`. It and the inline test check run in `cargo make verify` and CI.
+- **Layers**: only the UI crates (`cadara`, `icara`, `viewport`, `workspace`, `workspace-kit`, `part-workspace`, `assembly-workspace`, `drawing-workspace`, `modeling-workspace`) depend on an iced or wgpu crate or on a UI crate, also through dev, build or web only dependencies. `ci/check-layers.sh` checks every other workspace crate and names the UI crates and `web-check`, whose tests run the app, so a new front end, view or workspace crate is added there (`docs/architecture.md` section 4). It also fails when a crate `scene` is made from depends on `scene`. It and the inline test check run in `cargo make verify` and CI.
 - **The clock**: code of the web build reads the time with `web_time` or, in a UI crate, `iced::time`. `std::time::Instant::now` and `SystemTime::now` compile there and panic in the browser. `cargo make check-web-clock` runs clippy on the web build to refuse them, and CI runs it too. Native only code and tests may use `std::time`.
-- **Thread safety is a load-bearing invariant**: public types are generally `Send + Sync`, and crates exposing shared/concurrent types (`computegraph`, `project`, `model-cache`, `model-mesh`, `modeling-module`, `assembly-module`, `materials`, `sketch-solver`, `scene`, `view-lines`, `occara`) carry a `tests/thread_safety.rs`. Add one when introducing such a type.
+- **Thread safety is a load-bearing invariant**: public types are generally `Send + Sync`, and crates exposing shared/concurrent types (`computegraph`, `project`, `model-cache`, `model-mesh`, `modeling-module`, `assembly-module`, `materials`, `sketch-solver`, `scene`, `sync`, `view-lines`, `joining`, `connection`, `session`, `occara`) carry a `tests/thread_safety.rs`. Add one when introducing such a type.
 - **Dependencies** are gated by `cargo-deny` (`deny.toml`) in CI. The project is AGPLv3 and only licenses on the allowlist pass. A new dependency with an unlisted license fails CI; add it to `deny.toml` or pick another crate.
 - Common derives are `Debug`, `Clone`, `PartialEq`, `Serialize`, `Deserialize`. Prefer one file per concept in a crate.
 
@@ -393,6 +401,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `background-rebuild.md`: step reuse and builds that run off the drawing thread
 - `branches.md`: branches of a project in History, switching, Branch from here and the merge review
 - `coil.md`: the Coil step, springs and helical cuts around an axis
+- `comments.md`: comments pinned to faces, edges and documents, what they save and how a pin follows its face, and the card, the pins and the Comments panel of a Part and an Assembly
 - `combine.md`: the Combine step joining, cutting or intersecting existing bodies
 - `contour-flange.md`: the Contour flange step, a bent sheet along an open sketch curve
 - `delete-face.md`: the Delete face step removing holes, pockets, bosses, fillets and chamfers of any body
@@ -416,6 +425,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `hole.md`: the Hole step
 - `history-semantics.md`: what a new entry records of what its writer had seen, sessions across branch switches, frozen merges, forks, pins and duplicates, conflicts and their review, Undo inside a merge, user state across branches, data with a fixed id created on first use, the branch list and what a peer can do between two packets
 - `interference.md`: the Interference tool, which lists the parts of a Part or an Assembly that overlap, nearly touch or touch
+- `joining.md`: how two devices find each other for a session, the code, the connection settings and coming back
 - `joint-alignment.md`: joint snap frames, aligning by edge or axis and moving jointed parts
 - `joint-snaps.md`: the snaps a joint offers on arcs, holes, cylinders and spheres
 - `lessons.md`: the guided lessons, who is offered the first one, the Learning Center, the card and when a step is done
@@ -450,6 +460,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `steps.md`: what every dialog shares: Esc, the status block, failures, undo and previews, and the Datum types
 - `sweep-loft.md`: sweep twist, taper, orientation and guide rail, and the loft centerline
 - `sweep-path.md`: the Sweep path and chain selection
+- `sync.md`: what peers of one project send each other, how a lost connection carries on and the bounds on what a peer accepts
 - `thicken.md`: the Thicken step growing picked faces into a solid of one thickness
 - `thread.md`: the Thread step, real screw threads on rods and in holes for printing, and their play
 - `ux-core.md`: gestures, handles, the suggestion bar, the view cube, screen sizes, touch

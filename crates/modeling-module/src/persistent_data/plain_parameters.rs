@@ -168,6 +168,24 @@ impl ParameterReads {
         [Unit::Millimeter, Unit::Degree].into_iter().find(evaluates)
     }
 
+    /// The unit the formulas would take `parameter` in beside the parameters `scope`, in place of
+    /// the one called `name`. `None` for a plain value nothing reads or that may be a count.
+    #[must_use]
+    pub fn unit_in_place(
+        &self,
+        name: Option<&str>,
+        parameter: &Parameter,
+        scope: &[Parameter],
+    ) -> Option<Unit> {
+        let evaluates = |unit: &Unit| parameter.expression.evaluate(*unit, scope).is_ok();
+        if evaluates(&Unit::Count) {
+            let places = self.places.get(name?)?;
+            let sizes = places.iter().all(|taken| taken.is_size());
+            return single(places).filter(|_| sizes).map(expression::unit_of);
+        }
+        [Unit::Millimeter, Unit::Degree].into_iter().find(evaluates)
+    }
+
     /// `parameter` with the unit its plain value is in written after it.
     #[must_use]
     pub fn with_unit(&self, parameter: &Parameter) -> Parameter {

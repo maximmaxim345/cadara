@@ -22,6 +22,27 @@ pub const WAITING: &str = "waiting.entries";
 /// Name of the file inside a project folder holding what a viewer keeps to themselves.
 pub const VIEWER: &str = "viewer.state";
 
+/// Name of the file inside a project folder holding the secrets of the session this device hosts
+/// for it. It is in no export and no copy of the project.
+pub const HOST_STATE: &str = "host.state";
+
+/// Name of the file inside a project folder holding what brings a guest back to the session the
+/// project is from. It is in no export and no copy of the project.
+pub const JOIN_STATE: &str = "join.state";
+
+/// Name of the file in the hidden folder of the projects root holding how sessions connect, with
+/// the password of a relay.
+pub const CONNECTION: &str = "connection.json";
+
+/// Whether the file at `path` holds secrets, so other accounts of the computer may not read it.
+#[must_use]
+pub fn is_secret(path: &Path) -> bool {
+    let name = path.file_name();
+    [HOST_STATE, JOIN_STATE, CONNECTION]
+        .iter()
+        .any(|secret| name == Some(secret.as_ref()))
+}
+
 /// Name of the folder inside a project folder holding its logs from before each upgrade.
 pub const BACKUPS: &str = "backups";
 
@@ -60,6 +81,22 @@ pub fn card_key_path(root: &Path) -> PathBuf {
 #[must_use]
 pub fn thumbnails_dir(root: &Path) -> PathBuf {
     library_dir(root).join("thumbnails")
+}
+
+/// See [`CONNECTION`].
+#[must_use]
+pub fn connection_path(root: &Path) -> PathBuf {
+    library_dir(root).join(CONNECTION)
+}
+
+/// What the window hosting the session of the project `project` holds ([`fs::Store::hold`]).
+///
+/// It lies outside of the project folder, since Windows moves no folder with an open file.
+#[must_use]
+pub fn hosting_path(root: &Path, project: uuid::Uuid) -> PathBuf {
+    library_dir(root)
+        .join("hosting")
+        .join(format!("{project}.lock"))
 }
 
 /// Notes of the steps each running window builds.
@@ -174,16 +211,41 @@ pub fn project_thumbnails_dir(root: &Path, project: &Path) -> PathBuf {
     dir
 }
 
-/// Cached thumbnail of a data of the project folder `project`.
+/// Cached thumbnail of a data on `branch` of the project folder `project`.
 #[must_use]
-pub fn thumbnail_path(root: &Path, project: &Path, data: project::DataId) -> PathBuf {
-    project_thumbnails_dir(root, project).join(thumbnail_name(data))
+pub fn thumbnail_path(
+    root: &Path,
+    project: &Path,
+    data: project::DataId,
+    branch: project::BranchId,
+) -> PathBuf {
+    project_thumbnails_dir(root, project).join(branch_name(data, branch, "png"))
 }
 
 /// Where older versions cached the thumbnail of a data, for every project holding its id.
 #[must_use]
 pub fn shared_thumbnail_path(root: &Path, data: project::DataId) -> PathBuf {
     thumbnails_dir(root).join(thumbnail_name(data))
+}
+
+/// What the cached thumbnail of a data on `branch` of the project folder `project` shows.
+#[must_use]
+pub fn thumbnail_note_path(
+    root: &Path,
+    project: &Path,
+    data: project::DataId,
+    branch: project::BranchId,
+) -> PathBuf {
+    project_thumbnails_dir(root, project).join(branch_name(data, branch, "json"))
+}
+
+/// The name of a file about `data` on `branch`, without the branch on Main.
+fn branch_name(data: project::DataId, branch: project::BranchId, extension: &str) -> String {
+    if branch == project::BranchId::main() {
+        format!("{}.{extension}", data.uuid())
+    } else {
+        format!("{}-{}.{extension}", data.uuid(), branch.uuid())
+    }
 }
 
 fn thumbnail_name(data: project::DataId) -> String {
@@ -238,6 +300,16 @@ pub fn waiting_path(project: &Path) -> PathBuf {
 #[must_use]
 pub fn viewer_path(project: &Path) -> PathBuf {
     project.join(VIEWER)
+}
+
+#[must_use]
+pub fn host_state_path(project: &Path) -> PathBuf {
+    project.join(HOST_STATE)
+}
+
+#[must_use]
+pub fn join_state_path(project: &Path) -> PathBuf {
+    project.join(JOIN_STATE)
 }
 
 #[must_use]

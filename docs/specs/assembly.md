@@ -227,6 +227,13 @@ Rules:
   pick another snap.", or "This joint holds only the other way round. Flip it,
   or pick another snap." Bars joined from above do that when the last snap is a
   bar's thickness too high.
+- In an assembly saved before its joints were solved together, a joint
+  closing a loop of some 400 loose parts or more fails with "This
+  joint closes a loop of too many parts to solve. Build some of them as an
+  assembly of their own." instead of being solved, and so does one whose
+  parts have not met after about a minute of work, counted in
+  multiplications so every device stops at the same place
+  (`joint_solver::MAX_WORK`).
 - The joint that comes last in the list and can't hold with those before it
   is the one that fails. While a joint is open in its dialog it counts as
   the last, so an edit fails the joint being edited, not the one it breaks.
@@ -456,6 +463,15 @@ naming why and each failed joint on it ("Revolute 1 failed: ..."):
 - A part without a body has not failed and shows no badge while no joint uses it.
 - The Insert and Move dialogs show the same line in their status block.
 
+An assembly shows at most 200,000 faces, in a browser 50,000 since a page
+gets at most 4 GB (`MAX_FACES`). Parts are counted in the order they were
+inserted, hidden ones left out, each placement of a part counting again. A
+part that no longer fits is not drawn, and its row's `●` says "Not shown, since an
+assembly shows at most 200,000 faces. Hide or delete other parts to make
+room.", in a browser also "The desktop app shows more." It keeps its
+place, its joints hold as always and an export contains it, so the same
+assembly differs between devices only in what it draws.
+
 Parts panel actions for inserted parts: `Rename` (this instance), `Move` (M),
 `Ground`/`Unground`, `Open source document` (opens its tab), `Replace with...`
 (phase 2), `Delete` (deletes the insert row and its joints after a confirm
@@ -606,7 +622,7 @@ turns, the group's other parts drag the group.
   single joint, once the drag moves that number. The joint that closes the
   loop keeps its expression, which places nothing.
 - A free part or group moves its root instance's placement
-  (`EditInstance { SetPlacement }`), translation only. A jointed part
+  (`EditInstance { MoveNumbers }`, the numbers that moved), translation only. A jointed part
   changes its joint's stored Angle and offsets (`Joint::dragged`,
   `Joint::slid_across`, `Joint::rolled`, `SetAngle`, `SetOffset` and
   `SetSwing`), the same numbers its

@@ -1078,13 +1078,15 @@ impl BodyTracker {
                 color
             });
             self.read_reserved |= part_number.is_none();
+            // A step may ask for the highest number there is.
             let number = (wanted..=u32::MAX)
+                .chain(1..wanted)
                 .find(|n| {
                     !self.taken.contains(n) && (part_number.is_some() || !self.reserved.contains(n))
                 })
                 .expect("a walk never numbers every u32");
             self.taken.insert(number);
-            wanted = number + 1;
+            wanted = number.checked_add(1).unwrap_or(1);
             let given = self
                 .given
                 .iter()

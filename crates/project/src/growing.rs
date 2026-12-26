@@ -19,6 +19,7 @@ struct Taken {
     modules: ModuleVersions,
     len: usize,
     last: Option<LogKey>,
+    times_dropped: u64,
 }
 
 impl Taken {
@@ -27,6 +28,7 @@ impl Taken {
         let last = self.len.checked_sub(1);
         self.uuid == project.uuid
             && self.modules == *modules
+            && self.times_dropped == project.times_dropped
             && last.map(|i| project.log.get(i).map(crate::LogEntry::key)) == self.last.map(Some)
     }
 }
@@ -98,6 +100,7 @@ impl GrowingLog {
             modules,
             len: project.log.len(),
             last: project.log.last().map(crate::LogEntry::key),
+            times_dropped: project.times_dropped,
         });
         Ok(())
     }

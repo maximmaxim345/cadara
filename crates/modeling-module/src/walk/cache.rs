@@ -292,6 +292,11 @@ impl WalkCache {
         self.walking(self.try_keep())
     }
 
+    /// A walk that takes the steps it shares and leaves this cache as it is.
+    pub const fn beside(&self) -> Walking<'_> {
+        self.walking(None)
+    }
+
     /// Whether no walk keeps its steps in this cache now. Never waits.
     pub fn is_free(&self) -> bool {
         self.try_keep().is_some()

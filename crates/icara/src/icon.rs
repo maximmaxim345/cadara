@@ -121,6 +121,8 @@ pub enum Icon {
     Interference,
     /// A sheet with four flanges laid flat, its bends dashed.
     FlatPattern,
+    /// A speech bubble, for comments.
+    Comment,
     /// Two plates with an arrow between them, for showing parts apart.
     Explode,
     Play,
@@ -291,6 +293,7 @@ impl Icon {
             Self::Measure => outlines::MEASURE,
             Self::Interference => outlines::INTERFERENCE,
             Self::FlatPattern => outlines::FLAT_PATTERN,
+            Self::Comment => outlines::COMMENT,
             Self::Explode => outlines::EXPLODE,
             Self::Play => outlines::PLAY,
             Self::Stop => outlines::STOP,
@@ -627,6 +630,28 @@ pub fn eye_toggle<'a, Message: Clone + 'a>(
     } else {
         eye
     }
+}
+
+/// Borderless button in a row showing `count` beside a small line icon.
+pub fn count_button<'a, Message: Clone + 'a>(
+    glyph: Icon,
+    count: usize,
+    on_press: Option<Message>,
+) -> Element<'a, Message> {
+    let ink = crate::theme::INK;
+    let count = iced::widget::text(count.to_string())
+        .size(crate::theme::TEXT_SMALL)
+        .color(ink);
+    crate::hit_area(
+        crate::button(
+            iced::widget::row![icon(glyph, 14.0, ink), count]
+                .spacing(2)
+                .align_y(iced::Alignment::Center),
+        )
+        .style(|_theme, _status| crate::button::Style::default())
+        .padding(0)
+        .on_press_maybe(on_press),
+    )
 }
 
 /// Borderless button showing a line icon, pressed in while `active`.

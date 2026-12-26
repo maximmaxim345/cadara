@@ -6,7 +6,7 @@ use crate::flexible::{Flexible, PlacedWith};
 use crate::freedom::Freedoms;
 use crate::held::HeldNumber;
 use crate::joint::{Joint, JointAxis, JointChange, JointKind, JointLimits, Limits, Snap};
-use crate::joint_solver::{self, JointConstraint, JOINT_TOLERANCE};
+use crate::joint_solver::{self, JointConstraint, Solved, JOINT_TOLERANCE};
 use crate::linkage::{
     standing, AppliedLink, Before, Bodies, Closed, Edited, JointValue, Jointed, Stand,
 };
@@ -17,9 +17,11 @@ use crate::pattern::{
     PlacedCopy, MAX_COPIES,
 };
 use crate::session::{splice, AssemblySession, DraftItem, Items, ShownSession};
+use crate::shared_data::OthersDraft;
 use crate::swing::{BallTurn, Swing, MOST_TILT};
 use crate::together;
 use modeling_module::body::{BodyId, FileColor};
+use modeling_module::expression::Values;
 use modeling_module::holes::ModelHoles;
 use modeling_module::model_names::ModelNames;
 use modeling_module::number::Unit;
@@ -40,6 +42,13 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 use uuid::Uuid;
+
+/// The most faces the shown parts of an assembly place. A page has at most 4 GB, so the web takes fewer.
+pub const MAX_FACES: usize = if cfg!(target_family = "wasm") {
+    50_000
+} else {
+    200_000
+};
 
 /// Builds the sources of an assembly's instances.
 pub trait Sources {
@@ -65,6 +74,16 @@ pub trait Sources {
         let _ = data;
         Vec::new()
     }
+}
+
+fn too_many_faces() -> String {
+    let desktop = if cfg!(target_family = "wasm") {
+        " The desktop app shows more."
+    } else {
+        ""
+    };
+    let thousands = MAX_FACES / 1_000;
+    format!("Not shown, since an assembly shows at most {thousands},000 faces. Hide or delete other parts to make room.{desktop}")
 }
 
 /// The colors the imported files of an assembly give its instances, each file read once.
@@ -112,6 +131,8 @@ pub enum SourceError {
     MissingBody,
     #[error("The part could not be placed there. Try another placement.")]
     Placement,
+    #[error("{}", too_many_faces())]
+    TooManyFaces,
 }
 
 /// A placed part that fails, or a part placed inside a placed assembly.
@@ -159,6 +180,8 @@ pub enum JointError {
     /// How far the snaps stay apart and what would close the joint.
     #[error("{0}, or pick another snap.")]
     Apart(String),
+    #[error("This joint closes a loop of too many parts to solve. Build some of them as an assembly of their own.")]
+    TooLarge,
 }
 
 #[derive(Debug, Clone)]
@@ -640,6 +663,52 @@ impl Assembly {
         positions: Vec<(Uuid, Number)>,
         sources: &dyn Sources,
     ) -> BuiltAssembly {
+        let built = self.solved(session, positions, sources);
+        let shown = session.and_then(|s| s.exploded);
+        let exploded = shown.and_then(|shown| {
+            session
+                .and_then(|s| s.draft?.explosion())
+                .filter(|e| e.id == shown.explosion)
+                .or_else(|| self.explosion(shown.explosion))
+        });
+        BuiltAssembly {
+            drafted_joint: match session.and_then(|s| s.draft) {
+                Some(DraftItem::Joint(joint)) => Some(joint.clone()),
+                _ => None,
+            },
+            ..built.into_built(session, exploded.zip(shown))
+        }
+    }
+
+    /// The assembly with a draft somebody else has open, showing only the parts that the draft
+    /// adds, changes or places elsewhere.
+    #[must_use]
+    pub fn build_others(&self, draft: &OthersDraft, sources: &dyn Sources) -> BuiltAssembly {
+        let mut stored = self.solved(None, Vec::new(), sources);
+        stored.stand_occurrences();
+        let stored: HashMap<_, _> = stored.occurrences.iter().map(|o| (o.id, o)).collect();
+        let mut drafted = self.solved(Some(draft.shown()), Vec::new(), sources);
+        drafted.stand_occurrences();
+        let same = drafted.occurrences.iter().filter(|o| {
+            stored.get(&o.id).is_some_and(|before| {
+                Arc::ptr_eq(&before.source, &o.source) && near(&before.placement, &o.placement)
+            })
+        });
+        let same = same.map(|o| o.id).collect();
+        let shown = ShownSession {
+            hidden: &same,
+            ..draft.shown()
+        };
+        drafted.into_built(Some(shown), None)
+    }
+
+    /// The placed and joined parts, before anything is hidden or taken apart.
+    fn solved(
+        &self,
+        session: Option<ShownSession<'_>>,
+        positions: Vec<(Uuid, Number)>,
+        sources: &dyn Sources,
+    ) -> BuildState {
         let mut items = Items::of(self);
         let draft = session.and_then(|s| s.draft);
         for shown in draft.into_iter().chain(session.iter().flat_map(|s| s.drag)) {
@@ -657,8 +726,9 @@ impl Assembly {
             positions,
             ..BuildState::default()
         };
+        let values = Values::new(self.parameters());
         for instance in &items.instances {
-            let (resolved, error) = instance.resolved(self.parameters());
+            let (resolved, error) = instance.resolved(&values);
             state.input_errors.extend(error.map(|e| (instance.id, e)));
             state.place(&resolved, sources);
         }
@@ -683,7 +753,7 @@ impl Assembly {
                     let before = self.joint(joint.id).filter(|b| b.axis == joint.axis);
                     state.edited.push(Edited {
                         joint: joint.id,
-                        before: before.map(|before| before.resolved(self.parameters()).0.set_to()),
+                        before: before.map(|before| before.resolved(&values).0.set_to()),
                     });
                 }
                 Some(DraftItem::Instance(instance)) => {
@@ -703,24 +773,11 @@ impl Assembly {
             Some((next, ShownSession { draft, ..shown }))
         }) {
             let positions = std::mem::take(&mut state.positions);
-            return next.build_standing(Some(session), positions, sources);
+            return next.solved(Some(session), positions, sources);
         }
         built.name_conflicts();
         built.find_holes(&items.joints);
-        let shown = session.and_then(|s| s.exploded);
-        let exploded = shown.and_then(|shown| {
-            session
-                .and_then(|s| s.draft?.explosion())
-                .filter(|e| e.id == shown.explosion)
-                .or_else(|| self.explosion(shown.explosion))
-        });
-        BuiltAssembly {
-            drafted_joint: match session.and_then(|s| s.draft) {
-                Some(DraftItem::Joint(joint)) => Some(joint.clone()),
-                _ => None,
-            },
-            ..built.into_built(session, exploded.zip(shown))
-        }
+        built
     }
 
     /// `state` with all joints of `items` applied to its parts, its patterns filled and all its
@@ -742,11 +799,12 @@ impl Assembly {
             let mut sides = link.motion.sides.iter().flatten();
             sides.any(|side| waiting.iter().any(|joint| joint.id == side.joint))
         };
+        let values = Values::new(self.parameters());
         let joined = |joints: &[Joint]| {
             let mut state = state.clone();
             let mut waiting = Vec::new();
             for joint in joints {
-                let (resolved, error) = joint.resolved(self.parameters());
+                let (resolved, error) = joint.resolved(&values);
                 state.input_errors.extend(error.map(|e| (joint.id, e)));
                 if patterns.is_empty() || on_instances(joint) {
                     state.join(&resolved);
@@ -760,7 +818,7 @@ impl Assembly {
                 state.link_motion(link, joints);
             }
             for pattern in patterns.iter() {
-                let (resolved, error) = pattern.resolved(self.parameters());
+                let (resolved, error) = pattern.resolved(&values);
                 state.input_errors.extend(error.map(|e| (pattern.id, e)));
                 if let Err(error) = state.fill(&resolved, instances, joints) {
                     state.pattern_errors.push((pattern.id, error));
@@ -816,19 +874,19 @@ impl Assembly {
     /// `edited` fails.
     #[must_use]
     pub fn settled(&self, edited: &Joint, built: &BuiltAssembly) -> Vec<JointValue> {
+        let values = Values::new(self.parameters());
         let mut state = BuildState {
             together: true,
             edited: vec![Edited {
                 joint: edited.id,
-                before: (self.joint(edited.id))
-                    .map(|before| before.resolved(self.parameters()).0.set_to()),
+                before: (self.joint(edited.id)).map(|before| before.resolved(&values).0.set_to()),
             }],
             flexible: built.flexible.clone(),
             ..BuildState::default()
         };
         for instance in self.instances() {
             let part = built.model.occurrences.iter().find(|o| o.id == instance.id);
-            let (resolved, _) = instance.resolved(self.parameters());
+            let (resolved, _) = instance.resolved(&values);
             if let Some(part) = part {
                 state.add(Occurrence {
                     placement: isometry(&resolved.placement),
@@ -1051,9 +1109,10 @@ impl Assembly {
     /// and the motion links move nothing.
     fn joined_as_stored(&self, placed: &[Occurrence]) -> BuildState {
         let mut state = BuildState::default();
+        let values = Values::new(self.parameters());
         for instance in self.instances() {
             if let Some(shown) = placed.iter().find(|o| o.id == instance.id) {
-                let (resolved, _) = instance.resolved(self.parameters());
+                let (resolved, _) = instance.resolved(&values);
                 state.add(Occurrence {
                     placement: isometry(&resolved.placement),
                     grounded: resolved.grounded,
@@ -1077,7 +1136,7 @@ impl Assembly {
         let Some(joint) = self.joint(applied.id) else {
             return Vec::new();
         };
-        let (joint, _) = joint.resolved(self.parameters());
+        let (joint, _) = joint.resolved(&Values::new(self.parameters()));
         if !applied.parts().iter().all(|part| shown.contains_key(part)) {
             return Vec::new();
         }
@@ -1102,11 +1161,12 @@ impl Assembly {
         state: &BuildState,
         shown: &BTreeMap<Uuid, Isometry3<f64>>,
     ) -> Vec<AssemblyTransaction> {
+        let values = Values::new(self.parameters());
         (state.stands.iter())
             .filter(|o| state.group_of(o.id) == o.id && !state.group_grounded(o.id))
             .filter_map(|o| {
                 let shown = (shown.get(&o.id)).filter(|shown| !near(&o.placement, shown))?;
-                let (instance, _) = self.instance(o.id)?.resolved(self.parameters());
+                let (instance, _) = self.instance(o.id)?.resolved(&values);
                 let (old, new) = (instance.placement, placement(shown));
                 let kept = |old: [f64; 3], new: [f64; 3], noise| {
                     std::array::from_fn(|i| moved(old[i], new[i], noise))
@@ -1696,7 +1756,9 @@ impl BuildState {
         let failure = if let Some(group) = self.jointed().group_free_to_go(added.parts) {
             first_moved(&followed, |part| self.group_of(part) == group)
         } else {
-            let places = self.solved(added, groups, |part| self.part_grounded(part))?;
+            let places = self
+                .solved(added, groups, |part| self.part_grounded(part))
+                .ok()?;
             first_moved(&followed, |part| !stays(&self.pose(part), &places[&part]))
         };
         failure.map(|why| why.of_joint(String::new()))
@@ -1811,12 +1873,19 @@ impl BuildState {
                 self.joint_errors.push((joint.id, self.held_error(parts)));
                 return;
             }
-            if !self.solve_joints(constraint, groups) {
-                let why = self
-                    .would_move(constraint, groups)
-                    .unwrap_or_else(|| JointError::Conflict(self.holding(parts)));
-                self.conflict(joint.id, parts, applied.first(), why);
-                return;
+            match self.solve_joints(constraint, groups) {
+                Solved::Holds => {}
+                Solved::TooLarge => {
+                    self.joint_errors.push((joint.id, JointError::TooLarge));
+                    return;
+                }
+                Solved::Apart => {
+                    let why = self
+                        .would_move(constraint, groups)
+                        .unwrap_or_else(|| JointError::Conflict(self.holding(parts)));
+                    self.conflict(joint.id, parts, applied.first(), why);
+                    return;
+                }
             }
         }
         if moving_group != fixed_group {
@@ -2263,25 +2332,29 @@ impl BuildState {
 
     /// Solves `added` with every joint already holding the instances of
     /// `groups`, moving those nothing holds. Leaves the placements
-    /// as they were when the joints can't all hold.
-    fn solve_joints(&mut self, added: &JointConstraint, groups: [Uuid; 2]) -> bool {
-        let Some(poses) = self.solved(added, groups, |part| self.part_held(part)) else {
-            return false;
+    /// as they were unless the joints all hold.
+    fn solve_joints(&mut self, added: &JointConstraint, groups: [Uuid; 2]) -> Solved {
+        let poses = match self.solved(added, groups, |part| self.part_held(part)) {
+            Ok(poses) => poses,
+            Err(why) => return why,
         };
         for stand in &mut self.stands {
             stand.placement = poses[&stand.id];
         }
-        true
+        Solved::Holds
     }
 
     /// Where all parts are once `added` holds with every joint of `groups`, those `held` staying
-    /// where they are, `None` when the joints can't all hold.
+    /// where they are.
+    ///
+    /// # Errors
+    /// Returns how the loop ended when its joints don't all hold.
     fn solved(
         &self,
         added: &JointConstraint,
         groups: [Uuid; 2],
         held: impl Fn(Uuid) -> bool,
-    ) -> Option<Places> {
+    ) -> Result<Places, Solved> {
         let joints: Vec<&JointConstraint> = self
             .applied
             .iter()
@@ -2294,7 +2367,10 @@ impl BuildState {
             .filter(|p| groups.contains(&self.group_of(*p)) && !held(*p))
             .collect();
         let mut poses = self.poses();
-        joint_solver::solve(&joints, &mut poses, &free).then_some(poses)
+        match joint_solver::solve(&joints, &mut poses, &free) {
+            Solved::Holds => Ok(poses),
+            why => Err(why),
+        }
     }
 
     /// Moves the parts of `explosion` apart, over what the joints hold. Returns where they stood
@@ -2348,8 +2424,7 @@ impl BuildState {
             }
         }
         let (model, misplaced) = placed_model(self.occurrences, &shown);
-        for (instance, source) in misplaced {
-            let error = SourceError::Placement;
+        for (instance, source, error) in misplaced {
             self.instance_errors.push((instance, error));
             self.failures.push(Failure {
                 instance,
@@ -2396,26 +2471,39 @@ impl BuildState {
     }
 }
 
-/// `occurrences` as one compound of those `shown`, and the ones the kernel can't place.
+/// `occurrences` as one compound of those `shown`, and the ones it leaves out, which the kernel
+/// can't place or which take it past [`MAX_FACES`].
 fn placed_model(
     mut occurrences: Vec<Occurrence>,
     shown: &dyn Fn(Uuid) -> bool,
-) -> (BuiltModel, Vec<(Uuid, DataId)>) {
+) -> (BuiltModel, Vec<(Uuid, DataId, SourceError)>) {
     let mut shape = Compound::builder();
     let mut placed = Vec::new();
     let mut misplaced = Vec::new();
+    let mut faces_of = HashMap::new();
+    let mut room = MAX_FACES;
     for occurrence in &mut occurrences {
         occurrence.shown = false;
         if !shown(occurrence.id) {
             continue;
         }
-        if let Some(moved) = occurrence.placed_shape() {
-            shape.add(&moved);
-            occurrence.shown = true;
-            placed.push((occurrence.clone(), moved));
+        let source = occurrence.shown_source();
+        let faces = *faces_of
+            .entry(Arc::as_ptr(source))
+            .or_insert_with(|| source.shape.faces().count());
+        let error = if faces > room {
+            SourceError::TooManyFaces
         } else {
-            misplaced.push((occurrence.id, occurrence.data));
-        }
+            room -= faces;
+            if let Some(moved) = occurrence.placed_shape() {
+                shape.add(&moved);
+                occurrence.shown = true;
+                placed.push((occurrence.clone(), moved));
+                continue;
+            }
+            SourceError::Placement
+        };
+        misplaced.push((occurrence.id, occurrence.data, error));
     }
     let model = BuiltModel {
         shape: shape.build(),

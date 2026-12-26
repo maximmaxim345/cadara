@@ -3,7 +3,8 @@
 use crate::explorer::{Item, DOC_TITLE_ID};
 use crate::history_mode::HistoryMessage;
 use crate::step_import::Place;
-use crate::tabs::ShellMenu;
+use crate::sync_status::SyncStatus;
+use crate::tabs::{inline_in, ShellMenu, Tab};
 use crate::{App, Message};
 use icara::{menu_item, menu_separator};
 use iced::keyboard::{key::Named, Key};
@@ -32,23 +33,31 @@ pub enum TitleMessage {
     NewDocumentsUse(LengthUnit),
 }
 
+impl TitleMessage {
+    /// Whether it changes the project or starts to, which History refuses.
+    pub(crate) const fn writes(&self) -> bool {
+        matches!(
+            self,
+            Self::StartDocRename
+                | Self::CommitDocRename
+                | Self::MoveToOwnDocument
+                | Self::NewDrawing
+                | Self::Duplicate
+                | Self::ReplaceFile
+        )
+    }
+}
+
 impl App {
     /// Document title rename and menu: open the rename field, edit the draft, commit.
     pub(crate) fn update_title(&mut self, message: TitleMessage) -> iced::Task<Message> {
         let Some(index) = self.active_doc else {
             return iced::Task::none();
         };
-        let writes = matches!(
-            message,
-            TitleMessage::StartDocRename
-                | TitleMessage::CommitDocRename
-                | TitleMessage::MoveToOwnDocument
-                | TitleMessage::NewDrawing
-                | TitleMessage::ReplaceFile
-        );
-        if writes && self.shown_history().is_some() {
+        if let Some(why) = self.read_only().filter(|_| message.writes()) {
+            let text = why.text.to_string();
             self.tabs[index].menu = None;
-            self.show_notice(workspace::READ_ONLY.into());
+            self.show_notice(text);
             return iced::Task::none();
         }
         match message {
@@ -262,19 +271,33 @@ impl App {
         let below = self.title_menu_at();
         let kind = self
             .tab()
-            .and_then(|tab| self.project_view.module_of(tab.data))
+            .and_then(|tab| self.title_view(tab).module_of(tab.data))
             .and_then(crate::workspaces::kind_of)
             .filter(|kind| *kind != crate::workspaces::PART);
         let host = self.in_place_names();
-        let under = match (&host, self.tab().and_then(|tab| self.inline_of(tab))) {
+        let inline = |tab| inline_in(self.title_view(tab), tab.data);
+        let under = match (&host, self.tab().and_then(inline)) {
             (Some((instance, assembly)), _) => Some(format!("{instance} in {assembly}")),
             (None, Some((_, _, host))) => Some(format!("in {host}")),
             (None, None) => kind.map(|kind| kind.label().to_string()),
+        };
+        let branch = self
+            .tab()
+            .filter(|tab| tab.history.is_none())
+            .and_then(|tab| self.open_branch_name(&tab.path));
+        let under = match (under, branch) {
+            (Some(under), Some(branch)) => Some(format!("{under} · {branch}")),
+            (under, branch) => under.or(branch),
         };
         let under = match (under, self.shown_history().is_some()) {
             (Some(under), true) => Some(format!("{under} · Read only")),
             (None, true) => Some("Read only".into()),
             (under, false) => under,
+        };
+        let sync = self.tab().and_then(|tab| self.sync_status(&tab.path));
+        let under = match (under, sync.map(SyncStatus::text)) {
+            (Some(under), Some(sync)) => Some(format!("{under} · {sync}")),
+            (under, sync) => under.or(sync),
         };
         let page = self.page();
         let lead = (!page.small())
@@ -284,7 +307,7 @@ impl App {
         });
         iced::widget::sensor(title_box(
             self.document_name(),
-            under,
+            (under, sync.map(|sync| sync.tip().to_owned())),
             Message::OpenMenu(ShellMenu::Title, below),
             lead,
             back,
@@ -326,12 +349,24 @@ impl App {
 
     /// The name in the title box: the document's, or the inline part's.
     pub(crate) fn document_name(&self) -> String {
-        if let Some((_, name, _)) = self.tab().and_then(|tab| self.inline_of(tab)) {
-            return name;
-        }
+        let named = |tab: &Tab| {
+            let view = self.title_view(tab);
+            let inline = inline_in(view, tab.data).map(|(_, name, _)| name);
+            inline.or_else(|| Some(view.open_document(tab.document)?.name().into_owned()))
+        };
         self.tab()
-            .and_then(|tab| self.project_view.open_document(tab.document))
-            .map_or_else(|| "Untitled".into(), |d| d.name().into_owned())
+            .and_then(named)
+            .unwrap_or_else(|| "Untitled".into())
+    }
+
+    /// The view that names what the tab on screen shows: the present's, or in a review of a merge
+    /// that of the shown state for what only another branch has.
+    fn title_view(&self, tab: &Tab) -> &project::ProjectView {
+        if self.project_view.module_of(tab.data).is_some() {
+            &self.project_view
+        } else {
+            self.shown_view()
+        }
     }
 
     /// The entry making a drawing of the part or assembly on screen, none for a drawing.
@@ -356,7 +391,8 @@ impl App {
         entries: Vec<icara::MenuItem<Message>>,
     ) -> Vec<icara::MenuItem<Message>> {
         let inline = self.tab().and_then(|tab| self.inline_of(tab)).is_some();
-        let history = (self.shown_workspace()).map(|(workspace, show)| workspace.history(show));
+        let present = self.shown_workspace().filter(|_| !self.view_absent());
+        let history = present.map(|(workspace, show)| workspace.history(show));
         let files = history.into_iter().flat_map(|history| {
             let entry = |label, message: Option<_>, blocker: Option<&'static str>| {
                 let send = |message| Message::MenuPick(Box::new(Message::Workspace(message)));
@@ -372,33 +408,23 @@ impl App {
                 entry("Print", history.print, history.print_tip),
             ]
         });
-        let read_only = self.shown_history().is_some();
-        let writes = |item: icara::MenuItem<Message>| {
-            if read_only {
-                item.greyed_unless(&|_| false, workspace::READ_ONLY_SHORT)
-            } else {
-                item
-            }
+        let writes = |item: icara::MenuItem<Message>| match self.read_only() {
+            Some(why) => item.greyed_unless(&|_| false, why.short),
+            None => item,
         };
-        let history = if read_only {
-            menu_item(
-                "Back to present",
-                Some(Message::MenuPick(Box::new(Message::History(
-                    HistoryMessage::Close,
-                )))),
-            )
-        } else {
-            self.history_blocked().map_or_else(
-                || {
-                    menu_item(
-                        "History",
-                        Some(Message::MenuPick(Box::new(Message::History(
-                            HistoryMessage::Open,
-                        )))),
-                    )
-                },
-                |reason| menu_item("History", None).detail(reason),
-            )
+        let shown = self.shown_history();
+        let history_item = |label, message| {
+            let pick = Message::MenuPick(Box::new(Message::History(message)));
+            menu_item(label, Some(pick))
+        };
+        let reviewing = shown.is_some_and(|shown| shown.review().is_some());
+        let history = match (shown, self.history_blocked()) {
+            (Some(shown), _) if reviewing => {
+                menu_item(shown.leave_label(), None).detail("Close the review first")
+            }
+            (Some(shown), _) => history_item(shown.leave_label(), HistoryMessage::Close),
+            (None, None) => history_item("History", HistoryMessage::Open),
+            (None, Some(reason)) => menu_item("History", None).detail(reason),
         };
         let inline_entries = inline
             .then(|| {
@@ -452,6 +478,7 @@ impl App {
                 Some(Message::Title(TitleMessage::ShowInProject)),
             ),
         ])
+        .chain(self.tab().map(|tab| self.session_entry(&tab.path)))
         .collect()
     }
 }
@@ -467,10 +494,10 @@ enum NewDrawingError {
 
 /// The document title box: plain wrapping text in a translucent panel,
 /// with a hover fill and a chevron hinting at the menu a press opens.
-/// `kind` shows in small type below the name, `lead` before it, `back` above it.
+/// `kind` shows in small type below the name with `tip` while the box is hovered, `lead` before it, `back` above it.
 fn title_box<'a>(
     label: String,
-    kind: Option<String>,
+    (kind, tip): (Option<String>, Option<String>),
     on_press: Message,
     lead: Option<iced::Element<'a, Message>>,
     back: Option<iced::Element<'a, Message>>,
@@ -517,6 +544,10 @@ fn title_box<'a>(
             (*key == Key::Named(Named::F2)).then_some(Message::Title(TitleMessage::StartDocRename))
         })
         .radius(|_theme| icara::theme::RADIUS_MD.into());
+    let name = match tip {
+        Some(tip) => icara::side_tooltip(name, tip),
+        None => name.into(),
+    };
     let row = iced::widget::row![]
         .push(lead)
         .push(iced::widget::container(name).id(crate::goals::DOCUMENT_NAME))

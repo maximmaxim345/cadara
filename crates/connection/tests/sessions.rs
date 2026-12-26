@@ -1,0 +1,454 @@
+//! A host and its guests over a signaling service on this device.
+#![cfg(not(target_arch = "wasm32"))]
+
+mod common;
+
+use common::table::{now, refused, Table, ALEX, NET};
+use common::{name, network, person, Here};
+use connection::{
+    GuestEvent, HostEvent, Hosting, NotJoined, Relay, ServiceState, Store, Stored, Visiting,
+};
+use joining::{Code, Host, Refusal, Way};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use sync::{Channel, Transport};
+
+#[test]
+fn a_guest_joins_comes_back_and_hears_of_the_end() {
+    let service = Here::start();
+    let mut table = Table::new(&service);
+    let (mut guest, caller) = table.ask(&service, "Alex");
+    let way = table.admit(&mut guest, caller, ALEX);
+    table.talk(&mut guest, ALEX);
+
+    // The guest's app ends.
+    drop(guest);
+    table.host_says("the guest is gone", |event| {
+        matches!(event, HostEvent::Disconnected { participant: ALEX }).then_some(())
+    });
+    assert!(table.host.connection(ALEX).is_none());
+    let mut guest = table.visit(&service, way.clone(), "Alex");
+    let host = name("Robin");
+    assert_eq!(table.guest_says(&mut guest), GuestEvent::Welcome { host });
+    table.talk(&mut guest, ALEX);
+
+    // The host's app ends, and starts again with what it stored.
+    let stored = table.stored.lock().unwrap().clone().unwrap();
+    drop(table);
+    let mut table = Table::with(Host::with(stored, name("Robin"), now()));
+    table.host.listen(NET, service.address());
+    table.host_says("the service", |event| {
+        matches!(
+            event,
+            HostEvent::Service {
+                state: ServiceState::Reached,
+                ..
+            }
+        )
+        .then_some(())
+    });
+    let mut guest = table.visit(&service, way.clone(), "Alex");
+    let host = name("Robin");
+    assert_eq!(table.guest_says(&mut guest), GuestEvent::Welcome { host });
+    table.host.change(Host::end);
+    assert_eq!(table.guest_says(&mut guest), refused(Refusal::Ended));
+    let mut guest = table.visit(&service, way, "Alex");
+    assert_eq!(table.guest_says(&mut guest), refused(Refusal::Ended));
+}
+
+#[test]
+fn who_is_not_let_in_hears_why() {
+    let service = Here::start();
+    let mut table = Table::new(&service);
+    let code = table.code();
+    let (mut guest, caller) = table.ask(&service, "Alex");
+    table.host.decline(caller);
+    assert_eq!(table.guest_says(&mut guest), refused(Refusal::Declined));
+
+    let mut text = code.text();
+    let last = text.pop().unwrap();
+    text.push(if last == 'A' { 'B' } else { 'A' });
+    let wrong = Way::Code(Code::parse(&text).unwrap());
+    let mut guest = table.visit(&service, wrong, "Sam");
+    assert_eq!(table.guest_says(&mut guest), refused(Refusal::Wrong));
+
+    table.host.change(Host::new_code);
+    let mut guest = table.visit(&service, Way::Code(code), "Sam");
+    assert_eq!(table.guest_says(&mut guest), refused(Refusal::Ended));
+
+    let (mut guest, caller) = table.ask(&service, "Kim");
+    table.admit(&mut guest, caller, ALEX);
+    table.host.change(|host| host.remove(ALEX));
+    assert_eq!(table.guest_says(&mut guest), refused(Refusal::Removed));
+
+    table.host.leave(NET);
+    let way = Way::Code(table.code());
+    let mut guest = table.visit(&service, way, "Sam");
+    assert_eq!(table.guest_says(&mut guest), refused(Refusal::Absent));
+}
+
+#[test]
+fn a_guest_that_cancels_takes_its_request_along() {
+    let service = Here::start();
+    let mut table = Table::new(&service);
+    let (guest, caller) = table.ask(&service, "Alex");
+    drop(guest);
+    table.host_says("the request is gone", |event| {
+        matches!(event, HostEvent::Withdrawn(by) if *by == caller).then_some(())
+    });
+    assert!(table.host.admit(caller, ALEX, name("Workshop")).is_err());
+}
+
+#[test]
+fn a_service_that_is_not_there_is_told_and_tried_again() {
+    let at = {
+        // A port nobody listens on, since its service just ended.
+        let service = Here::start();
+        service.at
+    };
+    let mut table = Table::with(Host::new(name("Robin"), now()));
+    let address = format!("ws://{at}");
+    let address = connection::ServiceAddress::parse(&address).unwrap();
+    table.host.listen(NET, address.clone());
+    table.host_says("no service", |event| {
+        matches!(
+            event,
+            HostEvent::Service {
+                state: ServiceState::Unreachable,
+                ..
+            }
+        )
+        .then_some(())
+    });
+    let way = Way::Code(table.code());
+    let (network, bell) = network();
+    let mut guest = Visiting::new(
+        network,
+        Some(address),
+        None,
+        None,
+        way.clone(),
+        person("Alex"),
+    );
+    let event = bell.wait("the guest", || guest.pump(now()).pop());
+    assert_eq!(event, GuestEvent::Ended(NotJoined::NoService));
+    assert_eq!(guest.pump(now()), []);
+
+    // Now it runs, and the host finds it by itself.
+    let service = Here::on(at);
+    table.host_says("the service", |event| {
+        matches!(
+            event,
+            HostEvent::Service {
+                state: ServiceState::Reached,
+                ..
+            }
+        )
+        .then_some(())
+    });
+    let mut guest = table.visit(&service, way, "Alex");
+    let event = table.guest_says(&mut guest);
+    assert!(matches!(event, GuestEvent::Waiting { .. }), "{event:?}");
+}
+
+/// A host whose disk is full while the second value is set.
+fn with_a_disk(service: &Here) -> (Table, Arc<Mutex<bool>>) {
+    let full = Arc::new(Mutex::new(false));
+    let is_full = Arc::clone(&full);
+    let mut table = Table::new(service);
+    let store: Store = Box::new(move |_| {
+        let full = *is_full.lock().unwrap();
+        let error = || std::io::Error::other("The disk is full.");
+        Stored::Now(if full { Err(error()) } else { Ok(()) })
+    });
+    let host = Host::new(name("Robin"), now());
+    table.host = Hosting::new(host, table.network.clone(), None, store);
+    table.host.listen(NET, service.address());
+    table.host_says("the service", |event| {
+        matches!(event, HostEvent::Service { .. }).then_some(())
+    });
+    (table, full)
+}
+
+#[test]
+fn nobody_gets_a_pass_the_host_can_not_store() {
+    let service = Here::start();
+    let (mut table, full) = with_a_disk(&service);
+    let (mut guest, caller) = table.ask(&service, "Alex");
+    *full.lock().unwrap() = true;
+    table.host.admit(caller, ALEX, name("Workshop")).unwrap();
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(1) {
+        table.said.extend(table.host.pump(now()));
+        assert_eq!(guest.pump(now()), []);
+        assert!(guest.connection().is_none() && table.host.connection(ALEX).is_none());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    *full.lock().unwrap() = false;
+    let event = table.guest_says(&mut guest);
+    assert!(matches!(event, GuestEvent::Admitted { .. }), "{event:?}");
+    table.talk(&mut guest, ALEX);
+    let told = |what: fn(&HostEvent) -> bool| table.said.iter().filter(|e| what(e)).count();
+    assert_eq!(told(|event| matches!(event, HostEvent::NotStored(_))), 1);
+    assert_eq!(
+        told(|event| matches!(event, HostEvent::Connected { .. })),
+        1
+    );
+}
+
+type Writes = Arc<Mutex<Vec<Sender<std::io::Result<()>>>>>;
+
+/// A host whose writes end when the test says so, the first one done.
+fn with_slow_writes(service: &Here) -> (Table, Writes) {
+    let mut table = Table::new(service);
+    let writes = Writes::default();
+    let started = Arc::clone(&writes);
+    let store: Store = Box::new(move |_| {
+        let (done, later) = std::sync::mpsc::channel();
+        started.lock().unwrap().push(done);
+        Stored::Later(later)
+    });
+    let host = Host::new(name("Robin"), now());
+    table.host = Hosting::new(host, table.network.clone(), None, store);
+    table.host.listen(NET, service.address());
+    table.host_says("the service", |event| {
+        matches!(event, HostEvent::Service { .. }).then_some(())
+    });
+    end(&writes, Some(Ok(())));
+    (table, writes)
+}
+
+/// Ends the only write that runs.
+fn end(writes: &Writes, result: Option<std::io::Result<()>>) {
+    let done = writes.lock().unwrap().pop().unwrap();
+    assert!(writes.lock().unwrap().is_empty());
+    if let Some(result) = result {
+        done.send(result).unwrap();
+    }
+}
+
+#[test]
+fn nobody_gets_a_pass_before_a_slow_write_is_done() {
+    let service = Here::start();
+    let (mut table, writes) = with_slow_writes(&service);
+    let (mut guest, caller) = table.ask(&service, "Alex");
+    table.host.admit(caller, ALEX, name("Workshop")).unwrap();
+    // One write fails, one ends without a word, and one works.
+    for result in [Some(Err(std::io::Error::other("The disk is full."))), None] {
+        let again = || {
+            assert_eq!(guest.pump(now()), []);
+            table.said.extend(table.host.pump(now()));
+            (!writes.lock().unwrap().is_empty()).then_some(())
+        };
+        table.bell.wait("the next write", again);
+        for _ in 0..30 {
+            assert_eq!(guest.pump(now()), []);
+            assert!(table.host.pump(now()).is_empty());
+            assert!(table.host.connection(ALEX).is_none());
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        end(&writes, result);
+    }
+    let again = || {
+        table.said.extend(table.host.pump(now()));
+        (!writes.lock().unwrap().is_empty()).then_some(())
+    };
+    table.bell.wait("the last write", again);
+    end(&writes, Some(Ok(())));
+    let event = table.guest_says(&mut guest);
+    assert!(matches!(event, GuestEvent::Admitted { .. }), "{event:?}");
+    let told = |event: &&HostEvent| matches!(event, HostEvent::NotStored(_));
+    assert_eq!(table.said.iter().filter(told).count(), 1);
+}
+
+#[test]
+fn who_is_thrown_out_during_a_slow_write_never_gets_in() {
+    let service = Here::start();
+    let changes: [(fn(&mut Host) -> _, _); 2] = [
+        (|host| host.forget(ALEX), Refusal::Removed),
+        (Host::end, Refusal::Ended),
+    ];
+    for (change, why) in changes {
+        let (mut table, writes) = with_slow_writes(&service);
+        let (mut guest, caller) = table.ask(&service, "Alex");
+        table.host.admit(caller, ALEX, name("Workshop")).unwrap();
+        table.said.extend(table.host.pump(now()));
+        assert_eq!(writes.lock().unwrap().len(), 1, "the write runs");
+        table.host.change(change);
+        // It hears so while the write still runs, and never of a pass.
+        assert_eq!(table.guest_says(&mut guest), refused(why));
+        // One for the pass and one for the change.
+        for _ in 0..2 {
+            end(&writes, Some(Ok(())));
+            for _ in 0..10 {
+                table.said.extend(table.host.pump(now()));
+                assert!(table.host.connection(ALEX).is_none());
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        assert!(writes.lock().unwrap().is_empty());
+        let is_in = |event: &HostEvent| matches!(event, HostEvent::Connected { .. });
+        assert!(!table.said.iter().any(is_in));
+    }
+}
+
+#[test]
+fn who_is_thrown_out_is_gone_also_with_a_full_disk() {
+    let service = Here::start();
+    let changes: [(fn(&mut Host) -> _, _); 2] = [
+        (|host| host.forget(ALEX), Refusal::Removed),
+        (Host::end, Refusal::Ended),
+    ];
+    for (change, why) in changes {
+        let (mut table, full) = with_a_disk(&service);
+        let (mut guest, caller) = table.ask(&service, "Alex");
+        table.admit(&mut guest, caller, ALEX);
+        assert!(table.host.connection(ALEX).is_some());
+        *full.lock().unwrap() = true;
+        table.host.change(change);
+        assert!(table.host.connection(ALEX).is_none());
+        assert_eq!(table.guest_says(&mut guest), refused(why));
+        let gone = HostEvent::Disconnected { participant: ALEX };
+        let gone = format!("{gone:?}");
+        assert!(table.said.iter().any(|event| format!("{event:?}") == gone));
+    }
+}
+
+#[test]
+fn what_arrived_before_the_end_is_read_first() {
+    let service = Here::start();
+    let mut table = Table::new(&service);
+    let (mut guest, caller) = table.ask(&service, "Alex");
+    let way = table.admit(&mut guest, caller, ALEX);
+    // Alex draws a line and closes the laptop, and Robin's window is busy.
+    let connection = guest.connection().unwrap();
+    connection.send(Channel::Reliable, vec![1]).unwrap();
+    connection.send(Channel::Reliable, vec![2]).unwrap();
+    drop(guest);
+    std::thread::sleep(Duration::from_secs(1));
+    let gone = |event: &HostEvent| matches!(event, HostEvent::Disconnected { .. });
+    for n in [1, 2] {
+        assert!(!table.host.pump(now()).iter().any(gone));
+        let connection = table.host.connection(ALEX).unwrap();
+        let message = connection.receive().unwrap();
+        assert_eq!(message, Some((Channel::Reliable, vec![n])));
+    }
+    table.host_says("the guest is gone", |event| gone(event).then_some(()));
+    assert!(table.host.connection(ALEX).is_none());
+
+    // The same when Robin ends the session.
+    let mut guest = table.visit(&service, way, "Alex");
+    table.guest_says(&mut guest);
+    let connection = table.host.connection(ALEX).unwrap();
+    connection.send(Channel::Reliable, vec![3]).unwrap();
+    table.host.change(Host::end);
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(guest.pump(now()), []);
+    let message = guest.connection().unwrap().receive().unwrap();
+    assert_eq!(message, Some((Channel::Reliable, vec![3])));
+    assert_eq!(table.guest_says(&mut guest), refused(Refusal::Ended));
+}
+
+#[test]
+fn a_clock_that_is_set_back_does_not_keep_the_host_away() {
+    let at = Here::start().at;
+    let mut table = Table::with(Host::new(name("Robin"), 9_000));
+    let address = format!("ws://{at}");
+    let address = connection::ServiceAddress::parse(&address).unwrap();
+    table.host.listen(NET, address);
+    let state = |events: Vec<HostEvent>| match events[..] {
+        [HostEvent::Service { state, .. }] => Some(state),
+        _ => None,
+    };
+    let lost = table
+        .bell
+        .wait("no service", || state(table.host.pump(9_000)));
+    assert_eq!(lost, ServiceState::Unreachable);
+    let _service = Here::on(at);
+    let found = table
+        .bell
+        .wait("the service", || state(table.host.pump(100)));
+    assert_eq!(found, ServiceState::Reached);
+}
+
+#[test]
+fn an_address_is_checked_as_it_is_typed() {
+    use connection::{BadAddress, ServiceAddress};
+    for good in [
+        "wss://example.org",
+        " wss://example.org/cadara ",
+        "ws://[::1]:8900",
+    ] {
+        assert!(ServiceAddress::parse(good).is_ok(), "{good}");
+    }
+    let address = ServiceAddress::parse("ws://[::1]:8900").unwrap();
+    assert_eq!(address.stun(3478), "stun:[::1]:3478");
+    for bad in [
+        "",
+        "example.org",
+        "https://example.org",
+        "wss://",
+        "wss://a:b@example.org",
+    ] {
+        assert_eq!(
+            ServiceAddress::parse(bad),
+            Err(BadAddress::Service),
+            "{bad}"
+        );
+    }
+    let relay = |address| Relay::new(address, "alex", "secret");
+    for good in [
+        "turn:example.org",
+        "turns:example.org:443?transport=tcp",
+        "turn:[::1]:3478",
+    ] {
+        assert!(relay(good).is_ok(), "{good}");
+    }
+    assert_eq!(format!("{:?}", relay("turn:example.org").unwrap()), "Relay");
+    for bad in [
+        "",
+        "turn:",
+        "turn://example.org",
+        "stun:example.org",
+        "turn:a?transport=x",
+    ] {
+        assert_eq!(relay(bad), Err(BadAddress::Relay), "{bad}");
+    }
+}
+
+#[test]
+fn a_guest_the_host_disconnects_may_come_back() {
+    let service = Here::start();
+    let mut table = Table::new(&service);
+    let (mut guest, caller) = table.ask(&service, "Alex");
+    let way = table.admit(&mut guest, caller, ALEX);
+    table.talk(&mut guest, ALEX);
+    table.host.disconnect(ALEX);
+    assert!(table.host.connection(ALEX).is_none());
+    assert_eq!(table.guest_says(&mut guest), refused(Refusal::Lost));
+    let left = |event: &&HostEvent| matches!(event, HostEvent::Disconnected { .. });
+    assert_eq!(table.said.iter().filter(left).count(), 1);
+    let mut guest = table.visit(&service, way, "Alex");
+    let event = table.guest_says(&mut guest);
+    assert!(matches!(event, GuestEvent::Welcome { .. }), "{event:?}");
+    table.talk(&mut guest, ALEX);
+}
+
+#[test]
+fn a_host_that_quits_still_says_that_the_session_ended() {
+    let service = Here::start();
+    let mut table = Table::new(&service);
+    let (theirs, their_bell) = common::network();
+    let hosts = std::mem::replace(&mut table.network, theirs);
+    let (mut guest, caller) = table.ask(&service, "Alex");
+    table.admit(&mut guest, caller, ALEX);
+    table.host.change(Host::end);
+    drop((table.host, table.stored));
+    let start = Instant::now();
+    hosts.finish();
+    assert!(start.elapsed() < Duration::from_secs(6));
+    // The app of the host is gone, so this arrived before.
+    let last = their_bell.wait("the end", || guest.pump(now()).pop());
+    assert_eq!(last, refused(Refusal::Ended));
+}

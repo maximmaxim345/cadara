@@ -3,6 +3,7 @@
 //! (`docs/specs/saved-format.md` section 14.16). Neither is part of the project: a file that is
 //! gone or no longer reads is dropped, and the project opens without it.
 
+use crate::admission::SessionKey;
 use crate::format;
 use crate::history::LogKey;
 use crate::module_data::{ModuleVersions, VersionError};
@@ -12,6 +13,7 @@ use crate::saved::{entry_modules, payload_modules, read_body, FromBytesError, To
 use crate::user::UserId;
 use crate::{BranchId, ModuleRegistry, Project};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 /// Version of the body of both files.
 const BESIDE_VERSION: u32 = 1;
@@ -24,6 +26,28 @@ struct Waiting {
     log: Vec<LogEntry>,
     /// The refused keys in the order they were refused, with the hash of the content refused.
     refused: Vec<(LogKey, String)>,
+    /// The build whose bounds the refused keys were judged by, `None` from a build before them.
+    #[serde(default)]
+    judged_by: Option<Judge>,
+    /// The keys this guest let go of, since the host refused their entries.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    let_go: BTreeSet<LogKey>,
+}
+
+/// What decides whether an entry is refused.
+#[derive(Serialize, Deserialize, PartialEq, Eq)]
+struct Judge {
+    format: u16,
+    modules: ModuleVersions,
+}
+
+impl Judge {
+    fn of(reg: &ModuleRegistry) -> Self {
+        Self {
+            format: format::FORMAT_VERSION,
+            modules: reg.versions(),
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -33,6 +57,9 @@ struct Viewer {
     uuid: uuid::Uuid,
     user: UserId,
     access: Access,
+    /// What the host gave a guest to make session ids from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    key: Option<SessionKey>,
     /// Under the name the log of a project has, so the args upgrade the same way.
     log: Vec<Kept>,
 }
@@ -71,13 +98,23 @@ impl Project {
         (self.received.mark, self.private.mark)
     }
 
-    /// The entries waiting for their history and the refused keys, `None` when there are none.
+    /// The entries waiting for their history, the refused keys and those let go of, `None` when
+    /// there are none.
+    ///
+    /// On the web, where a replay that crashes ends the page, entries waiting only for theirs are
+    /// left out, so none can crash the project each time it opens. A peer sends them again.
     ///
     /// # Errors
     /// Returns [`ToBytesError`] when an entry fails to serialize.
     pub fn waiting_to_bytes(&self, reg: &ModuleRegistry) -> Result<Option<Vec<u8>>, ToBytesError> {
+        let unsafe_to_keep = if cfg!(target_arch = "wasm32") {
+            self.awaiting_replay()
+        } else {
+            BTreeSet::new()
+        };
         let log: Vec<LogEntry> = self
             .waiting()
+            .filter(|entry| !unsafe_to_keep.contains(&entry.key()))
             .filter(|entry| entry_modules(entry).all(|m| reg.version(m).is_some()))
             .cloned()
             .collect();
@@ -89,7 +126,8 @@ impl Project {
                 Some((*key, hash.to_hex().to_string()))
             })
             .collect();
-        if log.is_empty() && refused.is_empty() {
+        let let_go = self.received.let_go.clone();
+        if log.is_empty() && refused.is_empty() && let_go.is_empty() {
             return Ok(None);
         }
         encode(&Waiting {
@@ -98,12 +136,16 @@ impl Project {
             uuid: self.uuid,
             log,
             refused,
+            judged_by: Some(Judge::of(reg)),
+            let_go,
         })
         .map(Some)
     }
 
     /// Takes back what [`Project::waiting_to_bytes`] wrote, by the rules of
-    /// [`Project::receive`]: an entry whose history the log holds by now joins it.
+    /// [`Project::receive`]: an entry whose history the log holds by now joins it, or waits for
+    /// a replay when the project defers its arrivals. Keys another version refused are forgotten,
+    /// so a peer sends their entries again and this one judges them.
     ///
     /// # Errors
     /// Returns [`ReadBesideError`] and takes nothing when `bytes` are damaged, of a newer build
@@ -115,24 +157,27 @@ impl Project {
     ) -> Result<(), ReadBesideError> {
         let waiting: Waiting = read(bytes, reg)?;
         check(waiting.version, waiting.uuid, self)?;
-        for (key, hash) in waiting.refused {
+        let judged_here = waiting.judged_by == Some(Judge::of(reg));
+        for (key, hash) in waiting.refused.into_iter().filter(|_| judged_here) {
             if let Ok(hash) = blake3::Hash::from_hex(hash) {
                 self.refuse(key, hash);
             }
         }
-        self.receive(&waiting.log, reg);
+        self.received.let_go.extend(waiting.let_go);
+        self.receive_again(&waiting.log, reg);
         Ok(())
     }
 
-    /// What this project may write and the user state it keeps beside its log, `None` when it may
-    /// write and keeps none.
+    /// What this project may write, the key a host gave it and the user state it keeps beside its
+    /// log, `None` for a project of this install that keeps none.
     ///
     /// # Errors
     /// Returns [`ToBytesError`] when user state of an unregistered module is kept or fails to
     /// serialize.
     pub fn viewer_to_bytes(&self, reg: &ModuleRegistry) -> Result<Option<Vec<u8>>, ToBytesError> {
         let private = &self.private;
-        if private.access == Access::Edit && private.changes.is_empty() {
+        let own = private.access == Access::Edit && private.key.is_none();
+        if own && private.changes.is_empty() {
             return Ok(None);
         }
         let log: Vec<Kept> = private
@@ -152,6 +197,7 @@ impl Project {
             uuid: self.uuid,
             user: self.user,
             access: private.access,
+            key: private.key,
             log,
         })
         .map(Some)
@@ -184,6 +230,7 @@ impl Project {
             }
         }
         self.set_access(viewer.access);
+        self.private.key = viewer.key;
         if viewer.user == self.user {
             self.private.changes = kept;
         } else if self.private.held {
@@ -208,11 +255,11 @@ fn versions(
         .collect()
 }
 
-fn encode(body: &impl Serialize) -> Result<Vec<u8>, ToBytesError> {
+pub fn encode(body: &impl Serialize) -> Result<Vec<u8>, ToBytesError> {
     Ok(format::encode(&serde_json::to_vec(body)?))
 }
 
-fn read<T: serde::de::DeserializeOwned>(
+pub fn read<T: serde::de::DeserializeOwned>(
     bytes: &[u8],
     reg: &ModuleRegistry,
 ) -> Result<T, ReadBesideError> {

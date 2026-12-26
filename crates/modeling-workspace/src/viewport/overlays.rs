@@ -23,6 +23,7 @@ use std::sync::Arc;
 use model_mesh::rich_mesh::{PickableFace, RichMesh};
 use modeling_module::topo::name::{Fingerprint, NameTag, TopoName};
 
+pub use super::others_drafts::OthersGhost;
 use super::reference_images::ImageDrawData;
 use super::sketch_overlay::SketchDrawData;
 use super::state::ModelingViewportState;
@@ -38,6 +39,8 @@ pub struct OverlayContent {
     pub before_draft: Option<Arc<RichMesh>>,
     pub sketch: Arc<SketchDrawData>,
     pub images: ImageDrawData,
+    /// The drafts other people have open in the model.
+    pub others: OthersGhost,
 }
 
 /// Everything the overlay layer draws from, besides the depth of the surface.

@@ -1,4 +1,4 @@
-//! Tab between the two text fields of a row, inside the widget tree.
+//! Tab from one text field of a group to the next, inside the widget tree.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::operation::{focusable, text_input, Focusable};
@@ -14,13 +14,29 @@ pub fn tab_between<'a, Message: 'a>(
 ) -> Element<'a, Message> {
     Element::new(TabBetween {
         content: content.into(),
-        fields,
+        fields: fields.into(),
+        wraps: true,
+    })
+}
+
+/// Wraps `content` so Tab in one of its `fields` focuses the one after it and Shift+Tab the one
+/// before, with its text selected. Tab in the last and Shift+Tab in the first lead out of them.
+pub fn tab_along<'a, Message: 'a, const N: usize>(
+    content: impl Into<Element<'a, Message>>,
+    fields: [Id; N],
+) -> Element<'a, Message> {
+    Element::new(TabBetween {
+        content: content.into(),
+        fields: fields.into(),
+        wraps: false,
     })
 }
 
 struct TabBetween<'a, Message> {
     content: Element<'a, Message>,
-    fields: [Id; 2],
+    fields: Vec<Id>,
+    /// Whether the first field follows the last.
+    wraps: bool,
 }
 
 /// Finds whether the focusable widget `target` has the focus.
@@ -126,12 +142,15 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for TabBetween<'_, Me
                 content.operate(tree, layout, renderer, &mut found);
                 found.focused
             };
-            let [first, second] = &self.fields;
-            let to = if focused(first) {
-                Some(second)
-            } else {
-                focused(second).then_some(first)
-            };
+            let count = self.fields.len();
+            let to = self.fields.iter().position(&mut focused).and_then(|at| {
+                let to = if modifiers.shift() {
+                    at.checked_sub(1).or_else(|| self.wraps.then(|| count - 1))
+                } else {
+                    Some(at + 1).map(|to| if self.wraps { to % count } else { to })
+                };
+                self.fields.get(to?)
+            });
             if let Some(to) = to.filter(|_| modifiers.difference(Modifiers::SHIFT).is_empty()) {
                 content.operate(tree, layout, renderer, &mut focusable::focus(to.clone()));
                 content.operate(

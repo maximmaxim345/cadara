@@ -153,9 +153,9 @@ fn an_open_dialog_stores_only_the_door_it_moved() {
     }
     p.b(open(RIGHT, 45.0));
     p.sync();
-    let (rebased, _) = draft.clone().rebased(&p.kitchen(&p.a));
-    assert_eq!(rebased.accept(&p.kitchen(&p.a)), [open(LEFT, 90.0)]);
-    let accepted = draft.accept(&p.kitchen(&p.a));
+    let (rebased, _) = draft.clone().rebased(&p.kitchen(&p.a), None);
+    assert_eq!(rebased.accept(&p.kitchen(&p.a), None), [open(LEFT, 90.0)]);
+    let accepted = draft.accept(&p.kitchen(&p.a), None);
     assert_eq!(accepted, [open(LEFT, 90.0)]);
     for tx in accepted {
         p.a(tx);
@@ -166,7 +166,7 @@ fn an_open_dialog_stores_only_the_door_it_moved() {
     // A cabinet someone made rigid meanwhile stays rigid.
     p.b(RIGID);
     p.sync();
-    for tx in draft.accept(&p.kitchen(&p.a)) {
+    for tx in draft.accept(&p.kitchen(&p.a), None) {
         p.a(tx);
     }
     p.sync();
