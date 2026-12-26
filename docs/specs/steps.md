@@ -255,7 +255,12 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   rectangle cut in four or a circle cut in two. It then builds with the
   warning, without what lies around it. Copies that a sketch pattern no longer
   makes after its count dropped don't count against a pick around them, such as
-  a plate around slots or with notches in its edge. Otherwise it is lost and
+  a plate around slots or with notches in its edge. When the outline of the pick was
+  all the sketch had, and all of it is deleted and another one drawn around the
+  picked point, such as a hexagon for a circle, the step takes that one with the
+  warning, and sketches and picks on its caps stay. Picks of its sides and their
+  edges are lost, as those are new. Two outlines, one drawn elsewhere or one left
+  open are not taken. Otherwise it is lost and
   fails its step with Pick again, as when two circles no longer overlap where
   their overlap was picked, or when what is left fits the region around it as
   well. The lost pick stays counted in the field, also when the sketch changes
