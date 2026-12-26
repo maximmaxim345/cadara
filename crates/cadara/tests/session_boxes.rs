@@ -487,7 +487,10 @@ fn a_host_nobody_nearby_finds_does_not_read_that_they_can_join() {
         || (),
         |shell| dumped(shell, "service Internet Unreachable") == 1,
     );
-    assert!(says(&shell, "Until it responds, nobody can join or reconnect."));
+    assert!(says(
+        &shell,
+        "Until it responds, nobody can join or reconnect."
+    ));
     assert!(!says(&shell, "local network"), "{:#?}", shell.texts());
 }
 
@@ -498,9 +501,12 @@ fn a_browser_offers_no_way_over_the_local_network() {
     // No session runs or is looked for here, so nothing is announced.
     shell.msg("localnetwork:on");
     shell.msg("invite");
-    assert!(says(&shell, "only people on your local network can meet"));
+    assert!(says(
+        &shell,
+        "only people on your local network can connect"
+    ));
     shell.msg("browserboxes");
-    assert!(says(&shell, "so no session can be found"));
+    assert!(says(&shell, "so sessions can't be found"));
     shell.msg("connection");
     assert!(!says(&shell, "local network"), "{:#?}", shell.texts());
 }
@@ -517,7 +523,7 @@ fn a_host_in_a_browser_reads_to_keep_the_page_open() {
     shell.msg("boxtype:name:Robin");
     shell.click_text("Start session");
     until(&mut shell, "the service", || (), is_reached);
-    assert!(shell.shows_text("Session of Workshop") && says(&shell, keep));
+    assert!(shell.shows_text("Session for Workshop") && says(&shell, keep));
 }
 
 #[test]
@@ -585,9 +591,12 @@ fn a_guest_types_the_service_of_a_host_who_reads_it_out() {
         .msg(&format!("boxtype:code:{}", code.replace(' ', "_")));
     assert!(!both.shell.shows_text(HOSTS_SERVICE));
     assert!(says(&both.shell, "No signaling service is set"));
-    both.shell.click_text("The host uses another signaling service");
+    both.shell
+        .click_text("The host uses another signaling service");
     assert!(both.shell.shows_text(HOSTS_SERVICE));
-    assert!(!both.shell.shows_text("The host uses another signaling service"));
+    assert!(!both
+        .shell
+        .shows_text("The host uses another signaling service"));
     assert_eq!(both.shell.join_fields(), (code, Some(String::new())));
 
     both.shell.msg("boxtype:hostservice:meet.example");

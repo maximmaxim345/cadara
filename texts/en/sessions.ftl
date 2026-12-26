@@ -89,8 +89,8 @@ sessions-network-unreachable = People on your local network can't find this sess
 # devices of a session find each other. The app tries again by itself.
 sessions-service-unreachable = Can't reach the signaling service. Retrying. Until it responds, only people on your local network can join.
 
-# The same notice for a host whom people on the local network can't find either, as in a browser. To
-# come back is to join again after the connection broke.
+# Notice in the box of a host whom people on the local network can't find either, as in a browser. It
+# shows in the place of the one above. To come back is to join again after the connection broke.
 sessions-service-unreachable-alone = Can't reach the signaling service. Retrying. Until it responds, nobody can join or reconnect. Check your internet connection or the address in { sessions-connection }.
 
 # Notice in the box of the host: the signaling service is newer than this app.
@@ -215,7 +215,7 @@ sessions-other-service = The host uses another signaling service
 # Label over the text field for the address of the signaling service that the host uses.
 sessions-host-service = Host's signaling service
 
-# Hint below that field.
+# Hint below that field, in the box where a guest joins with a code.
 sessions-host-service-hint = Used for this session only. Your connection settings stay as they are.
 
 # Button that asks the host to let the user in. A few short words.
@@ -354,7 +354,7 @@ sessions-no-service = Can't reach the signaling service. Check your internet con
 # $address: the address of the service, for example "wss://meet.example.com".
 sessions-no-host-service = Can't reach { $host }'s signaling service ({ $address }). Check your internet connection or ask { $host } if the address is right.
 
-# The same error where the name of the host is not known.
+# Error of a guest, the same as the one above, where the name of the host is not known.
 # $address: the address of the service, for example "wss://meet.example.com".
 sessions-no-host-service-unnamed = Can't reach the host's signaling service ({ $address }). Check your internet connection or ask the host if the address is right.
 
