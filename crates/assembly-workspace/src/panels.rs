@@ -20,7 +20,7 @@ use assembly_module::joint::{Joint, JointChange, JointKind};
 use assembly_module::motion_link::{MotionLink, MotionLinkChange};
 use assembly_module::number::{Number, Numbered};
 use assembly_module::pattern::InstancePatternChange;
-use assembly_module::session::DraftItem;
+use assembly_module::session::{DraftItem, DraftOrigin};
 use assembly_module::tool::pattern::PatternField;
 use icara::menu_item;
 use iced::keyboard::{key::Named, Key};
@@ -580,6 +580,12 @@ impl AssemblyWorkspace {
         let joints = Self::joints(cx);
         let links = Self::motion_links(cx);
         let drafted = Self::draft_joint(cx).map(|j| j.id);
+        // A new link stays below all until it is accepted, so no row moves under the next pick.
+        let made = Self::draft(cx)
+            .filter(|draft| matches!(draft.draft.origin, DraftOrigin::New(())))
+            .and_then(|_| Self::draft_link(cx))
+            .map(|link| link.id);
+        let new = |link: &MotionLink| made == Some(link.id);
         let selected = self.selected_joint(cx);
         if joints.is_empty() {
             rows = rows.push(
@@ -621,15 +627,15 @@ impl AssemblyWorkspace {
                 .on_enter(Message::Row(RowMessage::HoverJoint(Some(id))))
                 .on_exit(Message::Row(RowMessage::HoverJoint(None))),
             );
-            for link in links.iter().filter(|link| link.uses(id)) {
+            for link in links.iter().filter(|link| link.uses(id) && !new(link)) {
                 rows = rows.push(self.link_row(cx, link, Some(id)));
             }
         }
         let listed = |link: &MotionLink| {
             let mut sides = link.motion.sides.iter().flatten();
-            sides.any(|side| Self::assembly(cx).joint(side.joint).is_some())
+            !new(link) && sides.any(|side| Self::assembly(cx).joint(side.joint).is_some())
         };
-        // Someone else may have deleted its joints while it was made.
+        // Someone else may have deleted the joints of an edited one.
         for link in links.iter().filter(|link| !listed(link)) {
             rows = rows.push(self.link_row(cx, link, None));
         }

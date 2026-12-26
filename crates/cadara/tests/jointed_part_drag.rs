@@ -1860,6 +1860,29 @@ fn a_motion_link_turns_both_bars_as_one_undo_step() {
 }
 
 #[test]
+fn a_new_motion_link_moves_no_joint_between_its_two_picks() {
+    let mut harness = linking();
+    harness.show_side_panels();
+    let row = |harness: &mut WorkspaceHarness, name: &str| {
+        harness.ui_text(name).expect("the row shows").center()
+    };
+    let first = row(&mut harness, "Revolute 1");
+    let second = row(&mut harness, "Revolute 2");
+
+    harness.ui_click(first);
+    assert_eq!(row(&mut harness, "Revolute 2"), second);
+    assert!(row(&mut harness, "Motion link 1").y > second.y);
+    harness.ui_click(second);
+    assert_eq!(row(&mut harness, "Revolute 2"), second);
+    assert!(row(&mut harness, "Motion link 1").y > second.y);
+
+    harness.msg("accept");
+    assert_eq!(assembly(&harness).motion_links().len(), 1);
+    let link = row(&mut harness, "Motion link 1").y;
+    assert!(first.y < link && link < row(&mut harness, "Revolute 2").y);
+}
+
+#[test]
 fn a_part_clicked_in_the_view_links_the_joint_that_moves_it() {
     let mut harness = linking();
     harness.click_world([50.0, 0.0, 5.0]);

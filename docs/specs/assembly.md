@@ -1692,12 +1692,14 @@ Gears, for two joints that turn a part with a Gear step (`gear.md`):
   Pattern or Combine step made doesn't, nor does a gear a Combine step used up
   to cut a hole in its shape or to keep what another body shares with it.
 
-In the Joints panel each link has a row under both of its joints, noting the
-other one ("with Slider 1"), its tooltip the ratio ("360° per 10 mm of Slider
-1"). Hovering it outlines the parts it moves. Its menu has `Edit`, `Rename` and
-`Delete`, a double-click edits it, a selected one offers `Edit` and `Delete` in
-the suggestion bar. A deleted joint takes its links along, and the question
-before a part is deleted names them, for a part of the assembly's own also on the
+In the Joints panel a new link has one row below all others until Accept, so
+no joint moves away from under the pointer between the two picks. Then each
+link has a row under both of its joints, noting the other one ("with Slider
+1"), its tooltip the ratio ("360° per 10 mm of Slider 1"). Hovering it
+outlines the parts it moves. Its menu has `Edit`, `Rename` and `Delete`, a
+double-click edits it, a selected one offers `Edit` and `Delete` in the
+suggestion bar. A deleted joint takes its links along, and the question before
+a part is deleted names them, for a part of the assembly's own also on the
 Projects page.
 
 A link that can't hold does nothing. Its rows show the error badge, its dialog
