@@ -17,5 +17,4 @@ uuid.workspace = true
 thiserror.workspace = true
 module.workspace = true
 project.workspace = true
-texts.workspace = true
 

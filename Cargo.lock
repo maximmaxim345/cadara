@@ -4641,7 +4641,6 @@ dependencies = [
  "module",
  "project",
  "serde",
- "texts",
  "thiserror 2.0.21",
  "uuid",
 ]
@@ -4902,7 +4901,6 @@ dependencies = [
  "project",
  "serde",
  "serde_json",
- "texts",
  "thiserror 2.0.21",
  "uuid",
 ]
@@ -6734,7 +6732,6 @@ dependencies = [
  "iced",
  "project",
  "serde",
- "texts",
  "thiserror 2.0.21",
 ]
 
