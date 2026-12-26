@@ -37,6 +37,7 @@ works.
 | Desktop, no service set | In the Invite, Session and Join boxes: "No signaling service is set, so only people on your local network can meet. Add one in Connection settings to reach others." |
 | Browser, or a desktop app told not to use the local network, no service set | In the same boxes: "No signaling service is set, so no session can be found. Add one in Connection settings." |
 | The host's app can't reach the service | In the Session box: "The signaling service can't be reached, retrying. Until it is, only people on your local network can join." |
+| The host's app and the service are of different versions | In the Session box: "Update CADara to reach people over the signaling service.", or "The signaling service is older than this CADara and can't be used until it is updated." |
 | The host's app can't be found on the local network | In the Session box: "People on your local network can't find this session, retrying." |
 | The guest's app can't reach the service | In the Join box, after `Request to join`: "The signaling service can't be reached. Check your internet connection, or the address in Connection settings." |
 
