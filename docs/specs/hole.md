@@ -63,7 +63,8 @@ frames (sketch.md).
    edge 1" and "From edge 2": the distance from the edge to the hole
    center, across the face, starting at the distance the center has. With
    one edge the center keeps its place along the edge, with two it sits
-   where both distances meet. A click on a picked edge removes it, a third
+   where both distances meet. A click on a face picks none of its edges
+   (`Inbox::single_edges`). A click on a picked edge removes it, a third
    edge replaces the second. Once a face holds the hole, References picks on
    its own while it is empty, as a click on an edge has nothing else to do
    then (`edges_next`), so the two clicks after the face place the hole. The
