@@ -81,35 +81,35 @@
         "outline": {
           "title": "Draw the outline",
           "mouse": "Click [Rect] in the toolbar. Click in the lower left of the view, then move up and to the right. Type 60, press Tab, type 30 and press Enter. The numbers are millimeters.",
-          "touch": "Tap [Rect], then tap in the lower left of the view. Tap the first 0 beside the corner, type 60 and press Enter. Type 30 and press Enter. The numbers are millimeters."
+          "touch": "Tap [Rect], then tap in the lower left of the view. Tap the first 0 beside the corner, type 60 and tap Done on the keyboard. Type 30 and tap Done again. The numbers are millimeters."
         },
         "hole": {
           "title": "Add a hole",
           "mouse": "Click [Circle] in the toolbar. Click inside the shape, near its right end. Type 6 and press Enter.",
-          "touch": "Tap [Circle]. Tap inside the shape, near its right end. Tap the size, type 6 and press Enter.",
+          "touch": "Tap [Circle]. Tap inside the shape, near its right end. Tap the size, type 6 and tap Done on the keyboard.",
           "when": {
             "solid": {
               "mouse": "The part is solid now, so drill it. Click [Hole] in the toolbar, then the top of the part near its right end. Type 6, press Enter, then Enter again.",
-              "touch": "The part is solid now, so drill it. Tap [Hole], then the top of the part near its right end. Tap the number beside Diameter, type 6 and press Enter. Then tap [Accept]."
+              "touch": "The part is solid now, so drill it. Tap [Hole], then the top of the part near its right end. Tap the number beside Diameter, type 6 and tap Done on the keyboard. Then tap [Accept]."
             },
             "solid-phone": {
               "mouse": "The part is solid now, so drill it. Click [More], then [Hole], then the top of the part near its right end. Type 6, press Enter, then Enter again.",
-              "touch": "The part is solid now, so drill it. Tap [More], then [Hole], then the top of the part near its right end. Tap the number beside Diameter, type 6 and press Enter. Then tap [Accept]."
+              "touch": "The part is solid now, so drill it. Tap [More], then [Hole], then the top of the part near its right end. Tap the number beside Diameter, type 6 and tap Done on the keyboard. Then tap [Accept]."
             }
           }
         },
         "solid": {
           "title": "Make it solid",
           "mouse": "Click [Finish and extrude] at the bottom. To extrude is to pull a flat shape into a solid. Type 4 for the thickness, press Enter, then Enter again.",
-          "touch": "Tap [Finish and extrude]. To extrude is to pull a flat shape into a solid. Tap the number beside Depth, type 4 for the thickness and press Enter. Then tap [Accept].",
+          "touch": "Tap [Finish and extrude]. To extrude is to pull a flat shape into a solid. Tap the number beside Depth, type 4 for the thickness and tap Done on the keyboard. Then tap [Accept].",
           "when": {
             "dialog": {
               "mouse": "To extrude is to pull a flat shape into a solid. Type 4 for the thickness, press Enter, then Enter again.",
-              "touch": "To extrude is to pull a flat shape into a solid. Tap the number beside Depth, type 4 for the thickness and press Enter. Then tap [Accept]."
+              "touch": "To extrude is to pull a flat shape into a solid. Tap the number beside Depth, type 4 for the thickness and tap Done on the keyboard. Then tap [Accept]."
             },
             "finished": {
               "mouse": "Click inside the shape, then [Extrude] in the toolbar. To extrude is to pull a flat shape into a solid. Type 4 for the thickness, press Enter, then Enter again.",
-              "touch": "Tap inside the shape, then [Extrude]. To extrude is to pull a flat shape into a solid. Tap the number beside Depth, type 4 for the thickness and press Enter. Then tap [Accept]."
+              "touch": "Tap inside the shape, then [Extrude]. To extrude is to pull a flat shape into a solid. Tap the number beside Depth, type 4 for the thickness and tap Done on the keyboard. Then tap [Accept]."
             }
           }
         },
@@ -121,16 +121,16 @@
         "round": {
           "title": "Round two corners",
           "mouse": "Open [View] under the cube and pick [Home view]. Click the two short upright edges beside the hole, they turn orange. Click [Fillet], type 8, or less on a small part, and press Enter, then Enter again.",
-          "touch": "Open [View] under the cube and pick [Home view]. Zoom in on the end with the hole and tap its two short upright edges, they turn orange. Tap [Fillet], tap the number beside Radius, type 8, or less on a small part, and press Enter. Then tap [Accept]."
+          "touch": "Open [View] under the cube and pick [Home view]. Zoom in on the end with the hole and tap its two short upright edges, they turn orange. Tap [Fillet], tap the number beside Radius, type 8, or less on a small part, and tap Done on the keyboard. Then tap [Accept]."
         },
         "resize": {
           "title": "Change the width",
           "mouse": "You can change every step later. In the Design list, double click [{sketch}]. Click the number {size}, type {wider} and press Enter. Then click [Finish] and watch the part follow.",
-          "touch": "You can change every step later. In the Design list, tap [{sketch}] twice. Tap the number {size}, type {wider} and press Enter. Then tap [Finish] and watch the part follow.",
+          "touch": "You can change every step later. In the Design list, tap [{sketch}] twice. Tap the number {size}, type {wider} and tap Done on the keyboard. Then tap [Finish] and watch the part follow.",
           "when": {
             "open": {
               "mouse": "Click the number {size}, type {wider} and press Enter. Then click [Finish] and watch the part follow.",
-              "touch": "Tap the number {size}, type {wider} and press Enter. Then tap [Finish] and watch the part follow."
+              "touch": "Tap the number {size}, type {wider} and tap Done on the keyboard. Then tap [Finish] and watch the part follow."
             },
             "open-free": {
               "mouse": "Drag a side of the shape outwards. Then click [Finish] and watch the part follow.",
@@ -163,7 +163,7 @@
         "parameter": {
           "title": "Name a size",
           "mouse": "A parameter is a number with a name. In the Parameters list on the left, click [+ Parameter]. Type thickness, press Tab, type 4 and press Enter.",
-          "touch": "A parameter is a number with a name. In the Parameters list, tap [+ Parameter]. Type thickness, tap Value, type 4 and press Enter. Then close the panel with its button."
+          "touch": "A parameter is a number with a name. In the Parameters list, tap [+ Parameter]. Type thickness, tap Value, type 4 and tap Done on the keyboard. Then close the panel with its button."
         },
         "start-sketch": {
           "title": "Start a sketch",
@@ -183,32 +183,32 @@
         "length": {
           "title": "Set the length",
           "mouse": "Click the bottom side, then the number beside it. Type 60 and press Enter. The left side follows the rule.",
-          "touch": "Tap the bottom side, then the number beside it. Type 60 and press Enter. The left side follows the rule."
+          "touch": "Tap the bottom side, then the number beside it. Type 60 and tap Done on the keyboard. The left side follows the rule."
         },
         "thickness": {
           "title": "Use the name twice",
           "mouse": "Click the short side at the right end, then its number. Type {parameter} instead of a number and press Enter. Do the same with the short side at the top.",
-          "touch": "Tap the short side at the right end, then its number. Type {parameter} instead of a number and press Enter. Do the same with the short side at the top."
+          "touch": "Tap the short side at the right end, then its number. Type {parameter} instead of a number and tap Done on the keyboard. Do the same with the short side at the top."
         },
         "solid": {
           "title": "Make it solid",
           "mouse": "Click [Finish and extrude] at the bottom. Type 20 for the width, press Enter, then Enter again.",
-          "touch": "Tap [Finish and extrude]. Tap the number beside Depth, type 20 for the width and press Enter. Then tap [Accept].",
+          "touch": "Tap [Finish and extrude]. Tap the number beside Depth, type 20 for the width and tap Done on the keyboard. Then tap [Accept].",
           "when": {
             "dialog": {
               "mouse": "Type 20 for the width, press Enter, then Enter again.",
-              "touch": "Tap the number beside Depth, type 20 for the width and press Enter. Then tap [Accept]."
+              "touch": "Tap the number beside Depth, type 20 for the width and tap Done on the keyboard. Then tap [Accept]."
             },
             "finished": {
               "mouse": "Click inside the shape, then [Extrude] in the toolbar. Type 20 for the width, press Enter, then Enter again.",
-              "touch": "Tap inside the shape, then [Extrude]. Tap the number beside Depth, type 20 for the width and press Enter. Then tap [Accept]."
+              "touch": "Tap inside the shape, then [Extrude]. Tap the number beside Depth, type 20 for the width and tap Done on the keyboard. Then tap [Accept]."
             }
           }
         },
         "retune": {
           "title": "Change one number",
           "mouse": "In the Parameters list on the left, click {value} beside {parameter}. Type {double}, press Enter and watch both legs follow.",
-          "touch": "In the Parameters list, tap {value} beside {parameter}. Type {double} and press Enter. Close the panel and see that both legs followed.",
+          "touch": "In the Parameters list, tap {value} beside {parameter}. Type {double} and tap Done on the keyboard. Close the panel and see that both legs followed.",
           "when": {
             "unread": {
               "mouse": "No size of this part reads a parameter, so there is nothing to change here. Skip this step."
@@ -241,27 +241,27 @@
         "outline": {
           "title": "Draw the plate",
           "mouse": "Click [Rect] in the toolbar. Click in the lower left of the view, then move up and to the right. Type 80, press Tab, type 40 and press Enter.",
-          "touch": "Tap [Rect], then tap in the lower left of the view. Tap the first 0 beside the corner, type 80 and press Enter. Type 40 and press Enter."
+          "touch": "Tap [Rect], then tap in the lower left of the view. Tap the first 0 beside the corner, type 80 and tap Done on the keyboard. Type 40 and tap Done again."
         },
         "solid": {
           "title": "Make it solid",
           "mouse": "Click [Finish and extrude] at the bottom. Type 10 for the depth, press Enter, then Enter again.",
-          "touch": "Tap [Finish and extrude]. Tap the number beside Depth, type 10 for the depth and press Enter. Then tap [Accept].",
+          "touch": "Tap [Finish and extrude]. Tap the number beside Depth, type 10 for the depth and tap Done on the keyboard. Then tap [Accept].",
           "when": {
             "dialog": {
               "mouse": "Type 10 for the depth, press Enter, then Enter again.",
-              "touch": "Tap the number beside Depth, type 10 for the depth and press Enter. Then tap [Accept]."
+              "touch": "Tap the number beside Depth, type 10 for the depth and tap Done on the keyboard. Then tap [Accept]."
             },
             "finished": {
               "mouse": "Click inside the shape, then [Extrude] in the toolbar. Type 10 for the depth, press Enter, then Enter again.",
-              "touch": "Tap inside the shape, then [Extrude]. Tap the number beside Depth, type 10 for the depth and press Enter. Then tap [Accept]."
+              "touch": "Tap inside the shape, then [Extrude]. Tap the number beside Depth, type 10 for the depth and tap Done on the keyboard. Then tap [Accept]."
             }
           }
         },
         "hollow": {
           "title": "Hollow it out",
           "mouse": "Click the top of the plate, then [Shell, face open]. That face goes and the others become walls. Type 2 for their thickness, press Enter, then Enter again.",
-          "touch": "Tap the top of the plate, then [Shell, face open]. That face goes and the others become walls. Tap the number beside Thickness, type 2 and press Enter. Then tap [Accept]."
+          "touch": "Tap the top of the plate, then [Shell, face open]. That face goes and the others become walls. Tap the number beside Thickness, type 2 and tap Done on the keyboard. Then tap [Accept]."
         },
         "drill": {
           "title": "Drill a hole",
@@ -357,7 +357,7 @@
         "chamfer": {
           "title": "Break the edge",
           "mouse": "Click the round edge at the top, it turns orange. Click [Chamfer], type 3, or less on a small part, and press Enter, then Enter again.",
-          "touch": "Tap the round edge at the top, it turns orange. Tap [Chamfer], tap the number beside Distance, type 3, or less on a small part, and press Enter. Then tap [Accept]."
+          "touch": "Tap the round edge at the top, it turns orange. Tap [Chamfer], tap the number beside Distance, type 3, or less on a small part, and tap Done on the keyboard. Then tap [Accept]."
         },
         "shaft": {
           "title": "Drill the shaft hole",

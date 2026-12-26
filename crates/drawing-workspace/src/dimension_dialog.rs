@@ -502,7 +502,7 @@ impl DrawingWorkspace {
             }
         });
         let names = names.or_else(|| (!choice.items.is_empty()).then(|| "Not found".into()));
-        let mut field = icara::selection_field("Measures", names, "Click an edge")
+        let mut field = icara::selection_field("Measures", names, "Pick an edge")
             .active(choice.picking)
             .on_activate(send(DimensionMessage::PickAgain));
         if dialog.new {

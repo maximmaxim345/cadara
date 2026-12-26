@@ -142,7 +142,8 @@ The hinge:
   button, or beside the cube in a window lower than 560 px. It holds the lesson's name, a mark for each step, the step and
   its text. `[Rect]` in a text draws as a small button and names a control
   as the app labels it.
-- The text is for the pointer used last: clicks and keys, or taps.
+- The text is for the pointer used last: clicks and keys, or taps
+  (`ux-core.md` section 6.1).
 - Where the text would not fit, a line above it says what to do first:
   open the sketch again, close the gap in the shape, leave the sketch, or
   open the Design, the Parameters, the Parts or the Joints list while its
@@ -275,7 +276,8 @@ the card makes room (`lessons/around.rs`).
 ## 7. Texts
 
 - The texts lie in `crates/cadara/assets/lessons/en.json`, by lesson and
-  step, one for mouse and touchpad and, where it differs, one for touch.
+  step, one for mouse and touchpad and, where tap for click is not enough,
+  one for touch.
 - `crates/cadara/tests/lessons.rs` plays the key tag and
   `crates/cadara/tests/more_lessons.rs` the other lessons, with real clicks
   and keys on a desktop and with taps on a phone. They use every control the

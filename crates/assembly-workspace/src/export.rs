@@ -187,7 +187,7 @@ impl AssemblyWorkspace {
     fn picked_face(&self, cx: &ViewCx<'_>) -> Result<Picked, OutlineError> {
         let refused = |why| Err(OutlineError::Selection(why));
         // The first click on a part selects it as a whole.
-        let nothing = "Click a part, then a flat face of it, and open Export again.";
+        let nothing = "Select a part, then a flat face of it, and open Export again.";
         if self.analysis.measuring() {
             return refused(nothing);
         }

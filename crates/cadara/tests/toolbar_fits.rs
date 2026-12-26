@@ -264,7 +264,7 @@ fn a_finger_opens_the_kinds_of_a_tool_from_the_more_menu() {
     let mut shell = sketch(820.0);
     let (_, draw) = more_buttons(&mut shell)[0];
     shell.page_tap(draw);
-    assert!(shell.shows_text("A"), "Arc shows its key beside its arrow");
+    assert!(!shell.shows_text("A"), "a finger has no key for Arc");
     let kinds = shell.text_bounds("Kinds of Rect").expect("the menu has it");
     shell.page_tap(kinds.center());
     let center = shell

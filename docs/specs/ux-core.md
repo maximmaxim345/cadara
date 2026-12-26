@@ -1275,9 +1275,17 @@ switcher next to the panel button, on the Projects page too (5.6).
   the slop moves them until it lifts.
 - A long press on a toolbar button with a tip shows the tip, grown if it
   grows (section 3.3), until the finger lifts, without running the tool.
-- Prompts and hints say click after a mouse and tap after a finger, by the
-  last pointer event (`icara::pointer::tap_word`), and change word as soon
-  as the other device moves.
+- Every text says click after a mouse and tap after a finger, by the last
+  pointer event, and changes word as soon as the other device moves. Before
+  the first event a window at touch density speaks to a finger, such as a
+  phone that just opened the app. A text is written for the mouse and goes
+  through `icara::pointer::tap_word`, or says pick, place or select, which
+  fits both. Only where a finger does something else, such as two taps in a
+  list, a text has words of its own for it.
+- After a finger no text names a key. "Press Enter" reads "tap Done on the
+  keyboard", as the key of a keyboard on screen is labeled, and tips and menu
+  rows leave out their shortcuts. `crates/cadara/tests/words_on_a_phone.rs`
+  runs every tool on a phone and looks for a mouse word or a key.
 - Hover-only parts (the eye on a Design row appears on hover today, tips)
   are always shown on touch density.
 

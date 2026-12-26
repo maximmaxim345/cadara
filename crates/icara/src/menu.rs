@@ -306,7 +306,7 @@ fn entries<'a, Message: Clone + 'a>(
         }
         let enabled = item.is_enabled();
         let ink = if enabled { INK } else { DISABLED_INK };
-        let trailing = row![text(item.shortcut.clone().unwrap_or_default())
+        let trailing = row![text(shown_shortcut(item).to_owned())
             .size(TEXT_SMALL)
             .color(DISABLED_INK)]
         .push((!item.submenu.is_empty()).then(|| icon(Icon::ChevronRight, CHEVRON, DISABLED_INK)))
@@ -439,9 +439,19 @@ fn detail_room<Message>(item: &MenuItem<Message>, lead: f32) -> f32 {
     label_room(item, lead) - gap
 }
 
+/// The keys at the end of an entry's row, empty while the words are for a finger.
+fn shown_shortcut<Message>(item: &MenuItem<Message>) -> &str {
+    let shortcut = item.shortcut.as_deref().unwrap_or_default();
+    if crate::pointer::words_for_finger() {
+        ""
+    } else {
+        shortcut
+    }
+}
+
 /// Width of the shortcut and the chevron ending an entry's row.
 fn trailing_width<Message>(item: &MenuItem<Message>) -> f32 {
-    let shortcut = crate::text_width(item.shortcut.as_deref().unwrap_or_default(), TEXT_SMALL);
+    let shortcut = crate::text_width(shown_shortcut(item), TEXT_SMALL);
     let chevron = if item.submenu.is_empty() {
         0.0
     } else {

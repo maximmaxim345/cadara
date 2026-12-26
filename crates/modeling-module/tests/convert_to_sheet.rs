@@ -813,7 +813,7 @@ fn both_walls_at_an_inward_corner_bend_from_the_floor_with_a_warning() {
         let [warning] = built.warnings.as_slice() else {
             panic!("{:?}", built.warnings);
         };
-        let text = "would lie on another one. Click another of its edges to bend it there instead.";
+        let text = "would lie on another one. Pick another of its edges to bend it there instead.";
         assert!(warning
             .message
             .starts_with("Laid flat, the wall bent at Edge "));

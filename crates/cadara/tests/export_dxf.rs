@@ -326,7 +326,7 @@ fn a_face_of_a_placed_part_exports_as_the_part_has_it() {
     assembly.msg("export");
     choose(&mut assembly, "DXF");
     click(&mut assembly, "Selection");
-    let line = "Click a part, then a flat face of it, and open Export again.";
+    let line = "Select a part, then a flat face of it, and open Export again.";
     assert!(assembly.ui_text(line).is_some());
     assembly.msg("cancel");
 

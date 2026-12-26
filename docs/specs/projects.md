@@ -360,7 +360,8 @@ is for, written on its page and shown on its card.
 - Enter or a press or tap outside the field saves, Esc keeps the text from
   before. On a window narrow enough for the drawer, Esc leaves the field
   first and closes the drawer next. After a touch `Cancel` stands beside
-  "Enter saves it." in place of Esc.
+  "Done saves it." in place of Esc, as the key of the keyboard on screen is
+  labeled.
 - A press outside saves on its release, so what it hit, such as `Export
   project…`, keeps its place under the pointer and acts too, with the text
   saved before.
@@ -401,7 +402,8 @@ A project has tags, words it is found by across collections, such as
   Enter adds the tag and leaves the field open for the next one, Enter or a
   press outside while it is empty closes it, and so does Esc, dropping what
   is typed ("Enter adds the tag, Esc closes."). After a touch `Cancel`
-  stands beside "Enter adds the tag." in place of Esc. A press outside adds what is typed on its release, so a
+  stands beside "Done adds the tag." in place of Esc. A press outside adds
+  what is typed on its release, so a
   press on the cross of a tag takes off that tag. Closing the window,
   Ctrl/Cmd+F and a page that hides keep what is typed as they do for a
   description. After a page that hid, the tag is added and the field is

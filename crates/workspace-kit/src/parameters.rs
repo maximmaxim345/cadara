@@ -102,7 +102,11 @@ pub fn follow(
         }
         return None;
     }
-    let notice = format!("{} was deleted since. Enter adds it again.", taken.name);
+    let notice = format!(
+        "{} was deleted since. {} adds it again.",
+        taken.name,
+        icara::pointer::enter_word()
+    );
     if !typed_name && !typed_expression {
         *edit = None;
         return None;

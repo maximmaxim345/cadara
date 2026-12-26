@@ -530,7 +530,7 @@ impl PartWorkspace {
             return;
         }
         let pick = field.one_pick(&operation);
-        self.notify(format!("Click {pick} in the view to use it instead."));
+        self.notify(format!("Pick {pick} in the view to use it instead."));
     }
 
     /// Drops the lost picks of `field` from the draft as one undo step.

@@ -435,7 +435,7 @@ impl PartWorkspace {
             )
             .locked(locked == Some(SketchTool::Spline))
             .search_names(&["curve", "bezier", "fit point"])
-            .tip(Some("A smooth curve through the points you click")),
+            .tip(Some("A smooth curve through the points you place")),
         );
         let slot = Tool::new(
             Icon::Slot,

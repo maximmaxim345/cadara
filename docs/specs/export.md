@@ -340,7 +340,7 @@ starts on `Selection` when a flat face or a sketch was selected, else on
 - Without a face or sketch `Selection` can still be chosen. `Export` is
   greyed and the line above it says what to do: "Select a flat face or a sketch,
   then open Export again." A curved face and a selection of several say so
-  in the same place. In an Assembly it says "Click a part, then a flat face
+  in the same place. In an Assembly it says "Select a part, then a flat face
   of it, and open Export again.", since the first click selects the part.
 - `Export DXF` in the suggestion bar of a flat face or a sketch
   (`ux-core.md` section 3.2) and `Export DXF…` in the menu of a sketch's row

@@ -1,7 +1,9 @@
 //! The texts of the lessons, one file per language.
 
 use super::parts::Part;
+use icara::pointer::{tap_word, words_for_finger};
 use serde::Deserialize;
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
@@ -71,20 +73,21 @@ pub struct StepText {
     pub when: BTreeMap<String, Words>,
 }
 
-/// A text for a mouse or touchpad and one for fingers, each `[label]` in it naming a control.
+/// A text for a mouse and a keyboard, each `[label]` in it naming a control, and one for fingers
+/// where another word for click is not enough.
 #[derive(Debug, Deserialize)]
 pub struct Words {
     mouse: String,
-    /// `None` where the mouse text fits fingers too.
+    /// `None` where [`tap_word`] makes the mouse text fit fingers.
     touch: Option<String>,
 }
 
 impl Words {
     /// The text for the pointer used last.
-    pub fn now(&self) -> &str {
-        match icara::pointer::last_kind() {
-            icara::pointer::Kind::Touch => self.touch.as_deref().unwrap_or(&self.mouse),
-            icara::pointer::Kind::Mouse => &self.mouse,
+    pub fn now(&self) -> Cow<'_, str> {
+        match &self.touch {
+            Some(touch) if words_for_finger() => touch.into(),
+            _ => tap_word(&self.mouse),
         }
     }
 }
