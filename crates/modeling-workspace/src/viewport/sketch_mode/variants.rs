@@ -17,13 +17,7 @@ use super::{
     infer_drawn, is_fixed, materialize, placed_changes, point_pos, rectangle, rim_tangent,
     Classified, Cursor, Ids, Placed, Proposal, ToolOutput, ToolState,
 };
-use crate::viewport::inference::ENTITY_SNAP_PX;
-
-/// Unit vector from `a` to `b`, `None` for coincident points.
-pub(super) fn unit(a: Point2D, b: Point2D) -> Option<(f64, f64)> {
-    let length = dist2d(a, b);
-    (length > 1e-12).then(|| ((b.x - a.x) / length, (b.y - a.y) / length))
-}
+use crate::viewport::inference::{unit, ENTITY_SNAP_PX};
 
 pub(super) const fn along(from: Point2D, (dx, dy): (f64, f64), t: f64) -> Point2D {
     Point2D::new(dx.mul_add(t, from.x), dy.mul_add(t, from.y))
