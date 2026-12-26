@@ -11,7 +11,7 @@ use crate::{App, Message};
 use project::{Access, AdmitError, BranchId, ParticipantId, Project, ProjectSource, WriteRefusal};
 use session::{
     Caller, Code, Device, DeviceFiles, GuestNews, GuestSession, HostNews, HostSession,
-    HostedElsewhere, Name, NotLetIn, Over, Person, Request, Settings, Stage,
+    HostedElsewhere, Name, NotLetIn, Over, Person, Request, ServiceAddress, Settings, Stage,
 };
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashSet};
@@ -37,8 +37,9 @@ pub enum SessionMessage {
     Start(PathBuf, Name),
     End(PathBuf),
     ReplaceCode(PathBuf),
-    /// Asks to join the session with this code under this name.
-    Join(Code, Name),
+    /// Asks to join the session with this code under this name, over this signaling service in place
+    /// of the one in the settings.
+    Join(Code, Name, Option<ServiceAddress>),
     /// Gives up joining, or forgets why it failed.
     CancelJoin,
     /// Lets a person in, as the one with the same user id from before when told so.
@@ -407,7 +408,7 @@ impl App {
                 Some(_) => self.start_session(&path, self.known_person().name),
                 None => Ok(()),
             },
-            SessionMessage::Join(code, name) => self.join_session(code, name),
+            SessionMessage::Join(code, name, service) => self.join_session(code, name, service),
             SessionMessage::CancelJoin => {
                 self.sessions.joining = None;
                 Ok(())
@@ -757,10 +758,19 @@ impl App {
         ));
     }
 
-    fn join_session(&mut self, code: Code, name: Name) -> Result<(), String> {
+    fn join_session(
+        &mut self,
+        code: Code,
+        name: Name,
+        service: Option<ServiceAddress>,
+    ) -> Result<(), String> {
         let me = self.person(name)?;
         let device = self.sessions.device().map_err(|e| e.to_string())?;
         let guest = GuestSession::join(device, code, me, &self.reg);
+        let guest = match service {
+            Some(service) => guest.over(service),
+            None => guest,
+        };
         self.sessions.arriving = None;
         self.sessions.joining = Some(guest);
         Ok(())
@@ -975,9 +985,7 @@ impl App {
         if let Stage::NotJoined(why) = guest.stage() {
             // The Join box shows why itself.
             if !had_failed && !self.boxes.shows_joining() {
-                let settings = &device.settings;
-                let other = guest.other_version();
-                let why = crate::session_boxes::not_joined(*why, guest.host(), other, settings);
+                let why = crate::session_boxes::not_joined(*why, guest, &device.settings);
                 self.report_file_error(why);
             }
             return;

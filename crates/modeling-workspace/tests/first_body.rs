@@ -175,3 +175,45 @@ fn a_view_without_a_saved_one_frames_the_model_landing_after_an_empty_stand_in()
         framed.saved_view()
     );
 }
+
+/// Draws the empty model of a part, whose sketches span `bounds`.
+fn sketches_alone(
+    state: &ModelingViewportState,
+    part: &(ProjectState, project::DataId),
+    bounds: Option<(Vec3, Vec3)>,
+) -> ModelingViewportState {
+    let model = common::drawn(PersistentData::default().build());
+    update(state, part, &model, bounds)
+}
+
+#[test]
+fn a_part_of_sketches_alone_opens_framed_and_leaves_nothing_to_save() {
+    let mut framed = view();
+    framed.view.scene_bounds = Some(PLATE);
+    framed.fit_all();
+
+    let part = empty_part();
+    let state = sketches_alone(&view(), &part, Some(PLATE));
+    assert!(state.saved_view().same_as(&framed.saved_view()));
+    assert!(
+        state.saved_view().same_as(&state.default_view()),
+        "it opens the same the next time"
+    );
+}
+
+#[test]
+fn a_sketch_drawn_later_or_a_saved_view_frames_nothing() {
+    let part = empty_part();
+    let opened = sketches_alone(&view(), &part, None);
+    let before = opened.saved_view();
+    let drawn = sketches_alone(&opened, &part, Some(PLATE));
+    assert!(drawn.saved_view().same_as(&before), "it was open already");
+
+    let mut state = view();
+    let mut saved = state.clone();
+    saved.view.camera.set_view(StandardView::Top);
+    let saved = saved.saved_view();
+    state.restore_view(&saved, Vec::new());
+    let state = sketches_alone(&state, &part, Some(PLATE));
+    assert!(state.saved_view().same_as(&saved));
+}

@@ -287,6 +287,15 @@ pub use user::UserId;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HistoryMark(Option<(SessionId, u64)>);
 
+/// What brings a document back the project no longer shows, see [`Project::way_back`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WayBack {
+    /// The next [`Project::undo`].
+    Undo,
+    /// A branch forked at an earlier state of the project.
+    Branch,
+}
+
 /// Like [`Path`], but also allowing the Root folder
 #[derive(PartialEq, PartialOrd, Eq, Ord, Clone, Debug, Deserialize, Serialize)]
 pub enum FolderPath {
@@ -1418,6 +1427,43 @@ impl Project {
             LogPayload::MergeBranch { from, .. } => Some(from),
             _ => None,
         }
+    }
+
+    /// How the user gets back the document with the primary data `primary`, which the project no
+    /// longer shows. `None` when nothing they may do brings it back or it was never in the project.
+    #[must_use]
+    pub fn way_back(&self, primary: DataId) -> Option<WayBack> {
+        if self.write_refusal().is_some() {
+            return None;
+        }
+        let changes = self.log.iter().filter_map(|entry| match &entry.payload {
+            LogPayload::Changes(changes) => Some(changes),
+            _ => None,
+        });
+        let document = changes.flatten().find_map(|change| match change {
+            Change::CreateDocument {
+                id, primary: own, ..
+            } => (*own == primary).then_some(*id),
+            Change::DuplicateDocument { document, data, .. } => {
+                let mut copies = data.iter().map(|(_, copy)| *copy);
+                copies.any(|copy| copy == primary).then_some(*document)
+            }
+            _ => None,
+        })?;
+        let deletes = |changes: &[Change]| {
+            let mut changes = changes.iter();
+            changes.any(|change| matches!(change, Change::DeleteDocument(id) if *id == document))
+        };
+        // What somebody else, or this user before a restart, deleted too stays deleted.
+        let elsewhere = self.log.iter().any(|entry| {
+            Some(entry.session) != self.session
+                && matches!(&entry.payload, LogPayload::Changes(changes) if deletes(changes))
+        });
+        if deletes(self.history_changes(false)) && !elsewhere {
+            return Some(WayBack::Undo);
+        }
+        // A guest with a branch of their own can't fork another.
+        (self.private.access == Access::Edit).then_some(WayBack::Branch)
     }
 
     fn next_changes(&self, scope: Option<DataId>, redo: bool) -> &[Change] {

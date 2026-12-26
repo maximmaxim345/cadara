@@ -69,7 +69,7 @@ fn a_host_invites_admits_and_removes_somebody_with_clicks() {
     let code = shell.session_code().unwrap();
     assert!(shell.shows_text(&code));
     assert!(shell.shows_text("Nobody has joined yet."));
-    shell.click_text("Copy code");
+    shell.click_text("Copy both");
     assert!(shell.shows_text("Copied"));
 
     let mut alex = App::new("boxes-host", "Alex", Some(&service));
@@ -468,6 +468,195 @@ fn the_connection_settings_are_checked_and_kept() {
     assert_eq!((kept.service, kept.relay), (None, None));
     shell.msg("invite");
     assert!(says(&shell, "No signaling service is set"));
+}
+
+/// A service on this device that nobody runs.
+const NOBODY: &str = "ws://127.0.0.1:9";
+
+#[test]
+fn a_host_nobody_nearby_finds_does_not_read_that_they_can_join() {
+    // Without the local network, as in a browser.
+    let mut shell = Hosted::workshop(&Here::start());
+    shell.msg(&format!("signaling:{NOBODY}"));
+    shell.msg("invite");
+    shell.msg("boxtype:name:Robin");
+    shell.click_text("Start session");
+    until(
+        &mut shell,
+        "the answer",
+        || (),
+        |shell| dumped(shell, "service Internet Unreachable") == 1,
+    );
+    assert!(says(&shell, "Until it is, nobody can join or come back."));
+    assert!(!says(&shell, "local network"), "{:#?}", shell.texts());
+}
+
+#[test]
+fn a_browser_offers_no_way_over_the_local_network() {
+    let mut shell = Hosted::workshop(&Here::start());
+    shell.msg("signaling:");
+    // No session runs or is looked for here, so nothing is announced.
+    shell.msg("localnetwork:on");
+    shell.msg("invite");
+    assert!(says(&shell, "only people on your local network can meet"));
+    shell.msg("browserboxes");
+    assert!(says(&shell, "so no session can be found"));
+    shell.msg("connection");
+    assert!(!says(&shell, "local network"), "{:#?}", shell.texts());
+}
+
+#[test]
+fn a_host_in_a_browser_reads_to_keep_the_page_open() {
+    let keep = "Keep this page open.";
+    let service = Here::start();
+    let mut shell = Hosted::workshop(&service);
+    shell.msg("invite");
+    assert!(!says(&shell, keep), "the desktop app has no page");
+    shell.msg("browserboxes");
+    assert!(says(&shell, keep));
+    shell.msg("boxtype:name:Robin");
+    shell.click_text("Start session");
+    until(&mut shell, "the service", || (), is_reached);
+    assert!(shell.shows_text("Session of Workshop") && says(&shell, keep));
+}
+
+#[test]
+fn a_code_goes_with_the_signaling_service_of_its_host() {
+    let service = Here::start();
+    let address = service.address();
+    let address = address.as_str().trim_end_matches('/');
+    let mut host = Hosted::workshop(&service);
+    host.msg("invite");
+    host.msg("boxtype:name:Kim");
+    host.click_text("Start session");
+    until(&mut host, "the service", || (), is_reached);
+    assert!(host.shows_text("Signaling service") && host.shows_text(address));
+    let code = host.session_code().unwrap();
+    assert!(host.shows_text(&code), "the code stands alone");
+    let invitation = host.session_invitation().unwrap();
+    assert_eq!(invitation, format!("{code}, signaling service {address}"));
+    host.click_text("Copy both");
+    assert!(host.shows_text("Copied"));
+}
+
+#[test]
+fn a_guest_joins_over_the_service_of_the_host_and_keeps_their_own() {
+    let mut both = Joining::new("boxes-own-service");
+    let address = both.service.address();
+    let address = address.as_str().trim_end_matches('/');
+    let own = format!("signaling:{NOBODY}");
+    both.shell.msg(&own);
+    pastes(&mut both);
+    assert!(both.shell.shows_text(HOSTS_SERVICE));
+    let code = both.host.code().unwrap().text();
+    assert_eq!(both.shell.join_fields(), (code, Some(address.to_owned())));
+    asks_robin(&mut both);
+    both.shell.click_text("Cancel");
+    both.shell.click_text("Connection settings\u{2026}");
+    both.shell.click_text("Save");
+    let kept = Settings::stored(both.shell.projects_dir()).unwrap();
+    assert_eq!(kept.service.unwrap().as_str(), format!("{NOBODY}/"));
+}
+
+const HOSTS_SERVICE: &str = "Host's signaling service";
+
+#[test]
+fn a_host_with_the_service_of_the_build_names_none() {
+    let mut shell = Hosted::workshop(&Here::start());
+    shell.msg("signaling:");
+    shell.msg("invite");
+    shell.msg("boxtype:name:Robin");
+    shell.click_text("Start session");
+    assert!(shell.shows_text("Copy code"), "{:#?}", shell.texts());
+    assert!(!shell.shows_text("Signaling service"));
+    assert_eq!(shell.session_invitation(), shell.session_code());
+}
+
+#[test]
+fn a_guest_types_the_service_of_a_host_who_reads_it_out() {
+    let mut both = Joining::new("boxes-typed-service");
+    let address = both.service.address();
+    let address = address.as_str().trim_end_matches('/').to_owned();
+    let code = both.host.code().unwrap().text();
+    both.shell.msg("canceljoin");
+    both.shell.msg("signaling:");
+    both.shell.msg("join");
+    both.shell
+        .msg(&format!("boxtype:code:{}", code.replace(' ', "_")));
+    assert!(!both.shell.shows_text(HOSTS_SERVICE));
+    assert!(says(&both.shell, "No signaling service is set"));
+    both.shell.click_text("The host uses another service");
+    assert!(both.shell.shows_text(HOSTS_SERVICE));
+    assert!(!both.shell.shows_text("The host uses another service"));
+    assert_eq!(both.shell.join_fields(), (code, Some(String::new())));
+
+    both.shell.msg("boxtype:hostservice:meet.example");
+    both.shell.click_text("Request to join");
+    assert!(says(&both.shell, "Enter an address that starts with"));
+    both.shell.msg(&format!("boxtype:hostservice:{address}"));
+    assert!(!says(&both.shell, "No signaling service is set"));
+    asks_robin(&mut both);
+
+    // The next session is one of another host.
+    both.shell.msg("canceljoin");
+    both.shell.msg("join");
+    assert_eq!(both.shell.join_fields(), (String::new(), None));
+}
+
+#[test]
+fn a_service_of_the_host_that_cannot_be_reached_is_named() {
+    let mut both = Joining::new("boxes-lost-service");
+    both.shell.msg("canceljoin");
+    both.shell.msg("join");
+    both.shell.msg(&format!(
+        "boxtype:code:4K7P_WQ2M,_signaling_service_{NOBODY}"
+    ));
+    both.shell.click_text("Request to join");
+    let why = format!("The host's signaling service, {NOBODY}, can't be reached.");
+    both.until("the answer", |shell, _, _| says(shell, &why));
+}
+
+/// Presses `Request to join` until Robin is asked, again when a busy machine breaks a join.
+fn asks_robin(both: &mut Joining) {
+    let (press, waits) = ("Request to join", "Waiting for Robin to let you in");
+    for _ in 0..5 {
+        both.shell.click_text(press);
+        both.until("the request", |shell, _, _| {
+            shell.shows_text(waits) || shell.shows_text(press)
+        });
+        if both.shell.shows_text(waits) {
+            return;
+        }
+    }
+    panic!("no request: {:#?}", both.shell.texts());
+}
+
+/// Opens the Join box again with what Robin copied for a guest, and returns that.
+fn pastes(both: &mut Joining) -> String {
+    let address = both.service.address();
+    let address = address.as_str().trim_end_matches('/');
+    let code = both.host.code().unwrap().text();
+    let invitation = format!("{code}, signaling service {address}");
+    both.shell.msg("canceljoin");
+    both.shell.msg("join");
+    let typed = invitation.replace(' ', "_");
+    both.shell.msg(&format!("boxtype:code:{typed}"));
+    invitation
+}
+
+#[test]
+fn a_guest_on_the_local_network_joins_without_the_service_of_the_host() {
+    // The machines of GitHub may have no multicast.
+    if std::env::var_os("GITHUB_ACTIONS").is_some() {
+        return;
+    }
+    let mut both = Joining::new("boxes-nearby-service");
+    both.robin.device.settings.local_network = true;
+    both.host.listen(&mut both.robin.device);
+    both.shell.msg("signaling:");
+    both.shell.msg("localnetwork:on");
+    pastes(&mut both);
+    asks_robin(&mut both);
 }
 
 #[test]

@@ -1,7 +1,11 @@
+use super::cut_tools::{shells, Cover, CutTools, MOST_KEPT};
 use super::cylinder::line_at;
 use super::sound_cut::{Cut, Proof, Taken};
 use super::touching::{self, Changes};
-use super::{body_is_empty, kernel_point, touches, united, CutError, LastFuse, WalkState};
+use super::{
+    body_is_empty, compound_of, kernel_point, overlaps, split_reached, touches, united,
+    with_untouched, Checked, CutError, LastFuse, WalkState,
+};
 use crate::body::{Body, BodyId};
 use crate::operation::pattern::{Axis, Pattern, PatternSource, SecondDirection, MAX_COUNT};
 use crate::operation::ModelingOperation;
@@ -10,7 +14,7 @@ use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use nalgebra::Vector3;
 use occara::geom::{self, Vector};
-use occara::shape::{Compound, Shape, ShapeHistory, ShapeOperation};
+use occara::shape::{Compound, PointState, Shape, ShapeHistory, ShapeOperation};
 use uuid::Uuid;
 
 /// Rows past the first count their copies from multiples of this, so a name keeps its place when
@@ -18,12 +22,12 @@ use uuid::Uuid;
 const ROW_NAMES: u32 = 1 << 16;
 
 /// Where a pattern puts one copy.
-struct Placement {
+pub(super) struct Placement {
     /// The copy's place in names, `(1..)` along the first direction.
-    index: u32,
+    pub(super) index: u32,
     /// The copy's number in messages, where the original is instance 1.
-    number: u32,
-    transformation: geom::Transformation,
+    pub(super) number: u32,
+    pub(super) transformation: geom::Transformation,
 }
 
 /// What a pattern step adds and removes per copy.
@@ -33,6 +37,11 @@ struct PatternDeltas {
     sub_mass: f64,
     /// Whether every copy has to prove its cut.
     proven: bool,
+    /// Whether the body has to lose all of what each copy cuts and nothing else.
+    checked: bool,
+    /// Whether a face of what a copy removes is freeform. One boolean slows down sharply with each tool on a
+    /// spline surface the body shares, as a cut through a fillet has, and can go wrong on it.
+    on_spline: bool,
 }
 
 /// Three slanted lines through every solid of `tools`.
@@ -60,9 +69,11 @@ fn proof_of(tools: &[Shape]) -> Proof {
 }
 
 impl PatternDeltas {
-    fn new((add, sub): (Shape, Shape), proven: bool) -> Self {
+    fn new((add, sub): (Shape, Shape), proven: bool, checked: bool) -> Self {
         Self {
             proven,
+            checked,
+            on_spline: sub.faces().any(|face| face.is_spline()),
             sub_mass: sub.volume(),
             add,
             sub,
@@ -124,6 +135,12 @@ struct InstanceFit {
     lands: bool,
 }
 
+/// The instances of a pattern that copy what its features changed, some of the `count` it has beside the original.
+struct Copies<'a> {
+    placed: Vec<&'a Placement>,
+    count: usize,
+}
+
 /// Whether a pattern copy lands on its original, as a mirror through the feature does.
 fn coincides(copy: &Shape, original: &Shape) -> bool {
     if let (Some((a_min, a_max)), Some((b_min, b_max))) =
@@ -163,6 +180,47 @@ fn changed_solids(shape: &Shape, other: &Shape) -> Shape {
         }
     }
     changed.build()
+}
+
+/// Names the faces, edges and vertices `op` moved out of `source` as copy `index` of the names `of` has for them.
+pub(super) fn copied_names(
+    step: Uuid,
+    index: u32,
+    source: &Shape,
+    op: &ShapeOperation,
+    of: &NameRegistry,
+) -> NameRegistry {
+    let mut names = NameRegistry::default();
+    let subshapes = source
+        .faces()
+        .map(|f| (SubshapeKind::Face, Shape::from_face(&f)))
+        .chain(
+            source
+                .edges()
+                .map(|e| (SubshapeKind::Edge, Shape::from_edge(&e))),
+        )
+        .chain(
+            source
+                .vertices()
+                .map(|v| (SubshapeKind::Vertex, Shape::from_vertex(&v))),
+        );
+    for (kind, sub) in subshapes {
+        let Some(parent) = of.name_of(&sub).cloned() else {
+            continue;
+        };
+        for moved in op.modified(&sub) {
+            names.insert(
+                TopoName {
+                    step,
+                    kind,
+                    tag: NameTag::PatternInstance { index },
+                    parents: vec![parent.clone()],
+                },
+                moved,
+            );
+        }
+    }
+    names
 }
 
 impl WalkState<'_> {
@@ -236,7 +294,7 @@ impl WalkState<'_> {
         self.note_landed(step, p, &landed, placements.len());
     }
 
-    /// Names the faces, edges and vertices `op` moved out of `source` as copy `index` of their source names.
+    /// [`copied_names`] of the names the model holds.
     fn instance_names(
         &self,
         step: Uuid,
@@ -244,44 +302,14 @@ impl WalkState<'_> {
         source: &Shape,
         op: &ShapeOperation,
     ) -> NameRegistry {
-        let mut names = NameRegistry::default();
-        let subshapes = source
-            .faces()
-            .map(|f| (SubshapeKind::Face, Shape::from_face(&f)))
-            .chain(
-                source
-                    .edges()
-                    .map(|e| (SubshapeKind::Edge, Shape::from_edge(&e))),
-            )
-            .chain(
-                source
-                    .vertices()
-                    .map(|v| (SubshapeKind::Vertex, Shape::from_vertex(&v))),
-            );
-        for (kind, sub) in subshapes {
-            let Some(parent) = self.names.name_of(&sub).cloned() else {
-                continue;
-            };
-            for moved in op.modified(&sub) {
-                names.insert(
-                    TopoName {
-                        step,
-                        kind,
-                        tag: NameTag::PatternInstance { index },
-                        parents: vec![parent.clone()],
-                    },
-                    moved,
-                );
-            }
-        }
-        names
+        copied_names(step, index, source, op, &self.names)
     }
 
     /// What the source features at `indices` of the snapshots added and removed, `None` after a failure.
     ///
     /// A feature that failed changed nothing: the failure names it, and with others that did
     /// change something a warning does.
-    fn feature_deltas(&mut self, step: Uuid, indices: &[usize]) -> Option<Changes> {
+    fn feature_deltas(&mut self, step: Uuid, indices: &[usize], checked: bool) -> Option<Changes> {
         let first = *indices.iter().min().expect("a pattern has a source");
         let last = *indices.iter().max().expect("a pattern has a source");
         let before = if first == 0 {
@@ -304,7 +332,7 @@ impl WalkState<'_> {
         } else if body_is_empty(&after) {
             whole((empty(), empty()))
         } else {
-            touching::changes(&before, &after)
+            touching::changes(&before, &after, checked)
         };
         let Some(changes) = changes else {
             self.fail(step, PatternError::Boolean);
@@ -364,6 +392,59 @@ impl WalkState<'_> {
     }
 
     fn apply_feature_pattern(&mut self, step: Uuid, sources: &[Uuid], p: &Pattern) {
+        let fresh = self.clone();
+        self.copy_features(step, sources, p, true);
+        if self.errors.len() == fresh.errors.len() {
+            return;
+        }
+        // The kernel can measure a small feature on a freeform body worse than the checks allow.
+        let mut unchecked = fresh.clone();
+        unchecked.copy_features(step, sources, p, false);
+        if unchecked.errors.len() == fresh.errors.len() && unchecked.may_hold(&fresh, sources, p) {
+            *self = unchecked;
+        }
+    }
+
+    /// Whether the volume of the body can come from copies of `sources` on the body of `fresh`, as far as the kernel
+    /// measures it, and the body is as valid as that one.
+    fn may_hold(&self, fresh: &Self, sources: &[Uuid], p: &Pattern) -> bool {
+        let at = |source| self.snapshots.iter().position(|(step, _)| step == source);
+        let indices: Vec<usize> = sources.iter().filter_map(at).collect();
+        let (Some(&first), Some(&last)) = (indices.iter().min(), indices.iter().max()) else {
+            return false;
+        };
+        let volume = |shape: &Shape| {
+            if body_is_empty(shape) {
+                0.0
+            } else {
+                self.volume_of(shape)
+            }
+        };
+        let empty = compound_of(&[]);
+        let before = first.checked_sub(1).map(|at| &self.snapshots[at].1);
+        let (before, after) = (before.unwrap_or(&empty), &self.snapshots[last].1);
+        // What the features added and removed, or only the difference where the kernel can't tell them apart.
+        let (added, removed) = touching::changed_volumes(before, after).unwrap_or_else(|| {
+            let grown = volume(after) - volume(before);
+            (grown.max(0.0), (-grown).max(0.0))
+        });
+        #[allow(clippy::cast_precision_loss)]
+        let copies = p.instances().saturating_sub(1) as f64;
+        // Each of overlapping bodies changes.
+        #[allow(clippy::cast_precision_loss)]
+        let times = copies * fresh.body.solids().len().max(1) as f64;
+        let (had, has) = (volume(&fresh.body), volume(&self.body));
+        // Each copy brings along the error the features were measured with.
+        let rounding = (had + has) * touching::ROUNDING * (copies + 1.0);
+        let (grown, cut) = (added * times, removed * times);
+        let slack = ((grown + cut) * 2e-3).max(rounding);
+        (-cut - slack..=grown + slack).contains(&(has - had))
+            && (self.body.is_valid() || !fresh.body.is_valid())
+    }
+
+    /// Copies what the features `sources` changed, `checked` when the changes and each copy have to explain how the
+    /// volume of the body changed.
+    fn copy_features(&mut self, step: Uuid, sources: &[Uuid], p: &Pattern, checked: bool) {
         if sources.is_empty() {
             return;
         }
@@ -387,27 +468,106 @@ impl WalkState<'_> {
             }
             return;
         }
-        let Some(changes) = self.feature_deltas(step, &indices) else {
+        let Some(changes) = self.feature_deltas(step, &indices, checked) else {
             return;
         };
         let Some(placements) = self.pattern_placements(step, p) else {
             return;
         };
+        let range = indices.iter().min().zip(indices.iter().max());
+        let (&first, &last) = range.expect("a pattern has a source");
+        let openings = self.openings(&changes.sides.1, (first, last), placements.len());
+        let (points, covering) = openings
+            .covered(&self.body, &placements)
+            .unwrap_or_default();
+        let covered = openings.covers(&points);
+        let tools = body_is_empty(&changes.sides.0)
+            .then(|| self.tools_between(first, last))
+            .flatten();
+        let mut copies = Copies {
+            placed: placements.iter().collect(),
+            count: placements.len(),
+        };
+        let fresh = self.clone();
+        if let Some(tools) = &tools {
+            // A pattern of this one copies them too.
+            let count: usize = tools.iter().map(|tools| tools.shapes.len()).sum();
+            if count * placements.len() <= MOST_KEPT {
+                let removed = &changes.sides.1;
+                let moves = |transformation: &geom::Transformation| {
+                    let copy = removed.transform_op(transformation).shape();
+                    copy.is_ok_and(|copy| !coincides(&copy, removed))
+                };
+                let placed = copies.placed.iter().copied();
+                let placed: Vec<_> = placed.filter(|to| moves(&to.transformation)).collect();
+                self.cut_tools
+                    .extend(CutTools::copied(step, tools, &placed));
+            }
+            let cut = (tools.as_slice(), &changes.sides.1);
+            let whole = if openings.closed_later {
+                Vec::new()
+            } else {
+                self.take_whole_tools(cut, first, (&covered, &covering), &placements)
+            };
+            if whole.contains(&true) {
+                let mut whole = whole.into_iter();
+                let (whole, open) = (copies.placed.into_iter())
+                    .partition::<Vec<_>, _>(|_| whole.next() == Some(true));
+                copies.placed = open;
+                if let Err(error) = self.cut_whole_copies(step, cut, &whole, &covering) {
+                    *self = fresh;
+                    self.fail(step, error);
+                    return;
+                }
+            }
+        }
         let proven = indices
             .iter()
             .any(|&index| self.copies_proven_cut(self.snapshots[index].0));
+        if !copies.placed.is_empty() {
+            self.copy_changes(step, p, changes, (proven, checked), &copies);
+        }
+        if self.errors.len() > fresh.errors.len() {
+            if copies.placed.len() < copies.count {
+                // Without the copies cut with the whole tool.
+                let errors = std::mem::replace(self, fresh).errors;
+                self.errors = errors;
+            }
+            return;
+        }
+        let hollow = covered.iter().position(|cover| *cover == Cover::Whole);
+        let hollow = hollow.filter(|_| tools.is_none() && shells(&self.body) > shells(&fresh.body));
+        if let Some(at) = hollow {
+            *self = fresh;
+            let instance = placements[at].number;
+            self.fail(step, PatternError::Hollow { instance });
+            return;
+        }
+        self.warn_covered(step, &openings, &points, &placements);
+    }
+
+    /// Applies the copies of `changes` to the body, `proven` when each has to prove its cut and `checked` when the
+    /// body has to lose all of it.
+    fn copy_changes(
+        &mut self,
+        step: Uuid,
+        p: &Pattern,
+        changes: Changes,
+        (proven, checked): (bool, bool),
+        copies: &Copies,
+    ) {
         // A saved pattern named its faces after the plain cuts.
         let keeps_names = !self.joins_touching && self.preview_step != Some(step);
         let plain = changes.plain.filter(|_| keeps_names).map(|plain| {
             let mut walk = self.clone();
-            walk.copy_deltas(step, p, &PatternDeltas::new(plain, proven), &placements);
+            walk.copy_deltas(step, p, &PatternDeltas::new(plain, proven, checked), copies);
             walk
         });
         self.copy_deltas(
             step,
             p,
-            &PatternDeltas::new(changes.sides, proven),
-            &placements,
+            &PatternDeltas::new(changes.sides, proven, checked),
+            copies,
         );
         if let Some(plain) = plain.filter(|plain| plain.holds_up_to(self)) {
             *self = plain;
@@ -432,28 +592,25 @@ impl WalkState<'_> {
             && (!walled(&solids) || walled(&wanted))
     }
 
-    /// Applies the copies of `deltas` at the `placements` to the body.
-    fn copy_deltas(
-        &mut self,
-        step: Uuid,
-        p: &Pattern,
-        deltas: &PatternDeltas,
-        placements: &[Placement],
-    ) {
+    /// Applies the `copies` of `deltas` to the body.
+    fn copy_deltas(&mut self, step: Uuid, p: &Pattern, deltas: &PatternDeltas, copies: &Copies) {
         let mut short_cuts = ShortCuts::default();
         let (mut loose_joins, mut landed) = (Vec::new(), Vec::new());
-        // One boolean slows down sharply with each tool on a spline surface the body shares, as a cut through a fillet has.
-        let on_spline = deltas.sub.faces().any(|face| face.is_spline());
-        if body_is_empty(&deltas.add) && !on_spline {
-            let Some(short) = self.cut_pattern_copies(step, placements, deltas, &mut landed) else {
+        if body_is_empty(&deltas.add) && !deltas.on_spline {
+            let Some(short) = self.cut_pattern_copies(step, &copies.placed, deltas, &mut landed)
+            else {
                 return;
             };
             short_cuts = short;
         } else {
             let mut body = BodyMeasure::default();
-            for placement in placements {
+            let fresh = self.clone();
+            for placement in &copies.placed {
                 let Some(fit) = self.apply_pattern_instance(step, placement, deltas, &mut body)
                 else {
+                    // Without the copies that worked, as when one boolean cuts all.
+                    let errors = std::mem::replace(self, fresh).errors;
+                    self.errors = errors;
                     return;
                 };
                 short_cuts.add(placement.number.to_string(), fit.cuts);
@@ -465,18 +622,14 @@ impl WalkState<'_> {
                 }
             }
         }
-        self.note_landed(step, p, &landed, placements.len());
+        self.note_landed(step, p, &landed, copies.count);
         let plural = |list: &[String]| list.len() > 1;
         let ShortCuts { less, nothing } = short_cuts;
-        for (instances, what) in [
-            (less, "less than the original"),
-            (nothing, "nothing, as the body has no material there"),
-        ] {
-            if !instances.is_empty() {
-                let verb = if plural(&instances) { "cut" } else { "cuts" };
-                self.warn_instances(step, &instances, &format!("{verb} {what}"));
-            }
+        if !less.is_empty() {
+            let verb = if plural(&less) { "cut" } else { "cuts" };
+            self.warn_instances(step, &less, &format!("{verb} less than the original"));
         }
+        self.warn_of_no_cuts(step, &nothing);
         if !loose_joins.is_empty() {
             let verb = if plural(&loose_joins) {
                 "don't"
@@ -485,6 +638,83 @@ impl WalkState<'_> {
             };
             self.warn_instances(step, &loose_joins, &format!("{verb} touch the body"));
         }
+    }
+
+    /// Cuts `copy` out of the body, by treating what lies ever farther apart as touching where the kernel goes wrong
+    /// on a freeform face both share.
+    fn cut_copy(
+        &mut self,
+        step: Uuid,
+        copy: &Shape,
+        names: NameRegistry,
+        deltas: &PatternDeltas,
+    ) -> Result<(), CutError> {
+        let tools = std::slice::from_ref(copy);
+        if deltas.proven || !deltas.on_spline || !deltas.checked {
+            return self.cut_copies(step, tools, names, deltas);
+        }
+        let fresh = self.clone();
+        let mut unsound = None;
+        let plain = |state: &mut Self| state.cut_copies(step, tools, names.clone(), deltas).ok();
+        if plain(self).is_some() && self.lost_only(copy, &fresh.body, deltas.sub_mass) {
+            if self.body.is_valid() || !fresh.body.is_valid() {
+                return Ok(());
+            }
+            unsound = Some(self.clone());
+        }
+        for fuzzy in touching::FARTHER {
+            *self = fresh.clone();
+            if self.cut_fuzzy(step, copy, names.clone(), fuzzy).is_some()
+                && self.body.is_valid()
+                && self.lost_only(copy, &fresh.body, deltas.sub_mass)
+            {
+                return Ok(());
+            }
+        }
+        *self = unsound.ok_or(CutError::Kernel)?;
+        Ok(())
+    }
+
+    /// Cuts `copy` out of the body with what lies up to `fuzzy` apart treated as touching, `None` when that fails
+    /// or leaves nothing.
+    fn cut_fuzzy(
+        &mut self,
+        step: Uuid,
+        copy: &Shape,
+        names: NameRegistry,
+        fuzzy: f64,
+    ) -> Option<()> {
+        let tools = std::slice::from_ref(copy);
+        let before = self.body.clone();
+        let (reached, untouched) = split_reached(&before, |solid| overlaps(solid, copy));
+        let target = compound_of(&reached);
+        let op = target.subtract_all_fuzzy_op(tools, fuzzy);
+        let cut = touching::without_tools(op.shape().ok()?, &reached, tools, copy.volume());
+        let cut = with_untouched(cut, &untouched);
+        if cut.solids().is_empty() {
+            return None;
+        }
+        self.preview_cuts(step, &target, tools);
+        self.take_checked(names, Checked::merged((op, cut), Some(&before)));
+        Some(())
+    }
+
+    /// Whether the body lost all of `copy`, of the volume `mass`, and nothing else since it was `before`.
+    fn lost_only(&self, copy: &Shape, before: &Shape, mass: f64) -> bool {
+        let (had, has) = (self.volume_of(before), self.volume_of(&self.body));
+        // Each of overlapping bodies loses it.
+        #[allow(clippy::cast_precision_loss)]
+        let most = mass * before.solids().len().max(1) as f64;
+        let slack = (mass * 2e-3).max((had + has) * touching::ROUNDING);
+        if had - has > most + slack || has > had + slack {
+            return false;
+        }
+        let points = touching::points_inside(copy).unwrap_or_default();
+        body_is_empty(&self.body)
+            || self
+                .body
+                .classify_points(&points, super::FLUSH)
+                .is_none_or(|states| !states.contains(&PointState::Inside))
     }
 
     /// Notes the `landed` instances, of `copies`, that land on their original.
@@ -503,7 +733,15 @@ impl WalkState<'_> {
         self.notes.push(StepNote::new(step, message));
     }
 
-    fn warn_instances(&mut self, step: Uuid, instances: &[String], what: &str) {
+    fn warn_of_no_cuts(&mut self, step: Uuid, instances: &[String]) {
+        if !instances.is_empty() {
+            let verb = if instances.len() > 1 { "cut" } else { "cuts" };
+            let what = format!("{verb} nothing, as the body has no material there");
+            self.warn_instances(step, instances, &what);
+        }
+    }
+
+    pub(super) fn warn_instances(&mut self, step: Uuid, instances: &[String], what: &str) {
         let noun = if instances.len() > 1 {
             "Instances"
         } else {
@@ -523,7 +761,7 @@ impl WalkState<'_> {
     fn cut_pattern_copies(
         &mut self,
         step: Uuid,
-        placements: &[Placement],
+        placements: &[&Placement],
         deltas: &PatternDeltas,
         landed: &mut Vec<String>,
     ) -> Option<ShortCuts> {
@@ -622,10 +860,7 @@ impl WalkState<'_> {
                 }
                 let whole = self.body.clone();
                 let before = body.mass.unwrap_or_else(|| self.volume_of(&whole));
-                if self
-                    .cut_copies(step, std::slice::from_ref(&copy), names, deltas)
-                    .is_err()
-                {
+                if self.cut_copy(step, &copy, names, deltas).is_err() {
                     self.fail(step, PatternError::Boolean);
                     return None;
                 }

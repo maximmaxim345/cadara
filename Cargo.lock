@@ -2454,6 +2454,7 @@ dependencies = [
  "iced_runtime",
  "kurbo 0.13.2",
  "sketch-text",
+ "texts",
  "web-sys",
 ]
 

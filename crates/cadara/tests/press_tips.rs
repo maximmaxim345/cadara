@@ -50,3 +50,27 @@ fn a_press_in_the_view_closes_the_tip_of_a_greyed_tool() {
     assert_eq!(moved.len(), 1, "it stays while the mouse only moves away");
     assert!(shell.tips_after(&[(fillet, true), (view, true)]).is_empty());
 }
+
+#[test]
+fn a_tool_that_opens_its_dialog_shows_no_tip_until_the_mouse_comes_back() {
+    const REASON: &str = "Press Accept or Cancel in the open dialog first";
+    let (mut shell, [_, _, view]) = part();
+    let coil = shell.text_bounds("Coil").expect("the toolbar shows it");
+    // An earlier dialog greyed the tool while the mouse was elsewhere.
+    shell.ui_move(view);
+    shell.workspace_msg("add:coil");
+    shell.ui_frame();
+    shell.workspace_msg("cancel");
+    shell.ui_move(coil.center());
+    shell.ui_click(coil.center());
+    for _ in 0..3 {
+        shell.ui_frame();
+    }
+    assert!(shell.ui_shows("Coil 1"), "the dialog opened");
+    assert!(!shell.ui_shows(REASON));
+    shell.ui_move(coil.center() + iced::Vector::new(2.0, 1.0));
+    assert!(!shell.ui_shows(REASON), "a small move stays on the tool");
+    shell.ui_move(view);
+    shell.ui_move(coil.center());
+    assert!(shell.ui_shows(REASON));
+}

@@ -1,4 +1,4 @@
-//! Tips a finger opens with a long press.
+//! Tips a finger opens with a long press and a press of the mouse closes.
 
 use crate::pointer::{Gesture, Kind, Tracker};
 use crate::tooltip::TIP_GAP;
@@ -8,7 +8,8 @@ use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
 use iced::{touch, Element, Event, Length, Point, Rectangle, Size, Vector};
 
 /// Wraps `tooltip`, an iced tooltip showing `tip`, so a finger opens its tip only with a
-/// long press, and lifting after the long press doesn't press what it covers.
+/// long press, and lifting after the long press doesn't press what it covers. A press of the
+/// mouse closes the tip until the mouse has left what it pressed.
 pub fn touch_tip<'a, Message: 'a>(
     tip: crate::tooltip::TipOf,
     tooltip: impl Into<Element<'a, Message>>,
@@ -146,8 +147,16 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for TouchTip<'_, Mess
         {
             shell.request_redraw();
         }
-        let state = tree.state.downcast_mut::<State>();
         let bounds = layout.bounds();
+        crate::pointer::note_mouse(event);
+        if let (Event::Mouse(mouse::Event::ButtonPressed(_)), Some(at)) =
+            (event, cursor.position_over(bounds))
+        {
+            crate::pointer::note_press_on(bounds, at);
+            shell.invalidate_layout();
+            shell.request_redraw();
+        }
+        let state = tree.state.downcast_mut::<State>();
         // The press is followed before the content captures it, the long press after the
         // content had its own chance at it.
         let pressed = if let Event::Touch(touch::Event::FingerPressed { id, position }) = *event {
@@ -243,6 +252,11 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for TouchTip<'_, Mess
         if !held && crate::pointer::last_kind() == Kind::Touch && !crate::press_tip::tapped_open() {
             return None;
         }
+        let closed = crate::pointer::rests_after_press();
+        if closed {
+            // The tooltip opens for any mouse over it, so it forgets that one.
+            tree.children[0].state = self.content.as_widget().state();
+        }
         let tip = self.content.as_widget_mut().overlay(
             &mut tree.children[0],
             layout,
@@ -250,7 +264,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for TouchTip<'_, Mess
             viewport,
             translation,
         )?;
-        let Some(gap) = self.beside else {
+        let Some(gap) = self.beside.filter(|_| !closed) else {
             return Some(tip);
         };
         Some(overlay::Element::new(Box::new(Beside {

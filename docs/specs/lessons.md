@@ -133,8 +133,10 @@ The hinge:
   the present the lesson goes on where it was.
 - `Skip` goes on without the step. Steps left open come up once more after
   the last one, with a line saying so, and a second `Skip` ends them.
-- At the end the card says what was learned and how to print the part, and
-  `Done` ends the lesson.
+- At the end the card says what was learned and what everybody can do with
+  the part: `Export` makes a file to share, to open in another program or to
+  send to a print service. Then it names `3D print` for those who have a 3D
+  printer. `Done` ends the lesson.
 
 ## 4. The card
 

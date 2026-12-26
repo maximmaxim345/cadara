@@ -40,11 +40,16 @@ pub const MAX_NAME: usize = 4 * 60;
 const MAX_SETTING: usize = 512;
 
 const CODE_ID: &str = "session-code";
+const HOST_SERVICE_ID: &str = "session-host-service";
 const NAME_ID: &str = "session-name";
 const SERVICE_ID: &str = "session-service";
 const RELAY_ID: &str = "session-relay";
 const RELAY_USER_ID: &str = "session-relay-user";
 const RELAY_PASSWORD_ID: &str = "session-relay-password";
+
+/// Between a code and the signaling service it is found over, in what `Copy code` copies. The
+/// app of the guest reads it, so it is the same in every language.
+const FOUND_OVER: &str = texts::untranslated(", signaling service ");
 
 /// What the user typed, which no log shows, since codes and passwords are among it.
 #[derive(Clone)]
@@ -60,7 +65,10 @@ impl std::fmt::Debug for Typed {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Field {
     Code,
+    /// The signaling service of the host, for this session only.
+    HostService,
     Name,
+    /// The one of the connection settings.
     Service,
     Relay,
     RelayUser,
@@ -81,6 +89,8 @@ pub enum BoxMessage {
     /// Does what the button at the bottom right of the box does.
     Submit,
     CopyCode,
+    /// Shows the field for the signaling service of the host.
+    OtherService,
     /// Whether the browser put the code on the clipboard.
     #[cfg(target_arch = "wasm32")]
     Copied(bool),
@@ -95,6 +105,9 @@ pub enum BoxMessage {
     Decline(Asker),
     /// Folds the request to its title line on Compact and Phone, or opens it.
     Fold(bool),
+    /// Says from now on what the boxes say in a browser.
+    #[cfg(debug_driver)]
+    AsInBrowser,
 }
 
 /// Whom the request box showed when one of its buttons was drawn. A press answers only them.
@@ -117,6 +130,8 @@ enum Shown {
 #[derive(Default)]
 struct Form {
     code: String,
+    /// `None` while the Join box has no field for it.
+    host_service: Option<String>,
     name: String,
     service: String,
     relay: String,
@@ -187,9 +202,28 @@ pub struct Boxes {
     /// Everybody who waits, to tell a new request.
     waiting: Vec<(PathBuf, Caller)>,
     settles: Settles,
+    in_browser: InBrowser,
+}
+
+/// Whether the boxes say what holds in a browser, which finds nobody on the local network.
+struct InBrowser(bool);
+
+#[allow(
+    clippy::derivable_impls,
+    reason = "it is true in the build for the web"
+)]
+impl Default for InBrowser {
+    fn default() -> Self {
+        Self(cfg!(target_arch = "wasm32"))
+    }
 }
 
 impl Boxes {
+    /// Whether people on the local network find each other with these settings.
+    const fn finds_nearby(&self, settings: &Settings) -> bool {
+        settings.local_network && !self.in_browser.0
+    }
+
     /// Whether a box covers the page.
     pub const fn is_open(&self) -> bool {
         self.settings || self.shown.is_some()
@@ -229,6 +263,7 @@ impl Boxes {
         self.changing = None;
         // The next person at this device joins another session.
         self.form.code.clear();
+        self.form.host_service = None;
     }
 
     /// Shows why something did not happen in the open box.
@@ -291,7 +326,8 @@ fn field<'a>(
     placeholder: &str,
 ) -> Element<'a, Message> {
     let max = match kind {
-        Field::Code => 64,
+        // A pasted one may come with the address of the signaling service.
+        Field::Code => 64 + MAX_SETTING,
         Field::Name => MAX_NAME,
         _ => MAX_SETTING,
     };
@@ -307,6 +343,17 @@ fn field<'a>(
     icara::caption(label, icara::system_keyboard(input, value))
 }
 
+/// A code as it was pasted, and the address of the signaling service that was copied with it.
+fn pasted(text: &str) -> (&str, Option<&str>) {
+    text.split_once(FOUND_OVER)
+        .map_or((text, None), |(code, address)| (code, Some(address.trim())))
+}
+
+/// An address as people read it.
+fn shown_address(address: &ServiceAddress) -> &str {
+    address.as_str().trim_end_matches('/')
+}
+
 /// What is said about the host, `unnamed` before the name is known.
 fn about(
     host: Option<&Name>,
@@ -316,15 +363,21 @@ fn about(
     host.map_or_else(|| unnamed().to_owned(), |host| named(host.as_str()))
 }
 
-/// Why a guest is not in a session.
-pub fn not_joined(
-    why: NotJoined,
-    host: Option<&Name>,
-    other_version: Option<Refusal>,
-    settings: &Settings,
-) -> String {
+/// Why `guest` is not in a session.
+pub fn not_joined(why: NotJoined, guest: &GuestSession, settings: &Settings) -> String {
+    let host = guest.host();
     let refusal = match why {
-        NotJoined::NoService => return words::sessions_no_service().into(),
+        NotJoined::NoService => {
+            let other = guest.service();
+            let other = other.filter(|other| settings.service.as_ref() != Some(other));
+            let Some(address) = other.map(shown_address) else {
+                return words::sessions_no_service().into();
+            };
+            return host.map_or_else(
+                || words::sessions_no_host_service_unnamed(address),
+                |host| words::sessions_no_host_service(host.as_str(), address),
+            );
+        }
         NotJoined::NoWay if settings.relay.is_some() => {
             let named = |host: &str| words::sessions_no_way_over_relay(host);
             return about(host, named, words::sessions_no_way_over_relay_unnamed);
@@ -367,7 +420,7 @@ pub fn not_joined(
         ),
     };
     // Said by anybody nearby, so it may have nothing to do with the session.
-    match other_version {
+    match guest.other_version() {
         Some(Refusal::Update) => words::sessions_nearby_newer(told),
         Some(_) => words::sessions_nearby_older(told),
         None => told,
@@ -462,9 +515,8 @@ fn settings_link<'a>() -> Element<'a, Message> {
     .into()
 }
 
-/// Whether nobody can be found, or only people nearby, with these settings.
-fn reach(settings: &Settings) -> Option<&'static str> {
-    let nearby = settings.local_network && cfg!(not(target_arch = "wasm32"));
+/// Whether nobody can be found, or only people `nearby`, with these settings.
+fn reach(settings: &Settings, nearby: bool) -> Option<&'static str> {
     match (&settings.service, nearby) {
         (Some(_), _) => None,
         (None, true) => Some(words::sessions_only_nearby()),
@@ -480,9 +532,8 @@ impl App {
             BoxMessage::Settings => {
                 let settings = self.sessions.settings();
                 let form = &mut self.boxes.form;
-                form.service = settings
-                    .service
-                    .map_or_else(String::new, |s| s.as_str().into());
+                let service = settings.service.as_ref();
+                form.service = service.map_or("", ServiceAddress::as_str).into();
                 let relay = settings.relay.as_ref();
                 form.relay = relay.map_or("", Relay::address).into();
                 form.relay_user = relay.map_or("", Relay::user).into();
@@ -496,14 +547,24 @@ impl App {
             BoxMessage::Type(field, Typed(typed)) => {
                 self.boxes.error = None;
                 let form = &mut self.boxes.form;
+                if let (Field::Code, (code, Some(address))) = (field, pasted(&typed)) {
+                    form.code = code.trim().into();
+                    form.host_service = Some(address.into());
+                    return iced::Task::none();
+                }
                 *match field {
                     Field::Code => &mut form.code,
+                    Field::HostService => form.host_service.get_or_insert_default(),
                     Field::Name => &mut form.name,
                     Field::Service => &mut form.service,
                     Field::Relay => &mut form.relay,
                     Field::RelayUser => &mut form.relay_user,
                     Field::RelayPassword => &mut form.relay_password,
                 } = typed;
+            }
+            BoxMessage::OtherService => {
+                self.boxes.form.host_service.get_or_insert_default();
+                return icara::system_keyboard::focus(HOST_SERVICE_ID);
             }
             BoxMessage::LocalNetwork(on) => self.boxes.form.local_network = on,
             BoxMessage::Submit => return self.submit_session_box(),
@@ -546,6 +607,8 @@ impl App {
                 }
             }
             BoxMessage::Fold(folded) => self.boxes.folded = folded,
+            #[cfg(debug_driver)]
+            BoxMessage::AsInBrowser => self.boxes.in_browser = InBrowser(true),
         }
         iced::Task::none()
     }
@@ -647,6 +710,8 @@ impl App {
                 let stores = matches!(message, SessionMessage::Settings(_));
                 let task = self.update_sessions(message);
                 if stores && self.boxes.error.is_none() {
+                    // It failed with the settings before.
+                    self.sessions.forget_not_joined();
                     self.close_session_box();
                 }
                 return task;
@@ -687,7 +752,11 @@ impl App {
             }
             Some(Shown::Join) if self.asks_for_code() => {
                 let code = Code::parse(&form.code).map_err(|_| words::sessions_no_code())?;
-                Ok(Some(SessionMessage::Join(code, name()?)))
+                let service = form.host_service.as_deref().map(str::trim);
+                let service = service.filter(|address| !address.is_empty());
+                let service = service.map(ServiceAddress::parse).transpose();
+                let service = service.map_err(|e| e.to_string())?;
+                Ok(Some(SessionMessage::Join(code, name()?, service)))
             }
             _ => Ok(None),
         }
@@ -717,12 +786,36 @@ impl App {
         )
     }
 
+    /// What `Copy code` copies: the code, and the signaling service unless it is the one of
+    /// this build.
+    pub(crate) fn invitation(&self, path: &Path) -> Option<String> {
+        let code = self.sessions.host(path)?.code()?.text();
+        let settings = self.sessions.settings();
+        Some(match settings.own_service() {
+            Some(service) => format!("{code}{FOUND_OVER}{}", shown_address(service)),
+            None => code,
+        })
+    }
+
+    /// What the fields of the Join box hold for the code and the signaling service of the host.
+    #[cfg(debug_driver)]
+    pub(crate) fn debug_join_fields(&self) -> (String, Option<String>) {
+        let form = &self.boxes.form;
+        (form.code.clone(), form.host_service.clone())
+    }
+
+    fn keep_open_line(&self) -> Option<Element<'_, Message>> {
+        self.boxes
+            .in_browser
+            .0
+            .then(|| said(words::sessions_keep_open()).into())
+    }
+
     fn copy_session_code(&self) -> iced::Task<Message> {
         let Some(Shown::Session(path)) = &self.boxes.shown else {
             return iced::Task::none();
         };
-        let host = self.sessions.host(path);
-        let Some(code) = host.and_then(HostSession::code).map(Code::text) else {
+        let Some(code) = self.invitation(path) else {
             return iced::Task::none();
         };
         #[cfg(target_arch = "wasm32")]
@@ -821,7 +914,8 @@ impl App {
     }
 
     fn reach_line(&self) -> Option<Element<'_, Message>> {
-        let reach = reach(&self.sessions.settings())?;
+        let settings = self.sessions.settings();
+        let reach = reach(&settings, self.boxes.finds_nearby(&settings))?;
         Some(icara::status_block([StatusLine::warning(reach)]))
     }
 
@@ -841,7 +935,9 @@ impl App {
         let ready = !starts && !self.boxes.form.name.trim().is_empty();
         session_modal(
             words::sessions_invite(title),
-            column![said(words::sessions_invite_explained()), self.name_field()]
+            column![said(words::sessions_invite_explained())]
+                .push(self.keep_open_line())
+                .push(self.name_field())
                 .push(self.error_line())
                 .push(self.reach_line())
                 .push(settings_link()),
@@ -855,9 +951,12 @@ impl App {
     fn hosted_box<'a>(&'a self, path: &Path, host: &'a HostSession) -> Element<'a, Message> {
         let title = workspace_kit::ui::library::project_name(path);
         let shown = host.code();
+        let settings = self.sessions.settings();
+        let service = settings.own_service().filter(|_| shown.is_some());
         let copy = shown.map(|_| {
             let label = match self.boxes.copied {
                 Some(true) => words::sessions_code_copied(),
+                _ if service.is_some() => words::sessions_copy_both(),
                 _ => words::sessions_copy_code(),
             };
             icara::pill_button(label, Some(boxed(BoxMessage::CopyCode)))
@@ -881,7 +980,16 @@ impl App {
         if self.boxes.copied == Some(false) {
             lines.push(StatusLine::warning(words::sessions_copy_refused()));
         }
-        lines.extend(host.services().filter_map(service_line));
+        let nearby = self.boxes.finds_nearby(&settings);
+        lines.extend((host.services()).filter_map(|service| service_line(service, nearby)));
+        let service = service.map(|service| {
+            let address = said(shown_address(service).to_owned());
+            column![
+                icara::caption(words::sessions_service(), address),
+                hint(words::sessions_service_with_code()),
+            ]
+            .spacing(4)
+        });
         if let Some(why) = host.not_stored() {
             lines.push(StatusLine::error(words::sessions_not_stored(why)));
         }
@@ -896,7 +1004,9 @@ impl App {
             words::sessions_session(title),
             column![]
                 .push(code)
+                .push(service)
                 .push(said(words::sessions_approve()))
+                .push(self.keep_open_line())
                 .push(self.error_line())
                 .push((!lines.is_empty()).then(|| icara::status_block(lines)))
                 .push(self.reach_line())
@@ -1020,7 +1130,7 @@ impl App {
                         |host| words::sessions_host_away(host),
                         words::sessions_host_away_unnamed,
                     ),
-                    Trouble::Host(why) => not_joined(*why, host, None, &self.sessions.settings()),
+                    Trouble::Host(why) => not_joined(*why, guest, &self.sessions.settings()),
                     Trouble::Exchange(error) => error.to_string(),
                 };
                 let content = column![
@@ -1101,13 +1211,7 @@ impl App {
             let Stage::NotJoined(why) = joining.stage() else {
                 return None;
             };
-            let settings = self.sessions.settings();
-            Some(not_joined(
-                *why,
-                joining.host(),
-                joining.other_version(),
-                &settings,
-            ))
+            Some(not_joined(*why, joining, &self.sessions.settings()))
         });
         let error = self.boxes.error.clone().or(failed);
         let error = error.map(|error| icara::status_block([StatusLine::error(error)]));
@@ -1118,17 +1222,42 @@ impl App {
             &form.code,
             words::sessions_code_example(),
         );
+        let service = form.host_service.as_ref().map(|address| {
+            column![
+                field(
+                    words::sessions_host_service(),
+                    HOST_SERVICE_ID,
+                    Field::HostService,
+                    address,
+                    "wss://"
+                ),
+                hint(words::sessions_host_service_hint()),
+            ]
+            .spacing(4)
+        });
+        let link = service.is_none().then(|| {
+            let shows = Some(boxed(BoxMessage::OtherService));
+            icara::link_button(words::sessions_other_service(), shows)
+        });
         let ready = !form.code.trim().is_empty() && !form.name.trim().is_empty();
-        let fields = column![code, self.name_field()].spacing(12);
+        let own = form.host_service.as_deref().unwrap_or_default();
+        let reach = own.trim().is_empty().then(|| self.reach_line()).flatten();
+        let has_service = service.is_some();
+        let fields = column![column![code].push(link).spacing(4)]
+            .push(service)
+            .push(self.name_field())
+            .spacing(12);
+        let fields = if has_service {
+            icara::tab_along(fields, [CODE_ID, HOST_SERVICE_ID, NAME_ID].map(Id::new))
+        } else {
+            icara::tab_along(fields, [CODE_ID, NAME_ID].map(Id::new))
+        };
         session_modal(
             title,
-            column![
-                said(words::sessions_join_explained()),
-                icara::tab_along(fields, [CODE_ID, NAME_ID].map(Id::new))
-            ]
-            .push(error)
-            .push(self.reach_line())
-            .push(settings_link()),
+            column![said(words::sessions_join_explained()), fields]
+                .push(error)
+                .push(reach)
+                .push(settings_link()),
             icara::dialog_footer(
                 (common_cancel(), Some(boxed(BoxMessage::Close))),
                 (
@@ -1211,8 +1340,7 @@ impl App {
             fields,
             [SERVICE_ID, RELAY_ID, RELAY_USER_ID, RELAY_PASSWORD_ID].map(Id::new),
         );
-        // A browser finds nobody there.
-        let nearby = cfg!(not(target_arch = "wasm32")).then(|| {
+        let nearby = (!self.boxes.in_browser.0).then(|| {
             icara::checkbox(words::sessions_find_nearby(), form.local_network, |on| {
                 boxed(BoxMessage::LocalNetwork(on))
             })
@@ -1405,13 +1533,19 @@ impl App {
     }
 }
 
-/// What a host hears of one way guests come, when they can't.
-fn service_line<'a>((service, state): (Service, ServiceState)) -> Option<StatusLine<'a, Message>> {
-    let nearby = service == Service::LocalNetwork;
+/// What a host hears of one way guests come, when they can't. Whether people `nearby` find them
+/// tells who still can.
+fn service_line<'a>(
+    (service, state): (Service, ServiceState),
+    nearby: bool,
+) -> Option<StatusLine<'a, Message>> {
     let line = match state {
         ServiceState::Reached => return None,
-        ServiceState::Unreachable if nearby => words::sessions_network_unreachable(),
-        ServiceState::Unreachable => words::sessions_service_unreachable(),
+        ServiceState::Unreachable if service == Service::LocalNetwork => {
+            words::sessions_network_unreachable()
+        }
+        ServiceState::Unreachable if nearby => words::sessions_service_unreachable(),
+        ServiceState::Unreachable => words::sessions_service_unreachable_alone(),
         ServiceState::Update => words::sessions_service_newer(),
         ServiceState::OtherIsOlder => words::sessions_service_older(),
     };

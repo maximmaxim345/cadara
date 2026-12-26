@@ -141,6 +141,7 @@ pub(super) struct Saved {
     images: Vec<(Uuid, PlacedImage)>,
     gears: Vec<crate::operation::gear::BuiltGear>,
     snapshots: Vec<(Uuid, Shape)>,
+    cut_tools: Vec<super::cut_tools::CutTools>,
     bodies: crate::body::BodyTracker,
     preview: ToolPreview,
     preview_model: super::PreviewModel,
@@ -588,6 +589,7 @@ impl WalkState<'_> {
             images: self.images.clone(),
             gears: self.gears.clone(),
             snapshots: self.snapshots.clone(),
+            cut_tools: self.cut_tools.clone(),
             bodies: self.bodies.clone(),
             preview: self.preview.clone(),
             preview_model: self.preview_model.clone(),
@@ -601,7 +603,11 @@ impl WalkState<'_> {
     /// the kernel fails to copy.
     fn copy_shapes(&mut self) -> bool {
         let mut all = Compound::builder();
-        for shape in self.names.shapes() {
+        let tool_names = self.cut_tools.iter().map(|tools| &tools.names);
+        for shape in std::iter::once(&self.names)
+            .chain(tool_names)
+            .flat_map(NameRegistry::shapes)
+        {
             all.add(shape);
         }
         self.each_shape(&mut |shape| {
@@ -612,6 +618,9 @@ impl WalkState<'_> {
             return false;
         };
         self.names.apply_history(&copy, &copied);
+        for tools in &mut self.cut_tools {
+            tools.names.apply_history(&copy, &copied);
+        }
         self.overlaps.map(|solid| copy.image(solid));
         self.each_shape(&mut |shape| {
             if let Some(image) = copy.image(shape) {
@@ -626,6 +635,13 @@ impl WalkState<'_> {
         f(&mut self.body);
         for (_, snapshot) in &mut self.snapshots {
             f(snapshot);
+        }
+        for tool in self
+            .cut_tools
+            .iter_mut()
+            .flat_map(|tools| &mut tools.shapes)
+        {
+            f(tool);
         }
         for body in self.bodies.shapes_mut() {
             f(body);
@@ -673,6 +689,7 @@ impl WalkState<'_> {
         self.images.clone_from(&saved.images);
         self.gears.clone_from(&saved.gears);
         self.snapshots.clone_from(&saved.snapshots);
+        self.cut_tools.clone_from(&saved.cut_tools);
         self.bodies = saved.bodies.with_reserved(self.bodies.reserved().clone());
         self.preview.clone_from(&saved.preview);
         self.preview_model.clone_from(&saved.preview_model);

@@ -92,9 +92,6 @@ pub struct Goal {
     /// Words that find it beside those of its title.
     words: Vec<String>,
     pub start: Start,
-    /// It needs a tool the web app doesn't have.
-    #[serde(default)]
-    pub desktop: bool,
     steps: Vec<Text>,
 }
 
@@ -274,11 +271,6 @@ impl Goal {
         tools.take(NAMED_TOOLS).collect::<Vec<_>>().join(", ")
     }
 
-    /// Whether this app has every tool it needs.
-    const fn works_here(&self) -> bool {
-        !self.desktop || cfg!(not(target_arch = "wasm32"))
-    }
-
     #[cfg(debug_driver)]
     pub const fn step_count(&self) -> usize {
         self.steps.len()
@@ -320,8 +312,7 @@ fn fits(typed: &str, of: &str) -> bool {
 
 /// The goals that start in a document of `kind`, in the order of the text file.
 pub fn of_kind(kind: Kind) -> impl Iterator<Item = &'static Goal> {
-    let here =
-        move |goal: &&Goal| goal.works_here() && goal.start.kind().is_none_or(|of| of == kind);
+    let here = move |goal: &&Goal| goal.start.kind().is_none_or(|of| of == kind);
     texts().goals.iter().filter(here)
 }
 
@@ -334,7 +325,6 @@ pub fn find(query: &str, kind: Kind) -> Vec<&'static Goal> {
     let mut found: Vec<_> = texts
         .goals
         .iter()
-        .filter(|goal| goal.works_here())
         .map(|goal| (goal.fits(&words), goal))
         .filter(|((fitting, _), _)| *fitting > 0)
         .collect();

@@ -62,7 +62,8 @@ word.
 - `Start session` starts it. The box then shows the session code, large, with
   `Copy code`, and "You approve each person before sharing starts." It says
   when the signaling service can't be reached or none is set, and when the
-  session can't be stored.
+  session can't be stored. In a browser both boxes say to keep the page open
+  (`joining.md` section 6).
 - A session has one code (5.1A). The same code serves every guest, so a
   group can join from one invitation, and the host still admits each
   person on their own (section 2).
@@ -344,6 +345,10 @@ connected, with `Disconnect` and `Connect`.
   no longer apply show their step errors in its dialog, never dropped
   silently. Not built as it arrives: Accept writes the draft onto the step
   as it stands then, and until then the dialog shows the draft as it was.
+- When another person deletes what a tab shows, the tab closes and the banner
+  says so: "Block was deleted by another person." With a dialog open in it
+  that also says "Your open dialog comes back if they undo that before you
+  close CADara."
 
 ## 5. Sync status
 

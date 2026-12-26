@@ -8,6 +8,7 @@ use crate::links::link_prompt;
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use modeling_workspace::viewport::state::ModelingViewportState;
 use workspace::Read;
+use workspace_kit::parameters::Suggestion;
 use workspace_kit::ui::numbers::{unfinished, value_text};
 use workspace_kit::units::with_unit;
 
@@ -721,6 +722,7 @@ impl AssemblyWorkspace {
     pub(crate) fn type_number(&mut self, cx: &mut Cx<'_>, number: Number, text: String) {
         let text = workspace_kit::ui::numbers::formula_text(text);
         self.params.typing = Some(number);
+        self.params.names = None;
         self.type_number_in(cx, Batch::Typing(number), number, text);
     }
 
@@ -987,12 +989,7 @@ impl AssemblyWorkspace {
             .invalid(error.is_some())
             .note(note)
             .keep_note_line(false);
-        let field = icara::drop_below(
-            field,
-            workspace_kit::parameters::suggestion_list(suggestions, move |s| {
-                Message::Draft(DraftMessage::Suggest(number, s))
-            }),
-        );
+        let field = self.with_names(cx, number, field, suggestions);
         if number == Number::Direction {
             let [zero, quarter] = axis.leans();
             let [start, right] = [0.0, 90.0].map(|turn| with_unit(units, number.unit(), turn));
@@ -1000,6 +997,42 @@ impl AssemblyWorkspace {
             return icara::side_tooltip(field, tip);
         }
         field
+    }
+
+    /// `field` of `number` with its `fx` and the list open below it: of the names the `fx` opened
+    /// or the `suggestions` while a name is typed.
+    fn with_names<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+        number: Number,
+        field: icara::ValueField<'a, Message>,
+        suggestions: Vec<Suggestion>,
+    ) -> iced::Element<'a, Message> {
+        let names = self.params.names.as_ref().filter(|(of, _)| *of == number);
+        let field = if number.bound().is_some() {
+            field.names(names.is_some(), move |before| {
+                Message::Draft(DraftMessage::Names(number, before))
+            })
+        } else {
+            field
+        };
+        if let Some((_, before)) = names {
+            let reads = self.parameter_reads(cx);
+            let list = workspace_kit::parameters::name_list(&reads, before, move |name| {
+                Message::Draft(DraftMessage::PutName(number, name))
+            });
+            icara::drop_while_typing(field, Some(list))
+        } else if suggestions.is_empty() {
+            icara::drop_below(field, None)
+        } else {
+            let reads = self.parameter_reads(cx);
+            icara::drop_below(
+                field,
+                workspace_kit::parameters::suggestion_list(suggestions, &reads, move |s| {
+                    Message::Draft(DraftMessage::Suggest(number, s))
+                }),
+            )
+        }
     }
 
     /// Where the other joints hold the open joint, whose `number` they can't follow, `None` when

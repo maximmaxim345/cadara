@@ -200,8 +200,8 @@ TopoDS_Shape only_solid(const TopoDS_Shape &shape) {
   return solids.Extent() == 1 ? solids(1) : TopoDS_Shape();
 }
 
-// A solid with all its faces moved out by the same distance, sharp edges staying sharp. Its history modifies each
-// face, edge and corner into the one it became.
+// A solid with all its faces moved out by the same distance, or only some of them, sharp edges staying sharp. Its
+// history modifies each face, edge and corner into the one it became.
 class SolidGrowth : public BRepBuilderAPI_MakeShape {
   // How far in mm an edge or corner may lie beside its faces, beyond what it did in the solid,
   // and at most in all, as a share of the distance.
@@ -223,10 +223,21 @@ public:
     if (how.split_round && !split_round()) {
       return;
     }
-    if (!offset(distance, how.cross_all, stop) || (how.split_round && !join_split(between))) {
+    if (!offset(distance, how.cross_all, nullptr, &stop) || (how.split_round && !join_split(between))) {
       return;
     }
     if (keeps_corners(solid, distance)) {
+      Done();
+    }
+  }
+
+  // Moves only `faces`, with the round ones in pieces meanwhile.
+  SolidGrowth(const TopoDS_Shape &solid, const ShapeList &faces, double distance)
+      : history(new BRepTools_History), since_filled(new BRepTools_History), prepared(solid) {
+    TopExp::MapShapes(solid, sources);
+    const ShapeMap between = edges_between_faces(prepared);
+    if (split_round() && offset(distance, false, &faces, nullptr) && join_split(between)) {
+      TopExp::MapShapes(myShape, made);
       Done();
     }
   }
@@ -239,8 +250,15 @@ public:
 
   const NCollection_List<TopoDS_Shape> &
   Modified(const TopoDS_Shape &sub) override {
-    static const NCollection_List<TopoDS_Shape> none;
-    return sources.Contains(sub) && BRepTools_History::IsSupportedType(sub) ? history->Modified(sub) : none;
+    images.Clear();
+    if (sources.Contains(sub) && BRepTools_History::IsSupportedType(sub)) {
+      for (const TopoDS_Shape &image : history->Modified(sub)) {
+        // The history of a split can turn a face around.
+        const int at = made.FindIndex(image);
+        images.Append(at > 0 ? made(at) : image);
+      }
+    }
+    return images;
   }
 
   bool IsDeleted(const TopoDS_Shape &sub) override {
@@ -319,14 +337,30 @@ private:
     return true;
   }
 
-  bool offset(double distance, bool cross_all, const StopCheck &stop) {
+  // Moves all faces, or only what became of those in `picked`. A move of some can make the solid smaller, which
+  // `stop` would give up on.
+  bool offset(double distance, bool cross_all, const ShapeList *picked, const StopCheck *stop) {
     // The kernel raises tolerances of the solid it is given.
     BRepBuilderAPI_Copy copy(prepared, true, false);
     BRepOffset_MakeOffset maker;
-    maker.Initialize(copy.Shape(), distance, TOLERANCE, BRepOffset_Skin, cross_all, false,
+    maker.Initialize(copy.Shape(), picked == nullptr ? distance : 0.0, TOLERANCE, BRepOffset_Skin, cross_all, false,
                      GeomAbs_Intersection);
-    const occ::handle<StopIndicator> indicator = new OffsetIndicator(stop, maker, volume(prepared));
-    maker.MakeOffsetShape(indicator->Start());
+    if (picked != nullptr) {
+      for (const auto &face : picked->shapes) {
+        if (!history->IsRemoved(face.shape) && history->Modified(face.shape).IsEmpty()) {
+          maker.SetOffsetOnFace(TopoDS::Face(copy.ModifiedShape(face.shape)), distance);
+        }
+        for (const TopoDS_Shape &piece : history->Modified(face.shape)) {
+          maker.SetOffsetOnFace(TopoDS::Face(copy.ModifiedShape(piece)), distance);
+        }
+      }
+    }
+    if (stop == nullptr) {
+      maker.MakeOffsetShape();
+    } else {
+      const occ::handle<StopIndicator> indicator = new OffsetIndicator(*stop, maker, volume(prepared));
+      maker.MakeOffsetShape(indicator->Start());
+    }
     if (!maker.IsDone() || maker.Shape().IsNull()) {
       return false;
     }
@@ -455,12 +489,21 @@ private:
   occ::handle<BRepTools_History> since_filled;
   TopoDS_Shape prepared;
   ShapeMap sources;
+  // The parts of the result as they lie in it, when only some faces moved.
+  ShapeMap made;
+  NCollection_List<TopoDS_Shape> images;
 };
 } // namespace
 
 ShapeOperation ShapeOperation::grow(const Shape &solid, double distance, const Growth &how, const StopCheck &stop) {
   ShapeOperation op;
   op.maker = std::make_unique<SolidGrowth>(solid.shape, distance, how, stop);
+  return op;
+}
+
+ShapeOperation ShapeOperation::offset_split(const Shape &solid, const ShapeList &faces, double distance) {
+  ShapeOperation op;
+  op.maker = std::make_unique<SolidGrowth>(solid.shape, faces, distance);
   return op;
 }
 

@@ -103,6 +103,7 @@ fn a_newcomers_words_find_the_goal_first() {
         ("make a lid", "Make a lid for a box"),
         ("nut", "Sink a nut into a part"),
         ("print", "Print a part"),
+        ("collide", "Check whether parts collide"),
         ("round corner", "Round an edge or a corner"),
         ("make two parts fit", "Make two parts fit into each other"),
         ("change a size later", "Change a size later"),
@@ -294,9 +295,11 @@ fn every_name_gets_a_ring(size: (f32, f32)) {
         }
         play(&mut part, &["cancel"]);
     }
-    play(&mut part, &["export"]);
-    ring(&mut part, &mut wanted);
-    play(&mut part, &["cancel"]);
+    for dialog in ["export", "print"] {
+        play(&mut part, &[dialog]);
+        ring(&mut part, &mut wanted);
+        play(&mut part, &["cancel"]);
+    }
     // The Part's names a later Assembly has to show.
     let of_assembly = ["Insert"].map(String::from);
     wanted.retain(|name| !of_assembly.contains(name));
@@ -326,7 +329,7 @@ fn every_name_gets_a_ring(size: (f32, f32)) {
     ask(&mut assembly, &["title_menu"]);
     ring(&mut assembly, &mut wanted);
     ask(&mut assembly, &["escape"]);
-    for dialog in ["add:joint", "section", "export"] {
+    for dialog in ["add:joint", "section", "export", "print"] {
         play(&mut assembly, &[dialog]);
         ring(&mut assembly, &mut wanted);
         play(&mut assembly, &["cancel"]);
@@ -339,15 +342,12 @@ fn every_name_gets_a_ring(size: (f32, f32)) {
 }
 
 #[test]
-fn a_goal_with_a_tool_of_the_desktop_app_stays_off_the_web() {
-    let _serial = serial();
-    for goal in ShellHarness::goals() {
-        let interferes = goal.tools.iter().any(|tool| tool == "Interference");
-        assert_eq!(goal.desktop, interferes, "`{}`", goal.title);
-    }
-    let part = open(DESKTOP, "newdoc");
-    let found = part.found_goals("collide");
-    assert_eq!(titles(&found), ["Check whether parts collide"]);
+fn printing_leads_to_3d_print_and_without_a_printer_to_export() {
+    let goals = ShellHarness::goals();
+    let print = goals.iter().find(|goal| goal.title == "Print a part");
+    let tools = &print.expect("the goal is there").tools;
+    assert_eq!(tools[0], "3D print", "{tools:?}");
+    assert!(tools.iter().any(|tool| tool == "Export"), "{tools:?}");
 }
 
 #[test]

@@ -5,13 +5,16 @@
 
 use super::overlaps::{boxes_apart, Arguments, BoundingBox};
 use super::{changed_solids, compound_of, cut_solids, united, Checked, FLUSH, SHARED_TOLERANCE};
-use occara::shape::{PointState, Shape};
+use occara::shape::{PointState, Shape, ShapeState};
 
 /// How far apart two boxes may lie for their solids to count as touching.
 const TOUCHING: f64 = 1e-6;
 
 /// How far the volume of a curved body may be off, for its size.
 pub(super) const ROUNDING: f64 = 1e-5;
+
+/// How far apart faces may lie, one after the other, to be taken as one where a cut of freeform faces goes wrong.
+pub(super) const FARTHER: [f64; 3] = [1e-6, 1e-4, 1e-3];
 
 /// How much of a feature's volume the rounding of the bodies may hide.
 const SMALL_SHARE: f64 = 0.1;
@@ -268,7 +271,7 @@ const TRIED_POINTS: u32 = 256;
 const PIECE_POINTS: usize = 16;
 
 /// Points inside `piece`, spread over its box so that no two share a coordinate.
-fn points_inside(piece: &Shape) -> Option<Vec<[f64; 3]>> {
+pub(super) fn points_inside(piece: &Shape) -> Option<Vec<[f64; 3]>> {
     // The steps of a sequence that fills a cube evenly.
     const STEPS: [f64; 3] = [
         0.819_172_513_396_164_5,
@@ -314,6 +317,44 @@ fn left_over(piece: &Shape, others: &[Shape]) -> Option<bool> {
         0 => Some(true),
         _ if count == points.len() => Some(false),
         _ => None,
+    }
+}
+
+/// Whether `solid` is as large as `tool` and lies in the same box.
+fn in_place_of(solid: &Shape, tool: &Shape) -> bool {
+    let (Some((low, high)), Some((from, to))) = (solid.bounding_box(), tool.bounding_box()) else {
+        return false;
+    };
+    let near = |a: [f64; 3], b: [f64; 3]| (0..3).all(|i| (a[i] - b[i]).abs() < 1e-3);
+    let (volume, wanted) = (solid.volume(), tool.volume());
+    near(low, from) && near(high, to) && (volume - wanted).abs() <= wanted * SMALL_SHARE
+}
+
+/// `cut`, what the kernel left of the `targets`, without pieces that lie in the `tools` cut out of them.
+/// The kernel can part a tool from a solid and keep both where they share a freeform face.
+pub(super) fn without_tools(
+    cut: Shape,
+    targets: &[Shape],
+    tools: &[Shape],
+    tool_volume: f64,
+) -> Shape {
+    let solids = cut.solids();
+    let had: usize = targets.iter().map(|target| target.solids().len()).sum();
+    if solids.len() <= had {
+        return cut;
+    }
+    let of_tool = |solid: &Shape| {
+        // A sliver along an edge has no point far enough inside to tell from.
+        let no_points = || points_inside(solid).is_none_or(|points| points.is_empty());
+        solid.volume() <= tool_volume * (1.0 + SHARED_TOLERANCE)
+            && (left_over(solid, tools) == Some(false)
+                || no_points() && tools.iter().any(|tool| in_place_of(solid, tool)))
+    };
+    let kept: Vec<Shape> = solids.iter().filter(|s| !of_tool(s)).cloned().collect();
+    if kept.len() == solids.len() {
+        cut
+    } else {
+        compound_of(&kept)
     }
 }
 
@@ -372,21 +413,102 @@ pub(super) struct Changes {
 ///
 /// Bodies that touch can put the wall between them, or a whole one of them, into both sides. So the first sides
 /// win that lie where they should and explain how the volume changed, without a wall if possible.
-pub(super) fn changes(before: &Shape, after: &Shape) -> Option<Changes> {
+/// On freeform bodies the kernel can keep the whole body in both sides, or lose what changed, which only a `checked`
+/// call looks for.
+pub(super) fn changes(before: &Shape, after: &Shape, checked: bool) -> Option<Changes> {
     let cut = |shape: &Shape, other: &Shape| shape.subtract_op(other).shape().ok();
+    let states = checked.then(|| [before.state(), after.state()]);
     let (added, removed) = (cut(after, before), cut(before, after));
     let (old, new) = (before.solids(), after.solids());
-    let better = if may_touch(&old) || may_touch(&new) {
+    let touching = may_touch(&old) || may_touch(&new);
+    let doubtful =
+        checked && !touching && !explained(before, after, (added.as_ref(), removed.as_ref()));
+    let better = if touching || doubtful {
         better_sides(&old, &new, (added.as_ref(), removed.as_ref()))
     } else {
         None
     };
+    if doubtful && better.is_none() {
+        // A cut that goes wrong leaves looser tolerances behind, which the next one goes wrong on too.
+        let fresh = || states.iter().flatten().for_each(ShapeState::restore);
+        let sides = FARTHER
+            .iter()
+            .find_map(|fuzzy| fuzzy_sides(before, after, *fuzzy, fresh));
+        if sides.is_none() {
+            fresh();
+        }
+        return sides.map(|sides| Changes { sides, plain: None });
+    }
     let plain = added.zip(removed);
     let Some(sides) = better else {
-        return plain.map(|sides| Changes { sides, plain: None });
+        let sides = if checked {
+            plain.map(without_specks)
+        } else {
+            plain
+        };
+        return sides.map(|sides| Changes { sides, plain: None });
     };
-    let plain = plain.filter(|(a, r)| !a.is_same(&sides.0) || !r.is_same(&sides.1));
+    let plain = plain
+        .filter(|_| !doubtful)
+        .filter(|(a, r)| !a.is_same(&sides.0) || !r.is_same(&sides.1));
     Some(Changes { sides, plain })
+}
+
+/// What `after` has that `before` lacks, and the other way round, with what lies up to `fuzzy` apart taken as
+/// touching, `None` when that isn't sound or doesn't explain how the volume changed. `fresh` puts both back as
+/// they were before an earlier cut.
+fn fuzzy_sides(
+    before: &Shape,
+    after: &Shape,
+    fuzzy: f64,
+    fresh: impl Fn(),
+) -> Option<(Shape, Shape)> {
+    let cut = |shape: &Shape, other: &Shape| {
+        let tools = std::slice::from_ref(other);
+        fresh();
+        shape.subtract_all_fuzzy_op(tools, fuzzy).shape().ok()
+    };
+    let (added, removed) = without_specks((cut(after, before)?, cut(before, after)?));
+    let sound = |side: &Shape| side.solids().iter().all(Shape::is_valid);
+    (sound(&added) && sound(&removed) && explained(before, after, (Some(&added), Some(&removed))))
+        .then_some((added, removed))
+}
+
+/// The sides without one that is only a speck beside the other, which the kernel leaves where a small fillet
+/// runs out on a freeform face, and can't combine with a body.
+fn without_specks((added, removed): (Shape, Shape)) -> (Shape, Shape) {
+    const SPECK: f64 = 1e-8;
+    let (a, r) = (added.volume(), removed.volume());
+    if a < r * SPECK {
+        (compound_of(&[]), removed)
+    } else if r < a * SPECK {
+        (added, compound_of(&[]))
+    } else {
+        (added, removed)
+    }
+}
+
+/// The volumes `after` has more and less than `before`, `None` where they don't explain how the volume changed.
+pub(super) fn changed_volumes(before: &Shape, after: &Shape) -> Option<(f64, f64)> {
+    let added = after.subtract_op(before).shape().ok()?;
+    let removed = before.subtract_op(after).shape().ok()?;
+    explained(before, after, (Some(&added), Some(&removed)))
+        .then(|| (added.volume(), removed.volume()))
+}
+
+/// Whether the sides explain how the volume changed from `before` to `after` without holding a whole body both have.
+fn explained(before: &Shape, after: &Shape, sides: (Option<&Shape>, Option<&Shape>)) -> bool {
+    let (Some(added), Some(removed)) = sides else {
+        return false;
+    };
+    let (old, new) = (before.volume(), after.volume());
+    let (added, removed) = (added.volume(), removed.volume());
+    let (size, rounding) = (added.max(removed), (old + new) * ROUNDING);
+    if size <= 0.0 {
+        return (new - old).abs() <= rounding;
+    }
+    let slack = (size * SHARED_TOLERANCE).max(rounding.min(size * SMALL_SHARE));
+    (added - removed - (new - old)).abs() <= slack && added.min(removed) <= old.min(new) / 2.0
 }
 
 /// What the `new` solids have that the `old` ones lack, and the other way round, `None` when neither the `plain`
