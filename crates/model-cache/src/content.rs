@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 
 /// Hash of everything saved that the model of a data is built from.
 ///
-/// It covers its own steps or instances, every data it places, the parameters of the
+/// It covers its own steps or instances, every data it places, the parameters they read of the
 /// assemblies around them and the colors its bodies draw in. Names of documents, cameras and what a user hides leave it as it is.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -53,16 +53,16 @@ impl<'a> Contents<'a> {
         Some(Content(hasher.finalize().to_hex().to_string()))
     }
 
-    /// The hash of what `data` holds itself, the parameters of the assembly it sits inline in and
-    /// the colors of its materials.
+    /// The hash of what `data` holds itself, the parameters it reads of the assembly it sits
+    /// inline in and the colors of its materials.
     fn own(&mut self, data: DataId) -> Option<[u8; 32]> {
         let view = self.view;
         *self.own.entry(data).or_insert_with(|| {
             view.owner_of(data)?;
             let persistent = view.persistent_hash(data)?;
-            let outer = assembly_module::host_parameters(view, data).map(|(_, outer)| outer);
+            let outer = crate::inputs::outer_read(view, data);
             let colors = materials::colors_named(view, data);
-            if outer.is_none() && colors.is_empty() {
+            if outer.is_empty() && colors.is_empty() {
                 return Some(persistent);
             }
             let mut hasher = blake3::Hasher::new();

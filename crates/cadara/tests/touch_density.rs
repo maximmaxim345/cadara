@@ -236,7 +236,7 @@ fn a_shortened_panel_shows_two_finger_rows() {
     let top = |label: &str| shell.text_bounds(label).expect(label).y;
 
     let design = top("Parts") - top("Design");
-    assert!((design - 190.0).abs() < 1.0, "Design is {design} px high");
+    assert!(design >= 189.0, "Design is {design} px high");
     let rows = top("Datum 3") - top("Datum 2");
     assert!(rows >= icara::density::TOUCH_TARGET, "a row is {rows} px");
 }

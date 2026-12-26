@@ -507,7 +507,10 @@ fn a_deleted_branch_stays_for_the_window_that_keeps_a_draft_on_it() {
 
     turn_camera(&mut second);
     second.msg("save");
-    let told = second.file_banner().expect("the window says so").to_owned();
+    let told = second
+        .file_banner()
+        .map(str::to_owned)
+        .expect("the window says so");
     second.msg("tab:1");
     assert_eq!(second.open_branch(), "Main");
     let stays = "Tall was deleted there, and stays since this window keeps a draft on it.";
@@ -602,7 +605,10 @@ fn a_window_leaves_a_branch_another_deleted() {
 
     turn_camera(&mut second);
     second.msg("save");
-    let told = second.file_banner().expect("the window says so").to_owned();
+    let told = second
+        .file_banner()
+        .map(str::to_owned)
+        .expect("the window says so");
     second.msg("tab:1");
     assert_eq!(second.branches(), ["Main"]);
     assert_eq!(second.open_branch(), "Main");
@@ -863,7 +869,10 @@ fn a_branch_back_while_another_has_its_name_gets_the_next_number() {
 
     turn_camera(&mut second);
     second.msg("save");
-    let told = second.file_banner().expect("the window says so").to_owned();
+    let told = second
+        .file_banner()
+        .map(str::to_owned)
+        .expect("the window says so");
     second.msg("tab:1");
     assert_eq!(second.open_branch(), "Tall 2");
     let stays =

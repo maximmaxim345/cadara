@@ -297,7 +297,7 @@ fn esc_and_another_width_close_the_more_menu() {
 #[test]
 fn the_more_menu_lists_the_kinds_of_a_greyed_tool_with_its_reason() {
     let _serial = serial();
-    let mut shell = shell(2300.0, "newdoc");
+    let mut shell = shell(3000.0, "newdoc");
     shell.density(true);
     shell.workspace_msg("add:sketch");
     let mores = more_buttons(&mut shell);
