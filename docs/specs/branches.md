@@ -92,7 +92,7 @@ keeps the source frozen while the review is open (section 5).
   three states of a past merge, are not built.
 - Undo of the project's own changes (scope `None`) is reached only on the
   Projects page while it shows the project (`route_undo_redo`,
-  `crates/cadara/src/undo.rs:11`). A tab's Undo steps its own data.
+  `crates/cadara/src/undo.rs`). A tab's Undo steps its own data.
 - A merge takes the source as its writer had it, and a change arriving
   later with an earlier time waits for the next merge
   (`history-semantics.md` section 4). Where both sides set the same field
@@ -629,8 +629,8 @@ say what a session is here and where a merge and its choices undo.
 - Undo of a merge takes back everything it brought, and the items it
   made go with it. Redo brings back what it took and the items no choice
   settled, except that where a later merge took the same source further,
-  the later merge decides (`history-semantics.md` section 4 and its open
-  point 12).
+  the later merge decides (`history-semantics.md` section 4 and point 10 of
+  its section 15).
 - Each choice made in the review, or later on a left item, is a change of
   its own in the data holding its field, written after the merge. Undo in
   that data's tab takes it back, for an inline part its own tab or `Edit in

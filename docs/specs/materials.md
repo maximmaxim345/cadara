@@ -25,7 +25,7 @@ Export (`export.md`), the scene description of plan step 13.
 
 Why now: materials belong in the data layer before anything draws them, so
 that a ray traced viewport, offline renders from saved views and modeling
-inside that view can be built on top later (plan decision 4).
+inside that view can be built on top (plan decision 4).
 
 ## Today
 
@@ -33,7 +33,7 @@ What was there before step 37, except where a step is named:
 
 - No color, material or density is stored anywhere.
 - Every face draws in one constant blue gray
-  (`crates/modeling-workspace/src/viewport/rendering/rasterizer/faces.wgsl:197`),
+  (`crates/modeling-workspace/src/viewport/rendering/rasterizer/faces.wgsl`),
   lit from a fixed direction by the normal of its surface, which the kernel
   gives at each vertex of the mesh. A curved face shades smoothly, a face
   meeting another at an angle keeps a sharp rim, a tangent edge such as
@@ -41,17 +41,16 @@ What was there before step 37, except where a step is named:
   the surface has no normal, as at the tip of a cone, the triangles meeting
   there shade with the normals of their other corners, and the triangle's
   own normal takes over only right at the tip.
-  A body index per vertex reaches the face shaders (`faces.wgsl:11`), which
+  A body index per vertex reaches the face shaders (`faces.wgsl`), which
   picks the section cap hatching and since step 40 the look of the body.
 - Thumbnails draw on the CPU in their own copy of that color
-  (`crates/workspace-kit/src/ui/thumbnail.rs:13`).
-- STEP import and export switch colors off (`crates/occara/cpp/step.cpp:87`,
-  `:159`). 3MF writes geometry and names only, STL has no color.
+  (`crates/workspace-kit/src/ui/thumbnail.rs`).
+- STEP import and export switch colors off (`crates/occara/cpp/step.cpp`). 3MF writes geometry and names only, STL has no color.
 - Measure lists volume, area and center of mass and assumes a uniform
   density (`section-measure.md`, "Bodies").
-- A body has a stable identity, `BodyId` (`crates/modeling-module/src/body.rs:13`),
+- A body has a stable identity, `BodyId` (`crates/modeling-module/src/body.rs`),
   and body names are stored by it in the Part's `PersistentData`
-  (`body_names`, `crates/modeling-module/src/persistent_data.rs:41`), found
+  (`body_names`, `crates/modeling-module/src/persistent_data.rs`), found
   again after a reorder through `PersistentData::named_as`. Materials copy
   that pattern.
 
@@ -72,7 +71,7 @@ names the material and its density.
 ```
 
 - The row menu gains `Material…` after `Rename`: `Rename`, `Material…`,
-  `Show`/`Hide`, `Isolate` and `Export…`. It replaces the "later
+  `Show`/`Hide`, `Isolate`, `Flat pattern` and `Export…`. It replaces the "later
   `Appearance`, `Properties`" entries of `design-panel.md`.
 - `Material…` with several rows selected opens the dialog for all of them,
   like every tool takes the selection. On a row that is not selected it
@@ -526,7 +525,7 @@ pub struct SetBodyMaterial {
   the body the stored id resolves to in the built model (`named_as`,
   `Origins::find`). The dialog writes under the id `named_as` finds for
   the body, and under the body's current id only when it has no entry,
-  as a rename does (`crates/part-workspace/src/design_panel.rs:404-418`), so
+  as a rename does (`crates/part-workspace/src/design_panel.rs`), so
   a body never holds two entries that a later reorder could swap.
 - An assignment is never removed by a change of geometry. One whose body
   is gone stays stored and applies again when the body comes back.
@@ -549,12 +548,9 @@ pub struct SetBodyMaterial {
 - Additive everywhere: a new module, a new field with a default in the
   Part, a new transaction variant. The modeling module's version rises
   once for them (plan decision 12), so a build before it refuses the file
-  instead of dropping assignments. Which sentence it shows depends on the
-  module it checks first, in id order
-  (`ModuleRegistry::check_versions`, `crates/project/src/module_data.rs:517`):
-  "This project was saved by a newer CADara. Update CADara to open it."
-  for the modeling module, "The project uses a module this version does
-  not know." for the Materials module it lacks.
+  instead of dropping assignments: "This project was saved by a newer
+  CADara. Update CADara to open it."
+  (`ModuleRegistry::check_versions`, `crates/project/src/module_data.rs`).
 - The new module and the library join `crates/cadara/tests/every_change.rs`
   and the replay check, which learn data without a document, so losing a
   material fails them (plan, "Specs and guards").
@@ -613,8 +609,8 @@ material still resolves.
 | A feature Pattern adds to a body | The added material is part of that body. |
 | An inline part in an Assembly | Its assignments are in its own data, edited in its own tab ("Part 1 (in Table)"). The library is the project's, the same for every document. |
 | A part placed in an Assembly | Its instances draw in the source Part's materials. A change in the Part's tab shows in every open Assembly without a rebuild. An instance with parameter overrides resolves the same rules on its own build. Setting a material on an instance alone comes later (open question 8). |
-| A pinned instance (plan step 36) | The pin freezes which material each body has and the library as the pinned history holds it, since the library lies in the same log (plan decision 28): editing PLA later changes neither the pinned part's look nor its mass until the pin is updated (open question 16). |
-| A document is duplicated (when built) | The copy's Part holds the same assignments and uses the same library. |
+| A pinned instance (plan step 36, not built yet) | The pin freezes which material each body has and the library as the pinned history holds it, since the library lies in the same log (plan decision 28): editing PLA later changes neither the pinned part's look nor its mass until the pin is updated (open question 16). |
+| A document is duplicated | The copy's Part holds the same assignments and uses the same library. |
 | A project is copied, exported as `.cadara` or opened on another machine | The library travels in the log. The other app's built in list changes nothing in it. |
 | An imported STEP body with a color | No material, and it shows the color of the file (section 1, Import). |
 | An imported body with a color is split or copied | The pieces and the copies show the color of the body they came from. |
@@ -726,7 +722,7 @@ open question 5).
 
 ## 5. For the renderer
 
-A renderer, the ray traced view to come or an offline one, may rely on
+A renderer, the ray traced view or an offline one, may rely on
 this, and only this:
 
 - Per body of what the view shows, the scene description (plan step 13,
@@ -795,7 +791,7 @@ When this is accepted and built:
   assignment field and the modeling module's version (section 16, step
   39), data without a document in the guards, and what section 11 promises
   about materials.
-- The module doc of `crates/modeling-module/src/body.rs:1` said a split's
+- The module doc of `crates/modeling-module/src/body.rs` said a split's
   largest piece keeps the identity, while the code keeps the piece with
   the oldest names. It says so since step 39.
 - `attachments-and-step-import.md`: bodies show the colors of the file.
@@ -1058,7 +1054,7 @@ the step that builds them, numbered as the text refers to them.
   mass.
   - A. The pin freezes the library with the part's own data.
   - B. The library stays live: editing PLA changes pinned parts too.
-  Decided as picked, built in step 36.
+  Decided as picked, for step 36, which is not built yet.
 
 - Open question 18. How does a user take a material off a body that inherits
   one? Pick: A. One reason: `No material` must do what it says on every

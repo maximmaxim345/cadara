@@ -9,7 +9,7 @@ inputs:
 runs:
   using: composite
   steps:
-    # The test programs of the workspace fill the disk next to the tools the runner comes with.
+    # The test programs fill the disk next to the tools the runner comes with.
     - name: Make room on the disk
       if: runner.os == 'Linux'
       shell: bash
@@ -64,7 +64,9 @@ runs:
         key: occt-src-${{ runner.os }}-${{ steps.occt.outputs.name }}
     - name: Run tests
       shell: bash
-      run: cargo nextest run --workspace --all-features --run-ignored all --profile ci
+      run: |
+        python=$(command -v python3 || command -v python)
+        "$python" ci/native-tests.py --run-ignored all --profile ci
     - name: Run doc tests
       shell: bash
       run: cargo test --workspace --doc --all-features

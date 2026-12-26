@@ -15,7 +15,7 @@ other step works on it.
 
 ## What the user does
 
-1. Contour flange sits in the Create group after Coil, before Hole, in the
+1. Contour flange sits in the Create group after Rib, before Flange, in the
    toolbar and the tool gallery, and the tool search finds it by its name and
    by "sheet metal", "bent sheet", "bend" and "bracket". It has no key.
    While the part has no sketch it is greyed with "Draw a sketch first".
@@ -56,8 +56,9 @@ other step works on it.
    suppressed, as a part is mostly bent from one sheet. Before means above the
    place the new step goes in, so flanges below the rollback bar don't count.
    It takes the values these have now as plain numbers, never the expression
-   or parameter behind them. A Flange (`flange.md`) counts for the inside radius
-   too, but not for the thickness.
+   or parameter behind them. A Flange (`flange.md`) and a Convert to sheet
+   (`convert-to-sheet.md`) count for the inside radius too, but not for the
+   thickness.
 9. The width and the thickness have a drag handle in the middle of the curve,
    an arrow across the sketch's plane and one across the sheet.
 10. Picking the curve again after its sketch changed keeps the side of the
@@ -108,8 +109,8 @@ section 11). It raises the modeling module's version (`saved-format.md`
 section 2), so an older build refuses a project saved since.
 
 ```rust
-ModelingOperation::ContourFlange(ContourFlange)     // appended after Coil
-ModelingChange::ContourFlange(ContourFlangeChange)  // appended after Coil
+ModelingOperation::ContourFlange(ContourFlange)     // appended after Lid
+ModelingChange::ContourFlange(ContourFlangeChange)  // appended after Lid
 
 pub struct ContourFlange {
     pub curve: CurveChain,   // as Sweep's guide rail, empty until picked
