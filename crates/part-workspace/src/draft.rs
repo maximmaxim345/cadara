@@ -205,7 +205,8 @@ impl PartWorkspace {
         let step = draft.item.id;
         let name = draft.item.name.clone();
         self.numbers_edited.clear();
-        self.direction_set = false;
+        self.direction_set = [false; 2];
+        self.axes_picked = [false; 2];
         self.face_clicks = Vec::new();
         self.dialog = StepDialog {
             single_faces: matches!(draft.item.operation, ModelingOperation::MoveFace(_)),

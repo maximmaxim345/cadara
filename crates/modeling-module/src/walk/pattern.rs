@@ -757,18 +757,21 @@ impl WalkState<'_> {
                     self.fail(step, PatternError::SameDirection);
                     return None;
                 }
-                across * second.spacing
+                Some((across, second.spacing))
             }
-            None => Vector3::zeros(),
+            None => None,
         };
-        let along = along * spacing;
         Some(
             (0..second.map_or(1, |second| second.count))
                 .flat_map(|row| (0..count).map(move |i| (row, i)))
                 .zip(1..)
                 .skip(1)
                 .map(|((row, i), number)| {
-                    let d = along * f64::from(i) + across * f64::from(row);
+                    // The distance comes first, since another order moves saved copies by a last bit.
+                    let mut d = along * (f64::from(i) * spacing);
+                    if let Some((across, apart)) = across {
+                        d += across * (f64::from(row) * apart);
+                    }
                     Placement {
                         index: row.wrapping_mul(ROW_NAMES).wrapping_add(i),
                         number,

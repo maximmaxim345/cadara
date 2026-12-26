@@ -241,6 +241,22 @@ impl Pattern {
         }
     }
 
+    /// The direction of a linear pattern, or its second one.
+    pub const fn direction_mut(&mut self, second: bool) -> Option<&mut Axis> {
+        match self {
+            Self::Linear {
+                direction,
+                second: rows,
+                ..
+            } => match (second, rows) {
+                (false, _) => Some(direction),
+                (true, Some(rows)) => Some(&mut rows.direction),
+                (true, None) => None,
+            },
+            Self::Mirror { .. } | Self::Circular { .. } => None,
+        }
+    }
+
     /// The steps whose features the pattern copies.
     #[must_use]
     pub fn source_steps(&self) -> &[Uuid] {

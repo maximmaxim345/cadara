@@ -135,8 +135,10 @@ pub struct PartWorkspace {
     typed_in: Option<modeling_module::expression::Units>,
     /// The number fields typed into since the dialog opened.
     numbers_edited: std::collections::BTreeSet<crate::numbers::Number>,
-    /// The user set the direction of the drafted linear pattern, which a picked feature then keeps.
-    direction_set: bool,
+    /// Whether the user picked or flipped the Direction and the Direction 2 of the drafted linear pattern, which a picked feature then keeps.
+    direction_set: [bool; 2],
+    /// Whether the user picked the Direction and the Direction 2 of the drafted linear pattern.
+    axes_picked: [bool; 2],
     /// The draft's step when the view left, which tells a view coming back that another view of
     /// the same draft changed it.
     left_draft: Option<modeling_module::persistent_data::Step>,
@@ -358,7 +360,8 @@ impl PartWorkspace {
             host_reads: workspace_kit::documents::HostReads::default(),
             typed_in: None,
             numbers_edited: std::collections::BTreeSet::new(),
-            direction_set: false,
+            direction_set: [false; 2],
+            axes_picked: [false; 2],
             left_draft: None,
             dialog: modeling_module::tool::StepDialog::default(),
             loft_rows: crate::loft_sections::LoftRows::default(),

@@ -1006,8 +1006,11 @@ in whole millimeters or twentieths of an inch.
   starts with 2 rows across the Direction, in the plane the first feature was
   drawn on, spaced to fit the body (Bodies: with a gap of half the body), and
   has its own `Direction 2`, Flip, `Count 2` and `Spacing 2`. The first row
-  comes first in the numbers of the instances. Two directions along the same
-  line fail with "Both directions run the same way. Pick another line for
+  comes first in the numbers of the instances. Picking one direction
+  on the line of the other moves the other to the origin axis across it, in
+  the plane the feature was drawn on (`pick_direction`). A direction the user
+  picked in this dialog, or an edge or line of the model, stays where it is,
+  and two along the same line fail with "Both directions run the same way. Pick another line for
   Direction 2.".
 - A Pattern whose picked feature was deleted fails with "A picked feature
   was deleted. Pick the features again.", one whose feature now comes after

@@ -1207,12 +1207,6 @@ impl PickField {
             (Self::Axis, ModelingOperation::Pattern(Pattern::Linear { direction, .. })) => {
                 *direction = Axis::world(WorldAxis::X);
             }
-            (Self::SecondAxis, ModelingOperation::Pattern(pattern)) => {
-                let first = axis_of(&ModelingOperation::Pattern(pattern.clone())).cloned();
-                if let Some(second) = pattern.second_mut() {
-                    second.direction = other_world_axis(first.as_ref());
-                }
-            }
             (Self::MoveBody, ModelingOperation::Move(m)) => m.body = None,
             (Self::AlignFrom, operation) => {
                 if let Some(align) = align_of_mut(operation) {
@@ -2801,12 +2795,6 @@ fn axis_summary(axis: &AxisRef) -> String {
         AxisRef::DatumAxis(_) => "Datum axis".into(),
         AxisRef::Face(_) => "1 face".into(),
     }
-}
-
-/// The origin axis a second direction starts with beside `first`.
-pub fn other_world_axis(first: Option<&Axis>) -> Axis {
-    let along_y = first.is_some_and(|axis| axis.reference == AxisRef::World(WorldAxis::Y));
-    Axis::world(if along_y { WorldAxis::X } else { WorldAxis::Y })
 }
 
 pub const fn axis_of(operation: &ModelingOperation) -> Option<&Axis> {
@@ -4644,9 +4632,9 @@ impl PartWorkspace {
             let model = Self::model_in_view(&cx.read());
             Self::size_to_first_pick(&cx.read(), &model, &mut operation);
         }
-        self.direction_set |= sets_direction(field, &operation);
+        let parted = self.pick_direction(&cx.read(), field, &mut operation);
         self.edit_draft(cx, |op| *op = operation);
-        if wraps {
+        if wraps || parted {
             self.load_numbers();
         }
         if self.active_field == Some(field) {
@@ -4987,9 +4975,15 @@ impl PartWorkspace {
     pub(crate) fn clear_field(&mut self, cx: &mut Cx<'_>, field: PickField) {
         let built = Self::model_in_view(&cx.read());
         let chosen = self.dialog.chosen_axis.clone();
+        let start = self.cleared_direction(&cx.read(), field);
         self.edit_draft(cx, |op| {
             let before = op.clone();
             field.clear(op);
+            if let (Some(start), ModelingOperation::Pattern(pattern)) = (start, &mut *op) {
+                if let Some(axis) = pattern.direction_mut(field == PickField::SecondAxis) {
+                    *axis = start;
+                }
+            }
             if field == PickField::Faces {
                 start_direction(&built, chosen.as_ref(), faces_of(&before), op);
             }
@@ -5315,11 +5309,7 @@ impl PartWorkspace {
                     cx.shared.last_sizes.of(Self::rounding(&cx.read())),
                 );
             } else {
-                if self.direction_set {
-                    Self::space_along_direction(&cx.read(), &built, &mut operation);
-                } else {
-                    Self::size_to_first_pick(&cx.read(), &built, &mut operation);
-                }
+                self.fit_directions(&cx.read(), &built, &mut operation);
                 for number in &self.numbers_edited {
                     if let Some(typed) = number.get(&draft.item.operation) {
                         number.set(&mut operation, typed);
@@ -5339,11 +5329,11 @@ impl PartWorkspace {
                         pick_snapshot(s)
                     });
         }
-        self.direction_set |= sets_direction(field, &operation);
+        let parted = self.pick_direction(&cx.read(), field, &mut operation);
         let model = Self::model_in_view(&cx.read());
         let edits = Self::tool(&cx.read()).picked_edits(&operation, &model, &found);
         self.write_draft_edits(cx, None, edits);
-        if first_pick {
+        if first_pick || parted {
             self.load_numbers();
         }
         if let Some(next) = next {
@@ -5361,19 +5351,8 @@ impl PartWorkspace {
     }
 
     /// Scales a new draft's default size to what was picked first on `model`.
-    pub(crate) fn size_to_first_pick(
-        cx: &ViewCx<'_>,
-        model: &BuiltModel,
-        operation: &mut ModelingOperation,
-    ) {
-        Self::size_first_direction(cx, model, operation);
-        if let ModelingOperation::Pattern(pattern) = operation {
-            Self::refit_second_direction(cx, pattern);
-        }
-    }
-
     #[expect(clippy::too_many_lines, reason = "one arm per operation")]
-    fn size_first_direction(
+    pub(crate) fn size_to_first_pick(
         cx: &ViewCx<'_>,
         model: &BuiltModel,
         operation: &mut ModelingOperation,
@@ -5479,39 +5458,6 @@ impl PartWorkspace {
                 }
             }
             _ => {}
-        }
-    }
-
-    /// Spaces the copies of a new linear pattern to fit on the body along the direction it keeps.
-    fn space_along_direction(
-        cx: &ViewCx<'_>,
-        model: &BuiltModel,
-        operation: &mut ModelingOperation,
-    ) {
-        let ModelingOperation::Pattern(Pattern::Linear {
-            source: PatternSource::Features(steps),
-            direction,
-            count,
-            spacing,
-            ..
-        }) = operation
-        else {
-            // Bodies only take a spacing along the direction they have.
-            Self::size_to_first_pick(cx, model, operation);
-            return;
-        };
-        let body = model.body_of_steps(steps).unwrap_or(&model.shape);
-        if let Some(((body, feature), (_, along))) = (body.exact_box())
-            .zip(model.steps_bounds(steps))
-            .zip(model.axis_line(direction))
-        {
-            *spacing = modeling_module::operation::pattern::fitted_spacing(
-                body,
-                feature,
-                along,
-                *count,
-                Self::rounding(cx),
-            );
         }
     }
 

@@ -1,7 +1,9 @@
 use modeling_module::body::BodyId;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
-use modeling_module::operation::pattern::{Axis, Pattern, PatternChange, PatternSource, WorldAxis};
+use modeling_module::operation::pattern::{
+    Axis, AxisRef, Pattern, PatternChange, PatternSource, WorldAxis,
+};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
@@ -387,5 +389,49 @@ fn each_copy_of_a_feature_making_two_bodies_came_from_the_one_it_copies() {
     for x in [0.0, 3.0] {
         let copy = body_at(&built, x, 5.0);
         assert_eq!(built.came_from(&copy), Some(&body_at(&built, x, 0.0)));
+    }
+}
+
+#[test]
+fn slanted_copies_stand_where_every_version_put_them() {
+    const LINE_SKETCH: u128 = 20;
+    const SPACING: f64 = 2.3;
+    let (mut pd, body) = unit_cube();
+    let [start, end, line] = [30, 31, 32].map(Uuid::from_u128);
+    let point = |x, y| SketchPoint {
+        pos: Point2D::new(x, y),
+        fixed: false,
+    };
+    add(
+        &mut pd,
+        LINE_SKETCH,
+        ModelingOperation::Sketch(Sketch {
+            plane: SketchPlane::World(Plane::XY),
+            points: vec![(start, point(0.0, 0.0)), (end, point(3.0, 4.0))],
+            entities: vec![(line, SketchEntity::Line { start, end })],
+            ..Sketch::default()
+        }),
+    );
+    let mut pattern = linear(vec![body], true, SPACING, 8);
+    *pattern.direction_mut(false).unwrap() = Axis::picked(AxisRef::SketchLine {
+        sketch: Uuid::from_u128(LINE_SKETCH),
+        entity: line,
+    });
+    add(&mut pd, PATTERN, ModelingOperation::Pattern(pattern));
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let corners: Vec<[f64; 3]> = (built.shape.edges())
+        .filter_map(|edge| edge.ends())
+        .flat_map(|(a, b)| [a, b])
+        .collect();
+    // Copies of the corner at the origin, to the last bit, since saved projects build the same.
+    #[allow(clippy::suboptimal_flops)]
+    for i in 1..8 {
+        let far = f64::from(i) * SPACING;
+        let at = [0.6 * far, 0.8 * far];
+        assert!(
+            corners.iter().any(|c| [c[0], c[1]] == at),
+            "copy {i} is not at {at:?}"
+        );
     }
 }
