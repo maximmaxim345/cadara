@@ -68,6 +68,7 @@ impl App {
         let before = self.mark_of(&path);
         let name = self.page_step_name(&path, !undo);
         let moved = self.moved_folder(&path, undo);
+        let document = self.only_document_name(&path);
         self.undo_redo_project(&path, undo);
         let Some(name) = name.filter(|_| self.mark_of(&path) != before) else {
             return;
@@ -76,6 +77,7 @@ impl App {
             self.follow_folder_move(&path, &from, &to);
         }
         self.leave_what_is_gone(&path);
+        let path = self.name_after_document(&path, document).unwrap_or(path);
         self.show_page_notice(&path, history::reached_notice(undo, &name), Some(!undo));
     }
 

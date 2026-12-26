@@ -501,6 +501,7 @@ impl App {
         name: &str,
         scope: Option<project::DataId>,
     ) {
+        let before = self.only_document_name(path);
         let result = self.edit_project(path, scope, |view, cb| {
             let doc = view
                 .open_document(document)
@@ -516,8 +517,11 @@ impl App {
             }
             Ok(())
         });
-        if let Err(e) = result {
-            self.report_file_error(format!("Renaming failed. {e}"));
+        match result {
+            Err(e) => self.report_file_error(format!("Renaming failed. {e}")),
+            Ok(()) => {
+                self.name_after_document(path, before);
+            }
         }
     }
 

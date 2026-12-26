@@ -284,6 +284,13 @@ document explorer.
   that still has the name it started with, `New project` or one with a
   number, gives its first Part `Untitled 1`, and so does a Part made after
   another document.
+- A project `+ New part` made is named by its document: renaming the document
+  renames the project too, as one step that Undo and Redo take back together,
+  as long as the document is the only one. When the name is taken in the
+  collection, the project gets a number, as in `hook (2)`. A project that has
+  a name of its own never changes with a document. Which project follows is
+  not stored: one still called `Untitled N` like its document does, and once
+  renamed that way it goes on until it is renamed itself or the app closes.
 - `+ New folder`: inserts a folder row with an inline name field. Enter
   creates it. A new folder's name gets a numeric suffix when a document or
   folder beside it has it, as in `Parts (2)`.

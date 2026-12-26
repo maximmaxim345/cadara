@@ -206,6 +206,9 @@ pub struct HomeState {
     pub selected: Option<Item>,
     /// Expanded folders per project.
     pub expanded: std::collections::BTreeSet<(PathBuf, project::Path)>,
+    /// Projects that got the name of their only document, which they follow until somebody names
+    /// them.
+    pub named_by_document: std::collections::BTreeSet<PathBuf>,
     /// Assemblies per project whose inline parts show under them.
     pub open_assemblies: std::collections::BTreeSet<(PathBuf, project::DocumentId)>,
     /// Cursor position over the Projects tab, where context menus open.
@@ -1082,31 +1085,34 @@ impl App {
         if to == from {
             return;
         }
-        // A case-only rename finds the project itself on case-insensitive file systems, listed in its old spelling.
-        let case_only =
-            to.to_string_lossy().to_lowercase() == from.to_string_lossy().to_lowercase();
-        let spelled_exactly = storage::fs::store()
-            .list(dir)
-            .is_ok_and(|entries| entries.iter().any(|entry| entry.path == to));
-        if storage::fs::store().exists(&to) && (!case_only || spelled_exactly) {
+        if name_taken(from, &to) {
             self.report_file_error(format!("A project named {name} already exists here."));
             return;
         }
-        if self.flush_autosave().is_err() {
-            return;
+        if self.move_project_folder(from, &to, name) {
+            self.home.named_by_document.remove(&to);
         }
-        if let Err(e) = storage::fs::store().rename(from, &to) {
+    }
+
+    /// Moves the project at `from` to the free folder `to` beside it, called `name`, with its open
+    /// tabs and recents. `false` when that failed, which it reports.
+    pub(crate) fn move_project_folder(&mut self, from: &Path, to: &Path, name: &str) -> bool {
+        if self.flush_autosave().is_err() {
+            return false;
+        }
+        if let Err(e) = storage::fs::store().rename(from, to) {
             // Another window took the name since.
-            let taken = !case_only && storage::fs::store().exists(&to);
+            let taken = !differs_in_case_only(from, to) && storage::fs::store().exists(to);
             self.report_file_error(if taken {
                 format!("A project named {name} already exists here.")
             } else {
                 format!("Renaming the project failed: {e}.")
             });
-            return;
+            return false;
         }
-        let _ = library::rename_opened(&storage::layout::projects_root(), from, &to);
-        self.follow_project_move(from, &to);
+        let _ = library::rename_opened(&storage::layout::projects_root(), from, to);
+        self.follow_project_move(from, to);
+        true
     }
 
     /// Moves a project folder to the Trash, or removes it where there is none, then closes its tabs and drops it from the recents and the page history.
@@ -1125,6 +1131,7 @@ impl App {
         self.stop_step_reads_into(path);
         self.drop_deleted_project(path);
         self.home.hovered_project = None;
+        self.home.named_by_document.remove(path);
         self.forget_project_pages(path);
         let root = storage::layout::projects_root();
         let documents: Vec<project::DocumentId> = self
@@ -1382,6 +1389,9 @@ impl App {
             if shown.path == from {
                 shown.path.clone_from(&to);
             }
+        }
+        if self.home.named_by_document.remove(from) {
+            self.home.named_by_document.insert(to.clone());
         }
         self.preview_guards.rename(from, &to);
         self.move_thumbnails(from, &to);
@@ -2620,6 +2630,23 @@ fn field_hint<'a>(enter: &str, esc: &str) -> iced::Element<'a, Message> {
 
 const fn draft_input(text: String) -> Message {
     Message::Home(HomeMessage::DraftInput(text))
+}
+
+fn differs_in_case_only(from: &Path, to: &Path) -> bool {
+    to.to_string_lossy().to_lowercase() == from.to_string_lossy().to_lowercase()
+}
+
+/// Whether another project than the one at `from` is at `to`.
+pub fn name_taken(from: &Path, to: &Path) -> bool {
+    if !storage::fs::store().exists(to) {
+        return false;
+    }
+    // A case-only rename finds the project itself on case-insensitive file systems, listed in its old spelling.
+    let spelled_exactly = || {
+        let listed = to.parent().map(|dir| storage::fs::store().list(dir));
+        listed.is_some_and(|l| l.is_ok_and(|entries| entries.iter().any(|e| e.path == to)))
+    };
+    !differs_in_case_only(from, to) || spelled_exactly()
 }
 
 /// The first card of the recent projects, for a user who wants to draw and not to file.
