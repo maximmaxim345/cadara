@@ -1,12 +1,12 @@
 //! Which box around a label `point_out` takes for the control.
 
 use icara::{point_out, PointOut, Pointed, NO_CONTROL, TOOLS, USER_NAMES};
-use iced::advanced::renderer::Headless;
+use iced::advanced::renderer::{Headless, Style};
 use iced::advanced::widget::Tree;
 use iced::advanced::{clipboard, layout, mouse, Layout, Shell};
 use iced::time::Instant;
 use iced::widget::{button, column, container, row, scrollable, space, stack, text, Id};
-use iced::{window, Element, Event, Font, Pixels, Point, Rectangle, Size};
+use iced::{window, Color, Element, Event, Font, Pixels, Point, Rectangle, Size};
 
 const WINDOW: Size = Size::new(400.0, 300.0);
 /// Around the button opening a menu with Hole.
@@ -65,6 +65,69 @@ fn told_after(
         );
     }
     messages
+}
+
+/// Where the ring around `label` is drawn on `page`.
+fn ring(page: Element<'static, Pointed>, label: &str) -> Rectangle {
+    let mut renderer = iced::futures::executor::block_on(iced::Renderer::new(
+        Font::DEFAULT,
+        Pixels(16.0),
+        Some("tiny-skia"),
+    ))
+    .expect("tiny-skia renders headless");
+    let wanted = PointOut {
+        labels: vec![label.to_owned()],
+        ring: true,
+        ..PointOut::default()
+    };
+    let mut element = point_out(page, wanted, |pointed| pointed);
+    let mut tree = Tree::new(&element);
+    let limits = layout::Limits::new(Size::ZERO, WINDOW);
+    let node = element
+        .as_widget_mut()
+        .layout(&mut tree, &renderer, &limits);
+    let window = Rectangle::with_size(WINDOW);
+    element.as_widget_mut().update(
+        &mut tree,
+        &Event::Window(window::Event::RedrawRequested(Instant::now())),
+        Layout::new(&node),
+        mouse::Cursor::Unavailable,
+        &renderer,
+        &mut clipboard::Null,
+        &mut Shell::new(&mut Vec::new()),
+        &window,
+    );
+    iced::advanced::Renderer::reset(&mut renderer, window);
+    element.as_widget().draw(
+        &tree,
+        &mut renderer,
+        &iced::Theme::Light,
+        &Style::default(),
+        Layout::new(&node),
+        mouse::Cursor::Unavailable,
+        &window,
+    );
+    let pixels = renderer.screenshot(Size::new(400, 300), 1.0, Color::WHITE);
+    let blue = |&(x, y): &(u16, u16)| {
+        let at = 4 * (usize::from(y) * 400 + usize::from(x));
+        pixels[at + 2] > pixels[at].saturating_add(60)
+    };
+    let drawn: Vec<_> = (0..300)
+        .flat_map(|y| (0..400).map(move |x| (x, y)))
+        .filter(blue)
+        .map(|(x, y)| Point::new(f32::from(x), f32::from(y)))
+        .collect();
+    let (first, rest) = drawn.split_first().expect("a ring is drawn");
+    let around = rest.iter().fold((*first, *first), |(low, high), at| {
+        (
+            Point::new(low.x.min(at.x), low.y.min(at.y)),
+            Point::new(high.x.max(at.x), high.y.max(at.y)),
+        )
+    });
+    Rectangle::new(
+        around.0,
+        Size::new(around.1.x - around.0.x + 1.0, around.1.y - around.0.y + 1.0),
+    )
 }
 
 /// Where `label` is found on `page`.
@@ -253,4 +316,52 @@ fn more_of_the_tool_strip_stands_in_for_a_tool_outside_it() {
     let more = found(strip(), "Trim").expect("the strip has More");
     assert!(more.x >= line.x + line.width, "{more:?} beside {line:?}");
     assert!(more.x + more.width <= 200.0, "{more:?}");
+}
+
+#[test]
+fn the_ring_stays_clear_of_what_is_beside_its_control() {
+    // As far apart as the buttons of the suggestion bar and its frame are.
+    const APART: f32 = 5.0;
+    let page = || {
+        let named = |name| button(text(name)).width(80).height(60).style(button::text);
+        container(row![named("Insert"), named("New part")].spacing(APART))
+            .padding(APART)
+            .into()
+    };
+    let control = found(page(), "Insert").expect("the page has it");
+    let ring = ring(page(), "Insert");
+    assert!(control.is_within(&ring), "{ring:?} around {control:?}");
+    assert!(
+        ring.is_within(&control.expand(APART / 2.0)),
+        "{ring:?} around {control:?}"
+    );
+}
+
+#[test]
+fn the_title_of_a_dialog_is_no_control() {
+    let dialog = || icara::footed_panel("Insert", text("Hinge leaf"), text("Cancel"));
+    assert_eq!(found(dialog().into(), "Insert"), None);
+    let tool = button(text("Insert")).width(80).height(60);
+    let at = found(column![dialog(), tool].into(), "Insert").expect("the tool shows");
+    assert_eq!((at.width, at.height), (80.0, 60.0));
+}
+
+#[test]
+fn a_greyed_button_of_a_footer_comes_last() {
+    let footer = || icara::dialog_footer(("Cancel", None), ("Insert", None));
+    assert!(found(footer(), "Insert").is_some(), "it is on the page");
+    let tool = button(text("Insert")).width(80).height(60);
+    let at = found(column![tool, footer()].into(), "Insert").expect("the tool shows");
+    assert_eq!((at.width, at.height), (80.0, 60.0));
+    // The other name is on the page too, and it can be pressed.
+    let leaf = button(text("Hinge leaf")).width(90).height(30);
+    let wanted = PointOut {
+        labels: vec!["Insert".into(), "Hinge leaf".into()],
+        ..PointOut::default()
+    };
+    let told = told_of(column![leaf, footer()].into(), wanted);
+    let [Pointed::Found(Some(at))] = told[..] else {
+        panic!("{told:?}");
+    };
+    assert_eq!((at.width, at.height), (90.0, 30.0));
 }

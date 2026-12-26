@@ -187,10 +187,13 @@ The hinge:
   names, starting over with another step or text. The next press anywhere
   ends the ring, and the link is only there while the page shows such a
   control.
+- The ring lies on the outline of its control and reaches 2 px out of it, so it
+  touches no other control and not the frame of the panel.
 - The ring follows its control without scrolling to it again, so the user can
   look at the rest of the page. A tool comes before a step or part the
   user gave the same name. The names in the suggestion bar and on the tabs
-  never get a ring.
+  and the title of a dialog never get a ring, and a greyed button of its
+  footer only while the page shows nothing else the text names.
 - It takes no keys while the keyboard's ring is elsewhere: Enter and Esc keep
   their meaning. F6 and Tab reach it as a part of the page (`ux-core.md` 6.5),
   and Esc hides it while the ring is in it. The offer stays on Esc.
