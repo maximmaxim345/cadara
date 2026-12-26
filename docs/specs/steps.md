@@ -998,9 +998,10 @@ in whole millimeters or twentieths of an inch.
   New body is on. Switching the pattern type keeps the Features or Bodies
   field picking.
 - The first feature picked into a new Linear pattern chooses its Direction and
-  Spacing so the copies fit on the body (`size_to_first_pick`). Once the user
-  chose or flipped the Direction, or typed a number, a picked feature changes
-  neither. Another pattern type starts over.
+  Spacing so the copies fit on the body (`size_to_first_pick`). A
+  Direction the user chose or flipped stays, and only the Spacing is fitted
+  along it (`space_along_direction`). Once the user typed a number, a picked
+  feature changes neither. Another pattern type starts over.
 - A Pattern whose picked feature was deleted fails with "A picked feature
   was deleted. Pick the features again.", one whose feature now comes after
   it with "A picked feature is no longer before the pattern. Pick the

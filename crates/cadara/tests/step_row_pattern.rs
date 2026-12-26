@@ -3,7 +3,7 @@
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::WorkspaceHarness;
-use modeling_module::operation::pattern::{Axis, Pattern, PatternSource};
+use modeling_module::operation::pattern::{Axis, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::ModelingModule;
 
@@ -134,8 +134,9 @@ fn the_first_feature_fits_a_pattern_nobody_changed() {
 }
 
 #[test]
-fn a_chosen_direction_stays_when_a_feature_is_picked() {
-    for direction in ["axis:y", "axis:x", "Flip"] {
+fn a_chosen_direction_stays_and_a_picked_feature_fits_the_spacing_along_it() {
+    // The pin is 6 wide and its center lies 10 from two sides of the box of 40 x 30.
+    for (direction, apart) in [("axis:y", 9.0), ("axis:x", 10.0), ("Flip", 9.0)] {
         let mut part = empty_pattern();
         if direction == "Flip" {
             let flip = part.ui_text(direction).expect("the Direction flips");
@@ -143,11 +144,25 @@ fn a_chosen_direction_stays_when_a_feature_is_picked() {
         } else {
             part.msg(direction);
         }
-        let before = direction_and_spacing(&part);
+        let (chosen, _) = direction_and_spacing(&part);
         part.msg("row:3");
         assert_eq!(drafted(&part).source_steps().len(), 1, "{direction}");
-        assert_eq!(direction_and_spacing(&part), before, "{direction}");
+        let (kept, spacing) = direction_and_spacing(&part);
+        assert_eq!(kept, chosen, "{direction}");
+        assert!((spacing - apart).abs() < 1e-9, "{direction}: {spacing}");
     }
+}
+
+#[test]
+fn a_body_picked_after_the_direction_keeps_its_copies_apart() {
+    let mut part = empty_pattern();
+    part.msg("psource:bodies");
+    part.msg("axis:z");
+    part.click_world([30.0, 0.0, 5.0]);
+    let (direction, spacing) = direction_and_spacing(&part);
+    assert_eq!(direction, Axis::world(WorldAxis::Z));
+    // The body with its pin is 20 high.
+    assert!((spacing - 30.0).abs() < 1e-9, "{spacing}");
 }
 
 #[test]
