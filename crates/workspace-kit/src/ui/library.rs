@@ -11,6 +11,7 @@ use storage::layout::{
     card_cache_path, card_key_path, collection_dir, epoch_secs, free_project_path, library_dir,
     log_path, unnumbered, valid_name, PERSONAL, PROJECT_LOG, RECOVERY,
 };
+use storage::shared_json::{self, DatedList};
 
 /// Line icon older builds drew on a collection card, still read and written with the library.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -337,7 +338,7 @@ pub(crate) fn free_unreadable(root: &Path, name: &str) -> PathBuf {
 /// beside it before what could be read is written back.
 #[must_use]
 pub fn open_state(root: &Path) -> (LibraryState, Option<StateReset>) {
-    let path = library_dir(root).join("state.json");
+    let path = state_path(root);
     let (state, lossy) = match storage::fs::store().read(&path) {
         Ok(bytes) => decode_state(&bytes),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -351,7 +352,7 @@ pub fn open_state(root: &Path) -> (LibraryState, Option<StateReset>) {
     let kept = free_unreadable(root, "state");
     let reset = match storage::fs::store().rename(&path, &kept) {
         Ok(()) => {
-            if let Err(e) = save_state(root, &state) {
+            if let Err(e) = write_change(root, &LibraryState::default(), &state) {
                 log::warn!("Writing the readable library state failed: {e}");
             }
             if cfg!(target_arch = "wasm32") {
@@ -437,16 +438,62 @@ fn entries<T: serde::de::DeserializeOwned>(
         .collect()
 }
 
-/// Writes the library state so a crash never leaves a torn file.
+/// Lists of the library state whose entries two windows change one by one.
+const RECENTS: &[DatedList] = &[
+    DatedList {
+        field: "recent",
+        id: &["path"],
+        time: "opened",
+    },
+    DatedList {
+        field: "recent_documents",
+        id: &["path", "document", "data"],
+        time: "opened",
+    },
+];
+
+/// Changes the library state, keeping what other windows changed in it meanwhile.
 ///
 /// # Errors
-/// Returns [`SaveStateError`] when serializing or writing fails.
-pub fn save_state(root: &Path, state: &LibraryState) -> Result<(), SaveStateError> {
-    let dir = library_dir(root);
-    storage::fs::store().create_dir_all(&dir)?;
-    storage::fs::store()
-        .write_atomic(&dir.join("state.json"), &serde_json::to_vec_pretty(state)?)?;
+/// Returns [`SaveStateError`] when the state can not be written.
+pub fn change_state(
+    root: &Path,
+    change: impl FnOnce(&mut LibraryState),
+) -> Result<(), SaveStateError> {
+    let before = load_state(root);
+    let mut after = before.clone();
+    change(&mut after);
+    write_change(root, &before, &after)
+}
+
+fn write_change(
+    root: &Path,
+    before: &LibraryState,
+    after: &LibraryState,
+) -> Result<(), SaveStateError> {
+    let path = state_path(root);
+    shared_json::change(&path, fields(before)?, fields(after)?, RECENTS)?;
     Ok(())
+}
+
+fn fields(state: &LibraryState) -> Result<shared_json::Fields, serde_json::Error> {
+    match serde_json::to_value(state)? {
+        serde_json::Value::Object(fields) => Ok(fields),
+        _ => unreachable!("a struct serializes to an object"),
+    }
+}
+
+/// Looks at what other windows wrote to the library state, `true` when [`load_state`] gives that
+/// only once the store is no longer busy.
+///
+/// # Errors
+/// Returns [`SaveStateError`] when the state can not be read.
+pub fn look_at_state(root: &Path) -> Result<bool, SaveStateError> {
+    Ok(shared_json::look(&state_path(root), RECENTS)?)
+}
+
+fn state_path(root: &Path) -> PathBuf {
+    library_dir(root).join("state.json")
 }
 
 /// How the library state names `path`: relative to the projects root.
@@ -463,17 +510,17 @@ pub fn relative(root: &Path, path: &Path) -> String {
 /// # Errors
 /// Returns [`SaveStateError`] when the state can not be written.
 pub fn record_opened(root: &Path, path: &Path, now: u64) -> Result<(), SaveStateError> {
-    let mut state = load_state(root);
-    let key = relative(root, path);
-    state.recent.retain(|r| r.path != key);
-    state.recent.insert(
-        0,
-        RecentEntry {
-            path: key,
-            opened: now,
-        },
-    );
-    save_state(root, &state)
+    change_state(root, |state| {
+        let key = relative(root, path);
+        state.recent.retain(|r| r.path != key);
+        state.recent.insert(
+            0,
+            RecentEntry {
+                path: key,
+                opened: now,
+            },
+        );
+    })
 }
 
 /// Notes that `document` of the project at `path` was opened at `now`.
@@ -487,21 +534,21 @@ pub fn record_document_opened(
     data: Option<project::DataId>,
     now: u64,
 ) -> Result<(), SaveStateError> {
-    let mut state = load_state(root);
-    let key = relative(root, path);
-    state
-        .recent_documents
-        .retain(|r| r.path != key || (r.document, r.data) != (document, data));
-    state.recent_documents.insert(
-        0,
-        RecentDocument {
-            path: key,
-            document,
-            data,
-            opened: now,
-        },
-    );
-    save_state(root, &state)
+    change_state(root, |state| {
+        let key = relative(root, path);
+        state
+            .recent_documents
+            .retain(|r| r.path != key || (r.document, r.data) != (document, data));
+        state.recent_documents.insert(
+            0,
+            RecentDocument {
+                path: key,
+                document,
+                data,
+                opened: now,
+            },
+        );
+    })
 }
 
 /// Drops `documents` of the project at `path` from the recents and ends the lessons in them.
@@ -513,13 +560,13 @@ pub fn forget_documents(
     path: &Path,
     documents: &[project::DocumentId],
 ) -> Result<(), SaveStateError> {
-    let mut state = load_state(root);
-    let key = relative(root, path);
-    state
-        .recent_documents
-        .retain(|r| r.path != key || !documents.contains(&r.document));
-    state.lessons.forget(&key, documents);
-    save_state(root, &state)
+    change_state(root, |state| {
+        let key = relative(root, path);
+        state
+            .recent_documents
+            .retain(|r| r.path != key || !documents.contains(&r.document));
+        state.lessons.forget(&key, documents);
+    })
 }
 
 /// Ends the lessons in `documents` of the project at `path`.
@@ -552,10 +599,10 @@ pub fn forget_lessons_project(root: &Path, path: &Path) -> Result<(), SaveStateE
 /// # Errors
 /// Returns [`SaveStateError`] when the state can not be written.
 pub fn forget_opened(root: &Path, path: &Path) -> Result<(), SaveStateError> {
-    let mut state = load_state(root);
-    let key = relative(root, path);
-    state.recent.retain(|r| r.path != key);
-    save_state(root, &state)
+    change_state(root, |state| {
+        let key = relative(root, path);
+        state.recent.retain(|r| r.path != key);
+    })
 }
 
 /// Moves the recents entry and the lessons of a renamed or moved project along with it.
@@ -563,26 +610,26 @@ pub fn forget_opened(root: &Path, path: &Path) -> Result<(), SaveStateError> {
 /// # Errors
 /// Returns [`SaveStateError`] when the state can not be written.
 pub fn rename_opened(root: &Path, from: &Path, to: &Path) -> Result<(), SaveStateError> {
-    let mut state = load_state(root);
-    let (from, to) = (relative(root, from), relative(root, to));
-    for entry in &mut state.recent {
-        if entry.path == from {
-            entry.path.clone_from(&to);
+    change_state(root, |state| {
+        let (from, to) = (relative(root, from), relative(root, to));
+        for entry in &mut state.recent {
+            if entry.path == from {
+                entry.path.clone_from(&to);
+            }
         }
-    }
-    for entry in &mut state.recent_documents {
-        if entry.path == from {
-            entry.path.clone_from(&to);
+        for entry in &mut state.recent_documents {
+            if entry.path == from {
+                entry.path.clone_from(&to);
+            }
         }
-    }
-    let lessons = &mut state.lessons;
-    let paths = lessons.open.iter_mut().map(|lesson| &mut lesson.path);
-    for path in paths.chain(&mut lessons.project) {
-        if *path == from {
-            path.clone_from(&to);
+        let lessons = &mut state.lessons;
+        let paths = lessons.open.iter_mut().map(|lesson| &mut lesson.path);
+        for path in paths.chain(&mut lessons.project) {
+            if *path == from {
+                path.clone_from(&to);
+            }
         }
-    }
-    save_state(root, &state)
+    })
 }
 
 /// Remembers whether every constraint glyph shows.
@@ -590,9 +637,9 @@ pub fn rename_opened(root: &Path, from: &Path, to: &Path) -> Result<(), SaveStat
 /// # Errors
 /// Returns [`SaveStateError`] when the state can not be written.
 pub fn set_show_constraints(root: &Path, show: bool) -> Result<(), SaveStateError> {
-    let mut state = load_state(root);
-    state.show_constraints = show;
-    save_state(root, &state)
+    change_state(root, |state| {
+        state.show_constraints = show;
+    })
 }
 
 /// Remembers the variant each Draw button runs.
@@ -603,9 +650,9 @@ pub fn set_draw_variants(
     root: &Path,
     variants: crate::ui::draw_variants::DrawVariants,
 ) -> Result<(), SaveStateError> {
-    let mut state = load_state(root);
-    state.draw_variants = variants;
-    save_state(root, &state)
+    change_state(root, |state| {
+        state.draw_variants = variants;
+    })
 }
 
 /// Remembers the side count of the next polygon drawn.
@@ -613,9 +660,9 @@ pub fn set_draw_variants(
 /// # Errors
 /// Returns [`SaveStateError`] when the state can not be written.
 pub fn set_polygon_sides(root: &Path, sides: u32) -> Result<(), SaveStateError> {
-    let mut state = load_state(root);
-    state.polygon_sides = Some(sides);
-    save_state(root, &state)
+    change_state(root, |state| {
+        state.polygon_sides = Some(sides);
+    })
 }
 
 /// Remembers the Scroll input setting.
@@ -626,9 +673,9 @@ pub fn set_scroll_input(
     root: &Path,
     input: modeling_workspace::viewport::gesture::ScrollInput,
 ) -> Result<(), SaveStateError> {
-    let mut state = load_state(root);
-    state.scroll_input = input;
-    save_state(root, &state)
+    change_state(root, |state| {
+        state.scroll_input = input;
+    })
 }
 
 /// Applies `change` to the saved lessons, returning them as saved.
@@ -639,10 +686,12 @@ pub fn change_lessons(
     root: &Path,
     change: impl FnOnce(&mut LessonsState),
 ) -> Result<LessonsState, SaveStateError> {
-    let mut state = load_state(root);
-    change(&mut state.lessons);
-    save_state(root, &state)?;
-    Ok(state.lessons)
+    let mut lessons = LessonsState::default();
+    change_state(root, |state| {
+        change(&mut state.lessons);
+        lessons.clone_from(&state.lessons);
+    })?;
+    Ok(lessons)
 }
 
 /// Remembers whether controls show at touch size even without a touch.
@@ -650,9 +699,9 @@ pub fn change_lessons(
 /// # Errors
 /// Returns [`SaveStateError`] when the state can not be written.
 pub fn set_touch_density(root: &Path, forced: bool) -> Result<(), SaveStateError> {
-    let mut state = load_state(root);
-    state.touch_density = forced;
-    save_state(root, &state)
+    change_state(root, |state| {
+        state.touch_density = forced;
+    })
 }
 
 /// Remembers the user's printer and slicer.
@@ -660,9 +709,9 @@ pub fn set_touch_density(root: &Path, forced: bool) -> Result<(), SaveStateError
 /// # Errors
 /// Returns [`SaveStateError`] when the state can not be written.
 pub fn set_print(root: &Path, print: PrintSettings) -> Result<(), SaveStateError> {
-    let mut state = load_state(root);
-    state.print = print;
-    save_state(root, &state)
+    change_state(root, |state| {
+        state.print = print;
+    })
 }
 
 /// Remembers that the Joint dialog's first-use explanation was dismissed.
@@ -670,9 +719,9 @@ pub fn set_print(root: &Path, print: PrintSettings) -> Result<(), SaveStateError
 /// # Errors
 /// Returns [`SaveStateError`] when the state can not be written.
 pub fn dismiss_joint_intro(root: &Path) -> Result<(), SaveStateError> {
-    let mut state = load_state(root);
-    state.joint_intro_dismissed = true;
-    save_state(root, &state)
+    change_state(root, |state| {
+        state.joint_intro_dismissed = true;
+    })
 }
 
 /// The description of Personal until the user writes another.
@@ -688,7 +737,7 @@ pub fn describe_collection(root: &Path, name: &str, text: &str) -> Result<(), Sa
     if name == PERSONAL && text == PERSONAL_DESCRIPTION {
         text.clear();
     }
-    let mut state = load_state(root);
+    let state = load_state(root);
     let kept = state
         .collections
         .get(name)
@@ -696,12 +745,13 @@ pub fn describe_collection(root: &Path, name: &str, text: &str) -> Result<(), Sa
     if kept == text {
         return Ok(());
     }
-    state
-        .collections
-        .entry(name.to_string())
-        .or_default()
-        .description = text;
-    save_state(root, &state)
+    change_state(root, |state| {
+        state
+            .collections
+            .entry(name.to_string())
+            .or_default()
+            .description = text;
+    })
 }
 
 /// Creates the folder of a new collection, stores its details and returns its name, which has a
@@ -720,11 +770,11 @@ pub fn create_collection(root: &Path, name: &str) -> Result<String, CreateCollec
         return Err(CreateCollectionError::Exists);
     }
     let name = project_name(&storage::fs::store().create_folder(&dir, None)?);
-    let mut state = load_state(root);
-    state
-        .collections
-        .insert(name.clone(), CollectionMeta::default());
-    save_state(root, &state)?;
+    change_state(root, |state| {
+        state
+            .collections
+            .insert(name.clone(), CollectionMeta::default());
+    })?;
     Ok(name)
 }
 
@@ -800,24 +850,24 @@ pub fn rename_collection(root: &Path, from: &str, to: &str) -> Result<(), Rename
 /// # Errors
 /// Returns [`SaveStateError`] when the state can not be written.
 pub fn follow_collection(root: &Path, from: &str, to: &str) -> Result<(), SaveStateError> {
-    let mut state = load_state(root);
-    if let Some(meta) = state.collections.remove(from) {
-        state.collections.insert(to.to_string(), meta);
-    }
-    let moved = |path: &mut String| {
-        if let Ok(rest) = Path::new(path.as_str()).strip_prefix(from) {
-            *path = Path::new(to).join(rest).to_string_lossy().into_owned();
+    change_state(root, |state| {
+        if let Some(meta) = state.collections.remove(from) {
+            state.collections.insert(to.to_string(), meta);
         }
-    };
-    state.recent.iter_mut().for_each(|r| moved(&mut r.path));
-    state
-        .recent_documents
-        .iter_mut()
-        .for_each(|r| moved(&mut r.path));
-    let lessons = &mut state.lessons;
-    let paths = lessons.open.iter_mut().map(|lesson| &mut lesson.path);
-    paths.chain(&mut lessons.project).for_each(moved);
-    save_state(root, &state)
+        let moved = |path: &mut String| {
+            if let Ok(rest) = Path::new(path.as_str()).strip_prefix(from) {
+                *path = Path::new(to).join(rest).to_string_lossy().into_owned();
+            }
+        };
+        state.recent.iter_mut().for_each(|r| moved(&mut r.path));
+        state
+            .recent_documents
+            .iter_mut()
+            .for_each(|r| moved(&mut r.path));
+        let lessons = &mut state.lessons;
+        let paths = lessons.open.iter_mut().map(|lesson| &mut lesson.path);
+        paths.chain(&mut lessons.project).for_each(moved);
+    })
 }
 
 /// Moves the folder of a collection with its projects to the Trash, or
@@ -831,14 +881,14 @@ pub fn delete_collection(root: &Path, name: &str) -> Result<(), DeleteCollection
         return Err(DeleteCollectionError::Personal);
     }
     storage::fs::store().discard_dir(&root.join(name))?;
-    let mut state = load_state(root);
-    state.collections.remove(name);
-    let inside = |path: &str| Path::new(path).starts_with(name);
-    state.recent.retain(|r| !inside(&r.path));
-    state.recent_documents.retain(|r| !inside(&r.path));
-    state.lessons.open.retain(|lesson| !inside(&lesson.path));
-    state.lessons.project.take_if(|path| inside(path));
-    save_state(root, &state)?;
+    change_state(root, |state| {
+        state.collections.remove(name);
+        let inside = |path: &str| Path::new(path).starts_with(name);
+        state.recent.retain(|r| !inside(&r.path));
+        state.recent_documents.retain(|r| !inside(&r.path));
+        state.lessons.open.retain(|lesson| !inside(&lesson.path));
+        state.lessons.project.take_if(|path| inside(path));
+    })?;
     Ok(())
 }
 

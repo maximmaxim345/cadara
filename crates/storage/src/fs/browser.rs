@@ -75,6 +75,7 @@ struct Rewriting {
     put: Option<Vec<u8>>,
     /// What other tabs had stored where this one wrote over it, not taken in yet.
     missed: Vec<Option<Vec<u8>>>,
+    in_flight: usize,
 }
 
 /// The guarded writes of one path.
@@ -906,10 +907,12 @@ fn rewrite(path: &Path, rewrite: Rewrite) -> io::Result<()> {
             rewrite: rewrite.into(),
             put: bytes,
             missed: Vec::new(),
+            in_flight: 0,
         };
         let earlier = state.rewrites.insert(path.to_path_buf(), rewriting);
         if let (Some(earlier), Some(rewriting)) = (earlier, state.rewrites.get_mut(path)) {
             rewriting.missed = earlier.missed;
+            rewriting.in_flight = earlier.in_flight;
         }
         if !state.unstored_blobs.is_empty() || folders::must_wait(state, path) {
             state.held.insert(path.to_path_buf());
@@ -949,7 +952,9 @@ fn put_rewritten(state: &mut State, path: PathBuf, expected: Option<Vec<u8>>) {
             return;
         }
     };
+    rewrite_in_flight(state, &path, 1);
     when_over(state, &transaction, move |state, error| {
+        rewrite_in_flight(state, &path, -1);
         if let Some(error) = error {
             failed(state, vec![path], &error.message, false);
             return;
@@ -1006,24 +1011,32 @@ fn settle(state: &mut State, path: PathBuf, retry: bool) {
             return;
         }
     };
-    when_over(state, &transaction, move |state, error| match error {
-        Some(error) => {
+    rewrite_in_flight(state, &path, 1);
+    when_over(state, &transaction, move |state, error| {
+        rewrite_in_flight(state, &path, -1);
+        if let Some(error) = error {
             // The mirror may hold what was taken in and did not land.
             let held = state.fs.read(&path).ok();
             if let Some(rewriting) = state.rewrites.get_mut(&path) {
                 rewriting.missed.push(held);
             }
             failed(state, vec![path], &error.message, retry);
+            return;
         }
-        None => {
-            if retry {
-                retry_succeeded(state);
-            }
-            if is_missing(&folder) {
-                folders::look(state, &crate::layout::log_path(&folder_of(&path)), None);
-            }
+        if retry {
+            retry_succeeded(state);
+        }
+        if is_missing(&folder) {
+            folders::look(state, &crate::layout::log_path(&folder_of(&path)), None);
         }
     });
+}
+
+/// Counts the transactions of [`rewrite`] in flight for the file at `path`.
+fn rewrite_in_flight(state: &mut State, path: &Path, change: isize) {
+    if let Some(rewriting) = state.rewrites.get_mut(path) {
+        rewriting.in_flight = rewriting.in_flight.saturating_add_signed(change);
+    }
 }
 
 fn folder_of(path: &Path) -> PathBuf {
@@ -1268,14 +1281,20 @@ fn take_folders() -> Vec<FolderChange> {
 }
 
 /// Whether a guarded write of `path` is waiting, in flight or refused, also because another tab
-/// deleted its folder, which the window has not heard of yet.
+/// deleted its folder, which the window has not heard of yet, or a [`rewrite`] of it is waiting,
+/// in flight or due again.
 fn unsettled(path: &Path) -> bool {
     STATE.with_borrow(|state| {
         let waits = |guard: &GuardedPath| {
             guard.in_flight || guard.next.is_some() || guard.refused.is_some()
         };
         let gone = |change: &FolderChange| matches!(change, FolderChange::Deleted(dir) if path.starts_with(dir));
-        state.guarded.get(path).is_some_and(waits) || state.folders.iter().any(gone)
+        let rewriting = state.rewrites.get(path).is_some_and(|rewriting| {
+            rewriting.in_flight > 0 || state.held.contains(path) || state.retry.contains(path)
+        });
+        rewriting
+            || state.guarded.get(path).is_some_and(waits)
+            || state.folders.iter().any(gone)
     })
 }
 

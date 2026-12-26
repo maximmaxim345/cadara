@@ -178,6 +178,10 @@ pub struct ProjectDrag {
 }
 
 /// State of the Projects tab besides the page itself.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "what is open and what is under way are independent flags"
+)]
 #[derive(Debug, Default)]
 pub struct HomeState {
     /// Pages visited, for back and forward.
@@ -217,6 +221,8 @@ pub struct HomeState {
     pub project_drag: Option<ProjectDrag>,
     /// Size of the window, for keeping context menus inside it.
     pub window: iced::Size,
+    /// The store is still reading what other windows changed in the library state.
+    pub looking: bool,
     /// The notice at the bottom of the page until the time it goes.
     pub notice: Option<(String, iced::time::Instant)>,
 }

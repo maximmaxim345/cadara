@@ -643,8 +643,23 @@ the stored positions, into its output, never into the stored sketch.
   user and not to a project: recents, collection icons and descriptions,
   and settings (Show constraints, Draw variants, Scroll input, Touch-sized
   controls, the Joint intro, the printer's size and the slicer of Print), and
-  the guided lessons (`lessons.md` section 6). It is JSON written whole on
-  each change.
+  the guided lessons (`lessons.md` section 6). It is JSON.
+- Two windows or browser tabs on one projects folder keep each other's
+  changes. A write takes what the file holds by then and changes only what
+  its window changed itself: a setting, a detail of one collection, or one
+  recents entry (`storage::shared_json`). When both changed the same one, the
+  window that writes last wins, except that a recents entry keeps the later
+  time it was opened. An entry one window drops stays when the other opened
+  it again since. The recents are sorted by that time after such a write.
+- Natively the read and the write are one step under a lock on `state.lock`
+  beside it, as for the recovery file (section 12). In the browser a tab
+  writes from what it knows and joins what another tab had stored in a second
+  write a moment later. So a change of another tab is lost only when this one
+  did not know it and goes away between the two.
+- The Projects page reads the file each time it shows, and in the browser
+  also when the tab hides or shows. A setting changed in another window
+  applies in this one from its next start.
+- A window of a build before 2026-12-23 still writes the file whole.
 - A description of Personal is stored like any collection's. Without one,
   or with an empty one, Personal shows its first text ("Your private project
   space.").
