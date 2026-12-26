@@ -9,7 +9,7 @@ use minimal_test_module::MinimalTestModule;
 use project::{
     Access, ApplyError, BranchId, BranchesModule, ChangeBuilder, CreateBranchError, DataId,
     LogEntry, LogKey, LogPayload, MergeBranchError, ModuleRegistry, Project, UserId, UserStateAt,
-    WriteRefusal,
+    WayBack, WriteRefusal,
 };
 use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -312,4 +312,66 @@ fn a_history_copy_shows_what_was_turned_last_after_a_promotion() {
     let mut third = copy(&guest);
     third.carry_view_state(&second, since);
     assert_eq!(shown(&third, &reg, data).1, 60);
+}
+
+fn delete(project: &mut Project, reg: &ModuleRegistry, data: DataId) {
+    let view = project.create_view(reg).unwrap();
+    let mut cb = ChangeBuilder::from(&*project);
+    let document = view.owner_of(data).expect("a document holds the data");
+    view.open_document(document).unwrap().delete(&mut cb);
+    project.apply_changes(cb, reg).unwrap();
+}
+
+#[test]
+fn undo_is_named_for_a_deleted_document_only_while_it_brings_it_back() {
+    let reg = registry();
+    let (host, _, data) = host_and_viewer(&reg);
+    let shows = |project: &Project| project.create_view(&reg).unwrap().owner_of(data).is_some();
+
+    let mut own = host.fork_replica(UserId::new());
+    delete(&mut own, &reg, data);
+    assert_eq!(own.way_back(data), Some(WayBack::Undo));
+    own.undo();
+    assert!(shows(&own));
+
+    // Another step on the page comes first now.
+    delete(&mut own, &reg, data);
+    let view = own.create_view(&reg).unwrap();
+    let mut cb = ChangeBuilder::from(&own);
+    let _ = view.create_document::<MinimalTestModule>(&mut cb, "/e".try_into().unwrap());
+    own.apply_changes(cb, &reg).unwrap();
+    assert_eq!(own.way_back(data), Some(WayBack::Branch));
+    own.undo();
+    assert!(!shows(&own));
+    assert_eq!(own.way_back(data), Some(WayBack::Undo));
+
+    let mut restarted = Project::from_bytes(&own.to_bytes(&reg).unwrap(), &reg).unwrap();
+    assert_eq!(restarted.way_back(data), Some(WayBack::Branch));
+    restarted.undo();
+    assert!(!shows(&restarted));
+
+    // Another person sees what the first one deleted, and only the first can undo it.
+    let mut other = own.fork_replica(UserId::new());
+    assert_eq!(other.way_back(data), Some(WayBack::Branch));
+    other.set_access(Access::View);
+    assert_eq!(other.way_back(data), None);
+    other.set_access(Access::OwnBranch(other.current_branch()));
+    assert_eq!(other.way_back(data), None);
+    let never = DataId::from_uuid(uuid::Uuid::from_u128(1));
+    assert_eq!(own.way_back(never), None);
+}
+
+#[test]
+fn undo_is_not_named_for_a_document_another_person_deleted_too() {
+    let reg = registry();
+    let (host, _, data) = host_and_viewer(&reg);
+    let mut own = host.fork_replica(UserId::new());
+    let mut other = host.fork_replica(UserId::new());
+    let held = other.log_len();
+    delete(&mut own, &reg, data);
+    delete(&mut other, &reg, data);
+    own.receive(&other.log()[held..], &reg);
+    assert_eq!(own.way_back(data), Some(WayBack::Branch));
+    own.undo();
+    assert!(own.create_view(&reg).unwrap().owner_of(data).is_none());
 }

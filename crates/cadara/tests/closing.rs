@@ -443,3 +443,20 @@ fn changes_that_can_not_be_joined_are_kept_as_a_copy_once_there_is_room() {
     }
     assert_kept_as_copy(&older, "Bracket Older");
 }
+
+#[test]
+#[cfg(unix)]
+fn the_copy_of_a_project_that_could_not_be_saved_lists_first() {
+    let (mut shell, project) = with_an_open_draft();
+    let read_only = ReadOnly::new(&project);
+    shell.driver_msg("value:55");
+    assert!(shell.close_window());
+    drop(read_only);
+    let mut next = shell.another_window();
+    next.resize(1280.0, 800.0);
+    let texts = next.texts();
+    let at = |name: &dyn Fn(&str) -> bool| texts.iter().position(|text| name(text));
+    let copy = at(&|text| text.starts_with("New project ("));
+    let project = at(&|text| text == "New project");
+    assert!(copy.is_some() && copy < project, "{texts:?}");
+}

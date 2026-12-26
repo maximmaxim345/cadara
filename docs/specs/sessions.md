@@ -344,6 +344,10 @@ connected, with `Disconnect` and `Connect`.
   no longer apply show their step errors in its dialog, never dropped
   silently. Not built as it arrives: Accept writes the draft onto the step
   as it stands then, and until then the dialog shows the draft as it was.
+- When another person deletes what a tab shows, the tab closes and the banner
+  says so: "Block was deleted by another person." With a dialog open in it
+  that also says "Your open dialog comes back if they undo that before you
+  close CADara."
 
 ## 5. Sync status
 

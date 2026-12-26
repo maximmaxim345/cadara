@@ -5169,8 +5169,13 @@ impl ShellHarness {
     /// Hands the project on screen the `entries` another person wrote, as a session does. They
     /// show once a replay on another thread landed.
     pub fn entries_arrive(&mut self, entries: &[project::LogEntry]) {
-        self.app.project.defer_arrivals(true);
-        self.app.project.receive(entries, &self.app.reg);
+        let reg = self.app.reg.clone();
+        let shown = self.app.tab().map(|tab| tab.path.clone());
+        let path = shown.or_else(|| self.app.home_view.project_path().map(Into::into));
+        let open = path.and_then(|path| self.app.open_project_mut(&path));
+        let (project, ..) = open.expect("a project is on screen");
+        project.defer_arrivals(true);
+        project.receive(entries, &reg);
         self.run(crate::Message::Poll);
     }
 
@@ -5581,6 +5586,11 @@ impl ShellHarness {
     #[must_use]
     pub fn branches(&self) -> Vec<String> {
         self.branch_list().into_iter().map(|b| b.name).collect()
+    }
+
+    /// Lets the project on screen take changes or stops it, as a host raises or lowers a guest.
+    pub fn set_access(&mut self, access: project::Access) {
+        self.app.project.set_access(access);
     }
 
     /// The name of the open branch of the project on screen.

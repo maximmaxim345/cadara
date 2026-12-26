@@ -481,7 +481,8 @@ Builds on: the CRDT log of the `project` crate, attachments
   and the original stays as it was. An open draft that its recovery file
   doesn't hold as it is now (section 7), or whose project's folder is gone,
   counts as such a change, also with nothing else to write. A dialog that
-  was cancelled does not. While such changes wait, the banner of the failed write adds
+  was cancelled does not. The copy lists first under Recent projects. While
+  such changes wait, the banner of the failed write adds
   "Closing CADara now tries to keep your changes as a copy of the project
   beside it." When the copy fails too, the window stays open and the banner
   says "Keeping your changes as a copy failed too. If neither works by then,
@@ -1707,7 +1708,8 @@ window renames, moves or deletes what another has open),
 `crates/cadara/tests/closing.rs` (closing the window after
 only looking leaves an older file and a read only project, closing with
 a blocked save keeps a copy, also of nothing but an open draft, closing
-while another window saves keeps none), `crates/cadara/tests/running_saves.rs` (deleting a project while it
+while another window saves keeps none),
+`crates/cadara/tests/running_saves.rs` (deleting a project while it
 is saved, a save that takes long), `crates/storage/tests/save_on_thread.rs`
 (a dialog accepted while another writer's log waits to be joined) and
 `crates/storage/tests/browser_store.rs`

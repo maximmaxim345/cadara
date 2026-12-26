@@ -34,6 +34,9 @@ impl Drop for Pipe {
         use std::os::unix::fs::OpenOptionsExt;
         let mut both = std::fs::OpenOptions::new();
         let both = both.read(true).write(true).custom_flags(libc::O_NONBLOCK);
-        drop(both.open(&self.0));
+        let both = both.open(&self.0);
+        // A read that opens the pipe only now finds none, instead of waiting for a writer.
+        let _ = std::fs::remove_file(&self.0);
+        drop(both);
     }
 }

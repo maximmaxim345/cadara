@@ -35,9 +35,35 @@ fn unpack(bytes: &[u8], stopped: impl Fn() -> bool) -> Option<Result<Unpacked, L
 #[derive(Debug, thiserror::Error)]
 enum ImportError {
     #[error(transparent)]
-    Load(#[from] LoadError),
+    Load(LoadError),
+    #[error("The file is damaged, so nothing was imported.")]
+    Damaged,
     #[error(transparent)]
     Save(#[from] storage::files::SaveError),
+}
+
+impl From<LoadError> for ImportError {
+    /// What a parser found wrong goes to the log, since it says nothing to whoever picked the file.
+    fn from(e: LoadError) -> Self {
+        use project::format::DecodeError;
+        use project::FromBytesError;
+        let damaged = matches!(
+            e,
+            // The bytes of the archive are in memory by now, so this is no failed read.
+            LoadError::Io(_)
+                | LoadError::Format(
+                    FromBytesError::Decode(DecodeError::Inflate(_))
+                        | FromBytesError::Json(_)
+                        | FromBytesError::NamesAhead(_)
+                )
+        );
+        if damaged {
+            log::error!("the picked project is damaged: {e:?}");
+            Self::Damaged
+        } else {
+            Self::Load(e)
+        }
+    }
 }
 
 impl App {
@@ -63,6 +89,7 @@ impl App {
     /// Stores the archive picked in the browser as a new project and opens it.
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn import_project_bytes(&mut self, name: &Path, bytes: &[u8]) {
+        self.forget_dismissed_error();
         let unpacked = unpack(bytes, || false).expect("nothing stops this read");
         let stored = unpacked
             .map_err(ImportError::from)
@@ -129,8 +156,12 @@ mod native {
     impl App {
         /// Reads the archive `file` and imports it once it is read.
         pub(crate) fn read_archive(&mut self, file: PathBuf) {
+            self.forget_dismissed_error();
             let reading = Reading::bytes(file.clone(), |bytes, watch| {
-                Some(unpack(&bytes, || watch.stopped())?.map_err(|e| e.to_string()))
+                Some(
+                    unpack(&bytes, || watch.stopped())?
+                        .map_err(|e| ImportError::from(e).to_string()),
+                )
             });
             self.archive_reads.push(ArchiveRead {
                 id: Uuid::new_v4(),
