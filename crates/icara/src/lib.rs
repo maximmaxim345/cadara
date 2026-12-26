@@ -41,6 +41,7 @@ pub mod inline_text;
 pub mod keep_focus;
 pub mod menu;
 pub mod modifiers;
+mod mouse_enter;
 mod note_line;
 pub mod one_line;
 pub mod overflow;

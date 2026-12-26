@@ -139,14 +139,14 @@ impl<Message> MenuItem<Message> {
         self
     }
 
-    /// Sends `message` when the pointer enters this entry.
+    /// Sends `message` when the mouse or a finger enters this entry.
     #[must_use]
     pub fn on_enter(mut self, message: Message) -> Self {
         self.on_enter = Some(message);
         self
     }
 
-    /// Opens `items` next to this entry while it is hovered.
+    /// Opens `items` next to this entry while the mouse is on it, or once a finger taps it.
     #[must_use]
     pub fn submenu(mut self, items: Vec<Self>) -> Self {
         self.submenu = items;
@@ -412,9 +412,11 @@ fn entries<'a, Message: Clone + 'a>(
                 .clone()
                 .or_else(|| hovered.map(|_| on_hover(hovered))),
         );
-        mouse_area(with_tip(entry.into(), item, room))
-            .on_enter(item.on_enter.clone().unwrap_or_else(|| on_hover(hovered)))
-            .into()
+        let entry = with_tip(entry.into(), item, room);
+        match item.on_enter.clone() {
+            Some(enter) => mouse_area(entry).on_enter(enter).into(),
+            None => crate::mouse_enter::mouse_enter(entry, on_hover(hovered)),
+        }
     });
     if menu_height(items) > max_height {
         crate::scrollable(crate::finger_tap(column(rows)))
