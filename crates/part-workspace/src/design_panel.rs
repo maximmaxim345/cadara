@@ -1326,10 +1326,10 @@ impl PartWorkspace {
             .on_exit(Message::Step(StepMessage::HoverRow(step.id, false)));
         match tip {
             RowTip::Own => match error.or(warning) {
-                Some(notice) => icara::tooltip(row, notice),
+                Some(notice) => icara::row_tooltip(row, notice),
                 None => row.into(),
             },
-            RowTip::Finish(tip) => icara::tooltip(row, tip),
+            RowTip::Finish(tip) => icara::row_tooltip(row, tip),
             RowTip::None => row.into(),
         }
     }

@@ -157,7 +157,7 @@ pub use toolbar::{
     captioned_group, fitting_toolbar, hidden_tools, more_id, more_menu, tool_strip, toolbar_group,
     Dropdown, Fit, SearchEntry, Tool, ToolGroup, ToolHelp, STRIP_MORE, TOOL_STRIP_HEIGHT,
 };
-pub use tooltip::{accent_icon_tip, icon_tip, side_tooltip, tip, tooltip, TipOf};
+pub use tooltip::{accent_icon_tip, icon_tip, row_tooltip, side_tooltip, tip, tooltip, TipOf};
 pub use touch_hover::touch_hover;
 pub(crate) use tree_row::{error_badge, info_badge, warning_badge};
 pub use tree_row::{tree_row, NameCell, RowIcon, RowState, TreeRow};

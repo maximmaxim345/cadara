@@ -61,8 +61,25 @@ pub(crate) fn name_tooltip<'a, Message: 'a>(
     crate::press_tip::ring_tip(hovered, name)
 }
 
+/// A [`side_tooltip`] for a row of a side panel, right of the whole panel so it covers no other row.
+pub fn row_tooltip<'a, Message: 'a>(
+    row: impl Into<Element<'a, Message>>,
+    tip: impl text::IntoFragment<'a>,
+) -> Element<'a, Message> {
+    let tip = tip.into_fragment();
+    let hovered = crate::touch_tip::touch_tip_beside(
+        TipOf(tip.to_string()),
+        hover_tip(row, tip.clone(), iced::widget::tooltip::Position::Right).gap(PANEL_GAP),
+        PANEL_GAP,
+    );
+    crate::press_tip::ring_tip(hovered, tip)
+}
+
 /// Space between a tip and what it is about.
-const TIP_GAP: f32 = 4.0;
+pub(crate) const TIP_GAP: f32 = 4.0;
+
+/// Space between a row of a side panel and its tip, past the 12 px a [`crate::collapsible_panel`] leaves beside its rows.
+const PANEL_GAP: f32 = 12.0 + TIP_GAP;
 
 fn hover_tip<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,

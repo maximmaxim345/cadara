@@ -303,7 +303,7 @@ impl PartWorkspace {
                     move |key| part_key(&part, key)
                 });
             let row = match tip {
-                Some(tip) => icara::tooltip(row, tip),
+                Some(tip) => icara::row_tooltip(row, tip),
                 None => row.into(),
             };
             rows = rows.push(

@@ -500,6 +500,10 @@ Rules:
   material has the color its imported file gives it, else an outline. The tip
   of the row names the material and its density ("PLA, 1.24 g/cm³", "No
   material", "No material, color from gearbox.step").
+- The tip of a row here, in Design and in an Assembly's Parts and Joints
+  opens right of the panel at the height of its row, so it covers no row
+  (`icara::row_tooltip`). Where the window has no room there, as on a phone,
+  it opens above its row.
 - Context menu: `Rename` (F2), `Material…`, `Show`/`Hide` (H), `Isolate`,
   `Flat pattern` (`flat-pattern.md`) and `Export…`. A right click or a long press also selects the row, so F2 and H
   act on it. `Material…` opens the Material dialog (`materials.md` section
