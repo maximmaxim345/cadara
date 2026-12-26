@@ -8,6 +8,7 @@ use super::print::{Print, PrintMessage, Solids};
 use super::{
     Choices, Contents, DrawingChoices, ExportError, Files, Format, Outline, OutlineError, Picked,
 };
+use crate::ui::library;
 use model_cache::{ModelCache, ViewParts};
 use model_io::mesh_export::Refinement;
 use model_io::view::ViewDrawing;
@@ -54,6 +55,8 @@ pub enum Dxf {
 #[derive(Debug)]
 pub struct ExportDialog<Id> {
     pub choices: Choices,
+    /// The user chose the format, so the next dialog opens on it once this one exports.
+    chose_format: bool,
     /// The parts selected before it opened, which alone start picked while the model has one
     /// of them, else the shown ones do.
     selected: Vec<Id>,
@@ -147,7 +150,11 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
     ) -> Self {
         Self {
             stamp: stamp.map(str::to_owned),
-            choices: Choices::default(),
+            choices: Choices {
+                format: library::load_state(&storage::layout::projects_root()).export_format,
+                ..Choices::default()
+            },
+            chose_format: false,
             selected,
             picked,
             toggled: Vec::new(),
@@ -243,6 +250,7 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
                 if choices != before || self.drawing.failed() {
                     self.drawing.clear();
                 }
+                self.chose_format |= choices.format != self.choices.format;
                 self.choices = choices;
                 self.replace = None;
             }
@@ -459,7 +467,14 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
         // The dialog may close with it.
         self.failed = self.print.as_mut().and_then(Print::commit_size);
         self.job = match current().map_or(output, |files| Err(ExportError::Busy(files))) {
-            Ok(output) => start(output, self.stamp.as_deref(), self.choices, to, replace),
+            Ok(output) => {
+                if std::mem::take(&mut self.chose_format) {
+                    let root = storage::layout::projects_root();
+                    let kept = library::set_export_format(&root, self.choices.format);
+                    self.failed = kept.err().map(|e| e.to_string());
+                }
+                start(output, self.stamp.as_deref(), self.choices, to, replace)
+            }
             Err(e) => Some(Job::ended(Err(e))),
         };
         if let Some(job) = &mut self.job {
@@ -567,7 +582,13 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
                     .into(),
                 self.open == Some(List::Formats) && !runs,
                 send(DialogMessage::Toggle(List::Formats)),
-            ));
+            ))
+            .push(
+                iced::widget::text(choices.format.explained())
+                    .size(icara::theme::TEXT_SMALL)
+                    .color(icara::theme::DIMMED_INK)
+                    .width(iced::Length::Fill),
+            );
         // The options of one format come right below it.
         if dxf.is_some() && !parts.is_empty() {
             body = body.extend(self.drawing_rows(drawing.is_some(), runs, send));

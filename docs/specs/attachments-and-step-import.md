@@ -632,8 +632,7 @@ Debug driver: `msg replacefile:<path>`, `msg replacefile:drop` and
 
 ## Part 5: STEP export in the browser
 
-- The Export dialog offers STEP in the browser as on the desktop and opens
-  on it, so the note "STEP export needs the desktop app." goes away.
+- The Export dialog offers STEP in the browser as on the desktop, so the note "STEP export needs the desktop app." goes away.
 - Export downloads `<document>.step` and the notice reads "Downloading
   Untitled 1.step", as for STL and 3MF. The file is the one the desktop
   writes (`occara::step::write`): the same product names, assembly
