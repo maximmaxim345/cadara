@@ -2,6 +2,7 @@
 
 use modeling_module::number::Number;
 use modeling_module::operation::contour_flange::ContourFlange;
+use modeling_module::operation::convert_to_sheet::ConvertToSheet;
 use modeling_module::operation::flange::{Flange, Relief};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::PersistentData;
@@ -68,6 +69,20 @@ fn a_new_contour_flange_takes_the_radius_of_a_flange_and_keeps_its_own_thickness
     contour_flange::start(&mut flange, last);
     assert_eq!(flange.bend_radius, 4.0);
     assert_eq!(flange.thickness, ContourFlange::default().thickness);
+}
+
+#[test]
+fn a_new_contour_flange_is_as_thick_as_the_newest_one_whatever_bends_the_sheet_since() {
+    let convert = ModelingOperation::ConvertToSheet(ConvertToSheet {
+        bend_radius: 4.0,
+        ..ConvertToSheet::default()
+    });
+    for since in [bent(4.0), convert] {
+        let last = last_sheet(vec![contour(3.0, 3.0), contour(1.0, 1.5), since]);
+        let mut flange = ContourFlange::default();
+        contour_flange::start(&mut flange, last);
+        assert_eq!((flange.thickness, flange.bend_radius), (1.0, 4.0));
+    }
 }
 
 #[test]
