@@ -59,7 +59,7 @@ The key tag:
 | Draw the outline | a sketch has a closed shape | lines, a circle, a polygon |
 | Add a hole | a shape has an opening, or the solid has a hole | a Hole step, an Extrude that cuts |
 | Make it solid | the part has a solid | Revolve, Sweep, Loft, Coil |
-| Look around | the camera turned 20 degrees | the view cube |
+| Look around | the camera turned 8 degrees, a short drag | the view cube |
 | Round two corners | the solid has a Fillet or Chamfer | a fillet in the sketch, once it is solid |
 | Change the width | the first solid's sketch got another longer side | a drag, a parameter |
 
