@@ -191,8 +191,7 @@ pub enum SketchChange {
   with its rim through a point. `SetAutomatic` with a reference the
   constraint doesn't use stores nothing.
 - `apply_change` prunes both lists of deleted constraints, as it does for
-  `dimension_labels`. The saved format changes without compatibility code
-  (before 0.1).
+  `dimension_labels`.
 - The flag survives reload and Finish, so editing the sketch next week
   behaves like editing it now. A constraint stays automatic until the user
   keeps it (section 4) or a drag breaks it.
@@ -323,15 +322,16 @@ Esc during a drag cancels it: the preview drops and nothing commits.
 
 ## 4. Keeping an automatic constraint
 
-Applying the same constraint with the Constrain tools keeps it: today's
-rule 17 path ("Already horizontal") finds the automatic equivalent through
-`has_equivalent` and commits `SetAutomatic { automatic: false }` instead,
-with the notice "Horizontal kept". So does applying one that automatic
+Applying the same constraint with the Constrain tools keeps it: where a
+kept one is refused ("Already horizontal", rule 17 of `sketch.md`), an
+automatic one is stored again with `SetAutomatic { snapped: None }`, with
+the notice "Horizontal kept". So does applying one that automatic
 constraints only imply: a Symmetric of the other corner pair keeps the
 snapped one (`sketch_solve::implying_automatic`), the notice naming what
-it kept. Geometry first and constraint first both work. Clicking an automatic constraint's glyph selects it and shows Keep
-and Remove beside it (replacing an earlier keep on click), so coincident points and a point on the origin, which no
-second pick can reach, can be kept or removed. An automatic Coincident
+it kept. Geometry first and constraint first both work. Clicking an
+automatic constraint's glyph selects it and shows Keep and Remove beside
+it, so coincident points and a point on the origin, which no second pick
+can reach, can be kept or removed. An automatic Coincident
 shows a glyph for this. Selecting a glyph and pressing Delete removes an
 automatic constraint like any other.
 
@@ -517,8 +517,7 @@ files (`CLAUDE.md`: batching hides timing bugs). Add:
 - Keeping goes through the existing Constrain path (`uipress` on geometry,
   `msg constraint:<name>`), driven dimensions through `msg dim:<n>`,
   `msg dimval:<v>` and `msg dimcommit`. No other new messages.
-- `CLAUDE.md` gains the drag semantics under "Drawing tools infer
-  constraints", `docs/debug-driver.md` the `dump` fields.
+- `docs/debug-driver.md` lists the `dump` fields.
 
 ## Acceptance criteria
 
@@ -599,7 +598,7 @@ Decided as recommended below.
 3. Keeping an automatic constraint only by applying it again, or also a
    `Keep` action on its glyph? Recommendation: only applying it again in
    0.1. Glyphs have no menu yet, and the tooltip names the way. Changed
-   later: a click on the glyph keeps it too, since coincident
+   later: a click on the glyph offers Keep and Remove, since coincident
    points can't be picked twice.
 4. A dimension whose typed value can't be reached: refuse (as specified) or
    store it as driven? Recommendation: refuse. The repro's case (a dimension

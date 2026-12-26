@@ -202,9 +202,9 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
 - The Plane fields of Datum (First and Second plane for a Midway one and
   an axis of 2 planes),
   Mirror and Image pick like the sketch plane picker: the origin planes
-  show and sit as XY, XZ and YZ buttons under the field (the Sketch dialog
-  has none, its origin planes pick in the view), datum planes and flat
-  faces pick too, the plane under the cursor names itself and the held
+  show and sit as XY, XZ and YZ buttons under the field (in the Sketch dialog
+  only while its plane is picked, `sketch.md` section 1), datum planes and
+  flat faces pick too, the plane under the cursor names itself and the held
   plane is tinted.
 - A face under the cursor wins over the origin planes, which pick only
   where no face is hit and reach a quarter past a model around their

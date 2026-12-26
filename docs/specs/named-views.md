@@ -19,19 +19,19 @@ section 4), the camera convention of the compatibility promise
 ## Before named views
 
 - Each user has one camera per document, `PersistentUserData::view`, a
-  `SavedView` (`crates/modeling-module/src/persistent_user_data.rs:22`):
+  `SavedView` (`crates/render-setup/src/saved_view.rs`):
   orbit target, yaw, pitch, roll, a distance defined at a 60 degree
   vertical lens, orthographic or not, the logical size of the view it was
   saved in (`window`) and whether it was a view cube face view
   (`face_view`). An Assembly has the same field
-  (`crates/assembly-module/src/user_data.rs:12`).
+  (`crates/assembly-module/src/user_data.rs`).
 - Per user too: the sections (`SectionView`,
-  `crates/modeling-module/src/section_view.rs:13`), the steps shown or
+  `crates/modeling-module/src/section_view.rs`), the steps shown or
   hidden and the hidden parts of a Part, the hidden instances of an
   Assembly. All of it is written as `UserState` entries, never undone.
 - The view draws at a fixed 35 degree vertical lens
-  (`crates/modeling-workspace/src/viewport/camera.rs:11`), the saved
-  distance is converted from 60 degrees (`camera.rs:14`).
+  (`FOV` in `crates/modeling-workspace/src/viewport/camera.rs`), the saved
+  distance is converted from 60 degrees (`SAVED_FOV`).
 
 ## 1. What the user sees
 
@@ -205,7 +205,7 @@ section 4), the camera convention of the compatibility promise
   of data created on first use (plan Concept, "History, branches and
   merge"). Undo can therefore never drop another user's view saved into
   the data after it: replay skips a transaction on missing data
-  (`crates/project/src/replay.rs:317-327`).
+  (`transact` in `crates/project/src/replay.rs`).
 - Its `DataId` is fixed by purpose and owner (plan step 21): the UUID
   version 5 of the root of the project's fixed ids, the document's id and
   the purpose `render setup` (`saved-format.md` section 14.6,
@@ -217,17 +217,15 @@ section 4), the camera convention of the compatibility promise
   changes themselves are transactions on the render setup data.
 - Nothing reads it to build: a change rebuilds, walks and meshes nothing.
 - It is not an inline part and opens no tab. An Assembly lists its inline
-  parts from its own `parts()` (`crates/assembly-workspace/src/inline.rs:65-67`),
+  parts from its own `parts()` (`crates/assembly-workspace/src/inline.rs`),
   so it never sees it. The code that walks a document's `data` already
-  passes over data of a module without a workspace: `keeps_draft`
-  (`crates/cadara/src/project_io.rs:245`) and `kept_drafts`
-  (`crates/workspace-kit/src/ui/recovery.rs:17`) ask `WorkspaceState::has_draft`
-  and `kept_draft`, which answer no for such a module
-  (`crates/cadara/src/workspaces.rs:354-360`, `:372-380`),
+  passes over data of a module without a workspace: `has_draft`
+  and `kept_draft` of the kinds (`crates/workspace-kit/src/kinds.rs`), which
+  the recovery file asks, answer no for such a module,
   and `DeleteDocument` in replay removes it with the document. The debug
   `opendata` index counts it, after the primary data, and opens no tab for
   it ("This document holds no design to open.",
-  `crates/cadara/src/tabs.rs:204-205`).
+  `crates/cadara/src/tabs.rs`).
 - The per user camera stays as it is (plan decision 36).
 - An inline part has no views in this version, since it is a data of an
   Assembly's document, not a document of its own: its tab's Views
@@ -472,7 +470,7 @@ this convention). It matches the rasterizer exactly:
   `Camera::projection_matrix` uses, with the
   live near, far, aspect and lens shift. Perspective is
   `perspective(fov, aspect, near, far)` of that file at the modeling lens
-  `FOV`, 35 degrees (`camera.rs:11`). Orthographic is glam's
+  `FOV`, 35 degrees (`camera.rs`). Orthographic is glam's
   `rh::proj::directx::orthographic` over a width of height times aspect,
   centered. Both are then moved by the lens shift,
   `Mat4::from_translation(lens_shift.extend(0.0)) * projection`, a shift in
@@ -540,10 +538,8 @@ camera, eyes and sections.
    are hidden, not deleted. A second recall adds no section.
 7. Two replicas with two user ids: B recalls A's view, B's eyes change,
    A's do not. A hides a part afterwards: the view still shows it until A
-   updates it. This needs plan step 23 (a user id per install): until
-   then every user is `UserId::local` and user state applies to whoever
-   views (`crates/project/src/replay.rs:329-331`), so the test writes the
-   two replicas' entries under two user ids itself.
+   updates it. Every install has a user id of its own
+   (`saved-format.md` section 14.10).
 8. Saving, updating, renaming and deleting a view walk and mesh nothing
    (counted as in `materials.md` acceptance 5).
 9. Two replicas each update one view offline and merge: the result is one
