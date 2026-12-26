@@ -35,6 +35,19 @@ const PRINT: icara::ToolHelp = icara::ToolHelp {
     },
 };
 
+/// What History does, for its tip.
+const HISTORY: icara::ToolHelp = icara::ToolHelp {
+    frames: &[],
+    text: "Shows how this document came to be. Look at any earlier state, measure or export it, \
+           or start a branch from there.",
+};
+/// What App settings does, for its tip.
+const SETTINGS: icara::ToolHelp = icara::ToolHelp {
+    frames: &[],
+    text: "Holds the unit of new documents, how the mouse or touchpad moves the view, your name \
+           and the slicer.",
+};
+
 impl App {
     /// The tab bar over the toolbar groups along the top edge, the groups alone without tabs.
     /// Only Undo and Redo take presses while `history_only`.
@@ -208,13 +221,14 @@ impl App {
                     blocked.is_none().then_some(open),
                 )
                 .search_names(&["timeline", "version", "branch", "earlier", "changes"])
+                .help(Some(HISTORY))
                 .tip(blocked),
             );
         }
         if gallery {
             let open = Message::Settings(SettingsMessage::Open);
             let settings = Tool::new(icara::Icon::Settings, APP_LABEL, false, Some(open));
-            tools.push(settings.search_names(SEARCH_NAMES));
+            tools.push(settings.search_names(SEARCH_NAMES).help(Some(SETTINGS)));
         }
         let mut groups = workspace.toolbar(show);
         crate::tool_places::set(&mut groups);
