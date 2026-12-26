@@ -647,6 +647,24 @@ impl Autosave {
         changes || self.held && self.drafts_due && !self.drafts.is_empty()
     }
 
+    /// Drafts open in `view` or on another branch that the recovery file doesn't hold as they are
+    /// now, as after a failed write, which a window closing without a write would lose. All of them
+    /// once the project folder is gone, with that file in it.
+    #[must_use]
+    pub fn unsaved_drafts(
+        &self,
+        project: &project::Project,
+        view: &std::sync::Arc<project::ProjectView>,
+    ) -> bool {
+        let branch = project.current_branch();
+        let gone = !crate::fs::store().exists(&self.path);
+        let lost = |draft: &crate::recovery::OpenDraft| gone || !self.file.holds(draft);
+        let mut others = self.drafts.iter().filter(|draft| draft.branch != branch);
+        others.any(lost)
+            // One that fails to serialize is in no file either.
+            || (self.keep)(view, branch).map_or(true, |open| open.iter().any(lost))
+    }
+
     /// The log the last write stored, or issued where writes land later, once.
     ///
     /// `None` while `project` changed its log since a save on a thread took it: what it holds now

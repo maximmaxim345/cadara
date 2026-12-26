@@ -31,9 +31,9 @@ pub enum ErrorOn {
 /// What closing the window would lose, the worse one last.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Unsaved {
-    /// Only user state or drafts.
+    /// Only user state.
     UserState,
-    /// Changes that could not be kept as a copy either.
+    /// Changes or drafts that could not be kept as a copy either.
     Changes,
 }
 
@@ -799,19 +799,18 @@ impl App {
         }
     }
 
-    /// The open projects with changes autosave could not store, beyond per-user state like the
-    /// camera, which closing drops.
+    /// The open projects with changes or drafts autosave could not store, beyond per-user state like
+    /// the camera, which closing drops.
     pub(crate) fn unsaved_projects(&self) -> Vec<std::path::PathBuf> {
+        let open = self.open_projects.iter();
         self.autosave
             .iter()
-            .filter(|autosave| autosave.unsaved(&self.project))
-            .map(|autosave| autosave.path().to_path_buf())
-            .chain(
-                self.open_projects
-                    .iter()
-                    .filter(|open| open.autosave.unsaved(&open.project))
-                    .map(|open| open.autosave.path().to_path_buf()),
-            )
+            .map(|autosave| (autosave, &self.project, &self.project_view))
+            .chain(open.map(|open| (&open.autosave, &open.project, &open.view)))
+            .filter(|(autosave, project, view)| {
+                autosave.unsaved(project) || autosave.unsaved_drafts(project, view)
+            })
+            .map(|(autosave, ..)| autosave.path().to_path_buf())
             .collect()
     }
 
