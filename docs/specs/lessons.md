@@ -23,12 +23,15 @@ state (`saved-format.md` section 9).
 | Shelf bracket | an L with 60 mm legs, 4 mm thick and 20 mm wide | a parameter, a rule, dimensions |
 | Wall plate | a hollow plate of 80 x 40 x 10 mm with three holes and an opening | Shell, Hole, Pattern, a sketch on a face |
 | Knob | a turned knob with a broken edge and a shaft hole | Revolve, an axis, Chamfer |
-| Hinge | an Assembly of two leaves that swing on one axis | Insert, grounding, a Revolute joint, dragging a jointed part |
+| Hinge | an Assembly of two leaves that swing on a pin | Insert, grounding, a Revolute and a Rigid joint, dragging a jointed part |
 
-- The hinge places a Part named `Hinge leaf`, half a hinge of ordinary
-  steps, which `Start` puts beside the lesson's Assembly. A second leaf
-  turned over fits on it: closed the plates lie 2 mm apart, and they swing
-  open to flat without cutting into each other.
+- The hinge places two Parts of ordinary steps, `Hinge leaf`, half a
+  hinge, and `Hinge pin`, which `Start` puts beside the lesson's Assembly.
+  A second leaf turned over fits on the first: closed the plates lie 2 mm
+  apart, and they swing open to flat without cutting into each other. The
+  pin fills the bore of both with 0.2 mm of play around it. It stands on
+  its head, so the ring that lands on the hinge faces up where it is
+  placed, and the picks are the same as for the leaves.
 - The minutes a lesson says it takes were computed from its texts and
   clicks, not measured.
 
@@ -98,13 +101,18 @@ The hinge:
 | Place the first leaf | the assembly has a part | any part, also one made in place |
 | Place the other one | it has two | |
 | Join them | a joint lets a part turn | Cylindrical, any two snaps |
+| Place the pin | it has three | |
+| Put the pin in | joints hold three parts together | any joint, any snaps |
 | Swing it | the first such joint got another angle | a typed Angle |
 
 - Grounding has no step of its own: the first part is grounded as it is
   placed, so the text of the second step says what that means.
 - A Rigid or Slider joint leaves `Join them` open, and the text then names
-  it and says how to make it Revolute. With fewer than two parts, or no
+  it and says how to make it Revolute. With too few parts to join, or no
   joint that turns, the text says so and that the step can be skipped.
+- The pin goes in after the leaves are joined, with the Rigid joint the
+  dialog starts with, so the lesson shows both: a joint that lets a part
+  turn and one that holds it. The swing comes last, with the whole hinge.
 - Every step but `Look around`, `Change the width`, `Change one number` and
   `Swing it` asks the document as it stands, so Undo opens it again. Those
   four stay done once reached, since what shows them passes.
@@ -232,13 +240,13 @@ the card makes room (`lessons/around.rs`).
   as its texts give their sizes in them.
 - The next `Start` puts `Key tag 2` in the same project, also after the
   project was renamed or moved. Once it was deleted, `Start` makes it anew.
-  A second hinge places the `Hinge leaf` the project has.
+  A second hinge places the `Hinge leaf` and `Hinge pin` the project has.
 - Undo on the Projects page takes the document back, for the hinge with its
-  leaf.
+  leaf and pin.
 - `Continue at 5/7` opens the part the lesson was left in, wherever it
   lies, and shows a hidden card again. With several under way it is the one
-  started last. When no document of the project is named `Hinge leaf`,
-  because it was deleted or renamed, the hinge gets a new one.
+  started last. When no document of the project is named `Hinge leaf` or
+  `Hinge pin`, because it was deleted or renamed, the hinge gets a new one.
 - Once finished the card says `Finished` and `Start again`, which makes a
   new part.
 
