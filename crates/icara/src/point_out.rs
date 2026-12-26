@@ -27,6 +27,8 @@ const MARGINS: f32 = 32.0;
 pub const CONTROL: Id = Id::new("icara-control");
 /// Marks a container whose text is a name, such as a tab's, and no control to look for.
 pub const NO_CONTROL: Id = Id::new("icara-no-control");
+/// Marks the label of a button that does nothing yet, which is shown while nothing else is there.
+pub const GREYED: Id = Id::new("icara-greyed");
 /// Marks a container holding names the user gives, where a control is looked for last.
 pub const USER_NAMES: Id = Id::new("icara-user-names");
 
@@ -111,6 +113,8 @@ struct Hit {
     shown: bool,
     /// It lies among the names the user gives.
     user_named: bool,
+    /// It does nothing yet.
+    greyed: bool,
     scrolls: Vec<Scroll>,
     /// The boxes around it that are smaller than the page, by their place among those met.
     panels: Vec<usize>,
@@ -130,6 +134,7 @@ enum Mark {
     Control,
     NoControl,
     UserNames,
+    Greyed,
     Tools,
 }
 
@@ -152,6 +157,8 @@ struct Find<'w> {
     last: Option<(Rectangle, Mark)>,
     /// What is visited lies among the names the user gives.
     user_names: bool,
+    /// What is visited lies in a greyed button.
+    greyed: bool,
     /// What is visited lies among the tools.
     tools: bool,
     hits: Vec<Hit>,
@@ -161,7 +168,7 @@ impl<'w> Find<'w> {
     /// The control the page shows for `wanted`: one the app names before one the user does, the
     /// control itself before the button of its menu, one in view before one scrolled out of it,
     /// and the topmost of those, where a button comes before a field named like it in the same
-    /// dialog. Without one, the last container on the way to it.
+    /// dialog. A greyed button is taken only while the page has nothing else. Without one, the last container on the way to it.
     fn on(content: &mut dyn FnMut(&mut dyn Operation), wanted: &'w PointOut) -> Option<Hit> {
         let mut find = Self {
             wanted,
@@ -175,12 +182,15 @@ impl<'w> Find<'w> {
             marked: None,
             last: None,
             user_names: false,
+            greyed: false,
             tools: false,
             hits: Vec::new(),
         };
         content(&mut find);
         let on_the_way = find.hits.extract_if(.., |hit| hit.is == Is::Stop);
         let stop = on_the_way.max_by_key(|hit| hit.label);
+        let works = find.hits.iter().any(|hit| !hit.greyed);
+        find.hits.retain(|hit| !(works && hit.greyed));
         let labels: BTreeSet<_> = find.hits.iter().map(|hit| hit.label).collect();
         let Some(turn) = wanted.turn.checked_rem(labels.len()) else {
             return stop;
@@ -237,6 +247,7 @@ impl<'w> Find<'w> {
             seen,
             shown: seen.is_some_and(|seen| seen.area() >= control.area() * 0.9),
             user_named: self.user_names,
+            greyed: self.greyed,
             scrolls: self.scrolls.clone(),
             panels: self.panels.clone(),
         });
@@ -260,7 +271,8 @@ impl Operation for Find<'_> {
         if mark == Some(Mark::NoControl) {
             return;
         }
-        let (user_names, tools) = (self.user_names, self.tools);
+        let (user_names, greyed, tools) = (self.user_names, self.greyed, self.tools);
+        self.greyed |= mark == Some(Mark::Greyed);
         self.user_names |= mark == Some(Mark::UserNames);
         self.tools |= mark == Some(Mark::Tools);
         let marked = self.marked;
@@ -279,7 +291,7 @@ impl Operation for Find<'_> {
         }
         operate(self);
         self.panels.truncate(panels);
-        (self.user_names, self.tools) = (user_names, tools);
+        (self.user_names, self.greyed, self.tools) = (user_names, greyed, tools);
         self.marked = marked;
         if around.is_some() {
             self.boxes.pop();
@@ -295,6 +307,7 @@ impl Operation for Find<'_> {
             Some(id) if *id == CONTROL => Mark::Control,
             Some(id) if *id == NO_CONTROL => Mark::NoControl,
             Some(id) if *id == USER_NAMES => Mark::UserNames,
+            Some(id) if *id == GREYED => Mark::Greyed,
             Some(id) if *id == TOOLS => Mark::Tools,
             _ => Mark::Controls,
         };

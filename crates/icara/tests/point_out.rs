@@ -336,3 +336,32 @@ fn the_ring_stays_clear_of_what_is_beside_its_control() {
         "{ring:?} around {control:?}"
     );
 }
+
+#[test]
+fn the_title_of_a_dialog_is_no_control() {
+    let dialog = || icara::footed_panel("Insert", text("Hinge leaf"), text("Cancel"));
+    assert_eq!(found(dialog().into(), "Insert"), None);
+    let tool = button(text("Insert")).width(80).height(60);
+    let at = found(column![dialog(), tool].into(), "Insert").expect("the tool shows");
+    assert_eq!((at.width, at.height), (80.0, 60.0));
+}
+
+#[test]
+fn a_greyed_button_of_a_footer_comes_last() {
+    let footer = || icara::dialog_footer(("Cancel", None), ("Insert", None));
+    assert!(found(footer(), "Insert").is_some(), "it is on the page");
+    let tool = button(text("Insert")).width(80).height(60);
+    let at = found(column![tool, footer()].into(), "Insert").expect("the tool shows");
+    assert_eq!((at.width, at.height), (80.0, 60.0));
+    // The other name is on the page too, and it can be pressed.
+    let leaf = button(text("Hinge leaf")).width(90).height(30);
+    let wanted = PointOut {
+        labels: vec!["Insert".into(), "Hinge leaf".into()],
+        ..PointOut::default()
+    };
+    let told = told_of(column![leaf, footer()].into(), wanted);
+    let [Pointed::Found(Some(at))] = told[..] else {
+        panic!("{told:?}");
+    };
+    assert_eq!((at.width, at.height), (90.0, 30.0));
+}

@@ -69,7 +69,9 @@ pub(crate) fn footed_panel_edge_to_edge<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
     footer: impl Into<Element<'a, Message>>,
 ) -> container::Container<'a, Message> {
-    footed(footed_title(title), content, footer)
+    // What the dialog is for, which a control on the page may be called too.
+    let title = footed_title(title).id(crate::NO_CONTROL);
+    footed(title, content, footer)
 }
 
 /// A [`footed_panel`] that a press on its title line folds to that line and opens again.
@@ -317,17 +319,17 @@ fn footer_action<'a, Message: Clone + 'a>(
     radius: Radius,
 ) -> Button<'a, Message> {
     let label = label.into();
-    footer_button(
-        text(label.clone())
-            .size(TEXT_BODY)
-            .width(iced::Length::Fill)
-            .height(iced::Length::Fill)
-            .align_x(iced::Alignment::Center)
-            .align_y(iced::Alignment::Center),
-        on_press,
-        radius,
-    )
-    .name(label)
+    let named = text(label.clone())
+        .size(TEXT_BODY)
+        .width(iced::Length::Fill)
+        .height(iced::Length::Fill)
+        .align_x(iced::Alignment::Center)
+        .align_y(iced::Alignment::Center);
+    let named = match on_press {
+        Some(_) => container(named),
+        None => container(named).id(crate::point_out::GREYED),
+    };
+    footer_button(named, on_press, radius).name(label)
 }
 
 /// The [`dialog_footer`] of a dialog Enter accepts, its bottom corners rounded by `left` and `right`.
