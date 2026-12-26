@@ -12,6 +12,7 @@ use std::time::Duration;
 const SHOWN_AFTER: Duration = Duration::from_millis(500);
 
 /// How long the end of the app waits for an export to finish its files.
+#[cfg(not(target_arch = "wasm32"))]
 const ENDS_WITHIN: Duration = Duration::from_secs(2);
 
 /// The exports whose work runs, a stopped one until it noticed.
