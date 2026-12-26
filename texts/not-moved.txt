@@ -194,6 +194,7 @@ crates/modeling-module/src/transfer.rs
 crates/modeling-module/src/walk/chamfer_sides.rs
 crates/modeling-module/src/walk/combine.rs
 crates/modeling-module/src/walk/convert_to_sheet.rs
+crates/modeling-module/src/walk/cut_tools.rs
 crates/modeling-module/src/walk/drill.rs
 crates/modeling-module/src/walk/edge_feature.rs
 crates/modeling-module/src/walk/edge_sets.rs
