@@ -614,9 +614,7 @@ impl AssemblyWorkspace {
             rows = rows.push(
                 mouse_area(with_tip(
                     row,
-                    error
-                        .or(warning)
-                        .or_else(|| self.seat_note(cx, &joint).map(String::from)),
+                    error.or(warning).or_else(|| self.motion_note(cx, &joint)),
                 ))
                 .on_enter(Message::Row(RowMessage::HoverJoint(Some(id))))
                 .on_exit(Message::Row(RowMessage::HoverJoint(None))),
