@@ -28,6 +28,15 @@ fn shows(part: &mut WorkspaceHarness, text: &str) -> bool {
     part.ui_text(text).is_some()
 }
 
+/// The suggestion bar as the dump logs it last.
+fn bar(part: &WorkspaceHarness) -> String {
+    part.dump()
+        .into_iter()
+        .rev()
+        .find(|line| line.starts_with("debug dump suggestions:"))
+        .expect("the bar is logged")
+}
+
 /// Three sides of a rectangle.
 const THREE_SIDES: [(f64, f64); 4] = [(0.0, 0.0), (40.0, 0.0), (40.0, 25.0), (0.0, 25.0)];
 
@@ -62,6 +71,30 @@ fn an_open_outline_says_so_once_nothing_is_drawn() {
     chain(&mut part, &[(0.0, 25.0), (0.0, 0.0)]);
     assert!(!shows(&mut part, IN_SKETCH), "the outline is closed");
     assert_eq!(ringed(&part), 0);
+}
+
+#[test]
+fn the_bar_calls_no_open_outline_fully_defined() {
+    let mut part = sketching();
+    chain(&mut part, &THREE_SIDES);
+    assert!(!bar(&part).contains("Open outline"), "{}", bar(&part));
+
+    for (x, y) in [(20.0, 0.0), (40.0, 12.0), (20.0, 25.0)] {
+        part.click_sketch(x, y);
+        part.ui_key("Enter");
+        part.ui_key("Enter");
+        part.click_sketch(-60.0, -40.0);
+    }
+
+    assert!(shows(&mut part, IN_SKETCH));
+    let line = bar(&part);
+    assert!(
+        line.contains("Open outline, join the marked ends") && !line.contains("Fully defined"),
+        "{line}"
+    );
+
+    chain(&mut part, &[(0.0, 25.0), (0.0, 0.0)]);
+    assert!(bar(&part).contains("Fully defined"), "{}", bar(&part));
 }
 
 #[test]

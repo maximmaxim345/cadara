@@ -198,6 +198,7 @@ type SuggestionKey = (
     Vec<SketchPick>,
     Option<BodyId>,
     RowSelection,
+    bool,
     Option<PlaneCandidate>,
     bool,
     bool,
@@ -218,6 +219,7 @@ impl PartWorkspace {
             state.tools.sketch_selection.clone(),
             self.body_selected.clone(),
             self.rows.clone(),
+            self.open_outline(cx).is_some(),
             state.inbox.held_plane.clone(),
             state.tools.show_free,
             self.dimension_unreadable(cx),
@@ -438,7 +440,10 @@ impl PartWorkspace {
             .filter(|d| Some(d.item.id) == Self::session(cx).active_sketch)
             .filter(|_| state.tools.sketch_selection.is_empty());
         let (label, detail) = match sketch {
-            Some(draft) => (draft.item.name.clone(), Some(label)),
+            Some(draft) => {
+                let detail = self.open_outline_detail(cx).map_or(label, Into::into);
+                (draft.item.name.clone(), Some(detail))
+            }
             None if label == EMPTY_PART => (label, Some(tap("Click a plane, then Sketch"))),
             None if label == NOTHING_SELECTED && !Self::parts(cx).is_empty() => {
                 (label, Some(tap("Click a face or an edge")))
