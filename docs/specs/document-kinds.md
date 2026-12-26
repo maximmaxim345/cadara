@@ -746,7 +746,8 @@ Part tab:
   the suggestion bar's `Sketch` start the first sketch.
 - An inline part's tab is named "Leg (in Table)", its title box shows "Leg"
   with "in Table" below, its title menu adds `Move to own document` and
-  `Show assembly`. Rename renames the inline part.
+  `Show assembly`. Rename renames the inline part, as does `Rename` on its
+  Parts row in the Assembly while it is placed once.
 
 Debug driver messages: `newdoc[:folder]`
 stays Part, `newassembly[:folder]`, `newpart` (inline, in the open

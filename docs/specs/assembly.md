@@ -463,7 +463,9 @@ room.", in a browser also "The desktop app shows more." It keeps its
 place, its joints hold as always and an export contains it, so the same
 assembly differs between devices only in what it draws.
 
-The menu of a Parts row has `Rename` (this instance), `Move` (M),
+The menu of a Parts row has `Rename` (this instance, but the part itself where
+a part made in this Assembly is placed once, so the Parts panel and the `Parts`
+of the part's own tab show one name), `Move` (M),
 `Parameters` (section 11), `Make flexible` and `Positions` for a placed
 assembly (section 14), `Ground`/`Unground`, `Open` (its source in its own
 tab, as a double-click does), `Edit in place` (`edit-in-place.md`), `Move to

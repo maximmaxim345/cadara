@@ -1083,6 +1083,10 @@ impl AssemblyWorkspace {
             return;
         }
         let tx = match target {
+            RowTarget::Instance(id) if Self::sole_inline(&cx.read(), id).is_some() => {
+                Self::rename_sole_inline(cx, id, name);
+                return;
+            }
             RowTarget::Instance(id) if Self::instance_name(&cx.read(), id) != name => {
                 AssemblyTransaction::EditInstance {
                     id,
@@ -1129,6 +1133,52 @@ impl AssemblyWorkspace {
             _ => return,
         };
         Self::commit_tx(cx, tx);
+    }
+
+    /// The assembly's own part that `id` alone places.
+    fn sole_inline(cx: &ViewCx<'_>, id: Uuid) -> Option<project::DataId> {
+        let instances = Self::assembly(cx).instances();
+        let source = instances.iter().find(|i| i.id == id)?.source;
+        let alone = instances.iter().filter(|i| i.source == source).count() == 1;
+        (alone && Self::is_inline(cx, source)).then_some(source)
+    }
+
+    /// Names the part `id` alone places `name`, so its tab and the Insert dialog say the same.
+    fn rename_sole_inline(cx: &mut Cx<'_>, id: Uuid, name: String) {
+        let read = cx.read();
+        let Some(data) = Self::sole_inline(&read, id) else {
+            return;
+        };
+        let Some(instance) = Self::assembly(&read).instance(id) else {
+            return;
+        };
+        if Self::instance_name(&read, id) == name {
+            return;
+        }
+        // A name of its own would hide the part's, but without one an instance placed second
+        // shows its number behind it.
+        let own = if instance.number > 1 {
+            name.clone()
+        } else {
+            String::new()
+        };
+        let mut txs = Vec::new();
+        if Self::source_name(&read, data) != name {
+            txs.push(AssemblyTransaction::RenameInlinePart { data, name });
+        }
+        if instance.name != own {
+            txs.push(AssemblyTransaction::EditInstance {
+                id,
+                change: InstanceChange::Rename(own),
+            });
+        }
+        if !txs.is_empty() {
+            Self::commit(cx, |data, cb| {
+                for tx in txs {
+                    data.apply_persistent(tx, cb);
+                }
+            });
+        }
     }
 
     /// Grounds or ungrounds `id` as one undo step, grounding it where it stands.
