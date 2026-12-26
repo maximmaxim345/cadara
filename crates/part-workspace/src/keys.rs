@@ -407,7 +407,7 @@ impl PartWorkspace {
         self.handle(cx, Message::Draft(DraftMessage::AddStep(kind)))
     }
 
-    /// Esc: the pick list, a box selection and the Export dialog take it, then the Delete parameter question, typing, a point or curve drag, the pattern dialog and the delete confirm, then it ends a parameter edit, Section, a menu or a rename, else [`Self::back_out`]. `false` when nothing took it.
+    /// Esc: the pick list, a box selection and the Export dialog take it, then the Delete parameter question, a menu, typing, a point or curve drag, the pattern dialog and the delete confirm, then it ends a parameter edit, Section or a rename, else [`Self::back_out`]. `false` when nothing took it.
     pub(crate) fn escape_key(&mut self, cx: &mut Cx<'_>) -> bool {
         if Self::close_pick_list(cx.viewport) || self.size_list.take().is_some() {
             return true;
@@ -416,6 +416,13 @@ impl PartWorkspace {
             || (self.export.is_some() && self.analysis.close_view_menu())
             || crate::export::ExportDialog::escape(&mut self.export)
             || self.params.confirm_delete.take().is_some()
+        {
+            return true;
+        }
+        if self.menu.take().is_some()
+            || self.analysis.close_section_menu()
+            || self.analysis.close_view_menu()
+            || self.views.close_menu()
         {
             return true;
         }
@@ -478,19 +485,12 @@ impl PartWorkspace {
             self.params.edit = None;
         } else if self.params.selected.is_some() {
             self.clear_parameter_selection();
-        } else if !self.analysis.close_section_menu()
-            && !self.analysis.close_view_menu()
-            && !self.views.close_menu()
-            && !self.views.cancel_rename()
-        {
+        } else if !self.views.cancel_rename() {
             match self.analysis.escape_section(cx.viewport) {
                 SectionEscape::KeptChanges => self.notify(KEEPS_CHANGES.into()),
                 SectionEscape::BackedOut => {}
                 SectionEscape::NotOpen => {
-                    if self.menu.take().is_none()
-                        && self.renaming.take().is_none()
-                        && !self.escape_material(&cx.read())
-                    {
+                    if self.renaming.take().is_none() && !self.escape_material(&cx.read()) {
                         return self.back_out(cx);
                     }
                 }

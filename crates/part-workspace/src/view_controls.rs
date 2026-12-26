@@ -96,15 +96,6 @@ impl PartWorkspace {
         }
     }
 
-    /// [`Self::dialog_layout`], or the plain one while Export takes the dialog's place.
-    fn shown_layout(&self, cx: &ViewCx<'_>) -> workspace::Layout {
-        if self.export.is_some() {
-            cx.layout
-        } else {
-            Self::dialog_layout(cx)
-        }
-    }
-
     /// The floating panels over the sketch: the header, the left column, the sketch dialog, the view cube and the suggestion bar.
     fn sketch_covers(cx: &ViewCx<'_>, layout: &workspace::Layout) -> Vec<iced::Rectangle> {
         let mut covers =

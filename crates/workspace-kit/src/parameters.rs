@@ -108,6 +108,14 @@ pub fn kept_with<'a>(
     }
 }
 
+impl ParamEdit {
+    /// A new row with nothing typed, which closes without a word.
+    #[must_use]
+    pub fn is_blank(&self) -> bool {
+        self.original.is_none() && self.name.trim().is_empty() && self.expression.trim().is_empty()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum ParamMessage {
     Add,
@@ -516,7 +524,7 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
                     ),
                 )
             };
-        let fields = icara::tab_to(
+        let fields = icara::tab_between(
             row![
                 field(
                     NAME_FIELD,
@@ -536,8 +544,7 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
                 ),
             ]
             .spacing(4),
-            NAME_FIELD,
-            EXPRESSION_FIELD,
+            [NAME_FIELD.into(), EXPRESSION_FIELD.into()],
         );
         let error = self
             .error

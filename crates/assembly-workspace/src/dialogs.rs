@@ -78,6 +78,9 @@ pub const LIMITS: [Number; 9] = [
     Number::MaxAcross(1),
 ];
 
+/// Space between the box of a checked limit and the label of its number.
+const CHECKBOX_GAP: f32 = 8.0;
+
 const PLACEMENT: [Number; 6] = [
     Number::Position(0),
     Number::Position(1),
@@ -1341,6 +1344,7 @@ impl AssemblyWorkspace {
                     icara::bare_checkbox(number.label(joint.axis), true, toggle),
                     self.number_field(cx, number)
                 ]
+                .spacing(CHECKBOX_GAP)
                 .align_y(iced::Alignment::Center)
             } else {
                 // A greyed field holds the place of the number checking it adds.
