@@ -1,16 +1,12 @@
 //! Document tabs: several documents open at once, each keeping its own
 //! viewport and workspace while another tab shows.
 
+use crate::layout::{SizeClass, FINISH_WIDTH, PHONE_ROW};
 use crate::project_io::ErrorOn;
 use crate::{home, App, Message};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use workspace_kit::kinds::{Kind, WorkspaceState};
-
-/// Width the bottom row of a phone held upright takes besides the switcher's name: its margins,
-/// the panel button, the switcher's glyph, padding and chevron, and the two round buttons at the
-/// right, with their gaps.
-const PHONE_ROW: f32 = 242.0;
 
 /// One open tab: a data of a document and the workspace editing it.
 pub struct Tab {
@@ -885,8 +881,9 @@ impl App {
     }
 
     /// The floating button naming the document on screen, or Projects, which opens the switcher,
-    /// its name clipped on a phone held upright to leave `beside` px for other buttons on its row.
-    pub(crate) fn switcher_button(&self, beside: f32) -> iced::Element<'_, Message> {
+    /// its name clipped on a phone held upright to leave room for the `finish` button of a sketch.
+    /// While a part is edited in place the button back to its assembly has the name instead.
+    pub(crate) fn switcher_button(&self, finish: bool) -> iced::Element<'_, Message> {
         let (glyph, name) = match (self.active_tab, self.tab()) {
             (home::ActiveTab::Document, Some(tab)) => (
                 Kind::placeholder(
@@ -894,13 +891,18 @@ impl App {
                         .and_then(|view| view.module_of(tab.home().1))
                         .and_then(crate::workspaces::kind_of),
                 ),
-                self.tab_name(tab),
+                if tab.host.is_some() {
+                    String::new()
+                } else {
+                    self.tab_name(tab)
+                },
             ),
             _ => (icara::Icon::Folder, "Projects".to_string()),
         };
         let page = self.page();
-        let max_label = if page.class == crate::layout::SizeClass::Phone && !page.landscape {
-            (page.window.width - PHONE_ROW - beside).clamp(0.0, 90.0)
+        let max_label = if page.class == SizeClass::Phone && !page.landscape {
+            let finish = if finish { FINISH_WIDTH } else { 0.0 };
+            (page.window.width - PHONE_ROW - finish).clamp(0.0, 90.0)
         } else {
             150.0
         };

@@ -22,8 +22,6 @@ const SIDE_MAIN_SHARE: f32 = 0.4;
 const SIDE_PANEL_FLOOR: f32 = 120.0;
 /// [`SIDE_PANEL_FLOOR`] at touch density: a panel's header and two and a half finger rows.
 const SIDE_PANEL_FLOOR_TOUCH: f32 = 180.0;
-/// Width the button back to the assembly of a part edited in place takes in the bottom row.
-const BACK_WIDTH: f32 = 96.0;
 
 /// Most width of the panel button and the document switcher at the bottom left.
 pub const FLOATING_LEFT: f32 = 264.0;
@@ -666,22 +664,23 @@ impl App {
         middle: Option<iced::Element<'a, Message>>,
         live: Live,
     ) -> iced::widget::Row<'a, Message> {
-        let upright_drawer = page.class == SizeClass::Phone && !page.landscape && page.panels;
+        let upright = page.class == SizeClass::Phone && !page.landscape;
+        let upright_drawer = upright && page.panels;
+        let finishing = history.finish.is_some();
         let back = self.in_place_names().map(|(_, assembly)| {
             let button = icara::floating_button(
-                iced::widget::text(format!("‹ {assembly}"))
-                    .size(icara::theme::TEXT_BODY)
-                    .wrapping(iced::widget::text::Wrapping::None),
+                icara::ellipsized(
+                    format!("‹ {assembly}"),
+                    icara::theme::TEXT_BODY,
+                    page.back_label(finishing),
+                ),
                 false,
                 Some(Message::BackToHost),
             );
             shield(button.name("Back to the assembly"))
         });
-        let beside = if history.finish.is_some() {
-            crate::layout::FINISH_WIDTH
-        } else {
-            0.0
-        } + if back.is_some() { BACK_WIDTH } else { 0.0 };
+        // Back, `Finish`, Undo and Redo fill the width of a phone held upright.
+        let crowded = upright && (page.panels || (finishing && back.is_some()));
         let waiting = |button| icara::waiting_button(button, live != Live::All);
         let panels = icara::panel_button(
             page.panels,
@@ -690,7 +689,7 @@ impl App {
         );
         let panels = shield(container(panels).id(crate::goals::PANELS_BUTTON));
         let left = row![icara::waiting_button(panels, live == Live::History)]
-            .push((!upright_drawer).then(|| waiting(shield(self.switcher_button(beside)))))
+            .push((!crowded).then(|| waiting(shield(self.switcher_button(finishing)))))
             .push(back.filter(|_| !upright_drawer).map(waiting))
             .spacing(8);
         let history = (page.class == SizeClass::Phone && !upright_drawer).then(|| {
