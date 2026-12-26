@@ -143,6 +143,8 @@ pub enum Suggest {
     FinishAndExtrude,
     /// Edits the step and picks its failed input again.
     Repair(Uuid),
+    /// Drops the open draft and edits the sketch.
+    EditSketch(Uuid),
     /// Measures the selected faces and edges.
     Measure,
     /// Ends the armed tool the way Esc does.
@@ -282,7 +284,7 @@ impl PartWorkspace {
     }
 
     /// Whether a step builds from the sketch `id`, or the sketch is suppressed.
-    fn sketch_used(cx: &ViewCx<'_>, id: Uuid) -> bool {
+    pub(crate) fn sketch_used(cx: &ViewCx<'_>, id: Uuid) -> bool {
         Self::steps(cx).iter().any(|s| {
             (s.id == id && s.suppressed)
                 || (!s.suppressed && s.operation.referenced_steps().contains(&id))
@@ -1035,6 +1037,10 @@ impl PartWorkspace {
                     );
                 }
                 return task;
+            }
+            Suggest::EditSketch(id) => {
+                self.cancel_keeping(cx);
+                return self.update_tree(cx, &StepMessage::EditStep(id));
             }
             Suggest::Repair(id) => {
                 let task = self.update_tree(cx, &StepMessage::EditStep(id));

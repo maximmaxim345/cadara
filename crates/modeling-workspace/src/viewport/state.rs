@@ -485,6 +485,8 @@ pub struct Inbox {
     pub box_next: bool,
     /// A field that takes one pick picks, so no box draws, set by the application.
     pub single_pick: bool,
+    /// The sketch whose loose ends show rings, set by the application.
+    pub ringed_outline: Option<Uuid>,
     /// A dialog rewrites the edited sketch, so no drag takes hold of its points and curves, set by
     /// the application.
     pub sketch_held: bool,

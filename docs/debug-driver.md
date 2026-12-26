@@ -781,6 +781,9 @@ name or the armed tool's, the line under it, the tiles in order and the
 armed tool's pick chips. `msg suggest:<n>` presses the n-th tile, counted
 from 1, and `msg suggest:done` presses `Done`.
 
+While the dialog tells about an open outline, `dump` also logs how many
+ends the view rings (`debug dump open outline: 2 loose ends`).
+
 ## Design panel
 
 `n` counts steps from 0 at the top. `msg row:<n>` selects a row (a selected

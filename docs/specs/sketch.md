@@ -224,6 +224,19 @@ place of the others:
     (the solver's null space at the solved sketch, and two more solves that
     tell real groups from points that only stay apart to first order), so
     with it off a change costs what it did before.
+- Open outline (`crates/part-workspace/src/open_outline.rs`): while the
+  curves enclose nothing, the dialog says above its footer "Open outline.
+  Join the marked ends to extrude it.", and each end no other curve goes on
+  from carries a ring. It is an info line, since a Rib,
+  a Sweep path and a Contour flange take open curves.
+  - It shows only once Select is armed again, so never while a chain runs or
+    a tool draws, and hides its rings during a drag.
+  - It takes three curves or more, or two ends that nearly meet (closer than
+    a tenth of the drawing's size), so the first lines of a sketch and a
+    simple path say nothing. Construction curves don't count.
+  - It stays away once anything is enclosed, and in a sketch a step already
+    builds from.
+  - On Phone it shows under the dialog's chip, beside the view cube.
 - A closed profile (curves joined end to end without a branch) that
   crosses or touches itself warns in the dialog's status block and on its
   Design tree row: "The profile crosses itself, check its dimensions." Its

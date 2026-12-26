@@ -502,6 +502,18 @@ pub fn run(
     state.outbox.closed_sketch = session
         .active_sketch
         .filter(|step| sketch.regions.of(*step).is_some_and(SketchRegions::closed));
+    let shown: Vec<uuid::Uuid> = session.active_sketch.map_or_else(
+        || {
+            let mut steps: Vec<_> = sketch.idle_curve_ids.iter().map(|(id, _)| *id).collect();
+            steps.dedup();
+            steps
+        },
+        |active| vec![active],
+    );
+    let outlines = sketch.regions.outlines(|step| shown.contains(&step));
+    if state.outbox.outlines != outlines {
+        state.outbox.outlines = outlines;
+    }
     let conflicts = sketch
         .sketch
         .as_ref()

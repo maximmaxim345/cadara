@@ -96,8 +96,29 @@ pub struct Outbox {
     pub regions_hidden: Vec<Uuid>,
     /// The edited sketch once the regions found last for it are any.
     pub closed_sketch: Option<Uuid>,
+    /// What the shown sketches enclose, mirrored for the application.
+    pub outlines: Outlines,
     /// A Scroll input the user chose here, for the application to apply to every tab.
     pub scroll_input_chosen: Option<super::gesture::ScrollInput>,
+}
+
+/// The outlines of the shown sketches, the edited one alone while one is.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Outlines {
+    /// Whether any of the sketches encloses something.
+    pub closed: bool,
+    /// The sketches with curves that enclose nothing, in the order of their steps.
+    pub open: Vec<OpenOutline>,
+}
+
+/// The loose ends of a sketch that encloses nothing.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OpenOutline {
+    pub sketch: Uuid,
+    /// Where they lie in the world.
+    pub ends: std::sync::Arc<[glam::Vec3]>,
+    /// Whether its curves look like a shape meant to close, as opposed to a path.
+    pub meant_closed: bool,
 }
 
 impl Outbox {

@@ -45,8 +45,10 @@ impl PartWorkspace {
                 .map(|(prompt, blink)| icara::prompt_line(prompt, blink))
         };
         let chipped = cx.layout.chip.is_some();
+        let open = self.open_sketch_note(cx);
         let (prompt, note) = if chipped {
-            (None, prompt)
+            let open = open.map(|open| icara::prompt_line(open, false));
+            (None, prompt.or(open))
         } else {
             (prompt, None)
         };
@@ -99,10 +101,14 @@ impl PartWorkspace {
         if !chipped {
             // A floating dialog keeps the prompt's line while no tool prompts, so arming one moves no button.
             let floating = matches!(cx.layout.dialog, workspace::DialogPlace::Float { .. });
-            let prompt = prompt.or_else(|| floating.then(|| icara::prompt_line("\u{a0}", false)));
+            let prompt: Option<iced::Element<'a, Message>> = match (prompt, open) {
+                (Some(prompt), _) => Some(prompt.into()),
+                (None, Some(open)) => Some(icara::status_block([icara::StatusLine::info(open)])),
+                (None, None) => floating.then(|| icara::prompt_line("\u{a0}", false).into()),
+            };
             let hint = match (prompt, hint) {
                 (Some(prompt), Some(hint)) => Some(column![prompt, hint].spacing(4).into()),
-                (prompt, hint) => prompt.map(Into::into).or(hint),
+                (prompt, hint) => prompt.or(hint),
             };
             return icara::Dialog::new(&self.rename_draft, body)
                 .hint(hint)
