@@ -2,6 +2,7 @@ use super::chamfer_sides::{off_square, sides_of, with_picked, Second, Side};
 use super::edge_sets::{in_set, plain_error, sets_error, EdgeSet, SetTarget};
 use super::naming::edge_touches_vertex;
 use super::WalkState;
+use crate::built_model::BuiltModel;
 use crate::number::Number;
 use crate::operation::chamfer::{Chamfer, ChamferTarget, SecondSize};
 use crate::operation::fillet::{Fillet, FilletTarget};
@@ -1458,7 +1459,7 @@ pub(super) fn edge_feature_error(
             radius: corner.radius,
         });
     }
-    let narrowest = narrowest_reach(body, contours, feature);
+    let narrowest = narrowest_reach(body, contours, feature, room);
     let builds_as = |feature: EdgeFeature<'_>| {
         let mut parts = vec![(feature, edges.to_vec())];
         parts.extend_from_slice(beside);
@@ -1547,6 +1548,9 @@ pub(super) fn size_that_builds(
     built
 }
 
+/// How far a face reaches across from an edge, with the contour edge across it whose feature takes the other half.
+type Room = (f64, Option<Shape>);
+
 /// The narrowest place beside the contours: the contour edge, the width of the face there and the largest size that fits.
 struct Narrowest {
     edge: Shape,
@@ -1560,6 +1564,7 @@ fn narrowest_reach(
     body: &Shape,
     contours: &[Vec<Shape>],
     feature: EdgeFeature<'_>,
+    room: fn(&Shape, &Face, &[Vec<Shape>]) -> Room,
 ) -> Option<Narrowest> {
     let faces: Vec<Face> = body.faces().collect();
     let mut narrowest: Option<Narrowest> = None;
@@ -1593,6 +1598,38 @@ fn narrowest_reach(
     narrowest
 }
 
+/// The most edges whose room is measured when a tool opens on them, since each one looks at every face.
+const MEASURED_EDGES: usize = 12;
+
+impl BuiltModel {
+    /// The largest radius of a fillet on `edges` that the faces beside them leave room for, `None` for many edges or none found.
+    #[must_use]
+    pub fn fillet_room(&self, edges: &[TopoRef]) -> Option<f64> {
+        self.room_beside(edges, EdgeFeature::fillet(1.0))
+    }
+
+    /// The largest distance of a chamfer on `edges`, like [`Self::fillet_room`].
+    #[must_use]
+    pub fn chamfer_room(&self, edges: &[TopoRef]) -> Option<f64> {
+        self.room_beside(edges, EdgeFeature::chamfer(1.0))
+    }
+
+    fn room_beside(&self, edges: &[TopoRef], feature: EdgeFeature<'_>) -> Option<f64> {
+        if edges.len() > MEASURED_EDGES {
+            return None;
+        }
+        let (live, _) = self.names.resolve_each(edges, Shape::as_edge);
+        // The feature follows the edges tangent to the picked ones, which can come back along the same face.
+        let chains = builder(&self.shape, &[(feature, live.iter().collect())])
+            .map(|builder| builder.contours())
+            .filter(|chains| (1..=MEASURED_EDGES).contains(&chains.iter().flatten().count()))
+            .unwrap_or_else(|| live.iter().map(|e| vec![Shape::from_edge(e)]).collect());
+        let narrowest = narrowest_reach(&self.shape, &chains, feature, whole_room)?;
+        // A sliver is no size to fit, the failing step says what to do about it.
+        (narrowest.width >= SLIVER).then_some(narrowest.limit)
+    }
+}
+
 /// The angle between the outward normals of the two faces beside `edge`, at one of its ends.
 pub(super) fn normal_angle(edge: &Shape, first: &Face, second: &Face) -> Option<f64> {
     let (start, _) = edge.as_edge()?.endpoints()?;
@@ -1605,14 +1642,44 @@ pub(super) fn normal_angle(edge: &Shape, first: &Face, second: &Face) -> Option<
 
 /// How far `face` reaches across from `edge`: its mean width along the edge, or less where another of its edges comes closer,
 /// half as far when that edge is in `contours` too, which is then returned with it.
-fn room(edge: &Shape, face: &Face, contours: &[Vec<Shape>]) -> (f64, Option<Shape>) {
-    let length = edge.as_edge().and_then(|e| e.length()).unwrap_or(0.0);
-    let mut room = if length > 0.0 {
+fn room(edge: &Shape, face: &Face, contours: &[Vec<Shape>]) -> Room {
+    let length = length(edge);
+    let mean = if length > 0.0 {
         face.area().unwrap_or(0.0) / length
     } else {
         f64::INFINITY
     };
-    let mut across = None;
+    nearest_across(edge, face, contours)
+        .filter(|(reach, _)| *reach < mean)
+        .unwrap_or((mean, None))
+}
+
+/// Like [`room`], without taking the mean width of a round or pointed face for all it has: with no edge across, the
+/// features beside it end in the middle of a disc and at the tip of a triangle.
+fn whole_room(edge: &Shape, face: &Face, contours: &[Vec<Shape>]) -> Room {
+    nearest_across(edge, face, contours).unwrap_or_else(|| {
+        let around = face.edges().map(|e| Shape::from_edge(&e));
+        let along: f64 = around
+            .filter(|e| contours.iter().flatten().any(|c| c.is_same(e)))
+            .map(|e| length(&e))
+            .sum();
+        let room = if along > 0.0 {
+            2.0 * face.area().unwrap_or(0.0) / along
+        } else {
+            f64::INFINITY
+        };
+        (room, None)
+    })
+}
+
+fn length(edge: &Shape) -> f64 {
+    edge.as_edge().and_then(|e| e.length()).unwrap_or(0.0)
+}
+
+/// The distance from `edge` to the nearest edge of `face` that does not touch it, `None` without one,
+/// half as far when that edge is in `contours` too, which is then returned with it.
+fn nearest_across(edge: &Shape, face: &Face, contours: &[Vec<Shape>]) -> Option<Room> {
+    let mut nearest: Option<Room> = None;
     let ends: Vec<Shape> = edge.vertices().map(|v| Shape::from_vertex(&v)).collect();
     for other in face.edges() {
         let other = Shape::from_edge(&other);
@@ -1630,13 +1697,12 @@ fn room(edge: &Shape, face: &Face, contours: &[Vec<Shape>]) -> (f64, Option<Shap
             } else {
                 distance.value
             };
-            if reach < room {
-                room = reach;
-                across = shared.then_some(other);
+            if nearest.as_ref().is_none_or(|(least, _)| reach < *least) {
+                nearest = Some((reach, shared.then_some(other)));
             }
         }
     }
-    (room, across)
+    nearest
 }
 
 /// A face narrower than this beside the feature is a sliver left by geometry that almost lines up, not a size to fit.
