@@ -248,7 +248,7 @@ impl PartWorkspace {
         let mut notes = state.outbox.step_notes.iter();
         notes
             .find(|note| note.step == step.id)
-            .map(|note| note.message.clone())
+            .map(|note| note.text(Self::units(cx)))
     }
 
     /// Switches the drafted move's Type and picks into its first empty field. The numbers of a

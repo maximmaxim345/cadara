@@ -279,7 +279,7 @@ impl PartWorkspace {
             .status(step, &self.dialog, &[], &[], &notes)
             .notes
             .into_iter()
-            .map(|n| n.message.clone())
+            .map(|n| n.text(Self::units(cx)))
             .chain(self.flip_note(cx, step).map(String::from))
             .map(icara::StatusLine::info)
             .collect()
