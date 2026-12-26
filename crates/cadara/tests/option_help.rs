@@ -205,6 +205,9 @@ fn every_option_has_a_card_or_a_plain_label() {
         if ["sweep", "coil", "hole"].contains(&step) {
             part.msg("moreoptions");
         }
+        if step == "pattern" {
+            part.msg("psecond:on");
+        }
         walk(step, &mut part, &mut plain);
         part.msg("cancel");
     }
