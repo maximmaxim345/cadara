@@ -926,7 +926,7 @@ in whole millimeters or twentieths of an inch.
   move in an Assembly, and a selection handle drag released at zero in a
   Part, close their draft without keeping it.
 - The history group is labeled `Document` in model mode and in an
-  Assembly, with Export and Print (in an Assembly greyed while a dialog is
+  Assembly, with Export and 3D print (in an Assembly greyed while a dialog is
   open), and `Sketch` with the sketch's own history in sketch mode.
   `History::undo_name` and `redo_name` name what the tips of Undo and Redo
   reach, and the tips read plain while a draft is open.

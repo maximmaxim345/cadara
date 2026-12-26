@@ -67,7 +67,7 @@ proposal: where the text below depends on one, it names the open point.
 ## 1. Opening and leaving
 
 - The title menu of a Part, an Assembly and an inline part tab gets
-  `History`, after `Export` and `Print` and before the separator above `Show in
+  `History`, after `Export` and `3D print` and before the separator above `Show in
   project`. It is there on every screen size, like the rest of the menu.
   While a sketch is open it is greyed with "Finish the sketch first"
   (open point 17).
