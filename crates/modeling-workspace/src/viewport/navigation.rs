@@ -147,6 +147,9 @@ fn frame_if_covered(
     changed: &[glam::Vec3],
     bounds: iced::Rectangle,
 ) {
+    if uncover_draft(state, request, points, changed, bounds) {
+        return;
+    }
     let focused = !request.focus.is_empty();
     let checked = if focused {
         request.focus.as_slice()
@@ -169,14 +172,7 @@ fn frame_if_covered(
         state.fit_animated();
         return;
     }
-    let covered = request.covers.iter().any(|cover| {
-        screen.intersects(&iced::Rectangle {
-            x: cover.x.mul_add(bounds.width, bounds.x),
-            y: cover.y.mul_add(bounds.height, bounds.y),
-            width: cover.width * bounds.width,
-            height: cover.height * bounds.height,
-        })
-    });
+    let covered = request.covers(screen, bounds);
     let hidden = covered || ((request.zoom_out || focused) && !screen.is_within(&bounds));
     if !hidden {
         return;
@@ -194,6 +190,98 @@ fn frame_if_covered(
     } else if !(focused && too_large) {
         state.pan_into_free_frame(screen, bounds);
     }
+}
+
+/// Half the width of a value handle's arrow on screen.
+const HANDLE_HALF_WIDTH_PX: f32 = 8.0;
+
+/// At a zoom the user chose, pans the step of a just opened dialog and its handle into the free
+/// area, the whole scene with them when it fits, and nothing while both show. `false` when the
+/// scene decides instead: at a zoom framing chose, and for a dialog that draws no step of its own.
+fn uncover_draft(
+    state: &mut ModelingViewportState,
+    request: &FitIfCovered,
+    points: &[glam::Vec3],
+    changed: &[glam::Vec3],
+    bounds: iced::Rectangle,
+) -> bool {
+    let opened = request.draft.is_some() && !request.changed && request.focus.is_empty();
+    if !opened || changed.is_empty() || state.zoom_is_framed() {
+        return false;
+    }
+    let free = state.free_screen_rect(bounds);
+    let handle = state.tools.value_handle;
+    // What is to show of `points`, only the handle along an axis they are too large for and where
+    // they reach behind the camera.
+    let wanted = |camera: &Camera, points: &[glam::Vec3]| {
+        let all = camera.screen_box(points, bounds);
+        // A handle seen from its end has no outline before the pan turns it to the side.
+        let line = handle.map(|handle| {
+            (handle.outline(handle.value, camera, bounds))
+                .unwrap_or_else(|| vec![handle.at(handle.value)])
+        });
+        let handle = line
+            .and_then(|line| camera.screen_box(&line, bounds))
+            .map(|line| line.expand(HANDLE_HALF_WIDTH_PX))
+            .or(all)?;
+        let mut wanted = all.map_or(handle, |all| all.union(&handle));
+        if wanted.width > free.width {
+            (wanted.x, wanted.width) = (handle.x, handle.width);
+        }
+        if wanted.height > free.height {
+            (wanted.y, wanted.height) = (handle.y, handle.height);
+        }
+        Some(wanted)
+    };
+    let from = state.view.camera.clone();
+    let Some(step) = wanted(&from, changed) else {
+        return false;
+    };
+    if step.is_within(&bounds) && !request.covers(step, bounds) {
+        return true;
+    }
+    let scene = from.screen_box(points, bounds);
+    let scene_fits = scene.is_some_and(|s| s.width <= free.width && s.height <= free.height);
+    let shown = if scene_fits { points } else { changed };
+    let depth = |point: &glam::Vec3| (*point - from.pos).dot(from.front());
+    let nearest = if from.screen_box(shown, bounds).is_some() {
+        (shown.iter().copied()).min_by(|a, b| depth(a).total_cmp(&depth(b)))
+    } else {
+        handle.map(|handle| handle.at(handle.value))
+    };
+    let mut to = from.clone();
+    // In perspective points behind the nearest one move less, so repeated pans close in.
+    for _ in 0..64 {
+        let Some((wanted, nearest)) = wanted(&to, shown).zip(nearest) else {
+            break;
+        };
+        let shift = shift_into(wanted, free);
+        if shift.x.abs().max(shift.y.abs()) < 0.25 {
+            break;
+        }
+        let scale = to.world_per_pixel_at(nearest, bounds.height);
+        to.pan(-shift.x * scale, shift.y * scale);
+    }
+    if to != from {
+        state.view.view_animation = Some(ViewAnimation::new(from, to));
+    }
+    true
+}
+
+/// How far `screen` moves to lie in `free`, or to cover it where larger.
+pub(super) fn shift_into(screen: iced::Rectangle, free: iced::Rectangle) -> iced::Vector {
+    let shift = |lo: f32, size: f32, free_lo: f32, free_size: f32| {
+        let (hi, free_hi) = (lo + size, free_lo + free_size);
+        if size <= free_size {
+            (free_lo - lo).max(0.0) + (free_hi - hi).min(0.0)
+        } else {
+            (free_lo - lo).min(0.0) + (free_hi - hi).max(0.0)
+        }
+    };
+    iced::Vector::new(
+        shift(screen.x, screen.width, free.x, free.width),
+        shift(screen.y, screen.height, free.y, free.height),
+    )
 }
 
 /// Zooms by `factor` toward the model point under `at`, or toward the

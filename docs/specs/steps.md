@@ -173,11 +173,13 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 - A Move of a part with several bodies opens with an empty Body field, and
   Accept waits with "Pick a face of the body to move." until one is
   picked. A Move saved without a body still builds and moves nothing.
+  Its Type `Align` places the body by two picks instead of numbers
+  (`align.md`).
 - A Shell opens with an empty Faces to remove field unless faces were
   selected, and Accept waits with "Pick the faces to remove." until one is
   picked. A Shell saved without a face still builds and hollows nothing.
 - The sketch dialog (in a Phone chip's popover too), the sketch pattern,
-  sketch Fillet and Chamfer and Polygon dialogs show the hints of their
+  sketch Fillet and Chamfer, Polygon and Text dialogs show the hints of their
   numbers above the footer too, the sketch dialog also its pick and tool
   prompts (a bottom sheet grows by that line), and its freedom line holds
   its place once it has a plane. The floating sketch dialog keeps the
@@ -191,7 +193,7 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   box where its label and the value fit beside it, else under the box on a
   line the field keeps while empty.
 - Text a number field of a step dialog, of the sketch pattern, sketch
-  Fillet and Chamfer or Polygon dialog or of an Assembly's Insert, Move or
+  Fillet and Chamfer, Polygon or Text dialog or of an Assembly's Insert, Move or
   Joint dialog refuses (a value past its limits, or a parameter not made yet)
   applies once another number entered in the dialog (Enter, Tab, leaving
   its field or leaving the tab) or a change in the Parameters panel gives
@@ -239,6 +241,20 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   drawn on a projected edge), or bounded by every piece of
   a circle it held whole (a touching line deleted, a chord drawn inside a
   hole), builds without the warning (`docs/specs/naming.md` section 12).
+- A picked region is found again while at least half of its outline is still in
+  the sketch around it, also where it was moved to, with a corner rounded or a
+  part trimmed off, and with all pieces that new curves cut it into, such as a
+  rectangle cut in four or a circle cut in two. It then builds with the
+  warning, without what lies around it. Copies that a sketch pattern no longer
+  makes after its count dropped don't count against a pick around them, such as
+  a plate around slots or with notches in its edge. Otherwise it is lost and
+  fails its step with Pick again, as when two circles no longer overlap where
+  their overlap was picked, or when what is left fits the region around it as
+  well. The lost pick stays counted in the field, also when the sketch changes
+  under the open dialog, until a region picked anew takes its place, one for
+  each lost pick. A pick saved before this rule builds the region at its point
+  with the warning, until it is picked again. Editing its step or adding a pick
+  to it keeps it as it is.
 - The sketch dialog folds its lost projections into one error whose Delete
   removes them and their constraints as one draft step, and those of a
   suppressed step into one line naming it, without Delete.
@@ -250,7 +266,34 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 - A Fillet or Chamfer that lost some of its edges rounds the rest and warns
   how many it lost, with Pick again, and fails only with none left. Edges
   on a suppressed step count as lost, and the warning names the step: "1 of
-  3 picked edges is on Extrude 2, which is suppressed."
+  3 picked edges is on Extrude 2, which is suppressed.", or "2 of 3 picked
+  edges were lost, 1 of them on Extrude 2, which is suppressed."
+- A field holding a list of picks (edges, faces, bodies, features, path
+  curves, loft sections) keeps a pick the model lost (`BuiltModel::lost_picks`)
+  until a new one takes its place: each pick added takes the place of one
+  lost pick, also in the order of the list, and further ones are added
+  behind. The warning or error ends once nothing is lost
+  (`crates/part-workspace/src/lost_picks.rs`).
+  - A pick on a suppressed step keeps its place, since unsuppressing the
+    step brings it back, and a new pick is added beside it.
+  - With chain selection on, a click replaces the whole chain, and the next
+    pick into the Centers or References of a Hole drops all its lost ones.
+  - The line about lost picks offers Pick again also while its field picks,
+    and pressing it says what to click: "Click an edge in the view to use
+    it instead."
+  - Beside it stands Remove while the field holds other picks too. It drops
+    every lost pick of the field, those on a suppressed step included, as
+    one undo step.
+  - A lost region offers only Remove, since a new one is added beside it.
+    With no other region left its field takes new picks as usual.
+  - Undo brings a replaced or removed pick back with its warning, inside
+    the dialog and after Accept.
+  - A change of the model under the open dialog, such as a new parameter
+    value, drops no pick from a list: one it takes away stays as lost, one
+    it brings back shows as picked again, and one repaired from its position
+    stays. A feature or body whose picked face is gone stays picked by the
+    faces it has now, and a chain keeps the curves it had. Only a Rib's
+    Curve drops a curve that is gone.
 - A sketch whose closed profile (curves joined end to end without a branch)
   crosses or touches itself warns "The profile crosses itself, check its
   dimensions." (`profile::chain_crosses_itself`).

@@ -1,0 +1,145 @@
+# Builds the baseline project `align` with the debug driver (docs/debug-driver.md, Picture
+# comparison):
+#
+#   cargo make shots run --app target/debug/cadara --out /tmp/align \
+#     crates/cadara/tests/data/baselines/build/align.txt
+#
+# which writes `/tmp/align/align.cadara`. In it a tilted peg goes into the hole of a plate by
+# the walls of both, and the top of a tilted block goes 2 mm above the XY plane, flipped.
+
+resize 1440 900
+
+msg newproject:Align
+wait
+
+msg newdoc
+wait
+
+msg docname:Seated
+msg doccommit
+wait
+
+msg add:sketch
+msg plane:xy
+msg tool:rect
+wait
+
+click sketch 0 0
+
+click sketch 40 30
+
+msg tool:circle
+
+click sketch 20 15
+
+click sketch 24 15
+
+msg finish
+wait
+
+msg add:extrude
+wait
+msg value:8
+msg accept
+wait
+
+msg add:sketch
+msg plane:xy
+msg tool:circle
+wait
+
+click sketch 60 15
+
+click sketch 64 15
+
+msg finish
+wait
+
+msg add:extrude
+wait
+msg value:20
+msg accept
+wait
+
+msg add:sketch
+msg plane:xy
+msg tool:rect
+wait
+
+click sketch 0 -30
+
+click sketch 20 -16
+
+msg finish
+wait
+
+msg add:extrude
+wait
+msg value:6
+msg accept
+wait
+
+msg fit
+wait
+tick 5
+
+click world 60 11 10
+msg add:move
+wait
+msg value:rotate_x=35
+msg value:rotate_y=-20
+wait
+msg accept
+wait
+
+click world 10 -30 3
+msg add:move
+wait
+msg value:rotate_y=25
+msg value:z=12
+wait
+msg accept
+wait
+
+msg fit
+wait
+tick 5
+
+msg add:align
+wait
+tick 3
+click world 60 15 10
+tick 5
+click world 17.2 17.8 7
+tick 5
+msg value:offset=1
+wait
+msg accept
+wait
+
+msg fit
+wait
+tick 5
+
+msg add:align
+wait
+tick 3
+click world 11.268 -23 17.72
+tick 5
+msg plane:xy
+tick 3
+msg flip
+msg value:offset=2
+wait
+msg accept
+wait
+
+dump
+shot {out}/seated.png
+
+msg save
+msg home
+wait
+
+msg exportproject:0:{out}/align.cadara
+wait

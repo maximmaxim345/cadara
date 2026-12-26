@@ -3,6 +3,27 @@
 use crate::real::{mul_add, Real};
 use crate::system::{PointHandle, ScalarHandle, System};
 
+/// An ellipse around `center` with one axis ending at `major` and `minor` as the radius of the other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ellipse {
+    pub center: PointHandle,
+    pub major: PointHandle,
+    pub minor: ScalarHandle,
+}
+
+/// What a curve touches, see [`Constraint::Touch`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Touched {
+    /// The infinite line through two points.
+    Line(PointHandle, PointHandle),
+    Circle {
+        center: PointHandle,
+        radius: ScalarHandle,
+    },
+    /// Another curve, at its own contact.
+    Contact(PointHandle, PointHandle),
+}
+
 /// One geometric constraint between variables of a [`System`].
 ///
 /// Every variant contributes residual equations that are zero exactly when
@@ -86,6 +107,31 @@ pub enum Constraint {
         r2: ScalarHandle,
         internal: bool,
     },
+    /// The point lies on the ellipse, measured along the ray from its center.
+    PointOnEllipse {
+        point: PointHandle,
+        ellipse: Ellipse,
+    },
+    /// The infinite line ab touches the ellipse.
+    TangentLineEllipse {
+        a: PointHandle,
+        b: PointHandle,
+        ellipse: Ellipse,
+    },
+    /// The line ab runs along the ellipse where `point` lies on it.
+    AlongEllipse {
+        a: PointHandle,
+        b: PointHandle,
+        point: PointHandle,
+        ellipse: Ellipse,
+    },
+    /// The curve touches `other` at `contact`, both points of [`System::add_contact`], and runs along it there.
+    ///
+    /// Along the curve the contact is found where the two run side by side, so touching is all there is to hold. Where it ends or bends back before that, the direction is held too.
+    Touch {
+        contact: (PointHandle, PointHandle),
+        other: Touched,
+    },
     /// q is the mirror of p across line ab (two equations).
     Symmetric {
         p: PointHandle,
@@ -115,6 +161,29 @@ pub enum Constraint {
 
 pub type Vec2<T> = (T, T);
 
+/// The numbers of an [`Ellipse`].
+struct Axes<T> {
+    /// Unit vector to the end of the first axis.
+    along: Vec2<T>,
+    radii: Vec2<T>,
+}
+
+impl<T: Real> Axes<T> {
+    fn of(center: Vec2<T>, major: Vec2<T>, minor: T) -> Self {
+        let axis = d(center, major);
+        let radius = len(axis).at_least(1e-12);
+        Self {
+            along: (axis.0 / radius, axis.1 / radius),
+            radii: (radius, minor.abs().at_least(1e-12)),
+        }
+    }
+
+    /// `v` measured along both axes.
+    fn local(&self, v: Vec2<T>) -> Vec2<T> {
+        (dot(self.along, v), cross(self.along, v))
+    }
+}
+
 /// `d(u, v) = v - u`
 fn d<T: Real>(u: Vec2<T>, v: Vec2<T>) -> Vec2<T> {
     (v.0 - u.0, v.1 - u.1)
@@ -130,6 +199,15 @@ fn dot<T: Real>(a: Vec2<T>, b: Vec2<T>) -> T {
 
 fn len<T: Real>(a: Vec2<T>) -> T {
     a.0.hypot(a.1)
+}
+
+/// `turn`, a product of `way` and `v`, over their lengths. A curve that stands still has no way at its contact, so it runs along nothing.
+fn sine<T: Real>(way: Vec2<T>, v: Vec2<T>, turn: T) -> T {
+    if len(way).value() < 0.5 {
+        1.0.into()
+    } else {
+        turn / (len(way) * len(v).at_least(1e-12))
+    }
 }
 
 /// Wraps an angle into `(-pi, pi]`.
@@ -171,7 +249,7 @@ struct Operands;
 
 impl Equations for Operands {
     type Number = f64;
-    type Output = (Vec<PointHandle>, Vec<ScalarHandle>);
+    type Output = (Vec<PointHandle>, Vec<ScalarHandle>, usize);
 
     fn of<const POINTS: usize, const SCALARS: usize, const ROWS: usize>(
         self,
@@ -179,7 +257,7 @@ impl Equations for Operands {
         scalars: [ScalarHandle; SCALARS],
         _: impl Fn([Vec2<f64>; POINTS], [f64; SCALARS]) -> [f64; ROWS],
     ) -> Self::Output {
-        (points.to_vec(), scalars.to_vec())
+        (points.to_vec(), scalars.to_vec(), ROWS)
     }
 
     fn held(
@@ -190,6 +268,7 @@ impl Equations for Operands {
         (
             points.iter().map(|(p, _)| *p).collect(),
             scalars.iter().map(|(s, _)| *s).collect(),
+            2 * points.len() + scalars.len(),
         )
     }
 }
@@ -235,9 +314,31 @@ impl Equations for Residuals<'_> {
 }
 
 impl Constraint {
-    /// The points and scalars the residuals read.
-    pub(crate) fn operands(&self) -> (Vec<PointHandle>, Vec<ScalarHandle>) {
+    /// The points and scalars the residuals read, and how many there are.
+    pub(crate) fn operands(&self) -> (Vec<PointHandle>, Vec<ScalarHandle>, usize) {
         self.equations(Operands)
+    }
+
+    /// Which of the equations hold something at the current values. The direction of a [`Constraint::Touch`] does at the end of a curve and where no place runs along the other, elsewhere the contact is chosen by it.
+    pub(crate) fn holding(&self, sys: &System, out: &mut Vec<bool>) {
+        /// The sine of the angle up to which two run along each other.
+        const ALONG: f64 = 1e-9;
+        let first = out.len();
+        let mut rows = Vec::new();
+        self.residuals(sys, &mut rows);
+        out.resize(first + rows.len(), true);
+        if let Self::Touch { contact, other } = *self {
+            let is_end = |pair| sys.touch(pair).is_some_and(|touch| touch.is_end);
+            let ends = [
+                is_end(contact),
+                matches!(other, Touched::Contact(a, b) if is_end((a, b))),
+            ];
+            let is_across = rows[1].abs() > ALONG;
+            out[first + 1] = is_across || ends[0] || ends[1];
+            if let Some(together) = out.get_mut(first + 2) {
+                *together = is_across || (ends[0] && ends[1]);
+            }
+        }
     }
 
     /// The point pairs whose direction the constraint reads, which mean nothing once a pair meets.
@@ -253,6 +354,11 @@ impl Constraint {
             | Self::PointLineDistance { a, b, .. }
             | Self::TangentLineCircle { a, b, .. }
             | Self::Symmetric { a, b, .. } => vec![(a, b)],
+            Self::PointOnEllipse { ellipse, .. } => vec![(ellipse.center, ellipse.major)],
+            Self::TangentLineEllipse { a, b, ellipse }
+            | Self::AlongEllipse { a, b, ellipse, .. } => {
+                vec![(a, b), (ellipse.center, ellipse.major)]
+            }
             _ => vec![],
         }
     }
@@ -302,10 +408,6 @@ impl Constraint {
                     [cross(ab, d(a, p)) / len(ab).at_least(1e-12) - value.into()]
                 })
             }
-            Self::Parallel { a, b } => used.of([a.0, a.1, b.0, b.1], [], |[a0, a1, b0, b1], []| {
-                let (da, db) = (d(a0, a1), d(b0, b1));
-                [cross(da, db) / (len(da).at_least(1e-12) * len(db).at_least(1e-12))]
-            }),
             Self::Collinear { a, b } => {
                 used.of([a.0, a.1, b.0, b.1], [], |[a0, a1, b0, b1], []| {
                     let (da, db) = (d(a0, a1), d(b0, b1));
@@ -315,6 +417,10 @@ impl Constraint {
                     ]
                 })
             }
+            Self::Parallel { a, b } => used.of([a.0, a.1, b.0, b.1], [], |[a0, a1, b0, b1], []| {
+                let (da, db) = (d(a0, a1), d(b0, b1));
+                [cross(da, db) / (len(da).at_least(1e-12) * len(db).at_least(1e-12))]
+            }),
             Self::Perpendicular { a, b } => {
                 used.of([a.0, a.1, b.0, b.1], [], |[a0, a1, b0, b1], []| {
                     let (da, db) = (d(a0, a1), d(b0, b1));
@@ -351,6 +457,96 @@ impl Constraint {
                 let target = if internal { (r1 - r2).abs() } else { r1 + r2 };
                 [len(d(c1, c2)) - target]
             }),
+            Self::PointOnEllipse { point, ellipse } => {
+                let points = [point, ellipse.center, ellipse.major];
+                used.of(points, [ellipse.minor], |[p, center, major], [minor]| {
+                    let axes = Axes::of(center, major, minor);
+                    let q = axes.local(d(center, p));
+                    let share = len((q.0 / axes.radii.0, q.1 / axes.radii.1));
+                    // The center itself has no ray, the shorter radius is the least it is off.
+                    [if share.value() < 1e-12 {
+                        let (one, other) = axes.radii;
+                        -(if one.value() < other.value() {
+                            one
+                        } else {
+                            other
+                        })
+                    } else {
+                        len(q) - len(q) / share
+                    }]
+                })
+            }
+            Self::TangentLineEllipse { a, b, ellipse } => {
+                let points = [a, b, ellipse.center, ellipse.major];
+                used.of(points, [ellipse.minor], |[a, b, center, major], [minor]| {
+                    let axes = Axes::of(center, major, minor);
+                    let ab = d(a, b);
+                    let length = len(ab).at_least(1e-12);
+                    let along = axes.local((ab.0 / length, ab.1 / length));
+                    // How far the ellipse reaches across the line.
+                    let reach = len((axes.radii.0 * along.1, axes.radii.1 * along.0));
+                    [cross(ab, d(a, center)).abs() / length - reach]
+                })
+            }
+            Self::AlongEllipse {
+                a,
+                b,
+                point,
+                ellipse,
+            } => {
+                let points = [a, b, point, ellipse.center, ellipse.major];
+                used.of(
+                    points,
+                    [ellipse.minor],
+                    |[a, b, p, center, major], [minor]| {
+                        let axes = Axes::of(center, major, minor);
+                        let q = axes.local(d(center, p));
+                        let ratio = axes.radii.1 / axes.radii.0;
+                        let outward = (q.0 * ratio, q.1 / ratio);
+                        let line = axes.local(d(a, b));
+                        [dot(line, outward)
+                            / (len(line).at_least(1e-12) * len(outward).at_least(1e-12))]
+                    },
+                )
+            }
+            Self::Touch {
+                contact,
+                other: Touched::Contact(a, b),
+            } => {
+                let points = [contact.0, contact.1, a, b];
+                used.of(points, [], |[at, ahead, b, beyond], []| {
+                    let (way, gap, along) = (d(at, ahead), d(at, b), d(b, beyond));
+                    [
+                        cross(way, gap) / len(way).at_least(1e-12),
+                        if len(along).value() < 0.5 {
+                            1.0.into()
+                        } else {
+                            sine(way, along, cross(way, along))
+                        },
+                        dot(way, gap) / len(way).at_least(1e-12),
+                    ]
+                })
+            }
+            Self::Touch {
+                contact,
+                other: Touched::Line(a, b),
+            } => used.of([contact.0, contact.1, a, b], [], |[at, ahead, a, b], []| {
+                let (way, ab) = (d(at, ahead), d(a, b));
+                [
+                    cross(ab, d(a, at)) / len(ab).at_least(1e-12),
+                    sine(way, ab, cross(way, ab)),
+                ]
+            }),
+            Self::Touch {
+                contact,
+                other: Touched::Circle { center, radius },
+            } => {
+                let points = [contact.0, contact.1, center];
+                used.of(points, [radius], |[at, ahead, center], [radius]| {
+                    let (way, spoke) = (d(at, ahead), d(center, at));
+                    [len(spoke) - radius, sine(way, spoke, dot(way, spoke))]
+                })
+            }
             Self::Symmetric { p, q, a, b } => used.of([p, q, a, b], [], |[p, q, a, b], []| {
                 let ab = d(a, b);
                 let mid = (p.0.midpoint(q.0), p.1.midpoint(q.1));

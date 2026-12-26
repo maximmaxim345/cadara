@@ -885,6 +885,80 @@ fn the_modeling_view_shades_faces_with_their_vertex_normals() {
     );
 }
 
+/// A plate with a post standing on it, or one of them alone, cut where they touch.
+fn cut_at_contact(plate: bool, post: bool, keep_plate: bool, ray_traced: bool) -> RenderPrimitive {
+    let instances = [
+        (1, 0, [0.0; 3], [0.0; 3]),
+        (2, 1, [7.0, 3.0, 2.0], [0.0; 3]),
+    ];
+    let hidden: Vec<u128> = [(1, plate), (2, post)]
+        .into_iter()
+        .filter_map(|(id, shown)| (!shown).then_some(id))
+        .collect();
+    let both = fixture::assembled(&fixture::sources(), &instances, &hidden);
+    let mut view = top_view(fixture::shown(&both), 20.0);
+    view.appearance.ray_traced = ray_traced;
+    let up = if keep_plate { 1.0 } else { -1.0 };
+    view.scene.clip = Clip::of([ClipPlane {
+        normal: Vec3::Z * up,
+        distance: 2.0 * up,
+    }]);
+    view
+}
+
+/// Looks at the contact from `yaw` and `pitch`, upward from below with a positive pitch.
+fn look_at_contact(view: &mut RenderPrimitive, (yaw, pitch): (f32, f32)) {
+    let camera = &mut view.overlays.state.view.camera;
+    (camera.yaw, camera.pitch) = (yaw, pitch);
+    camera.target = Vec3::new(6.0, 3.0, 2.0);
+    camera.pos = camera.target - camera.front() * 20.0;
+    view.scene.view = camera.view();
+}
+
+fn check_contact(gpu: &mut Gpu, ray_traced: bool) {
+    let views = [
+        StandardView::Top.yaw_pitch(),
+        StandardView::Bottom.yaw_pitch(),
+        (2.3, -0.6),
+        (0.7, 0.5),
+    ];
+    for keep_plate in [true, false] {
+        for at in views {
+            let mut drawn = |plate, post| {
+                let mut view = cut_at_contact(plate, post, keep_plate, ray_traced);
+                look_at_contact(&mut view, at);
+                gpu.prepare(&view);
+                gpu.pixels(&view)
+            };
+            let both = drawn(true, true);
+            let alone = drawn(keep_plate, !keep_plate);
+            let differing = both.pixels().zip(alone.pixels()).filter(|(a, b)| {
+                let apart = |i: usize| a[i].abs_diff(b[i]);
+                (0..4).any(|i| apart(i) > 2)
+            });
+            assert_eq!(
+                differing.count(),
+                0,
+                "the removed body shows from {at:?} with the plate kept {keep_plate}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_body_cut_away_where_it_touches_another_leaves_nothing() {
+    let Some(mut gpu) = Gpu::rasterizer() else {
+        return;
+    };
+    check_contact(&mut gpu, false);
+}
+
+#[test]
+fn a_body_cut_away_where_it_touches_another_leaves_nothing_in_the_traced_view() {
+    let Some(mut gpu) = Gpu::new() else { return };
+    check_contact(&mut gpu, true);
+}
+
 /// The plate seen from above with a second plate as its backdrop, moved by `x` and `z` mm.
 fn hosted_plate(x: f64, z: f64, ray_traced: bool) -> RenderPrimitive {
     let mut part = top_view(fixture::shown(&Arc::new(fixture::plate().build())), 20.0);

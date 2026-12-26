@@ -364,7 +364,7 @@ impl AssemblyWorkspace {
         ));
         lines.extend(
             self.analysis
-                .interference_dump(|id| Self::instance_name(cx, id)),
+                .interference_dump(|piece| Self::piece_name(cx, piece)),
         );
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>();
         let model = state.as_ref().and_then(|s| s.view.model.clone());
@@ -458,7 +458,7 @@ impl AssemblyWorkspace {
                     |snap| {
                         format!(
                             "{} on {} {}",
-                            crate::joints::at_label(&snap.at),
+                            snap.at.label(),
                             Self::instance_name(cx, snap.instance),
                             world(snap),
                         )

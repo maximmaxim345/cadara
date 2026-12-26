@@ -15,9 +15,11 @@ pub mod free_curve;
 mod history_hooks;
 pub mod inputs;
 pub mod model_names;
+mod moved_curve;
 pub mod number;
 pub mod occurrence;
 pub mod operation;
+pub mod oval;
 pub mod parameters;
 pub mod persistent_data;
 pub mod persistent_user_data;
@@ -61,6 +63,6 @@ impl module::Module for ModelingModule {
 
     // Every version after 1 only added fields with defaults and variants, so older args and drafts read unchanged.
     fn version() -> u32 {
-        33
+        44
     }
 }

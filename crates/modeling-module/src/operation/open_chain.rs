@@ -100,15 +100,23 @@ impl OpenChain {
     ///
     /// # Errors
     ///
-    /// [`RibError::Spline`] when a spline is among the curves, [`RibError::Gap`] when they leave a gap
+    /// [`RibError::Spline`] when a spline or elliptical arc is among the curves, [`RibError::Gap`] when they leave a gap
     /// or branch, [`RibError::Closed`] when they close.
     pub fn of(sketch: &Sketch, curves: &[Uuid]) -> Result<Self, RibError> {
         if let [only] = curves {
-            if matches!(sketch.entity(*only), Some(SketchEntity::Circle { .. })) {
+            if matches!(
+                sketch.entity(*only),
+                Some(SketchEntity::Circle { .. } | SketchEntity::Ellipse { .. })
+            ) {
                 return Err(RibError::Closed);
             }
         }
-        let spline = |id: &Uuid| matches!(sketch.entity(*id), Some(SketchEntity::Spline { .. }));
+        let spline = |id: &Uuid| {
+            matches!(
+                sketch.entity(*id),
+                Some(SketchEntity::Spline { .. } | SketchEntity::EllipticalArc { .. })
+            )
+        };
         if curves.iter().any(spline) {
             return Err(RibError::Spline);
         }
@@ -184,9 +192,13 @@ impl Sketch {
                     sweep,
                 })
             }
-            // Ribs don't run along a spline yet.
+            // Ribs don't run along a spline or a projected curve yet.
             SketchEntity::Circle { .. }
+            | SketchEntity::Ellipse { .. }
+            | SketchEntity::EllipticalArc { .. }
             | SketchEntity::Spline { .. }
+            | SketchEntity::Curve(_)
+            | SketchEntity::Text(_)
             | SketchEntity::Projected { .. } => None,
         }
     }

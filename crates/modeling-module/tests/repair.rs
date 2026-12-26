@@ -85,6 +85,7 @@ fn filleted_box() -> PersistentData {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        from_circles: vec![],
     };
     let mut pd = PersistentData::default();
     add(&mut pd, SKETCH, ModelingOperation::Sketch(sketch));

@@ -356,6 +356,7 @@ macro_rules! baselines {
 }
 
 baselines! {
+    align: "align",
     ball_arms: "ball-arms",
     body_materials: "body-materials",
     coil: "coil",
@@ -391,10 +392,12 @@ baselines! {
     shared_copy_ids: "shared-copy-ids",
     sketch_fillets: "sketch-fillets",
     sketch_offset: "sketch-offset",
+    sketch_offset_curves: "sketch-offset-curves",
     slider_crank: "slider-crank",
     sweep_chain: "sweep-chain",
     tester_a: "tester-a",
     tester_b: "tester-b",
     tester_b_limits: "tester-b-limits",
     rib: "rib",
+    text_on_curves: "text-on-curves",
 }

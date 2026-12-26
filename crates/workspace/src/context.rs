@@ -145,6 +145,13 @@ impl<S> Context<'_, S> {
         self.refresh_view();
     }
 
+    /// Lets `view` read the file `bytes` before a change adds it to the project ([`Project::hold_attachment`](project::Project::hold_attachment)).
+    pub fn hold_attachment(&mut self, bytes: Vec<u8>) -> project::AttachmentId {
+        let id = self.project.hold_attachment(bytes);
+        self.refresh_view();
+        id
+    }
+
     pub fn request(&mut self, request: Request) {
         self.requests.push(request);
     }

@@ -2,14 +2,16 @@
 
 use computegraph::{node, Background};
 use modeling_module::free_curve::{Chain, Cubic};
+use modeling_module::inputs::{HeldFiles, ProjectInputs};
 use modeling_module::operation::sketch::{
     region_face, Point2D, ResolvedFrame, Sketch, SketchEntity,
 };
 use modeling_module::operation::ModelingOperation;
+use modeling_module::oval::OvalPart;
 use modeling_module::profile::{
-    circle_crossings, shown_profile, FragmentCurve, Profile, ProfileRegion,
+    circle_crossings, shown_profile_after, FragmentCurve, Profile, ProfileRegion,
 };
-use modeling_module::topo::name::CurveFragmentKey;
+use modeling_module::topo::name::{CurveFragmentKey, RegionKey};
 use std::collections::HashMap;
 use std::f64::consts::TAU;
 use std::hash::{Hash, Hasher};
@@ -29,12 +31,19 @@ pub struct RegionSource {
     pub step: Uuid,
     /// The sketch with only its points, entities and construction marks.
     outline: Sketch,
+    /// The font files of its texts.
+    files: HeldFiles,
     frame: ResolvedFrame,
 }
 
 impl RegionSource {
     #[must_use]
-    pub fn new(step: Uuid, sketch: &Sketch, frame: &ResolvedFrame) -> Self {
+    pub fn new(
+        step: Uuid,
+        sketch: &Sketch,
+        frame: &ResolvedFrame,
+        inputs: &dyn ProjectInputs,
+    ) -> Self {
         Self {
             step,
             outline: Sketch {
@@ -43,14 +52,16 @@ impl RegionSource {
                 construction: sketch.construction.clone(),
                 ..Sketch::default()
             },
+            files: HeldFiles::of(sketch, inputs),
             frame: frame.clone(),
         }
     }
 
-    /// Whether `sketch` has the curves these regions are found from.
+    /// Whether `sketch` has the curves these regions are found from, and its texts the font `files`.
     #[must_use]
-    pub fn draws(&self, sketch: &Sketch) -> bool {
-        self.outline.points == sketch.points
+    pub fn draws(&self, sketch: &Sketch, files: &HeldFiles) -> bool {
+        self.files == *files
+            && self.outline.points == sketch.points
             && self.outline.entities == sketch.entities
             && self.outline.construction == sketch.construction
     }
@@ -81,7 +92,7 @@ fn run(&self, project: &ProjectState, model: &SharedModel) -> RegionSources {
     let shown = session.active_sketch.map_or_else(
         || {
             idle_sketches(session, steps, &model.0)
-                .map(|(id, sketch, frame)| RegionSource::new(id, &sketch, frame))
+                .map(|(id, sketch, frame)| RegionSource::new(id, &sketch, frame, &**project))
                 .collect()
         },
         |id| {
@@ -93,7 +104,12 @@ fn run(&self, project: &ProjectState, model: &SharedModel) -> RegionSources {
                 })
                 .zip(model.0.sketch_frames.iter().find(|(step, _)| *step == id))
                 .map(|((step, sketch), (_, frame))| {
-                    RegionSource::new(id, &resolved_sketch(&model.0, step, sketch), frame)
+                    RegionSource::new(
+                        id,
+                        &resolved_sketch(&model.0, step, sketch),
+                        frame,
+                        &**project,
+                    )
                 })
                 .into_iter()
                 .collect()
@@ -143,8 +159,8 @@ impl ShownRegions {
 impl SketchRegions {
     /// The profile of `sketch`, empty while its curves cross too often, `None` for another state of it.
     #[must_use]
-    pub fn profile(&self, sketch: &Sketch) -> Option<Arc<Profile>> {
-        self.source.draws(sketch).then(|| {
+    pub fn profile(&self, sketch: &Sketch, files: &HeldFiles) -> Option<Arc<Profile>> {
+        self.source.draws(sketch, files).then(|| {
             self.found
                 .as_ref()
                 .map_or_else(Arc::default, |(profile, _)| Arc::clone(profile))
@@ -156,15 +172,20 @@ impl SketchRegions {
     pub fn closed(&self) -> bool {
         self.found
             .as_ref()
-            .is_some_and(|(profile, _)| !profile.regions.is_empty())
+            .is_some_and(|(profile, _)| profile.all_regions().next().is_some())
     }
 
     /// The fills to draw for `sketch` on `frame`, `None` while its curves cross too often. Fills
     /// found for another state of it follow its curves, those that can't are left out.
     #[must_use]
-    pub fn drawn(&self, sketch: &Sketch, frame: &ResolvedFrame) -> Option<Vec<RegionMesh>> {
+    pub fn drawn(
+        &self,
+        sketch: &Sketch,
+        files: &HeldFiles,
+        frame: &ResolvedFrame,
+    ) -> Option<Vec<RegionMesh>> {
         let (_, meshes) = self.found.as_ref()?;
-        if self.source.frame == *frame && self.source.draws(sketch) {
+        if self.source.frame == *frame && self.source.draws(sketch, files) {
             return Some(meshes.clone());
         }
         let same_frame = self.source.frame == *frame;
@@ -186,17 +207,22 @@ impl SketchRegions {
         )
     }
 
-    /// The regions of `source`, with the fills of `last` for the regions that stayed as they were.
+    /// The regions of `source`, with the probes and fills of `last` for the regions that stayed as they were.
     fn find(source: RegionSource, last: Option<&Self>) -> Self {
         let started = web_time::Instant::now();
-        let found = shown_profile(source.step, &source.outline).map(|profile| {
-            let last = last
-                .filter(|last| last.source.frame == source.frame)
-                .and_then(|last| last.found.as_ref())
-                .map_or(&[][..], |(_, meshes)| meshes);
-            let meshes = fills(&source, &profile, last).unwrap_or_default();
-            (Arc::new(profile), meshes)
-        });
+        let (none, found_last) = (
+            Profile::default(),
+            last.and_then(|last| last.found.as_ref()),
+        );
+        let last_profile = found_last.map_or(&none, |(profile, _)| profile);
+        let found = shown_profile_after(last_profile, source.step, &source.outline, &source.files)
+            .map(|profile| {
+                let last = found_last
+                    .filter(|_| last.is_some_and(|last| last.source.frame == source.frame))
+                    .map_or(&[][..], |(_, meshes)| meshes);
+                let meshes = fills(&source, &profile, last).unwrap_or_default();
+                (Arc::new(profile), meshes)
+            });
         Self {
             source,
             found,
@@ -431,8 +457,16 @@ enum Span {
         start: f64,
         sweep: f64,
     },
-    /// A spline by the [`shape`] of its pieces, which no fill follows.
+    /// A spline by the [`shape`] of its pieces or a text by its words and place, which no fill follows.
     Free(u64),
+}
+
+/// A number standing for all of an ellipse or a part of one.
+fn oval_shape(part: &OvalPart) -> u64 {
+    let mut state = std::hash::DefaultHasher::new();
+    (part.oval.center, part.oval.first, part.oval.second).hash(&mut state);
+    [part.start, part.sweep].map(f64::to_bits).hash(&mut state);
+    state.finish()
 }
 
 /// What tells `pieces` from those of another curve.
@@ -633,8 +667,19 @@ fn spans(sketch: &Sketch) -> HashMap<Uuid, Span> {
                         sweep: (angle(end) - angle(start)).rem_euclid(TAU),
                     }
                 }
-                SketchEntity::Spline { .. } => {
+                SketchEntity::Spline { .. } | SketchEntity::Curve(_) => {
                     Span::Free(shape(Chain::of(sketch, entity)?.pieces()))
+                }
+                SketchEntity::Ellipse { .. } | SketchEntity::EllipticalArc { .. } => {
+                    Span::Free(oval_shape(&OvalPart::of(sketch, entity)?))
+                }
+                SketchEntity::Text(text) => {
+                    let mut state = std::hash::DefaultHasher::new();
+                    let SketchEntity::Line { start, end } = sketch.entity(text.on)? else {
+                        return None;
+                    };
+                    (text, at(&start)?, at(&end)?).hash(&mut state);
+                    Span::Free(state.finish())
                 }
                 SketchEntity::Projected { .. } => return None,
             };
@@ -650,19 +695,22 @@ fn fills(source: &RegionSource, profile: &Profile, last: &[RegionMesh]) -> Optio
         .iter()
         .map(|mesh| (&mesh.fill.outline, &mesh.fill))
         .collect();
-    let curves: HashMap<CurveFragmentKey, FragmentCurve> = profile
-        .fragments
-        .iter()
+    let parts = || std::iter::once(profile).chain(profile.texts.iter().map(|text| &text.letters));
+    let regions: Vec<(&Profile, &ProfileRegion)> = parts()
+        .flat_map(|part| part.regions.iter().map(move |region| (part, region)))
+        .collect();
+    let curves: HashMap<CurveFragmentKey, FragmentCurve> = parts()
+        .flat_map(|part| &part.fragments)
         .map(|f| (f.key, f.curve.clone()))
         .collect();
-    let mut found: Vec<Option<Arc<Fill>>> = Vec::with_capacity(profile.regions.len());
+    let mut found: Vec<Option<Arc<Fill>>> = Vec::with_capacity(regions.len());
     let mut fresh: Vec<(usize, Outline)> = Vec::new();
     let mut compound = occara::shape::Compound::builder();
-    for (index, region) in profile.regions.iter().enumerate() {
+    for (index, &(part, region)) in regions.iter().enumerate() {
         let outline = outline(region, &curves);
         let fill = kept.get(&outline).map(|fill| Arc::clone(fill));
         if fill.is_none() {
-            let face = region_face(profile, region, &source.frame).ok()?;
+            let face = region_face(part, region, &source.frame).ok()?;
             compound.add(&occara::shape::Shape::from_face(&face));
             fresh.push((index, outline));
         }
@@ -680,13 +728,17 @@ fn fills(source: &RegionSource, profile: &Profile, last: &[RegionMesh]) -> Optio
             )));
         }
     }
-    profile
-        .regions
-        .iter()
+    regions
+        .into_iter()
         .zip(found)
-        .map(|(region, fill)| {
+        .map(|((_, region), fill)| {
+            // Hovering or picking a letter takes the whole text.
+            let boundary = region.text.map_or_else(
+                || region.key.boundary.clone(),
+                |text| RegionKey::of_text(source.step, text).boundary,
+            );
             Some(RegionMesh {
-                boundary: region.key.boundary.clone(),
+                boundary,
                 fill: fill?,
             })
         })
@@ -704,6 +756,9 @@ fn outline(region: &ProfileRegion, curves: &HashMap<CurveFragmentKey, FragmentCu
                     let numbers = match curves.get(key)? {
                         FragmentCurve::Spline { pieces } => {
                             [f64::from_bits(shape(pieces)), 0.0, 0.0, 0.0, f64::NAN]
+                        }
+                        FragmentCurve::Ellipse(part) => {
+                            [f64::from_bits(oval_shape(part)), 0.0, 0.0, 0.0, f64::NAN]
                         }
                         FragmentCurve::Line { from, to } => {
                             [from.x, from.y, to.x, to.y, f64::INFINITY]

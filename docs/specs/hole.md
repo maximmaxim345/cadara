@@ -68,7 +68,7 @@ frames (sketch.md).
    0, so the center keeps its side of each edge (`held_center`). The edges
    pick with the preview on and on the model before the hole, like
    Fillet's Edges, and while the dialog is open they draw picked with a
-   line from each to the center (`Inbox::held_edges`,
+   line from each to the center (`Inbox::held_picks`,
    `guide_lines`).
 4. Type: Simple, Counterbore or Countersink, as segment buttons.
    Counterbore adds "Counterbore diameter" and "Counterbore depth",

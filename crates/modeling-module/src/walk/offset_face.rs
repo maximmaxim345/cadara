@@ -26,6 +26,7 @@ impl WalkState<'_> {
         }
         let (picked, unresolved) = self.names.resolve_each(&o.faces, Shape::as_face);
         if unresolved {
+            self.lose_faces(step, &o.faces);
             self.fail(step, OffsetFaceError::MissingFace);
             return;
         }

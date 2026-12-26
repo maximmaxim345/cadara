@@ -8,6 +8,7 @@ use iced::widget::shader::Program;
 use iced::{mouse, Point, Rectangle};
 use model_cache::ModelCache;
 use model_mesh::mesh_cache::SharedModel;
+use modeling_module::inputs::NoProject;
 use modeling_module::operation::sketch::{
     compute_regions, Plane, Point2D, ResolvedFrame, Sketch, SketchChange, SketchEntity,
     SketchPlane, SketchPoint,
@@ -364,7 +365,13 @@ fn fills_are_the_triangles_of_the_faces_an_extrude_builds_from() {
     let drawn = Frames::new(part.data).settled(&part);
 
     let sketch = part.sketch(1);
-    let regions = compute_regions(step(1), &sketch, &ResolvedFrame::world(Plane::XY)).unwrap();
+    let regions = compute_regions(
+        step(1),
+        &sketch,
+        &ResolvedFrame::world(Plane::XY),
+        &NoProject,
+    )
+    .unwrap();
     let fills = idle(&drawn, 1);
     assert!(regions.len() >= 8, "found {} regions", regions.len());
     assert_eq!(fills.len(), regions.len());
@@ -789,7 +796,7 @@ fn a_click_before_the_regions_are_found_takes_the_region_that_is_there() {
     tab.click(5.0, 5.0);
     assert!(tab.held.len() > 0, "the regions are still being found");
     let picked = tab.state().view.picked_regions.clone();
-    let profile = shown_profile(step(1), &part.sketch(1)).unwrap();
+    let profile = shown_profile(step(1), &part.sketch(1), &NoProject).unwrap();
     let [(sketch, region)] = &picked[..] else {
         panic!("the click picked {} regions", picked.len());
     };

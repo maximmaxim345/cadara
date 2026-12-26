@@ -4,6 +4,7 @@ use super::sketch::{
     DimensionPlacement, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPlane,
 };
 use super::sketch_pattern::PatternKind;
+use super::sketch_text::TextChange;
 use super::ModelingOperation;
 use crate::persistent_data::Step;
 use crate::session_data::Draft;
@@ -28,12 +29,11 @@ pub fn first_dimension_scale(
         id: *id,
         pos: Point2D::new(p.pos.x * factor, p.pos.y * factor),
     });
-    let radii = sketch.entities.iter().filter_map(|(id, e)| match e {
-        SketchEntity::Circle { radius, .. } => Some(SketchChange::SetCircleRadius {
+    let radii = sketch.entities.iter().filter_map(|(id, e)| {
+        Some(SketchChange::SetCircleRadius {
             id: *id,
-            radius: radius * factor,
-        }),
-        _ => None,
+            radius: e.saved_radius()? * factor,
+        })
     });
     let arms = sketch.entities.iter().flat_map(|(id, e)| {
         let through = match e {
@@ -49,6 +49,13 @@ pub fn first_dimension_scale(
             })
         })
     });
+    let texts = sketch.entities.iter().filter_map(|(id, e)| match e {
+        SketchEntity::Text(text) => Some(SketchChange::SetText {
+            entity: *id,
+            change: TextChange::Height(text.height * factor),
+        }),
+        _ => None,
+    });
     let labels = sketch
         .dimension_labels
         .iter()
@@ -58,7 +65,12 @@ pub fn first_dimension_scale(
         });
     Some((
         factor,
-        moves.chain(radii).chain(arms).chain(labels).collect(),
+        moves
+            .chain(radii)
+            .chain(arms)
+            .chain(texts)
+            .chain(labels)
+            .collect(),
     ))
 }
 
@@ -88,7 +100,8 @@ const fn length(dimension: &SketchConstraint) -> Option<f64> {
     match dimension {
         SketchConstraint::Distance { value, .. }
         | SketchConstraint::PointLineDistance { value, .. }
-        | SketchConstraint::Radius { value, .. } => Some(*value),
+        | SketchConstraint::Radius { value, .. }
+        | SketchConstraint::ArmLength { value, .. } => Some(*value),
         _ => None,
     }
 }

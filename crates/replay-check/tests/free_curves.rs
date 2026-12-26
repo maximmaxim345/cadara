@@ -8,9 +8,9 @@
 
 use modeling_module::free_curve::Chain;
 use modeling_module::operation::sketch::{
-    Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint,
+    DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint,
 };
-use modeling_module::operation::sketch_solve::solve_drag;
+use modeling_module::operation::sketch_solve::{converged_moves, solve_drag};
 use modeling_module::operation::sketch_spline::{add_point_changes, SplinePoint};
 use modeling_module::operation::Operation;
 use modeling_module::profile::build_profile;
@@ -132,6 +132,44 @@ fn rounds() -> Sketch {
     sketch
 }
 
+/// The crossing splines after someone pulled the arm in the middle of the open one and typed the length of a line between two of its points.
+fn pulled_and_solved() -> Sketch {
+    let mut sketch = crossing();
+    let changes = [
+        SketchChange::AddPoint {
+            id: id(25),
+            point: SketchPoint {
+                pos: Point2D::new(19.3, 5.9),
+                fixed: false,
+            },
+        },
+        SketchChange::SetSplineHandle {
+            entity: id(0x52),
+            point: id(13),
+            handle: Some(id(25)),
+            back: Some(6.7),
+        },
+        SketchChange::AddConstraint {
+            id: id(200),
+            constraint: SketchConstraint::Distance {
+                a: id(12),
+                b: id(13),
+                value: 21.3,
+                axis: DistanceAxis::Aligned,
+            },
+        },
+    ];
+    for change in changes {
+        sketch.apply_change(change);
+    }
+    let moves = converged_moves(&sketch);
+    assert!(!moves.is_empty(), "the typed length moves the sketch");
+    for change in moves {
+        sketch.apply_change(change);
+    }
+    sketch
+}
+
 /// What the test compares, as the hexadecimal of the bits of each number.
 fn numbers() -> Map<String, Value> {
     wasm_libc::init();
@@ -214,6 +252,7 @@ fn numbers() -> Map<String, Value> {
         back: None,
     });
     record("one length", &sketch);
+    record("solved", &pulled_and_solved());
     out
 }
 

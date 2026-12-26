@@ -7,6 +7,7 @@ use crate::operation::{
     coil::CoilChange,
     fillet::FilletChange,
     hole::HoleChange,
+    move_body::MoveBodyChange,
     sketch::SketchChange,
     ModelingChange, ModelingOperation, Operation,
 };
@@ -25,7 +26,7 @@ pub use crate::built_model::{
     BuiltModel, Derive, Derived, HandleAnchor, Lookups, ModelProjection, NextSide, PlacedImage,
     RoundSeat, Snapped, ToolPreview, Turned, WallThread,
 };
-pub use crate::step_error::{StepError, StepNote, StepWarning};
+pub use crate::step_error::{LostPick, StepError, StepNote, StepWarning};
 pub use crate::walk::{WalkCache, Walking};
 pub use folders::Folder;
 pub use settled::{Settled, SettledPoint, SettledRadius, SettledStep};
@@ -204,6 +205,14 @@ impl Step {
                         | crate::operation::ModelingChange::ToFillet
                 );
                 let edges = self.hole_edges();
+                // Leaving Align drops its Offset, typed or as an expression.
+                if matches!(
+                    change,
+                    crate::operation::ModelingChange::Move(MoveBodyChange::SetAlign(None))
+                ) {
+                    self.expressions
+                        .retain(|(input, _)| *input != Input::Number(Number::Offset));
+                }
                 self.operation.apply_change(change);
                 self.follow_hole_edges(&edges);
                 // The converted size keeps the expression it was typed as.
@@ -555,7 +564,8 @@ impl PersistentData {
                 value,
                 settled: None,
             } => {
-                let settled = self.delete_parameter(&name, value.as_deref(), None);
+                let settled =
+                    self.delete_parameter(&name, value.as_deref(), Step::settle_plain_expressions);
                 ModelingTransaction::DeleteParameter {
                     name,
                     value,
@@ -569,32 +579,20 @@ impl PersistentData {
         }
     }
 
-    /// Removes parameter `name`, putting `value` where it was used, and moves each sketch to
-    /// what `stored` lists for it instead of solving it when given. What the solved sketches
-    /// settled on, when any solved.
+    /// Removes parameter `name`, putting `value` where it was used, and stores the plain numbers
+    /// of each step with `settle`. What the sketches settled on, when any did.
     fn delete_parameter(
         &mut self,
         name: &str,
         value: Option<&str>,
-        stored: Option<&[SettledStep]>,
+        settle: impl FnMut(&mut Step) -> Option<SettledStep>,
     ) -> Option<Vec<SettledStep>> {
         self.parameters.delete(name);
         let value = value?;
         for expression in self.expressions_mut() {
             expression.text = crate::expression::replace_name(&expression.text, name, value);
         }
-        let mut settled = Vec::new();
-        for step in &mut self.steps {
-            let stored = stored.map(|stored| {
-                stored
-                    .iter()
-                    .find(|s| s.step == step.id)
-                    .map_or_else(Settled::default, SettledStep::settled)
-            });
-            if let Some(moved) = step.settle_plain_expressions_to(stored.as_ref()) {
-                settled.push(SettledStep::new(step.id, moved));
-            }
-        }
+        let settled: Vec<SettledStep> = self.steps.iter_mut().filter_map(settle).collect();
         (!settled.is_empty()).then_some(settled)
     }
 }
@@ -602,6 +600,7 @@ impl PersistentData {
 impl DataSection for PersistentData {
     type Args = ModelingTransaction;
 
+    #[allow(clippy::too_many_lines)]
     fn apply(&mut self, args: Self::Args) {
         match args {
             ModelingTransaction::Create(c) => {
@@ -681,7 +680,18 @@ impl DataSection for PersistentData {
                 value,
                 settled,
             } => {
-                self.delete_parameter(&name, value.as_deref(), settled.as_deref());
+                self.delete_parameter(&name, value.as_deref(), |step| {
+                    let stored = settled
+                        .as_ref()
+                        .map(|s| s.iter().find(|s| s.step == step.id));
+                    if stored.flatten().is_some_and(|s| s.unsolved) {
+                        return None;
+                    }
+                    let stored =
+                        stored.map(|s| s.map_or_else(Settled::default, SettledStep::settled));
+                    step.settle_plain_expressions_to(stored.as_ref());
+                    None
+                });
             }
             ModelingTransaction::SetUnits(units) => self.units = units,
             ModelingTransaction::SetFlatPattern { body, pattern } => {

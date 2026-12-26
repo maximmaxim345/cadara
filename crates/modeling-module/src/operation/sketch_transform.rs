@@ -1,7 +1,7 @@
 //! Moving, turning, scaling and copying picked sketch geometry, written as plain [`SketchChange`]s.
 
 use super::sketch::{
-    axis_line, projected_point_ids, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
+    axis_line, projection_points, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
     SketchPoint, ORIGIN,
 };
 use super::sketch_collapse::Collapse;
@@ -12,8 +12,11 @@ use super::sketch_polygon::{polygon_part, PolygonPart, SketchPolygon};
 use super::sketch_scale::scaled;
 use super::sketch_solve::{settle, unmet};
 use super::sketch_spline::SplinePoint;
+use super::sketch_text::{SketchText, TextChange};
 use super::Operation;
 use crate::free_curve::Chain;
+use crate::inputs::ProjectInputs;
+use crate::oval::OvalPart;
 use serde::{Deserialize, Serialize};
 use sketch_solver::math;
 use std::collections::{HashMap, HashSet};
@@ -242,7 +245,7 @@ impl Sketch {
     fn projects(&self, point: Uuid) -> bool {
         self.entities
             .iter()
-            .any(|(id, _)| projected_point_ids(*id).contains(&point))
+            .any(|(id, _)| projection_points(*id).contains(&point))
     }
 
     /// Whether `transform` leaves every point and radius of the `picks`, or of the copy it makes, where it is.
@@ -256,14 +259,16 @@ impl Sketch {
         let resized = |curve: &Uuid| {
             transform.scales()
                 && self.polygon_of(*curve).is_none()
-                && matches!(self.entity(*curve), Some(SketchEntity::Circle { .. }))
+                && self
+                    .entity(*curve)
+                    .is_some_and(|entity| entity.saved_radius().is_some())
         };
         !group.points.iter().any(moves) && !group.curves.iter().any(resized)
     }
 
     /// The middle of the box around the picked curves and points, `None` when nothing is picked.
     #[must_use]
-    pub fn middle_of(&self, picks: &[Uuid]) -> Option<Point2D> {
+    pub fn middle_of(&self, picks: &[Uuid], inputs: &dyn ProjectInputs) -> Option<Point2D> {
         let group = Group::new(self, picks, true);
         let position = |id: Uuid| self.point_position(id);
         let mut bounds: Vec<Point2D> = picks.iter().filter_map(|id| position(*id)).collect();
@@ -296,11 +301,31 @@ impl Sketch {
                         (angle(s), (angle(e) - angle(s)).rem_euclid(TAU)),
                     )
                 }
-                SketchEntity::Spline { .. } => {
+                SketchEntity::Spline { .. } | SketchEntity::Curve(_) => {
                     if let Some(chain) = Chain::of(self, entity) {
                         let [left, low, right, high] = chain.bounds();
                         bounds.extend([Point2D::new(left, low), Point2D::new(right, high)]);
                     }
+                    continue;
+                }
+                SketchEntity::Text(_) => {
+                    bounds.extend(
+                        self.placed_text(*id, inputs)
+                            .into_iter()
+                            .flat_map(|t| t.corners),
+                    );
+                    continue;
+                }
+                SketchEntity::Ellipse { .. } => {
+                    if let Some(part) = OvalPart::of(self, entity) {
+                        let [left, low, right, high] = part.oval.bounds();
+                        bounds.extend([Point2D::new(left, low), Point2D::new(right, high)]);
+                    }
+                    continue;
+                }
+                SketchEntity::EllipticalArc { .. } => {
+                    let part = OvalPart::of(self, entity);
+                    bounds.extend(part.into_iter().flat_map(|part| part.points(256)));
                     continue;
                 }
                 SketchEntity::Projected { .. } => continue,
@@ -352,6 +377,9 @@ impl<'a> Group<'a> {
         let picks: Vec<Uuid> = picks
             .iter()
             .copied()
+            // A text goes where its line goes.
+            .flat_map(|id| [Some(id), sketch.text(id).map(|text| text.on)])
+            .flatten()
             .filter(|id| sketch.takes_transform(*id).is_ok())
             .collect();
         let mut group = Self {
@@ -414,6 +442,8 @@ impl<'a> Group<'a> {
                     Some(
                         entity @ (SketchEntity::Line { .. }
                         | SketchEntity::Arc { .. }
+                        | SketchEntity::Ellipse { .. }
+                        | SketchEntity::EllipticalArc { .. }
                         | SketchEntity::Spline { .. }),
                     ) => entity.points().into_iter().all(|p| self.goes(p)),
                     _ => false,
@@ -434,14 +464,26 @@ impl<'a> Group<'a> {
             .sketch
             .entities
             .iter()
-            .filter_map(|(_, entity)| match *entity {
+            .flat_map(|(_, entity)| match *entity {
                 SketchEntity::Arc { center, start, end }
                     if self.goes(start) && self.goes(end) && self.free(center) =>
                 {
-                    Some(center)
+                    vec![center]
                 }
-                _ => None,
+                // An ellipse whose center goes moves whole, as in a drag.
+                SketchEntity::Ellipse { center, major, .. } if self.goes(center) => vec![major],
+                SketchEntity::EllipticalArc {
+                    center,
+                    major,
+                    start,
+                    end,
+                    ..
+                } if self.goes(center) || self.goes(start) && self.goes(end) => {
+                    vec![center, major, start, end]
+                }
+                _ => vec![],
             })
+            .filter(|point| self.free(*point))
             .collect();
         self.points.extend(centers);
     }
@@ -547,7 +589,8 @@ fn rescaled(constraint: &SketchConstraint, transform: Transform) -> Option<Sketc
     let mut scaled = constraint.clone();
     let (SketchConstraint::Distance { value, .. }
     | SketchConstraint::PointLineDistance { value, .. }
-    | SketchConstraint::Radius { value, .. }) = &mut scaled
+    | SketchConstraint::Radius { value, .. }
+    | SketchConstraint::ArmLength { value, .. }) = &mut scaled
     else {
         return None;
     };
@@ -555,7 +598,7 @@ fn rescaled(constraint: &SketchConstraint, transform: Transform) -> Option<Sketc
     transform.scales().then_some(scaled)
 }
 
-/// The changes scaling the picked circles and the dimensions among the picks with their labels.
+/// The changes scaling the picked circles and ellipses, the texts on scaled lines and the dimensions among the picks with their labels.
 ///
 /// A point in `let_go` stays with what else is drawn there, and so do the dimensions between such
 /// points that measure no picked curve.
@@ -572,16 +615,26 @@ fn scale_changes(
     let mut changes: Vec<SketchChange> = sketch
         .entities
         .iter()
-        .filter(|(id, _)| group.curves.contains(id) && sketch.polygon_of(*id).is_none())
-        .filter_map(|(id, entity)| match entity {
-            SketchEntity::Circle { radius, .. } => Some(SketchChange::SetCircleRadius {
+        .filter(|(id, _)| group.whole(*id) && sketch.polygon_of(*id).is_none())
+        .filter_map(|(id, entity)| {
+            Some(SketchChange::SetCircleRadius {
                 id: *id,
-                radius: radius * transform.factor,
-            }),
-            _ => None,
+                radius: entity.saved_radius()? * transform.factor,
+            })
         })
         .collect();
     for (id, entity) in &sketch.entities {
+        if let SketchEntity::Text(text) = entity {
+            if group.whole(text.on) {
+                if expressions.contains(id) {
+                    return Err(TransformError::Expression(*id));
+                }
+                changes.push(SketchChange::SetText {
+                    entity: *id,
+                    change: TextChange::Height(text.height * transform.factor),
+                });
+            }
+        }
         let SketchEntity::Spline { through, .. } = entity else {
             continue;
         };
@@ -641,6 +694,28 @@ fn with_points(entity: &SketchEntity, to: impl Fn(Uuid) -> Uuid) -> SketchEntity
             start: to(start),
             end: to(end),
         },
+        SketchEntity::Ellipse {
+            center,
+            major,
+            minor,
+        } => SketchEntity::Ellipse {
+            center: to(center),
+            major: to(major),
+            minor,
+        },
+        SketchEntity::EllipticalArc {
+            center,
+            major,
+            minor,
+            start,
+            end,
+        } => SketchEntity::EllipticalArc {
+            center: to(center),
+            major: to(major),
+            minor,
+            start: to(start),
+            end: to(end),
+        },
         SketchEntity::Spline {
             ref through,
             closed,
@@ -655,7 +730,12 @@ fn with_points(entity: &SketchEntity, to: impl Fn(Uuid) -> Uuid) -> SketchEntity
                 .collect(),
             closed,
         },
-        SketchEntity::Projected { .. } => entity.clone(),
+        // Only the model moves these.
+        SketchEntity::Curve(_) | SketchEntity::Projected { .. } => entity.clone(),
+        SketchEntity::Text(ref text) => SketchEntity::Text(Box::new(SketchText {
+            on: to(text.on),
+            ..(**text).clone()
+        })),
     }
 }
 
@@ -1029,9 +1109,9 @@ fn moved_despite_fix(before: &Sketch, after: &Sketch) -> Option<Uuid> {
         (Some(a), Some(b)) => a.distance(b) > STILL,
         _ => false,
     };
-    let radius = |sketch: &Sketch, curve: Uuid| match sketch.entity(curve) {
-        Some(SketchEntity::Circle { radius, .. }) => radius,
-        _ => 0.0,
+    let radius = |sketch: &Sketch, curve: Uuid| {
+        let entity = sketch.entity(curve);
+        entity.and_then(|e| e.saved_radius()).unwrap_or(0.0)
     };
     let held = |geometry: Uuid| {
         // A curve may have let go of a point that stayed, so its own points count before and after.
@@ -1084,8 +1164,8 @@ fn within(sketch: &Sketch, limit: f64) -> bool {
         .entities
         .iter()
         .filter_map(|(_, entity)| match *entity {
-            SketchEntity::Circle { radius, .. } => Some(radius),
-            _ => None,
+            SketchEntity::Text(ref text) => Some(text.height),
+            ref entity => entity.saved_radius(),
         });
     let mut dimensions = sketch.constraints.iter().flat_map(|(id, constraint)| {
         let label = sketch.dimension_label(*id);
@@ -1151,8 +1231,18 @@ fn handed_over(
     changes
 }
 
-/// Whether both ends of `arc` lie equally far from its center.
+/// Whether both ends of `arc` lie equally far from its center, or on the ellipse of an elliptical one.
 fn is_round(sketch: &Sketch, arc: Uuid) -> bool {
+    if let Some((entity, ends)) = sketch
+        .entity(arc)
+        .and_then(|entity| Some((entity.clone(), entity.oval()?.ends?)))
+    {
+        return OvalPart::of(sketch, &entity).is_some_and(|part| {
+            ends.into_iter()
+                .filter_map(|end| sketch.point_position(end))
+                .all(|end| part.oval.at(part.oval.nearest(end)).distance(end) <= ROUND)
+        });
+    }
     let Some(SketchEntity::Arc { center, start, end }) = sketch.entity(arc) else {
         return true;
     };
@@ -1189,9 +1279,12 @@ fn follow(
         !group.points.contains(&point) && group.free(point) && sketch.polygon_of(point).is_none()
     };
     for (id, entity) in &moved.entities {
-        let SketchEntity::Arc { .. } = entity else {
+        if !matches!(
+            entity,
+            SketchEntity::Arc { .. } | SketchEntity::EllipticalArc { .. }
+        ) {
             continue;
-        };
+        }
         let points = entity.points();
         if group.curves.contains(id)
             || group.copies.contains(id)
@@ -1351,10 +1444,6 @@ pub fn copy_changes(
             changes.push(SketchChange::AddEntity {
                 id: to(*curve),
                 entity: match with_points(entity, to) {
-                    SketchEntity::Circle { center, radius } => SketchEntity::Circle {
-                        center,
-                        radius: radius * transform.factor,
-                    },
                     SketchEntity::Spline {
                         mut through,
                         closed,
@@ -1364,7 +1453,16 @@ pub fn copy_changes(
                         }
                         SketchEntity::Spline { through, closed }
                     }
-                    entity => entity,
+                    SketchEntity::Text(mut text) => {
+                        text.height *= transform.factor;
+                        SketchEntity::Text(text)
+                    }
+                    mut entity => {
+                        if let Some(minor) = entity.saved_radius_mut() {
+                            *minor *= transform.factor;
+                        }
+                        entity
+                    }
                 },
             });
         }

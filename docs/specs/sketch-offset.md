@@ -34,11 +34,11 @@ Cancel.
 
 - `Curves` is active when the dialog opens, unless curves were selected
   before pressing Offset: those fill it.
-- A click on a line or arc takes its chain: the curves joined end to
-  end, corners included, up to an end shared by more than two curves or
+- A click on a line, arc or any other open curve takes its chain: the curves
+  joined end to end, corners included, up to an end shared by more than two curves or
   where the chain closes, like Fusion's Chain selection
   (`Sketch::connected_chain`). A click on a picked curve drops its chain. A
-  circle is a chain of its own.
+  circle, an ellipse and a closed spline are chains of their own.
 - A click inside a closed region away from its curves takes every curve
   bounding it, its holes included, and a second click drops them, like the
   pattern dialog (`SketchPattern::toggle_region`). The strip between a
@@ -49,6 +49,8 @@ Cancel.
 - Projected edges are picks like drawn curves, clicked, boxed, selected
   before or bounding a region, and a chain runs through drawn and projected
   curves alike (section 6).
+- A text is no pick: a click on a letter says "Offset can't follow letters.
+  Text 1 is left out."
 - Copies of any pattern and the axes are invalid picks: the prompt blinks,
   and a click on a copy says why in a notice. So is a pick that leaves
   three picked curves sharing one end, since the offset could not tell how
@@ -85,6 +87,8 @@ Cancel.
   flipping, also when the distance reads a parameter: the draft holds the
   typed expression from the first keystroke, as it holds the pattern, so
   every pattern number does the same (`PartWorkspace::write_pattern`).
+  A copy of a spline, an ellipse or a projected curve is drawn anew for every
+  step of a drag of its source (`sketch_mode::moved_copies`).
   Accept leaves one undo step in the sketch's history, Cancel and Esc behave
   as in the pattern dialog.
 
@@ -102,6 +106,9 @@ Each source curve gets one copy of the same kind:
 - An arc becomes a concentric arc, its radius changed by `distance`, on the
   same center point (copies never copy centers).
 - A circle becomes a concentric circle, outward for a positive distance.
+- A spline, an ellipse or a projected edge of any other shape becomes a curve
+  that lies `distance` straight across from every place of its source. It is no
+  spline or ellipse itself, so it shows no arms and no points but its ends.
 
 Where two curves of a chain meet:
 - At a tangent join (directions within 1e-6 of each other) the copies meet
@@ -109,6 +116,8 @@ Where two curves of a chain meet:
 - At a corner the copies are trimmed or extended to where they meet: lines
   at the intersection of the two offset lines, an arc at the intersection of
   its offset circle with the other copy that lies closest to the corner. A
+  spline or another free curve is cut short there, or runs on straight from its
+  end. So does one that ends where it starts. A
   rectangle offsets into a rectangle with sharp corners, like Fusion, Onshape
   and SolidWorks.
 - An open end of a chain moves straight along its curve's normal.
@@ -123,6 +132,9 @@ Too large a distance (decided, Fusion refuses the offset in these cases):
   1e-6 takes), cannot be accepted: the dialog's prompt says "The distance is too
   large for Line 3." naming the first such curve, also while Curves picks,
   and Accept is disabled.
+- The same holds for a distance at or past the tightest radius a spline,
+  ellipse or other free curve bends by, on the side it bends toward and between
+  the ends its copy keeps. An ellipse 40 by 20 mm takes less than 5 mm inward.
 - When a later change makes a stored offset too large (a radius dimension
   shrinking an arc below the distance), the copies stay and the sketch warns
   in its status block: "An offset turns a curve around or shrinks it to
@@ -158,6 +170,18 @@ pub fn add_offset_scalar(&mut self, base: ScalarHandle, delta: f64) -> ScalarHan
 - An offset scalar (`ScalarDef::Offset`) is `base + delta`: a copy arc's or circle's radius, so a
   radius dimension or a tangency on a copy drives the source's radius.
   `Determination::scalar` reports it pinned exactly when its base is.
+
+- `OffsetCurve::Free` is the start or end of a curve the system works out from
+  its points (`add_curve`), here one moved already. The corner is searched from
+  that end, along the curve and on the straight line past it.
+  `Contact::End` is that end itself, for one that joins no corner.
+
+The moved curve is `moved_curve::MovedCurve` of the modeling module. The copy
+an offset puts into the sketch is a `SketchEntity::Curve` of cubic pieces no
+further than 0.00001 mm from it, made again with every change of its source, so
+nothing of it is saved. A point or Tangent held on the copy is held on the
+moved curve and moves the source. Cuts of a closed copy are named by the points
+of its source, so the names stay while the distance changes.
 
 How each copy point is computed (its chain, the side of every curve along
 it, which joins are tangent and which are corners) is worked out once from
@@ -251,8 +275,7 @@ their ids, lost edges, constraints on the copies) is in
 
 - Round corners (Fusion's API offers them as an option). Sharp corners
   keep a rectangle a rectangle, which is what an offset wall needs.
-- Offsetting points or copies of patterns, and projected edges of a kind a
-  sketch can't hold (ellipses, splines).
+- Offsetting points, texts or copies of patterns.
 - Offsetting both sides at once, dissolving an offset into plain curves, and
   dragging the offset dimension's value to another spot.
 

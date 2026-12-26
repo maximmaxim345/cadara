@@ -1,6 +1,7 @@
 //! Constraint glyphs beside the geometry they hold, shown while that geometry is hovered or selected.
 
 use crate::{Cx, Message, PartWorkspace, ViewCx};
+use modeling_module::inputs::HeldFiles;
 use modeling_module::operation::sketch_spline::named_by_curves;
 
 use crate::constraint_tool::{constraint_icon, constraint_label, ConstraintMessage};
@@ -61,6 +62,8 @@ struct Row {
 #[derive(Default)]
 pub struct GlyphRows {
     sketch: Sketch,
+    /// The font files of the texts of `sketch`.
+    files: HeldFiles,
     curves: Curves,
     marks: Vec<Mark>,
     rows: Vec<Row>,
@@ -80,14 +83,15 @@ struct ShownIn {
 
 impl GlyphRows {
     /// Drops what no longer holds for `sketch` shown in `view`.
-    fn update(&mut self, sketch: &Sketch, view: ShownIn) {
-        if self.sketch != *sketch {
+    fn update(&mut self, sketch: &Sketch, files: &HeldFiles, view: ShownIn) {
+        if self.sketch != *sketch || self.files != *files {
             let marks = marks(sketch);
             *self = Self {
                 rows: rows(sketch, &marks),
                 marks,
-                curves: Curves::of(sketch),
+                curves: Curves::of(sketch, files),
                 sketch: sketch.clone(),
+                files: files.clone(),
                 view: None,
             };
         }
@@ -192,7 +196,11 @@ pub fn element_name(sketch: &Sketch, pick: SketchPick) -> String {
         SketchEntity::Line { .. } => "Line",
         SketchEntity::Circle { .. } => "Circle",
         SketchEntity::Arc { .. } => "Arc",
+        SketchEntity::Ellipse { .. } => "Ellipse",
+        SketchEntity::EllipticalArc { .. } => "Elliptical arc",
         SketchEntity::Spline { .. } => "Spline",
+        SketchEntity::Curve(_) => "Curve",
+        SketchEntity::Text(_) => "Text",
         SketchEntity::Projected { .. } => "Projected edge",
     };
     match pick {
@@ -205,6 +213,13 @@ pub fn element_name(sketch: &Sketch, pick: SketchPick) -> String {
                 Some(element_name(sketch, SketchPick::Point(point)))
             });
             format!("Arm of {}", own.unwrap_or_default())
+        }
+        SketchPick::Point(id) if sketch.arm_behind(id).is_some() => {
+            let arm = sketch.arm_behind(id).unwrap_or(id);
+            format!(
+                "{}, other side",
+                element_name(sketch, SketchPick::Point(arm))
+            )
         }
         SketchPick::Point(id) => {
             let number = sketch.drawn_points().take_while(|(i, _)| *i != id).count() + 1;
@@ -251,6 +266,7 @@ pub const fn glyph_icon(constraint: &SketchConstraint, automatic: bool) -> Optio
         | C::Distance { .. }
         | C::PointLineDistance { .. }
         | C::Radius { .. }
+        | C::ArmLength { .. }
         | C::Angle { .. } => return None,
     })
 }
@@ -361,7 +377,9 @@ impl PartWorkspace {
             touch: icara::density::touch(),
             pills: pills.to_vec(),
         };
-        self.glyph_rows.borrow_mut().update(sketch, view);
+        self.glyph_rows
+            .borrow_mut()
+            .update(sketch, &HeldFiles::of(sketch, &**cx.view), view);
         Some(self.glyph_rows.borrow())
     }
 

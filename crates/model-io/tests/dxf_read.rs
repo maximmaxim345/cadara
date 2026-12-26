@@ -7,6 +7,7 @@ use model_io::dxf::read::{
 use model_io::dxf::sketched::{Sketched, SketchedCurve};
 use model_io::dxf::{write, Layer, LayerColor};
 use model_io::path2::{Curve2, Path2};
+use modeling_module::inputs::NoProject;
 use modeling_module::operation::sketch::{
     DistanceAxis, Sketch, SketchChange, SketchConstraint, SketchEntity,
 };
@@ -729,7 +730,7 @@ fn curves_drawn_twice_come_once_and_the_rest_lands_scaled_and_moved_in_a_sketch(
         sketch.apply_change(change);
     }
     assert_eq!((sketch.points.len(), sketch.entities.len()), (5, 4));
-    let flat = model_io::flat::Flat::of_sketch(&sketch);
+    let flat = model_io::flat::Flat::of_sketch(&sketch, &NoProject);
     assert_eq!(
         (flat.cut.len(), flat.notes.len()),
         (3, 1),

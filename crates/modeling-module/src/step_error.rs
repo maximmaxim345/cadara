@@ -1,6 +1,9 @@
+use crate::body::BodyId;
 use crate::expression::ExpressionError;
 use crate::operation::sketch::ComputeRegionsError;
 use crate::persistent_data::ModelingTransaction;
+use crate::profile::RegionRef;
+use crate::topo::name::TopoRef;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -38,6 +41,27 @@ pub struct StepWarning {
     pub accept: Vec<ModelingTransaction>,
     /// A failure naming the input that picking again repairs.
     pub pick_again: Option<WalkError>,
+}
+
+/// An entry of a list a step picks into that the step found nothing for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LostPick {
+    pub step: Uuid,
+    pub pick: ListPick,
+    /// Whether it lies on a suppressed step, so unsuppressing that brings it back.
+    pub suppressed: bool,
+}
+
+/// An entry of a list a step picks into.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ListPick {
+    Subshape(Box<TopoRef>),
+    Region(Box<RegionRef>),
+    Body(BodyId),
+    /// A feature of a Pattern or the sketch of a Loft section.
+    Step(Uuid),
+    /// A curve of a path or a point of a Hole's sketch.
+    SketchItem(Uuid),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
@@ -268,12 +292,18 @@ pub enum SketchError {
     ProjectionsUnsolved,
     #[error("The constraints don't solve with these dimension values. Change a value or remove a constraint.")]
     Unsolved,
+    #[error("The font {font} is not here yet, so {text} can't be drawn. If it doesn't arrive, open the file again in the text's dialog.")]
+    MissingFont { font: String, text: String },
+    #[error(
+        "The font {font} can't be read, so {text} can't be drawn. Open another font in its dialog."
+    )]
+    UnreadableFont { font: String, text: String },
 }
 
 /// Why a model edge can't be projected into a sketch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum ProjectionError {
-    #[error("This edge projects to a curve that is not a line, circle or arc, which a sketch can't hold.")]
+    #[error("This edge has no curve that can be projected onto this plane.")]
     Unsupported,
 }
 
@@ -360,6 +390,8 @@ pub enum ProfileError {
     MissingSketch(ProfileFeature),
     #[error("A picked region is no longer in its sketch. Pick the regions again.")]
     MissingRegion(ProfileFeature),
+    #[error("A picked text was deleted from its sketch. Undo that, or pick the regions again.")]
+    MissingText(ProfileFeature),
     #[error("{}", no_regions(*.0))]
     NoRegions(ProfileFeature),
     #[error("A picked face is no longer in the model. Pick the faces again.")]
@@ -860,6 +892,20 @@ pub enum MoveError {
     MissingBody,
     #[error("The body could not be moved there. Try another placement.")]
     Kernel,
+    /// The From of an Align is gone or no longer gives a point.
+    #[error("The picked face or edge is no longer there. Pick it again.")]
+    MissingFrom,
+    #[error("This is on another body. Pick a face or round edge of the body that moves.")]
+    FromElsewhere,
+    /// The face or edge of the To of an Align is gone or no longer gives a point.
+    #[error("The picked face or edge is no longer there. Pick it again.")]
+    MissingTo,
+    #[error("The picked plane is no longer there. Pick it again.")]
+    MissingToPlane,
+    #[error(
+        "This is on the body that moves. Pick a face or round edge of another body, or a plane."
+    )]
+    ToOnBody,
 }
 
 /// Why an import step brings in no solids.
@@ -929,7 +975,7 @@ pub enum CombineError {
 pub enum RibError {
     #[error("The curves don't join end to end. Pick curves that form one chain without branches.")]
     Gap,
-    #[error("A rib can't follow a spline yet. Draw its edge with lines and arcs.")]
+    #[error("A rib can't follow a spline or an ellipse yet. Draw its edge with lines and arcs.")]
     Spline,
     #[error("The curve is closed. Pick an open curve, or extrude the closed shape.")]
     Closed,

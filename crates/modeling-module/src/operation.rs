@@ -29,6 +29,7 @@ pub mod sketch;
 pub(crate) mod sketch_chain;
 pub mod sketch_collapse;
 pub mod sketch_commit;
+mod sketch_curves;
 pub mod sketch_edit;
 pub mod sketch_fillet;
 pub mod sketch_freedom;
@@ -40,8 +41,10 @@ mod sketch_projection;
 pub mod sketch_scale;
 pub mod sketch_solve;
 pub mod sketch_spline;
+pub mod sketch_text;
 pub mod sketch_transform;
 pub mod sweep;
+pub mod text_path;
 pub mod thicken;
 pub mod thread;
 

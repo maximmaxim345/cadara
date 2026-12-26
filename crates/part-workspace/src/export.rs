@@ -162,7 +162,7 @@ impl PartWorkspace {
             return Err(OutlineError::SketchSuppressed.into());
         }
         let built = workspace_kit::export::landed(Some(built))?;
-        let flat = self.outlines.flat(&built, picked)?;
+        let flat = self.outlines.flat(&built, picked, &**cx.view)?;
         let document = Self::document_name(cx);
         let projected = step
             .as_ref()
@@ -516,7 +516,10 @@ impl PartWorkspace {
             .print_view(&exportable, cx.layout.dialog, send, ends.clone())
             .unwrap_or_else(|| dialog.view(&exportable, send, ends));
         let key = self.dialog_key(cx);
-        Some(workspace::Dialog::measured(content, &key, Message::DialogResized).picking())
+        Some(
+            workspace::Dialog::measured(content, &key, |size| Message::DialogResized(size, None))
+                .picking(),
+        )
     }
 }
 

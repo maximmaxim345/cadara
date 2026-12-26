@@ -359,9 +359,10 @@ impl Number {
                 | DatumKind::Axis(_)
                 | DatumKind::Point(_) => &[],
             },
-            ModelingOperation::OffsetFace(_) => &[Self::Offset],
             ModelingOperation::Pattern(Pattern::Linear { .. }) => &[Self::Count, Self::Spacing],
             ModelingOperation::Pattern(Pattern::Circular { .. }) => &[Self::Count, Self::Angle],
+            ModelingOperation::OffsetFace(_)
+            | ModelingOperation::Move(MoveBody { align: Some(_), .. }) => &[Self::Offset],
             ModelingOperation::Move(_) => &[
                 Self::X,
                 Self::Y,
@@ -404,6 +405,7 @@ impl Number {
 
     /// The value this input shows for the operation.
     #[must_use]
+    #[allow(clippy::too_many_lines)]
     pub fn get(self, operation: &ModelingOperation) -> Option<f64> {
         match (self, operation) {
             (Self::Depth, ModelingOperation::Extrude(e)) => match e.extent {
@@ -491,6 +493,12 @@ impl Number {
                 CoilSize::Height { height } => Some(height),
                 CoilSize::Pitch { .. } => None,
             },
+            (
+                Self::Offset,
+                ModelingOperation::Move(MoveBody {
+                    align: Some(align), ..
+                }),
+            ) => Some(align.offset),
             (_, ModelingOperation::Move(MoveBody { placement, .. })) => {
                 match self.placement_index() {
                     Some(i) if i < 3 => Some(placement.translation[i]),
@@ -618,6 +626,12 @@ impl Number {
                     *height = value;
                 }
             }
+            (
+                Self::Offset,
+                ModelingOperation::Move(MoveBody {
+                    align: Some(align), ..
+                }),
+            ) => align.offset = value,
             (_, ModelingOperation::Move(MoveBody { placement, .. })) => {
                 match self.placement_index() {
                     Some(i) if i < 3 => placement.translation[i] = value,
@@ -951,6 +965,8 @@ pub enum Input {
         pattern: Uuid,
         value: PatternValue,
     },
+    /// The height of a text in a sketch.
+    TextHeight(Uuid),
 }
 
 impl Input {
@@ -968,7 +984,7 @@ impl Input {
                 Unit::Degree
             }
             (Self::SketchPattern { value, .. }, _) => value.number().unit(),
-            (Self::Dimension(_) | Self::SketchOffset, _) => Unit::Millimeter,
+            (Self::Dimension(_) | Self::SketchOffset | Self::TextHeight(_), _) => Unit::Millimeter,
         }
     }
 
@@ -988,6 +1004,7 @@ impl Input {
             Self::Dimension(_) => "Dimension",
             Self::SketchOffset => "Offset",
             Self::SketchPattern { value, .. } => value.label(),
+            Self::TextHeight(_) => "Height",
         }
     }
 
@@ -1004,6 +1021,7 @@ impl Input {
                             SketchConstraint::Distance { .. }
                                 | SketchConstraint::PointLineDistance { .. }
                                 | SketchConstraint::Radius { .. }
+                                | SketchConstraint::ArmLength { .. }
                                 | SketchConstraint::Angle { .. }
                         )
                 })
@@ -1012,6 +1030,9 @@ impl Input {
             (Self::SketchPattern { pattern, value }, ModelingOperation::Sketch(sketch)) => sketch
                 .pattern(pattern)
                 .is_some_and(|p| PatternValue::of(&p.kind).contains(&value)),
+            (Self::TextHeight(text), ModelingOperation::Sketch(sketch)) => {
+                sketch.text(text).is_some()
+            }
             _ => false,
         }
     }

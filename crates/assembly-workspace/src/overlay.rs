@@ -2,7 +2,7 @@
 
 use crate::dialogs::{axis_color, axis_index};
 use crate::drag::across_motion;
-use crate::joints::{kind_label, SnapField};
+use crate::joints::SnapField;
 use crate::{AssemblyWorkspace, Message, ViewCx};
 use assembly_module::build::BuiltAssembly;
 use assembly_module::freedom::Freedom;
@@ -648,7 +648,7 @@ impl AssemblyWorkspace {
             cx.viewport.bounds(),
         )?;
         Some(
-            iced::widget::container(icara::tip(kind_label(point.kind)))
+            iced::widget::container(icara::tip(point.kind.label()))
                 .padding(iced::Padding {
                     top: at.y + SNAP_LABEL_PX.1,
                     left: at.x + SNAP_LABEL_PX.0,

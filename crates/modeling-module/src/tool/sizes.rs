@@ -3,7 +3,9 @@
 // A new step's first sizes are stored as values, so they may come from the platform's math library.
 #![allow(clippy::disallowed_methods)]
 
+use crate::inputs::ProjectInputs;
 use crate::operation::sketch::{Point2D, Sketch, SketchEntity};
+use crate::oval::OvalPart;
 use crate::profile::RegionRef;
 use crate::topo::name::{GeometryKey, TopoRef};
 use uuid::Uuid;
@@ -16,7 +18,7 @@ pub const DEFAULT_DEPTH: f64 = 10.0;
 
 /// Half the larger extent of the sketch's profile geometry.
 #[must_use]
-pub fn default_depth(sketch: &Sketch) -> f64 {
+pub fn default_depth(sketch: &Sketch, inputs: &dyn ProjectInputs) -> f64 {
     let pos = |id: &Uuid| {
         sketch
             .points
@@ -42,6 +44,13 @@ pub fn default_depth(sketch: &Sketch) -> f64 {
                     extents.push((c, (s.x - c.x).hypot(s.y - c.y)));
                 }
             }
+            SketchEntity::Ellipse { .. } | SketchEntity::EllipticalArc { .. } => {
+                if let Some(part) = OvalPart::of(sketch, entity) {
+                    let [left, low, right, high] = part.oval.bounds();
+                    let corners = [Point2D::new(left, low), Point2D::new(right, high)];
+                    extents.extend(corners.map(|p| (p, 0.0)));
+                }
+            }
             SketchEntity::Spline { through, .. } => {
                 extents.extend(
                     through
@@ -49,6 +58,20 @@ pub fn default_depth(sketch: &Sketch) -> f64 {
                         .filter_map(|p| pos(&p.point))
                         .map(|p| (p, 0.0)),
                 );
+            }
+            SketchEntity::Curve(curve) => {
+                extents.extend(
+                    curve
+                        .pieces
+                        .iter()
+                        .flat_map(|p| p.control)
+                        .map(|p| (p, 0.0)),
+                );
+            }
+            SketchEntity::Text(_) => {
+                if let Some(text) = sketch.placed_text(*id, inputs) {
+                    extents.extend(text.corners.into_iter().map(|p| (p, 0.0)));
+                }
             }
             SketchEntity::Projected { .. } => {}
         }
@@ -112,18 +135,22 @@ pub fn round_nice(value: f64) -> f64 {
     step * magnitude
 }
 
-/// The filled region of a sketch that has exactly one.
+/// The filled region of a sketch that has exactly one, or its only text when no curve closes any.
 #[must_use]
-pub fn only_region(sketch_id: Uuid, sketch: &Sketch) -> Option<RegionRef> {
-    let profile = crate::profile::shown_profile(sketch_id, sketch)?;
-    let [region] = profile.offset_filled_regions(sketch)[..] else {
-        return None;
+pub fn only_region(
+    sketch_id: Uuid,
+    sketch: &Sketch,
+    inputs: &dyn ProjectInputs,
+) -> Option<RegionRef> {
+    let profile = crate::profile::shown_profile(sketch_id, sketch, inputs)?;
+    let region = match (
+        &profile.offset_filled_regions(sketch)[..],
+        &profile.texts[..],
+    ) {
+        ([region], _) => region,
+        ([], [text]) if profile.regions.is_empty() => text.letters.regions.first()?,
+        _ => return None,
     };
-    Some(RegionRef {
-        key: region.key.clone(),
-        probe: region.probe,
-        boundary: region.key.boundary.clone(),
-        pattern: None,
-        accepted: Vec::new(),
-    })
+    let pick = profile.pick(region, region.probe);
+    sketch.region_picks(sketch_id, vec![pick]).pop()
 }

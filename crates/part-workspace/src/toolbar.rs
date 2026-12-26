@@ -153,6 +153,7 @@ fn search_entries(kind: StepKind) -> Vec<icara::SearchEntry<Message>> {
             &[],
             Some(Message::Drawing(DrawingMessage::Start)),
         )],
+        StepKind::Move => vec![entry("Align", Preset::Align)],
         StepKind::Sweep => vec![entry("Pipe or tube", Preset::Round)],
         _ => Vec::new(),
     }
@@ -308,6 +309,15 @@ impl PartWorkspace {
             measure.search_entries.push(self.material_entry(cx));
         }
         inspecting.push(self.flat_pattern_tool(cx, open_tip));
+        inspecting.push(
+            self.analysis
+                .interference_tool(
+                    Self::parts(cx).len(),
+                    "Make two parts to check them",
+                    open_tip,
+                )
+                .map(Message::Analysis),
+        );
         let inspect = ToolGroup::new("Inspect", inspecting);
         [create, inspect]
     }

@@ -1,6 +1,7 @@
 // Expected values come from the platform's math library, independent of `sketch_solver::math`.
 #![allow(clippy::disallowed_methods)]
 
+use modeling_module::inputs::NoProject;
 use modeling_module::operation::extrude::{ExtrudeMode, RegionSelection};
 use modeling_module::operation::loft::Loft;
 use modeling_module::operation::sketch::{
@@ -339,6 +340,7 @@ fn ring_region(sketch: &Sketch) -> RegionRef {
         Uuid::from_u128(PROFILE),
         sketch,
         &ResolvedFrame::world(Plane::XY),
+        &NoProject,
     )
     .expect("the rings bound regions");
     let profile = build_profile(Uuid::from_u128(PROFILE), sketch);
@@ -349,13 +351,7 @@ fn ring_region(sketch: &Sketch) -> RegionRef {
         .iter()
         .find(|r| r.key == region.key)
         .expect("computed regions cover the profile");
-    RegionRef {
-        key: hit.key.clone(),
-        probe,
-        boundary: hit.key.boundary.clone(),
-        pattern: None,
-        accepted: Vec::new(),
-    }
+    RegionRef::new(hit.key.clone(), probe)
 }
 
 #[test]

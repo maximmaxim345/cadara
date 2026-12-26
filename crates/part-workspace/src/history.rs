@@ -71,9 +71,13 @@ impl PartWorkspace {
                     .chain(self.dialog.end_face_pending.then_some(PickField::EndFace))
                     .collect()
             });
-            let one_pick = fields.iter().copied().find(|f| f.takes_one());
+            // The last one, as a pick of an Align's From also fills its Body.
+            let one_pick = fields
+                .iter()
+                .copied()
+                .rfind(|&f| f.takes_one() && held(f, before.as_ref()) != held(f, after.as_ref()));
             // An undo or redo that empties a one-pick field picks into it again, one that fills it ends picking.
-            match one_pick.filter(|&f| held(f, before.as_ref()) != held(f, after.as_ref())) {
+            match one_pick {
                 Some(field) if held(field, after.as_ref()).is_none() => {
                     self.activate_field(cx, field);
                 }

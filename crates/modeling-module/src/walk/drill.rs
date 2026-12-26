@@ -11,7 +11,7 @@ use crate::operation::hole::{
 use crate::operation::sketch::{Point2D, ResolvedFrame, SketchPlane};
 use crate::operation::{ModelingChange, ModelingOperation};
 use crate::persistent_data::{ModelingTransaction, Step, StepWarning};
-use crate::step_error::HoleError;
+use crate::step_error::{HoleError, ListPick};
 use crate::topo::name::{hole_section, NameTag, SubshapeKind, TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Point3, Vector2, Vector3};
@@ -37,6 +37,14 @@ impl WalkState<'_> {
         } = match self.hole_centers(hole) {
             Ok(placed) => placed,
             Err(e) => {
+                if e == HoleError::MissingEdge {
+                    self.lose_references(step, hole);
+                }
+                if let (HoleError::MissingPoint, Some(points)) = (&e, &hole.points) {
+                    for point in &points.points {
+                        self.lose(step, ListPick::SketchItem(*point));
+                    }
+                }
                 self.fail(step, e);
                 return;
             }
@@ -118,15 +126,18 @@ impl WalkState<'_> {
         &mut self,
         step: Uuid,
         hole: &Hole,
-        lost: usize,
+        lost: Vec<Uuid>,
         strayed: Option<HoleError>,
     ) {
-        if lost > 0 {
-            let message = if lost == 1 {
+        if !lost.is_empty() {
+            let message = if lost.len() == 1 {
                 "1 hole lost its sketch point.".to_string()
             } else {
-                format!("{lost} holes lost their sketch points.")
+                format!("{} holes lost their sketch points.", lost.len())
             };
+            for point in lost {
+                self.lose(step, ListPick::SketchItem(point));
+            }
             self.warnings.push(StepWarning {
                 step,
                 message,
@@ -226,6 +237,18 @@ impl WalkState<'_> {
         plane_turned(&self.names, plane, frame)
     }
 
+    /// Notes the reference edges of `hole` that are gone.
+    fn lose_references(&mut self, step: Uuid, hole: &Hole) {
+        let Ok(frame) = self.resolve_sketch_plane(&hole.plane) else {
+            return;
+        };
+        for reference in &hole.references {
+            if edge_line(&self.names, &reference.edge, &frame) == Err(HoleError::MissingEdge) {
+                self.lose(step, ListPick::Subshape(Box::new(reference.edge.clone())));
+            }
+        }
+    }
+
     /// The plane and the centers of `hole` in it that are left, with the foot on each reference edge of its first center.
     fn hole_centers(&self, hole: &Hole) -> Result<Placed, HoleError> {
         if let Some(points) = &hole.points {
@@ -233,24 +256,20 @@ impl WalkState<'_> {
                 .sketch_outputs
                 .get(&points.sketch)
                 .ok_or(HoleError::MissingSketch)?;
-            let centers: Vec<Point2D> = points
-                .points
-                .iter()
-                .filter_map(|id| {
-                    output
-                        .sketch
-                        .points
-                        .iter()
-                        .find(|(point, _)| point == id)
-                        .map(|(_, p)| p.pos)
-                })
-                .collect();
+            let mut centers: Vec<Point2D> = Vec::new();
+            let mut lost: Vec<Uuid> = Vec::new();
+            for id in &points.points {
+                match output.sketch.points.iter().find(|(point, _)| point == id) {
+                    Some((_, p)) => centers.push(p.pos),
+                    None => lost.push(*id),
+                }
+            }
             if centers.is_empty() {
                 return Err(HoleError::MissingPoint);
             }
             return Ok(Placed {
                 frame: output.frame.clone(),
-                lost: points.points.len() - centers.len(),
+                lost,
                 centers,
                 feet: Vec::new(),
                 strayed: None,
@@ -277,7 +296,7 @@ impl WalkState<'_> {
             frame,
             centers,
             feet,
-            lost: 0,
+            lost: Vec::new(),
             strayed: followed.err(),
         })
     }
@@ -520,13 +539,13 @@ fn shares_area(face: &Shape, solid: &Shape) -> bool {
         .is_some_and(|area| area > 1e-9)
 }
 
-/// Where a hole drills: its plane, its centers, the feet of its reference edges, how many sketch
-/// points are gone and why it lost the round edge it follows.
+/// Where a hole drills: its plane, its centers, the feet of its reference edges, the sketch
+/// points that are gone and why it lost the round edge it follows.
 struct Placed {
     frame: ResolvedFrame,
     centers: Vec<Point2D>,
     feet: Vec<Point2D>,
-    lost: usize,
+    lost: Vec<Uuid>,
     strayed: Option<HoleError>,
 }
 

@@ -12,19 +12,25 @@ use std::sync::{Arc, OnceLock};
 use uuid::Uuid;
 
 /// Maps semantic [`TopoName`]s to live subshapes of the model being built.
+///
+/// Clones share their tables until one of them changes, and their names after that, since the
+/// walk cache keeps a clone for each step of a part.
 #[derive(Debug, Clone, Default)]
 pub struct NameRegistry {
-    entries: Vec<(TopoName, Vec<LiveSubshape>)>,
+    entries: Arc<Vec<Entry>>,
     /// Position in `entries` of each name.
-    by_name: HashMap<TopoName, usize>,
+    by_name: Arc<HashMap<Arc<TopoName>, usize>>,
     /// Positions in `entries` of the names holding a live subshape, by its identity hash.
-    by_shape: HashMap<u64, Vec<usize>>,
-    counted: Box<Counted>,
+    by_shape: Arc<HashMap<u64, Vec<usize>>>,
+    counted: Arc<Counted>,
     /// The steps whose lost names may be repaired, `None` for every step.
     repairable: Option<HashSet<Uuid>>,
 }
 
-/// What the names in `entries` say about their order, boxed to keep the registry small.
+/// A name with the live subshapes it resolves to.
+pub(crate) type Entry = (Arc<TopoName>, Vec<LiveSubshape>);
+
+/// What the names in `entries` say about their order, shared by its clones like the tables.
 #[derive(Debug, Clone, Default)]
 struct Counted {
     /// Positions in `entries` of the names holding a later twin, see [`super::name::LATER_TWIN`],
@@ -74,7 +80,7 @@ impl NameRegistry {
                 Some((index, name, held.fingerprint))
             })
             .min_by_key(|(index, ..)| *index)
-            .map(|(_, name, fingerprint)| (name, fingerprint))
+            .map(|(_, name, fingerprint)| (name.as_ref(), fingerprint))
     }
 
     /// Registers a subshape created by the current step. Ignores duplicates under
@@ -90,23 +96,28 @@ impl NameRegistry {
     pub(crate) fn insert_live(&mut self, name: TopoName, live: LiveSubshape) {
         let hash = live.shape.identity_hash();
         let index = if let Some(&index) = self.by_name.get(&name) {
-            let existing = &mut self.entries[index].1;
-            if existing.iter().any(|s| s.shape.is_same(&live.shape)) {
+            if self
+                .resolve(&name)
+                .iter()
+                .any(|s| s.shape.is_same(&live.shape))
+            {
                 return;
             }
-            existing.push(live);
+            Arc::make_mut(&mut self.entries)[index].1.push(live);
             index
         } else {
-            self.by_name.insert(name.clone(), self.entries.len());
+            let index = self.entries.len();
+            let counted = Arc::make_mut(&mut self.counted);
             if name.holds_later_twin() {
-                let index = self.entries.len();
-                self.counted.add_later(&name, index);
+                counted.add_later(&name, index);
             }
-            self.entries.push((name, vec![live]));
-            self.counted.positions.take();
-            self.entries.len() - 1
+            counted.positions.take();
+            let name = Arc::new(name);
+            Arc::make_mut(&mut self.by_name).insert(Arc::clone(&name), index);
+            Arc::make_mut(&mut self.entries).push((name, vec![live]));
+            index
         };
-        let holders = self.by_shape.entry(hash).or_default();
+        let holders = Arc::make_mut(&mut self.by_shape).entry(hash).or_default();
         if !holders.contains(&index) {
             holders.push(index);
         }
@@ -114,17 +125,17 @@ impl NameRegistry {
 
     /// How many names it holds.
     #[must_use]
-    pub const fn count(&self) -> usize {
+    pub fn count(&self) -> usize {
         self.entries.len()
     }
 
-    pub(crate) fn entries(&self) -> &[(TopoName, Vec<LiveSubshape>)] {
+    pub(crate) fn entries(&self) -> &[Entry] {
         &self.entries
     }
 
-    pub(crate) fn from_entries(entries: Vec<(TopoName, Vec<LiveSubshape>)>) -> Self {
+    pub(crate) fn from_entries(entries: Vec<Entry>) -> Self {
         let mut registry = Self {
-            entries,
+            entries: Arc::new(entries),
             ..Self::default()
         };
         registry.reindex();
@@ -133,22 +144,24 @@ impl NameRegistry {
 
     /// Rebuilds the lookups after `entries` changed as a whole.
     fn reindex(&mut self) {
-        self.by_name.clear();
-        self.by_shape.clear();
-        self.counted.later.clear();
-        self.counted.positions.take();
+        let mut by_name = HashMap::with_capacity(self.entries.len());
+        let mut by_shape: HashMap<u64, Vec<usize>> = HashMap::new();
+        let mut counted = Counted::default();
         for (index, (name, live)) in self.entries.iter().enumerate() {
-            self.by_name.entry(name.clone()).or_insert(index);
+            by_name.entry(Arc::clone(name)).or_insert(index);
             if name.holds_later_twin() {
-                self.counted.add_later(name, index);
+                counted.add_later(name, index);
             }
             for sub in live {
-                let holders = self.by_shape.entry(sub.shape.identity_hash()).or_default();
+                let holders = by_shape.entry(sub.shape.identity_hash()).or_default();
                 if !holders.contains(&index) {
                     holders.push(index);
                 }
             }
         }
+        self.by_name = Arc::new(by_name);
+        self.by_shape = Arc::new(by_shape);
+        self.counted = Arc::new(counted);
     }
 
     /// Registration position of each entry, the twins of one shared name at
@@ -165,7 +178,8 @@ impl NameRegistry {
         let mut shared: HashMap<TopoName, (usize, TopoName)> = HashMap::new();
         let mut entered: HashMap<TopoName, usize> = HashMap::new();
         let mut next = 0;
-        for (name, _) in &self.entries {
+        for (name, _) in self.entries.iter() {
+            let name = name.as_ref();
             let before = if self.counted.later.is_empty() {
                 Cow::Borrowed(name)
             } else {
@@ -235,11 +249,11 @@ impl NameRegistry {
     /// new topology, callers claim generated subshapes after.
     pub fn apply_history(&mut self, history: &(impl ShapeHistory + ?Sized), result: &Shape) {
         let in_result = ShapeMap::of([((), result.clone())]);
-        let mut next: Vec<(TopoName, Vec<LiveSubshape>)> = Vec::new();
+        let mut next: Vec<Entry> = Vec::new();
         // A face holding several names is modified once per name, so each fragment is measured once.
         let mut measured = Measured::default();
 
-        for (name, live_shapes) in std::mem::take(&mut self.entries) {
+        for (name, live_shapes) in Arc::unwrap_or_clone(std::mem::take(&mut self.entries)) {
             let mut remapped: Vec<LiveSubshape> = Vec::new();
             let push = |remapped: &mut Vec<LiveSubshape>, live: LiveSubshape| {
                 if remapped.iter().all(|x| !x.shape.is_same(&live.shape)) {
@@ -268,17 +282,18 @@ impl NameRegistry {
             // on the operation.
         }
 
-        self.entries = next;
+        self.entries = Arc::new(next);
         self.reindex();
     }
 
     /// Drops the subshapes that are not part of `model`.
     pub(crate) fn retain_in(&mut self, model: &Shape) {
         let in_model = ShapeMap::of([((), model.clone())]);
-        for (_, live) in &mut self.entries {
+        let entries = Arc::make_mut(&mut self.entries);
+        for (_, live) in &mut *entries {
             live.retain(|sub| in_model.get(&sub.shape).is_some());
         }
-        self.entries.retain(|(_, live)| !live.is_empty());
+        entries.retain(|(_, live)| !live.is_empty());
         self.reindex();
     }
 
@@ -303,7 +318,7 @@ impl NameRegistry {
                 .collect();
             other.tell_apart_from(&held);
         }
-        self.entries.extend(other.entries);
+        Arc::make_mut(&mut self.entries).extend(Arc::unwrap_or_clone(other.entries));
         self.reindex();
     }
 
@@ -316,12 +331,12 @@ impl NameRegistry {
 
     /// Makes each name that is one of `used` a later twin, numbered by how often it was used.
     pub(crate) fn tell_apart_from(&mut self, used: &HashMap<TopoName, u32>) {
-        for (name, _) in &mut self.entries {
+        for (name, _) in Arc::make_mut(&mut self.entries) {
             if name.is_later_twin() {
                 continue;
             }
             if let Some(times) = used.get(&name.before_later_twins()) {
-                *name = name.clone().later_twin(*times);
+                *name = Arc::new(TopoName::clone(name).later_twin(*times));
             }
         }
         self.reindex();
@@ -357,7 +372,7 @@ impl NameRegistry {
                     .filter(|_| name.step == step && matches!(name.tag, NameTag::SplitPiece { .. }))
                     .and_then(|shared| self.by_name.get(shared));
                 let index = shared.copied().unwrap_or(index);
-                (positions[index], &self.entries[index].0)
+                (positions[index], self.entries[index].0.as_ref())
             })
             .collect();
         ranked.sort_unstable_by_key(|(position, _)| *position);
@@ -401,7 +416,8 @@ impl NameRegistry {
         let positions = self.positions().to_vec();
         let mut on_solids: HashMap<usize, Vec<usize>> = HashMap::new();
         let mut placed: Vec<Vec<(Option<usize>, LiveSubshape)>> = Vec::new();
-        for ((_, live), position) in self.entries.iter_mut().zip(&positions) {
+        let entries = Arc::make_mut(&mut self.entries);
+        for ((_, live), position) in entries.iter_mut().zip(&positions) {
             let on: Vec<(Option<usize>, LiveSubshape)> =
                 live.drain(..).map(|l| (solid_of(&l), l)).collect();
             let solids = on_solids.entry(*position).or_default();
@@ -411,9 +427,7 @@ impl NameRegistry {
             placed.push(on);
         }
         let mut pieces = Vec::new();
-        for (((name, live), position), mut on) in
-            self.entries.iter_mut().zip(&positions).zip(placed)
-        {
+        for (((name, live), position), mut on) in entries.iter_mut().zip(&positions).zip(placed) {
             // Twins of one shared name number their pieces by the solids of all of them.
             for (index, solid) in (1..).zip(on_solids[position].iter().skip(1)) {
                 let (split, rest) = on.into_iter().partition(|(s, _)| *s == Some(*solid));
@@ -422,18 +436,18 @@ impl NameRegistry {
                     continue;
                 }
                 pieces.push((
-                    TopoName {
+                    Arc::new(TopoName {
                         step,
                         kind: name.kind,
                         tag: NameTag::SplitPiece { index },
-                        parents: vec![name.clone()],
-                    },
+                        parents: vec![name.as_ref().clone()],
+                    }),
                     split.into_iter().map(|(_, l)| l).collect::<Vec<_>>(),
                 ));
             }
             *live = on.into_iter().map(|(_, l)| l).collect();
         }
-        self.entries.extend(pieces);
+        entries.extend(pieces);
         self.reindex();
     }
 
@@ -462,7 +476,10 @@ impl NameRegistry {
     pub(crate) fn orient_faces(&mut self, model: &Shape) {
         let faces = Indexed::of(model, SubshapeKind::Face);
         let reversed = |s: &Shape| s.as_face().is_some_and(|f| f.is_reversed());
-        for live in self.entries.iter_mut().flat_map(|(_, live)| live) {
+        for live in Arc::make_mut(&mut self.entries)
+            .iter_mut()
+            .flat_map(|(_, live)| live)
+        {
             let Some(index) = faces.find(&live.shape) else {
                 continue;
             };
@@ -945,7 +962,7 @@ impl NameRegistry {
         for (_, live) in self
             .entries
             .iter()
-            .filter(|(name, _)| name != shared && name.untwins_to(shared))
+            .filter(|(name, _)| name.as_ref() != shared && name.untwins_to(shared))
         {
             add_unseen(&mut twins, live);
         }
@@ -961,7 +978,7 @@ impl NameRegistry {
         for (name, live) in self.entries.iter().filter(|(n, _)| n.uncut() == whole) {
             for live in live {
                 if pieces.iter().all(|(_, p)| !p.shape.is_same(&live.shape)) {
-                    pieces.push((name, live));
+                    pieces.push((name.as_ref(), live));
                 }
             }
         }

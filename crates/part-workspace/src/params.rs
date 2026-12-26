@@ -6,6 +6,7 @@ use crate::Message;
 use crate::{Cx, PartWorkspace, ViewCx};
 use workspace::Read;
 
+use crate::align::MoveType;
 use crate::draft::DraftBatch;
 use crate::numbers::{Input, Number};
 use crate::selection::PickField;
@@ -251,9 +252,12 @@ pub enum DraftMessage {
     ValueInput(String),
     /// Makes the field the pick target, or stops picking when it already is.
     ActivateField(PickField),
-    /// Makes the field the pick target to pick what its warning or error names again.
-    PickAgain(PickField),
     ClearField(PickField),
+    /// Makes the field the pick target to pick what its warning or error names again, also when it
+    /// picks already.
+    PickAgain(PickField),
+    /// Drops what the model lost of the field.
+    RemoveLost(PickField),
     SetExtrudeExtent(ExtentKind),
     SetExtrudeMode(ExtrudeMode),
     SetRevolveExtent(RevolveExtentKind),
@@ -269,6 +273,10 @@ pub enum DraftMessage {
     FlipExtrude,
     SetPatternKind(PatternKind),
     SetDatumType(DatumType),
+    SetMoveType(MoveType),
+    /// Puts the plane into the To field of an Align.
+    SetAlignPlane(SketchPlane),
+    FlipAlign,
     /// Makes a plane, an axis or a point of the drafted datum.
     SetDatumGroup(DatumGroup),
     SetPatternObjects(PatternObjects),
@@ -368,10 +376,8 @@ impl PartWorkspace {
                     self.deactivate_field(cx);
                 }
             }
-            DraftMessage::PickAgain(field) => {
-                self.activate_field(cx, *field);
-                self.picks_again = true;
-            }
+            DraftMessage::PickAgain(field) => self.pick_again(cx, *field),
+            DraftMessage::RemoveLost(field) => self.remove_lost(cx, *field),
             DraftMessage::ClearField(field) => {
                 if *field == PickField::EndFace {
                     self.dialog.end_face_pending = true;
@@ -449,6 +455,15 @@ impl PartWorkspace {
             }),
             DraftMessage::SetPatternKind(kind) => self.set_pattern_kind(cx, *kind),
             DraftMessage::SetDatumType(kind) => self.set_datum_type(cx, *kind),
+            DraftMessage::SetMoveType(kind) => self.set_move_type(cx, *kind),
+            DraftMessage::SetAlignPlane(plane) => {
+                self.set_plane_field(cx, PickField::AlignTo, plane.clone());
+            }
+            DraftMessage::FlipAlign => self.edit_draft(cx, |op| {
+                if let Some(align) = crate::align::align_of_mut(op) {
+                    align.flip = !align.flip;
+                }
+            }),
             DraftMessage::SetDatumGroup(group) => {
                 let current = Self::draft(&cx.read()).and_then(|d| match &d.item.operation {
                     ModelingOperation::Datum(datum) => Some(datum.kind.clone()),
@@ -858,12 +873,17 @@ impl PartWorkspace {
                 }
                 s.view.selected_datums.clear();
             });
-        if let (
-            Some(plane),
-            StepKind::Sketch | StepKind::Datum | StepKind::Image | StepKind::Draft,
-        ) = (held.or(view_datum), kind)
-        {
-            self.update_params(cx, &DraftMessage::SetPlane(plane));
+        match (held.or(view_datum), kind) {
+            (
+                Some(plane),
+                StepKind::Sketch | StepKind::Datum | StepKind::Image | StepKind::Draft,
+            ) => {
+                self.update_params(cx, &DraftMessage::SetPlane(plane));
+            }
+            (Some(plane), StepKind::Move) if preset == Some(&Preset::Align) => {
+                self.set_plane_field(cx, PickField::AlignTo, plane);
+            }
+            _ => {}
         }
         let takes_axis = Self::draft(&cx.read())
             .is_some_and(|d| PickField::fields(&d.item.operation).contains(&PickField::Axis));
@@ -1195,7 +1215,9 @@ impl PartWorkspace {
             .iter()
             .rev()
             .find_map(|s| match &s.operation {
-                ModelingOperation::Sketch(sketch) => Some(crate::draft::default_depth(sketch)),
+                ModelingOperation::Sketch(sketch) => {
+                    Some(crate::draft::default_depth(sketch, &**cx.view))
+                }
                 _ => None,
             })
             .map_or(1.0, |half| half * 4.0);
@@ -1339,6 +1361,7 @@ impl PartWorkspace {
                 .unwrap_or_default(),
             body: body.map(|b| b.id),
             placement: Placement::default(),
+            align: None,
         }
     }
 
@@ -1364,7 +1387,7 @@ impl PartWorkspace {
 
     /// Switches the drafted extrude's extent. `To face` waits for a face pick.
     fn set_extrude_extent(&mut self, cx: &mut Cx<'_>, kind: ExtentKind) {
-        let Some(choice) = Self::tool(&cx.read()).extent(kind) else {
+        let Some(choice) = Self::tool(&cx.read()).extent(kind, &**cx.view) else {
             return;
         };
         let extrude = match choice {
