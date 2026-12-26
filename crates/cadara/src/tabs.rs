@@ -1057,6 +1057,7 @@ impl App {
         icara::open_above(
             buttons,
             self.switcher_list(),
+            self.window,
             iced::Padding {
                 top: safe.top + margin,
                 right: safe.right + margin,
