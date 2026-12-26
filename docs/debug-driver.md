@@ -832,6 +832,15 @@ selected folder or inline part, or `nothing`), and `debug dump document:
 "<name>" <id> in "<folder>" duplicated <true|false>` in a document tab,
 `true` when Duplicate opened it.
 
+`msg movedoc:<n>:<folder>` moves the n-th document of the shown project
+into the folder like `Move to` (no folder after the colon moves it to the
+top level), and `msg pagemenu` opens the menu of the page's empty space at the
+cursor. `msg undo` and `msg redo` step the project page while it shows, and
+two fingers tap it with four `uitouch` lines in one command file (`1 down`,
+`2 down`, `1 up`, `2 up`). `dump` there logs `debug dump page undo:
+next=Some("deleting Block") notice=Some(("Deleted Block.", Some("Undo")))`,
+what Undo reaches, and the notice at the bottom with its button.
+
 Inline parts on the Projects page count by assembly name, then part name.
 `msg docparts:<n>` toggles the inline parts under the n-th document,
 `msg inlinepart:<n>` selects one (Enter, F2 and Del then act on it),

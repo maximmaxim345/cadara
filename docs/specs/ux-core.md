@@ -175,7 +175,8 @@ along both axes at once, which a shifted or tilted wheel never sends.
 - An orbit turns as the view looked before its roll. A view cube click,
   `msg view:` and a sketch aligning end the roll.
 - A two-finger tap is two fingers lifting within 0.5 s without orbit, zoom
-  or roll.
+  or roll. On the project page it undoes too (`projects.md`, Undo on the
+  page).
 - A second finger during a one-finger drag drops what the drag drew or
   moved (`GestureKind::DragCancel`) and the two fingers take over.
 - A third finger cancels the gesture in progress and restores the camera

@@ -563,6 +563,7 @@ impl App {
                 for line in self.debug_session_dump() {
                     log::error!("{line}");
                 }
+                self.debug_dump_page_undo();
                 for line in self.debug_history_dump() {
                     log::error!("{line}");
                 }
@@ -919,6 +920,21 @@ impl App {
                 self.landing()
             );
         }
+    }
+
+    /// Logs what Undo of the project page reaches and the notice at its bottom.
+    fn debug_dump_page_undo(&self) {
+        if self.active_tab != crate::home::ActiveTab::Projects {
+            return;
+        }
+        let Some(path) = self.home_view.project_path() else {
+            return;
+        };
+        log::error!(
+            "debug dump page undo: next={:?} notice={:?}",
+            self.page_step_name(path, false),
+            self.page_notice_dump()
+        );
     }
 
     /// Logs where the last orbit of the tab on screen turned.
@@ -1308,8 +1324,8 @@ fn debug_collection_message(head: &str, arg: &str) -> Option<Message> {
 }
 
 impl App {
-    /// Maps a debug command on a collection, on a document row, or on the `n`-th listed project
-    /// as `<command>:<n>[:<arg>]`, to its message.
+    /// Maps a debug command on a collection, on the project page or a document row of it, or on the `n`-th
+    /// listed project as `<command>:<n>[:<arg>]`, to its message.
     fn debug_project_message(&self, head: &str, arg: &str) -> Option<Message> {
         if head == "newdrawing" {
             return Some(Message::Title(TitleMessage::NewDrawing));
@@ -1320,6 +1336,17 @@ impl App {
         };
         if let Some(message) = debug_collection_message(head, arg).or_else(shown) {
             return Some(message);
+        }
+        if head == "pagemenu" {
+            let page = crate::home::MenuTarget::Page;
+            return Some(Message::Home(HomeMessage::OpenMenu(page)));
+        }
+        if head == "movedoc" {
+            let (document, folder) = arg.split_once(':')?;
+            return Some(explorer(ExplorerMessage::MoveTo(
+                self.debug_document(document)?,
+                debug_folder(folder)?,
+            )));
         }
         let (n, rest) = arg.split_once(':').unwrap_or((arg, ""));
         let path = self.debug_project(n)?;

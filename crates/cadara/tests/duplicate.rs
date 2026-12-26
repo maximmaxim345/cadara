@@ -62,7 +62,10 @@ fn a_row_copy_takes_the_first_free_number_is_selected_and_undoes_and_redoes() {
     shell.command_key("z");
     assert!(shell.document_dump().contains("\"Bracket (4)\""));
     shell.command_key("z");
-    assert_eq!(shell.shown_notice(), None);
+    assert_eq!(
+        shell.shown_notice().as_deref(),
+        Some("Undid creating Bracket (4)")
+    );
     let dump = shell.document_dump();
     assert!(
         dump.starts_with("debug dump page: selected nothing"),
@@ -229,5 +232,8 @@ fn undo_on_the_page_takes_back_a_copy_whose_camera_alone_moved() {
     assert!(shell.document_dump().contains("\"Table (2)\""));
     shell.workspace_msg("view:top");
     assert!(!undo_on_the_page(&mut shell));
-    assert_eq!(shell.shown_notice(), None);
+    assert_eq!(
+        shell.shown_notice().as_deref(),
+        Some("Undid creating Table (2)")
+    );
 }

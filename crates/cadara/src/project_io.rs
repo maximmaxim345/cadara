@@ -1187,9 +1187,10 @@ impl App {
             return;
         }
         if let Some(name) = undo.then(|| self.kept_copy(path)).flatten() {
-            self.show_page_notice(format!(
+            let refused = format!(
                 "{name} was changed since it was made, so Undo can't take it back. Delete it instead."
-            ));
+            );
+            self.show_page_notice(path, refused, None);
             return;
         }
         let (project, view) = if self.project_path() == Some(path) {

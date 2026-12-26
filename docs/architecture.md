@@ -1962,6 +1962,7 @@ through the parts (`overlay_layer/ghosts.rs`).
   there. The list follows a renamed project like the tabs (`follow_tabs`)
   and data that moved into another document (`close_vanished_tabs`).
 - **Pages and layout.** `home.rs` and `explorer.rs` are the Projects page,
+  `page_undo.rs` its Undo with the notice that offers it,
   `document_page.rs` stacks the viewport under the header, panels and
   dialogs (a modal one above a blocker, with only Undo and Redo above
   it, without the blocker when it picks from the view), `layout.rs` has the size classes (`SizeClass`, Wide, Medium,
@@ -2358,7 +2359,8 @@ Widgets and theme, depending only on iced. `theme.rs` holds the palette,
 the rest are buttons, panels, dialogs and sheets (`dialog.rs`), the
 toolbar, the Design timeline (`timeline.rs`), tree rows, tabs, the
 suggestion bar, and touch helpers (`pointer.rs`, `hit_area.rs`,
-`finger_tap.rs`, `touch_hover.rs`, `system_keyboard.rs`). `density.rs`
+`finger_tap.rs`, `two_finger_tap.rs`, `touch_hover.rs`,
+`system_keyboard.rs`). `density.rs`
 holds what decides touch density, the only place that does: a finger
 touched the window this session, the user's setting, a Compact or Phone
 window. The shell sets them (`layout.rs`, `lib.rs`) and widgets read

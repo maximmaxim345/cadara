@@ -223,8 +223,8 @@ pub struct HomeState {
     pub window: iced::Size,
     /// The store is still reading what other windows changed in the library state.
     pub looking: bool,
-    /// The notice at the bottom of the page until the time it goes.
-    pub notice: Option<(String, iced::time::Instant)>,
+    pub notice: Option<crate::page_undo::PageNotice>,
+    pub deleted_names: crate::page_undo::DeletedNames,
 }
 
 /// Interactions of the Projects tab.
@@ -300,6 +300,14 @@ pub enum HomeMessage {
     OpenData(PathBuf, project::DocumentId, project::DataId),
     Key(Key),
     Escape,
+    /// An entry of the project page's menu undoes, or redoes.
+    Step {
+        undo: bool,
+    },
+    /// Two fingers tapped the project page.
+    TapUndo,
+    /// The button of the notice on the project page.
+    PressNotice,
 }
 
 impl HomeMessage {
@@ -772,6 +780,12 @@ impl App {
             HomeMessage::Key(key) => return self.home_key(key),
             HomeMessage::Escape if icara::focus::took_esc() => {}
             HomeMessage::Escape => self.home_escape(),
+            HomeMessage::Step { undo } => {
+                self.home.menu = None;
+                self.step_page(undo);
+            }
+            HomeMessage::TapUndo => self.undo_for_page_tap(),
+            HomeMessage::PressNotice => self.press_page_notice(),
         }
         iced::Task::none()
     }
@@ -1357,6 +1371,17 @@ impl App {
         }
     }
 
+    /// The project card that follows the cursor while it is dragged.
+    fn project_ghost(&self) -> Option<iced::Element<'_, Message>> {
+        let drag = self.home.project_drag.as_ref().filter(|d| d.moved)?;
+        Some(icara::explorer::drag_ghost(
+            self.home.cursor,
+            icara::Icon::Part,
+            project_name(&drag.path),
+            None,
+        ))
+    }
+
     /// The Projects tab: tab strip, navigation header, and the page.
     pub(crate) fn home_page(&self) -> iced::Element<'_, Message> {
         use iced::widget::{column, row};
@@ -1409,6 +1434,20 @@ impl App {
         if page.small() {
             layers = layers.push(self.in_safe_area(self.home_floating(page, side)));
         }
+        let error = self.notice_and_file_error(None, 0.0).is_some();
+        let said = self
+            .notice_and_file_error(
+                crate::undo::above_each_other(self.page_notice(), self.export_notice(true, true)),
+                0.0,
+            )
+            .map(|said| {
+                let said = crate::document_page::at_bottom(said, self.notice_bottom(page));
+                self.in_safe_area(self.home_part(Part::View, said))
+            });
+        // Always a layer, so an open menu keeps its state when the notice goes. An error lies over
+        // the menus and questions.
+        let (notice, banner) = if error { (None, said) } else { (said, None) };
+        layers = layers.push(notice.unwrap_or_else(|| iced::widget::space().into()));
         if let Some(dropdown) = self.search_dropdown() {
             layers = layers.push(self.in_safe_area(dropdown));
         }
@@ -1418,13 +1457,8 @@ impl App {
         if let Some(ghost) = self.drag_ghost() {
             layers = layers.push(ghost);
         }
-        if let Some(drag) = self.home.project_drag.as_ref().filter(|d| d.moved) {
-            layers = layers.push(icara::explorer::drag_ghost(
-                self.home.cursor,
-                icara::Icon::Part,
-                project_name(&drag.path),
-                None,
-            ));
+        if let Some(ghost) = self.project_ghost() {
+            layers = layers.push(ghost);
         }
         if let Some(menu) = self.home_menu() {
             layers = layers.push(menu);
@@ -1438,15 +1472,11 @@ impl App {
         {
             layers = layers.push(dialog);
         }
+        if let Some(banner) = banner {
+            layers = layers.push(banner);
+        }
         let above_buttons =
             workspace_kit::view_frame::FLOAT_MARGIN + icara::floating::FLOATING_HEIGHT + 8.0;
-        let banner_bottom = if page.small() { above_buttons } else { 16.0 };
-        let notice =
-            crate::undo::above_each_other(self.page_notice(), self.export_notice(true, true));
-        if let Some(banner) = self.notice_and_file_error(notice, 0.0) {
-            let banner = crate::document_page::at_bottom(banner, banner_bottom);
-            layers = layers.push(self.in_safe_area(self.home_part(Part::View, banner)));
-        }
         if let Some(list) =
             self.switcher_list(workspace_kit::view_frame::FLOAT_MARGIN, above_buttons)
         {
@@ -1455,7 +1485,22 @@ impl App {
         if let Some(menu) = self.tab_menu() {
             layers = layers.push(menu);
         }
-        layers.into()
+        icara::two_finger_tap(
+            layers,
+            self.page_takes_tap()
+                .then_some(Message::Home(HomeMessage::TapUndo)),
+        )
+    }
+
+    /// How far above the bottom edge the notice of the page lies, above the floating buttons of a small window.
+    fn notice_bottom(&self, page: Page) -> f32 {
+        let row = icara::floating::FLOATING_HEIGHT + 8.0;
+        if page.small() {
+            let search = page.class == SizeClass::Phone && self.home.search_open;
+            workspace_kit::view_frame::FLOAT_MARGIN + if search { 2.0 * row } else { row }
+        } else {
+            16.0
+        }
     }
 
     /// `content` as the `part` of the page on screen the keyboard's ring stays in.
@@ -2284,6 +2329,17 @@ impl App {
             .collect()
     }
 
+    /// The folder the page shows, the root on every other page.
+    fn folder_on_page(&self) -> project::FolderPath {
+        match &self.home_view {
+            HomeView::Project {
+                folder: Some(folder),
+                ..
+            } => project::FolderPath::Path(folder.clone()),
+            _ => project::FolderPath::Root,
+        }
+    }
+
     /// The entries of a menu, those that write greyed on the page of a project the user only
     /// reads.
     fn greyed_for_a_reader(
@@ -2296,6 +2352,7 @@ impl App {
         };
         let keep = |message: &Message| match message {
             Message::Home(HomeMessage::Explorer(message)) => message.reads(),
+            Message::Home(HomeMessage::Step { .. }) => false,
             _ => true,
         };
         let items = items.into_iter();
@@ -2349,18 +2406,14 @@ impl App {
                 new_document_menu(&crate::workspaces::kinds(), folder)
             }
             MenuTarget::Page => {
-                let here = match &self.home_view {
-                    HomeView::Project {
-                        folder: Some(folder),
-                        ..
-                    } => project::FolderPath::Path(folder.clone()),
-                    _ => project::FolderPath::Root,
-                };
+                let here = self.folder_on_page();
                 let mut items = new_document_items(&crate::workspaces::kinds(), &here, true);
                 items.extend([
                     menu_item("New folder here", explorer(E::StartNewFolder(here.clone()))),
                     menu_item("Import STEP here\u{2026}", explorer(E::ImportStep(here))),
+                    icara::menu_separator(),
                 ]);
+                items.extend(self.step_entries());
                 items
             }
             MenuTarget::Item(Item::Folder(folder)) => {

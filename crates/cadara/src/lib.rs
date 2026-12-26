@@ -42,6 +42,7 @@ mod native_quit;
 mod offline_copy;
 mod others_drafts;
 mod page_message;
+mod page_undo;
 mod place_drop;
 mod project_io;
 #[cfg(target_os = "linux")]

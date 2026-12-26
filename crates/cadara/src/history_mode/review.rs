@@ -684,7 +684,7 @@ impl App {
                 if self.active_doc.is_some() {
                     self.show_notice(merged);
                 } else {
-                    self.show_page_notice(merged);
+                    self.report_error_on(merged, crate::project_io::ErrorOn::Notice);
                 }
                 false
             }

@@ -20,13 +20,7 @@ impl App {
             if (self.home.draft.as_ref()).is_some_and(home::Draft::is_text) {
                 return None;
             }
-            if let Some(path) = self
-                .home_view
-                .project_path()
-                .map(std::path::Path::to_path_buf)
-            {
-                self.undo_redo_project(&path, undo);
-            }
+            self.step_page(undo);
             return None;
         }
         // Undo belongs to the document title while it is being typed.
@@ -69,18 +63,6 @@ impl App {
         self.shell_notice = Some((text, until, self.tab().map(Tab::shown)));
     }
 
-    /// Shows `text` at the bottom of the Projects tab for a while.
-    pub(crate) fn show_page_notice(&mut self, text: String) {
-        let until = Instant::now() + notice_time(&text, NOTICE_TIME);
-        self.home.notice = Some((text, until));
-    }
-
-    /// The page's notice until its time runs out.
-    pub(crate) fn page_notice(&self) -> Option<iced::Element<'_, Message>> {
-        let (text, _) = self.home.notice.as_ref()?;
-        Some(notice_box(text.clone(), true))
-    }
-
     #[cfg(debug_driver)]
     pub(crate) fn end_notice(&mut self) {
         self.shell_notice = None;
@@ -94,14 +76,7 @@ impl App {
         {
             self.shell_notice = None;
         }
-        if self
-            .home
-            .notice
-            .as_ref()
-            .is_some_and(|(_, until)| Instant::now() >= *until)
-        {
-            self.home.notice = None;
-        }
+        self.drop_stale_page_notice();
     }
 
     /// The shell's notice until its time runs out, else the workspace's
@@ -169,4 +144,4 @@ fn notice_box<'a>(text: String, shielded: bool) -> iced::Element<'a, Message> {
 }
 
 /// How long a notice shows.
-const NOTICE_TIME: Duration = Duration::from_millis(2000);
+pub const NOTICE_TIME: Duration = Duration::from_millis(2000);

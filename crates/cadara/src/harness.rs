@@ -2467,7 +2467,7 @@ impl ShellHarness {
             return Some(error.clone());
         }
         if self.app.active_tab == crate::home::ActiveTab::Projects {
-            return self.app.home.notice.as_ref().map(|(text, _)| text.clone());
+            return self.app.page_notice_text().map(str::to_owned);
         }
         self.app
             .shell_notice
@@ -3866,6 +3866,38 @@ impl ShellHarness {
             .map(iced::Event::Mouse)
             .collect();
         self.widget_events(&events, iced::mouse::Cursor::Available(at));
+        self.frame();
+    }
+
+    /// Taps the middle of the texts `first` and `second` with a finger each at once, runs the
+    /// messages that sends and what their tasks send at once, then draws a frame.
+    ///
+    /// # Panics
+    /// Panics when the window lacks one of the texts.
+    pub fn tap_with_two_fingers(&mut self, first: &str, second: &str) {
+        use iced::touch::{Event, Finger};
+        let [a, b] = [first, second].map(|label| self.text_center(label));
+        let (one, two) = (Finger(1), Finger(2));
+        let events = [
+            Event::FingerPressed {
+                id: one,
+                position: a,
+            },
+            Event::FingerPressed {
+                id: two,
+                position: b,
+            },
+            Event::FingerLifted {
+                id: one,
+                position: a,
+            },
+            Event::FingerLifted {
+                id: two,
+                position: b,
+            },
+        ]
+        .map(iced::Event::Touch);
+        self.widget_events(&events, iced::mouse::Cursor::Available(a));
         self.frame();
     }
 
