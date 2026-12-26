@@ -4854,6 +4854,56 @@ impl ShellHarness {
         }
     }
 
+    /// The part of the field with the caret that shows, `None` without one or when it is
+    /// scrolled out of sight.
+    pub fn typed_field(&mut self) -> Option<iced::Rectangle> {
+        #[derive(Default)]
+        struct Typed {
+            /// The lists so far: where each shows, its content and how far that is scrolled.
+            lists: Vec<(iced::Rectangle, iced::Rectangle, iced::Vector)>,
+            shows: Option<iced::Rectangle>,
+        }
+        impl iced::advanced::widget::Operation for Typed {
+            fn traverse(
+                &mut self,
+                operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
+            ) {
+                operate(self);
+            }
+
+            fn scrollable(
+                &mut self,
+                _id: Option<&iced::widget::Id>,
+                bounds: iced::Rectangle,
+                content: iced::Rectangle,
+                translation: iced::Vector,
+                _state: &mut dyn iced::advanced::widget::operation::Scrollable,
+            ) {
+                self.lists.push((bounds, content, translation));
+            }
+
+            fn focusable(
+                &mut self,
+                _id: Option<&iced::widget::Id>,
+                bounds: iced::Rectangle,
+                state: &mut dyn iced::advanced::widget::operation::Focusable,
+            ) {
+                if state.is_focused() {
+                    let around = self.lists.iter().rev();
+                    self.shows = around
+                        .filter(|(_, content, _)| content.contains(bounds.center()))
+                        .try_fold(bounds, |shown, (list, _, scrolled)| {
+                            (shown - *scrolled).intersection(list)
+                        });
+                }
+            }
+        }
+        let mut typed = Typed::default();
+        self.with_page(|ui, renderer, _| ui.operate(renderer, &mut typed));
+        let window = iced::Rectangle::with_size(self.app.window);
+        typed.shows.and_then(|shows| shows.intersection(&window))
+    }
+
     /// Whether the header search has the focus.
     pub fn focused_search(&mut self) -> bool {
         struct Focused(Option<iced::widget::Id>);

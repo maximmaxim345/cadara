@@ -1326,7 +1326,9 @@ switcher next to the panel button, on the Projects page too (5.6).
 - A field of several lines (`icara::text_area`) uses a hidden `<textarea>`
   in the same way. Its return key starts a new line.
 - When the keyboard opens, `visualViewport` shrinks, and the shell moves an
-  open sheet above the keyboard.
+  open sheet above the keyboard. A list that gets shorter this way (a
+  dialog, a side panel, the drawer) scrolls the field with the caret into
+  view.
 - The bridge works around the framework (iced has no on-screen keyboard
   support on the web), which is fine inside the app. It lives in the
   `cadara` wasm entry, behind one function the text fields call through
