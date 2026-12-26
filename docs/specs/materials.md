@@ -548,12 +548,9 @@ pub struct SetBodyMaterial {
 - Additive everywhere: a new module, a new field with a default in the
   Part, a new transaction variant. The modeling module's version rises
   once for them (plan decision 12), so a build before it refuses the file
-  instead of dropping assignments. Which sentence it shows depends on the
-  module it checks first, in id order
-  (`ModuleRegistry::check_versions`, `crates/project/src/module_data.rs`):
-  "This project was saved by a newer CADara. Update CADara to open it."
-  for the modeling module, "The project uses a module this version does
-  not know." for the Materials module it lacks.
+  instead of dropping assignments: "This project was saved by a newer
+  CADara. Update CADara to open it."
+  (`ModuleRegistry::check_versions`, `crates/project/src/module_data.rs`).
 - The new module and the library join `crates/cadara/tests/every_change.rs`
   and the replay check, which learn data without a document, so losing a
   material fails them (plan, "Specs and guards").
