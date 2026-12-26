@@ -273,7 +273,8 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   edges were lost, 1 of them on Extrude 2, which is suppressed."
 - A Fillet or Chamfer rounds every piece of a picked edge an earlier step cut,
   and warns with Pick again, and Looks right where it can keep what it took,
-  when it leaves some out (`naming.md` section 21)field holding a list of picks (edges, faces, bodies, features, path
+  when it leaves some out (`naming.md` section 21).
+- A field holding a list of picks (edges, faces, bodies, features, path
   curves, loft sections) keeps a pick the model lost (`BuiltModel::lost_picks`)
   until a new one takes its place: each pick added takes the place of one
   lost pick, also in the order of the list, and further ones are added
