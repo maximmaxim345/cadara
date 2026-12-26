@@ -38,7 +38,7 @@ mod slide;
 mod suggestions;
 mod views;
 
-pub use boundary::{Message, PickerMessage, OPEN_DIALOG_TIP};
+pub use boundary::{Message, PickerMessage};
 pub use picker::placeable;
 
 use std::collections::BTreeMap;
