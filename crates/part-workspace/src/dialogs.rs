@@ -48,6 +48,9 @@ use modeling_module::tool::hole::{self, HoleInput};
 use modeling_module::topo::name::{CapSide, TopoName};
 use modeling_workspace::viewport::state::ModelingViewportState;
 
+/// What the Hole dialog says under Centers once a face holds the hole.
+const ONE_HOLE: &str = "One hole for each step. Press Accept, then Hole again for the next.";
+
 /// The gaps a dialog with a Gap offers, with the names the debug driver takes them by, in mm.
 pub const GAPS: [(&str, &str, f64); 3] = [
     ("Tight", "tight", TIGHT_GAP),
@@ -605,6 +608,13 @@ impl PartWorkspace {
             ModelingOperation::Hole(hole) => {
                 let mut centers =
                     column![self.pick_field(cx, PickField::Centers, &step.operation)].spacing(3);
+                if hole.points.is_none() && hole.is_placed() {
+                    centers = centers.push(
+                        text(ONE_HOLE)
+                            .size(icara::theme::TEXT_SMALL)
+                            .color(icara::theme::DISABLED_INK),
+                    );
+                }
                 if hole.face_plane().is_some() {
                     centers =
                         centers.push(self.pick_field(cx, PickField::References, &step.operation));
