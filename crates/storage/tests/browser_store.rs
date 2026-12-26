@@ -1756,13 +1756,12 @@ async fn a_tab_still_open_stores_the_files_of_a_project_another_tab_deleted() {
 
     fs::swap_tab(&mut other);
     writer.add_sketch("Still here");
-    stored().await;
-    assert!(writer.autosave.pending(), "the file is to be stored again");
-    let view = Arc::new(writer.project.create_view(&writer.reg).unwrap());
-    let polled = web_time::Instant::now();
-    writer
-        .autosave
-        .poll(&writer.project, &view, &writer.reg, polled);
+    stored_or_told().await;
+    assert_eq!(told(), [FolderChange::Deleted(path.clone())]);
+    assert!(writer.holds_changes(), "its edit is stored nowhere");
+    storage::files::create_deleted_again(&path, &writer.project, &writer.reg).unwrap();
+    writer.autosave = writer.autosave.copy_at(path.clone(), &writer.project);
+    writer.save();
     stored().await;
     assert!(fs::store().read_blob(&blob).await.is_ok());
     assert_eq!(steps(&in_storage(&path).await, data), ["Still here"]);
