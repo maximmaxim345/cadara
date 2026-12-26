@@ -34,6 +34,8 @@ pub struct ParamsUi {
     pub menu: Option<(String, iced::Point)>,
     /// The dialog number last typed into, which shows completions.
     pub typing: Option<Number>,
+    /// The dialog number whose `fx` lists the parameters, with its text before the caret.
+    pub names: Option<(Number, String)>,
     /// The parameters as the dialogs last read them.
     seen: Parameters,
 }

@@ -35,6 +35,8 @@ pub struct ParamsUi {
     pub confirm_delete: Option<String>,
     /// The number field last typed into, which shows completions.
     pub typing: Option<Field>,
+    /// The number field whose `fx` lists the parameters, with its text before the caret.
+    pub names: Option<(Field, String)>,
     /// The own parameters and those of the assembly around the part, as the dialogs last read them.
     seen: ReadParameters,
 }

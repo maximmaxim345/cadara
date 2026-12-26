@@ -50,6 +50,11 @@ pub enum NumberMessage {
     NumberFocused(Field),
     /// Takes a completion offered under a number field.
     Suggest(Field, Suggestion),
+    /// The `fx` of a number field: lists the parameters for its text before the caret, `None`
+    /// closes the list.
+    Names(Field, Option<String>),
+    /// Puts a listed name at the caret of the number field being typed into.
+    PutName(Field, String),
     /// Tab outside widgets that take it, moving the ring that way.
     TabKey(icara::focus::Direction),
     /// Tab moved the ring to this number field, or to a control before it.
@@ -559,9 +564,36 @@ impl PartWorkspace {
         if let Some(id) = id {
             input = input.id(id);
         }
+        self.with_names(cx, field, input, suggestions)
+    }
+
+    /// `input` of `field` with its `fx` and the list open below it: of the names the `fx` opened or
+    /// the `suggestions` while a name is typed.
+    fn with_names<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+        field: Field,
+        input: icara::ValueField<'a, Message>,
+        suggestions: Vec<Suggestion>,
+    ) -> iced::Element<'a, Message> {
+        let names = self.params.names.as_ref().filter(|(of, _)| *of == field);
+        let input = input.names(names.is_some(), move |before| {
+            Message::Number(NumberMessage::Names(field, before))
+        });
+        if let Some((_, before)) = names {
+            let reads = self.parameter_reads(cx);
+            let list = workspace_kit::parameters::name_list(&reads, before, |name| {
+                Message::Number(NumberMessage::PutName(field, name))
+            });
+            return icara::drop_while_typing(input, Some(list));
+        }
+        if suggestions.is_empty() {
+            return icara::drop_below(input, None);
+        }
+        let reads = self.parameter_reads(cx);
         icara::drop_below(
             input,
-            workspace_kit::parameters::suggestion_list(suggestions, |suggestion| {
+            workspace_kit::parameters::suggestion_list(suggestions, &reads, |suggestion| {
                 Message::Number(NumberMessage::Suggest(field, suggestion))
             }),
         )
@@ -570,6 +602,7 @@ impl PartWorkspace {
     pub(crate) fn update_number_text(&mut self, cx: &mut Cx<'_>, field: Field, text: String) {
         let text = workspace_kit::ui::numbers::formula_text(text);
         self.params.typing = Some(field);
+        self.params.names = None;
         match field {
             Field::Step(number) => {
                 self.step_number_input(cx, DraftBatch::Number(number), number, text);
@@ -779,6 +812,17 @@ impl PartWorkspace {
                     iced::advanced::widget::operation::focusable::unfocus(),
                 );
             }
+            NumberMessage::Names(field, before) => {
+                self.params.names = before.map(|before| (field, before));
+            }
+            NumberMessage::PutName(field, name) => {
+                self.params.names = None;
+                let put = icara::type_in_place(move |text, selection| {
+                    workspace_kit::parameters::put_name(text, selection, &name)
+                });
+                return iced::advanced::widget::operate(put)
+                    .map(move |text| Message::Number(NumberMessage::NumberText(field, text)));
+            }
             NumberMessage::TabKey(direction) => {
                 if let Some(task) = self.tab_draw_size(&cx.read(), direction) {
                     return task;
@@ -800,6 +844,7 @@ impl PartWorkspace {
             NumberMessage::Submit => return self.submit_number(cx),
             NumberMessage::CancelTyping => self.cancel_typing(cx),
             NumberMessage::NumberBlurred(field) => {
+                self.params.names = None;
                 match field {
                     Field::Step(number) => self.number_blurred(cx, number),
                     Field::SketchPattern(value) => {
@@ -874,6 +919,7 @@ impl PartWorkspace {
                 self.update_number_text(cx, field, text);
             }
             NumberMessage::NumberFocused(field) => {
+                self.params.names = None;
                 match field {
                     Field::Step(number) => {
                         self.focused_number = Some(number);
