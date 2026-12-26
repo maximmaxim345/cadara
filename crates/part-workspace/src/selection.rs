@@ -554,16 +554,10 @@ impl PickField {
 
     /// The bodies the field holds in `operation`.
     fn bodies(self, operation: &ModelingOperation) -> &[BodyId] {
-        match (self, operation) {
-            (Self::MoveBody, ModelingOperation::Move(m)) => m.body.as_slice(),
-            (Self::Target, ModelingOperation::Combine(c)) => c.target.as_slice(),
-            (Self::Tools, ModelingOperation::Combine(c)) => &c.tools,
-            (Self::Bodies, ModelingOperation::Pattern(p)) => match p.source() {
-                PatternSource::Bodies { bodies, .. } => bodies,
-                PatternSource::Features(_) => &[],
-            },
-            _ => &[],
-        }
+        let mut fields = operation.body_fields().into_iter();
+        fields
+            .find(|(_, missing)| Self::failed(missing, operation) == Some(self))
+            .map_or(&[], |(bodies, _)| bodies)
     }
 
     pub const fn label(self, operation: &ModelingOperation) -> &'static str {
@@ -1502,7 +1496,7 @@ impl PickField {
                 state.view.selected.extend(
                     bodies
                         .iter()
-                        .flat_map(|id| built.body_faces(id))
+                        .flat_map(|id| built.picked_body_faces(id, marks))
                         .map(|face| to_pick(&face, SubshapeKind::Face)),
                 );
             }
@@ -4449,20 +4443,25 @@ impl PartWorkspace {
     }
 
     /// The model the picks of `field` lie on: before the draft for a hole's placement, whose own
-    /// cut may take the edges it is placed on away, else the one in view.
+    /// cut may take the edges it is placed on away, and for the bodies of a Scale, whose marks hold
+    /// where they lie before it, else the one in view.
     pub(crate) fn model_picked_on(
         &self,
         cx: &ViewCx<'_>,
         field: PickField,
     ) -> std::sync::Arc<BuiltModel> {
-        // The thread in the view has cut up the wall its field holds.
-        let threaded = || {
-            Self::draft(cx)
-                .is_some_and(|d| matches!(d.item.operation, ModelingOperation::Thread(_)))
+        let changed_in_view = || {
+            Self::draft(cx).is_some_and(|d| match d.item.operation {
+                // The thread in the view has cut up the wall its field holds.
+                ModelingOperation::Thread(_) => true,
+                ModelingOperation::Scale(_) => field.picks_bodies(),
+                _ => false,
+            })
         };
-        let before = (matches!(field, PickField::Centers | PickField::References) || threaded())
-            .then(|| self.model_before_draft(cx))
-            .flatten();
+        let before = (matches!(field, PickField::Centers | PickField::References)
+            || changed_in_view())
+        .then(|| self.model_before_draft(cx))
+        .flatten();
         before.unwrap_or_else(|| Self::model_in_view(cx))
     }
 
@@ -5286,8 +5285,7 @@ impl PartWorkspace {
                         pick_snapshot(s)
                     });
         }
-        let model = Self::model_in_view(&cx.read());
-        let edits = Self::tool(&cx.read()).picked_edits(&operation, &model, &found);
+        let edits = Self::tool(&cx.read()).picked_edits(&operation, &built, &found);
         self.write_draft_edits(cx, None, edits);
         if first_pick {
             self.load_numbers();

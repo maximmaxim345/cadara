@@ -48,6 +48,8 @@ step dialogs (`steps.md`).
 - Any other curved face (a loft, a sweep, a spline side) cuts as it is and
   has to reach through the body, as its surface has no natural end.
 - The body a face belongs to stays as it is, unless Bodies holds it.
+- A piece an earlier cut left is found again after an edit above like in a
+  Move, with a warning when it may be another one (`naming.md` section 16).
 
 ## Which piece stays the part
 

@@ -626,8 +626,10 @@ impl ModelingOperation {
         }
     }
 
-    /// The bodies each field of this operation holds, with the failure naming that field.
-    pub(crate) fn body_fields(&self) -> Vec<(&[BodyId], WalkError)> {
+    /// The bodies each field of this operation holds, with the failure naming that field, in the
+    /// order [`Operation::changes_to`](crate::operation::Operation::changes_to) gives their changes.
+    #[must_use]
+    pub fn body_fields(&self) -> Vec<(&[BodyId], WalkError)> {
         match self {
             Self::Move(moved) => vec![(moved.body.as_slice(), MoveError::MissingBody.into())],
             Self::Combine(combine) => vec![
@@ -643,7 +645,33 @@ impl ModelingOperation {
                 }
                 PatternSource::Features(_) => vec![],
             },
-            _ => vec![],
+            Self::Split(split) => vec![(&split.bodies, SplitError::MissingBody.into())],
+            Self::Scale(scale) => vec![(&scale.bodies, ScaleError::MissingBody.into())],
+            Self::Sketch(_)
+            | Self::Extrude(_)
+            | Self::Fillet(_)
+            | Self::Chamfer(_)
+            | Self::Datum(_)
+            | Self::Hole(_)
+            | Self::Shell(_)
+            | Self::Revolve(_)
+            | Self::Sweep(_)
+            | Self::Loft(_)
+            | Self::ReferenceImage(_)
+            | Self::Import(_)
+            | Self::Coil(_)
+            | Self::Gear(_)
+            | Self::Rib(_)
+            | Self::Draft(_)
+            | Self::DeleteFace(_)
+            | Self::OffsetFace(_)
+            | Self::MoveFace(_)
+            | Self::Thicken(_)
+            | Self::Lid(_)
+            | Self::ContourFlange(_)
+            | Self::Flange(_)
+            | Self::ConvertToSheet(_)
+            | Self::Thread(_) => vec![],
         }
     }
 
@@ -673,7 +701,33 @@ impl ModelingOperation {
                     replace_ids(bodies, now);
                 }
             }
-            _ => {}
+            Self::Split(split) => replace_ids(&mut split.bodies, now),
+            Self::Scale(scale) => replace_ids(&mut scale.bodies, now),
+            Self::Sketch(_)
+            | Self::Extrude(_)
+            | Self::Fillet(_)
+            | Self::Chamfer(_)
+            | Self::Datum(_)
+            | Self::Hole(_)
+            | Self::Shell(_)
+            | Self::Revolve(_)
+            | Self::Sweep(_)
+            | Self::Loft(_)
+            | Self::ReferenceImage(_)
+            | Self::Import(_)
+            | Self::Coil(_)
+            | Self::Gear(_)
+            | Self::Rib(_)
+            | Self::Draft(_)
+            | Self::DeleteFace(_)
+            | Self::OffsetFace(_)
+            | Self::MoveFace(_)
+            | Self::Thicken(_)
+            | Self::Lid(_)
+            | Self::ContourFlange(_)
+            | Self::Flange(_)
+            | Self::ConvertToSheet(_)
+            | Self::Thread(_) => {}
         }
     }
 
