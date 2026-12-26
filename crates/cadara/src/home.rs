@@ -390,8 +390,12 @@ const LESSONS: Part = Part::Panel(4);
 /// Id of the in-place name field, focused when a draft starts.
 pub const DRAFT_ID: &str = "home-draft";
 
-/// Projects the first page lists as recent.
-const RECENT_PROJECTS: usize = 6;
+/// The name a new project starts with.
+pub const NEW_PROJECT: &str = "New project";
+
+/// Projects the first page lists as recent, which fill two rows of a wide page with the card for a
+/// new one.
+const RECENT_PROJECTS: usize = 5;
 
 /// What makes the new collection, project or folder being named, without its keys for a finger.
 pub fn draft_hint() -> &'static str {
@@ -528,10 +532,10 @@ impl App {
             HomeMessage::StartNewProject(collection) => {
                 return self.start_draft(Draft::NewProject {
                     collection,
-                    name: "New project".into(),
+                    name: NEW_PROJECT.into(),
                 });
             }
-            HomeMessage::CreateProject(collection) => self.new_project(&collection, "New project"),
+            HomeMessage::CreateProject(collection) => self.new_project(&collection, NEW_PROJECT),
             HomeMessage::DraftInput(text) => {
                 if let Some(draft) = &mut self.home.draft {
                     draft.set_text(text);
@@ -1767,11 +1771,15 @@ impl App {
         use iced::widget::column;
 
         let columns = self.page().card_columns();
-        let recent: Vec<iced::Element<'_, Message>> = self
+        let mut recent: Vec<iced::Element<'_, Message>> = self
             .shown_cards()
             .into_iter()
             .map(|p| self.project_card(p))
             .collect();
+        recent.push(self.new_project_card(
+            storage::layout::PERSONAL,
+            words::projects_new_project_holds(),
+        ));
         let mut collections: Vec<iced::Element<'_, Message>> = self
             .home_listing
             .collections
@@ -1798,44 +1806,11 @@ impl App {
             .push(pills)
             .spacing(8);
         let mut lessons = Some(self.home_part(LESSONS, self.learning_center(columns)));
-        let mut sections = column![]
+        let sections = column![]
             .push(lessons.take_if(|_| self.lessons.state.offer))
             .push(self.home_part(ACTIONS, heading))
+            .push(self.home_part(LIST, card_grid(recent, columns)))
             .spacing(16);
-        let naming = matches!(
-            &self.home.draft,
-            Some(Draft::NewProject { collection, .. }) if collection == storage::layout::PERSONAL
-        );
-        sections = if recent.is_empty() && naming {
-            sections.push(card_grid(
-                vec![self.new_card(
-                    "New project",
-                    "",
-                    true,
-                    HomeMessage::StartNewProject(storage::layout::PERSONAL.into()),
-                )],
-                columns,
-            ))
-        } else if recent.is_empty() {
-            sections.push(
-                self.home_part(
-                    LIST,
-                    iced::widget::container(icara::empty_state(
-                        "No projects yet. A project holds your parts and assemblies.",
-                        [(
-                            "New project",
-                            Message::Home(HomeMessage::StartNewProject(
-                                storage::layout::PERSONAL.into(),
-                            )),
-                        )],
-                    ))
-                    .padding([24, 0])
-                    .center_x(iced::Length::Fill),
-                ),
-            )
-        } else {
-            sections.push(self.home_part(LIST, card_grid(recent, columns)))
-        };
         sections
             .push(icara::display_heading("Collections"))
             .push(self.home_part(SECOND_LIST, card_grid(collections, columns)))
@@ -2094,6 +2069,16 @@ impl App {
         card_control(card, name, start, None)
     }
 
+    /// The card after the projects that makes one in `collection`, with `body` under its title.
+    fn new_project_card(&self, collection: &str, body: &'static str) -> iced::Element<'_, Message> {
+        let naming = matches!(
+            &self.home.draft,
+            Some(Draft::NewProject { collection: into, .. }) if into == collection
+        );
+        let start = HomeMessage::StartNewProject(collection.to_string());
+        self.new_card(NEW_PROJECT, body, naming, start)
+    }
+
     /// One project card: name, description, document count, tags, collection, and the
     /// thumbnail of [`Self::card_document`], with a pencil while a document keeps a draft.
     pub(crate) fn project_card<'a>(&'a self, p: &'a ProjectCard) -> iced::Element<'a, Message> {
@@ -2207,16 +2192,7 @@ impl App {
             .map(|p| self.project_card(p))
             .collect();
         let count = in_collection().count();
-        let editing = matches!(
-            &self.home.draft,
-            Some(Draft::NewProject { collection, .. }) if collection == name
-        );
-        cards.push(self.new_card(
-            "New project",
-            "Start an empty project in this collection.",
-            editing,
-            HomeMessage::StartNewProject(name.to_string()),
-        ));
+        cards.push(self.new_project_card(name, "Start an empty project in this collection."));
         let mut collection = self
             .home_listing
             .collections

@@ -24,6 +24,51 @@ fn project_page(width: f32, height: f32, documents: usize) -> ShellHarness {
     shell
 }
 
+/// The names of the documents made one after the other by `messages` in a project called `name`.
+fn made(name: &str, messages: &[&str]) -> Vec<String> {
+    let mut shell = project_page(1440.0, 900.0, 0);
+    shell.msg("renameproject:0");
+    shell.msg(&format!("draft:{name}"));
+    shell.msg("submitdraft");
+    for message in messages {
+        shell.msg("tab:0");
+        shell.msg(message);
+    }
+    let mut names = shell.document_names();
+    names.sort();
+    names
+}
+
+#[test]
+fn the_first_part_is_named_like_its_project() {
+    let _serial = serial();
+    for (project, messages, names) in [
+        ("Hook", ["newdoc", "newdoc"], ["Hook", "Untitled 1"]),
+        (
+            "Hook",
+            ["newassembly", "newdoc"],
+            ["Untitled 1", "Untitled 2"],
+        ),
+        (
+            "New project",
+            ["newdoc", "newdoc"],
+            ["Untitled 1", "Untitled 2"],
+        ),
+        (
+            "New project (2)",
+            ["newdoc", "newdoc"],
+            ["Untitled 1", "Untitled 2"],
+        ),
+        (
+            "New projector",
+            ["newdoc", "newdoc"],
+            ["New projector", "Untitled 1"],
+        ),
+    ] {
+        assert_eq!(made(project, &messages), names, "{project} {messages:?}");
+    }
+}
+
 /// An entry only the menu of the page has.
 const PAGE_MENU: &str = "New folder here";
 

@@ -381,7 +381,18 @@ impl App {
         iced::Task::none()
     }
 
-    /// Creates the document `Untitled N` of `kind` in `folder` and opens it.
+    /// The name of the open project at `path` for its first part, `None` once it has documents or
+    /// while nobody named it.
+    fn first_part_name(&self, path: &Path) -> Option<String> {
+        let view = self.project_view_of(path)?;
+        let name = path.file_name()?.to_str()?;
+        let number = name.strip_prefix(crate::home::NEW_PROJECT);
+        let named = number.is_none_or(|n| !n.is_empty() && !n.starts_with(" ("));
+        (named && view.documents().next().is_none()).then(|| name.to_owned())
+    }
+
+    /// Creates the document `Untitled N` of `kind` in `folder` and opens it, the first part of a
+    /// project under the project's name.
     fn new_document(
         &mut self,
         path: &Path,
@@ -389,7 +400,13 @@ impl App {
         kind: Kind,
     ) -> iced::Task<Message> {
         let length = self.new_document_length;
-        let created = self.create_document(path, folder, kind, length, |n| format!("Untitled {n}"));
+        let first = (kind == crate::workspaces::PART)
+            .then(|| self.first_part_name(path))
+            .flatten();
+        let created = self.create_document(path, folder, kind, length, |n| {
+            let first = first.clone().filter(|_| n == 1);
+            first.unwrap_or_else(|| format!("Untitled {n}"))
+        });
         if let FolderPath::Path(folder) = folder {
             self.home
                 .expanded
