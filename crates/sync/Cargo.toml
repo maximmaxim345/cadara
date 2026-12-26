@@ -19,7 +19,6 @@ thiserror.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-model-cache.workspace = true
 modeling-module.workspace = true
 module.workspace = true
 modules.workspace = true

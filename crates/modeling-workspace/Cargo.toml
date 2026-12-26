@@ -32,7 +32,6 @@ bytemuck.workspace = true
 glam.workspace = true
 nalgebra.workspace = true
 uuid.workspace = true
-sketch-solver.workspace = true
 image.workspace = true
 indexmap.workspace = true
 log.workspace = true
@@ -60,6 +59,7 @@ web-sys = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
+sketch-solver.workspace = true
 module.workspace = true
 modules.workspace = true
 serde.workspace = true
