@@ -5281,6 +5281,19 @@ impl ShellHarness {
         self.app.session_ticks().is_some()
     }
 
+    /// What `Copy code` copies in the session box of the shown project.
+    #[must_use]
+    pub fn session_invitation(&self) -> Option<String> {
+        self.app.debug_session_invitation()
+    }
+
+    /// What the Join box holds as the code and, where its field shows, as the signaling service
+    /// of the host.
+    #[must_use]
+    pub fn join_fields(&self) -> (String, Option<String>) {
+        self.app.debug_join_fields()
+    }
+
     /// The code of the session the shown project hosts.
     #[must_use]
     pub fn session_code(&self) -> Option<String> {

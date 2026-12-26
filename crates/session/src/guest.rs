@@ -168,6 +168,20 @@ impl GuestSession {
         Self::new(Way::Code(code), device.settings.service.clone(), me, reg)
     }
 
+    /// The same guest looking for the host over `service` in place of the one in the settings, also
+    /// each time they come back.
+    #[must_use]
+    pub fn over(mut self, service: ServiceAddress) -> Self {
+        self.service = Some(service);
+        self
+    }
+
+    /// The signaling service this guest looks for the host over.
+    #[must_use]
+    pub const fn service(&self) -> Option<&ServiceAddress> {
+        self.service.as_ref()
+    }
+
     /// Comes back to the session the project in the folder `folder` is from, or `None` when it is
     /// from none.
     ///

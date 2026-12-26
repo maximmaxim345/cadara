@@ -39,6 +39,13 @@ struct StoredRelay {
 }
 
 impl Settings {
+    /// The signaling service, unless it is the one everybody with this build uses anyway.
+    #[must_use]
+    pub fn own_service(&self) -> Option<&ServiceAddress> {
+        let service = self.service.as_ref()?;
+        (Self::of_this_build().service.as_ref() != Some(service)).then_some(service)
+    }
+
     /// Those of a build: the service named by `CADARA_SIGNALING_URL` when it was compiled, if any.
     #[must_use]
     pub fn of_this_build() -> Self {

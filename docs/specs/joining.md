@@ -36,10 +36,10 @@ works.
 |---|---|
 | Desktop, no service set | In the Invite, Session and Join boxes: "No signaling service is set, so only people on your local network can meet. Add one in Connection settings to reach others." |
 | Browser, or a desktop app told not to use the local network, no service set | In the same boxes: "No signaling service is set, so no session can be found. Add one in Connection settings." |
-| The host's app can't reach the service | In the Session box: "The signaling service can't be reached, retrying. Until it is, only people on your local network can join." |
+| The host's app can't reach the service | In the Session box: "The signaling service can't be reached, retrying. Until it is, only people on your local network can join." In a browser, or with the local network turned off: "The signaling service can't be reached, retrying. Until it is, nobody can join or come back. Check your internet connection, or the address in Connection settings." |
 | The host's app and the service are of different versions | In the Session box: "Update CADara to reach people over the signaling service.", or "The signaling service is older than this CADara and can't be used until it is updated." |
 | The host's app can't be found on the local network | In the Session box: "People on your local network can't find this session, retrying." |
-| The guest's app can't reach the service | In the Join box, after `Request to join`: "The signaling service can't be reached. Check your internet connection, or the address in Connection settings." |
+| The guest's app can't reach the service | In the Join box, after `Request to join`: "The signaling service can't be reached. Check your internet connection, or the address in Connection settings." Over a service of the host: "The host's signaling service, wss://meet.example.com, can't be reached. Check your internet connection, and ask the host whether the address is right." |
 
 ## 2. The code
 
@@ -91,7 +91,19 @@ project's files.
 
 - `Signaling service`: the address of the service. It starts with the one the
   app was built with, or empty, and emptied it means none. Host and guest need
-  the same one.
+  the same one for a session. When the host uses their own, the Session box
+  names it under the code as `Signaling service`, wss://meet.example.com, with
+  "Guests need it together with the code." `Copy code` then reads `Copy both`,
+  and the copied text is "4K7P WQ2M, signaling service
+  wss://meet.example.com".
+- A guest pastes that text into `Session code` as it is. The code stays there,
+  and the address goes into a field of its own under it, `Host's signaling
+  service`. Without such a text the field shows after a press of `The host uses
+  another service`, for an address the host reads out. The guest's app looks
+  for the host over that service, and on the local network as always, for this
+  session only, also when it comes back to it. The connection settings stay as
+  they are, which the field says: "Used for this session only. Your connection
+  settings stay as they are." Left empty, the guest's own service counts.
 - `Relay address`, `Relay user` and `Relay password`: a relay (TURN)
   of the user's own, empty by default. Some networks let no direct
   connection through, and then the project passes through the relay. One
@@ -163,10 +175,11 @@ host's name it stands in place of "the host".
   the project's menu has `Session…` in place of `Invite…`.
 - After 15 s without a sign of life the others see the host as `Offline`,
   and the host's list of people says `not connected` beside a guest.
-- A browser hosts only while its page is open and awake. The boxes don't say
-  so yet. On a computer the page may be in the
-  background. A phone or tablet stops it soon after another app or tab is
-  shown, also when the screen locks. Back on the page it connects again at
+- A browser hosts only while its page is open and awake. The Invite box and
+  the Session box in a browser say "Keep this page open. Others can't reach
+  you while it's closed or your device sleeps." On a computer the page may be
+  in the background. A phone or tablet stops it soon after another app or tab
+  is shown, also when the screen locks. Back on the page it connects again at
   once.
 
 ## 7. Acceptance
