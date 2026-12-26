@@ -9,6 +9,7 @@ use assembly_module::references::insertable;
 use modeling_module::expression::Parameter;
 use modeling_module::inputs::{Halt, ProjectInputs, WalkedStep};
 use modeling_module::persistent_data::BuiltModel;
+use modeling_module::ModelingModule;
 use project::{Attachment, AttachmentId, DataId, ProjectView, TrackedProjectView};
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -288,6 +289,14 @@ impl OuterRead {
     pub fn holds(&self, view: &ProjectView, part: DataId) -> bool {
         Self::new(view, part, self.names.clone()) == *self
     }
+}
+
+/// The parameters the steps and parameters of `part` read of the assembly it sits inline in.
+pub fn outer_read(view: &ProjectView, part: DataId) -> Vec<Parameter> {
+    let names = view
+        .open_data_by_id::<ModelingModule>(part)
+        .map_or_default(|part| part.persistent.outer_names(part.persistent.steps()));
+    OuterRead::new(view, part, names).values
 }
 
 /// The parameters of the assembly `part` sits inline in, as the part reads them.

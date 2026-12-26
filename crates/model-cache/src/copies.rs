@@ -23,8 +23,8 @@ const BYTES: usize = if cfg!(target_arch = "wasm32") {
 /// of it with its share of the nodes, a name with the subshape it names, and a build without any.
 const FACE: usize = 3 << 10;
 const TRIANGLE: usize = 48;
-/// What they take in the source mesh a page makes of a placed model.
-const SOURCE_FACE: usize = 7 << 10;
+/// What they take in the source mesh a page makes of a placed part.
+const SOURCE_FACE: usize = 3 << 10;
 const SOURCE_TRIANGLE: usize = 32;
 const NAME: usize = 1600;
 const BUILD: usize = 64 << 10;
@@ -61,7 +61,7 @@ pub struct Size {
 enum Shared {
     /// A face by its identity, which a part shares with the assemblies placing it.
     Face(u64),
-    /// The source mesh of the placed model at this address.
+    /// The source mesh of the placed part at this address.
     SourceMesh(usize),
 }
 
@@ -70,7 +70,7 @@ enum Shared {
 struct Placed {
     /// How many builds deep it places others, none for a part.
     depth: usize,
-    /// About what its source mesh takes.
+    /// About what its source mesh takes, none for a model placing others.
     mesh: usize,
     shown: bool,
 }
@@ -220,7 +220,7 @@ fn candidates(caches: &[Arc<Mutex<Entries>>]) -> (HashSet<Shared>, Vec<Candidate
 
 impl Size {
     /// Estimates the size of `built` from its faces, their triangles, its names and the bytes the
-    /// mesh of a part asked for itself arrived as. A `page` also makes a source mesh of each model
+    /// mesh of a part asked for itself arrived as. A `page` also makes a source mesh of each part
     /// it places.
     pub(crate) fn of(built: &Built, page: bool) -> Self {
         let Ok(shown) = built else {
@@ -235,7 +235,9 @@ impl Size {
         let mut placed = HashMap::new();
         size.depth = size.add(model, &mut placed).depth;
         if page {
-            let shown = placed.into_iter().filter(|(_, model)| model.shown);
+            let shown = placed
+                .into_iter()
+                .filter(|(_, model)| model.shown && model.mesh > 0);
             size.shared
                 .extend(shown.map(|(at, model)| (Shared::SourceMesh(at.addr()), model.mesh)));
         }
@@ -269,9 +271,6 @@ impl Size {
             source.shown |= occurrence.shown;
             placed.insert(at, source);
             whole.depth = whole.depth.max(source.depth + 1);
-            if occurrence.shown {
-                whole.mesh += source.mesh;
-            }
         }
         whole
     }

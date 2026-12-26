@@ -159,6 +159,8 @@ impl MeshCache {
             let size = mesh.size();
             (Arc::new(mesh), size)
         });
+        // They would hold on to source meshes the bound may drop.
+        drop(gone);
         kept.meshes.push((Arc::clone(&mesh), size));
         if kept.meshes.len() > KEPT {
             kept.meshes.remove(0);

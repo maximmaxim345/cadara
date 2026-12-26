@@ -363,10 +363,15 @@ fn a_shift_too_far_blocks_accept_with_and_without_copy() {
     part.msg("smcurve:0");
     for copy in ["smcopy:0", "smcopy:1"] {
         part.msg(copy);
-        for far in ["1e6", "1e13", "1e308"] {
+        // The field itself takes no length over 1 km.
+        for (far, reason) in [
+            ("1e6", "goes too far away"),
+            ("1e13", "Fix the values first."),
+            ("1e308", "Fix the values first."),
+        ] {
             part.msg(&format!("smvalue:x={far}"));
             assert!(
-                dialog(&part).contains("goes too far away"),
+                dialog(&part).contains(reason),
                 "{copy} {far}: {}",
                 dialog(&part)
             );

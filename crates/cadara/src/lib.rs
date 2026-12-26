@@ -390,6 +390,8 @@ impl Message {
                         | H::HoverMenu(_)
                         | H::Resized(_)
                         | H::LeaveDraft
+                        // A press on the empty space of a project page.
+                        | H::Explorer(explorer::ExplorerMessage::ClearSelection)
                 )
         )
     }
