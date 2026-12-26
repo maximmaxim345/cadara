@@ -313,7 +313,7 @@ pub(super) fn wall_names(
     for (name, live) in names.entries() {
         if matches!(name.tag, NameTag::HoleWall { .. }) {
             for live in live {
-                walls.insert(name.clone(), live.shape.clone());
+                walls.insert(TopoName::clone(name), live.shape.clone());
             }
         }
     }

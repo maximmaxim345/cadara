@@ -1426,6 +1426,7 @@ pub(crate) fn spans_meet(spans: &[Span], closed: bool) -> bool {
     let blur = |geom: &EntityGeom| match geom {
         EntityGeom::Line { .. } | EntityGeom::Spline(_) => 1e-4,
         EntityGeom::Arc { r, .. } => (r * 1e-3).max(1e-4),
+        EntityGeom::Ellipse(_) => 1e-4,
     };
     let last = geoms.len().saturating_sub(1);
     geoms.iter().enumerate().any(|(i, a)| {

@@ -169,9 +169,9 @@ impl WalkState<'_> {
                 .ok_or(ThreadError::Kernel)?;
             // What is left of a turned wall takes all of its names, which join the ones there.
             for (name, live) in names.entries() {
-                let crest = wall.names.first() == Some(name);
+                let crest = wall.names.first() == Some(name.as_ref());
                 let others = wall.names.iter().skip(1).filter(|_| crest);
-                for name in std::iter::once(name).chain(others) {
+                for name in std::iter::once(name.as_ref()).chain(others) {
                     for sub in live {
                         self.names.insert_live(name.clone(), sub.clone());
                     }

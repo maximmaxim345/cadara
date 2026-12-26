@@ -104,7 +104,7 @@ impl NameRegistry {
             .into_iter()
             .map(|index| &self.entries[index])
             .filter(|(_, live)| live.iter().any(|s| s.shape.is_same(sub)))
-            .map(|(name, _)| name)
+            .map(|(name, _)| name.as_ref())
             .collect()
     }
 
@@ -256,7 +256,6 @@ impl NameRegistry {
     /// A registry of `entries`, `lofts` being the loft steps among those that made them.
     pub(crate) fn from_entries(entries: Vec<Entry>, lofts: BTreeSet<Uuid>) -> Self {
         let mut registry = Self {
-            entries,
             entries: Arc::new(entries),
             lofts,
             ..Self::default()
@@ -476,7 +475,7 @@ impl NameRegistry {
         rename: impl Fn(&TopoName) -> TopoName,
     ) {
         let in_solid = ShapeMap::of([((), solid.clone())]);
-        for (name, live) in &of.entries {
+        for (name, live) in of.entries.iter() {
             for sub in live.iter().filter(|sub| in_solid.get(&sub.shape).is_some()) {
                 if let Some(shape) = copy.image(&sub.shape) {
                     let fingerprint = sub.fingerprint;
@@ -488,9 +487,9 @@ impl NameRegistry {
 
     /// Adds the subshapes of `other`, to those of the same name where there are any.
     pub(crate) fn absorb(&mut self, other: Self) {
-        for (name, live) in other.entries {
+        for (name, live) in Arc::unwrap_or_clone(other.entries) {
             for live in live {
-                self.insert_live(name.clone(), live);
+                self.insert_live(TopoName::clone(&name), live);
             }
         }
     }

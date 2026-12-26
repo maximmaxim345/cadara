@@ -509,7 +509,7 @@ impl WalkState<'_> {
                 frame: seat.frame(),
                 centers: vec![Point2D::new(0.0, 0.0)],
                 feet: Vec::new(),
-                lost: 0,
+                lost: Vec::new(),
                 strayed: None,
                 seat: Some(seat),
             });

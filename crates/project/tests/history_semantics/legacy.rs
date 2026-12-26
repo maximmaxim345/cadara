@@ -323,7 +323,7 @@ macro_rules! recorder {
 
             // Above every version a baseline was saved at, or loading refuses it as newer.
             fn version() -> u32 {
-                6 | 100
+                100
             }
         }
     };
