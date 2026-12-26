@@ -1,4 +1,5 @@
 use crate::body::PartId;
+use crate::number::words;
 use crate::section_view::{SectionChange, SectionView};
 use module::DataSection;
 use serde::{Deserialize, Serialize};
@@ -95,13 +96,13 @@ impl DataSection for PersistentUserData {
 
     fn undo_history_name(args: &Self::Args) -> String {
         match args {
-            UserChange::SetView(_) => "Save view",
+            UserChange::SetView(_) => words::fields_change_save_view(),
             UserChange::Section(change) => change.history_name(),
             UserChange::SetStepVisibility(..) | UserChange::SetPartHidden(..) => {
-                "Toggle visibility"
+                words::fields_change_visibility()
             }
-            UserChange::SetFolderCollapsed(_, true) => "Collapse folder",
-            UserChange::SetFolderCollapsed(_, false) => "Open folder",
+            UserChange::SetFolderCollapsed(_, true) => words::fields_change_collapse_folder(),
+            UserChange::SetFolderCollapsed(_, false) => words::fields_change_open_folder(),
         }
         .into()
     }

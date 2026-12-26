@@ -1,7 +1,7 @@
 use super::{kernel_direction, kernel_point, WalkState};
 use crate::occurrence::{isometry, kernel_steps};
 use crate::operation::move_body::{Align, AlignPick, AlignTo, MoveBody};
-use crate::snap::{open_cylinder_end, FaceNormal, SEATED};
+use crate::snap::{open_cylinder_end, FaceNormal};
 use crate::step_error::{MoveError, StepNote, StepWarning};
 use nalgebra::{Isometry3, Point3, Quaternion, Translation3, UnitQuaternion, Vector3};
 use occara::geom;
@@ -93,7 +93,7 @@ impl WalkState<'_> {
         let seated = self.seats(from, to);
         // One that seats no pin can be right too, so nothing is said of a hole then.
         if seated && !align.flip {
-            self.notes.push(StepNote::new(step, SEATED));
+            self.notes.push(StepNote::new(step, crate::snap::seated()));
         }
         let from_looks = from_frame * Vector3::z();
         if self.preview_step == Some(step) {

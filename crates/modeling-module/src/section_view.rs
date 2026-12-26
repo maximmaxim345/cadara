@@ -1,6 +1,7 @@
 //! Section views: planes a user cuts the view of a model with, kept per user and never in the model.
 
 use crate::built_model::BuiltModel;
+use crate::number::words;
 use crate::operation::sketch::{Plane, ResolvedFrame};
 use crate::topo::name::TopoName;
 use nalgebra::{Point3, Vector3};
@@ -100,21 +101,24 @@ impl SectionChange {
     }
 
     #[must_use]
-    pub const fn history_name(&self) -> &'static str {
+    pub fn history_name(&self) -> &'static str {
         match self {
-            Self::Set(_) => "Save section",
-            Self::Remove(_) => "Remove section",
+            Self::Set(_) => words::fields_change_save_section(),
+            Self::Remove(_) => words::fields_change_remove_section(),
         }
     }
 }
+
+/// What the saved name of a section starts with.
+const SECTION: &str = texts::untranslated("Section ");
 
 /// The name of a new section after `sections`: "Section N", one past the highest number in use.
 #[must_use]
 pub fn next_section_name(sections: &[SectionView]) -> String {
     let highest = sections
         .iter()
-        .filter_map(|s| s.name.strip_prefix("Section ")?.parse::<u32>().ok())
+        .filter_map(|s| s.name.strip_prefix(SECTION)?.parse::<u32>().ok())
         .max()
         .unwrap_or(0);
-    format!("Section {}", highest + 1)
+    format!("{SECTION}{}", highest + 1)
 }

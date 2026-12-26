@@ -1,6 +1,7 @@
 //! The holes of a part like one of its holes: made by the same step, of one size and opening the
 //! same way.
 
+use crate::number::words;
 use crate::persistent_data::BuiltModel;
 use crate::snap::{frame_at, FaceNormal, SnapError, SnapGeometry};
 use crate::topo::name::{
@@ -82,9 +83,9 @@ pub struct LikeHoles {
 /// Why a snap leads to no holes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum HoleError {
-    #[error("The joint is not on a round hole. Move it to one of the holes.")]
+    #[error("{}", words::fields_not_in_hole())]
     NotInHole,
-    #[error("The hole this pattern starts from is gone. Edit its joint and pick another hole.")]
+    #[error("{}", words::fields_hole_gone())]
     Snap(#[from] SnapError),
 }
 

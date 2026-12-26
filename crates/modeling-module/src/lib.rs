@@ -60,7 +60,7 @@ impl module::Module for ModelingModule {
     type SharedData = shared_data::SharedData;
 
     fn name() -> String {
-        "Modeling".to_string()
+        texts::untranslated("Modeling").to_string()
     }
 
     fn uuid() -> uuid::Uuid {

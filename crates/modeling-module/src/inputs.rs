@@ -1,5 +1,6 @@
 //! What a walk reads from the rest of its project.
 
+use crate::number::words;
 use crate::operation::sketch::Sketch;
 use crate::persistent_data::Step;
 use serde::{Deserialize, Serialize};
@@ -36,13 +37,11 @@ impl WalkedStep {
 /// Why a walk leaves a step out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, thiserror::Error)]
 pub enum Halt {
-    #[error(
-        "Building this step took too long, so it was stopped. It builds again once it or a step before it changes."
-    )]
+    #[error("{}", words::fields_step_stopped())]
     Stopped,
-    #[error("This step crashed the modeling kernel, so it was stopped. It builds again once it or a step before it changes.")]
+    #[error("{}", words::fields_step_crashed())]
     Crashed,
-    #[error("CADara closed while building this step, so it is left out. Press Build again to try it once more, or edit, suppress or delete the step.")]
+    #[error("{}", words::fields_step_closed())]
     Closed,
 }
 

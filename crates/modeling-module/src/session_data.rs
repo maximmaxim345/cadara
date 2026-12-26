@@ -1132,7 +1132,8 @@ impl DataSection for SessionData {
     }
 
     fn undo_history_name(args: &Self::Args) -> String {
-        match args {
+        // No history lists the changes of a session, so nobody reads these.
+        texts::untranslated(match args {
             SessionChange::EnterSketch(_) => "Enter sketch",
             SessionChange::LeaveSketch => "Leave sketch",
             SessionChange::SetTool(_) => "Set tool",
@@ -1161,7 +1162,7 @@ impl DataSection for SessionData {
             SessionChange::SetSketchTransform(_) => "Change sketch move dialog",
             SessionChange::SetSketchText(_) => "Change text dialog",
             SessionChange::CloseDraft => "Close step dialog",
-        }
+        })
         .into()
     }
 }

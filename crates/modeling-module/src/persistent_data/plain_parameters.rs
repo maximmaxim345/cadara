@@ -673,7 +673,7 @@ fn places_in(
 }
 
 /// What an input of `unit` takes the plain value of `expression` as.
-const fn whole(unit: Unit, expression: &Expression) -> Taken {
+fn whole(unit: Unit, expression: &Expression) -> Taken {
     match unit {
         Unit::Millimeter | Unit::Degree => Taken::In(expression.units.suffix(unit)),
         Unit::Count | Unit::Percent | Unit::Turns | Unit::Factor => Taken::Count,
