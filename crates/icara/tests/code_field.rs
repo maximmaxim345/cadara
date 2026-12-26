@@ -7,7 +7,7 @@ use iced::advanced::renderer::Headless;
 use iced::advanced::widget::{operation, Tree};
 use iced::advanced::{layout, mouse, Layout, Shell};
 use iced::keyboard::{self, key, Key, Modifiers};
-use iced::{touch, window, Element, Event, Font, Pixels, Point, Rectangle, Size};
+use iced::{touch, window, Element, Event, Pixels, Point, Rectangle, Size};
 use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
@@ -67,8 +67,9 @@ struct Field {
 impl Field {
     fn holding(value: &str) -> Self {
         icara::pointer::note_kind(icara::pointer::Kind::Mouse);
+        icara::fonts::load();
         let renderer = iced::futures::executor::block_on(iced::Renderer::new(
-            Font::DEFAULT,
+            icara::fonts::SANS,
             Pixels(16.0),
             Some("tiny-skia"),
         ));
