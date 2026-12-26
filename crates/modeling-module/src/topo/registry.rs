@@ -1558,7 +1558,8 @@ impl NameRegistry {
 
     /// Repairs a pick that knows its `place` by the pieces lying there, unless others near it
     /// touch more of its stored neighbors, as after a resize. Those have to lie on one line or
-    /// surface and to touch every stored neighbor left together, else the pick is lost.
+    /// surface and to touch every stored neighbor left together, more than half of all or half of
+    /// those of a whole circle, else the pick is lost.
     fn repair_near(&self, r: &TopoRef, place: &Place) -> (Vec<&LiveSubshape>, FoundBy) {
         let kind = r.name.kind;
         let there = |c: &LiveSubshape| place.lies_on(&r.fingerprint, &c.shape, &c.fingerprint);
@@ -1619,7 +1620,11 @@ impl NameRegistry {
         let may_miss = usize::from(kind != SubshapeKind::Face);
         let known =
             left.len() + may_miss >= r.adjacency.len() && 2 * left.len() > r.adjacency.len();
-        lines.retain(|line| known && touched(line) == left.len());
+        // A whole circle has two neighbors, so losing one leaves half of them.
+        let half = 2 * left.len() == r.adjacency.len();
+        let rings =
+            |line: &[&LiveSubshape]| (line.iter()).all(|c| place.rings(&r.fingerprint, &c.shape));
+        lines.retain(|line| (known || half && rings(line)) && touched(line) == left.len());
         let found = match <[_; 1]>::try_from(lines) {
             Ok([line]) => nearest_first(line, &r.fingerprint),
             Err(_) => Vec::new(),
