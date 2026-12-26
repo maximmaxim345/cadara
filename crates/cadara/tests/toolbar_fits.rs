@@ -66,7 +66,8 @@ fn more_buttons(shell: &mut ShellHarness) -> Vec<(String, Point)> {
     row(shell)
         .into_iter()
         .filter(|(text, _)| {
-            text == "More" || text.starts_with(|first: char| first.is_ascii_digit())
+            text == "More"
+                || text.starts_with(|first: char| first.is_ascii_digit()) && text != "3D print"
         })
         .map(|(text, bounds)| (text, bounds.center()))
         .collect()
