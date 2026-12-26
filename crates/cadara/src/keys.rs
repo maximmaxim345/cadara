@@ -88,10 +88,7 @@ impl App {
         if let Some(message) = page_ring_key(key, modifiers) {
             return self.handle(message);
         }
-        let works = !renaming
-            && !self.history_only()
-            && !self.view_absent()
-            && self.branch_dialog.is_none();
+        let works = !renaming && !self.view_absent() && self.branch_dialog.is_none();
         if self.active_tab == home::ActiveTab::Document && works {
             let message = self.shown_workspace().and_then(|(workspace, show)| {
                 match workspace.panels(show).dialog.filter(|dialog| dialog.modal) {

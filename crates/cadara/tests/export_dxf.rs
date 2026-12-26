@@ -300,8 +300,8 @@ fn a_sketch_exports_from_its_row_before_any_body_is_made() {
 fn the_suggestion_of_one_flat_face_opens_the_dialog_on_dxf() {
     let mut part = plate();
     part.click_world([50.0, 15.0, 10.0]);
-    // Extrude, Sketch on face, Shell, Delete face, Measure and Fillet edges come first.
-    part.msg("suggest:7");
+    // Extrude, Sketch on face, Shell, Comment, Delete face, Measure and Fillet edges come first.
+    part.msg("suggest:8");
     assert!(part.ui_text("60 x 30 mm, 1 hole").is_some());
 }
 

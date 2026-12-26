@@ -1008,8 +1008,10 @@ fn the_source_meshes_a_page_makes_count_once_among_the_builds_of_copies() {
         "{one} estimated for {size}"
     );
     assert_eq!(counts[1].0, one, "both places show the same source mesh");
-    // The one of the part and the one of the assembly placing it twice.
-    assert_eq!(counts[2].0, 3 * one);
+    assert_eq!(
+        counts[2].0, one,
+        "an assembly placed takes the one of its part"
+    );
 }
 
 #[test]

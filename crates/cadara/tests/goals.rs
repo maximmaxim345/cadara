@@ -210,6 +210,11 @@ fn every_name_gets_a_ring(size: (f32, f32)) {
     ring(&mut part, &mut wanted);
     if size == PHONE {
         ring_put_away(&mut part, &mut wanted);
+    } else {
+        // It lists the tools the row has no room for.
+        ask(&mut part, &["gallery"]);
+        ring(&mut part, &mut wanted);
+        ask(&mut part, &["gallery:close"]);
     }
     play(&mut part, &["measure"]);
     ring(&mut part, &mut wanted);
@@ -553,7 +558,7 @@ fn the_ring_leads_to_history_one_press_after_the_other() {
         assert!(beside(&mut part, "History", entry), "{size:?} {entry:?}");
         part.page_tap(entry.center());
         assert_eq!(part.goal_ring(), None);
-        assert!(part.shows_text("Back to present"), "{size:?}");
+        assert!(part.shows_text("Close History"), "{size:?}");
     }
 }
 

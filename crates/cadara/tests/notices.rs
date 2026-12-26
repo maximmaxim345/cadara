@@ -87,10 +87,15 @@ fn an_image_that_opens_ends_the_error_of_the_one_before() {
     shell.resize(1280.0, 800.0);
     shell.msg("newproject:Personal");
     shell.msg("newdoc");
-    shell.workspace_msg(&broken);
+    let read = |shell: &mut ShellHarness, image: &str| {
+        shell.workspace_msg(image);
+        workspace_kit::background::finish();
+        shell.settle();
+    };
+    read(&mut shell, &broken);
     let banner = shell.file_banner().expect("the broken image says so");
-    assert!(banner.starts_with("Adding the image failed."), "{banner}");
-    shell.workspace_msg(&good);
+    assert!(banner.starts_with("Adding broken.png failed."), "{banner}");
+    read(&mut shell, &good);
     assert_eq!(shell.file_banner(), None);
     std::fs::remove_dir_all(&folder).unwrap();
 }
