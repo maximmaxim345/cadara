@@ -1632,9 +1632,14 @@ Making one:
   Both can be linked to each other, which makes a screw and its nut one
   joint. Choosing the motion the other field has swaps the two. A Planar joint
   links its turn about the axis, and its slides across stay free.
-- `Reverse` turns the direction around, as two gears that mesh need.
-- The parts both joints move are outlined.
-- Linking joints, changing a number and `Reverse` move nothing: the link holds
+- `Flip` turns the direction around, as two gears that mesh need.
+- The parts both joints move are outlined, and an arrow on each shows which way
+  it goes when Joint 1 grows: round the axis of a joint that turns, along that
+  of one that slides. `Flip` turns the arrow of Joint 2 around, so a rack that
+  would run against its pinion shows before `Accept`. The head of a turn lies on
+  the side away from the other arrow. Hovering the link's row shows the same
+  arrows.
+- Linking joints, changing a number and `Flip` move nothing: the link holds
   from where the joints stand at that time. So teeth that mesh stay so.
 
 What it does:
@@ -1657,12 +1662,12 @@ What it does:
 
 Gears, for two joints that turn a part with a Gear step (`gear.md`):
 - With both joints picked, each number becomes the teeth of the other gear, so
-  20 and 40 teeth turn 40° and 20°, and `Reverse` is set the way the teeth
+  20 and 40 teeth turn 40° and 20°, and `Flip` is set the way the teeth
   roll: on for gears that face the same way, off where one is turned over. A
   line says "Set from the gears' 20 and 40 teeth.".
 - While no number is typed, each joint picked fills in both numbers and
-  `Reverse` anew, and one that turns no gear sets them back to 360° and off.
-  Once a number is typed, before or after, both numbers and `Reverse` stay
+  `Flip` anew, and one that turns no gear sets them back to 360° and off.
+  Once a number is typed, before or after, both numbers and `Flip` stay
   whatever is picked. For two gears the line then says "The gears have 20 and 40
   teeth.", with `Use them`.
 - `Interlock teeth` turns the part of Joint 2 until its teeth lie in the middle
@@ -1672,23 +1677,38 @@ Gears, for two joints that turn a part with a Gear step (`gear.md`):
   gears lie, so they may face each other, be turned over or sit anywhere
   around each other. Accept stores it in the same undo step as the link. It is
   greyed once the teeth interlock, and where no turn would do it.
+- A gear and a rack (`gear.md`) work the same where one joint turns the gear
+  and the other slides the rack along its bar. The numbers are 360° and what a
+  turn rolls off, π × module × teeth, and `Flip` is set so the rack goes the
+  way the teeth push it. The line says "Set from the teeth: one turn of the gear
+  moves the rack 75.4 mm.", and `Interlock teeth` slides the rack where that is
+  Joint 2. A gear in a ring turns the way the ring does, so `Flip` is off
+  where they face the same way. Two rings, two racks or a ring and a rack don't
+  run on each other and fill in nothing.
 - One line names what doesn't fit, the first of:
   - "The axes of the gears are 12° off parallel, so their teeth can't mesh."
   - "The gears have modules of 2 mm and 1.5 mm. Teeth mesh only with the same
     module." Modules that read the same with two decimals count as the same.
   - "The axes of the gears are 62.5 mm apart. Their teeth need 60 mm.", from
-    0.01 mm off.
+    0.01 mm off. For a rack "The axis of the gear is 13 mm from the middle of the
+    rack's teeth. Its teeth need 12 mm." or "The gear lies behind the teeth of
+    the rack, so they can't mesh."
   - "The gears are 3 mm apart along their axes, so their teeth don't meet.",
     or "The gears only touch at their ends, so their teeth don't meet."
 
   It blocks nothing, since a third gear or a chain between two gears links them
   as well. Only the first two grey `Interlock teeth`.
+- Where the teeth fit but `Flip` runs them against each other, a warning says
+  "The teeth push the rack the other way.", for two gears "the second gear",
+  with `Flip` to turn it around. It blocks nothing either.
 - Once `Teeth` of a gear changes, a link filled in from the teeth has a wrong
   ratio, since it takes no parameters. Its rows show the warning badge and
   `Update` in place of the other joint's name. `Update` takes the new numbers in
   one undo step and moves nothing, as does `Update to the new teeth` in the
   row's menu. The row's tooltip and the dialog, there with `Update`, say "The
-  gears have 20 and 60 teeth now, this link is for 20 and 40.".
+  gears have 20 and 60 teeth now, this link is for 20 and 40.", or for a rack
+  "The teeth changed. Now one turn of the gear moves the rack 94.25 mm.", also
+  after another `Module`.
 - A gear counts where its axis is the joint's axis, within the 0.000001 mm
   and radians a joint holds, and no other gear of that part lies on it. Which of
   the joint's two parts holds it doesn't matter, so a grounded gear counts too,

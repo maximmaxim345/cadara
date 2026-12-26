@@ -826,6 +826,14 @@ impl AssemblyWorkspace {
                 Self::box_number(cx).is_some_and(|number| self.typing_in_box(number)),
             ));
             self.dump_pattern_handles(cx, &mut lines, state);
+            for arrow in &state.inbox.way_arrows {
+                lines.push(format!(
+                    "debug dump way arrow: {} along={:.3?} at={:.3?}",
+                    if arrow.turns { "turns" } else { "slides" },
+                    arrow.along.to_array(),
+                    arrow.at.to_array(),
+                ));
+            }
             lines.push(format!(
                 "debug dump handles: joint={:?} hover={:?} lock={:?}",
                 state.inbox.joint_handles.map(|h| h.instance),

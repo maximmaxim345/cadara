@@ -78,14 +78,11 @@ impl WalkState<'_> {
             self.note(step, message);
         }
         let samples = teeth.samples(gear, &frame, 384);
-        // A motion link only reads teeth outside.
-        if gear.kind == GearType::Outside {
-            self.gears.push(BuiltGear {
-                step,
-                gear: gear.clone(),
-                frame,
-            });
-        }
+        self.gears.push(BuiltGear {
+            step,
+            gear: gear.clone(),
+            frame,
+        });
         self.merge_feature_tool(
             step,
             vec![part],

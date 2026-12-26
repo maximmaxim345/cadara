@@ -1,17 +1,17 @@
-//! The gears two joints turn: the motion their teeth give a link, what keeps them from meshing
-//! and the turn that interlocks them.
+//! The gears two joints turn, and a rack one slides: the motion their teeth give a link, what
+//! keeps them from meshing and the turn that interlocks them.
 
 use crate::build::BuiltAssembly;
 use crate::joint_solver::JOINT_TOLERANCE;
 use crate::linkage::Bodies;
-use crate::motion_link::LinkedMotion;
+use crate::motion_link::{LinkedMotion, LinkedValue};
 use crate::number::Number;
-use modeling_module::operation::gear::{BuiltGear, Gear};
+use modeling_module::operation::gear::{BuiltGear, Gear, GearType};
 use modeling_module::operation::sketch::ResolvedFrame;
 use modeling_module::persistent_data::BuiltModel;
 use nalgebra::{Isometry3, Point3, Vector3};
 use sketch_solver::math;
-use std::f64::consts::TAU;
+use std::f64::consts::{PI, TAU};
 use uuid::Uuid;
 
 /// The smallest gap or difference in millimeters named, as the dialog shows two decimals.
@@ -21,7 +21,7 @@ const PARALLEL: f64 = 1e-4;
 /// How far teeth may be off the middle of a gap, in pitches, and count as interlocked.
 const INTERLOCKED: f64 = 1e-3;
 
-/// The gear a joint turns, where it lies in the assembly.
+/// The gear a joint turns, or the rack one slides, where it lies in the assembly.
 #[derive(Debug, Clone, PartialEq)]
 struct JointGear {
     gear: Gear,
@@ -29,24 +29,68 @@ struct JointGear {
     part: Uuid,
     /// The body it turns on, see [`BuiltAssembly::body`].
     on: Option<Uuid>,
-    /// The axis it turns about against the clock as the joint's angle grows.
-    turns: Vector3<f64>,
+    /// The axis it turns about against the clock as the joint's angle grows, for a rack the way it
+    /// slides as the offset grows.
+    moves: Vector3<f64>,
 }
 
 impl JointGear {
-    /// The degrees from one tooth to the next.
-    fn pitch_deg(&self) -> f64 {
-        360.0 / f64::from(self.gear.teeth)
+    /// From one tooth to the next, in degrees, in millimeters for a rack.
+    fn pitch(&self) -> f64 {
+        match self.gear.kind {
+            GearType::Rack => self.gear.module * PI,
+            GearType::Outside | GearType::Ring => 360.0 / f64::from(self.gear.teeth),
+        }
     }
 
-    /// How far the direction `to` from the center is past the first tooth, in pitches.
-    fn past_tooth(&self, to: &Vector3<f64>) -> f64 {
+    /// Along the bar of a rack and the way its teeth point.
+    fn bar(&self) -> [Vector3<f64>; 2] {
+        let along = self.gear.turn;
+        let (sin, cos) = (math::sin(along), math::cos(along));
+        let (x, y) = (self.frame.x_axis, self.frame.y_axis);
+        [x * cos + y * sin, y * cos - x * sin]
+    }
+
+    /// How far the direction `to` from the center, or on a rack the point `at`, is past a tooth, in
+    /// pitches against the clock.
+    fn past_tooth(&self, to: &Vector3<f64>, at: Point3<f64>) -> f64 {
+        if self.gear.kind == GearType::Rack {
+            let [along, _] = self.bar();
+            // The middle of the bar has a tooth only when their number is odd. Against the clock is
+            // back along the bar, as its center would lie far behind its teeth.
+            let middle = if self.gear.teeth.is_multiple_of(2) {
+                0.5
+            } else {
+                0.0
+            };
+            return middle - (at - self.frame.origin).dot(&along) / self.pitch();
+        }
         let angle = math::atan2(to.dot(&self.frame.y_axis), to.dot(&self.frame.x_axis));
         (angle - self.gear.turn) / TAU * f64::from(self.gear.teeth)
     }
+
+    /// 1 when the joint moves the teeth against the clock around the way the gear grows, else -1.
+    fn way(&self) -> f64 {
+        let against = match self.gear.kind {
+            GearType::Rack => -self.bar()[0],
+            GearType::Outside | GearType::Ring => self.frame.normal,
+        };
+        self.moves.dot(&against).signum()
+    }
+
+    /// How far it moves while `partner` moves by its own number: the teeth of the
+    /// other, or for a rack what one turn of the other rolls off.
+    fn per(&self, partner: &Self) -> f64 {
+        match (self.gear.kind, partner.gear.kind) {
+            (GearType::Rack, _) => partner.gear.module * PI * f64::from(partner.gear.teeth),
+            (_, GearType::Rack) => 360.0,
+            _ => f64::from(partner.gear.teeth),
+        }
+    }
 }
 
-/// Two gears that turn on the same body, each about the axis of its own joint.
+/// Two gears that turn on the same body, each about the axis of its own joint, one of them inside
+/// a ring where that is one, or a gear and the rack it runs on.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GearPair([JointGear; 2]);
 
@@ -59,6 +103,9 @@ pub enum Misfit {
     Modules([f64; 2]),
     /// The distance between the axes and the one the teeth need, in millimeters.
     Distance { is: f64, needed: f64 },
+    /// The same from the axis of a gear to the line its teeth roll on along a rack, below 0 behind
+    /// the teeth of the rack.
+    FromRack { is: f64, needed: f64 },
     /// How far the gears lie apart along their axes, in millimeters, 0 where their ends touch.
     Apart(f64),
 }
@@ -77,11 +124,41 @@ impl GearPair {
         self.0.each_ref().map(|gear| gear.gear.teeth)
     }
 
-    /// Whether the angle of one joint falls while the other grows as the teeth roll.
+    /// How far one turn of the gear slides the rack it runs on, in millimeters, `None` for two
+    /// gears.
+    #[must_use]
+    pub fn rack_per_turn(&self) -> Option<f64> {
+        self.rack().map(|[rack, gear]| rack.per(gear))
+    }
+
+    /// What each of both is.
+    #[must_use]
+    pub fn kinds(&self) -> [GearType; 2] {
+        self.0.each_ref().map(|gear| gear.gear.kind)
+    }
+
+    /// Whether the value of one joint falls while the other grows as the teeth roll.
     #[must_use]
     pub fn rolls_reversed(&self) -> bool {
         let [first, second] = &self.0;
-        first.turns.dot(&second.turns) > 0.0
+        let same =
+            first.frame.normal.dot(&second.frame.normal).signum() * first.way() * second.way();
+        // Teeth inside a ring go round with those they run on, all others against them.
+        if self.kinds().contains(&GearType::Ring) {
+            same < 0.0
+        } else {
+            same > 0.0
+        }
+    }
+
+    /// The rack and the gear that runs on it, `None` for two gears.
+    fn rack(&self) -> Option<[&JointGear; 2]> {
+        let [first, second] = &self.0;
+        match self.kinds() {
+            [GearType::Rack, _] => Some([first, second]),
+            [_, GearType::Rack] => Some([second, first]),
+            _ => None,
+        }
     }
 
     /// Whether both gears grow the same way.
@@ -112,13 +189,26 @@ impl GearPair {
         if (one - other).abs() > 0.5 {
             return Some(Misfit::Modules(modules));
         }
-        let is = self.across().norm();
-        let distances =
-            [(first, second), (second, first)].map(|(a, b)| a.gear.partner(b.gear.teeth).distance);
+        let is = self.rack().map_or_else(
+            || self.across().norm(),
+            |[rack, gear]| (gear.frame.origin - rack.frame.origin).dot(&rack.bar()[1]),
+        );
+        let distances = [(first, second), (second, first)].map(|(a, b)| {
+            // Only a ring or a rack says how far a gear on it lies.
+            let (a, b) = match (a.gear.kind, b.gear.kind) {
+                (GearType::Outside, GearType::Ring | GearType::Rack) => (b, a),
+                _ => (a, b),
+            };
+            a.gear.partner(b.gear.teeth).distance
+        });
         // Both dialogs name a distance, which differ by what the modules do.
         let [needed, _] = distances;
         if distances.iter().all(|needed| (is - needed).abs() >= NAMED) {
-            return Some(Misfit::Distance { is, needed });
+            return Some(if self.rack().is_some() {
+                Misfit::FromRack { is, needed }
+            } else {
+                Misfit::Distance { is, needed }
+            });
         }
         let start = normal.dot(&(second.frame.origin - first.frame.origin));
         let end = if self.alike() {
@@ -133,14 +223,28 @@ impl GearPair {
     /// How far the second gear's teeth are past the middle of the first one's gaps, in pitches
     /// against the clock around its own direction, from -0.5 to 0.5.
     fn off(&self) -> Option<f64> {
-        let across = self.across();
+        let across = self
+            .rack()
+            .map_or_else(|| self.across(), |[rack, _]| rack.bar()[1]);
         if self.misfit().is_some_and(Misfit::never_meshes) || across.norm() < NAMED {
             return None;
         }
         let [first, second] = &self.0;
-        let gap = 0.5 - first.past_tooth(&across);
-        let past = second.past_tooth(&-across);
-        // Beside each other, teeth counted against the clock on both run opposite ways.
+        // The way from each center to where the teeth meet.
+        let (from_first, from_second) = match self.kinds() {
+            [GearType::Ring, _] => (across, across),
+            [_, GearType::Ring | GearType::Rack] => (-across, -across),
+            _ => (across, -across),
+        };
+        let past = first.past_tooth(&from_first, second.frame.origin);
+        // Beside each other, teeth counted against the clock on both run opposite ways, in a ring
+        // the same way.
+        let gap = if self.kinds().contains(&GearType::Ring) {
+            past - 0.5
+        } else {
+            0.5 - past
+        };
+        let past = second.past_tooth(&from_second, first.frame.origin);
         let off = if self.alike() { past - gap } else { past + gap };
         Some(off - off.round())
     }
@@ -152,30 +256,30 @@ impl GearPair {
         Some(self.off()?.abs() < INTERLOCKED)
     }
 
-    /// The turns of the second joint, in degrees, that put its teeth into the middle of the first
-    /// one's gaps, the shorter first. Empty where none does.
+    /// The moves of the second joint, in degrees or for a rack in millimeters, that put its teeth into
+    /// the middle of the first one's gaps, the shorter first. Empty where none does.
     #[must_use]
     pub fn interlocking(&self) -> Vec<f64> {
         let Some(off) = self.off() else {
             return Vec::new();
         };
         let second = &self.0[1];
-        let way = second.turns.dot(&second.frame.normal).signum();
         [off, off - 1.0_f64.copysign(off)]
-            .map(|off| off * way * second.pitch_deg())
+            .map(|off| off * second.way() * second.pitch())
             .to_vec()
     }
 
     /// `motion` with the numbers the teeth give it.
     #[must_use]
     pub fn drives(&self, mut motion: LinkedMotion) -> LinkedMotion {
-        let teeth = self.teeth();
-        for (side, other) in motion.sides.iter_mut().zip([teeth[1], teeth[0]]) {
+        let [first, second] = &self.0;
+        let pers = [first.per(second), second.per(first)];
+        for (side, per) in motion.sides.iter_mut().zip(pers) {
             if let Some(side) = side {
-                side.per = f64::from(other);
+                side.per = per;
             }
         }
-        motion.teeth = Some(teeth);
+        motion.teeth = Some(self.teeth());
         motion
     }
 }
@@ -199,16 +303,24 @@ fn turns_about(frame: &ResolvedFrame, axis: &Isometry3<f64>) -> bool {
         && along.cross(&frame.normal).norm() < JOINT_TOLERANCE
 }
 
+/// Whether the bar of the rack `gear` lies along the Z axis of `axis`, as near as joints hold.
+fn runs_along(gear: &BuiltGear, axis: &Isometry3<f64>) -> bool {
+    let turn = gear.gear.turn;
+    let bar = gear.frame.x_axis * math::cos(turn) + gear.frame.y_axis * math::sin(turn);
+    (axis * Vector3::z()).cross(&bar).norm() < JOINT_TOLERANCE
+}
+
 impl BuiltAssembly {
-    /// The gears the angles of both joints of `motion` turn, `None` unless each joint turns one on
-    /// the same body.
+    /// The gears the angles of both joints of `motion` turn, or a gear and the rack an offset slides,
+    /// `None` unless each joint moves one on the same body.
     #[must_use]
     pub fn gear_pair(&self, motion: &LinkedMotion) -> Option<GearPair> {
         let sides = motion.both()?;
-        if sides.iter().any(|side| side.number != Number::Angle) {
+        let [first, second] = [self.gear_of(&sides[0])?, self.gear_of(&sides[1])?];
+        // A ring or a rack runs with a gear only.
+        if ![first.gear.kind, second.gear.kind].contains(&GearType::Outside) {
             return None;
         }
-        let [first, second] = [self.gear_of(sides[0].joint)?, self.gear_of(sides[1].joint)?];
         let pair = GearPair([first, second].map(|gear| JointGear {
             on: gear.on.and_then(|on| self.body(on)),
             ..gear
@@ -223,32 +335,35 @@ impl BuiltAssembly {
         bodies.get(&part).copied().flatten()
     }
 
-    /// The gear the applied `joint` turns: the one of the part it moves, else of its other part,
-    /// with that part's opposite as what it turns on.
-    fn gear_of(&self, joint: Uuid) -> Option<JointGear> {
+    /// The gear the angle of an applied joint turns, or the rack its offset slides, by `side`: the
+    /// one of the part it moves, else of its other part, with that part's opposite as what it moves
+    /// on.
+    fn gear_of(&self, side: &LinkedValue) -> Option<JointGear> {
+        let slides = side.number != Number::Angle;
         let index = self
             .applied
             .iter()
-            .position(|applied| applied.id == joint)?;
+            .position(|applied| applied.id == side.joint)?;
         let applied = &self.applied[index];
         let moved = self.moves[index].1.unwrap_or_else(|| applied.parts()[0]);
         let axis = applied.axis * Vector3::z();
         [(moved, axis), (applied.other(moved), -axis)]
             .into_iter()
-            .find_map(|(part, turns)| {
-                let BuiltGear { gear, frame, .. } = self.gear_about(part, &applied.axis)?;
+            .find_map(|(part, moves)| {
+                let BuiltGear { gear, frame, .. } = self.gear_about(part, &applied.axis, slides)?;
                 Some(JointGear {
                     gear,
                     frame,
                     part,
                     on: Some(applied.other(part)),
-                    turns,
+                    moves,
                 })
             })
     }
 
-    /// The gear of `part` whose axis is `axis`, `None` unless it has exactly one.
-    fn gear_about(&self, part: Uuid, axis: &Isometry3<f64>) -> Option<BuiltGear> {
+    /// The gear of `part` whose axis is `axis`, or with `slides` its rack along it, `None` unless it
+    /// has exactly one.
+    fn gear_about(&self, part: Uuid, axis: &Isometry3<f64>, slides: bool) -> Option<BuiltGear> {
         let path = self.paths.iter().find(|(id, _)| *id == part);
         let mut model = &self.model;
         for instance in path.map_or_else(|| std::slice::from_ref(&part), |(_, path)| path) {
@@ -257,7 +372,13 @@ impl BuiltAssembly {
         }
         let mut gears = Vec::new();
         gears_of(model, &self.jointed().stand(part)?.placement, &mut gears);
-        gears.retain(|gear| turns_about(&gear.frame, axis));
+        gears.retain(|gear| {
+            if slides {
+                gear.gear.kind == GearType::Rack && runs_along(gear, axis)
+            } else {
+                gear.gear.kind != GearType::Rack && turns_about(&gear.frame, axis)
+            }
+        });
         gears.pop().filter(|_| gears.is_empty())
     }
 }

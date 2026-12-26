@@ -594,6 +594,8 @@ pub struct Inbox {
     pub part_motions: Vec<(Vec<Uuid>, super::part_drag::PartMotion)>,
     /// The selected part that moves by a joint showing its handles, set by the application.
     pub joint_handles: Option<super::joint_handle::JointHandles>,
+    /// Which way the parts of the motion link in work move together, set by the application.
+    pub way_arrows: Vec<super::joint_handle::WayArrow>,
     /// The arrows moving parts in the open Explode dialog, set by the application.
     pub arrows: Vec<super::value_handle::ValueHandle>,
     /// Lines from where the parts of an exploded view stand to where they show, each with a point at every corner, set by the application.

@@ -5,6 +5,8 @@ use glam::Vec3;
 const INSIDE: f32 = 1.0;
 /// Least share of its size a shape seen at a flat angle is taken to keep on screen.
 const LEAST_FACING: f32 = 0.15;
+/// Cosine of the largest bend between two pieces of a band taken for a curve, 30 degrees.
+const SMOOTH: f32 = 0.866;
 
 /// Flat shapes in one color each, whose edges fade over the pixel they cross. Each shape reaches
 /// a pixel past its edges, and `fs_color` in `overlay.wgsl` fades that by the distances to them.
@@ -84,17 +86,46 @@ impl SoftShapes {
 
     /// A band `width` wide along `line`, facing the camera. Its ends do not fade.
     pub(super) fn strip(&mut self, line: &[Vec3], width: f32, color: [f32; 4]) {
-        for pair in line.windows(2) {
-            let along = pair[1] - pair[0];
-            if let Some(side) = along.cross(self.front).try_normalize() {
-                self.rectangle(
-                    pair[0].midpoint(pair[1]),
-                    along / 2.0,
-                    side * width / 2.0,
-                    [false, true],
-                    color,
-                );
-            }
+        let across = |pair: &[Vec3]| (pair[1] - pair[0]).cross(self.front).try_normalize();
+        let sides: Vec<Option<Vec3>> = line.windows(2).map(across).collect();
+        let (half, pixel) = (width / 2.0, self.pixel);
+        for (i, pair) in line.windows(2).enumerate() {
+            let Some(side) = sides[i] else {
+                continue;
+            };
+            // Pieces of a curve meet on the line between them, which leaves no gap at its outside.
+            let meeting = |next: Option<&Option<Vec3>>| match next {
+                Some(Some(next)) if next.dot(side) > SMOOTH => {
+                    let middle = (*next + side).normalize();
+                    middle / middle.dot(side)
+                }
+                _ => side,
+            };
+            let ends = [
+                (
+                    pair[0],
+                    meeting(i.checked_sub(1).and_then(|i| sides.get(i))),
+                ),
+                (pair[1], meeting(sides.get(i + 1))),
+            ];
+            let reached = half + self.reach(pair[1] - pair[0], side);
+            let corner = |end: usize, way: f32| {
+                let (at, side) = ends[end];
+                let off = way * reached;
+                let distances = [(half - off) / pixel, (half + off) / pixel];
+                (
+                    at + side * off,
+                    [INSIDE, INSIDE, distances[0], distances[1]],
+                )
+            };
+            let corners = [
+                corner(0, -1.0),
+                corner(1, -1.0),
+                corner(1, 1.0),
+                corner(0, 1.0),
+            ];
+            self.push([corners[0], corners[1], corners[2]], color);
+            self.push([corners[0], corners[2], corners[3]], color);
         }
     }
 

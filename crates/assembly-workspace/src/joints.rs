@@ -527,6 +527,7 @@ impl AssemblyWorkspace {
             let hovered = self.hovered_joint?;
             Self::assembly(&cx.read()).motion_link(hovered).cloned()
         });
+        let link_shown = link.clone();
         let outlined: Vec<Uuid> = match (Self::draft_joint(&cx.read()), self.hovered_joint) {
             _ if pattern.is_some() => pattern.unwrap_or_default(),
             (Some(joint), _) => self.moved_by(&cx.read(), joint.id).into_iter().collect(),
@@ -553,11 +554,15 @@ impl AssemblyWorkspace {
                 })
                 .collect(),
         };
+        let arrows = link_shown.map_or_default(|link| self.way_arrows(&cx.read(), &link));
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 if s.inbox.outlined_parts != outlined {
                     s.inbox.outlined_parts = outlined;
+                }
+                if s.inbox.way_arrows != arrows {
+                    s.inbox.way_arrows = arrows;
                 }
             });
         self.sync_conflict_ghost(cx);
