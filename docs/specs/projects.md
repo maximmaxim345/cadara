@@ -1,8 +1,8 @@
 # Projects browser and document tabs
 
 Scope: the Projects tab as a file explorer (home, collections, projects,
-folders, search, thumbnails, Learning Center), real document tabs, and the UX
-of one document type that holds part features and assembly content.
+folders, search, thumbnails, Learning Center) and the document tabs. The
+kinds of documents are in `document-kinds.md`.
 
 Visual direction: `docs/mockups/projects.png` (home), `collection.png`,
 `project.png`, and the tab strip of `modeling.png`. Builds on work in
@@ -23,8 +23,12 @@ documents, folders nest. Documents open in tabs.
 Header on every Projects page (`collection.png`):
 
 ```
- ‹  ›   CADara / Personal / 6 cylinder inline engine / Parts     ⟲   [🔍 Search          ]
+ ‹  ›   CADara / Personal / 6 cylinder inline engine / Parts    [Join with a code] [Import]  ⟲   [🔍 Search          ]
 ```
+
+- `Join with a code` opens the Join box (`sessions.md` section 2) and
+  `Import` picks a file to bring in (`attachments-and-step-import.md`). On
+  Phone, which has no header, both sit under the heading of the home page.
 
 - Names too long for the header, for the heading of a page or for the scope
   chip of the search end in an ellipsis and show whole in their tip, the
@@ -99,7 +103,7 @@ responsive grid (3 columns on Wide, 2 on Medium and Compact, 1 on Phone,
   `Rename` and `Delete` are greyed and say so.
 - Learning Center: one card per guided lesson (`lessons.md` section 5), the
   last section, and the first one while a new user is offered a lesson.
-- Below the sections, a caption in `DISABLED_INK` names the build:
+- Below the sections, a caption in `DIMMED_INK` names the build:
   `CADara 0.1.0 (b587a80fc, 2026-12-12)`, the version, then the short
   commit it was built from and that commit's date. `-dirty` follows the
   commit when the sources of the build differed from it, and a build made
@@ -192,8 +196,10 @@ gets the next number then, also after a rename, and the tab says so
 
 ## Project page (the file explorer)
 
-Layout as `project.png`: left `Project` panel (name, description, tags,
-`✎ Edit description`, add tag `+`), right the document explorer.
+Layout as `project.png`: left `Project` panel (name, description,
+`✎ Edit description`, tags, `+ Add tag`, how many documents it holds,
+`Export project…`, `Save a copy` and `Import STEP or STL…`), right the
+document explorer.
 
 ```
  6 cylinder inline engine                 [+ New document] [+ New folder]  🔍 Filter documents
@@ -244,10 +250,11 @@ Layout as `project.png`: left `Project` panel (name, description, tags,
   right press on it or on the project's breadcrumb segment (a long press on
   the title) opens the project's menu, as on its card.
 - Context menu on documents: `Open`, `Rename` (F2), `Duplicate`
-  (`duplicate.md`), `Move to ▸`, `Delete`. On folders: `New document
-  here`, `New folder here`, `Rename`, `Delete`. On empty space: `New part
-  here`, `New assembly here`, `New folder here`, `Import STEP here…` and,
-  last after a line, `Undo <what>` and `Redo <what>`, by
+  (`duplicate.md`), `Move to ▸`, `Delete`. On an inline part: `Open`,
+  `Rename`, `Move to own document`, `Delete`. On folders: `New part here`,
+  `New assembly here`, `New drawing here`, `New folder here`, `Import STEP or
+  STL here…`, `Open folder`, `Rename`, `Delete`. On empty space the same up
+  to the import and, last after a line, `Undo <what>` and `Redo <what>`, by
   a right click or a long press anywhere on the page that no row, button or
   field takes, down to its edges.
 - Rename: inline, same rules as the design tree (Enter commits, Esc reverts).
@@ -269,7 +276,8 @@ Layout as `project.png`: left `Project` panel (name, description, tags,
   creates it. A new folder's name gets a numeric suffix when a document or
   folder beside it has it, as in `Parts (2)`.
 - Empty project: centered empty state "This project has no documents yet.
-  Start with a part." with `New part` and `New assembly` pills. It stays
+  Start with a part." with `New part`, `New assembly` and `New drawing`
+  pills. It stays
   while the title or the panel of the project is edited, only the row of a
   new folder takes its place.
 
@@ -392,8 +400,8 @@ A project has tags, words it is found by across collections, such as
   cross that takes it off, and below them `+ Add tag`. It opens a field.
   Enter adds the tag and leaves the field open for the next one, Enter or a
   press outside while it is empty closes it, and so does Esc, dropping what
-  is typed. After a touch `Cancel` stands beside "Enter adds the tag." in
-  place of Esc. A press outside adds what is typed on its release, so a
+  is typed ("Enter adds the tag, Esc closes."). After a touch `Cancel`
+  stands beside "Enter adds the tag." in place of Esc. A press outside adds what is typed on its release, so a
   press on the cross of a tag takes off that tag. Closing the window,
   Ctrl/Cmd+F and a page that hides keep what is typed as they do for a
   description. After a page that hid, the tag is added and the field is
@@ -512,7 +520,7 @@ Two search surfaces, as the mockups draw both:
 ## Document tabs
 
 ```
- ┌ Projects ┐┌ ▣ Engine block   ✕ ┐┌ ▣ Crankshaft  ✕ ┐┌ ▣ Engine assembly ✕ ┐  ⌄
+ ┌ Projects ┐┌ ▣ Engine block   ✕ ┐┌ ▣ Crankshaft  ✕ ┐┌ ▣ Engine assembly ✕ ┐
 ```
 
 - `Projects` is always the first tab, not closable, not movable.
@@ -549,9 +557,10 @@ Two search surfaces, as the mockups draw both:
 - Drag a document tab horizontally to reorder (4 px threshold, insertion gap
   animates). Esc cancels.
 - Overflow: tabs shrink from 240 px to a minimum of 124 px (about Chrome's). Beyond
-  that the strip scrolls horizontally with the wheel, and a `⌄` button at the
-  right end lists all open tabs with thumbnails (VS Code "open editors"
-  menu).
+  that the strip scrolls horizontally with the wheel. A `⌄` button at the
+  right end that lists all open tabs with thumbnails (VS Code "open editors"
+  menu) is not built yet. Compact and Phone have the document switcher
+  (`ux-core.md` 5.4).
 - Documents from different projects may be open at once.
 - A renamed document updates its tab label live.
 
@@ -600,9 +609,9 @@ panel link badges.
 Phase 2: drag to move in the explorer, tags and tag filter, descriptions, `Move to collection`, overflow menu,
 per-user expanded folder state, recent dropdown `⟲`.
 
-Out of scope: collection members and roles (needs accounts), sharing, trash
-and restore, custom window chrome. A document's version history is in
-`history.md`.
+Out of scope: collection members and roles (needs accounts), restoring from
+the Trash, custom window chrome. A document's version history is in
+`history.md`, working on a project together in `sessions.md`.
 
 ## Acceptance criteria
 
