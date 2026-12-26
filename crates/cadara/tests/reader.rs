@@ -299,7 +299,11 @@ fn every_dialog_and_page_is_told_whole() {
     assert!(row.starts_with("from Untitled 1, grounded, "), "{row}");
     assert_eq!(page.row("Revolute 1"), "Untitled 1 (2) turns on Untitled 1");
     let (_, ground) = page.one(Role::Button, "Ground");
-    assert_eq!(ground.description(), Some("Select a part to ground it"));
+    let told_of_ground = ground.description().expect("a greyed tool says why");
+    assert!(
+        told_of_ground.starts_with("Select a part to ground it. Ground (G). "),
+        "{told_of_ground}"
+    );
     assembly.workspace_msg("add:insert");
     let insert = told(&mut assembly);
     assert_eq!(insert.focused(), (Role::TextInput, "Filter documents"));
@@ -437,6 +441,8 @@ fn the_overlaps_and_the_parameters_around_a_part_are_told() {
     // Over the first one.
     shell.workspace_msg("insertsrc:0");
     shell.settle();
+    let (position, _) = told(&mut shell).take(Role::Button, "Position");
+    shell.act(position, true);
     let (x, _) = told(&mut shell).take(Role::NumberInput, "X");
     shell.act(x, true);
     shell.ui_key("5");
