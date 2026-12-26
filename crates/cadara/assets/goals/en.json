@@ -769,6 +769,31 @@
       ]
     },
     {
+      "title": "Save a file for another program",
+      "words": [
+        "export",
+        "save as",
+        "step",
+        "stl",
+        "3mf",
+        "obj",
+        "dxf",
+        "file",
+        "download",
+        "send",
+        "share",
+        "convert",
+        "laser cutter",
+        "cad program"
+      ],
+      "start": "any",
+      "steps": [
+        "Click [Export].",
+        "Choose a [Format]. The line below it says what it is for.",
+        "Click the last button of the dialog to save the file."
+      ]
+    },
+    {
       "title": "Look inside a part",
       "words": [
         "section",

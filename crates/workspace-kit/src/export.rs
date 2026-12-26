@@ -57,6 +57,17 @@ impl Format {
         }
     }
 
+    /// What a file of the format is for and what it keeps, below the closed list.
+    const fn explained(self) -> &'static str {
+        match self {
+            Self::Step => "For other CAD programs. Keeps the exact shape.",
+            Self::ThreeMf => "For 3D printing. Keeps every part and its color.",
+            Self::Stl => "For 3D printing with older programs. Keeps no colors.",
+            Self::Obj => "For rendering and 3D art. Keeps no colors.",
+            Self::Dxf => "For laser cutters and 2D drawings. Holds flat lines, no solid.",
+        }
+    }
+
     /// The format named by its file extension.
     #[cfg(not(target_arch = "wasm32"))]
     #[must_use]
