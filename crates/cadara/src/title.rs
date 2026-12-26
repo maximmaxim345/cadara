@@ -480,7 +480,7 @@ enum NewDrawingError {
 }
 
 /// The document title box: plain wrapping text in a translucent panel,
-/// with a hover fill and a chevron hinting at the menu a press opens.
+/// with a hover fill and a grey chevron hinting at the menu a press opens, in ink under the mouse.
 /// `kind` shows in small type below the name with `tip` while the box is hovered, `lead` before it, `back` above it.
 fn title_box<'a>(
     label: String,
@@ -499,16 +499,15 @@ fn title_box<'a>(
                         .color(icara::theme::DISABLED_INK)
                 }))
                 .width(iced::Length::Fill);
-        let mut content = iced::widget::row![name]
+        // Always there, so the name wraps the same under the mouse.
+        let ink = if hovered {
+            icara::theme::INK
+        } else {
+            icara::theme::DIMMED_INK
+        };
+        let content = iced::widget::row![name, icara::icon(icara::Icon::ChevronDown, 16.0, ink)]
             .spacing(6)
             .align_y(iced::Alignment::Center);
-        if hovered {
-            content = content.push(icara::icon(
-                icara::Icon::ChevronDown,
-                16.0,
-                icara::theme::INK,
-            ));
-        }
         iced::widget::container(content)
             .style(move |_theme| iced::widget::container::Style {
                 background: hovered.then_some(iced::Background::Color(icara::theme::HOVER_FILL)),
