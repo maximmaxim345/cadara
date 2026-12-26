@@ -54,6 +54,8 @@ struct Repairs(OnceLock<Box<RepairCache>>);
 #[derive(Default)]
 struct RepairCache {
     edge_faces: OnceLock<EdgeFaces>,
+    /// Where the subshapes of each [`SubshapeKind`] lie in `entries`, each once.
+    kinds: [OnceLock<Vec<[usize; 2]>>; 3],
     /// The vertices of each neighbor a lost reference stored, as many share a large face.
     vertices: Mutex<HashMap<TopoName, Arc<Indexed>>>,
     found: Mutex<HashMap<TopoRef, Found>>,
@@ -274,6 +276,13 @@ impl NameRegistry {
         if !holders.contains(&index) {
             holders.push(index);
         }
+    }
+
+    /// Every name with its live subshapes, in registration order.
+    pub fn named(&self) -> impl Iterator<Item = (&TopoName, &[LiveSubshape])> {
+        self.entries
+            .iter()
+            .map(|(name, live)| (name.as_ref(), live.as_slice()))
     }
 
     /// How many names it holds.
@@ -1337,6 +1346,42 @@ impl NameRegistry {
         twins
     }
 
+    /// The live subshapes of `name` with the pieces of them a split left on other solids, each once.
+    #[must_use]
+    pub fn pieces_of(&self, name: &TopoName) -> Vec<&LiveSubshape> {
+        let mut pieces = self.resolve_or_twins(name);
+        let split = self.entries.iter().filter(|(piece, _)| {
+            piece.before_split().is_some() && piece.as_ref() != name && piece.is_piece_of(name)
+        });
+        for piece in split.flat_map(|(_, live)| live) {
+            if pieces.iter().all(|p| !p.shape.is_same(&piece.shape)) {
+                pieces.push(piece);
+            }
+        }
+        pieces
+    }
+
+    /// How many of the names in `adjacency` hold a subshape touching each of `candidates`, the
+    /// pieces of [`Self::pieces_of`] included, so the piece of a split that kept the names counts
+    /// no more.
+    #[must_use]
+    pub fn touched(&self, candidates: &[&LiveSubshape], adjacency: &[TopoName]) -> Vec<usize> {
+        let around: Vec<Vec<&LiveSubshape>> =
+            adjacency.iter().map(|name| self.pieces_of(name)).collect();
+        let near = |shape: &Shape, pieces: &[&LiveSubshape]| {
+            pieces.iter().any(|piece| touches(shape, &piece.shape))
+        };
+        candidates
+            .iter()
+            .map(|candidate| {
+                let touching = around
+                    .iter()
+                    .filter(|pieces| near(&candidate.shape, pieces));
+                touching.count()
+            })
+            .collect()
+    }
+
     /// Every live piece of the subshape `name` stands for, each once with its own name: the ones
     /// sharing the name and the ones a split left on other solids.
     #[must_use]
@@ -1351,35 +1396,6 @@ impl NameRegistry {
             }
         }
         pieces
-    }
-
-    /// The live subshapes of `name` with the pieces of them a split left on other solids, each once.
-    #[must_use]
-    pub fn pieces_of(&self, name: &TopoName) -> Vec<&LiveSubshape> {
-        let mut pieces = self.resolve_or_twins(name);
-        let split = self.entries.iter().filter(|(piece, _)| {
-            piece.before_split().is_some() && **piece != *name && piece.is_piece_of(name)
-        });
-        for piece in split.flat_map(|(_, live)| live) {
-            if pieces.iter().all(|p| !p.shape.is_same(&piece.shape)) {
-                pieces.push(piece);
-            }
-        }
-        pieces
-    }
-
-    /// How many of the names in `adjacency` hold a subshape touching `candidate`, the pieces of
-    /// [`Self::pieces_of`] included, so the piece of a split that kept the names counts no more.
-    #[must_use]
-    pub fn touched(&self, candidate: &Shape, adjacency: &[TopoName]) -> usize {
-        adjacency
-            .iter()
-            .filter(|name| {
-                self.pieces_of(name)
-                    .iter()
-                    .any(|piece| touches(candidate, &piece.shape))
-            })
-            .count()
     }
 
     pub(super) fn adjacency_score(&self, candidate: &Shape, adjacency: &[TopoName]) -> usize {
@@ -1473,6 +1489,14 @@ impl NameRegistry {
     pub(crate) fn repair_only(&mut self, steps: Option<HashSet<Uuid>>) {
         self.repairable = steps;
         self.repairs = Repairs::default();
+    }
+
+    /// The nearest subshape a reference whose name is gone is repaired to, and whether its
+    /// neighbors did not tell which.
+    #[must_use]
+    pub fn repaired(&self, r: &TopoRef) -> Option<(&Shape, bool)> {
+        let (found, by) = self.repair(r);
+        Some((found.first()?, by == FoundBy::Fingerprint))
     }
 
     /// Repairs a reference whose name is gone, see [`Self::repair_near`] and [`Self::repair_anywhere`].
@@ -1661,22 +1685,33 @@ impl NameRegistry {
         {
             return Vec::new();
         }
+        let kind = r.name.kind;
+        self.repairs.cache().kinds[kind as usize]
+            .get_or_init(|| self.each_once(kind))
+            .iter()
+            .map(|&[name, live]| &self.entries[name].1[live])
+            .filter(|l| test(l))
+            .collect()
+    }
+
+    /// Where the subshapes of `kind` lie in `entries`, each once.
+    fn each_once(&self, kind: SubshapeKind) -> Vec<[usize; 2]> {
         // A face merged from two named faces holds both names but is one candidate.
         let mut seen: HashMap<u64, Vec<&Shape>> = HashMap::new();
-        self.entries
-            .iter()
-            .filter(|(n, _)| n.kind == r.name.kind)
-            .flat_map(|(_, live)| live)
-            .filter(|l| test(l))
-            .filter(|l| {
-                let same = seen.entry(l.shape.identity_hash()).or_default();
-                let fresh = same.iter().all(|s| !s.is_same(&l.shape));
-                if fresh {
-                    same.push(&l.shape);
+        let mut places = Vec::new();
+        for (at, (name, live)) in self.entries.iter().enumerate() {
+            if name.kind != kind {
+                continue;
+            }
+            for (piece, live) in live.iter().enumerate() {
+                let same = seen.entry(live.shape.identity_hash()).or_default();
+                if same.iter().all(|s| !s.is_same(&live.shape)) {
+                    same.push(&live.shape);
+                    places.push([at, piece]);
                 }
-                fresh
-            })
-            .collect()
+            }
+        }
+        places
     }
 
     /// The vertices of each stored neighbor of `r`, none of one no longer in the model.

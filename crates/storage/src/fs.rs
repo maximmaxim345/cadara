@@ -81,6 +81,18 @@ pub trait Store: Send + Sync {
     /// Returns [`io::ErrorKind::NotFound`] when `path` is no file, or the error of the read.
     fn read(&self, path: &Path) -> io::Result<Vec<u8>>;
 
+    /// Reads what the store really holds at `path`, also where [`Store::read`] gives what this
+    /// window knows of it, as in the browser, where another tab may have changed it.
+    ///
+    /// Asked while no write is on its way ([`Store::busy`]). The answer changes nothing for
+    /// [`Store::read`].
+    fn read_stored(
+        &self,
+        path: PathBuf,
+    ) -> Pin<Box<dyn Future<Output = io::Result<Vec<u8>>> + '_>> {
+        Box::pin(std::future::ready(self.read(&path)))
+    }
+
     /// Replaces the file at `path` whole, so a crash or a failed write never leaves it torn.
     ///
     /// # Errors
@@ -132,7 +144,12 @@ pub trait Store: Send + Sync {
     /// Returns the error of `rewrite`, or the [`io::Error`] of the failed read or write.
     fn rewrite(&self, path: &Path, rewrite: Rewrite) -> io::Result<()>;
 
-    /// The files guarded writes found replaced since the last call.
+    /// Compares the file at `path` with `base` without writing: one holding something else is
+    /// reported by a later [`Store::take_changed`]. `true` when that is known already. A missing
+    /// or unreadable file is left to the next write.
+    fn report_replaced(&self, path: &Path, base: Revision) -> bool;
+
+    /// The files guarded writes and comparisons found replaced since the last call.
     fn take_changed(&self) -> Vec<Changed>;
 
     /// The project folders found moved, deleted or stored again by another window since the last
@@ -141,7 +158,8 @@ pub trait Store: Send + Sync {
         Vec::new()
     }
 
-    /// Whether a guarded write of `path` has yet to land, so the window may still lose it.
+    /// Whether a guarded write or a [`Store::rewrite`] of `path` has yet to land, so the window may
+    /// still lose it.
     fn unsettled(&self, _path: &Path) -> bool {
         false
     }
@@ -174,6 +192,15 @@ pub trait Store: Send + Sync {
     /// another window moved or deleted it, which a later [`Store::take_folders`] tells. What
     /// is named [`VIEW_ONLY`] brings no deleted project back.
     fn find_aside(&self) {}
+
+    /// Keeps every other window from holding `path` until the [`Hold`] is dropped or the app
+    /// ends in any way. `None` while another one holds it.
+    ///
+    /// A browser and a file system without locks keep nobody out, so what must not happen twice
+    /// is written with [`Store::write_guarded`] too.
+    fn hold(&self, _path: &Path) -> Option<Hold> {
+        Some(Hold::default())
+    }
 
     /// Whether a guarded write learned after it returned that no file was at `path`, as when
     /// another tab deleted it, until [`Store::forget_missing`].
@@ -220,6 +247,10 @@ pub trait Store: Send + Sync {
     /// # Errors
     /// Returns the [`io::Error`] of the failed creation.
     fn create_folder(&self, path: &Path, file: Option<(&str, &[u8])>) -> io::Result<PathBuf>;
+
+    /// Returns once the names in the folder at `path` outlive a power cut, where the store can tell.
+    /// What is written afterwards then never outlives them.
+    fn sync_dir(&self, _path: &Path) {}
 
     /// Moves a file, or a folder with everything inside it.
     ///
@@ -300,6 +331,13 @@ pub enum Rewritten {
     Removed,
 }
 
+/// What [`Store::hold`] gives the only window that has it.
+#[derive(Debug, Default)]
+pub struct Hold {
+    /// Locked, which the system ends with the file.
+    _lock: Option<std::fs::File>,
+}
+
 /// One entry of a folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
@@ -332,7 +370,8 @@ impl Revision {
     }
 }
 
-/// A file another writer replaced, found by a guarded write that left it as it was.
+/// A file another writer replaced, found by a guarded write that left it as it was or by a
+/// comparison.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Changed {
     pub path: std::path::PathBuf,

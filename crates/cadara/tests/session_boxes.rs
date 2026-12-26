@@ -1,0 +1,635 @@
+//! The boxes a host and a guest of a live session see and press.
+#![cfg(debug_driver)]
+
+mod session_shells;
+
+use cadara_lib::harness::ShellHarness;
+use iced::Size;
+use project::Access;
+use session::{GuestSession, Settings, Stage};
+use session_shells::common::{App, Here};
+use session_shells::{dumped, is_reached, until, Hosted, Joining};
+use std::time::Duration;
+
+/// Longer than any test runs, also on a busy machine.
+const LONG: Duration = Duration::from_secs(3600);
+const PHONE: Size = Size::new(390.0, 760.0);
+
+fn code_of(shell: &ShellHarness) -> session::Code {
+    session::Code::parse(&shell.session_code().unwrap()).unwrap()
+}
+
+/// Whether a text the window shows holds `part`.
+fn says(shell: &ShellHarness, part: &str) -> bool {
+    shell.texts().iter().any(|text| text.contains(part))
+}
+
+/// Clicks `label` in the request box once its buttons take presses.
+fn answer(both: &mut Hosted, label: &str) {
+    both.until("the buttons", |shell, _, _| {
+        dumped(shell, "ready=true") == 1
+    });
+    both.shell.click_text(label);
+}
+
+/// Kim asks to be let in too, after Alex.
+fn kim_asks(both: &mut Hosted, test: &str) -> (App, GuestSession) {
+    let kim = App::new(test, "Kim", Some(&both.service));
+    let code = code_of(&both.shell);
+    let mut other = GuestSession::join(&kim.device, code, kim.me.clone(), &kim.reg);
+    until(
+        &mut both.shell,
+        "both requests",
+        || {
+            other.pump(&kim.device, None);
+            both.alex.pump_guest(&mut both.guest);
+        },
+        |shell| shell.shows_text("1 of 2"),
+    );
+    (kim, other)
+}
+
+#[test]
+fn a_host_invites_admits_and_removes_somebody_with_clicks() {
+    let service = Here::start();
+    let mut shell = Hosted::workshop(&service);
+    shell.msg("invite");
+    assert!(shell.shows_text("Invite to Workshop"));
+    assert!(says(
+        &shell,
+        "Everyone you admit receives the whole project"
+    ));
+    // Nobody hosts without a name.
+    shell.msg("boxtype:name: ");
+    shell.click_text("Start session");
+    assert_eq!(dumped(&shell, "hosting"), 0);
+    shell.msg("boxtype:name:Robin");
+    shell.click_text("Start session");
+    until(&mut shell, "the service", || (), is_reached);
+    let code = shell.session_code().unwrap();
+    assert!(shell.shows_text(&code));
+    assert!(shell.shows_text("Nobody has joined yet."));
+    shell.click_text("Copy code");
+    assert!(shell.shows_text("Copied"));
+
+    let alex = App::new("boxes-host", "Alex", Some(&service));
+    let guest = GuestSession::join(&alex.device, code_of(&shell), alex.me.clone(), &alex.reg);
+    let mut both = Hosted {
+        service,
+        shell,
+        alex,
+        guest,
+    };
+    both.until("the request", |shell, _, guest| {
+        shell.shows_text("Alex wants to join Workshop")
+            && matches!(guest.stage(), Stage::Waiting { .. })
+    });
+    let Stage::Waiting { code, .. } = both.guest.stage() else {
+        panic!("no request");
+    };
+    let code = format!("Request code {}", code.as_str());
+    assert!(both.shell.shows_text(&code));
+    assert_eq!(dumped(&both.shell, "role=ViewOnly"), 1);
+    assert!(says(&both.shell, "Alex can orbit"));
+    both.shell.click_text("Edit shared branches");
+    assert!(says(&both.shell, "Alex can edit and merge"));
+    answer(&mut both, "Admit Alex");
+    assert!(!both.shell.shows_text("Alex wants to join Workshop"));
+    both.until("the project", |_, _, guest| guest.has_arrived());
+    assert_eq!(both.alex.project().access(), Access::Edit);
+
+    let connected = "Edit shared branches, connected, request code";
+    assert!(says(&both.shell, connected));
+    both.shell.click_text("Change access");
+    both.shell.click_text("View only");
+    both.until("the access", |_, alex, _| {
+        alex.project().access() == Access::View
+    });
+    both.shell.click_text("Remove");
+    assert!(says(&both.shell, "Removed, request code"));
+    both.shell.click_text("Replace code");
+    assert!(both.shell.shows_text(&both.shell.session_code().unwrap()));
+    both.shell.click_text("End session");
+    assert!(both.shell.shows_text("Start session"));
+    assert_eq!(dumped(&both.shell, "hosting runs=true"), 0);
+}
+
+#[test]
+fn a_known_user_id_is_let_in_only_once_the_host_said_who_it_is() {
+    let mut both = Hosted::joined("boxes-again", "view");
+    both.shell.msg("removeguest:0");
+    let (code, me) = (code_of(&both.shell), both.alex.me.clone());
+    both.guest = GuestSession::join(&both.alex.device, code, me, &both.alex.reg);
+    let again = "Alex wants to join Workshop";
+    both.until("the request", |shell, _, _| shell.shows_text(again));
+    assert!(!says(&both.shell, "with the same user id"));
+    both.until("the buttons", |shell, _, _| {
+        dumped(shell, "ready=true") == 1
+    });
+    both.shell.settle_requests_for(LONG);
+    both.shell.double_click_text("Admit Alex");
+    assert!(both.shell.shows_text(again));
+    let warning = "Someone called Alex was in this project with the same user id";
+    assert!(says(&both.shell, warning));
+    assert_eq!(both.shell.file_banner(), None);
+    // A second click right after the first one reads nothing.
+    both.shell.click_text("Yes, admit Alex");
+    both.shell.click_text("Decline");
+    assert!(both.shell.shows_text(again));
+    both.shell.settle_requests_for(Duration::ZERO);
+    answer(&mut both, "Yes, admit Alex");
+    assert!(!both.shell.shows_text(again));
+    both.until("the guest", |shell, _, _| {
+        dumped(shell, "connected=true removed=false") == 1
+    });
+}
+
+#[test]
+fn requests_show_one_after_the_other_and_block_nothing() {
+    let mut both = Hosted::new("boxes-two");
+    let _kim = kim_asks(&mut both, "boxes-two");
+    both.shell.click_text("Edit own branch");
+    both.shell.click_text("Next request");
+    assert!(both.shell.shows_text("Kim wants to join Workshop"));
+    // What was chosen for one person never holds for the next.
+    assert_eq!(dumped(&both.shell, "role=ViewOnly"), 1);
+    // The page goes on, and Esc answers nothing.
+    let entries = both.shell.log_len();
+    both.shell.msg("newdoc");
+    assert!(both.shell.log_len() > entries);
+    both.shell.key("Escape");
+    assert!(both.shell.shows_text("Kim wants to join Workshop"));
+    answer(&mut both, "Decline");
+    assert!(both.shell.shows_text("Alex wants to join Workshop"));
+    assert!(!both.shell.shows_text("1 of 2"));
+}
+
+#[test]
+fn a_press_meant_for_one_request_never_answers_the_next() {
+    let mut both = Hosted::new("boxes-next");
+    let _kim = kim_asks(&mut both, "boxes-next");
+    both.until("the buttons", |shell, _, _| {
+        dumped(shell, "ready=true") == 1
+    });
+    both.shell.settle_requests_for(LONG);
+    both.shell.double_click_text("Admit Alex");
+    assert!(both.shell.shows_text("Kim wants to join Workshop"));
+    both.shell.click_text("Admit Kim");
+    both.shell.click_text("Decline");
+    assert!(both.shell.shows_text("Kim wants to join Workshop"));
+    assert_eq!(dumped(&both.shell, "person "), 1);
+}
+
+#[test]
+fn a_press_held_until_the_next_request_shows_answers_nothing() {
+    let mut both = Hosted::new("boxes-held");
+    let (kim, mut other) = kim_asks(&mut both, "boxes-held");
+    both.until("the buttons", |shell, _, _| {
+        dumped(shell, "ready=true") == 1
+    });
+    let Hosted {
+        service: _service,
+        shell,
+        alex: _alex,
+        guest,
+    } = both;
+    let mut guest = Some(guest);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    shell_holds(shell, "Admit Alex", |shell| {
+        // Alex gives up.
+        guest.take();
+        other.pump(&kim.device, None);
+        shell.poll();
+        assert!(std::time::Instant::now() < end, "Alex never went");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        !shell.shows_text("Kim wants to join Workshop") || dumped(shell, "ready=true") == 0
+    });
+}
+
+/// Holds the button on `label` while `goes_on`, after which Kim's request has no answer.
+fn shell_holds(
+    mut shell: ShellHarness,
+    label: &str,
+    goes_on: impl FnMut(&mut ShellHarness) -> bool,
+) {
+    shell.hold_text(label, goes_on);
+    assert!(shell.shows_text("Kim wants to join Workshop"));
+    assert_eq!(dumped(&shell, "person "), 0);
+}
+
+#[test]
+fn a_request_folds_to_its_title_line_on_a_phone_until_somebody_else_asks() {
+    let mut both = Hosted::new("boxes-fold");
+    let title = "Alex wants to join Workshop";
+    both.shell.resize(PHONE.width, PHONE.height);
+    both.shell.msg("opendoc:0");
+    assert!(both.shell.shows_text("Decline"));
+    both.shell.click_text(title);
+    assert!(!both.shell.shows_text("Decline"));
+    fits(&both.shell, "folded");
+    // It covers neither the view cube nor what floats at the bottom.
+    let line = both.shell.text_bounds(title).unwrap();
+    assert!(
+        line.x + line.width < PHONE.width - 100.0,
+        "beside the cube: {line:?}"
+    );
+    assert!(line.y + line.height < PHONE.height / 2.0, "{line:?}");
+    both.shell.click_text(title);
+    assert!(both.shell.shows_text("Decline"));
+    both.shell.click_text(title);
+    let _kim = kim_asks(&mut both, "boxes-fold");
+    assert!(both.shell.shows_text("Decline"));
+    // A window with room for it always shows all of it.
+    both.shell.click_text(title);
+    both.shell.resize(1440.0, 900.0);
+    assert!(both.shell.shows_text("Decline"));
+}
+
+#[test]
+fn a_viewer_finds_what_writes_greyed_on_the_page_of_the_project() {
+    let mut both = Joining::joined("boxes-viewer-page", "Shop", Access::View);
+    both.shell.click_text("+ New folder");
+    both.shell.click_text("+ New document");
+    assert!(!both.shell.shows_text("Assembly"));
+    both.shell.right_click_text("Plate");
+    let texts = both.shell.texts();
+    let greyed = texts.iter().filter(|text| *text == "View only access");
+    assert!(greyed.count() >= 2, "{texts:?}");
+    both.shell.click_text("Delete");
+    assert_eq!(both.shell.delete_question(), None);
+    let who = both.host.participants()[0].id;
+    both.host.set_access(who, Access::Edit);
+    both.until("the access", |shell, _, _| {
+        dumped(shell, "access Edit") == 1
+    });
+    both.shell.right_click_text("Plate");
+    assert!(!both.shell.shows_text("View only access"));
+    both.shell.click_text("Delete");
+    assert!(both.shell.delete_question().is_some());
+}
+
+#[test]
+fn a_viewer_changes_neither_the_description_nor_the_tags_and_duplicates_nothing() {
+    let mut both = Joining::joined("boxes-viewer-info", "Shop", Access::View);
+    let entries = both.shell.log_len();
+    for label in ["Add description", "+ Add tag"] {
+        both.shell.click_text(label);
+        assert!(both.shell.shows_text(label), "{label} opened a field");
+    }
+    for name in ["editdescription", "draft:Pump", "submitdraft"] {
+        both.shell.msg(name);
+    }
+    assert!(!says(&both.shell, "Pump"));
+    both.shell.right_click_text("Plate");
+    both.shell.click_text("Duplicate");
+    assert!(!says(&both.shell, "Plate copy"));
+    assert_eq!(both.shell.log_len(), entries);
+}
+
+#[cfg(unix)]
+fn allow(folder: &std::path::Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(folder, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn cancel_while_a_session_starts_starts_none() {
+    let service = Here::start();
+    let mut shell = Hosted::workshop(&service);
+    let folder = shell.projects_dir().join("Workshop");
+    shell.msg("invite");
+    shell.msg("boxtype:name:Robin");
+    // What the folder holds can't be found out, so it does not start yet.
+    allow(&folder, 0o500);
+    shell.click_text("Start session");
+    let waits = shell.shows_text("Starting\u{2026}");
+    shell.click_text("Cancel");
+    allow(&folder, 0o700);
+    assert!(waits);
+    for _ in 0..40 {
+        shell.poll();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    shell.msg("invite");
+    assert!(shell.shows_text("Start session"));
+    assert_eq!(dumped(&shell, "hosting"), 0);
+}
+
+#[test]
+fn the_box_of_a_project_that_is_gone_closes() {
+    let mut shell = Hosted::workshop(&Here::start());
+    shell.msg("invite");
+    shell.poll();
+    assert_eq!(dumped(&shell, "box session"), 1);
+    let folder = shell.projects_dir().join("Workshop");
+    std::fs::rename(&folder, folder.with_file_name("Garage")).unwrap();
+    shell.poll();
+    assert_eq!(dumped(&shell, "box"), 0);
+}
+
+#[test]
+fn settings_that_do_not_read_say_so_until_others_are_saved() {
+    let mut shell = Hosted::workshop(&Here::start());
+    let file = storage::layout::connection_path(shell.projects_dir());
+    std::fs::write(&file, "damaged").unwrap();
+    shell.restart();
+    shell.resize(1440.0, 900.0);
+    shell.msg("connection");
+    let unread = "Your saved connection settings could not be read";
+    assert!(says(&shell, unread));
+    shell.click_text("Save");
+    shell.msg("connection");
+    assert!(!says(&shell, unread));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_project_that_can_not_be_stored_says_so_in_the_join_box() {
+    let mut both = Joining::new("boxes-no-room");
+    both.shell.msg("join");
+    let root = both.shell.projects_dir().to_path_buf();
+    allow(&root, 0o500);
+    both.admit("Shop", Access::View);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(40);
+    while !says(&both.shell, "Joining Shop failed.") && std::time::Instant::now() < end {
+        both.robin.pump_host(&mut both.host);
+        both.shell.poll();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let said = says(&both.shell, "Joining Shop failed.");
+    allow(&root, 0o700);
+    assert!(said, "{:?}", both.shell.file_banner());
+    assert_eq!(dumped(&both.shell, "box join"), 1);
+}
+
+#[test]
+fn an_open_box_keeps_keys_from_the_page_and_esc_closes_it() {
+    let service = Here::start();
+    let mut shell = Hosted::workshop(&service);
+    shell.msg("opendoc:0");
+    shell.workspace_msg("addparam:width=10");
+    let changed = shell.log_len();
+    let tab = shell.tab_kind();
+    for open in ["invite", "join", "connection"] {
+        shell.msg(open);
+        let entries = shell.log_len();
+        shell.command_key("z");
+        assert_eq!(shell.log_len(), entries, "{open}");
+        assert_eq!(dumped(&shell, "box "), 1, "{open}");
+        shell.key("Escape");
+        assert_eq!(dumped(&shell, "box "), 0, "{open}");
+        assert_eq!(shell.tab_kind(), tab, "{open}");
+    }
+    assert_eq!(shell.log_len(), changed);
+    shell.command_key("z");
+    assert_ne!(shell.log_len(), changed, "the key works without a box");
+    // The settings go back to the box they were opened from.
+    shell.msg("invite");
+    shell.click_text("Connection settings\u{2026}");
+    assert_eq!(dumped(&shell, "box settings"), 1);
+    shell.key("Escape");
+    assert_eq!(dumped(&shell, "box session"), 1);
+}
+
+#[test]
+fn esc_in_a_box_leaves_the_filter_behind_it() {
+    let service = Here::start();
+    let mut shell = Hosted::workshop(&service);
+    shell.resize(1440.0, 900.0);
+    shell.msg("newdoc");
+    shell.msg("home");
+    shell.msg("filter:nothing");
+    let filtered = shell.texts();
+    for open in ["invite", "join"] {
+        shell.msg(open);
+        shell.ui_key("Escape");
+        assert_eq!(dumped(&shell, "box "), 0, "{open}");
+        assert_eq!(shell.texts(), filtered, "{open}");
+    }
+    shell.ui_key("Escape");
+    assert_ne!(shell.texts(), filtered, "Esc clears the filter");
+}
+
+#[test]
+fn tab_stays_in_an_open_box() {
+    let service = Here::start();
+    let mut shell = Hosted::workshop(&service);
+    shell.resize(1440.0, 900.0);
+    shell.msg("opendoc:0");
+    for open in ["invite", "join", "connection"] {
+        shell.msg(open);
+        let mut rings = Vec::new();
+        for _ in 0..12 {
+            shell.ui_key("Tab");
+            rings.extend(shell.ui_ring());
+        }
+        assert!(!rings.is_empty(), "{open} shows no ring");
+        for page in ["Undo", "Redo", "Sketch", "Extrude", "Invite"] {
+            assert!(!rings.iter().any(|ring| ring == page), "{open}: {rings:?}");
+        }
+        assert_eq!(dumped(&shell, "box "), 1, "{open}");
+        shell.key("Escape");
+        assert_eq!(dumped(&shell, "box "), 0, "{open}");
+    }
+}
+
+#[test]
+fn the_connection_settings_are_checked_and_kept() {
+    let service = Here::start();
+    let mut shell = Hosted::workshop(&service);
+    let root = shell.projects_dir().to_path_buf();
+    shell.msg("connection");
+    shell.msg("boxtype:service:example.com");
+    shell.click_text("Save");
+    assert!(shell.shows_text("Enter an address that starts with wss://."));
+    shell.msg("boxtype:service:wss://meet.example.com");
+    shell.msg("boxtype:relay:relay.example.com");
+    shell.click_text("Save");
+    assert!(shell.shows_text("Enter an address that starts with turn: or turns:."));
+    shell.msg("boxtype:relay:turn:relay.example.com:3478");
+    shell.msg("boxtype:relayuser:me");
+    shell.msg("boxtype:relaypassword:hidden words");
+    assert!(!says(&shell, "hidden words"));
+    shell.click_text("Save");
+    assert_eq!(dumped(&shell, "box"), 0);
+    let kept = Settings::stored(&root).unwrap();
+    let address = kept.service.unwrap();
+    assert_eq!(address.as_str(), "wss://meet.example.com/");
+    let relay = kept.relay.unwrap();
+    assert_eq!(relay.address(), "turn:relay.example.com:3478");
+    assert_eq!((relay.user(), relay.password()), ("me", "hidden words"));
+    // An empty address is none.
+    shell.msg("connection");
+    shell.msg("boxtype:service:");
+    shell.msg("boxtype:relay:");
+    shell.click_text("Save");
+    let kept = Settings::stored(&root).unwrap();
+    assert_eq!((kept.service, kept.relay), (None, None));
+    shell.msg("invite");
+    assert!(says(&shell, "No signaling service is set"));
+}
+
+#[test]
+fn a_window_that_lost_the_session_says_so_and_takes_it_back() {
+    let mut both = Hosted::joined("boxes-lost", "shared");
+    let file = both.shell.projects_dir().join("Workshop/host.state");
+    // As another window writes it that took the session over.
+    let mut stored = std::fs::read(&file).unwrap();
+    stored.push(b'\n');
+    std::fs::write(&file, stored).unwrap();
+    both.shell.msg("replacecode");
+    both.until("the loss", |shell, _, _| {
+        dumped(shell, "elsewhere=true") == 1
+    });
+    let banner = both.shell.file_banner().unwrap_or_default();
+    assert!(banner.contains("Another window of CADara has"), "{banner}");
+    both.shell.msg("invite");
+    assert!(says(&both.shell, "took this session over"));
+    both.shell.click_text("Take it back here");
+    both.until("the guest", |shell, _, _| {
+        dumped(shell, "connected=true") == 1
+    });
+    assert!(both.shell.shows_text(&both.shell.session_code().unwrap()));
+}
+
+#[test]
+fn a_guest_joins_with_clicks_and_reads_what_they_may_do() {
+    for (access, text) in [
+        (
+            Access::View,
+            "You can view Shop. Robin decides who can edit.",
+        ),
+        (
+            Access::Edit,
+            "You can edit every shared branch of Shop, including Main.",
+        ),
+    ] {
+        let mut both = Joining::new("boxes-guest");
+        both.shell.msg("canceljoin");
+        let code = both.host.code().unwrap().text().replace(' ', "_");
+        both.shell.click_text("Join with a code");
+        assert!(says(&both.shell, "The host chooses what you can edit."));
+        both.shell.msg("boxtype:code:4K7P");
+        both.shell.click_text("Request to join");
+        assert!(says(&both.shell, "A session code has 8 letters"));
+        both.shell.msg(&format!("boxtype:code:{code}"));
+        both.shell.msg("boxtype:name:Alex");
+        both.shell.click_text("Request to join");
+        both.until("the request", |shell, _, host| {
+            shell.shows_text("Waiting for Robin to let you in") && host.requests().len() == 1
+        });
+        let request = both.host.requests()[0].code.as_str().to_owned();
+        assert!(both.shell.shows_text(&format!("Request code {request}")));
+        both.admit("Shop", access);
+        both.until("the project", |shell, _, _| dumped(shell, "box") == 0);
+        assert_eq!(both.shell.file_banner(), Some(text));
+
+        let who = both.host.participants()[0].id;
+        let other = if access == Access::View {
+            Access::Edit
+        } else {
+            Access::View
+        };
+        both.host.set_access(who, other);
+        both.until("the notice", |shell, _, _| {
+            shell.file_banner().is_some_and(|banner| banner != text)
+        });
+        both.shell.msg("invite");
+        assert!(both.shell.shows_text("Connected to Robin."));
+        both.shell.click_text("Disconnect");
+        assert!(says(&both.shell, "You are not connected to Robin."));
+        both.shell.click_text("Connect");
+        both.until("the host", |shell, _, _| {
+            shell.shows_text("Connected to Robin.")
+        });
+        let host = &mut both.host;
+        both.robin.lend(|_, local| host.end(local.unwrap()));
+        let over = "Robin ended the session of Shop. Your copy stays on this device.";
+        both.until("the end", |shell, _, _| shell.file_banner() == Some(over));
+    }
+}
+
+#[test]
+fn a_guest_who_is_not_let_in_reads_why() {
+    let mut both = Joining::new("boxes-refused");
+    // In the background a notice says it.
+    let caller = both.host.requests()[0].caller;
+    both.host.decline(caller);
+    let declined = "Robin declined your request.";
+    both.until("the answer", |shell, _, _| {
+        shell.file_banner() == Some(declined)
+    });
+    both.shell.msg("join");
+    assert!(both.shell.shows_text(declined));
+    // Closing the box forgets it.
+    both.shell.click_text("Cancel");
+    both.shell.msg("join");
+    both.shell.dismiss_file_banner();
+    assert!(!both.shell.shows_text(declined));
+
+    let code = both.host.code().unwrap().text().replace(' ', "_");
+    both.host.replace_code();
+    let host = &mut both.host;
+    both.robin.until_found(host);
+    both.shell.msg(&format!("boxtype:code:{code}"));
+    both.shell.click_text("Request to join");
+    let ended = "This code is no longer valid. Ask the host for a new one.";
+    both.until("the refusal", |shell, _, _| shell.shows_text(ended));
+    assert!(both.host.requests().is_empty());
+    assert_eq!(both.shell.file_banner(), None);
+}
+
+/// Every text of the window lies in it.
+fn fits(shell: &ShellHarness, what: &str) {
+    for text in shell.texts() {
+        let Some(bounds) = shell.text_bounds(&text) else {
+            continue;
+        };
+        assert!(
+            bounds.x >= 0.0 && bounds.x + bounds.width <= PHONE.width,
+            "{what}: {text} at {bounds:?}"
+        );
+    }
+}
+
+#[test]
+fn the_menus_of_a_project_and_a_document_open_its_session() {
+    let service = Here::start();
+    let mut shell = Hosted::workshop(&service);
+    shell.msg("opendoc:0");
+    shell.msg("title_menu");
+    shell.click_text("Invite\u{2026}");
+    shell.msg("boxtype:name:Robin");
+    shell.click_text("Start session");
+    until(&mut shell, "the service", || (), is_reached);
+    shell.key("Escape");
+    shell.msg("home");
+    shell.click_text("CAD");
+    shell.right_click_text("Workshop");
+    shell.click_text("Session\u{2026}");
+    assert!(shell.shows_text("Session of Workshop"));
+}
+
+#[test]
+fn the_boxes_fit_a_phone() {
+    let mut page = session_shells::shell(&Here::start());
+    page.resize(PHONE.width, PHONE.height);
+    assert!(page.shows_text("Join with a code"));
+    fits(&page, "Projects page");
+    let mut both = Hosted::new("boxes-phone");
+    both.shell.msg("home");
+    both.shell.resize(PHONE.width, PHONE.height);
+    fits(&both.shell, "request");
+    answer(&mut both, "Admit Alex");
+    both.until("the project", |_, _, guest| guest.has_arrived());
+    both.shell.msg("invite");
+    both.shell.click_text("Change access");
+    fits(&both.shell, "session");
+    both.shell.key("Escape");
+    for open in ["join", "connection"] {
+        both.shell.msg(open);
+        fits(&both.shell, open);
+        both.shell.key("Escape");
+    }
+}

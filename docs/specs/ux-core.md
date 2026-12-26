@@ -177,7 +177,8 @@ along both axes at once, which a shifted or tilted wheel never sends.
 - An orbit turns as the view looked before its roll. A view cube click,
   `msg view:` and a sketch aligning end the roll.
 - A two-finger tap is two fingers lifting within 0.5 s without orbit, zoom
-  or roll.
+  or roll. On the project page it undoes too (`projects.md`, Undo on the
+  page).
 - A second finger during a one-finger drag drops what the drag drew or
   moved (`GestureKind::DragCancel`) and the two fingers take over.
 - A third finger cancels the gesture in progress and restores the camera
@@ -284,7 +285,7 @@ only navigate once a pen was seen".
 ### 2.1 When they show
 
 Handles show on the selection (`viewport/selection_handle.rs`) while no
-dialog, sketch, Measure or Section is open, and only when the matching
+dialog, sketch, Measure, Section or comment is open, and only when the matching
 tool's fit is `Complete` with nothing dropped. The fit
 already knows whether the selection fills the tool, so the handle and the
 suggestion bar can never disagree with the toolbar.
@@ -537,6 +538,15 @@ suggestion bar can never disagree with the toolbar.
   left of the open gallery.
 - `More` opens the tool gallery (5.3), which starts with a group `For this
   selection` holding every candidate.
+- A message of the file banner ends when the user goes to another page (a
+  page of the Projects tab, or another document tab), when a later file
+  action works or the project it is about is deleted, or with its close
+  button. One reported on the way to a page shows on that page. These stay
+  on every page instead, until they are solved or closed: a save that
+  failed, for as long as any project still waits for its next try, where
+  changes that could not be saved are kept, and settings or a user of the
+  install that could not be read and start over. When a later message
+  takes the place of one of these, it comes back as that message ends.
 - Framing counts the bar as covered in every mode.
 - When a dialog closes and the bar comes back, the view frames the scene
   again when it was framed beside the dialog, else it pans what it draws out
@@ -556,13 +566,13 @@ constraints) have their own checks.
 | Nothing, empty part | Sketch (opens the plane picker) |
 | Nothing, a part with bodies | Sketch |
 | An origin plane | Sketch on it, Datum |
-| One flat face | Extrude, Sketch on face, Shell with this face open, Delete face, Measure, Fillet its edges, Export DXF |
-| A flat face that is mostly opening | Extrude, Sketch on face, Lid, Delete face, Measure, Fillet its edges, Export DXF |
+| One flat face | Extrude, Sketch on face, Shell with this face open, Comment, Delete face, Measure, Fillet its edges, Export DXF |
+| A flat face that is mostly opening | Extrude, Sketch on face, Lid, Comment, Delete face, Measure, Fillet its edges, Export DXF |
 | Several flat faces | Extrude, Shell with these faces open, Delete faces, Measure (two faces), Fillet their edges |
-| A thread (`thread.md`) | Edit thread, Measure |
-| A curved face | Thread (a round one), Fillet its edges, Offset face, Move face, Thicken, Delete face, Shell with this face open, Measure |
-| One straight edge | Fillet, Chamfer, Measure |
-| A circular edge | Fillet, Chamfer, Circular pattern around its axis, Hole at its center, Measure |
+| A thread (`thread.md`) | Edit thread, Comment, Measure |
+| A curved face | Thread (a round one), Fillet its edges, Offset face, Move face, Thicken, Delete face, Shell with this face open, Comment, Measure |
+| One straight edge | Fillet, Chamfer, Comment, Measure |
+| A circular edge | Fillet, Chamfer, Circular pattern around its axis, Hole at its center, Measure, Comment |
 | Several edges | Fillet, Chamfer |
 | A body (Parts row) | Move, Pattern, Flat pattern, Hide |
 | Sketch regions (outside sketch mode) | Extrude, Revolve (when the sketch has a line), Edit sketch and Export DXF (when all are in one sketch) |
@@ -752,7 +762,7 @@ What changes per class:
 | Step dialogs | Float next to the panels, else right of the panel button | Float next to the open drawer, else right of the panel button | Bottom sheet, side sheet in landscape | Bottom sheet | Side sheet on the left |
 | Toolbar | `Invalid` tools greyed, those that don't fit in a menu of their group | same, then `All tools` | same | None, `More` in the suggestion bar, a tool strip in a sketch (5.5) | same |
 | Document tabs | Tabs | Tabs, scroll sideways | Document switcher floating next to the panel button | same | same |
-| History group | Undo, Redo, Export, Print | same | Undo, Redo | Undo and Redo floating at the bottom right | same |
+| History group | Undo, Redo, Export, Print | same | Undo, Redo | Undo and Redo floating at the bottom right, in History `Tools` | same |
 | Header | Tab strip and toolbar | same | Toolbar only | None | None |
 | Suggestion bar | Bottom center | same | Bottom, right of the floating buttons | Right above the floating buttons | Between the floating buttons |
 | View cube | 96 px, `View ▾` under it | same | same | 64 px, `View ▾` under it | same |
@@ -783,8 +793,9 @@ switcher next to the panel button, on the Projects page too (5.6).
 ### 5.1 Panels and drawer
 
 - The side panels scroll as one list: the title box, then Design, Parts,
-  Views and Parameters in a Part, Parts, Joints, Views and Parameters in an
-  Assembly. On Wide they are today's column, on the smaller sizes a drawer
+  Comments, Views and Parameters in a Part, Parts, Joints, Comments, Views
+  and Parameters in an Assembly. On Wide they are today's column, on the
+  smaller sizes a drawer
   over the view. Neither has a close button.
 - Views lists an Assembly's exploded views (`assembly.md` section 12), then
   the user's sections (`section-measure.md`), then the document's named
@@ -921,6 +932,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   of its own, at the right, since it opens every group, not more of one.
   It shows on Medium and Compact even when every tool fits, and Wide has
   Search there alone. Phone shows no toolbar.
+- In History the toolbar and the gallery hold only the tools that work there,
+  without `All tools` (`history.md` section 6).
 - When the tools don't all fit, some leave the row, and their group ends in
   a `more` button that opens a menu of them (`icara::fitting_toolbar`). It
   reads `4 more`, or `3 tools` for a group that shows none, and its tip
@@ -1118,8 +1131,9 @@ switcher next to the panel button, on the Projects page too (5.6).
   (`history.md`). In History the timeline takes the suggestion bar's place,
   which hides, floating at the bottom on Wide and Medium and as a bottom
   sheet carrying the floating buttons on Compact and Phone, collapsed to
-  its top row above a dialog's bottom sheet. Its `Tools` opens the gallery
-  with only the tools History allows. On small screens
+  its top row above a dialog's bottom sheet and, on a Phone held sideways,
+  beside its side sheet. On Phone `Tools` floats in the place of Undo and
+  Redo and opens the gallery with only the tools History allows. On small screens
   the title box sits at the top of the drawer, so the menu is where a
   desktop user finds it, above Design.
 - On Compact and Phone the tab strip gives way to one button with the
@@ -1179,8 +1193,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   Compact and Phone, opened by the floating panel button as in a document.
 - On Compact and Phone the document switcher floats at the bottom left as
   in a document. Phone has no top bar: the breadcrumb, collapsed to the
-  parent (`‹ Personal`), heads the content, `Import` sits beside Recent
-  projects, and Search is a round button at the bottom right that opens its
+  parent (`‹ Personal`), heads the content, `Join with a code` and `Import` sit under
+  Recent projects, and Search is a round button at the bottom right that opens its
   field above the keyboard.
 - Document rows in the explorer get 44 px height on touch, drag to move
   starts after a long press (a plain drag scrolls).
@@ -1272,6 +1286,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   they take expressions and parameter names. An own keypad with digits,
   operators and units may come after 0.1. `enterkeyhint="done"` labels the
   return key.
+- A field of several lines (`icara::text_area`) uses a hidden `<textarea>`
+  in the same way. Its return key starts a new line.
 - When the keyboard opens, `visualViewport` shrinks, and the shell moves an
   open sheet above the keyboard.
 - The bridge works around the framework (iced has no on-screen keyboard

@@ -1,0 +1,1345 @@
+//! The boxes of live sessions (`docs/specs/sessions.md` sections 1 to 3): inviting people and the
+//! list of who came, joining with a code, the connection settings, and the requests of people who
+//! want to join.
+
+use crate::sessions::{Role, SessionMessage};
+use crate::{App, Message};
+use icara::StatusLine;
+use iced::time::{Duration, Instant};
+use iced::widget::{column, container, row, scrollable, space, text, Id};
+use iced::{Element, Fill};
+use project::{Access, ParticipantId};
+use session::{
+    Caller, Code, GuestSession, HostSession, HostedElsewhere, Name, NotJoined, Participant,
+    Refusal, Relay, Request, Service, ServiceAddress, ServiceState, Settings, Stage, Trouble,
+};
+use std::path::{Path, PathBuf};
+
+const BOX_WIDTH: f32 = 460.0;
+/// How long the buttons of a request stay grey once it shows somebody else or its warning. The
+/// second press of a double click would answer what nobody read.
+const SETTLES: Duration = Duration::from_millis(500);
+
+struct Settles(Duration);
+
+impl Default for Settles {
+    fn default() -> Self {
+        Self(SETTLES)
+    }
+}
+
+const MARGIN: f32 = 16.0;
+/// The most bytes of an address, a user or a password.
+const MAX_SETTING: usize = 512;
+
+const CODE_ID: &str = "session-code";
+const NAME_ID: &str = "session-name";
+const SERVICE_ID: &str = "session-service";
+const RELAY_ID: &str = "session-relay";
+const RELAY_USER_ID: &str = "session-relay-user";
+const RELAY_PASSWORD_ID: &str = "session-relay-password";
+
+const INVITE: &str = "Everyone you admit receives the whole project, including every branch, past change and attached file. Ending their access can't take those back. Even viewers can keep a copy after the session ends. People in the session see your name and the drafts you have open.";
+const JOIN: &str = "The host chooses what you can edit. Joining downloads a local copy with all branches, history and attachments. Everyone in the session sees your display name and the drafts you have open, and your changes keep your name in the project's history.";
+const ALL_ROLES: &str = "All roles receive every branch, past change and attachment. Ending access can't take those back.";
+
+/// What the user typed, which no log shows, since codes and passwords are among it.
+#[derive(Clone)]
+pub struct Typed(pub String);
+
+impl std::fmt::Debug for Typed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Typed")
+    }
+}
+
+/// A text field of the boxes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Field {
+    Code,
+    Name,
+    Service,
+    Relay,
+    RelayUser,
+    RelayPassword,
+}
+
+/// Actions in the boxes, see `App::update_session_boxes`.
+#[derive(Clone, Debug)]
+pub enum BoxMessage {
+    /// Shows the session of the project at this path, or offers to start one.
+    Invite(PathBuf),
+    Join,
+    Settings,
+    /// Goes back from the connection settings, else closes the box. Nothing it shows ends.
+    Close,
+    Type(Field, Typed),
+    LocalNetwork(bool),
+    /// Does what the button at the bottom right of the box does.
+    Submit,
+    CopyCode,
+    /// Whether the browser put the code on the clipboard.
+    #[cfg(target_arch = "wasm32")]
+    Copied(bool),
+    /// Shows the roles for this person, or hides them.
+    ChangeAccess(ParticipantId),
+    /// Gives up the project that arrives, to join another session.
+    JoinAnother,
+    /// The role for the person whose request shows.
+    Choose(Asker, Role),
+    NextRequest,
+    Admit(Asker),
+    Decline(Asker),
+    /// Folds the request to its title line on Compact and Phone, or opens it.
+    Fold(bool),
+}
+
+/// Whom the request box showed when one of its buttons was drawn. A press answers only them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Asker {
+    path: PathBuf,
+    caller: Caller,
+    /// It warned that somebody had the same user id.
+    warned: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum Shown {
+    /// The session of the project at this path.
+    Session(PathBuf),
+    Join,
+}
+
+/// What the fields of the boxes hold.
+#[derive(Default)]
+struct Form {
+    code: String,
+    name: String,
+    service: String,
+    relay: String,
+    relay_user: String,
+    relay_password: String,
+    local_network: bool,
+}
+
+/// The request on screen.
+struct Asked {
+    path: PathBuf,
+    request: Request,
+    role: Role,
+    /// What somebody with the same user id was called before, once the host said to admit them.
+    before: Option<String>,
+    /// The label that admits them.
+    admit: String,
+    /// When its buttons take presses.
+    ready: Instant,
+}
+
+impl Asked {
+    fn new(path: &Path, request: &Request, settles: &Settles) -> Self {
+        Self {
+            path: path.to_path_buf(),
+            request: request.clone(),
+            // Editing is always granted on purpose.
+            role: Role::ViewOnly,
+            before: None,
+            admit: format!("Admit {}", short(request.person.name.as_str())),
+            ready: Instant::now() + settles.0,
+        }
+    }
+
+    fn asker(&self) -> Asker {
+        Asker {
+            path: self.path.clone(),
+            caller: self.request.caller,
+            warned: self.before.is_some(),
+        }
+    }
+
+    fn settles(&self) -> bool {
+        Instant::now() < self.ready
+    }
+
+    fn is(&self, path: &Path, request: &Request) -> bool {
+        self.path == path && self.request.caller == request.caller
+    }
+}
+
+/// The boxes on screen.
+#[derive(Default)]
+pub struct Boxes {
+    shown: Option<Shown>,
+    /// The connection settings show, over the box they were opened from.
+    settings: bool,
+    form: Form,
+    /// Why the last thing the user did in the box did not happen.
+    error: Option<String>,
+    /// Whether the code reached the clipboard, once the user copied it.
+    copied: Option<bool>,
+    /// Whose roles show in the list of people.
+    changing: Option<ParticipantId>,
+    asked: Option<Asked>,
+    /// The request shows only its title line on Compact and Phone.
+    folded: bool,
+    /// Everybody who waits, to tell a new request.
+    waiting: Vec<(PathBuf, Caller)>,
+    settles: Settles,
+}
+
+impl Boxes {
+    /// Whether a box covers the page.
+    pub const fn is_open(&self) -> bool {
+        self.settings || self.shown.is_some()
+    }
+
+    /// Whether the user sees how joining goes on.
+    pub fn shows_joining(&self) -> bool {
+        self.shown == Some(Shown::Join)
+    }
+
+    /// Whether the buttons of the request on screen are still grey.
+    pub fn settles(&self) -> bool {
+        self.asked.as_ref().is_some_and(Asked::settles)
+    }
+
+    /// Keeps the buttons of what a request shows from now on grey for `time`, also those that are
+    /// grey now.
+    #[cfg(debug_driver)]
+    pub fn settle_for(&mut self, time: Duration) {
+        self.settles = Settles(time);
+        if let Some(asked) = self.asked.as_mut().filter(|asked| asked.settles()) {
+            asked.ready = Instant::now() + time;
+        }
+    }
+
+    /// The request on screen, when it still is the one `whom` stands for.
+    fn answered(&self, whom: &Asker) -> Option<&Asked> {
+        let asked = self.asked.as_ref();
+        asked.filter(|asked| !asked.settles() && asked.asker() == *whom)
+    }
+
+    pub fn close(&mut self) {
+        self.shown = None;
+        self.settings = false;
+        self.error = None;
+        self.copied = None;
+        self.changing = None;
+        // The next person at this device joins another session.
+        self.form.code.clear();
+    }
+
+    /// Shows why something did not happen in the open box.
+    pub fn say(&mut self, why: String) {
+        self.error = Some(why);
+    }
+
+    /// Forgets what the box said of the last action.
+    pub fn act(&mut self) {
+        self.error = None;
+        self.copied = None;
+        self.changing = None;
+    }
+
+    /// Asks whether the person whose request with `caller` shows is who was called `name` before.
+    pub fn ask_whether_same(&mut self, caller: Caller, name: String) -> bool {
+        let asked = self.asked.as_mut();
+        let Some(asked) = asked.filter(|asked| asked.request.caller == caller) else {
+            return false;
+        };
+        asked.admit = format!("Yes, admit {}", short(asked.request.person.name.as_str()));
+        asked.before = Some(name);
+        asked.ready = Instant::now() + self.settles.0;
+        true
+    }
+}
+
+const fn boxed(message: BoxMessage) -> Message {
+    Message::SessionBox(message)
+}
+
+/// `name` for a button, which has no room for a long one.
+fn short(name: &str) -> String {
+    const MOST: usize = 24;
+    if name.chars().count() <= MOST {
+        return name.to_owned();
+    }
+    let cut: String = name.chars().take(MOST).collect();
+    format!("{}\u{2026}", cut.trim_end())
+}
+
+/// Text that holds what somebody typed, which breaks also within a word.
+fn said<'a>(content: impl text::IntoFragment<'a>) -> text::Text<'a> {
+    text(content)
+        .size(icara::theme::TEXT_BODY)
+        .wrapping(text::Wrapping::WordOrGlyph)
+}
+
+fn hint<'a>(content: impl text::IntoFragment<'a>) -> text::Text<'a> {
+    said(content)
+        .size(icara::theme::TEXT_SMALL)
+        .color(icara::theme::DIMMED_INK)
+}
+
+fn field<'a>(
+    label: &'static str,
+    id: &'static str,
+    kind: Field,
+    value: &str,
+    placeholder: &str,
+) -> Element<'a, Message> {
+    let max = match kind {
+        Field::Code => 64,
+        // A character has at most four bytes.
+        Field::Name => 4 * 60,
+        _ => MAX_SETTING,
+    };
+    let input = icara::inline_text_hint(
+        placeholder,
+        max,
+        id,
+        value,
+        move |typed| boxed(BoxMessage::Type(kind, Typed(typed))),
+        boxed(BoxMessage::Submit),
+    );
+    let input = input.secure(kind == Field::RelayPassword);
+    icara::caption(label, icara::system_keyboard(input, value))
+}
+
+/// How the person at the other side is called within a sentence and at its start.
+fn called(host: Option<&Name>) -> (&str, &str) {
+    host.map_or(("the host", "The host"), |host| {
+        (host.as_str(), host.as_str())
+    })
+}
+
+/// Why a guest is not in a session.
+pub fn not_joined(
+    why: NotJoined,
+    host: Option<&Name>,
+    other_version: Option<Refusal>,
+    settings: &Settings,
+) -> String {
+    let (within, first) = called(host);
+    let refusal = match why {
+        NotJoined::NoService => {
+            return "The signaling service can't be reached. Check your internet connection, or the address in Connection settings.".into();
+        }
+        NotJoined::NoWay if settings.relay.is_some() => {
+            return format!("No connection to {within} works, also not over the relay. Check the relay address in Connection settings.");
+        }
+        NotJoined::NoWay => {
+            return format!("This network needs a relay to reach {within}. Add a relay address in Connection settings.");
+        }
+        NotJoined::Refused(refusal) => refusal,
+    };
+    let told = match refusal {
+        Refusal::Absent => "Nobody hosts a session with this code now. Check the code, and ask the host whether the session is open.".into(),
+        Refusal::Wrong => "This code is not right. Check it and try again.".into(),
+        Refusal::Ended => "This code is no longer valid. Ask the host for a new one.".into(),
+        Refusal::Busy => "Too many people ask to join at once. Try again in a moment.".into(),
+        Refusal::Declined => format!("{first} declined your request."),
+        Refusal::Removed => format!("{first} ended your access to this project."),
+        Refusal::Elsewhere => "Another window of CADara has this session now.".into(),
+        Refusal::Lost | Refusal::Broken => format!("The connection to {within} broke. Try again."),
+        Refusal::Update => "Update CADara to join this session.".into(),
+        Refusal::OtherIsOlder => host.map_or_else(
+            || "The host's CADara is older than yours. The host needs to update before you can join.".into(),
+            |host| format!("{host}'s CADara is older than yours. {host} needs to update before you can join.", host = host.as_str()),
+        ),
+    };
+    // Said by anybody nearby, so it may have nothing to do with the session.
+    match other_version {
+        Some(Refusal::Update) => format!("{told} A CADara on your local network is newer than this one. If it is the host's, update yours."),
+        Some(_) => format!("{told} A CADara on your local network is older than this one. If it is the host's, the host needs to update."),
+        None => told,
+    }
+}
+
+const fn role_label(role: Role) -> &'static str {
+    match role {
+        Role::ViewOnly => "View only",
+        Role::OwnBranch => "Edit own branch",
+        Role::SharedBranches => "Edit shared branches",
+    }
+}
+
+fn role_text(role: Role, name: &str) -> String {
+    match role {
+        Role::ViewOnly => format!("{name} can orbit, measure, section and export, and keep a local copy. Nothing they do changes the shared project."),
+        Role::OwnBranch => format!("{name} also gets a branch of their own to edit, which everyone in the session receives. Only someone who may edit another branch can merge it there."),
+        Role::SharedBranches => format!("{name} can edit and merge into every shared branch, Main included. Admitting guests and giving roles stays with you."),
+    }
+}
+
+const fn role_of(access: Access) -> Role {
+    match access {
+        Access::View => Role::ViewOnly,
+        Access::OwnBranch(_) => Role::OwnBranch,
+        Access::Edit => Role::SharedBranches,
+    }
+}
+
+/// The three roles as buttons in a row, or below each other where they don't fit.
+fn roles<'a>(chosen: Role, message: impl Fn(Role) -> Message) -> Element<'a, Message> {
+    let each = [Role::ViewOnly, Role::OwnBranch, Role::SharedBranches];
+    each.into_iter()
+        .fold(row![], |roles, role| {
+            let on = role == chosen;
+            roles.push(icara::segment_button(
+                role_label(role),
+                on,
+                Some(message(role)),
+            ))
+        })
+        .wrap()
+        .into()
+}
+
+/// A box in the middle of the window that keeps presses from the page behind it.
+fn modal<'a>(
+    title: String,
+    content: iced::widget::Column<'a, Message>,
+    footer: Element<'a, Message>,
+) -> Element<'a, Message> {
+    let panel = icara::footed_panel(title, scrollable(content.spacing(12).width(Fill)), footer);
+    let panel = panel.width(Fill).max_width(BOX_WIDTH);
+    let covering = icara::shield(container(panel).padding(MARGIN).center(Fill));
+    // Else the first Esc in a field only leaves the field.
+    icara::on_escape(covering, boxed(BoxMessage::Close))
+}
+
+fn close_footer<'a>() -> Element<'a, Message> {
+    icara::lone_footer(icara::pill_button("Close", Some(boxed(BoxMessage::Close))))
+}
+
+/// The footer of a box about a running session: what ends or resumes it, and `Close`.
+fn session_footer(label: &str, action: Option<SessionMessage>) -> Element<'_, Message> {
+    icara::dialog_footer(
+        (label, action.map(Message::Session)),
+        ("Close", Some(boxed(BoxMessage::Close))),
+    )
+}
+
+fn settings_link<'a>() -> Element<'a, Message> {
+    icara::link_button(
+        "Connection settings\u{2026}",
+        Some(boxed(BoxMessage::Settings)),
+    )
+    .into()
+}
+
+/// Whether nobody can be found, or only people nearby, with these settings.
+const fn reach(settings: &Settings) -> Option<&'static str> {
+    let nearby = settings.local_network && cfg!(not(target_arch = "wasm32"));
+    match (&settings.service, nearby) {
+        (Some(_), _) => None,
+        (None, true) => Some("No signaling service is set, so only people on your local network can meet. Add one in Connection settings to reach others."),
+        (None, false) => Some("No signaling service is set, so no session can be found. Add one in Connection settings."),
+    }
+}
+
+impl App {
+    pub(crate) fn update_session_boxes(&mut self, message: BoxMessage) -> iced::Task<Message> {
+        match message {
+            BoxMessage::Invite(path) => return self.open_session_box(Shown::Session(path)),
+            BoxMessage::Join => return self.open_session_box(Shown::Join),
+            BoxMessage::Settings => {
+                let settings = self.sessions.settings();
+                let form = &mut self.boxes.form;
+                form.service = settings
+                    .service
+                    .map_or_else(String::new, |s| s.as_str().into());
+                let relay = settings.relay.as_ref();
+                form.relay = relay.map_or("", Relay::address).into();
+                form.relay_user = relay.map_or("", Relay::user).into();
+                form.relay_password = relay.map_or("", Relay::password).into();
+                form.local_network = settings.local_network;
+                self.boxes.settings = true;
+                self.boxes.error = None;
+                return icara::system_keyboard::focus(SERVICE_ID);
+            }
+            BoxMessage::Close => self.close_session_box(),
+            BoxMessage::Type(field, Typed(typed)) => {
+                self.boxes.error = None;
+                let form = &mut self.boxes.form;
+                *match field {
+                    Field::Code => &mut form.code,
+                    Field::Name => &mut form.name,
+                    Field::Service => &mut form.service,
+                    Field::Relay => &mut form.relay,
+                    Field::RelayUser => &mut form.relay_user,
+                    Field::RelayPassword => &mut form.relay_password,
+                } = typed;
+            }
+            BoxMessage::LocalNetwork(on) => self.boxes.form.local_network = on,
+            BoxMessage::Submit => return self.submit_session_box(),
+            BoxMessage::CopyCode => {
+                self.boxes.copied = cfg!(not(target_arch = "wasm32")).then_some(true);
+                return self.copy_session_code();
+            }
+            #[cfg(target_arch = "wasm32")]
+            BoxMessage::Copied(done) => self.boxes.copied = Some(done),
+            BoxMessage::ChangeAccess(who) => {
+                let shown = self.boxes.changing.take_if(|shown| *shown == who);
+                if shown.is_none() {
+                    self.boxes.changing = Some(who);
+                }
+            }
+            BoxMessage::JoinAnother => {
+                self.sessions.show_no_arrival();
+                return self.open_session_box(Shown::Join);
+            }
+            BoxMessage::Choose(whom, role) => {
+                let asked = self.boxes.asked.as_mut();
+                if let Some(asked) = asked.filter(|asked| asked.asker() == whom) {
+                    asked.role = role;
+                }
+            }
+            BoxMessage::NextRequest => self.next_request(),
+            BoxMessage::Admit(whom) => {
+                if let Some(role) = self.boxes.answered(&whom).map(|asked| asked.role) {
+                    let Asker {
+                        path,
+                        caller,
+                        warned,
+                    } = whom;
+                    return self.update_sessions(SessionMessage::Admit(path, caller, role, warned));
+                }
+            }
+            BoxMessage::Decline(whom) => {
+                if self.boxes.answered(&whom).is_some() {
+                    return self.update_sessions(SessionMessage::Decline(whom.path, whom.caller));
+                }
+            }
+            BoxMessage::Fold(folded) => self.boxes.folded = folded,
+        }
+        iced::Task::none()
+    }
+
+    fn open_session_box(&mut self, shown: Shown) -> iced::Task<Message> {
+        self.boxes.close();
+        self.home.menu = None;
+        self.gallery = None;
+        self.tool_search = None;
+        if let Some(tab) = self.tab_mut() {
+            tab.menu = None;
+        }
+        let known = self.user.user().name.clone();
+        self.boxes.form.name = known.unwrap_or_default();
+        let first = if shown == Shown::Join {
+            CODE_ID
+        } else {
+            NAME_ID
+        };
+        self.boxes.shown = Some(shown);
+        icara::system_keyboard::focus(first)
+    }
+
+    fn close_session_box(&mut self) {
+        if self.boxes.settings && self.boxes.shown.is_some() {
+            self.boxes.settings = false;
+            self.boxes.error = None;
+            return;
+        }
+        if let Some(Shown::Session(path)) = &self.boxes.shown {
+            self.sessions.cancel_start(path);
+        }
+        self.boxes.close();
+        // The user read why.
+        self.sessions.forget_not_joined();
+    }
+
+    /// Closes the box of a project whose folder another window moved or deleted.
+    pub(crate) fn close_lost_session_box(&mut self) {
+        if let Some(Shown::Session(path)) = &self.boxes.shown {
+            if !storage::fs::store().exists(path) {
+                self.boxes.close();
+            }
+        }
+    }
+
+    /// What becomes of a key, page or tab message that must not reach what an open box covers. Esc
+    /// closes the box, and Tab goes on in it.
+    pub(crate) fn session_box_takes(&mut self, message: &Message) -> Option<iced::Task<Message>> {
+        use crate::home::HomeMessage;
+        use crate::tabs::TabMessage;
+        use iced::keyboard::{key::Named, Key};
+        if !self.boxes.is_open() {
+            return None;
+        }
+        match message {
+            Message::Key(Key::Named(Named::Tab), modifiers) => {
+                let direction = icara::modifiers::tab_direction(*modifiers);
+                direction.map(|to| icara::focus::step(to, None, true).discard())
+            }
+            Message::Escape | Message::Key(Key::Named(Named::Escape), _) => {
+                self.close_session_box();
+                Some(iced::Task::none())
+            }
+            Message::Key(..)
+            | Message::Home(
+                HomeMessage::Escape
+                | HomeMessage::Key(_)
+                | HomeMessage::Search(_)
+                | HomeMessage::Press
+                | HomeMessage::Back
+                | HomeMessage::Forward,
+            )
+            | Message::Tab(TabMessage::CloseActive | TabMessage::Cycle(_) | TabMessage::Jump(_)) => {
+                Some(iced::Task::none())
+            }
+            _ => None,
+        }
+    }
+
+    fn submit_session_box(&mut self) -> iced::Task<Message> {
+        self.boxes.error = None;
+        let message = if self.boxes.settings {
+            self.typed_settings()
+        } else {
+            self.typed_session()
+        };
+        match message {
+            Ok(Some(message)) => {
+                let stores = matches!(message, SessionMessage::Settings(_));
+                let task = self.update_sessions(message);
+                if stores && self.boxes.error.is_none() {
+                    self.close_session_box();
+                }
+                return task;
+            }
+            Ok(None) => {}
+            Err(why) => self.boxes.error = Some(why),
+        }
+        iced::Task::none()
+    }
+
+    fn typed_settings(&self) -> Result<Option<SessionMessage>, String> {
+        let form = &self.boxes.form;
+        let service = match form.service.trim() {
+            "" => None,
+            address => Some(ServiceAddress::parse(address).map_err(|e| e.to_string())?),
+        };
+        let relay = match form.relay.trim() {
+            "" => None,
+            address => {
+                let relay = Relay::new(address, &form.relay_user, &form.relay_password);
+                Some(relay.map_err(|e| e.to_string())?)
+            }
+        };
+        Ok(Some(SessionMessage::Settings(Settings {
+            service,
+            relay,
+            local_network: form.local_network,
+        })))
+    }
+
+    /// What the button of the Invite or Join box does, `None` where it has none now.
+    fn typed_session(&self) -> Result<Option<SessionMessage>, String> {
+        let form = &self.boxes.form;
+        let name = || Name::try_from(form.name.clone()).map_err(|e| e.to_string());
+        match &self.boxes.shown {
+            Some(Shown::Session(path)) if self.offers_session(path) => {
+                Ok(Some(SessionMessage::Start(path.clone(), name()?)))
+            }
+            Some(Shown::Join) if self.asks_for_code() => {
+                let code = Code::parse(&form.code)
+                    .map_err(|_| "A session code has 8 letters and digits, such as 4K7P WQ2M.")?;
+                Ok(Some(SessionMessage::Join(code, name()?)))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// Whether the box of the project at `path` offers to start a session.
+    fn offers_session(&self, path: &Path) -> bool {
+        self.joined(path).is_none()
+            && !self.sessions.starts(path)
+            && self
+                .sessions
+                .host(path)
+                .is_none_or(|host| !host.runs() && !host.is_elsewhere())
+    }
+
+    /// The session of somebody else the project at `path` is part of.
+    fn joined(&self, path: &Path) -> Option<&GuestSession> {
+        let guest = self.sessions.guest(path);
+        guest.filter(|guest| !matches!(guest.stage(), Stage::Over(_)))
+    }
+
+    /// Whether the Join box shows its fields.
+    fn asks_for_code(&self) -> bool {
+        self.sessions.joining().map_or_else(
+            || self.sessions.arriving().is_none(),
+            |joining| matches!(joining.stage(), Stage::NotJoined(_)),
+        )
+    }
+
+    fn copy_session_code(&self) -> iced::Task<Message> {
+        let Some(Shown::Session(path)) = &self.boxes.shown else {
+            return iced::Task::none();
+        };
+        let host = self.sessions.host(path);
+        let Some(code) = host.and_then(HostSession::code).map(Code::text) else {
+            return iced::Task::none();
+        };
+        #[cfg(target_arch = "wasm32")]
+        return iced::Task::future(crate::web::copy(code))
+            .map(|done| boxed(BoxMessage::Copied(done)));
+        #[cfg(not(target_arch = "wasm32"))]
+        iced::clipboard::write(code)
+    }
+
+    /// Shows the first request once the one on screen is answered or gone. A new one opens a
+    /// folded box.
+    pub(crate) fn sync_requests(&mut self) {
+        let waiting = self.sessions.requests();
+        let waiting: Vec<_> = waiting
+            .map(|(path, request)| (path.to_path_buf(), request.caller))
+            .collect();
+        let known = &self.boxes.waiting;
+        if waiting.iter().any(|one| !known.contains(one)) {
+            self.boxes.folded = false;
+        }
+        self.boxes.waiting = waiting;
+        let mut all = self.sessions.requests();
+        let asked = self.boxes.asked.as_ref();
+        if asked.is_some_and(|asked| all.any(|(path, request)| asked.is(path, request))) {
+            return;
+        }
+        let mut all = self.sessions.requests();
+        let asked = all.next();
+        self.boxes.asked =
+            asked.map(|(path, request)| Asked::new(path, request, &self.boxes.settles));
+    }
+
+    fn next_request(&mut self) {
+        let all: Vec<_> = self.sessions.requests().collect();
+        let shown = self.boxes.asked.as_ref();
+        let at = all
+            .iter()
+            .position(|(path, request)| shown.is_some_and(|shown| shown.is(path, request)));
+        let next = at.map_or(0, |at| (at + 1) % all.len().max(1));
+        self.boxes.asked = all
+            .get(next)
+            .map(|(path, request)| Asked::new(path, request, &self.boxes.settles));
+    }
+
+    /// The entry of a project's menu for its session.
+    pub(crate) fn session_entry(&self, path: &Path) -> icara::MenuItem<Message> {
+        let label = if self.offers_session(path) {
+            "Invite\u{2026}"
+        } else {
+            "Session\u{2026}"
+        };
+        icara::menu_item(label, Some(boxed(BoxMessage::Invite(path.to_path_buf()))))
+    }
+
+    /// Says what the user may do in a project of somebody else's session.
+    pub(crate) fn access_text(&self, path: &Path) -> Option<String> {
+        let host = self.sessions.guest(path).and_then(GuestSession::host);
+        let (_, host) = called(host);
+        let project = self.project_of(path)?.0;
+        let title = workspace_kit::ui::library::project_name(path);
+        Some(match project.access() {
+            Access::View => format!("You can view {title}. {host} decides who can edit."),
+            Access::OwnBranch(own) => {
+                let branches = project.branches(&self.reg).unwrap_or_default();
+                let own = branches.into_iter().find(|branch| branch.id == own);
+                let own = own.map_or_else(String::new, |own| format!(" {}", own.name));
+                format!("You edit the branch{own}. Main changes only when someone who may edit it merges your work.")
+            }
+            Access::Edit => {
+                format!("You can edit every shared branch of {title}, including Main.")
+            }
+        })
+    }
+
+    /// The box that covers the page.
+    pub(crate) fn session_box(&self) -> Option<Element<'_, Message>> {
+        if self.boxes.settings {
+            return Some(self.settings_box());
+        }
+        Some(match self.boxes.shown.as_ref()? {
+            Shown::Session(path) => match (self.joined(path), self.sessions.host(path)) {
+                (Some(guest), _) => self.joined_box(path, guest),
+                (None, Some(host)) if host.is_elsewhere() => self.elsewhere_box(path, host),
+                (None, Some(host)) if host.runs() => self.hosted_box(path, host),
+                _ => self.invite_box(path),
+            },
+            Shown::Join => self.join_box(),
+        })
+    }
+
+    fn error_line(&self) -> Option<Element<'_, Message>> {
+        let error = self.boxes.error.clone()?;
+        Some(icara::status_block([StatusLine::error(error)]))
+    }
+
+    fn reach_line(&self) -> Option<Element<'_, Message>> {
+        let reach = reach(&self.sessions.settings())?;
+        Some(icara::status_block([StatusLine::warning(reach)]))
+    }
+
+    fn name_field(&self) -> Element<'_, Message> {
+        let name = &self.boxes.form.name;
+        field("Your display name", NAME_ID, Field::Name, name, "")
+    }
+
+    fn invite_box(&self, path: &Path) -> Element<'_, Message> {
+        let title = workspace_kit::ui::library::project_name(path);
+        let starts = self.sessions.starts(path);
+        let start = if starts {
+            "Starting\u{2026}"
+        } else {
+            "Start session"
+        };
+        let ready = !starts && !self.boxes.form.name.trim().is_empty();
+        modal(
+            format!("Invite to {title}"),
+            column![said(INVITE), self.name_field()]
+                .push(self.error_line())
+                .push(self.reach_line())
+                .push(settings_link()),
+            icara::dialog_footer(
+                ("Cancel", Some(boxed(BoxMessage::Close))),
+                (start, ready.then_some(boxed(BoxMessage::Submit))),
+            ),
+        )
+    }
+
+    fn hosted_box<'a>(&'a self, path: &Path, host: &'a HostSession) -> Element<'a, Message> {
+        let title = workspace_kit::ui::library::project_name(path);
+        let shown = host.code();
+        let copy = shown.map(|_| {
+            let label = match self.boxes.copied {
+                Some(true) => "Copied",
+                _ => "Copy code",
+            };
+            icara::pill_button(label, Some(boxed(BoxMessage::CopyCode)))
+        });
+        let replace = Message::Session(SessionMessage::ReplaceCode(path.into()));
+        let actions = row![]
+            .push(copy)
+            .push(icara::pill_button("Replace code", Some(replace)));
+        let code = row![]
+            .push(shown.map(|code| text(code.text()).size(icara::theme::TEXT_DISPLAY)))
+            .push(actions.spacing(8))
+            .spacing(16)
+            .align_y(iced::Alignment::Center)
+            .wrap()
+            .vertical_spacing(8);
+        let mut lines = Vec::new();
+        if host.code().is_none() {
+            lines.push(StatusLine::warning(
+                "This code was closed after many wrong tries. Replace it to let others join.",
+            ));
+        }
+        if self.boxes.copied == Some(false) {
+            lines.push(StatusLine::warning(
+                "The browser did not let CADara copy the code. Type it off or read it out.",
+            ));
+        }
+        lines.extend(host.services().filter_map(service_line));
+        if let Some(why) = host.not_stored() {
+            lines.push(StatusLine::error(format!(
+                "The session could not be stored, retrying. It goes on once it is. {why}"
+            )));
+        }
+        let people = host.participants();
+        let list = if people.is_empty() {
+            column![hint("Nobody has joined yet.")]
+        } else {
+            let rows = people.iter().map(|person| self.person_row(path, person));
+            column(rows).spacing(10)
+        };
+        modal(
+            format!("Session of {title}"),
+            column![]
+                .push(code)
+                .push(said("You approve each person before sharing starts."))
+                .push(self.error_line())
+                .push((!lines.is_empty()).then(|| icara::status_block(lines)))
+                .push(self.reach_line())
+                .push(icara::hairline(icara::theme::SEPARATOR))
+                .push(list)
+                .push(icara::hairline(icara::theme::SEPARATOR))
+                .push(settings_link()),
+            session_footer("End session", Some(SessionMessage::End(path.into()))),
+        )
+    }
+
+    /// Somebody the host let in, with what the host can change about them.
+    fn person_row(&self, path: &Path, person: &Participant) -> Element<'_, Message> {
+        let who = person.id;
+        let role = role_of(person.access);
+        let state = if person.is_removed {
+            "Removed".to_owned()
+        } else {
+            let here = match (person.is_connected, person.can_return) {
+                (true, _) => "connected",
+                (false, true) => "not connected",
+                (false, false) => "has to ask again",
+            };
+            format!("{}, {here}", role_label(role))
+        };
+        let code = person.code.as_ref();
+        let state = code.map_or_else(
+            || state.clone(),
+            |code| format!("{state}, request code {}", code.as_str()),
+        );
+        let changing = self.boxes.changing == Some(who);
+        let actions = (!person.is_removed).then(|| {
+            row![
+                icara::pill_button("Change access", Some(boxed(BoxMessage::ChangeAccess(who)))),
+                icara::pill_button(
+                    "Remove",
+                    Some(Message::Session(SessionMessage::Remove(path.into(), who))),
+                ),
+            ]
+            .spacing(8)
+        });
+        let choice = (changing && !person.is_removed).then(|| {
+            column![
+                roles(role, |role| {
+                    Message::Session(SessionMessage::SetRole(path.into(), who, role))
+                }),
+                hint(role_text(role, &person.name)),
+            ]
+            .spacing(6)
+        });
+        column![
+            said(person.name.clone()).size(icara::theme::TEXT_ROW),
+            hint(state)
+        ]
+        .push(actions)
+        .push(choice)
+        .spacing(4)
+        .into()
+    }
+
+    /// The box in a window that does not host the session itself.
+    fn elsewhere_box(&self, path: &Path, host: &HostSession) -> Element<'_, Message> {
+        let title = workspace_kit::ui::library::project_name(path);
+        let (content, footer) = if host.waits() {
+            (said(HostedElsewhere.to_string()), close_footer())
+        } else {
+            (
+                said("Another window of CADara took this session over, so guests are connected to that one."),
+                self.take_back(path),
+            )
+        };
+        modal(
+            format!("Session of {title}"),
+            column![content].push(self.error_line()),
+            footer,
+        )
+    }
+
+    fn take_back(&self, path: &Path) -> Element<'_, Message> {
+        let starts = self.sessions.returns(path);
+        let take = SessionMessage::Connect(path.into());
+        session_footer("Take it back here", (!starts).then_some(take))
+    }
+
+    /// The box of a project from the session of somebody else.
+    fn joined_box(&self, path: &Path, guest: &GuestSession) -> Element<'_, Message> {
+        let title = workspace_kit::ui::library::project_name(path);
+        let (host, _) = called(guest.host());
+        let connect = |label| session_footer(label, Some(SessionMessage::Connect(path.into())));
+        let (content, footer) = match guest.stage() {
+            Stage::In => (
+                column![said(format!("Connected to {host}."))]
+                    .push(self.access_text(path).map(said)),
+                session_footer("Disconnect", Some(SessionMessage::Disconnect(path.into()))),
+            ),
+            Stage::Away(None) => (
+                column![said(format!(
+                    "You are not connected to {host}. Your copy stays on this device."
+                ))],
+                connect("Connect"),
+            ),
+            Stage::Away(Some(trouble)) => {
+                let why = match trouble {
+                    Trouble::Host(NotJoined::Refused(Refusal::Absent)) => {
+                        format!("{host} is not there now.")
+                    }
+                    Trouble::Host(why) => {
+                        not_joined(*why, guest.host(), None, &self.sessions.settings())
+                    }
+                    Trouble::Exchange(error) => error.to_string(),
+                };
+                let content = column![
+                    icara::status_block([StatusLine::warning(why)]),
+                    said("CADara tries again by itself. Your copy stays on this device."),
+                ];
+                (content, connect("Try again now"))
+            }
+            Stage::Elsewhere => (
+                column![said(format!(
+                    "Another window of CADara has the session with {host} now."
+                ))],
+                connect("Take it back here"),
+            ),
+            Stage::Looking | Stage::Waiting { .. } | Stage::Over(_) | Stage::NotJoined(_) => (
+                column![said(format!("Looking for {host}\u{2026}"))],
+                close_footer(),
+            ),
+        };
+        modal(
+            format!("Session of {title}"),
+            content.push(self.error_line()).push(settings_link()),
+            footer,
+        )
+    }
+
+    fn join_box(&self) -> Element<'_, Message> {
+        let title = "Join a session".to_owned();
+        if self.asks_for_code() {
+            return self.code_box(title);
+        }
+        let Some(joining) = self.sessions.joining() else {
+            return self.receiving_box(title);
+        };
+        let (host, first) = called(joining.host());
+        let content = match joining.stage() {
+            Stage::Waiting { code, .. } => column![
+                said(format!("Waiting for {host} to let you in")).size(icara::theme::TEXT_ROW),
+                text(format!("Request code {}", code.as_str())).size(icara::theme::TEXT_HEADING),
+                said(format!("{first} sees this code beside your request.")),
+            ],
+            Stage::In => column![said(format!("{first} let you in."))],
+            _ => column![said("Looking for the session\u{2026}")],
+        };
+        let cancel = Message::Session(SessionMessage::CancelJoin);
+        modal(
+            title,
+            content.push(self.error_line()),
+            icara::dialog_footer(
+                ("Cancel", Some(cancel)),
+                ("Wait in the background", Some(boxed(BoxMessage::Close))),
+            ),
+        )
+    }
+
+    fn code_box(&self, title: String) -> Element<'_, Message> {
+        let form = &self.boxes.form;
+        let failed = self.sessions.joining().and_then(|joining| {
+            let Stage::NotJoined(why) = joining.stage() else {
+                return None;
+            };
+            let settings = self.sessions.settings();
+            Some(not_joined(
+                *why,
+                joining.host(),
+                joining.other_version(),
+                &settings,
+            ))
+        });
+        let error = self.boxes.error.clone().or(failed);
+        let error = error.map(|error| icara::status_block([StatusLine::error(error)]));
+        let code = field(
+            "Session code",
+            CODE_ID,
+            Field::Code,
+            &form.code,
+            "4K7P WQ2M",
+        );
+        let ready = !form.code.trim().is_empty() && !form.name.trim().is_empty();
+        let fields = column![code, self.name_field()].spacing(12);
+        modal(
+            title,
+            column![
+                said(JOIN),
+                icara::tab_along(fields, [CODE_ID, NAME_ID].map(Id::new))
+            ]
+            .push(error)
+            .push(self.reach_line())
+            .push(settings_link()),
+            icara::dialog_footer(
+                ("Cancel", Some(boxed(BoxMessage::Close))),
+                (
+                    "Request to join",
+                    ready.then_some(boxed(BoxMessage::Submit)),
+                ),
+            ),
+        )
+    }
+
+    /// The project of a session just joined, as it arrives.
+    fn receiving_box(&self, title: String) -> Element<'_, Message> {
+        let path = self.sessions.arriving();
+        let guest = path.and_then(|path| self.sessions.guest(path));
+        let name = path.map_or_else(String::new, workspace_kit::ui::library::project_name);
+        let (host, _) = called(guest.and_then(GuestSession::host));
+        let connected = guest.is_some_and(|guest| matches!(guest.stage(), Stage::In));
+        let count = guest.and_then(GuestSession::progress).map_or_else(
+            || format!("Receiving {name}"),
+            |now| {
+                let (entries, files) = (now.entries, now.files);
+                format!(
+                    "Receiving {name}: {} of {} changes, {} of {} files",
+                    entries.0, entries.1, files.0, files.1
+                )
+            },
+        );
+        let content = if connected {
+            column![
+                said(count),
+                hint("The project opens once all of it is here.")
+            ]
+        } else {
+            column![
+                said(format!("The connection to {host} is lost. {name} goes on arriving once {host} is back.")),
+                icara::link_button("Join another session", Some(boxed(BoxMessage::JoinAnother))),
+            ]
+        };
+        modal(title, content, close_footer())
+    }
+
+    fn settings_box(&self) -> Element<'_, Message> {
+        let form = &self.boxes.form;
+        let service = field(
+            "Signaling service",
+            SERVICE_ID,
+            Field::Service,
+            &form.service,
+            "wss://",
+        );
+        let relay = field(
+            "Relay address",
+            RELAY_ID,
+            Field::Relay,
+            &form.relay,
+            "turn:",
+        );
+        let user = field(
+            "Relay user",
+            RELAY_USER_ID,
+            Field::RelayUser,
+            &form.relay_user,
+            "",
+        );
+        let password = field(
+            "Relay password",
+            RELAY_PASSWORD_ID,
+            Field::RelayPassword,
+            &form.relay_password,
+            "",
+        );
+        let fields = column![
+            column![service, hint("Helps devices find each other. It sees session codes and network addresses, and passes no project data.")].spacing(4),
+            column![relay, hint("Only for networks that let no direct connection through. It passes all of the session's traffic, encrypted.")].spacing(4),
+            user,
+            password,
+        ]
+        .spacing(12);
+        let fields = icara::tab_along(
+            fields,
+            [SERVICE_ID, RELAY_ID, RELAY_USER_ID, RELAY_PASSWORD_ID].map(Id::new),
+        );
+        // A browser finds nobody there.
+        let nearby = cfg!(not(target_arch = "wasm32")).then(|| {
+            icara::checkbox(
+                "Find people on the local network",
+                form.local_network,
+                |on| boxed(BoxMessage::LocalNetwork(on)),
+            )
+        });
+        let unread = self.sessions.settings_unread().map(|why| {
+            icara::status_block([StatusLine::warning(format!(
+                "Your saved connection settings could not be read, so these are the ones CADara starts with. {why}"
+            ))])
+        });
+        modal(
+            "Connection settings".into(),
+            column![]
+                .push(unread)
+                .push(fields)
+                .push(nearby)
+                .push(self.error_line()),
+            icara::dialog_footer(
+                ("Cancel", Some(boxed(BoxMessage::Close))),
+                ("Save", Some(boxed(BoxMessage::Submit))),
+            ),
+        )
+    }
+
+    /// The request of somebody who wants to join, over every page until it is answered. The page
+    /// beside it goes on working.
+    pub(crate) fn request_box(&self) -> Option<Element<'_, Message>> {
+        let asked = self.boxes.asked.as_ref()?;
+        let title = workspace_kit::ui::library::project_name(&asked.path);
+        let whom = asked.asker();
+        let name = asked.request.person.name.as_str();
+        let count = self.sessions.requests().count();
+        let mut requests = self.sessions.requests();
+        let at = requests.position(|(path, request)| asked.is(path, request))?;
+        let others = (count > 1).then(|| {
+            row![
+                hint(format!("{} of {count}", at + 1)),
+                icara::link_button("Next request", Some(boxed(BoxMessage::NextRequest))),
+            ]
+            .spacing(8)
+            .align_y(iced::Alignment::Center)
+        });
+        let same = asked.before.as_ref().map(|before| {
+            icara::status_block([StatusLine::warning(format!(
+                "Someone called {before} was in this project with the same user id. Everyone who had the project knows that id, so admit {name} only when you are sure that it is the same person. Their earlier access ends then."
+            ))])
+        });
+        let access = column![
+            said(format!("Access for {name}")).size(icara::theme::TEXT_SMALL),
+            roles(asked.role, |role| {
+                boxed(BoxMessage::Choose(whom.clone(), role))
+            }),
+        ];
+        let content = column![
+            text(format!("Request code {}", asked.request.code.as_str()))
+                .size(icara::theme::TEXT_HEADING),
+            said(format!("Check who is asking before sharing {title}. {name} is a display name. Ask {name} which request code their screen shows.")),
+            access.spacing(2),
+            said(role_text(asked.role, name)),
+            hint(ALL_ROLES),
+        ]
+        .push(same)
+        .push(others);
+        let settles = asked.settles();
+        let answer = |message| (!settles).then_some(boxed(message));
+        let footer = icara::dialog_footer(
+            ("Decline", answer(BoxMessage::Decline(whom.clone()))),
+            (&asked.admit, answer(BoxMessage::Admit(whom.clone()))),
+        );
+        // Another widget around it, so a button held since before forgets that it is.
+        let footer = if settles {
+            iced::widget::mouse_area(footer).into()
+        } else {
+            footer
+        };
+        let title = format!("{name} wants to join {title}");
+        let content = scrollable(content.spacing(10).width(Fill));
+        let small = self.page().small();
+        let folded = small && self.boxes.folded;
+        let panel = if small {
+            let fold = boxed(BoxMessage::Fold(!folded));
+            icara::folding_footed_panel(title, folded, fold, content, footer)
+        } else {
+            icara::footed_panel(title, content, footer)
+        };
+        let panel = icara::shield(panel.width(Fill).max_width(BOX_WIDTH));
+        let (x, y, padding) = self.request_place(folded);
+        let placed = container(panel).width(Fill).height(Fill);
+        Some(placed.align_x(x).align_y(y).padding(padding).into())
+    }
+
+    /// Where the request box lies in the window, on a small one also `folded` to its title line.
+    fn request_place(&self, folded: bool) -> (iced::Alignment, iced::Alignment, iced::Padding) {
+        use iced::Alignment::{Center, End, Start};
+        let layout = self.page().layout();
+        let small = self.page().small();
+        let on_home = self.active_tab == crate::home::ActiveTab::Projects;
+        let around = iced::Padding::new(MARGIN);
+        if folded && !on_home {
+            // Left of the view cube, under the chip of a dialog and beside a side sheet, where
+            // nothing else lies.
+            let chip = layout
+                .chip
+                .map_or(0.0, |_| icara::floating::FLOATING_HEIGHT + 8.0);
+            let sheet = match layout.dialog {
+                workspace::DialogPlace::Side { width, .. } => width,
+                _ => 0.0,
+            };
+            let place = iced::Padding {
+                top: layout.top + chip,
+                right: 2.0f32.mul_add(MARGIN, layout.cube),
+                left: sheet + MARGIN,
+                ..around
+            };
+            return (End, Start, place);
+        }
+        let bottom = if folded {
+            layout.bottom
+        } else if small || on_home {
+            MARGIN
+        } else {
+            // Above the suggestion bar, so its tools stay in reach.
+            workspace_kit::view_frame::bar_above_buttons(&layout, false) + layout.bottom
+        };
+        let side = if small { Center } else { End };
+        (side, End, iced::Padding { bottom, ..around })
+    }
+
+    /// The boxes over `page`, whose slots stay so that one coming or going resets nothing.
+    pub(crate) fn with_session_boxes<'a>(
+        &'a self,
+        page: Element<'a, Message>,
+    ) -> Element<'a, Message> {
+        let covered = self.session_box().map(|shown| {
+            let key = icara::dialog::key_of(&(self.boxes.settings, &self.boxes.shown));
+            let area = icara::focus::Area::Modal;
+            self.in_safe_area(icara::focus::area(shown, area, key))
+        });
+        let asked = self.request_box().map(|shown| {
+            // It is no dialog: Tab goes on where the user works, and F6 gets here.
+            let card = icara::focus::Part::Card;
+            self.in_safe_area(match self.active_tab {
+                crate::home::ActiveTab::Projects => self.home_part(card, shown),
+                crate::home::ActiveTab::Document => self.page_part(card, shown),
+            })
+        });
+        iced::widget::stack![
+            page,
+            covered.unwrap_or_else(|| space().into()),
+            asked.unwrap_or_else(|| space().into()),
+        ]
+        .into()
+    }
+
+    /// The lines `dump` logs of the boxes on screen, without what is typed there.
+    #[cfg(debug_driver)]
+    pub(crate) fn debug_box_dump(&self) -> Vec<String> {
+        let shown = match &self.boxes.shown {
+            _ if self.boxes.settings => Some("settings"),
+            Some(Shown::Join) => Some("join"),
+            Some(Shown::Session(_)) => Some("session"),
+            None => None,
+        };
+        let mut lines: Vec<_> = shown
+            .map(|shown| format!("box {shown}"))
+            .into_iter()
+            .collect();
+        if let Some(error) = &self.boxes.error {
+            lines.push(format!("box error={error}"));
+        }
+        if let Some(asked) = &self.boxes.asked {
+            lines.push(format!(
+                "box request code={} role={:?} before={:?} ready={} folded={}",
+                asked.request.code.as_str(),
+                asked.role,
+                asked.before,
+                !asked.settles(),
+                self.boxes.folded
+            ));
+        }
+        lines
+    }
+}
+
+/// What a host hears of one way guests come, when they can't.
+fn service_line<'a>((service, state): (Service, ServiceState)) -> Option<StatusLine<'a, Message>> {
+    let nearby = service == Service::LocalNetwork;
+    let line = match state {
+        ServiceState::Reached => return None,
+        ServiceState::Unreachable if nearby => {
+            "People on your local network can't find this session, retrying."
+        }
+        ServiceState::Unreachable => {
+            "The signaling service can't be reached, retrying. Until it is, only people on your local network can join."
+        }
+        ServiceState::Update => "Update CADara to reach people over the signaling service.",
+        ServiceState::OtherIsOlder => {
+            "The signaling service is older than this CADara and can't be used until it is updated."
+        }
+    };
+    Some(StatusLine::warning(line))
+}

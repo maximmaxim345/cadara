@@ -10,7 +10,7 @@ use assembly_module::linkage::{JointValue, LinkageDrag};
 use assembly_module::number::{Number, Numbered};
 use assembly_module::swing::{BallTurn, Swing};
 use common::{assembly_of, data_id, face_at, source_cube, Fixed};
-use modeling_module::expression::{Expression, Parameter, Units};
+use modeling_module::expression::{Expression, Parameter, Units, Values};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::snap::SnapGeometry;
 use module::DataSection;
@@ -589,7 +589,7 @@ fn an_expression_gives_the_tilt_until_a_drag_replaces_it() {
     assert_near(placed(&built, B, TOP), Point3::new(1.5, 0.5, 1.0));
 
     let joint = f.joint(JOINT).clone();
-    let (resolved, _) = joint.resolved(f.assembly.parameters());
+    let (resolved, _) = joint.resolved(&Values::new(f.assembly.parameters()));
     let turned = resolved.swung(turn(90.0, 10.0, 0.0).swing);
     f.edit(JOINT, joint.unbinding(turned.into_iter().collect()));
     assert_eq!(

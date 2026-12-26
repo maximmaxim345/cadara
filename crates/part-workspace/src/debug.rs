@@ -35,7 +35,7 @@ use modeling_module::operation::{
     thread_step::ThreadKind,
     ModelingOperation,
 };
-use modeling_module::session_data::{Rollback, SketchTool, StepDraft};
+use modeling_module::session_data::{Rollback, SketchTool};
 use modeling_module::step_error::{SketchError, WalkError};
 use modeling_module::topo::name::CapSide;
 use modeling_module::ModelingModule;
@@ -501,7 +501,7 @@ impl PartWorkspace {
         if let Some(s) = &state {
             let saved = Self::steps(cx);
             let mut steps = saved.clone();
-            if let Some(draft) = &Self::session(cx).draft {
+            if let Some(draft) = Self::session(cx).shown().draft {
                 draft.splice_into(&mut steps);
             }
             for step in &steps {
@@ -934,6 +934,10 @@ impl PartWorkspace {
                 ));
                 self.dump_images(cx, &mut lines);
                 self.dump_in_place(cx, &mut lines);
+                lines.extend(
+                    self.comments
+                        .debug_dump(cx, |pin| crate::comments::named(cx, pin)),
+                );
                 lines.extend(self.new_file_dump());
             }
             _ => {}
@@ -980,6 +984,9 @@ impl PartWorkspace {
     fn debug_part_message(&self, cx: &ViewCx<'_>, head: &str, arg: &str) -> Option<Message> {
         if let Some(message) = self.debug_drawing_message(head, arg) {
             return Some(message);
+        }
+        if let Some(message) = self.comments.debug_message(cx, head, arg) {
+            return Some(Message::Comment(message));
         }
         if let Some(message) = Self::debug_polygon_message(cx, head, arg) {
             return Some(message);
@@ -1791,6 +1798,7 @@ impl PartWorkspace {
                 ))
             }
             "delete" => Message::Step(StepMessage::DeleteStep),
+            "confirmstep" => Message::Step(StepMessage::ConfirmDeleteStep),
             _ => return None,
         })
     }

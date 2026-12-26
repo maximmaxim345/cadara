@@ -296,6 +296,30 @@ fn a_log_another_writer_saved_is_handed_over_and_kept() {
 }
 
 #[test]
+fn looking_for_what_another_writer_saved_takes_a_save_of_its_own() {
+    let scratch = Scratch::new();
+    let mut f = Fixture::new(scratch.project());
+    let mut autosave = f.autosave();
+    f.add_step();
+    f.start(&mut autosave);
+    let until = Instant::now() + Duration::from_secs(20);
+    while steps(&f.path) == 0 {
+        assert!(Instant::now() < until, "the save writes");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    // It wrote, and nobody asked what came of it yet.
+    let mut theirs = Fixture::open(f.path.clone());
+    theirs.add_step();
+    write_project(&log_path(&f.path), &theirs.project, &f.reg).unwrap();
+
+    autosave.check_stored();
+    autosave.flush(&f.project, &f.view(), &f.reg).unwrap();
+    assert!(autosave.held());
+    assert!(!autosave.has_checked());
+    assert_eq!(steps(&f.path), 2);
+}
+
+#[test]
 fn an_accepted_dialog_stays_kept_until_the_log_another_writer_saved_is_joined() {
     let scratch = Scratch::new();
     let mut f = Fixture::new(scratch.project());

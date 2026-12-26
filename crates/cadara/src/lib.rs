@@ -6,15 +6,20 @@
 use iced::{time, Subscription};
 use std::sync::Arc;
 
+mod arrivals;
+mod branch_dialog;
 mod branch_switch;
 mod build_notice;
 mod builds;
+mod card_facts;
 #[cfg(debug_driver)]
 mod debug_commands;
 #[cfg(debug_driver)]
 mod debug_driver;
 #[cfg(debug_driver)]
 mod debug_materials;
+#[cfg(debug_driver)]
+mod debug_sessions;
 mod document_page;
 mod duplicate;
 pub mod example;
@@ -35,6 +40,10 @@ mod lessons;
 mod native_pinch;
 #[cfg(target_os = "macos")]
 mod native_quit;
+mod offline_copy;
+mod others_drafts;
+mod page_message;
+mod page_undo;
 mod place_drop;
 mod project_import;
 mod project_io;
@@ -45,8 +54,11 @@ mod refresh;
 mod reopen;
 mod replace_file;
 mod search;
+mod session_boxes;
+mod sessions;
 mod step_dialog;
 mod step_import;
+mod sync_status;
 mod tabs;
 mod thumbnails;
 mod title;
@@ -56,6 +68,9 @@ mod toolbar;
 mod undo;
 #[cfg(target_arch = "wasm32")]
 mod web;
+#[cfg(all(target_arch = "wasm32", feature = "web-harness"))]
+#[doc(hidden)]
+pub mod web_harness;
 #[cfg(target_arch = "wasm32")]
 mod worker;
 pub mod workspaces;
@@ -105,14 +120,23 @@ struct App {
     home_view: home::HomeView,
     /// History, drafts, menus and selection of the Projects tab.
     home: home::HomeState,
+    /// What the page read from the logs of the open projects.
+    card_facts: card_facts::CardFacts,
     /// Cached scan of the projects folder.
     home_listing: workspace_kit::ui::library::Listing,
+    /// The user whose open branches the listing shows.
+    home_listing_user: project::UserId,
     /// Writes the project the App fields edit back to its file, `None`
     /// while no document tab shows.
     autosave: Option<storage::files::Autosave>,
     /// Other loaded projects, shown on the Projects tab or by background
     /// tabs.
     open_projects: Vec<project_io::OpenProject>,
+    /// What others write into the open projects, by project folder.
+    arrivals: std::collections::HashMap<std::path::PathBuf, arrivals::Arrivals>,
+    sessions: sessions::Sessions,
+    others_drafts: others_drafts::OthersDrafts,
+    boxes: session_boxes::Boxes,
     /// Attachments requested from storage that have not arrived yet.
     loading_attachments: std::collections::BTreeSet<project::AttachmentId>,
     /// Open document tabs in strip order.
@@ -123,6 +147,8 @@ struct App {
         (std::path::PathBuf, project::BranchId),
         Vec<(project::DocumentId, project::DataId)>,
     >,
+    /// The branch being started, whose project does not leave a deleted open branch before it.
+    starting_branch: Option<String>,
     /// Tab on screen, or behind the Projects page.
     active_doc: Option<usize>,
     /// Tab drag and close confirmation.
@@ -148,6 +174,11 @@ struct App {
     file_error: Option<(String, bool, project_io::ErrorOn)>,
     /// The last save failed, also while another error took its banner.
     saving_fails: bool,
+    /// Messages behind the later one in `file_error`, like it. The ones not dismissed show again
+    /// as it ends.
+    kept_messages: Vec<(String, bool, project_io::ErrorOn)>,
+    /// The page `file_error` showed on first, `None` until it did.
+    message_page: Option<page_message::MessagePage>,
     /// What closing kept the window open for after a failed save, so closing again closes.
     close_refused: Option<project_io::Unsaved>,
     /// The window's logical size inside its safe area, zero until the window reports it.
@@ -168,6 +199,10 @@ struct App {
     dialog_hidden: Option<u64>,
     gallery: Option<layout::Gallery>,
     tool_search: Option<tool_search::ToolSearch>,
+    /// What History asks before it starts, renames, switches to or deletes a branch.
+    branch_dialog: Option<branch_dialog::BranchDialog>,
+    /// The branch row History scrolled into view last.
+    shown_row: Option<history_mode::ShownRow>,
     lessons: lessons::Lessons,
     /// What tells a screen reader the page.
     #[cfg(target_os = "linux")]
@@ -244,6 +279,7 @@ enum Message {
     JumpRing(icara::focus::Direction),
     Title(title::TitleMessage),
     History(history_mode::HistoryMessage),
+    Review(history_mode::ReviewMessage),
     Home(home::HomeMessage),
     Tab(tabs::TabMessage),
     File(project_io::FileMessage),
@@ -314,6 +350,11 @@ enum Message {
     Redo,
     #[cfg_attr(not(debug_driver), allow(dead_code))]
     Branch(branch_switch::BranchMessage),
+    BranchDialog(branch_dialog::DialogMessage),
+    Session(sessions::SessionMessage),
+    /// Hides the draft of somebody else in the tab on screen, or shows it again.
+    ToggleOthersDraft(uuid::Uuid),
+    SessionBox(session_boxes::BoxMessage),
     /// The window a shot is taken of at its next frame.
     #[cfg(debug_driver)]
     DebugAimShot(iced::window::Id),
@@ -375,6 +416,7 @@ fn registry() -> project::ModuleRegistry {
 
 impl App {
     /// The app on the projects folder, which offers a lesson on a first launch with `offer`.
+    #[allow(clippy::too_many_lines)]
     fn new(offer: bool) -> Self {
         #[cfg(target_os = "macos")]
         native_pinch::install();
@@ -415,12 +457,19 @@ impl App {
             active_tab: home::ActiveTab::Projects,
             home_view: home::HomeView::default(),
             home: home::HomeState::default(),
+            card_facts: card_facts::CardFacts::default(),
             home_listing: workspace_kit::ui::library::Listing::default(),
+            home_listing_user: project::UserId::local(),
             autosave: None,
             open_projects: Vec::new(),
+            arrivals: std::collections::HashMap::new(),
+            sessions: sessions::Sessions::default(),
+            others_drafts: others_drafts::OthersDrafts::default(),
+            boxes: session_boxes::Boxes::default(),
             loading_attachments: std::collections::BTreeSet::new(),
             tabs: Vec::new(),
             closed_by_switch: std::collections::HashMap::new(),
+            starting_branch: None,
             active_doc: None,
             tab_strip: tabs::TabStrip::default(),
             step_reads: Vec::new(),
@@ -434,6 +483,8 @@ impl App {
             thumbnails: thumbnails::Thumbnails::default(),
             file_error: None,
             saving_fails: false,
+            kept_messages: Vec::new(),
+            message_page: None,
             close_refused: None,
             window: iced::Size::ZERO,
             safe_area: iced::Padding::ZERO,
@@ -445,6 +496,8 @@ impl App {
             dialog_hidden: None,
             gallery: None,
             tool_search: None,
+            branch_dialog: None,
+            shown_row: None,
             lessons: lessons::Lessons::new(library_state.lessons),
             #[cfg(target_os = "linux")]
             reader: reader::Reader::default(),
@@ -453,7 +506,7 @@ impl App {
             debug: debug_driver::DebugDriver::from_env(),
         };
         if let Some(reset) = state_reset {
-            app.report_file_error(reset.to_string());
+            app.report_error_on(reset.to_string(), project_io::ErrorOn::Reset);
         }
         app.poll_user();
         app.rescan();
@@ -465,6 +518,7 @@ impl App {
                 app.refresh_missing_thumbnails_in(&path);
             }
         }
+        app.resume_hosting();
         app
     }
 
@@ -497,10 +551,12 @@ impl App {
         #[cfg(target_arch = "wasm32")]
         let _builds = model_cache::NoBuildsHere::enter();
         let (panels_shown, on_screen) = (self.panels_shown(), self.on_screen());
+        self.end_message_of_left_page();
         if !message.comes_during_a_press() {
             self.settle_draft();
         }
         let task = self.handle(message);
+        self.end_message_of_left_page();
         if self.on_screen() != on_screen {
             self.close_drawer_over_another();
         }
@@ -513,6 +569,7 @@ impl App {
         #[cfg(debug_driver)]
         viewport::frame_timing::note_view(|| self.debug_timed_document());
         self.drop_stale_tool_search();
+        self.drop_stale_branch_dialog();
         #[cfg(target_arch = "wasm32")]
         web::forward_arrows(self.tool_search.is_some());
         let on_screen = self.on_screen();
@@ -528,6 +585,9 @@ impl App {
 
     #[allow(clippy::too_many_lines)]
     fn handle(&mut self, message: Message) -> iced::Task<Message> {
+        if let Some(task) = self.session_box_takes(&message) {
+            return task;
+        }
         match message {
             #[cfg(debug_driver)]
             Message::DebugTick => return self.run_debug_commands(),
@@ -650,6 +710,7 @@ impl App {
             }
             Message::Title(message) => return self.update_title(message),
             Message::History(message) => self.update_history(message),
+            Message::Review(message) => self.update_review(message),
             Message::Home(home::HomeMessage::Escape) if self.asks_closing() => {
                 return self.answer_closing(false);
             }
@@ -689,6 +750,10 @@ impl App {
             }
             Message::File(message) => self.update_files(&message),
             Message::Branch(message) => self.update_branches(&message),
+            Message::BranchDialog(message) => return self.update_branch_dialog(message),
+            Message::Session(message) => return self.update_sessions(message),
+            Message::ToggleOthersDraft(id) => self.toggle_others_draft(id),
+            Message::SessionBox(message) => return self.update_session_boxes(message),
             Message::Thumbnails(event) => self.update_thumbnails(event),
             Message::Undo | Message::Redo => {
                 self.route_undo_redo(matches!(message, Message::Undo));
@@ -718,10 +783,11 @@ impl App {
 
     fn view(&self) -> iced::Element<'_, Message> {
         let _builds = model_cache::NoBuildsHere::enter();
-        let page = icara::touch_hover(match self.active_tab {
+        let page = match self.active_tab {
             home::ActiveTab::Projects => self.home_page(),
             home::ActiveTab::Document => self.with_ring(self.document_page()),
-        });
+        };
+        let page = icara::touch_hover(self.with_session_boxes(page));
         // The page keeps its place in the tree, so the question never resets it.
         let page = iced::widget::stack![icara::covered(
             page,
@@ -762,6 +828,7 @@ impl App {
         #[cfg(target_arch = "wasm32")]
         subscriptions.extend([web::keyboard_edits(), web::hides(), web::questions()]);
         subscriptions.push(builds::subscription());
+        subscriptions.extend(self.session_ticks());
         subscriptions
             .push(modeling_workspace::viewport::appearance::frames().map(|()| Message::Poll));
         if self.waits_on_time()
@@ -824,7 +891,10 @@ const DIALOG_LEFT: f32 = workspace_kit::view_frame::COLUMN_MARGIN + SIDE_PANEL_W
 /// # Panics
 ///
 /// Panics if `iced::application::run` fails.
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(start))]
+#[cfg_attr(
+    all(target_arch = "wasm32", not(feature = "web-harness")),
+    wasm_bindgen::prelude::wasm_bindgen(start)
+)]
 pub fn run_cadara() {
     #[cfg(target_arch = "wasm32")]
     {

@@ -575,6 +575,9 @@ inline bool Face_is_spline(const Face& f) {
 }
 
 inline bool Shape_meets(const Shape& a, const Shape& b) {
+    if (!is_within_reach(a.shape) || !is_within_reach(b.shape)) {
+        return false;
+    }
     BRepAlgoAPI_Section section(a.shape, b.shape, false);
     section.Approximation(false);
     section.ComputePCurveOn1(false);

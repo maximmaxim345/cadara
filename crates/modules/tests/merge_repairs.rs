@@ -11,6 +11,7 @@ use modeling_module::operation::sketch::{
     DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint,
     ORIGIN,
 };
+use modeling_module::operation::sketch_edit::trim_changes;
 use modeling_module::operation::sketch_fillet::{fillet_changes, CornerSize};
 use modeling_module::operation::sketch_pattern::{
     copy_id, AngleSpread, PatternKind, SketchPattern,
@@ -28,7 +29,7 @@ use peers::{
     sync, take_control, Draws, Peer, CORNER, EXTRUDE, FILLET, POLYGON, SKETCH,
 };
 use project::{
-    ChangeBuilder, DataId, DocumentId, LogKey, ModuleRegistry, Path, ProjectView, StaleChoice,
+    ChangeBuilder, ChooseError, DataId, DocumentId, LogKey, ModuleRegistry, Path, ProjectView,
     ViewReport,
 };
 use serde_json::{json, Value};
@@ -625,6 +626,68 @@ fn a_step_moved_away_goes_back_before_one_deleted_apart() {
     });
 }
 
+/// Each use of a name grows with it, so an edit full of uses would grow a thousandfold.
+#[test]
+fn an_edit_that_would_grow_past_what_a_peer_takes_names_its_parameters_as_gone() {
+    let reg = modules::registry();
+    let uses = |name: &str| vec![name; 1_000].join("+");
+    let long = "x".repeat(modeling_module::expression::MAX_NAME);
+    let mut ends = Vec::new();
+    both_orders(&bracket(&reg), &reg, |mut alex, mut robin| {
+        alex.commit(&reg, rename("w", &long));
+        robin.commit(&reg, set("sum", &uses("w")));
+        sync(&mut [&mut alex, &mut robin], &reg);
+
+        assert_alike(&alex, &robin, &reg);
+        let data = alex.data(&reg);
+        let sum = data.parameters().iter().find(|p| p.name == "sum");
+        ends.push(sum.unwrap().expression.text.clone());
+    });
+    // The rename that comes last changes nothing, as its own writer could not have made it.
+    ends.sort();
+    assert!(ends == [uses("w"), uses("w?")], "{:?}", ends[0].get(..20));
+}
+
+/// Marking the names as gone makes the text longer too.
+#[test]
+fn an_edit_as_long_as_a_peer_takes_does_not_grow_at_all() {
+    let reg = modules::registry();
+    let uses = |name: &str| vec![name; project::MAX_TEXT / 2].join("+");
+    let mut ends = Vec::new();
+    both_orders(&bracket(&reg), &reg, |mut alex, mut robin| {
+        alex.commit(&reg, rename("w", "width"));
+        robin.commit(&reg, set("sum", &uses("w")));
+        sync(&mut [&mut alex, &mut robin], &reg);
+
+        assert_alike(&alex, &robin, &reg);
+        let data = alex.data(&reg);
+        let sum = data.parameters().iter().find(|p| p.name == "sum");
+        ends.push(sum.unwrap().expression.text.clone());
+    });
+    ends.sort();
+    assert!(ends == [uses("?"), uses("w")], "{:?}", ends[0].get(..20));
+}
+
+/// The number a merge puts behind a taken name may take it past the bound of a name.
+#[test]
+fn a_peer_takes_the_longest_name_with_the_number_of_a_merge() {
+    let reg = modules::registry();
+    let long = "x".repeat(modeling_module::expression::MAX_NAME);
+    both_orders(&bracket(&reg), &reg, |mut alex, mut robin| {
+        alex.commit(&reg, set(&long, "1"));
+        robin.commit(&reg, set(&long, "2"));
+        sync(&mut [&mut alex, &mut robin], &reg);
+        let counted = format!("{long}_2");
+        alex.commit(&reg, set(&counted, "3"));
+        sync(&mut [&mut alex, &mut robin], &reg);
+
+        assert_alike(&alex, &robin, &reg);
+        let data = robin.data(&reg);
+        let numbered = data.parameters().iter().find(|p| p.name == counted);
+        assert_eq!(numbered.unwrap().expression.text, "3");
+    });
+}
+
 #[test]
 fn an_edit_whose_own_entry_removes_what_it_edits_is_not_lost() {
     let reg = modules::registry();
@@ -721,7 +784,10 @@ fn a_choice_is_stale_once_the_depth_changed_since_the_review_showed_it() {
     assert!(item.alternatives.iter().any(|(_, value)| *value == current));
     alex.commit(&reg, depth(20.0));
 
-    assert_eq!(alex.project.choose(&reg, &item, &current), Err(StaleChoice));
+    assert_eq!(
+        alex.project.choose(&reg, &item, &current),
+        Err(ChooseError::Stale)
+    );
     let item = alex.items(&reg).remove(0);
     let keep = item.current.clone().unwrap();
     alex.project.choose(&reg, &item, &keep).unwrap();
@@ -1346,6 +1412,86 @@ fn a_line_on_a_copy_of_a_pattern_deleted_apart_is_a_lost_edit() {
     let removal = SketchChange::DeletePattern { id: PATTERN };
     let shown = line_drawn_on(&[pattern(3)], corner, &removal);
     assert_eq!(shown, [(false, true); 2]);
+}
+
+#[test]
+fn what_is_drawn_on_the_copy_of_a_corner_trimmed_off_apart_is_a_lost_edit() {
+    let (bottom, right) = (line(0), point(1));
+    let corner = copy_id(PATTERN, right, 1);
+    let at = |x, y| SketchPoint {
+        pos: Point2D::new(x, y),
+        fixed: false,
+    };
+    let [below, above, cutter, end, drawn, hold] =
+        [150, 151, 152, 153, 154, 155].map(Uuid::from_u128);
+    let make = |_: &Sketch| {
+        let SketchChange::SetPattern { id, mut pattern } = pattern(3) else {
+            unreachable!("it sets the pattern");
+        };
+        pattern.sources = vec![bottom];
+        let line = SketchEntity::Line {
+            start: below,
+            end: above,
+        };
+        vec![
+            SketchChange::AddPoint {
+                id: below,
+                point: at(20.0, -5.0),
+            },
+            SketchChange::AddPoint {
+                id: above,
+                point: at(20.0, 5.0),
+            },
+            SketchChange::AddEntity {
+                id: cutter,
+                entity: line,
+            },
+            SketchChange::SetPattern { id, pattern },
+        ]
+    };
+    // The corner still ends the right side, so the trim deletes nothing itself.
+    let trim = |sketch: &Sketch| {
+        let mut ids = (160..).map(Uuid::from_u128);
+        let next = || ids.next().unwrap();
+        let changes = trim_changes(sketch, bottom, Point2D::new(30.0, 0.0), next).unwrap();
+        let deletes = |change: &SketchChange| {
+            matches!(
+                change,
+                SketchChange::DeletePoint { .. }
+                    | SketchChange::DeleteEntity { .. }
+                    | SketchChange::DeleteConstraint { .. }
+            )
+        };
+        assert!(!changes.iter().any(deletes), "{changes:?}");
+        changes
+    };
+    let line = |_: &Sketch| {
+        let entity = SketchEntity::Line { start: corner, end };
+        vec![
+            SketchChange::AddPoint {
+                id: end,
+                point: at(0.0, 60.0),
+            },
+            SketchChange::AddEntity { id: drawn, entity },
+        ]
+    };
+    let held = |_: &Sketch| {
+        let constraint = SketchConstraint::Coincident {
+            a: corner,
+            b: point(2),
+        };
+        vec![SketchChange::AddConstraint {
+            id: hold,
+            constraint,
+        }]
+    };
+    for edit in [&line as Draws, &held] {
+        for (sketch, lost) in sketch_both_ways(make, trim, edit) {
+            assert!(sketch.point_position(corner).is_none());
+            let object = json!({ "step": SKETCH, "sketch": corner });
+            assert!(lost.contains(&object), "{lost:?}");
+        }
+    }
 }
 
 #[test]

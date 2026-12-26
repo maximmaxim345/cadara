@@ -16,7 +16,7 @@ use assembly_module::tool::pattern::{
 use assembly_module::tool::{self, ItemTool, Writes};
 use assembly_module::AssemblyModule;
 use common::{instance, source_cube, Fixed};
-use modeling_module::expression::{Expression, Parameter, Units};
+use modeling_module::expression::{Expression, Parameter, Units, Values};
 use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::ModelingModule;
 use module::tool::Batches;
@@ -390,7 +390,10 @@ fn a_draft_that_came_back_alone_shows_whether_its_spacing_was_typed() {
         let view = assy.read(|tool, _| {
             let parameters = tool.assembly().parameters();
             let pattern = tool.pattern().expect("a Pattern dialog is open");
-            pattern.resolved(parameters).0.value(Number::Spacing)
+            pattern
+                .resolved(&Values::new(parameters))
+                .0
+                .value(Number::Spacing)
         });
         assert_eq!(view, Some(spacing));
     }
@@ -480,7 +483,7 @@ fn a_kept_draft_reads_the_same_on_the_committed_pattern() {
         );
         assy.read(|tool, _| {
             let draft = tool.draft().expect("the dialog is open");
-            let (rebased, fits) = draft.clone().rebased(tool.assembly());
+            let (rebased, fits) = draft.clone().rebased(tool.assembly(), None);
             assert!(fits);
             assert_eq!(rebased.draft.item, draft.draft.item);
         });
@@ -564,7 +567,7 @@ fn a_look_at_holes_leaves_no_count_and_axis_of_before() {
     assert_eq!(shown.kind.axis(), Some(&PatternAxis::world(WorldAxis::X)));
     let rebased = assy.read(|tool, _| {
         let draft = tool.draft().expect("the dialog is open").clone();
-        draft.rebased(tool.assembly()).0.draft.item
+        draft.rebased(tool.assembly(), None).0.draft.item
     });
     assert_eq!(rebased, DraftItem::Pattern(shown.clone()));
     let mut assy = assy;

@@ -1056,6 +1056,10 @@ pub(super) fn toggle_model_pick(
     if state.inbox.pick_mode == PickMode::Normal && !adding {
         state.outbox.replace(ViewRequest::SelectionReplaced);
     }
+    if let Some(ModelHit::Pick(hit)) = &hit {
+        let ray = screen_ray(&state.view.camera, state.view.cursor_position, bounds);
+        state.view.clicked = Some((hit.name.clone(), ray.origin + ray.dir * hit.t));
+    }
     apply_model_hit(state, hit, bounds);
 }
 

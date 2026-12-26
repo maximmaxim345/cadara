@@ -106,6 +106,6 @@ fn the_ends_of_an_arc_slide_along_the_ellipse() {
     assert_eq!(sys.solve().status, SolveStatus::Converged);
     assert_eq!(
         sys.analyze(),
-        sketch_solver::ConstraintState::UnderConstrained { dof: 3 }
+        Some(sketch_solver::ConstraintState::UnderConstrained { dof: 3 })
     );
 }

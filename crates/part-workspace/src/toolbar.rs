@@ -229,8 +229,11 @@ impl PartWorkspace {
                 Some(SKETCH_UNDO_TIP)
             } else {
                 open_tip
-            },
-            redo_tip: open_tip.filter(|_| !sketching && cx.project.can_redo_in(cx.data)),
+            }
+            .map(Into::into),
+            redo_tip: open_tip
+                .filter(|_| !sketching && cx.project.can_redo_in(cx.data))
+                .map(Into::into),
             undo_name: reopens.or_else(|| {
                 session
                     .draft
@@ -254,7 +257,7 @@ impl PartWorkspace {
     }
 
     /// Why the toolbar greys out while a draft is open, naming the open dialog's accept button.
-    fn open_step_tip(cx: &ViewCx<'_>) -> Option<&'static str> {
+    pub(crate) fn open_step_tip(cx: &ViewCx<'_>) -> Option<&'static str> {
         Self::draft(cx).map(|draft| {
             if matches!(draft.item.operation, ModelingOperation::Sketch(_)) {
                 OPEN_SKETCH_TIP
@@ -363,6 +366,7 @@ impl PartWorkspace {
                 )
                 .map(Message::Analysis),
         );
+        inspecting.push(self.comments.tool(open_tip).map(Message::Comment));
         let inspect = ToolGroup::new("Inspect", inspecting);
         [create, inspect]
     }

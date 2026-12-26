@@ -368,7 +368,8 @@ fn the_version_2_fixture_records_this_build() {
 }
 
 /// The fixture of format version 2 opens, shows what it was written to show on both branches,
-/// reports nothing and saves back to the same bytes, for every later build.
+/// reports nothing and saves back to the same body but for the versions of its modules, for every
+/// later build.
 #[wasm_bindgen_test(unsupported = test)]
 fn the_version_2_fixture_opens_and_saves_back_unchanged() {
     let reg = registry();
@@ -380,10 +381,17 @@ fn the_version_2_fixture_opens_and_saves_back_unchanged() {
         "{:?}",
         project.load_reports()
     );
+    let body = |bytes: &[u8]| String::from_utf8(format::decode(bytes).unwrap()).unwrap();
+    let branches = |version: u32| {
+        format!(
+            "\"{}\":{version}",
+            <BranchesModule as module::Module>::uuid()
+        )
+    };
     assert_eq!(
-        project.to_bytes(&reg).unwrap(),
-        bytes,
-        "saves back to the same bytes"
+        body(&project.to_bytes(&reg).unwrap()),
+        body(bytes).replace(&branches(1), &branches(2)),
+        "saves back to the same body"
     );
     let view = project.create_view(&reg).unwrap();
     let mut documents: Vec<_> = view
@@ -478,7 +486,9 @@ fn an_unknown_purpose_is_kept_and_applies() {
 /// same ids.
 #[wasm_bindgen_test(unsupported = test)]
 fn fixed_ids_match_the_test_vectors_of_the_spec() {
-    use project::fixed::{fixed_id, BRANCH_LIST, MATERIAL_LIBRARY, PROJECT_INFO, RENDER_SETUP};
+    use project::fixed::{
+        fixed_id, ANNOTATIONS, BRANCH_LIST, MATERIAL_LIBRARY, PROJECT_INFO, RENDER_SETUP,
+    };
     let root = uuid::uuid!("7e57da7a-0000-4000-8000-000000000001");
     let document =
         project::DocumentId::from_uuid(uuid::uuid!("da7a0000-0000-4000-8000-000000000003"));
@@ -497,6 +507,10 @@ fn fixed_ids_match_the_test_vectors_of_the_spec() {
     assert_eq!(
         fixed_id(root, Some(document), RENDER_SETUP).uuid(),
         uuid::uuid!("c909eb62-a941-5d72-8c8b-5cf7662571ba")
+    );
+    assert_eq!(
+        fixed_id(root, Some(document), ANNOTATIONS).uuid(),
+        uuid::uuid!("f6dbcc70-68ff-57bf-b656-2d81983e8a80")
     );
 }
 

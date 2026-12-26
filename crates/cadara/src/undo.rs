@@ -40,6 +40,11 @@ pub fn notice_panel(
 }
 
 impl App {
+    /// Why the tab on screen only reads, `None` while it may write.
+    pub(crate) fn read_only(&self) -> Option<&workspace::ReadOnly> {
+        self.tab()?.workspace.read_only()
+    }
+
     /// Undo or Redo of the project the Projects tab shows, else of the document on screen.
     pub(crate) fn route_undo_redo(&mut self, undo: bool) -> Option<String> {
         if self.active_tab != home::ActiveTab::Document {
@@ -47,22 +52,17 @@ impl App {
             if (self.home.draft.as_ref()).is_some_and(home::Draft::is_text) {
                 return None;
             }
-            if let Some(path) = self
-                .home_view
-                .project_path()
-                .map(std::path::Path::to_path_buf)
-            {
-                self.undo_redo_project(&path, undo);
-            }
+            self.step_page(undo);
             return None;
         }
         // Undo belongs to the document title while it is being typed.
         if self.tab().is_some_and(|tab| tab.doc_rename.is_some()) {
             return None;
         }
-        if self.shown_history().is_some() {
-            self.show_notice(workspace::READ_ONLY.into());
-            return Some(workspace::READ_ONLY.into());
+        if let Some(why) = self.read_only() {
+            let text = why.text.to_string();
+            self.show_notice(text.clone());
+            return Some(text);
         }
         let notice = self
             .with_workspace(|workspace, lend| workspace.undo(lend, !undo))
@@ -99,22 +99,6 @@ impl App {
         self.shell_notice = Some((text, until, self.tab().map(Tab::shown)));
     }
 
-    /// Shows `text` at the bottom of the Projects tab for a while.
-    pub(crate) fn show_page_notice(&mut self, text: String) {
-        let until = Instant::now() + notice_time(&text, NOTICE_TIME);
-        self.home.notice = Some((text, until));
-    }
-
-    /// The page's notice until its time runs out.
-    pub(crate) fn page_notice(&self) -> Option<iced::Element<'_, Message>> {
-        let (text, _) = self.home.notice.as_ref()?;
-        Some(notice_panel(
-            icara::focus::alert(notice_text(text.clone())),
-            None,
-            true,
-        ))
-    }
-
     #[cfg(debug_driver)]
     pub(crate) fn end_notice(&mut self) {
         self.shell_notice = None;
@@ -128,14 +112,7 @@ impl App {
         {
             self.shell_notice = None;
         }
-        if self
-            .home
-            .notice
-            .as_ref()
-            .is_some_and(|(_, until)| Instant::now() >= *until)
-        {
-            self.home.notice = None;
-        }
+        self.drop_stale_page_notice();
     }
 
     /// The shell's notice until its time runs out, else the workspace's
@@ -192,4 +169,4 @@ pub fn above_each_other<'a>(
 }
 
 /// How long a notice shows.
-const NOTICE_TIME: Duration = Duration::from_millis(2000);
+pub const NOTICE_TIME: Duration = Duration::from_millis(2000);

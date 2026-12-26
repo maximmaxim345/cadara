@@ -329,11 +329,11 @@ impl Views {
             }
         };
         if let Some(ensure) = planned.ensure {
-            cx.project
-                .apply_changes_in(ensure, planned.data, cx.reg)
-                .expect("the render setup module is registered");
+            if !cx.commit_in(ensure, planned.data) {
+                return false;
+            }
         }
-        cx.commit(planned.changes);
+        cx.commit_in(planned.changes, cx.view.home_of(planned.data));
         self.selected = Some(planned.view);
         self.renaming = Some((planned.view, planned.name));
         cx.request(workspace::Request::ShowPanels);
@@ -358,7 +358,11 @@ impl Views {
     /// Applies `change`, and returns whether the project took it.
     fn change<S>(cx: &mut workspace::Context<'_, S>, change: RenderSetupChange) -> bool {
         match render_setup::plan_change(cx.view, cx.document, change) {
-            Ok(cb) => return cx.commit(cb),
+            Ok(cb) => {
+                let setup = render_setup::setup_id(cx.view, cx.document);
+                let scope = setup.map_or(cx.data, |setup| cx.view.home_of(setup));
+                return cx.commit_in(cb, scope);
+            }
             Err(render_setup::ChangeViewError::UnknownView) => {}
             Err(error) => cx.request(workspace::Request::Notice(error.to_string())),
         }

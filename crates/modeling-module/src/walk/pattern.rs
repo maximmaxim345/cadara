@@ -3,7 +3,7 @@ use super::sound_cut::{Cut, Proof, Taken};
 use super::touching::{self, Changes};
 use super::{body_is_empty, kernel_point, touches, united, CutError, LastFuse, WalkState};
 use crate::body::{Body, BodyId};
-use crate::operation::pattern::{Pattern, PatternSource};
+use crate::operation::pattern::{Pattern, PatternSource, MAX_COUNT};
 use crate::operation::ModelingOperation;
 use crate::step_error::{ListPick, PatternError, StepNote, StepWarning, WalkError};
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
@@ -655,6 +655,10 @@ impl WalkState<'_> {
 
     /// Instance transforms of a pattern, without the identity instance.
     fn pattern_transforms(&mut self, step: Uuid, p: &Pattern) -> Option<Vec<geom::Transformation>> {
+        if p.count().is_some_and(|count| count > MAX_COUNT) {
+            self.fail(step, PatternError::TooMany);
+            return None;
+        }
         match p {
             Pattern::Mirror { plane, .. } => match self.resolve_sketch_plane(plane) {
                 Ok(frame) => {

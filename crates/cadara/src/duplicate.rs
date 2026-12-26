@@ -65,7 +65,7 @@ impl App {
             return iced::Task::none();
         }
         if left_out {
-            self.show_page_notice(ONLY_ACCEPTED.into());
+            self.show_page_notice(path, ONLY_ACCEPTED.into(), None);
         }
         self.reveal(path, copy)
     }

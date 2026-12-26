@@ -13,6 +13,7 @@ use assembly_module::number::{Number as Bound, Numbered};
 use assembly_module::session::{DraftItem, SessionChange};
 use assembly_module::swing::{BallTurn, Swing};
 use modeling_module::expression::Units;
+use modeling_module::expression::Values;
 use modeling_module::number::Unit;
 use modeling_module::occurrence::{isometry, placement};
 use modeling_workspace::viewport::joint_handle::{JointHandles, SLIDE_FROM_PX};
@@ -334,7 +335,7 @@ impl AssemblyWorkspace {
     /// that moves by a joint, or the offset arrow of the open joint dialog.
     pub(crate) fn sync_part_motions(&self, cx: &ViewCx<'_>) {
         // History moves nothing, so it offers no drag and no handle.
-        let motions = if cx.read_only {
+        let motions = if cx.read_only.is_some() {
             Vec::new()
         } else {
             self.part_motions(cx)
@@ -342,7 +343,7 @@ impl AssemblyWorkspace {
         let hidden = &Self::session(cx).hidden;
         let handles = self
             .offset_handle(cx)
-            .filter(|_| !cx.read_only)
+            .filter(|_| cx.read_only.is_none())
             .or_else(|| {
                 Self::selected_part(cx)
                     .filter(|id| !hidden.contains(id))
@@ -514,6 +515,7 @@ impl AssemblyWorkspace {
             && !self.analysis.measuring()
             && !self.analysis.section_shown()
             && self.animation.is_none()
+            && self.comments.waiting().is_none()
             && Self::session(cx).exploded.is_none()
     }
 
@@ -711,7 +713,12 @@ impl AssemblyWorkspace {
         let root = (linkage.solved.root().filter(|_| linkage.way.is_empty()))
             .and_then(|(root, at)| Some((assembly.instance(root)?, at)));
         if let Some((instance, at)) = root {
-            let stored = isometry(&instance.resolved(assembly.parameters()).0.placement);
+            let stored = isometry(
+                &instance
+                    .resolved(&Values::new(assembly.parameters()))
+                    .0
+                    .placement,
+            );
             let by = stored.inverse() * at;
             if by.translation.vector.amax() > ROOT_MOVED || by.rotation.angle() > ROOT_MOVED {
                 edits.extend(edit_placement(instance, placement(&at)));

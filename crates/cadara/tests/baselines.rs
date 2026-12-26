@@ -314,10 +314,13 @@ fn record_of(file: &str) -> Record {
             } else if view.open_data_by_id::<DrawingModule>(*data).is_some() {
                 record.drawings.push(drawing_record(&view, *data, name));
             } else {
-                assert_eq!(
-                    view.module_of(*data),
-                    Some(project::fixed::RENDER_SETUP_MODULE),
-                    "{name} is a part, an assembly, a drawing or the render setup, which builds nothing"
+                let beside = [
+                    project::fixed::RENDER_SETUP_MODULE,
+                    project::fixed::ANNOTATIONS_MODULE,
+                ];
+                assert!(
+                    view.module_of(*data).is_some_and(|m| beside.contains(&m)),
+                    "{name} is a part, an assembly, a drawing or data beside them, which builds nothing"
                 );
             }
         }
@@ -464,6 +467,11 @@ fn tester_a_parts_build_as_recorded() {
 #[test]
 fn drilled_holes_build_as_recorded() {
     check("holes");
+}
+
+#[test]
+fn parts_and_an_assembly_with_comments_build_as_recorded() {
+    check("comments");
 }
 
 #[test]

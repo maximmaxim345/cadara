@@ -789,7 +789,8 @@ impl AssemblyWorkspace {
         } else {
             number.edit(item, typed, middle)
         };
-        if edits.is_empty() {
+        // An expression of the value the number has moves nothing, yet is typed all the same.
+        if edits.is_empty() && number.get(item).is_none() {
             return;
         }
         edits.extend(number.set_expression(item, expression));
@@ -1384,6 +1385,9 @@ impl AssemblyWorkspace {
             let label = number.label(axis);
             lines.extend(error.map(|e| icara::StatusLine::error(format!("{label}: {e}"))));
             lines.extend(held.map(|h| icara::StatusLine::warning(format!("{label}: {h}"))));
+        }
+        if Self::tool(cx).deleted() {
+            lines.push(icara::StatusLine::warning(crate::boundary::ITEM_GONE));
         }
         if let Some(notice) = Self::session(cx)
             .draft_notice

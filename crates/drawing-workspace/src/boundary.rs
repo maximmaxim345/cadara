@@ -21,7 +21,9 @@ use project::{ChangeBuilder, DataId, ProjectView};
 use std::sync::Arc;
 use uuid::Uuid;
 use viewport::gesture::Pointer;
-use workspace::{DialogPlace, Embedding, History, Panels, Read, RestoreError, Workspace};
+use workspace::{
+    ChangeName, DialogPlace, Embedding, History, Panels, Read, RestoreError, Workspace,
+};
 use workspace_kit::history::{change_name, draft_notice, reached_notice};
 use workspace_kit::kinds::Drawn;
 use workspace_kit::view_frame::{bottom_with_suggestion_bar, dialog_cover, MARGIN};
@@ -341,7 +343,7 @@ impl DrawingWorkspace {
         }
         // Another person, an undo or History can take away what a dialog edits.
         let drawing = Self::drawing(cx.view, self.data);
-        let read_only = cx.read_only;
+        let read_only = cx.read_only.is_some();
         self.dialog
             .take_if(|dialog| read_only || !dialog.applies_to(drawing));
         let read = cx.read();
@@ -371,7 +373,7 @@ impl DrawingWorkspace {
         let still = matches!(self.dialog, Some(Dialog::Sheet(_) | Dialog::Title(_)));
         let layout = cx.layout;
         let dialog = self.dialog.is_some().then_some(self.dialog_height);
-        let fixed = cx.read_only || still;
+        let fixed = read_only || still;
         Self::on_sheet(cx, |s| {
             if s.sheet != sheet {
                 if s.sheet.size.map(f64::to_bits) != sheet.size.map(f64::to_bits) {
@@ -603,7 +605,7 @@ impl Workspace for DrawingWorkspace {
     fn history(&self, cx: &ViewCx<'_>) -> History<Message> {
         let name = |redo| {
             let changes = cx.project.history_changes_in(cx.data, redo);
-            self.change_name(cx, changes)
+            (self.change_name(cx, &[], changes)).map(|change| change.name)
         };
         let in_document = |redo: bool| {
             if redo {
@@ -616,7 +618,7 @@ impl Workspace for DrawingWorkspace {
             (self.stepped(redo)).map_or_else(|| in_document(redo), |d| d.can_step(redo))
         };
         // Only when it is the dialog that keeps the button off.
-        let held = |redo: bool| (!can(redo) && in_document(redo)).then_some(OPEN_DIALOG_TIP);
+        let held = |redo: bool| (!can(redo) && in_document(redo)).then(|| OPEN_DIALOG_TIP.into());
         History {
             label: "Document",
             can_undo: can(false),
@@ -685,9 +687,9 @@ impl Workspace for DrawingWorkspace {
         }
         let read = cx.read();
         let changes = cx.project.history_changes_in(cx.data, redo);
-        let reached = self.change_name(&read, changes);
+        let reached = self.change_name(&read, &[], changes);
         cx.step_history(redo);
-        reached.map(|name| reached_notice(!redo, &name))
+        reached.map(|change| reached_notice(!redo, &change.name))
     }
 
     fn escape(&mut self, cx: &mut Cx<'_>) -> bool {
@@ -702,7 +704,12 @@ impl Workspace for DrawingWorkspace {
         Self::on_sheet(cx, |s| s.selected.take().is_some()) == Some(true)
     }
 
-    fn change_name(&self, cx: &ViewCx<'_>, changes: &[project::Change]) -> Option<String> {
+    fn change_name(
+        &self,
+        cx: &ViewCx<'_>,
+        _others: &[&ProjectView],
+        changes: &[project::Change],
+    ) -> Option<ChangeName> {
         use module::DataSection;
         let transactions = || {
             (changes.iter())
@@ -713,7 +720,7 @@ impl Workspace for DrawingWorkspace {
         let (_, named) = transactions()
             .find(|(_, change)| matches!(change, DrawingTransaction::AddView { .. }))
             .or_else(|| transactions().next())?;
-        Some(change_name(&Drawing::undo_history_name(named)))
+        Some(change_name(&Drawing::undo_history_name(named)).into())
     }
 
     fn reads_only(&self, message: &Message) -> bool {

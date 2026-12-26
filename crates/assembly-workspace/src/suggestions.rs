@@ -32,6 +32,9 @@ impl AssemblyWorkspace {
                 busy: false,
             });
         }
+        if let Some(bar) = self.comment_bar() {
+            return Some(bar);
+        }
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let busy = state.view.dragging
             || state.tools.part_drag.is_some()
@@ -94,6 +97,7 @@ impl AssemblyWorkspace {
             && !self.analysis.measuring()
             && !self.analysis.section_shown()
             && !self.analysis.interfering()
+            && !self.comment_sheet_shown(cx)
     }
 
     pub(crate) fn empty_suggestions(cx: &ViewCx<'_>) -> Vec<Suggestion<Message>> {

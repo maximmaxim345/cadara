@@ -3,6 +3,7 @@
 use crate::home::{
     card_control, Described, Draft, HomeMessage, HomeView, MenuTarget, ACTIONS, DRAFT_ID, LIST,
 };
+use crate::page_undo::place;
 use crate::step_import::Place;
 use crate::workspaces::PART;
 use crate::{App, Message};
@@ -30,6 +31,8 @@ pub enum ExplorerMessage {
     Select(Item),
     /// Opens a document or toggles a folder.
     Activate(Item),
+    /// Opens the tab of a document or an inline part with all its comments.
+    OpenComments(project::DataId),
     ToggleFolder(DocPath),
     /// Shows or hides the inline parts under an assembly.
     ToggleParts(project::DocumentId),
@@ -51,6 +54,23 @@ pub enum ExplorerMessage {
     ClearSelection,
     /// A finger tapped a row: selects it without picking it up.
     Tap(Item),
+}
+
+impl ExplorerMessage {
+    /// Whether it changes nothing in the project, so a viewer may do it.
+    pub const fn reads(&self) -> bool {
+        matches!(
+            self,
+            Self::Select(_)
+                | Self::Activate(_)
+                | Self::ToggleFolder(_)
+                | Self::ToggleParts(_)
+                | Self::OpenFolder(_)
+                | Self::CancelDelete
+                | Self::ClearSelection
+                | Self::Tap(_)
+        )
+    }
 }
 
 /// A press on an explorer row that becomes a drag once the cursor travels.
@@ -125,6 +145,9 @@ impl App {
     /// Folder a dragged item would be dropped in, never the one it is in, a dragged folder or one inside it.
     pub(crate) fn drop_target(&self) -> Option<FolderPath> {
         let drag = self.home.drag.as_ref().filter(|d| d.moved)?;
+        if self.reads_only(self.page_project()?).is_some() {
+            return None;
+        }
         let target = drag.over.as_ref().map(|(_, f)| f.clone()).or_else(|| {
             let HomeView::Project { folder, .. } = &self.home_view else {
                 return None;
@@ -248,11 +271,26 @@ impl App {
         }
     }
 
+    /// Says so when the user only reads the project at `path`.
+    pub(crate) fn refuses_on_page(&mut self, path: &Path) -> bool {
+        let Some(why) = self.reads_only(path) else {
+            return false;
+        };
+        self.home.confirm_delete = None;
+        // It says so again after a dismissed one.
+        self.file_error.take_if(|(_, dismissed, _)| *dismissed);
+        self.tell(why.text.into_owned());
+        true
+    }
+
     pub(crate) fn update_explorer(&mut self, message: ExplorerMessage) -> iced::Task<Message> {
         use ExplorerMessage as E;
         let Some(path) = self.page_project().map(Path::to_path_buf) else {
             return iced::Task::none();
         };
+        if !message.reads() && self.refuses_on_page(&path) {
+            return iced::Task::none();
+        }
         match message {
             E::Select(item) => {
                 self.home.drag = Some(ItemDrag {
@@ -276,20 +314,14 @@ impl App {
                     self.open_data(&path, document, data);
                 }
             }
+            E::OpenComments(data) => self.open_comments(&path, data),
             E::ToggleParts(document) => {
                 let key = (path, document);
                 if !self.home.open_assemblies.remove(&key) {
                     self.home.open_assemblies.insert(key);
                 }
             }
-            E::OwnDocument(part) => {
-                let host = self
-                    .project_view_of(&path)
-                    .and_then(|view| workspace_kit::documents::inline_host(view, part));
-                if let Some((host, _)) = host {
-                    self.move_to_own_document(&path, host, part, None);
-                }
-            }
+            E::OwnDocument(part) => self.move_out_inline_part(&path, part),
             E::Activate(Item::Folder(folder)) | E::ToggleFolder(folder) => {
                 let key = (path, folder);
                 if !self.home.expanded.remove(&key) {
@@ -397,9 +429,15 @@ impl App {
             return;
         }
         let result = self.edit_project(&path, None, |view, cb| {
-            let folder = DocPath::in_folder(parent, name)
-                .map_err(|_| project::CreateFolderError::NameTaken)?;
+            let mut folder = DocPath::in_folder(parent, name)?;
+            let mut n = 2;
+            while view.path_taken(&folder) {
+                folder = DocPath::in_folder(parent, &format!("{name} ({n})"))?;
+                n += 1;
+            }
             view.create_folder(cb, folder)
+                .expect("the loop above ends on a free path");
+            Ok::<(), project::PathCreationError>(())
         });
         if let Err(e) = result {
             self.report_file_error(format!("Creating the folder failed. {e}"));
@@ -508,7 +546,7 @@ impl App {
     }
 
     /// Keeps expanded folders and folder pages on a moved folder.
-    fn follow_folder_move(&mut self, path: &Path, from: &DocPath, to: &DocPath) {
+    pub(crate) fn follow_folder_move(&mut self, path: &Path, from: &DocPath, to: &DocPath) {
         self.home.expanded = std::mem::take(&mut self.home.expanded)
             .into_iter()
             .map(|(p, f)| {
@@ -543,13 +581,18 @@ impl App {
             view.open_document(document)
                 .map_or(Ok(()), |doc| doc.move_to_folder(cb, target.clone()))
         });
-        match result {
-            Err(e) => self.report_file_error(format!("Moving failed. {e}")),
-            Ok(()) => {
-                if let FolderPath::Path(folder) = target {
-                    self.home.expanded.insert((path.to_path_buf(), folder));
-                }
-            }
+        if let Err(e) = result {
+            self.report_file_error(format!("Moving failed. {e}"));
+            return;
+        }
+        let name = self
+            .project_view_of(path)
+            .and_then(|view| Some(view.open_document(document)?.name().into_owned()));
+        if let Some(name) = name {
+            self.offer_undo(path, format!("Moved {name} to {}.", place(&target)));
+        }
+        if let FolderPath::Path(folder) = target {
+            self.home.expanded.insert((path.to_path_buf(), folder));
         }
     }
 
@@ -565,8 +608,27 @@ impl App {
             return;
         }
         self.follow_folder_move(path, folder, &to);
+        self.offer_undo(
+            path,
+            format!("Moved {} to {}.", folder.get_name(), place(&target)),
+        );
         if let FolderPath::Path(target) = target {
             self.home.expanded.insert((path.to_path_buf(), target));
+        }
+    }
+
+    /// Moves the inline part `part` out of its assembly into a document of its own.
+    fn move_out_inline_part(&mut self, path: &Path, part: project::DataId) {
+        let host_of = |app: &Self| {
+            app.project_view_of(path)
+                .and_then(|view| workspace_kit::documents::inline_host(view, part))
+        };
+        let Some((host, name)) = host_of(self) else {
+            return;
+        };
+        self.move_to_own_document(path, host, part, None);
+        if host_of(self).is_none() {
+            self.offer_undo(path, format!("Moved {name} to its own document."));
         }
     }
 
@@ -607,7 +669,7 @@ impl App {
         let host = self
             .project_view_of(path)
             .and_then(|view| workspace_kit::documents::inline_host(view, part));
-        let Some((host, _)) = host else {
+        let Some((host, name)) = host else {
             return;
         };
         let built = self.host_as_built(path, part);
@@ -619,6 +681,8 @@ impl App {
         } else {
             self.refresh_with_users(path, host);
             self.refresh_with_users(path, part);
+            self.offer_undo(path, format!("Deleted {name}."));
+            self.home.deleted_names.insert(part.uuid(), name);
         }
         self.home.selected = None;
     }
@@ -626,6 +690,11 @@ impl App {
     fn delete_item(&mut self, path: &Path, item: &Item) {
         let Some(view) = self.project_view_of(path).cloned() else {
             return;
+        };
+        let name = match item {
+            Item::Folder(folder) => Some(folder.get_name().into_owned()),
+            Item::Document(id) => view.open_document(*id).map(|d| d.name().into_owned()),
+            Item::Part(_) => None,
         };
         let doomed: Vec<project::DocumentId> = match item {
             Item::Part(part) => return self.delete_inline_part(path, *part),
@@ -651,7 +720,23 @@ impl App {
         });
         self.refresh_outdated(path, &view);
         self.end_lessons_in(path, &doomed);
+        if let Some(name) = name {
+            self.offer_undo(path, format!("Deleted {name}."));
+            if let Item::Document(id) = item {
+                self.home.deleted_names.insert(id.uuid(), name);
+            }
+        }
         self.home.selected = None;
+    }
+
+    /// Whether a document in `folder` of the open project at `path`, or below it, keeps an open
+    /// draft.
+    pub(crate) fn folder_keeps_draft(&self, path: &Path, folder: &DocPath) -> bool {
+        self.project_view_of(path).is_some_and(|view| {
+            self.card_drafts(path)
+                .iter()
+                .any(|draft| lies_inside(view, draft.document, folder))
+        })
     }
 
     /// Closes the tabs of the documents `doomed` of the project at `path`, which `view` still shows.
@@ -738,7 +823,9 @@ impl App {
                         workspace_kit::documents::and_list(users)
                     ),
                 };
-                workspace_kit::documents::with_draft_note(view, document.data(), question)
+                let question =
+                    workspace_kit::documents::with_draft_note(view, document.data(), question);
+                workspace_kit::documents::with_comments_note(view, &[*id], question)
             }
             Item::Part(part) => {
                 let (host, _) = workspace_kit::documents::inline_host(view, *part)?;
@@ -758,14 +845,15 @@ impl App {
                         folder.get_name()
                     ),
                 };
-                match users_outside(view, &inside).as_slice() {
+                let question = match users_outside(view, &inside).as_slice() {
                     [] => question,
                     [user] => format!("{question} {user} uses documents in it."),
                     users => format!(
                         "{question} {} use documents in it.",
                         workspace_kit::documents::and_list(users)
                     ),
-                }
+                };
+                workspace_kit::documents::with_comments_note(view, &inside, question)
             }
         };
         Some(delete_confirm(
@@ -819,6 +907,7 @@ impl App {
         info: project_info::ProjectInfo,
         count: usize,
         root: &FolderPath,
+        reads_only: Option<&workspace::ReadOnly>,
     ) -> iced::widget::Container<'a, Message> {
         use iced::widget::{column, text};
 
@@ -827,8 +916,11 @@ impl App {
         let description = info.description;
         let described = !description.is_empty();
         let shown = (described && !self.describing(&of)).then(|| {
-            icara::tap_area(text(description).size(icara::theme::TEXT_BODY))
-                .on_click(Message::Home(HomeMessage::StartDescription(of.clone())))
+            let shown = icara::tap_area(text(description).size(icara::theme::TEXT_BODY));
+            if reads_only.is_some() {
+                return shown;
+            }
+            shown.on_click(Message::Home(HomeMessage::StartDescription(of.clone())))
         });
         icara::panel(
             "Project",
@@ -836,8 +928,8 @@ impl App {
                 path
             ))]
             .push(shown)
-            .push(self.description_editor(of, described))
-            .push(self.tag_editor(path, tags))
+            .push(self.description_editor(of, described, reads_only))
+            .push(self.tag_editor(path, tags, reads_only))
             .push(
                 text(match count {
                     0 => "No documents yet".to_string(),
@@ -854,9 +946,10 @@ impl App {
                 "Save a copy",
                 Some(Message::SaveACopy(path.to_path_buf())),
             ))
-            .push(icara::pill_button(
+            .push(writing_pill(
                 "Import STEP or STL\u{2026}",
-                Some(explorer(ExplorerMessage::ImportStep(root.clone()))),
+                explorer(ExplorerMessage::ImportStep(root.clone())),
+                reads_only,
             ))
             .spacing(6),
         )
@@ -877,18 +970,15 @@ impl App {
                 text("This project could not be opened.").into(),
             );
         };
+        let reads_only = &self.reads_only(path);
         let small = self.page().small();
         let now = storage::layout::now_secs();
-        let edited: std::collections::HashMap<project::DocumentId, u64> = project
-            .document_edit_times(view)
-            .into_iter()
-            .map(|(id, t)| (id, storage::layout::epoch_secs(t)))
-            .collect();
+        let edited = self.edit_times(path);
         let name = workspace_kit::ui::library::project_name(path);
         let count = view.documents().count();
         let root = folder.map_or(FolderPath::Root, |f| FolderPath::Path(f.clone()));
         let info = project_info::info(view, project_info::info_id(project));
-        let side = self.project_panel(path, info, count, &root);
+        let side = self.project_panel(path, info, count, &root, reads_only.as_ref());
         let filter = crate::home::filter_field("Filter documents", &self.home.filter);
         let (side, filter): (iced::Element<'_, Message>, _) = if small {
             (column![side, filter].spacing(10).into(), None)
@@ -896,14 +986,16 @@ impl App {
             (side.into(), Some(filter))
         };
         let heading = self.project_heading(path, folder, name);
-        let actions = self.project_actions(heading, &root, filter);
+        let actions = self.project_actions(heading, &root, filter, reads_only.as_ref());
         let mut rows: Vec<iced::Element<'_, Message>> = Vec::new();
         let tree = Tree {
             app: self,
             path,
             view,
             edited: &edited,
+            comments: annotations::open_counts(view),
             now,
+            drafts: self.card_drafts(path),
         };
         if self.home.filter.is_empty() {
             tree.children(&root, 0, &mut rows);
@@ -916,11 +1008,11 @@ impl App {
                 iced::widget::container(icara::empty_state_with(
                     "This project has no documents yet. Start with a part.",
                     crate::workspaces::kinds().iter().map(|kind| {
-                        icara::pill_button(
+                        writing_pill(
                             format!("New {}", kind.label().to_lowercase()),
-                            Some(explorer(ExplorerMessage::NewDocument(root.clone(), kind))),
+                            explorer(ExplorerMessage::NewDocument(root.clone(), kind)),
+                            reads_only.as_ref(),
                         )
-                        .into()
                     }),
                 ))
                 .padding([60, 0])
@@ -969,14 +1061,16 @@ impl App {
         heading: iced::Element<'a, Message>,
         root: &FolderPath,
         filter: Option<iced::Element<'a, Message>>,
+        reads_only: Option<&workspace::ReadOnly>,
     ) -> iced::Element<'a, Message> {
         use iced::widget::{column, row};
 
         let buttons = row![
-            new_document_button(root),
-            icara::pill_button(
+            new_document_button(root, reads_only),
+            writing_pill(
                 "+ New folder",
-                Some(explorer(ExplorerMessage::StartNewFolder(root.clone())))
+                explorer(ExplorerMessage::StartNewFolder(root.clone())),
+                reads_only
             ),
         ]
         .push(filter)
@@ -1002,7 +1096,10 @@ struct Tree<'a> {
     path: &'a Path,
     view: &'a project::ProjectView,
     edited: &'a std::collections::HashMap<project::DocumentId, u64>,
+    /// The open comments on each data.
+    comments: std::collections::HashMap<project::DataId, usize>,
     now: u64,
+    drafts: std::sync::Arc<[workspace_kit::ui::library::CardDraft]>,
 }
 
 impl Tree<'_> {
@@ -1176,6 +1273,29 @@ impl Tree<'_> {
         }
     }
 
+    /// How many open comments the document holds, those on its inline `parts` too. A press opens
+    /// the tab that shows them, its own first.
+    fn comments_mark(
+        &self,
+        document: project::DocumentId,
+        name: &str,
+        parts: &[InlinePart],
+    ) -> Option<iced::Element<'static, Message>> {
+        let count = |data| self.comments.get(&data).copied().unwrap_or_default();
+        let primary = self.view.open_document(document)?.primary();
+        let own = count(primary);
+        let parts: Vec<_> = parts.iter().filter(|part| count(part.data) > 0).collect();
+        let on_parts: usize = parts.iter().map(|part| count(part.data)).sum();
+        let (on, open) = match parts.as_slice() {
+            [] => (name.to_string(), primary),
+            _ if own > 0 => (format!("{name} and its parts"), primary),
+            [part] => (format!("{} in {name}", part.name), part.data),
+            [first, ..] => (format!("the parts of {name}"), first.data),
+        };
+        let open = explorer(ExplorerMessage::OpenComments(open));
+        workspace_kit::comments::count_mark(own + on_parts, &on, open)
+    }
+
     /// The row of an inline part, indented under its assembly or listed by a search.
     fn part_row(
         &self,
@@ -1185,20 +1305,27 @@ impl Tree<'_> {
         landing: Option<icara::Landing>,
     ) -> iced::Element<'static, Message> {
         let item = Item::Part(part.data);
-        let kept = crate::workspaces::kinds().has_draft(self.view, part.data);
         let name = iced::widget::row![icara::icon(PART.icon(), KIND_GLYPH_SIZE, icara::theme::INK)]
-            .push(kept_mark(kept))
-            .push(self.name_or_editor(&item, part.name.clone(), icara::theme::INK))
+            .push(kept_mark(&self.drafts, |draft| draft.data == part.data))
+            .push(beside_count(
+                self.name_or_editor(&item, part.name.clone(), icara::theme::INK),
+                workspace_kit::comments::count_mark(
+                    self.comments.get(&part.data).copied().unwrap_or_default(),
+                    &part.name,
+                    explorer(ExplorerMessage::OpenComments(part.data)),
+                ),
+            ))
             .spacing(8)
             .align_y(iced::Alignment::Center);
+        let preview = icara::thumbnail(
+            self.app.thumbnails.handle(self.path, part.data).as_ref(),
+            PART.icon(),
+            64.0,
+            40.0,
+        );
         let row = icara::file_row(icara::FileRow {
             depth,
-            lead: icara::RowLead::Document(icara::thumbnail(
-                self.app.thumbnails.handle(self.path, part.data).as_ref(),
-                PART.icon(),
-                64.0,
-                40.0,
-            )),
+            lead: icara::RowLead::Document(self.app.watched_row(self.path, part.data, preview)),
             name: name.into(),
             meta: location
                 .filter(|l| !l.is_empty())
@@ -1273,7 +1400,14 @@ impl Tree<'_> {
                 expanded,
                 on_toggle: explorer(ExplorerMessage::ToggleFolder(folder.clone())),
             },
-            name: self.name_or_editor(&item, folder.get_name().into_owned(), icara::theme::INK),
+            name: iced::widget::row![]
+                .push(kept_mark(&self.drafts, |draft| {
+                    !expanded && lies_inside(self.view, draft.document, folder)
+                }))
+                .push(self.name_or_editor(&item, folder.get_name().into_owned(), icara::theme::INK))
+                .spacing(8)
+                .align_y(iced::Alignment::Center)
+                .into(),
             meta: match count {
                 1 => "1 item".to_string(),
                 n => format!("{n} items"),
@@ -1363,35 +1497,45 @@ impl Tree<'_> {
             .and_then(crate::workspaces::kind_of);
         let edited = edited_label(self.edited.get(&id).copied(), self.now);
         let listed = location.is_some();
+        // The rows of its inline parts mark their own drafts while they show.
+        let hides_parts = listed || !self.parts_open(id);
         let meta = match location {
             _ if kind.is_none() => LOST_CONTENT.to_string(),
             Some(location) if !location.is_empty() => format!("in {location}  \u{b7}  {edited}"),
             _ => edited,
         };
-        let kept = self
-            .view
-            .open_document(id)
-            .is_some_and(|d| crate::workspaces::kinds().has_draft(self.view, d.primary()));
+        let primary = self.view.open_document(id).map(|d| d.primary());
+        let kept = kept_mark(&self.drafts, |draft| {
+            Some(draft.data) == primary || hides_parts && draft.document == id
+        });
+        let parts = self.inline_parts(id);
+        let commented = self.comments_mark(id, name, &parts);
         let label = name.to_string();
         let name = label.clone();
         let name = match kind {
             Some(kind) => {
                 iced::widget::row![icara::icon(kind.icon(), KIND_GLYPH_SIZE, icara::theme::INK)]
-                    .push(kept_mark(kept))
-                    .push(self.name_or_editor(&item, name, icara::theme::INK))
+                    .push(kept)
+                    .push(beside_count(
+                        self.name_or_editor(&item, name, icara::theme::INK),
+                        commented,
+                    ))
                     .spacing(8)
                     .align_y(iced::Alignment::Center)
                     .into()
             }
             None => iced::widget::row![]
-                .push(kept_mark(kept))
+                .push(kept)
                 .push(self.name_or_editor(&item, name, icara::theme::DISABLED_INK))
                 .spacing(8)
                 .align_y(iced::Alignment::Center)
                 .into(),
         };
-        let preview = self.app.document_preview(self.path, id, 64.0, 40.0);
-        let lead = if listed || self.inline_parts(id).is_empty() {
+        let mut preview = self.app.document_preview(self.path, id, 64.0, 40.0);
+        if let Some(document) = self.view.open_document(id) {
+            preview = self.app.watched_row(self.path, document.primary(), preview);
+        }
+        let lead = if listed || parts.is_empty() {
             icara::RowLead::Document(preview)
         } else {
             icara::RowLead::Expandable {
@@ -1487,13 +1631,76 @@ const LOST_CONTENT: &str = "This document lost its content";
 /// Size of the kind glyph before a document's name.
 const KIND_GLYPH_SIZE: f32 = 16.0;
 
-/// The pencil before the name of a document that keeps an open draft.
-pub fn kept_mark(kept: bool) -> Option<iced::Element<'static, Message>> {
-    kept.then(|| icara::icon(icara::Icon::Draft, 14.0, icara::theme::INK))
+/// Whether `document` lies in `folder` or below it.
+fn lies_inside(
+    view: &project::ProjectView,
+    document: project::DocumentId,
+    folder: &DocPath,
+) -> bool {
+    view.documents()
+        .any(|d| d.id == document && d.path().is_some_and(|p| p.is_inside(folder)))
+}
+
+/// The pencil before the name of what keeps or hides an open draft `of` accepts, with a tip naming the
+/// other branches holding one while the open branch has none.
+pub fn kept_mark(
+    drafts: &[workspace_kit::ui::library::CardDraft],
+    of: impl Fn(&workspace_kit::ui::library::CardDraft) -> bool,
+) -> Option<iced::Element<'static, Message>> {
+    let mut branches: Vec<Option<&str>> = drafts
+        .iter()
+        .filter(|draft| of(draft))
+        .map(|draft| draft.branch.as_deref())
+        .collect();
+    branches.sort_unstable();
+    branches.dedup();
+    let icon = icara::icon(icara::Icon::Draft, 14.0, icara::theme::INK);
+    match branches[..] {
+        [] => None,
+        [None, ..] => Some(icon),
+        [Some(branch)] => Some(icara::tooltip(icon, format!("Open draft on {branch}"))),
+        _ => {
+            let names: Vec<&str> = branches.into_iter().flatten().collect();
+            Some(icara::tooltip(
+                icon,
+                format!("Open drafts on {}", names.join(", ")),
+            ))
+        }
+    }
+}
+
+/// A button that changes the project, grey with the reason on hover while it `reads_only`.
+fn writing_pill(
+    label: impl iced::widget::text::IntoFragment<'static>,
+    message: Message,
+    reads_only: Option<&workspace::ReadOnly>,
+) -> iced::Element<'static, Message> {
+    let pill = icara::pill_button(label, reads_only.is_none().then_some(message));
+    crate::home::with_reason(pill, reads_only)
+}
+
+/// `name` in what `count` leaves of a row, so a long name never pushes the count out.
+fn beside_count<'a>(
+    name: iced::Element<'a, Message>,
+    count: Option<iced::Element<'a, Message>>,
+) -> iced::Element<'a, Message> {
+    let Some(count) = count else {
+        return name;
+    };
+    iced::widget::row![
+        iced::widget::container(name).width(iced::Length::Fill),
+        count
+    ]
+    .spacing(8)
+    .align_y(iced::Alignment::Center)
+    .into()
 }
 
 /// `+ New document`, opening the menu of document kinds below it.
-fn new_document_button(folder: &FolderPath) -> iced::Element<'static, Message> {
+fn new_document_button(
+    folder: &FolderPath,
+    reads_only: Option<&workspace::ReadOnly>,
+) -> iced::Element<'static, Message> {
     let open = {
         let folder = folder.clone();
         move |at| {
@@ -1503,6 +1710,10 @@ fn new_document_button(folder: &FolderPath) -> iced::Element<'static, Message> {
             ))
         }
     };
+    let name = "+ New document";
+    if reads_only.is_some() {
+        return writing_pill(name, open(iced::Point::ORIGIN), reads_only);
+    }
     let below_ring = {
         let open = open.clone();
         move || {
@@ -1512,7 +1723,6 @@ fn new_document_button(folder: &FolderPath) -> iced::Element<'static, Message> {
             open(at)
         }
     };
-    let name = "+ New document";
     let button = icara::pill_button(name, Some(open(iced::Point::ORIGIN)));
     let button = icara::focus::unreachable(icara::anchored(button, open));
     icara::focus::stop(button, name, icara::focus::Role::Button)

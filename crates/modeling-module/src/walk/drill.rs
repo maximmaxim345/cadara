@@ -493,18 +493,12 @@ impl WalkState<'_> {
                 .sketch_outputs
                 .get(&points.sketch)
                 .ok_or(HoleError::MissingSketch)?;
-            let mut centers: Vec<Point2D> = Vec::new();
-            let mut left: Vec<Uuid> = Vec::new();
-            let mut lost: Vec<Uuid> = Vec::new();
-            for id in &points.points {
-                match output.sketch.points.iter().find(|(point, _)| point == id) {
-                    Some((_, p)) => {
-                        left.push(*id);
-                        centers.push(p.pos);
-                    }
-                    None => lost.push(*id),
-                }
-            }
+            let left: Vec<(Uuid, Point2D)> = points.left_in(&output.sketch).collect();
+            let is_left = |id: &Uuid| left.iter().any(|(point, _)| point == id);
+            let lost: Vec<Uuid> = (points.points.iter().copied())
+                .filter(|id| !is_left(id))
+                .collect();
+            let (points, centers): (Vec<Uuid>, Vec<Point2D>) = left.into_iter().unzip();
             if centers.is_empty() {
                 return Err(HoleError::MissingPoint);
             }
@@ -512,7 +506,7 @@ impl WalkState<'_> {
                 frame: output.frame.clone(),
                 lost,
                 centers,
-                points: left,
+                points,
                 feet: Vec::new(),
                 strayed: None,
                 seat: None,

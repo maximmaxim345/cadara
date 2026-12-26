@@ -1385,7 +1385,7 @@ fn an_eye_shows_the_parts_apart_in_history_and_nothing_there_edits() {
         shell.workspace_msg(change);
         assert_eq!(
             shell.notice().as_deref(),
-            Some(workspace::READ_ONLY),
+            Some(&*workspace::ReadOnly::HISTORY.text),
             "{change}"
         );
     }

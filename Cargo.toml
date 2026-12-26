@@ -21,6 +21,8 @@ members = [
   "crates/materials",
   "crates/render-setup",
   "crates/drawing-module",
+  "crates/merge-review",
+  "crates/annotations",
   "crates/model-cache",
   "crates/model-io",
   "crates/model-mesh",
@@ -31,8 +33,14 @@ members = [
   "crates/sketch-text",
   "crates/wasm-libc",
   "crates/replay-check",
+  "crates/web-check",
   "crates/shots",
+  "crates/sync",
   "crates/view-lines",
+  "crates/signaling",
+  "crates/joining",
+  "crates/connection",
+  "crates/session",
 ]
 resolver = "2"
 
@@ -60,6 +68,8 @@ assembly-module = { path = "crates/assembly-module" }
 materials = { path = "crates/materials" }
 render-setup = { path = "crates/render-setup" }
 drawing-module = { path = "crates/drawing-module" }
+merge-review = { path = "crates/merge-review" }
+annotations = { path = "crates/annotations" }
 model-cache = { path = "crates/model-cache" }
 model-io = { path = "crates/model-io" }
 model-mesh = { path = "crates/model-mesh" }
@@ -71,6 +81,11 @@ sketch-solver = { path = "crates/sketch-solver" }
 sketch-text = { path = "crates/sketch-text" }
 wasm-libc = { path = "crates/wasm-libc" }
 shots = { path = "crates/shots" }
+signaling = { path = "crates/signaling" }
+joining = { path = "crates/joining" }
+connection = { path = "crates/connection" }
+session = { path = "crates/session" }
+sync = { path = "crates/sync" }
 
 iced = { version = "0.14", features = ["advanced", "webgl", "tokio", "canvas", "image-without-codecs"] }
 iced_runtime = "0.14"
@@ -97,18 +112,33 @@ anyhow = "1.0"
 getrandom = { version = "0.4", features = ["wasm_js"] }
 console_error_panic_hook = "0.1"
 console_log = "1.0"
-log = "0.4"
+# Without trace, at which `tungstenite` logs the messages of a session, with half of its code.
+log = { version = "0.4", features = ["max_level_debug"] }
 wasm-bindgen = "0.2"
 wasm-bindgen-test = "0.3"
 js-sys = "0.3"
 web-sys = "0.3"
 wasm-bindgen-futures = "0.4"
+tokio = "1.52"
+tokio-tungstenite = { version = "0.30", default-features = false }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 nalgebra = { version = "0.35", features = ["serde-serialize"] }
 web-time = "1.1"
 flate2 = "1.1"
 adler2 = "2.0"
 blake3 = "1.8"
 unicode-normalization = "0.1.24"
+spake2 = "0.4"
+chacha20poly1305 = "0.10"
+data-encoding = "2.9"
+webrtc = { version = "0.21.5", default-features = false, features = ["runtime-tokio", "crypto-ring", "turn-tls"] }
+rtc = { version = "0.21.5", default-features = false }
+rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"] }
+rustls-native-certs = "0.8"
+async-trait = "0.1"
+bytes = "1.11"
+url = "2.5"
+mdns-sd = { version = "0.23.1", default-features = false, features = ["async"] }
 zip = { version = "9.0", default-features = false, features = ["deflate-flate2"] }
 rfd = "0.18"
 libc = "0.2"

@@ -792,6 +792,7 @@ fn drafted(lid: Lid, handle_drag: bool) -> BuiltModel {
         part_number: None,
         expressions: Vec::new(),
         suppressed: false,
+        merged: false,
         piece_marks: vec![],
         joins_touching: true,
     };

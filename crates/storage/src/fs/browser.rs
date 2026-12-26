@@ -79,6 +79,7 @@ struct Rewriting {
     put: Option<Vec<u8>>,
     /// What other tabs had stored where this one wrote over it, not taken in yet.
     missed: Vec<Option<Vec<u8>>>,
+    in_flight: usize,
 }
 
 /// The guarded writes of one path.
@@ -929,10 +930,12 @@ fn rewrite(path: &Path, rewrite: Rewrite) -> io::Result<()> {
             rewrite: rewrite.into(),
             put: bytes,
             missed: Vec::new(),
+            in_flight: 0,
         };
         let earlier = state.rewrites.insert(path.to_path_buf(), rewriting);
         if let (Some(earlier), Some(rewriting)) = (earlier, state.rewrites.get_mut(path)) {
             rewriting.missed = earlier.missed;
+            rewriting.in_flight = earlier.in_flight;
         }
         if !state.unstored_blobs.is_empty() || folders::must_wait(state, path) {
             state.held.insert(path.to_path_buf());
@@ -972,7 +975,9 @@ fn put_rewritten(state: &mut State, path: PathBuf, expected: Option<Vec<u8>>) {
             return;
         }
     };
+    rewrite_in_flight(state, &path, 1);
     when_over(state, &transaction, move |state, error| {
+        rewrite_in_flight(state, &path, -1);
         if let Some(error) = error {
             failed(state, vec![path], &error.message, false);
             return;
@@ -1029,24 +1034,32 @@ fn settle(state: &mut State, path: PathBuf, retry: bool) {
             return;
         }
     };
-    when_over(state, &transaction, move |state, error| match error {
-        Some(error) => {
+    rewrite_in_flight(state, &path, 1);
+    when_over(state, &transaction, move |state, error| {
+        rewrite_in_flight(state, &path, -1);
+        if let Some(error) = error {
             // The mirror may hold what was taken in and did not land.
             let held = state.fs.read(&path).ok();
             if let Some(rewriting) = state.rewrites.get_mut(&path) {
                 rewriting.missed.push(held);
             }
             failed(state, vec![path], &error.message, retry);
+            return;
         }
-        None => {
-            if retry {
-                retry_succeeded(state);
-            }
-            if is_missing(&folder) {
-                folders::look(state, &crate::layout::log_path(&folder_of(&path)), None);
-            }
+        if retry {
+            retry_succeeded(state);
+        }
+        if is_missing(&folder) {
+            folders::look(state, &crate::layout::log_path(&folder_of(&path)), None);
         }
     });
+}
+
+/// Counts the transactions of [`rewrite`] in flight for the file at `path`.
+fn rewrite_in_flight(state: &mut State, path: &Path, change: isize) {
+    if let Some(rewriting) = state.rewrites.get_mut(path) {
+        rewriting.in_flight = rewriting.in_flight.saturating_add_signed(change);
+    }
 }
 
 fn folder_of(path: &Path) -> PathBuf {
@@ -1233,7 +1246,53 @@ fn write_guarded(
     })
 }
 
-/// The files guarded writes found replaced since the last call.
+/// Reads storage past the mirror and reports the file at `path` by a later [`take_changed`] when
+/// another tab replaced it. `true` when that was found before and not taken in yet. A write of
+/// `path` on its way makes the same comparison, so none is started then.
+fn report_replaced(path: &Path, base: Revision) -> bool {
+    let idle = |guard: &GuardedPath| {
+        guard.refused.is_none() && !guard.in_flight && guard.moving == 0 && guard.next.is_none()
+    };
+    STATE.with_borrow_mut(|state| {
+        let guard = state.guard(path);
+        if let Some(stored) = guard.refused {
+            return stored != base;
+        }
+        let id = guard.id;
+        if !idle(guard) {
+            return false;
+        }
+        let Some(db) = state.db.clone() else {
+            return false;
+        };
+        let asked = (|| {
+            let transaction = db.transaction_with_str(STORE)?;
+            let stored = transaction.object_store(STORE)?.get(&key(path))?;
+            Ok::<_, JsValue>((transaction, stored))
+        })();
+        let Ok((transaction, stored)) = asked else {
+            return false;
+        };
+        let asked = path.to_path_buf();
+        when_over(state, &transaction, move |state, error| {
+            // One this tab moved or deleted since is looked at there.
+            if error.is_some() || state.guarded_at(id).as_ref() != Some(&asked) {
+                return;
+            }
+            let idle = idle(state.guard(&asked));
+            if let (true, Ok(Some(stored)), Ok(mirrored)) =
+                (idle, file_of(&stored), state.fs.read(&asked))
+            {
+                if stored != mirrored {
+                    found_other(state, &asked, stored, None);
+                }
+            }
+        });
+        false
+    })
+}
+
+/// The files guarded writes and comparisons found replaced since the last call.
 #[must_use]
 fn take_changed() -> Vec<Changed> {
     STATE.with_borrow_mut(|state| std::mem::take(&mut state.changed))
@@ -1245,14 +1304,20 @@ fn take_folders() -> Vec<FolderChange> {
 }
 
 /// Whether a guarded write of `path` is waiting, in flight or refused, also because another tab
-/// deleted its folder, which the window has not heard of yet.
+/// deleted its folder, which the window has not heard of yet, or a [`rewrite`] of it is waiting,
+/// in flight or due again.
 fn unsettled(path: &Path) -> bool {
     STATE.with_borrow(|state| {
         let waits = |guard: &GuardedPath| {
             guard.in_flight || guard.next.is_some() || guard.refused.is_some()
         };
         let gone = |change: &FolderChange| matches!(change, FolderChange::Deleted(dir) if path.starts_with(dir));
-        state.guarded.get(path).is_some_and(waits) || state.folders.iter().any(gone)
+        let rewriting = state.rewrites.get(path).is_some_and(|rewriting| {
+            rewriting.in_flight > 0 || state.held.contains(path) || state.retry.contains(path)
+        });
+        rewriting
+            || state.guarded.get(path).is_some_and(waits)
+            || state.folders.iter().any(gone)
     })
 }
 
@@ -1710,6 +1775,10 @@ impl super::Store for BrowserStore {
         self::rewrite(path, rewrite)
     }
 
+    fn report_replaced(&self, path: &Path, base: Revision) -> bool {
+        report_replaced(path, base)
+    }
+
     fn take_changed(&self) -> Vec<Changed> {
         take_changed()
     }
@@ -1811,6 +1880,13 @@ impl super::Store for BrowserStore {
         path: &'a Path,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = io::Result<Vec<u8>>> + 'a>> {
         Box::pin(read_blob(path))
+    }
+
+    fn read_stored(
+        &self,
+        path: PathBuf,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = io::Result<Vec<u8>>> + '_>> {
+        Box::pin(async move { read_stored(&path).await })
     }
 
     fn poll_writes(&self) -> Option<Result<(), String>> {

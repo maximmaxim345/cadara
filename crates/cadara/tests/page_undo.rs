@@ -1,0 +1,216 @@
+//! Undo on the project page: a tap of two fingers, the menu of its empty space and the notice
+//! that names what was just done.
+#![cfg(debug_driver)]
+
+use cadara_lib::harness::ShellHarness;
+
+/// The page of a new project with the Part documents `Untitled 1` and `Untitled 2` and the
+/// folder `Parts`, on a phone.
+fn page() -> ShellHarness {
+    let mut shell = empty_page();
+    for _ in 0..2 {
+        shell.msg("newdoc");
+        shell.msg("tab:0");
+    }
+    shell.msg("newfolder:Parts");
+    shell
+}
+
+fn empty_page() -> ShellHarness {
+    let mut shell = ShellHarness::new();
+    shell.resize(390.0, 844.0);
+    shell.msg("newproject:Personal");
+    shell
+}
+
+fn delete(shell: &mut ShellHarness, n: usize) {
+    shell.msg(&format!("deldoc:{n}"));
+    shell.msg("confirmdel");
+}
+
+/// The entry of the page's menu that undoes.
+fn menu_entry(shell: &mut ShellHarness) -> String {
+    shell.msg("pagemenu");
+    let entry = shell
+        .texts()
+        .into_iter()
+        .skip_while(|text| !text.starts_with("Import STEP here"))
+        .find(|text| text.starts_with("Undo"))
+        .expect("the menu of the page has an entry for Undo");
+    shell.click_at(iced::Point::new(380.0, 830.0));
+    entry
+}
+
+#[test]
+fn the_notice_of_a_delete_undoes_it_and_then_redoes_it() {
+    let mut shell = page();
+    delete(&mut shell, 0);
+    assert!(shell.shows_text("Deleted Untitled 1."));
+    assert!(!shell.shows_text("Untitled 1"));
+
+    shell.click_text("Undo");
+    assert!(shell.shows_text("Untitled 1"), "{:#?}", shell.texts());
+    assert!(shell.shows_text("Undid deleting Untitled 1"));
+
+    shell.click_text("Redo");
+    assert!(!shell.shows_text("Untitled 1"));
+    assert!(shell.shows_text("Redid deleting Untitled 1"));
+}
+
+#[test]
+fn the_notice_goes_once_something_else_changed() {
+    let mut shell = page();
+    delete(&mut shell, 0);
+    shell.msg("newfolder:Tools");
+    assert!(
+        !shell.shows_text("Deleted Untitled 1."),
+        "its Undo would take back the new folder"
+    );
+}
+
+#[test]
+fn a_two_finger_tap_undoes_a_move_and_opens_nothing_under_it() {
+    let mut shell = page();
+    shell.msg("movedoc:0:Parts");
+    assert!(shell.shows_text("Moved Untitled 1 to Parts."));
+    assert!(shell.shows_text("1 item"));
+
+    shell.tap_with_two_fingers("Untitled 2", "+ New folder");
+    assert!(shell.shows_text("0 items"), "{:#?}", shell.texts());
+    assert!(shell.shows_text("Undid moving Untitled 1"));
+    assert_eq!(shell.tab_kind(), None, "the tap opened a document");
+}
+
+#[test]
+fn a_two_finger_tap_with_nothing_left_says_so() {
+    let mut shell = empty_page();
+    shell.tap_with_two_fingers("New project", "+ New folder");
+    assert!(shell.shows_text("Nothing to undo"), "{:#?}", shell.texts());
+}
+
+#[test]
+fn a_two_finger_tap_beside_an_open_question_undoes_nothing() {
+    let mut shell = page();
+    delete(&mut shell, 0);
+    shell.msg("deldoc:0");
+    shell.tap_with_two_fingers("New project", "Parts");
+    assert!(
+        !shell.shows_text("Untitled 1"),
+        "the tap brought the deleted document back behind the question"
+    );
+}
+
+#[test]
+fn the_menu_of_the_page_names_each_change_undo_reaches() {
+    let mut shell = empty_page();
+    assert_eq!(menu_entry(&mut shell), "Undo");
+    shell.msg("newfolder:Parts");
+    assert_eq!(menu_entry(&mut shell), "Undo creating Parts");
+    shell.msg("newdoc");
+    shell.msg("tab:0");
+    assert_eq!(menu_entry(&mut shell), "Undo creating Untitled 1");
+    shell.msg("movedoc:0:Parts");
+    assert_eq!(menu_entry(&mut shell), "Undo moving Untitled 1");
+    delete(&mut shell, 0);
+    assert_eq!(menu_entry(&mut shell), "Undo deleting Untitled 1");
+
+    shell.msg("pagemenu");
+    shell.click_text("Undo deleting Untitled 1");
+    assert_eq!(menu_entry(&mut shell), "Undo moving Untitled 1");
+
+    shell.msg("pagemenu");
+    shell.click_text("Redo deleting Untitled 1");
+    assert_eq!(menu_entry(&mut shell), "Undo deleting Untitled 1");
+    shell.msg("pagemenu");
+    assert!(!shell.texts().iter().any(|text| text.starts_with("Redo ")));
+}
+
+#[test]
+fn an_undone_rename_of_the_folder_on_screen_keeps_showing_it() {
+    let mut shell = page();
+    shell.msg("movedoc:0:Parts");
+    shell.right_click_text("Parts");
+    shell.click_text("Rename");
+    shell.msg("draft:Tools");
+    shell.msg("submitdraft");
+    shell.right_click_text("Tools");
+    shell.click_text("Open folder");
+    assert!(shell.shows_text("Untitled 1"));
+
+    shell.command_key("z");
+    assert!(shell.shows_text("Undid renaming to Tools"));
+    assert!(shell.shows_text("Untitled 1"), "{:#?}", shell.texts());
+}
+
+#[test]
+fn undoing_the_folder_on_screen_away_shows_the_page_above_it() {
+    let mut shell = page();
+    shell.right_click_text("Parts");
+    shell.click_text("Open folder");
+    assert!(!shell.shows_text("Untitled 2"));
+
+    shell.tap_with_two_fingers("Parts", "+ New folder");
+    assert!(shell.shows_text("Undid creating Parts"));
+    assert!(shell.shows_text("Untitled 2"), "{:#?}", shell.texts());
+}
+
+#[test]
+fn undo_takes_back_a_new_document_whose_tab_was_last_on_screen() {
+    let mut shell = empty_page();
+    shell.msg("newassembly");
+    shell.msg("tab:0");
+    shell.tap_with_two_fingers("New project", "+ New folder");
+    assert!(shell.shows_text("Undid creating Untitled 1"));
+    assert!(!shell.shows_text("Untitled 1"));
+}
+
+#[test]
+fn an_inline_part_deleted_or_moved_out_on_the_page_is_named() {
+    let mut shell = empty_page();
+    shell.msg("newassembly");
+    shell.workspace_msg("newpart");
+    shell.msg("tab:0");
+    let part = "Part 1";
+    shell.msg("delinline:0");
+    shell.msg("confirmdel");
+    assert!(
+        shell.shows_text(&format!("Deleted {part}.")),
+        "{:#?}",
+        shell.texts()
+    );
+    assert_eq!(menu_entry(&mut shell), format!("Undo deleting {part}"));
+    shell.click_text("Undo");
+    assert!(shell.shows_text(&format!("Undid deleting {part}")));
+
+    shell.msg("owndoc:0");
+    assert!(shell.shows_text(&format!("Moved {part} to its own document.")));
+    shell.click_text("Undo");
+    assert!(shell.shows_text(&format!("Undid moving {part} to its own document")));
+}
+
+#[test]
+fn an_open_menu_lies_over_the_notice() {
+    let mut shell = page();
+    shell.msg("movedoc:0:Parts");
+    assert!(shell.comes_to_rest());
+    let entry = "Undo moving Untitled 1";
+    let open_at = |shell: &mut ShellHarness, y: f32| {
+        shell.click_at(iced::Point::new(20.0, y));
+        shell.msg("pagemenu");
+        shell.text_bounds(entry).expect("the menu names the move")
+    };
+    let below = open_at(&mut shell, 400.0).center_y() - 400.0;
+    shell.click_at(iced::Point::new(380.0, 830.0));
+    let notice = shell
+        .text_bounds("Moved Untitled 1 to Parts.")
+        .expect("the notice shows");
+    let shared = open_at(&mut shell, notice.center_y() - below)
+        .intersection(&notice)
+        .expect("the entry lies on the notice");
+
+    shell.click_at(shared.center());
+    assert!(
+        shell.shows_text("Undid moving Untitled 1"),
+        "the notice took the click"
+    );
+}

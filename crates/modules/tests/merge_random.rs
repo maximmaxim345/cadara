@@ -13,10 +13,13 @@ use modeling_module::expression::{self, Expression, Parameter, Units};
 use modeling_module::number::{Input, Number};
 use modeling_module::operation::fillet::FilletChange;
 use modeling_module::operation::sketch::{
-    projected_point_ids, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, ORIGIN,
+    projected_point_ids, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
+    SketchPoint, ORIGIN,
 };
 use modeling_module::operation::sketch_fillet::{fillet_changes, CornerSize};
-use modeling_module::operation::sketch_pattern::{AngleSpread, PatternKind, SketchPattern};
+use modeling_module::operation::sketch_pattern::{
+    copy_id, AngleSpread, PatternKind, SketchPattern,
+};
 use modeling_module::operation::sketch_polygon::{polygon_part, PolygonPart};
 use modeling_module::operation::ModelingChange;
 use modeling_module::persistent_data::{
@@ -237,6 +240,29 @@ fn shape_edit(rng: &mut Rng, made: u128, data: &PersistentData) -> Vec<ModelingT
     changes.into_iter().map(sketch_edit).collect()
 }
 
+/// Ends a side of the rectangle at a new point, as a trim does where its corner ends another one
+/// too. A pattern then copies the new point instead of the corner. A side a fillet trimmed at its
+/// start stays: it goes with the arc when somebody else deletes the fillet.
+fn cut_short(rng: &mut Rng, made: u128, data: &PersistentData) -> Vec<ModelingTransaction> {
+    let side = line(rng.below(3) as u128);
+    let entity = sketch_of(data).and_then(|sketch| sketch.entity(side));
+    let Some(SketchEntity::Line { start, .. }) = entity else {
+        return Vec::new();
+    };
+    if !(0..4).any(|corner| point(corner) == start) {
+        return Vec::new();
+    }
+    let end = Uuid::from_u128(6000 + made);
+    let point = SketchPoint {
+        pos: Point2D::new(17.0, 9.0),
+        fixed: false,
+    };
+    let entity = SketchEntity::Line { start, end };
+    let add = SketchChange::AddPoint { id: end, point };
+    let set = SketchChange::SetEntity { id: side, entity };
+    vec![sketch_edit(add), sketch_edit(set)]
+}
+
 /// One random edit of the part `data`.
 fn edit(rng: &mut Rng, made: &mut u128, data: &PersistentData) -> Vec<ModelingTransaction> {
     *made += 1;
@@ -246,7 +272,17 @@ fn edit(rng: &mut Rng, made: &mut u128, data: &PersistentData) -> Vec<ModelingTr
     let projected = projected_point_ids(PROJECTED)[0];
     let steps = [FILLET, EXTRUDE, SKETCH];
     let (shown, new) = (pattern_of(data), Uuid::from_u128(3000 + *made));
-    let one = match rng.below(20) {
+    let copied = copy_id(shown.unwrap_or(PATTERN), point(rng.below(4) as u128), 1);
+    let one = match rng.below(23) {
+        20 => return cut_short(rng, *made, data),
+        21 => draw(Uuid::from_u128(4000 + *made), copied, point(0)),
+        22 => sketch_edit(SketchChange::AddConstraint {
+            id: Uuid::from_u128(1000 + *made),
+            constraint: SketchConstraint::Coincident {
+                a: copied,
+                b: point(2),
+            },
+        }),
         18 | 19 => typed_depth(rng.pick(&["w * 2", "h + 1", "width"])),
         0 => depth(*rng.pick(&[6.0, 8.0, 12.0, 20.0])),
         1 => ModelingTransaction::Edit {

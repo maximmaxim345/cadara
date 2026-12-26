@@ -585,6 +585,13 @@ Rules:
 - A row opened and left with its text unchanged saves nothing.
 - The names sit in a column as wide as the widest of them, at most 90 px,
   past which a name ends in an ellipsis and its tip shows it whole.
+- A rename that would make the expressions reading the parameter too long
+  (`saved-format.md` section 11) says so under the row and can't be saved:
+  "Too many values use “d” for a name this long. Enter a shorter one."
+  Deleting a parameter whose value would do the same keeps it, with the
+  notice "“d” stays, too many values use it to write its value into each."
+  The same holds for an assembly, its overrides, the inline parts reading
+  its parameters and the open dialog.
 - How Parameters folds when the column is short, and what it shows without
   a parameter, is in `ux-core.md` section 5.1.
 
@@ -595,6 +602,8 @@ Replaces the always-visible text input.
 - Idle: the title box shows the document name as plain wrapping text (max 2
   lines, then ellipsis), 16 px, in a translucent outlined panel. No input
   chrome.
+- In a session its small line ends with where the project's changes stand,
+  such as "Assembly · Up to date" (`sessions.md` section 5).
 - Hover: `HOVER_FILL` background and a `⌄` chevron at the right end.
 - Click (anywhere on the box): opens the document menu below the box, left
   aligned, same width:
@@ -608,9 +617,11 @@ Replaces the always-visible text input.
   - `Replace file…` after `Rename` for an Assembly imported from a file
     (`attachments-and-step-import.md`, Part 4)
   - `History` after `Export` (`history.md`), greyed with "Finish the sketch
-    first" while a sketch is open, and `Back to present` in its place while
-    the tab is in History, where the title box's small line reads "Read
-    only" after the kind or "in Table"
+    first" while a sketch is open. In History `Back to present` takes its
+    place, at `Present` `Close History`, and the title box's small line
+    reads "Read only" after the kind or "in Table". Outside History it names
+    the open branch there once the project has two ("Assembly · Tall",
+    `branches.md` section 1)
   - separator
   - `Show in project` (switches to the Projects tab, reveals and selects the
     document)

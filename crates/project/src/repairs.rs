@@ -4,12 +4,12 @@
 
 use crate::branch::BranchId;
 use crate::history::LogKey;
-use crate::hooks::{Around, Followed, Naming, ObjectHooks, Put, StandIn, StandIns};
+use crate::hooks::{Around, Followed, Naming, ObjectHooks, Put, SolveHooks, StandIn, StandIns};
 use crate::module_data::{ErasedDataTransactionArgs, ModuleRegistry};
 use crate::names::{self, ChangeKey, Named, Names, Objects};
 use crate::oplog::{Change, LogPayload};
 use crate::replay::{self, Observed, State, Upto};
-use crate::rules::{Rules, Touch};
+use crate::rules::{History, Rules, Touch};
 use crate::{DataId, Project, ProjectViewError};
 use serde_json::Value;
 use std::borrow::Cow;
@@ -100,6 +100,8 @@ fn had(rules: &Rules, earlier: ChangeKey, at: ChangeKey) -> bool {
 pub struct Repairs<'a> {
     pub reg: &'a ModuleRegistry,
     pub rules: &'a Rules<'a>,
+    pub branch: BranchId,
+    pub history: &'a Rc<History>,
     /// The entries the branch applies.
     pub effective: &'a BTreeSet<LogKey>,
 }
@@ -378,6 +380,34 @@ impl Repairs<'_> {
             || self.undone_maker(state, at, data, object).is_some()
     }
 
+    /// The parts of `data` that `args`, written at `key`, changes while their solve is another one
+    /// than its writer had: an entry the branch applies was unseen, or one they had is undone.
+    /// `rewritten` tells that they wrote other `args`.
+    pub fn solved_apart(
+        &self,
+        state: &State,
+        hooks: &SolveHooks,
+        key: &LogKey,
+        data: DataId,
+        args: &ErasedDataTransactionArgs,
+        rewritten: bool,
+    ) -> Vec<Value> {
+        let Some(current) = state.data.get(&data) else {
+            return Vec::new();
+        };
+        let apart = |object: &Value| {
+            let shows = (self.branch, self.history);
+            self.rules
+                .solved_other(self.reg, (data, object), key, shows)
+        };
+        let solved = (hooks.solved)(current, args, rewritten).into_iter();
+        solved
+            .filter(|(part, _)| !(hooks.solves_again)(current, part))
+            .filter(|(_, objects)| objects.iter().any(apart))
+            .map(|(part, _)| part)
+            .collect()
+    }
+
     /// Where the entry at `key`, whose `args` move an object that is gone, would have put it:
     /// entries of its writer that name its place mean that one.
     pub fn moved_in_vain(
@@ -581,6 +611,8 @@ pub struct LostEdit {
     /// The entry that removed it without having seen the edit, `None` when it was missing as
     /// the edit applied.
     pub removed_by: Option<LogKey>,
+    /// The undone entry that had made it, when it was missing for that as the edit applied.
+    pub undone: Option<LogKey>,
 }
 
 /// Whether `part` is `whole` or a part of it: its name holds every field of the other's.
@@ -614,8 +646,8 @@ fn last_taken<'s>(state: &'s State, data: DataId, object: &Value) -> Option<&'s 
 struct Losses<'a> {
     by: Repairs<'a>,
     branch: BranchId,
-    /// The edits in effect so far, with what they edit as it is named now.
-    alive: HashMap<DataId, Vec<(LogKey, Value)>>,
+    /// The entries of the edits in effect so far, by what they edit as it is named now.
+    alive: HashMap<DataId, HashMap<Value, Vec<LogKey>>>,
     lost: Vec<LostEdit>,
     alive_named: Vec<NamedEdit>,
     lost_named: Vec<NamedEdit>,
@@ -623,6 +655,8 @@ struct Losses<'a> {
     sets: Vec<Value>,
     /// The number of objects taken from its data before the change.
     taken: usize,
+    /// Nothing can go with the change about to apply.
+    keeps: bool,
     /// Those of `lost` by their data, entry and object whose object went alone.
     alone: BTreeSet<(DataId, LogKey, String)>,
     /// The places that went with the ones that stand in for them, in key order.
@@ -630,6 +664,8 @@ struct Losses<'a> {
     /// Edits of what is missing while an entry has something that went alone back, by the entry.
     /// What takes it again puts back what else went.
     waiting: Vec<(DataId, LogKey, Value, LogKey)>,
+    /// Whether to look for what is gone after every change, also one said to remove nothing.
+    in_full: bool,
 }
 
 impl Losses<'_> {
@@ -649,6 +685,12 @@ impl Losses<'_> {
         object.is_null() || (hooks.exists)(d, object) || held() == Some(true)
     }
 
+    /// Keeps the edit of `object` by the entry at `key` as one in effect.
+    fn live(&mut self, data: DataId, object: Value, key: LogKey) {
+        let edits = self.alive.entry(data).or_default();
+        edits.entry(object).or_default().push(key);
+    }
+
     /// Lists the edits of `objects` by the change at `at`, which are missing as it applies.
     fn miss(&mut self, state: &State, at: ChangeKey, data: DataId, objects: Vec<Value>) {
         let mut wholes: Vec<(Value, bool)> = Vec::new();
@@ -663,7 +705,7 @@ impl Losses<'_> {
                 lost
             });
             if lost {
-                self.lose(state, data, at.0, object, None);
+                self.lose(state, data, at, object, None);
             }
         }
     }
@@ -680,17 +722,23 @@ impl Losses<'_> {
     }
 
     /// Whether the entry at `maker` was undone in the session of the edit at `key`, or by the
-    /// same user after seeing the edit.
+    /// same user after seeing the edit on the branch they undid it on.
     fn taken_back(&self, maker: &LogKey, key: &LogKey) -> bool {
         if maker.session == key.session {
             return true;
         }
-        self.by.rules.user_of(maker.session) == self.by.rules.user_of(key.session)
-            && self.by.rules.index.entries.iter().any(|(undo, entry)| {
+        let rules = self.by.rules;
+        let one_branch = rules.branch_of(maker.session) == rules.branch_of(key.session);
+        // Who holds an edit of another branch and has not merged it does not see it.
+        let seen = |undo: &LogKey| {
+            (one_branch && rules.history_of(undo).contains(key)) || rules.used(key, undo)
+        };
+        rules.user_of(maker.session) == rules.user_of(key.session)
+            && rules.index.entries.iter().any(|(undo, entry)| {
                 undo.session == maker.session
                     && undo > key
                     && matches!(entry.payload, LogPayload::Undo)
-                    && self.by.rules.history_of(undo).contains(key)
+                    && seen(undo)
             })
     }
 
@@ -717,6 +765,7 @@ impl Losses<'_> {
             self.stop_waiting(state);
         }
         self.taken = 0;
+        self.keeps = false;
         self.sets.clear();
         let Some((id, args)) = change.applied() else {
             return;
@@ -737,7 +786,13 @@ impl Losses<'_> {
             }
             match repaired {
                 Repaired::Several(_) => objects.extend((hooks.edits)(args)),
-                Repaired::Applies(args) | Repaired::Around(args, ..) => {
+                Repaired::Applies(args) => {
+                    let current = &state.data[&id];
+                    self.keeps = !self.in_full && !(hooks.removes)(current, &args);
+                    objects.extend((hooks.edits)(&args));
+                    self.sets = (hooks.sets)(&args);
+                }
+                Repaired::Around(args, ..) => {
                     objects.extend((hooks.edits)(&args));
                     self.sets = (hooks.sets)(&args);
                 }
@@ -760,10 +815,9 @@ impl Losses<'_> {
         let (there, missing): (Vec<Value>, Vec<Value>) = objects
             .into_iter()
             .partition(|object| self.exists(state, id, object));
-        self.alive
-            .entry(id)
-            .or_default()
-            .extend(there.into_iter().map(|object| (*key, object)));
+        for object in there {
+            self.live(id, object, *key);
+        }
         self.miss(state, at, id, missing);
     }
 
@@ -851,18 +905,25 @@ impl Losses<'_> {
         for data in touched {
             for object in std::mem::take(&mut self.sets) {
                 if self.exists(state, data, &object) {
-                    self.alive.entry(data).or_default().push((*key, object));
+                    self.live(data, object, *key);
                 }
             }
-            let taken = state.taken.get(&data).into_iter().flatten();
-            for taken in taken.skip(self.taken).filter(|t| t.by == TakenBy::Entry) {
+            let taken = state.taken.get(&data).map_or(&[][..], Vec::as_slice);
+            if self.keeps && taken.len() <= self.taken {
+                continue;
+            }
+            for taken in taken
+                .iter()
+                .skip(self.taken)
+                .filter(|t| t.by == TakenBy::Entry)
+            {
                 let now = taken.now.as_ref();
                 let Some(now) = now.filter(|now| self.exists(state, data, now)) else {
                     continue;
                 };
-                let edits = self.alive.get_mut(&data).into_iter().flatten();
-                for (_, object) in edits.filter(|(_, object)| *object == taken.object) {
-                    object.clone_from(now);
+                let edits = self.alive.entry(data).or_default();
+                if let Some(moved) = edits.remove(&taken.object) {
+                    edits.entry(now.clone()).or_default().extend(moved);
                 }
             }
             self.settle(state, data, *key);
@@ -874,7 +935,7 @@ impl Losses<'_> {
     fn removed(&mut self, state: &State, data: DataId, key: LogKey, object: &Value) {
         for (data, edit, object, by) in std::mem::take(&mut self.waiting) {
             if self.exists(state, data, &object) {
-                self.alive.entry(data).or_default().push((edit, object));
+                self.live(data, object, edit);
             } else {
                 self.waiting.push((data, edit, object, by));
             }
@@ -885,17 +946,26 @@ impl Losses<'_> {
             return;
         }
         let lost = self.is_lost(state, at, data, object);
-        let edits = self.alive.remove(&data).unwrap_or_default();
-        let (there, gone): (Vec<_>, Vec<_>) = edits
-            .into_iter()
-            .partition(|(_, object)| self.exists(state, data, object));
-        self.alive.insert(data, there);
-        for (edit, object) in gone.into_iter().filter(|_| lost) {
-            self.lose(state, data, edit, object, None);
+        for (object, edits) in self.take_gone(state, data) {
+            for edit in edits.into_iter().filter(|_| lost) {
+                self.lose(state, data, (edit, usize::MAX), object.clone(), None);
+            }
         }
     }
 
-    /// Lists the edits of `data` whose object the entry at `key` removed without having seen them.
+    /// Takes the edits of `data` whose object is gone out of those in effect.
+    fn take_gone(&mut self, state: &State, data: DataId) -> Vec<(Value, Vec<LogKey>)> {
+        let Some(mut edits) = self.alive.remove(&data) else {
+            return Vec::new();
+        };
+        let gone = edits.extract_if(|object, _| !self.exists(state, data, object));
+        let gone = gone.collect();
+        self.alive.insert(data, edits);
+        gone
+    }
+
+    /// Lists the edits of `data` whose object the entry at `key` removed without having seen
+    /// them.
     fn settle(&mut self, state: &State, data: DataId, key: LogKey) {
         if !state.data.contains_key(&data) {
             let alive = std::mem::take(&mut self.alive_named);
@@ -904,28 +974,22 @@ impl Losses<'_> {
             self.alive_named = alive;
             self.lose_named(gone, key);
         }
-        let Some(mut edits) = self.alive.remove(&data) else {
-            return;
-        };
-        edits.retain(|(edit, object)| {
-            if self.exists(state, data, object) {
-                return true;
+        for (object, edits) in self.take_gone(state, data) {
+            for edit in edits {
+                if state.has_back(data) {
+                    self.waiting.push((data, edit, object.clone(), key));
+                } else if apart(self.by.rules, &edit, &key) {
+                    self.lose(state, data, (edit, usize::MAX), object.clone(), Some(key));
+                }
             }
-            if state.has_back(data) {
-                self.waiting.push((data, *edit, object.clone(), key));
-            } else if apart(self.by.rules, edit, &key) {
-                self.lose(state, data, *edit, object.clone(), Some(key));
-            }
-            false
-        });
-        self.alive.insert(data, edits);
+        }
     }
 
     /// Lists the edits of `waiting`, whose objects are still missing after the entry.
     fn stop_waiting(&mut self, state: &State) {
         for (data, edit, object, by) in std::mem::take(&mut self.waiting) {
             if apart(self.by.rules, &edit, &by) {
-                self.lose(state, data, edit, object, Some(by));
+                self.lose(state, data, (edit, usize::MAX), object, Some(by));
             }
         }
     }
@@ -994,10 +1058,13 @@ impl Losses<'_> {
         &mut self,
         state: &State,
         data: DataId,
-        entry: LogKey,
+        at: ChangeKey,
         object: Value,
         removed_by: Option<LogKey>,
     ) {
+        let entry = at.0;
+        let undone = || self.by.undone_maker(state, at, data, &object);
+        let undone = removed_by.map_or_else(undone, |_| None);
         if last_taken(state, data, &object).is_some_and(|taken| taken.back.is_some()) {
             self.alone.insert((data, entry, object.to_string()));
         }
@@ -1007,6 +1074,7 @@ impl Losses<'_> {
             entry,
             object,
             removed_by,
+            undone,
         });
     }
 }
@@ -1021,6 +1089,26 @@ impl Project {
         reg: &ModuleRegistry,
         branch: BranchId,
     ) -> Result<Vec<LostEdit>, ProjectViewError> {
+        self.find_lost_edits(reg, branch, false)
+    }
+
+    /// [`Project::lost_edits`] looking for all that is gone after every change, slow on a long
+    /// log. For tests that both find the same.
+    #[doc(hidden)]
+    pub fn lost_edits_in_full(
+        &self,
+        reg: &ModuleRegistry,
+        branch: BranchId,
+    ) -> Result<Vec<LostEdit>, ProjectViewError> {
+        self.find_lost_edits(reg, branch, true)
+    }
+
+    fn find_lost_edits(
+        &self,
+        reg: &ModuleRegistry,
+        branch: BranchId,
+        in_full: bool,
+    ) -> Result<Vec<LostEdit>, ProjectViewError> {
         let rules = Rules::new(&self.log, reg);
         let history = rules.up_to(Upto::Tip);
         let effective = rules.effective(branch, &history);
@@ -1028,6 +1116,8 @@ impl Project {
             by: Repairs {
                 reg,
                 rules: &rules,
+                branch,
+                history: &history,
                 effective: &effective,
             },
             branch,
@@ -1037,9 +1127,11 @@ impl Project {
             lost_named: Vec::new(),
             sets: Vec::new(),
             taken: 0,
+            keeps: false,
             alone: BTreeSet::new(),
             followed: Vec::new(),
             waiting: Vec::new(),
+            in_full,
         };
         let state = replay::observe(
             &rules,
@@ -1056,10 +1148,16 @@ impl Project {
         losses.stop_waiting(&state);
         let mut lost = std::mem::take(&mut losses.lost);
         lost.retain(|lost| !losses.removed_after(lost));
+        let undone = |edit: &NamedEdit| {
+            let mut makers = edit.objects.iter().map(|object| object.0);
+            let undone = makers.find(|maker| !effective.contains(maker));
+            undone.filter(|_| edit.removed_by.is_none())
+        };
         lost.extend(losses.lost_named.into_iter().map(|edit| LostEdit {
             branch,
             data: edit.data,
             entry: edit.entry,
+            undone: undone(&edit),
             object: edit.named,
             removed_by: edit.removed_by,
         }));

@@ -7,7 +7,7 @@ use crate::operation::sketch_spline::SplinePoint;
 use crate::operation::sketch_text::{SketchText, TextChange};
 use crate::oval::{Oval, OvalPart};
 use crate::profile::{
-    build_profile, profile_with_texts, too_busy_for_regions, FragmentCurve, Profile, ProfileLoop,
+    bounded_profile, build_profile, too_busy_for_regions, FragmentCurve, Profile, ProfileLoop,
 };
 use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey, SubshapeKind, TopoRef};
 use nalgebra::{Isometry3, Point3, Rotation3, UnitQuaternion, Vector3};
@@ -817,7 +817,13 @@ impl Hash for SketchConstraint {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum SketchChange {
+    /// The plane with its offset, which builds before [`Self::SetBase`] and [`Self::SetOffset`]
+    /// wrote for either.
     SetPlane(SketchPlane),
+    /// The plane the sketch is on or offset from, its offset left as it is.
+    SetBase(SketchPlane),
+    /// How far the sketch is off its plane.
+    SetOffset(f64),
     AddPoint {
         id: Uuid,
         point: SketchPoint,
@@ -979,6 +985,14 @@ impl Hash for SketchChange {
             Self::SetPlane(p) => {
                 0u8.hash(state);
                 p.hash(state);
+            }
+            Self::SetBase(p) => {
+                26u8.hash(state);
+                p.hash(state);
+            }
+            Self::SetOffset(distance) => {
+                27u8.hash(state);
+                distance.to_bits().hash(state);
             }
             Self::AddPoint { id, point } => {
                 1u8.hash(state);
@@ -1946,6 +1960,8 @@ impl crate::operation::Operation for Sketch {
         };
         match change {
             SketchChange::SetPlane(p) => self.plane = p,
+            SketchChange::SetBase(p) => self.plane = self.plane.with_base(&p),
+            SketchChange::SetOffset(distance) => self.plane = self.plane.with_offset(distance),
             SketchChange::AddPoint { id, point } => {
                 if self.points.iter().all(|(i, _)| *i != id) {
                     self.points.push((id, point));
@@ -2192,7 +2208,7 @@ impl SketchChange {
     #[must_use]
     pub fn undo_name(&self) -> &'static str {
         match self {
-            Self::SetPlane(_) => "Set plane",
+            Self::SetPlane(_) | Self::SetBase(_) | Self::SetOffset(_) => "Set plane",
             Self::AddPoint { .. } => "Add point",
             Self::MovePoint { .. } => "Move point",
             Self::SetPointFixed { fixed: true, .. } => "Fix point",
@@ -2328,6 +2344,8 @@ pub enum ComputeRegionsError {
     Face,
     #[error("The sketch is too large or too far from its origin to build. Undo the last change or enter smaller dimensions.")]
     TooFar,
+    #[error("The curves of this sketch cross too often to find its regions. Split it into several sketches.")]
+    TooManyCrossings,
 }
 
 /// A region reaching further from the origin of its sketch than this, in mm, that fails to build
@@ -2662,15 +2680,16 @@ fn wire_from_edges(edges: &[(CurveFragmentKey, Edge)]) -> Option<Wire> {
 /// The regions of the sketch as B-Rep faces, none for a sketch of open curves.
 ///
 /// # Errors
-/// Returns [`ComputeRegionsError`] on wire or face conversion failures and for a loop too large
-/// for a region.
+/// Returns [`ComputeRegionsError`] on wire or face conversion failures, for a loop too large for a
+/// region, and when the curves cross at more than [`crate::profile::MAX_CROSSINGS`] points.
 pub fn compute_regions(
     sketch_id: Uuid,
     sketch: &Sketch,
     frame: &ResolvedFrame,
     inputs: &dyn ProjectInputs,
 ) -> Result<Vec<SketchRegion>, ComputeRegionsError> {
-    let profile = profile_with_texts(sketch_id, sketch, inputs);
+    let profile =
+        bounded_profile(sketch_id, sketch, inputs).ok_or(ComputeRegionsError::TooManyCrossings)?;
     if profile.too_large {
         return Err(ComputeRegionsError::TooFar);
     }

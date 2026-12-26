@@ -69,16 +69,56 @@ pub(crate) fn footed_panel_edge_to_edge<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
     footer: impl Into<Element<'a, Message>>,
 ) -> container::Container<'a, Message> {
-    let head = column![
-        container::Container::new(heading(title)).padding(Padding {
-            top: 4.0 - PANEL_OUTLINE + 2.0,
+    footed(footed_title(title), content, footer)
+}
+
+/// A [`footed_panel`] that a press on its title line folds to that line and opens again.
+pub fn folding_footed_panel<'a, Message: Clone + 'a>(
+    title: impl text::IntoFragment<'a>,
+    folded: bool,
+    on_toggle: Message,
+    content: impl Into<Element<'a, Message>>,
+    footer: impl Into<Element<'a, Message>>,
+) -> container::Container<'a, Message> {
+    let title = title.into_fragment();
+    let chevron = crate::button::fold_button(folded, on_toggle.clone()).name(title.clone());
+    let title = footed_title(title).width(iced::Length::Fill);
+    // Its own background stays clear of the rounded corner.
+    let chevron = container::Container::new(chevron).padding(4.0 - PANEL_OUTLINE);
+    let line = iced::widget::row![title, chevron].align_y(iced::Alignment::Center);
+    let line = crate::tap_area(line).on_press(on_toggle);
+    if folded {
+        container::Container::new(line)
+            .style(panel_style)
+            .padding(PANEL_OUTLINE)
+    } else {
+        let content = container::Container::new(content).padding(Padding {
+            top: CONTENT_TOP,
             right: CONTENT_INSET,
-            bottom: 2.0,
+            bottom: CONTENT_BOTTOM,
             left: CONTENT_INSET,
-        }),
-        rule::horizontal(1).style(heading_rule),
-    ]
-    .spacing(2);
+        });
+        footed(line, content, footer)
+    }
+}
+
+fn footed_title<'a, Message: 'a>(
+    title: impl text::IntoFragment<'a>,
+) -> container::Container<'a, Message> {
+    container::Container::new(heading(title)).padding(Padding {
+        top: 4.0 - PANEL_OUTLINE + 2.0,
+        right: CONTENT_INSET,
+        bottom: 2.0,
+        left: CONTENT_INSET,
+    })
+}
+
+fn footed<'a, Message: 'a>(
+    title: impl Into<Element<'a, Message>>,
+    content: impl Into<Element<'a, Message>>,
+    footer: impl Into<Element<'a, Message>>,
+) -> container::Container<'a, Message> {
+    let head = column![title.into(), rule::horizontal(1).style(heading_rule)].spacing(2);
     container::Container::new(crate::share_column(
         vec![head.into(), content.into(), footer.into()],
         1,
@@ -305,6 +345,21 @@ pub(crate) fn accept_bar<'a, Message: Clone + 'a>(
         .takes_enter(true)
         .greyed_too(true);
     action_first(cancel, accept)
+}
+
+/// The [`dialog_footer`] of a dialog with one `action`, its bottom corners rounded by `left` and
+/// `right`.
+pub(crate) fn action_bar<'a, Message: Clone + 'a>(
+    action: (&'a str, Option<Message>),
+    left: f32,
+    right: f32,
+) -> Element<'a, Message> {
+    let radius = Radius::new(0).bottom_left(left).bottom_right(right);
+    column![
+        rule::horizontal(1).style(heading_rule),
+        container(footer_action(action, radius)).height(crate::density::height(32.0)),
+    ]
+    .into()
 }
 
 /// A [`dialog_footer`] whose `action`, like Export, the keyboard reaches before `cancel`, also

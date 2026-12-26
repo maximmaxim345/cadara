@@ -1,5 +1,5 @@
 //! A switch of branch keeps the camera of every tab that stays open (`docs/specs/branches.md`
-//! open point 10), while a tab that opens fresh on a branch shows the camera saved there.
+//! section 3), while a tab that opens fresh on a branch shows the camera saved there.
 //!
 //! The shell sets the projects folder process wide, so each test holds [`serial`] while it runs.
 #![cfg(debug_driver)]
@@ -252,4 +252,111 @@ fn a_switch_from_history_saves_the_camera_from_before_it_on_the_branch_left() {
     shell.msg("tab:2");
     settle(&mut shell);
     assert_shows(&shell, &on_tall, "the document made on Tall");
+}
+
+#[test]
+fn a_renamed_branch_keeps_its_tabs_and_drafts() {
+    let _serial = serial();
+    let mut shell = part();
+    shell.msg("branch:new:Tall");
+    settle(&mut shell);
+    shell.workspace_msg("add:sketch");
+    shell.msg("branch:switch:Main");
+    settle(&mut shell);
+
+    shell.msg("branch:rename:Tall=High");
+    assert_eq!(shell.branches(), ["Main", "High"]);
+    shell.msg("branch:rename:High=main");
+    assert_eq!(
+        shell.file_error(),
+        Some("Enter a name no other branch of this project has.")
+    );
+    assert_eq!(shell.branches(), ["Main", "High"]);
+    shell.dismiss_file_banner();
+
+    shell.msg("branch:switch:High");
+    settle(&mut shell);
+    assert!(shell.has_draft(), "the draft stays with the branch");
+}
+
+#[test]
+fn deleting_a_branch_drops_its_drafts_and_frees_its_name() {
+    let _serial = serial();
+    let mut shell = part();
+    shell.workspace_msg("add:sketch");
+    shell.msg("branch:new:Tall");
+    settle(&mut shell);
+    shell.workspace_msg("add:sketch");
+    shell.msg("branch:delete:Tall");
+    assert!(
+        shell.file_error().is_some(),
+        "the open branch stays, with a reason"
+    );
+    assert_eq!(shell.branches(), ["Main", "Tall"]);
+    shell.dismiss_file_banner();
+
+    shell.msg("branch:switch:Main");
+    settle(&mut shell);
+    assert_eq!(kept_on_main(&shell), [false, true]);
+    shell.msg("branch:delete:Tall");
+    shell.msg("save");
+    assert_eq!(shell.branches(), ["Main"]);
+    assert_eq!(kept_on_main(&shell), [true]);
+    assert!(shell.has_draft(), "the draft on Main stays open");
+
+    shell.msg("branch:new:Tall");
+    settle(&mut shell);
+    assert_eq!(shell.branches(), ["Main", "Tall"]);
+    assert!(!shell.has_draft(), "the new branch starts without a draft");
+}
+
+#[test]
+fn an_inline_part_of_a_closed_project_shows_the_thumbnail_of_its_branch() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newproject:Personal");
+    shell.msg("newassembly");
+    settle(&mut shell);
+    shell.workspace_msg("newpart");
+    settle(&mut shell);
+    let view = shell.project_view().expect("the project is open");
+    let mut inline = Vec::new();
+    for document in view.documents() {
+        let own = document.data().iter().copied();
+        inline.extend(own.filter(|data| *data != document.primary()));
+    }
+    assert_eq!(inline.len(), 1);
+    shell.msg("branch:new:Tall");
+    settle(&mut shell);
+    shell.msg("save");
+    let folder = shell.project_folder().to_path_buf();
+    let tall = shell.thumbnail_branch(&folder);
+    assert_ne!(tall, project::BranchId::main());
+
+    shell.restart();
+    shell.msg("home");
+    assert_eq!(shell.thumbnail_branch(&folder), tall);
+}
+
+#[test]
+fn deleting_a_branch_removes_its_thumbnails() {
+    let _serial = serial();
+    let mut shell = part();
+    let data = shell.tab_data().expect("a tab is open");
+    shell.msg("branch:new:Tall");
+    settle(&mut shell);
+    let folder = shell.project_folder().to_path_buf();
+    let tall = shell.thumbnail_branch(&folder);
+    let root = shell.projects_dir().to_path_buf();
+    let of = |branch| storage::layout::thumbnail_path(&root, &folder, data, branch);
+    std::fs::create_dir_all(storage::layout::project_thumbnails_dir(&root, &folder)).unwrap();
+    for branch in [tall, project::BranchId::main()] {
+        std::fs::write(of(branch), b"a picture").unwrap();
+    }
+    shell.msg("branch:switch:Main");
+    settle(&mut shell);
+    shell.msg("branch:delete:Tall");
+    assert!(!of(tall).exists());
+    assert!(of(project::BranchId::main()).exists());
 }

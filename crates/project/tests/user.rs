@@ -247,3 +247,19 @@ fn a_read_only_copy_shows_held_user_state_and_hands_on_its_own() {
         "the project keeps its own"
     );
 }
+
+#[wasm_bindgen_test(unsupported = test)]
+fn the_names_of_the_users_are_the_last_each_wrote_under() {
+    let reg = registry();
+    let (ana, ben, unnamed) = (UserId::new(), UserId::new(), UserId::new());
+    let (mut project, data) = project_of(unnamed, &reg);
+    for (user, name) in [(ana, "Ana"), (ben, "Ben"), (ana, "Ana B.")] {
+        project.set_user(user, Some(name.into()));
+        project.reset_session();
+        edit(&mut project, &reg, data, 1);
+    }
+    let names = project.user_names();
+    assert_eq!(names.len(), 2);
+    assert_eq!(names[&ana], "Ana B.");
+    assert_eq!(names[&ben], "Ben");
+}
