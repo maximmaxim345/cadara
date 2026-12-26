@@ -471,8 +471,9 @@ fn with_an_assembly(test: &str) -> (Hosted, DataId) {
     open_coil(&mut both.shell);
     both.shell.workspace_msg("accept");
     both.shell.msg("newassembly");
+    // The part has the name of the project and comes after the assembly in every list.
     for _ in 0..2 {
-        both.shell.workspace_msg("insertsrc:0");
+        both.shell.workspace_msg("insertsrc:1");
         both.shell.workspace_msg("accept");
     }
     let view = both.shell.project_view().unwrap();
@@ -509,7 +510,7 @@ fn an_insert_and_a_move_in_an_assembly_reach_the_others() {
     let moving = values(&both.guest).remove(0);
     both.shell.workspace_msg("cancel");
     both.until("nothing", |_, _, guest| values(guest).is_empty());
-    both.shell.workspace_msg("insertsrc:0");
+    both.shell.workspace_msg("insertsrc:1");
     both.until("the insert", |_, _, guest| values(guest).len() == 1);
     let adding = values(&both.guest).remove(0);
     both.shell.workspace_msg("cancel");
@@ -527,7 +528,7 @@ fn an_insert_and_a_move_in_an_assembly_reach_the_others() {
         assert!(!both.shell.has_draft());
         assert_kept(&both.shell, &before);
     }
-    both.shell.msg("opendoc:0");
+    both.shell.msg("opendoc:1");
     both.until("the part", |shell, _, _| dumped(shell, "draft 0") == 0);
 }
 
