@@ -993,9 +993,9 @@ impl PartWorkspace {
     }
 
     pub(crate) fn design_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
-        use iced::widget::{container, scrollable};
+        use iced::widget::container;
 
-        let body = scrollable(self.timeline(cx))
+        let body = icara::scrollable(self.timeline(cx))
             .id(DESIGN_SCROLL)
             .width(iced::Length::Fill);
         let body = iced::widget::sensor(body).on_show(|_| Message::Step(StepMessage::TreeShown));

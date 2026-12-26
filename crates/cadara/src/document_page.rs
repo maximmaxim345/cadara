@@ -465,7 +465,7 @@ impl App {
             );
             container(
                 iced::widget::sensor(shield(
-                    iced::widget::scrollable(
+                    icara::scrollable(
                         container(side)
                             .id(icara::USER_NAMES)
                             .width(crate::SIDE_PANEL_WIDTH),
@@ -566,8 +566,7 @@ pub fn drawer<'a>(
     } else {
         (card, None)
     };
-    let lists =
-        iced::widget::scrollable(container(side).id(icara::USER_NAMES).padding(FLOAT_MARGIN));
+    let lists = icara::scrollable(container(side).id(icara::USER_NAMES).padding(FLOAT_MARGIN));
     let panels = shield(icara::swipe_left(
         container(
             column![container(lists).height(Fill)]

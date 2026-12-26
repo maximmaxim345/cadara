@@ -10,7 +10,7 @@ use crate::title_dialog::TitleDialog;
 use crate::view_dialog::{self, ViewDialog, ViewMessage};
 use crate::{start, Cx, DrawingWorkspace, Message, ViewCx};
 use drawing_module::{Drawing, DrawingModule, DrawingTransaction, Scale};
-use iced::widget::{column, container, row, scrollable};
+use iced::widget::{column, container, row};
 use iced::{Element, Length};
 use model_io::sheet::scale_name;
 use module::DataSection;
@@ -522,7 +522,8 @@ pub fn drop_down<'a>(
     foot: Option<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     let dropped = open.then(|| {
-        let rows = container(scrollable(column(rows())).height(Length::Shrink)).max_height(230);
+        let rows =
+            container(icara::scrollable(column(rows())).height(Length::Shrink)).max_height(230);
         container(column![rows].push(foot).spacing(4))
             .style(icara::theme::panel_style)
             .padding(4)

@@ -343,7 +343,7 @@ impl App {
         import: &StepImport,
         replace: &FileReplace,
     ) -> icara::Dialog<'_, Message> {
-        use iced::widget::{column, container, scrollable, text};
+        use iced::widget::{column, container, text};
 
         let line = |line: String| {
             text(line)
@@ -380,7 +380,7 @@ impl App {
             })
             .collect();
         if !kept.is_empty() {
-            let list = scrollable(column(kept).spacing(6).width(iced::Length::Fill));
+            let list = icara::scrollable(column(kept).spacing(6).width(iced::Length::Fill));
             body = body.push(icara::caption(
                 "Has a file of its own, check to take the new one",
                 container(list).max_height(LIST_HEIGHT),
@@ -400,7 +400,7 @@ impl App {
             })
             .collect();
         if !gone.is_empty() {
-            let list = scrollable(column(gone).spacing(6).width(iced::Length::Fill));
+            let list = icara::scrollable(column(gone).spacing(6).width(iced::Length::Fill));
             body = body.push(icara::caption(
                 "No longer in the file, checked to remove",
                 container(list).max_height(LIST_HEIGHT),

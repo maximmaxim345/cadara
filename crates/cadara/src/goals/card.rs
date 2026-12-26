@@ -101,7 +101,7 @@ impl App {
             );
             container(framed(column![
                 container(head).padding(iced::Padding::ZERO.left(8)),
-                iced::widget::scrollable(container(body).padding([4, 8])).spacing(0.0),
+                icara::scrollable(container(body).padding([4, 8])).spacing(0.0),
             ]))
             .width(place.width)
             .max_height(place.height)

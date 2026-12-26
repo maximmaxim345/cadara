@@ -468,9 +468,12 @@ fn title_box<'a>(
             .width(iced::Length::Fill)
     };
     let menu = on_press.clone();
-    let name = iced::widget::mouse_area(iced::widget::hover(body(false), body(true)))
-        .on_press(on_press)
-        .interaction(iced::mouse::Interaction::Pointer);
+    // A finger opens the menu on its lift, so a swipe from here scrolls the drawer.
+    let name = icara::finger_tap(
+        iced::widget::mouse_area(iced::widget::hover(body(false), body(true)))
+            .on_press(on_press)
+            .interaction(iced::mouse::Interaction::Pointer),
+    );
     let name = icara::focus::stop(name, "Document menu", icara::focus::Role::Button)
         .on_press_maybe(Some(move || menu.clone()))
         .on_key(|key| {

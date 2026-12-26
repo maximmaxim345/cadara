@@ -338,7 +338,7 @@ fn named_checkbox<'a, Message: 'a>(
             }
         });
     crate::hit_area::touch_tall(crate::first_input::input(
-        stop(checkbox, name, Role::Check)
+        stop(crate::finger_tap(checkbox), name, Role::Check)
             .active(checked)
             .on_press_maybe(press)
             .outset(CHECKBOX_OUTSET),

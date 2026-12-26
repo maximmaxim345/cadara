@@ -436,7 +436,7 @@ fn full<'a>(said: &Said<'a>, named: bool) -> Element<'a, Message> {
         column![
             head,
             icara::hairline(theme::OUTLINE),
-            iced::widget::scrollable(container(below).padding(8)).spacing(0.0),
+            icara::scrollable(container(below).padding(8)).spacing(0.0),
         ]
         .spacing(2),
     )
@@ -468,7 +468,7 @@ fn short<'a>(said: &Said<'a>, folds: bool, named: bool) -> Element<'a, Message> 
         .align_y(iced::Alignment::Center);
     framed(column![
         container(head).padding(iced::Padding::ZERO.left(8)),
-        iced::widget::scrollable(container(body(said)).padding([4, 8])).spacing(0.0),
+        icara::scrollable(container(body(said)).padding([4, 8])).spacing(0.0),
     ])
 }
 

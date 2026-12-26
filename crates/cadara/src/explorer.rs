@@ -932,10 +932,7 @@ impl App {
         if self.drop_target() == Some(root) {
             body = body.style(icara::theme::drop_zone_style);
         }
-        let area = icara::tap_area(body)
-            .on_press(explorer(ExplorerMessage::ClearSelection))
-            .on_right_press(Message::Home(HomeMessage::OpenMenu(MenuTarget::Page)));
-        let area = iced::widget::mouse_area(area)
+        let area = iced::widget::mouse_area(body)
             .on_enter(Message::Home(HomeMessage::DragOverPage(true)))
             .on_exit(Message::Home(HomeMessage::DragOverPage(false)));
         (
@@ -945,6 +942,22 @@ impl App {
                 .width(iced::Length::Fill)
                 .into(),
         )
+    }
+
+    /// `content` of the page, whose empty space clears the selection and opens the page's menu on a
+    /// project page.
+    pub(crate) fn page_area<'a>(
+        &self,
+        content: impl Into<iced::Element<'a, Message>>,
+    ) -> iced::Element<'a, Message> {
+        let project = self.page_project().and_then(|path| self.project_of(path));
+        if project.is_none() {
+            return content.into();
+        }
+        icara::tap_area(content)
+            .on_press(explorer(ExplorerMessage::ClearSelection))
+            .on_right_press(Message::Home(HomeMessage::OpenMenu(MenuTarget::Page)))
+            .into()
     }
 
     /// The page's heading with New document, New folder and `filter`, the buttons under it on Phone.

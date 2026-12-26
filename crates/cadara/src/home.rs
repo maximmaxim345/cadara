@@ -1472,7 +1472,7 @@ impl App {
         page: Page,
         body: iced::Element<'a, Message>,
     ) -> iced::widget::Container<'a, Message> {
-        use iced::widget::{column, container, scrollable};
+        use iced::widget::{column, container};
 
         let phone = page.class == SizeClass::Phone;
         let sides = if page.small() { 16.0 } else { 32.0 };
@@ -1485,20 +1485,25 @@ impl App {
                     ]
                 }))
                 .push(
-                    scrollable(icara::scroll_lock(
-                        container(body)
-                            .padding(iced::Padding {
-                                top: if phone { 12.0 } else { 18.0 },
-                                left: sides,
-                                right: sides,
-                                bottom: if page.small() { 96.0 } else { 24.0 },
-                            })
-                            .width(iced::Length::Fill),
-                        self.home.drag.as_ref().is_some_and(|d| d.touch)
-                            || self.home.project_drag.as_ref().is_some_and(|d| d.touch),
-                    ))
-                    .id(crate::duplicate::PAGE_SCROLL_ID)
-                    .height(iced::Length::Fill),
+                    // Around the list for the room under a short page.
+                    self.page_area(
+                        icara::scrollable(icara::scroll_lock(
+                            self.page_area(
+                                container(body)
+                                    .padding(iced::Padding {
+                                        top: if phone { 12.0 } else { 18.0 },
+                                        left: sides,
+                                        right: sides,
+                                        bottom: if page.small() { 96.0 } else { 24.0 },
+                                    })
+                                    .width(iced::Length::Fill),
+                            ),
+                            self.home.drag.as_ref().is_some_and(|d| d.touch)
+                                || self.home.project_drag.as_ref().is_some_and(|d| d.touch),
+                        ))
+                        .id(crate::duplicate::PAGE_SCROLL_ID)
+                        .height(iced::Length::Fill),
+                    ),
                 ),
         )
         .style(|_theme| container::Style {
@@ -1555,12 +1560,8 @@ impl App {
                 "Search",
             )
         });
-        let field = (phone && self.home.search_open && !open).then(|| {
-            icara::shield(icara::system_keyboard(
-                self.search_field(),
-                &self.home.search.text,
-            ))
-        });
+        let field =
+            (phone && self.home.search_open && !open).then(|| icara::shield(self.search_field()));
         let buttons: iced::Element<'a, Message> = container(
             column![]
                 .push(field)

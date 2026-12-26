@@ -24,30 +24,53 @@ pub fn armed<'a, Message: 'a>(tool: impl Into<Element<'a, Message>>) -> Element<
 pub fn side_scroll<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    Element::new(SideScroll {
-        content: content.into(),
-        fill: false,
-    })
+    SideScroll::element(content, "", false)
+}
+
+/// A [`side_scroll`] for tools named `name`, starting at its beginning when others take its place.
+pub(crate) fn side_scroll_of<'a, Message: 'a>(
+    name: &str,
+    content: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    SideScroll::element(content, name, false)
 }
 
 /// Fills the width it gets and lays `content` out within it, scrolling
 /// sideways when `content` still grows wider.
+///
+/// It starts at its beginning when content of another `name` takes its place.
 pub fn side_scroll_fill<'a, Message: 'a>(
+    name: &str,
     content: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    Element::new(SideScroll {
-        content: content.into(),
-        fill: true,
-    })
+    SideScroll::element(content, name, true)
 }
 
 struct SideScroll<'a, Message> {
     content: Element<'a, Message>,
+    /// What it scrolls, so its scroll never carries over to something else in its place.
+    name: String,
     fill: bool,
+}
+
+impl<'a, Message: 'a> SideScroll<'a, Message> {
+    fn element(
+        content: impl Into<Element<'a, Message>>,
+        name: &str,
+        fill: bool,
+    ) -> Element<'a, Message> {
+        Element::new(Self {
+            content: content.into(),
+            name: name.to_owned(),
+            fill,
+        })
+    }
 }
 
 #[derive(Default)]
 struct State {
+    /// The name of the content the rest is about.
+    name: String,
     offset: f32,
     /// The finger dragging the content and the window x it last moved to, once it left the tap slop.
     finger: Option<(touch::Finger, f32, bool)>,
@@ -206,7 +229,10 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SideScroll<'_, Me
     }
 
     fn state(&self) -> tree::State {
-        tree::State::new(State::default())
+        tree::State::new(State {
+            name: self.name.clone(),
+            ..State::default()
+        })
     }
 
     fn children(&self) -> Vec<Tree> {
@@ -214,6 +240,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SideScroll<'_, Me
     }
 
     fn diff(&self, tree: &mut Tree) {
+        if tree.state.downcast_ref::<State>().name != self.name {
+            tree.state = self.state();
+        }
         tree.diff_children(std::slice::from_ref(&self.content));
     }
 

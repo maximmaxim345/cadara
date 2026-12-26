@@ -403,7 +403,7 @@ fn bend_rows<'a>(
     bends: &[Option<&Bend>],
     selected: Option<usize>,
 ) -> iced::Element<'a, Message> {
-    use iced::widget::{column, container, mouse_area, scrollable, text};
+    use iced::widget::{column, container, mouse_area, text};
     let send = Message::FlatPattern;
     let rows = column(bends.iter().enumerate().map(|(n, bend)| {
         let icon = icara::RowIcon::Icon(icara::Icon::FlatPattern);
@@ -425,6 +425,6 @@ fn bend_rows<'a>(
             .on_exit(send(FlatMessage::Hover(None)))
             .into()
     }));
-    let list = container(scrollable(rows)).max_height(icara::density::height(ROWS_SHOWN));
+    let list = container(icara::scrollable(rows)).max_height(icara::density::height(ROWS_SHOWN));
     icara::caption("Bends", list)
 }

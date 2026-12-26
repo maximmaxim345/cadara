@@ -312,7 +312,7 @@ impl AssemblyWorkspace {
 
     #[allow(clippy::too_many_lines)]
     pub(crate) fn parts_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
-        use iced::widget::{column, container, scrollable, text};
+        use iced::widget::{column, container, text};
         let hidden = &Self::session(cx).hidden;
         let exporting = self.export.is_some();
         let selected: HashSet<Uuid> = self.export.as_ref().map_or_else(
@@ -404,7 +404,7 @@ impl AssemblyWorkspace {
         }
         below = below.extend(Self::missing_note(cx));
         rows = rows.push(beside_gutter(below.into()));
-        let body = scrollable(rows);
+        let body = icara::scrollable(rows);
         icara::collapsible_panel(
             "Parts",
             cx.shared.parts_collapsed,
@@ -453,7 +453,7 @@ impl AssemblyWorkspace {
     }
 
     pub(crate) fn joints_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
-        use iced::widget::{column, container, mouse_area, scrollable, text};
+        use iced::widget::{column, container, mouse_area, text};
         let mut rows = column![];
         let joints = Self::joints(cx);
         let drafted = Self::draft_joint(cx).map(|j| j.id);
@@ -503,7 +503,7 @@ impl AssemblyWorkspace {
         } else {
             rows.into()
         };
-        let body = scrollable(container(rows).padding(iced::Padding {
+        let body = icara::scrollable(container(rows).padding(iced::Padding {
             left: icara::timeline::GUTTER,
             ..iced::Padding::ZERO
         }));

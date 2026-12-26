@@ -3732,6 +3732,20 @@ impl ShellHarness {
         self.finger_at(at, Some(iced::Event::Window(held)));
     }
 
+    /// Presses a finger at `from`, moves it to `to` in ten steps and lifts it there.
+    pub fn swipe(&mut self, from: iced::Point, to: iced::Point) {
+        use iced::touch::Event;
+        let id = iced::touch::Finger(1);
+        let mut events = vec![Event::FingerPressed { id, position: from }];
+        events.extend((1..=10_u8).map(|step| Event::FingerMoved {
+            id,
+            position: from + (to - from) * (f32::from(step) / 10.0),
+        }));
+        events.push(Event::FingerLifted { id, position: to });
+        let events: Vec<_> = events.into_iter().map(iced::Event::Touch).collect();
+        self.input_at(from, &events);
+    }
+
     /// Presses a finger at `at` and lifts it again after `held`.
     fn finger_at(&mut self, at: iced::Point, held: Option<iced::Event>) {
         use iced::touch::Event;
@@ -3739,8 +3753,7 @@ impl ShellHarness {
         let mut events = vec![iced::Event::Touch(Event::FingerPressed { id, position })];
         events.extend(held);
         events.push(iced::Event::Touch(Event::FingerLifted { id, position }));
-        self.widget_events(&events, iced::mouse::Cursor::Available(at));
-        self.frame();
+        self.input_at(at, &events);
     }
 
     /// Presses and releases `button` at the window point `at` `times` times in one go.
@@ -3756,7 +3769,13 @@ impl ShellHarness {
             )
             .map(iced::Event::Mouse)
             .collect();
-        self.widget_events(&events, iced::mouse::Cursor::Available(at));
+        self.input_at(at, &events);
+    }
+
+    /// Sends the window `events` with the cursor at `at`, runs the messages they send, then draws a
+    /// frame.
+    fn input_at(&mut self, at: iced::Point, events: &[iced::Event]) {
+        self.widget_events(events, iced::mouse::Cursor::Available(at));
         self.frame();
     }
 
@@ -4535,6 +4554,15 @@ impl ShellHarness {
             .state
             .plugin_state::<ModelingViewportState>()
             .map(|state| state.inbox.touch_density)
+    }
+
+    /// Whether the view of the tab on screen lights a face or edge under the pointer.
+    #[must_use]
+    pub fn view_lights(&self) -> bool {
+        self.app
+            .tab()
+            .and_then(|tab| tab.viewport.state.plugin_state::<ModelingViewportState>())
+            .is_some_and(|state| state.view.hovered.is_some())
     }
 }
 

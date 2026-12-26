@@ -187,3 +187,32 @@ fn touch_density_grows_the_dialog_field_and_keeps_the_value_box() {
     assert!(box_reaches(&mut part, 13.0), "the box stays 28 px tall");
     assert!(!box_reaches(&mut part, 15.0), "the box stays 28 px tall");
 }
+
+#[test]
+fn a_swipe_from_the_title_opens_no_menu_and_a_tap_does() {
+    let _serial = serial();
+    for (width, height) in [(390.0, 844.0), (820.0, 1180.0), (1280.0, 800.0)] {
+        let mut shell = ShellHarness::new();
+        shell.resize(width, height);
+        shell.msg("newproject:Personal");
+        shell.msg("newdoc");
+        if width < 1000.0 {
+            shell.msg("drawer");
+        }
+        let title = shell
+            .text_bounds("Untitled 1")
+            .expect("the title box shows the name")
+            .center();
+
+        shell.swipe(title, Point::new(title.x, title.y + 120.0));
+        assert!(
+            !shell.shows_text("Show in project"),
+            "a swipe at {width} x {height}"
+        );
+        shell.tap_at(title);
+        assert!(
+            shell.shows_text("Show in project"),
+            "a tap at {width} x {height}"
+        );
+    }
+}

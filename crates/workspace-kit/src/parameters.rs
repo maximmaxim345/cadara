@@ -615,7 +615,7 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
     }
 
     pub fn view(self) -> iced::Element<'a, M> {
-        use iced::widget::{column, container, scrollable, text};
+        use iced::widget::{column, container, text};
 
         let wrap = self.wrap;
         let on_menu = self.on_menu;
@@ -704,7 +704,7 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
                 (!self.read_only).then(|| wrap(ParamMessage::Add)),
                 workspace::READ_ONLY,
             )),
-            scrollable(container(rows).padding(iced::Padding {
+            icara::scrollable(container(rows).padding(iced::Padding {
                 left: icara::timeline::GUTTER,
                 ..iced::Padding::ZERO
             }))

@@ -400,12 +400,12 @@ impl Views {
             row
         });
         let rows: iced::Element<'a, ViewsMessage> = iced::widget::column(rows).into();
-        let body = iced::widget::scrollable(
-            iced::widget::container(rows.map(wrap.clone())).padding(iced::Padding {
+        let body = icara::scrollable(iced::widget::container(rows.map(wrap.clone())).padding(
+            iced::Padding {
                 left: icara::timeline::GUTTER,
                 ..iced::Padding::ZERO
-            }),
-        )
+            },
+        ))
         .id(VIEWS_SCROLL);
         Some(
             icara::collapsible_panel(

@@ -431,7 +431,7 @@ impl ReadFile {
 
     /// The part that takes the place of an import of one part, picked from a list.
     fn part_field(&self, import: &Import) -> Option<iced::Element<'_, Message>> {
-        use iced::widget::{column, container, scrollable};
+        use iced::widget::{column, container};
         use iced::Length::Fill;
 
         let old = import.part.as_ref()?;
@@ -458,7 +458,7 @@ impl ReadFile {
                     .width(Fill)
                     .into()
             });
-            container(container(scrollable(column(parts))).max_height(PARTS_HEIGHT))
+            container(container(icara::scrollable(column(parts))).max_height(PARTS_HEIGHT))
                 .style(icara::theme::panel_style)
                 .padding(2)
                 .into()

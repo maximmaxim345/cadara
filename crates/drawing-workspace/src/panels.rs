@@ -8,7 +8,7 @@ use crate::view_dialog::direction_name;
 use crate::words::words;
 use crate::{DrawingWorkspace, Message, ViewCx};
 use drawing_module::{Drawing, Paper, Seen, Sheet, Shows, Side, View};
-use iced::widget::{column, container, pin, scrollable, text};
+use iced::widget::{column, container, pin, text};
 use iced::{Element, Length};
 use model_io::dimension::{Trust, Unmeasured};
 use model_io::sheet::scale_name;
@@ -251,7 +251,7 @@ impl DrawingWorkspace {
             cx.shared.sheets_collapsed,
             Message::ToggleSheets,
             None,
-            scrollable(rows),
+            icara::scrollable(rows),
         )
         .style(icara::theme::panel_translucent_style)
         .width(Length::Fill)

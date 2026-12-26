@@ -187,6 +187,8 @@ along both axes at once, which a shifted or tilted wheel never sends.
 - Touch has no hover. Highlights that hover gives (the face under the
   cursor, a tool tip, the inferred constraint glyphs) show while the finger
   is down instead, and a tool's tip shows on a long press of its button.
+  Once the last finger is gone nothing stays lit, also after a tap on a
+  button that closed a dialog or ended a sketch.
 - While a finger draws or drags a handle, the point being placed shows
   40 px above the finger with a thin line down to it, so the finger never
   hides the snap. The press that starts a drawn shape places its first
@@ -754,7 +756,9 @@ switcher next to the panel button, on the Projects page too (5.6).
   is open, the dimmed view takes the rest.
 - On Compact and Phone the open drawer dims the view behind it. A tap on
   the dimmed view, a swipe toward the edge, Esc (with the title menu and a
-  title rename in it) and opening a dialog close it. Esc closes a row
+  title rename in it) and opening a dialog close it. So does every change of
+  what the view shows: another tab or document, a new one, editing a part in
+  place and going back from it. Esc closes a row
   menu open in the drawer first, on its own. The tap only
   closes, it never picks, and the selection stays as it was, a row
   selected in the drawer included.
@@ -871,6 +875,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   it, never one scrolled out of view beneath those two ends. A tool armed while less than half of it
   shows, by its key, the gallery or the suggestion bar, scrolls into view
   (`side_scroll::armed`), in the Phone tool strip too.
+  A toolbar that takes the place of another, as when a sketch opens or ends,
+  starts at its beginning.
   The tool cut at an edge with more fades out, the border stays solid, so
   it shows there is more without a label. The order never changes, with
   the selection or the width.
@@ -1118,11 +1124,14 @@ switcher next to the panel button, on the Projects page too (5.6).
 - A tap is a press and release within 10 px and 500 ms. Rows act on tap,
   never on press, so a finger that starts a scroll on a row doesn't select
   it.
-- Rows don't capture a finger press until it becomes a tap or a long press.
-  A drag on a row scrolls the panel, so lists scroll by dragging. To check
-  in the branch whether iced 0.14's `scrollable` scrolls on finger drags
-  once the rows stop capturing them, else the panel's scrollable is wrapped
-  in a small drag-scroll widget.
+- Every scrolled list, panel, drawer and sheet is an `icara::scrollable`,
+  which a finger scrolls from anywhere on it: a row, a button, a row of
+  buttons, a checkbox or the document title. Once the finger moves past 10 px the list scrolls
+  and what it pressed lets go, so only a tap presses. Until then the list
+  holds still. A control that takes the finger's moves itself, like a value
+  being dragged or a row picked up by a long press, keeps the finger.
+- A list with nothing more to show the way the finger moves leaves it to the
+  list around it, so a short list in a sheet scrolls the sheet.
 - A tap on the error or warning badge of a row (Design, Parts of an Assembly,
   Joints) shows its text below the row for 3 seconds or until the next press,
   and does not select the row.

@@ -50,6 +50,7 @@ pub mod pointer;
 mod press_tip;
 mod resting;
 pub mod scroll_lock;
+pub mod scrollable;
 pub mod search;
 mod select_on_focus;
 pub mod selection_field;
@@ -130,6 +131,7 @@ pub use panel::{
 pub use paragraph_field::{paragraph_field, Paragraph, ParagraphEdit};
 pub use point_out::{point_out, PointOut, Pointed, CONTROL, NO_CONTROL, TOOLS, USER_NAMES};
 pub use scroll_lock::scroll_lock;
+pub use scrollable::{scrollable, Scrollable};
 pub use search::{
     breadcrumb, breadcrumb_room, results_dropdown, results_list, search_field, SearchField,
     SearchResult,

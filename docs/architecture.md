@@ -2813,7 +2813,7 @@ Ranked by how likely they bite a user and what they cost a maintainer.
 10. **Duplicated mechanisms.** (maintainer) The view state keeps a copy of
     touch density for picking, handles and dimension spots
     (`Inbox::touch_density`), set from `icara::density` in `refresh.rs`
-    `sync_touch_density`, since the viewport's nodes rerun only when their
+    `sync_touch`, since the viewport's nodes rerun only when their
     state changes. Typing into a value box keeps where it started and puts
     it back on Esc in one way per kind of number, each tied to its draft's
     undo (`NumberEdit` in `part-workspace`'s `value_box.rs`, `PatternEdit`

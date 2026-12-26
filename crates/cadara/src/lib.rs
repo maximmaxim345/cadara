@@ -488,11 +488,14 @@ impl App {
     fn update(&mut self, message: Message) -> iced::Task<Message> {
         #[cfg(target_arch = "wasm32")]
         let _builds = model_cache::NoBuildsHere::enter();
-        let panels_shown = self.panels_shown();
+        let (panels_shown, on_screen) = (self.panels_shown(), self.on_screen());
         if !message.comes_during_a_press() {
             self.settle_draft();
         }
         let task = self.handle(message);
+        if self.on_screen() != on_screen {
+            self.close_drawer_over_another();
+        }
         if panels_shown && !self.panels_shown() {
             if let Some(tab) = self.tab_mut() {
                 tab.workspace.side_panels_hidden();
@@ -504,9 +507,15 @@ impl App {
         self.drop_stale_tool_search();
         #[cfg(target_arch = "wasm32")]
         web::forward_arrows(self.tool_search.is_some());
+        let on_screen = self.on_screen();
+        let refresh = self.refresh();
+        // The part edited in place may have gone.
+        if self.on_screen() != on_screen {
+            self.close_drawer_over_another();
+        }
         #[cfg(target_arch = "wasm32")]
         web::ask_before_leaving(workspace_kit::export::running());
-        iced::Task::batch([task, self.refresh()])
+        iced::Task::batch([task, refresh])
     }
 
     #[allow(clippy::too_many_lines)]

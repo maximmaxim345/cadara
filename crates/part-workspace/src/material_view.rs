@@ -5,7 +5,7 @@ use crate::material_dialog::{
     Current, Listed, MaterialDialog, MaterialField, MaterialMessage, MATERIAL_LIST,
 };
 use crate::{Message, PartWorkspace, ViewCx};
-use iced::widget::{button, column, container, row, scrollable, text};
+use iced::widget::{button, column, container, row, text};
 use iced::{Element, Length};
 use materials::{Choice, DensityUnit};
 use modeling_module::body::PartId;
@@ -288,7 +288,7 @@ fn sheet_list<'a>(
 
 fn material_list(dialog: &MaterialDialog) -> Element<'_, Message> {
     let height = shown_rows(dialog) * icara::density::height(icara::tree_row::ROW_HEIGHT);
-    scrollable(container(material_rows(dialog)).padding(iced::Padding::ZERO.right(10)))
+    icara::scrollable(container(material_rows(dialog)).padding(iced::Padding::ZERO.right(10)))
         .id(MATERIAL_LIST)
         .width(Length::Fill)
         .height(height)

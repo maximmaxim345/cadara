@@ -5,7 +5,7 @@ use crate::tool_search::ToolSearchMessage;
 use crate::{App, Message};
 use icara::shield;
 use iced::advanced::widget::operation::{Operation, Outcome};
-use iced::widget::{column, container, scrollable, space, stack};
+use iced::widget::{column, container, space, stack};
 use iced::Length::Fill;
 use workspace_kit::kinds::WorkspaceMessage;
 use workspace_kit::view_frame::FLOAT_MARGIN;
@@ -96,7 +96,7 @@ impl App {
                 "All tools",
                 column![
                     field,
-                    container(scrollable(container(body).padding(iced::Padding {
+                    container(icara::scrollable(container(body).padding(iced::Padding {
                         right: 10.0,
                         ..iced::Padding::ZERO
                     })))

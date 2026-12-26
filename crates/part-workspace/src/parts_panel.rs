@@ -220,7 +220,7 @@ impl PartWorkspace {
 
     #[allow(clippy::too_many_lines)]
     pub(crate) fn parts_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
-        use iced::widget::{column, container, scrollable, text};
+        use iced::widget::{column, container, text};
 
         let mut rows = column![];
         let parts = Self::parts(cx);
@@ -312,7 +312,7 @@ impl PartWorkspace {
                     .on_exit(Message::Panel(PanelMessage::HoverPart(part, false))),
             );
         }
-        let body = scrollable(container(rows).padding(iced::Padding {
+        let body = icara::scrollable(container(rows).padding(iced::Padding {
             left: icara::timeline::GUTTER,
             ..iced::Padding::ZERO
         }));

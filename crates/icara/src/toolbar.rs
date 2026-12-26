@@ -6,7 +6,7 @@ use crate::icon::{inline_icon, Drawing, Icon};
 use crate::menu::MenuItem;
 use crate::overflow::anchored;
 use crate::share_row::{share_row, Cell};
-use crate::side_scroll::{side_scroll, side_scroll_fill};
+use crate::side_scroll::{side_scroll, side_scroll_fill, side_scroll_of};
 use crate::theme::{
     button_style, toolbar_group_style, INVERSE_INK, RADIUS_MD, TEXT_CAPTION, TOOL_ICON,
 };
@@ -421,9 +421,11 @@ impl<Message: Clone> ToolGroup<Message> {
             .collect()
     }
 
-    /// The group scrolling its tools sideways when it gets less than their width.
+    /// The group of the toolbar named `toolbar`, scrolling its tools sideways when it gets less
+    /// than their width.
     fn scrolling<'a>(
         &self,
+        toolbar: &str,
         on_open: impl Fn(usize, Point) -> Message + Clone + 'a,
     ) -> Cell<'a, Message>
     where
@@ -445,7 +447,7 @@ impl<Message: Clone> ToolGroup<Message> {
             )
         });
         Cell {
-            content: captioned_group(self.caption.clone(), side_scroll(tools)),
+            content: captioned_group(self.caption.clone(), side_scroll_of(toolbar, tools)),
             minimum,
             last: self.narrows_last,
         }
@@ -458,18 +460,23 @@ impl<Message: Clone> ToolGroup<Message> {
 ///
 /// Once every group is down to its fewest tools the groups after the first
 /// scroll sideways as a whole, while the first group and `end` stay in view.
+/// Groups with other captions are another toolbar, which starts at its beginning.
 /// `on_open` receives the variants dropdown and where it opens.
 pub fn scrolling_toolbar<'a, Message: Clone + 'a>(
     groups: &[ToolGroup<Message>],
     end: Element<'a, Message>,
     on_open: impl Fn(Dropdown, Point) -> Message + Clone + 'a,
 ) -> Element<'a, Message> {
+    let captions: Vec<_> = groups.iter().map(|group| group.caption.as_ref()).collect();
+    let name = captions.join(" ");
     let mut cells: Vec<Cell<'a, Message>> = groups
         .iter()
         .enumerate()
         .map(|(index, group)| {
             let on_open = on_open.clone();
-            group.scrolling(move |tool, at| on_open(Dropdown::Variants { group: index, tool }, at))
+            group.scrolling(&name, move |tool, at| {
+                on_open(Dropdown::Variants { group: index, tool }, at)
+            })
         })
         .collect();
     let mut toolbar = iced::widget::Row::new();
@@ -477,7 +484,7 @@ pub fn scrolling_toolbar<'a, Message: Clone + 'a>(
         toolbar = toolbar.push(cells.remove(0).content);
     }
     toolbar
-        .push(side_scroll_fill(share_row(cells, GROUP_SPACING)))
+        .push(side_scroll_fill(&name, share_row(cells, GROUP_SPACING)))
         .push(end)
         .spacing(GROUP_SPACING)
         .align_y(iced::Alignment::End)

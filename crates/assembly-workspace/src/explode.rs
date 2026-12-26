@@ -841,7 +841,7 @@ impl AssemblyWorkspace {
         cx: &ViewCx<'a>,
         explosion: &'a Explosion,
     ) -> iced::Element<'a, Message> {
-        use iced::widget::{column, container, row, scrollable};
+        use iced::widget::{column, container, row};
         let send = |message| Message::Draft(DraftMessage::Explode(message));
         let Some(open) = Self::tool(cx).open_step() else {
             return column![].into();
@@ -874,7 +874,7 @@ impl AssemblyWorkspace {
             )
         };
         column![
-            container(scrollable(self.step_list(cx, explosion, open)).width(iced::Length::Fill))
+            container(icara::scrollable(self.step_list(cx, explosion, open)).width(iced::Length::Fill))
                 .max_height(STEPS_HEIGHT),
             next,
             icara::selection_field(
@@ -945,7 +945,7 @@ impl AssemblyWorkspace {
         &'a self,
         cx: &ViewCx<'a>,
     ) -> Option<iced::Element<'a, Message>> {
-        use iced::widget::{column, container, scrollable};
+        use iced::widget::{column, container};
         let explosions = Self::assembly(cx).explosions();
         if explosions.is_empty() {
             return None;
@@ -982,7 +982,7 @@ impl AssemblyWorkspace {
             .on_right_press(move |at| Message::OpenMenu(target, at));
             crate::panels::with_tip(row, (!problems.is_empty()).then(|| problems.join("\n")))
         });
-        let body = scrollable(container(column(rows)).padding(iced::Padding {
+        let body = icara::scrollable(container(column(rows)).padding(iced::Padding {
             left: icara::timeline::GUTTER,
             ..iced::Padding::ZERO
         }));

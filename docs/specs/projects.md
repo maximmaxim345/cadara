@@ -240,8 +240,10 @@ Layout as `project.png`: left `Project` panel (name, description, tags,
   the title) opens the project's menu, as on its card.
 - Context menu on documents: `Open`, `Rename` (F2), `Duplicate`
   (`duplicate.md`), `Move to ▸`, `Delete`. On folders: `New document
-  here`, `New folder here`, `Rename`, `Delete`. On empty space: `New
-  document`, `New folder`.
+  here`, `New folder here`, `Rename`, `Delete`. On empty space: `New part
+  here`, `New assembly here`, `New folder here` and `Import STEP here…`, by
+  a right click or a long press anywhere on the page that no row, button or
+  field takes, down to its edges.
 - Rename: inline, same rules as the design tree (Enter commits, Esc reverts).
 - Delete: confirm dialog "Delete Crankshaft? Engine assembly uses it." (the
   second sentence only if referenced, `ProjectView::users`), `Cancel` /
