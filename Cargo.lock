@@ -206,6 +206,7 @@ dependencies = [
  "occara",
  "project",
  "serde",
+ "texts",
  "thiserror 2.0.21",
  "uuid",
 ]
@@ -310,6 +311,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sketch-solver",
+ "texts",
  "thiserror 2.0.21",
  "uuid",
 ]
@@ -336,6 +338,7 @@ dependencies = [
  "serde",
  "serde_json",
  "storage",
+ "texts",
  "uuid",
  "viewport",
  "workspace",
@@ -1137,6 +1140,7 @@ dependencies = [
  "serde_json",
  "signaling",
  "sync",
+ "texts",
  "thiserror 2.0.21",
  "tokio",
  "tokio-rustls",
@@ -1676,6 +1680,7 @@ dependencies = [
  "project",
  "serde",
  "serde_json",
+ "texts",
  "thiserror 2.0.21",
  "uuid",
 ]
@@ -1696,6 +1701,7 @@ dependencies = [
  "module",
  "project",
  "serde_json",
+ "texts",
  "thiserror 2.0.21",
  "uuid",
  "view-lines",
@@ -2454,6 +2460,7 @@ dependencies = [
  "iced_runtime",
  "kurbo 0.13.2",
  "sketch-text",
+ "texts",
  "web-sys",
 ]
 
@@ -3188,6 +3195,7 @@ dependencies = [
  "serde",
  "serde_json",
  "storage",
+ "texts",
  "thiserror 2.0.21",
  "uuid",
 ]
@@ -3261,6 +3269,7 @@ dependencies = [
  "occara",
  "project",
  "serde_json",
+ "texts",
  "uuid",
  "web-time",
 ]
@@ -3376,6 +3385,7 @@ dependencies = [
  "scene",
  "serde",
  "serde_json",
+ "texts",
  "thiserror 2.0.21",
  "uuid",
  "view-lines",
@@ -3402,6 +3412,7 @@ dependencies = [
  "serde",
  "serde_json",
  "subsetter",
+ "texts",
  "thiserror 2.0.21",
  "ttf-parser",
  "unicode-normalization",
@@ -3426,6 +3437,7 @@ dependencies = [
  "project",
  "serde",
  "serde_json",
+ "texts",
  "uuid",
 ]
 
@@ -3444,6 +3456,7 @@ dependencies = [
  "serde_json",
  "sketch-solver",
  "sketch-text",
+ "texts",
  "thiserror 2.0.21",
  "uuid",
  "web-time",
@@ -3478,6 +3491,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sketch-solver",
+ "texts",
  "uuid",
  "viewport",
  "wasm-bindgen",
@@ -4170,6 +4184,7 @@ dependencies = [
  "log",
  "miette",
  "opencascade-sys",
+ "texts",
  "thiserror 2.0.21",
  "walkdir 3.1.1",
  "wasm-bindgen-test",
@@ -4324,6 +4339,7 @@ dependencies = [
  "serde_json",
  "sketch-solver",
  "storage",
+ "texts",
  "thiserror 2.0.21",
  "uuid",
  "viewport",
@@ -4614,6 +4630,7 @@ dependencies = [
  "paste",
  "serde",
  "serde_json",
+ "texts",
  "thiserror 2.0.21",
  "uuid",
  "wasm-bindgen-test",
@@ -4626,6 +4643,7 @@ dependencies = [
  "module",
  "project",
  "serde",
+ "texts",
  "thiserror 2.0.21",
  "uuid",
 ]
@@ -4886,6 +4904,7 @@ dependencies = [
  "project",
  "serde",
  "serde_json",
+ "texts",
  "thiserror 2.0.21",
  "uuid",
 ]
@@ -5566,6 +5585,7 @@ dependencies = [
  "signaling",
  "storage",
  "sync",
+ "texts",
  "thiserror 2.0.21",
  "tokio",
  "uuid",
@@ -5705,6 +5725,7 @@ dependencies = [
  "harfrust",
  "serde",
  "skrifa 0.37.0",
+ "texts",
  "thiserror 2.0.21",
 ]
 
@@ -5929,6 +5950,7 @@ dependencies = [
  "project",
  "serde",
  "serde_json",
+ "texts",
  "thiserror 2.0.21",
  "trash",
  "uuid",
@@ -6047,6 +6069,7 @@ dependencies = [
  "project",
  "serde",
  "serde_json",
+ "texts",
  "thiserror 2.0.21",
  "uuid",
  "wasm-bindgen-test",
@@ -6714,6 +6737,7 @@ dependencies = [
  "iced",
  "project",
  "serde",
+ "texts",
  "thiserror 2.0.21",
 ]
 
@@ -7607,6 +7631,7 @@ dependencies = [
  "nalgebra",
  "project",
  "serde_json",
+ "texts",
  "thiserror 2.0.21",
  "uuid",
  "viewport",

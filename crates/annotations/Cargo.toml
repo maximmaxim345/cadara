@@ -20,3 +20,4 @@ modeling-module.workspace = true
 assembly-module.workspace = true
 occara.workspace = true
 nalgebra.workspace = true
+texts.workspace = true

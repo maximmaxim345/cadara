@@ -19,6 +19,7 @@ log.workspace = true
 zip.workspace = true
 web-time.workspace = true
 blake3.workspace = true
+texts.workspace = true
 uuid.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

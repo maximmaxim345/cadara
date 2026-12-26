@@ -15,6 +15,7 @@ module.workspace = true
 modeling-module.workspace = true
 project.workspace = true
 serde.workspace = true
+texts.workspace = true
 thiserror.workspace = true
 uuid.workspace = true
 

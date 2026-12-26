@@ -12,7 +12,7 @@ publish = false
 
 [features]
 # Keeps the debug driver's frame timing in builds without debug assertions, such as `--release`.
-debug-driver = []
+debug-driver = ["texts/debug-driver"]
 
 [dependencies]
 iced.workspace = true
@@ -20,3 +20,4 @@ computegraph.workspace = true
 thiserror.workspace = true
 project.workspace = true
 serde.workspace = true
+texts.workspace = true

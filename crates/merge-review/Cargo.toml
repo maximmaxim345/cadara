@@ -16,6 +16,7 @@ modeling-module.workspace = true
 assembly-module.workspace = true
 model-cache.workspace = true
 serde_json.workspace = true
+texts.workspace = true
 uuid.workspace = true
 web-time.workspace = true
 

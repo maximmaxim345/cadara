@@ -14,5 +14,6 @@ publish = false
 module.workspace = true
 project.workspace = true
 serde.workspace = true
+texts.workspace = true
 thiserror.workspace = true
 uuid.workspace = true
