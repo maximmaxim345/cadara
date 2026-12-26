@@ -908,14 +908,6 @@ impl App {
             .unwrap_or_default()
     }
 
-    /// Loads the stored thumbnail of the primary data of `document` of the project at `path`,
-    /// once.
-    pub(crate) fn load_thumbnail(&mut self, path: &Path, document: project::DocumentId) {
-        if let Some(data) = self.primary_of(path, document) {
-            self.load_data_thumbnail(path, data);
-        }
-    }
-
     /// The document whose thumbnail stands for the project of `card`: the most recently edited one
     /// that has a thumbnail, or the most recently edited one while none has.
     pub(crate) fn card_document<'a>(&self, card: &'a ProjectCard) -> Option<&'a DocumentEntry> {

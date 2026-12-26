@@ -140,7 +140,7 @@ fn written(pd: &PersistentData, id: u128, changes: &[ModelingChange]) -> Vec<Mod
         session.apply(SessionChange::EditDraft(edit));
     }
     let draft = session.draft.expect("the draft is open");
-    let (transactions, _) = draft.accept(Some(committed), Rollback::End);
+    let (transactions, _) = draft.accept(Some(committed), None, Rollback::End);
     let changes = transactions.into_iter().map(|edit| match edit {
         ModelingTransaction::Edit { change, .. } => change,
         other => panic!("only edits are written, not {other:?}"),

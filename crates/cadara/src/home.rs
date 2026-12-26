@@ -1435,15 +1435,7 @@ impl App {
             layers = layers.push(self.in_safe_area(self.home_floating(page, side)));
         }
         let error = self.notice_and_file_error(None, 0.0).is_some();
-        let said = self
-            .notice_and_file_error(
-                crate::undo::above_each_other(self.page_notice(), self.export_notice(true, true)),
-                0.0,
-            )
-            .map(|said| {
-                let said = crate::document_page::at_bottom(said, self.notice_bottom(page));
-                self.in_safe_area(self.home_part(Part::View, said))
-            });
+        let said = self.page_says(page);
         // Always a layer, so an open menu keeps its state when the notice goes. An error lies over
         // the menus and questions.
         let (notice, banner) = if error { (None, said) } else { (said, None) };
@@ -1490,6 +1482,15 @@ impl App {
             self.page_takes_tap()
                 .then_some(Message::Home(HomeMessage::TapUndo)),
         )
+    }
+
+    /// The notices and the file banner at the bottom of the page.
+    fn page_says(&self, page: Page) -> Option<iced::Element<'_, Message>> {
+        let notice =
+            crate::undo::above_each_other(self.page_notice(), self.export_notice(true, true));
+        let said = self.notice_and_file_error(notice, 0.0)?;
+        let said = crate::document_page::at_bottom(said, self.notice_bottom(page));
+        Some(self.in_safe_area(self.home_part(Part::View, said)))
     }
 
     /// How far above the bottom edge the notice of the page lies, above the floating buttons of a small window.

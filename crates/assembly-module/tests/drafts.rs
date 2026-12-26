@@ -96,7 +96,7 @@ fn written(edits: &[AssemblyTransaction]) -> Vec<AssemblyTransaction> {
     for edit in edits {
         session.apply(SessionChange::EditDraft(edit.clone()));
     }
-    draft(&session).accept(&assembly)
+    draft(&session).accept(&assembly, None)
 }
 
 #[test]
@@ -131,8 +131,8 @@ fn rebasing_a_move_keeps_a_concurrent_one_along_another_axis() {
     let (mut assembly, mut session) = move_draft();
     session.apply(SessionChange::EditDraft(shifted([Some(5.0), None, None])));
     assembly.apply(shifted([None, Some(7.0), None]));
-    let (rebased, _) = draft(&session).clone().rebased(&assembly);
-    for edit in rebased.accept(&assembly) {
+    let (rebased, _) = draft(&session).clone().rebased(&assembly, None);
+    for edit in rebased.accept(&assembly, None) {
         assembly.apply(edit);
     }
     assert_eq!(

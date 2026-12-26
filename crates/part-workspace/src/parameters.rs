@@ -290,7 +290,7 @@ impl PartWorkspace {
     }
 
     fn commit_parameter(&mut self, cx: &mut Cx<'_>) {
-        let Some(edit) = self.params.edit.clone() else {
+        let Some(mut edit) = self.params.edit.clone() else {
             return;
         };
         if edit.original.is_none() && edit.name.trim().is_empty() {
@@ -298,10 +298,8 @@ impl PartWorkspace {
             return;
         }
         if Self::edit_error(&cx.read(), &edit).is_some() {
-            self.params.edit = Some(ParamEdit {
-                refused: true,
-                ..edit
-            });
+            edit.refused = true;
+            self.params.edit = Some(edit);
             return;
         }
         self.params.edit = None;

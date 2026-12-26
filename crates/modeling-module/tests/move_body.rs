@@ -346,7 +346,7 @@ fn written(from: Placement, edits: &[MovedNumbers]) -> Vec<MovedNumbers> {
         }));
     }
     let draft = session.draft.expect("the draft is open");
-    let (transactions, _) = draft.accept(Some(&committed), Rollback::End);
+    let (transactions, _) = draft.accept(Some(&committed), None, Rollback::End);
     let moves = transactions.into_iter().map(|edit| match edit {
         ModelingTransaction::Edit {
             change: ModelingChange::Move(MoveBodyChange::MoveNumbers(moved)),
