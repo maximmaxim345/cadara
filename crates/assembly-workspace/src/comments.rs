@@ -1,7 +1,6 @@
 //! Comments on the assembly (`docs/specs/comments.md`): what a new one pins to and where the pins
 //! sit on the placed parts as the view shows them.
 
-use crate::boundary::OPEN_DIALOG_TIP;
 use crate::{AssemblyWorkspace, Cx, Message, Shared, ViewCx};
 use annotations::{Pin, Target};
 use assembly_module::build::BuiltAssembly;
@@ -14,6 +13,7 @@ use workspace_kit::comments::{
     CardHelp, CommentMessage, CommentSession, Comments, SharesComments, Waiting, ANALYSIS_TIP,
 };
 use workspace_kit::documents::instance_name;
+use workspace_kit::views::OPEN_DIALOG_TIP;
 
 /// Why no pick can go to a comment while the Interference panel shows parts.
 const INTERFERENCE_TIP: &str = "Close Interference first";

@@ -27,8 +27,8 @@ use workspace::{
 use workspace_kit::history::{change_name, draft_notice, reached_notice};
 use workspace_kit::kinds::Drawn;
 use workspace_kit::view_frame::{bottom_with_suggestion_bar, dialog_cover, MARGIN};
+use workspace_kit::views::OPEN_DIALOG_TIP;
 
-pub const OPEN_DIALOG_TIP: &str = "Press Accept or Cancel in the open dialog first";
 const NO_SHEET_TIP: &str = "Add a view first, which brings the sheet";
 
 #[derive(Debug, Clone)]

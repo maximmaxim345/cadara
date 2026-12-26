@@ -22,6 +22,9 @@ const VIEWS_SCROLL: &str = "views-scroll";
 /// Why views do not save or recall while a sketch is open, which holds its own camera.
 pub const SKETCH_BLOCKS: &str = "Finish the sketch first";
 
+/// Why the toolbar greys out while a dialog is open.
+pub const OPEN_DIALOG_TIP: &str = "Press Accept or Cancel in the open dialog first";
+
 #[derive(Debug, Clone)]
 pub enum ViewsMessage {
     /// Saves what the user sees as a new view.
