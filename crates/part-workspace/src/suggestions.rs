@@ -261,20 +261,22 @@ impl PartWorkspace {
             .clone()
     }
 
+    /// Whether anything is selected that the bar's candidates act on.
+    fn selects(&self, cx: &ViewCx<'_>, state: &ModelingViewportState) -> bool {
+        if Self::active_sketch(cx).is_some() {
+            return !state.tools.sketch_selection.is_empty();
+        }
+        pick_snapshot(state) != PickSnapshot::default()
+            || self.body_selected.is_some()
+            || !self.rows.ids(&Self::steps(cx)).is_empty()
+            || self.selected_plane(cx, state).is_some()
+    }
+
     fn unselected_labels(&self, cx: &ViewCx<'_>, state: &ModelingViewportState) -> Vec<String> {
-        let sketch = Self::active_sketch(cx);
-        let selected = if sketch.is_some() {
-            !state.tools.sketch_selection.is_empty()
-        } else {
-            pick_snapshot(state) != PickSnapshot::default()
-                || self.body_selected.is_some()
-                || !self.rows.ids(&Self::steps(cx)).is_empty()
-                || self.selected_plane(cx, state).is_some()
-        };
-        if !selected {
+        if !self.selects(cx, state) {
             return Vec::new();
         }
-        let candidates = sketch.map_or_else(
+        let candidates = Self::active_sketch(cx).map_or_else(
             || Self::idle_part(cx).1,
             |(id, sketch)| {
                 let idle = IdleSketch {
@@ -471,6 +473,7 @@ impl PartWorkspace {
             label,
             detail,
             suggestions,
+            selected: self.selects(cx, state),
             done: None,
             picks: Vec::new(),
             busy: false,

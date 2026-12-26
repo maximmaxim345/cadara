@@ -548,7 +548,8 @@ suggestion bar can never disagree with the toolbar.
   the top of the window, clear of the buttons. In a wide window it sits
   left of the open gallery.
 - `More` opens the tool gallery (5.3), which starts with a group `For this
-  selection` holding every candidate.
+  selection` holding every candidate, called `Next` while nothing is
+  selected.
 - A message of the file banner ends when the user goes to another page (a
   page of the Projects tab, or another document tab), when a later file
   action works or the project it is about is deleted, or with its close

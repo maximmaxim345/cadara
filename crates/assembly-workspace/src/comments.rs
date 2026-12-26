@@ -286,6 +286,7 @@ impl AssemblyWorkspace {
                 .then_some(whole)
                 .into_iter()
                 .collect(),
+            selected: false,
             done: Some(Message::Comment(CommentMessage::Tool)),
             picks: Vec::new(),
             busy: false,
