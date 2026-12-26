@@ -36,6 +36,9 @@
       "mouse": "{dialog} is open, but the lesson goes on without it. Click [Cancel] to close it.",
       "touch": "{dialog} is open, but the lesson goes on without it. Tap [Cancel] to close it."
     },
+    "gone": {
+      "mouse": "The part of [{gone}] was deleted. Delete that row in the Parts list first."
+    },
     "again": {
       "mouse": "This step is still open. Do it now, or skip it."
     },
@@ -50,6 +53,18 @@
     },
     "parameters-bottom": {
       "mouse": "The button at the bottom left opens the Parameters list."
+    },
+    "parts-top": {
+      "mouse": "The button at the top left opens the Parts list."
+    },
+    "parts-bottom": {
+      "mouse": "The button at the bottom left opens the Parts list."
+    },
+    "joints-top": {
+      "mouse": "The button at the top left opens the Joints list."
+    },
+    "joints-bottom": {
+      "mouse": "The button at the bottom left opens the Joints list."
     }
   },
   "lessons": {
@@ -366,6 +381,84 @@
             "touch": "Half an outline and an axis make any round part, from a knob to a wheel. It is already saved. To print it, open the panel with the button at the bottom left, tap the name at its top and pick [Export]."
           }
         }
+      }
+    },
+    "hinge": {
+      "title": "Hinge",
+      "summary": "Two parts that move: place them, join them and swing one.",
+      "minutes": 3,
+      "part": "Hinge leaf",
+      "steps": {
+        "insert": {
+          "title": "Place the first leaf",
+          "mouse": "Half a hinge is ready in this project. Click [Insert] in the toolbar, then double click [Hinge leaf] in the list. Press Enter to place it.",
+          "touch": "Half a hinge is ready in this project. Tap [Insert], then tap [Hinge leaf] in the list twice. Tap [Accept] to place it.",
+          "when": {
+            "dialog": {
+              "mouse": "Press Enter to place the leaf where it is.",
+              "touch": "Tap [Accept] to place the leaf where it is."
+            }
+          }
+        },
+        "second": {
+          "title": "Place the other one",
+          "mouse": "The first part is grounded, so it stays where it is. Click [Insert] in the toolbar, double click [Hinge leaf] as before and press Enter.",
+          "touch": "The first part is grounded, so it stays where it is. Tap [Insert], then tap [Hinge leaf] twice as before. Tap [Accept].",
+          "when": {
+            "dialog": {
+              "mouse": "It lands beside the first leaf. Press Enter to place it there.",
+              "touch": "It lands beside the first leaf. Tap [Accept] to place it there."
+            }
+          }
+        },
+        "joint": {
+          "title": "Join them",
+          "mouse": "Click [Joint] in the toolbar. Click the round top of the right leaf, then the round top of the left one. Click [Revolute], so the leaf can turn, and press Enter.",
+          "touch": "Tap [Joint]. Tap the round top of the right leaf, then the round top of the left one. Tap [Revolute], so the leaf can turn, then [Accept].",
+          "when": {
+            "phone": {
+              "mouse": "Click [Joint]. Click the round top of the right leaf, then the round top of the left one. Click [Revolute] further down, so the leaf can turn, then [Accept].",
+              "touch": "Tap [Joint]. Tap the round top of the right leaf, then the round top of the left one. Tap [Revolute] further down, so the leaf can turn, then [Accept]."
+            },
+            "dialog": {
+              "mouse": "Click the round top of the right leaf, then the round top of the left one. Click [Revolute], so the leaf can turn, and press Enter.",
+              "touch": "Tap the round top of the right leaf, then the round top of the left one. Tap [Revolute], so the leaf can turn, then [Accept]."
+            },
+            "dialog-phone": {
+              "mouse": "Click the round top of the right leaf, then the round top of the left one. Click [Revolute] further down, so the leaf can turn, then [Accept].",
+              "touch": "Tap the round top of the right leaf, then the round top of the left one. Tap [Revolute] further down, so the leaf can turn, then [Accept]."
+            },
+            "stiff": {
+              "mouse": "[{joint}] lets nothing turn. Double click it in the Joints list to change that.",
+              "touch": "[{joint}] lets nothing turn. Tap it twice in the Joints list to change that."
+            },
+            "alone": {
+              "mouse": "A joint needs two parts. Insert another one first, or skip this step."
+            },
+            "stiff-dialog": {
+              "mouse": "Click [Revolute], so the leaf can turn, and press Enter.",
+              "touch": "Tap [Revolute], so the leaf can turn, then [Accept]."
+            },
+            "stiff-dialog-phone": {
+              "mouse": "Click [Revolute] further down, so the leaf can turn, then [Accept].",
+              "touch": "Tap [Revolute] further down, so the leaf can turn, then [Accept]."
+            }
+          }
+        },
+        "swing": {
+          "title": "Swing it",
+          "mouse": "Drag the front leaf to the left. It turns around the joint and can't go anywhere else.",
+          "touch": "Tap an empty spot twice, so the hinge fills the view. Then drag the front leaf to the left. It turns around the joint and can't go anywhere else.",
+          "when": {
+            "no-joint": {
+              "mouse": "No joint lets a part turn yet. Join two parts with a Revolute joint first, or skip this step."
+            }
+          }
+        }
+      },
+      "end": {
+        "title": "It moves",
+        "mouse": "You place parts, and joints say how they move. Both leaves come from the one part Hinge leaf, so a change there shows in both. Limits in the joint can stop it where the leaves would meet."
       }
     }
   }

@@ -2,11 +2,12 @@
 
 use super::text::texts;
 use super::{Lesson, LessonMessage, LESSONS};
+use crate::explorer::add_document;
 use crate::{App, Message};
 use icara::theme;
 use iced::widget::{column, row, space, text};
 use iced::{Element, Length};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use workspace_kit::ui::lessons::OpenLesson;
 use workspace_kit::ui::library;
 
@@ -89,24 +90,54 @@ impl App {
         if let Some(open) = self.left_at(lesson).map(|(open, _)| open.clone()) {
             let path = storage::layout::projects_root().join(&open.path);
             self.open_data(&path, open.document, open.data);
+            self.restore_leaf(lesson, &path);
             self.update_lesson(&LessonMessage::Show);
             return;
         }
-        let Some(title) = texts().lessons.get(lesson.id).map(|said| &said.title) else {
+        let Some(said) = texts().lessons.get(lesson.id) else {
             return;
         };
         let Some(path) = self.lessons_project() else {
             return;
         };
         let name = |n| match n {
-            1 => title.clone(),
-            n => format!("{title} {n}"),
+            1 => said.title.clone(),
+            n => format!("{} {n}", said.title),
         };
         let folder = project::FolderPath::Root;
-        let document = self.create_document(&path, &folder, crate::workspaces::PART, name);
-        if let Some(document) = document {
+        let mut created = None;
+        // One change, so one Undo takes both documents back.
+        let added = self.edit_project(&path, None, |view, cb| {
+            if let Some(part) = &said.part {
+                super::leaf::add(view, cb, part)?;
+            }
+            created = Some(add_document(view, cb, &folder, lesson.kind, name)?);
+            Ok::<(), project::PathCreationError>(())
+        });
+        if let Err(e) = added {
+            self.report_file_error(format!("Creating the document failed. {e}"));
+        }
+        if let Some(document) = created {
             self.open_tab(&path, document);
             self.start_lesson(lesson);
+        }
+    }
+
+    /// Makes the part `lesson` places again when the open project at `path` lost it.
+    fn restore_leaf(&mut self, lesson: &Lesson, path: &Path) {
+        let part = texts().lessons.get(lesson.id);
+        let Some(part) = part.and_then(|said| said.part.as_deref()) else {
+            return;
+        };
+        let lost = self
+            .project_view_of(path)
+            .is_some_and(|view| view.documents().all(|document| document.name() != part));
+        if !lost {
+            return;
+        }
+        let added = self.edit_project(path, None, |view, cb| super::leaf::add(view, cb, part));
+        if let Err(e) = added {
+            self.report_file_error(format!("Creating the document failed. {e}"));
         }
     }
 

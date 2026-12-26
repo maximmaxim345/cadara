@@ -1,21 +1,21 @@
 # Guided lessons
 
-Scope: the lessons that lead a user through making a part: who is offered
-the first one, the Learning Center that lists them, the card that shows the
-steps, when a step is done, and what is saved.
+Scope: the lessons that lead a user through making a part or an assembly:
+who is offered the first one, the Learning Center that lists them, the card
+that shows the steps, when a step is done, and what is saved.
 
 Builds on: the gestures, the suggestion bar and the screen sizes
 (`ux-core.md`), sketching (`sketch.md`), framing (`framing.md`), document
 kinds and the workspace boundary (`document-kinds.md`) and the library
 state (`saved-format.md` section 9).
 
-## 1. A lesson is an ordinary part
+## 1. A lesson is an ordinary document
 
 - A lesson runs in an ordinary document and shows as a card over it.
   Nothing of it is in the project, its history, an export or a session.
-- The card looks at the part, not at the clicks. Any tool, any size and
+- The card looks at the document, not at the clicks. Any tool, any size and
   any order that gives the result of a step ticks it.
-- Four lessons exist, and each can be taken without the ones before it:
+- Five lessons exist, and each can be taken without the ones before it:
 
 | Lesson | Makes | Teaches |
 |---|---|---|
@@ -23,7 +23,12 @@ state (`saved-format.md` section 9).
 | Shelf bracket | an L with 60 mm legs, 4 mm thick and 20 mm wide | a parameter, a rule, dimensions |
 | Wall plate | a hollow plate of 80 x 40 x 10 mm with three holes and an opening | Shell, Hole, Pattern, a sketch on a face |
 | Knob | a turned knob with a broken edge and a shaft hole | Revolve, an axis, Chamfer |
+| Hinge | an Assembly of two leaves that swing on one axis | Insert, grounding, a Revolute joint, dragging a jointed part |
 
+- The hinge places a Part named `Hinge leaf`, half a hinge of ordinary
+  steps, which `Start` puts beside the lesson's Assembly. A second leaf
+  turned over fits on it: closed the plates lie 2 mm apart, and they swing
+  open to flat without cutting into each other.
 - The minutes a lesson says it takes were computed from its texts and
   clicks, not measured.
 
@@ -86,11 +91,26 @@ The knob, which starts with an upright sketch and half the outline:
 | Break the edge | the solid has a Fillet or Chamfer | any edge |
 | Drill the shaft hole | the solid has a hole | an Extrude that cuts |
 
-- Every step but `Look around`, `Change the width` and `Change one number`
-  asks the part as it stands, so Undo opens it again. Those three stay done
-  once reached, since what shows them passes.
+The hinge:
+
+| Step | Done when | Also counts |
+|---|---|---|
+| Place the first leaf | the assembly has a part | any part, also one made in place |
+| Place the other one | it has two | |
+| Join them | a joint lets a part turn | Cylindrical, any two snaps |
+| Swing it | the first such joint got another angle | a typed Angle |
+
+- Grounding has no step of its own: the first part is grounded as it is
+  placed, so the text of the second step says what that means.
+- A Rigid or Slider joint leaves `Join them` open, and the text then names
+  it and says how to make it Revolute. With fewer than two parts, or no
+  joint that turns, the text says so and that the step can be skipped.
+- Every step but `Look around`, `Change the width`, `Change one number` and
+  `Swing it` asks the document as it stands, so Undo opens it again. Those
+  four stay done once reached, since what shows them passes.
 - A step's dialog counts once it is accepted, a sketch while it is drawn.
-  A step that failed to build or is suppressed does not count.
+  A step that failed to build or is suppressed does not count, and neither
+  does a part or joint that fails in an assembly.
 - A circle added to the sketch after its Extrude does not count as a hole:
   the solid does not have it. The text then names the Hole tool.
 - The camera turning on its own when a sketch opens or closes is not
@@ -99,7 +119,7 @@ The knob, which starts with an upright sketch and half the outline:
   that size, so making the solid again from another outline is no change.
   `Change one number` compares the parameter's value the same way.
 - The step on screen is the first open one after the last step the part
-  meets, so the card never sends anybody back in the middle. The three
+  meets, so the card never sends anybody back in the middle. The four
   steps that stay done are not passed over that way.
 - In History (`history.md`) no card shows and nothing is ticked. Back in
   the present the lesson goes on where it was.
@@ -117,11 +137,13 @@ The knob, which starts with an upright sketch and half the outline:
 - The text is for the pointer used last: clicks and keys, or taps.
 - Where the text would not fit, a line above it says what to do first:
   open the sketch again, close the gap in the shape, leave the sketch, or
-  open the Design or the Parameters list while its panel is closed. A step
-  with nothing left to do has no such line.
+  open the Design, the Parameters, the Parts or the Joints list while its
+  panel is closed. A step with nothing left to do has no such line.
 - The text goes on through the dialog of the tool it names. With another one
   open, such as Extrude after `Finish and extrude` in the knob, a line above
   the text names that dialog and says to cancel it.
+- A placed part whose document was deleted counts as no part. While the
+  text says to insert one, a line above it names that row to delete first.
 - While something is selected the suggestion bar offers other actions. If the
   page then shows no control the step names, but the bar would once nothing
   is selected, a line above the text says to click an empty spot first.
@@ -199,15 +221,20 @@ the card makes room (`lessons/around.rs`).
 - The Projects page shows each lesson as a card with its name, a line on
   what it makes, a drawing and about how long it takes. The section is the
   last one, and the first one while the offer is on.
-- `Start` makes a Part with the lesson's name, such as `Key tag`, in the project `Lessons` of Personal,
-  opens it and starts the lesson. The project is made the first time. A
+- `Start` makes a Part, for the hinge an Assembly, with the lesson's name,
+  such as `Key tag`, in the project `Lessons` of Personal, opens it and
+  starts the lesson. The project is made the first time. A
   project of that name the user made stays theirs, and the lessons get
   `Lessons (2)`.
 - The next `Start` puts `Key tag 2` in the same project, also after the
   project was renamed or moved. Once it was deleted, `Start` makes it anew.
+  A second hinge places the `Hinge leaf` the project has.
+- Undo on the Projects page takes the document back, for the hinge with its
+  leaf.
 - `Continue at 5/7` opens the part the lesson was left in, wherever it
   lies, and shows a hidden card again. With several under way it is the one
-  started last.
+  started last. When no document of the project is named `Hinge leaf`,
+  because it was deleted or renamed, the hinge gets a new one.
 - Once finished the card says `Finished` and `Start again`, which makes a
   new part.
 
@@ -217,10 +244,10 @@ the card makes room (`lessons/around.rs`).
   the lessons under way and the finished ones. No project changes and no
   format version.
 - A lesson under way names its project, document and data, the steps that
-  stay done, the skipped ones, the step last shown, the size or value
-  `Change the width` and `Change one number` compare with, and whether it is
-  hidden. Everything else is read
-  from the part, so closing the tab, the app or the browser loses nothing.
+  stay done, the skipped ones, the step last shown, the size, value or
+  angle `Change the width`, `Change one number` and `Swing it` compare with,
+  and whether it is hidden. Everything else is read from the document, so
+  closing the tab, the app or the browser loses nothing.
 - The project new lessons go into, relative to the projects folder.
 - Lessons and steps are saved by id. One this build does not know is kept
   and not shown.

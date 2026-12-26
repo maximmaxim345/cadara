@@ -1276,8 +1276,9 @@ first launch does, `msg lesson:start` presses its `Show me` (it starts
 the lesson in the part on screen also without the offer) and `msg
 lesson:decline` its `No thanks`. `msg lesson:open` presses the lesson's
 card in the Learning Center. Both take the first lesson, the key tag, or
-the one named behind them: `shelf-bracket`, `wall-plate` or `knob`
-(`msg lesson:start:knob`). `msg lesson:skip`, `msg lesson:hide` and
+the one named behind them: `shelf-bracket`, `wall-plate`, `knob` or
+`hinge` (`msg lesson:start:knob`). The hinge needs an Assembly, which `msg
+lesson:open:hinge` makes. `msg lesson:skip`, `msg lesson:hide` and
 `msg lesson:done` press `Skip`, the cross and `Done` of the card, `msg
 lesson:show` sends `Show lesson` of the title menu, `msg lesson:unfold`
 and `msg lesson:fold` open and fold the card on a phone, and `msg

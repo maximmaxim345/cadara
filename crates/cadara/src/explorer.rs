@@ -377,13 +377,7 @@ impl App {
     ) -> Option<project::DocumentId> {
         let mut created = None;
         let result = self.edit_project(path, None, |view, cb| {
-            let taken: Vec<String> = view.documents().map(|d| d.name().into_owned()).collect();
-            let name = (1..=taken.len() + 1)
-                .map(name)
-                .find(|n| !taken.contains(n))
-                .expect("one more name than documents leaves one free");
-            let at = DocPath::in_folder(folder, &name)?;
-            created = Some(kind.create(view, cb, at).0);
+            created = Some(add_document(view, cb, folder, kind, name)?);
             Ok::<(), project::PathCreationError>(())
         });
         if let Err(e) = result {
@@ -1422,6 +1416,23 @@ impl Tree<'_> {
         };
         drop_area(row, item, folder)
     }
+}
+
+/// Adds an empty document of `kind` to `folder` with the first `name`, counted from 1, that is free.
+pub fn add_document(
+    view: &project::ProjectView,
+    cb: &mut project::ChangeBuilder,
+    folder: &FolderPath,
+    kind: Kind,
+    name: impl Fn(usize) -> String,
+) -> Result<project::DocumentId, project::PathCreationError> {
+    let taken: Vec<String> = view.documents().map(|d| d.name().into_owned()).collect();
+    let name = (1..=taken.len() + 1)
+        .map(name)
+        .find(|n| !taken.contains(n))
+        .expect("one more name than documents leaves one free");
+    let at = DocPath::in_folder(folder, &name)?;
+    Ok(kind.create(view, cb, at).0)
 }
 
 /// Names of the documents outside `doomed` that use one of them, by name.

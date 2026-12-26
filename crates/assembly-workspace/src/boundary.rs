@@ -1655,11 +1655,7 @@ impl Workspace for AssemblyWorkspace {
     }
 
     fn facts(&self, cx: &ViewCx<'_>) -> workspace::Facts {
-        workspace::Facts {
-            drafting: Self::draft(cx).is_some(),
-            placed: Self::assembly(cx).instances().len(),
-            ..workspace::Facts::default()
-        }
+        self.lesson_facts(cx)
     }
 
     fn subscription(&self, cx: &ViewCx<'_>) -> iced::Subscription<Message> {

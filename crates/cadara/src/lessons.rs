@@ -5,12 +5,15 @@
 
 pub mod around;
 pub mod card;
+mod leaf;
 mod list;
 mod text;
 
+use crate::workspaces::{ASSEMBLY, PART};
 use crate::{home, App, Message};
 use project::DataId;
 use workspace::Facts;
+use workspace_kit::kinds::Kind;
 use workspace_kit::ui::lessons::{LessonsState, OpenLesson};
 use workspace_kit::ui::library;
 
@@ -29,6 +32,8 @@ const CHANGED: u64 = 10;
 pub struct Lesson {
     pub id: &'static str,
     icon: icara::Icon,
+    /// The kind of document it runs in.
+    kind: Kind,
     pub steps: &'static [Step],
 }
 
@@ -47,7 +52,7 @@ enum Goal {
     Part(fn(&Facts) -> bool),
     /// The camera turned since the last sketch closed, which stays done.
     LookAround,
-    /// This number, in thousandths of its unit, changed once the part was solid, which stays done.
+    /// This number, in thousandths of its unit, changed since it was first there, which stays done.
     Change(fn(&Facts) -> Option<i64>),
 }
 
@@ -74,6 +79,12 @@ enum Guide {
     Repeat,
     /// A sketch on a face of the solid, which a step then uses.
     OnFace,
+    /// A part put into an assembly.
+    Place,
+    /// A joint that lets one part turn on another.
+    Join,
+    /// A drag on a part that a joint lets turn.
+    Swing,
 }
 
 const START_SKETCH: Step = Step {
@@ -99,6 +110,7 @@ const SOLID: Step = Step {
 const KEY_TAG: Lesson = Lesson {
     id: "key-tag",
     icon: icara::Icon::KeyTag,
+    kind: PART,
     steps: &[
         START_SKETCH,
         OUTLINE,
@@ -134,6 +146,7 @@ const KEY_TAG: Lesson = Lesson {
 const SHELF_BRACKET: Lesson = Lesson {
     id: "shelf-bracket",
     icon: icara::Icon::ShelfBracket,
+    kind: PART,
     steps: &[
         Step {
             id: "parameter",
@@ -165,7 +178,8 @@ const SHELF_BRACKET: Lesson = Lesson {
         Step {
             id: "retune",
             goal: Goal::Change(|facts| {
-                let read = facts.parameter.as_ref().filter(|p| p.sizes > 0);
+                let read = facts.parameter.as_ref();
+                let read = read.filter(|p| p.sizes > 0 && facts.solids > 0);
                 read.map(|p| p.thousandths)
             }),
             guide: Guide::Retune,
@@ -178,6 +192,7 @@ const SHELF_BRACKET: Lesson = Lesson {
 const WALL_PLATE: Lesson = Lesson {
     id: "wall-plate",
     icon: icara::Icon::WallPlate,
+    kind: PART,
     steps: &[
         START_SKETCH,
         OUTLINE,
@@ -213,6 +228,7 @@ const WALL_PLATE: Lesson = Lesson {
 const KNOB: Lesson = Lesson {
     id: "knob",
     icon: icara::Icon::Knob,
+    kind: PART,
     steps: &[
         START_SKETCH,
         OUTLINE,
@@ -237,8 +253,41 @@ const KNOB: Lesson = Lesson {
     ],
 };
 
+/// Two leaves that turn on one axis, in an assembly.
+const HINGE: Lesson = Lesson {
+    id: "hinge",
+    icon: icara::Icon::Hinge,
+    kind: ASSEMBLY,
+    steps: &[
+        Step {
+            id: "insert",
+            goal: Goal::Part(|facts| facts.instances > 0),
+            guide: Guide::Place,
+            dialog: Some("Insert"),
+        },
+        Step {
+            id: "second",
+            goal: Goal::Part(|facts| facts.instances > 1),
+            guide: Guide::Place,
+            dialog: Some("Insert"),
+        },
+        Step {
+            id: "joint",
+            goal: Goal::Part(|facts| facts.turn.is_some()),
+            guide: Guide::Join,
+            dialog: Some("Joint"),
+        },
+        Step {
+            id: "swing",
+            goal: Goal::Change(|facts| facts.turn),
+            guide: Guide::Swing,
+            dialog: None,
+        },
+    ],
+};
+
 /// The lessons in the order the Learning Center lists them.
-const LESSONS: &[Lesson] = &[KEY_TAG, SHELF_BRACKET, WALL_PLATE, KNOB];
+const LESSONS: &[Lesson] = &[KEY_TAG, SHELF_BRACKET, WALL_PLATE, KNOB, HINGE];
 
 /// The lesson a first launch offers.
 const FIRST: Lesson = KEY_TAG;
@@ -563,9 +612,7 @@ impl App {
             Goal::Change(number) => number(facts),
             _ => None,
         });
-        if facts.solids == 0 {
-            open.number = None;
-        } else if open.number.is_none() {
+        if open.number.is_none() || number.is_none() {
             open.number = number;
         }
         let done: Vec<bool> = lesson

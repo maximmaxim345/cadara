@@ -112,6 +112,7 @@ impl Player {
             "`{label}` isn't in the card: {text}"
         );
         let ring = self.ring_around(label, text.matches('[').count());
+        assert_one_control(ring);
         self.press(ring.center());
         self.pressed.push(label.to_owned());
     }
@@ -122,11 +123,17 @@ impl Player {
         for _ in 0..named {
             self.shell.msg("lesson:showme");
             self.shell.settle_page();
-            let ring = self.shell.lesson_ring().expect("a ring");
+            let ring = self.shell.lesson_ring();
+            let ring = ring.unwrap_or_else(|| {
+                let card = self.shell.lesson_text();
+                panic!(
+                    "no ring for `{label}` of {card:?} in {:?}",
+                    self.shell.texts()
+                )
+            });
             let texts = self.shell.texts_beside_card();
             let mut inside = texts.iter().filter(|(_, at)| ring.contains(at.center()));
             if inside.any(|(text, _)| text == label) {
-                assert_one_control(ring);
                 return ring;
             }
             others.push(ring);
