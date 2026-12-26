@@ -182,8 +182,8 @@ impl PartWorkspace {
                 "Chamfer type",
                 row![
                     segment("Equal", ChamferType::Equal),
-                    segment("Two", ChamferType::Two),
-                    segment("Angle", ChamferType::Angle),
+                    segment("Two sizes", ChamferType::Two),
+                    segment("Size + angle", ChamferType::Angle),
                 ],
             ),
             self.pick_field(cx, PickField::Edges, operation),

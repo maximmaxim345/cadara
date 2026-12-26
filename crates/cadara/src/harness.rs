@@ -1089,6 +1089,13 @@ impl WorkspaceHarness {
             .collect()
     }
 
+    /// How the controls of the open dialog show, the greyed ones too, in order.
+    pub fn ui_shows_controls(&mut self) -> Vec<icara::focus::Shows> {
+        let mut walk = icara::focus::Walk::default();
+        self.operate(&mut walk);
+        walk.shows()
+    }
+
     /// Types `text` key by key.
     pub fn ui_type(&mut self, text: &str) {
         for key in text.chars() {

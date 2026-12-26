@@ -289,7 +289,7 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   ignored.
 - A field holds the picks in the order of the clicks, so the edge clicked
   first is Edge 1 of a Fillet or Chamfer, the first region the first
-  section of a Loft, the first body the Target of a Combine and the first
+  section of a Loft, the first body the one a Combine keeps and the first
   line, edge or face the Axis. A box adds what it catches after the picks
   before it. Steps saved before keep the order they store.
 - Faces stand for their edges in Fillet and Chamfer (only the sharp ones
@@ -303,8 +303,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   fillets into Delete face (`delete-face.md`). Every selected face brings
   those it runs smoothly into to Offset face (`offset-face.md`).
 - A selected Parts row stands for its body in Pattern (which then copies
-  Bodies) and Move, a selected Design tree row for its feature in
-  Pattern's Features (a press on the toolbar keeps the row selected, a
+  Bodies) and Move, a selected Design tree row for its step in
+  Pattern's Steps (a press on the toolbar keeps the row selected, a
   press elsewhere or Esc ends it).
 - Align takes the first selected face or round edge as From and one on
   another body, else a selected datum plane, as To. A round face gives its

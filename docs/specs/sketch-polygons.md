@@ -51,16 +51,20 @@ Afterwards:
 
 ```
 ┌ Polygon 1 ───────────────────────┐
+│ Sides                     [ 6  ] │
+│ On the circle                    │
+│ [Corners|Sides]                  │
+│ [ Take control ]                 │
 │ Set the values, then Accept.     │
-│ Sides  [ 6                     ] │
-│ Fit    [Inscribed|Circumscribed] │
-│        [ Take control ]          │
 ├────────────────┬─────────────────┤
 │    Cancel      │     Accept      │
 └────────────────┴─────────────────┘
 ```
 
-  Sides and Fit preview live, Accept keeps them as one undo step, Cancel
+  On the circle says what of the polygon lies on its construction circle:
+  Corners for an inscribed polygon, Sides for a circumscribed one. Sides
+  has no unit, since its label says what it counts.
+  Sides and On the circle preview live, Accept keeps them as one undo step, Cancel
   and Esc on an unchanged dialog put everything back. Sides takes typing as
   the dialog opens, like a step dialog's first number: a digit nothing
   takes replaces it, Enter keeps the typed count, Enter with nothing typed
@@ -72,7 +76,7 @@ Afterwards:
   drop some, a warning names them ("4 sides removes Horizontal 1 with the
   sides it drops."), as it does for patterns, other polygons and drawn
   curves. Accept and Take control show the same words as a notice.
-  Switching Fit keeps the corners and moves the circle
+  Switching On the circle keeps the corners and moves the circle
   in or out.
 - `Take control` (Fusion has no name for it) turns the
   polygon into plain lines, points and construction circles with Fusion's

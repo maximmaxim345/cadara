@@ -134,6 +134,8 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 
 ## The status block
 
+- The title of a step dialog is the name of its row in the Design tree, like
+  "Extrude 3", so it says which one of several is open and follows a rename.
 - Every dialog, the sketch and sketch pattern dialogs included, shows the
   step's errors, warnings, draft notice and info lines in one status block,
   above its inputs except in a step dialog and the Insert, Move and Joint
@@ -165,23 +167,23 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   line while it has no hint.
 - A pick field of a step dialog never gets shorter while the dialog shows
   the step, so the rows below it stay when a short name replaces one that
-  took two lines, and a Hole keeps the place of its References field when a
+  took two lines, and a Hole keeps the place of its From edges field when a
   sketch point takes it away (`icara::held_height_top`). A pick still moves
   the rows below it down by what it adds: the second line of a long name,
-  the References a Hole on a sketch point gets with a flat face, or the
+  the From edges field a Hole on a sketch point gets with a flat face, or the
   "From edge 1" of the first edge picked into them.
 - A Move of a part with several bodies opens with an empty Body field, and
   Accept waits with "Pick a face of the body to move." until one is
   picked. A Move saved without a body still builds and moves nothing.
   Its Type `Align` places the body by two picks instead of numbers
   (`align.md`).
-- A Shell opens with an empty Faces to remove field unless faces were
-  selected, and Accept waits with "Pick the faces to remove." until one is
+- A Shell opens with an empty Leave open field unless faces were
+  selected, and Accept waits with "Pick the faces to leave open." until one is
   picked. A Shell saved without a face still builds and hollows nothing.
 - The sketch dialog (in a Phone chip's popover too), the sketch pattern,
-  sketch Fillet and Chamfer, Polygon and Text dialogs show the hints of their
-  numbers above the footer too, the sketch dialog also its pick and tool
-  prompts (a bottom sheet grows by that line), and its freedom line holds
+  sketch Fillet and Chamfer, Polygon, Text and Move dialogs show the hints of
+  their numbers above the footer too, under what to pick or do next
+  (a bottom sheet grows by that line), and its freedom line holds
   its place once it has a plane. The floating sketch dialog keeps the
   prompt's line while no prompt shows and holds the place of a hint that
   leaves like a step dialog, so arming Dimension or another tool moves
@@ -201,9 +203,9 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   preview follows, Accept keeps the expression, and a change that makes no
   refused text valid applies nothing.
 - An Extrude or Hole with All keeps a greyed Depth row reading "Through
-  all" (a Hole its Tip rows too), an Extrude with To next one reading "To
+  all" (a Hole its Bottom rows too), an Extrude with To next one reading "To
   next", a Hole with To face its End face field in
-  the Depth row and its Tip rows greyed, so pressing an Extent button moves
+  the Depth row and its Bottom rows greyed, so pressing an Extent button moves
   neither it nor the rows below. Leaving To face picks into the field the
   dialog opens with.
 - The tip of a greyed dialog number opens right of its row, so it covers
@@ -826,23 +828,23 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 
 ## Pattern and Fillet specifics
 
-- Pattern copies features or whole bodies (the dialog's Objects switch).
+- Pattern copies steps or whole bodies (the dialog's Copy switch).
   Bodies are picked by any of their faces or their row in the Parts panel,
   and a picked body highlights whole. A body row selected before pressing
   Pattern opens it on that body. Copied bodies fuse into the model unless
-  New body is on. Switching the pattern type keeps the Features or Bodies
+  New body is on. Switching the pattern type keeps the Steps or Bodies
   field picking.
-- A Pattern whose picked feature was deleted fails with "A picked feature
-  was deleted. Pick the features again.", one whose feature now comes after
-  it with "A picked feature is no longer before the pattern. Pick the
-  features again.", both with Pick again on Features. The walk only sees
+- A Pattern whose picked step was deleted fails with "A picked step
+  was deleted. Pick the steps again.", one whose step now comes after
+  it with "A picked step is no longer before the pattern. Pick the
+  steps again.", both with Pick again on Steps. The walk only sees
   the part, which no longer holds a deleted step, so the deleted message
   can't name it.
-- A Pattern whose picked feature failed names it: "Hole 1 failed, so
-  Pattern 1 can't build." without Pick again, since the feature is what
-  needs the repair. When another picked feature still gives something to
+- A Pattern whose picked step failed names it: "Hole 1 failed, so
+  Pattern 1 can't build." without Pick again, since the step is what
+  needs the repair. When another picked step still gives something to
   copy, it copies that and warns "Hole 1 failed, so Pattern 1 copies only
-  the other features.".
+  the other steps.".
 - New fillets and chamfers start with an empty edge list and stay inert
   until edges are picked.
 - A Pattern copy that lands on its original adds nothing and shows an info

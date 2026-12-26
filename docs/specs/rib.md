@@ -24,7 +24,7 @@ and drag handles (`ux-core.md` section 2.4), the step dialogs
    - Direction, with Flip, which grows the rib to the other side of the
      curve. Flip never shows as pressed, as a rib starts on whichever side
      the body lies nearer on.
-   - Side, segment buttons Both sides, One side and Other side.
+   - Thickness goes, segment buttons One side, Symmetric and Other side.
    - Thickness (mm).
 3. A click in Curve takes the clicked line or arc with every curve joined
    to it end to end, corners included, up to a branch. A click on
@@ -45,8 +45,8 @@ and drag handles (`ux-core.md` section 2.4), the step dialogs
    the curve. A new Rib takes the side on which the body lies nearer to
    the middle of the curve, so it mostly needs no Flip. Taking another
    curve decides again, editing the thickness or the sketch never does.
-7. Side says where the thickness goes from the sketch's plane: half to
-   each side with Both sides, along the plane's normal with One side,
+7. Thickness goes says where from the sketch's plane: half to
+   each side with Symmetric, along the plane's normal with One side,
    against it with Other side.
 8. Thickness takes lengths above 0. The first curve a new Rib takes sets it
    to a tenth of the curve's length, rounded down to 1, 2 or 5 times a power

@@ -92,7 +92,7 @@ choose plane                            sketching
 ┌ Sketch 2 ───────────────────┐        ┌ Sketch 2 ───────────────────┐
 │ Pick a plane or a flat face │        │ Plane   [ XY plane      ✕ ] │
 │ in the view.                │        │ Offset            [ 0 mm  ] │
-│ Plane   [ nothing picked  ] │        │ 7 degrees of freedom left   │
+│ Plane   [ Pick a plane    ] │        │ 7 degrees of freedom left   │
 │                             │        │ ☐ Show all constraints      │
 ├──────────────┬──────────────┤        ├──────────────┬──────────────┤
 │   Cancel     │   Finish     │        │   Cancel     │   Finish     │
@@ -1015,7 +1015,7 @@ Extrude flow B, tool first:
   the picked regions.
 - Selection fields replace every "Use picked face", "Use selected faces" and
   `pick_edges`/`done` banner: Fillet and Chamfer use an `Edges` field, Shell an
-  `Faces to remove` field, all with the same rules.
+  `Leave open` field, all with the same rules.
 - In sketch mode, model faces and edges are pickable for Project and as
   dimension references, shown with the same hover tint.
 - A model edge projects as the line, circle, arc, ellipse or elliptical arc
@@ -1312,7 +1312,7 @@ NEW:
 - `value_field`: label, text input, unit suffix, validation outline and hint.
 - `selection_field`: label, chip with count or name, clear `✕`, active outline;
   clicking makes it the pick target.
-- `prompt_line`: one-line instruction in the dialog under the title, can blink.
+- `prompt_line`: one-line instruction above the footer of the dialog, can blink.
 - `checkbox` styled for the paper theme (`Show all constraints`).
 - Viewport side (not icara, `modeling-workspace` render nodes): origin plane
   quads, ruler/dimension annotations, glyph plates anchored to geometry, hover

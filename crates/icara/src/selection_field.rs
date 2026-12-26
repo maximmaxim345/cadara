@@ -161,8 +161,8 @@ impl<'a, Message: Clone + 'a> From<SelectionField<'a, Message>> for Element<'a, 
             })
             .padding(1)
             .width(Length::FillPortion(7));
-        // A share of the row and not its own width, so the chips of a dialog start on one line. The
-        // widest label, "Faces to remove", fits it.
+        // A share of the row and not its own width, so the chips of a dialog start on one line. A
+        // label is short enough to fit it, about as wide as "Neutral plane".
         let label = text(label).size(TEXT_SMALL).width(Length::FillPortion(3));
         let line = row![label, chip]
             .spacing(4)

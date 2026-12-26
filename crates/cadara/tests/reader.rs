@@ -202,7 +202,7 @@ fn a_dialog_is_told_with_its_values() {
     let mut shell = read("Part");
     shell.workspace_msg("add:extrude");
     let told = told(&mut shell);
-    assert_eq!(told.focused(), (Role::Dialog, "Extrude"));
+    assert_eq!(told.focused(), (Role::Dialog, "Extrude 2"));
     let (_, depth) = told.one(Role::NumberInput, "Depth");
     assert_eq!(depth.value(), Some("20 mm"));
     let run = &told.nodes[&depth.children()[0]];
@@ -220,13 +220,16 @@ fn a_pressed_control_acts_and_gets_the_ring() {
     let _serial = serial();
     let mut shell = read("Part");
     shell.workspace_msg("add:combine");
-    let (keep, node) = told(&mut shell).take(Role::CheckBox, "Keep tools");
+    let (keep, node) = told(&mut shell).take(Role::CheckBox, "Keep the other bodies too");
     assert_eq!(node.toggled(), Some(Toggled::False));
     shell.act(keep, true);
     let after = told(&mut shell);
     assert_eq!(after.nodes[&keep].toggled(), Some(Toggled::True));
     assert_eq!(after.focus, keep);
-    assert_eq!(shell.ui_ring().as_deref(), Some("Keep tools"));
+    assert_eq!(
+        shell.ui_ring().as_deref(),
+        Some("Keep the other bodies too")
+    );
     let (cancel, _) = after.one(Role::Button, "Cancel");
     shell.act(cancel, false);
     assert_eq!(told(&mut shell).focused(), (Role::Button, "Cancel"));

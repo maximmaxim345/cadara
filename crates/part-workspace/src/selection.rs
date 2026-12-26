@@ -482,7 +482,7 @@ impl PickField {
             {
                 "Faces"
             }
-            Self::OpenFaces => "Faces to remove",
+            Self::OpenFaces => "Leave open",
             Self::Axis
                 if matches!(
                     operation,
@@ -499,16 +499,16 @@ impl PickField {
             Self::Point => "Point",
             Self::Cylinder => "Cylinder",
             Self::Centers => "Centers",
-            Self::References => "References",
-            Self::Features => "Features",
+            Self::References => "From edges",
+            Self::Features => "Steps",
             Self::Bodies => "Bodies",
             Self::Path => "Path",
             Self::GuideRail => "Guide rail",
             Self::Sections => "Sections",
             Self::Centerline => "Centerline",
             Self::MoveBody => "Body",
-            Self::Target => "Target",
-            Self::Tools => "Tools",
+            Self::Target => "Body to keep",
+            Self::Tools => "Other bodies",
             Self::AlignFrom => "From",
             Self::AlignTo => "To",
             Self::Curve => "Curve",
@@ -524,7 +524,7 @@ impl PickField {
             Self::Profiles => "Pick regions",
             Self::EndFace => "Pick a face or plane",
             Self::Plane | Self::SecondPlane => PLANE_PLACEHOLDER,
-            Self::Features => "Pick faces of features",
+            Self::Features => "Pick faces the steps made",
             Self::Bodies | Self::Tools => "Pick faces or body rows",
             Self::Path => "Pick a sketch curve or edge",
             Self::GuideRail | Self::Curve => "Pick a sketch curve",
@@ -538,7 +538,7 @@ impl PickField {
             Self::Point => "Pick a point",
             Self::Cylinder => "Pick a round face",
             Self::Centers => "Pick a face or sketch points",
-            Self::References => "Pick straight edges",
+            Self::References => "Optional, pick straight edges",
             Self::MoveBody => "Pick a face",
             Self::Target => "Pick a face or body row",
             Self::Rim => "Pick a flat rim",
@@ -583,8 +583,8 @@ impl PickField {
             Self::GuideRail => "Pick the guide rail.",
             Self::Centerline => "Pick a centerline for the loft to follow.",
             Self::Sections => "Pick a region in each of at least two sketches.",
-            Self::Features => "Pick the features to pattern.",
-            Self::Bodies => "Pick the bodies to pattern.",
+            Self::Features => "Pick a face of each step to copy.",
+            Self::Bodies => "Pick the bodies to copy.",
             Self::Axis => match operation {
                 ModelingOperation::Pattern(Pattern::Linear { .. }) => {
                     "Pick the direction to pattern along."
@@ -622,15 +622,15 @@ impl PickField {
                 "Pick the faces to delete."
             }
             Self::OpenFaces if matches!(operation, ModelingOperation::OffsetFace(_)) => {
-                "Pick the faces to move."
+                "Pick the faces to push in or pull out."
             }
             Self::OpenFaces if matches!(operation, ModelingOperation::Thicken(_)) => {
                 "Pick the faces to thicken."
             }
-            Self::OpenFaces => "Pick the faces to remove.",
+            Self::OpenFaces => "Pick the faces to leave open.",
             Self::MoveBody => "Pick a face of the body to move.",
-            Self::Target => "Pick the target body.",
-            Self::Tools => "Pick the tool bodies.",
+            Self::Target => "Pick the body to keep.",
+            Self::Tools => "Pick the other bodies.",
             Self::AlignFrom => "Pick a face or round edge of the body to move.",
             Self::AlignTo => "Pick where it goes: a face, a round edge or a plane.",
             Self::Curve => "Pick a sketch curve for the rib.",
@@ -802,7 +802,7 @@ impl PickField {
                 count(l.sections.len(), "sketch", "sketches")
             }
             (Self::Features, ModelingOperation::Pattern(p)) => {
-                count(p.source_steps().len(), "feature", "features")
+                count(p.source_steps().len(), "step", "steps")
             }
             (Self::Bodies, ModelingOperation::Pattern(p)) => match p.source() {
                 PatternSource::Bodies { bodies, .. } => count(bodies.len(), "body", "bodies"),

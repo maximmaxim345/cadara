@@ -781,8 +781,6 @@ impl PartWorkspace {
         .spacing(8);
         let prompt = blocker.unwrap_or("Set the values, then Accept.");
         let body = column![
-            iced::widget::container(icara::prompt_line(prompt, self.prompt_blink.is_some()))
-                .padding(iced::Padding::default().bottom(8)),
             Self::step(cx, step).map(|step| {
                 let mut lines = self.status_lines(cx, &step, |_| false);
                 lines.extend(self.note_lines(cx, &step));
@@ -796,7 +794,8 @@ impl PartWorkspace {
         );
         Some(
             icara::Dialog::new(text_name(&sketch, edit.id), body)
-                .hint(hints)
+                .hint(Some(self.prompt_above_footer(prompt, hints)))
+                .hold(&edit.id)
                 .actions(
                     ("Cancel", Some(message(TextMessage::Cancel))),
                     (

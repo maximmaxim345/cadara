@@ -651,8 +651,8 @@ presses their Flip, and `dump` logs the points the dialog holds
 `msg psource:<features|bodies>` what it copies (and picks into that field),
 and `msg pnewbody` toggles New body for copied bodies.
 `msg cmode:<join|cut|intersect>` sets the Combine mode, `msg keeptools`
-toggles its Keep tools, and `msg field:target` and `msg field:tools` pick
-into its Target and Tools (a face click or `msg part:<n>` picks a body).
+toggles its Keep the other bodies too, and `msg field:target` and `msg field:tools` pick
+into its Body to keep and Other bodies (a face click or `msg part:<n>` picks a body).
 `msg chain` toggles Chain selection under the Sweep dialog's Path field.
 A press held in place for 0.5 s or a right click (`rpress`, `rrelease`)
 outside sketch mode opens the pick list when more than one face, edge,
@@ -936,7 +936,7 @@ picks the curves bounding it while Curves is active. `msg value:count=5`,
 `msg value:spacing=8`, `msg value:count_2=3`, `msg value:spacing_2=6` and
 `msg value:angle=90` type into its number fields, `msg flip` presses Flip,
 `msg spsecond` / `msg spsecond:off` toggles Second direction and
-`msg spspread:<total|step>` sets Spread. `msg accept` and `msg cancel` close
+`msg spspread:<total|step>` sets Angle is, In total or Per copy. `msg accept` and `msg cancel` close
 the pattern dialog first. `msg selpat:<n>` selects the glyph of the n-th
 pattern of the active sketch (then `msg delcon` deletes the pattern) and
 `msg editpat:<n>` reopens its dialog. `dump` logs every pattern with its

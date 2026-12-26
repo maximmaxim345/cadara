@@ -31,7 +31,7 @@ fn new_hole(width: f32, height: f32) -> ShellHarness {
 #[test]
 fn a_part_lies_above_a_sheet_taller_than_the_one_before_it() {
     let shell = new_hole(390.0, 844.0);
-    let sheet = shell.text_bounds("Hole").expect("the sheet's title").y;
+    let sheet = shell.text_bounds("Hole 1").expect("the sheet's title").y;
     for x in [-30.0, 30.0] {
         for y in [-15.0, 15.0] {
             let corner = shell.world_point([x, y, 0.0]);

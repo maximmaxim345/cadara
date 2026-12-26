@@ -1831,7 +1831,7 @@ fn a_shell_without_a_face_waits_for_one() {
     part.msg("add:shell");
     assert_eq!(
         accept_waits_for(&part).as_deref(),
-        Some("Pick the faces to remove.")
+        Some("Pick the faces to leave open.")
     );
     part.msg("accept");
     assert!(
@@ -1845,7 +1845,7 @@ fn a_shell_without_a_face_waits_for_one() {
     part.msg("clear:faces");
     assert_eq!(
         accept_waits_for(&part).as_deref(),
-        Some("Pick the faces to remove."),
+        Some("Pick the faces to leave open."),
         "a cleared field waits again"
     );
 }
@@ -1885,7 +1885,7 @@ fn no_dialog_accepts_an_empty_field_it_needs() {
             let needs = fields.split(' ').any(|field| {
                 field
                     .strip_suffix("=None")
-                    .is_some_and(|name| !["References", "Centerline"].contains(&name))
+                    .is_some_and(|name| !["From edges", "Centerline"].contains(&name))
             });
             assert_eq!(
                 needs,

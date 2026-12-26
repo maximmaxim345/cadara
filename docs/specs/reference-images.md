@@ -194,7 +194,7 @@ Dialog (draft and later edits):
 │ Width                   [ 120 mm] │
 │ Opacity                 [ 50 %  ] │
 │ ( Calibrate )                     │
-│ ☐ Flip                            │
+│ [ Flip ]                          │
 ├─────────────────┬─────────────────┤
 │     Cancel      │     Accept      │
 └─────────────────┴─────────────────┘

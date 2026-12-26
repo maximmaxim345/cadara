@@ -566,7 +566,7 @@ constraints) have their own checks.
   takes selected parts as picks and measures their minimum distance.
 - Some candidates send picks to a field the preselection wouldn't choose on
   its own (the circular edge goes into Pattern's Axis field, not its
-  Features field). A candidate is a tool plus a preset: the pattern type
+  Steps field). A candidate is a tool plus a preset: the pattern type
   and which picks go into which field. The fit is judged with the preset,
   and such a candidate also shows when its fit is `Partial` with nothing
   dropped.

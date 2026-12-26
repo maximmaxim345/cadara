@@ -93,11 +93,11 @@ variable radius in Fusion and Onshape.
 
 ## Two sizes in one Chamfer
 
-A Chamfer has a `Chamfer type` segment `Equal | Two | Angle`, like Fusion's
+A Chamfer has a `Chamfer type` segment `Equal | Two sizes | Size + angle`, like Fusion's
 Equal distance, Two distances and Distance and angle and like the sketch
 chamfer (`sketch-fillets.md`). A new chamfer is Equal, with one Distance.
 
-- Two has Distance and Distance 2, which starts at the Distance. Angle has
+- Two sizes has Distance and Distance 2, which starts at the Distance. Size + angle has
   Distance and Angle, from 1° to under 180° and 45° at first, measured from
   the face the Distance lies on. Typing goes to the new number right away.
 - The Distance lies on one of the two faces beside each edge. A click on a
@@ -162,7 +162,7 @@ stored as before, as references to the body before the step.
 
 - `PickField::hides_preview` (was `picks_model`) leaves out `Edges`, so
   activating the field, typing, undo and redo keep the preview on. It
-  leaves out a Hole's Centers and References fields and a Sweep's Path the
+  leaves out a Hole's Centers and From edges fields and a Sweep's Path the
   same way.
 - The model cache keeps the body before an open draft
   (`ModelCache::before_draft_tracked`, `PersistentData::build_before_draft`),
@@ -208,7 +208,7 @@ stored as before, as references to the body before the step.
 
 ## Left out
 
-- Shell's, Draft's, Delete face's, Offset face's and Thicken's faces, Lid's rim, Hole's centers, Move's body, Combine's Target and Tools,
+- Shell's, Draft's, Delete face's, Offset face's and Thicken's faces, Lid's rim, Hole's centers, Move's body, Combine's bodies,
   Datum, Image, the End face of an extrude and an axis pick still turn the
   preview off while they pick.
   Their picks would land on faces the preview moved or removed, which needs

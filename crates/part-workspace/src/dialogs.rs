@@ -371,30 +371,6 @@ impl PartWorkspace {
             let sketch = Self::shown_sketch(cx, step.id, sketch);
             return Self::drafting(cx, step.id).then(|| self.sketch_dialog(cx, step.id, &sketch));
         }
-        let title = match step.operation {
-            modeling_module::operation::ModelingOperation::Sketch(_) => "Sketch",
-            modeling_module::operation::ModelingOperation::Extrude(_) => "Extrude",
-            modeling_module::operation::ModelingOperation::Fillet(_) => "Fillet",
-            modeling_module::operation::ModelingOperation::Chamfer(_) => "Chamfer",
-            modeling_module::operation::ModelingOperation::Hole(_) => "Hole",
-            modeling_module::operation::ModelingOperation::Datum(_) => "Datum",
-            modeling_module::operation::ModelingOperation::Shell(_) => "Shell",
-            modeling_module::operation::ModelingOperation::Lid(_) => "Lid",
-            modeling_module::operation::ModelingOperation::Revolve(_) => "Revolve",
-            modeling_module::operation::ModelingOperation::Sweep(_) => "Sweep",
-            modeling_module::operation::ModelingOperation::Loft(_) => "Loft",
-            modeling_module::operation::ModelingOperation::Pattern(_) => "Pattern",
-            modeling_module::operation::ModelingOperation::Move(_) => "Move",
-            modeling_module::operation::ModelingOperation::ReferenceImage(_) => "Image",
-            modeling_module::operation::ModelingOperation::Import(_) => "Import",
-            modeling_module::operation::ModelingOperation::Combine(_) => "Combine",
-            modeling_module::operation::ModelingOperation::Coil(_) => "Coil",
-            modeling_module::operation::ModelingOperation::Rib(_) => "Rib",
-            modeling_module::operation::ModelingOperation::Draft(_) => "Draft",
-            modeling_module::operation::ModelingOperation::DeleteFace(_) => "Delete face",
-            modeling_module::operation::ModelingOperation::OffsetFace(_) => "Offset face",
-            modeling_module::operation::ModelingOperation::Thicken(_) => "Thicken",
-        };
         let drafting = Self::draft(cx).is_some();
         let blocker = drafting
             .then(|| self.accept_blocker(&step.operation))
@@ -418,7 +394,7 @@ impl PartWorkspace {
                     .color(icara::theme::DISABLED_INK)
             }))
         });
-        let dialog = icara::Dialog::new(title, self.param_panel(cx))
+        let dialog = icara::Dialog::new(step.name.clone(), self.param_panel(cx))
             .hint(below)
             .actions(
                 ("Cancel", Some(Message::Step(StepMessage::CancelStep))),
@@ -453,18 +429,20 @@ impl PartWorkspace {
                     )
                 };
                 panel = panel.push(caption(
-                    "Mode",
+                    "Operation",
                     row![
-                        mode("Join", CombineMode::Join),
-                        mode("Cut", CombineMode::Cut),
+                        mode("Add", CombineMode::Join),
+                        mode("Subtract", CombineMode::Cut),
                         mode("Intersect", CombineMode::Intersect),
                     ],
                 ));
                 panel = panel.push(self.pick_field(cx, PickField::Target, &step.operation));
                 panel = panel.push(self.pick_field(cx, PickField::Tools, &step.operation));
-                panel = panel.push(icara::checkbox("Keep tools", combine.keep_tools, |_| {
-                    Message::Draft(DraftMessage::ToggleKeepTools)
-                }));
+                panel = panel.push(icara::checkbox(
+                    "Keep the other bodies too",
+                    combine.keep_tools,
+                    |_| Message::Draft(DraftMessage::ToggleKeepTools),
+                ));
             }
             ModelingOperation::Import(import) => {
                 let size = cx
@@ -518,10 +496,10 @@ impl PartWorkspace {
                     centers =
                         centers.push(self.pick_field(cx, PickField::References, &step.operation));
                 }
-                // Sketch points drop References, whose place stays so Type keeps its place.
+                // Sketch points drop From edges, whose place stays so Type keeps its place.
                 panel = panel.push(icara::held_height_top(
                     centers,
-                    icara::dialog::key_of(&(step.id, "Centers and References")),
+                    icara::dialog::key_of(&(step.id, "Centers and From edges")),
                 ));
                 let to_face = self.dialog.end_face_pending || hole.extent.ends_on_face_or_datum();
                 let sizes = column![
@@ -695,9 +673,9 @@ impl PartWorkspace {
                     PatternSource::Features(_) => None,
                 };
                 panel = panel.push(caption(
-                    "Objects",
+                    "Copy",
                     row![
-                        objects("Features", PatternObjects::Features, bodies.is_none()),
+                        objects("Steps", PatternObjects::Features, bodies.is_none()),
                         objects("Bodies", PatternObjects::Bodies, bodies.is_some()),
                     ],
                 ));
@@ -729,9 +707,13 @@ impl PartWorkspace {
                 panel = panel.push(self.plane_field(cx, &step.operation));
                 panel = panel.push(self.number_fields(cx, &step.operation));
                 panel = panel.push(self.calibration_controls(cx));
-                panel = panel.push(icara::checkbox("Flip", image.flipped, |_| {
-                    Message::ReferenceImage(crate::reference_images::ImageMessage::ToggleFlip)
-                }));
+                panel = panel.push(icara::segment_button(
+                    "Flip",
+                    image.flipped,
+                    Some(Message::ReferenceImage(
+                        crate::reference_images::ImageMessage::ToggleFlip,
+                    )),
+                ));
             }
             ModelingOperation::Datum(datum) => {
                 let current = DatumType::of(&datum.kind);
@@ -1041,18 +1023,19 @@ impl PartWorkspace {
         } else {
             DraftMessage::SetAxis
         };
-        let origin = |label, world| {
-            icara::segment_button(
+        let origin = |label, color, world| {
+            icara::colored_segment_button(
                 label,
+                color,
                 crate::selection::axis_in(field, operation)
                     .is_some_and(|axis| axis.reference == AxisRef::World(world)),
                 Some(Message::Draft(set(world))),
             )
         };
         iced::widget::row![
-            origin("X", WorldAxis::X),
-            origin("Y", WorldAxis::Y),
-            origin("Z", WorldAxis::Z),
+            origin("X", axis_color(0), WorldAxis::X),
+            origin("Y", axis_color(1), WorldAxis::Y),
+            origin("Z", axis_color(2), WorldAxis::Z),
         ]
     }
 
@@ -1262,7 +1245,7 @@ impl PartWorkspace {
         .into()
     }
 
-    /// The numbers under the Tip row of a hole through all or to a face, holding the places of the numbers a hole to a depth shows, the End face field in the Depth row's.
+    /// The numbers under the Bottom row of a hole through all or to a face, holding the places of the numbers a hole to a depth shows, the End face field in the Depth row's.
     fn through_hole_fields<'a>(
         &'a self,
         cx: &ViewCx<'a>,
@@ -1449,6 +1432,12 @@ impl PartWorkspace {
     }
 }
 
+/// The color of the X, Y or Z axis, as its arrow in the view has it.
+const fn axis_color(index: usize) -> iced::Color {
+    let [r, g, b, _] = modeling_workspace::viewport::AXIS_COLORS[index];
+    iced::Color::from_rgb(r, g, b)
+}
+
 /// The One side, Symmetric and Two sides switch of the revolve dialog.
 fn revolve_extent_row<'a>(extent: RevolveExtent) -> iced::Element<'a, Message> {
     let current = match extent {
@@ -1502,7 +1491,7 @@ fn edge_kind_row<'a>(operation: &ModelingOperation) -> iced::Element<'a, Message
     )
 }
 
-/// The Direction and Side rows of the rib dialog.
+/// The Direction and Thickness goes rows of the rib dialog.
 fn rib_rows<'a>(rib: &Rib) -> iced::Element<'a, Message> {
     use iced::widget::{column, row};
     let side = |label, side| {
@@ -1519,10 +1508,10 @@ fn rib_rows<'a>(rib: &Rib) -> iced::Element<'a, Message> {
             icara::segment_button("Flip", false, Some(Message::Draft(DraftMessage::FlipRib))),
         ),
         caption(
-            "Side",
+            "Thickness goes",
             row![
-                side("Both sides", RibSide::Both),
                 side("One side", RibSide::One),
+                side("Symmetric", RibSide::Both),
                 side("Other side", RibSide::Other),
             ],
         ),
@@ -1531,7 +1520,7 @@ fn rib_rows<'a>(rib: &Rib) -> iced::Element<'a, Message> {
     .into()
 }
 
-/// The Type, Extent and Tip switches of the hole dialog, the tip greyed for a hole through all or to a face,
+/// The Type, Extent and Bottom switches of the hole dialog, the bottom greyed for a hole through all or to a face,
 /// with `sizes` under Type, so a phone shows them without scrolling.
 fn hole_rows<'a>(
     hole: &Hole,
@@ -1584,18 +1573,21 @@ fn hole_rows<'a>(
         ),
     ]
     .spacing(3);
-    // A hole through all or to a face greys the Tip row, so the rows under it stay in place.
-    let tip = |label, active, angle| {
+    // A hole through all or to a face greys the Bottom row, so the rows under it stay in place.
+    let blind = current == HoleExtentKind::Distance;
+    let bottom = |label, active, angle| {
         icara::segment_button(
             label,
             active,
-            (current == HoleExtentKind::Distance)
-                .then_some(Message::Draft(DraftMessage::SetHoleAngledTip(angle))),
+            blind.then_some(Message::Draft(DraftMessage::SetHoleAngledTip(angle))),
         )
     };
     rows.push(caption(
-        "Tip",
-        row![tip("Flat", !angled, false), tip("Angle", angled, true)],
+        "Bottom",
+        row![
+            bottom("Flat", !angled, false),
+            bottom("Pointed", angled, true)
+        ],
     ))
     .into()
 }
