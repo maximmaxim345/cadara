@@ -182,7 +182,9 @@ fn run(&self, project: &ProjectState) -> Option<SharedModel> {
             | ModelingOperation::Sweep(_)
             | ModelingOperation::Thread(_)
     );
-    if !draft.preview || !picks_before {
+    // A Scale marks its bodies on that model, while its picks stay on the preview.
+    let marks_before = matches!(draft.item.operation, ModelingOperation::Scale(_));
+    if !draft.preview || !(picks_before || marks_before) {
         return None;
     }
     let model = self.cache.0.before_draft_placed_tracked(
@@ -190,7 +192,7 @@ fn run(&self, project: &ProjectState) -> Option<SharedModel> {
         self.data_uuid,
         self.in_place.map(placed),
     )?;
-    Some(SharedModel(model, true))
+    picks_before.then_some(SharedModel(model, true))
 }
 
 /// Where the model cache finds the overrides of a part edited in place.

@@ -47,6 +47,8 @@ names (`naming.md`), the step dialogs (`steps.md`).
 - They keep their id, name, number, eye and material, and every face, edge
   and vertex keeps its name. So picks of later steps hold when the factor
   changes.
+- A piece of a cut body is found again after an edit above like in a Move,
+  with a warning when it may be another one (`naming.md` section 16).
 - A Pattern below the Scale that repeats a step above it copies that step at
   its old size and place, as with a Move between them.
 - Planes stay planes and cylinders stay cylinders.
