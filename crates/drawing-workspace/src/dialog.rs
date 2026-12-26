@@ -310,6 +310,7 @@ impl DrawingWorkspace {
             self.update_dimension(message);
             return;
         }
+        let before = self.side_chosen();
         let Some(dialog) = &mut self.dialog else {
             return;
         };
@@ -357,6 +358,9 @@ impl DrawingWorkspace {
             DialogMessage::Dimension(_) => {}
             DialogMessage::Cancel => self.dialog = None,
             DialogMessage::Accept => self.accept(cx),
+        }
+        if self.side_chosen() != before {
+            self.make_room(&cx.read());
         }
     }
 
@@ -468,9 +472,8 @@ impl DrawingWorkspace {
                 (dialog.id, body, below)
             }
             Dialog::Sheet(dialog) => {
-                let (misfit, passes) = self.misplaced(cx, None);
-                let below =
-                    (misfit.map(|line| icara::status_block([line]))).or_else(|| lines(passes));
+                let misplaced = self.misplaced(cx, None).map(icara::StatusLine::warning);
+                let below = misplaced.map(|line| icara::status_block([line]));
                 (dialog.id, self.sheet_body(cx, dialog), below)
             }
             Dialog::Dimension(dialog) => {

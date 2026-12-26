@@ -202,7 +202,8 @@ yet" lists the rest.
   thin and never behind material.
 - `Iso` is off for a view that has side views.
 - The view is previewed on the sheet and can be dragged while the dialog is
-  open. The other views stay where they are.
+  open. The other views stay where they are, unless a new side view needs room
+  ("Side views").
 - A new view that wasn't dragged goes right of the last one. When it doesn't
   fit there it goes below it, then to the nearest free place, and with none
   left to the middle of the room above the title block. It keeps 10 mm from the
@@ -218,7 +219,7 @@ yet" lists the rest.
   `Direction`, or to `Seen from` for a side view, so the view is chosen
   without `All inputs`.
 - The dialog warns when the sheet has no room for the view or a side view of it,
-  in the words of "The sheet on screen". Else it says when the view passes the
+  in the words of "The sheet on screen". Else it warns when the view passes the
   border of the sheet or lies on the title block, and names its first side view
   that does.
 - `Accept` is greyed with its reason while nothing is picked, when what the
@@ -240,6 +241,12 @@ yet" lists the rest.
   the hidden lines
   and tangent edges of its view. After Accept that view is selected, so
   `Side view` again adds the next side.
+- When the new side view would pass the border or lie on the title block or on
+  another view, the views it belongs to move with it by as little as puts all of
+  them 5 mm inside the border and clear of the title block, and 10 mm from the
+  others. That is previewed, belongs to the choice of the side, and one undo after
+  Accept takes it back too. Without room for them nothing moves and the dialog
+  warns. When it takes a side on its own, one that needs no move comes first.
 - It is always in line with its view and has its scale unless it gets one of its
   own. Dragging it changes only the gap, which ends where the two touch and where
   the side view meets the edge of the paper.

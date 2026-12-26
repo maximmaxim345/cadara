@@ -1561,6 +1561,52 @@ fn a_dialog_names_the_view_on_the_title_block() {
 }
 
 #[test]
+fn a_new_side_view_moves_its_view_up_from_the_title_block() {
+    let _serial = serial();
+    let mut shell = new_drawing();
+    let front = drawing(&shell).sheets()[0].views()[0].id;
+    // The view below it would reach down to 26 mm, and the title block goes up to 32 mm.
+    let low = [153.5, 100.0];
+    change_drawing(
+        &mut shell,
+        DrawingTransaction::EditView {
+            id: front,
+            change: ViewChange::SetPlace(low.map(|at| at.try_into().expect("finite"))),
+        },
+    );
+    shell.workspace_msg("sideview");
+    lay_out(&mut shell);
+    assert_eq!(at(&shell, "Front"), low, "there is room on its left");
+    shell.workspace_msg("viewside:above");
+    lay_out(&mut shell);
+    assert_eq!(at(&shell, "Front"), [153.5, 111.0], "5 mm of paper between");
+    assert!(!shell.shows_text("It lies on the title block."));
+    // It is part of the choice.
+    shell.msg("undo");
+    lay_out(&mut shell);
+    assert_eq!(at(&shell, "Front"), low);
+    shell.msg("redo");
+    lay_out(&mut shell);
+
+    // Dragged down the new view warns, and the front stays where it was moved.
+    let from = on_screen(&shell, "draft");
+    swipe(&mut shell, false, from, [0.0, 80.0], false);
+    lay_out(&mut shell);
+    assert_eq!(at(&shell, "Front"), [153.5, 111.0]);
+    assert!(shell.shows_text("It lies on the title block."));
+    shell.msg("undo");
+    lay_out(&mut shell);
+
+    shell.workspace_msg("accept");
+    shell.settle();
+    assert_eq!(at(&shell, "Front"), [153.5, 111.0]);
+    shell.msg("undo");
+    shell.settle();
+    assert_eq!(drawing(&shell).sheets()[0].views().len(), 1);
+    assert_eq!(at(&shell, "Front"), low, "one undo takes both back");
+}
+
+#[test]
 fn other_paper_keeps_the_views_in_their_share_of_the_sheet() {
     let _serial = serial();
     let mut shell = with_side();
