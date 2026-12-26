@@ -5148,9 +5148,13 @@ impl PartWorkspace {
             let confirmed: Vec<BodyId> = was
                 .iter()
                 .filter(|id| !now.contains(id))
-                .filter_map(|id| built.piece_mark(&built.body(id)?.id))
-                .filter(|mark| !marks.contains(mark))
-                .map(|mark| mark.body)
+                .filter_map(|id| Some(&built.body(id)?.id))
+                .filter(|id| {
+                    // A piece whose cut is gone is whole and has none any more.
+                    let mark = built.piece_mark(id);
+                    mark.as_ref() != marks.iter().find(|mark| mark.body == **id)
+                })
+                .cloned()
                 .collect();
             if !confirmed.is_empty() && was.len() == now.len() + confirmed.len() {
                 operation = before;
