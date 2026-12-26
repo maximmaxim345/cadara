@@ -304,6 +304,11 @@ keeps the source frozen while the review is open (section 5).
   field holds a free name ("Variant 1"), selected for typing, above
   `Cancel` and `Create and switch`. The dialog follows the timeline: at
   another point it names that one. At `Present` it names the branch alone.
+- The new branch looks as the preview did: the steps, parts and sketches
+  its maker has hidden or shown on the branch it starts from and their
+  sections go along as they are now, also from an older point, where the
+  preview shows them too. From then on each branch keeps its own (section
+  3).
 - An empty name, or one another branch has (ignoring case), is refused
   under the field with "Enter a name no other branch of this project
   has.", and the dialog and the selected point stay.
