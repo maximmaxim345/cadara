@@ -264,6 +264,17 @@ impl ProjectView {
         )
     }
 
+    /// BLAKE3 of the module and the persistent section of `data`, equal for equal data also after
+    /// a reload. `None` when the view has no such data.
+    #[must_use]
+    pub fn persistent_hash(&self, data: DataId) -> Option<[u8; 32]> {
+        let erased = self.data.get(&data)?;
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(erased.module.to_string().as_bytes());
+        erased.data.hash_persistent(&mut hasher);
+        Some(*hasher.finalize().as_bytes())
+    }
+
     /// The document holding the data `data`, `None` when no document does.
     #[must_use]
     pub fn owner_of(&self, data: DataId) -> Option<DocumentId> {

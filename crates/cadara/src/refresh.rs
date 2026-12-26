@@ -20,6 +20,7 @@ impl App {
         self.sync_requests();
         self.close_lost_session_box();
         self.poll_thumbnails();
+        self.renew_thumbnails();
         self.close_stale_submenu();
         self.expand_hovered_folder();
         self.show_held_tab();
@@ -36,11 +37,13 @@ impl App {
         self.sync_lesson();
         let Some(task) = refreshed else {
             self.model_cache.retain(&self.project_view);
+            self.start_waiting_thumbnails();
             return arrived;
         };
         self.poll_history();
         self.show_kept_view();
         self.sync_retained_images();
+        self.start_waiting_thumbnails();
         let workspace = arrived.chain(task.map(Message::Workspace));
         iced::Task::batch([workspace, self.reveal_branch_row()])
     }

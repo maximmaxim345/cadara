@@ -423,6 +423,28 @@ Tab and F6 go from part to part in `ux-core.md` 6.5.
   tab showing one of them is closed after a change that builds
   (`pending-nodes.md`, After the app closed during a build). A model without
   one of its steps never makes a thumbnail.
+- Quitting renders none, so it stays instant. A thumbnail that quitting, a
+  crash or closing the browser page left older than its document renders again
+  while the Projects page shows, from the next start on: one after the other,
+  first those on screen (an open dropdown, then the cards from top to bottom),
+  then those of the other cards. The old one shows until the new one is there.
+  The page of a project renders the missing and outdated ones of all its
+  documents: first the rows in view from top to bottom, after scrolling those
+  that came into view, then the other documents of the open folder, then those
+  of the rest of the project.
+- What the user waits for goes first: no thumbnail starts while the document on
+  screen builds or has a draft open. In the browser, where one runs at a time,
+  the parts of an assembly are built one by one before its thumbnail, so
+  opening a document waits for one part at most.
+- Outdated means that the thumbnail shows something else than the document
+  holds now, not that it is older: undoing back to what it shows renders
+  nothing, and neither does moving the camera or renaming. The color of a
+  material its bodies have counts, its name and density don't.
+- A model that fails to build is not tried again until it changes or the app
+  is updated. A render that three starts in a row did not finish, as one that
+  never ends or takes the app down, waits until the page of its project opens.
+- After an update from a version that did not note what a thumbnail shows,
+  every card renders once.
 
 ## Search
 

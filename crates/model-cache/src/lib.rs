@@ -14,6 +14,7 @@
 mod assembly;
 mod background;
 mod building;
+mod content;
 mod copies;
 mod drawing;
 mod inputs;
@@ -27,6 +28,7 @@ mod remote;
 pub use assembly::AssemblyKind;
 pub use assembly_module::build::SourceError;
 pub use background::{Background, Progress};
+pub use content::{Content, Contents};
 pub use copies::{Copies, Held};
 pub use drawing::DrawingKind;
 pub use kind::{Kind, KindBuild, Kinds};

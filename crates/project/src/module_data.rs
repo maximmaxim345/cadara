@@ -318,6 +318,8 @@ pub trait DataCompare {
     fn persistent_user_eq(&self, other: &dyn DataTrait) -> bool;
     fn session_eq(&self, other: &dyn DataTrait) -> bool;
     fn shared_eq(&self, other: &dyn DataTrait) -> bool;
+    /// Feeds the persistent section as JSON to `hasher`.
+    fn hash_persistent(&self, hasher: &mut blake3::Hasher);
 }
 
 /// Complete state of the data of a module, publicly accessible through a [`crate::DataView`].
@@ -360,6 +362,10 @@ impl<M: Module> DataCompare for Data<M> {
             .as_any()
             .downcast_ref::<Self>()
             .is_some_and(|other| self.shared == other.shared)
+    }
+    fn hash_persistent(&self, hasher: &mut blake3::Hasher) {
+        serde_json::to_writer(hasher, &self.persistent)
+            .expect("persistent data is saved as JSON, and a hasher takes every write");
     }
 }
 

@@ -2651,7 +2651,19 @@ place of the page's start function. It is a crate of its own since
   with the branch. A copy of a project and an import
   keep the ids of its data, so a cache shared by projects needs the folder in
   its key. The files of older versions lie in `.library/thumbnails` itself,
-  shown on Main until the project renders its own. After every message
+  shown on Main until the project renders its own. A note beside each file names what
+  it shows by `model_cache::Content`, a hash of the persistent data of
+  everything its model is built from and the colors its bodies draw in. The
+  listing holds the content of every document (`ProjectCard::contents`), also
+  in `card.cache`, so `App::renew_thumbnails` finds the outdated thumbnail of a
+  closed project without opening it, and only the render job replays the log.
+  Raise `LOOK` in `thumbnails.rs` when thumbnails look different or another
+  kind starts to have one. A job stays in the app until a render worker is
+  free, and only then `App::next_job` picks one, so the rows that came into
+  view meanwhile (a sensor on each row that waits) go first and
+  `App::user_waits` can hold all of them back. In the browser an assembly's
+  job first hands out one job per part (`Job::parts`), as the Web Worker of a
+  project answers nothing else while it builds. After every message
   `refresh_recolored` compares the materials of the open project's view with
   those of the view before (`materials::recolored`) and renders the parts
   showing another color with every assembly placing them.

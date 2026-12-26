@@ -2037,7 +2037,7 @@ impl ShellHarness {
 
     /// Makes and stores the thumbnails the shell asked for, as its worker does.
     pub fn make_thumbnails(&mut self) {
-        while let Some(made) = self.app.thumbnails.run_waiting() {
+        while let Some(made) = self.app.run_thumbnail_job() {
             self.app.update_thumbnails(made);
         }
     }
@@ -2496,6 +2496,115 @@ impl ShellHarness {
     pub fn import_project(&mut self, name: &str, bytes: &[u8]) {
         self.app
             .import_project_bytes(std::path::Path::new(name), bytes);
+        self.frame();
+    }
+
+    /// Runs the next job of a render worker, `true` when it rendered a thumbnail and `false` when
+    /// it prepared one.
+    ///
+    /// # Panics
+    /// Panics when no job waits.
+    pub fn run_thumbnail_job(&mut self) -> bool {
+        let event = self.next_thumbnail_event().expect("a job waits");
+        matches!(event, crate::thumbnails::Event::Rendered(..))
+    }
+
+    /// Runs the next job of a render worker and hands the shell what it reports, `None` when none
+    /// waits.
+    fn next_thumbnail_event(&mut self) -> Option<crate::thumbnails::Event> {
+        self.app.renew_thumbnails();
+        let event = self.app.run_thumbnail_job()?;
+        let _ = self.app.update(crate::Message::Thumbnails(event.clone()));
+        Some(event)
+    }
+
+    /// Renders the thumbnail that is next and returns the folder of its project and its data.
+    fn render_next(&mut self) -> Option<(PathBuf, DataId)> {
+        loop {
+            if let crate::thumbnails::Event::Rendered(path, data, ..) =
+                self.next_thumbnail_event()?
+            {
+                return Some((path, data));
+            }
+        }
+    }
+
+    /// Renders the thumbnail that is next, as [`Self::render_thumbnails`] does, and returns the
+    /// folder of its project in the projects folder. `None` when none is left to render.
+    pub fn render_next_thumbnail(&mut self) -> Option<PathBuf> {
+        let (path, _) = self.render_next()?;
+        Some(path.strip_prefix(&self.root).unwrap_or(&path).to_path_buf())
+    }
+
+    /// Renders the thumbnail that is next, as [`Self::render_next_thumbnail`] does, and returns
+    /// the name of its document. `None` when none is left to render.
+    pub fn render_next_document(&mut self) -> Option<String> {
+        let (path, data) = self.render_next()?;
+        let view = self.app.project_view_of(&path)?;
+        let document = view.open_document(view.owner_of(data)?)?;
+        Some(document.name().into_owned())
+    }
+
+    /// Orders thumbnails as the app in the browser does, the parts of an assembly before it.
+    pub const fn build_parts_first(&mut self) {
+        self.app.build_parts_first();
+    }
+
+    /// Whether a render worker that is free takes the next thumbnail, or leaves the machine to
+    /// what the user waits for.
+    #[must_use]
+    pub fn starts_thumbnails(&self) -> bool {
+        !self.app.user_waits()
+    }
+
+    /// Shows the page of the folder `name` of the project on the Projects page.
+    ///
+    /// # Panics
+    /// Panics when no project is shown there or `name` can't name a folder.
+    pub fn show_folder(&mut self, name: &str) {
+        let project = self.app.home_view.project_path();
+        self.app.navigate(crate::home::HomeView::Project {
+            path: project.expect("a project is shown").to_path_buf(),
+            folder: Some(
+                project::Path::try_from(format!("/{name}")).expect("the name fits a folder"),
+            ),
+        });
+        self.frame();
+    }
+
+    /// Turns the mouse wheel by `lines` over the middle of the window, then draws what it shows
+    /// and runs what its widgets report of that.
+    pub fn draw_scrolled(&mut self, lines: f32) {
+        use iced::mouse::{Event, ScrollDelta};
+        let window = self.app.window;
+        let middle = iced::Point::new(window.width / 2.0, window.height / 2.0);
+        let mut renderer = headless_renderer();
+        let mut messages = Vec::new();
+        {
+            let mut ui = iced_runtime::UserInterface::build(
+                self.app.view(),
+                window,
+                iced_runtime::user_interface::Cache::default(),
+                &mut renderer,
+            );
+            let _ = ui.update(
+                &[
+                    iced::Event::Mouse(Event::WheelScrolled {
+                        delta: ScrollDelta::Lines { x: 0.0, y: lines },
+                    }),
+                    iced::Event::Window(iced::window::Event::RedrawRequested(
+                        iced::time::Instant::now(),
+                    )),
+                ],
+                iced::mouse::Cursor::Available(middle),
+                &mut renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut messages,
+            );
+        }
+        for message in messages {
+            self.run(message);
+        }
         self.frame();
     }
 
@@ -3283,9 +3392,7 @@ impl ShellHarness {
         for data in self.app.thumbnails.waiting_data() {
             rendered.extend(self.document_name(data));
         }
-        while let Some(event) = self.app.thumbnails.run_waiting() {
-            let _ = self.app.update(crate::Message::Thumbnails(event));
-        }
+        while self.render_next_thumbnail().is_some() {}
         rendered
     }
 

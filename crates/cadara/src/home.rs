@@ -371,6 +371,9 @@ const LESSONS: Part = Part::Panel(4);
 /// Id of the in-place name field, focused when a draft starts.
 pub const DRAFT_ID: &str = "home-draft";
 
+/// Projects the first page lists as recent.
+const RECENT_PROJECTS: usize = 6;
+
 /// What makes the new collection, project or folder being named, on a touch screen without its keys.
 pub fn draft_hint() -> &'static str {
     if icara::density::touch() {
@@ -403,6 +406,7 @@ impl App {
             }
         }
         self.home_view = view;
+        self.forget_rows_in_view();
         self.refresh_missing_thumbnails();
         self.home.filter.clear();
         self.home.tag_filter.clear();
@@ -670,12 +674,7 @@ impl App {
                 self.home.recent_open = !self.home.recent_open;
                 if self.home.recent_open {
                     let recent = self.home_listing.recent_documents.clone();
-                    for (path, document, data) in &recent {
-                        match data {
-                            Some(data) => self.load_data_thumbnail(path, *data),
-                            None => self.load_thumbnail(path, *document),
-                        }
-                    }
+                    self.load_dropdown_thumbnails(recent);
                 }
             }
             HomeMessage::DragEnter(item, folder) => {
@@ -1670,16 +1669,39 @@ impl App {
         .into()
     }
 
+    /// The projects with a card on the page on screen, in its order.
+    pub(crate) fn shown_cards(&self) -> Vec<&ProjectCard> {
+        let projects = self.home_listing.projects.iter();
+        match &self.home_view {
+            HomeView::Overview => projects.take(RECENT_PROJECTS).collect(),
+            HomeView::Collection(name) => {
+                let filter = self.home.filter.to_lowercase();
+                projects
+                    .filter(|p| p.collection == *name)
+                    .filter(|p| {
+                        [&p.name, &p.description]
+                            .into_iter()
+                            .chain(&p.tags)
+                            .any(|text| text.to_lowercase().contains(&filter))
+                    })
+                    .filter(|p| {
+                        let has: Vec<String> = p.tags.iter().map(|t| t.to_lowercase()).collect();
+                        self.home.tag_filter.iter().all(|tag| has.contains(tag))
+                    })
+                    .collect()
+            }
+            HomeView::Project { .. } => Vec::new(),
+        }
+    }
+
     /// Recent projects, collections and the lessons, those first while a new user is offered one.
     fn overview(&self) -> iced::Element<'_, Message> {
         use iced::widget::column;
 
         let columns = self.page().card_columns();
         let recent: Vec<iced::Element<'_, Message>> = self
-            .home_listing
-            .projects
-            .iter()
-            .take(6)
+            .shown_cards()
+            .into_iter()
             .map(|p| self.project_card(p))
             .collect();
         let mut collections: Vec<iced::Element<'_, Message>> = self
@@ -2104,24 +2126,15 @@ impl App {
         use iced::widget::{column, row};
 
         let page = self.page();
-        let filter = self.home.filter.to_lowercase();
         let in_collection = || {
             self.home_listing
                 .projects
                 .iter()
                 .filter(move |p| p.collection == name)
         };
-        let mut cards: Vec<iced::Element<'_, Message>> = in_collection()
-            .filter(|p| {
-                [&p.name, &p.description]
-                    .into_iter()
-                    .chain(&p.tags)
-                    .any(|text| text.to_lowercase().contains(&filter))
-            })
-            .filter(|p| {
-                let has: Vec<String> = p.tags.iter().map(|tag| tag.to_lowercase()).collect();
-                self.home.tag_filter.iter().all(|tag| has.contains(tag))
-            })
+        let mut cards: Vec<iced::Element<'_, Message>> = self
+            .shown_cards()
+            .into_iter()
             .map(|p| self.project_card(p))
             .collect();
         let count = in_collection().count();

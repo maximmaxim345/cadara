@@ -160,18 +160,33 @@ pub fn thumbnail_path(
     data: project::DataId,
     branch: project::BranchId,
 ) -> PathBuf {
-    let name = if branch == project::BranchId::main() {
-        thumbnail_name(data)
-    } else {
-        format!("{}-{}.png", data.uuid(), branch.uuid())
-    };
-    project_thumbnails_dir(root, project).join(name)
+    project_thumbnails_dir(root, project).join(branch_name(data, branch, "png"))
 }
 
 /// Where older versions cached the thumbnail of a data, for every project holding its id.
 #[must_use]
 pub fn shared_thumbnail_path(root: &Path, data: project::DataId) -> PathBuf {
     thumbnails_dir(root).join(thumbnail_name(data))
+}
+
+/// What the cached thumbnail of a data on `branch` of the project folder `project` shows.
+#[must_use]
+pub fn thumbnail_note_path(
+    root: &Path,
+    project: &Path,
+    data: project::DataId,
+    branch: project::BranchId,
+) -> PathBuf {
+    project_thumbnails_dir(root, project).join(branch_name(data, branch, "json"))
+}
+
+/// The name of a file about `data` on `branch`, without the branch on Main.
+fn branch_name(data: project::DataId, branch: project::BranchId, extension: &str) -> String {
+    if branch == project::BranchId::main() {
+        format!("{}.{extension}", data.uuid())
+    } else {
+        format!("{}-{}.{extension}", data.uuid(), branch.uuid())
+    }
 }
 
 fn thumbnail_name(data: project::DataId) -> String {

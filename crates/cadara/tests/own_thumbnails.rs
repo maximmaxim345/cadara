@@ -180,9 +180,13 @@ fn store_as_before(shell: &mut ShellHarness) -> std::path::PathBuf {
     let own = thumbnails.join("Pair");
     for entry in std::fs::read_dir(&own).expect("the thumbnails are stored") {
         let entry = entry.expect("the folder is readable");
-        std::fs::rename(entry.path(), thumbnails.join(entry.file_name()))
-            .expect("the projects folder is writable");
+        if entry.path().extension().is_some_and(|e| e == "png") {
+            std::fs::rename(entry.path(), thumbnails.join(entry.file_name()))
+                .expect("the projects folder is writable");
+        }
     }
+    // They kept nothing beside the pictures.
+    std::fs::remove_dir_all(&own).expect("the projects folder is writable");
     restart(shell);
     thumbnails
 }

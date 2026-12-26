@@ -206,6 +206,20 @@ pub fn recolored(old: &ProjectView, new: &ProjectView) -> Vec<DataId> {
         .collect()
 }
 
+/// The color of each material a body of the part `data` names, `None` for one the library lacks.
+/// Empty for other data and a part whose bodies have no materials.
+#[must_use]
+pub fn colors_named(view: &ProjectView, data: DataId) -> Vec<Option<[f64; 3]>> {
+    let materials = view
+        .part(data)
+        .map_or_default(PersistentData::body_materials);
+    materials
+        .iter()
+        .filter_map(|(_, material)| *material)
+        .map(|id| Some(view.library()?.get(id)?.look.base_color))
+        .collect()
+}
+
 /// The bodies of a model, `None` for a solid no part of the project owns.
 type Bodies = Vec<Option<Arc<Resolved>>>;
 

@@ -96,6 +96,8 @@ pub struct ProjectCard {
     pub kept: Vec<CardDraft>,
     /// The branch the documents, folders and thumbnails show.
     pub branch: project::BranchId,
+    /// What each data with a thumbnail is built from, to tell an outdated thumbnail.
+    pub contents: BuiltFrom,
     /// Why the log can't be read, `None` when it can.
     pub error: Option<String>,
 }
@@ -931,6 +933,16 @@ pub fn summarize(
     (documents, view.folders().into_iter().collect())
 }
 
+/// What the primary data and the inline parts of `documents` are built from.
+fn built_from(view: &project::ProjectView, documents: &[DocumentEntry]) -> BuiltFrom {
+    let mut contents = model_cache::Contents::new(view);
+    documents
+        .iter()
+        .flat_map(|d| std::iter::once(d.primary).chain(d.parts.iter().map(|part| part.data)))
+        .filter_map(|data| Some((data, contents.of(data)?)))
+        .collect()
+}
+
 /// Folder names from the project root down to and including `folder`.
 #[must_use]
 pub fn folder_names(folder: &project::FolderPath) -> Vec<String> {
@@ -944,12 +956,16 @@ pub fn folder_names(folder: &project::FolderPath) -> Vec<String> {
     }
 }
 
+/// What each data with a thumbnail is built from.
+type BuiltFrom = BTreeMap<project::DataId, model_cache::Content>;
+
 /// What a card shows of a project on its open branch.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Contents {
     documents: Vec<DocumentEntry>,
     folders: Vec<project::Path>,
     info: ProjectInfo,
+    built_from: BuiltFrom,
     branch: project::BranchId,
     /// The branches of the project with their names, for the drafts kept on them.
     branches: Vec<(project::BranchId, String)>,
@@ -963,6 +979,7 @@ impl Contents {
     ) -> Self {
         let (documents, folders) = summarize(project, view, reg);
         Self {
+            built_from: built_from(view, &documents),
             documents,
             folders,
             info: project_info::info(view, project_info::info_id(project)),
@@ -975,7 +992,7 @@ impl Contents {
 /// Version of the layout of `card.cache`. Raise it whenever what the file holds or how a card
 /// is read from a log changes, [`DocumentEntry`] included, so no build takes a card another
 /// build read differently.
-const CARD_LAYOUT: u32 = 4;
+const CARD_LAYOUT: u32 = 5;
 
 /// What the card of a project shows, read from the log whose hash it names: the `card.cache`
 /// of its folder.
@@ -1179,6 +1196,7 @@ fn read_card(
             })
             .collect(),
         branch: contents.branch,
+        contents: contents.built_from,
         error,
     }
 }
