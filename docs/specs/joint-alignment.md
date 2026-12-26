@@ -100,24 +100,25 @@ faces (`saved-format.md` section 11).
   hole through a curved wall).
 
 ```rust
-// modeling-module/src/operation/joint.rs
+// modeling-module/src/snap.rs, beside the two of joint-snaps.md
 pub enum SnapGeometry {
     /// Centroid of a planar face's outer loop, holes ignored, Z along its outward normal.
     FaceCenter(TopoRef),
     /// Center of a circular edge.
     CircleCenter(TopoRef),
-    /// Middle of a cylindrical face's axis, Z along the axis.
+    /// Middle of a cylindrical or conical face's axis, Z along the axis.
     CylinderAxis(TopoRef),
     /// Middle of a straight edge, X into `on` across the edge.
     EdgeMidpoint(TopoRef),
     /// A vertex of `edge`, X into `on` across the edge.
-    Vertex { vertex: TopoRef, edge: TopoRef },
+    Vertex { vertex: Box<TopoRef>, edge: TopoRef },
     /// The part's origin, Z along one of its axes.
     Origin { axis: WorldAxis },
 }
 ```
 
-`Snap { instance, at, on }` keeps its shape (`assembly-module/src/joint.rs`).
+`Snap` keeps `instance`, `at` and `on` (`assembly-module/src/joint.rs`), beside
+`oriented` (above) and `turned` (`assembly.md` section 14).
 Every reference is a `TopoRef` (name, fingerprint, adjacency), and a snap
 picked from assembly version 15 on also holds where each of them lay on its
 part (`RefSelector::Near`), so snaps repair like every other pick
@@ -178,9 +179,11 @@ pub struct Joint {
     /// Turn about the joint axis.
     pub angle_deg: f64,
     pub flip: bool,
+    // Added since: the tilt of a Ball, the limits, the expressions of its
+    // numbers and `together` (`assembly.md` section 3).
 }
 
-pub enum JointChange { SetKind(JointKind), SetFirst(..), SetSecond(..), SetAxis(JointAxis), SetOffset(..), SetAngle(f64), SetFlip(bool), Rename(String) }
+pub enum JointChange { SetKind(JointKind), SetFirst(..), SetSecond(..), SetAxis(JointAxis), SetOffset(..), SetAngle(f64), SetSwing(Swing), SetFlip(bool), SetLimits(JointLimits), Rename(String), SetExpression(..), SetTogether(bool) }
 ```
 
 - `moving` and `fixed` become `first` and `second`, since which part moves
@@ -237,12 +240,12 @@ closed a loop. The UI marks that part instead of explaining a swap.
 pub enum Freedom {
     /// Grounded, rigidly fixed to a grounded part, or held by a loop: drags don't move it.
     Held,
-    /// The root of a group that isn't grounded: a drag moves its placement, its group follows.
-    Free,
+    /// In a group that isn't grounded, whose joints leave it no motion: a drag moves `root`'s placement, its group follows.
+    Free { root: Uuid },
     /// Placed, with the parts rigidly fixed to it, by a joint: it moves only about or along the joint axis.
-    Joint { joint: Uuid, axis: Isometry3<f64>, turns: bool, slides: bool },
+    Joint { joint: Uuid, axis: Isometry3<f64>, turns: bool, slides: bool, across: Option<[Vector3<f64>; 2]>, ball: Option<BallFrame> },
     /// Held by joints in a loop that leaves motion, `joint` the one that places it.
-    Linkage { joint: Uuid },
+    Linkage { joint: Uuid, turns_about: Option<Isometry3<f64>> },
 }
 
 impl BuiltAssembly {
@@ -250,8 +253,8 @@ impl BuiltAssembly {
 }
 
 impl Joint {
-    /// The changes a drag of `turn` radians about and `slide` mm along the joint axis makes.
-    pub fn dragged(&self, turn: f64, slide: f64) -> Vec<JointChange>;
+    /// The changes of a drag that leaves the joint at `angle_deg` and `offset` along its axis.
+    pub fn dragged(&self, angle_deg: f64, offset: f64) -> Vec<JointChange>;
 }
 ```
 
@@ -323,11 +326,9 @@ Drawn while picking:
   arrow around it when the kind turns (or the angle is not 0) and a double
   arrow along it when it slides. While the offset arrow shows, the line ends
   at that arrow's start without the double arrow, and a plus marks its tip.
-- The part that moves (`joint_moves`) is outlined in `ACCENT` and animates
-  into place (250 ms, `assembly.md` step 4). A grounded part shows its pin
-  at its snap.
+- The part that moves (`joint_moves`) is outlined in `ACCENT`.
 
-Dialog (replaces the fields of `assembly.md` section 3):
+Dialog (its limits are in `assembly.md` section 9):
 
 ```
 ┌ Joint ─────────────────────────────────────┐
@@ -336,7 +337,9 @@ Dialog (replaces the fields of `assembly.md` section 3):
 │ Motion   [ Rigid | Revolute | Slider ]      │
 │          [ Cylindrical | Planar | Ball ]    │
 │ Axis     [ X | Y | Z ]                      │
-│ Offset   [ 0 mm ]   Angle [ 0 ° ]           │
+│ Offset                             [ 0 mm ] │
+│ Angle                              [ 0 °  ] │
+│ Limits                                      │
 │ [ Flip ]                                    │
 ├──────────────────────┬──────────────────────┤
 │        Cancel        │        Accept        │
@@ -347,10 +350,10 @@ Dialog (replaces the fields of `assembly.md` section 3):
   segment shows X, Y and Z in the triad colors. `Offset` edits the offset
   along the joint axis.
 
-Manipulator on selection: `Free` shows the full manipulator at the
-placement origin, `Joint` shows it at the joint axis with only the ring
-(turns) or the arrow (slides) along that axis, and `Held` shows none
-(not-allowed cursor, tooltip naming why).
+Handles on selection (`assembly.md` section 2): `Free` shows the full
+manipulator at the middle of the part's box, `Joint` a turn arc about the
+joint axis (turns) or an arrow along it (slides), and `Held` a lock mark
+whose tip names what holds the part.
 
 ## 9. Debug driver
 
@@ -390,8 +393,8 @@ on unit cubes A (grounded) and B placed beside it unless said otherwise:
 9. `freedom`: B revolute to grounded A is `Joint { turns }` with the axis
    through the second snap. Rigid is `Held`. A free B with no joints is
    `Free`. B in a loop that leaves no motion is `Held`.
-10. `Joint::dragged(30 degrees, 0)` on a Revolute gives `SetAngle(old + 30)`,
-    and the build turns B by 30 degrees.
+10. `Joint::dragged(old + 30, offset)` on a Revolute gives
+    `SetAngle(old + 30)`, and the build turns B by 30 degrees.
 11. A snap whose `on` face no longer touches its edge fails with the "no
     longer touches its face" error.
 

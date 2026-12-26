@@ -8,10 +8,12 @@ using it are in `CLAUDE.md`.
 `msg NAME` lines in a `CADARA_DEBUG_DRIVER` command file dispatch application
 messages by name. See `debug_message` in `crates/cadara/src/debug_commands.rs`
 for the shell's messages, `run_debug_message` in
-`crates/part-workspace/src/debug.rs` for the Part workspace's and
+`crates/part-workspace/src/debug.rs` for the Part workspace's,
 `debug_assembly_message` in `crates/assembly-workspace/src/debug.rs` for the
-Assembly workspace's, which the shell asks for every name it does not know. On macOS the driver keeps the system from throttling the
-app while it idles, so commands and shots stay fast with a hidden window.
+Assembly workspace's and `debug_drawing_message` in
+`crates/drawing-workspace/src/debug.rs` for the Drawing workspace's, which the
+shell asks for every name it does not know. On macOS the driver keeps the
+system from throttling the app while it idles, so commands and shots stay fast with a hidden window.
 
 Only native builds with debug assertions (`cargo build -p cadara`) or the
 `debug-driver` feature of the `cadara` crate
@@ -743,7 +745,8 @@ same line names the handle on the selection (`Selection(Extrude)` or
 `key 1`, `key .` and `key -` type into the open step dialog's number that
 takes typing like a real key press, `key Tab` keeps it and moves the
 ring to the dialog's next control and typing to the next number (`key Tab
-shift` moves the ring back), `key Space` and `key Enter` press the control
+shift` moves the ring back), `msg tabkey` only moves typing to the next
+number, `key Space` and `key Enter` press the control
 with the ring, and without one `key Enter` keeps the typed value or, with
 nothing typed, finishes the dialog. `dump` logs the control with the ring
 (`debug dump ring: "Flip" in Dialog`, or `none`). It logs the number typing goes to, whether its value box or its
@@ -1376,6 +1379,13 @@ they apply:
 
     view Front scale=2:1 at=(148.50, 105.00) size=(80.00, 40.00) strokes=14 screen=(800.0, 450.0)
 
+then a line per dimension, the one being added too, with how far its number can be
+trusted (`Sure`, `Repaired` or `Lost`) and where that number shows, and one per
+note:
+
+    dimension "Ø16" of Front kind=Diameter trust=Sure at=(191.10, 154.38) screen=(985.0, 321.8) selected
+    note ["Deburr all edges"] screen=(420.0, 610.0)
+
 ## DXF import
 
 `msg dxf:<path>` imports the DXF file at `path` into the open sketch, without
@@ -1385,13 +1395,6 @@ the file picker, or into a new one that then takes `msg plane:<xy|yz|xz>`.
 `msg drawinglayer:<name>` checks or unchecks a layer, and `msg accept` and
 `msg cancel` close it. `dump` logs its choices, how many points, curves and
 loose ends come in, and what stops Accept (`debug dump drawing:`).
-
-then a line per dimension, the one being added too, with how far its number can be
-trusted (`Sure`, `Repaired` or `Lost`) and where that number shows, and one per
-note:
-
-    dimension "Ø16" of Front kind=Diameter trust=Sure at=(191.10, 154.38) screen=(985.0, 321.8) selected
-    note ["Deburr all edges"] screen=(420.0, 610.0)
 
 ## Reference images
 

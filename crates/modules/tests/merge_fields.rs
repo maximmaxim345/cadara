@@ -1234,7 +1234,8 @@ fn the_direction_of_a_dimension_is_a_setting() {
     ));
 }
 
-/// A move as the app writes it since version 10, holding only the numbers it changed.
+/// A move as the app writes it since version 72 of the Part module and 21 of the Assembly module,
+/// holding only the numbers it changed.
 const fn moves(translation: [Option<f64>; 3], rotation_deg: Option<[f64; 3]>) -> MovedNumbers {
     MovedNumbers {
         translation,

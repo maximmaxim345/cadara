@@ -170,13 +170,6 @@ impl Joint {
 }
 
 impl Assembly {
-    /// The links that move a number of `joint`, in creation order.
-    pub fn links_of(&self, joint: Uuid) -> impl Iterator<Item = &MotionLink> {
-        self.motion_links()
-            .iter()
-            .filter(move |link| link.uses(joint))
-    }
-
     #[must_use]
     pub fn motion_link(&self, id: Uuid) -> Option<&MotionLink> {
         self.motion_links().iter().find(|link| link.id == id)

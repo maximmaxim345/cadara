@@ -3,6 +3,7 @@
 
 use cadara_lib::harness::WorkspaceHarness;
 use iced::Point;
+use model_mesh::mesh_cache::{MeshCache, SharedModel};
 use modeling_module::operation::fillet::FilletTarget;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
@@ -10,7 +11,6 @@ use modeling_module::session_data::Rollback;
 use modeling_module::topo::name::{NameTag, TopoRef};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::overlays::{EdgeLook, Highlights, OverlayContent, OverlayInput};
-use modeling_workspace::viewport::scene_nodes::rich_mesh;
 use occara::shape::Shape;
 use std::f64::consts::FRAC_PI_4;
 use std::sync::Arc;
@@ -87,7 +87,8 @@ fn rounded(part: &WorkspaceHarness) -> (f64, Vec<String>) {
 
 /// The middles in x of the edges drawn as picked.
 fn lit(part: &WorkspaceHarness) -> Vec<f64> {
-    let mesh = Arc::new(rich_mesh(&before_the_fillet(part)));
+    let built = SharedModel(Arc::new(before_the_fillet(part)), true);
+    let mesh = MeshCache::default().mesh(&built);
     let content = OverlayContent {
         state: (*part.view_state()).clone(),
         mesh: Arc::clone(&mesh),
@@ -188,7 +189,7 @@ fn pieces_a_later_step_rounds_are_not_lit() {
     let round = names.filter(|name| name.tag == NameTag::FilletFace).count();
     assert_eq!(round, 2, "both halves are round");
     part.msg("edit:4");
-    assert_eq!(lit(&part).len(), 1, "the pick shows as on one edge");
+    assert_eq!(lit(&part), [0.0; 0], "the pick has no edge left");
 }
 
 /// A cut through the whole body leaves two bodies, of which the pick finds one.

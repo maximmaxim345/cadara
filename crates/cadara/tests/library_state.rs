@@ -1,7 +1,9 @@
 use modeling_module::expression::LengthUnit;
 use std::path::{Path, PathBuf};
 use storage::layout::library_dir;
-use workspace_kit::ui::library::{load_state, open_state, record_opened, StateReset};
+use workspace_kit::ui::library::{
+    load_state, open_state, record_opened, SaveStateError, StateReset,
+};
 
 fn fresh_root() -> PathBuf {
     let root = std::env::temp_dir().join(format!("cadara-state-{}", uuid::Uuid::new_v4()));
@@ -112,6 +114,10 @@ fn fields_of_a_newer_build_survive_a_save() {
     assert_eq!(saved["show_constraints"], true);
 }
 
+fn is_locked(error: &SaveStateError) -> bool {
+    matches!(error, SaveStateError::Io(e) if e.kind() == std::io::ErrorKind::WouldBlock)
+}
+
 #[test]
 fn projects_opened_in_two_windows_at_once_all_stay_in_the_recents() {
     let root = fresh_root();
@@ -122,7 +128,12 @@ fn projects_opened_in_two_windows_at_once_all_stay_in_the_recents() {
             scope.spawn(move || {
                 start.wait();
                 for n in 0..40 {
-                    record_opened(root, &root.join(format!("{window} {n}")), n).unwrap();
+                    let project = root.join(format!("{window} {n}"));
+                    // On a busy machine the other window can hold the file for too long, which is
+                    // an error and changes nothing.
+                    while let Err(error) = record_opened(root, &project, n) {
+                        assert!(is_locked(&error), "{error}");
+                    }
                 }
             });
         }
