@@ -1386,8 +1386,9 @@ The dialog:
   joined to it, never the copy.
 - Moving the joint to another of the holes fills the one it left. Once
   the joint is deleted, on no hole or failed, the pattern places no copies
-  and says why. A part with one hole left keeps its pattern without
-  copies.
+  and says why. When its hole is gone from the part it says "The hole this
+  pattern starts from is gone. Edit its joint and pick another hole." A part
+  with one hole left keeps its pattern without copies.
 
 In the Parts panel a pattern has a row below the first part it copies,
 "Pattern 1" with "6 x Leg", closed after Accept. Its arrow opens the rows
