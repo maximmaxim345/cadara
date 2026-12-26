@@ -6,7 +6,7 @@ use crate::{Pin, Siblings, Target};
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::session_data::{Rollback, ShownSession, Splice};
 use modeling_module::topo::name::{Fingerprint, TopoName, TopoRef, NOISE};
-use modeling_module::topo::registry::{LiveSubshape, NameRegistry, Repairs};
+use modeling_module::topo::registry::{LiveSubshape, NameRegistry};
 use occara::geom::Point;
 use occara::shape::{Shape, Vertex};
 use project::DataId;
@@ -42,7 +42,6 @@ pub enum PinState {
 /// Made once per model and session, then asked for each pin.
 pub struct PartPins<'a> {
     built: &'a BuiltModel,
-    repairs: Repairs<'a>,
     /// The faces and edges by [`TopoName::unnumbered`], gathered when first asked for.
     alike: OnceLock<Families<'a>>,
     /// The same with every copy of a pattern counted as one.
@@ -91,7 +90,6 @@ impl<'a> PartPins<'a> {
             .collect();
         Self {
             built,
-            repairs: built.names.repairs(),
             alike: OnceLock::new(),
             copied: OnceLock::new(),
             copies: OnceLock::new(),
@@ -329,7 +327,7 @@ impl<'a> PartPins<'a> {
                 .built
                 .errors
                 .is_empty()
-                .then(|| self.repairs.repair(on))??
+                .then(|| self.built.names.repaired(on))??
                 .0;
             return Some(Seat {
                 shape,

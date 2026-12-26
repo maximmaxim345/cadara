@@ -26,6 +26,7 @@ impl WalkState<'_> {
         }
         let picked = self.picked_faces(&shell.faces);
         if picked.unresolved {
+            self.lose_faces(step, &shell.faces);
             self.fail(step, ShellError::MissingFace);
         }
         let split = self.split_warnings(step, &shell.faces, &picked, &split_words(), |faces| {

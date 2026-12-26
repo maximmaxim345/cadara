@@ -353,7 +353,7 @@ impl PartWorkspace {
         Some(workspace::Dialog::measured(
             sheet.map(Message::Comment),
             &self.dialog_key(cx),
-            Message::DialogResized,
+            |size| Message::DialogResized(size, None),
         ))
     }
 

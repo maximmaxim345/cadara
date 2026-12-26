@@ -60,9 +60,12 @@ pub fn eliminated<'c>(
         for &u in &clique {
             work.spend((neighbors[u].len() + clique.len()) as u64)?;
             waiting.remove(&(neighbors[u].len() + depth[u], u));
-            let known = |v: &usize| *v == u || neighbors[u].binary_search(v).is_ok();
-            if clique.iter().all(known) {
-                neighbors[u].retain(|&v| v != next);
+            // Both ascend, so one walk along them tells whether the clique brings anything new.
+            let mut known = neighbors[u].iter();
+            let mut others = clique.iter().filter(|v| **v != u);
+            if others.all(|v| known.any(|k| k == v)) {
+                let at = neighbors[u].binary_search(&next);
+                neighbors[u].remove(at.expect("the members of a clique know each other"));
             } else {
                 neighbors[u] = merged(&neighbors[u], &clique, |v| v != u && v != next);
             }

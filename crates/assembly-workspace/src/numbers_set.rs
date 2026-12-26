@@ -1,12 +1,12 @@
 //! The numbers a change of an assembly set, for its line in History.
 
-use crate::dialogs::UNITS;
 use assembly_module::number::{Number, Numbered};
 use assembly_module::AssemblyModule;
-use modeling_module::expression::{Parameter, Values};
+use modeling_module::expression::{Parameter, Units, Values};
 use project::{DataId, ProjectView};
 use uuid::Uuid;
 use workspace::NumbersSet;
+use workspace_kit::documents::formulas;
 use workspace_kit::numbers_set::{listed, number_set, parameter_set, Table};
 
 /// Most numbers of a moved part that read as typed ones: a drag changes them all.
@@ -18,16 +18,15 @@ pub fn numbers_set(before: &ProjectView, after: &ProjectView, data: DataId) -> O
     let is = after.open_data_by_id::<AssemblyModule>(data)?.persistent;
     let (own_was, own_is): (&[Parameter], &[Parameter]) = (was.parameters(), is.parameters());
     let parameter = parameter_set(
-        UNITS,
+        is.units(),
         Table {
             own: own_was,
-            scope: own_was,
+            reads: &formulas(before, was, None).reads(was.units()),
         },
         Table {
             own: own_is,
-            scope: own_is,
+            reads: &formulas(after, is, None).reads(is.units()),
         },
-        &|name| workspace_kit::documents::parameter_units(after, is, name),
     );
     if parameter.is_some() {
         return parameter;
@@ -40,13 +39,13 @@ pub fn numbers_set(before: &ProjectView, after: &ProjectView, data: DataId) -> O
     let joints = changed(was.joints(), is.joints(), |joint| joint.id);
     let numbers = if joints.is_empty() {
         let moved = changed(was.instances(), is.instances(), |instance| instance.id);
-        let numbers = one_changed(&moved, &Number::PLACEMENT, own_was, own_is);
+        let numbers = one_changed(is.units(), &moved, &Number::PLACEMENT, own_was, own_is);
         if numbers.len() > TYPED {
             return None;
         }
         numbers
     } else {
-        one_changed(&joints, &Number::JOINT, own_was, own_is)
+        one_changed(is.units(), &joints, &Number::JOINT, own_was, own_is)
     };
     listed(&numbers).map(NumbersSet::Of)
 }
@@ -68,6 +67,7 @@ fn changed<'a, T: PartialEq>(
 
 /// The `numbers` that differ in the one item that changed, none where several did.
 fn one_changed<T: Numbered>(
+    units: Units,
     items: &[(&T, &T)],
     numbers: &[Number],
     before: &[Parameter],
@@ -82,7 +82,7 @@ fn one_changed<T: Numbered>(
         .iter()
         .filter_map(|number| {
             number_set(
-                UNITS,
+                units,
                 number.unit(),
                 new.label(*number),
                 old.value(*number),

@@ -2,6 +2,7 @@
 
 use super::sketch::SketchPlane;
 use crate::body::BodyId;
+use crate::tool::sizes::Rounding;
 use crate::topo::name::TopoRef;
 use nalgebra::Vector3;
 use serde::{Deserialize, Serialize};
@@ -249,6 +250,7 @@ pub fn fitted_linear(
     feature: ([f64; 3], [f64; 3]),
     normal: Option<[f64; 3]>,
     count: u32,
+    rounding: Rounding,
 ) -> (Axis, f64) {
     let (body_min, body_max) = body;
     let (feature_min, feature_max) = feature;
@@ -273,9 +275,10 @@ pub fn fitted_linear(
             }
         });
     let spacing = (usable / gaps).max(size * 1.5).max(1e-3);
-    // Whole millimetres, with slack for bounding boxes padded by tolerance.
-    let spacing = if spacing >= 1.0 {
-        (spacing + 1e-3).floor()
+    // Whole millimeters or twentieths of an inch, with slack for bounding boxes padded by tolerance.
+    let whole = rounding.size(1.0, 0.05);
+    let spacing = if spacing >= whole {
+        ((spacing + 1e-3) / whole).floor() * whole
     } else {
         spacing
     };

@@ -54,6 +54,7 @@
 #include <Geom_ConicalSurface.hxx>
 #include <Geom_Curve.hxx>
 #include <Geom_CylindricalSurface.hxx>
+#include <Geom_Ellipse.hxx>
 #include <Geom_Line.hxx>
 #include <Geom_OffsetSurface.hxx>
 #include <Geom_RectangularTrimmedSurface.hxx>
@@ -2189,6 +2190,27 @@ Edge Edge::from_cubics(const double *controls, const double *spans, size_t count
   return edge_of(maker);
 }
 
+Edge Edge::from_ellipse(const double *places, double from, double to) {
+  const auto place = [&](int i) { return gp_Pnt(places[3 * i], places[3 * i + 1], places[3 * i + 2]); };
+  const gp_Pnt center = place(0);
+  gp_Vec x(center, place(1)), y(center, place(2));
+  // The kernel takes the longer axis first.
+  if (y.Magnitude() > x.Magnitude()) {
+    const gp_Vec first = x;
+    x = y;
+    y = first.Reversed();
+    from -= M_PI_2;
+    to -= M_PI_2;
+  }
+  if (y.Magnitude() <= gp::Resolution()) {
+    throw Standard_ConstructionError("Geom_Ellipse got an axis without length");
+  }
+  const gp_Ax2 axes(center, gp_Dir(x.Crossed(y)), gp_Dir(x));
+  Handle(Geom_Ellipse) curve = new Geom_Ellipse(axes, x.Magnitude(), y.Magnitude());
+  BRepBuilderAPI_MakeEdge maker(curve, from, to);
+  return edge_of(maker);
+}
+
 Edge Edge::from_2d_curve(const occara::geom::Curve2D &curve,
                          const occara::geom::Surface &surface) {
   if (curve.curve.IsNull() || surface.surface.IsNull()) {
@@ -2256,6 +2278,36 @@ bool Edge::circle_radius(double &radius) const {
   return true;
 }
 
+bool Edge::ellipse_axes(double *places) const {
+  double first, last;
+  if (BRep_Tool::Curve(edge, first, last).IsNull()) {
+    return false;
+  }
+  const BRepAdaptor_Curve curve(edge);
+  gp_Pnt center;
+  gp_Vec x, y;
+  if (curve.GetType() == GeomAbs_Circle) {
+    const gp_Circ circle = curve.Circle();
+    center = circle.Location();
+    x = gp_Vec(circle.XAxis().Direction()) * circle.Radius();
+    y = gp_Vec(circle.YAxis().Direction()) * circle.Radius();
+  } else if (curve.GetType() == GeomAbs_Ellipse) {
+    const gp_Elips ellipse = curve.Ellipse();
+    center = ellipse.Location();
+    x = gp_Vec(ellipse.XAxis().Direction()) * ellipse.MajorRadius();
+    y = gp_Vec(ellipse.YAxis().Direction()) * ellipse.MinorRadius();
+  } else {
+    return false;
+  }
+  const gp_Pnt at[] = {center, center.Translated(x), center.Translated(y)};
+  for (int i = 0; i < 3; ++i) {
+    places[3 * i] = at[i].X();
+    places[3 * i + 1] = at[i].Y();
+    places[3 * i + 2] = at[i].Z();
+  }
+  return true;
+}
+
 bool Edge::sample(double *out, size_t count) const {
   if (count < 2 || BRep_Tool::Degenerated(edge)) {
     return false;
@@ -2285,6 +2337,79 @@ bool Edge::ends(double *out) const {
     out[3 * i + 2] = points[i].Z();
   }
   return true;
+}
+
+namespace {
+// Splits a curve into cubic pieces that share its points and directions at their ends.
+struct CubicPieces {
+  const BRepAdaptor_Curve &curve;
+  double gap;
+  // Where the curve turns a corner, its direction is read just beside.
+  std::vector<double> corners;
+  std::vector<double> out;
+
+  gp_Vec direction(double at, double toward) const {
+    for (const double corner : corners) {
+      if (std::abs(corner - at) < 1e-12 * (1.0 + std::abs(at))) {
+        at += 1e-9 * (toward - at);
+        break;
+      }
+    }
+    gp_Pnt point;
+    gp_Vec speed;
+    curve.D1(at, point, speed);
+    return speed;
+  }
+
+  void add(double from, double to, int halvings) {
+    const double span = to - from;
+    const gp_XYZ a = curve.Value(from).XYZ(), d = curve.Value(to).XYZ();
+    const gp_XYZ b = a + direction(from, to).XYZ() * (span / 3.0);
+    const gp_XYZ c = d - direction(to, from).XYZ() * (span / 3.0);
+    bool close = true;
+    // Uneven places, so a curve that repeats itself can't agree at all of them by chance.
+    for (const double t : {0.17, 0.39, 0.58, 0.83}) {
+      const double s = 1.0 - t;
+      const gp_XYZ at = a * (s * s * s) + b * (3.0 * s * s * t) + c * (3.0 * s * t * t) + d * (t * t * t);
+      close = close && (at - curve.Value(from + span * t).XYZ()).Modulus() <= gap;
+    }
+    if (!close && halvings > 0) {
+      const double middle = from + 0.5 * span;
+      add(from, middle, halvings - 1);
+      add(middle, to, halvings - 1);
+      return;
+    }
+    for (const gp_XYZ &control : {a, b, c, d}) {
+      out.insert(out.end(), {control.X(), control.Y(), control.Z()});
+    }
+    out.push_back(span);
+  }
+};
+} // namespace
+
+std::vector<double> Edge::cubics(double gap) const {
+  if (BRep_Tool::Degenerated(edge)) {
+    return {};
+  }
+  const BRepAdaptor_Curve curve(edge);
+  if (Precision::IsInfinite(curve.FirstParameter()) || Precision::IsInfinite(curve.LastParameter())) {
+    return {};
+  }
+  const auto breaks = [&](GeomAbs_Shape smooth) {
+    NCollection_Array1<double> at(1, curve.NbIntervals(smooth) + 1);
+    curve.Intervals(at, smooth);
+    return std::vector<double>(at.begin(), at.end());
+  };
+  std::vector<double> corners = breaks(GeomAbs_C1);
+  corners.erase(corners.begin());
+  corners.pop_back();
+  CubicPieces pieces{curve, gap, corners, {}};
+  // Between two breaks the curve is one polynomial, which a cubic one meets exactly.
+  const std::vector<double> smooth = breaks(GeomAbs_CN);
+  for (std::size_t i = 0; i + 1 < smooth.size(); ++i) {
+    pieces.add(smooth[i], smooth[i + 1], 14);
+  }
+  return pieces.out;
 }
 
 void Edge::endpoints(Vertex &first, Vertex &last) const {
@@ -2502,6 +2627,21 @@ bool Face::revolution_axis(geom::Axis &axis) const {
   return true;
 }
 
+namespace {
+// The point of `face` in the middle of its parameters and the outward normal there.
+void middle_normal(const TopoDS_Face &face, const BRepAdaptor_Surface &surface,
+                   gp_Pnt &point, gp_Vec &normal) {
+  gp_Vec du, dv;
+  surface.D1((surface.FirstUParameter() + surface.LastUParameter()) / 2.0,
+             (surface.FirstVParameter() + surface.LastVParameter()) / 2.0,
+             point, du, dv);
+  normal = du.Crossed(dv);
+  if (face.Orientation() == TopAbs_REVERSED) {
+    normal.Reverse();
+  }
+}
+} // namespace
+
 bool Face::cylinder_span(double *out) const {
   const BRepAdaptor_Surface surface(face);
   if (surface.GetType() != GeomAbs_Cylinder) {
@@ -2518,17 +2658,30 @@ bool Face::cylinder_span(double *out) const {
     out[3 * i + 2] = ends[i].Z();
   }
   gp_Pnt point;
-  gp_Vec du, dv;
-  surface.D1((surface.FirstUParameter() + surface.LastUParameter()) / 2.0,
-             (surface.FirstVParameter() + surface.LastVParameter()) / 2.0,
-             point, du, dv);
-  gp_Vec normal = du.Crossed(dv);
-  if (face.Orientation() == TopAbs_REVERSED) {
-    normal.Reverse();
-  }
+  gp_Vec normal;
+  middle_normal(face, surface, point, normal);
   const gp_Vec offset(axis.Location(), point);
   const gp_Vec radial = offset - along * offset.Dot(along);
   out[6] = normal.Dot(radial) > 0.0 ? 1.0 : 0.0;
+  return true;
+}
+
+bool Face::sphere_axes(double *out) const {
+  const BRepAdaptor_Surface surface(face);
+  if (surface.GetType() != GeomAbs_Sphere) {
+    return false;
+  }
+  const gp_Ax3 position = surface.Sphere().Position();
+  const gp_Pnt center = position.Location();
+  out[0] = center.X();
+  out[1] = center.Y();
+  out[2] = center.Z();
+  put_direction(out + 3, position.Direction());
+  put_direction(out + 6, position.XDirection());
+  gp_Pnt point;
+  gp_Vec normal;
+  middle_normal(face, surface, point, normal);
+  out[9] = normal.Dot(gp_Vec(center, point)) > 0.0 ? 1.0 : 0.0;
   return true;
 }
 

@@ -1,0 +1,19 @@
+{
+    "bounds": [
+        -50.0,
+        -30.000000000000004,
+        0.0,
+        50.0,
+        30.000000000000004,
+        12.0
+    ],
+    "edges": 24,
+    "errors": [],
+    "faces": 10,
+    "solids": 1,
+    "vertices": 16,
+    "volume": 71243.75584325069,
+    "warnings": [
+        "A picked region changed, so the shape may be wrong. Check it, or pick the regions again."
+    ]
+}

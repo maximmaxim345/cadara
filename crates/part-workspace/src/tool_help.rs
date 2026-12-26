@@ -42,6 +42,11 @@ pub const fn step_help(kind: StepKind) -> Option<ToolHelp> {
             text: "Winds a spring, or cuts a groove, around an axis. Pick a line, an edge or a \
                    face as the axis.",
         },
+        StepKind::Gear => ToolHelp {
+            frames: &[d::GEAR_1, d::GEAR_2],
+            text: "Makes a gear with straight teeth. Pick a flat face, a round edge or a sketch \
+                   point as its center.",
+        },
         StepKind::Hole => ToolHelp {
             frames: &[d::HOLE_1, d::HOLE_2],
             text: "Drills a hole of an exact size. Pick the spot on a face, or points of a \

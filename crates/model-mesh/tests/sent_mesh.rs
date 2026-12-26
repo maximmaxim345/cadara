@@ -4,7 +4,7 @@ use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData, Step};
+use modeling_module::persistent_data::{Create, Derive, ModelingTransaction, PersistentData, Step};
 use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
 use modeling_module::transfer::{ModelIndex, Reader, Writer};
 use module::DataSection;
@@ -85,7 +85,10 @@ fn without_ids(mut mesh: RichMesh) -> RichMesh {
     mesh.mesh.id = Uuid::nil();
     for piece in &mut mesh.pieces {
         piece.key = 0;
-        piece.source = Uuid::nil();
+        for part in &mut piece.parts {
+            part.key = 0;
+            part.source = Uuid::nil();
+        }
     }
     if let Some(preview) = &mut mesh.preview {
         preview.added.mesh.id = Uuid::nil();
@@ -112,6 +115,24 @@ fn a_mesh_sent_with_its_model_reads_back_as_meshed_here() {
 }
 
 #[test]
+fn a_mesh_read_from_bytes_keeps_no_room_to_grow() {
+    fn spare<T>(list: &Vec<T>) -> usize {
+        list.capacity() - list.len()
+    }
+    let read = RichMesh::from_bytes(&rich_mesh(&previewed_block()).to_bytes()).unwrap();
+    let faces = read
+        .faces
+        .iter()
+        .map(|face| spare(&face.adjacency) + spare(&face.edges) + spare(&face.name.parents));
+    let edges = read
+        .edges
+        .iter()
+        .map(|edge| spare(&edge.adjacency) + spare(&edge.polyline) + spare(&edge.name.parents));
+    let unnamed = read.unnamed_edges.iter().map(spare);
+    assert_eq!(faces.chain(edges).chain(unnamed).sum::<usize>(), 0);
+}
+
+#[test]
 fn every_face_of_a_body_an_add_draft_joins_keeps_that_body() {
     let mesh = rich_mesh(&previewed_block());
 
@@ -121,7 +142,6 @@ fn every_face_of_a_body_an_add_draft_joins_keeps_that_body() {
 
 #[test]
 fn a_sent_mesh_holds_its_triangles_as_little_endian_words_after_its_description() {
-    use modeling_module::persistent_data::Derive;
     let mesh = rich_mesh(&previewed_block());
     let bytes = mesh.to_bytes();
 

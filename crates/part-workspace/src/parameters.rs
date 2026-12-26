@@ -3,22 +3,27 @@
 use crate::row_selection::RowSelection;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
+use workspace_kit::look_up::LookUp;
 
 use crate::design_panel::MenuTarget;
 use crate::numbers::{Field, Unit};
 use crate::parts_panel::PanelMessage;
 
-use assembly_module::AssemblyModule;
-use modeling_module::expression::{self, Expression, Parameter};
+use modeling_module::expression::{self, Expression, Parameter, Units};
 use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::ModelingTransaction;
+use modeling_module::parameters::Parameters;
+use modeling_module::persistent_data::{Fitted, ModelingTransaction, ParameterReads};
 use modeling_module::session_data::{ReadParameters, SessionChange};
 use modeling_module::ModelingModule;
 use project::{DataId, ProjectView};
+use std::sync::Arc;
 use uuid::Uuid;
 
 pub use workspace_kit::parameters::ParamMessage;
-use workspace_kit::parameters::{EditError, EditField, ParamEdit, EXPRESSION_FIELD, NAME_FIELD};
+use workspace_kit::parameters::{
+    EditError, EditField, ParamEdit, Row, EXPRESSION_FIELD, NAME_FIELD,
+};
+use workspace_kit::placements::{self, Placement};
 
 /// Per-document state of the Parameters panel and of typing into number fields.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -34,6 +39,43 @@ pub struct ParamsUi {
     seen: ReadParameters,
 }
 
+/// The rows of the Parameters panel, with everything they show.
+#[derive(Debug)]
+pub struct ShownRows {
+    units: Units,
+    parameters: Parameters,
+    outer: Vec<Parameter>,
+    placements: Option<Vec<Placement>>,
+    inputs: Vec<(Unit, Expression)>,
+    reads: Arc<ParameterReads>,
+    rows: Option<Vec<Row>>,
+}
+
+/// The rows of the part's own parameters, noting their values at `placements`.
+fn rows(cx: &ViewCx<'_>, reads: &ParameterReads, placements: Option<&[Placement]>) -> Vec<Row> {
+    let units = PartWorkspace::units(cx);
+    let table = PartWorkspace::persistent(cx).parameters();
+    let placed: Vec<_> = placements
+        .unwrap_or_default()
+        .iter()
+        .map(|placement| {
+            let reads = if placement.overrides.is_empty() {
+                reads.clone()
+            } else {
+                PartWorkspace::placed_reads(cx, placement)
+            };
+            (placement.clone(), reads)
+        })
+        .collect();
+    table
+        .iter()
+        .map(|parameter| Row {
+            notes: placements::row_notes(parameter, table, reads, &placed, units),
+            ..Row::new(parameter, reads)
+        })
+        .collect()
+}
+
 impl PartWorkspace {
     pub(crate) fn update_parameters(
         &mut self,
@@ -44,8 +86,7 @@ impl PartWorkspace {
             ParamMessage::Add => {
                 self.menu = None;
                 self.params.edit = Some(ParamEdit::default());
-                cx.shared.params_collapsed = false;
-                cx.shared.params_opened = true;
+                cx.shared.look_ups.open(LookUp::Parameters);
                 return icara::system_keyboard::focus(NAME_FIELD);
             }
             ParamMessage::Edit(name) => return self.edit_parameter(cx, &name, NAME_FIELD),
@@ -119,8 +160,9 @@ impl PartWorkspace {
         else {
             return iced::Task::none();
         };
-        self.params.edit = Some(ParamEdit::of(parameter));
-        cx.shared.params_opened = true;
+        let text = self.parameter_reads(&cx.read()).text(parameter);
+        self.params.edit = Some(ParamEdit::of(parameter, text));
+        cx.shared.look_ups.open(LookUp::Parameters);
         icara::system_keyboard::focus(field).chain(iced::widget::operation::select_all(field))
     }
 
@@ -279,14 +321,37 @@ impl PartWorkspace {
         if cx.read_only.is_some() {
             return iced::Task::none();
         }
+        if self.params.edit.is_none() {
+            return iced::Task::none();
+        }
+        let reads = self.parameter_reads(&cx.read());
         let gone = workspace_kit::parameters::follow(
             &mut self.params.edit,
             Self::persistent(&cx.read()).parameters(),
+            |parameter| reads.text(parameter),
         );
         gone.map_or_else(iced::Task::none, |notice| {
             self.notify(notice);
             icara::system_keyboard::focus(EXPRESSION_FIELD)
         })
+    }
+
+    /// The expression to store for `parameter` typed into its row.
+    fn fitted(cx: &ViewCx<'_>, parameter: &Parameter) -> Fitted {
+        Self::persistent(cx).fitting(
+            parameter,
+            &Self::outer_parameters(cx),
+            Self::draft(cx).map(|d| &d.item),
+        )
+    }
+
+    /// What becomes of the typed row, where that is not what the document's units say.
+    fn edit_note(cx: &ViewCx<'_>, edit: &ParamEdit) -> Option<String> {
+        let units = Self::units(cx);
+        let own = Self::persistent(cx).parameters();
+        let set = workspace_kit::parameters::saved(own, edit.clone(), units).set?;
+        let note = Self::fitted(cx, &set).note?;
+        Some(workspace_kit::parameters::typed_note(&note, units))
     }
 
     fn commit_parameter(&mut self, cx: &mut Cx<'_>) {
@@ -303,18 +368,20 @@ impl PartWorkspace {
             return;
         }
         self.params.edit = None;
-        let saved = workspace_kit::parameters::saved(
-            Self::persistent(&cx.read()).parameters(),
-            edit,
-            Self::units(&cx.read()),
-        );
+        let part = Self::persistent(&cx.read());
+        let saved =
+            workspace_kit::parameters::saved(part.parameters(), edit, Self::units(&cx.read()));
         let name = saved.name;
-        let mut transactions: Vec<ModelingTransaction> = saved
-            .set
+        let renamed = saved.renamed;
+        let set = saved.set.map(|parameter| Parameter {
+            expression: Self::fitted(&cx.read(), &parameter).expression,
+            ..parameter
+        });
+        let mut transactions: Vec<ModelingTransaction> = set
             .into_iter()
             .map(ModelingTransaction::SetParameter)
             .collect();
-        if let Some(from) = saved.renamed {
+        if let Some(from) = renamed {
             transactions.push(ModelingTransaction::RenameParameter {
                 from,
                 to: name.clone(),
@@ -344,7 +411,9 @@ impl PartWorkspace {
                 ModelingOperation::Sketch(sketch) => sketch.plane.offset(),
                 _ => 0.0,
             }),
-            Field::SectionOffset | Field::Calibration | Field::DrawSize => None,
+            Field::SectionOffset | Field::Calibration | Field::DrawSize | Field::PartnerTeeth => {
+                None
+            }
             Field::SketchPattern(value) => {
                 Self::pattern_draft(&cx.read()).and_then(|e| value.get(&e.pattern.kind))
             }
@@ -354,6 +423,7 @@ impl PartWorkspace {
             Field::SketchTransform(value) => {
                 Self::transform_draft(&cx.read()).map(|e| e.dialog.values.get(value))
             }
+            Field::TextHeight => Self::text_draft(&cx.read()).map(|edit| edit.text.height),
             Field::SketchFillet(value) => Self::fillet_draft(&cx.read()).map(|e| {
                 let stored = e.dialog.values.get(value);
                 if unit == Unit::Degree {
@@ -376,123 +446,97 @@ impl PartWorkspace {
         );
     }
 
-    /// The unit the fields reading a value without a unit take it in: a length while
-    /// nothing reads it, `None` for counts or fields of different units.
-    fn plain_unit(cx: &ViewCx<'_>, parameter: &Parameter) -> Option<Unit> {
-        parameter
-            .expression
-            .evaluate(Unit::Count, &Self::scope_parameters(cx))
-            .ok()?;
-        let units =
-            Self::persistent(cx).parameter_units(&parameter.name, Self::draft(cx).map(|d| &d.item));
-        match units.as_slice() {
-            [] => Some(Unit::Millimeter),
-            [unit @ (Unit::Millimeter | Unit::Degree)] => Some(*unit),
-            _ => None,
-        }
+    /// How the part reads its parameters, reading its formulas again only once they changed.
+    pub(crate) fn parameter_reads(&self, cx: &ViewCx<'_>) -> Arc<ParameterReads> {
+        self.with_rows(cx, |shown| shown.reads.clone())
     }
 
-    /// The expression of a row, with the unit it is read in after a number without one.
-    pub(crate) fn parameter_expression_text(cx: &ViewCx<'_>, parameter: &Parameter) -> String {
-        let text = &parameter.expression.text;
-        match Self::plain_unit(cx, parameter) {
-            Some(unit) if expression::is_literal(text) => {
-                format!("{text} {}", parameter.expression.units.suffix(unit))
-            }
-            _ => expression::spaced_units(text),
-        }
+    /// The part's own rows of the Parameters panel, made again only once something they show changed.
+    pub(crate) fn parameter_rows(&self, cx: &ViewCx<'_>) -> Vec<Row> {
+        self.with_rows(cx, |shown| {
+            shown
+                .rows
+                .get_or_insert_with(|| rows(cx, &shown.reads, shown.placements.as_deref()))
+                .clone()
+        })
     }
 
-    /// The value next to a row, unless the expression is a plain number.
-    fn parameter_value_text(cx: &ViewCx<'_>, parameter: &Parameter) -> Option<String> {
-        if expression::is_literal(&parameter.expression.text) {
-            return None;
+    fn with_rows<T>(&self, cx: &ViewCx<'_>, read: impl FnOnce(&mut ShownRows) -> T) -> T {
+        let part = Self::persistent(cx);
+        let draft = Self::draft(cx).map(|d| &d.item);
+        let outer = Self::outer_parameters(cx);
+        let units = Self::units(cx);
+        let placements = Self::placements(cx);
+        let mut shown = self.parameter_rows.borrow_mut();
+        let current = shown.as_ref().is_some_and(|shown| {
+            shown.units == units
+                && shown.parameters == *part.parameters()
+                && shown.outer == outer
+                && shown.placements == placements
+                && part
+                    .inputs(draft)
+                    .eq(shown.inputs.iter().map(|(unit, e)| (*unit, e)))
+        });
+        if !current {
+            *shown = None;
         }
-        let parameters = Self::scope_parameters(cx);
-        if let Some(unit) = Self::plain_unit(cx, parameter) {
-            let value = parameter.expression.evaluate(unit, &parameters).ok()?;
-            return Some(format!(
-                "= {} {}",
-                Self::value_text(cx, unit, value),
-                Self::units(cx).suffix(unit)
-            ));
-        }
-        workspace_kit::parameters::value_text(parameter, &parameters, Self::units(cx))
+        read(shown.get_or_insert_with(|| ShownRows {
+            units,
+            parameters: part.parameters().clone(),
+            reads: Arc::new(part.parameter_reads(&outer, draft).shown_in(units)),
+            outer,
+            placements,
+            inputs: part.inputs(draft).map(|(u, e)| (u, e.clone())).collect(),
+            rows: None,
+        }))
     }
 
-    /// The Parameters panel folded to its title row with the number of parameters.
-    pub(crate) fn folded_parameters_panel<'a>(cx: &ViewCx<'_>) -> iced::Element<'a, Message> {
-        workspace_kit::parameters::folded_panel(
-            Self::persistent(cx).parameters().len(),
-            Message::Panel(PanelMessage::OpenParamsPanel),
-        )
-    }
-
-    pub(crate) fn parameters_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
-        if cx.shared.params_collapsed {
-            return Self::folded_parameters_panel(cx);
-        }
+    /// The Parameters panel.
+    pub(crate) fn parameters_side<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+    ) -> workspace::SidePanel<'a, Message> {
         let edit = self.params.edit.as_ref();
         let own = Self::persistent(cx).parameters();
-        let host = assembly_module::host_parameters(cx.view, cx.data);
-        let outer = host
-            .as_ref()
-            .map(|(assembly, table)| workspace_kit::parameters::Outer {
+        let host = assembly_module::host_of(cx.view, cx.data);
+        let reads = host.and_then(|(assembly, _)| self.host_reads.of(cx.view, assembly));
+        let outer = host.zip(reads).map(|((assembly, data), reads)| {
+            let row = |parameter: &Parameter| {
+                if own.iter().any(|p| p.name == parameter.name) {
+                    return Row {
+                        name: parameter.name.clone(),
+                        expression: workspace_kit::parameters::shown_expression(&reads, parameter),
+                        value: Some("hidden by own".into()),
+                        notes: Vec::new(),
+                    };
+                }
+                Row::new(parameter, &reads)
+            };
+            workspace_kit::parameters::Outer {
                 heading: format!(
                     "From {}",
-                    workspace_kit::documents::source_name(cx.view, *assembly)
+                    workspace_kit::documents::source_name(cx.view, assembly)
                 ),
-                rows: table
-                    .iter()
-                    .map(|parameter| {
-                        if own.iter().any(|p| p.name == parameter.name) {
-                            return workspace_kit::parameters::Row {
-                                name: parameter.name.clone(),
-                                expression: expression::spaced_units(&parameter.expression.text),
-                                value: Some("hidden by own".into()),
-                                notes: Vec::new(),
-                            };
-                        }
-                        let uses = cx
-                            .view
-                            .open_data_by_id::<AssemblyModule>(*assembly)
-                            .map_or_else(Vec::new, |data| {
-                                workspace_kit::documents::parameter_units(
-                                    cx.view,
-                                    data.persistent,
-                                    &parameter.name,
-                                )
-                            });
-                        workspace_kit::parameters::Row::new(
-                            parameter,
-                            table,
-                            &uses,
-                            Self::units(cx),
-                        )
-                    })
-                    .collect(),
-            });
+                rows: data.parameters().iter().map(row).collect(),
+            }
+        });
         workspace_kit::parameters::Panel {
-            rows: own
-                .iter()
-                .map(|parameter| workspace_kit::parameters::Row {
-                    name: parameter.name.clone(),
-                    expression: Self::parameter_expression_text(cx, parameter),
-                    value: Self::parameter_value_text(cx, parameter),
-                    notes: Self::parameter_notes(cx, parameter),
-                })
-                .collect(),
+            rows: self.parameter_rows(cx),
             outer,
             edit,
             error: edit.and_then(|edit| Self::edit_error(cx, edit)),
+            note: edit.and_then(|edit| Self::edit_note(cx, edit)),
             selected: self.params.selected.as_deref(),
             wrap: Message::Params,
             on_menu: |name, at| Message::OpenMenu(MenuTarget::Parameter(name), at),
-            toggle: Message::Panel(PanelMessage::ToggleParamsPanel),
+            toggle: Message::Panel(PanelMessage::Fold(LookUp::Parameters)),
             escape: Message::Escape,
             read_only: cx.read_only,
         }
-        .view()
+        .side(
+            cx.shared.look_ups,
+            Message::Panel(PanelMessage::Open(LookUp::Parameters)),
+        )
     }
 
     pub(crate) fn parameter_menu_items(name: &str) -> Vec<icara::MenuItem<Message>> {

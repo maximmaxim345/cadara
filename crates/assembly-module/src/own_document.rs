@@ -23,7 +23,8 @@ pub enum OwnDocumentError {
 
 /// Plans moving the inline part `part` of `assembly` into a new Part
 /// document beside the assembly's, named after the part, as one entry.
-/// Its instances keep placing it.
+///
+/// Its instances keep placing it, and it keeps the assembly's units and the parameters it reads.
 ///
 /// # Errors
 /// Returns [`OwnDocumentError`] when `part` is not an inline part of
@@ -59,6 +60,10 @@ pub fn move_to_own_document(
     }
     for parameter in read_parameters(data.persistent, host.persistent.parameters()) {
         data.apply_persistent(ModelingTransaction::SetParameter(parameter), cb);
+    }
+    let units = host.persistent.units();
+    if data.persistent.units() != units {
+        data.apply_persistent(ModelingTransaction::SetUnits(units), cb);
     }
     let document = data.move_to_new_document(cb, path)?;
     host.apply_persistent(AssemblyTransaction::RemoveInlinePart(part), cb);

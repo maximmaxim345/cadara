@@ -413,6 +413,15 @@ pub struct ViewportPipelineState {
 }
 
 impl ViewportPipelineState {
+    /// Drops everything computed for a frame, which the next one computes again from the plugin
+    /// state this keeps.
+    pub fn drop_scene(&mut self) {
+        self.scenegraph_cache = ViewportCache::default();
+        self.pipeline_cache = ViewportCache::default();
+        self.host = None;
+        self.backdrop = Backdrop::default();
+    }
+
     /// Returns the plugin state as it is now, `None` before the first update or
     /// on a type mismatch. Reads share one copy until the state changes.
     pub fn plugin_state<T: Clone + Send + Sync + 'static>(&mut self) -> Option<Arc<T>> {

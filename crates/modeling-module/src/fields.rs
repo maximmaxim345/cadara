@@ -5,7 +5,7 @@
 //! the expression it was typed as, or null where a writer dropped its expression and kept the
 //! stored number. What a change sets beside its numbers, such as the kind of an extent, is
 //! another field, `{"step": .., "field": "Extrude.SetExtent"}`. The sides of a polygon and the
-//! radius of a circle in a sketch, or the way a dimension runs, are
+//! radius of a circle in a sketch, the way a dimension runs or the font of a text are
 //! `{"step": .., "sketch": .., "field": "sides"}`, the edges of
 //! a further set of a fillet `{"step": .., "set": .., "field": "Fillet.SetEdgesOf"}`.
 //!
@@ -26,6 +26,7 @@ use crate::operation::{
     draft::DraftFacesChange,
     extrude::{ExtrudeChange, ExtrudeExtent},
     fillet::FilletChange,
+    gear::GearChange,
     hole::{HoleChange, HoleKind, HoleTip},
     lid::LidChange,
     loft::LoftChange,
@@ -39,6 +40,7 @@ use crate::operation::{
     sketch::{SketchChange, SketchConstraint, SketchEntity, SketchPlane},
     sketch_pattern::PatternValue,
     sketch_polygon::SketchPolygon,
+    sketch_text::TextChange,
     sweep::SweepChange,
     thicken::ThickenChange,
     ModelingChange, ModelingOperation, Operation,
@@ -301,6 +303,21 @@ fn each_number(change: &mut ModelingChange, f: Visit) {
             | CoilChange::SetMode(_)
             | CoilChange::SetProfile(_) => {}
         },
+        ModelingChange::Gear(change) => match change {
+            GearChange::SetTeeth(teeth) => {
+                let mut shown = f64::from(*teeth);
+                f(Number::Teeth, &mut shown);
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                {
+                    *teeth = shown as u32;
+                }
+            }
+            GearChange::SetModule(module) => f(Number::Module, module),
+            GearChange::SetWidth(width) => f(Number::Width, width),
+            GearChange::SetPlay(play) => f(Number::Play, play),
+            GearChange::SetTurn(turn) => degrees(Number::Turn, turn, f),
+            GearChange::SetCenter(_) | GearChange::SetNewBody(_) => {}
+        },
         ModelingChange::Lid(change) => match change {
             LidChange::SetThickness(thickness) => f(Number::Thickness, thickness),
             LidChange::SetLipHeight(height) => f(Number::LipHeight, height),
@@ -427,7 +444,8 @@ fn move_numbers(change: &mut MoveBodyChange, f: Visit) {
                 f(number, value);
             }
         }
-        MoveBodyChange::SetBody { .. } => {}
+        MoveBodyChange::SetAlign(Some(align)) => f(Number::Offset, &mut align.offset),
+        MoveBodyChange::SetBody { .. } | MoveBodyChange::SetAlign(None) => {}
     }
 }
 
@@ -546,6 +564,13 @@ const fn is_only_numbers(change: &ModelingChange) -> bool {
             | ModelingChange::Move(
                 MoveBodyChange::SetPlacement(_) | MoveBodyChange::MoveNumbers(_)
             )
+            | ModelingChange::Gear(
+                GearChange::SetTeeth(_)
+                    | GearChange::SetModule(_)
+                    | GearChange::SetWidth(_)
+                    | GearChange::SetPlay(_)
+                    | GearChange::SetTurn(_)
+            )
             | ModelingChange::Lid(
                 LidChange::SetThickness(_)
                     | LidChange::SetLipHeight(_)
@@ -599,7 +624,7 @@ fn plain_number(input: Input, expression: &Expression) -> Option<f64> {
     let unit = match input {
         Input::Number(number) => number.unit(),
         Input::SketchPattern { value, .. } => value.number().unit(),
-        Input::SketchOffset => crate::number::Unit::Millimeter,
+        Input::SketchOffset | Input::TextHeight(_) => crate::number::Unit::Millimeter,
         Input::Dimension(_) => return None,
     };
     expression
@@ -630,6 +655,7 @@ pub(crate) fn stored(operation: &ModelingOperation, input: Input) -> Option<f64>
                 SketchConstraint::Distance { value, .. }
                 | SketchConstraint::PointLineDistance { value, .. }
                 | SketchConstraint::Radius { value, .. }
+                | SketchConstraint::ArmLength { value, .. }
                 | SketchConstraint::Angle { radians: value, .. }
                     if *i == id =>
                 {
@@ -639,6 +665,7 @@ pub(crate) fn stored(operation: &ModelingOperation, input: Input) -> Option<f64>
             })
         }
         (Input::SketchOffset, ModelingOperation::Sketch(sketch)) => Some(sketch.plane.offset()),
+        (Input::TextHeight(id), ModelingOperation::Sketch(sketch)) => Some(sketch.text(id)?.height),
         (Input::SketchPattern { pattern, value }, ModelingOperation::Sketch(sketch)) => {
             value.get(&sketch.pattern(pattern)?.kind)
         }
@@ -715,6 +742,20 @@ fn sketch_writes(step: &Uuid, change: &SketchChange) -> Vec<FieldWrite> {
         SketchChange::SetDistanceAxis { id, axis } => {
             vec![write(field(in_sketch(step, *id), "axis"), json!(axis))]
         }
+        SketchChange::SetText { entity, change } => {
+            let (name, value) = match change {
+                TextChange::Height(height) => {
+                    let target = input_of(step, Input::TextHeight(*entity));
+                    return vec![write(target, json!(height))];
+                }
+                TextChange::Content(content) => ("content", json!(content)),
+                TextChange::Font(font) => ("font", json!(font)),
+                TextChange::Align(align) => ("align", json!(align)),
+                TextChange::Stands(stands) => ("stands", json!(stands)),
+                TextChange::Turned(turned) => ("turned", json!(turned)),
+            };
+            vec![write(field(in_sketch(step, *entity), name), value)]
+        }
         SketchChange::AddPoint { .. }
         | SketchChange::MovePoint { .. }
         | SketchChange::SetPointFixed { .. }
@@ -735,6 +776,7 @@ fn sketch_writes(step: &Uuid, change: &SketchChange) -> Vec<FieldWrite> {
         | SketchChange::DeleteFillet { .. }
         | SketchChange::ReleaseFillet { .. }
         | SketchChange::SetConstraint { .. }
+        | SketchChange::SetFromCircle { .. }
         | SketchChange::SettleCopies
         | SketchChange::AddSplinePoint { .. }
         | SketchChange::RemoveSplinePoint { .. }
@@ -751,7 +793,7 @@ fn plane_value(plane: &SketchPlane) -> Value {
     json!(ModelingChange::Sketch(plane))
 }
 
-/// The value of the field `name` of the polygon, circle or dimension `id` in a sketch.
+/// The value of the field `name` of the polygon, circle, text or dimension `id` in a sketch.
 fn in_sketch_value(operation: &ModelingOperation, id: Uuid, name: &str) -> Option<Value> {
     let ModelingOperation::Sketch(sketch) = operation else {
         return None;
@@ -763,11 +805,19 @@ fn in_sketch_value(operation: &ModelingOperation, id: Uuid, name: &str) -> Optio
             SketchConstraint::Distance { axis, .. } if *i == id => Some(json!(axis)),
             _ => None,
         }),
+        (name, Some(SketchEntity::Text(text))) => match name {
+            "content" => Some(json!(text.content)),
+            "font" => Some(json!(text.font)),
+            "align" => Some(json!(text.align)),
+            "stands" => Some(json!(text.stands)),
+            "turned" => Some(json!(text.turned)),
+            _ => None,
+        },
         _ => None,
     }
 }
 
-/// The change that sets the field `name` of the polygon, circle or dimension `id` in a sketch.
+/// The change that sets the field `name` of the polygon, circle, text or dimension `id` in a sketch.
 fn in_sketch_change(
     operation: &ModelingOperation,
     id: Uuid,
@@ -777,7 +827,16 @@ fn in_sketch_change(
     let ModelingOperation::Sketch(sketch) = operation else {
         return None;
     };
+    let text = |change| {
+        sketch.text(id)?;
+        Some(SketchChange::SetText { entity: id, change })
+    };
     let change = match name {
+        "content" => text(TextChange::Content(read(value)?))?,
+        "font" => text(TextChange::Font(read(value)?))?,
+        "align" => text(TextChange::Align(read(value)?))?,
+        "stands" => text(TextChange::Stands(read(value)?))?,
+        "turned" => text(TextChange::Turned(read(value)?))?,
         "sides" => SketchChange::SetPolygon {
             id,
             polygon: SketchPolygon {
@@ -880,12 +939,13 @@ impl FieldWrites for ModelingModule {
         };
         matches!(
             change,
-            ModelingChange::Move(MoveBodyChange::SetPlacement(_) | MoveBodyChange::MoveNumbers(_))
-                | ModelingChange::ReferenceImage(
-                    ReferenceImageChange::SetPlacement { .. }
-                        | ReferenceImageChange::MoveNumbers(_)
-                )
-                | ModelingChange::Sweep(SweepChange::SetRound(Some(_)))
+            ModelingChange::Move(
+                MoveBodyChange::SetPlacement(_)
+                    | MoveBodyChange::MoveNumbers(_)
+                    | MoveBodyChange::SetAlign(Some(_))
+            ) | ModelingChange::ReferenceImage(
+                ReferenceImageChange::SetPlacement { .. } | ReferenceImageChange::MoveNumbers(_)
+            ) | ModelingChange::Sweep(SweepChange::SetRound(Some(_)))
                 | ModelingChange::Fillet(FilletChange::SetEnd { end: Some(_), .. })
                 | ModelingChange::Sketch(
                     SketchChange::SetPlane(_)

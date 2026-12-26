@@ -10,7 +10,7 @@ Not built yet:
 - A pinch on the timeline with a touchpad (sections 4 and 8): a pinch
   zooms it with touch, and on macOS a touchpad pinch reaches only the
   view. Ctrl or Cmd with the wheel zooms it there.
-- Present sections in the Sections panel (section 6): in History they
+- Present sections in the Views panel (section 6): in History they
   still take Edit and Delete, as temporary changes the present never
   sees.
 - Local times on Windows and other desktops that are not unix (section
@@ -173,7 +173,7 @@ proposal: where the text below depends on one, it names the open point.
 - What it did says what was done, by the name the tip of Undo gives the
   change (`steps.md`, Undo) and in the past tense: "Added Extrude 1",
   "Edited Sketch 1", "Renamed to Bracket", "Deleted Fillet 2", "Inserted
-  Plate", "Ungrounded Plate". Things go by the name they had right after
+  Plate", "Ungrounded Plate", "Length unit: Inches". Things go by the name they had right after
   that change, a deleted one by its last, so a later rename changes only its
   own mark. Numbers it set follow with their unit:
   "Added Extrude 1 · Depth 8 mm". An edit that set numbers says so by the
@@ -349,7 +349,7 @@ proposal: where the text below depends on one, it names the open point.
   model shows, the line goes and the values read that model.
 - Section (`V`) opens a new section on the shown model. Accepted, it cuts
   the view until History ends and is never saved. Sections made in History
-  list in the Sections panel while the panel button shows the panels, and
+  list in the Views panel while the panel button shows the panels, and
   they are the only rows there that take Edit, Show or Hide and Delete. A
   section draft open in the present stays hidden, and `V` opens a second,
   temporary one.
@@ -360,16 +360,16 @@ proposal: where the text below depends on one, it names the open point.
   is open point 13. `Export project…` on the project page always writes
   the whole project with its history, whatever a tab shows.
 - Where the toolbar shows (Wide, Medium, Compact), it holds only the tools
-  that work here: Export, then Select, Section and Measure, and in an
-  Assembly with two parts Interference. Export stays in the toolbar while
+  that work here: Export, then Select, Section and Measure, and in a
+  document with two parts Interference. Export stays in the toolbar while
   there is nothing to export or the model still builds, greyed with its
   reason. `All tools` has nothing to add and goes, Search stays. On Phone,
   which has no toolbar, `Tools` floats at the right above the timeline
   (section 8) and opens the tool gallery (`ux-core.md` section 5.3) with
   only the tools that work.
-- Interference in an Assembly: open point 8.
-- The eyes of the Exploded views panel show the parts of the Assembly apart
-  and together (`assembly.md` section 12). It opens together, and what shows
+- Interference: open point 8.
+- The eyes of the exploded views in the Views panel show the parts of the
+  Assembly apart and together (`assembly.md` section 12). It opens together, and what shows
   apart ends with History. The slider, Play and `Put together` are not
   there, a second press on the eye puts the parts together.
 - Everything that writes the project is greyed, with the tip "Viewing

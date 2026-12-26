@@ -6,7 +6,7 @@ use crate::reads::Read;
 use crate::PartStep;
 use crate::{Build, Built, Found, Kinds, ModelCache, Shown};
 use assembly_module::build::SourceError;
-use modeling_module::expression::ParameterOverrides;
+use assembly_module::flexible::PlacedWith;
 use modeling_module::inputs::Halt;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::session_data::Splice;
@@ -718,10 +718,8 @@ impl ModelCache {
             return None;
         }
         let found = self.cached(now, key).or_else(|| {
-            (!self.builds_away()).then(|| {
-                let own = ParameterOverrides::new();
-                self.entry(now, data, key.1, &own, &Chain::default())
-            })
+            (!self.builds_away())
+                .then(|| self.entry(now, data, key.1, PlacedWith::NOTHING, &Chain::default()))
         });
         let Some(found) = found else {
             if self.fails(now, key) {
@@ -799,13 +797,7 @@ impl ModelCache {
         }
         let build_here = || {
             (
-                self.entry(
-                    view,
-                    key.0,
-                    key.1,
-                    &ParameterOverrides::new(),
-                    &Chain::default(),
-                ),
+                self.entry(view, key.0, key.1, PlacedWith::NOTHING, &Chain::default()),
                 true,
             )
         };
@@ -898,7 +890,7 @@ impl ModelCache {
                     // It may have been let go of before the claim, which ends it from here on.
                     let current = self.running().get(&key).map(|run| (run.run, run.ended));
                     if current == Some((number, false)) {
-                        self.entry(&view, key.0, key.1, &ParameterOverrides::new(), &chain);
+                        self.entry(&view, key.0, key.1, PlacedWith::NOTHING, &chain);
                     }
                 });
             }));

@@ -8,11 +8,12 @@ use crate::work::{Taken, Work};
 use nalgebra::DVector;
 use std::mem::{discriminant, Discriminant};
 
-/// What a constraint reads, whatever values it holds.
+/// What a constraint reads into how many equations, whatever values it holds.
 type Read = (
     Discriminant<Constraint>,
     Vec<PointHandle>,
     Vec<ScalarHandle>,
+    usize,
 );
 
 /// What the structure of a system depends on.
@@ -20,6 +21,7 @@ type Read = (
 struct Shape {
     points: Vec<PointDef>,
     scalars: Vec<ScalarDef>,
+    curves: Vec<(Vec<PointHandle>, Vec<ScalarHandle>)>,
     frozen: Vec<bool>,
     reads: Vec<Read>,
 }
@@ -42,15 +44,19 @@ pub struct Plan(Option<Box<Layout>>);
 impl Shape {
     fn new(sys: &System) -> Self {
         Self {
-            points: sys.point_defs().to_vec(),
+            points: sys.point_defs().iter().map(|def| def.unseeded()).collect(),
             scalars: sys.scalar_defs().to_vec(),
+            curves: sys
+                .curve_operands()
+                .map(|(points, scalars)| (points.to_vec(), scalars.to_vec()))
+                .collect(),
             frozen: sys.frozen.clone(),
             reads: sys
                 .constraints
                 .iter()
                 .map(|c| {
-                    let (points, scalars) = c.operands();
-                    (discriminant(c), points, scalars)
+                    let (points, scalars, rows) = c.operands();
+                    (discriminant(c), points, scalars, rows)
                 })
                 .collect(),
         }

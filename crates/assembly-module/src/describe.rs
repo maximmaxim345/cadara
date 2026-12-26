@@ -3,22 +3,19 @@
 
 use crate::assembly::{Assembly, InstanceTarget};
 use crate::explosion::ExplodeStep;
-use crate::history_hooks::{find, place, read, shown_number, Object};
+use crate::history_hooks::{find, place, position, read, shown_number, Object};
 use crate::joint::{JointAxis, JointKind, JointLimits, Limits, Snap};
+use crate::motion_link::{LinkedMotion, LinkedValue};
 use crate::number::{axis_index, Number};
 use crate::pattern::{CopyKey, InstancePattern, InstancePatternKind, PatternAxis};
-use modeling_module::expression::{is_literal, Expression, Parameter, ParameterOverrides, Units};
+use modeling_module::expression::{
+    is_literal, AngleUnit, Expression, LengthUnit, Parameter, ParameterOverrides, Units,
+};
 use modeling_module::number::Unit;
-use modeling_module::number_text::{shown_unit, value_in, with_unit};
+use modeling_module::number_text::{value_in, with_unit};
 use modeling_module::operation::pattern::{AxisRef, WorldAxis};
 use serde_json::Value;
 use uuid::Uuid;
-
-/// Numbers of an assembly show in millimeters and degrees.
-const UNITS: Units = Units {
-    length: modeling_module::expression::LengthUnit::Millimeter,
-    angle: modeling_module::expression::AngleUnit::Degree,
-};
 
 /// The name of `object`, `None` for a placement named after what it places.
 pub fn object_name(data: &Assembly, object: &Value) -> Option<String> {
@@ -29,6 +26,7 @@ pub fn object_name(data: &Assembly, object: &Value) -> Option<String> {
         Object::Parameter(parameter) => &parameter.name,
         Object::Pattern(pattern) => &pattern.name,
         Object::Explosion(explosion) => &explosion.name,
+        Object::MotionLink(link) => &link.name,
     };
     (!name.is_empty()).then(|| name.to_string())
 }
@@ -57,10 +55,19 @@ pub fn field_name(data: &Assembly, target: &Value) -> Option<String> {
             })) => "Direction",
             _ => "Axis",
         },
-        "skipped" => {
-            let CopyKey::Index(index) = place(target)?;
-            return Some(format!("Copy {index} left out"));
+        "joint" => "Joint in the hole",
+        "skipped" => match place(target)? {
+            CopyKey::Index(index) => return Some(format!("Copy {index} left out")),
+            CopyKey::Hole(_) => "Copy in a hole left out",
+        },
+        "flexible" => "Flexible",
+        "position" => {
+            let label = position(target, None)?.number.label(JointAxis::default());
+            return Some(format!("{label} of a joint inside"));
         }
+        "motion" => "Linked motion",
+        "length unit" => "Length unit",
+        "angle unit" => "Angle unit",
         "steps" => "Steps",
         "trails" => "Trail lines",
         "grounded" => "Grounded",
@@ -78,14 +85,14 @@ pub fn field_name(data: &Assembly, target: &Value) -> Option<String> {
     Some(label.into())
 }
 
-/// `expression` with the value it has in `scope`, as `width / 2 = 360 mm`.
-fn typed(expression: &Expression, scope: &[Parameter], unit: Option<Unit>) -> String {
+/// `expression` with the value it has in `data`, as `width / 2 = 360 mm`.
+fn typed(data: &Assembly, expression: &Expression, unit: Option<Unit>) -> String {
     let parameter = Parameter {
         id: Uuid::nil(),
         name: String::new(),
         expression: expression.clone(),
     };
-    match value_in(&parameter, scope, unit, UNITS) {
+    match value_in(&parameter, data.parameters(), unit, data.units()) {
         Some(value) if is_literal(&expression.text) => value,
         Some(value) => format!("{} = {value}", expression.text),
         None => expression.text.clone(),
@@ -93,8 +100,8 @@ fn typed(expression: &Expression, scope: &[Parameter], unit: Option<Unit>) -> St
 }
 
 /// The `offset` of a joint about `axis` that also slides across it.
-fn offsets(axis: JointAxis, offset: [f64; 3]) -> String {
-    let shown = |axis| with_unit(UNITS, Unit::Millimeter, offset[axis_index(axis)]);
+fn offsets(units: Units, axis: JointAxis, offset: [f64; 3]) -> String {
+    let shown = |axis| with_unit(units, Unit::Millimeter, offset[axis_index(axis)]);
     let across = [0, 1].map(|i| {
         let label = Number::Across(i).label(axis);
         format!("{label} {}", shown(axis.across()[i]))
@@ -102,9 +109,9 @@ fn offsets(axis: JointAxis, offset: [f64; 3]) -> String {
     format!("{}, {}", shown(axis), across.join(", "))
 }
 
-fn limits(limits: &JointLimits) -> String {
+fn limits(units: Units, limits: &JointLimits) -> String {
     let bounds = |bounds: Limits, unit| {
-        let text = |value| with_unit(UNITS, unit, value);
+        let text = |value| with_unit(units, unit, value);
         match (bounds.min, bounds.max) {
             (Some(min), Some(max)) => Some(format!("{} to {}", text(min), text(max))),
             (Some(min), None) => Some(format!("from {}", text(min))),
@@ -123,7 +130,7 @@ fn limits(limits: &JointLimits) -> String {
     });
     let tilt = limits
         .tilt
-        .map(|tilt| format!("Tilt up to {}", with_unit(UNITS, Unit::Degree, tilt)));
+        .map(|tilt| format!("Tilt up to {}", with_unit(units, Unit::Degree, tilt)));
     let set: Vec<String> = angle
         .into_iter()
         .chain(offset)
@@ -146,14 +153,14 @@ fn counted(count: usize, one: &str) -> String {
 }
 
 /// How many steps an exploded view has, with how far they move the parts while those are few.
-fn steps(steps: &[ExplodeStep]) -> String {
+fn steps(units: Units, steps: &[ExplodeStep]) -> String {
     let count = counted(steps.len(), "step");
     if !(1..=3).contains(&steps.len()) {
         return count;
     }
     let distances = steps
         .iter()
-        .map(|step| with_unit(UNITS, Unit::Millimeter, step.distance));
+        .map(|step| with_unit(units, Unit::Millimeter, step.distance));
     format!("{count}: {}", distances.collect::<Vec<_>>().join(", "))
 }
 
@@ -192,6 +199,24 @@ fn pattern_axis(data: &Assembly, axis: &PatternAxis) -> Option<String> {
     Some(format!("{what}{on}{flip}"))
 }
 
+/// What a motion link holds, as `Hinge 90 deg to Slide 20 mm, reversed`.
+fn motion(data: &Assembly, motion: &LinkedMotion) -> String {
+    let side = |side: &Option<LinkedValue>| {
+        side.map_or_else(
+            || "None".into(),
+            |side| {
+                let joint = data.joint(side.joint);
+                let name = joint.map_or("A joint", |joint| &joint.name);
+                let per = with_unit(data.units(), side.number.unit(), side.per);
+                format!("{name} {per}")
+            },
+        )
+    };
+    let [first, second] = &motion.sides;
+    let reversed = if motion.reversed { ", reversed" } else { "" };
+    format!("{} to {}{reversed}", side(first), side(second))
+}
+
 const fn yes(yes: bool) -> &'static str {
     if yes {
         "Yes"
@@ -209,36 +234,52 @@ pub fn value_text(data: &Assembly, target: &Value, value: &Value) -> Option<Stri
             name: name.as_str()?.to_string(),
             expression: expression.clone(),
         };
-        let uses = data.parameter_units(&parameter.name);
-        let unit = shown_unit(&parameter, data.parameters(), &uses);
-        return Some(typed(&expression, data.parameters(), unit));
+        let unit = data.formulas(None).reads(data.units()).unit(&parameter);
+        return Some(typed(data, &expression, unit));
     }
     if let Some(input) = target.get("input") {
         let unit = read::<Number>(input)?.unit();
         let object = find(data, target);
         if let (Some(Object::Joint(joint)), Some(offset)) = (&object, read(value)) {
             if joint.kind.slides_across() {
-                return Some(offsets(joint.axis, offset));
+                return Some(offsets(data.units(), joint.axis, offset));
             }
         }
         let number = object
             .and_then(|object| shown_number(&object, value))
             .or_else(|| value.as_f64());
         return number.map_or_else(
-            || Some(typed(&read(value)?, data.parameters(), Some(unit))),
-            |number| Some(with_unit(UNITS, unit, number)),
+            || Some(typed(data, &read(value)?, Some(unit))),
+            |number| Some(with_unit(data.units(), unit, number)),
         );
     }
     let of_pattern = target.get("pattern").is_some();
     let text = match target.get("field")?.as_str()? {
         "name" => return value.as_str().map(str::to_string),
-        "grounded" | "flip" | "together" | "skipped" | "trails" => yes(value.as_bool()?),
+        "grounded" | "flexible" | "flip" | "together" | "skipped" | "trails" => {
+            yes(value.as_bool()?)
+        }
         "parts" => return Some(parts(data, &read::<Vec<Uuid>>(value)?)),
-        "steps" => return Some(steps(&read::<Vec<ExplodeStep>>(value)?)),
+        "steps" => return Some(steps(data.units(), &read::<Vec<ExplodeStep>>(value)?)),
         "kind" if of_pattern => match read(value)? {
             InstancePatternKind::Linear { .. } => "Linear",
             InstancePatternKind::Circular { .. } => "Circular",
+            InstancePatternKind::Holes { .. } => "Holes",
         },
+        "joint" => match read::<Option<Uuid>>(value.get("joint")?)? {
+            Some(joint) => return Some(data.joint(joint)?.name.clone()),
+            None => "None",
+        },
+        "position" => match read::<Option<f64>>(value.get("at")?)? {
+            Some(at) => {
+                let unit = position(target, None)?.number.unit();
+                return Some(with_unit(data.units(), unit, at));
+            }
+            None => "As in its document",
+        },
+        "motion" => return Some(motion(data, &read(value)?)),
+        "length unit" => read::<LengthUnit>(value)?.name(),
+        "angle unit" => read::<AngleUnit>(value)?.name(),
         "axis" if of_pattern => return pattern_axis(data, &read(value)?),
         "target" => match read(value)? {
             InstanceTarget::Whole => "The whole part",
@@ -274,7 +315,7 @@ pub fn value_text(data: &Assembly, target: &Value, value: &Value) -> Option<Stri
             JointAxis::Y => "Y",
             JointAxis::Z => "Z",
         },
-        "limits" => return Some(limits(&read(value)?)),
+        "limits" => return Some(limits(data.units(), &read(value)?)),
         _ => return None,
     };
     Some(text.into())

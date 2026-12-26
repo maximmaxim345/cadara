@@ -21,13 +21,12 @@ pub fn numbers_set(before: &ProjectView, after: &ProjectView, data: DataId) -> O
         units,
         Table {
             own: was.parameters(),
-            scope: &was.parameters().scoped(&outer_was),
+            reads: &was.parameter_reads(&outer_was, None),
         },
         Table {
             own: is.parameters(),
-            scope: &is.parameters().scoped(&outer_is),
+            reads: &is.parameter_reads(&outer_is, None),
         },
-        &|name| is.parameter_units(name, None),
     );
     if parameter.is_some() {
         return parameter;

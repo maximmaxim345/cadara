@@ -521,6 +521,7 @@ impl PartWorkspace {
         self.analysis.close_view_menu();
         self.analysis.hide_section_panel(cx.viewport);
         self.analysis.close_measure(cx.viewport);
+        self.analysis.close_interference(cx.viewport);
         self.selected_step = None;
         self.export = None;
         self.close_flat_pattern(&read);
@@ -744,7 +745,7 @@ impl PartWorkspace {
             return;
         }
         let read = cx.read();
-        if Self::draft(&read).is_some() || self.analysis.armed() {
+        if Self::draft(&read).is_some() || self.analysis.armed() || self.analysis.interfering() {
             self.keep_material(cx);
             return;
         }
@@ -908,7 +909,7 @@ impl PartWorkspace {
         analysis.sync_densities(|part| {
             let body = match part {
                 MeasuredPart::Body(id) => self.body_material(cx, id),
-                MeasuredPart::Instance(_) => None,
+                MeasuredPart::Placed(_) => None,
             };
             workspace_kit::materials::measured_densities(stored(cx), &[body], |_| {
                 "Set one with Material\u{2026} in the Parts panel.".into()

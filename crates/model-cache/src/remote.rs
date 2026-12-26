@@ -14,7 +14,7 @@ use crate::reads::Read;
 use crate::PartStep;
 use crate::{Build, Built, Entry, Kinds, ModelCache, Shown};
 use assembly_module::build::SourceError;
-use modeling_module::expression::ParameterOverrides;
+use assembly_module::flexible::PlacedWith;
 use modeling_module::inputs::Halt;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::step_error::WalkError;
@@ -401,14 +401,8 @@ impl ModelCache {
         }
         if !self.builds_away() {
             return Soon::Built(
-                self.entry(
-                    view,
-                    key.0,
-                    key.1,
-                    &ParameterOverrides::new(),
-                    &Chain::default(),
-                )
-                .value,
+                self.entry(view, key.0, key.1, PlacedWith::NOTHING, &Chain::default())
+                    .value,
             );
         }
         if self.fails(view, key) {
@@ -590,18 +584,11 @@ impl Replica {
         }
     }
 
-    /// Keeps at most `bytes` of the meshes of older models placing others.
+    /// About how many bytes the meshes kept with models placing others take.
     #[must_use]
-    pub fn keeping(mut self, bytes: usize) -> Self {
-        self.cache = self.cache.keeping(bytes);
-        self
-    }
-
-    /// About how many bytes the meshes of older models placing others take.
-    #[must_use]
-    pub fn older_meshes(&self) -> usize {
-        crate::older_placing(&self.cache.lock())
-            .map(|(_, model)| model.derived.size())
+    pub fn placed_meshes(&self) -> usize {
+        crate::placing(&self.cache.lock())
+            .map(|model| model.derived.size())
             .sum()
     }
 
@@ -625,7 +612,12 @@ impl Replica {
         let mut writer = Writer::new();
         let mut landed = Vec::new();
         self.collect(key, &view, &mut writer, &mut landed);
-        Ok(writer.finish(&landed)?)
+        let reply = writer.finish(&landed)?;
+        // The page has these meshes now, and one sent again is quick to place from its sources'.
+        for model in crate::placing(&self.cache.lock()) {
+            model.derived.clear();
+        }
+        Ok(reply)
     }
 
     /// Applies the changes of `request`, giving the view it was made on and what it asks.
@@ -655,7 +647,7 @@ impl Replica {
             .report
             .map_or_else(Chain::default, |report| Chain::reporting(Arc::new(report)));
         self.cache
-            .entry(view, key.0, key.1, &ParameterOverrides::new(), &chain)
+            .entry(view, key.0, key.1, PlacedWith::NOTHING, &chain)
             .value
             .ok()
     }
@@ -695,7 +687,7 @@ impl Replica {
                 let Some(kind) = self.cache.kinds.of_data(view, key.0) else {
                     return;
                 };
-                // An older build found again let go of its mesh.
+                // A model placing others let its mesh go once it was sent.
                 model_mesh::rich_mesh::mesh_with(shown.model());
                 let written = kind.write(&shown, writer);
                 model = Some(writer.model(shown.model()));

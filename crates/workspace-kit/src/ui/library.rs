@@ -215,6 +215,9 @@ pub struct LibraryState {
     /// Controls show at touch size even without a touch.
     #[serde(default)]
     pub touch_density: bool,
+    /// The length unit a new document starts in.
+    #[serde(default)]
+    pub new_document_length: modeling_module::expression::LengthUnit,
     #[serde(default)]
     pub print: PrintSettings,
     #[serde(default)]
@@ -402,6 +405,7 @@ fn decode_state(bytes: &[u8]) -> (LibraryState, bool) {
         scroll_input: field(&mut fields, "scroll_input", &mut lossy),
         touch_density: field(&mut fields, "touch_density", &mut lossy),
         print: field(&mut fields, "print", &mut lossy),
+        new_document_length: field(&mut fields, "new_document_length", &mut lossy),
         lessons: field(&mut fields, "lessons", &mut lossy),
         unknown: fields,
     };
@@ -713,6 +717,19 @@ pub fn set_touch_density(root: &Path, forced: bool) -> Result<(), SaveStateError
 pub fn set_print(root: &Path, print: PrintSettings) -> Result<(), SaveStateError> {
     change_state(root, |state| {
         state.print = print;
+    })
+}
+
+/// Remembers the length unit new documents start in.
+///
+/// # Errors
+/// Returns [`SaveStateError`] when the state can not be written.
+pub fn set_new_document_length(
+    root: &Path,
+    length: modeling_module::expression::LengthUnit,
+) -> Result<(), SaveStateError> {
+    change_state(root, |state| {
+        state.new_document_length = length;
     })
 }
 

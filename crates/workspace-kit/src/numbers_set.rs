@@ -1,8 +1,8 @@
 //! What a change set its numbers to, as its line in History reads them.
 
-use crate::parameters::shown_unit;
 use modeling_module::expression::{AngleUnit, Parameter, Units};
 use modeling_module::number::Unit;
+use modeling_module::persistent_data::ParameterReads;
 use workspace::NumbersSet;
 
 /// Numbers a line names before it only counts the rest.
@@ -80,18 +80,13 @@ pub fn listed(numbers: &[String]) -> Option<String> {
 #[derive(Debug, Clone, Copy)]
 pub struct Table<'a> {
     pub own: &'a [Parameter],
-    pub scope: &'a [Parameter],
+    pub reads: &'a ParameterReads,
 }
 
 /// The one parameter whose expression differs `before` and `after` with its values, a new one with
-/// its value alone. `uses` gives the units a parameter is read in.
+/// its value alone.
 #[must_use]
-pub fn parameter_set(
-    units: Units,
-    before: Table<'_>,
-    after: Table<'_>,
-    uses: &dyn Fn(&str) -> Vec<Unit>,
-) -> Option<NumbersSet> {
+pub fn parameter_set(units: Units, before: Table<'_>, after: Table<'_>) -> Option<NumbersSet> {
     let old = |parameter: &Parameter| before.own.iter().find(|p| p.id == parameter.id);
     let mut set = after
         .own
@@ -100,20 +95,19 @@ pub fn parameter_set(
     let (Some(parameter), None) = (set.next(), set.next()) else {
         return None;
     };
-    let uses = uses(&parameter.name);
-    let value = |parameter: &Parameter, scope: &[Parameter]| {
-        let unit = shown_unit(parameter, scope, &uses);
+    let value = |parameter: &Parameter, reads: &ParameterReads| {
+        let unit = reads.unit(parameter);
         let value = parameter
             .expression
-            .evaluate(unit.unwrap_or(Unit::Count), scope)
+            .evaluate(unit.unwrap_or(Unit::Count), reads.scope())
             .ok()?;
         Some(Shown::of(units, unit, value))
     };
     let was = old(parameter);
-    let from = was.and_then(|old| value(old, before.scope));
+    let from = was.and_then(|old| value(old, before.reads));
     Some(NumbersSet::Parameter {
         name: parameter.name.clone(),
         renamed: was.is_some_and(|old| old.name != parameter.name),
-        values: value(parameter, after.scope)?.reached(from)?,
+        values: value(parameter, after.reads)?.reached(from)?,
     })
 }

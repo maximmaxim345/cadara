@@ -4,10 +4,10 @@
 use assembly_module::assembly::AssemblyTransaction;
 use assembly_module::build::{BuiltAssembly, SourceError, Sources};
 use assembly_module::explosion::{ExplodeStep, Exploded, Explosion, Extent};
+use assembly_module::flexible::PlacedWith;
 use assembly_module::session::AssemblySession;
 use assembly_module::tool::ItemTool;
 use assembly_module::AssemblyModule;
-use modeling_module::expression::ParameterOverrides;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::ModelingModule;
 use module::DataSection;
@@ -28,11 +28,7 @@ struct Built<'v> {
 }
 
 impl Sources for Built<'_> {
-    fn built(
-        &self,
-        data: DataId,
-        _overrides: &ParameterOverrides,
-    ) -> Result<Arc<BuiltModel>, SourceError> {
+    fn built(&self, data: DataId, _with: PlacedWith<'_>) -> Result<Arc<BuiltModel>, SourceError> {
         if let Some(model) = self.models.borrow().get(&data) {
             return Ok(Arc::clone(model));
         }

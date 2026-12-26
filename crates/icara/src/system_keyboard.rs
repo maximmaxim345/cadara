@@ -377,8 +377,10 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SystemKeyboard<'_
                 false
             }
             Held::Tap { finger, position } => {
+                let focused = |tree: &mut Tree| input_state(tree).is_some_and(|i| i.is_focused());
+                let was_focused = focused(&mut tree.children[0]);
                 let button = mouse::Button::Left;
-                let (events, cursor) = match self.field {
+                let (mut replay, cursor) = match self.field {
                     Field::Line => (
                         vec![Event::Touch(touch::Event::FingerPressed {
                             id: finger,
@@ -395,7 +397,12 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SystemKeyboard<'_
                         mouse::Cursor::Available(position - state.offset),
                     ),
                 };
-                for event in &events {
+                replay.push(event.clone());
+                let mut taken = false;
+                // A widget skips an event already captured, so the replayed press must not capture the lift.
+                for event in &replay {
+                    let mut messages = Vec::new();
+                    let mut replayed = Shell::new(&mut messages);
                     self.content.as_widget_mut().update(
                         &mut tree.children[0],
                         event,
@@ -403,9 +410,18 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SystemKeyboard<'_
                         cursor,
                         renderer,
                         clipboard,
-                        shell,
+                        &mut replayed,
                         viewport,
                     );
+                    taken |= replayed.is_event_captured();
+                    shell.merge(replayed, std::convert::identity);
+                }
+                // A finger beside the field in a box around it still means the field.
+                if let Some(input) = input_state(&mut tree.children[0]).filter(|_| !taken) {
+                    input.focus();
+                    if !was_focused {
+                        input.select_all();
+                    }
                 }
                 true
             }
@@ -421,7 +437,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SystemKeyboard<'_
         // A paragraph's field grows with its text, so the wheel scrolls the page around it.
         let wheel = matches!(self.field, Field::Paragraph { .. })
             && matches!(event, Event::Mouse(mouse::Event::WheelScrolled { .. }));
-        if !keyboard_focus && !wheel {
+        if !keyboard_focus && !lifted && !wheel {
             let event = if lines {
                 Cow::Borrowed(event)
             } else {

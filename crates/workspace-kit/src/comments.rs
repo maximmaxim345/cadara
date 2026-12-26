@@ -204,7 +204,7 @@ pub fn picked_item(viewport: &viewport::Viewport) -> Option<(TopoRef, [f64; 3])>
         .selected
         .iter()
         .filter(|pick| matches!(pick.kind, SubshapeKind::Face | SubshapeKind::Edge))
-        .max_by_key(|pick| view.last_pick.as_ref() == Some(&pick.name))?;
+        .max_by_key(|pick| view.last_pick().is_some_and(|last| last.name == pick.name))?;
     let at = view
         .clicked
         .as_ref()

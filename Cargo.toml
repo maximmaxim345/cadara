@@ -30,6 +30,7 @@ members = [
   "crates/scene",
   "crates/modules",
   "crates/sketch-solver",
+  "crates/sketch-text",
   "crates/wasm-libc",
   "crates/replay-check",
   "crates/web-check",
@@ -77,6 +78,7 @@ storage = { path = "crates/storage" }
 scene = { path = "crates/scene" }
 modules = { path = "crates/modules" }
 sketch-solver = { path = "crates/sketch-solver" }
+sketch-text = { path = "crates/sketch-text" }
 wasm-libc = { path = "crates/wasm-libc" }
 shots = { path = "crates/shots" }
 signaling = { path = "crates/signaling" }

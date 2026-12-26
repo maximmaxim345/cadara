@@ -18,8 +18,8 @@ use workspace_kit::view_frame::SUGGESTION_BAR_GAP;
 const TITLE_INSET: f32 = 4.0;
 /// Share of the left column the first side panel keeps when the panels don't fit.
 const SIDE_MAIN_SHARE: f32 = 0.4;
-/// Least height the side panels after the first keep when the panels don't fit.
-const SIDE_PANEL_FLOOR: f32 = 120.0;
+/// How many rows every open side panel shows at least when the panels don't fit.
+const SIDE_ROWS_KEPT: u8 = 3;
 /// Width the button back to the assembly of a part edited in place takes in the bottom row.
 const BACK_WIDTH: f32 = 96.0;
 
@@ -127,19 +127,14 @@ impl App {
             panel_dialog.is_some(),
         );
         let floating_lifted = modal && page.class == SizeClass::Phone;
-        let last = panels.side.len().saturating_sub(1);
-        let panel = |(index, panel)| self.page_part(Part::Panel(index), map(panel));
-        let side = panels.side.into_iter().enumerate().map(panel).collect();
-        let folded = panels.side_folded.map(|folded| panel((last, folded)));
-        let (column_layer, drawer, lifted_drawer_buttons) = self.side_layers(
-            page,
-            tab.data,
-            side,
-            folded,
-            &history,
-            floating_lifted,
-            live,
-        );
+        let side = panels
+            .side
+            .into_iter()
+            .enumerate()
+            .map(|(index, side)| side.each(|panel| self.page_part(Part::Panel(index), map(panel))))
+            .collect();
+        let (column_layer, drawer, lifted_drawer_buttons) =
+            self.side_layers(page, tab.data, side, &history, floating_lifted, live);
         let sheet_shown = place.is_some_and(workspace::DialogPlace::is_sheet);
         // The open drawer would cover a notice, often the one its own rows asked for, so the
         // notice draws above it, unshielded so taps reach the rows under it.
@@ -403,23 +398,30 @@ impl App {
         &'a self,
         page: Page,
         data: project::DataId,
-        side: Vec<iced::Element<'a, Message>>,
-        folded: Option<iced::Element<'a, Message>>,
+        side: Vec<workspace::SidePanel<'a, Message>>,
         history: &workspace::History<WorkspaceMessage>,
         lift_buttons: bool,
         live: Live,
     ) -> (Layer<'a>, Layer<'a>, Layer<'a>) {
         let title = icara::waiting_panel(self.doc_title(), live != Live::All);
-        let side = icara::share_column(
+        let (panels, folded): (Vec<_>, Vec<_>) = side
+            .into_iter()
+            .map(|side| (side.panel, side.folded))
+            .unzip();
+        let mut side = icara::share_column(
             std::iter::once(self.page_part(Part::Title, title))
-                .chain(side)
+                .chain(panels)
                 .collect(),
             1,
             SIDE_MAIN_SHARE,
-            SIDE_PANEL_FLOOR,
+            icara::panel::height_of_rows(SIDE_ROWS_KEPT),
             10.0,
-        )
-        .fold_last(folded);
+        );
+        for (index, folded) in folded.into_iter().enumerate() {
+            if let Some(folded) = folded {
+                side = side.folding(index + 1, folded);
+            }
+        }
         if page.small() {
             let top = if page.header() {
                 page.top() - FLOAT_MARGIN

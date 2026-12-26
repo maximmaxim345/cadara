@@ -1,11 +1,12 @@
 # Ray traced view
 
 In a Part or Assembly, open **View** under the view cube and choose
-**Ray traced**. On a short screen, scroll the menu to reach it.
+**Ray traced**.
 The first image shows the current camera and model. Move
 the camera or keep editing as usual. Once the view holds still, reflections
 and soft shadows get cleaner over the next frames. Refinement stops on its
-own. Choose **Modeling** to return to the ordinary shaded view.
+own. Choose **Ray traced** again to return to the ordinary shaded view,
+called Modeling below.
 
 ## What changes in the view
 

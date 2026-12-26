@@ -1,7 +1,7 @@
 mod common;
 
 use assembly_module::build::BuiltAssembly;
-use assembly_module::interference::{Check, Kept, Overlap};
+use assembly_module::interference::{Check, Kept, Overlap, Piece};
 use assembly_module::linkage::LinkageDrag;
 use assembly_module::mechanism::{Ball, Mechanism};
 use assembly_module::swing::BallTurn;
@@ -35,17 +35,21 @@ fn check_runs_on_another_thread_while_this_one_reads_it() {
     let parts = [0.0, 0.5, 1.0, 1.5]
         .into_iter()
         .enumerate()
-        .map(|(i, x)| Occurrence {
-            id: Uuid::from_u128(i as u128),
-            data: common::data_id(),
-            source: Arc::clone(&cube),
-            placement: Isometry3::translation(x, 0.0, 0.0),
-            grounded: false,
-            shown: true,
-            copy: None,
+        .map(|(i, x)| {
+            Piece::from(&Occurrence {
+                id: Uuid::from_u128(i as u128),
+                data: common::data_id(),
+                source: Arc::clone(&cube),
+                drawn: None,
+                placement: Isometry3::translation(x, 0.0, 0.0),
+                grounded: false,
+                shown: true,
+                copy: None,
+                document: None,
+            })
         })
         .collect();
-    let check = Arc::new(Check::new(parts, None, &mut Kept::default()));
+    let check = Arc::new(Check::new(parts, None, 0.0, &mut Kept::default()));
     let runner = {
         let check = Arc::clone(&check);
         std::thread::spawn(move || check.run())

@@ -11,7 +11,9 @@ pub mod assembly;
 pub mod build;
 mod describe;
 pub mod explosion;
+pub mod flexible;
 pub mod freedom;
+pub mod gears;
 pub mod held;
 mod history_hooks;
 mod inline_part;
@@ -21,11 +23,14 @@ mod joint_solver;
 mod kept;
 pub mod linkage;
 pub mod mechanism;
+pub mod motion_link;
 pub mod names;
 pub mod number;
+mod opened;
 mod own_document;
 pub mod pattern;
 pub mod references;
+pub mod removal;
 mod saved_draft;
 pub mod session;
 pub mod shared_data;
@@ -36,7 +41,7 @@ pub mod user_data;
 pub mod view_state;
 
 pub use inline_part::{
-    delete_inline_part, host_parameters, new_inline_part, DeletePartError, NewPartError,
+    delete_inline_part, host_of, host_parameters, new_inline_part, DeletePartError, NewPartError,
 };
 pub use own_document::{move_to_own_document, OwnDocumentError};
 
@@ -57,10 +62,10 @@ impl module::Module for AssemblyModule {
         uuid::uuid!("bcff03ea-ea75-4f8f-9c7b-8f4129968a03")
     }
 
-    // Every version from 2 to 10 only added fields with defaults and variants, so older args and drafts read unchanged.
-    // Version 11 bounds the work of a replay and what a change of another peer may hold, and reads them unchanged too.
+    // Every version from 2 to 19 only added fields with defaults and variants, so older args and drafts read unchanged.
+    // Version 20 bounds the work of a replay and what a change of another peer may hold, and reads them unchanged too.
     fn version() -> u32 {
-        11
+        20
     }
 
     fn object_name(data: &Self::PersistentData, object: &serde_json::Value) -> Option<String> {

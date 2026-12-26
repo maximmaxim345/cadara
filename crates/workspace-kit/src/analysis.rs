@@ -7,6 +7,8 @@ mod section;
 
 #[cfg(debug_driver)]
 pub use interference::checking as interference_checking;
+#[cfg(target_arch = "wasm32")]
+pub use interference::{Answer, Away, AWAY};
 pub use interference::{Hold, InterferenceMessage};
 #[cfg(debug_driver)]
 pub use measure::computing as measure_computing;
@@ -37,11 +39,14 @@ pub struct Analysis {
     interference: Option<interference::InterferenceTool>,
     /// What earlier Interference checks found, reused while the parts stay the same.
     interference_kept: assembly_module::interference::Kept,
+    interference_limit: interference::Limit,
     /// The `View` menu is open.
     view_menu: bool,
+    /// The entry of the `View` menu whose submenu is open.
+    view_submenu: Option<usize>,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub enum AnalysisMessage {
     Section(SectionMessage),
     /// Opens or closes the Measure panel.
@@ -67,8 +72,8 @@ pub enum AnalysisMessage {
     Finish(Finish),
     Guides(bool),
     Studio(bool),
-    /// The pointer moved over the `View` menu.
-    HoverViewMenu,
+    /// The pointer moved over the `View` menu, onto the entry with this submenu.
+    HoverViewMenu(Option<usize>),
     /// The next drag in the view draws a box from wherever it starts.
     BoxSelect,
 }
@@ -85,17 +90,21 @@ impl Analysis {
         let state = |change: fn(&mut ModelingViewportState)| {
             viewport.state.with_plugin_state_mut(change);
         };
-        if self.opens(message) {
+        if self.opens(&message) {
             state(|s| s.inbox.box_next = false);
         }
-        self.view_menu = match message {
+        self.view_menu = match &message {
             AnalysisMessage::ToggleViewMenu => !self.view_menu,
-            AnalysisMessage::HoverViewMenu => self.view_menu,
+            AnalysisMessage::HoverViewMenu(_) => self.view_menu,
             _ => false,
+        };
+        self.view_submenu = match message {
+            AnalysisMessage::HoverViewMenu(entry) => entry,
+            _ => None,
         };
         match message {
             AnalysisMessage::ToggleViewMenu
-            | AnalysisMessage::HoverViewMenu
+            | AnalysisMessage::HoverViewMenu(_)
             | AnalysisMessage::PutTogether
             | AnalysisMessage::ForceTouchDensity(_) => {}
             AnalysisMessage::RayTraced(enable) => {
@@ -148,7 +157,7 @@ impl Analysis {
             AnalysisMessage::ToggleMeasure => self.toggle_measure(viewport),
             AnalysisMessage::ToggleInterference => self.toggle_interference(viewport),
             AnalysisMessage::Interference(message) => {
-                self.update_interference(viewport, message);
+                self.update_interference(units, message);
             }
             AnalysisMessage::FitView => state(ModelingViewportState::fit_all),
             AnalysisMessage::LookAt => state(ModelingViewportState::look_at_sketch),
@@ -166,7 +175,7 @@ impl Analysis {
 
     /// Whether `message` opens the Section or Measure panel.
     #[must_use]
-    pub const fn opens(&self, message: AnalysisMessage) -> bool {
+    pub const fn opens(&self, message: &AnalysisMessage) -> bool {
         match message {
             AnalysisMessage::Section(SectionMessage::Toggle | SectionMessage::Edit(_)) => {
                 !self.section_shown()
@@ -212,25 +221,24 @@ impl Analysis {
         ]
     }
 
-    /// The Interference tool of an Assembly holding `instances` instances, greyed with `blocker` as its tip while it is set.
+    /// The Interference tool of a document with `parts` parts, greyed with `blocker` as its tip
+    /// while it is set and with `too_few` while there are fewer than two.
     #[must_use]
     pub fn interference_tool(
         &self,
-        instances: usize,
+        parts: usize,
+        too_few: &'static str,
         blocker: Option<&'static str>,
     ) -> icara::Tool<AnalysisMessage> {
-        let web =
-            cfg!(target_arch = "wasm32").then_some("Interference runs only in the desktop app");
-        let blocker = web.or(blocker);
-        let free = blocker.is_none() && instances > 1;
+        let tip = blocker.or_else(|| (parts < 2).then_some(too_few));
         icara::Tool::new(
             icara::Icon::Interference,
             "Interference",
             self.interfering(),
-            free.then_some(AnalysisMessage::ToggleInterference),
+            tip.is_none().then_some(AnalysisMessage::ToggleInterference),
         )
-        .tip(blocker.or_else(|| (instances < 2).then_some("Insert two parts to check them")))
-        .search_names(&["collision", "clash", "overlap"])
+        .tip(tip)
+        .search_names(&["collision", "clash", "overlap", "gap", "clearance", "fit"])
         .fit(icara::Fit::Partial)
     }
 
@@ -254,12 +262,13 @@ impl Analysis {
 
     /// Closes the open `View` menu.
     pub const fn close_view_menu(&mut self) -> bool {
+        self.view_submenu = None;
         std::mem::replace(&mut self.view_menu, false)
     }
 
     /// The open `View` menu under its button, offering Look at sketch in place of Home view
-    /// while `sketching`, and keeping the projection then. The workspace's `entries` follow the
-    /// standard views, and `wrap` turns the menu's own messages into the workspace's.
+    /// while `sketching`, and keeping the projection then. The workspace's `entries` follow what
+    /// changes the picture, the settings come last, and `wrap` turns the menu's own messages into the workspace's.
     #[must_use]
     pub fn view_menu<'a, M: Clone + 'a>(
         &self,
@@ -283,62 +292,40 @@ impl Analysis {
                 )
             })
             .unwrap_or_default();
-        let touch_forced = icara::density::forced();
-        let view = |name, view| menu_item(name, Some(AnalysisMessage::SetView(view)));
-        let scroll = |name: &str, input| {
-            menu_item(name, Some(AnalysisMessage::SetScrollInput(input)))
-                .checked(scroll_input == input)
-        };
         let mut items = vec![
             if sketching {
                 menu_item("Look at sketch", Some(AnalysisMessage::LookAt)).icon(Icon::LookAt)
             } else {
-                view("Home view", StandardView::Iso).icon(Icon::Home)
+                menu_item(
+                    "Home view",
+                    Some(AnalysisMessage::SetView(StandardView::Iso)),
+                )
+                .icon(Icon::Home)
             },
             menu_item("Fit", Some(AnalysisMessage::FitView))
                 .icon(Icon::Fit)
                 .shortcut("F"),
+            menu_item("Look from", None).submenu(sides()),
             menu_separator(),
         ];
         if !sketching {
-            items.extend([
-                menu_item("Perspective", Some(AnalysisMessage::SetOrthographic(false)))
-                    .icon(Icon::Perspective)
-                    .checked(!orthographic)
-                    .shortcut("O"),
-                menu_item("Orthographic", Some(AnalysisMessage::SetOrthographic(true)))
-                    .icon(Icon::Orthographic)
-                    .checked(orthographic)
-                    .shortcut("O"),
-                menu_separator(),
-            ]);
+            items.push(
+                menu_item(
+                    "Orthographic",
+                    Some(AnalysisMessage::SetOrthographic(!orthographic)),
+                )
+                .icon(Icon::Orthographic)
+                .checked(orthographic)
+                .shortcut("O"),
+            );
         }
         appearance_items(&mut items, &appearance);
-        items.extend([
-            menu_separator(),
-            view("Top", StandardView::Top),
-            view("Bottom", StandardView::Bottom),
-            view("Front", StandardView::Front),
-            view("Back", StandardView::Back),
-            view("Left", StandardView::Left),
-            view("Right", StandardView::Right),
-            view("Iso", StandardView::Iso),
-        ]);
         let mut items: Vec<icara::MenuItem<M>> =
             items.into_iter().map(|item| item.map(&wrap)).collect();
         items.extend(entries);
         let rest = vec![
             menu_separator(),
-            menu_item("Scroll input", None),
-            scroll("Automatic", ScrollInput::Automatic),
-            scroll("Mouse wheel", ScrollInput::MouseWheel),
-            scroll("Touchpad", ScrollInput::Touchpad),
-            menu_separator(),
-            menu_item(
-                "Touch-sized controls",
-                Some(AnalysisMessage::ForceTouchDensity(!touch_forced)),
-            )
-            .checked(touch_forced),
+            menu_item("Mouse and touch", None).submenu(input_items(scroll_input)),
         ];
         items.extend(rest.into_iter().map(|item| item.map(&wrap)));
         let window = viewport.bounds();
@@ -354,27 +341,61 @@ impl Analysis {
         let dismiss = wrap(AnalysisMessage::ToggleViewMenu);
         Some(icara::bounded_context_menu(
             position,
-            window.height - position.y - 4.0,
+            window.size(),
             &items,
-            None,
-            move |_| wrap(AnalysisMessage::HoverViewMenu),
+            self.view_submenu,
+            move |entry| wrap(AnalysisMessage::HoverViewMenu(entry)),
             dismiss,
         ))
     }
 }
 
-fn appearance_items(items: &mut Vec<icara::MenuItem<AnalysisMessage>>, appearance: &Appearance) {
+/// The standard views, the sides the view cube hides too.
+fn sides() -> Vec<icara::MenuItem<AnalysisMessage>> {
+    [
+        ("Top", StandardView::Top),
+        ("Bottom", StandardView::Bottom),
+        ("Front", StandardView::Front),
+        ("Back", StandardView::Back),
+        ("Left", StandardView::Left),
+        ("Right", StandardView::Right),
+    ]
+    .map(|(name, view)| icara::menu_item(name, Some(AnalysisMessage::SetView(view))))
+    .into()
+}
+
+/// The settings of what the user points and scrolls with.
+fn input_items(scroll_input: ScrollInput) -> Vec<icara::MenuItem<AnalysisMessage>> {
     use icara::{menu_item, menu_separator};
+    let scroll = |name: &str, input| {
+        menu_item(name, Some(AnalysisMessage::SetScrollInput(input))).checked(scroll_input == input)
+    };
+    let touch_forced = icara::density::forced();
+    vec![
+        menu_item("Scroll input", None),
+        scroll("Automatic", ScrollInput::Automatic),
+        scroll("Mouse wheel", ScrollInput::MouseWheel),
+        scroll("Touchpad", ScrollInput::Touchpad),
+        menu_separator(),
+        menu_item(
+            "Touch-sized controls",
+            Some(AnalysisMessage::ForceTouchDensity(!touch_forced)),
+        )
+        .checked(touch_forced),
+    ]
+}
+
+fn appearance_items(items: &mut Vec<icara::MenuItem<AnalysisMessage>>, appearance: &Appearance) {
+    use icara::menu_item;
     let traced = appearance.ray_traced;
     let supported = appearance.status() != RenderStatus::Unsupported;
-    items.extend([
-        menu_item("Modeling", Some(AnalysisMessage::RayTraced(false))).checked(!traced),
+    items.push(
         menu_item(
             "Ray traced",
-            supported.then_some(AnalysisMessage::RayTraced(true)),
+            (supported || traced).then_some(AnalysisMessage::RayTraced(!traced)),
         )
         .checked(traced),
-    ]);
+    );
     if !supported && cfg!(target_arch = "wasm32") {
         items.push(menu_item("Requires WebGPU", None));
     }
@@ -399,12 +420,12 @@ fn appearance_items(items: &mut Vec<icara::MenuItem<AnalysisMessage>>, appearanc
                 Some(AnalysisMessage::Guides(!appearance.guides)),
             )
             .checked(appearance.guides),
-            menu_separator(),
-            menu_item("Preview finish", None),
-            finish("Satin", Finish::Satin),
-            finish("Aluminium", Finish::Aluminium),
-            finish("Brass", Finish::Brass),
-            finish("Blue plastic", Finish::Plastic),
+            menu_item("Preview finish", None).submenu(vec![
+                finish("Satin", Finish::Satin),
+                finish("Aluminium", Finish::Aluminium),
+                finish("Brass", Finish::Brass),
+                finish("Blue plastic", Finish::Plastic),
+            ]),
         ]);
     }
 }

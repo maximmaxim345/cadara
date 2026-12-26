@@ -167,19 +167,32 @@ impl System {
 
     /// The free variable slots the residuals of `c` read.
     pub(crate) fn reads(&self, c: &Constraint) -> Vec<usize> {
-        let (points, scalars) = c.operands();
+        let (points, scalars, _) = c.operands();
+        self.slots(&points, &scalars)
+    }
+
+    /// The free variable slots `points` and `scalars` depend on, ascending.
+    pub(crate) fn slots(&self, points: &[PointHandle], scalars: &[ScalarHandle]) -> Vec<usize> {
         let mut slots: Vec<usize> = scalars.iter().map(|&s| self.scalar_slot(s)).collect();
-        for p in points {
+        for &p in points {
             self.point_slots(p, &mut slots);
         }
         slots.retain(|&slot| !self.frozen[slot]);
+        slots.sort_unstable();
+        slots.dedup();
         slots
     }
 
     pub(crate) fn point_slots(&self, p: PointHandle, out: &mut Vec<usize>) {
         match self.point_defs()[p.0] {
             PointDef::Var(slot) => out.extend([slot, slot + 1]),
-            def => def.operands().for_each(|p| self.point_slots(p, out)),
+            def => {
+                let (points, scalars) = self.operands_of(def);
+                for p in points {
+                    self.point_slots(p, out);
+                }
+                out.extend(scalars.into_iter().map(|s| self.scalar_slot(s)));
+            }
         }
     }
 
@@ -358,8 +371,7 @@ impl Part<'_> {
         if free.is_empty() || sys.constraints.is_empty() {
             return Some(false);
         }
-        let rows = sys.jacobian_rows(&free);
-        let rows = sys.binding_rows(rows);
+        let rows = sys.binding_rows(sys.holding_rows(&free, &sys.places_read()));
         Some(Triangular::new(free.len(), &rows, RANK_TOLERANCE).rank() < rows.len())
     }
 
@@ -393,11 +405,15 @@ impl Part<'_> {
             if free.is_empty() || sys.constraints.is_empty() {
                 return None;
             }
-            owners.retain(|&i| !sys.constraints[i].may_repeat());
+            let holding = sys.holding();
+            let mut held = holding.iter();
+            owners.retain(|&i| {
+                held.next().copied().unwrap_or(true) && !sys.constraints[i].may_repeat()
+            });
             let m = owners.len();
-            let rows = sys.jacobian_rows(&free);
             let mut columns = vec![Vec::new(); free.len()];
-            for (row, entries) in sys.binding_rows(rows).into_iter().enumerate() {
+            let rows = sys.binding_rows(sys.holding_rows(&free, &sys.places_read()));
+            for (row, entries) in rows.into_iter().enumerate() {
                 for (col, value) in entries {
                     columns[col].push((row, value));
                 }

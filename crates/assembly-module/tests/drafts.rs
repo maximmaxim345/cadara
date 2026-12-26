@@ -1,7 +1,7 @@
 use assembly_module::assembly::{Assembly, AssemblyTransaction, InstanceChange};
 use assembly_module::number::Number;
 use assembly_module::session::{
-    AssemblyDraft, AssemblySession, DraftItem, DraftOrigin, ItemDraft, SessionChange,
+    AssemblyDraft, AssemblySession, DraftItem, DraftOrigin, ItemDraft, Items, SessionChange,
 };
 use modeling_module::expression::{Expression, Parameter, ParameterOverrides, Units};
 use modeling_module::placement::MovedNumbers;
@@ -198,9 +198,9 @@ fn an_edit_draft_replaces_its_instance_in_place() {
         },
         parameters_only: false,
     };
-    let (mut instances, mut joints) = (assembly.instances().to_vec(), vec![]);
-    draft.splice_into(&mut instances, &mut joints, &mut Vec::new());
-    assert_eq!(instances, [edited, assembly.instances()[1].clone()]);
+    let mut items = Items::of(&assembly);
+    draft.splice_into(&mut items);
+    assert_eq!(items.instances, [edited, assembly.instances()[1].clone()]);
 }
 
 #[test]
@@ -215,9 +215,9 @@ fn a_draft_without_preview_leaves_the_assembly_as_committed() {
         },
         parameters_only: false,
     };
-    let (mut instances, mut joints) = (vec![], vec![]);
-    draft.splice_into(&mut instances, &mut joints, &mut Vec::new());
-    assert!(instances.is_empty());
+    let mut items = Items::default();
+    draft.splice_into(&mut items);
+    assert!(items.instances.is_empty());
 }
 
 #[test]
@@ -316,7 +316,10 @@ fn an_open_draft_takes_the_values_its_expressions_have_now() {
     let edited = draft(&session).draft.origin.clone();
     let x = |session: &AssemblySession| match &draft(session).draft.item {
         DraftItem::Instance(instance) => instance.placement.translation[0],
-        DraftItem::Joint(_) | DraftItem::Pattern(_) | DraftItem::Explosion(_) => {
+        DraftItem::Joint(_)
+        | DraftItem::MotionLink(_)
+        | DraftItem::Pattern(_)
+        | DraftItem::Explosion(_) => {
             panic!("the draft moves an instance")
         }
     };

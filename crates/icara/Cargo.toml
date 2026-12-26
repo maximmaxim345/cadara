@@ -13,6 +13,7 @@ publish = false
 
 [dependencies]
 iced.workspace = true
+sketch-text.workspace = true
 
 [dev-dependencies]
 iced_runtime.workspace = true             # The focus tests run tasks on a widget tree without a window

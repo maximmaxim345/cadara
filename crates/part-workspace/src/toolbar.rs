@@ -23,13 +23,14 @@ pub const OPEN_STEP_TIP: &str = "Press Accept or Cancel in the open dialog first
 const OPEN_SKETCH_TIP: &str = "Finish or cancel the open sketch first";
 
 /// The tools of the Create group, in order.
-pub const CREATE_TOOLS: [(&str, StepKind); 21] = [
+pub const CREATE_TOOLS: [(&str, StepKind); 22] = [
     ("Sketch", StepKind::Sketch),
     ("Extrude", StepKind::Extrude),
     ("Revolve", StepKind::Revolve),
     ("Sweep", StepKind::Sweep),
     ("Loft", StepKind::Loft),
     ("Coil", StepKind::Coil),
+    ("Gear", StepKind::Gear),
     ("Rib", StepKind::Rib),
     ("Hole", StepKind::Hole),
     ("Fillet", StepKind::Fillet),
@@ -66,6 +67,7 @@ const fn search_names(kind: StepKind) -> &'static [&'static str] {
         StepKind::Revolve => &["lathe", "revolution"],
         StepKind::Sweep => &["swept"],
         StepKind::Coil => &["spring", "helix", "spiral"],
+        StepKind::Gear => &["cog", "spur", "pinion", "involute", "cogwheel"],
         StepKind::Hole => &[
             "drill",
             "counterbore",
@@ -153,6 +155,7 @@ fn search_entries(kind: StepKind) -> Vec<icara::SearchEntry<Message>> {
             &[],
             Some(Message::Drawing(DrawingMessage::Start)),
         )],
+        StepKind::Move => vec![entry("Align", Preset::Align)],
         StepKind::Sweep => vec![entry("Pipe or tube", Preset::Round)],
         _ => Vec::new(),
     }
@@ -311,6 +314,15 @@ impl PartWorkspace {
             measure.search_entries.push(self.material_entry(cx));
         }
         inspecting.push(self.flat_pattern_tool(cx, open_tip));
+        inspecting.push(
+            self.analysis
+                .interference_tool(
+                    Self::parts(cx).len(),
+                    "Make two parts to check them",
+                    open_tip,
+                )
+                .map(Message::Analysis),
+        );
         inspecting.push(self.comments.tool(open_tip).map(Message::Comment));
         let inspect = ToolGroup::new("Inspect", inspecting);
         [create, inspect]

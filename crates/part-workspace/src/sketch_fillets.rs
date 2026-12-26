@@ -111,17 +111,28 @@ fn fillet_error(sketch: &Sketch, shape: CornerShape, error: FilletError) -> Stri
     }
 }
 
-/// Whether `pick` is a spline or a corner one ends at.
-fn on_spline(sketch: &Sketch, pick: SketchPick) -> bool {
-    match pick {
-        SketchPick::Entity(id) => sketch.spline_points(id).is_some(),
-        SketchPick::Point(point) => sketch.entities.iter().any(|(id, entity)| {
-            matches!(entity, SketchEntity::Spline { .. })
-                && sketch
-                    .end_points(*id)
-                    .is_some_and(|ends| ends.iter().any(|end| sketch.joined_points(*end, point)))
-        }),
-    }
+/// The spline, ellipse or projected curve `pick` is, or that ends at the corner it is.
+fn bent_curve_at(sketch: &Sketch, pick: SketchPick) -> Option<&'static str> {
+    let ends_at = |id: Uuid, point: Uuid| {
+        sketch
+            .end_points(id)
+            .is_some_and(|ends| ends.iter().any(|end| sketch.joined_points(*end, point)))
+    };
+    sketch.entities.iter().find_map(|(id, entity)| {
+        let name = match entity {
+            SketchEntity::Spline { .. } => "spline",
+            SketchEntity::Ellipse { .. } => "ellipse",
+            SketchEntity::EllipticalArc { .. } => "elliptical arc",
+            SketchEntity::Curve(_) => "projected curve",
+            SketchEntity::Text(_) => "text",
+            _ => return None,
+        };
+        let hit = match pick {
+            SketchPick::Entity(picked) => picked == *id,
+            SketchPick::Point(point) => ends_at(*id, point),
+        };
+        hit.then_some(name)
+    })
 }
 
 fn corner_error(sketch: &Sketch, error: CornerError) -> String {
@@ -258,7 +269,8 @@ impl PartWorkspace {
         let open = Self::fillet_draft(cx).map(|e| (is_fillet(e.dialog.shape), e.existing));
         let other_dialog = Self::pattern_draft(cx).is_some()
             || Self::polygon_draft(cx).is_some()
-            || Self::transform_draft(cx).is_some();
+            || Self::transform_draft(cx).is_some()
+            || Self::text_draft(cx).is_some();
         [
             (icara::Icon::Fillet, "Fillet", CornerShape::Fillet),
             (
@@ -419,10 +431,16 @@ impl PartWorkspace {
             seen.push(*c);
             fresh
         });
+        let size = Self::rounding(&cx.read()).size(2.0, 0.1);
         let dialog = FilletDialog {
             shape,
             corners,
-            values: FilletValues::default(),
+            values: FilletValues {
+                radius: size,
+                distance: size,
+                second_distance: size,
+                ..FilletValues::default()
+            },
             flip: false,
         };
         self.start_fillet_dialog(cx, Uuid::new_v4(), dialog, false);
@@ -483,7 +501,7 @@ impl PartWorkspace {
     }
 
     /// Changes the open dialog, previewing it in the sketch when what it makes changed.
-    fn change_fillet(cx: &mut Cx<'_>, change: impl FnOnce(&mut FilletDraft)) {
+    pub(crate) fn change_fillet(cx: &mut Cx<'_>, change: impl FnOnce(&mut FilletDraft)) {
         let Some(before) = Self::fillet_draft(&cx.read()).cloned() else {
             return;
         };
@@ -731,12 +749,13 @@ impl PartWorkspace {
                 }
             }),
             Err(error) => {
-                self.notify(if on_spline(&base, pick) {
-                    "A corner with a spline can't be rounded here. Round the edge of the solid with Fillet."
-                        .into()
-                } else {
-                    corner_error(&base, error)
-                });
+                self.notify(bent_curve_at(&base, pick).map_or_else(
+                    || corner_error(&base, error),
+                    |name| {
+                        let article = if name.starts_with('e') { "an" } else { "a" };
+                        format!("A corner with {article} {name} can't be rounded here. Round the edge of the solid with Fillet.")
+                    },
+                ));
                 self.blink_prompt();
             }
         }
@@ -841,15 +860,26 @@ impl PartWorkspace {
                 .expressions
                 .iter()
                 .find(|(i, _)| *i == Input::Dimension(dimension))
-                .map(|(_, e)| e.text.clone())
+                .map(|(_, e)| Self::formula_text(cx, e, fillet_unit(value)))
         });
         expression.or_else(|| {
-            let shown = edit.dialog.values.get(value);
-            Some(match fillet_unit(value) {
-                Unit::Degree => Self::value_text(cx, Unit::Degree, shown.to_degrees()),
-                unit => Self::value_text(cx, unit, shown),
-            })
+            let shown = shown_value(edit, value);
+            Some(Self::value_text(cx, fillet_unit(value), shown))
         })
+    }
+
+    /// `value` of the open dialog when typing into it started and as it is now, in mm or degrees.
+    pub(crate) fn fillet_started_and_now(
+        &self,
+        cx: &ViewCx<'_>,
+        value: FilletValue,
+    ) -> [Option<f64>; 2] {
+        let typing = self.fillet_typing.as_ref().filter(|(v, _)| *v == value);
+        let started = typing.map(|(_, edit)| shown_value(edit, value));
+        [
+            started,
+            Self::fillet_draft(cx).map(|e| shown_value(e, value)),
+        ]
     }
 
     /// Takes typed text of a fillet number field, previewing it when it evaluates.
@@ -1088,6 +1118,15 @@ impl PartWorkspace {
             fillet_name(sketch, owner, fillet.shape)
         ));
         true
+    }
+}
+
+/// `value` of the dialog `edit` in the unit its field reads, mm or degrees.
+const fn shown_value(edit: &FilletDraft, value: FilletValue) -> f64 {
+    let stored = edit.dialog.values.get(value);
+    match fillet_unit(value) {
+        Unit::Degree => stored.to_degrees(),
+        _ => stored,
     }
 }
 

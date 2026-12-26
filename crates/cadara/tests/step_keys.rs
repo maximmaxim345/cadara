@@ -254,7 +254,8 @@ fn the_search_shows_the_key_of_a_tool_that_can_run() {
     shell.workspace_msg("add:sketch");
     shell.workspace_msg("plane:xy");
     let sketching = shell.found_tool_keys("ext");
-    assert_eq!(sketching, [("Extend".to_owned(), Some("E"))]);
+    let expected = [("Extend".to_owned(), Some("E")), ("Text".to_owned(), None)];
+    assert_eq!(sketching, expected);
     shell.workspace_msg("finish");
     let found = shell.found_tool_keys("extr");
     assert_eq!(found, [("Extrude".to_owned(), Some("E"))]);

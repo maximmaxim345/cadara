@@ -1,7 +1,7 @@
 //! Dragging an assembly part along the motion its joints leave it.
 
 use glam::Vec3;
-use modeling_module::topo::name::NameTag;
+use modeling_module::tool::sizes::Rounding;
 use nalgebra::{Isometry3, UnitQuaternion};
 use uuid::Uuid;
 
@@ -10,6 +10,7 @@ use super::joint_handle::JointHandle;
 use super::manipulator::{along_axis, on_plane};
 use super::picking::{face_hit, screen_ray, Ray};
 use super::state::{ModelingViewportState, PickMode};
+use super::turn_start::finger_on_axis;
 use super::value_handle::{angle_step, length_floor, length_step};
 use model_mesh::rich_mesh::RichMesh;
 
@@ -79,13 +80,18 @@ pub enum PartMotion {
     },
     /// Loops hold the part, which `joint` places: the application solves where the joints of the
     /// loops go from [`PartDrag::sight`].
-    Linkage { joint: Uuid },
+    Linkage {
+        joint: Uuid,
+        /// The axis along Z it turns about and nothing else, `None` for any other motion.
+        turns_about: Option<Isometry3<f64>>,
+    },
 }
 
 /// A part drag in progress.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PartDrag {
-    pub instance: Uuid,
+    /// The instances from the one the model places down to the dragged part.
+    pub path: Vec<Uuid>,
     pub motion: PartMotion,
     grab: Vec3,
     press: Ray,
@@ -96,6 +102,8 @@ pub struct PartDrag {
     /// Whether the drag sets values without snapping.
     fine: bool,
     touch: bool,
+    /// A finger that pressed near the axis has not left it yet, so nothing turns.
+    on_axis: bool,
     /// The direction off the axis the turn counts from, `None` while the grab and cursor lie on the axis.
     from: Option<Vec3>,
     /// Unsnapped turn of the last update without wrapping, in radians.
@@ -112,11 +120,20 @@ pub struct PartDrag {
     pub shift: [f64; 3],
     /// The joint handle the drag grabbed, which leaves the part only that handle's motion.
     pub handle: Option<JointHandle>,
+    /// The unit whose round numbers the slide snaps to.
+    pub rounding: Rounding,
 }
 
 #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
 fn vec3(v: nalgebra::Vector3<f64>) -> Vec3 {
     Vec3::new(v.x as f32, v.y as f32, v.z as f32)
+}
+
+/// The point of `axis` beside `at`, and the direction of the axis along its Z.
+fn hub(axis: &Isometry3<f64>, at: Vec3) -> (Vec3, Vec3) {
+    let origin = vec3(axis.translation.vector);
+    let z = vec3(axis.rotation * nalgebra::Vector3::z());
+    (origin + z * (at - origin).dot(z), z)
 }
 
 /// Where `ray` meets the cylinder of `radius` about the line through `origin` along `z`,
@@ -184,10 +201,10 @@ fn steepened(ray: &Ray, into: Vec3) -> Ray {
 }
 
 impl PartDrag {
-    /// A drag of `instance` grabbed at the world point `grab` under `cursor`.
+    /// A drag of the part at `path` grabbed at the world point `grab` under `cursor`.
     #[must_use]
     pub fn new(
-        instance: Uuid,
+        path: Vec<Uuid>,
         motion: PartMotion,
         grab: Vec3,
         camera: &Camera,
@@ -204,8 +221,20 @@ impl PartDrag {
             } => (angle_deg, offset, across.map_or([0.0; 2], |a| a.offsets)),
             PartMotion::Free { .. } | PartMotion::Linkage { .. } => (0.0, 0.0, [0.0; 2]),
         };
+        let axis = match &motion {
+            PartMotion::Joint { axis, turns, .. } => turns.then_some(axis),
+            PartMotion::Linkage { turns_about, .. } => turns_about.as_ref(),
+            PartMotion::Free { .. } => None,
+        };
+        // Seen from the side a turn follows the front of the part, which has only one way to go.
+        let on_axis = touch
+            && axis.is_some_and(|axis| {
+                let (center, z) = hub(axis, grab);
+                screen_ray(camera, cursor, bounds).dir.dot(z).abs() >= EDGE_ON
+                    && finger_on_axis(camera, bounds, center, cursor)
+            });
         Self {
-            instance,
+            path,
             motion,
             grab,
             press: screen_ray(camera, cursor, bounds),
@@ -213,6 +242,7 @@ impl PartDrag {
             per_px: camera.world_per_pixel_at(grab, bounds.height),
             fine: false,
             touch,
+            on_axis,
             from: None,
             turned: 0.0,
             angle_deg,
@@ -221,6 +251,7 @@ impl PartDrag {
             roll: UnitQuaternion::identity(),
             shift: [0.0; 3],
             handle: None,
+            rounding: Rounding::default(),
         }
     }
 
@@ -234,6 +265,16 @@ impl PartDrag {
     ) {
         let ray = screen_ray(camera, cursor, bounds);
         let per_px = camera.world_per_pixel_at(self.grab, bounds.height);
+        if let (true, PartMotion::Linkage { turns_about, .. }) = (self.on_axis, self.motion) {
+            let (center, z) =
+                turns_about.map_or((self.grab, Vec3::Z), |axis| hub(&axis, self.grab));
+            if finger_on_axis(camera, bounds, center, cursor) {
+                return;
+            }
+            // Out here the finger holds the part by the point under it, as if it were that large.
+            self.grab = on_plane(&ray, center, z).unwrap_or(self.grab);
+            self.on_axis = false;
+        }
         (self.ray, self.per_px, self.fine) = (Some(ray), per_px, fine);
         match self.motion {
             PartMotion::Linkage { .. } => {}
@@ -276,8 +317,12 @@ impl PartDrag {
                         let mut total = offset + f64::from(raw_slide);
                         if !fine {
                             let px_per_mm = f64::from(1.0 / per_px);
-                            let floor = length_floor(px_per_mm, self.touch);
-                            total = snapped(offset, total, length_step(offset, total, floor));
+                            let floor = length_floor(px_per_mm, self.touch, self.rounding);
+                            total = snapped(
+                                offset,
+                                total,
+                                length_step(offset, total, floor, self.rounding),
+                            );
                         }
                         let [low, high] = offset_range;
                         self.offset = settled(total.min(high).max(low), offset);
@@ -289,7 +334,13 @@ impl PartDrag {
                 if let Some(ball) = ball.filter(|_| self.rolls()) {
                     self.roll_to(&ray, &ball, per_px);
                 }
-                if self.turns() {
+                if self.turns() && self.on_axis {
+                    let (center, _) = hub(&axis, self.grab + z * raw_slide);
+                    self.on_axis = finger_on_axis(camera, bounds, center, cursor);
+                    // The turn counts from where the finger leaves the axis, not from the grab.
+                    self.from =
+                        (on_plane(&ray, center, z).map(|at| at - center)).filter(|_| !self.on_axis);
+                } else if self.turns() {
                     self.turn_to(&ray, origin, z, raw_slide, per_px, angle_deg, fine);
                     let [low, high] = angle_range;
                     self.angle_deg = self.angle_deg.min(high).max(low);
@@ -391,11 +442,15 @@ impl PartDrag {
         let Some(shift) = shift else {
             return;
         };
-        let floor = length_floor(f64::from(1.0 / per_px), self.touch);
+        let floor = length_floor(f64::from(1.0 / per_px), self.touch, self.rounding);
         for (index, start) in across.offsets.into_iter().enumerate() {
             let mut total = start + f64::from(shift.dot(vec3(across.directions[index])));
             if !fine {
-                total = snapped(start, total, length_step(start, total, floor));
+                total = snapped(
+                    start,
+                    total,
+                    length_step(start, total, floor, self.rounding),
+                );
             }
             let [low, high] = across.ranges[index];
             self.across[index] = settled(total.min(high).max(low), start);
@@ -429,8 +484,8 @@ impl PartDrag {
     /// `offset`, dragged from `start`, snapped, `None` while the drag snaps nothing.
     #[must_use]
     pub fn snapped_offset(&self, start: f64, offset: f64) -> Option<f64> {
-        let floor = length_floor(f64::from(1.0 / self.per_px), self.touch);
-        let step = length_step(start, offset, floor);
+        let floor = length_floor(f64::from(1.0 / self.per_px), self.touch, self.rounding);
+        let step = length_step(start, offset, floor, self.rounding);
         (!self.fine).then(|| snapped(start, offset, step))
     }
 
@@ -479,14 +534,16 @@ impl PartDrag {
     }
 }
 
-/// Starts a part drag when the press at the cursor lands on a part the application lets move.
+/// Starts a part drag when the press at the cursor lands on a part the application lets move, the
+/// innermost such one of a part inside others. A part it doesn't is noted as held and stops drawing
+/// hovered, as the drag then pans.
 pub(super) fn grab_part(
     state: &mut ModelingViewportState,
     mesh: &RichMesh,
     bounds: iced::Rectangle,
     touch: bool,
 ) -> bool {
-    if state.inbox.part_motions.is_empty() || state.inbox.pick_mode != PickMode::Normal {
+    if state.inbox.pick_mode != PickMode::Normal {
         return false;
     }
     let cursor = state.view.cursor_position;
@@ -494,26 +551,35 @@ pub(super) fn grab_part(
     let Some(hit) = face_hit(mesh, &ray, state.clip(mesh)) else {
         return false;
     };
-    let instance = hit.name.step;
-    let motion = state
-        .inbox
-        .part_motions
-        .iter()
-        .find(|(id, _)| hit.name.tag == NameTag::Inserted && *id == instance)
-        .map(|(_, motion)| *motion);
-    let Some(motion) = motion else {
+    let pressed: Vec<Uuid> = hit.name.instances().collect();
+    let Some(outermost) = pressed.first().copied() else {
+        return false;
+    };
+    let innermost = (state.inbox.part_motions.iter())
+        .filter(|(path, _)| pressed.starts_with(path))
+        .max_by_key(|(path, _)| path.len())
+        .cloned();
+    let Some((path, motion)) = innermost else {
+        // Kept, so the pointer hovers what lies under it again after the drag.
+        let hover_camera = state.view.hover_camera.take();
+        state.clear_hover();
+        state.view.hover_camera = hover_camera;
+        state.tools.held_press = Some(outermost);
         return false;
     };
     let grab = ray.origin + ray.dir * hit.t;
-    state.tools.part_drag = Some(PartDrag::new(
-        instance,
-        motion,
-        grab,
-        &state.view.camera,
-        bounds,
-        cursor,
-        touch,
-    ));
+    state.tools.part_drag = Some(PartDrag {
+        rounding: state.inbox.rounding,
+        ..PartDrag::new(
+            path,
+            motion,
+            grab,
+            &state.view.camera,
+            bounds,
+            cursor,
+            touch,
+        )
+    });
     // The press belongs to the part, so its release neither picks nor pans.
     state.view.press_position = None;
     state.view.dragging = false;

@@ -130,6 +130,50 @@ fn footed<'a, Message: 'a>(
     .padding(PANEL_OUTLINE)
 }
 
+/// A panel's title with room for what follows at the right.
+fn title_row<'a, Message: 'a>(
+    title: impl text::IntoFragment<'a>,
+) -> iced::widget::Row<'a, Message> {
+    iced::widget::row![
+        container::Container::new(heading(title)).padding([2, 8]),
+        iced::widget::space().width(iced::Length::Fill),
+    ]
+    .align_y(iced::Alignment::Center)
+}
+
+/// The action of a panel's title: its label, its message, and its tip while greyed without one.
+fn title_action<'a, Message: Clone + 'a>(
+    (label, message, tip): (&'a str, Option<Message>, &'a str),
+) -> Element<'a, Message> {
+    let greyed = message.is_none();
+    let button = crate::button::link_button(label, message);
+    if greyed {
+        crate::tooltip(button, tip)
+    } else {
+        button.into()
+    }
+}
+
+/// A panel with nothing in it yet: its title and the `action` that adds to it, as in
+/// [`collapsible_panel`].
+pub fn title_panel<'a, Message: Clone + 'a>(
+    title: impl text::IntoFragment<'a>,
+    action: (&'a str, Option<Message>, &'a str),
+) -> container::Container<'a, Message> {
+    container::Container::new(
+        title_row(title)
+            .push(title_action(action))
+            .height(title_height()),
+    )
+    .style(panel_style)
+    .padding(4)
+}
+
+/// Height of a panel's title row.
+fn title_height() -> f32 {
+    crate::density::height(crate::density::line(TEXT_HEADING) + 4.0)
+}
+
 /// A titled panel whose body collapses behind a chevron, with an optional heading `action`:
 /// its label, its message, and the tip it shows while greyed without one.
 pub fn collapsible_panel<'a, Message: Clone + 'a>(
@@ -141,21 +185,9 @@ pub fn collapsible_panel<'a, Message: Clone + 'a>(
 ) -> container::Container<'a, Message> {
     let title = title.into_fragment();
     let name = title.clone();
-    let header = iced::widget::row![
-        container::Container::new(heading(title)).padding([2, 8]),
-        iced::widget::space().width(iced::Length::Fill),
-    ]
-    .push(action.map(|(label, message, tip)| {
-        let greyed = message.is_none();
-        let button = crate::button::link_button(label, message);
-        if greyed {
-            crate::tooltip(button, tip)
-        } else {
-            button.into()
-        }
-    }))
-    .push(crate::button::fold_button(collapsed, on_toggle).name(name))
-    .align_y(iced::Alignment::Center);
+    let header = title_row(title)
+        .push(action.map(title_action))
+        .push(crate::button::fold_button(collapsed, on_toggle).name(name));
     let mut body = column![header];
     if !collapsed {
         body = body
@@ -165,6 +197,15 @@ pub fn collapsible_panel<'a, Message: Clone + 'a>(
     container::Container::new(body.spacing(2))
         .style(crate::theme::panel_style)
         .padding(4)
+}
+
+/// Height of a [`collapsible_panel`] that shows `rows` tree rows.
+#[must_use]
+pub fn height_of_rows(rows: u8) -> f32 {
+    let title = title_height();
+    let row = crate::density::height(crate::tree_row::ROW_HEIGHT);
+    // The outline's padding, the line under the title with the space around it, the body's padding.
+    f32::from(rows).mul_add(row, 8.0 + title + 5.0 + 16.0)
 }
 
 /// An open panel whose title row ends in `controls`, like a list its rows are being picked in.

@@ -17,6 +17,7 @@ use modeling_workspace::viewport::constrain::{self, Fit};
 use modeling_workspace::viewport::dimension_layout;
 use modeling_workspace::viewport::inference::ModelSnaps;
 use modeling_workspace::viewport::outbox::ViewRequest;
+use modeling_workspace::viewport::point_drag::PointDrag;
 use modeling_workspace::viewport::ruler::{self, Ruler};
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -64,6 +65,9 @@ pub struct SketchNotice {
     pub until: Instant,
 }
 
+/// How large the mark of an arm side a dimension holds is on screen.
+const LOCK_PX: f32 = 20.0;
+
 pub const fn constraint_icon(kind: ConstraintKind) -> Icon {
     match kind {
         ConstraintKind::Dimension => Icon::Dimension,
@@ -104,6 +108,7 @@ pub const fn constraint_label(constraint: &SketchConstraint) -> &'static str {
             "Distance"
         }
         SketchConstraint::Radius { .. } => "Radius",
+        SketchConstraint::ArmLength { .. } => "Arm length",
         SketchConstraint::Parallel { .. } => "Parallel",
         SketchConstraint::Collinear { .. } => "Collinear",
         SketchConstraint::Perpendicular { .. } => "Perpendicular",
@@ -601,21 +606,47 @@ impl PartWorkspace {
         icara::ToolGroup::new("Constrain", tools)
     }
 
-    /// Where the cursor tip of `size` sits at `at`, stepped below the value pills it would cover,
-    /// those of the shape being drawn too, like the constraint glyphs.
-    fn below_pills(&self, cx: &ViewCx<'_>, mut at: iced::Point, size: iced::Size) -> iced::Point {
-        let pills: Vec<iced::Rectangle> = Self::dimension_labels(cx)
+    /// The screen areas of the values in the edited sketch.
+    fn dimension_boxes(cx: &ViewCx<'_>) -> Vec<iced::Rectangle> {
+        Self::dimension_labels(cx)
             .into_iter()
             .map(|(_, label, pos, _)| {
                 #[allow(clippy::cast_possible_truncation)]
                 let width = dimension_layout::pill_width(&label) as f32;
                 iced::Rectangle::new(
                     pos + crate::dimension::pill_offset(&label),
-                    iced::Size::new(width, 24.0),
+                    iced::Size::new(width, icara::density::height(24.0)),
                 )
             })
-            .chain(self.live_size_boxes(cx))
-            .collect();
+            .collect()
+    }
+
+    /// Where a mark `side` wide and high goes beside `at`: above and left of it, or in the first other corner clear of the values and best also of the `points`.
+    fn beside(cx: &ViewCx<'_>, at: iced::Point, side: f32, points: &[iced::Point]) -> iced::Point {
+        let pills = Self::dimension_boxes(cx);
+        let (before, after) = (-side - 8.0, 8.0);
+        let corners = [
+            (before, before),
+            (after, before),
+            (before, after),
+            (after, after),
+        ]
+        .map(|(x, y)| iced::Point::new((at.x + x).max(0.0), (at.y + y).max(0.0)));
+        let mark = |corner| iced::Rectangle::new(corner, iced::Size::new(side, side));
+        let mut clear = corners.to_vec();
+        clear.retain(|corner| !pills.iter().any(|pill| pill.intersects(&mark(*corner))));
+        let open = clear.iter().find(|corner| {
+            let near = mark(**corner).expand(4.0);
+            !points.iter().any(|point| near.contains(*point))
+        });
+        *open.or_else(|| clear.first()).unwrap_or(&corners[0])
+    }
+
+    /// Where the cursor tip of `size` sits at `at`, stepped below the value pills it would cover,
+    /// those of the shape being drawn too, like the constraint glyphs.
+    fn below_pills(&self, cx: &ViewCx<'_>, mut at: iced::Point, size: iced::Size) -> iced::Point {
+        let mut pills = Self::dimension_boxes(cx);
+        pills.extend(self.live_size_boxes(cx));
         while let Some(pill) = pills
             .iter()
             .find(|pill| pill.intersects(&iced::Rectangle::new(at + TIP_OFFSET, size)))
@@ -641,7 +672,39 @@ impl PartWorkspace {
         Some(iced::Rectangle::new(at + TIP_OFFSET, size))
     }
 
+    /// The mark of an arm side a dimension holds, beside its `end` and clear of the points of `sketch`, which show at `preview_at`.
+    fn lock_tip<'a>(
+        cx: &ViewCx<'_>,
+        state: &ModelingViewportState,
+        end: Point2D,
+        sketch: Option<&Sketch>,
+        preview_at: impl Fn(Uuid) -> Option<Point2D>,
+    ) -> Option<iced::Element<'a, Message>> {
+        let on_screen = |pos: Point2D| {
+            let world = state.view.last_sketch_frame.as_ref()?.lift(pos);
+            let world = [world.x(), world.y(), world.z()];
+            let camera = &state.view.camera;
+            camera.world_to_screen(world, cx.viewport.bounds())
+        };
+        let points: Vec<iced::Point> = sketch
+            .into_iter()
+            .flat_map(Sketch::drawn_points)
+            .filter_map(|(id, _)| on_screen(preview_at(*id)?))
+            .collect();
+        let side = LOCK_PX * state.handle_scale();
+        let at = Self::beside(cx, on_screen(end)?, side, &points);
+        let mark = iced::widget::container(icara::icon_mark(Icon::Lock, side));
+        let padding = iced::Padding {
+            top: at.y,
+            left: at.x,
+            right: 0.0,
+            bottom: 0.0,
+        };
+        Some(mark.padding(padding).into())
+    }
+
     /// Glyphs of what the next drawing click or the point drag adds, and of the automatic constraint holding the dragged point or curve.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn inference_tip<'a>(&self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
         Self::session(cx).active_sketch?;
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
@@ -744,6 +807,11 @@ impl PartWorkspace {
                     .into(),
             );
         }
+        let locked = drag.and_then(PointDrag::locked);
+        tips.extend(
+            locked
+                .and_then(|(end, _)| Self::lock_tip(cx, &state, end, sketch.as_ref(), preview_at)),
+        );
         (!tips.is_empty()).then(|| iced::widget::Stack::with_children(tips).into())
     }
 }

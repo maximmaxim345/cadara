@@ -18,7 +18,7 @@ manipulator UX that stays.
 
 Editing a part in place with the rest of the assembly dimmed is in
 `edit-in-place.md`, a Drawing in `drawings.md`. Not in 0.1:
-flexible sub-assemblies, parameters in assemblies (see question 2), importing STEP
+parameters in assemblies (see question 2), importing STEP
 assemblies as Assembly documents.
 
 ## Before this spec
@@ -159,8 +159,9 @@ pub struct Snap { pub instance: Uuid, pub at: SnapGeometry, pub on: Option<TopoR
   (`frame_at` in `snap.rs`, which the assembly and the viewport both call).
   `JointKind`, `Joint`, `Snap`, `JointConstraint` and
   the solver live in `assembly-module`.
-- Instance and joint values are plain numbers in mm and degrees in 0.1
-  (question 2). The number fields still accept units ("2 in").
+- Instance and joint values are stored in mm and degrees. `Assembly::units`
+  holds the units their fields show and take plain numbers in, and those of
+  the inline parts (`design-panel.md`, Units of a document).
 
 ### Transactions
 
@@ -196,6 +197,7 @@ pub enum InstanceChange { SetPlacement(Placement), MoveNumbers(MovedNumbers), Se
 pub struct AssemblySession {
     pub draft: Option<AssemblyDraft>,
     pub hidden: BTreeSet<Uuid>,
+    pub hidden_inside: BTreeSet<Vec<Uuid>>, // by path, assembly.md section 16
     pub draft_notice: Option<String>,
     pub drag: Option<DraftItem>,
     pub animated: Vec<Joint>,
@@ -212,12 +214,14 @@ pub struct AssemblyUserData {
     pub view: Option<SavedView>,
     pub sections: Vec<SectionView>,
     pub hidden: BTreeSet<Uuid>,
+    pub hidden_inside: BTreeSet<Vec<Uuid>>, // by path, assembly.md section 16
 }
 ```
 
 - Drafts work like step drafts: `SessionChange::{OpenDraft, EditDraft,
   CheckpointDraft, UndoDraft, RedoDraft, SetDraftPreview, NoteDraft,
-  CloseDraft}` plus `ToggleHidden(Uuid)`. `accept` returns `AddInstance` or
+  CloseDraft}` plus `ToggleHidden(Uuid)` and
+  `ToggleHiddenInside(Vec<Uuid>)`. `accept` returns `AddInstance` or
   `AddJoint` for a new draft, the recorded edits for an edit draft, as one
   entry. `rebased` replays recorded edits onto the current item, a vanished
   item turns an edit draft into a new one with a notice.
@@ -272,8 +276,9 @@ pub struct BuiltAssembly {
 - Sub-assemblies: an instance whose source is an Assembly's primary data
   takes that assembly's built `model` as one rigid part (its own joints
   solved, then frozen). Joints in the outer assembly may snap onto any face
-  of it, the names chain through the inner instance ids. Flexible
-  sub-assemblies come later. `InstanceTarget::Body` is only for parts.
+  of it, the names chain through the inner instance ids. An instance made
+  flexible takes the model built with joint values of its own
+  (`assembly.md` section 14). `InstanceTarget::Body` is only for parts.
 - The first instance of an assembly is grounded on creation (assembly.md
   decision 2, with the toast offering Unground).
 
@@ -584,10 +589,9 @@ pub struct Panels<'a, M> {
     /// On the viewport, under the header and the panels.
     pub annotations: Vec<Element<'a, M>>,
     pub empty_state: Option<Element<'a, M>>,
-    /// Under the shell's title box in the left column.
-    pub side: Vec<Element<'a, M>>,
-    /// The last side panel folded to its title row, shown in its place while the panels don't fit.
-    pub side_folded: Option<Element<'a, M>>,
+    /// Under the shell's title box in the left column, each with its folded
+    /// form where it folds while the panels don't fit.
+    pub side: Vec<SidePanel<'a, M>>,
     /// The controls under the view cube, which the shell's drawer covers.
     pub view_controls: Option<Element<'a, M>>,
     /// Above the panels, placed by the workspace, each kept in its slot while hidden.
@@ -604,6 +608,11 @@ pub struct Panels<'a, M> {
     pub strip: Vec<icara::Tool<M>>,
     /// A short notice the shell floats above the suggestion bar.
     pub notice: Option<String>,
+}
+pub struct SidePanel<'a, M> {
+    pub panel: Element<'a, M>,
+    /// The panel as its title row.
+    pub folded: Option<Element<'a, M>>,
 }
 pub struct History<M> {
     pub label: &'static str,

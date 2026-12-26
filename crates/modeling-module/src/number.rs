@@ -9,6 +9,7 @@ use crate::operation::{
     datum::DatumKind,
     extrude::ExtrudeExtent,
     fillet::Fillet,
+    gear::Gear,
     hole::{Drill, Hole, HoleKind, HoleTip},
     lid::Lid,
     move_body::MoveBody,
@@ -100,6 +101,14 @@ pub enum Number {
     Gap,
     /// How far a lid's snap sticks out of its lip.
     SnapSize,
+    /// A gear's number of teeth.
+    Teeth,
+    /// The size of a gear's teeth.
+    Module,
+    /// The play between two gears.
+    Play,
+    /// A gear's turn about its center.
+    Turn,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -158,6 +167,10 @@ impl Number {
             Self::LipThickness => "Lip thickness",
             Self::Gap => "Gap",
             Self::SnapSize => "Snap size",
+            Self::Teeth => "Teeth",
+            Self::Module => "Module",
+            Self::Play => "Play",
+            Self::Turn => "Turn",
         }
     }
 
@@ -257,8 +270,9 @@ impl Number {
             | Self::Twist
             | Self::DatumAngle
             | Self::DraftAngle
-            | Self::ChamferAngle => Unit::Degree,
-            Self::Count => Unit::Count,
+            | Self::ChamferAngle
+            | Self::Turn => Unit::Degree,
+            Self::Count | Self::Teeth => Unit::Count,
             Self::Revolutions => Unit::Turns,
             Self::Opacity => Unit::Percent,
             Self::Spacing
@@ -288,7 +302,18 @@ impl Number {
             | Self::LipHeight
             | Self::LipThickness
             | Self::Gap
-            | Self::SnapSize => Unit::Millimeter,
+            | Self::SnapSize
+            | Self::Module
+            | Self::Play => Unit::Millimeter,
+        }
+    }
+
+    /// The input a previewed step's own drag handle sets: a gear's Width, since its Teeth are counted, else the first.
+    #[must_use]
+    pub fn main_handle(operation: &ModelingOperation) -> Option<Self> {
+        match operation {
+            ModelingOperation::Gear(_) => Some(Self::Width),
+            _ => Self::of(operation).first().copied(),
         }
     }
 
@@ -305,6 +330,7 @@ impl Number {
     }
 
     /// The inputs every operation of this kind and extent has.
+    #[allow(clippy::too_many_lines, reason = "one arm per kind of step")]
     fn fixed(operation: &ModelingOperation) -> &'static [Self] {
         match operation {
             ModelingOperation::Extrude(e) => match e.extent {
@@ -360,9 +386,10 @@ impl Number {
                 | DatumKind::Axis(_)
                 | DatumKind::Point(_) => &[],
             },
-            ModelingOperation::OffsetFace(_) => &[Self::Offset],
             ModelingOperation::Pattern(Pattern::Linear { .. }) => &[Self::Count, Self::Spacing],
             ModelingOperation::Pattern(Pattern::Circular { .. }) => &[Self::Count, Self::Angle],
+            ModelingOperation::OffsetFace(_)
+            | ModelingOperation::Move(MoveBody { align: Some(_), .. }) => &[Self::Offset],
             ModelingOperation::Move(_) => &[
                 Self::X,
                 Self::Y,
@@ -398,6 +425,13 @@ impl Number {
                 Self::Height,
                 Self::SectionSize,
             ],
+            ModelingOperation::Gear(_) => &[
+                Self::Teeth,
+                Self::Module,
+                Self::Width,
+                Self::Play,
+                Self::Turn,
+            ],
             ModelingOperation::Draft(_) => &[Self::DraftAngle],
             _ => &[],
         }
@@ -405,6 +439,7 @@ impl Number {
 
     /// The value this input shows for the operation.
     #[must_use]
+    #[allow(clippy::too_many_lines)]
     pub fn get(self, operation: &ModelingOperation) -> Option<f64> {
         match (self, operation) {
             (Self::Depth, ModelingOperation::Extrude(e)) => match e.extent {
@@ -492,6 +527,17 @@ impl Number {
                 CoilSize::Height { height } => Some(height),
                 CoilSize::Pitch { .. } => None,
             },
+            (Self::Teeth, ModelingOperation::Gear(g)) => Some(f64::from(g.teeth)),
+            (Self::Module, ModelingOperation::Gear(g)) => Some(g.module),
+            (Self::Width, ModelingOperation::Gear(g)) => Some(g.width),
+            (Self::Play, ModelingOperation::Gear(g)) => Some(g.play),
+            (Self::Turn, ModelingOperation::Gear(g)) => Some(g.turn.to_degrees()),
+            (
+                Self::Offset,
+                ModelingOperation::Move(MoveBody {
+                    align: Some(align), ..
+                }),
+            ) => Some(align.offset),
             (_, ModelingOperation::Move(MoveBody { placement, .. })) => {
                 match self.placement_index() {
                     Some(i) if i < 3 => Some(placement.translation[i]),
@@ -619,6 +665,19 @@ impl Number {
                     *height = value;
                 }
             }
+            // Parsing only accepts whole numbers of teeth from 8 to 200.
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            (Self::Teeth, ModelingOperation::Gear(g)) => g.teeth = value as u32,
+            (Self::Module, ModelingOperation::Gear(g)) => g.module = value,
+            (Self::Width, ModelingOperation::Gear(g)) => g.width = value,
+            (Self::Play, ModelingOperation::Gear(g)) => g.play = value,
+            (Self::Turn, ModelingOperation::Gear(g)) => g.turn = value.to_radians(),
+            (
+                Self::Offset,
+                ModelingOperation::Move(MoveBody {
+                    align: Some(align), ..
+                }),
+            ) => align.offset = value,
             (_, ModelingOperation::Move(MoveBody { placement, .. })) => {
                 match self.placement_index() {
                     Some(i) if i < 3 => placement.translation[i] = value,
@@ -869,7 +928,11 @@ impl Number {
             | Self::RotateX
             | Self::RotateY
             | Self::RotateZ
-            | Self::Rotation => true,
+            | Self::Rotation
+            | Self::Turn => true,
+            Self::Teeth => (8.0..=200.0).contains(&value) && value.fract() == 0.0,
+            Self::Module => Gear::MODULE.contains(&value),
+            Self::Play => value >= 0.0,
             Self::Count => value >= 2.0 && value.fract() == 0.0,
         }
     }
@@ -934,11 +997,14 @@ impl Number {
             Self::Taper => "Enter an angle from -89 to 89, like 5 or -10 deg.",
             Self::DraftAngle => "Enter an angle from -89 to 89 other than 0, like 3 or -5 deg.",
             Self::Offset | Self::X | Self::Y | Self::Z => "Enter a length, like 10 or -5 mm.",
-            Self::RotateX | Self::RotateY | Self::RotateZ | Self::Rotation => {
+            Self::RotateX | Self::RotateY | Self::RotateZ | Self::Rotation | Self::Turn => {
                 "Enter an angle, like 90 or -45 deg."
             }
             Self::Twist => "Enter an angle from -36000 to 36000, like 90 or -360 deg.",
             Self::Count => "Enter a whole number from 2 up, like 3.",
+            Self::Teeth => "Enter a whole number from 8 to 200, like 20.",
+            Self::Module => "Enter a length from 0.5 to 20, like 2 mm.",
+            Self::Play => "Enter a length from 0 up, like 0.4 or 0.2 mm.",
         }
     }
 }
@@ -956,6 +1022,8 @@ pub enum Input {
         pattern: Uuid,
         value: PatternValue,
     },
+    /// The height of a text in a sketch.
+    TextHeight(Uuid),
 }
 
 impl Input {
@@ -973,7 +1041,7 @@ impl Input {
                 Unit::Degree
             }
             (Self::SketchPattern { value, .. }, _) => value.number().unit(),
-            (Self::Dimension(_) | Self::SketchOffset, _) => Unit::Millimeter,
+            (Self::Dimension(_) | Self::SketchOffset | Self::TextHeight(_), _) => Unit::Millimeter,
         }
     }
 
@@ -993,6 +1061,7 @@ impl Input {
             Self::Dimension(_) => "Dimension",
             Self::SketchOffset => "Offset",
             Self::SketchPattern { value, .. } => value.label(),
+            Self::TextHeight(_) => "Height",
         }
     }
 
@@ -1009,6 +1078,7 @@ impl Input {
                             SketchConstraint::Distance { .. }
                                 | SketchConstraint::PointLineDistance { .. }
                                 | SketchConstraint::Radius { .. }
+                                | SketchConstraint::ArmLength { .. }
                                 | SketchConstraint::Angle { .. }
                         )
                 })
@@ -1017,6 +1087,9 @@ impl Input {
             (Self::SketchPattern { pattern, value }, ModelingOperation::Sketch(sketch)) => sketch
                 .pattern(pattern)
                 .is_some_and(|p| PatternValue::of(&p.kind).contains(&value)),
+            (Self::TextHeight(text), ModelingOperation::Sketch(sketch)) => {
+                sketch.text(text).is_some()
+            }
             _ => false,
         }
     }

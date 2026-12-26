@@ -68,11 +68,14 @@ impl OthersDraft {
     #[must_use]
     pub fn shown(&self) -> ShownSession<'_> {
         const NONE: &BTreeSet<Uuid> = &BTreeSet::new();
+        const NONE_INSIDE: &BTreeSet<Vec<Uuid>> = &BTreeSet::new();
         ShownSession {
             draft: self.open.as_ref().map(|open| &open.item),
             drag: &self.drag,
+            positions: &[],
             animated: &[],
             hidden: NONE,
+            hidden_inside: NONE_INSIDE,
             exploded: None,
         }
     }

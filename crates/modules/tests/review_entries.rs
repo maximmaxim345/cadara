@@ -9,6 +9,7 @@ use assembly_module::AssemblyModule;
 use modeling_module::operation::sketch::{
     DistanceAxis, Point2D, SketchChange, SketchConstraint, SketchEntity, SketchPoint,
 };
+use modeling_module::operation::sketch_text::{SketchFont, SketchText, TextAlign, TextPlace};
 use modeling_module::ModelingModule;
 use module::{DataSection, Module};
 use peers::{hexagon, POLYGON};
@@ -62,6 +63,7 @@ const NO_FIELD: &[&str] = &[
     "Edit Sketch DeleteFillet",
     "Edit Sketch ReleaseFillet",
     "Edit Sketch SetConstraint",
+    "Edit Sketch SetFromCircle",
     "Edit Sketch SettleCopies",
     "Edit Sketch AddSplinePoint",
     "Edit Sketch RemoveSplinePoint",
@@ -77,6 +79,8 @@ const NO_FIELD: &[&str] = &[
     "RemovePattern",
     "AddExplosion",
     "RemoveExplosion",
+    "AddMotionLink",
+    "RemoveMotionLink",
 ];
 
 /// Changes whose value no words fit, such as a picked axis, which a review names by its branch.
@@ -153,6 +157,8 @@ const IN_SKETCH: [(&str, u128); 4] = [
     ("SetPolygon", POLYGON.as_u128()),
 ];
 
+const TEXT: Uuid = Uuid::from_u128(0x705);
+
 /// The changes that draw them.
 fn drawn() -> Vec<SketchChange> {
     let [circle, dimension] = [0x702, 0x703].map(Uuid::from_u128);
@@ -183,6 +189,23 @@ fn drawn() -> Vec<SketchChange> {
             constraint,
         },
     ];
+    let line = Uuid::from_u128(0x704);
+    let entity = SketchEntity::Line { start: a, end: b };
+    drawn.push(SketchChange::AddEntity { id: line, entity });
+    let text = SketchEntity::Text(Box::new(SketchText {
+        on: line,
+        content: "Lid".into(),
+        font: SketchFont::default(),
+        height: 5.0,
+        align: TextAlign::Left,
+        stands: TextPlace::OnLine,
+        mirrored: false,
+        turned: false,
+    }));
+    drawn.push(SketchChange::AddEntity {
+        id: TEXT,
+        entity: text,
+    });
     drawn.extend(hexagon());
     drawn
 }
@@ -247,6 +270,9 @@ fn aimed(args: &Value, ids: &BTreeMap<String, Value>) -> Value {
         if let Some(change) = change.get_mut(name) {
             change["id"] = json!(Uuid::from_u128(id));
         }
+    }
+    if let Some(change) = change.get_mut("SetText") {
+        change["entity"] = json!(TEXT);
     }
     for name in ["SetEdgesOf", "SetRadiusOf", "SetEnd", "SetEndRadius"] {
         if let Some(change) = change.get_mut(name) {

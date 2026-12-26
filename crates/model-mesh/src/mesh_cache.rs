@@ -1,4 +1,4 @@
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, TryLockError};
 
 use modeling_module::persistent_data::{BuiltModel, Derive};
 
@@ -32,7 +32,7 @@ struct Kept {
     sources: Sources,
 }
 
-/// The meshes of the models the meshes made last place, each meshed once.
+/// The meshes of the parts the meshes made last place, each meshed once.
 #[derive(Debug, Default)]
 pub(crate) struct Sources(Vec<(Arc<BuiltModel>, Arc<SourceMesh>)>);
 
@@ -44,6 +44,31 @@ impl MeshCache {
             kept: Mutex::default(),
             bytes,
         }
+    }
+
+    /// Drops the meshes of models placing others that nothing else holds. Such a model shown again
+    /// moves the meshes of its sources into place again, which the cache keeps. `false` without
+    /// waiting while the cache makes a mesh.
+    ///
+    /// # Panics
+    /// Panics when another thread panicked while holding the cache's lock.
+    #[must_use]
+    pub fn drop_placed(&self) -> bool {
+        let mut kept = match self.kept.try_lock() {
+            Ok(kept) => kept,
+            Err(TryLockError::WouldBlock) => return false,
+            Err(TryLockError::Poisoned(_)) => {
+                panic!("no code panics while holding the mesh cache lock")
+            }
+        };
+        kept.meshes.retain(|(mesh, _)| {
+            Arc::strong_count(mesh) > 1
+                || mesh
+                    .model
+                    .as_ref()
+                    .is_some_and(|shown| shown.0.occurrences.is_empty())
+        });
+        true
     }
 
     /// The mesh of `model`, meshed unless it is among the meshes used last or was sent with it.
@@ -137,8 +162,8 @@ impl Sources {
         Self(Vec::new())
     }
 
-    /// The mesh of `built`, which places others, made of their meshes moved into place, those
-    /// that did not move copied from the meshes `before`.
+    /// The mesh of `built`, which places others, made of the meshes of the parts it holds at any
+    /// depth, moved into place, those that did not move copied from the meshes `before`.
     pub(crate) fn placed(&mut self, built: &BuiltModel, before: &[&RichMesh]) -> RichMesh {
         // A source only this holds can never be placed again.
         self.0.retain(|(source, _)| Arc::strong_count(source) > 1);

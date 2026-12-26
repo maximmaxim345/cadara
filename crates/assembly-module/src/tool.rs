@@ -1,18 +1,18 @@
-//! The tools of an assembly without a UI: what the Insert, Move, Joint, Pattern and Explode dialogs do with a
-//! draft, which the dialog, a test and an outside program drive alike.
+//! The tools of an assembly without a UI: what the Insert, Move, Joint, Pattern, Motion link and
+//! Explode dialogs do with a draft, which the dialog, a test and an outside program drive alike.
 //!
 //! An [`ItemTool`] reads an assembly and its session, with the open
 //! [`AssemblyDraft`], and returns the [`Writes`] each action makes: opening a dialog, editing
 //! its item, Accept, Cancel and Undo inside the draft. Builds include the open draft while its
 //! preview is on, and [`ItemTool::status`] reads what a build said about the drafted item.
-//! [`joint`], [`pattern`] and [`explode`] have the inputs of the Joint, the Pattern and the
-//! Explode dialog, their refusals and what blocks their Accept, and [`suggest`] fills the
-//! Explode dialog with a first guess.
+//! [`joint`], [`pattern`], [`motion_link`] and [`explode`] have the inputs of the Joint, the
+//! Pattern, the Motion link and the Explode dialog, their refusals and what blocks their Accept,
+//! and [`suggest`] fills the Explode dialog with a first guess.
 //!
 //! ```
 //! use assembly_module::assembly::Assembly;
 //! use assembly_module::session::{AssemblySession, DraftItem};
-//! use assembly_module::tool::{joint::JointBlocker, ItemTool};
+//! use assembly_module::tool::{joint::{JointBlocker, JointDialog}, ItemTool};
 //! use module::tool::{Batches, Write};
 //! use module::DataSection;
 //!
@@ -25,18 +25,21 @@
 //! let tool = ItemTool::new(&assembly, &session);
 //! assert_eq!(tool.joint_blocker(None), Some(JointBlocker::FirstSnap));
 //! let mut batches = Batches::<()>::default();
-//! let writes = tool.edit(&mut batches, None, tool.flipped());
+//! let writes = tool.edit(&mut batches, None, tool.flipped(&mut JointDialog::default()), None);
 //! assert!(!writes.is_empty());
 //! ```
 
+pub mod copies;
 pub mod explode;
 pub mod joint;
+pub mod motion_link;
 pub mod pattern;
 pub mod suggest;
 
-use crate::assembly::{Assembly, AssemblyTransaction};
+use crate::assembly::{Assembly, AssemblyTransaction, InstanceChange};
 use crate::build::{BuiltAssembly, JointError, SourceError};
 use crate::joint::Joint;
+use crate::motion_link::LinkError;
 use crate::pattern::PatternError;
 use crate::session::SessionChange;
 use crate::session::{AssemblyDraft, AssemblySession, DraftItem, DraftOrigin, ItemDraft};
@@ -63,12 +66,27 @@ pub fn record(
     }
 }
 
+/// Whether `edits` move joints inside an instance.
+fn flexes(edits: &[AssemblyTransaction]) -> bool {
+    let flexes = |edit: &AssemblyTransaction| {
+        matches!(
+            edit,
+            AssemblyTransaction::EditInstance {
+                change: InstanceChange::SetPosition(_),
+                ..
+            }
+        )
+    };
+    edits.iter().any(flexes)
+}
+
 /// What a build said about the drafted item, in its dialog's order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemStatus<'a> {
     pub instance_errors: Vec<&'a SourceError>,
     pub joint_errors: Vec<&'a JointError>,
     pub pattern_errors: Vec<&'a PatternError>,
+    pub link_errors: Vec<&'a LinkError>,
     /// Expressions that do not evaluate, each number keeping its stored value.
     pub input_errors: Vec<&'a InputError>,
     /// The snaps the build found by their position, which may be the wrong ones.
@@ -123,7 +141,7 @@ impl<'a> ItemTool<'a> {
     }
 
     /// Opens a dialog on `item`, a new one or an edit of the committed item with its id,
-    /// showing only the placed part's parameters for `parameters_only`.
+    /// showing only what an instance sets in its source for `parameters_only`.
     #[must_use]
     pub fn open(item: DraftItem, new: bool, parameters_only: bool) -> Writes {
         let origin = if new {
@@ -146,13 +164,16 @@ impl<'a> ItemTool<'a> {
     }
 
     /// Makes `edits` to the drafted item, as a new undo step unless `batch` continues the
-    /// batch of the edit before. Empty when no dialog is open or there is nothing to edit.
+    /// batch of the edit before. A turn or slide of a joint whose own motions are linked takes
+    /// the other one along unless the link fails in `built`, a build with the draft. Empty when no
+    /// dialog is open or there is nothing to edit.
     #[must_use]
     pub fn edit<B: Copy + PartialEq>(
         &self,
         batches: &mut Batches<B>,
         batch: Option<B>,
         edits: Vec<AssemblyTransaction>,
+        built: Option<&BuiltAssembly>,
     ) -> Writes {
         let mut writes = Writes::new();
         if self.draft().is_none() || edits.is_empty() {
@@ -161,7 +182,8 @@ impl<'a> ItemTool<'a> {
         if batches.starts(batch) {
             writes.session(SessionChange::CheckpointDraft);
         }
-        for edit in edits {
+        let along = self.threaded(&edits, built);
+        for edit in edits.into_iter().chain(along) {
             writes.session(SessionChange::EditDraft(edit));
         }
         writes
@@ -189,13 +211,27 @@ impl<'a> ItemTool<'a> {
         for tx in &changes {
             accepted.apply(tx.clone());
         }
-        let shown = built.filter(|_| draft.draft.preview && !changes.is_empty());
-        if let Some(built) = shown {
-            changes.extend(match &draft.draft.item {
+        if let Some(built) = built.filter(|_| draft.draft.preview) {
+            let kept = match &draft.draft.item {
+                DraftItem::Instance(instance)
+                    if built.opens(instance.id) && flexes(draft.positions()) =>
+                {
+                    let kept = built.kept_around(&accepted, instance.id);
+                    // A joint set back to its stored value may have moved others.
+                    if changes.is_empty() && !kept.is_empty() {
+                        changes = draft.positions().to_vec();
+                    }
+                    kept
+                }
+                _ if changes.is_empty() => Vec::new(),
                 DraftItem::Joint(joint) => built.kept(&accepted, joint.id),
                 DraftItem::Instance(_) => built.taken_along(self.assembly, &changes),
                 DraftItem::Pattern(_) | DraftItem::Explosion(_) => Vec::new(),
-            });
+                DraftItem::MotionLink(link) => (link.motion.sides.iter().flatten())
+                    .next()
+                    .map_or_default(|side| built.kept(&accepted, side.joint)),
+            };
+            changes.extend(kept);
         }
         for tx in changes {
             writes.persistent(tx);
@@ -227,6 +263,17 @@ impl<'a> ItemTool<'a> {
         writes
     }
 
+    /// Takes back what the batch `batch` edited, without an undo step. Nothing when it edited nothing.
+    #[must_use]
+    pub fn take_back<B: Copy + PartialEq>(batches: &mut Batches<B>, batch: B) -> Writes {
+        let mut writes = Writes::new();
+        if batches.current() == Some(batch) {
+            batches.end();
+            writes.session(SessionChange::DropDraftBatch);
+        }
+        writes
+    }
+
     /// What `built`, a build with the draft, said about the drafted item.
     #[must_use]
     pub fn status<'b>(&self, built: &'b BuiltAssembly) -> ItemStatus<'b> {
@@ -249,6 +296,12 @@ impl<'a> ItemTool<'a> {
                 .pattern_errors
                 .iter()
                 .filter(|(p, _)| of_item(p))
+                .map(|(_, e)| e)
+                .collect(),
+            link_errors: built
+                .link_errors
+                .iter()
+                .filter(|(l, _)| of_item(l))
                 .map(|(_, e)| e)
                 .collect(),
             input_errors: built

@@ -68,6 +68,7 @@ fn square_sketch(x0: f64, y0: f64, side: f64, point_base: u128, line_base: u128)
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        from_circles: vec![],
     }
 }
 
@@ -407,6 +408,7 @@ fn disconnected_sketch_walks_without_aborting() {
             polygons: vec![],
             fillets: vec![],
             settles: false,
+            from_circles: vec![],
         }),
     );
     add(

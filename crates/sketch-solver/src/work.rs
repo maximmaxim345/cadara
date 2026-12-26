@@ -11,6 +11,9 @@ pub const MAX_WORK: u64 = 10_000_000_000;
 /// How many multiplications evaluating one point or scalar counts as.
 const POINT_WORK: u64 = 8;
 
+/// How many multiplications finding a place on a curve counts as, about what a search on a spline of a few pieces takes.
+const CURVE_WORK: u64 = 2_000;
+
 /// Counts the multiplications a solve takes and stops it at the most it may.
 #[derive(Debug)]
 pub struct Work {
@@ -93,10 +96,12 @@ impl System {
         self.constraints
             .iter()
             .map(|c| {
-                let (points, scalars) = c.operands();
+                let (points, scalars, _) = c.operands();
+                let curves = points.iter().filter(|p| self.is_on_curve(**p)).count();
                 let points = points.iter().map(|p| self.reads_of(*p));
                 let scalars = scalars.iter().map(|s| self.scalar_reads_of(*s));
-                points.chain(scalars).map(reading_work).sum()
+                let reading: u64 = points.chain(scalars).map(reading_work).sum();
+                reading + CURVE_WORK * curves as u64
             })
             .collect()
     }

@@ -173,11 +173,13 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 - A Move of a part with several bodies opens with an empty Body field, and
   Accept waits with "Pick a face of the body to move." until one is
   picked. A Move saved without a body still builds and moves nothing.
+  Its Type `Align` places the body by two picks instead of numbers
+  (`align.md`).
 - A Shell opens with an empty Faces to remove field unless faces were
   selected, and Accept waits with "Pick the faces to remove." until one is
   picked. A Shell saved without a face still builds and hollows nothing.
 - The sketch dialog (in a Phone chip's popover too), the sketch pattern,
-  sketch Fillet and Chamfer and Polygon dialogs show the hints of their
+  sketch Fillet and Chamfer, Polygon and Text dialogs show the hints of their
   numbers above the footer too, the sketch dialog also its pick and tool
   prompts (a bottom sheet grows by that line), and its freedom line holds
   its place once it has a plane. The floating sketch dialog keeps the
@@ -191,7 +193,7 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   box where its label and the value fit beside it, else under the box on a
   line the field keeps while empty.
 - Text a number field of a step dialog, of the sketch pattern, sketch
-  Fillet and Chamfer or Polygon dialog or of an Assembly's Insert, Move or
+  Fillet and Chamfer, Polygon or Text dialog or of an Assembly's Insert, Move or
   Joint dialog refuses (a value past its limits, or a parameter not made yet)
   applies once another number entered in the dialog (Enter, Tab, leaving
   its field or leaving the tab) or a change in the Parameters panel gives
@@ -213,9 +215,11 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   smooth edges (`Shape::is_smooth_edge`), which stay as they are while the
   sharp ones build.
 - Looks right accepts a pick repaired from its neighbors, its position or
-  its profile, and that warning stays while a pick field turns the preview
+  its profile, or the piece used of a cut edge or face, and that warning stays while a pick field turns the preview
   off. Each Looks right keeps the picks of its own warning, and further
-  picks into the field leave them as confirmed. On an Extrude that turned to the other side of its profile it stores that side
+  picks into the field leave them as confirmed. A new pick is only repaired
+  to something near it that faces alike, else it is lost (`naming.md`
+  section 10). On an Extrude that turned to the other side of its profile it stores that side
   (`sketch.md` section 7).
 - A step that picked one piece of a cut body keeps to it when a line of the
   body or of the cut is drawn again, and warns when it had to find it under
@@ -239,6 +243,20 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   drawn on a projected edge), or bounded by every piece of
   a circle it held whole (a touching line deleted, a chord drawn inside a
   hole), builds without the warning (`docs/specs/naming.md` section 12).
+- A picked region is found again while at least half of its outline is still in
+  the sketch around it, also where it was moved to, with a corner rounded or a
+  part trimmed off, and with all pieces that new curves cut it into, such as a
+  rectangle cut in four or a circle cut in two. It then builds with the
+  warning, without what lies around it. Copies that a sketch pattern no longer
+  makes after its count dropped don't count against a pick around them, such as
+  a plate around slots or with notches in its edge. Otherwise it is lost and
+  fails its step with Pick again, as when two circles no longer overlap where
+  their overlap was picked, or when what is left fits the region around it as
+  well. The lost pick stays counted in the field, also when the sketch changes
+  under the open dialog, until a region picked anew takes its place, one for
+  each lost pick. A pick saved before this rule builds the region at its point
+  with the warning, until it is picked again. Editing its step or adding a pick
+  to it keeps it as it is.
 - The sketch dialog folds its lost projections into one error whose Delete
   removes them and their constraints as one draft step, and those of a
   suppressed step into one line naming it, without Delete.
@@ -250,7 +268,34 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 - A Fillet or Chamfer that lost some of its edges rounds the rest and warns
   how many it lost, with Pick again, and fails only with none left. Edges
   on a suppressed step count as lost, and the warning names the step: "1 of
-  3 picked edges is on Extrude 2, which is suppressed."
+  3 picked edges is on Extrude 2, which is suppressed.", or "2 of 3 picked
+  edges were lost, 1 of them on Extrude 2, which is suppressed."
+- A field holding a list of picks (edges, faces, bodies, features, path
+  curves, loft sections) keeps a pick the model lost (`BuiltModel::lost_picks`)
+  until a new one takes its place: each pick added takes the place of one
+  lost pick, also in the order of the list, and further ones are added
+  behind. The warning or error ends once nothing is lost
+  (`crates/part-workspace/src/lost_picks.rs`).
+  - A pick on a suppressed step keeps its place, since unsuppressing the
+    step brings it back, and a new pick is added beside it.
+  - With chain selection on, a click replaces the whole chain, and the next
+    pick into the Centers or References of a Hole drops all its lost ones.
+  - The line about lost picks offers Pick again also while its field picks,
+    and pressing it says what to click: "Click an edge in the view to use
+    it instead."
+  - Beside it stands Remove while the field holds other picks too. It drops
+    every lost pick of the field, those on a suppressed step included, as
+    one undo step.
+  - A lost region offers only Remove, since a new one is added beside it.
+    With no other region left its field takes new picks as usual.
+  - Undo brings a replaced or removed pick back with its warning, inside
+    the dialog and after Accept.
+  - A change of the model under the open dialog, such as a new parameter
+    value, drops no pick from a list: one it takes away stays as lost, one
+    it brings back shows as picked again, and one repaired from its position
+    stays. A feature or body whose picked face is gone stays picked by the
+    faces it has now, and a chain keeps the curves it had. Only a Rib's
+    Curve drops a curve that is gone.
 - A sketch whose closed profile (curves joined end to end without a branch)
   crosses or touches itself warns "The profile crosses itself, check its
   dimensions." (`profile::chain_crosses_itself`).
@@ -317,6 +362,11 @@ open with its values, and Accept writes only what was changed in it.
   that edge builds alone and the room is half the way to another picked
   edge across the face, it names both edges as meeting there. Else the
   text says what to try.
+- The size in such a text reads in the unit of the document that shows it,
+  rounded down to two digits there as well ("Try a radius of 0.031 in or
+  less." for 0.8 mm), so typing it builds. The build keeps the size in
+  millimeters whatever the unit is, so the text follows a switch of the
+  unit. An Assembly shows millimeters.
 - A fillet or chamfer on an edge that another edge of the same face touches
   in one point, like the rim of a plate and a round boss that just reaches
   it, is refused before the kernel gets it, which built none of those tried
@@ -455,7 +505,7 @@ open with its values, and Accept writes only what was changed in it.
 
 ## Bodies that overlap each other
 
-- Extrude, Revolve, Sweep, Loft, Coil, Rib, Hole and Pattern take bodies that
+- Extrude, Revolve, Sweep, Loft, Coil, Gear, Rib, Hole and Pattern take bodies that
   overlap each other like bodies that touch: an Add fuses every body it
   touches into one, and a cut cuts each body it reaches.
 
@@ -748,6 +798,30 @@ open with its values, and Accept writes only what was changed in it.
   the view before a tool opens, Project of one into a sketch and a Hole on
   a datum point.
 
+## Start sizes
+
+A new step starts with a size that fits what it was opened on: half the
+sketch or face for an Extrude, a tenth of the shortest edge for a Fillet or
+Chamfer. It is rounded down to 1, 2 or 5 times a power of ten in the unit of
+the document, inches in a document in inches and millimeters in all others.
+Where nothing gives a scale it is fixed:
+
+| Size | mm, cm, m | in |
+|---|---|---|
+| Extrude depth | 10 mm | 0.5 in |
+| Fillet radius, Chamfer distance | 1 mm | 0.05 in |
+| Shell thickness | 0.1 mm | 0.005 in |
+| Hole diameter, half its depth | 5 mm | 0.25 in |
+| Coil diameter, pitch, section | 20, 5 and 2 mm | 1, 0.25 and 0.1 in |
+| Distance of a sketch Offset | 5 mm | 0.25 in |
+| Spacing of a sketch pattern | 10 mm | 0.5 in |
+| Sketch fillet and chamfer | 2 mm | 0.1 in |
+
+Fillet, Chamfer, Shell and Hole start with the size last accepted since the
+app started. Documents in inches and all others remember their own, as a
+round size of one is none in the other. A linear pattern spreads its copies
+in whole millimeters or twentieths of an inch.
+
 ## Undo
 
 - Undo inside a draft steps the draft's own history, Accept (Finish for a
@@ -779,7 +853,7 @@ open with its values, and Accept writes only what was changed in it.
   move in an Assembly, and a selection handle drag released at zero in a
   Part, close their draft without keeping it.
 - The history group is labeled `Document` in model mode and in an
-  Assembly, with Export (in an Assembly only while no dialog is open), and
+  Assembly, with Export (in an Assembly greyed while a dialog is open), and
   `Sketch` with the sketch's own history in sketch mode.
   `History::undo_name` and `redo_name` name what the tips of Undo and Redo
   reach, and the tips read plain while a draft is open.
@@ -816,7 +890,7 @@ open with its values, and Accept writes only what was changed in it.
 
 - A previewed draft draws what it adds green and what it removes red, both
   translucent.
-- Extrude, Revolve, Sweep, Loft, Coil, Rib, Lid, Thicken, Pattern, Hole and Combine record
+- Extrude, Revolve, Sweep, Loft, Coil, Gear, Rib, Lid, Thicken, Pattern, Hole and Combine record
   their tool, every other step (Fillet, Chamfer, Shell, Draft, Move, Delete
   face, Offset face) records the difference of the body before and after it,
   and when those volumes don't add up its faces are tinted instead.

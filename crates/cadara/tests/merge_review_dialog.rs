@@ -338,7 +338,7 @@ fn a_pattern_and_an_exploded_view_both_branches_changed_are_chosen_in_the_review
         .open_data_by_id::<AssemblyModule>(data)
         .expect("the tab shows an assembly");
     let table = &table.persistent;
-    assert_eq!(table.patterns()[0].kind.count(), 5);
+    assert_eq!(table.patterns()[0].kind.count(), Some(5));
     assert!((table.explosions()[0].steps[0].distance - 50.0).abs() < 1e-9);
 }
 

@@ -382,8 +382,8 @@ Some changes write several fields as a whole, also those their writer left
 alone: the three angles of a turn, a sketch pattern, a polygon, the round
 profile of a Sweep and the end of a fillet's changing radius, the
 placement of a part as Ground stores it, and what older builds wrote: the
-whole placement of a part (before version 10 of the Assembly module), of a
-Move step (before version 34 of the Part module) or a reference image and
+whole placement of a part (before version 19 of the Assembly module), of a
+Move step (before version 48 of the Part module) or a reference image and
 the plane of a sketch with its offset (both before version 35). A field
 written so competes for nothing when it stores what its writer had, which is
 the value of the newest write that was its input, else the one its object was
@@ -470,8 +470,9 @@ A switch of the type of a pattern of placed parts (`SetKind`,
 the new type, not of its count and axis. So one user's `Circular` and
 another's `Count` or `Axis` both stand in either order, unless the dialog
 wrote its own `SetCount` or `SetAxis` after the switch, which competes like
-any write. A `Spacing` typed apart from a switch to `Circular` leaves
-nothing behind in either order. A switch shows every copy again, so a copy
+any write. A `Spacing` typed apart from a switch to `Circular`, or a
+`Count` typed apart from a switch to `Holes`, leaves nothing behind in
+either order. A switch shows every copy again, so a copy
 left out apart from it stays out only when the switch applies first, and
 neither opens an item.
 

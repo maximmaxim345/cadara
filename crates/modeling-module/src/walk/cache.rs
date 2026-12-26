@@ -5,7 +5,7 @@ use super::{Role, SketchOutput, WalkState};
 use crate::body::BodyId;
 use crate::built_model::{NextSide, PlacedImage, ToolPreview};
 use crate::inputs::{ProjectInputs, WalkedStep};
-use crate::persistent_data::{Step, StepError, StepNote, StepWarning};
+use crate::persistent_data::{LostPick, Step, StepError, StepNote, StepWarning};
 use crate::step_error::InputError;
 use crate::topo::registry::NameRegistry;
 use occara::shape::{Compound, Shape};
@@ -125,13 +125,16 @@ pub(super) struct Saved {
     errors: Vec<StepError>,
     warnings: Vec<StepWarning>,
     notes: Vec<StepNote>,
+    lost_picks: Vec<LostPick>,
     next_sides: Vec<NextSide>,
     sketch_outputs: HashMap<Uuid, SketchOutput>,
     datum_frames: HashMap<Uuid, crate::operation::sketch::ResolvedFrame>,
     datum_reach: HashMap<Uuid, Vec<nalgebra::Point3<f64>>>,
     datum_axes: HashMap<Uuid, crate::operation::datum_axis::WorldLine>,
     datum_points: HashMap<Uuid, nalgebra::Point3<f64>>,
+    hole_points: crate::holes::HolePoints,
     images: Vec<(Uuid, PlacedImage)>,
+    gears: Vec<crate::operation::gear::BuiltGear>,
     snapshots: Vec<(Uuid, Shape)>,
     bodies: crate::body::BodyTracker,
     preview: ToolPreview,
@@ -556,13 +559,16 @@ impl WalkState<'_> {
             errors: self.errors.clone(),
             warnings: self.warnings.clone(),
             notes: self.notes.clone(),
+            lost_picks: self.lost_picks.clone(),
             next_sides: self.next_sides.clone(),
             sketch_outputs: self.sketch_outputs.clone(),
             datum_frames: self.datum_frames.clone(),
             datum_reach: self.datum_reach.clone(),
             datum_axes: self.datum_axes.clone(),
             datum_points: self.datum_points.clone(),
+            hole_points: self.hole_points.clone(),
             images: self.images.clone(),
+            gears: self.gears.clone(),
             snapshots: self.snapshots.clone(),
             bodies: self.bodies.clone(),
             preview: self.preview.clone(),
@@ -638,13 +644,16 @@ impl WalkState<'_> {
         self.errors.clone_from(&saved.errors);
         self.warnings.clone_from(&saved.warnings);
         self.notes.clone_from(&saved.notes);
+        self.lost_picks.clone_from(&saved.lost_picks);
         self.next_sides.clone_from(&saved.next_sides);
         self.sketch_outputs.clone_from(&saved.sketch_outputs);
         self.datum_frames.clone_from(&saved.datum_frames);
         self.datum_reach.clone_from(&saved.datum_reach);
         self.datum_axes.clone_from(&saved.datum_axes);
         self.datum_points.clone_from(&saved.datum_points);
+        self.hole_points.clone_from(&saved.hole_points);
         self.images.clone_from(&saved.images);
+        self.gears.clone_from(&saved.gears);
         self.snapshots.clone_from(&saved.snapshots);
         self.bodies = saved.bodies.with_reserved(self.bodies.reserved().clone());
         self.preview.clone_from(&saved.preview);

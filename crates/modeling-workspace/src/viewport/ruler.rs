@@ -6,6 +6,7 @@ use super::sketch_mode::SketchPick;
 use modeling_module::operation::sketch::{
     axis_line, DimensionPlacement, DistanceAxis, Point2D, Sketch, SketchConstraint, SketchEntity,
 };
+use modeling_module::oval::{Oval, OvalPart};
 use modeling_module::session_data::ConstraintKind;
 use std::borrow::Cow;
 use uuid::Uuid;
@@ -35,6 +36,8 @@ pub struct Ruler {
     pub to: Point2D,
     /// The measured points the extension lines of a length start at, beside the span of a horizontal or vertical one.
     pub anchors: (Point2D, Point2D),
+    /// Whether the constraint holds half the shown value, like the radius behind a diameter.
+    pub halved: bool,
     /// Where the lines of an angle meet and the direction the arc starts in, `None` otherwise.
     pub corner: Option<(Point2D, f64)>,
 }
@@ -119,9 +122,37 @@ pub fn angle_lines(
     })
 }
 
+/// The spans across an ellipse along its axes, each beside it on the side a value goes to, with the ends of the axis.
+fn across_oval(oval: &Oval) -> [[Point2D; 4]; 2] {
+    let at = |x: f64, y: f64| {
+        Point2D::new(
+            y.mul_add(oval.second.x, x.mul_add(oval.first.x, oval.center.x)),
+            y.mul_add(oval.second.y, x.mul_add(oval.first.y, oval.center.y)),
+        )
+    };
+    [
+        [at(-1.0, 1.0), at(1.0, 1.0), at(-1.0, 0.0), at(1.0, 0.0)],
+        [at(1.0, 1.0), at(1.0, -1.0), at(0.0, 1.0), at(0.0, -1.0)],
+    ]
+}
+
+/// The whole ellipse with an axis from its center to the other of the points `a` and `b`.
+fn oval_through(sketch: &Sketch, a: Uuid, b: Uuid) -> Option<Oval> {
+    sketch.entities.iter().find_map(|(_, entity)| {
+        let SketchEntity::Ellipse { center, major, .. } = entity else {
+            return None;
+        };
+        if (*center, *major) != (a, b) && (*center, *major) != (b, a) {
+            return None;
+        }
+        Some(OvalPart::of(sketch, entity)?.oval)
+    })
+}
+
 impl Ruler {
     /// The geometry a dimensional constraint measures, `None` for other constraints.
     #[must_use]
+    #[allow(clippy::too_many_lines, reason = "one arm per constraint kind")]
     pub fn of(sketch: &Sketch, constraint: &SketchConstraint) -> Option<Self> {
         let ruler = |measure, value, from, to| Self {
             constraint: constraint.clone(),
@@ -130,10 +161,21 @@ impl Ruler {
             from,
             to,
             anchors: (from, to),
+            halved: false,
             corner: None,
+        };
+        let across = |value: f64, [from, to, first, last]: [Point2D; 4]| Self {
+            anchors: (first, last),
+            halved: true,
+            ..ruler(Measure::Length, 2.0 * value, from, to)
         };
         match constraint {
             SketchConstraint::Distance { a, b, value, axis } => {
+                if *axis == DistanceAxis::Aligned {
+                    if let Some(oval) = oval_through(sketch, *a, *b) {
+                        return Some(across(*value, across_oval(&oval)[0]));
+                    }
+                }
                 let (a, b) = (sketch.point_position(*a)?, sketch.point_position(*b)?);
                 // Spans run right and down so their positive side is up and right.
                 let ((from, to), anchors) = match axis {
@@ -171,11 +213,24 @@ impl Ruler {
             }
             SketchConstraint::Radius { entity, value } => {
                 let (_, curve) = sketch.entities.iter().find(|(i, _)| i == entity)?;
+                if let Some(OvalPart { oval, .. }) = OvalPart::of(sketch, curve) {
+                    return Some(if matches!(curve, SketchEntity::Ellipse { .. }) {
+                        across(*value, across_oval(&oval)[1])
+                    } else {
+                        let (c, v) = (oval.center, oval.second);
+                        let end = Point2D::new(c.x + v.x, c.y + v.y);
+                        ruler(Measure::Length, *value, c, end)
+                    });
+                }
                 let (center, circle) = match curve {
                     SketchEntity::Circle { center, .. } => (*center, true),
                     SketchEntity::Arc { center, .. } => (*center, false),
                     SketchEntity::Line { .. }
+                    | SketchEntity::Ellipse { .. }
+                    | SketchEntity::EllipticalArc { .. }
                     | SketchEntity::Spline { .. }
+                    | SketchEntity::Curve(_)
+                    | SketchEntity::Text(_)
                     | SketchEntity::Projected { .. } => return None,
                 };
                 let center = sketch.point_position(center)?;
@@ -184,10 +239,21 @@ impl Ruler {
                     Point2D::new(center.x + d, center.y + d)
                 };
                 Some(if circle {
-                    ruler(Measure::Diameter, 2.0 * value, rim(-1.0), rim(1.0))
+                    Self {
+                        halved: true,
+                        ..ruler(Measure::Diameter, 2.0 * value, rim(-1.0), rim(1.0))
+                    }
                 } else {
                     ruler(Measure::Radius, *value, center, rim(1.0))
                 })
+            }
+            SketchConstraint::ArmLength { arm, value } => {
+                let from = match sketch.entity(*arm)? {
+                    SketchEntity::Line { start, .. } => sketch.point_position(start)?,
+                    _ => return None,
+                };
+                let to = sketch.other_side(*arm)?.end;
+                Some(ruler(Measure::Length, *value, from, to))
             }
             SketchConstraint::Angle {
                 a,
@@ -385,14 +451,10 @@ impl Ruler {
     pub fn constraint_with(&self, shown: f64) -> SketchConstraint {
         let mut constraint = self.constraint.clone();
         match &mut constraint {
-            SketchConstraint::Distance { value, .. }
-            | SketchConstraint::PointLineDistance { value, .. } => *value = shown,
-            SketchConstraint::Radius { value, .. } => {
-                *value = if self.measure == Measure::Diameter {
-                    shown / 2.0
-                } else {
-                    shown
-                };
+            SketchConstraint::PointLineDistance { value, .. }
+            | SketchConstraint::ArmLength { value, .. } => *value = shown,
+            SketchConstraint::Distance { value, .. } | SketchConstraint::Radius { value, .. } => {
+                *value = if self.halved { shown / 2.0 } else { shown };
             }
             SketchConstraint::Angle { radians, .. } => {
                 *radians = radians.signum() * shown.to_radians();
@@ -420,6 +482,7 @@ pub fn of_offset(sketch: &Sketch, id: Uuid) -> Option<Ruler> {
         from,
         to,
         anchors: (from, to),
+        halved: false,
         corner: None,
     })
 }
@@ -447,7 +510,7 @@ pub fn of_stored(sketch: &Sketch, id: Uuid, constraint: &SketchConstraint) -> Op
     }
 }
 
-/// The sketch with its points moved to `preview` and its circles to `radii`.
+/// The sketch with its points moved to `preview` and its circles and ellipses to `radii`.
 #[must_use]
 pub fn moved<'a>(
     sketch: &'a Sketch,
@@ -464,9 +527,10 @@ pub fn moved<'a>(
         }
     }
     for (id, entity) in &mut moved.entities {
-        if let (SketchEntity::Circle { radius, .. }, Some((_, r))) =
-            (entity, radii.iter().find(|(i, _)| i == id))
-        {
+        if let (Some(radius), Some((_, r))) = (
+            entity.saved_radius_mut(),
+            radii.iter().find(|(i, _)| i == id),
+        ) {
             *radius = *r;
         }
     }
@@ -489,7 +553,7 @@ pub fn placed_axis(
     let (Some(pa), Some(pb)) = (sketch.point_position(*a), sketch.point_position(*b)) else {
         return constraint.clone();
     };
-    let placed = if on_line {
+    let placed = if on_line || sketch.measures_radius(constraint) {
         DistanceAxis::Aligned
     } else {
         DistanceAxis::placed(pa, pb, at)

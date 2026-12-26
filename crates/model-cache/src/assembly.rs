@@ -5,9 +5,9 @@ use crate::kind::{Kind, KindBuild};
 use crate::{Build, OthersDraft, Shown};
 use assembly_module::assembly::Assembly;
 use assembly_module::build::{BuiltAssembly, SourceError, Sources, WrittenAssembly};
+use assembly_module::flexible::PlacedWith;
 use assembly_module::session::ShownSession;
 use assembly_module::AssemblyModule;
-use modeling_module::expression::ParameterOverrides;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::transfer::{Reader, Writer};
 use project::{DataId, ModuleId, ProjectView, TrackedProjectView};
@@ -46,12 +46,19 @@ impl Kind for AssemblyKind {
             hidden = shown.hidden.iter().copied().chain([instance]).collect();
             shown.hidden = &hidden;
         }
+        let persistent = assembly.persistent();
+        let flexed = cx.with.flexible.map(|flexible| persistent.flexed(flexible));
         let assembly = cx.cache.with_sources_started(
             cx.view.untracked(),
             cx.data,
-            persistent,
+            flexed.as_deref().unwrap_or(persistent),
             cx.hosted_part(),
-            || persistent.build_shown(session, cx.inputs),
+            || {
+                cx.with.flexible.map_or_else(
+                    || persistent.build_shown(session, cx.inputs),
+                    |flexible| persistent.build_flexed(flexible, session, cx.inputs),
+                )
+            },
         );
         Ok(shown_of(assembly))
     }
@@ -63,6 +70,7 @@ impl Kind for AssemblyKind {
                 && session.drag.is_empty()
                 && session.animated.is_empty()
                 && session.hidden.is_empty()
+                && session.hidden_inside.is_empty()
                 && session.exploded.is_none(),
         )
     }
@@ -87,7 +95,7 @@ impl Kind for AssemblyKind {
             fn built(
                 &self,
                 _data: DataId,
-                _overrides: &ParameterOverrides,
+                _with: PlacedWith<'_>,
             ) -> Result<Arc<BuiltModel>, SourceError> {
                 Err(SourceError::Missing)
             }

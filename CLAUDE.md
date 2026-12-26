@@ -129,7 +129,7 @@ Before a change, read its recipe in `docs/architecture.md` section 7 (extension 
 The project is organized as a Cargo workspace with the following key crates:
 
 - **`cadara`**: Main iced application, integrates all components, runs update loop. The shell (window, Projects page, tabs, header and history group, title box, the autosave loop, thumbnails, import, debug driver) lives in `crates/cadara/src/*.rs`, and `crates/cadara/src/workspaces.rs` lists the kinds of document the app opens and dispatches to the workspace of a tab
-- **`workspace-kit`**: What the shell and the workspaces share: the kinds of document and what the shell lends a workspace (`src/kinds.rs`), the settings of the projects folder and reopening the drafts of its recovery file (`src/ui/`), background work, Section, Measure and Interference (`src/analysis.rs`), export, the free part of the view, value boxes, the Parameters panel and undo notices
+- **`workspace-kit`**: What the shell and the workspaces share: the kinds of document and what the shell lends a workspace (`src/kinds.rs`), the settings of the projects folder and reopening the drafts of its recovery file (`src/ui/`), background work, Section, Measure and Interference (`src/analysis.rs`), export, the pick list, the free part of the view, value boxes, the Parameters panel and undo notices
 - **`part-workspace`**: The Part workspace, modeling one design with sketches, steps, the Design tree and the Parts and Parameters panels
 - **`assembly-workspace`**: The Assembly workspace, inserting, moving and joining parts, with the Parts, Joints and Parameters panels
 - **`drawing-workspace`**: The Drawing workspace, views of parts and assemblies on a sheet of paper with its own view of the sheet, the Sheets panel and the View dialog
@@ -161,6 +161,7 @@ The project is organized as a Cargo workspace with the following key crates:
 - **`modeling-workspace`**: The modeling viewport plugin (rendering, picking, camera, manipulators) the Part workspace draws with
 - **`icara`**: Widget library and design language of the UI (light paper theme, outlined floating panels, serif headings, pill/tab/segment buttons). The look follows `docs/mockups/*.png`; new UI goes through `icara` styles, not ad-hoc iced styling
 - **`sketch-solver`**: Levenberg-Marquardt constraint solver for 2D sketches
+- **`sketch-text`**: The outlines of letters in the four built in fonts and in font files, without a UI crate. `icara` takes its semibold fonts from it
 - **`shots`**: `cargo make shots`, which turns debug driver shots into PNG files, compares two sets of shots and runs a driver script that takes a set (`docs/debug-driver.md`, Picture comparison)
 - **`replay-check`**: Tests only, the baseline projects replay to the saved data recorded natively, each floating point number within 1e-6 of its size (within 1e-6 below a size of 1) and everything else exactly, on every platform and on the web (`cargo make test-wasm`)
 - **`web-check`**: Tests only, the shell of the app runs in a browser (`cargo make test-wasm`, skipped without `chromedriver` in `PATH`)
@@ -393,7 +394,8 @@ Product principles every UI change is judged against:
 
 Each file in `docs/specs/` describes one area of what the user sees and does:
 
-- `assembly.md`: inserting parts, moving them, joints, grounding, limits and parameter overrides per instance in an Assembly
+- `align.md`: Align in the Move step of a Part, which lays a face or round edge of a body on another face, a round edge or a plane
+- `assembly.md`: inserting parts, moving them, joints, motion links, grounding, limits, parameter overrides per instance, flexible sub-assemblies and the parts inside a placed Assembly
 - `assembly-parameters.md`: the parameters of an Assembly, expressions in its numbers and inline parts reading them
 - `attachments-and-step-import.md`: imported files kept in the project, STEP import and the `.cadara` export
 - `background-rebuild.md`: step reuse and builds that run off the drawing thread
@@ -414,13 +416,14 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `export.md`: STEP, STL, 3MF and OBJ export of Parts and Assemblies, DXF export of a flat face, a sketch or a view
 - `flat-pattern.md`: the Flat pattern tool, which lays a bent sheet flat, its warnings and its DXF file
 - `framing.md`: when the camera frames the scene on its own, and the free area
+- `gear.md`: the Gear step, straight teeth outside, and where a second gear runs with it
 - `history.md`: the History timeline of a document and opening an earlier state read only
 - `hole.md`: the Hole step
 - `history-semantics.md`: what a new entry records of what its writer had seen, sessions across branch switches, frozen merges, forks, pins and duplicates, conflicts and their review, Undo inside a merge, user state across branches, data with a fixed id created on first use, the branch list and what a peer can do between two packets
-- `interference.md`: the Interference tool, which lists the parts of an Assembly that overlap
+- `interference.md`: the Interference tool, which lists the parts of a Part or an Assembly that overlap, nearly touch or touch
 - `joining.md`: how two devices find each other for a session, the code, the connection settings and coming back
 - `joint-alignment.md`: joint snap frames, aligning by edge or axis and moving jointed parts
-- `joint-snaps.md`: the snaps a joint offers on arcs, holes and cylinders
+- `joint-snaps.md`: the snaps a joint offers on arcs, holes, cylinders and spheres
 - `lessons.md`: the guided first lesson, who is offered it, its card and when a step is done
 - `lid.md`: the Lid step making a plate with a lip for the rim of a hollow body
 - `materials.md`: materials and mass of bodies: the material library, the Material dialog, drawing, mass and the colors of an export
@@ -443,6 +446,8 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `sketch-patterns.md`: mirror, linear and circular patterns inside a sketch
 - `sketch-polygons.md`: regular polygons that stay editable
 - `sketch-splines.md`: splines through points, their arms and Tangent at their ends
+- `sketch-ellipses.md`: ellipses and elliptical arcs, their sizes and what takes them
+- `sketch-text.md`: texts on a line, an arc or a spline, their dialog, fonts, own font files and how their letters build
 - `sketch-transform.md`: moving, turning, scaling and copying sketch curves
 - `sketch-trim.md`: the sketch Trim and Extend tools
 - `steps.md`: what every dialog shares: Esc, the status block, failures, undo and previews, and the Datum types

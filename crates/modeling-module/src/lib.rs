@@ -13,13 +13,17 @@ pub mod expression;
 pub mod fields;
 pub mod flat_pattern;
 pub mod free_curve;
+pub mod gear_tooth;
 mod history_hooks;
+pub mod holes;
 pub mod inputs;
 pub mod model_names;
+mod moved_curve;
 pub mod number;
 pub mod number_text;
 pub mod occurrence;
 pub mod operation;
+pub mod oval;
 pub mod parameters;
 pub mod persistent_data;
 pub mod persistent_user_data;
@@ -61,10 +65,10 @@ impl module::Module for ModelingModule {
         uuid::Uuid::parse_str("04d338d9-b7a9-4f5a-b04d-724466f4058f").expect("static UUID")
     }
 
-    // Every version from 2 to 35 only added fields with defaults and variants, so older args and drafts read unchanged.
-    // Version 36 bounds the work of a replay and what a change of another peer may hold, and reads them unchanged too.
+    // Every version from 2 to 49 only added fields with defaults and variants, so older args and drafts read unchanged.
+    // Version 50 bounds the work of a replay and what a change of another peer may hold, and reads them unchanged too.
     fn version() -> u32 {
-        36
+        50
     }
 
     fn object_name(data: &Self::PersistentData, object: &serde_json::Value) -> Option<String> {

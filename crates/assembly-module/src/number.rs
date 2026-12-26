@@ -296,7 +296,7 @@ impl Numbered for Joint {
 impl Numbered for InstancePattern {
     fn value(&self, number: Number) -> Option<f64> {
         match (number, &self.kind) {
-            (Number::Count, kind) => Some(f64::from(kind.count())),
+            (Number::Count, kind) => kind.count().map(f64::from),
             (Number::Spacing, InstancePatternKind::Linear { spacing, .. }) => Some(*spacing),
             (Number::Angle, InstancePatternKind::Circular { angle_deg, .. }) => Some(*angle_deg),
             _ => None,

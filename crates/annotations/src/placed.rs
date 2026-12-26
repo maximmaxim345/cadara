@@ -5,7 +5,7 @@ use assembly_module::AssemblyModule;
 use modeling_module::body::PartId;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::session_data::{Rollback, ShownSession};
-use modeling_module::topo::name::{NameTag, TopoName, TopoRef};
+use modeling_module::topo::name::{NameTag, RefSelector, TopoName, TopoRef};
 use modeling_module::ModelingModule;
 use nalgebra::{Isometry3, Point3};
 use project::{DataId, ProjectView};
@@ -130,7 +130,7 @@ pub fn pin_on_part(
             instance: None,
             on: Box::new(TopoRef {
                 name: name.clone(),
-                selector: on.selector,
+                selector: RefSelector::Single,
                 fingerprint: on.fingerprint.transformed(&back),
                 adjacency: on.adjacency.iter().map(|n| levels(n).1.clone()).collect(),
             }),

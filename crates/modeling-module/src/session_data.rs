@@ -35,6 +35,10 @@ pub enum SketchTool {
     TwoPointCircle,
     /// A circle through three points.
     ThreePointCircle,
+    /// An ellipse from its center, the end of an axis and how wide it is.
+    Ellipse,
+    /// A part of an ellipse, which takes its start and end after the ellipse.
+    EllipticalArc,
     /// An arc from its ends and a point on it.
     Arc,
     /// An arc from its center, its start and the angle of its end.
@@ -49,6 +53,8 @@ pub enum SketchTool {
     CircumscribedPolygon,
     /// A smooth curve through every clicked point.
     Spline,
+    /// Letters on a line starting at the click.
+    Text,
     /// A lone point at each click.
     Point,
     Trim,
@@ -679,6 +685,23 @@ pub struct PolygonDraft {
     pub preview_from: Option<usize>,
 }
 
+/// The text dialog open over the draft's sketch.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct TextDraft {
+    pub id: Uuid,
+    pub text: crate::operation::sketch_text::SketchText,
+    /// The text as the dialog opened with it.
+    pub opened: crate::operation::sketch_text::SketchText,
+    /// What the click that placed the text drew, empty for a text the sketch had.
+    pub placed: Vec<crate::operation::sketch::SketchChange>,
+    /// Text typed into the Height field.
+    pub height_text: Option<String>,
+    /// Draft undo steps when the dialog opened, Cancel undoes back to it.
+    pub history: usize,
+    /// Draft undo steps before the dialog's newest preview step, `None` while the draft shows no preview.
+    pub preview_from: Option<usize>,
+}
+
 /// The sketch pattern dialog open over the draft's sketch.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct PatternDraft {
@@ -790,6 +813,9 @@ pub struct SessionData {
     /// The sketch move dialog open over the draft's sketch, which ends with the draft.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sketch_transform: Option<TransformDraft>,
+    /// The text dialog open over the draft's sketch, which ends with the draft.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sketch_text: Option<TextDraft>,
 }
 
 impl SessionData {
@@ -968,6 +994,7 @@ pub enum SessionChange {
     SetSketchFillet(Option<FilletDraft>),
     /// Opens, changes or closes (`None`) the sketch move dialog of the open draft.
     SetSketchTransform(Option<TransformDraft>),
+    SetSketchText(Option<TextDraft>),
     CloseDraft,
 }
 
@@ -981,6 +1008,7 @@ impl SessionData {
         self.sketch_polygon = None;
         self.sketch_fillet = None;
         self.sketch_transform = None;
+        self.sketch_text = None;
     }
 }
 
@@ -1078,6 +1106,7 @@ impl DataSection for SessionData {
             SessionChange::SetSketchPolygon(polygon) => self.sketch_polygon = polygon,
             SessionChange::SetSketchFillet(fillet) => self.sketch_fillet = fillet,
             SessionChange::SetSketchTransform(transform) => self.sketch_transform = transform,
+            SessionChange::SetSketchText(text) => self.sketch_text = text,
             SessionChange::CloseDraft => self.close_draft(),
         }
     }
@@ -1110,6 +1139,7 @@ impl DataSection for SessionData {
             SessionChange::SetSketchPolygon(_) => "Change polygon dialog",
             SessionChange::SetSketchFillet(_) => "Change sketch fillet dialog",
             SessionChange::SetSketchTransform(_) => "Change sketch move dialog",
+            SessionChange::SetSketchText(_) => "Change text dialog",
             SessionChange::CloseDraft => "Close step dialog",
         }
         .into()

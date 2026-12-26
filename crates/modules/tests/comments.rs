@@ -253,6 +253,7 @@ fn commented_assembly() -> (Project, DocumentId, Uuid) {
                 grounded: false,
                 expressions: Default::default(),
                 overrides: Default::default(),
+                flexible: None,
             };
             table.apply_persistent(table.persistent.add_instance(instance), cb);
         });

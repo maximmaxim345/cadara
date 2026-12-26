@@ -38,6 +38,7 @@ fn moved(placement: Placement) -> (BuiltModel, BuiltModel) {
             body: Some(second.id.clone()),
             pivot: [3.5, 0.5, 0.5],
             placement,
+            align: None,
         }),
     );
     (before, pd.build())
@@ -165,6 +166,7 @@ fn a_move_of_a_mirrored_body_follows_it_when_a_chamfer_of_its_source_moves_up() 
                 translation: [0.0, 5.0, 0.0],
                 rotation_deg: [0.0; 3],
             },
+            align: None,
         }),
     );
     pd.apply(ModelingTransaction::Reorder(Reorder {
@@ -243,6 +245,7 @@ fn move_up_y(pd: &mut PersistentData, body: BodyId) {
                 translation: [0.0, 5.0, 0.0],
                 rotation_deg: [0.0; 3],
             },
+            align: None,
         }),
     );
 }

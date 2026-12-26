@@ -150,11 +150,11 @@ pub(super) fn up_to_end(
 impl WalkState<'_> {
     /// The end face `pick` stands for.
     pub(super) fn end_face(&self, pick: &TopoRef) -> Result<EndFace, ExtentError> {
-        if let [face] = self.names.resolve_all(pick).as_slice() {
+        if let Some(face) = self.names.resolve_nearest(pick) {
             if plane_of(face).is_some() {
                 return Ok(EndFace {
-                    piece: Some((*face).clone()),
-                    pieces: vec![(*face).clone()],
+                    piece: Some(face.clone()),
+                    pieces: vec![face.clone()],
                 });
             }
         }
@@ -211,7 +211,7 @@ impl WalkState<'_> {
         };
         // One pick can't stand for several pieces, so then only another pick ends the warning.
         let now = match on.as_slice() {
-            [piece] => self.names.reference(piece, &self.body),
+            [piece] => self.names.neighbors(&self.body).placed_reference(piece),
             _ => None,
         };
         Some(StepWarning {

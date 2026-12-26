@@ -11,7 +11,7 @@ use crate::operation::hole::{
 use crate::operation::sketch::{Point2D, ResolvedFrame, SketchPlane};
 use crate::operation::{ModelingChange, ModelingOperation};
 use crate::persistent_data::{ModelingTransaction, Step, StepWarning};
-use crate::step_error::HoleError;
+use crate::step_error::{HoleError, ListPick};
 use crate::topo::name::{hole_section, NameTag, SubshapeKind, TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Point3, Vector2, Vector3};
@@ -31,17 +31,22 @@ impl WalkState<'_> {
         let Placed {
             frame,
             centers,
+            points,
             feet,
             lost,
             strayed,
         } = match self.hole_centers(hole) {
             Ok(placed) => placed,
             Err(e) => {
-                self.fail(step, e);
+                self.lose_picks(step, hole, e);
+                self.fail_hole(step, hole, e);
                 return;
             }
         };
         self.warn_of_lost_centers(step, hole, lost, strayed);
+        if !points.is_empty() {
+            self.hole_points.insert(step, points);
+        }
         let direction = self.drill_direction(hole, drill, &frame);
         let bores = match self.bores(step, hole, &frame, &centers, direction) {
             Ok(bores) => bores,
@@ -118,15 +123,18 @@ impl WalkState<'_> {
         &mut self,
         step: Uuid,
         hole: &Hole,
-        lost: usize,
+        lost: Vec<Uuid>,
         strayed: Option<HoleError>,
     ) {
-        if lost > 0 {
-            let message = if lost == 1 {
+        if !lost.is_empty() {
+            let message = if lost.len() == 1 {
                 "1 hole lost its sketch point.".to_string()
             } else {
-                format!("{lost} holes lost their sketch points.")
+                format!("{} holes lost their sketch points.", lost.len())
             };
+            for point in lost {
+                self.lose(step, ListPick::SketchItem(point));
+            }
             self.warnings.push(StepWarning {
                 step,
                 message,
@@ -226,6 +234,31 @@ impl WalkState<'_> {
         plane_turned(&self.names, plane, frame)
     }
 
+    /// Notes the picks of `hole` that `error` misses.
+    fn lose_picks(&mut self, step: Uuid, hole: &Hole, error: HoleError) {
+        match (error, &hole.points) {
+            (HoleError::MissingEdge, _) => self.lose_references(step, hole),
+            (HoleError::MissingPoint, Some(points)) => {
+                for point in &points.points {
+                    self.lose(step, ListPick::SketchItem(*point));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Notes the reference edges of `hole` that are gone.
+    fn lose_references(&mut self, step: Uuid, hole: &Hole) {
+        let Ok(frame) = self.resolve_sketch_plane(&hole.plane) else {
+            return;
+        };
+        for reference in &hole.references {
+            if edge_line(&self.names, &reference.edge, &frame) == Err(HoleError::MissingEdge) {
+                self.lose(step, ListPick::Subshape(Box::new(reference.edge.clone())));
+            }
+        }
+    }
+
     /// The plane and the centers of `hole` in it that are left, with the foot on each reference edge of its first center.
     fn hole_centers(&self, hole: &Hole) -> Result<Placed, HoleError> {
         if let Some(points) = &hole.points {
@@ -233,15 +266,20 @@ impl WalkState<'_> {
                 .sketch_outputs
                 .get(&points.sketch)
                 .ok_or(HoleError::MissingSketch)?;
-            let left = points.left_in(&output.sketch);
-            let centers: Vec<Point2D> = left.map(|(_, center)| center).collect();
+            let left: Vec<(Uuid, Point2D)> = points.left_in(&output.sketch).collect();
+            let is_left = |id: &Uuid| left.iter().any(|(point, _)| point == id);
+            let lost: Vec<Uuid> = (points.points.iter().copied())
+                .filter(|id| !is_left(id))
+                .collect();
+            let (points, centers): (Vec<Uuid>, Vec<Point2D>) = left.into_iter().unzip();
             if centers.is_empty() {
                 return Err(HoleError::MissingPoint);
             }
             return Ok(Placed {
                 frame: output.frame.clone(),
-                lost: points.points.len() - centers.len(),
+                lost,
                 centers,
+                points,
                 feet: Vec::new(),
                 strayed: None,
             });
@@ -263,11 +301,13 @@ impl WalkState<'_> {
         } else {
             Vec::new()
         };
+        self.check_found_face(hole, &frame, &centers)?;
         Ok(Placed {
             frame,
             centers,
+            points: Vec::new(),
             feet,
-            lost: 0,
+            lost: Vec::new(),
             strayed: followed.err(),
         })
     }
@@ -510,13 +550,14 @@ fn shares_area(face: &Shape, solid: &Shape) -> bool {
         .is_some_and(|area| area > 1e-9)
 }
 
-/// Where a hole drills: its plane, its centers, the feet of its reference edges, how many sketch
-/// points are gone and why it lost the round edge it follows.
+/// Where a hole drills: its plane, its centers, the sketch points they lie on, the feet of its
+/// reference edges, the sketch points that are gone and why it lost the round edge it follows.
 struct Placed {
     frame: ResolvedFrame,
     centers: Vec<Point2D>,
+    points: Vec<Uuid>,
     feet: Vec<Point2D>,
-    lost: usize,
+    lost: Vec<Uuid>,
     strayed: Option<HoleError>,
 }
 
@@ -730,7 +771,7 @@ pub fn edge_line(
     frame: &ResolvedFrame,
 ) -> Result<EdgeLine, HoleError> {
     let edge = names
-        .resolve_single(edge)
+        .resolve_nearest(edge)
         .and_then(Shape::as_edge)
         .ok_or(HoleError::MissingEdge)?;
     if !edge.is_line() {
@@ -758,7 +799,7 @@ pub fn plane_turned(names: &NameRegistry, plane: &SketchPlane, frame: &ResolvedF
 
 /// The direction out of the material at `at` on `face`.
 pub fn outward(names: &NameRegistry, face: &TopoRef, at: &Point3<f64>) -> Option<Vector3<f64>> {
-    let face = names.resolve_single(face)?.as_face()?;
+    let face = names.resolve_nearest(face)?.as_face()?;
     let (x, y, z) = face.normal_at(&kernel_point(at))?.get_components();
     Some(Vector3::new(x, y, z))
 }
@@ -807,7 +848,7 @@ fn round_center(
     frame: &ResolvedFrame,
 ) -> Result<Point2D, HoleError> {
     let axis = names
-        .resolve_single(edge)
+        .resolve_nearest(edge)
         .ok_or(HoleError::MissingRound)?
         .as_edge()
         .and_then(|edge| edge.circle_axis())

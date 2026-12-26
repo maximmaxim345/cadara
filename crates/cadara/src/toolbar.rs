@@ -65,8 +65,27 @@ impl App {
         }
     }
 
-    /// The history group, then the groups of the workspace on screen, those of the `gallery` and
-    /// the tool search or of the toolbar. In History only the tools that work there.
+    /// The groups the gallery and the tool search list: all of them, in History only the
+    /// tools and search entries it allows.
+    pub(crate) fn listed_groups(&self) -> Vec<ToolGroup<Message>> {
+        let groups = self.toolbar_groups(true);
+        if self.shown_history().is_none() {
+            return groups;
+        }
+        groups
+            .into_iter()
+            .filter_map(|mut group| {
+                group.tools.retain(|tool| tool.on_press.is_some());
+                for tool in &mut group.tools {
+                    (tool.search_entries).retain(|entry| entry.on_press.is_some());
+                }
+                (!group.tools.is_empty()).then_some(group)
+            })
+            .collect()
+    }
+
+    /// The history group, then the groups of the workspace on screen, with the tools only the
+    /// `gallery` lists for it. In History only the tools that work there.
     #[allow(clippy::too_many_lines)]
     pub(crate) fn toolbar_groups(&self, gallery: bool) -> Vec<ToolGroup<Message>> {
         let Some((workspace, show)) = self.shown_workspace() else {
@@ -171,11 +190,10 @@ impl App {
         };
         std::iter::once(ToolGroup::new(history.label, tools).narrows_last())
             .filter(|group| !group.tools.is_empty())
-            .chain(
-                groups
-                    .into_iter()
-                    .map(|group| group.map(Message::Workspace)),
-            )
+            .chain(groups.into_iter().map(|mut group| {
+                group.tools.retain(|tool| gallery || !tool.gallery_only);
+                group.map(Message::Workspace)
+            }))
             .map(absent_greys)
             .collect()
     }

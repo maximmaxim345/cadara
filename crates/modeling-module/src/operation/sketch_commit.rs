@@ -79,7 +79,8 @@ pub const fn constraint_value(constraint: &SketchConstraint) -> Option<f64> {
     match constraint {
         SketchConstraint::Distance { value, .. }
         | SketchConstraint::PointLineDistance { value, .. }
-        | SketchConstraint::Radius { value, .. } => Some(*value),
+        | SketchConstraint::Radius { value, .. }
+        | SketchConstraint::ArmLength { value, .. } => Some(*value),
         SketchConstraint::Angle { radians, .. } => Some(*radians),
         _ => None,
     }
@@ -212,33 +213,17 @@ pub fn followed_changes(stored: &Sketch, walked: &Sketch) -> Vec<SketchChange> {
             .then_some(SketchChange::MovePoint { id: *id, pos: *w })
     });
     let radii = stored.entities.iter().filter_map(|(id, e)| {
-        let (
-            SketchEntity::Circle { radius: r, .. },
-            Some((_, SketchEntity::Circle { radius, .. })),
-        ) = (
-            e,
-            walked
-                .entities
-                .iter()
-                .find(|(i, _)| i == id && !copies.contains(id)),
-        )
-        else {
-            return None;
-        };
-        ((r - radius).abs() > 1e-12).then_some(SketchChange::SetCircleRadius {
-            id: *id,
-            radius: *radius,
-        })
+        let r = e.saved_radius()?;
+        let (_, walked) = walked
+            .entities
+            .iter()
+            .find(|(i, _)| i == id && !copies.contains(id))?;
+        let radius = walked.saved_radius()?;
+        ((r - radius).abs() > 1e-12).then_some(SketchChange::SetCircleRadius { id: *id, radius })
     });
     let values = stored.constraints.iter().filter_map(|(id, c)| {
         let (_, w) = walked.constraints.iter().find(|(i, _)| i == id)?;
-        let value = match w {
-            SketchConstraint::Distance { value, .. }
-            | SketchConstraint::PointLineDistance { value, .. }
-            | SketchConstraint::Radius { value, .. } => *value,
-            SketchConstraint::Angle { radians, .. } => *radians,
-            _ => return None,
-        };
+        let value = constraint_value(w)?;
         (c != w).then_some(SketchChange::SetConstraintValue { id: *id, value })
     });
     let patterns = stored.patterns.iter().filter_map(|(id, p)| {
@@ -263,6 +248,14 @@ pub fn set_dimension_value(
     let change = SketchChange::SetConstraintValue { id, value };
     let mut valued = sketch.clone();
     valued.apply_change(change.clone());
+    // The change itself sets the side of an arm, so the solve would not find it moved.
+    let moves_fixed = sketch.constraints.iter().any(|(i, c)| {
+        matches!(c, SketchConstraint::ArmLength { arm, .. } if *i == id
+            && sketch.fixed_side(*arm).is_some_and(|side| (side - value).abs() > 1e-9))
+    });
+    if moves_fixed {
+        return Err(ValueError::Unreachable);
+    }
     match solve_typed(&valued).status {
         SolveStatus::Converged => Ok(vec![change]),
         SolveStatus::Inconsistent => Err(ValueError::Unreachable),
@@ -452,7 +445,10 @@ fn add_fixes(sketch: &Sketch, fixes: Vec<SketchConstraint>) -> Result<Adding, Ad
 
 /// Whether the Fixes of other geometry already hold all of `geometry`.
 fn held(sketch: &Sketch, geometry: Uuid) -> bool {
-    !matches!(sketch.entity(geometry), Some(SketchEntity::Circle { .. }))
+    sketch
+        .entity(geometry)
+        .is_none_or(|entity| entity.saved_radius().is_none())
+        && sketch.sides_of(geometry).is_empty()
         && sketch
             .fixed_points(geometry)
             .iter()

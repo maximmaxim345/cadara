@@ -1,6 +1,6 @@
 //! Damped least-squares (Levenberg-Marquardt) solving.
 
-use crate::jacobian::{Metric, Normal, Structure};
+use crate::jacobian::{Metric, Normal, Places, Structure};
 use crate::math;
 use crate::rank::{Row, Triangular};
 use crate::system::{PointHandle, ScalarDef, ScalarHandle, System};
@@ -299,7 +299,7 @@ impl System {
         if sys.constraints.is_empty() {
             return Some(ConstraintState::UnderConstrained { dof: free.len() });
         }
-        let rows = sys.jacobian_rows(&free);
+        let rows = sys.holding_rows(&free, &sys.places_read());
         let work = Work::new();
         let rank = Triangular::within(free.len(), &rows, SINGULAR, &work)?.rank();
         let dof = free.len() - rank;
@@ -320,13 +320,15 @@ impl System {
         })
     }
 
-    /// The Jacobian `rows` that must not repeat each other, see [`crate::Constraint::may_repeat`].
+    /// The rows of [`Self::holding_rows`] that must not repeat each other, see [`crate::Constraint::may_repeat`].
     pub(crate) fn binding_rows(&self, rows: Vec<Row>) -> Vec<Row> {
-        let mut residuals = Vec::new();
+        let mut holding = Vec::new();
         let mut binding = Vec::with_capacity(rows.len());
         for c in &self.constraints {
-            c.residuals(self, &mut residuals);
-            binding.resize(residuals.len(), !c.may_repeat());
+            holding.clear();
+            c.holding(self, &mut holding);
+            let rows = holding.iter().filter(|holds| **holds).count();
+            binding.resize(binding.len() + rows, !c.may_repeat());
         }
         rows.into_iter()
             .zip(binding)
@@ -344,11 +346,13 @@ impl System {
         for (at, &slot) in free.iter().enumerate() {
             column[slot] = Some(at);
         }
-        let moves = Triangular::motions(free.len(), &sys.jacobian_rows(&free), SINGULAR);
+        let places = sys.places_read();
+        let rows = sys.holding_rows(&free, &places);
+        let moves = Triangular::motions(free.len(), &rows, SINGULAR);
         let points = (0..sys.point_defs().len())
             .map(|h| {
                 let mut motions: BTreeMap<usize, (f64, f64)> = BTreeMap::new();
-                for (at, (x, y)) in sys.point_slopes(PointHandle(h), &column) {
+                for (at, (x, y)) in sys.point_slopes(PointHandle(h), &column, &places) {
                     for &(direction, share) in &moves[at] {
                         let motion = motions.entry(direction).or_default();
                         motion.0 = math::mul_add(share, x, motion.0);
@@ -398,6 +402,23 @@ impl System {
         sys.constraints
             .retain(|c| !matches!(c, crate::Constraint::Drag { .. }));
         sys
+    }
+
+    /// Whether each equation holds something at the current values, see [`crate::Constraint::Touch`].
+    pub(crate) fn holding(&self) -> Vec<bool> {
+        let mut out = Vec::new();
+        for c in &self.constraints {
+            c.holding(self, &mut out);
+        }
+        out
+    }
+
+    /// The Jacobian rows of the equations that hold something at the current values.
+    pub(crate) fn holding_rows(&self, free: &[usize], places: &Places) -> Vec<Row> {
+        let holding = self.holding();
+        let rows = self.jacobian_rows(free, places).into_iter().zip(holding);
+        rows.filter_map(|(row, holds)| holds.then_some(row))
+            .collect()
     }
 
     pub(crate) fn free_slots(&self) -> Vec<usize> {

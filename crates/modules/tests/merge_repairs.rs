@@ -17,6 +17,7 @@ use modeling_module::operation::sketch_pattern::{
     copy_id, AngleSpread, PatternKind, SketchPattern,
 };
 use modeling_module::operation::sketch_polygon::{polygon_part, PolygonPart};
+use modeling_module::operation::sketch_spline::SplinePoint;
 use modeling_module::operation::{ModelingOperation, Operation};
 use modeling_module::persistent_data::{
     Delete, ModelingTransaction, PersistentData, Rename, Reorder,
@@ -2397,4 +2398,52 @@ fn sides(sketch: &Sketch) -> u32 {
     let side = |k| polygon_part(POLYGON, PolygonPart::Side(k));
     let drawn = |k: &u32| sketch.entities.iter().any(|(id, _)| *id == side(*k));
     (0..20).filter(drawn).count().try_into().unwrap()
+}
+
+#[test]
+fn a_review_shows_the_length_of_the_other_side_of_an_arm_two_writers_typed() {
+    let reg = modules::registry();
+    let mut base = bracket(&reg);
+    let [spline, arm, length] = [150, 151, 152].map(Uuid::from_u128);
+    let through = (0..3).map(|n| SplinePoint::new(point(n))).collect();
+    let made = [
+        SketchChange::AddEntity {
+            id: spline,
+            entity: SketchEntity::Spline {
+                through,
+                closed: false,
+            },
+        },
+        SketchChange::AddPoint {
+            id: arm,
+            point: SketchPoint {
+                pos: Point2D::new(47.0, 9.0),
+                fixed: false,
+            },
+        },
+        SketchChange::SetSplineHandle {
+            entity: spline,
+            point: point(1),
+            handle: Some(arm),
+            back: Some(4.0),
+        },
+        SketchChange::AddConstraint {
+            id: length,
+            constraint: SketchConstraint::ArmLength { arm, value: 4.0 },
+        },
+    ];
+    commit_all(&mut base, &reg, made.into_iter().map(sketch_edit));
+    both_orders(&base, &reg, |mut alex, mut robin| {
+        let value = |value| sketch_edit(SketchChange::SetConstraintValue { id: length, value });
+        alex.commit(&reg, value(5.0));
+        robin.commit(&reg, value(6.0));
+        sync(&mut [&mut alex, &mut robin], &reg);
+        let item = alex.items(&reg).remove(0);
+        let current = item.current.clone().expect("the review shows the length");
+        let sketch = alex.sketch(&reg);
+        let side = sketch.other_side(arm).expect("the arm is there").length;
+        assert_eq!(current, json!(side));
+        alex.project.choose(&reg, &item, &current).unwrap();
+        assert!(alex.items(&reg).is_empty());
+    });
 }

@@ -2,6 +2,7 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
+use modeling_module::inputs::HeldFiles;
 use modeling_module::operation::sketch::{Point2D, Sketch};
 use uuid::Uuid;
 
@@ -35,6 +36,8 @@ pub struct Inputs<'a> {
     pub covered: &'a [(Point2D, Point2D)],
     /// The spots the values keep while those stay clear.
     pub spots: &'a [(Uuid, usize)],
+    /// The font files of the texts of `sketch`.
+    pub files: &'a HeldFiles,
 }
 
 #[derive(Debug)]
@@ -48,6 +51,7 @@ struct Kept {
     dragged: Option<(Uuid, Point2D)>,
     covered: Vec<(Point2D, Point2D)>,
     spots: Vec<(Uuid, usize)>,
+    files: HeldFiles,
     placed: Vec<Placed>,
 }
 
@@ -62,6 +66,7 @@ impl Kept {
             && self.radii == inputs.radii
             && self.spots == inputs.spots
             && self.widths == inputs.widths
+            && self.files == *inputs.files
             && self.sketch == *inputs.sketch
     }
 }
@@ -85,6 +90,7 @@ impl LayoutMemo {
             inputs.dragged,
             inputs.covered,
             inputs.spots,
+            inputs.files,
         );
         if last.len() == KEPT {
             last.remove(0);
@@ -99,6 +105,7 @@ impl LayoutMemo {
             dragged: inputs.dragged,
             covered: inputs.covered.to_vec(),
             spots: inputs.spots.to_vec(),
+            files: inputs.files.clone(),
             placed: placed.clone(),
         });
         drop(last);

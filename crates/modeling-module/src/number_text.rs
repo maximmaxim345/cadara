@@ -44,15 +44,17 @@ pub fn format_significant(value: f64, digits: u8) -> String {
 /// Decimals [`format_significant`] shows at most, below which a value reads 0.
 const MAX_DECIMALS: u8 = 15;
 
-/// Decimals a value in `units` shows, about a hundredth of a millimeter or degree.
+/// Decimals a value in `units` shows, at least a hundredth of a millimeter or degree.
 #[must_use]
 pub const fn decimals(units: Units, unit: Unit) -> u8 {
     match (unit, units.length, units.angle) {
         (Unit::Millimeter, LengthUnit::Millimeter, _)
         | (Unit::Degree, _, AngleUnit::Degree)
         | (Unit::Turns, ..) => 2,
-        (Unit::Millimeter, LengthUnit::Centimeter | LengthUnit::Inch, _) => 3,
-        (Unit::Degree, _, AngleUnit::Radian) | (Unit::Factor, ..) => 4,
+        (Unit::Millimeter, LengthUnit::Centimeter, _) => 3,
+        (Unit::Millimeter, LengthUnit::Inch, _)
+        | (Unit::Degree, _, AngleUnit::Radian)
+        | (Unit::Factor, ..) => 4,
         (Unit::Millimeter, LengthUnit::Meter, _) => 5,
         (Unit::Count | Unit::Percent, ..) => 0,
     }
@@ -74,22 +76,6 @@ pub fn value_text(units: Units, unit: Unit, value: f64) -> String {
 #[must_use]
 pub fn with_unit(units: Units, unit: Unit, value: f64) -> String {
     format!("{} {}", value_text(units, unit, value), units.suffix(unit))
-}
-
-/// The unit `parameter`'s value shows in: its own, or for a plain number the one the numbers
-/// in `uses` read it in, a length while nothing reads it.
-#[must_use]
-pub fn shown_unit(parameter: &Parameter, scope: &[Parameter], uses: &[Unit]) -> Option<Unit> {
-    if parameter.expression.evaluate(Unit::Count, scope).is_ok() {
-        return match uses {
-            [] => Some(Unit::Millimeter),
-            [unit @ (Unit::Millimeter | Unit::Degree)] => Some(*unit),
-            _ => None,
-        };
-    }
-    [Unit::Millimeter, Unit::Degree]
-        .into_iter()
-        .find(|unit| parameter.expression.evaluate(*unit, scope).is_ok())
 }
 
 /// `parameter`'s value in `scope` with the suffix of `unit`, a plain number without one.

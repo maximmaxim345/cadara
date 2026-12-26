@@ -6,7 +6,7 @@
 //! What the shell and every workspace share: the kinds of document and what
 //! the shell lends their workspaces, the settings of the projects folder and
 //! the drafts its recovery file reopens, background work, Section, Measure and
-//! Interference, export, the free part of the view, value boxes, comments, the
+//! Interference, export, the pick list, the free part of the view, value boxes, comments, the
 //! Parameters panel, the notes of a part edited in place on its placements, named views, undo
 //! notices and how materials read.
 
@@ -19,11 +19,14 @@ pub mod export;
 pub mod history;
 pub mod kinds;
 pub mod local_time;
+pub mod look_up;
 pub mod materials;
 pub mod numbers_set;
 pub mod parameters;
+pub mod pick_list;
 pub mod placements;
 pub mod ui;
+pub mod units;
 pub mod value_box;
 pub mod view_frame;
 pub mod views;

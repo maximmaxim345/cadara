@@ -370,6 +370,9 @@ fn the_changes_of_an_assembly_user_state_make_it_again_from_none() {
     });
     state.hidden.insert(Uuid::from_u128(4));
     state.hidden.insert(Uuid::from_u128(5));
+    state
+        .hidden_inside
+        .insert(vec![Uuid::from_u128(4), Uuid::from_u128(6)]);
 
     let mut copy = AssemblyUserData::default();
     for change in state.changes() {

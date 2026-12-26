@@ -3,6 +3,7 @@
 
 use crate::ui::library::LibraryState;
 use crate::ui::recovery::PreviewGuards;
+use modeling_module::expression::LengthUnit;
 use project::{ChangeBuilder, DataId, DocumentId, ModuleId, ProjectView};
 use std::any::Any;
 use std::borrow::Cow;
@@ -40,12 +41,20 @@ pub trait KindWorkspace: Workspace<Shared: Any> + Sized + 'static {
     /// Makes the tabs of the kind show the comments of everyone, if they show any.
     fn show_all_comments(_shared: &mut Self::Shared) {}
 
+    /// What a new document of the kind records so it shows lengths in `length`, nothing for a
+    /// kind without a unit of its own.
+    #[must_use]
+    fn start_in(_length: LengthUnit) -> Vec<PersistentArgs<Self::Module>> {
+        Vec::new()
+    }
+
     /// The user changes that make `user` from none, which a copy of a document starts with.
     fn user_changes(_user: &UserData<Self::Module>) -> Vec<UserArgs<Self::Module>> {
         Vec::new()
     }
 }
 
+type PersistentArgs<M> = <<M as module::Module>::PersistentData as module::DataSection>::Args;
 type UserData<M> = <M as module::Module>::PersistentUserData;
 type UserArgs<M> = <UserData<M> as module::DataSection>::Args;
 /// [`Workspace::show_drafts`] of a kind.
@@ -59,7 +68,7 @@ pub struct Kind {
     label: &'static str,
     detail: &'static str,
     icon: icara::Icon,
-    create: fn(&ProjectView, &mut ChangeBuilder, project::Path) -> (DocumentId, DataId),
+    create: fn(&ProjectView, &mut ChangeBuilder, project::Path, LengthUnit) -> (DocumentId, DataId),
     shared: fn(&Kinds, &LibraryState, &PreviewGuards) -> Box<dyn Any>,
     show_all_comments: fn(&mut dyn Any),
     open: fn(DataId, Arc<model_cache::ModelCache>) -> Box<dyn Dispatch>,
@@ -88,7 +97,7 @@ impl Kind {
             label: W::LABEL,
             detail: W::DETAIL,
             icon: W::ICON,
-            create: create::<W::Module>,
+            create: create::<W>,
             shared: shared::<W>,
             show_all_comments: show_all_comments::<W>,
             open: open::<W>,
@@ -135,14 +144,16 @@ impl Kind {
         (self.show_all_comments)(shared);
     }
 
-    /// Plans a new document of this kind at `at`, returning it and its primary data.
+    /// Plans a new document of this kind at `at` that shows lengths in `length`, returning it and
+    /// its primary data.
     pub fn create(
         self,
         view: &ProjectView,
         cb: &mut ChangeBuilder,
         at: project::Path,
+        length: LengthUnit,
     ) -> (DocumentId, DataId) {
-        (self.create)(view, cb, at)
+        (self.create)(view, cb, at, length)
     }
 }
 
@@ -160,12 +171,17 @@ impl std::fmt::Debug for Kind {
     }
 }
 
-fn create<M: module::Module>(
+fn create<W: KindWorkspace>(
     view: &ProjectView,
     cb: &mut ChangeBuilder,
     at: project::Path,
+    length: LengthUnit,
 ) -> (DocumentId, DataId) {
-    let planned = view.create_document::<M>(cb, at);
+    let mut planned = view.create_document::<W::Module>(cb, at);
+    let mut data = planned.primary_data::<W::Module>();
+    for change in W::start_in(length) {
+        data.apply_persistent(change);
+    }
     (planned.id, planned.primary)
 }
 
@@ -991,8 +1007,11 @@ fn map_panels<'a, M: 'a>(
     Panels {
         annotations: panels.annotations.into_iter().map(map).collect(),
         empty_state: panels.empty_state.map(map),
-        side: panels.side.into_iter().map(map).collect(),
-        side_folded: panels.side_folded.map(map),
+        side: panels
+            .side
+            .into_iter()
+            .map(|panel| panel.map(wrap))
+            .collect(),
         view_controls: panels.view_controls.map(map),
         dialog: panels.dialog.map(|dialog| dialog.map(wrap)),
         overlays: panels.overlays.into_iter().map(map).collect(),

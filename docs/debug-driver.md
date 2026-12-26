@@ -125,6 +125,8 @@ those lines drawn):
   Lines after it wait for it (`msg value:count=90`, `wait 30`, `shot ...`).
   It also waits for a running export, which `shot` and `dump` do not, so
   they show the dialog or the notice while it runs.
+  On the Projects page it doesn't wait for the camera or the ray traced view
+  of the tab behind it, which move on only while the tab is on screen.
 - `tick [N]`: run the lines after it N ticks later (1 without N, at once
   with 0), so the
   lines of one file spread over frames like a gesture of a hand
@@ -232,8 +234,12 @@ other datums), `secondaxis` (the Second line of a datum point), `points`, `point
 Mirror or Image), `secondplane` (the Second plane of a Midway datum or a datum axis), `features`, `bodies`, `path`, `guide` (a sweep's Guide
 rail), `sections`, `centerline` (a loft's Centerline), `body`, `target`,
 `tools`, `curve` (a rib's Curve) and `set<n>` (the Edges of the n-th set of
-a Fillet with several radii, counted from 1). `msg pickagain:NAME` presses
-Pick again beside the warning or error of that field.
+a Fillet with several radii, counted from 1), and `from` and `to` of an
+Align. `msg pickagain:NAME` and `msg removelost:NAME` press Pick again and
+Remove beside the warning or error of that field.
+
+`msg field:center` picks into a Gear's Center, and `msg clear:center` puts
+it back on the origin.
 
 `dump` logs what each pick field of the open dialog holds as the dialog
 shows it (`debug dump fields: Profiles=Some("2 profiles")`, `None` while
@@ -256,7 +262,7 @@ and `up` in one command file, since a press held for 0.5 s becomes a long
 press. A long press is `down`, a `sleep` of at least 0.6 s, then `move`
 lines or `up`.
 
-`msg density:on` turns the touch density setting of the `View` menu on,
+`msg density:on` turns `Touch-sized controls` of the `View` menu on,
 `msg density:off` turns it off and forgets the touches of the session, so
 only a Compact or Phone window keeps touch density. `dump` logs the size
 class, the orientation, the window size, whether touch density is on, the
@@ -334,7 +340,7 @@ a second, so wait before a `shot`. A face (`msg cube:front`, `msg view:top`)
 ends orthographic until the next orbit. `msg projection` (or key `o`)
 switches to the other projection than the one on screen and makes it the
 choice, outside sketch mode, and `msg perspective` and `msg orthographic`
-pick one like the `View ▾` menu. `msg viewmenu` opens or closes that menu.
+pick one. `msg viewmenu` opens or closes the `View ▾` menu.
 `msg scrollinput:<auto|wheel|touchpad>` sets the Scroll input setting,
 saved in the library state of the projects root.
 
@@ -581,10 +587,14 @@ edited, so a set shot on another day can differ there.
 ## Steps
 
 `msg add:NAME` takes `sketch`, `extrude`, `fillet`, `chamfer`, `hole`,
-`datum`, `shell`, `draft`, `combine`, `revolve`, `sweep`, `loft`, `coil`, `rib`, `pattern`, `move`, `deleteface`, `offsetface`, `thicken` and `lid`,
+`datum`, `shell`, `draft`, `combine`, `revolve`, `sweep`, `loft`, `coil`, `gear`, `rib`, `pattern`, `move`, `deleteface`, `offsetface`, `thicken` and `lid`,
 and `pipe` for a Sweep with a round profile, like the tool search's `Pipe or tube`. The Move dialog starts on the picked or only body,
 `msg field:body` then takes the body of the next face clicked, and the
 manipulator or `msg value:x=<mm>` / `msg value:rotate_z=<deg>` place it.
+`msg mtype:<free|align>` sets its Type and `msg add:align` opens it as an
+Align. `msg field:from` and `msg field:to` take the snap clicked next, `msg
+plane:<xy|yz|xz>` puts To on that origin plane, `msg flip` presses its Flip
+and `msg value:offset=<mm>` types its Offset.
 `msg plane:<xy|yz|xz|face>` puts the sketch being placed, or else the open
 dialog's Plane field (Datum, Mirror, Image, Draft), on that origin plane or the
 picked face.
@@ -622,6 +632,11 @@ Flip and `msg value:thickness=<mm>` types its Thickness.
 A Draft takes the faces clicked next with `msg field:faces`, its Neutral plane
 with `msg field:plane` or `msg plane:<xy|yz|xz>`, `msg flip` presses its Flip and
 `msg value:angle=<deg>` types its Angle.
+A Gear's numbers type by label, such as `msg value:teeth=40` or
+`msg value:play=0.3`, `msg emode:<add|newbody>` sets its Operation and
+`msg partnerteeth:<n>` types the teeth of the second gear. `dump` logs the
+width across its tips and the line about the second gear (`debug dump gear:
+outside=44 partner=Some("Put its center ...")`).
 `msg rextent:<oneside|symmetric|twosides>` sets the Revolve Extent, and
 `msg value:second_angle=<deg>` types its Second angle. `dump` logs the drafted
 axis, the axes drawn in the view (`shown`) and the one under the cursor
@@ -665,7 +680,7 @@ does the same. `dump` logs the selected datums
 and the plane the cursor lights (`debug dump datums: selected=["Datum 1"]
 hover=Some("Datum 1")`).
 `msg looksright` presses Looks right beside the selected step's
-"A pick was repaired from its neighbors" (or "its position") or "A picked region changed, so the
+"A pick was repaired from its neighbors" (or "its position"), "A picked edge was cut and its nearest piece is used" or "A picked region changed, so the
 shape may be wrong" warning, keeping the repaired picks, and `msg looksright:<n>`
 presses the n-th Looks right of the step, counted from 0.
 
@@ -855,7 +870,7 @@ assembly.
 
 ## Sketch
 
-`msg tool:<select|line|rect|rect-center|rect-3pt|circle|circle-2pt|circle-3pt|arc|arc-center|arc-tangent|spline|slot|polygon|polygon-out|point|trim|project|extend>`
+`msg tool:<select|line|rect|rect-center|rect-3pt|circle|circle-2pt|circle-3pt|ellipse|ellipse-arc|arc|arc-center|arc-tangent|spline|text|slot|polygon|polygon-out|point|trim|project|extend>`
 picks a tool (a Rect, Circle, Arc or Polygon variant also becomes its button's
 remembered variant), `msg selecttool` presses the `Select` button of the
 toolbar on screen (in a Part or an Assembly outside a sketch it closes
@@ -892,7 +907,8 @@ point, then `move`s in separate files) `debug dump drag:` logs the dragged
 point, where the preview put it, `gap_px` to the cursor, the `tentative`
 snaps, the constraints `broken` so far, the one `holding` the point and the
 tentative snaps a release now drops (`dropping`: outside their catch zone
-or held under 120 ms). During a curve drag (`press` on a line, circle or
+or held under 120 ms) and whether a dimension keeps the pulled end of a
+spline's arm from the cursor (`locked`). During a curve drag (`press` on a line, circle or
 arc away from its points) `debug dump curve drag:` logs the curve,
 `gap_px`, the constraints `broken` so far and the one `holding` it.
 `key Escape` cancels the drag. `msg selcon:<n>` on an automatic constraint
@@ -923,7 +939,8 @@ section 2), or unticks it while the free geometry shows. `dump`
 logs `debug dump free:` with `shown=` and every free point of the active
 sketch with where it slides (`along (x, y)` or `anywhere`), then each group
 of points that only move together with where it slides (`still` when it
-only turns) and `turns`.
+only turns) and `turns`, then the arm ends of splines marked as free in the
+view (`arms=`).
 
 `msg deletelost` presses Delete on the open sketch's line for its lost
 projections, removing them with their constraints as one draft step.
@@ -966,6 +983,15 @@ center, sides and fit, the side count of the next one (`next_sides`,
 remembered per user) and the open
 dialog's values, what blocks Accept and the warning of what its side
 count removes (`drops`) (`debug dump polygons:`).
+
+Texts: `msg tool:text` arms the Text tool and a click opens the dialog.
+`msg text:<words>` types into its text field, `msg value:height=<text>` into
+Height, `msg textfont:<sans|serif|stencil|mono>`,
+`msg openfont:<path>` with the font file at `path`, `msg textturn`,
+`msg textalign:<left|center|right>` and `msg textstands:<on|middle|under>`
+press the choices, and `msg edittext:<n>` opens the dialog of the n-th text
+(from 0). `dump` logs the texts and the open dialog's blocker and missing
+letters (`debug dump texts:`).
 
 Offsets: `msg spattern:offset` presses Offset and opens its dialog (Curves
 picks while nothing was selected before). A click on a curve picks its
@@ -1034,6 +1060,19 @@ instance, and `msg override:<name>=<text>` types into the field of the
 part parameter `name` in the open Insert, Move or Parameters dialog (empty
 text resets it).
 
+`msg partflexible:<n>` makes the n-th instance, a placed assembly, flexible
+or rigid again. `msg partpositions:<n>` opens the Positions dialog of a
+flexible one, `msg position:<joint>=<text>` types into the field of the
+joint of that name (`_` for a space, `Hinge/offset` or `Hinge/x_offset` for
+one of several numbers, else the first, empty text resets it) and `msg positionreset:<joint>`
+clicks its `Reset`. `dump` logs a line per flexible instance with each
+position and the document's (`debug dump positions: Door 2 ["Hinge
+angle=90 in document=0"] note=Some("flexible, 90°") fails=None`), what the
+open dialog says of a typed value (`said=Held at the maximum, 110°.` after
+the document's) and what `fails` with the positions, and one per part in
+it that drags, with where it stands (`debug dump inside: Door 2 Leaf
+moves=joint origin=...`).
+
 `msg newpart` makes a new inline part placed beside the others and opens it in
 its tab. Inline parts count from 0 at the top of the assembly's own parts:
 `msg place:<n>` opens the Insert draft of the n-th one, `msg inlinemenu:<n>`
@@ -1068,8 +1107,11 @@ press (`key Delete` then deletes it), `msg deljoint:<n>` deletes it,
 says for each joint whether it has it (`together=true`), and what the warning
 badge of its row says where it has one (`warning="..."`).
 
-`msg pattern` opens the Pattern dialog on the selected parts, `msg
-ptype:<linear|circular>` sets its type, `msg paxis:<x|y|z>` an origin axis,
+`msg fillholes` puts copies of the selected part into the free holes like
+the one it is joined in, as its tile does. `msg pattern` opens the Pattern
+dialog on the selected parts, `msg ptype:<linear|circular|holes>` sets its
+type, `msg pjoint:<n>` presses the n-th joint of its Joint list, `msg pjoin`
+its `Joint` button, `msg paxis:<x|y|z>` an origin axis,
 `msg pfield:<parts|axis>` and `msg pclear:<parts|axis>` pick into or empty a
 field, `msg value:count=<n>`, `value:spacing=<mm>` and `value:angle=<deg>`
 type the numbers, and `msg flip` toggles Flip. Patterns count from 0 in the
@@ -1079,7 +1121,47 @@ one like a press on its row, `msg patternopen:<n>` clicks its arrow,
 `msg delpattern:<n>` deletes it, `msg patternmenu:<n>` and
 `msg patternrename:<n>` open its menu or rename it. Copies count from 0 over
 all patterns, as `dump` lists them: `msg copy:<n>` selects one,
-`msg copyhide:<n>` clicks its eye and `msg copymenu:<n>` opens its menu.
+`msg copyhide:<n>` clicks its eye, `msg copyout:<n>` leaves it out, `msg
+copytake:<n>` takes it out as a part of its own and `msg copymenu:<n>` opens
+its menu. `msg patternbreak:<n>` breaks a pattern up, and `msg
+restoreplaces` clicks `Restore` in the dialog. While the dialog shows
+handles, `dump` logs each as for a sketch pattern (`debug dump pattern
+handle:`), with whether it is hovered, dragged or typed into, and `msg
+patbox:<count|spacing|angle>` clicks its value box.
+
+`msg motionlink` opens the Motion link dialog on what is selected,
+`msg motionlink:<n>` on the n-th joint. `msg field:<first|second>` and
+`msg clear:<first|second>` pick into or empty a joint field, and while one
+picks `msg selectjoint:<n>`, or a click on a part the joint moves, fills it.
+`msg value:Joint_1_turns=<deg>` (or `Joint_1_slides=<mm>`, `Joint_2_...`) sets
+how far a joint moves, `msg linkmotion:<first|second>=<angle|offset>` which
+motion of a Cylindrical joint is meant and `msg reverse` toggles Reverse.
+For two gears `msg interlock` presses `Interlock teeth`, `msg useteeth` the
+`Use them` or `Update` of the line about their teeth, and
+`msg updatelink:<n>` the `Update` in the n-th link's row.
+`msg editlink:<n>` opens the n-th link, `msg hoverlink:<n>`,
+`msg selectlink:<n>` and `msg dellink:<n>` hover, select and delete its row,
+`msg linkmenu:<n>` and `msg linkrename:<n>` open its menu or rename it. `dump`
+logs each link with its joints, their motions, values and where they were
+linked, the teeth its numbers came from, and for two gears their teeth, what
+keeps them from meshing and whether they interlock (`debug dump motion link:
+Motion link 1 ["Revolute 1 Angle per=40 at=0", "Revolute 2 Angle per=20
+at=4.5"] reversed=true teeth=Some([20, 40]) gears=Some(([20, 40], None,
+Some(true))) error=None`).
+
+What lies inside a placed Assembly is named by indices from 0 with `/`
+between them: `1/0` is the first part of what the second instance places,
+`1/0/2` the third part of that. Instances count in the order of the Parts
+panel, copies of patterns after them. `msg inside:<path>` clicks the row of
+such a part, `msg insidefold:<path>` the arrow of a placed Assembly
+(`msg insidefold:1`), `msg insidehide:<path>` its eye, `msg
+insideopen:<path>` opens the part's document and `msg insidemenu:<path>` its
+row's menu. `dump` logs the selected and the hidden parts inside and the
+unfolded rows (`debug dump inside: selected=["Bolt 2 in Gearbox"] hidden=[]
+unfolded=["Gearbox"]`). `msg picklist`, `msg pickhover:<n>` and
+`msg pickchoose:<n>` drive the pick list as in a Part (see Steps), with the
+same `debug dump pick list:` line, and `dump` logs the suggestion bar
+(`debug dump suggestions:`).
 
 A part drags with `move`/`press`/`move`/`release` on it while no dialog is
 open (`touch` with one finger the same), `key Escape` cancels the drag.
@@ -1095,8 +1177,8 @@ janimate` toggles the Joint dialog's Animate, `msg stopanimation` stops
 any other action stop it too.
 
 `msg explode` opens the Explode dialog with the selected parts,
-`msg explode:<n>` the n-th exploded view, counted from 0 in the Exploded
-views panel. In the dialog `msg part:<n>` and clicks on parts take parts
+`msg explode:<n>` the n-th exploded view, counted from 0 in the Views
+panel. In the dialog `msg part:<n>` and clicks on parts take parts
 into the open step or out of it, `msg along:<x|y|z>` sets the direction,
 `msg along` picks it from an edge or face (again stops picking), `msg flip`
 turns it, `msg value:distance=<mm>` types the distance, `msg nextstep`
@@ -1125,16 +1207,20 @@ candidate with its pick's kind, the kind of what lights up, its distance from
 the cursor in px and its frame, the manipulator, the part drag (how many parts
 drag, for a part on a loop the joint that places it with its angle and
 offset, the dragged instance, the angle and offset it sets, its shift and the
-joint handle it grabbed, and the label beside the cursor), the selected part's joint handles, the hovered one
-and the lock mark with what holds the part, the animation (what plays,
+joint handle it grabbed, and the label beside the cursor, whose left, top, right and
+bottom in the window `debug dump drag label:` gives next to the lock mark's), the selected part's
+joint handles, the hovered one and the lock mark with its part and what holds
+it, the animation (what plays,
 whether it plays the dialog's joint, and each played joint with the angle
 and offset it shows), each pattern with its parts, kind, expressions,
-error, warning and the note of its row (`debug dump pattern:`), each copy with its pattern and placement
+error, warning and the note of its row (`debug dump pattern:`), each copy with its pattern, freedom and placement
 (`debug dump copy:`), the open draft and pick fields, the Insert picker's
 selected document and filter, the lines of the open dialog's status block
 (`debug dump status: error: ...`) and what blocks its Accept (`debug dump
 accept: blocked=...`, as for a step) and, while the Export dialog is open,
-what the file will lack of failing parts (`debug dump export gap: ...`).
+what the file will lack of failing parts (`debug dump export gap: ...`), and
+the name and tiles of the suggestion bar while it shows (`debug dump
+suggestions:`).
 It also logs each inline part with its data id and how many instances place
 it.
 
@@ -1314,8 +1400,9 @@ which pick the edge or face. On a face the snap points are the ends and
 circle centers of its edges. A
 pick after two clears them and starts a new measurement. While it is open
 `msg part:<n>` picks the n-th part as a whole or drops it when it is
-picked beside another pick, in a Part also `msg pickchoose:<n>` on the
-pick list's body entry. `dump` logs the picks
+picked beside another pick, `msg inside:<path>` does the same for a part
+inside a placed Assembly, and `msg pickchoose:<n>` on the pick list's entry
+for a body, part or Assembly. `dump` logs the picks
 and quantities (`debug dump measure:`), whether they still compute and
 whether an exploded view shows the two picks apart, so they measure
 nothing.
@@ -1325,16 +1412,23 @@ leaves a row out (`debug dump measure: picks=2
 quantities=[Distance(26.248809496813376), Components([17.0, 0.0, 20.0]),
 PlaneDistance(20.0), Angle(0.0)] mass=None computing=false apart=false`).
 
-In an Assembly tab `msg interference` opens or closes the Interference
-panel on the selected parts. Rows count from 0 as the panel lists them:
+In a Part or an Assembly tab `msg interference` opens or closes the
+Interference panel on the selected parts, and `msg interference:gap:<text>`
+types into its `Gaps below`. Rows count from 0 as the panel lists them,
+the overlaps, then the gaps, then the touching pairs:
 `msg interference:hover:<n>` hovers a row and `msg interference:unhover`
 ends it, `msg interference:select:<n>` presses a row,
 `msg interference:stop` and `msg interference:again` press Stop and Check
-again. `dump` logs the parts, the pairs compared of those to compare, how
+again, and `msg interference:touching` folds or unfolds the touching pairs. `dump` logs the parts, the pairs compared of those to compare, how
 many the kernel compared rather than reused, whether it runs, stopped or
-waits for a drag, each overlapping pair with its volume, the touching count
-and the hovered and selected rows (`debug dump interference: parts=4
-pairs=2/2 compared=2 ... overlaps=[Block+Pin:785.398163] touching=1`).
+waits for a drag or an open step, each overlapping pair with its volume, the
+size of `Gaps below` in mm, each gap below it with its distance (`at most`
+when the search gave up), the touching pairs, whether they are folded, and
+whether a row is hovered and selected (`debug dump interference:
+parts=4 pairs=3/3 compared=3 ... overlaps=[Block+Pin:785.398163] limit=0.2
+gaps=[Block+Lid:0.100000] touching=[Pin+Lid] folded=false hovered=false
+selected=true`). It logs every row, also those the panel leaves out after
+the first 100 of a list.
 
 Section, Measure, `msg fit`, `msg projection` and `msg view:` work the same
 in Part and Assembly tabs (`crates/workspace-kit/src/analysis.rs`).
@@ -1514,11 +1608,13 @@ into and save it (`key Enter` with the name focused moves on to the value of a
 new row), `msg delparam:<name>` deletes (or asks first when steps use
 it, `msg confirmdelparam` answers), `msg showuses:<name>` highlights the using
 steps and `msg parammenu:<name>` opens the row menu. `msg openparams` opens
-the panel like a press on its folded title row, and `dump` logs the
+the panel like a press on its folded title row, `msg openviews` the Views
+panel, and `dump` logs the
 selected row (`debug dump parameters: selected=Some("width")`). Number fields take
 expressions: `msg value:depth*2`, `msg dimval:width`, then `key Tab` takes
 the first completion shown under the field. `msg units:<mm|cm|m|in|deg|rad>`
-sets the document units.
+sets the units of the document, in an inline part those of its Assembly, `msg newdocunits:<mm|cm|m|in>` picks what `New
+documents use` in the title menu.
 
 The same messages work in an Assembly tab on its own table, `msg showuses`
 selecting the rows of the instances and joints that read the parameter and

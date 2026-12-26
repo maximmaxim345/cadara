@@ -5,7 +5,7 @@ use crate::fields::{body_of_target, flat_body_of_target, held_as, shown_dimensio
 use crate::flat_pattern::FlatPattern;
 use crate::history_hooks::{read, uuid_at};
 use crate::number::{Input, Unit};
-use crate::number_text::{shown_unit, value_in, with_unit};
+use crate::number_text::{value_in, with_unit};
 use crate::operation::{
     chamfer::{ChamferChange, ChamferTarget, SecondSize},
     coil::{CoilChange, CoilSection, CoilSize},
@@ -15,6 +15,7 @@ use crate::operation::{
     draft::DraftFacesChange,
     extrude::{ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection},
     fillet::{FilletChange, FilletTarget},
+    gear::{GearCenter, GearChange},
     hole::{HoleChange, HoleKind, HoleTip},
     lid::LidChange,
     loft::LoftChange,
@@ -26,6 +27,7 @@ use crate::operation::{
     rib::{RibChange, RibSide},
     shell::ShellChange,
     sketch::{DistanceAxis, Plane, SketchChange, SketchConstraint, SketchPlane},
+    sketch_text::{SketchFont, TextAlign, TextPlace},
     sweep::{CurveChain, RoundProfile, SweepChange, SweepOrientation},
     thicken::ThickenChange,
     ModelingChange, ModelingOperation,
@@ -73,6 +75,7 @@ pub fn field_name(data: &PersistentData, target: &Value) -> Option<String> {
                         "Diameter"
                     }
                     Some(SketchConstraint::Radius { .. }) => "Radius",
+                    Some(SketchConstraint::ArmLength { .. }) => "Arm length",
                     _ => input.label(),
                 }
             }
@@ -95,7 +98,7 @@ pub fn field_name(data: &PersistentData, target: &Value) -> Option<String> {
         "radius" => "Diameter",
         "Extrude.SetExtent" | "Hole.SetExtent" | "Revolve.SetExtent" => "Extent",
         "Extrude.SetMode" | "Revolve.SetMode" | "Sweep.SetMode" | "Loft.SetMode"
-        | "Coil.SetMode" | "Thicken.SetMode" => "Operation",
+        | "Coil.SetMode" | "Thicken.SetMode" | "Gear.SetNewBody" => "Operation",
         "Extrude.SetRegions"
         | "Revolve.SetRegions"
         | "Sweep.SetRegions"
@@ -135,6 +138,12 @@ pub fn field_name(data: &PersistentData, target: &Value) -> Option<String> {
         "Loft.SetSections" => "Sections",
         "Loft.SetCenterline" => "Centerline",
         "Move.SetBody" => "Body",
+        "Move.SetAlign" | "align" => "Align",
+        "Gear.SetCenter" => "Center",
+        "content" => "Text",
+        "font" => "Font",
+        "stands" => "Stands",
+        "turned" => "On the other side of the curve",
         "ReferenceImage.SetFlipped" | "Chamfer.SetFlip" | "Rib.SetFlipped" | "Draft.SetFlipped" => {
             "Flip"
         }
@@ -290,6 +299,29 @@ fn change_text(data: &PersistentData, change: &ModelingChange) -> Option<String>
             MoveBodyChange::SetBody { body: Some(_), .. }
             | MoveBodyChange::SetPlacement(_)
             | MoveBodyChange::MoveNumbers(_) => return None,
+            MoveBodyChange::SetAlign(align) => match align.as_deref() {
+                None => "None",
+                Some(align) if align.from.is_none() || align.to.is_none() => "Not picked yet",
+                Some(align) if align.flip => "Aligned, flipped",
+                Some(_) => "Aligned",
+            },
+        },
+        ModelingChange::Gear(change) => match change {
+            GearChange::SetCenter(center) => match &**center {
+                GearCenter::Origin => "Origin",
+                GearCenter::Face(_) => "The center of a face",
+                GearCenter::Edge(_) => "The center of a round edge",
+                GearCenter::Point { sketch, .. } => {
+                    return Some(format!("A point of {}", named(data, *sketch)));
+                }
+            },
+            GearChange::SetNewBody(true) => "New body",
+            GearChange::SetNewBody(false) => "Add",
+            GearChange::SetTeeth(_)
+            | GearChange::SetModule(_)
+            | GearChange::SetWidth(_)
+            | GearChange::SetPlay(_)
+            | GearChange::SetTurn(_) => return None,
         },
         ModelingChange::Lid(change) => match change {
             LidChange::SetRim(rim) => return Some(counted(usize::from(rim.is_some()), "face")),
@@ -487,8 +519,7 @@ pub fn value_text(data: &PersistentData, target: &Value, value: &Value) -> Optio
             name: name.as_str()?.to_string(),
             expression: expression.clone(),
         };
-        let uses = data.parameter_units(&parameter.name, None);
-        let unit = shown_unit(&parameter, data.parameters(), &uses);
+        let unit = data.parameter_reads(&[], None).unit(&parameter);
         return Some(typed(data, &expression, unit));
     }
     if flat_body_of_target(target).is_some() {
@@ -534,6 +565,25 @@ pub fn value_text(data: &PersistentData, target: &Value, value: &Value) -> Optio
             };
             Some(axis.into())
         }
+        "content" => value.as_str().map(|text| format!("\u{201c}{text}\u{201d}")),
+        "font" => Some(read::<SketchFont>(value)?.name().into()),
+        "align" => {
+            let align = match read(value)? {
+                TextAlign::Left => "Left",
+                TextAlign::Center => "Center",
+                TextAlign::Right => "Right",
+            };
+            Some(align.into())
+        }
+        "stands" => {
+            let stands = match read(value)? {
+                TextPlace::OnLine => "On it",
+                TextPlace::Middle => "Middle",
+                TextPlace::Under => "Under",
+            };
+            Some(stands.into())
+        }
+        "turned" => value.as_bool().map(|v| yes(v).into()),
         "units" => {
             let units: crate::expression::Units = read(value)?;
             Some(format!("{}, {}", units.length.name(), units.angle.name()))

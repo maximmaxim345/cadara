@@ -156,7 +156,19 @@ impl WalkState<'_> {
             })
         };
         self.body = unify_same_domain(&mut self.names, model, &before, &self.volumes, agrees);
+        self.drop_used_up_gears(c, &target, &tools);
         self.heir = Some(heir(c, target, &tools));
+    }
+
+    /// Drops the gears of `tools` that `c` cut away or intersected with, whose faces keep their
+    /// names around the hole they left.
+    fn drop_used_up_gears(&mut self, c: &Combine, target: &Body, tools: &[Body]) {
+        if c.mode == CombineMode::Join || c.keep_tools {
+            return;
+        }
+        let used_up = |step| tools.iter().any(|tool| tool.has_gear(step));
+        self.gears
+            .retain(|gear| target.has_gear(gear.step) || !used_up(gear.step));
     }
 
     /// The target and the distinct tools of `c` other than it, failing `step` when one is gone.
@@ -169,12 +181,12 @@ impl WalkState<'_> {
             self.fail(step, CombineError::MissingTarget);
             return None;
         };
+        if self.lose_bodies(step, &c.tools) {
+            self.fail(step, CombineError::MissingTool);
+            return None;
+        }
         let mut tools: Vec<Body> = Vec::new();
-        for id in &c.tools {
-            let Some(tool) = self.bodies.body(id) else {
-                self.fail(step, CombineError::MissingTool);
-                return None;
-            };
+        for tool in c.tools.iter().filter_map(|id| self.bodies.body(id)) {
             if tool.id != target.id && !tools.iter().any(|t| t.id == tool.id) {
                 tools.push(tool.clone());
             }

@@ -468,13 +468,14 @@ impl Sketch {
                 (now, then) => now != then,
             };
             let changed = match (self.entity(*id), before.entity(*id)) {
-                (
-                    Some(SketchEntity::Circle { center, radius }),
-                    Some(SketchEntity::Circle {
-                        center: before,
-                        radius: then,
-                    }),
-                ) => center != before || (radius - then).abs() > tolerance,
+                (Some(now), Some(then))
+                    if now.saved_radius().is_some() && then.saved_radius().is_some() =>
+                {
+                    let apart = now.saved_radius().zip(then.saved_radius());
+                    now.center() != then.center()
+                        || now.points() != then.points()
+                        || apart.is_some_and(|(now, then)| (now - then).abs() > tolerance)
+                }
                 // The walk draws a projected edge as the curve it projects to, on points of its own.
                 (now, Some(SketchEntity::Projected { .. })) => now.is_none(),
                 (now, then) => now != then,

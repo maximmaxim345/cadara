@@ -175,12 +175,16 @@ fn an_open_sketch_pattern_dialog_is_kept_and_reopened_where_it_opened() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-#[test]
-fn an_open_joint_draft_of_an_assembly_is_kept_and_reopened() {
-    use assembly_module::joint::{Joint, JointKind};
-    use assembly_module::session::{
-        AssemblyDraft, DraftItem, DraftOrigin, ItemDraft, SessionChange,
-    };
+/// Keeps `draft` of an assembly made by `changes`, reopens it as after a crash and returns the
+/// assembly with its session then.
+fn reopened_assembly(
+    changes: Vec<assembly_module::assembly::AssemblyTransaction>,
+    draft: &assembly_module::session::AssemblyDraft,
+) -> (
+    assembly_module::assembly::Assembly,
+    assembly_module::session::AssemblySession,
+) {
+    use assembly_module::session::SessionChange;
     let reg = modules::registry();
     let mut project = project::Project::new();
     let view = project.create_view(&reg).unwrap();
@@ -189,25 +193,18 @@ fn an_open_joint_draft_of_an_assembly_is_kept_and_reopened() {
         .create_document::<AssemblyModule>(&mut cb, "/Table".try_into().unwrap())
         .primary;
     project.apply_changes(cb, &reg).unwrap();
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = project::ChangeBuilder::from(&view);
+    for change in changes {
+        view.open_data_by_id::<AssemblyModule>(data)
+            .unwrap()
+            .apply_persistent(change, &mut cb);
+    }
+    project.apply_changes(cb, &reg).unwrap();
     let dir = std::env::temp_dir().join(format!("cadara-recovery-{}", Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     write_project(&log_path(&dir), &project, &reg).unwrap();
     let mut autosave = Autosave::new(dir.clone(), &project, cadara_lib::workspaces::shell_drafts);
-    let draft = AssemblyDraft {
-        draft: ItemDraft {
-            item: DraftItem::Joint(Joint {
-                id: Uuid::new_v4(),
-                name: "Revolute 1".into(),
-                kind: JointKind::Revolute,
-                ..Joint::default()
-            }),
-            origin: DraftOrigin::New(()),
-            preview: true,
-            history: vec![],
-            redo: vec![],
-        },
-        parameters_only: false,
-    };
     let view = project.create_view(&reg).unwrap();
     let mut cb = project::ChangeBuilder::from(&view);
     view.open_data_by_id::<AssemblyModule>(data)
@@ -222,14 +219,100 @@ fn an_open_joint_draft_of_an_assembly_is_kept_and_reopened() {
     let mut reopened = deserialize_project(&std::fs::read(log_path(&dir)).unwrap(), &reg).unwrap();
     let mut guards = recovery::PreviewGuards::default();
     recovery::reopen(&dir, &mut reopened, &reg, &kinds(), kept, &mut guards).unwrap();
-    let view = reopened.create_view(&reg).unwrap();
-    let session_data = view
-        .open_data_by_id::<AssemblyModule>(data)
-        .unwrap()
-        .session_data;
-    assert_eq!(session_data.draft.as_ref(), Some(&draft));
-    assert_eq!(session_data.draft_notice, None);
     std::fs::remove_dir_all(&dir).unwrap();
+    let view = reopened.create_view(&reg).unwrap();
+    let opened = view.open_data_by_id::<AssemblyModule>(data).unwrap();
+    (opened.persistent.clone(), opened.session_data.clone())
+}
+
+#[test]
+fn an_open_joint_or_motion_link_draft_of_an_assembly_is_kept_and_reopened() {
+    use assembly_module::joint::{Joint, JointKind};
+    use assembly_module::motion_link::{LinkedMotion, LinkedValue, MotionLink};
+    use assembly_module::number::Number;
+    use assembly_module::session::{AssemblyDraft, DraftItem, DraftOrigin, ItemDraft};
+    let joint = DraftItem::Joint(Joint {
+        id: Uuid::new_v4(),
+        name: "Revolute 1".into(),
+        kind: JointKind::Revolute,
+        ..Joint::default()
+    });
+    let picked = LinkedValue {
+        joint: Uuid::new_v4(),
+        number: Number::Offset,
+        per: 2.5,
+        at: -7.0,
+    };
+    let link = DraftItem::MotionLink(MotionLink {
+        id: Uuid::new_v4(),
+        name: "Motion link 1".into(),
+        motion: LinkedMotion {
+            sides: [Some(picked), None],
+            reversed: true,
+            teeth: Some([20, 40]),
+        },
+    });
+    for item in [joint, link] {
+        let draft = AssemblyDraft {
+            draft: ItemDraft {
+                item,
+                origin: DraftOrigin::New(()),
+                preview: true,
+                history: vec![],
+                redo: vec![],
+            },
+            parameters_only: false,
+        };
+        let (_, session_data) = reopened_assembly(vec![], &draft);
+        assert_eq!(session_data.draft.as_ref(), Some(&draft));
+        assert_eq!(session_data.draft_notice, None);
+    }
+}
+
+#[test]
+fn an_open_positions_dialog_is_kept_and_reopened() {
+    use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange};
+    use assembly_module::flexible::Position;
+    use assembly_module::number::Number;
+    use assembly_module::session::{AssemblyDraft, DraftItem, DraftOrigin, ItemDraft};
+    let instance: Instance = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(1),
+        "source": Uuid::from_u128(2),
+        "target": "Whole",
+        "name": "",
+        "number": 1,
+        "placement": {"translation": [0.0, 0.0, 0.0], "rotation_deg": [0.0, 0.0, 0.0]},
+        "grounded": true,
+        "flexible": {"values": [{"joint": Uuid::from_u128(3), "angle_deg": 20.0}]},
+    }))
+    .unwrap();
+    let slid = AssemblyTransaction::EditInstance {
+        id: instance.id,
+        change: InstanceChange::SetPosition(Position {
+            path: vec![Uuid::from_u128(4)],
+            joint: Uuid::from_u128(5),
+            number: Number::Offset,
+            value: Some(12.5),
+        }),
+    };
+    let mut draft = AssemblyDraft {
+        draft: ItemDraft {
+            item: DraftItem::Instance(instance.clone()),
+            origin: DraftOrigin::Edit { edits: vec![] },
+            preview: true,
+            history: vec![],
+            redo: vec![],
+        },
+        parameters_only: true,
+    };
+    draft.draft.checkpoint();
+    draft.draft.edit(slid.clone());
+
+    let placed = vec![AssemblyTransaction::AddInstance(instance)];
+    let (assembly, session_data) = reopened_assembly(placed, &draft);
+    assert_eq!(session_data.draft.as_ref(), Some(&draft));
+    let accepted = session_data.draft.unwrap().accept(&assembly, None);
+    assert_eq!(accepted, [slid], "Accept stores what was moved alone");
 }
 
 struct Parts {

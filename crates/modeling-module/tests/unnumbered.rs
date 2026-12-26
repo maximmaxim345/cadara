@@ -3,7 +3,8 @@
 //! here compares old pins with other faces.
 
 use modeling_module::topo::name::{
-    CapSide, CurveFragmentKey, FragmentStart, LidPart, NameTag, RegionKey, SubshapeKind, TopoName,
+    CapSide, CurveFragmentKey, FragmentStart, GearFace, LidPart, NameTag, RegionKey, SubshapeKind,
+    TopoName,
 };
 use std::collections::BTreeSet;
 use uuid::Uuid;
@@ -72,10 +73,12 @@ const fn place(tag: &NameTag) -> usize {
         NameTag::ThickenBase => 31,
         NameTag::ThickenSide => 32,
         NameTag::Lid { .. } => 33,
+        NameTag::GearTooth { .. } => 34,
+        NameTag::GearEnd { .. } => 35,
     }
 }
 
-const KINDS: usize = 34;
+const KINDS: usize = 36;
 
 #[test]
 fn a_name_loses_its_place_in_a_list_or_order_and_every_cut() {
@@ -186,6 +189,11 @@ fn a_name_loses_its_place_in_a_list_or_order_and_every_cut() {
         NameTag::ThickenBase,
         NameTag::ThickenSide,
         NameTag::Lid { part: LidPart::Top },
+        NameTag::GearTooth {
+            tooth: 3,
+            face: GearFace::Gap,
+        },
+        NameTag::GearEnd { side },
     ];
     let whole = [NameTag::SplitPiece { index: 3 }, NameTag::Twin { index: 3 }];
 

@@ -1,10 +1,11 @@
-//! Where two curves meet, at least one of them a cubic piece. Two lines or circles have their own formulas in `profile`.
+//! Where two curves meet, at least one of them a cubic piece or an ellipse. Two lines or circles have their own formulas in `profile`.
 
 // Regions and the sketch tools read crossings, replay never does, so they may use the platform's math library.
 #![allow(clippy::disallowed_methods)]
 
 use crate::free_curve::{Chain, Cubic};
 use crate::operation::sketch::Point2D;
+use crate::oval::OvalPart;
 
 /// Curves this close run along each other, and places where they do count as one contact.
 const TOUCH: f64 = 1e-7;
@@ -32,6 +33,7 @@ pub enum Track<'a> {
         sweep: f64,
     },
     Cubic(&'a Cubic),
+    Ellipse(&'a OvalPart),
 }
 
 /// A place two curves meet, with its parameter on each.
@@ -72,6 +74,7 @@ impl Track<'_> {
                 Point2D::new(radius.mul_add(cos, center.x), radius.mul_add(sin, center.y))
             }
             Self::Cubic(piece) => piece.at(t),
+            Self::Ellipse(part) => part.at(part.sweep * t),
         }
     }
 
@@ -88,6 +91,10 @@ impl Track<'_> {
                 Point2D::new(-radius * sweep * sin, radius * sweep * cos)
             }
             Self::Cubic(piece) => piece.first(t),
+            Self::Ellipse(part) => {
+                let d = part.oval.direction(part.sweep.mul_add(t, part.start));
+                Point2D::new(d.x * part.sweep, d.y * part.sweep)
+            }
         }
     }
 
@@ -97,6 +104,10 @@ impl Track<'_> {
             Self::Line { .. } => 0.0,
             Self::Arc { radius, sweep, .. } => radius * sweep * sweep,
             Self::Cubic(piece) => piece.bend(),
+            Self::Ellipse(part) => {
+                let [a, b] = part.oval.radii();
+                a.max(b) * part.sweep * part.sweep
+            }
         }
     }
 
@@ -104,7 +115,7 @@ impl Track<'_> {
     fn spans(&self) -> Vec<Span> {
         let count = match self {
             Self::Line { .. } => 1,
-            Self::Arc { sweep, .. } => {
+            Self::Arc { sweep, .. } | Self::Ellipse(OvalPart { sweep, .. }) => {
                 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
                 {
                     (sweep.abs().ceil() as usize).max(1)

@@ -66,7 +66,9 @@ impl Dialog {
     }
 
     fn edit(&mut self, edits: Vec<AssemblyTransaction>) {
-        let writes = self.tool().edit(&mut Batches::<()>::default(), None, edits);
+        let writes = self
+            .tool()
+            .edit(&mut Batches::<()>::default(), None, edits, None);
         self.write(writes);
     }
 

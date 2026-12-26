@@ -270,6 +270,28 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
     }
 }
 
+/// A field for one line of text as wide as its dialog, with its label above it. Esc sends `on_escape` before it lets go of the focus.
+pub fn text_field<'a, Message: Clone + 'a>(
+    label: &'a str,
+    id: impl Into<iced::widget::Id>,
+    value: &'a str,
+    on_input: impl Fn(String) -> Message + 'a,
+    on_submit: Message,
+    on_escape: Message,
+) -> Element<'a, Message> {
+    let input = crate::inline_text(id, value, on_input, on_submit)
+        .width(Length::Fill)
+        .padding([
+            crate::density::padding(4.0, crate::density::line(crate::theme::TEXT_ROW)),
+            6.0,
+        ]);
+    let input = crate::system_keyboard(
+        crate::select_on_focus(input, None, None, Some(on_escape)),
+        value,
+    );
+    crate::first_input::input(crate::caption(label, input))
+}
+
 /// One-line instruction under a dialog title, in [`ACCENT`](crate::theme::ACCENT) while blinking.
 pub fn prompt_line<'a>(prompt: impl text::IntoFragment<'a>, blink: bool) -> text::Text<'a> {
     text(prompt)

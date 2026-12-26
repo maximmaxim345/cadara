@@ -1041,7 +1041,8 @@ fn a_placement_whose_inline_part_is_gone_too_cannot_be_accepted() {
 
     let view = assembly.view().clone();
     let mut cb = project::ChangeBuilder::from(&*view);
-    assembly_module::delete_inline_part(&view, &mut cb, host, part).expect("the part is inline");
+    assembly_module::delete_inline_part(&view, &mut cb, host, part, None)
+        .expect("the part is inline");
     assembly.apply_elsewhere(cb);
 
     assert!(says(&assembly, STEP_GONE), "{:#?}", assembly.dump());

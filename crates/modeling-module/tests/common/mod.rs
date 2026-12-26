@@ -22,6 +22,7 @@ use web_time::Instant;
 
 pub mod datums;
 pub mod fillets;
+pub mod picks;
 pub mod plates;
 pub mod split;
 pub mod twin_cases;
@@ -126,6 +127,7 @@ pub fn rect_sketch(plane: SketchPlane, id_base: u128, min: (f64, f64), max: (f64
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        from_circles: vec![],
     }
 }
 
@@ -272,4 +274,70 @@ pub fn drafting(operation: ModelingOperation) -> SessionData {
         }),
         ..SessionData::default()
     }
+}
+
+/// Turns a half disk of `radius` about `center` on `plane` once around its straight side, which
+/// runs along the plane's Y, the half disk right of it or left of it for a negative `radius`. The
+/// sketch is step `step`, the revolve `step + 1`.
+pub fn ball(
+    pd: &mut PersistentData,
+    step: u128,
+    plane: Plane,
+    center: (f64, f64),
+    radius: f64,
+    mode: ExtrudeMode,
+) {
+    let id = |i| Uuid::from_u128(step * 100 + i);
+    let (x, y) = center;
+    let sketch = Sketch {
+        plane: SketchPlane::World(plane),
+        points: [(x, y), (x, y - radius), (x, y + radius)]
+            .into_iter()
+            .zip(0..)
+            .map(|((x, y), i)| {
+                (
+                    id(i),
+                    SketchPoint {
+                        pos: Point2D::new(x, y),
+                        fixed: false,
+                    },
+                )
+            })
+            .collect(),
+        entities: vec![
+            (
+                id(10),
+                SketchEntity::Arc {
+                    center: id(0),
+                    start: id(1),
+                    end: id(2),
+                },
+            ),
+            (
+                id(11),
+                SketchEntity::Line {
+                    start: id(1),
+                    end: id(2),
+                },
+            ),
+        ],
+        ..Sketch::default()
+    };
+    add(pd, step, ModelingOperation::Sketch(sketch));
+    add(
+        pd,
+        step + 1,
+        ModelingOperation::Revolve(Revolve {
+            sketch_id: Uuid::from_u128(step),
+            axis: Some(Axis::picked(AxisRef::SketchLine {
+                sketch: Uuid::from_u128(step),
+                entity: id(11),
+            })),
+            angle: std::f64::consts::TAU,
+            mode,
+            regions: RegionSelection::All,
+            extent: RevolveExtent::OneSide,
+            owns_faces: false,
+        }),
+    );
 }

@@ -1,5 +1,6 @@
 //! STEP files imported as new documents of a project.
 
+use modeling_module::expression::LengthUnit;
 use modeling_module::operation::import::Import;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction};
@@ -10,7 +11,8 @@ use project::{
 use std::path::Path;
 
 /// Records in `cb` a document named after `file` in `folder`, numbered when
-/// the name is taken, whose Import step holds `bytes` as an attachment.
+/// the name is taken, whose Import step holds `bytes` as an attachment. It
+/// shows lengths in `length`.
 /// Returns the id of the new document.
 ///
 /// # Errors
@@ -25,6 +27,7 @@ pub fn add_document(
     folder: &FolderPath,
     file: &Path,
     bytes: Vec<u8>,
+    length: LengthUnit,
 ) -> Result<DocumentId, PathCreationError> {
     let file_name = file
         .file_name()
@@ -40,17 +43,20 @@ pub fn add_document(
     let attachment = cb.add_attachment(bytes);
     let mut doc = view.create_document::<ModelingModule>(cb, DocPath::in_folder(folder, &name)?);
     let id = doc.id;
-    doc.primary_data::<ModelingModule>()
-        .apply_persistent(ModelingTransaction::Create(Create {
-            id: uuid::Uuid::new_v4(),
-            before: None,
-            name: file_name.clone(),
-            operation: ModelingOperation::Import(Import {
-                attachment,
-                file_name,
-            }),
-            part_number: None,
-            folder: None,
-        }));
+    let mut data = doc.primary_data::<ModelingModule>();
+    if let Some(units) = ModelingTransaction::start_in(length) {
+        data.apply_persistent(units);
+    }
+    data.apply_persistent(ModelingTransaction::Create(Create {
+        id: uuid::Uuid::new_v4(),
+        before: None,
+        name: file_name.clone(),
+        operation: ModelingOperation::Import(Import {
+            attachment,
+            file_name,
+        }),
+        part_number: None,
+        folder: None,
+    }));
     Ok(id)
 }

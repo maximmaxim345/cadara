@@ -145,7 +145,7 @@ separately.
 - The person who duplicates gets their own view of the original in the
   copy (10.3A): the camera and its projection, the saved sections with
   their eyes, the steps and parts shown and hidden (in an Assembly, the
-  hidden parts).
+  hidden parts, also those inside placed Assemblies).
 - From an open tab that is the view the tab shows when Duplicate is
   chosen, as switching tabs would save it, in sketch mode the view from
   before the sketch (`saved-format.md` section 6). Without a saved view

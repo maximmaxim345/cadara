@@ -1,10 +1,11 @@
 //! The assembly's Parameters panel, and the parameter completions of its dialog numbers.
 
 use crate::boundary::Message;
-use crate::dialogs::{Number, UNITS};
+use crate::dialogs::Number;
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
-use workspace_kit::documents::{parameter_units, reading_parts};
+use workspace_kit::documents::reading_parts;
+use workspace_kit::look_up::LookUp;
 use workspace_kit::parameters::{
     EditError, EditField, ParamEdit, ParamMessage, Suggestion, EXPRESSION_FIELD, NAME_FIELD,
 };
@@ -15,9 +16,10 @@ use assembly_module::session::{DraftItem, SessionChange};
 use assembly_module::AssemblyModule;
 use modeling_module::expression::{self, Expression, Parameter, ParameterOverrides};
 use modeling_module::parameters::Parameters;
-use modeling_module::persistent_data::ModelingTransaction;
+use modeling_module::persistent_data::{Fitted, ModelingTransaction, ParameterReads};
 use modeling_module::ModelingModule;
 use project::{ChangeBuilder, DataId, DataView, ProjectView};
+use std::sync::Arc;
 use uuid::Uuid;
 
 /// Per-tab state of the Parameters panel and of typing names into dialog numbers.
@@ -79,8 +81,7 @@ impl AssemblyWorkspace {
             ParamMessage::Add => {
                 self.params.menu = None;
                 self.params.edit = Some(ParamEdit::default());
-                cx.shared.params_collapsed = false;
-                cx.shared.params_opened = true;
+                cx.shared.look_ups.open(LookUp::Parameters);
                 return icara::system_keyboard::focus(NAME_FIELD);
             }
             ParamMessage::Edit(name) => return self.edit_parameter(cx, &name, NAME_FIELD),
@@ -187,8 +188,9 @@ impl AssemblyWorkspace {
         else {
             return iced::Task::none();
         };
-        self.params.edit = Some(ParamEdit::of(parameter));
-        cx.shared.params_opened = true;
+        let text = self.parameter_reads(&cx.read()).text(parameter);
+        self.params.edit = Some(ParamEdit::of(parameter, text));
+        cx.shared.look_ups.open(LookUp::Parameters);
         icara::system_keyboard::focus(field).chain(iced::widget::operation::select_all(field))
     }
 
@@ -437,8 +439,9 @@ impl AssemblyWorkspace {
     fn edit_error(cx: &ViewCx<'_>, edit: &ParamEdit) -> Option<EditError> {
         workspace_kit::parameters::rename_too_long(edit, |from, to| Self::may_replace(cx, from, to))
             .or_else(|| {
-                let own = Self::assembly(cx).parameters();
-                workspace_kit::parameters::edit_error(own, &[], edit, UNITS)
+                let assembly = Self::assembly(cx);
+                let (own, units) = (assembly.parameters(), assembly.units());
+                workspace_kit::parameters::edit_error(own, &[], edit, units)
             })
             .or_else(|| Self::rename_refusal(cx, edit))
     }
@@ -451,7 +454,7 @@ impl AssemblyWorkspace {
             Some(DraftItem::Instance(instance)) => (Some(instance), Some(&instance.expressions)),
             Some(DraftItem::Joint(joint)) => (None, Some(&joint.expressions)),
             Some(DraftItem::Pattern(pattern)) => (None, Some(&pattern.expressions)),
-            Some(DraftItem::Explosion(_)) | None => (None, None),
+            Some(DraftItem::Explosion(_) | DraftItem::MotionLink(_)) | None => (None, None),
         };
         let overrides = (assembly.instances().iter().chain(drafted))
             .filter(|instance| Self::override_reads(cx, instance, from))
@@ -468,6 +471,27 @@ impl AssemblyWorkspace {
                     part.persistent.may_replace_parameter(from, to)
                         && draft.is_none_or(|draft| draft.item.may_replace_parameter(from, to))
                 })
+    }
+
+    /// How the parameters read, by the numbers and inline parts reading them.
+    pub(crate) fn parameter_reads(&self, cx: &ViewCx<'_>) -> Arc<ParameterReads> {
+        let reads = self.reads.of(cx.view, cx.data);
+        reads.expect("the assembly workspace edits assembly data")
+    }
+
+    /// The expression to store for `parameter` typed into its row.
+    fn fitted(cx: &ViewCx<'_>, parameter: &Parameter) -> Fitted {
+        let draft = Self::draft(cx).map(|d| &d.draft.item);
+        workspace_kit::documents::formulas(cx.view, Self::assembly(cx), draft).fitting(parameter)
+    }
+
+    /// What becomes of the typed row, where that is not what the assembly's units say.
+    fn edit_note(cx: &ViewCx<'_>, edit: &ParamEdit) -> Option<String> {
+        let assembly = Self::assembly(cx);
+        let units = assembly.units();
+        let set = workspace_kit::parameters::saved(assembly.parameters(), edit.clone(), units);
+        let note = Self::fitted(cx, &set.set?).note?;
+        Some(workspace_kit::parameters::typed_note(&note, units))
     }
 
     /// Removes parameter `name`, putting its value where it was used.
@@ -496,9 +520,14 @@ impl AssemblyWorkspace {
         if cx.read_only.is_some() {
             return iced::Task::none();
         }
+        if self.params.edit.is_none() {
+            return iced::Task::none();
+        }
+        let reads = self.parameter_reads(&cx.read());
         let gone = workspace_kit::parameters::follow(
             &mut self.params.edit,
             Self::assembly(&cx.read()).parameters(),
+            |parameter| reads.text(parameter),
         );
         gone.map_or_else(iced::Task::none, |notice| {
             cx.request(workspace::Request::Notice(notice));
@@ -520,10 +549,14 @@ impl AssemblyWorkspace {
             return;
         }
         self.params.edit = None;
-        let saved =
-            workspace_kit::parameters::saved(Self::assembly(&cx.read()).parameters(), edit, UNITS);
+        let assembly = Self::assembly(&cx.read());
+        let saved = workspace_kit::parameters::saved(assembly.parameters(), edit, assembly.units());
         let mut changes: Vec<AssemblyTransaction> = saved
             .set
+            .map(|parameter| Parameter {
+                expression: Self::fitted(&cx.read(), &parameter).expression,
+                ..parameter
+            })
             .into_iter()
             .map(AssemblyTransaction::SetParameter)
             .collect();
@@ -557,14 +590,15 @@ impl AssemblyWorkspace {
                 let value = Self::draft(&cx.read())
                     .and_then(|d| number.get(&d.draft.item))
                     .unwrap_or(0.0);
+                let units = Self::units(&cx.read());
                 let text =
-                    workspace_kit::parameters::value_parameter_text(UNITS, number.unit(), value);
+                    workspace_kit::parameters::value_parameter_text(units, number.unit(), value);
                 Self::commit_tx(
                     cx,
                     AssemblyTransaction::SetParameter(Parameter {
                         id: Uuid::new_v4(),
                         name: name.clone(),
-                        expression: Expression::new(text, UNITS),
+                        expression: Expression::new(text, units),
                     }),
                 );
                 name
@@ -603,40 +637,31 @@ impl AssemblyWorkspace {
         )
     }
 
-    /// The Parameters panel folded to its title row with the number of parameters.
-    pub(crate) fn folded_parameters_panel<'a>(cx: &ViewCx<'_>) -> iced::Element<'a, Message> {
-        workspace_kit::parameters::folded_panel(
-            Self::assembly(cx).parameters().len(),
-            Message::OpenParamsPanel,
-        )
-    }
-
-    pub(crate) fn parameters_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
-        if cx.shared.params_collapsed {
-            return Self::folded_parameters_panel(cx);
-        }
-        let assembly = Self::assembly(cx);
-        let parameters = assembly.parameters();
+    /// The Parameters panel.
+    pub(crate) fn parameters_side<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+    ) -> workspace::SidePanel<'a, Message> {
+        let parameters = Self::assembly(cx).parameters();
+        let reads = self.parameter_reads(cx);
         let edit = self.params.edit.as_ref();
         workspace_kit::parameters::Panel {
             rows: parameters
                 .iter()
-                .map(|parameter| {
-                    let uses = parameter_units(cx.view, assembly, &parameter.name);
-                    workspace_kit::parameters::Row::new(parameter, parameters, &uses, UNITS)
-                })
+                .map(|parameter| workspace_kit::parameters::Row::new(parameter, &reads))
                 .collect(),
             outer: None,
             edit,
             error: edit.and_then(|edit| Self::edit_error(cx, edit)),
+            note: edit.and_then(|edit| Self::edit_note(cx, edit)),
             selected: self.params.selected.as_deref(),
             wrap: Message::Params,
             on_menu: Message::ParamMenu,
-            toggle: Message::ToggleParamsPanel,
+            toggle: Message::FoldLookUp(LookUp::Parameters),
             escape: Message::Escape,
             read_only: cx.read_only,
         }
-        .view()
+        .side(cx.shared.look_ups, Message::OpenLookUp(LookUp::Parameters))
     }
 
     /// The open parameter row menu.

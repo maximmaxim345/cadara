@@ -11,6 +11,7 @@ pub mod delete_face;
 pub mod draft;
 pub mod extrude;
 pub mod fillet;
+pub mod gear;
 pub mod hole;
 pub mod hole_size;
 pub mod import;
@@ -29,6 +30,7 @@ pub mod sketch;
 pub(crate) mod sketch_chain;
 pub mod sketch_collapse;
 pub mod sketch_commit;
+mod sketch_curves;
 pub mod sketch_edit;
 pub mod sketch_fillet;
 pub mod sketch_freedom;
@@ -40,8 +42,10 @@ mod sketch_projection;
 pub mod sketch_scale;
 pub mod sketch_solve;
 pub mod sketch_spline;
+pub mod sketch_text;
 pub mod sketch_transform;
 pub mod sweep;
+pub mod text_path;
 pub mod thicken;
 pub mod thread;
 
@@ -72,6 +76,7 @@ pub enum ModelingOperation {
     Import(import::Import),
     Combine(combine::Combine),
     Coil(coil::Coil),
+    Gear(gear::Gear),
     Rib(rib::Rib),
     Draft(draft::DraftFaces),
     DeleteFace(delete_face::DeleteFace),
@@ -102,6 +107,7 @@ pub enum ModelingChange {
     ToFillet,
     Combine(combine::CombineChange),
     Coil(coil::CoilChange),
+    Gear(gear::GearChange),
     Rib(rib::RibChange),
     Draft(draft::DraftFacesChange),
     DeleteFace(delete_face::DeleteFaceChange),
@@ -131,6 +137,7 @@ impl ModelingChange {
             Self::ToFillet => "Make fillet",
             Self::Combine(c) => c.undo_name(),
             Self::Coil(c) => c.undo_name(),
+            Self::Gear(c) => c.undo_name(),
             Self::Rib(c) => c.undo_name(),
             Self::Draft(c) => c.undo_name(),
             Self::DeleteFace(c) => c.undo_name(),
@@ -169,6 +176,7 @@ impl ModelingChange {
             (Self::OffsetFace(a), Self::OffsetFace(b)) => kind(a) == kind(b),
             (Self::Thicken(a), Self::Thicken(b)) => kind(a) == kind(b),
             (Self::Lid(a), Self::Lid(b)) => kind(a) == kind(b),
+            (Self::Gear(a), Self::Gear(b)) => kind(a) == kind(b),
             _ => false,
         }
     }
@@ -208,6 +216,7 @@ impl Operation for ModelingOperation {
             (Self::ReferenceImage(op), ModelingChange::ReferenceImage(c)) => op.apply_change(c),
             (Self::Combine(op), ModelingChange::Combine(c)) => op.apply_change(c),
             (Self::Coil(op), ModelingChange::Coil(c)) => op.apply_change(c),
+            (Self::Gear(op), ModelingChange::Gear(c)) => op.apply_change(c),
             (Self::Rib(op), ModelingChange::Rib(c)) => op.apply_change(c),
             (Self::Draft(op), ModelingChange::Draft(c)) => op.apply_change(c),
             (Self::DeleteFace(op), ModelingChange::DeleteFace(c)) => op.apply_change(c),
@@ -253,6 +262,7 @@ impl Operation for ModelingOperation {
             }
             (Self::Combine(a), Self::Combine(b)) => wrap(a.changes_to(b), ModelingChange::Combine),
             (Self::Coil(a), Self::Coil(b)) => wrap(a.changes_to(b), ModelingChange::Coil),
+            (Self::Gear(a), Self::Gear(b)) => wrap(a.changes_to(b), ModelingChange::Gear),
             (Self::Rib(a), Self::Rib(b)) => wrap(a.changes_to(b), ModelingChange::Rib),
             (Self::Draft(a), Self::Draft(b)) => wrap(a.changes_to(b), ModelingChange::Draft),
             (Self::DeleteFace(a), Self::DeleteFace(b)) => {
@@ -286,6 +296,7 @@ impl ModelingOperation {
             Self::Sweep(s) => Some(s.mode),
             Self::Loft(l) => Some(l.mode),
             Self::Coil(c) => Some(c.mode),
+            Self::Gear(g) => Some(g.mode()),
             Self::Thicken(t) => Some(t.mode),
             _ => None,
         }
