@@ -425,7 +425,7 @@ fn several_rows_open_no_step_and_a_pattern_copies_all_that_make_something() {
     part.msg("add:pattern");
     let fields = dump_line(&part, "debug dump fields:");
     assert!(
-        fields.contains("Features=Some(\"1 feature\")"),
+        fields.contains("Features=Some(\"1 step\")"),
         "a sketch makes nothing to copy: {fields}"
     );
     part.msg("cancel");

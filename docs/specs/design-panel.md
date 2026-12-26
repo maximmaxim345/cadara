@@ -153,7 +153,7 @@ Mouse:
 - With several rows selected Suppress, Show, Hide, Delete and Group into
   folder act on all of them. What takes one step (Edit, Rename, Roll back to
   here, the plane a new tool starts from, the actions of the suggestion bar)
-  needs exactly one row selected. A new Pattern takes the features of all of
+  needs exactly one row selected. A new Pattern copies all of
   them (`steps.md`). The suggestion bar then
   reads "3 steps selected" and offers nothing. A drag moves the row under
   the pointer alone, whatever is selected. The view highlights what every
