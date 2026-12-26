@@ -1509,10 +1509,10 @@ card and the title box of the shown project say, with its tip after it:
 
 ```text
 debug dump session: box session
-debug dump session: box request code=HNC PG5 role=ViewOnly before=None ready=true folded=false
+debug dump session: box request code=HNC-PG5 role=ViewOnly before=None ready=true folded=false
 debug dump session: hosting runs=true code=true elsewhere=false stored=true
-debug dump session: request 0 Robin code=HNC PG5
-debug dump session: person 0 Kim code=K4W 7TR access=own connected=true removed=false returns=true
+debug dump session: request 0 Robin code=HNC-PG5
+debug dump session: person 0 Kim code=K4W-7TR access=own connected=true removed=false returns=true
 debug dump session: guest host=Alex arrived=true stage=In
 debug dump session: sync waiting=0 refused=0 looks=1
 debug dump session: draft 0 Alex: Adding Extrude 2 hidden=false

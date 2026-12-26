@@ -118,8 +118,8 @@ word.
   its 8 signs and there is a name. The code only finds the session, it
   grants nothing.
 - `Session code` has a box for each of the 8 signs, in two groups of four
-  with a wider gap between them. It is one field for the keyboard, the
-  clipboard and Tab (`icara::code_field`):
+  with a small dash between them, which nobody has to type. It is one field
+  for the keyboard, the clipboard and Tab (`icara::code_field`):
   - Small letters become capitals, spaces and dashes are left out, and
     nothing goes past the eighth sign. Any other sign stays out too, and
     until the code changes the line "Codes use letters and numbers, except
@@ -131,7 +131,7 @@ word.
   - A whole code that is pasted replaces what was typed before, also with
     the address of a signaling service after it (`joining.md` section 3).
 - The guest waits with "Waiting for Robin to let you in", the request
-  code of their request ("Request code 7KP W2M", below) with "Robin sees
+  code of their request ("Request code 7KP-W2M", below) with "Robin sees
   this code beside your request.", and `Cancel`. `Wait in the background` or
   Esc closes the box and keeps the request, `Join with a code` shows it again,
   and the answer then arrives as a notice. Nothing of the project
@@ -182,10 +182,11 @@ word.
 ### Request codes
 
 - Every request has a request code: 6 letters and digits, without O, 0, I
-  and 1, in two groups of 3 ("7KP W2M"). The guest's waiting box and the
-  host's request box show the same request code for the same request, so
-  the host admits the Alex whose screen shows the code in the request
-  box, read out in the room or on a call.
+  and 1, in two groups of 3 with a dash between ("7KP-W2M"). The guest's
+  waiting box and the host's request box show the same request code for the
+  same request, so the host admits the Alex whose screen shows the code in
+  the request box, read out in the room or on a call. The dash is only
+  shown: the devices exchange and prove the signs without it.
 - The request code is derived from the connection that carries the
   request: the keys each side proves on that encrypted connection, and a
   random value from each side, where the host's side commits to its
@@ -642,7 +643,7 @@ plan step 32) needs.
    gets their place back only when the host confirms it (`sync.md`
    section 8).
 2. The code. Blocks step 32. Proposal: 8 letters and digits that are hard
-   to confuse (no O, 0, I, 1), shown as two groups of 4 ("4K7P WQ2M"),
+   to confuse (no O, 0, I, 1), shown as two groups of 4 ("4K7P-WQ2M"),
    valid until replaced or ended, and valid again when the host's app
    restarts with the session. Alternative: three short words, or a code
    that also expires after 24 hours, or a new code after every restart.
