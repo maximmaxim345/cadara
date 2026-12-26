@@ -64,9 +64,14 @@ impl App {
             self.show_notice(text.clone());
             return Some(text);
         }
+        let path = self.project_path().map(std::path::Path::to_path_buf);
+        let before = path.as_deref().and_then(|p| self.only_document_name(p));
         let notice = self
             .with_workspace(|workspace, lend| workspace.undo(lend, !undo))
             .flatten();
+        if let Some(path) = path {
+            self.name_after_document(&path, before);
+        }
         self.close_vanished_tabs();
         notice
     }

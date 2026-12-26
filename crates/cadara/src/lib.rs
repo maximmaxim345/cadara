@@ -36,6 +36,7 @@ mod in_place;
 mod keys;
 mod layout;
 mod lessons;
+mod named_by_document;
 #[cfg(target_os = "macos")]
 mod native_pinch;
 #[cfg(target_os = "macos")]

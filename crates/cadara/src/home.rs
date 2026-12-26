@@ -209,6 +209,9 @@ pub struct HomeState {
     pub selected: Option<Item>,
     /// Expanded folders per project.
     pub expanded: std::collections::BTreeSet<(PathBuf, project::Path)>,
+    /// Projects that got the name of their only document, which they follow until somebody names
+    /// them.
+    pub named_by_document: std::collections::BTreeSet<PathBuf>,
     /// Assemblies per project whose inline parts show under them.
     pub open_assemblies: std::collections::BTreeSet<(PathBuf, project::DocumentId)>,
     /// Cursor position over the Projects tab, where context menus open.
@@ -244,6 +247,8 @@ pub enum HomeMessage {
     /// Creates `New project` in the collection right away.
     #[cfg_attr(not(debug_driver), allow(dead_code))]
     CreateProject(String),
+    /// Opens an empty part in a project of its own.
+    NewPart,
     DraftInput(String),
     SubmitDraft,
     CancelDraft,
@@ -346,8 +351,8 @@ pub const HEADER_SPACING: f32 = 10.0;
 const LOGO_WIDTH: f32 = 93.0;
 
 /// Width of the navigation header on `page` without the names of its path and the search field,
-/// with the first `pills` of Import and Join.
-pub fn header_controls(page: Page, pills: usize) -> f32 {
+/// with the first `pills` of Import and Join, and with `+ New part` for `new_part`.
+pub fn header_controls(page: Page, pills: usize, new_part: bool) -> f32 {
     let icon = 2.0f32.mul_add(icara::density::padding(6.0, 18.0), 18.0);
     let pill =
         |label| icara::density::width(icara::text_width(label, icara::theme::TEXT_BODY) + 20.0);
@@ -356,7 +361,8 @@ pub fn header_controls(page: Page, pills: usize) -> f32 {
     } else {
         pill(settings_open())
     };
-    let pills = ["Import", JOIN].into_iter().take(pills);
+    let new_part = new_part.then(words::projects_new_part);
+    let pills = ["Import", JOIN].into_iter().take(pills).chain(new_part);
     let pills: f32 = pills.map(|label| pill(label) + HEADER_SPACING).sum();
     let pills = pills + settings;
     let gaps = 2.0f32.mul_add(HEADER_PADDING.width, 5.0 * HEADER_SPACING);
@@ -386,6 +392,9 @@ pub const LIST: Part = Part::Panel(2);
 const SECOND_LIST: Part = Part::Panel(3);
 /// The lessons, above or below the projects.
 const LESSONS: Part = Part::Panel(4);
+
+/// The name a new project starts with.
+pub const NEW_PROJECT: &str = "New project";
 
 /// Id of the in-place name field, focused when a draft starts.
 pub const DRAFT_ID: &str = "home-draft";
@@ -528,10 +537,11 @@ impl App {
             HomeMessage::StartNewProject(collection) => {
                 return self.start_draft(Draft::NewProject {
                     collection,
-                    name: "New project".into(),
+                    name: NEW_PROJECT.into(),
                 });
             }
-            HomeMessage::CreateProject(collection) => self.new_project(&collection, "New project"),
+            HomeMessage::CreateProject(collection) => self.new_project(&collection, NEW_PROJECT),
+            HomeMessage::NewPart => return self.new_part(),
             HomeMessage::DraftInput(text) => {
                 if let Some(draft) = &mut self.home.draft {
                     draft.set_text(text);
@@ -1039,6 +1049,21 @@ impl App {
         }
     }
 
+    /// Makes a project in Personal and opens an empty part of the same name in it.
+    fn new_part(&mut self) -> iced::Task<Message> {
+        let root = storage::layout::projects_root();
+        let dir = storage::layout::collection_dir(&root, storage::layout::PERSONAL);
+        let taken = |name: &String| storage::fs::store().exists(&dir.join(name));
+        let mut names = (1..).map(|n| format!("Untitled {n}"));
+        let name = names.find(|name| !taken(name));
+        let path = name.and_then(|name| self.create_project(storage::layout::PERSONAL, &name));
+        let Some(path) = path.filter(|path| self.ensure_open(path)) else {
+            return iced::Task::none();
+        };
+        self.note_opened(&path);
+        self.new_document(&path, &project::FolderPath::Root, crate::workspaces::PART)
+    }
+
     /// Writes an empty project into the collection, with a suffix when `name` is taken.
     pub(crate) fn create_project(&mut self, collection: &str, name: &str) -> Option<PathBuf> {
         let root = storage::layout::projects_root();
@@ -1072,31 +1097,34 @@ impl App {
         if to == from {
             return;
         }
-        // A case-only rename finds the project itself on case-insensitive file systems, listed in its old spelling.
-        let case_only =
-            to.to_string_lossy().to_lowercase() == from.to_string_lossy().to_lowercase();
-        let spelled_exactly = storage::fs::store()
-            .list(dir)
-            .is_ok_and(|entries| entries.iter().any(|entry| entry.path == to));
-        if storage::fs::store().exists(&to) && (!case_only || spelled_exactly) {
+        if name_taken(from, &to) {
             self.report_file_error(format!("A project named {name} already exists here."));
             return;
         }
-        if self.flush_autosave().is_err() {
-            return;
+        if self.move_project_folder(from, &to, name) {
+            self.home.named_by_document.remove(&to);
         }
-        if let Err(e) = storage::fs::store().rename(from, &to) {
+    }
+
+    /// Moves the project at `from` to the free folder `to` beside it, called `name`, with its open
+    /// tabs and recents. `false` when that failed, which it reports.
+    pub(crate) fn move_project_folder(&mut self, from: &Path, to: &Path, name: &str) -> bool {
+        if self.flush_autosave().is_err() {
+            return false;
+        }
+        if let Err(e) = storage::fs::store().rename(from, to) {
             // Another window took the name since.
-            let taken = !case_only && storage::fs::store().exists(&to);
+            let taken = !differs_in_case_only(from, to) && storage::fs::store().exists(to);
             self.report_file_error(if taken {
                 format!("A project named {name} already exists here.")
             } else {
                 format!("Renaming the project failed: {e}.")
             });
-            return;
+            return false;
         }
-        let _ = library::rename_opened(&storage::layout::projects_root(), from, &to);
-        self.follow_project_move(from, &to);
+        let _ = library::rename_opened(&storage::layout::projects_root(), from, to);
+        self.follow_project_move(from, to);
+        true
     }
 
     /// Moves a project folder to the Trash, or removes it where there is none, then closes its tabs and drops it from the recents and the page history.
@@ -1115,6 +1143,7 @@ impl App {
         self.stop_step_reads_into(path);
         self.drop_deleted_project(path);
         self.home.hovered_project = None;
+        self.home.named_by_document.remove(path);
         self.forget_project_pages(path);
         let root = storage::layout::projects_root();
         let documents: Vec<project::DocumentId> = self
@@ -1361,6 +1390,9 @@ impl App {
             if shown.path == from {
                 shown.path.clone_from(&to);
             }
+        }
+        if self.home.named_by_document.remove(from) {
+            self.home.named_by_document.insert(to.clone());
         }
         self.preview_guards.rename(from, &to);
         self.move_thumbnails(from, &to);
@@ -1681,7 +1713,14 @@ impl App {
         segments
     }
 
-    /// Back and forward, the breadcrumb, and Import.
+    /// Whether the page on screen has the button `+ New part` at its top. Without projects its
+    /// middle has one, unless the lessons offered to a new user push that down.
+    pub(crate) fn offers_new_part(&self) -> bool {
+        self.home_view == HomeView::Overview
+            && (!self.home_listing.projects.is_empty() || self.lessons.state.offer)
+    }
+
+    /// Back and forward, the breadcrumb, `+ New part` and Import.
     fn home_header(&self) -> iced::Element<'_, Message> {
         use iced::widget::row;
 
@@ -1725,6 +1764,7 @@ impl App {
                 menu
             ),
         ]
+        .push(self.new_part_in_header().then(|| new_part_button(false)))
         .push((pills > 1).then(join_button))
         .push((pills > 0).then(|| icara::pill_button("Import", Some(Message::ImportProject))))
         .push(settings)
@@ -1767,11 +1807,7 @@ impl App {
         use iced::widget::column;
 
         let columns = self.page().card_columns();
-        let recent: Vec<iced::Element<'_, Message>> = self
-            .shown_cards()
-            .into_iter()
-            .map(|p| self.project_card(p))
-            .collect();
+        let recent = self.shown_cards();
         let mut collections: Vec<iced::Element<'_, Message>> = self
             .home_listing
             .collections
@@ -1797,8 +1833,12 @@ impl App {
         let heading = column![icara::display_heading("Recent projects")]
             .push(pills)
             .spacing(8);
+        // Above the lessons a new user is offered, which fill a phone.
+        let new_part = (self.offers_new_part() && !self.new_part_in_header())
+            .then(|| self.home_part(Part::Toolbar, new_part_button(phone)));
         let mut lessons = Some(self.home_part(LESSONS, self.learning_center(columns)));
         let mut sections = column![]
+            .push(new_part)
             .push(lessons.take_if(|_| self.lessons.state.offer))
             .push(self.home_part(ACTIONS, heading))
             .spacing(16);
@@ -1822,19 +1862,26 @@ impl App {
                     LIST,
                     iced::widget::container(icara::empty_state(
                         "No projects yet. A project holds your parts and assemblies.",
-                        [(
-                            "New project",
-                            Message::Home(HomeMessage::StartNewProject(
-                                storage::layout::PERSONAL.into(),
-                            )),
-                        )],
+                        [
+                            (
+                                words::projects_empty_new_part(),
+                                Message::Home(HomeMessage::NewPart),
+                            ),
+                            (
+                                "New project",
+                                Message::Home(HomeMessage::StartNewProject(
+                                    storage::layout::PERSONAL.into(),
+                                )),
+                            ),
+                        ],
                     ))
                     .padding([24, 0])
                     .center_x(iced::Length::Fill),
                 ),
             )
         } else {
-            sections.push(self.home_part(LIST, card_grid(recent, columns)))
+            let cards = recent.into_iter().map(|p| self.project_card(p)).collect();
+            sections.push(self.home_part(LIST, card_grid(cards, columns)))
         };
         sections
             .push(icara::display_heading("Collections"))
@@ -2598,6 +2645,23 @@ const fn draft_input(text: String) -> Message {
     Message::Home(HomeMessage::DraftInput(text))
 }
 
+fn differs_in_case_only(from: &Path, to: &Path) -> bool {
+    to.to_string_lossy().to_lowercase() == from.to_string_lossy().to_lowercase()
+}
+
+/// Whether another project than the one at `from` is at `to`.
+pub fn name_taken(from: &Path, to: &Path) -> bool {
+    if !storage::fs::store().exists(to) {
+        return false;
+    }
+    // A case-only rename finds the project itself on case-insensitive file systems, listed in its old spelling.
+    let spelled_exactly = || {
+        let listed = to.parent().map(|dir| storage::fs::store().list(dir));
+        listed.is_some_and(|l| l.is_ok_and(|entries| entries.iter().any(|e| e.path == to)))
+    };
+    !differs_in_case_only(from, to) || spelled_exactly()
+}
+
 /// `card` as a control of the keyboard, which knows it by `name`: Enter sends `open`, Space opens
 /// the menu of its `target` or without one does as Enter, and F2 and Delete act on the target.
 pub fn card_control<'a>(
@@ -2753,6 +2817,12 @@ pub fn with_reason<'a>(
         Some(why) => icara::tooltip(button, why.text.clone()),
         None => button.into(),
     }
+}
+
+/// The button for a user who wants to draw and not to file, as wide as the page when `wide`.
+fn new_part_button<'a>(wide: bool) -> icara::Button<'a, Message> {
+    let start = Message::Home(HomeMessage::NewPart);
+    icara::ink_pill_button(words::projects_new_part(), wide, Some(start))
 }
 
 const JOIN: &str = "Join with a code";

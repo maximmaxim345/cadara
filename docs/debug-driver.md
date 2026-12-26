@@ -865,6 +865,7 @@ listed, and `_` types a space.
 (`debug dump branches: Main by -, *Tall by Robin`, `-` for no display
 name).
 
+`msg newpart` (presses the `+ New part` button of the home page),
 `msg newproject:<collection>` (creates and shows an empty project),
 `msg newdoc` (new Part in the shown project, opened in a tab,
 `msg newdoc:<folder>` inside that folder), `msg newassembly` and

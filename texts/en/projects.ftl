@@ -2,6 +2,15 @@
 ### folder with documents, a document is a Part, an Assembly or a Drawing, and a collection is a
 ### group of projects.
 
+# Button at the top of the Projects page, the one people press most. It makes a project and opens an
+# empty part in it to draw in. A part is one thing to make, such as a bracket. Two or three short
+# words after the plus.
+projects-new-part = + New part
+
+# Button in the middle of the Projects page while there are no projects, beside the button New
+# project. It does the same as the button "+ New part". Two or three short words.
+projects-empty-new-part = New part
+
 # Heading of the small box over the page that asks before something is deleted. One word.
 projects-delete-heading = Delete
 
