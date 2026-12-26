@@ -55,7 +55,7 @@ pub enum Fit {
 /// What a tool does, shown once its tip has grown.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ToolHelp {
-    /// One to three drawings, from what the tool takes to what it makes. Two fit side by side.
+    /// Up to three drawings, from what the tool takes to what it makes. Two fit side by side.
     pub frames: &'static [Drawing],
     /// What it makes, then what to pick first.
     pub text: &'static str,
@@ -70,6 +70,8 @@ pub struct ToolHelp {
 pub struct Tool<Message> {
     pub icon: Icon,
     pub label: String,
+    /// What its tip calls the tool where that says more than the label, like the kind of a `Rect`.
+    pub title: Option<&'static str>,
     /// Armed, drawn filled in the accent color.
     pub active: bool,
     /// Drawn pressed in, like `Select` while no tool is armed or a toggle that is on.
@@ -186,6 +188,7 @@ impl<Message> Tool<Message> {
         Self {
             icon,
             label: label.into(),
+            title: None,
             active,
             pressed: false,
             locked: false,
@@ -226,6 +229,17 @@ impl<Message> Tool<Message> {
     }
 
     #[must_use]
+    pub const fn title(mut self, title: &'static str) -> Self {
+        self.title = Some(title);
+        self
+    }
+
+    /// What a tip calls the tool.
+    pub(crate) fn named(&self) -> &str {
+        self.title.unwrap_or(&self.label)
+    }
+
+    #[must_use]
     pub const fn help(mut self, help: Option<ToolHelp>) -> Self {
         self.help = help;
         self
@@ -242,16 +256,18 @@ impl<Message> Tool<Message> {
         let hint = match &self.tip {
             Some(reason) if disabled => reason.clone(),
             Some(tip) => keyed(tip),
-            None if self.key.is_some() || self.help.is_some() => keyed(&self.label),
+            None if self.key.is_some() || self.title.is_some() || self.help.is_some() => {
+                keyed(self.named())
+            }
             None => return button,
         };
         let tipped = match self.help {
             Some(help) => crate::help_tip::help_tip(
                 button,
-                HelpTip {
+                &HelpTip {
                     hint: Some(hint),
                     reason: self.tip.clone(),
-                    name: keyed(&self.label),
+                    name: keyed(self.named()),
                     help,
                 },
             ),
@@ -310,6 +326,7 @@ impl<Message> Tool<Message> {
         Tool {
             icon: self.icon,
             label: self.label,
+            title: self.title,
             active: self.active,
             pressed: self.pressed,
             locked: self.locked,
@@ -354,6 +371,17 @@ impl<Message: Clone> ToolGroup<Message> {
             caption: caption.into(),
             tools,
         }
+    }
+
+    /// What each tool of the group and each variant is called and explained as, in the order the
+    /// gallery shows them.
+    #[must_use]
+    pub fn explanations(&self) -> Vec<(String, Option<ToolHelp>)> {
+        self.tools
+            .iter()
+            .flat_map(crate::gallery::tiles_of)
+            .map(|tile| (tile.label.to_owned(), tile.help))
+            .collect()
     }
 
     /// The same group sending `f` of its tools' messages.
@@ -407,7 +435,9 @@ impl<Message: Clone> ToolGroup<Message> {
                 .on_press
                 .clone()
                 .filter(|_| tool.variants.is_empty() || !touch);
-            let mut item = menu_item(tool.label.clone(), on_press).icon(tool.icon);
+            let mut item = menu_item(tool.label.clone(), on_press)
+                .icon(tool.icon)
+                .help(tool.help);
             if let Some(key) = tool.key {
                 item = item.shortcut(key);
             }

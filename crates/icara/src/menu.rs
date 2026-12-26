@@ -2,12 +2,14 @@
 
 use crate::button::{self, button};
 use crate::focus;
+use crate::help_tip::HelpTip;
 use crate::icon::{icon, Icon};
 use crate::resting::resting;
 use crate::theme::{
     ghost_button_style, panel_style, DISABLED_INK, HOVER_FILL, INK, SEPARATOR, TEXT_BODY,
     TEXT_SMALL,
 };
+use crate::toolbar::ToolHelp;
 use iced::keyboard::{key::Named, Key, Modifiers};
 use iced::widget::{column, container, mouse_area, row, space, text};
 use iced::{Color, Element, Length, Point};
@@ -49,6 +51,7 @@ pub struct MenuItem<Message> {
     pub(crate) checked: Option<bool>,
     pub(crate) icon: Option<Icon>,
     on_enter: Option<Message>,
+    pub(crate) help: Option<ToolHelp>,
 }
 
 /// A menu entry running `on_press`, disabled when `None`.
@@ -67,6 +70,7 @@ pub fn menu_item<Message>(
         checked: None,
         icon: None,
         on_enter: None,
+        help: None,
     }
 }
 
@@ -116,6 +120,13 @@ impl<Message> MenuItem<Message> {
         self
     }
 
+    /// Explains the entry in a tip beside the menu, like a tool in the toolbar.
+    #[must_use]
+    pub const fn help(mut self, help: Option<ToolHelp>) -> Self {
+        self.help = help;
+        self
+    }
+
     /// Sends `message` when the pointer enters this entry.
     #[must_use]
     pub fn on_enter(mut self, message: Message) -> Self {
@@ -143,6 +154,7 @@ impl<Message> MenuItem<Message> {
             checked: self.checked,
             icon: self.icon,
             on_enter: self.on_enter.map(f),
+            help: self.help,
         }
     }
 
@@ -363,7 +375,7 @@ fn entries<'a, Message: Clone + 'a>(
                 .clone()
                 .or_else(|| hovered.map(|_| on_hover(hovered))),
         );
-        mouse_area(with_cut_text(entry, item, room))
+        mouse_area(with_tip(entry.into(), item, room))
             .on_enter(item.on_enter.clone().unwrap_or_else(|| on_hover(hovered)))
             .into()
     });
@@ -381,17 +393,32 @@ fn entries<'a, Message: Clone + 'a>(
     }
 }
 
-/// `entry` with a tip showing the name of `item` whole where `room` cuts it.
-fn with_cut_text<'a, Message: Clone + 'a>(
-    entry: impl Into<Element<'a, Message>>,
+/// `entry`, the button of `item`, with a tip explaining it, or naming it where `room` cuts its label.
+fn with_tip<'a, Message: Clone + 'a>(
+    entry: Element<'a, Message>,
     item: &MenuItem<Message>,
     room: f32,
 ) -> Element<'a, Message> {
-    if crate::text_width(&item.label, TEXT_BODY) > room {
+    // The tips of a submenu's entries lie where the one of their parent would.
+    if let Some(help) = item.help.filter(|_| item.submenu.is_empty()) {
+        // A finger has no keys.
+        let mouse = crate::pointer::last_kind() == crate::pointer::Kind::Mouse;
+        let key = item.shortcut.as_ref().filter(|_| mouse);
+        let tip = HelpTip {
+            hint: None,
+            reason: item.detail.clone().filter(|_| !item.is_enabled()),
+            name: key.map_or_else(
+                || item.label.clone(),
+                |key| format!("{} ({key})", item.label),
+            ),
+            help,
+        };
+        crate::help_tip::side_help_tip(entry, &tip)
+    } else if crate::text_width(&item.label, TEXT_BODY) > room {
         // Above the entry its name would read as the one of the entry it covers.
         crate::tooltip::name_tooltip(entry, item.label.clone())
     } else {
-        entry.into()
+        entry
     }
 }
 
