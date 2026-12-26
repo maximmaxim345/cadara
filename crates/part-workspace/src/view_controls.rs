@@ -13,6 +13,7 @@ use modeling_module::ModelingModule;
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::state::{FitIfCovered, ModelingViewportState};
 use workspace_kit::analysis::{AnalysisMessage, Hold, InterferenceMessage};
+use workspace_kit::view_frame::Framing;
 
 /// Which dialog shows: the step's, the sketch's or its pattern's, the Section panel's, the Material dialog, or Export over any of them.
 // The dialogs are independent of each other.
@@ -24,6 +25,7 @@ pub struct DialogKey {
     pattern: bool,
     polygon: bool,
     section: Option<uuid::Uuid>,
+    measure: bool,
     /// Whether the Flat pattern dialog shows a result, which it frames beside itself.
     flat_pattern: Option<bool>,
     /// Whether the open Interference panel shows the first result of its opening.
@@ -36,7 +38,7 @@ pub struct DialogKey {
 
 impl PartWorkspace {
     /// Viewport margins under the floating header, the left column, the
-    /// parameter dialog, the Section panel or Export, the view cube, and the suggestion bar.
+    /// parameter dialog, the Section or Measure panel or Export, the view cube, and the suggestion bar.
     pub(crate) fn viewport_insets(&self, cx: &ViewCx<'_>) -> Option<iced::Padding> {
         let bar = self.bar_shown(cx);
         if self.selected_step.is_none()
@@ -45,6 +47,7 @@ impl PartWorkspace {
             && self.flat_pattern.is_none()
             && !self.comment_sheet_shown(cx)
             && !self.interfering(cx)
+            && !self.measures(cx)
         {
             let insets = workspace_kit::view_frame::column_insets(cx.viewport, &cx.layout);
             return Some(if bar {
@@ -247,6 +250,7 @@ impl PartWorkspace {
                 || Self::text_draft(cx).is_some(),
             polygon: Self::polygon_draft(cx).is_some() || self.open_drawing().is_some(),
             section: self.analysis.section_edited(),
+            measure: self.measures(cx),
             flat_pattern: self.laying_out(),
             material: self.material.is_some(),
             export: self.export.is_some(),
@@ -260,12 +264,17 @@ impl PartWorkspace {
         }
     }
 
-    /// Whether the Interference panel shows, which a step's dialog and a sketch hide.
-    pub(crate) fn interfering(&self, cx: &ViewCx<'_>) -> bool {
-        self.analysis.interfering() && !self.interference_covered(cx)
+    /// Whether the Measure panel shows, which a step's dialog and a sketch hide.
+    fn measures(&self, cx: &ViewCx<'_>) -> bool {
+        self.analysis.measuring() && !self.step_covers_analysis(cx)
     }
 
-    fn interference_covered(&self, cx: &ViewCx<'_>) -> bool {
+    /// Whether the Interference panel shows, which a step's dialog and a sketch hide.
+    pub(crate) fn interfering(&self, cx: &ViewCx<'_>) -> bool {
+        self.analysis.interfering() && !self.step_covers_analysis(cx)
+    }
+
+    fn step_covers_analysis(&self, cx: &ViewCx<'_>) -> bool {
         self.selected_step.is_some()
             || Self::draft(cx).is_some()
             || Self::session(cx).active_sketch.is_some()
@@ -273,7 +282,7 @@ impl PartWorkspace {
 
     /// Checks for interference again once the shown model changed and no step is edited.
     pub(crate) fn sync_interference(&mut self, cx: &ViewCx<'_>) {
-        let covered = self.interference_covered(cx);
+        let covered = self.step_covers_analysis(cx);
         self.analysis.sync_interference(
             cx.viewport,
             &Self::session(cx).hidden_parts,
@@ -344,9 +353,16 @@ impl PartWorkspace {
             || key.material
             || key.export
             || key.interference == Some(true);
+        let framing = if frames {
+            Framing::Scene
+        } else if key.measure {
+            Framing::KeepCloseUp
+        } else {
+            Framing::None
+        };
         let layout = self.shown_layout(&cx.read());
         self.dialog_frame
-            .show(key, &layout, frames, &mut cx.shared.dialog_height);
+            .show(key, &layout, framing, &mut cx.shared.dialog_height);
         if key.interference == Some(false) {
             self.dialog_frame.shows_unframed();
         }

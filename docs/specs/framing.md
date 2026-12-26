@@ -37,7 +37,7 @@ the saved view in `saved-format.md` section 6.
 ## A dialog opening
 
 - A dialog that opens (a step's, the sketch's or its pattern's, Section,
-  Flat pattern with its flat sheet, Material, Export, Insert, Move, Joint)
+  Measure, Flat pattern with its flat sheet, Material, Export, Insert, Move, Joint)
   frames the scene once its size is known, animated
   and keeping the view direction, when what the view draws reaches under
   the header, the left column, the dialog or the view cube at their
@@ -55,9 +55,12 @@ the saved view in `saved-format.md` section 6.
   the scene fits there, else the step with its handle, and of a step too
   large for the free area, or reaching behind the camera, the handle. A step
   and a handle that both show leave the view as it is.
-- A dialog that draws no step of its own, like Section or a step without its
+- A dialog that draws no step of its own, like Section, Measure or a step without its
   picks, pans the scene into the free area at the user's zoom, unless the
   scene reaches behind the camera or past its far plane.
+- Measure leaves a close-up as it is, also when it closes: at a zoom the user
+  chose, a scene that doesn't fit the free area or reaches behind the camera
+  moves nothing (`FitIfCovered::keep_close_up`).
 - A press or wheel scroll drops the framing, a camera turn postpones it
   until the turn ends, and preview rebuilds never frame.
 - Closing the dialog of the first body frames the scene automatically.

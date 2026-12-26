@@ -126,6 +126,9 @@ pub fn fit_if_covered(
     {
         return;
     }
+    if request.keep_close_up && shows_close_up(state, points, bounds) {
+        return;
+    }
     let shown = state.view_of(&state.view.camera);
     if request.closed && state.framed_beside_dialog() {
         state.fit_animated();
@@ -190,6 +193,22 @@ fn frame_resized(
         state.view.restored = None;
         state.animate_to(from);
     }
+}
+
+/// Whether the user zoomed to where the scene of `points` is too large for the free area or
+/// reaches behind the camera.
+fn shows_close_up(
+    state: &ModelingViewportState,
+    points: &[glam::Vec3],
+    bounds: iced::Rectangle,
+) -> bool {
+    let free = state.free_screen_rect(bounds);
+    !state.zoom_is_framed()
+        && state
+            .view
+            .camera
+            .screen_box(points, bounds)
+            .is_none_or(|scene| scene.width > free.width || scene.height > free.height)
 }
 
 fn frame_if_covered(

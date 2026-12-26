@@ -51,8 +51,15 @@ pub type Cx<'a> = workspace::Context<'a, Shared>;
 pub type ViewCx<'a> = workspace::ViewContext<'a, Shared>;
 
 /// The dialog on screen: the draft, the edited section, whether the Interference panel frames
-/// the view, whether Export lies over them, and the comment on a sheet.
-type DialogKey = (Option<Uuid>, Option<Uuid>, Option<bool>, bool, Option<u64>);
+/// the view, whether Export lies over them, the comment on a sheet, and whether Measure is open.
+type DialogKey = (
+    Option<Uuid>,
+    Option<Uuid>,
+    Option<bool>,
+    bool,
+    Option<u64>,
+    bool,
+);
 
 /// The Assembly workspace of one tab.
 pub struct AssemblyWorkspace {

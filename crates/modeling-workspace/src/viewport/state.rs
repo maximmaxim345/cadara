@@ -658,6 +658,8 @@ pub struct FitIfCovered {
     pub arrows: bool,
     /// Shows a restored view: leaves a scene larger than the view as it is, and saves what it frames as the restored view.
     pub restore: bool,
+    /// Leaves a close-up, a zoom the user chose that the scene doesn't fit the free area at, as it is.
+    pub keep_close_up: bool,
     /// Follows a change of the window's size: leaves a view the user placed as it is.
     pub resized: bool,
     /// Follows a dialog that closed: frames a view framed beside it again, zooming in too.
