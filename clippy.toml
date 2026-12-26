@@ -1,0 +1,2 @@
+# Lints suggest nothing this version of Rust does not build yet.
+msrv = "1.100.0"

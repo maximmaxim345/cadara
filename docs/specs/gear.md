@@ -16,7 +16,7 @@ edge names (`naming.md`) and saved files (`saved-format.md`).
 
 ## What the user does
 
-1. Gear sits in the Create group after Coil, before Hole, in the toolbar
+1. Gear sits in the Create group after Coil, before Rib, in the toolbar
    and the tool gallery, and the tool search finds it by its name and by
    "cog", "cogwheel", "spur", "pinion", "involute", "rack", "ring gear" and
    "planetary". It is never greyed:

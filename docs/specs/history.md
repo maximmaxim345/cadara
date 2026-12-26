@@ -16,7 +16,8 @@ Not built yet:
 - Local times on Windows and other desktops that are not unix (section
   2): there the dates, times and the export file name show UTC for now.
 - Open points 6, 9 and 10: an inline part's tab and a moved Part show the
-  marks the project's history gives them, and materials are not built.
+  marks the project's history gives them, and a change of the material
+  library shows no mark.
 
 Scope: History, a read only mode of a document tab that shows how the
 document came to be on one timeline under the model, lets the user open
@@ -70,7 +71,7 @@ proposal: where the text below depends on one, it names the open point.
   Document group, greyed with the same reason as in the title menu. In
   History neither lists it, since it is open.
 - The title menu of a Part, an Assembly and an inline part tab gets
-  `History`, after `Export` and before the separator above `Show in
+  `History`, after `Export` and `Print` and before the separator above `Show in
   project`. It is there on every screen size, like the rest of the menu.
   While a sketch is open it is greyed with "Finish the sketch first"
   (open point 17).
@@ -368,7 +369,7 @@ proposal: where the text below depends on one, it names the open point.
   is open point 13. `Export project…` on the project page always writes
   the whole project with its history, whatever a tab shows.
 - Where the toolbar shows (Wide, Medium, Compact), it holds only the tools
-  that work here: Export, then Select, Section and Measure, and in a
+  that work here: Export and Print, then Select, Section and Measure, and in a
   document with two parts Interference. Export stays in the toolbar while
   there is nothing to export or the model still builds, greyed with its
   reason. `All tools` has nothing to add and goes, Search stays. On Phone,

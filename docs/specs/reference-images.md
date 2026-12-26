@@ -87,7 +87,7 @@ pub struct ReferenceImage {
 
 pub enum ReferenceImageChange {
     SetPlane(Box<SketchPlane>),
-    /// Center and rotation together, as builds before module version 3 wrote.
+    /// Center and rotation together, as builds before module version 73 wrote.
     SetPlacement { center: [f64; 2], rotation_deg: f64 },
     /// The numbers one manipulator drag step or typed value moved.
     MoveNumbers(MovedImage),

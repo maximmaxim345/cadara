@@ -409,10 +409,9 @@ impl ThreadStep {
                 let row = self.size.as_ref().and_then(ThreadSize::row);
                 let name = row.map_or_else(|| self.label(), |row| row.designation.to_string());
                 if wall.boss {
-                    let hole = row.map_or_else(
-                        || self.diameter - self.pitch,
-                        |row| row.diameter(HoleFit::TapDrill),
-                    );
+                    let hole = row.map_or(self.diameter - self.pitch, |row| {
+                        row.diameter(HoleFit::TapDrill)
+                    });
                     (hole, format!("hole with an inside thread, {name}"))
                 } else {
                     let what = format!("rod with an outside thread, {name}");

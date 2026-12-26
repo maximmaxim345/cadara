@@ -8,7 +8,7 @@ dialogs (`steps.md`), handles (`ux-core.md`).
 
 ## What the user does
 
-1. Lid sits after Shell in the Create group, in the toolbar and the tool
+1. Lid sits after Draft in the Create group, in the toolbar and the tool
    gallery. The tool search also finds it by cover, cap, box, enclosure and
    snap fit. It is greyed with "Make a body first" while the part has no
    body. It has no key. A selected flat face that is mostly opening offers it
