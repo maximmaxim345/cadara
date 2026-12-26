@@ -1412,6 +1412,16 @@ impl Project {
         self.next_changes(None, redo)
     }
 
+    /// The branch whose merge [`Project::undo`] would cancel, or [`Project::redo`] bring back for
+    /// `redo`, `None` when it reaches changes or nothing.
+    #[must_use]
+    pub fn history_merge(&self, redo: bool) -> Option<BranchId> {
+        match self.log[self.next_in_history(None, redo)?].payload {
+            LogPayload::MergeBranch { from, .. } => Some(from),
+            _ => None,
+        }
+    }
+
     fn next_changes(&self, scope: Option<DataId>, redo: bool) -> &[Change] {
         match self
             .next_in_history(scope, redo)

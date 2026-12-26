@@ -214,3 +214,46 @@ fn an_open_menu_lies_over_the_notice() {
         "the notice took the click"
     );
 }
+
+#[test]
+fn undo_names_the_merge_it_takes_back_in_the_menu_and_by_key() {
+    let mut shell = empty_page();
+    shell.resize(1440.0, 900.0);
+    shell.msg("newdoc");
+    shell.msg("branch:new:Tall");
+    shell.driver_msg("add:datum");
+    shell.driver_msg("plane:xy");
+    shell.driver_msg("accept");
+    shell.msg("branch:switch:Main");
+    let steps = |shell: &ShellHarness| {
+        let view = shell.project_view().expect("a project is open");
+        let data = shell.tab_data().expect("a tab is open");
+        view.open_data_by_id::<modeling_module::ModelingModule>(data)
+            .map(|part| part.persistent.steps().len())
+    };
+    assert_eq!(steps(&shell), Some(0));
+    shell.msg("branch:merge:Tall");
+    assert_eq!(steps(&shell), Some(1));
+
+    shell.msg("tab:0");
+    assert_eq!(menu_entry(&mut shell), "Undo merge of Tall");
+    shell.command_key("z");
+    assert!(
+        shell.shows_text("Undid merge of Tall"),
+        "{:#?}",
+        shell.texts()
+    );
+    shell.msg("pagemenu");
+    assert!(shell.shows_text("Undo creating Untitled 1"));
+    shell.click_text("Redo merge of Tall");
+    assert!(shell.shows_text("Redid merge of Tall"));
+
+    shell.msg("pagemenu");
+    shell.click_text("Undo merge of Tall");
+    assert!(shell.shows_text("Undid merge of Tall"));
+    shell.click_text("Redo");
+    assert!(shell.shows_text("Redid merge of Tall"));
+    shell.click_text("Undo");
+    shell.msg("tab:1");
+    assert_eq!(steps(&shell), Some(0), "only the merge was taken back");
+}
