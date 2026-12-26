@@ -512,9 +512,9 @@ Rules:
   opens right of the panel at the height of its row, so it covers no row
   (`icara::row_tooltip`). Where the window has no room there, as on a phone,
   it opens above its row.
-- Context menu: `Rename` (F2), `Material…`, `Show`/`Hide` (H), `Isolate`,
+- Context menu: `Rename` (F2), `Material and color…`, `Show`/`Hide` (H), `Isolate`,
   `Flat pattern` (`flat-pattern.md`) and `Export…`. A right click or a long press also selects the row, so F2 and H
-  act on it. `Material…` opens the Material dialog (`materials.md` section
+  act on it. `Material and color…` opens the Material dialog (`materials.md` section
   1) for the parts picked with this one, or for this one alone when it is
   not among the picked ones. It is greyed while a step or sketch is open.
   `Isolate` hides every other part and shows this one, kept like the eye.

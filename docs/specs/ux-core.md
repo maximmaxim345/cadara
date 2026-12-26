@@ -593,7 +593,7 @@ constraints) have their own checks.
 | One straight edge | Fillet, Chamfer, Comment, Measure |
 | A circular edge | Fillet, Chamfer, Circular pattern around its axis, Hole at its center, Measure, Comment |
 | Several edges, or edges and faces | Fillet, Chamfer, Measure (two picks) |
-| A body (Parts row) | Move, Pattern, Flat pattern, Hide |
+| A body (Parts row) | Move, Pattern, Material and color (`materials.md`), Hide, Flat pattern |
 | Sketch regions (outside sketch mode) | Extrude, Revolve (when the sketch has a line), Edit sketch and Export DXF (when all are in one sketch) |
 | Sketch curves or points (outside sketch mode) | Hole, Edit sketch and Export DXF (when all are in one sketch) |
 | A Datum row | Sketch on it, then as a step row |
@@ -1138,8 +1138,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   `Import DXF` right after Sketch starts a drawing import (`dxf-import.md`),
   `Circular pattern` opens Pattern as a circular one, and `Pipe or tube`
   opens Sweep with a round profile (`sweep-loft.md`). Such a row is greyed
-  with the tool's reason while the tool can't run. `Material`, after Measure
-  in a Part, opens the Material dialog (`materials.md`), which no toolbar
+  with the tool's reason while the tool can't run. `Material and
+  color`, after Measure in a Part, opens the Material dialog (`materials.md`), which no toolbar
   button does. It has search names of its own, color, appearance, density,
   mass and weight, and is greyed while the part has no body.
 - Field and list are one panel. An empty field lists nothing. The list
