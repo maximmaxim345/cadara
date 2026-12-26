@@ -1336,7 +1336,7 @@ impl PartWorkspace {
         fields.into()
     }
 
-    /// The Extent of a sweep with its Distance or Share, whose row the whole path holds greyed.
+    /// The Extent of a sweep with its Distance or Percent, whose row the whole path holds greyed.
     fn sweep_extent_fields<'a>(
         &'a self,
         cx: &ViewCx<'a>,
@@ -1706,7 +1706,7 @@ impl PartWorkspace {
         let field = if cuts {
             self.step_number_field(cx, operation, Number::Gap)
         } else {
-            icara::value_field::<Message>(Number::Gap.label(), "Only for Subtract", "").into()
+            icara::value_field::<Message>(Number::Gap.label(), "No gap", "").into()
         };
         let unit = Self::units(cx).suffix(Unit::Millimeter);
         let presets = GAPS.map(|(name, _, gap)| {

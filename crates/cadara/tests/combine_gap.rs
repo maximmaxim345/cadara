@@ -118,13 +118,13 @@ fn the_gap_is_offered_for_a_cut_only() {
     assert!(part
         .ui_field_texts()
         .iter()
-        .any(|t| t == "Only for Subtract"));
+        .any(|t| t == "No gap"));
     part.msg("cmode:cut");
     assert_eq!(gap(&part), 0.2);
     assert!(part
         .ui_field_texts()
         .iter()
-        .all(|t| t != "Only for Subtract"));
+        .all(|t| t != "No gap"));
 }
 
 #[test]

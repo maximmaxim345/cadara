@@ -44,8 +44,8 @@ and edge names (`naming.md`), the step dialogs (`steps.md`).
    Move's Body.
 8. The rows keep their place: the Operation buttons, fields and checkbox
    are the same for every operation.
-   Under Add and Intersect the Gap field is greyed and reads "Only for
-   Subtract", and its buttons are greyed.
+   Under Add and Intersect the Gap field is greyed and reads "No
+   gap", and its buttons are greyed.
 9. Errors and warnings show in the status block. A body that is gone
    offers Pick again on its field, and an error that asks for other bodies
    offers it on Other bodies. Esc, Accept, Cancel, undo inside the
