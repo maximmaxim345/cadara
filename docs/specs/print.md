@@ -154,7 +154,8 @@ How it is found:
 - A choice lasts while the dialog is open, also while the part is not picked,
   and ends when an Undo or Redo changes the shape of that body.
   `Lay flat` at the end of that line takes every choice back and shows
-  while there is one.
+  while there is one. The line is as tall without it, so the rows and buttons
+  below stay where they are.
 - A part also turns around the vertical so that its footprint lies along the
   plate, when that makes the box around it more than 1 % smaller. A long
   part in a slanted place of an Assembly so lies straight.

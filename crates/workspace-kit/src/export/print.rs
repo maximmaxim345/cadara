@@ -1199,7 +1199,7 @@ impl<Id: Clone + PartialEq> Print<Id> {
         place: workspace::DialogPlace,
         send: Option<impl Fn(PrintMessage) -> M + Copy + 'a>,
     ) -> iced::Element<'a, M> {
-        use iced::widget::{column, container, stack, text};
+        use iced::widget::{column, container, row, space, stack, text};
         let set = self.set(&prints);
         // The picture's faces count within the bodies that show.
         let bodies = set.lying.iter().flat_map(|lying| &lying.bodies);
@@ -1261,7 +1261,13 @@ impl<Id: Clone + PartialEq> Print<Id> {
                         icara::StatusLine::info(line).action(label, lay)
                     }),
             );
-        let picture = column![picture, hint_row(tip, ink, again)].spacing(2);
+        // As tall without the link, so the rows below keep their place when it comes.
+        let hint = row![
+            space().height(icara::link_height()),
+            hint_row(tip, ink, again)
+        ]
+        .align_y(iced::Alignment::Center);
+        let picture = column![picture, hint].spacing(2);
         column![picture, icara::status_block(lines)]
             .spacing(4)
             .into()

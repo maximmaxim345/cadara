@@ -359,6 +359,22 @@ fn a_face_put_down_turns_its_part_until_lay_flat() {
     assert!(part.ui_text("Lay flat").is_none());
 }
 
+#[test]
+fn lay_flat_comes_without_moving_the_rows_below() {
+    for (width, height, touch) in [(1440.0, 900.0, false), (390.0, 844.0, true)] {
+        let mut part = boxes(2);
+        part.resize(width, height, touch);
+        part.msg("print");
+        let rows = |part: &mut WorkspaceHarness| {
+            ["Printer", "Cancel"].map(|row| part.ui_text(row).unwrap_or_else(|| panic!("{row}")))
+        };
+        let before = rows(&mut part);
+        put_down(&mut part, "Part 1", "10 x 10 x 20");
+        assert!(part.ui_text("Lay flat").is_some(), "at {width}");
+        assert_eq!(rows(&mut part), before, "at {width}");
+    }
+}
+
 /// Models a bar through a block, which no pull takes apart, and a box beside them.
 fn add_held(part: &mut WorkspaceHarness) {
     add_body(part, [0.0, 0.0], [20.0, 20.0], 10);
