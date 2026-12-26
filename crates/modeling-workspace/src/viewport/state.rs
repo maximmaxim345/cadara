@@ -1747,6 +1747,7 @@ fn stored_pick(
             fingerprint: reference.fingerprint,
             planar: true,
             adjacency: reference.adjacency.clone(),
+            thread: None,
         });
     };
     let occurrence = built.occurrences.iter().find(|o| o.id == instance)?;

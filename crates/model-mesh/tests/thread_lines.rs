@@ -236,6 +236,7 @@ fn moved_plate() -> PersistentData {
                 translation: [-10.0, -10.0, 0.0],
                 rotation_deg: [0.0; 3],
             },
+            align: None,
         }),
     );
     pd

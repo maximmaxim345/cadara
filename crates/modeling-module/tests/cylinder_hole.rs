@@ -671,6 +671,7 @@ fn add_ring(
             boundary: region.key.boundary.clone(),
             pattern: None,
             accepted: Vec::new(),
+            must_keep_half: true,
         })
         .expect("the ring is a region");
     add(pd, id, ModelingOperation::Sketch(ring));

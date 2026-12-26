@@ -208,6 +208,8 @@ fn drillings() -> Vec<(&'static str, PersistentData)> {
             size: None,
             thread: None,
             concentric: None,
+            along: None,
+            cylinder: None,
         };
         add(&mut data, HOLE, ModelingOperation::Hole(hole));
         (name, data)

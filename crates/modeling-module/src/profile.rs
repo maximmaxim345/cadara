@@ -1424,9 +1424,8 @@ pub(crate) fn spans_meet(spans: &[Span], closed: bool) -> bool {
         .collect();
     // Two curves that join smoothly but for the solver's tolerance cross again close to their joint.
     let blur = |geom: &EntityGeom| match geom {
-        EntityGeom::Line { .. } | EntityGeom::Spline(_) => 1e-4,
+        EntityGeom::Line { .. } | EntityGeom::Spline(_) | EntityGeom::Ellipse(_) => 1e-4,
         EntityGeom::Arc { r, .. } => (r * 1e-3).max(1e-4),
-        EntityGeom::Ellipse(_) => 1e-4,
     };
     let last = geoms.len().saturating_sub(1);
     geoms.iter().enumerate().any(|(i, a)| {

@@ -630,6 +630,7 @@ pub fn whole_thread(mesh: &RichMesh, hit: PickHit) -> PickHit {
         planar: face.planar,
         adjacency: face.adjacency.clone(),
         thread: Some(of.step),
+        t: hit.t,
         at: hit.at,
     }
 }

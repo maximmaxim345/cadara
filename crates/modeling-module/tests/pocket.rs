@@ -359,6 +359,7 @@ fn turned_plate(degrees: [f64; 3]) -> PersistentData {
                 translation: [0.0; 3],
                 rotation_deg: degrees,
             },
+            align: None,
         }),
     );
     pd
@@ -660,6 +661,7 @@ fn a_pocket_lines_up_with_an_edge_a_groove_cuts_in_two() {
                     translation: [0.0; 3],
                     rotation_deg: degrees,
                 },
+                align: None,
             }),
         );
         build(&mut pd, hole.clone())

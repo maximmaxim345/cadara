@@ -146,6 +146,7 @@ fn moved(mut pd: PersistentData, about: WorldAxis, degrees: f64) -> PersistentDa
             translation: [0.0; 3],
             rotation_deg,
         },
+        align: None,
     };
     add(&mut pd, MOVE, ModelingOperation::Move(operation));
     pd

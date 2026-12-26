@@ -701,6 +701,7 @@ fn move_up(pd: &mut PersistentData, body: &BodyId) {
                 translation: [0.0, 0.0, 5.0],
                 rotation_deg: [0.0; 3],
             },
+            align: None,
         }),
     );
 }
@@ -844,6 +845,7 @@ fn a_piece_keeps_its_id_and_picks_while_the_plane_passes_other_features() {
             probe: region.probe,
             pattern: None,
             accepted: Vec::new(),
+            must_keep_half: true,
         }]);
         add(&mut pd, 2, ModelingOperation::Extrude(plate));
         let plate = pd.build().bodies[0].id.clone();
@@ -1212,6 +1214,7 @@ fn later_steps_reach_the_piece_split_off_and_fail_once_the_split_is_gone() {
                 translation: [-5.0, 0.0, 0.0],
                 rotation_deg: [0.0; 3],
             },
+            align: None,
         }),
     );
     let built = pd.build();

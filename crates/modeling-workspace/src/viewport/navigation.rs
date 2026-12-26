@@ -210,7 +210,7 @@ fn uncover_draft(
         return false;
     }
     let free = state.free_screen_rect(bounds);
-    let handle = state.tools.value_handle;
+    let handle = state.tools.value_handle.as_ref();
     // What is to show of `points`, only the handle along an axis they are too large for and where
     // they reach behind the camera.
     let wanted = |camera: &Camera, points: &[glam::Vec3]| {
