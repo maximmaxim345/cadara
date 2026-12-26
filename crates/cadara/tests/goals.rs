@@ -558,7 +558,7 @@ fn the_ring_leads_to_history_one_press_after_the_other() {
         assert!(beside(&mut part, "History", entry), "{size:?} {entry:?}");
         part.page_tap(entry.center());
         assert_eq!(part.goal_ring(), None);
-        assert!(part.shows_text("Back to present"), "{size:?}");
+        assert!(part.shows_text("Close History"), "{size:?}");
     }
 }
 
