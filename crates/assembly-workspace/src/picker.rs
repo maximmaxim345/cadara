@@ -243,6 +243,8 @@ impl AssemblyWorkspace {
         let selected = self.chosen(cx);
         // Windows that show dialogs as sheets drop the preview.
         let narrow = !matches!(cx.layout.dialog, workspace::DialogPlace::Float { .. });
+        // One held sideways has room for few rows, so the title and the file button go beside the filter.
+        let low = matches!(cx.layout.dialog, workspace::DialogPlace::Side { .. });
         let project = workspace_kit::ui::library::project_name(cx.path);
         let mut rows = Vec::new();
         let filter = picker.filter.to_lowercase();
@@ -306,10 +308,22 @@ impl AssemblyWorkspace {
         if !narrow {
             list = list.push(container(preview).width(240).center_x(240));
         }
-        let heading = (!grouped).then(|| {
-            container(text(project).size(icara::theme::TEXT_BODY))
-                .padding(iced::Padding::ZERO.right(12))
-        });
+        let heading: Option<iced::Element<'_, Message>> = if low {
+            Some(icara::heading("Insert").into())
+        } else {
+            (!grouped).then(|| text(project).size(icara::theme::TEXT_BODY).into())
+        };
+        let heading =
+            heading.map(|heading| container(heading).padding(iced::Padding::ZERO.right(12)));
+        let from_file = icara::pill_button(
+            "From file\u{2026}",
+            Some(Message::Picker(PickerMessage::FromFile)),
+        );
+        let (beside, below) = if low {
+            (Some(from_file), None)
+        } else {
+            (None, Some(from_file))
+        };
         // The heading keeps its slot while the own parts head the list, so the filter keeps its place and its focus.
         let head = row![
             container(heading).width(if narrow {
@@ -319,6 +333,7 @@ impl AssemblyWorkspace {
             }),
             filter
         ]
+        .push(beside.map(|button| container(button).padding(iced::Padding::ZERO.left(8))))
         .align_y(iced::Alignment::Center);
         let footer = icara::action_footer(
             ("Cancel", Some(Message::Picker(PickerMessage::Close))),
@@ -328,27 +343,29 @@ impl AssemblyWorkspace {
             ),
         );
         // The list gives up height down to 48 px.
-        let from_file = icara::pill_button(
-            "From file\u{2026}",
-            Some(Message::Picker(PickerMessage::FromFile)),
-        );
         let body = icara::share_column(
-            vec![head.into(), list.into(), from_file.into()],
+            [Some(head.into()), Some(list.into()), below.map(Into::into)]
+                .into_iter()
+                .flatten()
+                .collect(),
             1,
             0.0,
             48.0,
             10.0,
         );
+        let panel = if low {
+            icara::untitled_footed_panel(body, footer)
+        } else {
+            icara::footed_panel("Insert", body, footer)
+        };
         Some(
             container(icara::shield(icara::focus::area(
-                icara::footed_panel("Insert", body, footer)
-                    .width(iced::Length::Fill)
-                    .max_width(720),
+                panel.width(iced::Length::Fill).max_width(720),
                 icara::focus::Area::Dialog,
                 1,
             )))
             .center(iced::Length::Fill)
-            .padding(16)
+            .padding(if low { [4, 16] } else { [16, 16] })
             .into(),
         )
     }

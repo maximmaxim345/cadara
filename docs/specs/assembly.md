@@ -64,7 +64,9 @@ under the Parts panel's rows):
 3. Single click selects a row and shows a larger preview on the right side of
    the dialog, except on Compact and Phone, where the dialog takes the
    window's width and the list all of it. In a short window the list gives
-   up height so `Insert` stays on screen. When the filter leaves one document
+   up height so `Insert` stays on screen, and on a phone held sideways the
+   title and `From file…` share the line of the filter, so that a row still
+   shows above the keyboard. When the filter leaves one document
    that can be placed, that one is selected. Double-click, Enter, or `Insert`
    places it (step 4). With the keyboard Tab leads into the list, Up and Down
    select, Right and Left open and close a folder and Enter places the row. A
@@ -72,7 +74,7 @@ under the Parts panel's rows):
 4. Placing from the dialog: the part appears so its bounding box sits at the
    origin for the first insert, or right next to the existing parts (+X side,
    10 mm gap) for later ones, so parts never start inside each other.
-5. `From file…` under the list imports a STEP or STL file and places it in one step
+5. `From file…` under the list, or beside the filter, imports a STEP or STL file and places it in one step
    (`attachments-and-step-import.md`, Part 3).
 
 Path B, drag and drop: a row of the Projects page dropped on the Assembly's
