@@ -12,10 +12,10 @@ and edge names (`naming.md`), the step dialogs (`steps.md`).
 
 ## What the user does
 
-1. Combine sits in the Create group after Shell, in the toolbar and the
-   tool gallery, and the tool search finds it by its name. It is greyed
-   with "Make two bodies first" while the part has fewer than two bodies.
-   It has no key.
+1. Combine sits in the Create group after Lid, in the toolbar and the
+   tool gallery, and the tool search finds it by its name and by "boolean",
+   "union", "subtract" and "intersect". It is greyed with "Make two bodies
+   first" while the part has fewer than two bodies. It has no key.
 2. The dialog shows, top to bottom: the mode as segment buttons Join, Cut
    and Intersect, a Target field, a Tools field, a Keep tools checkbox, and
    the Gap field with its three buttons.

@@ -58,8 +58,11 @@ pub enum NameTag {
     // unchanged: ExtrudeCap, ExtrudeSide, ExtrudeCapEdge, ExtrudeSpineEdge,
     // FaceExtrude*, FilletFace, ChamferFace, HoleWall, ShellInnerFace,
     // SweepSide, LoftSide, PatternInstance, Imported, Inserted, SplitPiece
-    // added with their steps: Contour* (contour-flange.md), Flange* (flange.md),
-    // SheetRip (convert-to-sheet.md)
+    // added with their steps: HoleFloor (hole.md), CombineTool (combine.md),
+    // Coil* (coil.md), Rib* (rib.md), Thicken* (thicken.md), Lid (lid.md),
+    // Contour* (contour-flange.md), Flange* (flange.md),
+    // SheetRip (convert-to-sheet.md), Gear*, Thread (thread.md)
+    // below: Twin (section 13), LoftTip (17), SplitOff and SplitCut (20)
     /// Face no step names on purpose. Parents: its named neighbor faces.
     FaceAmong { index: u32 },
     /// Edge no step names on purpose. Parents: the two faces it lies between.
@@ -244,8 +247,8 @@ never renames it or the names built from it.
 - Saved format: `CurveFragmentKey` changes shape, so `RegionRef`, `RegionKey`
   and every tag holding fragment keys change.
 - User sees: adding a crossing line splits only the fragment it crosses. The
-  side faces of the other fragments of that entity keep their names (today
-  every later fragment shifts its index and its picks move or break). A line
+  side faces of the other fragments of that entity keep their names (before,
+  every later fragment shifted its index and its picks moved or broke). A line
   splitting an outline edge of an extruded region keeps every name of the
   body, a fillet on the corner next to the split included.
 
@@ -268,6 +271,8 @@ pub enum GeometryKey {
     Circle { axis: [f64; 3], radius: f64 },
     OtherCurve,
     Point,
+    /// What the kernel can't measure, never repaired by fingerprint.
+    Unknown,
 }
 ```
 
@@ -283,8 +288,8 @@ centroid, then size.
 
 - Saved format: every `TopoRef` stores the new `Fingerprint`.
 - User sees: fewer silent jumps to a wrong face of similar size nearby, and
-  repair that works the same on small and large parts (today's 0.1 absolute
-  tolerance is wrong at both ends).
+  repair that works the same on small and large parts (the 0.1 absolute
+  tolerance before was wrong at both ends).
 
 ## 9. No positional `side`
 
@@ -445,7 +450,7 @@ New `SketchChange::SetEntity { id, entity }` replaces an entity's definition
 and keeps its id and constraints. Trim gives the line's id to the piece that
 still starts at the line's start point (or, when that part is trimmed away,
 to the piece ending at its end point) through `SetEntity`. The other pieces
-are new lines as today. Direction and incidence constraints on the line stay
+are new lines. Direction and incidence constraints on the line stay
 with the kept piece, `Midpoint` and `EqualLength` are deleted. An endpoint
 no curve uses anymore hands its constraints to the point it was coincident
 with, else is deleted with them, and a notice names the user constraints
@@ -780,7 +785,9 @@ without saying so. Shell and Extrude of faces follow these rules
 - Tests: `tests/shell_split_face.rs`, `tests/extrude_split_face.rs`,
   `tests/hole_split_face.rs`.
 
-Sheet metal steps name every face they make, and their edges get the fallback
+### Sheet metal steps
+
+These steps name every face they make, and their edges get the fallback
 names of section 2:
 
 - Contour flange: `ContourLeg`, `ContourBend`, `ContourEnd` and
@@ -968,7 +975,7 @@ Picked faces and edges are told apart by their position and neighbors
 (section 10).
 
 - Saved format: `Step::piece_marks` and `ModelingTransaction::MarkPieces`,
-  modeling version 3 (`saved-format.md` section 2). A body whose id is gone
+  modeling version 26 (`saved-format.md` section 2). A body whose id is gone
   is found without it, so for picks saved before too.
 - User sees: a step that copies, moves or combines a body, and the body's
   name and eye, survive drawing a line of its profile again.
@@ -1217,8 +1224,8 @@ migration that rewrites stored names, which needs a rebuild per step.
    extruded plate) keeps both pieces, like a split, so no hole appears until
    the user re-picks.
 2. A pick repaired through its neighbors shows a light warning in the step
-   status ("a pick was repaired, check it"), as a step warning through the
-   existing warnings path. Looks right beside it
+   status ("A pick was repaired from its neighbors, check it.", or "from its
+   position"), as a step warning through the existing warnings path. Looks right beside it
    stores the repaired subshape's current reference as one undo step, one
    for each piece of a cut edge, which clears the warning.
 3. `SplitPiece { index }` orders the pieces of a split name by their names,

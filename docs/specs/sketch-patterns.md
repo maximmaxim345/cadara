@@ -519,7 +519,7 @@ handles on a selected pattern outside its dialog.
 
 ## 6. Projected edges as sources
 
-A projected line, arc or circle is a source of every pattern, alone, in a
+A projected edge is a source of every pattern, alone, in a
 chain, in a region or in a box, together with drawn curves or without them.
 Its copies stay linked: when the model under the projection changes, the
 projection moves and the copies follow.
@@ -550,9 +550,8 @@ projection moves and the copies follow.
   pattern when it copied nothing else.
 - Edges of other kinds: an edge that becomes an ellipse, an elliptical arc or
   a spline on the sketch plane is copied by Mirror, Linear and Circular as the same curve in
-  its new place. Offset refuses it. A source of an offset whose edge turns
-  into such a curve later has no copy until the edge is a line, arc or circle
-  again. An edge seen end on has no copy either.
+  its new place, and Offset takes it like a drawn one
+  (`sketch-offset.md`). An edge seen end on has no copy.
 - Constraints and dimensions: a copy of a projection stands as fixed as the
   projection. Drawn geometry can be constrained to it and dimensioned from
   it and follows it, a drag of it moves nothing, a dimension between two

@@ -71,6 +71,7 @@ Node, those of `crates/web-check/tests/` in a browser.
 | `modules` | `registry()` and `kinds()`: every module a project may hold data of and the kind the model cache builds it as, registered once |
 | `replay-check` | Tests only: on every target the baseline projects replay as recorded natively and a printable screw fits its nut |
 | `web-check` | Tests only: the app's shell runs in a browser |
+| `shots` | Converts, compares and takes the screenshots of the debug driver, for agents and scripts (`docs/debug-driver.md`) |
 | `signaling` | The service that introduces two devices of a session to each other: its messages, its rules and the program `cadara-signaling` (`docs/signaling.md`), without a UI |
 | `joining` | How a guest proves itself to the host of a session and comes back: the code, what both sides do, step by step, and all the cryptography in `proof`, without a network or a UI |
 | `connection` | Connects the devices of a session: to signaling services, natively also to hosts on the local network, and directly to each other over `WebRTC`, without a UI. Natively on a thread of its own, on the web through the browser |
@@ -100,6 +101,8 @@ flowchart TD
     cadara --> annotations
     cadara --> assembly-module
     cadara --> modeling-module
+    cadara --> drawing-module
+    cadara --> materials
     cadara --> icara
     cadara --> viewport
     cadara --> computegraph
@@ -108,6 +111,8 @@ flowchart TD
     cadara --> module
     cadara --> occara
     cadara -. wasm only .-> wasm-libc
+    cadara -. native only .-> shots
+    icara --> sketch-text
     part-workspace --> workspace-kit
     part-workspace --> modeling-workspace
     part-workspace --> workspace
@@ -205,6 +210,7 @@ flowchart TD
     model-cache --> assembly-module
     model-cache --> modeling-module
     model-cache --> drawing-module
+    model-cache --> materials
     model-cache --> project
     model-cache --> occara
     model-cache --> model-mesh
@@ -639,10 +645,11 @@ the file format.
   must follow from the entries applied alone, since snapshots keep it.
   `reach.rs` answers what a writer had from one count per session. An entry
   whose writer had everything the replay read runs without the repairs, and
-  only such an entry extends the last view (`continues`). The modeling
-  module's `history_hooks.rs` gives its field writes and what each transaction
-  edits, sets, adds, removes, releases and follows (`EditsObjects`), and which
-  sketches an entry changes (`SolvesParts`). Replay marks a sketch edited apart
+  only such an entry extends the last view (`continues`). The
+  `history_hooks.rs` of the modeling and the assembly module say what each
+  transaction edits, adds and removes (`EditsObjects`), the modeling module's
+  also what it sets, releases and follows and which sketches an entry changes
+  (`SolvesParts`). Replay marks a sketch edited apart
   (`Step::merged`), and the walk solves it.
 - `graph.rs` reads what the entries name: the heads of a log, what a list
   of keys reaches and the root it records.
@@ -690,8 +697,7 @@ the file format.
   where a log gets shorter (`Project::drop_refused`, called by `Peer::let_go` of
   `sync` alone, which knows what the host says by then). Whatever remembers
   positions in a log compares `Project::times_dropped` (`Follower`, `Peer`,
-  `GrowingLog`, `Autosave`). The shell's `thumbnails.rs` and `history_mode.rs`
-  still compare the length alone, which has to change before the app joins a session.
+  `GrowingLog`, `Autosave`, and in the shell `App::log_mark` and `thumbnails.rs`).
 - `beside.rs` writes and reads what a project keeps beside its log over a
   restart: the entries waiting aside with the refused keys, and a guest's
   access, session key and user state (`waiting_to_bytes`, `viewer_to_bytes`).
@@ -719,7 +725,7 @@ the file format.
   as taken and the result, on which the choices of the review apply at once.
   Only `MergeProposal::accept` writes to the project, the merge as one entry
   and one entry per choice, copied from the result, so nothing replays again.
-  `merge_behind` finds the merge that brought an item.
+  `branches_behind` finds the branches the inputs of an item came from.
 - The crate `merge-review` words these items, the lost edits and the view
   reports. `Session` is an open review: the proposal, a view of each of its
   three states and the list. Opening it, a choice and `refresh` (the open
@@ -743,8 +749,8 @@ the file format.
   data, component when they changed data it read right before or after
   them through `DataReferences` on the branch of the entry, and other for
   a merge that brought neither. Edits of other branches show through the
-  merge that brought them (`History::brought`, by today's clock bounded
-  visibility), and their Undos and Redos while the branch shows them.
+  merge that brought them (`History::brought`, by the rules the replay
+  follows), and their Undos and Redos while the branch shows them.
   `history/shapes.rs` replays the log for it in one pass, applying only
   changes of documents and data and the transactions of modules with
   references. It replays each entry only on the branches the entry
@@ -796,7 +802,7 @@ the file format.
   `Module` (`crates/module/src/lib.rs`). The registry deserializes erased
   args through a thread local raw pointer set by `saved::with_registry`
   (`MODULE_REGISTRY`, `module_data.rs`).
-- Collaboration scaffolding: `merge.rs` (`merge_remote`, a set union of two
+- Joining and copying logs: `merge.rs` (`merge_remote`, a set union of two
   logs by key through `receive`, no transport, called only to join a log
   another window saved, tried on a `fork_replica` first since `receive` may
   leave entries out) and `merge_branch`, the unchecked merge of format 1
@@ -927,8 +933,8 @@ document, read with `project_info::info` and written with
 write creates the data with `EnsureData` in an entry of its own, so two
 windows that each write first fill the same data and Undo never takes the
 other's text along (`docs/specs/saved-format.md` section 17). `modules::registry`
-(`crates/modules/src/lib.rs`) registers them, the Materials and Render
-setup modules with their field writes, and the app, its web worker and the
+(`crates/modules/src/lib.rs`) registers them, those of a Part, an Assembly,
+the materials and the render setup with their field writes, and the app, its web worker and the
 tests that need them call it. The
 module crates' own tests register what they use, and `model-cache` takes
 the registry from its caller. A drawing keeps only `PersistentData`, its
@@ -1548,8 +1554,8 @@ not kept. Specs: `docs/specs/assembly.md`,
 
 `ModelCache` (`src/lib.rs`) is one per open project, shared by its tabs,
 instances, thumbnails and export. It builds each data through the `Kind`
-registered for its module (`src/kind.rs`): `PartKind` (`src/part.rs`) and
-`AssemblyKind` (`src/assembly.rs`), listed once in `modules::kinds`
+registered for its module (`src/kind.rs`): `PartKind` (`src/part.rs`),
+`AssemblyKind` (`src/assembly.rs`) and `DrawingKind` (`src/drawing.rs`), listed once in `modules::kinds`
 (`crates/modules/src/lib.rs`) and passed to every constructor
 (`ModelCache::new`, `in_background`, `remote`, `Replica::new`). A kind
 builds through `KindBuild` (the view, the session or not, the inputs and
@@ -2186,8 +2192,8 @@ instances.
   during a replay makes it start again with both, after a second of that on
   the UI thread, unless the last replay took a second or more. What no replay gets past is left out with a notice, and a
   replay that fails as a whole is tried again only when something new
-  arrived. Only tests and the `session` bench hand the app entries today,
-  and the entries saved beside a log.
+  arrived. The entries come from the sessions (section 3.1) and from what was
+  saved beside a log, in tests and the `session` bench from the test itself.
 - **Tabs not shown.** Only the tab on screen gets `update` and `refresh`
   (`App::with_workspace`, `crates/cadara/src/workspaces.rs`) and draws its
   viewport (`document_page.rs`). Every other tab keeps its workspace state and
@@ -2775,7 +2781,7 @@ build read. A model the page listed and the worker still knows is only its
 id there, and an assembly only its placements. Both
 directions post a `Uint8Array` whose buffer is transferred, not copied, and
 each side copies it into or out of its own wasm memory. The page decodes the
-messages over several frames (`take_replies` in `worker.rs`,
+messages over several frames (`take_parts` in `worker.rs`,
 `ModelCache::land`), keeps the entries once the last one came and checks the
 reads against its own views like a build of its own. On the desktop none of this happens: build threads
 share the page's memory and take the `Arc<ProjectView>` and the built
@@ -3100,7 +3106,7 @@ through the recovery file's `KeptDraft::reopen` while
 Undo and Redo are log entries of the session that made them
 (`LogPayload::Undo`, `Redo`), so a reopened project shows the undone state.
 A loaded project has no session (`Project::from_bytes`), and undo looks only
-at the current session's entries (`Project::session_history`), so undo
+at the current session's entries, so undo
 history starts empty after a reopen.
 
 **Determinism of `apply`.** The file stores changes, not results, so
@@ -3120,8 +3126,9 @@ Guarded by the baselines in `crates/cadara/tests/baselines.rs`,
 `crates/project/tests/float_round_trip.rs` and the name tests listed in
 `docs/specs/saved-format.md` section 11. Loading runs the migration steps
 on the JSON before deserializing (`FORMAT_STEPS` in
-`crates/project/src/migration.rs`, and each module's `Module::migrate_args`,
-`migrate_user_args` and `migrate_draft`), none written yet, and
+`crates/project/src/migration.rs`, one so far, from format version 1 to 2, and
+each module's `Module::migrate_args`, `migrate_user_args` and `migrate_draft`,
+which no module needed yet), and
 `check_versions` refuses newer or unknown files.
 What replay computes takes `atan2`, `hypot`, `sin`, `cos` and `acos` from
 the `libm` crate (`sketch_solver::math`, a `clippy.toml` in
@@ -3138,9 +3145,11 @@ module's version (`docs/specs/saved-format.md` section 11). `crates/replay-check
 baselines replay to the bits recorded natively, on every platform and on
 the web, also with every solve stored.
 
-**Thread safety.** Public types of `computegraph`, `project`, `model-cache`,
-`model-mesh`, `modeling-module`, `assembly-module`, `sketch-solver`, `sync`,
-`view-lines`, `joining`, `connection` (natively) and `occara` are
+**Thread safety.** Public types of `computegraph`, `project`, `storage`,
+`model-cache`, `model-mesh`, `modeling-module`, `assembly-module`,
+`drawing-module`, `materials`, `annotations`, `modeling-workspace`, `scene`,
+`merge-review`, `sketch-solver`, `sync`, `view-lines`, `joining`, `connection`
+(natively), `session` and `occara` are
 `Send + Sync` and each crate has a `tests/thread_safety.rs`. Threads exist
 only natively: the page
 is single threaded and the worker has its own memory. OCCT shapes share
@@ -3275,7 +3284,7 @@ workspace that can produce a kind takes it, since a pushed kind nobody
 takes grows with every gesture. Fields stay for state both sides read.
 
 **Layers.** Only the UI crates `cadara`, `icara`, `viewport`, `workspace`,
-`workspace-kit`, `part-workspace`, `assembly-workspace` and
+`workspace-kit`, `part-workspace`, `assembly-workspace`, `drawing-workspace` and
 `modeling-workspace` depend on an iced or wgpu crate (`iced_*`,
 `wgpu-*`, `naga`, `winit`) or on a UI crate, also through dev, build or web
 only dependencies, so tools and tests use every other crate without a
@@ -3355,12 +3364,12 @@ Ranked by how likely they bite a user and what they cost a maintainer.
    on wasm aborting the instance (section 3.11). `wasm-libc` itself is
    hand written libc with no tests of its own, and the web build runs on
    it.
-6. **The compatibility promise has guards and a migration path, no step yet.**
+6. **The compatibility promise has guards and a barely used migration path.**
    (maintainer, user-visible once broken) The baselines catch a change in
    how old projects build, and a change that must alter a stored change's
    meaning lands as a step in `FORMAT_STEPS` or a module's
-   `Module::migrate_args`, `migrate_user_args` or `migrate_draft`, but no
-   step exists yet. Solver output, naming rules and the same domain merge
+   `Module::migrate_args`, `migrate_user_args` or `migrate_draft`, but the only
+   step so far (`drop_branch_and_clock`) changes no entry. Solver output, naming rules and the same domain merge
    are all part of the format, so routine fixes there can hit this. Replay
    gives the same bits natively and on the web (section 4), while builds
    (the walk, regions) still use the platform's math library, so code that
@@ -3415,7 +3424,7 @@ Ranked by how likely they bite a user and what they cost a maintainer.
     placement, which Accept and a drag store (`kept.rs`), with an error.
 13. **Replay snapshots have no byte bound.** (user-visible on projects with
     large data) Only their count is bounded (section 3.13), so a project
-    pays for about 10 to 25 versions of the data it edits, and up to 257
+    pays for about 10 to 25 versions of the data it edits, and up to 513
     copies of its data when every entry changes all of it. A byte budget
     is more than a few lines: data does not know its size, so a module
     would report it (a size function in the registry next to `init_data`,
@@ -3423,8 +3432,9 @@ Ranked by how likely they bite a user and what they cost a maintainer.
     `Line` would add up the data a snapshot does not share with the one
     before it, and `Line::thin` would drop the farthest snapshots past the
     budget.
-14. **Dead or interface only code.** (cosmetic) `merge_branch` in
-    `project`.
+14. **Dead or interface only code.** (cosmetic) `merge_branch` and
+    `Project::merge_behind` in `project`, `links_of` in `assembly-module`
+    and `bends_freely` in `modeling-module`.
     Placeholder docs in `crates/viewport/src/lib.rs`.
 15. **Global state.** (cosmetic) `SELECTED` in `assembly-module` (an
     identity memo, section 3.4), the bound of the builds of visited points
@@ -3472,8 +3482,8 @@ Decided on 2026-12-06.
   simple changes and raises the module or format version without a
   migration step, and a change of meaning takes a migration. The
   migration pipeline (`FORMAT_STEPS` and the `Module::migrate_*` hooks,
-  `docs/specs/saved-format.md` section 3) is built and holds no step yet
-  (debt 6).
+  `docs/specs/saved-format.md` section 3) is built and holds one step, of the
+  format (debt 6).
 - **Stop on the desktop** is a known limit of 0.1 (debt 9).
 - **After 0.1.** The rules for committing a sketch edit move into
   `modeling-module`, and the Part and Assembly workspaces move out of the `cadara` crate into crates of
@@ -3938,8 +3948,8 @@ in `crates/part-workspace` and `crates/assembly-workspace`, and the
 
 **What a front end without iced can use.**
 
-- Open and save: `Project::from_bytes` and `to_bytes` with a registry of
-  both modules, and the project folders and archives of `storage::files`
+- Open and save: `Project::from_bytes` and `to_bytes` with the registry of
+  `modules::registry`, and the project folders and archives of `storage::files`
   (section 7.7).
 - Read: `Project::create_view` and `ProjectView::open_data_by_id`.
 - Build: `ModelCache::new` builds on the asking thread,

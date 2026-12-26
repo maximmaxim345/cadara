@@ -36,8 +36,9 @@ Builds on: the CRDT log of the `project` crate, attachments
   `draft.recovery`. Opening a `.cadara` imports it like Import does.
 - In the projects folder each project is a folder `<name>/` holding
   `project.log` and, while a draft is open, `draft.recovery` (section 7).
-  What waits for entries of others and what a viewer keeps to themselves
-  are two more files of this device (section 14.16).
+  What waits for entries of others, what a viewer keeps to themselves and
+  what hosting and joining need are up to four more files of this device
+  (section 14.16).
   Once the desktop app wrote the log, the folder also holds an empty
   `project.lock`, once it kept a draft an empty `draft.lock`, the locks of
   section 12, and after an upgrade `backups/` (section 3). None is read
@@ -425,7 +426,7 @@ Builds on: the CRDT log of the `project` crate, attachments
   no conversion script for them. Projects from that build on keep
   opening (section 11).
 
-## 3. Migration after 0.1 (built, no session uses the handshake yet)
+## 3. Migration after 0.1
 
 - On open, an older file is upgraded in memory: the body is parsed into a
   `serde_json::Value`, `project` upgrades its own structure one format version
@@ -612,12 +613,11 @@ step would revert it.
   args mean, and accepting a draft is already one entry.
 - Rule for new UI: a continuous interaction previews in session state and
   stores one change when it ends.
-- Collaboration later: a peer sees others' open drafts live through
-  `SharedData` (not saved, sent to every user), drawn as ghosts. That is
-  each user's current state, latest wins, never an operation log, so it is
-  sent at a fixed low rate (10 Hz or less) whatever the monitor refresh, and
-  receivers show the newest state, optionally smoothed. Only the accepted
-  draft is a persistent change every peer must get.
+- In a live session a peer sees others' open drafts, drawn as ghosts
+  (`sessions.md` section 4). They go through the unsaved channel (`sync.md`
+  section 5): each user's current state, latest wins, never an operation
+  log, sent at most ten times a second whatever the monitor refresh. Only
+  the accepted draft is a persistent change every peer must get.
 - Measured: coalescing the test project's drag saves 17% raw but only 5%
   compressed. It matters for replay time and for the history list more than
   for size.
@@ -629,7 +629,7 @@ step would revert it.
   modeling module's section is per document.
 - First use, in this branch: `PersistentUserData { view: Option<SavedView> }`
   with `SetView(SavedView)`. `SavedView` holds the orbit target, yaw, pitch,
-  distance and whether it is orthographic, and the logical size of the
+  roll, distance and whether it is orthographic, and the logical size of the
   view it was saved in (`window`, added after the user test build of
   2026-11-30, left out when unknown, and ignored by older builds), and
   whether it was a view cube face view shown orthographic while
@@ -745,10 +745,10 @@ step would revert it.
   what the draft showed is solved (section 8). A new draft whose insert
   position vanished appends. An edit draft whose step was deleted opens as
   a new step with a warning in its dialog status, and edits or picks that
-  no longer apply show their step errors there, never dropped silently. Live collaboration later rebases open
-  drafts onto incoming changes the same way.
-- An entry whose draft names a parameter also holds the `parameters` in
-  reach (for a part inside an Assembly those of the Assembly too). A
+  no longer apply show their step errors there, never dropped silently.
+  Changes arriving in a live session leave an open draft as it is, Accept
+  puts it onto the step as it is by then (`sessions.md` section 4).
+- A draft that names a parameter also holds the `parameters` in reach (for a part inside an Assembly those of the Assembly too). A
   parameter renamed since, told by its id, takes its new name in the draft,
   its undo steps and its recorded edits, and one deleted since the value it
   had. A file written before has none and the draft keeps the names it
@@ -810,7 +810,7 @@ the stored positions, into its output, never into the stored sketch.
   user and not to a project: recents, collection icons and descriptions,
   and settings (Show constraints, Draw variants, Scroll input, Touch-sized
   controls, the Joint intro, New documents use, the printer's size and the
-  slicer of Print), and the guided lessons (`lessons.md` section 6). It is
+  slicer of Print), the side count of the last polygon, and the guided lessons (`lessons.md` section 6). It is
   JSON.
 - Two windows or browser tabs on one projects folder keep each other's
   changes. A write takes what the file holds by then and changes only what
@@ -1295,8 +1295,15 @@ message:
   views, one with steps whose part was deleted (`exploded-views`),
   drawings of a part with holes and of an assembly (`drawing`), and the
   parts and the Assembly of `pin-in-hole` with comments and a copy of a
-  commented part (`comments`), these four saved as format version 2, and a printed screw and its nut (`thread`), all in
-  `tests/data/baselines/`, read
+  commented part (`comments`), a printed screw and its nut (`thread`), holes
+  drilled into round faces (`round-holes`), screw inserts, wood screws, nuts
+  and a shaft in their holes (`hole-pockets`), a cut that leaves a gap
+  around its tool (`combine-gap`), coils (`coil`), regular polygons in
+  sketches (`polygons`), fillets of sketch corners (`sketch-fillets`), a
+  lid with a snap fit (`lid-snap`), arms on Ball joints (`ball-arms`), split
+  bars with a material each (`body-materials`) and a project two peers
+  changed apart and merged (`merged-peers`), all in
+  `tests/data/baselines/`, the newer ones saved as format version 2, read
   as Import reads them and build every step of every part (error, warnings,
   bodies, solids, faces, edges, vertices, volume, bounds) and every
   assembly's placements and joint errors and warnings as recorded, hold every
@@ -2220,16 +2227,17 @@ module that does not have it:
 - the field writes of a transaction: for its args, each field it sets as
   a target and the stored value, and the args that write a chosen value.
   The review derives competing writes from it (`history-semantics.md`
-  section 6). Materials (section 15), the Render setup (14.17) and the
-  Part, also for the material of a body (section 16), have it, the
-  Assembly not yet.
+  section 6). Materials (section 15), the Render setup (14.17), the
+  Assembly and the Part, also for the material of a body (section 16),
+  have it.
 - the objects a transaction edits, sets, adds, removes and releases,
   whether each exists, the transactions that remove one it set or put back
   one that was released, what it does to a name, the texts with names it
   writes, the next name to try for one that is taken, and the transaction
   once a name or a place in it means something else.
   The repairs read them (`history-semantics.md` section 16). The modeling
-  module has them, assemblies do not yet.
+  module has them all, the Assembly those of its objects but not yet those
+  of names and texts, so no parameter of an Assembly is repaired.
 - the parts of its data a solve places together, such as a sketch: what a
   transaction changes that a solve reads or places, which parts it changes in
   the data it applies to, and marking such a part. Replay marks the parts
@@ -2461,8 +2469,9 @@ one entry in the tab's scope. The transaction args, version 1:
 - A copy of the document (14.8) takes the render setup at the fixed id
   for the copy, with the same views.
 - A build that does not know the module refuses the file on open and on
-  Import with "The project uses a module this version does not know.", as
-  for every module (`ModuleRegistry::check_versions`), and so never saves
+  Import with "This project was saved by a newer CADara. Update CADara to
+  open it.", as for every module (`ModuleRegistry::check_versions`), and so
+  never saves
   it without the views. Builds before format version 2 refuse it as 14.14
   says.
 
@@ -2621,13 +2630,11 @@ What an older build does with a project holding the library:
 - A build of format version 1 refuses the file by its prefix before
   reading the body (14.14).
 - A build of format version 2 without the module refuses it on open and
-  on Import with "The project uses a module this version does not know.",
-  since the `modules` header names the module
+  on Import with "This project was saved by a newer CADara. Update CADara
+  to open it.", since the `modules` header names the module
   (`ModuleRegistry::check_versions`). It never opens the project, so it
   can not save it without the library. Merging such a file (`merge_remote`)
-  refuses it the same way. Which sentence shows when a newer modeling
-  module is named as well depends on the module checked first, in id
-  order (`materials.md` section 2).
+  refuses it the same way.
 
 ## 16. The material of a body
 
@@ -2699,9 +2706,9 @@ the higher key's material and one review item. A `Resolve` of it writes a
   no review item opens (project wide data gets none). Undoing the first
   write of one of them keeps what the other wrote.
 - A build of format version 1 refuses such a project by its prefix. A build
-  of version 2 without the module refuses it on open and on Import with "The
-  project uses a module this version does not know.", since the `modules`
-  header names the module, and leaves the file untouched. It never gets as
+  of version 2 without the module refuses it on open and on Import with "This
+  project was saved by a newer CADara. Update CADara to open it.", since the
+  `modules` header names the module, and leaves the file untouched. It never gets as
   far as the unknown purpose, which it would keep (14.6). A project without a
   description or tags opens there as before.
 - Later facts about a project are fields of `ProjectInfo` with a default and
@@ -2833,8 +2840,9 @@ these changes by other rules.
   which entries of other sessions can share. Clocks of peers can disagree,
   which is fine for display: an entry from a clock that ran ahead holds back
   the entries after it, and one from a clock that ran behind can show before
-  the time it was made. No view at a full key exists yet,
-  `create_view_at(branch, lamport)` cuts by lamport.
+  the time it was made. History shows the view at the full key
+  (`Project::read_only_at`), `create_view_at(branch, lamport)` cuts by
+  lamport.
 - Change descriptions ("Extrude 1 depth 5 to 8") are computed from the
   transaction and the views before and after, never stored. Migrated args
   then describe themselves in the current wording. Nothing to build.
