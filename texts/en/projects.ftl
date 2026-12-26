@@ -2,6 +2,11 @@
 ### folder with documents, a document is a Part, an Assembly or a Drawing, and a collection is a
 ### group of projects.
 
+# Sentence on the card "+ New project", the last one under Recent projects on the first page, where a
+# click makes a project. It says what a project is for. A part is one thing to make, such as a
+# bracket, and an assembly puts parts together. Four or five words.
+projects-new-project-holds = Holds parts and assemblies.
+
 # Heading of the small box over the page that asks before something is deleted. One word.
 projects-delete-heading = Delete
 
