@@ -469,6 +469,8 @@ impl AssemblyWorkspace {
             | Message::TogglePartsPanel
             | Message::ToggleJointsPanel
             | Message::PutTogether
+            // How far an exploded view is apart lives in the session.
+            | Message::Slide(_)
             | Message::FoldLookUp(_)
             | Message::OpenLookUp(_)
             // The user's hint state in the library, not the project.
@@ -487,7 +489,6 @@ impl AssemblyWorkspace {
             | Message::Ground
             | Message::Move
             | Message::Explode
-            | Message::Slide(_)
             | Message::SetUnits(_) => false,
         }
     }
