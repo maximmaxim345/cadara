@@ -504,8 +504,8 @@ Two search surfaces, as the mockups draw both:
 
 - `Filter ...` field on a page: narrows the visible list or cards in place,
   case-insensitive substring on name, description and tags. Esc clears.
-- Header `Search`: finds projects, folders and documents across everything,
-  scoped. A project is found by its description and tags too, listed after those
+- Header `Search`: finds projects, folders, documents and inline parts (`Leg in
+  Table`, under `Documents`) across everything, scoped. A project is found by its description and tags too, listed after those
   found by name. When on a collection or project page, the field shows a scope chip
   (`in 6 cylinder inline engine ✕`, macOS Finder convention). Removing the chip
   searches all collections and leaves the cursor in the field, so typing goes
@@ -553,7 +553,8 @@ Two search surfaces, as the mockups draw both:
   `Reopen closed document`. With nothing to reopen the entry is greyed and
   says "No closed document to reopen". Esc closes the menu. On Compact and
   Phone the entry ends the document switcher's list (`ux-core.md` 5.4).
-- Ctrl/Cmd+Tab and Ctrl/Cmd+Shift+Tab cycle tabs, Ctrl/Cmd+1..9 jump.
+- Ctrl+Tab and Ctrl+Shift+Tab cycle tabs, also on a Mac, Ctrl/Cmd+1..9 jump
+  to the first nine documents.
 - Drag a document tab horizontally to reorder (4 px threshold, insertion gap
   animates). Esc cancels.
 - Overflow: tabs shrink from 240 px to a minimum of 124 px (about Chrome's). Beyond
