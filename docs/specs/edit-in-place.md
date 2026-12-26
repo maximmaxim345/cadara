@@ -37,8 +37,10 @@ under "Departures".
 ## 1. Entering
 
 - The instance row menu of the Parts panel has `Edit in place` after
-  `Open`, and the suggestion bar for one selected part has it last (7.1A,
-  Departures).
+  `Open`, and the suggestion bar for one selected part has it before `Open`
+  (7.1A, Departures).
+- `New part` starts in place too, so its first sketch is drawn beside the
+  parts it has to fit.
 - `Open` and a double click on the row still open the part's own tab.
 - It works for a placed Part document and for an inline part alike.
 - `Edit in place` is greyed with its reason:
@@ -414,7 +416,7 @@ overrides.
 - `document-kinds.md` section 4 points here and keeps only the
   interfaces.
 - `ux-core.md` section 3.2: the One part row of an Assembly gains `Edit
-  in place`, last (Departures).
+  in place`, before `Open` (Departures).
 - `assembly.md` section 11: what the part's own tab shows stays, editing
   in place shows the overrides as in section 3 here.
 - `docs/debug-driver.md`: the messages of section 8.
@@ -426,9 +428,9 @@ overrides.
   side of the part the camera looks at, which is the side `View ▾` and
   the cube's faces turn to. On a copy its placement flips, the cube's
   labels can read upside down.
-- `Edit in place` comes last in the suggestion bar's One part row, after
-  `Ground`, so it is the tile a short row moves behind `More` and the
-  other tiles keep their places.
+- `Edit in place` comes before `Open` in the suggestion bar's One part row.
+  It was last at first, where most windows hid it behind `More`, and testers
+  opened the part alone in its tab instead.
 - Measure picks only on the edited part, not on the dimmed parts around
   it, and Interference checks only the edited part's own bodies. To
   measure or check between the part and the assembly, do it in the

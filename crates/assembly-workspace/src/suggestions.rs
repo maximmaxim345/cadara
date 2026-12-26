@@ -108,8 +108,8 @@ impl AssemblyWorkspace {
         suggestions
     }
 
-    /// Joint, Move or Edit joint, Pattern, Fill holes or Edit pattern, Open, Hide or Show, Ground or Unground,
-    /// and Edit in place, each in its own slot whatever the part's state, so a second press never lands on another action.
+    /// Joint, Move or Edit joint, Pattern, Fill holes or Edit pattern, Edit in place, Open, Hide or Show, and Ground or
+    /// Unground, each in its own slot whatever the part's state, so a second press never lands on another action.
     /// Insert comes before them for the part it just placed.
     fn part_suggestions(&self, cx: &ViewCx<'_>, id: uuid::Uuid) -> Vec<Suggestion<Message>> {
         let assembly = Self::assembly(cx);
@@ -170,7 +170,7 @@ impl AssemblyWorkspace {
             },
         );
         // The last ones are the tiles a short row moves behind More.
-        let mut suggestions = vec![joint, moves, pattern, open, hide, ground, in_place];
+        let mut suggestions = vec![joint, moves, pattern, in_place, open, hide, ground];
         if self.inserted == Some(id) {
             suggestions.insert(0, insert());
         }

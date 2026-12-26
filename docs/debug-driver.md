@@ -1134,8 +1134,9 @@ the document's) and what `fails` with the positions, and one per part in
 it that drags, with where it stands (`debug dump inside: Door 2 Leaf
 moves=joint origin=...`).
 
-`msg newpart` makes a new inline part placed beside the others and opens it in
-its tab. Inline parts count from 0 at the top of the assembly's own parts:
+`msg newpart` makes a new inline part placed beside the others and edits it in
+place. `msg partopen:<n>` opens the n-th placed part, counted like `part:<n>`, in
+its own tab. Inline parts count from 0 at the top of the assembly's own parts:
 `msg place:<n>` opens the Insert draft of the n-th one, `msg inlinemenu:<n>`
 opens the menu of its greyed row (shown while no instance places it) and
 `msg deletepart:<n>` asks to delete it with its instances and joints, then
