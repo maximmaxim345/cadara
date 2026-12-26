@@ -8,7 +8,7 @@ use crate::numbers::Number;
 use crate::selection::{Filled, PickField, Preselection};
 use crate::suggestions::Preset;
 use modeling_module::operation::{
-    extrude::RegionSelection,
+    extrude::{ExtrudeExtent, RegionSelection},
     hole::{Hole, HoleChange, HoleKind},
     hole_size::HoleSize,
     lid::Lid,
@@ -205,6 +205,8 @@ impl PartWorkspace {
         let step = draft.item.id;
         let name = draft.item.name.clone();
         self.numbers_edited.clear();
+        self.direction_set = [false; 2];
+        self.axes_picked = [false; 2];
         self.face_clicks = Vec::new();
         self.dialog = StepDialog {
             single_faces: matches!(draft.item.operation, ModelingOperation::MoveFace(_)),
@@ -270,6 +272,12 @@ impl PartWorkspace {
             (plane.is_some() && !without_plane && (!filled || plane_left))
                 .then_some(PickField::Plane)
         });
+        let picking = picking.or_else(|| match &operation {
+            ModelingOperation::Hole(hole) => crate::selection::edges_next(hole),
+            _ => None,
+        });
+        let misses_spot =
+            matches!(operation, ModelingOperation::Hole(_)) && !filled && preselection.has_faces();
         let is_sketch = matches!(operation, ModelingOperation::Sketch(_));
         // Only a face picked before pressing Sketch gives a new sketch its plane up front.
         let preselected_plane = matches!(
@@ -295,6 +303,10 @@ impl PartWorkspace {
             }
         } else if let Some(field) = picking {
             self.activate_field(cx, field);
+        }
+        if misses_spot {
+            let spot = "Click the spot on a face where the hole goes";
+            self.notify(icara::pointer::tap_word(spot).into_owned());
         }
     }
 
@@ -404,12 +416,7 @@ impl PartWorkspace {
             ModelingOperation::Hole(hole) => {
                 *hole = Hole::new(rounding.size(5.0, 0.25));
                 if let Some(last) = &last.hole {
-                    *hole = Hole::new(last.diameter);
-                    if let Some(kind) = last.pocket {
-                        hole.kind = kind;
-                    }
-                    hole.thread.clone_from(&last.thread);
-                    hole.pick_size(last.size.clone());
+                    *hole = last.started();
                 }
             }
             ModelingOperation::Thread(thread) => {
@@ -788,13 +795,32 @@ pub struct Sizes {
     lid_play: Option<f64>,
 }
 
-/// The diameter of the last hole, with the size it was picked for, its thread and its outline as a pocket.
+/// What the next hole takes over from the last one: its type with the numbers, the size it was picked for, its thread and whether it goes through all.
 #[derive(Debug)]
 pub struct LastHole {
     pub(crate) diameter: f64,
+    /// The type of the hole, a pocket at a turn of 0.
+    kind: HoleKind,
     size: Option<HoleSize>,
     thread: Option<Box<Thread>>,
-    pocket: Option<HoleKind>,
+    through_all: bool,
+}
+
+impl LastHole {
+    /// A new hole like this one, placed nowhere yet and to a depth with room for its recess.
+    fn started(&self) -> Hole {
+        let mut hole = Hole::new(self.diameter);
+        hole.thread.clone_from(&self.thread);
+        hole.pick_size(self.size.clone());
+        // The size starts a type of its own, and its recess may have been changed by hand.
+        hole.kind = self.kind;
+        if self.through_all {
+            hole.extent = ExtrudeExtent::ThroughAll;
+        } else if let ExtrudeExtent::Blind { depth } = hole.extent {
+            hole.seat_recess(depth);
+        }
+        hole
+    }
 }
 
 impl Sizes {
@@ -814,7 +840,8 @@ impl Sizes {
                     diameter: hole.diameter(),
                     size: hole.size.clone(),
                     thread: hole.thread.clone(),
-                    pocket: hole.unturned(),
+                    kind: hole.unturned().unwrap_or(hole.kind),
+                    through_all: hole.extent == ExtrudeExtent::ThroughAll,
                 });
             }
             ModelingOperation::Fillet(fillet) => self.fillet = Some(fillet.radius),

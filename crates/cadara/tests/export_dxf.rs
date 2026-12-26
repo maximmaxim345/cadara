@@ -185,8 +185,10 @@ fn a_selected_face_is_written_with_its_hole_at_full_size() {
     assert_eq!(read(&export(&mut part).unwrap()), plate_outline());
     assert!(!part.has_dialog());
 
-    // The other formats still write the part.
+    // The next export starts with the format of the last one, and the others still write the part.
     part.msg("export");
+    assert!(part.ui_text("60 x 30 mm, 1 hole").is_some());
+    part.msg("exportformat:step");
     assert!(part.ui_text("60 x 30 mm, 1 hole").is_none());
 }
 

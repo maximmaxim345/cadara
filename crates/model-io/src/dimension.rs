@@ -719,9 +719,9 @@ impl Measured {
     }
 
     /// Where its number goes beside `view`, the box around the view, counted from
-    /// [`Self::anchor`].
+    /// [`Self::anchor`], and where on the other side of the view, the same without one.
     #[must_use]
-    pub fn beside(&self, view: Area) -> P {
+    pub fn beside(&self, view: Area) -> [P; 2] {
         let at = match &self.shape {
             Shape::Between { along, ends, words } => {
                 let over = across(*along);
@@ -744,7 +744,7 @@ impl Measured {
                 } else {
                     middle - low < high - middle - NEAR
                 };
-                let height = if nearer_low { low } else { high };
+                let heights = if nearer_low { [low, high] } else { [high, low] };
                 let (from, to) = (ends[0].at.min(ends[1].at), ends[0].at.max(ends[1].at));
                 let wide = font::width(words, HEIGHT);
                 let place = if wide + 1.0 < to - from {
@@ -752,7 +752,8 @@ impl Measured {
                 } else {
                     to + ARROW[0] + PAST + wide / 2.0 + 1.0
                 };
-                add(times(*along, place), times(over, height))
+                let at = |height| add(times(*along, place), times(over, height));
+                return heights.map(|height| sub(at(height), self.anchor));
             }
             Shape::Leader { outlines, .. } => {
                 let points = outlines.iter().flatten();
@@ -769,7 +770,7 @@ impl Measured {
             }
             Shape::Bare(_) => self.anchor,
         };
-        sub(at, self.anchor)
+        [sub(at, self.anchor); 2]
     }
 
     /// Its number as written.

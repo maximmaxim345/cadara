@@ -267,10 +267,22 @@ const SCALE: &[OptionHelp] = &[OptionHelp::new(
     "Scale about",
     "The point that stays in place while the bodies grow or shrink.",
 )];
-const PATTERN: &[OptionHelp] = &[OptionHelp::new(
-    "New body",
-    "Keeps each copy as a body of its own, even where it touches another.",
-)];
+const PATTERN: &[OptionHelp] = &[
+    OptionHelp::new(
+        "New body",
+        "Keeps each copy as a body of its own, even where it touches another.",
+    ),
+    OptionHelp::new(
+        "Second direction",
+        "Repeats the whole row beside itself, like the holes of a grid.",
+    ),
+    OptionHelp::new(
+        "Direction 2",
+        "Where the further rows lie from the first one.",
+    ),
+    OptionHelp::new("Count 2", "How many rows there are with the first one."),
+    OptionHelp::new("Spacing 2", "How far each row lies from the one before."),
+];
 const DRAFT: &[OptionHelp] = &[OptionHelp::new(
     "Neutral plane",
     "The walls tilt around this plane. The part keeps its size where they cross it.",

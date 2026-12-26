@@ -22,6 +22,35 @@ pub struct SelectionField<'a, Message> {
     error: Option<&'a str>,
     hint: Option<std::borrow::Cow<'a, str>>,
     kept_end: usize,
+    mark: Option<PickMark>,
+}
+
+/// The dot in a field that says how the view marks its picks, where a dialog tells two sets apart.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PickMark {
+    pub color: iced::Color,
+    /// A filled dot, else a ring, so the two also differ without their color.
+    pub filled: bool,
+}
+
+/// Diameter of a [`PickMark`].
+const MARK: f32 = 10.0;
+
+impl PickMark {
+    fn dot<'a, Message: 'a>(self) -> Element<'a, Message> {
+        let side = iced::widget::Space::new().width(MARK).height(MARK);
+        container(side)
+            .style(move |_theme| container::Style {
+                background: self.filled.then_some(Background::Color(self.color)),
+                border: Border {
+                    color: self.color,
+                    width: 2.0,
+                    radius: (MARK / 2.0).into(),
+                },
+                ..container::Style::default()
+            })
+            .into()
+    }
 }
 
 /// A field showing `summary`, or `placeholder` while nothing is picked.
@@ -41,6 +70,7 @@ pub fn selection_field<'a, Message>(
         error: None,
         hint: None,
         kept_end: 0,
+        mark: None,
     }
 }
 
@@ -87,6 +117,13 @@ impl<'a, Message> SelectionField<'a, Message> {
         self.kept_end = bytes;
         self
     }
+
+    /// Shows `mark` before the summary while something is picked.
+    #[must_use]
+    pub const fn mark(mut self, mark: Option<PickMark>) -> Self {
+        self.mark = mark;
+        self
+    }
 }
 
 impl<'a, Message: Clone + 'a> From<SelectionField<'a, Message>> for Element<'a, Message> {
@@ -101,6 +138,7 @@ impl<'a, Message: Clone + 'a> From<SelectionField<'a, Message>> for Element<'a, 
             error,
             hint,
             kept_end,
+            mark,
         } = field;
         let picked = summary.is_some();
         // One line, cut in its middle or before its kept end, so a long pick moves no row below it.
@@ -114,6 +152,12 @@ impl<'a, Message: Clone + 'a> From<SelectionField<'a, Message>> for Element<'a, 
             },
             |s| crate::ellipsized_before(s, TEXT_BODY, kept_end),
         );
+        let mark = mark.filter(|_| picked).map(PickMark::dot);
+        let summary = row![]
+            .push(mark)
+            .push(summary)
+            .spacing(6)
+            .align_y(iced::Alignment::Center);
         let mut chip = row![button(summary)
             .name(label.clone())
             .style(ghost_button_style)

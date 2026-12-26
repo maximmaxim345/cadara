@@ -184,6 +184,7 @@ fn mounting_plate() -> PersistentData {
             direction: Axis::world(WorldAxis::X),
             count: 2,
             spacing: 2.0,
+            second: None,
         }),
     );
     add(
@@ -194,6 +195,7 @@ fn mounting_plate() -> PersistentData {
             direction: Axis::world(WorldAxis::Y),
             count: 2,
             spacing: 1.0,
+            second: None,
         }),
     );
     let built = pd.build();

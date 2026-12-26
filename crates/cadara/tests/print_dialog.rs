@@ -359,6 +359,50 @@ fn a_face_put_down_turns_its_part_until_lay_flat() {
     assert!(part.ui_text("Lay flat").is_none());
 }
 
+#[test]
+fn lay_flat_comes_without_moving_the_rows_below() {
+    for (width, height, touch) in [(1440.0, 900.0, false), (390.0, 844.0, true)] {
+        let mut part = boxes(2);
+        part.resize(width, height, touch);
+        part.msg("print");
+        let rows = |part: &mut WorkspaceHarness| {
+            ["Printer", "Cancel"].map(|row| part.ui_text(row).unwrap_or_else(|| panic!("{row}")))
+        };
+        let before = rows(&mut part);
+        put_down(&mut part, "Part 1", "10 x 10 x 20");
+        assert!(part.ui_text("Lay flat").is_some(), "at {width}");
+        assert_eq!(rows(&mut part), before, "at {width}");
+    }
+}
+
+#[test]
+fn a_nut_lies_flat_with_its_printable_thread_upright() {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("snap:off");
+    part.msg("tool:polygon");
+    // 16 mm across the flats.
+    part.click_sketch(0.0, 0.0);
+    part.click_sketch(16.0 / 3.0_f64.sqrt(), 0.0);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("value:8");
+    part.msg("accept");
+    part.msg("add:hole");
+    part.msg("value:diameter=8.5");
+    part.click_world([0.0, 0.0, 8.0]);
+    part.msg("accept");
+    part.msg("add:thread");
+    part.click_world([-3.005, 3.005, 7.3]);
+    part.msg("tsize:m10");
+    part.msg("accept");
+    assert!(!part.has_dialog(), "{:#?}", part.dump());
+    part.msg("print");
+    let size = size(&part, "Part 1");
+    assert!(size.ends_with(" x 8"), "{size}");
+}
+
 /// Models a bar through a block, which no pull takes apart, and a box beside them.
 fn add_held(part: &mut WorkspaceHarness) {
     add_body(part, [0.0, 0.0], [20.0, 20.0], 10);

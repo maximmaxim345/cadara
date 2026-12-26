@@ -193,6 +193,7 @@ fn small_part_round_trips_through_cadara_format() {
             direction: Axis::world(WorldAxis::X),
             count: 2,
             spacing: 0.5,
+            second: None,
         }),
         part_number: None,
         joins_touching: true,

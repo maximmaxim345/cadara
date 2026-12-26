@@ -399,10 +399,13 @@ impl DrawingWorkspace {
     }
 
     /// Moves the sheet when the open dialog covers its view where the workspace just placed it.
-    /// The place of a drag that was `dropped` stays, and so does a sheet the user moved.
+    /// The place of a drag that was `dropped` stays, and so does a sheet the user moved. Once the
+    /// dialog is closed the sheet goes back.
     fn show_placed(&mut self, cx: &Cx<'_>, dropped: bool) {
         let Some(id) = self.dialog.as_ref().and_then(Dialog::view_id) else {
-            self.view_place = None;
+            if self.view_place.take().is_some() {
+                Self::on_sheet(cx, SheetState::cover_again);
+            }
             return;
         };
         let new = self.dialog.as_ref().is_some_and(Dialog::is_new_view);

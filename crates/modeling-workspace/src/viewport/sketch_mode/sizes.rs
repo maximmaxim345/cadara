@@ -255,17 +255,18 @@ pub(super) fn live(
         .collect()
 }
 
-/// Driving dimensions holding the typed sizes on what `measured` measures.
+/// Driving dimensions holding the typed sizes on what `measured` measures, each with the index of its size and its id.
 pub(super) fn typed_dimensions(
     tool: SketchTool,
     state: &ToolState,
     measured: &[SketchConstraint],
-) -> Vec<SketchChange> {
+) -> Vec<(usize, Uuid, SketchChange)> {
     measured
         .iter()
         .zip(state.typed)
         .zip(state.settled)
-        .filter_map(|((constraint, typed), settled)| {
+        .enumerate()
+        .filter_map(|(index, ((constraint, typed), settled))| {
             let shown = typed.or(settled)?;
             let radius = if ellipse::draws(tool) {
                 shown / ellipse::shown_per_radius(tool)
@@ -283,10 +284,8 @@ pub(super) fn typed_dimensions(
                 },
                 _ => return None,
             };
-            Some(SketchChange::AddConstraint {
-                id: Uuid::new_v4(),
-                constraint,
-            })
+            let id = Uuid::new_v4();
+            Some((index, id, SketchChange::AddConstraint { id, constraint }))
         })
         .collect()
 }

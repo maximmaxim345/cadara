@@ -639,6 +639,11 @@ impl Workspace for PartWorkspace {
         key: &iced::keyboard::Key,
         modifiers: iced::keyboard::Modifiers,
     ) -> Option<Message> {
+        if let Some(text) = self.typed_into_number(cx, key, modifiers) {
+            return Some(Message::Number(crate::numbers::NumberMessage::TypeKey(
+                text,
+            )));
+        }
         let sketching = Self::session(cx).active_sketch.is_some();
         crate::keys::shortcut(key, modifiers, sketching)
     }

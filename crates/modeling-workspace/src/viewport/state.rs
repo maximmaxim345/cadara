@@ -349,6 +349,8 @@ pub struct ViewState {
     /// The framed camera before a resized window moved it, and the size of the view it was framed
     /// in, which every further size starts from.
     pub before_resize: Option<(Camera, iced::Size)>,
+    /// The view before the on-screen keyboard made the window lower, until the user moves it.
+    pub before_keyboard: Option<super::keyboard_view::BeforeKeyboard>,
     /// The active sketch waits for the free part of the view to look onto its plane.
     pub sketch_view_pending: bool,
     /// The faces and edges of `selected` a pick in the view added, in the order picked, also
@@ -467,6 +469,14 @@ pub struct Tools {
     pub touch_lift: Option<[Point2D; 2]>,
 }
 
+/// What a whole body is to the open step, which sets how it lights.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BodyRole {
+    Picked,
+    /// Lives on while the step works the picked bodies into it.
+    Kept,
+}
+
 /// What the application tells the view, set by the application and read by the view.
 #[derive(Default, Clone, Debug, PartialEq)]
 #[allow(clippy::struct_excessive_bools)]
@@ -493,6 +503,8 @@ pub struct Inbox {
     /// The field reads which step made a face, so a click on a thread picks its face alone, set by
     /// the application.
     pub thread_faces: bool,
+    /// The edge field takes edges one by one, so a click on a face picks none, set by the application.
+    pub single_edges: bool,
     /// A dimension whose value is being typed, with where its value sits.
     pub dimension_preview: Option<(SketchConstraint, Option<Point2D>)>,
     /// The box of the field typing a dimension, around the spot of its value in pixels, with
@@ -565,9 +577,9 @@ pub struct Inbox {
     pub held_points: Vec<glam::Vec3>,
     /// The picked edges of the open Fillet, Chamfer, Flange, Convert to sheet or Sweep while its field is idle and the edges the open Hole follows or refers to, drawn picked, set by the application.
     pub held_picks: Vec<SelectedPick>,
-    /// The bodies the idle Target or Tools field of an open Combine holds while the other one
-    /// picks, drawn picked, set by the application.
-    pub held_bodies: Vec<modeling_module::body::BodyId>,
+    /// The bodies the open step holds while a field takes whole bodies, with what each is to the
+    /// step, set by the application.
+    pub step_bodies: Vec<(modeling_module::body::BodyId, BodyRole)>,
     /// Lines from those reference edges to the hole center, set by the application.
     pub guide_lines: Vec<[glam::Vec3; 2]>,
     /// Part of the view not covered by floating panels, in fractions of
@@ -577,6 +589,9 @@ pub struct Inbox {
     pub view_size: iced::Size,
     /// A just opened dialog asking to frame the scene once if it reaches under a floating panel.
     pub fit_if_covered: Option<FitIfCovered>,
+    /// The panels' areas, in fractions of the view's size, once the on-screen keyboard closed and
+    /// the view from before it may come back.
+    pub keyboard_closed: Option<Vec<iced::Rectangle>>,
     /// Floating panels over the sketch, in fractions of the view's size, which dimension values keep clear of.
     pub panel_covers: Vec<iced::Rectangle>,
     /// The unit whose round numbers drags and the ground grid use, set by the application.
@@ -609,6 +624,8 @@ pub struct Inbox {
     pub animating: bool,
     /// The number of the drafted step that takes typing, whose handle shows where the walk placed one, set by the application.
     pub handle_number: Option<modeling_module::number::Number>,
+    /// F types into a number instead of framing the model, set by the application.
+    pub fit_key_types: bool,
     /// The tool whose handle the selection shows, set by the application from the tool fits.
     pub handle_offer: Option<super::value_handle::SelectionTool>,
     /// Sections cutting the view together, set by the application.

@@ -190,6 +190,7 @@ pub fn candidates(
             face.map(PickCandidate::Pick).into_iter().collect()
         }
         PickMode::Edges => face
+            .filter(|_| !state.inbox.single_edges)
             .and_then(|face| {
                 Some(PickCandidate::FaceEdges(
                     face.clone(),

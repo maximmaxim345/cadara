@@ -93,8 +93,9 @@ pub mod value_box;
 pub use button::{
     alert_pill_button, button, colored_segment_button, fold_line, glyph_button, glyph_reach,
     icon_button, icon_link_button, icon_pill_button, joined_pill, joined_value, labeled_button,
-    link_button, menu_button, passive_pill, pill_button, pill_menu_button, quiet_pill_button,
-    row_icon_button, segment_button, steady_pill_button, Button, GlyphButton, ICON_PILL_WIDTH,
+    link_button, link_height, menu_button, passive_pill, pill_button, pill_menu_button,
+    quiet_pill_button, row_icon_button, segment_button, steady_pill_button, Button, GlyphButton,
+    ICON_PILL_WIDTH,
 };
 pub use card::{card, card_title, cut_heading, display_heading};
 pub use card_row::card_row;
@@ -159,7 +160,7 @@ pub use search::{
     SearchResult,
 };
 pub use select_on_focus::select_on_focus;
-pub use selection_field::{selection_field, SelectionField};
+pub use selection_field::{selection_field, PickMark, SelectionField};
 pub use share_column::share_column;
 pub use shield::{backdrop, inert, shield, waiting_button, waiting_panel};
 pub use show_field::{show_field, show_field_operation};

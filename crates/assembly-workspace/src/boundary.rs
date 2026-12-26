@@ -1512,6 +1512,7 @@ impl AssemblyWorkspace {
         self.land_export(cx);
         Self::sync_draft_numbers(cx);
         self.sync_animation(cx);
+        self.sync_fit_key(&cx.read());
         self.apply_manipulator_moves(cx);
         self.end_handle_drag(cx);
         self.apply_pattern_drag(cx);
@@ -1881,6 +1882,9 @@ impl Workspace for AssemblyWorkspace {
         use iced::keyboard::{key::Named, Key};
         let primary = icara::modifiers::primary_held(modifiers);
         let plain = !primary && !modifiers.alt() && !modifiers.shift();
+        if let Some(text) = self.typed_into_number(cx, key, modifiers) {
+            return Some(Message::Draft(DraftMessage::TypeKey(text)));
+        }
         if let Some(message) = workspace_kit::analysis::shortcut(key, modifiers) {
             return Some(Message::Analysis(message));
         }

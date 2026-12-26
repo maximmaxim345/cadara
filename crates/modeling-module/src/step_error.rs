@@ -636,7 +636,7 @@ fn missing_sketch(feature: ProfileFeature) -> String {
             "A sketch of this loft was deleted. Pick the sections again.".into()
         }
         ProfileFeature::Gear => "The sketch of this gear was deleted. Pick another center.".into(),
-        feature => format!("The sketch of this {feature} was deleted. Pick other regions."),
+        feature => format!("The sketch of this {feature} was deleted. Pick other profiles."),
     }
 }
 
@@ -1436,10 +1436,17 @@ pub enum PatternError {
     Count,
     #[error("Enter a count of {MAX_COUNT} or less.")]
     TooMany,
+    #[error("Enter counts that make {MAX_COUNT} instances or less together.")]
+    TooManyInRows,
     #[error(transparent)]
     Plane(#[from] PlaneError),
     #[error(transparent)]
     Axis(#[from] AxisError),
+    /// The second direction of a linear pattern gives no axis.
+    #[error(transparent)]
+    SecondAxis(AxisError),
+    #[error("Both directions run the same way. Pick another line for Direction 2.")]
+    SameDirection,
     #[error("The pattern copies could not be placed. Try another axis or spacing.")]
     Transform,
     #[error(

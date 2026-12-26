@@ -6,18 +6,20 @@ mod common;
 
 use std::sync::Arc;
 
-use model_mesh::rich_mesh::{PickableEdge, PickableFace, RichMesh};
+use model_mesh::rich_mesh::{EdgeData, PickableEdge, PickableFace, RichMesh};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, PersistentData};
-use modeling_module::topo::name::SubshapeKind;
+use modeling_module::topo::name::{NameTag, SubshapeKind, TopoName};
 use modeling_workspace::viewport::camera::Camera;
-use modeling_workspace::viewport::overlays::{EdgeLook, Highlights, OverlayContent, OverlayInput};
+use modeling_workspace::viewport::overlays::{
+    BodyWash, EdgeLook, Highlights, OverlayContent, OverlayInput,
+};
 use modeling_workspace::viewport::section::cut_outline;
-use modeling_workspace::viewport::state::{ModelingViewportState, SelectedPick};
+use modeling_workspace::viewport::state::{BodyRole, ModelingViewportState, SelectedPick};
 use module::DataSection;
 use scene::{Clip, ClipPlane};
 use uuid::Uuid;
@@ -234,6 +236,9 @@ fn the_highlighted_step_tints_the_faces_it_made_except_selected_ones() {
     );
 }
 
+/// Two opposite corners of a rectangle.
+type Corners = ((f64, f64), (f64, f64));
+
 /// A sketch of the rectangle from `from` to `to` on XY, its point and line ids counted from
 /// `first`.
 fn rectangle(first: u128, from: (f64, f64), to: (f64, f64)) -> Sketch {
@@ -268,6 +273,11 @@ fn rectangle(first: u128, from: (f64, f64), to: (f64, f64)) -> Sketch {
 
 /// The plate of [`plate`] cut in two by a slot across it.
 fn halved_plate() -> BuiltModel {
+    cut(&[((0.0, 0.0), (60.0, 40.0))], ((25.0, -5.0), (35.0, 45.0)))
+}
+
+/// A plate of `DEPTH` on each of `plates`, every one a body, with one step cutting `hole` out of all.
+fn cut(plates: &[Corners], hole: Corners) -> BuiltModel {
     let extrude = |sketch: u128, depth: f64, mode: ExtrudeMode| {
         ModelingOperation::Extrude(Extrude {
             sketch_id: Uuid::from_u128(sketch),
@@ -281,19 +291,22 @@ fn halved_plate() -> BuiltModel {
             taper: 0.0,
         })
     };
+    let mut steps = Vec::new();
+    for (i, (from, to)) in (0..).zip(plates) {
+        let sketch = rectangle(1000 * (i + 1), *from, *to);
+        steps.push((100 + i, ModelingOperation::Sketch(sketch)));
+        let mode = if i == 0 {
+            ExtrudeMode::Add
+        } else {
+            ExtrudeMode::NewBody
+        };
+        steps.push((200 + i, extrude(100 + i, DEPTH, mode)));
+    }
+    let sketch = rectangle(31, hole.0, hole.1);
+    steps.push((300, ModelingOperation::Sketch(sketch)));
+    steps.push((400, extrude(300, 2.0 * DEPTH, ExtrudeMode::Subtract)));
     let mut pd = PersistentData::default();
-    for (id, operation) in [
-        (
-            100,
-            ModelingOperation::Sketch(rectangle(1, (0.0, 0.0), (60.0, 40.0))),
-        ),
-        (200, extrude(100, DEPTH, ExtrudeMode::Add)),
-        (
-            300,
-            ModelingOperation::Sketch(rectangle(31, (25.0, -5.0), (35.0, 45.0))),
-        ),
-        (400, extrude(300, 2.0 * DEPTH, ExtrudeMode::Subtract)),
-    ] {
+    for (id, operation) in steps {
         pd.apply(ModelingTransaction::Create(Create {
             id: Uuid::from_u128(id),
             before: None,
@@ -309,6 +322,25 @@ fn halved_plate() -> BuiltModel {
     built
 }
 
+fn washed(
+    faces: Vec<std::ops::Range<u32>>,
+    wash: BodyWash,
+) -> Vec<(std::ops::Range<u32>, BodyWash)> {
+    faces.into_iter().map(|faces| (faces, wash)).collect()
+}
+
+fn colored(code: &str) -> scene::Material {
+    scene::Material {
+        id: Uuid::from_u128(1),
+        name: "Colored".into(),
+        look: scene::Look {
+            base_color: materials::linear_from_srgb_hex(code).expect("a hex code"),
+            base_metalness: 0.0,
+            specular_roughness: 0.5,
+        },
+    }
+}
+
 /// The faces of `mesh` that lie in its body `body`, by the body of their first corner.
 fn body_spans(mesh: &RichMesh, body: u32) -> Vec<std::ops::Range<u32>> {
     (mesh.faces.iter())
@@ -318,7 +350,7 @@ fn body_spans(mesh: &RichMesh, body: u32) -> Vec<std::ops::Range<u32>> {
 }
 
 #[test]
-fn a_selected_part_tints_its_faces_selected_and_a_hovered_one_hovered() {
+fn a_selected_part_washes_its_faces_and_a_hovered_one_tints_them() {
     let mesh = common::drawn(plate());
     let model = &mesh.model.as_ref().expect("drawn attaches its model").0;
     let body = model.shape_bodies()[0].id.clone();
@@ -326,18 +358,42 @@ fn a_selected_part_tints_its_faces_selected_and_a_hovered_one_hovered() {
     let mut state = ModelingViewportState::default();
     state.inbox.selected_body = Some(body.clone());
     let highlights = crate::highlights(&content(&mesh, state.clone()), &[]);
-    assert_eq!(highlights.selected_faces, all);
-    assert!(highlights.hovered_faces.is_empty());
-    assert!(
-        highlights.edges.is_empty(),
-        "edges draw as usual, so the body keeps its shape"
+    assert_eq!(
+        highlights.body_faces,
+        washed(all.clone(), BodyWash::Picked),
+        "the wash leaves the shading, so the body keeps its shape"
     );
+    assert!(highlights.selected_faces.is_empty());
+    assert!(highlights.hovered_faces.is_empty());
+    let outlined: Vec<_> = (0..mesh.edges.len())
+        .map(|index| (index, EdgeLook::Selected))
+        .collect();
+    assert_eq!(highlights.edges, outlined);
 
     state.inbox.selected_body = None;
     state.inbox.hovered_body = Some(body);
     let highlights = crate::highlights(&content(&mesh, state), &[]);
     assert_eq!(highlights.hovered_faces, all);
-    assert!(highlights.selected_faces.is_empty());
+    assert!(highlights.body_faces.is_empty());
+}
+
+#[test]
+fn a_face_picked_on_a_selected_part_stands_out_from_the_part() {
+    let mesh = common::drawn(plate());
+    let model = &mesh.model.as_ref().expect("drawn attaches its model").0;
+    let face = top_face(&mesh);
+    let mut state = ModelingViewportState::default();
+    state.inbox.selected_body = Some(model.shape_bodies()[0].id.clone());
+    state.view.selected = std::iter::once(selected(face)).collect();
+    let highlights = highlights(&content(&mesh, state), &[]);
+    assert_eq!(highlights.selected_faces, [span(face)]);
+    let others = (mesh.faces.iter())
+        .map(span)
+        .filter(|faces| *faces != span(face));
+    assert_eq!(
+        highlights.body_faces,
+        washed(others.collect(), BodyWash::Picked)
+    );
 }
 
 #[test]
@@ -360,7 +416,7 @@ fn of_two_bodies_sharing_face_names_a_part_tints_its_own_faces_only() {
         let mut state = ModelingViewportState::default();
         state.inbox.selected_body = Some(body.id.clone());
         let highlights = crate::highlights(&content(&mesh, state.clone()), &[]);
-        assert_eq!(highlights.selected_faces, own);
+        assert_eq!(highlights.body_faces, washed(own.clone(), BodyWash::Picked));
         state.inbox.selected_body = None;
         state.inbox.hovered_body = Some(body.id.clone());
         let highlights = crate::highlights(&content(&mesh, state), &[]);
@@ -368,14 +424,108 @@ fn of_two_bodies_sharing_face_names_a_part_tints_its_own_faces_only() {
     }
 }
 
+/// The walls a step cuts into two bodies can share a name, and the rims still light with their own body.
 #[test]
-fn a_body_a_combine_field_holds_tints_whole_and_leaves_the_other_body() {
+fn of_two_bodies_cut_by_one_step_each_lights_its_own_edges_only() {
+    let plates = [((0.0, 0.0), (20.0, 40.0)), ((30.0, 0.0), (60.0, 40.0))];
+    let mut mesh = (*common::drawn(cut(&plates, ((10.0, -5.0), (50.0, 10.0))))).clone();
+    // The second piece of the wall has a name of its own, so the test gives it the name it is
+    // a piece of, which some pieces of a cut keep.
+    let whole = |name: &mut TopoName| {
+        if matches!(name.tag, NameTag::SplitPiece { .. }) {
+            *name = name.parents[0].clone();
+        }
+    };
+    for face in &mut mesh.faces {
+        whole(&mut Arc::make_mut(&mut face.names).name);
+    }
+    for edge in &mut mesh.edges {
+        let mut data = EdgeData::clone(edge);
+        data.adjacency.iter_mut().for_each(whole);
+        let json = serde_json::to_value(data).expect("an edge is plain data");
+        *edge = serde_json::from_value(json).expect("an edge is plain data");
+    }
+    let mesh = Arc::new(mesh);
+    let model = &mesh.model.as_ref().expect("drawn attaches its model").0;
+    let ids: Vec<_> = model.shape_bodies().iter().map(|b| b.id.clone()).collect();
+    assert_eq!(ids.len(), 2);
+    let edges = |body: usize| -> Vec<usize> {
+        let of_first = |edge: &PickableEdge| edge.polyline.iter().all(|p| p.x < 25.0);
+        (mesh.edges.iter().enumerate())
+            .filter(|(_, edge)| of_first(edge) == (body == 0))
+            .map(|(index, _)| index)
+            .collect()
+    };
+    let faces = |body| -> std::collections::HashSet<_> {
+        (edges(body).into_iter())
+            .flat_map(|edge| mesh.edges[edge].adjacency.clone())
+            .collect()
+    };
+    assert!(
+        !faces(0).is_disjoint(&faces(1)),
+        "the cut wall has one name"
+    );
+    let lit = |state: ModelingViewportState, look: EdgeLook| -> Vec<usize> {
+        let edges = highlights(&content(&mesh, state), &[]).edges;
+        (edges.into_iter().filter(|(_, l)| *l == look))
+            .map(|(index, _)| index)
+            .collect()
+    };
+    for (body, id) in ids.iter().enumerate() {
+        let mut state = ModelingViewportState::default();
+        state.inbox.selected_body = Some(id.clone());
+        assert_eq!(lit(state, EdgeLook::Selected), edges(body));
+        let mut state = ModelingViewportState::default();
+        state.inbox.outlined_bodies = vec![id.clone()];
+        assert_eq!(lit(state, EdgeLook::Outline), edges(body));
+        let mut state = ModelingViewportState::default();
+        let other = ids[1 - body].clone();
+        state.inbox.step_bodies = vec![(other, BodyRole::Picked), (id.clone(), BodyRole::Kept)];
+        assert_eq!(lit(state.clone(), EdgeLook::Outline), edges(body));
+        assert_eq!(lit(state, EdgeLook::Selected), edges(1 - body));
+    }
+}
+
+#[test]
+fn the_body_a_combine_keeps_lights_unlike_the_others() {
     let mesh = common::drawn(halved_plate());
     let model = &mesh.model.as_ref().expect("drawn attaches its model").0;
+    let [kept, other] = [0, 1].map(|index| model.shape_bodies()[index].id.clone());
     let mut state = ModelingViewportState::default();
-    state.inbox.held_bodies = vec![model.shape_bodies()[1].id.clone()];
+    state.inbox.step_bodies = vec![(kept, BodyRole::Kept), (other, BodyRole::Picked)];
+    // The field that picks selects every face of its bodies too.
+    state.view.selected = mesh.faces.iter().map(selected).collect();
     let highlights = highlights(&content(&mesh, state), &[]);
-    assert_eq!(highlights.selected_faces, body_spans(&mesh, 1));
+    let mut expected = washed(body_spans(&mesh, 0), BodyWash::Kept);
+    expected.extend(washed(body_spans(&mesh, 1), BodyWash::Picked));
+    let by_place = |faces: &(std::ops::Range<u32>, BodyWash)| faces.0.start;
+    let mut drawn = highlights.body_faces;
+    drawn.sort_by_key(by_place);
+    expected.sort_by_key(by_place);
+    assert_eq!(drawn, expected);
+    assert!(highlights.selected_faces.is_empty());
+    let looks: Vec<_> = highlights.edges.iter().map(|(_, look)| *look).collect();
+    assert!(looks.contains(&EdgeLook::Outline) && looks.contains(&EdgeLook::Selected));
+}
+
+/// The wash over a body nearly its color turns paler, like the tint of a face.
+#[test]
+fn a_wash_nearly_the_color_of_the_body_turns_paler() {
+    let mesh = common::drawn(plate());
+    let model = &mesh.model.as_ref().expect("drawn attaches its model").0;
+    let body = model.shape_bodies()[0].id.clone();
+    for (code, role, wash) in [
+        ("#F59A23", BodyRole::Picked, BodyWash::PalePicked),
+        ("#F59A23", BodyRole::Kept, BodyWash::Kept),
+        ("#3584E4", BodyRole::Kept, BodyWash::PaleKept),
+        ("#3584E4", BodyRole::Picked, BodyWash::Picked),
+    ] {
+        let mut state = ModelingViewportState::default();
+        state.inbox.step_bodies = vec![(body.clone(), role)];
+        let drawn = highlights(&content(&mesh, state), &[Some(colored(code))]);
+        let all = mesh.faces.iter().map(span).collect();
+        assert_eq!(drawn.body_faces, washed(all, wash), "{code} {role:?}");
+    }
 }
 
 /// A selected and a hovered face of a body nearly that color take a paler tint, on any other body
@@ -402,16 +552,7 @@ fn a_tint_nearly_the_color_of_the_body_turns_paler() {
         (Some("#A87A45"), false, false),
         (Some("#000000"), false, false),
     ] {
-        let material = code.map(|code| scene::Material {
-            id: Uuid::from_u128(1),
-            name: "Colored".into(),
-            look: scene::Look {
-                base_color: materials::linear_from_srgb_hex(code).expect("a hex code"),
-                base_metalness: 0.0,
-                specular_roughness: 0.5,
-            },
-        });
-        let materials = [material];
+        let materials = [code.map(colored)];
         let drawn = highlights(&selected_top, &materials);
         let (pale, usual) = (drawn.pale_selected_faces, drawn.selected_faces);
         assert_eq!(pale == [span(face)], pale_selected, "{code:?} selected");

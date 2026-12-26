@@ -333,6 +333,62 @@ fn rows_show_only_where_they_apply() {
 }
 
 #[test]
+fn a_line_says_what_the_chosen_format_is_for() {
+    let mut part = boxes(1);
+    part.msg("export");
+    for (format, line) in [
+        ("step", "For other CAD programs. Keeps the exact shape."),
+        ("3mf", "For 3D printing. Keeps every part and its color."),
+        ("obj", "For rendering and 3D art. Keeps no colors."),
+        (
+            "stl",
+            "For 3D printing with older programs. Keeps no colors.",
+        ),
+        (
+            "dxf",
+            "For laser cutters and 2D drawings. Holds flat lines, no solid.",
+        ),
+    ] {
+        part.msg(&format!("exportformat:{format}"));
+        assert!(part.ui_text(line).is_some(), "{format}");
+    }
+}
+
+#[test]
+fn the_format_of_the_last_export_is_the_first_choice_of_the_next() {
+    let folder = Folder::new();
+    let step = "For other CAD programs. Keeps the exact shape.";
+    let printing = "For 3D printing. Keeps every part and its color.";
+    let mut part = boxes(1);
+    part.msg("export");
+    assert!(part.ui_text(step).is_some());
+    part.msg("exportformat:3mf");
+    part.msg("cancel");
+    part.msg("export");
+    assert!(
+        part.ui_text(step).is_some(),
+        "a cancelled choice is dropped"
+    );
+
+    part.msg("exportformat:3mf");
+    part.msg(&format!("export:3mf:{}", folder.file("a.3mf").display()));
+    part.finish_export();
+    assert_eq!(folder.names(), ["a.3mf"]);
+
+    // Closing the dialog leaves nothing of it but the state on disk.
+    part.msg("cancel");
+    part.msg("export");
+    assert!(part.ui_text(printing).is_some());
+    part.msg("cancel");
+
+    // Export DXF opens on DXF by itself, which is no choice.
+    part.msg(&format!("export:dxf:{}", folder.file("a.dxf").display()));
+    part.finish_export();
+    part.msg("export");
+    assert!(part.ui_text(printing).is_some());
+}
+
+#[test]
 fn a_press_beside_the_formats_or_esc_closes_only_them() {
     let formats = "Other CAD programs, exact shape";
     let mut part = boxes(2);

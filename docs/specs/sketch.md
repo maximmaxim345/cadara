@@ -1310,8 +1310,18 @@ show no size yet, and the line shows no angle yet.
   (`draw_size_overlay` draws it on a layer of its own). A tap on a field
   that lost the focus selects its text, as in a dialog, so a new number
   replaces the old one. The shape holds still while the mouse is over a
-  pill or a panel (`pointer_free`), except where a chain closes (section 2). A value reads units and parameters
-  like a dimension's field and keeps the number they give.
+  pill or a panel (`pointer_free`), except where a chain closes (section 2).
+  A value reads units and parameters
+  like a dimension's field. A formula like `0+thick` stays the formula of the
+  dimension it makes, in the same undo step, as when typed into the
+  dimension later.
+- While these values show, `(`, `=` and a letter that begins the name of a
+  parameter of the document type into the outlined one too, upper or lower
+  case, so `thick` never arms Circle. A letter no name begins with stays the
+  shortcut of its tool, and before the first point every letter does. Once a
+  value is being typed every key goes on in it. Tab first completes a name
+  begun with, like in the other number fields, while the text isn't a value
+  yet.
 - A typed value holds that size on the side of the first point the cursor
   is on, and the cursor sets the rest. Only a click on a point that closes the
   chain goes before a typed length (section 2), while Enter places the line with

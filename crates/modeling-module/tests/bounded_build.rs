@@ -2,7 +2,9 @@
 
 use modeling_module::operation::coil::{Coil, MAX_TURNS};
 use modeling_module::operation::hole::Hole;
-use modeling_module::operation::pattern::{Axis, Pattern, PatternSource, WorldAxis, MAX_COUNT};
+use modeling_module::operation::pattern::{
+    Axis, Pattern, PatternSource, SecondDirection, WorldAxis, MAX_COUNT,
+};
 use modeling_module::operation::sketch::{
     ComputeRegionsError, Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
@@ -79,16 +81,24 @@ fn a_sketch_with_too_many_crossings_fails_without_regions() {
 
 #[test]
 fn a_pattern_of_too_many_copies_fails() {
-    let linear = |count| {
+    let grid = |count, rows: Option<u32>| {
         failure(ModelingOperation::Pattern(Pattern::Linear {
             source: PatternSource::Features(vec![Uuid::from_u128(2)]),
             direction: Axis::world(WorldAxis::X),
             count,
             spacing: 1.0,
+            second: rows.map(|count| SecondDirection {
+                direction: Axis::world(WorldAxis::Y),
+                count,
+                spacing: 1.0,
+            }),
         }))
     };
+    let linear = |count| grid(count, None);
     assert_eq!(linear(u32::MAX), PatternError::TooMany.into());
     assert_eq!(linear(MAX_COUNT + 1), PatternError::TooMany.into());
+    assert_eq!(grid(2, Some(MAX_COUNT)), PatternError::TooManyInRows.into());
+    assert_eq!(grid(u32::MAX, Some(u32::MAX)), PatternError::TooMany.into());
     assert_eq!(
         PatternError::TooMany.to_string(),
         "Enter a count of 10000 or less."

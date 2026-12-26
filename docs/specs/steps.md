@@ -78,17 +78,17 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 - A list of rows, like the pairs of Interference or the documents of the Insert
   picker, is one stop too, also with a heading between its rows. Tab enters it
   at the selected row and Up, Down, Home and End move along.
-- On a number, Space opens the field with its text selected, and a digit, `.`
-  or `-` replaces the number right away. Backspace and Delete do nothing
+- On a number, Space opens the field with its text selected, and a digit, `.`,
+  `-`, a letter, `(` or `=` replaces the number right away. Backspace and Delete do nothing
   there, so they never delete what is selected in the view. A text field gets
   the caret from Tab.
-- A digit typed while the ring is on something else goes to the next number
+- A digit or a letter typed while the ring is on something else goes to the next number
   after it, so `10`, Tab, `5`, Enter, Enter sets two numbers and accepts, also
   with a button between them. The field opens with the digit itself, so a
   Space or Enter typed right after it is part of the typing.
 - Without a ring everything works as before: Space opens the tool search,
-  letters start tools and Enter accepts. `S` opens the search also with a
-  ring, which then goes away.
+  Enter accepts, and letters go to the number with the blue outline
+  (`ux-core.md` 2.4.1) or start their tool in a dialog without one.
 - Only the keyboard shows a ring. A click, a tap or a drag anywhere takes it
   away, and so do typing into a field and closing the dialog. The next Tab
   starts anew, also in the same dialog opened again.
@@ -957,7 +957,8 @@ Where nothing gives a scale it is fixed:
 | Sketch fillet and chamfer | 2 mm | 0.1 in |
 
 Fillet, Chamfer, Shell, Thicken, Hole and Lid start with the sizes last accepted
-since the app started, and a Thread with the play. Documents in inches and all others remember their own, as a
+since the app started, a Hole also with the type and thread and through all like the
+last (`hole.md`), and a Thread with the play. Documents in inches and all others remember their own, as a
 round size of one is none in the other. A linear pattern spreads its copies
 in whole millimeters or twentieths of an inch.
 
@@ -1063,6 +1064,21 @@ in whole millimeters or twentieths of an inch.
   Pattern opens it on that body. Copied bodies fuse into the model unless
   New body is on. Switching the pattern type keeps the Steps or Bodies
   field picking.
+- The first step picked into a new Linear pattern chooses its Direction and
+  Spacing so the copies fit on the body (`size_to_first_pick`). A
+  Direction the user chose or flipped stays, and only the Spacing is fitted
+  along it (`fit_directions`), and so does a Direction 2. Once the user typed
+  a number, a picked step changes neither. Another pattern type starts over.
+- `Second direction` repeats the row of a Linear pattern in more rows. It
+  starts with 2 rows across the Direction, in the plane the first step was
+  drawn on, spaced to fit the body (Bodies: with a gap of half the body), and
+  has its own `Direction 2`, Flip, `Count 2` and `Spacing 2`. The first row
+  comes first in the numbers of the instances. Picking one direction
+  on the line of the other moves the other to the origin axis across it, in
+  the plane the step was drawn on (`pick_direction`). A direction the user
+  picked in this dialog, or an edge or line of the model, stays where it is,
+  and two along the same line fail with "Both directions run the same way. Pick another line for
+  Direction 2.".
 - A Pattern whose picked step was deleted fails with "A picked step
   was deleted. Pick the steps again.", one whose step now comes after
   it with "A picked step is no longer before the pattern. Pick the
@@ -1072,7 +1088,9 @@ in whole millimeters or twentieths of an inch.
 - A Pattern makes at most 10,000 instances, the original counted
   (`MAX_COUNT`). Count says "Enter a whole number from 2 to 10000, like 3."
   past it, and a Pattern whose expression or saved count is larger fails
-  with "Enter a count of 10000 or less." A Pattern of a Pattern can still
+  with "Enter a count of 10000 or less." Two directions count together:
+  "Both counts make over 10000 instances. Enter a smaller count.", and "Enter
+  counts that make 10000 instances or less together." on the step. A Pattern of a Pattern can still
   ask for more in total, which Stop ends (`pending-nodes.md`).
 - A Pattern whose picked step failed names it: "Hole 1 failed, so
   Pattern 1 can't build." without Pick again, since the step is what

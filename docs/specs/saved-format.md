@@ -336,6 +336,11 @@ Builds on: the CRDT log of the `project` crate, attachments
     rename leaves no expression longer than its bound, and one that follows
     a rename made apart names the parameter as gone where the new name would.
     Older args and drafts read unchanged.
+  - 75 of the Part module: the second direction of a linear Pattern
+    (`second` of `Pattern::Linear`), left out while it has none. The names of
+    its copies count each further row from the next multiple of 65536, so a
+    copy keeps its name when a count changes. Older args and drafts read
+    unchanged.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.
@@ -813,7 +818,8 @@ the stored positions, into its output, never into the stored sketch.
   user and not to a project: recents, collection icons and descriptions,
   and settings (Show constraints, Draw variants, Scroll input, Touch-sized
   controls, the Joint intro, the unit of new documents, the printer's size and the
-  slicer of 3D print), the side count of the last polygon, and the guided lessons (`lessons.md` section 6). It is
+  slicer of 3D print, the format of the last export), the side count of the last
+  polygon, and the guided lessons (`lessons.md` section 6). It is
   JSON.
 - Two windows or browser tabs on one projects folder keep each other's
   changes. A write takes what the file holds by then and changes only what

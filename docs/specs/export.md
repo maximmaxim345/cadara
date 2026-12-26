@@ -10,7 +10,10 @@ printer and opening them in a slicer is `3D print`, `print.md`.
 ## The dialog and its notices
 
 - The web exports STEP, STL, 3MF, OBJ and DXF like the desktop, and the
-  dialog opens on STEP.
+  dialog opens on the format chosen for the last export, also after a
+  restart, and on STEP before any. A format a cancelled dialog chose, and
+  the DXF that `Export DXF` and a model without a body open on, are not
+  remembered.
 - The shell places it like every workspace dialog (`ux-core.md` section
   5): floating beside the panels on Wide and Medium, else a bottom sheet in
   portrait and a side sheet in landscape. Opening it closes the drawer. A
@@ -23,7 +26,7 @@ printer and opening them in a slicer is `3D print`, `print.md`.
   | Row | Values | Shows |
   |---|---|---|
   | `Parts` | the picked parts | with more than one part |
-  | `Format` | a list, each format with what it is for ("3MF 3D printing, keeps every part") | always |
+  | `Format` | a list, each format with what it is for ("3MF 3D printing, keeps every part"), and below it what the chosen one is for and keeps | always |
   | `Quality` | `Low`, `Medium`, `High` | with 3MF, STL and OBJ, which are meshes |
   | `Contents` | `Selection`, `View` | with DXF and a body |
   | `Face` or `Sketch` | what DXF writes, with notes | with DXF and `Selection` |

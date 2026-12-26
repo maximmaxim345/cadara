@@ -152,8 +152,9 @@ Mouse:
   ends the row selection. While Measure is open its picks stay.
 - With several rows selected Suppress, Show, Hide, Delete and Group into
   folder act on all of them. What takes one step (Edit, Rename, Roll back to
-  here, the plane or feature a new tool starts from, the actions of the
-  suggestion bar) needs exactly one row selected. The suggestion bar then
+  here, the plane a new tool starts from, the actions of the suggestion bar)
+  needs exactly one row selected. A new Pattern copies all of
+  them (`steps.md`). The suggestion bar then
   reads "3 steps selected" and offers nothing. A drag moves the row under
   the pointer alone, whatever is selected. The view highlights what every
   selected step made.
@@ -475,8 +476,8 @@ Row: 32 px, cube glyph (outline isometric cube, as in the mockup), name, eye.
 Same separators and hover/selected fills as the Design rows. No rail.
 
 Rules:
-- Click row: select the part (whole body highlights in the viewport, faces of
-  it get the selection tint, its edges keep their line). One row at a time,
+- Click row: select the part (whole body lights in the viewport,
+  its faces softly so their shading stays, inside the selection's outline). One row at a time,
   Ctrl/Cmd and Shift change nothing. Esc, a click on empty space in the view or a
   click on a face or edge there ends the selection, the face or edge taking
   its place. A click with Shift or Ctrl/Cmd held adds the face or edge to
@@ -511,9 +512,9 @@ Rules:
   opens right of the panel at the height of its row, so it covers no row
   (`icara::row_tooltip`). Where the window has no room there, as on a phone,
   it opens above its row.
-- Context menu: `Rename` (F2), `Material…`, `Show`/`Hide` (H), `Isolate`,
+- Context menu: `Rename` (F2), `Material and color…`, `Show`/`Hide` (H), `Isolate`,
   `Flat pattern` (`flat-pattern.md`) and `Export…`. A right click or a long press also selects the row, so F2 and H
-  act on it. `Material…` opens the Material dialog (`materials.md` section
+  act on it. `Material and color…` opens the Material dialog (`materials.md` section
   1) for the parts picked with this one, or for this one alone when it is
   not among the picked ones. It is greyed while a step or sketch is open.
   `Isolate` hides every other part and shows this one, kept like the eye.

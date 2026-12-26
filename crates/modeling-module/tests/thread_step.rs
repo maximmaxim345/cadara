@@ -352,6 +352,7 @@ fn a_threaded_hole_repeats_in_a_pattern() {
         direction: Axis::world(WorldAxis::X),
         count: 2,
         spacing: 22.0,
+        second: None,
     };
     let mirror = Pattern::Mirror {
         source: PatternSource::Features(sources),
@@ -1082,6 +1083,7 @@ fn the_edges_of_a_thread_and_of_its_copy_take_no_fillet() {
         direction: Axis::world(WorldAxis::X),
         count: 2,
         spacing: 30.0,
+        second: None,
     };
     add(&mut pd, 940, ModelingOperation::Pattern(row));
     let built = pd.build();
