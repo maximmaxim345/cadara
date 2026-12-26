@@ -3258,10 +3258,6 @@ impl ShellHarness {
     /// Presses the key `name` like the debug driver's `key NAME` where no widget takes it.
     pub fn key(&mut self, name: &str) {
         for event in crate::debug_driver::key_press(name, std::iter::empty()) {
-            let page = crate::home::event_message(&event, iced::event::Status::Ignored);
-            if let Some(message) = page {
-                let _ = self.app.update(message);
-            }
             self.event(&event);
         }
     }

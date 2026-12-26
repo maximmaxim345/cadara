@@ -71,7 +71,6 @@ pub const TOOL_PLACES: &[(&str, &[&str])] = &[
             "Parallel",
             "Tangent",
             "Spline",
-            "Ellipse",
             "Linear",
             "Circular",
             "Move",
