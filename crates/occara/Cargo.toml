@@ -13,7 +13,6 @@ publish = false
 [dependencies]
 cxx.workspace = true
 log.workspace = true
-texts.workspace = true
 thiserror.workspace = true
 
 [build-dependencies]

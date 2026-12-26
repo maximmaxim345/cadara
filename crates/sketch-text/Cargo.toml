@@ -15,7 +15,6 @@ publish = false
 harfrust = "=0.3.2"
 skrifa = { version = "=0.37.0", default-features = false, features = ["std"] }
 serde.workspace = true
-texts.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

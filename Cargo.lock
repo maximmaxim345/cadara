@@ -4184,7 +4184,6 @@ dependencies = [
  "log",
  "miette",
  "opencascade-sys",
- "texts",
  "thiserror 2.0.21",
  "walkdir 3.1.1",
  "wasm-bindgen-test",
@@ -4630,7 +4629,6 @@ dependencies = [
  "paste",
  "serde",
  "serde_json",
- "texts",
  "thiserror 2.0.21",
  "uuid",
  "wasm-bindgen-test",
@@ -5725,7 +5723,6 @@ dependencies = [
  "harfrust",
  "serde",
  "skrifa 0.37.0",
- "texts",
  "thiserror 2.0.21",
 ]
 
