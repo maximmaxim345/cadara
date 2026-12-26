@@ -322,6 +322,12 @@ impl Walk {
         }
     }
 
+    /// Whether a menu or a dialog that covers the page is on top.
+    pub(super) fn covers_page(&self) -> bool {
+        self.top()
+            .is_some_and(|top| matches!(self.areas[top].area, Area::Menu | Area::Modal))
+    }
+
     /// Whether the area `last` was in is gone for good, as after its dialog closed. The parts of a
     /// page come back.
     pub(super) fn closed(&self, last: &Last) -> bool {

@@ -375,15 +375,19 @@ suggestion bar can never disagree with the toolbar.
 - That number shows it: its value box is outlined in the accent color, or
   its dialog field when no box shows for it (no handle on screen yet, like
   before a profile is picked, or a number without a handle).
-- A digit, `.` or `-` typed while no text field has the focus
-  (`keys::shortcut`) replaces the
+- A digit, `.`, `-`, a letter, `_`, `(` or `=` typed while no text field has
+  the focus (`keys::shortcut`) replaces the
   number with what was typed and keeps typing in the box, or in the dialog
-  field when no box shows for it. Keys that follow add to it, also before
+  field when no box shows for it. So `width-40` is that formula and never
+  `-40`. This holds for every letter, also those that are shortcuts without a
+  dialog, like S, H and U. A `=` in front, as a spreadsheet wants it, is left
+  out of the kept text. Keys with Cmd, Ctrl or Alt stay shortcuts, and so do
+  letters while no number has the outline, like in the Text dialog or in an
+  Image that waits for its two points. Keys that follow add to it, also before
   the field has the focus. The preview follows each key. In a step's
   numbers and a sketch pattern's numbers, text the number refuses previews
   the value it had before the typing, so `10+` or `bore/0` never previews
-  10. Letters
-  stay shortcuts. A click on the box or the field still opens it with its
+  10. A click on the box or the field still opens it with its
   text selected, for an expression.
 - Enter keeps what was typed and ends the typing. Enter with nothing
   typed finishes the dialog like Accept, so Enter twice types and
@@ -409,7 +413,7 @@ suggestion bar can never disagree with the toolbar.
   the view kept it, so a close-up on a small edge stays while its fillet
   changes.
 - While a menu, the pick list or a confirm question (the Delete parameter
-  confirm) is open, digits and Enter do nothing to the dialog behind it. The
+  confirm) is open, digits, letters and Enter do nothing to the dialog behind it. The
   open list of a Hole's Size takes them itself (`hole.md`).
 - While the question before deleting a step, a part or a parameter shows,
   the letters of the tools, S and Space for the tool search, F2, H,
@@ -421,8 +425,8 @@ suggestion bar can never disagree with the toolbar.
   dialog never moves, and a notice past six words shows longer the more
   words it has (`history::notice_time`).
 - The sketch pattern dialog's numbers take typing the same way while no
-  field has the focus (`PartWorkspace::pattern_typing_target`): a digit
-  replaces the number and focuses its field, Esc puts it back, Tab moves
+  field has the focus (`PartWorkspace::pattern_typing_target`): a digit or a
+  letter replaces the number and focuses its field, Esc puts it back, Tab moves
   typing to the next number and Enter keeps the typed value, or with
   nothing typed accepts the pattern.
 
@@ -891,16 +895,16 @@ switcher next to the panel button, on the Projects page too (5.6).
 
 - Space on a document tab opens a search field over the view, at the
   top in the middle of the window under the header, with the focus in
-  the field. A plain S opens it too (like Fusion's S), but tips and
-  hints name only Space. No workspace binds Space or a plain S, Cmd+S
+  the field. A plain S opens it too (like Fusion's S) while no dialog has a
+  number with the blue outline, which takes the S as the start of a name
+  (2.4.1). Tips and hints name only Space. No workspace binds Space or a plain S, Cmd+S
   still saves, and a space or an S typed into a text or number field
   types into it. Space or S typed right after a digit that starts typing
   a number (2.4.1) opens no search, also before that number's field has
   the focus. Keys typed right after them go into the search field, also
   before it has the focus. The Projects page keeps both keys for its own
   search fields. While the keyboard's ring shows in a dialog, Space presses
-  its control instead (`steps.md`, Keyboard), and S still opens the search
-  and takes the ring away. While the Export dialog lets only Undo, Redo and the
+  its control instead (`steps.md`, Keyboard). While the Export dialog lets only Undo, Redo and the
   view's F through (export.md), neither opens a search, so no tool starts
   beside it.
 - A Search button with a magnifier opens it too: on Medium and Compact
@@ -1225,7 +1229,8 @@ Keyboard.
   digits, Space and Enter work as without it, and Enter after Accept starts
   nothing again. Another tab or the Projects page takes it too. Esc takes it
   away and does nothing else.
-- Letters start their tool and S opens the search also with a ring.
+- Letters start their tool and S opens the search also with a ring in the page.
+  In a dialog they type into its number (2.4.1).
 - On Compact and Phone the floating buttons and the document switcher belong to
   the buttons over the view, and the tool strip to the toolbar. While the drawer
   is open (5.1), Tab and F6 stay in it and the buttons beside it. The header, an
@@ -1439,8 +1444,9 @@ The second round:
 
 The third round:
 
-21. A number takes typing right after its tool opens (2.4.1): digits, `.`
-    and `-` start typing it, letters stay shortcuts, Tab moves on through the
+21. A number takes typing right after its tool opens (2.4.1): digits, `.`,
+    `-`, letters, `(` and `=` start typing it, so `width-40` typed into a new
+    Datum gives that formula. Tab moves on through the
     dialog and typing with it to the next number, Enter applies and Enter again finishes, Esc drops the typing.
 22. The value box shows no snap step.
 

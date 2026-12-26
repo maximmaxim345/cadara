@@ -1289,15 +1289,22 @@ impl PartWorkspace {
             .filter(|_| Self::pattern_draft(cx).is_some())
     }
 
-    /// A digit typed outside text fields: replaces the dialog's number that takes typing with `text` and opens it for more, in its box while it shows.
+    /// A character typed outside text fields: replaces the dialog's number that takes typing with `text`, or adds it to the number already typed into, and opens it for more, in its box while it shows.
     pub(crate) fn type_pattern_key(
         &mut self,
         cx: &mut Cx<'_>,
         text: &str,
     ) -> Option<iced::Task<Message>> {
-        let value = self.pattern_typing_target(&cx.read())?;
+        let target = self.pattern_typing_target(&cx.read())?;
+        let (value, typed) = match &self.pattern_edit {
+            Some(edit) => {
+                let held = Self::pattern_field_text(&cx.read(), edit.value).unwrap_or_default();
+                (edit.value, format!("{held}{text}"))
+            }
+            None => (target, text.to_string()),
+        };
         self.note_pattern_edit(&cx.read(), value);
-        self.update_number_text(cx, Field::SketchPattern(value), text.to_string());
+        self.update_number_text(cx, Field::SketchPattern(value), typed);
         let in_box = self.pattern_box_takes(&cx.read(), value);
         if let Some(edit) = &mut self.pattern_edit {
             edit.in_box = in_box;

@@ -53,7 +53,7 @@ pub enum NumberMessage {
     TabKey(icara::focus::Direction),
     /// Tab moved the ring to this number field, or to a control before it.
     RingAt(Option<iced::widget::Id>),
-    /// A digit, `.` or `-` typed outside text fields.
+    /// A character typed outside text fields that goes into a number.
     TypeKey(String),
     /// Enter in a step's number field.
     Submit,
@@ -415,6 +415,7 @@ impl PartWorkspace {
     }
 
     pub(crate) fn update_number_text(&mut self, cx: &mut Cx<'_>, field: Field, text: String) {
+        let text = workspace_kit::ui::numbers::formula_text(text);
         self.params.typing = Some(field);
         match field {
             Field::Step(number) => {

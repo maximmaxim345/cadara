@@ -101,11 +101,15 @@ fn page_ring_key(key: &Key, modifiers: Modifiers) -> Option<Message> {
 /// shortcuts, or the event that changes the layout.
 pub fn app_event(event: &iced::Event, status: iced::event::Status) -> Option<Message> {
     match event {
-        iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key, modifiers, .. })
-            if status == iced::event::Status::Ignored =>
-        {
-            Some(Message::Key(key.clone(), *modifiers))
-        }
+        iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+            key,
+            modified_key,
+            modifiers,
+            ..
+        }) if status == iced::event::Status::Ignored => Some(Message::Key(
+            icara::focus::typed_key(key, modified_key, *modifiers),
+            *modifiers,
+        )),
         iced::Event::Window(iced::window::Event::Rescaled(scale_factor)) => {
             Some(Message::ScaleFactor(*scale_factor))
         }

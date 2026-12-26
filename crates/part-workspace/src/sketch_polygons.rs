@@ -358,15 +358,21 @@ impl PartWorkspace {
         }
     }
 
-    /// A digit typed outside text fields while the dialog is open: replaces Sides with `text` and opens its field for more.
+    /// A character typed outside text fields while the dialog is open: replaces Sides with `text`, or adds it to what is typed into it, and opens its field for more.
     pub(crate) fn type_polygon_key(
         &mut self,
         cx: &mut Cx<'_>,
         text: &str,
     ) -> Option<iced::Task<Message>> {
         Self::polygon_draft(&cx.read())?;
+        let held = self
+            .polygon_typing
+            .is_some()
+            .then(|| Self::polygon_sides_text(&cx.read()))
+            .flatten()
+            .unwrap_or_default();
         self.note_polygon_typing(&cx.read());
-        self.update_number_text(cx, Field::PolygonSides, text.to_string());
+        self.update_number_text(cx, Field::PolygonSides, format!("{held}{text}"));
         self.polygon_focused = true;
         cx.request(workspace::Request::ShowDialogInputs);
         let id = iced::widget::Id::new(SIDES_FIELD);

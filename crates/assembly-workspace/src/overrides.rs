@@ -160,6 +160,7 @@ impl AssemblyWorkspace {
 
     /// Types `text` into the field of parameter `id`, setting the override when it reads as one.
     pub(crate) fn type_override(&mut self, cx: &mut Cx<'_>, id: Uuid, text: String) {
+        let text = workspace_kit::ui::numbers::formula_text(text);
         let Some(instance) = Self::draft_instance(&cx.read()).cloned() else {
             return;
         };
