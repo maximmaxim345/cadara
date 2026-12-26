@@ -1,7 +1,7 @@
 //! Where a new view goes on its sheet.
 
 use drawing_module::{Area, Paper, Scale, Sheet};
-use drawing_workspace::place::{clear_place, over, Over};
+use drawing_workspace::place::{clear_place, over, way_clear, Over};
 
 /// A landscape A4 sheet: its border goes from 20, 10 to 287, 200 and its title block is 180 mm
 /// wide and 22 mm high.
@@ -86,4 +86,25 @@ fn a_view_finds_room_on_the_largest_paper() {
     let new = Area::around(clear_place(&sheet, &[last], size), size);
     assert!(!last.grown(10.0).overlaps(&new), "{new:?}");
     assert_eq!(over(&sheet, &new.grown(5.0)), None, "{new:?}");
+}
+
+#[test]
+fn views_move_only_as_far_as_clears_the_title_block() {
+    // The front of a block of 80 x 60 x 50 in the middle and its top 20 mm below it.
+    let front = Area::around(MIDDLE, [80.0, 50.0]);
+    let top = Area::around([MIDDLE[0], MIDDLE[1] - 75.0], [80.0, 60.0]);
+    assert_eq!(over(&a4(), &top), Some(Over::TitleBlock));
+    let way = way_clear(&a4(), &[front, top], &[]).expect("there is room");
+    assert_eq!(way, [0.0, 26.0], "up to 5 mm above the block");
+
+    // A view in the way sends them left of the title block instead.
+    let other = Area::around([240.0, 180.0], [80.0, 20.0]);
+    let way = way_clear(&a4(), &[front, top], &[other]);
+    assert_ne!(way, Some([0.0, 26.0]));
+}
+
+#[test]
+fn views_without_room_for_all_of_them_stay() {
+    let high = Area::around([153.5, 105.0], [80.0, 185.0]);
+    assert_eq!(way_clear(&a4(), &[high], &[]), None);
 }

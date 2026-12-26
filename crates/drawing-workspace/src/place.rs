@@ -79,6 +79,45 @@ pub fn clear_place(sheet: &Sheet, taken: &[Area], size: [f64; 2]) -> Place {
         .unwrap_or(middle)
 }
 
+/// The shortest way that brings all of `along`, which keep their places to each other, 5 mm inside
+/// the border of `sheet`, clear of its title block and 10 mm from `others`, `None` without one.
+#[must_use]
+pub fn way_clear(sheet: &Sheet, along: &[Area], others: &[Area]) -> Option<[f64; 2]> {
+    let border = sheet.border().grown(-INSET);
+    let block = sheet.title_block().grown(INSET);
+    // As far as the border lets them go either way.
+    let ends = [0, 1].map(|axis| {
+        let down = along.iter().map(|view| border.low[axis] - view.low[axis]);
+        let up = along.iter().map(|view| border.high[axis] - view.high[axis]);
+        [
+            down.fold(f64::NEG_INFINITY, f64::max),
+            up.fold(f64::INFINITY, f64::min),
+        ]
+    });
+    if ends.iter().any(|[least, most]| least > most) {
+        return None;
+    }
+    let ways = |axis: usize, past_block: fn(&Area, &Area) -> f64| {
+        let [least, most] = ends[axis];
+        let past = along.iter().map(move |view| past_block(&block, view));
+        (std::iter::once(0.0).chain(past)).map(move |way| way.clamp(least, most))
+    };
+    let clear = |way: &[f64; 2]| {
+        along.iter().all(|view| {
+            let moved = Area {
+                low: [0, 1].map(|axis| view.low[axis] + way[axis]),
+                high: [0, 1].map(|axis| view.high[axis] + way[axis]),
+            };
+            !block.overlaps(&moved) && !others.iter().any(|other| other.grown(GAP).overlaps(&moved))
+        })
+    };
+    let length = |way: &[f64; 2]| way[0].hypot(way[1]);
+    ways(0, |block, view| block.low[0] - view.high[0])
+        .flat_map(|x| ways(1, |block, view| block.high[1] - view.low[1]).map(move |y| [x, y]))
+        .filter(clear)
+        .min_by(|a, b| length(a).total_cmp(&length(b)))
+}
+
 /// Why a sheet does not show all of a view, or shows it over the view it belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Misfit {
