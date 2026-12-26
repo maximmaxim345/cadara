@@ -626,7 +626,7 @@ pub fn eye_toggle<'a, Message: Clone + 'a>(
             .on_press_maybe(on_press),
     );
     if hidden {
-        crate::focus::said("hidden", eye)
+        crate::focus::said(crate::words::controls_hidden(), eye)
     } else {
         eye
     }

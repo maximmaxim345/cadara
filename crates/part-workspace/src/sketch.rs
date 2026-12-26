@@ -7,6 +7,7 @@ use workspace::Read;
 use crate::constraint_tool::ConstraintMessage;
 use crate::sketch_help::sketch_help;
 use crate::sketch_plane;
+use crate::toolbar::words;
 use workspace_kit::views::open_dialog_tip;
 
 use modeling_module::operation::sketch::{axis_line, Sketch, SketchChange, SketchEntity};
@@ -23,7 +24,13 @@ use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 
 /// The tools of the strip on the suggestion bar, as many as fit the narrowest phone.
-const STRIP: [&str; 5] = ["Select", "Line", "Rect", "Circle", "Dimension"];
+const STRIP: [texts::Text; 5] = [
+    || "Select",
+    || "Line",
+    words::tools_draw_rect,
+    words::tools_draw_circle,
+    || "Dimension",
+];
 
 /// Sketch messages, see `PartWorkspace::update_sketch`.
 #[derive(Debug, Clone)]
@@ -573,7 +580,7 @@ impl PartWorkspace {
         }
         let groups = self.sketch_toolbar(cx, session.active_tool);
         let mut tools: Vec<_> = groups.into_iter().flat_map(|group| group.tools).collect();
-        tools.retain(|tool| STRIP.contains(&tool.label.as_str()));
+        tools.retain(|tool| STRIP.iter().any(|label| tool.label == label()));
         tools
     }
 

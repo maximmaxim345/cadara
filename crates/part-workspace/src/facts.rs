@@ -245,7 +245,7 @@ impl PartWorkspace {
             bodies: Self::model_in_view(cx).bodies.len(),
             dialog: draft
                 .filter(|_| session.active_sketch.is_none())
-                .map(|step| crate::step_kind::title(&step.operation)),
+                .map(|step| crate::step_kind::label(crate::step_kind::step_kind(&step.operation))),
             placing_sketch: self.plane_pick == Some(PlanePick::First),
             deselected: self.deselected_actions(cx),
             parameter: driver(cx, data.persistent, &counted, drawn),

@@ -8,6 +8,7 @@ use crate::overflow::anchored;
 use crate::theme::{
     button_style, toolbar_group_style, INVERSE_INK, RADIUS_MD, TEXT_CAPTION, TOOL_ICON,
 };
+use crate::words;
 use iced::widget::{container, row, text};
 use iced::{Element, Point};
 
@@ -364,26 +365,27 @@ pub struct ToolGroup<Message> {
     pub caption: String,
     pub tools: Vec<Tool<Message>>,
     /// The headings of the tools in the gallery and the `more` menu, see `ToolGroup::sections`.
-    pub sections: &'static [Section],
+    pub sections: Vec<(&'static str, Vec<&'static str>)>,
 }
 
 /// A heading and the labels of the tools under it, in order.
-pub type Section = (&'static str, &'static [&'static str]);
+pub type Section<'a> = (&'static str, &'a [&'static str]);
 
 impl<Message: Clone> ToolGroup<Message> {
     pub fn new(caption: impl Into<String>, tools: Vec<Tool<Message>>) -> Self {
         Self {
             caption: caption.into(),
             tools,
-            sections: &[],
+            sections: Vec::new(),
         }
     }
 
     /// Lists the tools under the headings of `sections` in the gallery and the `more` menu. The row
     /// keeps its order.
     #[must_use]
-    pub const fn sections(mut self, sections: &'static [Section]) -> Self {
-        self.sections = sections;
+    pub fn sections(mut self, sections: &[Section]) -> Self {
+        let sections = sections.iter();
+        self.sections = (sections.map(|(heading, labels)| (*heading, labels.to_vec()))).collect();
         self
     }
 
@@ -449,20 +451,29 @@ impl<Message: Clone> ToolGroup<Message> {
         if hidden.is_empty() && !self.lists_variants() {
             return None;
         }
-        let label = match hidden.len() {
-            0 => "More".into(),
-            count if count == self.tools.len() => format!("{count} tools"),
-            count => format!("{count} more"),
+        let (label, tip) = match hidden.len() {
+            0 => (
+                words::controls_more().to_owned(),
+                words::controls_more_in_group(&self.caption),
+            ),
+            count if count == self.tools.len() => (
+                words::controls_tools_count(count),
+                words::controls_tools_count_in_group(count, &self.caption),
+            ),
+            count => (
+                words::controls_more_count(count),
+                words::controls_more_count_in_group(count, &self.caption),
+            ),
         };
         let tools = || hidden.iter().map(|&index| &self.tools[index]);
         let more = Tool {
             pressed: tools().any(|tool| tool.pressed),
             inert: self.tools.iter().all(|tool| tool.inert),
-            ..Tool::new(Icon::ChevronDown, label.clone(), false, None)
+            ..Tool::new(Icon::ChevronDown, label, false, None)
         };
         Some(match tools().find(|tool| tool.active) {
             Some(armed) => more.standing_for(armed),
-            None => more.tip(Some(format!("{label} in {}", self.caption))),
+            None => more.tip(Some(tip)),
         })
     }
 
@@ -510,7 +521,7 @@ impl<Message: Clone> ToolGroup<Message> {
             .filter(|(index, _)| touch && !hidden.contains(index));
         let variants = shown.filter_map(|(_, tool)| {
             let kinds = |submenu| {
-                menu_item(format!("Kinds of {}", tool.label), None)
+                menu_item(words::controls_kinds(&tool.label), None)
                     .icon(tool.icon)
                     .submenu(submenu)
             };
@@ -804,7 +815,7 @@ pub fn tool_strip<'a, Message: Clone + 'a>(
     open: bool,
     width: f32,
 ) -> Element<'a, Message> {
-    let more = Tool::new(Icon::Tools, "More", false, Some(more)).pressed(open);
+    let more = Tool::new(Icon::Tools, words::controls_more(), false, Some(more)).pressed(open);
     let more = match running {
         Some(running) => more.standing_for(running),
         None => more,

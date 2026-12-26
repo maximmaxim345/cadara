@@ -4,7 +4,11 @@ use iced::advanced::graphics::text::{cosmic_text::fontdb::Source, font_system};
 use iced::font::{Font, Style, Weight};
 
 /// The Semibold of Source Serif 4 calls itself a family of its own in its file.
-const FAMILIES: [&str; 3] = ["Fira Sans", "Source Serif 4", "Source Serif 4 Semibold"];
+const FAMILIES: [&str; 3] = [
+    texts::untranslated("Fira Sans"),
+    texts::untranslated("Source Serif 4"),
+    texts::untranslated("Source Serif 4 Semibold"),
+];
 
 /// Body text.
 pub const SANS: Font = Font::with_name(FAMILIES[0]);
