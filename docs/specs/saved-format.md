@@ -1032,7 +1032,7 @@ promise covers more than the bytes:
   saved Pattern keeps its way of copying, and the names it gave, only where
   that gives the same body as copying without the wall, so a copied cut can
   now cut a body it left whole before. A build from before the flag refuses
-  the file (modeling version 31).
+  the file (modeling version 60).
 - Bodies sharing a face: an Extrude with New body from a flat face or up to
   a side with its own outline, and an Extrude, a Revolve short of a full
   turn or a Loft with New body from a sketch region another body was made
@@ -1116,7 +1116,7 @@ promise covers more than the bytes:
   lost, failing its step with Pick again (`naming.md` section 12). The flag
   belongs to the pick, not the step: editing a step or adding a pick to it
   leaves the picks it holds as they were saved, picking a region again sets it.
-  A build from before the flag refuses the file (modeling version 31).
+  A build from before the flag refuses the file (modeling version 34).
 - The camera of `SavedView`: yaw, pitch and roll turn as `Camera::front`
   does, and `distance` is the perspective distance at a 60 degree
   vertical lens (`camera::SAVED_FOV`), whatever lens the view draws with,
@@ -1206,7 +1206,7 @@ bound, and no baseline reaches a hundredth of any other. A bound changes
 what a stored change does, so moving one raises the module's version, and
 comes with a migration that keeps what older changes did.
 
-The bounds came with modeling version 36 and assembly version 11 without
+The bounds came with modeling version 74 and assembly version 22 without
 such a migration, as the one exception to the promise above: a project
 saved before them opens, and what lies past a bound builds differently
 from then on. A pattern of 499 copies of an outline of 101 lines, for
@@ -1723,7 +1723,7 @@ replay applies that without running the solver.
   moved nothing as `{"step":"S2"}`, and `"settled":{}` records a solve
   that moved nothing or did not converge. A sketch the list leaves out was
   not solved when the change was made and moves nothing on replay.
-- From modeling version 3 `{"step":"S2","unsolved":true}` in a
+- From modeling version 43 `{"step":"S2","unsolved":true}` in a
   `DeleteParameter` list marks a sketch that does not solve with the
   parameter's value. It keeps the value as its expression, text in place of
   the parameter's name, so the walk goes on solving it and reports that its

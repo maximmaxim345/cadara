@@ -968,7 +968,7 @@ Picked faces and edges are told apart by their position and neighbors
 (section 10).
 
 - Saved format: `Step::piece_marks` and `ModelingTransaction::MarkPieces`,
-  modeling version 3 (`saved-format.md` section 2). A body whose id is gone
+  modeling version 26 (`saved-format.md` section 2). A body whose id is gone
   is found without it, so for picks saved before too.
 - User sees: a step that copies, moves or combines a body, and the body's
   name and eye, survive drawing a line of its profile again.

@@ -550,7 +550,7 @@ open with its values, and Accept writes only what was changed in it.
   touches into one, and a cut cuts each body it reaches.
 - An Add over bodies that touch each other fuses every body as its own
   shape, which leaves no wall between them inside the solid. A step saved
-  before version 31 of the Part data (`saved-format.md`) fuses them as one
+  before version 60 of the Part data (`saved-format.md`) fuses them as one
   shape and can keep that wall, as two faces lying on each other, with a
   line across the faces outside where the bodies meet. The wall shows in
   Section. It stays when the step is edited and goes when the step is made
@@ -844,7 +844,7 @@ open with its values, and Accept writes only what was changed in it.
   `PointRef` (`Vertex`, `SketchPoint`, `CircleCenter`) for a point. They
   keep the Base plane the dialog last had, which Points and LineAndPoint
   don't read, so it ties them to no step. `along` is `null` for a line
-  that always runs one way. They came with modeling version 3
+  that always runs one way. They came with modeling version 12
   (`saved-format.md` section 2).
 - `DatumKind` also has `Axis(DatumAxis)` with `Line { line, along }`,
   `Points { points, flip }` and `Planes { second, flip }`, and
@@ -853,7 +853,7 @@ open with its values, and Accept writes only what was changed in it.
   LineAndPlane are the Base plane, the others don't read it. A later method
   is one more variant of either. `AxisRef::DatumAxis` and
   `PointRef::Datum` name the step of a datum axis or point another step
-  picks. They came with modeling version 4.
+  picks. They came with modeling version 19.
 - A datum plane is also where an Extrude or Hole with To face may end
   (`ExtrudeExtent::UpToDatum`, `sketch.md` section 7, `hole.md`), also an
   Angle or Midway datum tilted against the profile, whose end then slants
