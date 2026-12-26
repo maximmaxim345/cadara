@@ -184,10 +184,13 @@ impl App {
             Asks::New => {
                 let project = library::project_name(self.project_path()?);
                 let (_, from, when) = history.fork_point();
-                let at = when.map_or_else(String::new, |when| format!(" at {when}"));
+                let state = when.map_or_else(
+                    || format!("it is here on {from}"),
+                    |when| format!("it was on {from} at {when}"),
+                );
                 let open = name_of(history.branches(), history.open_branch());
                 let drafts = self.drafts_stay_on(&open);
-                let starts = format!("Starts the whole {project} project from {from}{at}.{drafts}");
+                let starts = format!("Copies the whole project \"{project}\" as {state}.{drafts}");
                 (
                     "Branch from here".to_owned(),
                     Some(starts),
