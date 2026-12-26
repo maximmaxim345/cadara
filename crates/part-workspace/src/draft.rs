@@ -181,6 +181,7 @@ impl PartWorkspace {
     pub(crate) fn load_numbers(&mut self) {
         self.numbers.clear();
         self.params.typing = None;
+        self.params.names = None;
     }
 
     pub(crate) fn open_draft(&mut self, cx: &mut Cx<'_>, draft: Draft) {

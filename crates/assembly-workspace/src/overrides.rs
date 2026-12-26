@@ -10,7 +10,7 @@ use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange};
 use assembly_module::build::SourceError;
 use assembly_module::session::DraftItem;
 use modeling_module::expression::{self, Expression, Parameter, ParameterOverrides, Units};
-use modeling_module::persistent_data::{ParameterReads, PersistentData};
+use modeling_module::persistent_data::PersistentData;
 use modeling_module::ModelingModule;
 use project::DataId;
 use uuid::Uuid;
@@ -66,7 +66,7 @@ impl AssemblyWorkspace {
                     .parameter_reads(&outer, None)
                     .shown_in(Self::units(cx));
                 let set = overridden.parameters().iter().find(|p| p.id == *id);
-                let value = set.and_then(|set| value_text(&reads, set));
+                let value = set.and_then(|set| workspace_kit::parameters::read_value(&reads, set));
                 Some(format!(
                     "{} {}",
                     parameter.name,
@@ -312,12 +312,12 @@ impl AssemblyWorkspace {
             let literal = Expression::new(shown.as_str(), units);
             let value = (error.is_none()
                 && (!expression::is_literal(&shown) || literal.is_foreign_in(units)))
-            .then(|| value_text(&reads, &set))
+            .then(|| workspace_kit::parameters::read_value(&reads, &set))
             .flatten()
             .map(|v| format!("= {v}"));
             let is_set = stored.is_some_and(|e| *e != parameter.expression);
             let own = is_set.then(|| {
-                let own = value_text(&own_reads, parameter)
+                let own = workspace_kit::parameters::read_value(&own_reads, parameter)
                     .unwrap_or_else(|| parameter.expression.text.clone());
                 format!("{source}: {own}")
             });
@@ -369,14 +369,4 @@ impl AssemblyWorkspace {
 /// The widget id of the field of part parameter `id`.
 pub fn override_field_id(id: Uuid) -> iced::widget::Id {
     iced::widget::Id::from(format!("assembly-override-{id}"))
-}
-
-/// The value of `parameter` in the part whose formulas are `reads`.
-fn value_text(reads: &ParameterReads, parameter: &Parameter) -> Option<String> {
-    workspace_kit::parameters::value_in(
-        &reads.with_unit(parameter),
-        reads.scope(),
-        reads.unit(parameter),
-        reads.units(),
-    )
 }

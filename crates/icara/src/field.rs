@@ -44,6 +44,7 @@ pub struct ValueField<'a, Message> {
     id: Option<iced::widget::Id>,
     ready: bool,
     wide: bool,
+    names: Option<(bool, crate::names_button::OnNames<'a, Message>)>,
 }
 
 /// A field for `value` in `unit` with its label on the left, disabled without `on_input`.
@@ -71,6 +72,7 @@ pub fn value_field<'a, Message>(
         id: None,
         ready: false,
         wide: false,
+        names: None,
     }
 }
 
@@ -124,6 +126,18 @@ impl<'a, Message> ValueField<'a, Message> {
     #[must_use]
     pub const fn wide(mut self) -> Self {
         self.wide = true;
+        self
+    }
+
+    /// Shows an `fx` at the end of the box while it is typed into, whose click lists the names the
+    /// field takes. It sends `on_names` of the text before the caret, and of `None` once the
+    /// list is `open`. The field stays focused, and [`type_in_place`](crate::type_in_place) puts
+    /// a picked name at its caret.
+    ///
+    /// Touch density shows none, as a button for a finger leaves the number no room in the box.
+    #[must_use]
+    pub fn names(mut self, open: bool, on_names: impl Fn(Option<String>) -> Message + 'a) -> Self {
+        self.names = Some((open, Box::new(on_names)));
         self
     }
 
@@ -207,40 +221,44 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
         }
         let invalid = field.error.is_some() || field.invalid;
         let ready = field.ready && !invalid;
-        let boxed = container(
-            row![
-                crate::system_keyboard(
-                    crate::select_on_focus(input, field.on_focus, field.on_blur, field.on_escape),
-                    &field.value
-                ),
-                text(field.unit).size(TEXT_SMALL).color(DISABLED_INK)
-            ]
-            .spacing(2)
-            .align_y(iced::Alignment::Center),
-        )
-        .padding([1, 6])
-        .width(if field.wide {
-            Length::Fill
-        } else {
-            BOX_WIDTH.into()
-        })
-        .style(move |_theme| container::Style {
-            background: Some(Background::Color(PANEL)),
-            border: Border {
-                color: if invalid {
-                    DANGER
-                } else if ready {
-                    crate::theme::ACCENT
-                } else if enabled {
-                    OUTLINE
-                } else {
-                    DISABLED_OUTLINE
+        let input = crate::system_keyboard(
+            crate::select_on_focus(input, field.on_focus, field.on_blur, field.on_escape),
+            &field.value,
+        );
+        let names = field.names.filter(|_| !crate::density::touch());
+        let line = match names {
+            Some((open, on_names)) => {
+                crate::names_button::names_line(input, &field.value, field.unit, open, on_names)
+            }
+            None => row![input, text(field.unit).size(TEXT_SMALL).color(DISABLED_INK)]
+                .spacing(2)
+                .align_y(iced::Alignment::Center)
+                .into(),
+        };
+        let boxed = container(line)
+            .padding([1, 6])
+            .width(if field.wide {
+                Length::Fill
+            } else {
+                BOX_WIDTH.into()
+            })
+            .style(move |_theme| container::Style {
+                background: Some(Background::Color(PANEL)),
+                border: Border {
+                    color: if invalid {
+                        DANGER
+                    } else if ready {
+                        crate::theme::ACCENT
+                    } else if enabled {
+                        OUTLINE
+                    } else {
+                        DISABLED_OUTLINE
+                    },
+                    width: if invalid || ready { 1.5 } else { 1.0 },
+                    radius: RADIUS_SM.into(),
                 },
-                width: if invalid || ready { 1.5 } else { 1.0 },
-                radius: RADIUS_SM.into(),
-            },
-            ..container::Style::default()
-        });
+                ..container::Style::default()
+            });
         let boxed = pressable(boxed.into(), field.on_press.filter(|_| !enabled));
         let label_width = crate::text_width(field.label, TEXT_SMALL);
         let reserve = if field.note_line == NoteLine::Kept && field.error.is_none() {

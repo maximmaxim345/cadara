@@ -1126,6 +1126,21 @@ fn a_list_in_a_dialog_is_one_stop() {
 }
 
 #[test]
+fn a_row_with_a_menu_button_is_one_stop() {
+    let mut page = Page::new(|| {
+        let icon = icara::RowIcon::Icon(icara::Icon::Part);
+        let row = icara::tree_row(icon, "Row".to_owned())
+            .on_press("select")
+            .on_right_press(|_| "menu")
+            .menu_button();
+        dialog(column![pill("Stop"), row, pill("Close")])
+    });
+    for name in ["Stop", "Row", "Close"] {
+        assert_eq!(page.step(Direction::Forward).as_deref(), Some(name));
+    }
+}
+
+#[test]
 fn a_checked_box_is_no_place_to_start_at() {
     let mut page = Page::new(|| {
         let checked = icara::checkbox("Checked", true, |_| "Checked");

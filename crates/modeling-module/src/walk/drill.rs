@@ -150,8 +150,9 @@ impl WalkState<'_> {
             let Some((tool, names)) = bores.tool(step, None)? else {
                 return Ok(0.0);
             };
-            self.subtract_from_body(step, std::slice::from_ref(&tool), names, None)?;
-            return Ok(self.volume_of(&tool));
+            let volume = self.volume_of(&tool);
+            self.subtract_tool(step, tool, names, bores.direction)?;
+            return Ok(volume);
         };
         let proof = Proof {
             lines: bores.lines(),

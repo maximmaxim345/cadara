@@ -87,6 +87,20 @@ fn a_boss_gets_wider_and_taller_in_one_step() {
 }
 
 #[test]
+fn a_boss_with_a_rib_against_it_moves_out_and_in() {
+    let rib = block([30.0, 29.5, 10.0], [60.0, 30.5, 22.0]);
+    let ribbed = |radius: f64| {
+        let boss = plate().fuse(&rod(30.0, 5.0, radius, 20.0)).unwrap();
+        boss.fuse(&rib).unwrap()
+    };
+    for offset in [1.0, 0.2, -0.5] {
+        let built = moved(&ribbed(8.0), offset, |f, _| is_round(f));
+        assert_volume(&built, ribbed(8.0 + offset).volume());
+        assert_eq!(built.shape.faces().count(), ribbed(8.0).faces().count());
+    }
+}
+
+#[test]
 fn the_floor_of_a_pocket_with_round_corners_moves() {
     let corners = filleted(&pocketed(), 4.0, |at| near(at[2], 7.0) && in_pocket(at));
     let area = 800.0 - (4.0 - PI) * 16.0;

@@ -731,12 +731,7 @@ impl App {
     /// also of the branches among those `gone` before that are back.
     fn show_joined(&mut self, path: &std::path::Path, gone: &[project::BranchId]) {
         let reg = self.reg.clone();
-        let shown: Vec<_> = self
-            .tabs
-            .iter()
-            .filter(|tab| tab.path == path)
-            .map(|tab| (tab.home().1, self.tab_name(tab)))
-            .collect();
+        let shown = self.shown_of(path);
         let Some((project, view, _)) = self.open_project_mut(path) else {
             return;
         };
@@ -751,6 +746,32 @@ impl App {
         self.close_vanished_tabs();
         self.refresh_outdated(path, &before);
         self.look_for_session(path);
+        let mut told = vec![self.deleted_of(path, shown).map_or_else(
+            || {
+                "This project was also saved from another window. Its changes and yours are both kept."
+                    .to_string()
+            },
+            |deleted| format!("{deleted} in another window."),
+        )];
+        told.extend(self.tell_returned_branches(path, gone));
+        told.extend(self.follow_deleted_branches(path));
+        self.rescan();
+        self.report_error_on(told.join(" "), ErrorOn::Notice);
+    }
+
+    /// What each tab of the project at `path` shows, with its name.
+    pub(crate) fn shown_of(&self, path: &std::path::Path) -> Vec<(project::DataId, String)> {
+        let tabs = self.tabs.iter().filter(|tab| tab.path == path);
+        tabs.map(|tab| (tab.home().1, self.tab_name(tab))).collect()
+    }
+
+    /// Which of what the tabs of the project at `path` `shown` before were deleted since, like
+    /// "Bracket was deleted", `None` when all of them stay.
+    pub(crate) fn deleted_of(
+        &self,
+        path: &std::path::Path,
+        shown: Vec<(project::DataId, String)>,
+    ) -> Option<String> {
         let mut closed: Vec<String> = shown
             .into_iter()
             .filter(|(data, _)| {
@@ -761,17 +782,8 @@ impl App {
             .collect();
         closed.dedup();
         let were = if closed.len() == 1 { "was" } else { "were" };
-        let mut told = vec![if closed.is_empty() {
-            "This project was also saved from another window. Its changes and yours are both kept."
-                .to_string()
-        } else {
-            let names = workspace_kit::documents::and_list(&closed);
-            format!("{names} {were} deleted in another window.")
-        }];
-        told.extend(self.tell_returned_branches(path, gone));
-        told.extend(self.follow_deleted_branches(path));
-        self.rescan();
-        self.report_error_on(told.join(" "), ErrorOn::Notice);
+        let names = workspace_kit::documents::and_list(&closed);
+        (!closed.is_empty()).then(|| format!("{names} {were} deleted"))
     }
 
     /// The autosave of every open project.
@@ -846,6 +858,12 @@ impl App {
                         path.display(),
                         target.display()
                     );
+                    // The copy holds the newer work, so it lists before the project it is of.
+                    let root = storage::layout::projects_root();
+                    let now = storage::layout::now_secs();
+                    if let Err(e) = ui::library::record_opened(&root, &target, now) {
+                        log::error!("listing the copy first failed: {e}");
+                    }
                     let drafts = self
                         .autosaves()
                         .find(|autosave| autosave.path() == path)
@@ -1345,6 +1363,12 @@ impl App {
             return;
         }
         self.file_error = Some((message, false, on));
+    }
+
+    /// Forgets an error dismissed before, so what the user tries again says when it fails again.
+    pub(crate) fn forget_dismissed_error(&mut self) {
+        let dismissed = |(_, dismissed, on): &mut (_, bool, _)| *dismissed && *on == ErrorOn::Shell;
+        self.file_error.take_if(dismissed);
     }
 
     /// Another value whenever the log of the shown project changed, also where it got shorter.

@@ -43,6 +43,7 @@ mod let_through;
 pub mod menu;
 pub mod modifiers;
 mod mouse_enter;
+mod names_button;
 mod note_line;
 pub mod one_line;
 mod option_help;
@@ -95,7 +96,7 @@ pub use button::{
     icon_button, icon_link_button, icon_pill_button, ink_pill_button, joined_pill, joined_value,
     labeled_button, link_button, link_height, menu_button, passive_pill, pill_button,
     pill_menu_button, quiet_pill_button, row_icon_button, segment_button, steady_pill_button,
-    Button, GlyphButton, ICON_PILL_WIDTH,
+    valued_link_button, Button, GlyphButton, ICON_PILL_WIDTH,
 };
 pub use card::{card, card_title, cut_heading, display_heading};
 pub use card_row::card_row;
@@ -105,7 +106,7 @@ pub use color_picker::{color_picker, Hsv};
 pub use covered::covered;
 pub use dialog::{Dialog, DialogChip, SheetHeight, DIALOG_INPUTS, SHEET_INPUTS};
 pub use dimension_line::dimension_line;
-pub use drop_below::{drop_below, open_above};
+pub use drop_below::{drop_below, drop_while_typing, open_above};
 pub use ellipsized::{
     cut_line, cut_to_width, ellipsized, ellipsized_before, ellipsized_lines, ellipsized_middle,
     ellipsized_name, text_width, TEXT_FONT,
@@ -116,7 +117,7 @@ pub use explorer::{
 };
 pub use field::{
     bare_checkbox, checkbox, checkbox_maybe, number_checkbox, prompt_line, value_field,
-    wide_text_field,
+    wide_text_field, ValueField,
 };
 pub use finger_tap::finger_tap;
 pub use first_input::short_end;
@@ -140,6 +141,7 @@ pub use let_through::let_through;
 pub use menu::{
     bounded_context_menu, context_menu, menu_heading, menu_item, menu_separator, MenuItem,
 };
+pub use names_button::type_in_place;
 pub use one_line::one_line;
 pub use option_help::{option_help, ChoiceHelp, OptionHelp};
 pub use overflow::{anchored, overflow};

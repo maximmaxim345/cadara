@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{person, App, Table};
+use common::{person, App, Table, UNDER_LOAD};
 use connection::NotJoined;
 use joining::{Code, Refusal};
 use project::{Access, AdmitError, BranchId, ProjectSource};
@@ -170,6 +170,52 @@ fn both_go_on_after_a_restart() {
         table.host.participants()[0].is_connected
     });
     assert_eq!(table.host.participants(), participants);
+}
+
+/// The settings of Kim name no service, so nothing else tells the two of each other.
+#[test]
+fn a_guest_joins_and_comes_back_over_the_service_of_the_host() {
+    let mut table = Table::new("hosts-service");
+    let theirs = table.service.address();
+    table.alex = App::new("hosts-service", "Kim", None);
+    let asks = |table: &Table| {
+        let mut requests = table.host.requests().iter();
+        let request = requests.find(|request| request.person.name.as_str() == "Kim")?;
+        Some(request.caller)
+    };
+    let failed = |table: &Table| match table.guest.stage() {
+        Stage::NotJoined(why) => UNDER_LOAD.contains(why),
+        _ => false,
+    };
+    let mut tries = 0..5;
+    let caller = loop {
+        assert!(tries.next().is_some(), "{:?}", table.guest.stage());
+        let (kim, code) = (&table.alex, table.code());
+        let guest = GuestSession::join(&kim.device, code, kim.me.clone(), &kim.reg);
+        assert_eq!(guest.service(), None);
+        table.guest = guest.over(theirs.clone());
+        table.until("the request", |table| {
+            asks(table).is_some() || failed(table)
+        });
+        if let Some(caller) = asks(&table) {
+            break caller;
+        }
+    };
+    let host = &mut table.host;
+    let admitted = table
+        .robin
+        .lend(|_, local| host.admit(caller, Access::Edit, false, "Workshop", local.unwrap()));
+    admitted.unwrap();
+    table.until("the project", |table| table.guest.has_arrived());
+
+    table.alex.restart();
+    let me = table.alex.me.clone();
+    let resumed = GuestSession::resume(&table.alex.folder, me, &table.alex.reg);
+    table.guest = resumed.unwrap().unwrap();
+    assert_eq!(table.guest.service(), Some(&theirs));
+    table.until("the way back", |table| {
+        matches!(table.guest.stage(), Stage::In)
+    });
 }
 
 #[test]

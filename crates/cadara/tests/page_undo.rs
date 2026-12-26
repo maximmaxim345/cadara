@@ -257,3 +257,73 @@ fn undo_names_the_merge_it_takes_back_in_the_menu_and_by_key() {
     shell.msg("tab:1");
     assert_eq!(steps(&shell), Some(0), "only the merge was taken back");
 }
+
+/// What the row of the only part of the assembly on screen says is wrong.
+fn row_error(shell: &ShellHarness) -> String {
+    let lines = shell.dump().into_iter();
+    let errors: Vec<String> = lines
+        .filter(|line| line.starts_with("debug dump instance:"))
+        .filter_map(|line| Some(line.split_once("errors=")?.1.to_owned()))
+        .collect();
+    assert_eq!(errors.len(), 1);
+    errors.concat()
+}
+
+#[test]
+fn a_row_whose_part_was_deleted_names_undo_only_while_it_brings_the_part_back() {
+    const UNDO: &str = "Undo its deletion on the Projects page, or delete the row";
+    const BRANCH: &str = "get it back with Branch from here at an earlier point in History";
+    let mut shell = empty_page();
+    shell.resize(1440.0, 900.0);
+    shell.msg("newdoc");
+    for message in ["add:sketch", "plane:xy", "tool:rect", "finish"] {
+        shell.driver_msg(message);
+    }
+    shell.msg("newassembly");
+    shell.driver_msg("insertsrc:0");
+    shell.driver_msg("accept");
+    shell.settle();
+    shell.msg("tab:0");
+    delete(&mut shell, 0);
+    let on_the_assembly = |shell: &mut ShellHarness| {
+        shell.msg("tab:1");
+        shell.settle();
+        row_error(shell)
+    };
+    let error = on_the_assembly(&mut shell);
+    assert!(error.contains(UNDO), "{error}");
+
+    shell.msg("tab:0");
+    shell.msg("newfolder:Parts");
+    let error = on_the_assembly(&mut shell);
+    assert!(error.contains(BRANCH) && !error.contains("Undo"), "{error}");
+    shell.msg("tab:0");
+    shell.command_key("z");
+    let error = on_the_assembly(&mut shell);
+    assert!(error.contains(UNDO), "{error}");
+
+    shell.msg("save");
+    shell.quit();
+    shell.restart();
+    shell.resize(1440.0, 900.0);
+    shell.msg("openproject:0");
+    shell.msg("opendoc:0");
+    shell.settle();
+    let error = row_error(&shell);
+    assert!(error.contains(BRANCH) && !error.contains("Undo"), "{error}");
+
+    shell.set_access(project::Access::View);
+    let error = row_error(&shell);
+    assert!(error.contains("Someone who can edit this branch can delete the row."));
+    assert!(!error.contains("Undo") && !error.contains("Branch from here"));
+    shell.set_access(project::Access::Edit);
+
+    shell.msg("history");
+    shell.msg("historypoint:2");
+    shell.msg("branchfromhere");
+    shell.msg("branchaccept");
+    shell.settle();
+    assert_eq!(shell.open_branch(), "Variant 1");
+    let error = row_error(&shell);
+    assert!(!error.contains("can't be found"), "{error}");
+}

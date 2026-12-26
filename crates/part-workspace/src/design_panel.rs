@@ -1364,6 +1364,7 @@ impl PartWorkspace {
                 .on_press(Message::Step(StepMessage::SelectRow(id)))
                 .on_held_press(move |modifiers| held_press(modifiers, id))
                 .on_right_press(move |at| Message::OpenMenu(MenuTarget::Step(id), at))
+                .menu_button()
                 .picks(self.rows.more())
                 .leaves_keys();
             if !self.rows.more() {

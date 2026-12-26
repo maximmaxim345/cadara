@@ -352,6 +352,31 @@ pub fn link_button<'a, Message: Clone + 'a>(
         .on_press_maybe(on_press)
 }
 
+/// A [`link_button`] as wide as the list it stands in, with `value` in grey at its end. A long
+/// label ends in an ellipsis before it.
+pub fn valued_link_button<'a, Message: Clone + 'a>(
+    label: impl text::IntoFragment<'a>,
+    value: impl text::IntoFragment<'a>,
+    on_press: Option<Message>,
+) -> Button<'a, Message> {
+    let label = label.into_fragment();
+    let content = iced::widget::row![
+        iced::widget::container(crate::ellipsized(&*label, TEXT_BODY, f32::INFINITY))
+            .width(Length::Fill),
+        text(value)
+            .size(crate::theme::TEXT_SMALL)
+            .color(crate::theme::DISABLED_INK)
+    ]
+    .spacing(8)
+    .align_y(iced::Alignment::Center);
+    button(content)
+        .name(label)
+        .style(|_theme, status| button_style(status, false, 0.0, RADIUS_SM))
+        .padding([density::padding(2.0, density::line(TEXT_BODY)), 6.0])
+        .width(Length::Fill)
+        .on_press_maybe(on_press)
+}
+
 /// The line that folds the rows under it away, a [`link_button`] with a chevron. `None` greys it.
 pub fn fold_line<'a, Message: Clone + 'a>(
     label: impl text::IntoFragment<'a>,
