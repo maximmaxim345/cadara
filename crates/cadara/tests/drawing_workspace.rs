@@ -885,7 +885,7 @@ fn dialog_edge(shell: &ShellHarness) -> f64 {
 }
 
 #[test]
-fn a_new_side_view_shows_beside_the_dialog_and_the_sheet_stays_there() {
+fn a_new_side_view_shows_beside_the_dialog_and_the_sheet_goes_back() {
     let _serial = serial();
     let mut shell = new_drawing();
     let (front, zoom) = (
@@ -905,9 +905,16 @@ fn a_new_side_view_shows_beside_the_dialog_and_the_sheet_stays_there() {
     assert_near([0.0, moved.y], [0.0, front.y], "only as far as needed");
     assert!((number(&shell.dump()[0], "zoom=") - zoom).abs() < 1e-9);
 
-    shell.workspace_msg("accept");
+    // Another side moves it on, and closing the dialog takes all of it back.
+    shell.workspace_msg("viewside:left");
     lay_out(&mut shell);
-    assert_near(travel(&shell, "Front", moved), [0.0, 0.0], "Accept");
+    for close in ["accept", "cancel"] {
+        shell.workspace_msg(close);
+        lay_out(&mut shell);
+        assert_near(travel(&shell, "Front", front), [0.0, 0.0], close);
+        shell.workspace_msg("sideview");
+        lay_out(&mut shell);
+    }
 }
 
 #[test]
@@ -937,6 +944,11 @@ fn a_sheet_moved_or_a_view_dragged_beside_the_dialog_stays_where_it_was_put() {
     swipe(&mut shell, false, beside, [-120.0, 0.0], false);
     lay_out(&mut shell);
     assert_near(travel(&shell, "Front", front), [-120.0, 0.0], "the sheet");
+    let mut closed = side_dialog();
+    swipe(&mut closed, false, beside, [-120.0, 0.0], false);
+    closed.workspace_msg("accept");
+    lay_out(&mut closed);
+    assert_near(travel(&closed, "Front", front), [-120.0, 0.0], "Accept");
     // The view goes elsewhere and back, both times placed by the dialog.
     for side in ["above", "right"] {
         shell.workspace_msg(&format!("viewside:{side}"));

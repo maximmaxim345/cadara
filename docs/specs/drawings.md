@@ -80,7 +80,8 @@ yet" lists the rest.
   view beside the dialog, at the zoom it has, like a covered step does
   (`framing.md`). It never does so for a place the user dragged the view to,
   during a drag, or once they moved or zoomed the sheet while the dialog is
-  open. The sheet stays there when the dialog closes, and F fits it again.
+  open. When the dialog closes the sheet goes back to where it was, unless the
+  user moved or zoomed it.
 - Views show the visible lines of what is saved, all bodies of a Part and all
   parts of an Assembly, also those someone hid on screen. A sketch being drawn
   or a part being dragged elsewhere shows once it is accepted.
