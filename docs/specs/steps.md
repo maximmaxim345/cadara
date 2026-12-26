@@ -957,7 +957,8 @@ Where nothing gives a scale it is fixed:
 | Sketch fillet and chamfer | 2 mm | 0.1 in |
 
 Fillet, Chamfer, Shell, Thicken, Hole and Lid start with the sizes last accepted
-since the app started, and a Thread with the play. Documents in inches and all others remember their own, as a
+since the app started, a Hole also with the type and thread and through all like the
+last (`hole.md`), and a Thread with the play. Documents in inches and all others remember their own, as a
 round size of one is none in the other. A linear pattern spreads its copies
 in whole millimeters or twentieths of an inch.
 

@@ -29,6 +29,9 @@ frames (sketch.md).
    on a face where the hole goes". Clicking a flat face places the hole where
    the click lands and ends picking there, so the handle shows. A click on a
    cylinder does the same ("On a round face" below).
+   A face holds one hole for each step, so a further click on it changes
+   nothing, and under Centers the dialog says "One hole for each step. Press
+   Accept, then Hole again for the next." while the hole sits on a face.
    Picking again from the field, a click on a face
    moves the hole there, also onto another face. Clicking a point of a shown
    sketch (a line end, a circle center, a point, drawn or projected) adds a
@@ -66,7 +69,8 @@ frames (sketch.md).
    edge 1" and "From edge 2": the distance from the edge to the hole
    center, across the face, starting at the distance the center has. With
    one edge the center keeps its place along the edge, with two it sits
-   where both distances meet. A click on a picked edge removes it, a third
+   where both distances meet. A click on a face picks none of its edges
+   (`Inbox::single_edges`). A click on a picked edge removes it, a third
    edge replaces the second. Once a face holds the hole, From edges picks on
    its own while it is empty, also while More options is closed, as a click on
    an edge has nothing else to do then (`edges_next`), so the two clicks after
@@ -179,8 +183,11 @@ frames (sketch.md).
    outside. A group the hole's size is not in marks nothing until a key
    does, so Enter there changes nothing. Space on Size opens the list with
    the keyboard, and Tab goes on from Size once it is closed. The next new
-   hole starts with the size and fit of the last
-   one. While the hole's Design tree row is
+   hole of the session starts as the last one accepted (`LastHole`): with its
+   Type and the numbers of the recess, its size and fit, its thread and All
+   when it went through all. A hole to a distance starts at its first Depth
+   again, and so does one after a hole to a face, since that face was a pick
+   for the last hole. While the hole's Design tree row is
    selected the suggestion bar names its size under the step's name, like
    "M5, normal fit".
 9. An insert fills Diameter with the hole its makers ask for and Depth with
@@ -666,8 +673,8 @@ has no floor.
    several at once, which the view's single handle doesn't do yet.
 8. Default depth twice the diameter, Distance first, with a 118 degree tip,
    like Fusion's 5 mm hole 10 mm deep with its angled drill point. The
-   first hole of a session starts at those 5 mm, later ones at the last
-   hole's diameter.
+   first hole of a session starts at those 5 mm, later ones as the last
+   hole (item 8 of "What the user does").
 9. Hole faces are named by the section they bound, not by their position
    among the sections, so switching the tip or the type keeps the names of
    the other faces. Rejected: a section index, which shifts when a tip is

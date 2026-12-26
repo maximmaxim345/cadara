@@ -48,6 +48,9 @@ use modeling_module::tool::hole::{self, HoleInput};
 use modeling_module::topo::name::{CapSide, TopoName};
 use modeling_workspace::viewport::state::ModelingViewportState;
 
+/// What the Hole dialog says under Centers once a face holds the hole.
+const ONE_HOLE: &str = "One hole for each step. Press Accept, then Hole again for the next.";
+
 /// The gaps a dialog with a Gap offers, with the names the debug driver takes them by, in mm.
 pub const GAPS: [(&str, &str, f64); 3] = [
     ("Tight", "tight", TIGHT_GAP),
@@ -622,7 +625,20 @@ impl PartWorkspace {
                 panel = panel.push(self.edge_sets(cx, &step.operation));
             }
             ModelingOperation::Hole(hole) => {
-                panel = panel.push(self.pick_field(cx, PickField::Centers, &step.operation));
+                let mut centers =
+                    column![self.pick_field(cx, PickField::Centers, &step.operation)].spacing(3);
+                if hole.points.is_none() && hole.is_placed() {
+                    centers = centers.push(
+                        text(ONE_HOLE)
+                            .size(icara::theme::TEXT_SMALL)
+                            .color(icara::theme::DISABLED_INK),
+                    );
+                }
+                // Sketch points drop the line, whose place stays so Type keeps its place.
+                panel = panel.push(icara::held_height_top(
+                    centers,
+                    icara::dialog::key_of(&(step.id, "Centers")),
+                ));
                 let to_face = self.dialog.end_face_pending || hole.extent.ends_on_face_or_datum();
                 let sizes = column![
                     self.hole_size_rows(cx, &step.operation, hole),

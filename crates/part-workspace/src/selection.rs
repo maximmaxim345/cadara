@@ -4046,6 +4046,7 @@ impl PartWorkspace {
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.inbox.pick_mode = field.mode(&draft.item.operation);
                 s.inbox.thread_faces = field == PickField::Features;
+                s.inbox.single_edges = field == PickField::References;
                 s.inbox.picks_pieces = matches!(field, PickField::Edges | PickField::SetEdges(_));
                 clear_picks(s);
             });
@@ -4412,6 +4413,7 @@ impl PartWorkspace {
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.inbox.pick_mode = PickMode::Off;
                 s.inbox.thread_faces = false;
+                s.inbox.single_edges = false;
                 clear_picks(s);
             });
     }
@@ -4567,6 +4569,7 @@ impl PartWorkspace {
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.inbox.pick_mode = PickMode::Normal;
                 s.inbox.thread_faces = false;
+                s.inbox.single_edges = false;
                 s.inbox.picks_pieces = false;
                 clear_picks(s);
             });

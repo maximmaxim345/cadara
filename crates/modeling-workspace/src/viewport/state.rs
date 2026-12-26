@@ -493,6 +493,8 @@ pub struct Inbox {
     /// The field reads which step made a face, so a click on a thread picks its face alone, set by
     /// the application.
     pub thread_faces: bool,
+    /// The edge field takes edges one by one, so a click on a face picks none, set by the application.
+    pub single_edges: bool,
     /// A dimension whose value is being typed, with where its value sits.
     pub dimension_preview: Option<(SketchConstraint, Option<Point2D>)>,
     /// The box of the field typing a dimension, around the spot of its value in pixels, with
