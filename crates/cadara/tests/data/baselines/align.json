@@ -170,9 +170,6 @@
           "error": null,
           "faces": 16,
           "name": "Move 3",
-          "notes": [
-            "Not seated in a hole"
-          ],
           "solids": 3,
           "vertices": 20,
           "volume": 11883.18578948924,

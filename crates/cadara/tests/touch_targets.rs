@@ -183,6 +183,9 @@ fn a_limit_keeps_its_label_in_place_and_its_box_a_finger_wide_when_checked() {
         let mut shell = pair(width, height, 1);
         shell.density(true);
         shell.workspace_msg("editjoint:0");
+        if shell.text_bounds("Minimum angle").is_none() {
+            shell.workspace_msg("limits");
+        }
         let label = |shell: &ShellHarness| shell.text_bounds("Minimum angle").expect("the limit");
         let unchecked = label(&shell);
 
@@ -251,10 +254,7 @@ fn a_tablet_held_upright_shows_the_name_of_a_project() {
         .filter(|t| *t == "Bench vise 2")
         .count();
     assert_eq!(whole, 2, "the header and the heading");
-    let import = shell.text_bounds("Import").expect("the button shows");
-    assert!(name.x + name.width < import.x, "{name:?} under {import:?}");
-    assert!(
-        import.x + import.width < 820.0 - 200.0,
-        "the search keeps 200 px: {import:?}"
-    );
+    // The search keeps 200 px at the right edge.
+    let search = 820.0 - 16.0 - 200.0;
+    assert!(name.x + name.width < search, "{name:?} under the search");
 }

@@ -120,7 +120,7 @@ impl RibChange {
         match self {
             Self::SetCurve(_) => "Set curve",
             Self::SetFlipped(_) => "Flip rib",
-            Self::SetSide(_) => "Set side",
+            Self::SetSide(_) => "Set thickness side",
             Self::SetThickness(_) => "Set thickness",
         }
     }

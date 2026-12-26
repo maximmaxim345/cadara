@@ -39,10 +39,13 @@ pub mod hit_area;
 pub mod icon;
 pub mod inline_text;
 pub mod keep_focus;
+mod let_through;
 pub mod menu;
 pub mod modifiers;
+mod mouse_enter;
 mod note_line;
 pub mod one_line;
+mod option_help;
 pub mod overflow;
 pub mod panel;
 pub mod paragraph_field;
@@ -84,33 +87,36 @@ pub mod touch_hover;
 mod touch_tip;
 pub mod tree_row;
 pub mod two_finger_tap;
+mod unfold;
 pub mod value_box;
 
 pub use button::{
-    alert_pill_button, button, colored_segment_button, glyph_button, glyph_reach, icon_button,
-    icon_link_button, icon_pill_button, joined_pill, joined_value, labeled_button, link_button,
-    menu_button, passive_pill, pill_button, pill_menu_button, quiet_pill_button, row_icon_button,
-    segment_button, steady_pill_button, Button, GlyphButton, ICON_PILL_WIDTH,
+    alert_pill_button, button, colored_segment_button, fold_line, glyph_button, glyph_reach,
+    icon_button, icon_link_button, icon_pill_button, joined_pill, joined_value, labeled_button,
+    link_button, link_height, menu_button, passive_pill, pill_button, pill_menu_button,
+    quiet_pill_button, row_icon_button, segment_button, steady_pill_button, Button, GlyphButton,
+    ICON_PILL_WIDTH,
 };
 pub use card::{card, card_title, cut_heading, display_heading};
 pub use card_row::card_row;
 pub use choice_field::{choice_field, choice_offset, Choice, ChoiceTab};
-pub use choice_row::{choice_row, menu_row, RowChoice};
+pub use choice_row::{choice_row, menu_row, menu_row_with, RowChoice};
 pub use color_picker::{color_picker, Hsv};
 pub use covered::covered;
 pub use dialog::{Dialog, DialogChip, SheetHeight, DIALOG_INPUTS, SHEET_INPUTS};
 pub use dimension_line::dimension_line;
-pub use drop_below::drop_below;
+pub use drop_below::{drop_below, open_above};
 pub use ellipsized::{
-    cut_line, cut_to_width, ellipsized, ellipsized_before, ellipsized_heading, ellipsized_lines,
-    ellipsized_middle, ellipsized_name, text_width, TEXT_FONT,
+    cut_line, cut_to_width, ellipsized, ellipsized_before, ellipsized_lines, ellipsized_middle,
+    ellipsized_name, text_width, TEXT_FONT,
 };
 pub use explorer::{
     empty_state, empty_state_with, file_row, gutter_chevron, thumbnail, FileRow, Landing, RowKeys,
     RowLead,
 };
 pub use field::{
-    bare_checkbox, checkbox, checkbox_maybe, prompt_line, value_field, wide_text_field,
+    bare_checkbox, checkbox, checkbox_maybe, number_checkbox, prompt_line, value_field,
+    wide_text_field,
 };
 pub use finger_tap::finger_tap;
 pub use first_input::short_end;
@@ -130,16 +136,22 @@ pub use inline_text::{
     commit_outside, inline_text, inline_text_hint, on_escape, press_outside, MAX_INPUT, MAX_NAME,
 };
 pub use keep_focus::keep_focus;
-pub use menu::{bounded_context_menu, context_menu, menu_item, menu_separator, MenuItem};
+pub use let_through::let_through;
+pub use menu::{
+    bounded_context_menu, context_menu, menu_heading, menu_item, menu_separator, MenuItem,
+};
 pub use one_line::one_line;
+pub use option_help::{option_help, ChoiceHelp, OptionHelp};
 pub use overflow::{anchored, overflow};
 pub use panel::{
     action_footer, alert_caption, caption, collapsible_panel, controls_panel, dialog_footer,
     error_banner, folded_panel, folding_footed_panel, footed_panel, hairline, heading, lone_footer,
-    notice_banner, panel, title_panel,
+    notice_banner, panel, title_panel, untitled_footed_panel,
 };
 pub use paragraph_field::{paragraph_field, Paragraph, ParagraphEdit};
-pub use point_out::{point_out, PointOut, Pointed, CONTROL, NO_CONTROL, TOOLS, USER_NAMES};
+pub use point_out::{
+    point_out, PointOut, Pointed, CONTROL, NO_CONTROL, REPEATS, TOOLS, USER_NAMES,
+};
 pub use ring_marks::ring_marks;
 pub use rows_in_view::rows_in_view;
 pub use scroll_lock::scroll_lock;
@@ -149,7 +161,7 @@ pub use search::{
     SearchResult,
 };
 pub use select_on_focus::select_on_focus;
-pub use selection_field::{selection_field, SelectionField};
+pub use selection_field::{selection_field, PickMark, SelectionField};
 pub use share_column::share_column;
 pub use shield::{backdrop, inert, shield, waiting_button, waiting_panel};
 pub use show_field::{show_field, show_field_operation};
@@ -169,7 +181,7 @@ pub use theme::theme;
 pub use timeline::{show_row, timeline, DropLine, Gap, RailMark};
 pub use toolbar::{
     captioned_group, fitting_toolbar, hidden_tools, more_id, more_menu, tool_strip, toolbar_group,
-    Dropdown, Fit, SearchEntry, Tool, ToolGroup, ToolHelp, STRIP_MORE, TOOL_STRIP_HEIGHT,
+    Dropdown, Fit, SearchEntry, Section, Tool, ToolGroup, ToolHelp, STRIP_MORE, TOOL_STRIP_HEIGHT,
 };
 pub use tooltip::{
     accent_icon_tip, icon_tip, row_tooltip, side_tooltip, tip, tip_size, tooltip, TipOf,
@@ -178,4 +190,5 @@ pub use touch_hover::touch_hover;
 pub(crate) use tree_row::{error_badge, info_badge, warning_badge};
 pub use tree_row::{tree_row, NameCell, RowIcon, RowState, TreeRow};
 pub use two_finger_tap::two_finger_tap;
+pub use unfold::show_unfolded;
 pub use value_box::{ValueBox, VALUE_BOX_HEIGHT, VALUE_BOX_WIDTH};

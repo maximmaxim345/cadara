@@ -84,7 +84,7 @@ pub struct LikeHoles {
 pub enum HoleError {
     #[error("The joint is not on a round hole. Move it to one of the holes.")]
     NotInHole,
-    #[error(transparent)]
+    #[error("The hole this pattern starts from is gone. Edit its joint and pick another hole.")]
     Snap(#[from] SnapError),
 }
 

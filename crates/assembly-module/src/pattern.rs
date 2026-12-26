@@ -196,7 +196,7 @@ pub enum PatternError {
     #[error("Join a copied part to one of the holes first.")]
     NoJoint,
     #[error(
-        "The joint this pattern follows is gone. Join the part to a hole, then edit the pattern."
+        "The joint that held the copied part in this hole is gone. Edit the pattern to pick other holes, or join the part again."
     )]
     JointGone,
     #[error("The joint this pattern follows failed. Repair it or pick another one.")]

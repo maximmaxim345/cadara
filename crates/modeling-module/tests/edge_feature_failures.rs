@@ -16,6 +16,7 @@ use modeling_module::session_data::Rollback;
 use modeling_module::step_error::{
     ChamferError, Corner, FilletError, Length, PickedEdge, WalkError,
 };
+use modeling_module::tool::sizes::{start_radius, Rounding};
 use modeling_module::topo::name::TopoRef;
 use modeling_module::topo::registry::NameRegistry;
 use occara::shape::{CurveType, Shape};
@@ -886,4 +887,100 @@ fn a_chain_that_runs_on_into_a_touched_edge_is_refused() {
         probe_errors(pd, chamfer(vec![front], 1.0)),
         [WalkError::Chamfer(ChamferError::Touched(chain))]
     );
+}
+
+/// A prism 20 mm tall over `points` on XY, with an arc about the point it names or else a line from each to the next.
+fn prism(points: &[(f64, f64)], outline: &[(u128, u128, Option<u128>)]) -> PersistentData {
+    let point = |i: u128| Uuid::from_u128(100 + i);
+    let sketch = Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        points: (0..)
+            .zip(points)
+            .map(|(i, (x, y))| {
+                let pos = Point2D::new(*x, *y);
+                (point(i), SketchPoint { pos, fixed: false })
+            })
+            .collect(),
+        entities: (200..)
+            .zip(outline)
+            .map(|(id, (start, end, center))| {
+                let (start, end) = (point(*start), point(*end));
+                let curve = match center.map(point) {
+                    Some(center) => SketchEntity::Arc { center, start, end },
+                    None => SketchEntity::Line { start, end },
+                };
+                (Uuid::from_u128(id), curve)
+            })
+            .collect(),
+        ..Sketch::default()
+    };
+    let mut pd = PersistentData::default();
+    add(&mut pd, 1, ModelingOperation::Sketch(sketch));
+    extrude(&mut pd, 2, 1, 20.0);
+    pd
+}
+
+/// The room of a fillet and of a chamfer on the edges at `at`, which are to be the same, and nine tenths of it builds.
+#[track_caller]
+fn assert_room(pd: &PersistentData, at: &[[f64; 3]], expected: f64) {
+    let edges: Vec<_> = at.iter().map(|at| edge_at(pd, *at)).collect();
+    let built = pd.build();
+    for room in [built.fillet_room(&edges), built.chamfer_room(&edges)] {
+        let room = room.expect("a few edges are measured");
+        assert!((room - expected).abs() < 1e-3, "{room} is not {expected}");
+    }
+    let size = 0.9 * expected;
+    assert_eq!(probe_errors(pd.clone(), fillet(edges.clone(), size)), []);
+    assert_eq!(probe_errors(pd.clone(), chamfer(edges, size)), []);
+}
+
+#[test]
+fn a_round_end_has_room_up_to_its_middle_and_a_pointed_one_up_to_its_tip() {
+    let mut pin = PersistentData::default();
+    let sketch = circle_sketch((0.0, 0.0), 2.0, 100);
+    add(&mut pin, 1, ModelingOperation::Sketch(sketch));
+    extrude(&mut pin, 2, 1, 20.0);
+    assert_room(&pin, &[[0.0, 0.0, 20.0]], 2.0);
+
+    let corners = [(0.0, 0.0), (12.0, 0.0), (6.0, 6.0)];
+    let wedge = prism(&corners, &[(0, 1, None), (1, 2, None), (2, 0, None)]);
+    let [base, right, left] = [[6.0, 0.0, 20.0], [9.0, 3.0, 20.0], [3.0, 3.0, 20.0]];
+    assert_room(&wedge, &[base], 6.0);
+    // All three meet in the middle of the circle that touches them.
+    assert_room(&wedge, &[base, right, left], 6.0 * (2f64.sqrt() - 1.0));
+}
+
+#[test]
+fn both_sides_of_a_wall_with_round_ends_share_its_thickness() {
+    let points = [
+        (0.0, 0.0),
+        (40.0, 0.0),
+        (40.0, 2.0),
+        (0.0, 2.0),
+        (40.0, 1.0),
+        (0.0, 1.0),
+    ];
+    let outline = [(0, 1, None), (1, 2, Some(4)), (2, 3, None), (3, 0, Some(5))];
+    assert_room(&prism(&points, &outline), &[[20.0, 0.0, 20.0]], 1.0);
+}
+
+/// Twice the mean width of a half circle beside its straight edge is more than its radius.
+#[test]
+fn an_edge_of_a_half_round_face_starts_with_a_size_that_builds() {
+    let points = [(-4.0, 0.0), (4.0, 0.0), (0.0, 0.0)];
+    let half_rod = prism(&points, &[(0, 1, None), (1, 0, Some(2))]);
+    let built = half_rod.build();
+    let straight = [0.0, 0.0, 20.0];
+    let round = [0.0, 8.0 / std::f64::consts::PI, 20.0];
+    for at in [straight, round] {
+        let edges = vec![edge_at(&half_rod, at)];
+        for (room, step) in [
+            (built.fillet_room(&edges), fillet as fn(_, _) -> _),
+            (built.chamfer_room(&edges), chamfer),
+        ] {
+            let size = start_radius(Some(5.0), &edges, room, Rounding::Millimeters);
+            let errors = probe_errors(half_rod.clone(), step(edges.clone(), size));
+            assert_eq!(errors, [], "{size} in a room of {room:?} at {at:?}");
+        }
+    }
 }

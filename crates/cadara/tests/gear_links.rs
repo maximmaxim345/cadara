@@ -134,6 +134,27 @@ fn two_picked_gears_fill_the_link_and_interlock_in_one_undo_step() {
         "{link}"
     );
 
+    // The way of each arrow, `along` the joint's axis or against it.
+    let same_way = |harness: &WorkspaceHarness| {
+        let dump = harness.dump();
+        let arrows = dump.iter().filter(|line| line.contains("way arrow: turns"));
+        let down: Vec<bool> = arrows.map(|line| line.contains("-1.0")).collect();
+        assert_eq!(down.len(), 2, "{dump:#?}");
+        down[0] == down[1]
+    };
+    let warned = |harness: &WorkspaceHarness| {
+        let warns = "warning: The teeth push the second gear the other way.";
+        harness.dump().iter().any(|line| line.contains(warns))
+    };
+    assert!(!same_way(harness), "gears that mesh turn apart");
+    assert!(!warned(harness));
+    assert!(harness.ui_text("Flip").is_some(), "as every other dialog");
+    harness.msg("reverse");
+    assert!(same_way(harness), "Flip turns the second");
+    assert!(warned(harness), "{:#?}", harness.dump());
+    harness.msg("reverse");
+    assert!(!warned(harness));
+
     harness.ui_msg("interlock");
     let link = line(harness, "motion link");
     assert!(

@@ -5,14 +5,12 @@ use crate::body::{Body, BodyId, Marked, PartId, PieceMark, Pieces};
 use crate::built_model::{BuiltModel, ToolPreview, WallThread};
 use crate::expression::Values;
 use crate::inputs::{NoProject, ProjectInputs, WalkedStep};
-use crate::operation::combine::CombineChange;
 use crate::operation::datum_axis::WorldLine;
 use crate::operation::sketch::{Point2D, ResolvedFrame, Sketch, SketchRegion};
-use crate::operation::{ModelingChange, ModelingOperation, Operation};
+use crate::operation::{ModelingOperation, Operation};
 use crate::persistent_data::{ModelingTransaction, PersistentData, Step};
 use crate::step_error::{
-    CombineError, InputError, ListPick, LostPick, MoveError, PatternError, ProfileError, StepError,
-    StepNote, StepWarning, WalkError,
+    InputError, ListPick, LostPick, ProfileError, StepError, StepNote, StepWarning, WalkError,
 };
 use crate::topo::name::{SubshapeKind, TopoRef};
 use crate::topo::registry::{FoundBy, NameRegistry, ShapeMap};
@@ -1184,25 +1182,19 @@ impl<'a> WalkState<'a> {
 
     /// Warns about each field of `step` holding a body found again from its profile, with Looks right storing the body it is now.
     fn warn_of_redrawn_bodies(&mut self, step: &Step) {
-        if !matches!(
-            step.operation,
-            ModelingOperation::Pattern(_)
-                | ModelingOperation::Move(_)
-                | ModelingOperation::Combine(_)
-        ) {
+        let fields = step.operation.body_fields();
+        if fields.iter().all(|(ids, _)| ids.is_empty()) {
             return;
         }
         let mut now = step.operation.clone();
         now.replace_bodies(|id| self.bodies.redrawn(id).map(|body| body.id.clone()));
-        for change in step.operation.changes_to(&now) {
-            let pick_again = match &change {
-                ModelingChange::Pattern(_) => PatternError::MissingBody.into(),
-                ModelingChange::Move(_) => MoveError::MissingBody.into(),
-                ModelingChange::Combine(CombineChange::SetTarget(_)) => {
-                    CombineError::MissingTarget.into()
-                }
-                _ => CombineError::MissingTool.into(),
-            };
+        let found = now.body_fields();
+        let again = fields
+            .into_iter()
+            .zip(&found)
+            .filter(|((held, _), (now, _))| held != now)
+            .map(|((_, pick_again), _)| pick_again);
+        for (change, pick_again) in step.operation.changes_to(&now).into_iter().zip(again) {
             self.warnings.push(StepWarning {
                 step: step.id,
                 message: "A picked body was repaired from its profile, check it.".into(),
@@ -1239,6 +1231,8 @@ impl<'a> WalkState<'a> {
             })
             .collect();
         let taken = |id: &BodyId| led.get(id).and_then(|(_, taken)| taken.clone());
+        let from_here = self.steps.iter().skip_while(|s| s.id != step.id);
+        let later: HashSet<Uuid> = from_here.skip(1).map(|s| s.id).collect();
         let mut warnings = Vec::new();
         for (ids, pick_again) in &fields {
             let now: Vec<BodyId> = ids.iter().filter_map(taken).collect();
@@ -1260,6 +1254,8 @@ impl<'a> WalkState<'a> {
                 "A picked body was repaired from its faces, check it.".into()
             } else if ids.iter().any(unclear) {
                 "A picked body may be another piece of a cut, check it.".into()
+            } else if (ids.iter()).any(|id| pieces.rejoined(id, marks, |s| later.contains(&s))) {
+                "A picked piece is no longer cut off from the rest of its body, check it.".into()
             } else if let Some(maker) = ids.iter().find_map(unsure) {
                 let name = self.step_names.get(&maker).cloned().unwrap_or_default();
                 format!("A region of {name} changed, so a picked body may be the other half of a cut, check it.")

@@ -89,12 +89,14 @@ keeps the facing it had, so joints saved before cylinder ends place their
 parts as before.
 
 The fit is judged at every build, so a parameter that grows the pin past
-the hole turns a seated joint into one facing the hole. The Joint dialog
-says beside Flip, and the Joints row's tip when it has no error or
-warning, "Seated in the hole" or "Not seated in a hole" while both snaps
-are cylinder ends. With any other snap, like the rim under a bolt's head,
-no cylinder is judged against the hole, so neither is said. There is no
-warning when that changes.
+the hole turns a seated joint into one facing the hole. While the boss
+seats and Flip doesn't turn it out of the hole, the Joint dialog says
+"Seated in the hole" beside Flip. Any other joint says nothing of a hole,
+since it can be right too, like a bolt whose head lies on the rim, a pin on a
+flat face or two links on one axis. The tip of a Joints row with no error or
+warning says what the joint does, "Pin turns on Plate", with "Seated in the
+hole" after it where the dialog says so. There is no warning when that
+changes.
 
 So with no Flip and Offset 0, for a plate 1 thick with a hole of radius 2,
 a pin of radius 2 (fits) and 30 long, and a knob of radius 5 (too wide):
@@ -278,7 +280,7 @@ before, and `dump` names the hovered candidate's kind
    hole's cylinder end, and a pin's end face offers no cylinder end.
 4. In the app: a pin in a through hole picked from the plate seats and
    the dialog says "Seated in the hole", a knob wider than the hole picked
-   the same way stands on the plate and says "Not seated in a hole",
+   the same way stands on the plate and says nothing of a hole,
    screenshots.
 5. Turning the pin's extrude round after the joint keeps the pin's seated
    end at the same rim. A rim drawn again at the same place repairs the

@@ -3,10 +3,12 @@
 use modeling_module::operation::sketch::{
     DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint,
 };
+use modeling_module::operation::sketch_solve::takes_freedom;
+use modeling_module::operation::Operation;
 use modeling_module::session_data::SketchTool;
 use uuid::Uuid;
 
-use super::{ellipse, Cursor, ToolState};
+use super::{ellipse, tessellate_entity, Cursor, ToolState};
 use crate::viewport::ruler::{Measure, Ruler};
 
 /// A size of the shape the next click completes.
@@ -43,11 +45,24 @@ pub(super) const fn shown(tool: SketchTool, clicks: usize) -> bool {
 }
 
 /// The cursor moved so the shape takes the typed sizes, on the side of the first point the cursor is on.
+/// A cursor that rests where it placed that point is on no side: a line stays at its start and
+/// other shapes go right and up.
 pub(super) fn sized(tool: SketchTool, state: &ToolState, cursor: Cursor) -> Cursor {
     let ([first], true) = (state.pending.as_slice(), state.holds_size()) else {
         return cursor;
     };
-    let (dx, dy) = (cursor.pos.x - first.pos.x, cursor.pos.y - first.pos.y);
+    let resting = state.undirected(cursor);
+    if resting && tool == SketchTool::Line {
+        return Cursor {
+            pos: first.pos,
+            ..cursor
+        };
+    }
+    let (dx, dy) = if resting {
+        (0.0, 0.0)
+    } else {
+        (cursor.pos.x - first.pos.x, cursor.pos.y - first.pos.y)
+    };
     let half = if tool == SketchTool::CenterRectangle {
         0.5
     } else {
@@ -106,6 +121,44 @@ pub(super) fn hold_side(tool: SketchTool, state: &mut ToolState, at: Point2D, px
         state.size_side = Some(dy.atan2(dx));
         state.side_held = dx.hypot(dy) * px_per_world >= SIDE_HOLD_PX;
     }
+}
+
+/// How far off the line being drawn the middle of its chain lies in pixels before the length
+/// changes sides, so it doesn't jump back and forth while the line runs straight on.
+const LINE_SIDE_PX: f64 = 12.0;
+
+/// Puts the length of a line that can close a loop on the side away from the lines before it, or
+/// from the curves its first point joins.
+pub(super) fn hold_line_side(state: &mut ToolState, sketch: &Sketch, px_per_world: f64) {
+    let Some(ruler) = state.sizes.first().and_then(|size| size.ruler.as_ref()) else {
+        return;
+    };
+    let mut passed: Vec<Point2D> = (state.chain.iter())
+        .filter_map(|id| sketch.point_position(*id))
+        .collect();
+    if let (true, Some(start)) = (passed.is_empty(), state.pending.first()) {
+        passed = along_curves_at(sketch, start.point);
+    }
+    if passed.is_empty() || state.chain_start.is_none() && state.closing.is_empty() {
+        return;
+    }
+    #[allow(clippy::cast_precision_loss, reason = "few points lie along a chain")]
+    let across = passed
+        .iter()
+        .map(|at| ruler.offset_through(*at) / passed.len() as f64)
+        .sum::<f64>();
+    if state.line_side.is_none() || across.abs() * px_per_world >= LINE_SIDE_PX {
+        state.line_side = Some(if across > 0.0 { -1.0 } else { 1.0 });
+    }
+}
+
+/// Points along the curves of `sketch` that end in `point`.
+fn along_curves_at(sketch: &Sketch, point: Uuid) -> Vec<Point2D> {
+    (sketch.entities.iter())
+        .filter(|(_, entity)| entity.points().contains(&point))
+        .filter_map(|(id, _)| tessellate_entity(sketch, *id, &[], &[]))
+        .flatten()
+        .collect()
 }
 
 /// Turns the side above a drawing finger, in radians, so little that it only decides between two
@@ -217,17 +270,33 @@ pub(super) fn live(
         .collect()
 }
 
-/// Driving dimensions holding the typed sizes on what `measured` measures.
+/// Those of [`typed_dimensions`] that take freedom from `sketch` once `changes` closed a loop in it,
+/// as the loop may already give the length typed for its last side.
+pub(super) fn taking_freedom(
+    sketch: &Sketch,
+    changes: &[SketchChange],
+    mut dimensions: Vec<(usize, Uuid, SketchChange)>,
+) -> Vec<(usize, Uuid, SketchChange)> {
+    let mut drawn = sketch.clone();
+    for change in changes {
+        drawn.apply_change(change.clone());
+    }
+    dimensions.retain(|(.., dimension)| takes_freedom(&drawn, dimension) == Some(true));
+    dimensions
+}
+
+/// Driving dimensions holding the typed sizes on what `measured` measures, each with the index of its size and its id.
 pub(super) fn typed_dimensions(
     tool: SketchTool,
     state: &ToolState,
     measured: &[SketchConstraint],
-) -> Vec<SketchChange> {
+) -> Vec<(usize, Uuid, SketchChange)> {
     measured
         .iter()
         .zip(state.typed)
         .zip(state.settled)
-        .filter_map(|((constraint, typed), settled)| {
+        .enumerate()
+        .filter_map(|(index, ((constraint, typed), settled))| {
             let shown = typed.or(settled)?;
             let radius = if ellipse::draws(tool) {
                 shown / ellipse::shown_per_radius(tool)
@@ -245,10 +314,8 @@ pub(super) fn typed_dimensions(
                 },
                 _ => return None,
             };
-            Some(SketchChange::AddConstraint {
-                id: Uuid::new_v4(),
-                constraint,
-            })
+            let id = Uuid::new_v4();
+            Some((index, id, SketchChange::AddConstraint { id, constraint }))
         })
         .collect()
 }

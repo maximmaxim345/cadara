@@ -173,6 +173,7 @@ fn cube_with_patterned_cut() -> PersistentData {
             direction: Axis::world(WorldAxis::X),
             count: 3,
             spacing: 0.25,
+            second: None,
         }),
     );
     pd

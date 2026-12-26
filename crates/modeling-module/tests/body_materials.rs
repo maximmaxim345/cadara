@@ -207,6 +207,7 @@ fn a_slot_patterned_onto_another_bar_leaves_each_bar_its_material() {
             direction: Axis::world(WorldAxis::Y),
             count: 2,
             spacing: 5.0,
+            second: None,
         }),
     );
     let built = pd.build();

@@ -46,7 +46,7 @@ pub struct PartPins<'a> {
     alike: OnceLock<Families<'a>>,
     /// The same with every copy of a pattern counted as one.
     copied: OnceLock<Families<'a>>,
-    /// How many copies each pattern made.
+    /// The highest place in names a copy of each pattern has, the number of copies but for a grid.
     copies: OnceLock<HashMap<Uuid, u32>>,
     /// The points each Hole step on a sketch drills at with these values, by the hole's number.
     drilled: HashMap<Uuid, Vec<Uuid>>,
@@ -203,7 +203,7 @@ impl<'a> PartPins<'a> {
             .get(&key(name))
     }
 
-    /// How many copies each pattern in `name` made, in the order of [`TopoName::copies`].
+    /// The highest place in names a copy of each pattern in `name` has, in the order of [`TopoName::copies`].
     fn copies_of(&self, name: &TopoName) -> Vec<u32> {
         let made = || {
             let mut made = HashMap::new();

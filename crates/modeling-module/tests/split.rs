@@ -3,7 +3,7 @@
 
 mod common;
 use common::{add, assert_numbered_apart, bottle, rect_sketch};
-use modeling_module::body::{Body, BodyId};
+use modeling_module::body::{Body, BodyId, PieceMark};
 use modeling_module::inputs::ProjectInputs;
 use modeling_module::operation::coil::{Coil, CoilSection, CoilSize};
 use modeling_module::operation::datum::{DatumChange, DatumKind, DatumPlane};
@@ -15,6 +15,7 @@ use modeling_module::operation::import::Import;
 use modeling_module::operation::move_body::MoveBody;
 use modeling_module::operation::pattern::{Axis, AxisRef, WorldAxis};
 use modeling_module::operation::revolve::{Revolve, RevolveExtent};
+use modeling_module::operation::scale::{Scale, ScaleCenter};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
@@ -26,7 +27,9 @@ use modeling_module::persistent_data::{
 };
 use modeling_module::placement::Placement;
 use modeling_module::profile::{build_profile, RegionRef};
-use modeling_module::step_error::{MoveError, PlaneError, SplitError, WalkError};
+use modeling_module::step_error::{
+    MoveError, PlaneError, ScaleError, SplitError, StepWarning, WalkError,
+};
 use modeling_module::topo::name::{NameTag, SplitSide, SubshapeKind, TopoRef};
 use module::DataSection;
 use occara::shape::Shape;
@@ -1764,4 +1767,187 @@ fn a_pick_on_a_numbered_piece_warns_when_the_number_moves_to_another_piece() {
         assert!(built.names.resolve_single(pick).is_some());
         assert!(built.names.found_by_fingerprint(pick), "{:?}", pick.name);
     }
+}
+
+const REJOINED: &str = "A picked piece is no longer cut off from the rest of its body, check it.";
+
+/// Adds `operation` as step [`LATER`] with the marks a click in the model as it is gives its bodies.
+fn pick(pd: &mut PersistentData, operation: ModelingOperation) {
+    let built = pd.build();
+    let bodies = operation.bodies();
+    let marks: Vec<PieceMark> = bodies
+        .iter()
+        .filter_map(|id| built.piece_mark(id))
+        .collect();
+    add(pd, LATER, operation);
+    let step_id = id(LATER);
+    pd.apply(ModelingTransaction::MarkPieces { step_id, marks });
+}
+
+fn scaled(body: BodyId) -> ModelingOperation {
+    ModelingOperation::Scale(Scale {
+        bodies: vec![body],
+        center: ScaleCenter::Origin,
+        factor: 2.0,
+    })
+}
+
+fn moved(body: BodyId) -> ModelingOperation {
+    ModelingOperation::Move(MoveBody {
+        body: Some(body),
+        pivot: [0.0; 3],
+        placement: Placement {
+            translation: [0.0, 30.0, 0.0],
+            rotation_deg: [0.0; 3],
+        },
+        align: None,
+    })
+}
+
+/// The warnings of step [`LATER`].
+fn warned(pd: &PersistentData) -> Vec<StepWarning> {
+    let warnings = pd.build().warnings;
+    warnings
+        .into_iter()
+        .filter(|w| w.step == id(LATER))
+        .collect()
+}
+
+fn messages(pd: &PersistentData) -> Vec<String> {
+    warned(pd).into_iter().map(|w| w.message).collect()
+}
+
+fn suppress(pd: &mut PersistentData, step: u128, suppressed: bool) {
+    pd.apply(ModelingTransaction::Suppress {
+        step_id: id(step),
+        suppressed,
+    });
+}
+
+fn volumes(pd: &PersistentData) -> Vec<f64> {
+    let bodies = pd.build().bodies;
+    bodies.iter().map(|b| b.shape.volume().round()).collect()
+}
+
+/// A step that picks a body, with the failure that asks for the body again.
+type Picking = (fn(BodyId) -> ModelingOperation, WalkError);
+
+#[test]
+fn a_step_on_the_front_piece_warns_when_its_split_is_gone() {
+    let steps: [Picking; 2] = [
+        (scaled, ScaleError::MissingBody.into()),
+        (moved, MoveError::MissingBody.into()),
+    ];
+    let gone: [fn(&mut PersistentData); 3] = [
+        |pd| suppress(pd, SPLIT, true),
+        // Past the end of the bar, so the Split fails.
+        |pd| move_datum(pd, 90.0),
+        |pd| {
+            pd.apply(ModelingTransaction::Delete(Delete {
+                id: id(SPLIT),
+                name: String::new(),
+            }));
+        },
+    ];
+    for (step, missing) in steps {
+        for go in gone {
+            let (mut pd, bar) = split_bar();
+            pick(&mut pd, step(bar.clone()));
+            assert_eq!(messages(&pd), [""; 0]);
+            go(&mut pd);
+            // The whole bar as before, now with a word.
+            let mut unmarked = pd.clone();
+            let step_id = id(LATER);
+            unmarked.apply(ModelingTransaction::MarkPieces {
+                step_id,
+                marks: Vec::new(),
+            });
+            assert_eq!(messages(&unmarked), [""; 0]);
+            assert_eq!(volumes(&pd), volumes(&unmarked));
+            assert_eq!(pd.build().bodies.len(), 1);
+            assert_eq!(messages(&pd), [REJOINED]);
+            let warning = warned(&pd).remove(0);
+            assert_eq!(warning.pick_again.as_ref(), Some(&missing));
+
+            assert!(!warning.accept.is_empty(), "Looks right keeps the body");
+            warning.accept.into_iter().for_each(|tx| pd.apply(tx));
+            assert_eq!(pd, unmarked);
+        }
+    }
+}
+
+#[test]
+fn a_step_on_a_piece_is_quiet_again_once_its_split_is_back() {
+    let (mut pd, bar) = split_bar();
+    pick(&mut pd, scaled(bar));
+    let before = volumes(&pd);
+    move_datum(&mut pd, 5.0);
+    assert_eq!(messages(&pd), [""; 0]);
+    move_datum(&mut pd, 3.0);
+    suppress(&mut pd, SPLIT, true);
+    assert_eq!(messages(&pd), [REJOINED]);
+    suppress(&mut pd, SPLIT, false);
+    assert_eq!(messages(&pd), [""; 0]);
+    assert_eq!(volumes(&pd), before);
+}
+
+/// A bar split at 3 and again by a datum on `plane` at `offset`, with its front piece scaled.
+fn scaled_front_of_two_splits(plane: Plane, offset: f64) -> PersistentData {
+    let (mut pd, bar) = split_bar();
+    datum_as(&mut pd, DATUM + 1, plane, offset);
+    let again = Split {
+        bodies: vec![bar.clone()],
+        tool: Some(SplitTool::Datum(id(DATUM + 1))),
+    };
+    add(&mut pd, SPLIT + 1, ModelingOperation::Split(again));
+    assert_eq!(pd.build().bodies.len(), 3);
+    pick(&mut pd, scaled(bar));
+    assert_eq!(messages(&pd), [""; 0]);
+    pd
+}
+
+#[test]
+fn a_step_on_a_piece_of_two_splits_warns_when_either_is_gone() {
+    // Lengthwise, so the front piece has a cut face of both.
+    let both = scaled_front_of_two_splits(Plane::XY, 2.0);
+    for gone in [SPLIT, SPLIT + 1] {
+        let mut pd = both.clone();
+        suppress(&mut pd, gone, true);
+        assert_eq!(pd.build().bodies.len(), 2);
+        assert_eq!(messages(&pd), [REJOINED], "without {gone}");
+    }
+}
+
+#[test]
+fn a_split_that_does_not_touch_the_picked_piece_may_go_without_a_word() {
+    // The front piece is what lies past 6, whether or not the rest is split at 3.
+    let both = scaled_front_of_two_splits(Plane::YZ, 6.0);
+    let front = |pd: &PersistentData| {
+        let built = pd.build();
+        built.bodies[0].shape.volume().round()
+    };
+    let mut pd = both.clone();
+    suppress(&mut pd, SPLIT, true);
+    assert_eq!(messages(&pd), [""; 0]);
+    assert_eq!(front(&pd), front(&both));
+
+    let mut pd = both;
+    suppress(&mut pd, SPLIT + 1, true);
+    assert_eq!(messages(&pd), [REJOINED]);
+}
+
+#[test]
+fn a_split_after_the_step_says_nothing_about_its_pick() {
+    let mut pd = PersistentData::default();
+    block(&mut pd, 1, (0.0, 0.0), (10.0, 4.0), 4.0);
+    let bar = pd.build().bodies[0].id.clone();
+    add(&mut pd, LATER, scaled(bar.clone()));
+    datum(&mut pd, Plane::YZ, 3.0);
+    split(&mut pd, vec![bar.clone()], SplitTool::Datum(id(DATUM)));
+    // Picked again with the pieces of the later Split in view.
+    let marks = Vec::from_iter(pd.build().piece_mark(&bar));
+    assert_eq!(marks.len(), 1);
+    let step_id = id(LATER);
+    pd.apply(ModelingTransaction::MarkPieces { step_id, marks });
+    assert_eq!(messages(&pd), [""; 0]);
 }

@@ -895,11 +895,14 @@ impl AssemblyWorkspace {
             )
             .active(picks_along)
             .on_activate(send(ExplodeMessage::PickAlong)),
-            row![
-                row![axis("X", 0), axis("Y", 1), axis("Z", 2)],
-                icara::segment_button("Flip", false, Some(send(ExplodeMessage::Flip))),
-            ]
-            .spacing(12),
+            icara::caption(
+                "Origin axis",
+                row![
+                    row![axis("X", 0), axis("Y", 1), axis("Z", 2)],
+                    icara::segment_button("Flip", false, Some(send(ExplodeMessage::Flip))),
+                ]
+                .spacing(8),
+            ),
             self.number_field(cx, Number::Distance(open.id)),
         ]
         .push((open.instances.len() > 1).then(|| {

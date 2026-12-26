@@ -267,7 +267,7 @@ and `up` in one command file, since a press held for 0.5 s becomes a long
 press. A long press is `down`, a `sleep` of at least 0.6 s, then `move`
 lines or `up`.
 
-`msg density:on` turns `Touch-sized controls` of the `View` menu on,
+`msg density:on` turns `Touch-sized controls` of the app's settings on,
 `msg density:off` turns it off and forgets the touches of the session, so
 only a Compact or Phone window keeps touch density. `dump` logs the size
 class, the orientation, the window size, whether touch density is on, the
@@ -348,6 +348,19 @@ choice, outside sketch mode, and `msg perspective` and `msg orthographic`
 pick one. `msg viewmenu` opens or closes the `View ▾` menu.
 `msg scrollinput:<auto|wheel|touchpad>` sets the Scroll input setting,
 saved in the library state of the projects root.
+
+`msg language:test` has the app speak the test language until it quits: English
+with accents, longer by about 40 percent, each text between ‹ and ›. A text
+without its › is cut off, one without accents is not in the catalog
+(`docs/specs/texts.md`). `msg language:en` goes back to English.
+
+`msg settings` opens the settings of the app and `msg settings:close` closes
+them (`docs/specs/settings.md`). `msg settingsname:<name>` types the display
+name (`_` for a space), and while the box is open the messages of the printer
+(`printsize`, `printtyped`, `printsizes`, `printslicers`, `printslicer`) go to
+it. `dump` then
+logs what it shows (`debug dump settings: new documents=mm scroll=Automatic
+touch=false printer=220 x 220 x 250 slicer=None name="Alex" error=None`).
 
 `hold [cmd|ctrl|shift]...` holds modifiers until the next `hold`, which
 `hold` alone ends: the viewport and the widget tree see them held for every
@@ -613,7 +626,8 @@ options (`toface` then picks its End face), `msg flip` presses its Flip,
 `msg field:references` its edges and `msg field:endface` the face it drills
 to. `msg hsize:<m5|m3x5.7|4mm|m3nut|5x4.5mm|...|custom>` picks its Size, `msg hsize:list`
 opens or closes the list of sizes, `msg hsizes:<screw|insert|wood|nut>` presses
-one of its tabs, and `msg hfit:<close|normal|loose|tap>` sets its
+one of its tabs, `msg moreoptions` presses the More options line of the
+Hole, Sweep and Coil dialogs, and `msg hfit:<close|normal|loose|tap>` sets its
 Fit, `msg hthread:<on|off>` its Threaded and `msg hprint` presses its
 Make printable. `dump` logs the first two
 (`debug dump size: M5 Normal`, `M3 x 5.7 Normal`, `M3 nut`,
@@ -628,7 +642,7 @@ numbers type by label, such as `msg value:counterbore_depth=3` or
 `msg sweepprofile:<sketch|round>` sets the Sweep's Profile, and `msg hollow`
 toggles Hollow of a round one, whose sizes type as `msg value:diameter=<mm>`
 and `msg value:thickness=<mm>`.
-`msg tkind:<screw|jarlid>` picks a Thread's Kind,
+`msg tkind:<screw|jarlid>` picks a Thread's Type,
 `msg tsize:<m5|...|custom>` its Size and `msg tsize:list` opens or closes
 its list, `msg tlength:<whole|distance>` sets its Extent, `msg tleft`
 presses Left hand and `msg flip` its Flip. `msg field:faces` takes the
@@ -642,7 +656,7 @@ Orientation and `msg scaling:<none|scale>` the Profile scaling of a guide rail
 sweep. `msg value:taper_angle=<deg>` and `msg value:twist_angle=<deg>` type
 into its Taper and Twist angles.
 `msg sweepextent:<whole|distance|share>` sets the Sweep's Extent, `msg flip`
-presses its Flip, and `msg value:distance=<mm>` or `msg value:share=<percent>`
+presses its Flip, and `msg value:distance=<mm>` or `msg value:percent=<percent>`
 types its number.
 `msg axis:<x|y|z>` puts that origin axis into the Axis field of a Revolve,
 Coil, Pattern or Angle datum, and `msg flip` presses the field's Flip.
@@ -699,10 +713,13 @@ presses their Flip, and `dump` logs the points the dialog holds
 `msg ptype:<mirror|linear|circular>` sets the Pattern type,
 `msg psource:<features|bodies>` what it copies (and picks into that field),
 and `msg pnewbody` toggles New body for copied bodies.
+`msg psecond:<on|off>` ticks Second direction of a Linear one, whose Direction 2
+`msg field:secondaxis` picks into, `msg axis2:<x|y|z>` puts on an origin axis and
+`msg flip2` turns around.
 `msg cmode:<join|cut|intersect>` sets the Combine mode, `msg keeptools`
-toggles its Keep tools, `msg gap:<tight|sliding|loose>` picks one of its
-gaps for a Cut (`msg value:gap=<mm>` types one), and `msg field:target` and `msg field:tools` pick
-into its Target and Tools (a face click or `msg part:<n>` picks a body).
+toggles its Keep the other bodies too, `msg gap:<tight|sliding|loose>` picks one of its
+gaps for a Subtract (`msg value:gap=<mm>` types one), and `msg field:target` and `msg field:tools` pick
+into its Body to keep and Other bodies (a face click or `msg part:<n>` picks a body).
 `msg field:splitter` picks into a Split's "Split with", which a click
 on a plane or face or `msg plane:<xy|yz|xz>` fills.
 `msg scaleabout:<bodies|origin|vertex>` sets the point a Scale keeps in
@@ -777,9 +794,13 @@ swapends:<n>` its `Swap ends`. The radii of a changing set are labelled
 `Set 2 start radius` and so on.
 
 `dump` logs the suggestion bar (`debug dump suggestions:`): the selection's
-name or the armed tool's, the line under it, the tiles in order and the
-armed tool's pick chips. `msg suggest:<n>` presses the n-th tile, counted
-from 1, and `msg suggest:done` presses `Done`.
+name or the armed tool's, the line under it, the tiles in order, the armed
+tool's pick chips and the tiles that are greyed. `msg suggest:<n>` presses
+the n-th tile, counted from 1, and `msg suggest:done` presses the `Done` of
+an armed tool.
+
+While the dialog tells about an open outline, `dump` also logs how many
+ends the view rings (`debug dump open outline: 2 loose ends`).
 
 ## Design panel
 
@@ -1018,7 +1039,7 @@ picks the curves bounding it while Curves is active. `msg value:count=5`,
 `msg value:spacing=8`, `msg value:count_2=3`, `msg value:spacing_2=6` and
 `msg value:angle=90` type into its number fields, `msg flip` presses Flip,
 `msg spsecond` / `msg spsecond:off` toggles Second direction and
-`msg spspread:<total|step>` sets Spread. `msg accept` and `msg cancel` close
+`msg spspread:<total|step>` sets Angle is, In total or Per copy. `msg accept` and `msg cancel` close
 the pattern dialog first. `msg selpat:<n>` selects the glyph of the n-th
 pattern of the active sketch (then `msg delcon` deletes the pattern) and
 `msg editpat:<n>` reopens its dialog. `dump` logs every pattern with its
@@ -1102,6 +1123,7 @@ instance).
 
 `msg add:insert` (or `msg insert`, key `i`) opens the Insert picker,
 `msg insert:<n>` opens it with the n-th document selected (Enter inserts it),
+`msg insertfilter:<text>` types into its filter,
 `msg insertsrc:<n>` opens the Insert draft of that document right away and
 `msg insert:file` presses `From file…`, which opens the file picker.
 `msg value:x=<mm>` / `msg value:rotate_z=<deg>` type into the placement
@@ -1134,8 +1156,9 @@ the document's) and what `fails` with the positions, and one per part in
 it that drags, with where it stands (`debug dump inside: Door 2 Leaf
 moves=joint origin=...`).
 
-`msg newpart` makes a new inline part placed beside the others and opens it in
-its tab. Inline parts count from 0 at the top of the assembly's own parts:
+`msg newpart` makes a new inline part placed beside the others and edits it in
+place. `msg partopen:<n>` opens the n-th placed part, counted like `part:<n>`, in
+its own tab. Inline parts count from 0 at the top of the assembly's own parts:
 `msg place:<n>` opens the Insert draft of the n-th one, `msg inlinemenu:<n>`
 opens the menu of its greyed row (shown while no instance places it) and
 `msg deletepart:<n>` asks to delete it with its instances and joints, then
@@ -1157,7 +1180,8 @@ grab=Some((740.0, 402.0))`).
 `msg jlimit:<minimum_angle|maximum_angle|minimum_offset|maximum_offset>`
 turns a limit of the motion on at the current value or off, and
 `msg value:maximum_angle=<deg>` (or `minimum_offset=<mm>`, ...) types into
-a limit that is on. A Planar joint also takes `value:x_offset=<mm>` and
+a limit that is on. `msg limits` presses the Limits line they stand under.
+A Planar joint also takes `value:x_offset=<mm>` and
 `jlimit:minimum_x_offset`, named after the two axes across its own, a Ball
 joint `value:tilt=<deg>`, `value:direction=<deg>` and `jlimit:maximum_tilt`.
 `msg editjoint:<n>` opens the n-th joint, `msg hoverjoint:<n>` hovers its
@@ -1171,7 +1195,7 @@ badge of its row says where it has one (`warning="..."`).
 `msg fillholes` puts copies of the selected part into the free holes like
 the one it is joined in, as its tile does. `msg pattern` opens the Pattern
 dialog on the selected parts, `msg ptype:<linear|circular|holes>` sets its
-type, `msg pjoint:<n>` presses the n-th joint of its Joint list, `msg pjoin`
+type, `msg pjoint:<n>` fills the holes like the one the n-th joint holds a part in, `msg pjoin`
 its `Joint` button, `msg paxis:<x|y|z>` an origin axis,
 `msg pfield:<parts|axis>` and `msg pclear:<parts|axis>` pick into or empty a
 field, `msg value:count=<n>`, `value:spacing=<mm>` and `value:angle=<deg>`
@@ -1196,7 +1220,7 @@ patbox:<count|spacing|angle>` clicks its value box.
 picks `msg selectjoint:<n>`, or a click on a part the joint moves, fills it.
 `msg value:Joint_1_turns=<deg>` (or `Joint_1_slides=<mm>`, `Joint_2_...`) sets
 how far a joint moves, `msg linkmotion:<first|second>=<angle|offset>` which
-motion of a Cylindrical joint is meant and `msg reverse` toggles Reverse.
+motion of a Cylindrical joint is meant and `msg reverse` toggles Flip.
 For two gears `msg interlock` presses `Interlock teeth`, `msg useteeth` the
 `Use them` or `Update` of the line about their teeth, and
 `msg updatelink:<n>` the `Update` in the n-th link's row.
@@ -1208,7 +1232,9 @@ linked, the teeth its numbers came from, and for two gears their teeth, what
 keeps them from meshing and whether they interlock (`debug dump motion link:
 Motion link 1 ["Revolute 1 Angle per=40 at=0", "Revolute 2 Angle per=20
 at=4.5"] reversed=true teeth=Some([20, 40]) gears=Some(([20, 40], None,
-Some(true))) error=None`).
+Some(true))) error=None`), and while the dialog is open or a row hovered, the
+way each arrow points (`debug dump way arrow: slides along=[1.0, 0.0, 0.0]
+at=[0.0, 30.0, 5.0]`, the axis against the clock for one that turns).
 
 What lies inside a placed Assembly is named by indices from 0 with `/`
 between them: `1/0` is the first part of what the second instance places,
@@ -1620,17 +1646,18 @@ lines=[]`), with `file` the name the file picker offers. `shot` and `dump`
 wait for the sheet to be laid flat, but not for a K factor typed into the
 field to count.
 
-`msg print` opens the Print dialog and `msg cancel` closes it. In it
+`msg print` opens the 3D print dialog and `msg cancel` closes it. In it
 `msg printface:<body>:<face>` puts a face down like a click in the picture,
 `msg printflat` presses `Lay flat`, `msg printapart:<bodies>` and
 `msg printtogether:<bodies>` lay bodies that hold each other side by side or
 as one again (`printapart:0,1`), `msg printsize:<width|depth|height>:<text>`
-types a size and `msg printtyped` leaves the field, `msg printsizes` and
-`msg printsizes:hide` show and hide the common sizes, `msg exportpart:<n>`
+types a size, which shows the fields of `Other size`, and `msg printtyped`
+leaves the field, `msg printsizes` and `msg printslicers` open or close the
+lists of printers and slicers, `msg exportpart:<n>`
 and `msg exportparts:<all|none>` pick parts, and `msg printopen` presses
 `Open in slicer`. `msg printbreak:<body>` has the kernel make no triangles
 of a body, like a broken one. `msg printslicer:<path>` chooses a slicer
-without the file picker, without a path like `Forget`. Under the driver the
+without the file picker, without a path `System default`. Under the driver the
 system's program is never started: there is none until
 `msg printsystem:<path>` names a program that stands in for it. `dump` logs the printer, how each body lies
 (`debug dump print body: "Part 1" down=Some(4) chosen=false size=60 x 40 x 8
@@ -1738,8 +1765,8 @@ panel, and `dump` logs the
 selected row (`debug dump parameters: selected=Some("width")`). Number fields take
 expressions: `msg value:depth*2`, `msg dimval:width`, then `key Tab` takes
 the first completion shown under the field. `msg units:<mm|cm|m|in|deg|rad>`
-sets the units of the document, in an inline part those of its Assembly, `msg newdocunits:<mm|cm|m|in>` picks what `New
-documents use` in the title menu.
+sets the units of the document, in an inline part those of its Assembly, `msg newdocunits:<mm|cm|m|in>` picks the unit new
+documents start in.
 
 The same messages work in an Assembly tab on its own table, `msg showuses`
 selecting the rows of the instances and joints that read the parameter and

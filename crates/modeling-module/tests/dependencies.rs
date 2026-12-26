@@ -167,6 +167,7 @@ fn a_pattern_of_added_material_counts_as_another_body() {
             direction: Axis::world(WorldAxis::X),
             count: 2,
             spacing: 2.0,
+            second: None,
         }),
     );
     add(&mut pd, hole, ModelingOperation::Hole(Hole::default()));

@@ -568,6 +568,12 @@ impl Shape {
         logged(ffi::Shape_shells_are_closed(&self.0)).unwrap_or(false)
     }
 
+    /// How many hollows its solids enclose without an opening, 0 when the kernel cannot tell.
+    #[must_use]
+    pub fn hollows(&self) -> usize {
+        logged(ffi::Shape_hollows(&self.0)).unwrap_or(0)
+    }
+
     /// Whether the shape has a solid and every face lies in a solid whose shells are closed, `false` when the kernel cannot tell.
     #[must_use]
     pub fn is_closed_solid(&self) -> bool {

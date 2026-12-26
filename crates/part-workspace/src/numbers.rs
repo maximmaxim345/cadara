@@ -54,7 +54,7 @@ pub enum NumberMessage {
     TabKey(icara::focus::Direction),
     /// Tab moved the ring to this number field, or to a control before it.
     RingAt(Option<iced::widget::Id>),
-    /// A digit, `.` or `-` typed outside text fields.
+    /// A character typed outside text fields that goes into a number.
     TypeKey(String),
     /// Enter in a step's number field.
     Submit,
@@ -214,6 +214,11 @@ impl PartWorkspace {
 
     pub(crate) fn parse_field(&self, cx: &ViewCx<'_>, field: Field, text: &str) -> Option<f64> {
         self.evaluate_field(cx, field, text).ok()
+    }
+
+    /// Whether `text` is a number only begun in the field or box of `number`, with nothing wrong yet.
+    pub(crate) fn begins(&self, number: Number, text: &str) -> bool {
+        self.typed_number() == Some(number) && workspace_kit::ui::numbers::unfinished(text)
     }
 
     /// The line under a field whose text it does not accept.
@@ -445,6 +450,19 @@ impl PartWorkspace {
         (!lines.is_empty()).then(|| icara::status_block(lines))
     }
 
+    /// What a sketch dialog asks for next over its number `hints`, which stands above the footer as in
+    /// a step dialog.
+    pub(crate) fn prompt_above_footer<'a>(
+        &self,
+        prompt: impl iced::widget::text::IntoFragment<'a>,
+        hints: Option<iced::Element<'a, Message>>,
+    ) -> iced::Element<'a, Message> {
+        iced::widget::column![icara::prompt_line(prompt, self.prompt_blink.is_some())]
+            .push(hints)
+            .spacing(4)
+            .into()
+    }
+
     /// The labelled input of `field` showing `text`, with completions while a name is typed.
     pub(crate) fn number_field<'a>(
         &'a self,
@@ -458,6 +476,7 @@ impl PartWorkspace {
         let text = text.into();
         let unit = self.field_unit(field);
         let evaluated = self.evaluate_field(cx, field, &text);
+        let begun = matches!(field, Field::Step(number) if self.begins(number, &text));
         let typed = Self::typed_expression(cx, &text);
         let is_expression = typed.is_some();
         let placed_note = typed
@@ -495,7 +514,13 @@ impl PartWorkspace {
             Field::Calibration => self.calibration.as_ref().is_some_and(|c| !c.focused),
             _ => false,
         };
-        let mut input = icara::value_field(label, text, Self::units(cx).suffix(unit))
+        // The label of a polygon's sides says what they count.
+        let suffix = if field == Field::PolygonSides {
+            ""
+        } else {
+            Self::units(cx).suffix(unit)
+        };
+        let mut input = icara::value_field(label, text, suffix)
             .on_input(move |text| Message::Number(NumberMessage::NumberText(field, text)))
             .on_focus(Message::Number(NumberMessage::NumberFocused(field)))
             .on_blur(Message::Number(NumberMessage::NumberBlurred(field)))
@@ -511,7 +536,7 @@ impl PartWorkspace {
                 field,
                 Field::Dimension | Field::Step(Number::StartWeight | Number::EndWeight)
             ));
-        let error = evaluated.err().filter(|_| checked);
+        let error = evaluated.err().filter(|_| checked && !begun);
         // These dialogs list the hint above their footer, so their rows stay in place.
         input = if matches!(
             field,
@@ -543,6 +568,7 @@ impl PartWorkspace {
     }
 
     pub(crate) fn update_number_text(&mut self, cx: &mut Cx<'_>, field: Field, text: String) {
+        let text = workspace_kit::ui::numbers::formula_text(text);
         self.params.typing = Some(field);
         match field {
             Field::Step(number) => {

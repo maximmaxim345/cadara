@@ -12,7 +12,7 @@
 
 use assembly_module::AssemblyModule;
 use cadara_lib::harness::ShellHarness;
-use modeling_module::operation::pattern::{AxisRef, Pattern};
+use modeling_module::operation::pattern::{AxisRef, Pattern, WorldAxis};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::ModelingModule;
 use project::DataId;
@@ -736,4 +736,194 @@ fn a_datum_axis_made_in_place_lies_on_the_part_and_picks_there() {
         panic!("expected a circular pattern, got {draft:?}");
     };
     assert_eq!(axis.reference, AxisRef::DatumAxis(*step));
+}
+
+/// An Assembly of the pair's project whose new part is on screen, made with `New part`.
+fn with_new_part() -> (ShellHarness, DataId) {
+    let mut shell = assembly();
+    let host = shell.tab_data().expect("a tab is on screen");
+    shell.click_text("New part");
+    shell.settle();
+    (shell, host)
+}
+
+fn part_names(shell: &ShellHarness, host: DataId) -> (String, String) {
+    let view = shell.project_view().expect("a tab is on screen");
+    let data = view
+        .open_data_by_id::<AssemblyModule>(host)
+        .expect("the project holds the Assembly");
+    let part = data.persistent.parts().last().expect("the new part");
+    let instances = data.persistent.instances();
+    let placed = instances.iter().find(|i| i.source == part.data);
+    (
+        part.name.clone(),
+        placed.expect("it is placed").name.clone(),
+    )
+}
+
+#[test]
+fn a_new_part_starts_in_place_beside_its_neighbors() {
+    let _serial = serial();
+    let (mut shell, host) = with_new_part();
+    assert_eq!(shell.tab_kind(), Some("Part"));
+    assert_eq!(shell.in_place().map(|at| at.host), Some(host));
+    assert!(shell.shows_text("\u{2039} Back to Untitled 2"));
+    assert_eq!(shell.tab_names().len(), 1, "no tab of its own");
+    shell.msg("backtohost");
+    assert_eq!(shell.tab_data(), Some(host));
+}
+
+#[test]
+fn renaming_a_part_made_here_renames_it_in_its_own_tab_too() {
+    let _serial = serial();
+    let (mut shell, host) = with_new_part();
+    shell.msg("backtohost");
+    shell.workspace_msg("partrename:2");
+    shell.workspace_msg("renametext:Spacer");
+    shell.workspace_msg("renamecommit");
+    assert_eq!(
+        part_names(&shell, host),
+        ("Spacer".to_owned(), String::new())
+    );
+    shell.driver_msg("undo");
+    assert_eq!(
+        part_names(&shell, host),
+        ("Part 1".to_owned(), String::new())
+    );
+}
+
+#[test]
+fn a_click_on_a_part_that_is_only_shown_says_why_it_picks_nothing() {
+    let _serial = serial();
+    let mut shell = assembly();
+    let around = on_screen(&shell, [-20.0, 0.0, 8.0]);
+    let further = on_screen(&shell, [-5.0, -15.0, 8.0]);
+    let beside = on_screen(&shell, [-200.0, 0.0, 0.0]);
+    enter(&mut shell);
+    // Only a drawn view has the parts around it.
+    shell.settle_drawn();
+    let says = "Untitled 1 is only shown. A part can't use the faces of other parts, \
+                so type the size or use a parameter of the assembly.";
+    shell.click_view(on_screen(&shell, PART_CENTER));
+    assert!(!shell.shows_text(says), "the part itself");
+    shell.click_view(beside);
+    assert!(!shell.shows_text(says), "the ground");
+    shell.click_view(around);
+    assert!(shell.shows_text(says));
+
+    shell.end_notice();
+    shell.click_view(further);
+    assert!(!shell.shows_text(says), "said once");
+    shell.msg("backtohost");
+    enter(&mut shell);
+    shell.settle_drawn();
+    shell.click_view(further);
+    assert!(shell.shows_text(says), "again on the next visit");
+}
+
+/// The notice after a click on a part that is only shown, by the name it says.
+fn only_shown(shell: &ShellHarness) -> Option<String> {
+    let notice = shell.notice()?;
+    Some(notice.split_once(" is only shown.")?.0.to_owned())
+}
+
+#[test]
+fn a_click_on_a_copy_of_a_pattern_around_the_part_names_the_copy() {
+    let _serial = serial();
+    let mut shell = assembly();
+    shell.workspace_msg("part:0");
+    shell.workspace_msg("pattern");
+    shell.workspace_msg("ptype:linear");
+    shell.workspace_msg("paxis:y");
+    shell.workspace_msg("value:count=2");
+    shell.workspace_msg("value:spacing=60");
+    shell.workspace_msg("accept");
+    shell.settle();
+    let copy = on_screen(&shell, [-20.0, 60.0, 8.0]);
+    enter(&mut shell);
+    shell.settle_drawn();
+    shell.click_view(copy);
+    assert_eq!(only_shown(&shell).as_deref(), Some("Untitled 1 #2"));
+}
+
+#[test]
+fn a_click_that_picks_an_axis_before_another_part_says_nothing() {
+    let _serial = serial();
+    let mut shell = assembly();
+    let ids = pair(&shell);
+    enter(&mut shell);
+    shell.settle_drawn();
+    // On the Y axis of the part, beside it and before a side of the first one.
+    let on_axis = on_screen(&shell, [0.0, 36.0, 0.0]);
+    shell.driver_msg("add:pattern");
+    shell.driver_msg("ptype:circular");
+    shell.driver_msg("field:axis");
+    shell.settle_drawn();
+    shell.click_view(on_axis);
+    let view = shell.project_view().expect("a tab is on screen");
+    let part = view
+        .open_data_by_id::<ModelingModule>(ids.part)
+        .expect("the project holds the part");
+    let draft = part.session_data.draft.as_ref().expect("a dialog is open");
+    let ModelingOperation::Pattern(Pattern::Circular { axis, .. }) = &draft.item.operation else {
+        panic!("expected a circular pattern, got {draft:?}");
+    };
+    assert_eq!(axis.reference, AxisRef::World(WorldAxis::Y));
+    assert_eq!(only_shown(&shell), None);
+}
+
+#[test]
+fn a_click_that_empties_the_selection_of_a_sketch_says_nothing() {
+    let _serial = serial();
+    let mut shell = assembly();
+    enter(&mut shell);
+    shell.driver_msg("add:sketch");
+    shell.driver_msg("plane:xy");
+    shell.settle_page();
+    // Points over the first part, in the plane of the sketch: the joint turned the part over, with
+    // its center at (50, 20, 10).
+    let over = |shell: &ShellHarness, x: f64, y: f64| on_screen(shell, [x - 50.0, 20.0 - y, 4.0]);
+    shell.driver_msg("tool:line");
+    shell.click_view(over(&shell, -30.0, -5.0));
+    shell.click_view(over(&shell, 0.0, -5.0));
+    shell.driver_msg("tool:select");
+    shell.settle_page();
+    let selected = |shell: &ShellHarness| !has(&shell.dump(), "sketch_selection=[]");
+    shell.click_view(over(&shell, -15.0, -5.0));
+    assert!(selected(&shell), "{:#?}", shell.dump());
+    shell.click_view(over(&shell, -15.0, 10.0));
+    assert!(!selected(&shell), "{:#?}", shell.dump());
+    assert_eq!(only_shown(&shell), None);
+    shell.click_view(over(&shell, -8.0, 14.0));
+    assert_eq!(only_shown(&shell).as_deref(), Some("Untitled 1"));
+}
+
+#[test]
+fn a_part_made_here_that_was_placed_twice_takes_the_name_typed() {
+    let _serial = serial();
+    let (mut shell, host) = with_new_part();
+    shell.msg("backtohost");
+    shell.workspace_msg("place:0");
+    shell.workspace_msg("accept");
+    shell.workspace_msg("partdelete:2");
+    shell.settle();
+    assert!(shell.shows_text("Part 1 (2)"));
+    let rename = |shell: &mut ShellHarness, name: Option<&str>| {
+        shell.workspace_msg("partrename:2");
+        if let Some(name) = name {
+            shell.workspace_msg(&format!("renametext:{name}"));
+        }
+        shell.workspace_msg("renamecommit");
+        shell.settle();
+    };
+    rename(&mut shell, None);
+    assert_eq!(
+        part_names(&shell, host),
+        ("Part 1".to_owned(), String::new()),
+        "nothing was typed"
+    );
+    rename(&mut shell, Some("Arm"));
+    assert_eq!(part_names(&shell, host).0, "Arm");
+    assert!(shell.shows_text("Arm"));
+    assert!(!shell.shows_text("Arm 2"));
 }

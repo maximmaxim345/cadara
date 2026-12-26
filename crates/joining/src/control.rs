@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 use signaling::Sealed;
 use uuid::Uuid;
 
+texts::area!(words, "joining");
+
 /// The most bytes of one message on the control channel, checked before it is parsed.
 pub const MAX_CONTROL: usize = 2 * 1024;
 
@@ -15,7 +17,7 @@ pub const MAX_NAME: usize = 60;
 
 /// A text that is no [`Name`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("A name has 1 to 60 characters on one line.")]
+#[error("{}", words::joining_bad_name(MAX_NAME))]
 pub struct BadName;
 
 /// The display name of a user, which can stand in a sentence: it shows, on one line, is not too long

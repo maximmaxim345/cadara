@@ -1,6 +1,9 @@
 //! The Branches module: the project wide branch list and the branch each user has open.
 
 use crate::branch::BranchId;
+use crate::replay::Upto;
+use crate::rules::Rules;
+use crate::user::UserId;
 use module::{DataSection, Module};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -263,7 +266,8 @@ impl crate::Project {
     /// (`docs/specs/branches.md` section 4): the first entry of the branch's session after its
     /// start is the fork, an import of `from` at `taken`, in the forks scope no tab undoes.
     /// Then the branch's line in the branch list, in the list's scope, and the open branch in
-    /// user state. The open drafts stay on the branch they were made on.
+    /// user state, after what this user's state on `from` got since `taken`, so the branch shows
+    /// what `from` shows now. The open drafts stay on the branch they were made on.
     ///
     /// # Errors
     /// Returns [`CreateBranchError`] when the name is empty or another branch has it ignoring
@@ -291,6 +295,7 @@ impl crate::Project {
         }
         let taken = self.check_taken(from, taken)?;
         let exists = self.has_branch_list(reg)?;
+        let user_state = self.user_state_since(from, &taken, reg);
         self.switch_branch(branch);
         self.merge_branch_in(from, branch, taken, Some(crate::FORKS_SCOPE));
         self.write_list(
@@ -301,8 +306,63 @@ impl crate::Project {
                 parent: from,
             },
         );
+        if self.keeps_private() {
+            for change in user_state {
+                self.keep_private_on(Some(branch), change);
+            }
+        } else if !user_state.is_empty() {
+            self.write_entry(None, crate::LogPayload::UserState(user_state));
+        }
         self.open_branch(branch);
         Ok(())
+    }
+
+    /// The user transactions that bring this user's state of a fork of `from` at `taken` to the
+    /// one `from` shows now, in the order a view applies them: those written as the `local` user,
+    /// this user's and those kept beside the log. The branch a user has open is no part of it.
+    fn user_state_since(
+        &self,
+        from: BranchId,
+        taken: &[crate::LogKey],
+        reg: &crate::ModuleRegistry,
+    ) -> Vec<crate::Change> {
+        let rules = Rules::new(&self.log, reg);
+        let written = |history: &_| {
+            let effective = rules.effective(from, history);
+            let by = |user| {
+                let keys = effective.iter().filter(|key| {
+                    matches!(rules.entry(key).payload, crate::LogPayload::UserState(_))
+                        && rules.user_of(key.session) == Some(user)
+                });
+                keys.copied().collect::<Vec<_>>()
+            };
+            let mut keys = by(UserId::local());
+            if self.user != UserId::local() {
+                keys.extend(by(self.user));
+            }
+            keys
+        };
+        let now = written(&rules.up_to(Upto::Tip));
+        let held = written(&rules.reached(taken));
+        // The fork replays what it holds first, so everything from the first entry it lacks on
+        // comes again.
+        let alike = now.iter().zip(&held).take_while(|(a, b)| a == b).count();
+        let since = now[alike..].iter().flat_map(|key| {
+            let crate::LogPayload::UserState(changes) = &rules.entry(key).payload else {
+                unreachable!("only user state was kept above");
+            };
+            changes
+        });
+        let beside = self.private.changes.iter();
+        let beside = beside.filter(|private| private.branch == Some(from));
+        since
+            .chain(beside.map(|private| &private.change))
+            .filter(|change| {
+                let module = change.module();
+                module.is_some_and(|module| !reg.hooks(module).project_wide)
+            })
+            .cloned()
+            .collect()
     }
 
     fn has_branch_list(

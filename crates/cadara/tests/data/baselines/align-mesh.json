@@ -53,7 +53,7 @@
 {"adjacency":"f2dd6e3b91d4af61","axial":true,"bodies":[0],"centroid":[20.0,15.0,8.0],"count":1,"cylinder":null,"edges":"25c551cff299b836","geometry":"Plane","name":"df4309428412274f","planar":true,"size":1149.7345,"snap":["FaceCenter",[20.0,15.0,8.0]]},
 {"adjacency":"9f0d5bd7762c224d","axial":true,"bodies":[2],"centroid":[10.0,0.0,-1.0],"count":1,"cylinder":null,"edges":"75402bbfb1317821","geometry":"Plane","name":"ee8197893648c2e0","planar":true,"size":84.0,"snap":["FaceCenter",[10.0,0.0,-1.0]]}
 ],
-"notes": 3,
+"notes": 2,
 "parts": [["cf9bccffd6c66db0",1],["580e09d21a844510",2],["134218efdb4dad4b",3]],
 "pieces": 1,
 "preview": false,

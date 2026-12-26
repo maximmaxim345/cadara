@@ -2,7 +2,7 @@
 //! copies in the Parts panel.
 
 use crate::boundary::{DraftMessage, Message, RowMessage};
-use crate::dialogs::Number;
+use crate::dialogs::{axis_color, Number};
 use crate::panels::{with_tip, RowTarget};
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
@@ -18,9 +18,10 @@ use assembly_module::pattern::{
 use assembly_module::removal::Removal;
 use assembly_module::session::DraftItem;
 use assembly_module::tool::pattern::{
-    emptied_pattern, selected_pattern, HoleJoint, PatternDialog, PatternField, PatternRefusal,
-    PatternType,
+    emptied_pattern, hole_sets, selected_pattern, HoleJoint, PatternDialog, PatternField,
+    PatternRefusal, PatternType,
 };
+use iced::keyboard::{key::Named, Key};
 use modeling_module::operation::pattern::{AxisRef, WorldAxis};
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::shared::Shared;
@@ -839,9 +840,13 @@ impl AssemblyWorkspace {
         .spacing(6);
         if let Some((axis, label)) = pattern.kind.axis().zip(current.axis_label()) {
             let mut origin = row![];
-            for world in [WorldAxis::X, WorldAxis::Y, WorldAxis::Z] {
-                origin = origin.push(icara::segment_button(
+            for (at, world) in [WorldAxis::X, WorldAxis::Y, WorldAxis::Z]
+                .into_iter()
+                .enumerate()
+            {
+                origin = origin.push(icara::colored_segment_button(
                     axis_name(world),
+                    axis_color(at),
                     axis.reference == AxisRef::World(world),
                     Some(Message::Draft(DraftMessage::SetPatternAxis(world))),
                 ));
@@ -918,8 +923,8 @@ impl AssemblyWorkspace {
         })
     }
 
-    /// The joints the drafted pattern can fill holes by, `joint` pressed, and how many holes and
-    /// copies there are.
+    /// The part whose holes the drafted pattern fills by `joint`, to choose from where its parts sit
+    /// in several, and how many holes and copies there are.
     fn hole_fields<'a>(
         &self,
         cx: &ViewCx<'a>,
@@ -927,21 +932,41 @@ impl AssemblyWorkspace {
         joint: Option<Uuid>,
     ) -> impl Iterator<Item = iced::Element<'a, Message>> {
         use iced::widget::{row, text};
-        let assembly = Self::assembly(cx);
-        let mut joints = row![].spacing(3);
-        for by in self.seen_holes() {
-            let name = assembly.joint(by.joint).map_or_default(|j| j.name.clone());
-            joints = joints.push(icara::segment_button(
-                format!("{name}, on {}", Self::instance_name(cx, by.holder)),
-                joint == Some(by.joint),
-                Some(Message::Draft(DraftMessage::SetPatternJoint(by.joint))),
-            ));
-        }
-        let joints = (!self.seen_holes().is_empty())
-            .then(|| icara::caption("Joint", joints.wrap().vertical_spacing(3)));
         let count = |n: usize, one: &str, many: &str| match n {
             1 => format!("1 {one}"),
             n => format!("{n} {many}"),
+        };
+        let sets = hole_sets(self.seen_holes(), joint);
+        let holder = |by: &HoleJoint| {
+            let name = Self::instance_name(cx, by.holder);
+            let of_same = |set: &&&HoleJoint| set.holder == by.holder;
+            if sets.iter().filter(of_same).count() > 1 {
+                format!("{name}, {}", count(by.others.len() + 1, "hole", "holes"))
+            } else {
+                name
+            }
+        };
+        let holders = match sets.as_slice() {
+            [] => None,
+            [by] if joint == Some(by.joint) => Some(
+                text(format!("Holes in: {}", holder(by)))
+                    .size(icara::theme::TEXT_SMALL)
+                    .into(),
+            ),
+            _ => {
+                let mut choices = row![].spacing(3);
+                for by in &sets {
+                    choices = choices.push(icara::segment_button(
+                        holder(by),
+                        joint == Some(by.joint),
+                        Some(Message::Draft(DraftMessage::SetPatternJoint(by.joint))),
+                    ));
+                }
+                Some(icara::caption(
+                    "Holes in",
+                    choices.wrap().vertical_spacing(3),
+                ))
+            }
         };
         let summary = self
             .seen_holes()
@@ -963,7 +988,7 @@ impl AssemblyWorkspace {
                 }
                 text(line).size(icara::theme::TEXT_SMALL).into()
             });
-        joints.into_iter().chain(summary)
+        holders.into_iter().chain(summary)
     }
 
     /// Why the pattern `id` places no copies or which of its expressions does not evaluate.
@@ -1071,6 +1096,7 @@ impl AssemblyWorkspace {
         let id = pattern.id;
         let exporting = self.export.is_some();
         let target = RowTarget::Pattern(id);
+        let keyed = target.clone();
         let open = self.open_patterns.contains(&id);
         let built = self.built(cx);
         let copies: Vec<&PlacedCopy> = built
@@ -1103,6 +1129,7 @@ impl AssemblyWorkspace {
         .on_press(Message::Row(RowMessage::SelectPattern(id)))
         .toggles(exporting)
         .on_double_click(Message::Row(RowMessage::EditPattern(id)))
+        .on_key(move |key| crate::panels::row_key(&keyed, key))
         .on_right_press(move |at| Message::OpenMenu(target.clone(), at));
         let mut rows: Vec<iced::Element<'a, Message>> = vec![row![
             icara::gutter_chevron(open, Message::Row(RowMessage::TogglePattern(id))),
@@ -1130,6 +1157,13 @@ impl AssemblyWorkspace {
                 .and_then(|i| cx.shared.kinds.of(cx.view.module_of(i.source)?));
             let of = copy.of;
             let target = RowTarget::Copy(copy.id);
+            let keyed = target.clone();
+            // The last copy left goes with its pattern.
+            let delete = if self.can_leave_out(cx, copy.id) {
+                RowMessage::LeaveOut(copy.id)
+            } else {
+                RowMessage::DeletePattern(id)
+            };
             let eye = icara::eye_toggle(
                 hidden.contains(&copy.id),
                 Some(Message::Row(RowMessage::ToggleHidden(copy.id))),
@@ -1143,6 +1177,10 @@ impl AssemblyWorkspace {
             .on_press(Message::Row(RowMessage::Select(copy.id)))
             .toggles(exporting)
             .on_double_click(Message::Row(RowMessage::Open(of)))
+            .on_key(move |key| match key {
+                Key::Named(Named::Delete | Named::Backspace) => Some(Message::Row(delete.clone())),
+                _ => crate::panels::row_key(&keyed, key),
+            })
             .on_right_press(move |at| Message::OpenMenu(target.clone(), at));
             rows.extend(self.row_with_inside(cx, copy.id, ROW_INDENT, line.into()));
         }
@@ -1279,7 +1317,7 @@ impl AssemblyWorkspace {
                     .then(|| when(RowMessage::BreakUp(id)))
                     .flatten(),
             ),
-            menu_item("Delete", when(RowMessage::DeletePattern(id))),
+            menu_item("Delete", when(RowMessage::DeletePattern(id))).shortcut("Del"),
         ]
     }
 
@@ -1300,7 +1338,7 @@ impl AssemblyWorkspace {
             Some(Message::Row(RowMessage::ToggleHidden(id))),
         )];
         if self.can_leave_out(cx, id) {
-            items.push(menu_item("Leave out", when(RowMessage::LeaveOut(id))));
+            items.push(menu_item("Leave out", when(RowMessage::LeaveOut(id))).shortcut("Del"));
         }
         items.extend([
             menu_item("Take out of pattern", when(RowMessage::TakeOut(id))),

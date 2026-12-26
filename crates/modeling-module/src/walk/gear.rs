@@ -78,14 +78,11 @@ impl WalkState<'_> {
             self.note(step, message);
         }
         let samples = teeth.samples(gear, &frame, 384);
-        // A motion link only reads teeth outside.
-        if gear.kind == GearType::Outside {
-            self.gears.push(BuiltGear {
-                step,
-                gear: gear.clone(),
-                frame,
-            });
-        }
+        self.gears.push(BuiltGear {
+            step,
+            gear: gear.clone(),
+            frame,
+        });
         self.merge_feature_tool(
             step,
             vec![part],
@@ -97,7 +94,7 @@ impl WalkState<'_> {
     }
 
     fn note(&mut self, step: Uuid, message: String) {
-        self.notes.push(StepNote { step, message });
+        self.notes.push(StepNote::new(step, message));
     }
 
     /// The center of a gear, the way its first tooth points at no turn, and the way it grows.
@@ -107,7 +104,7 @@ impl WalkState<'_> {
             GearCenter::Face(reference) => {
                 let face = self
                     .names
-                    .resolve_single(reference)
+                    .resolve_nearest(reference)
                     .and_then(Shape::as_face)
                     .ok_or(GearError::MissingFace)?;
                 let normal = FaceNormal::Outward.of(&face).ok_or(GearError::CurvedFace)?;
@@ -136,7 +133,7 @@ impl WalkState<'_> {
     fn edge_frame(&self, reference: &TopoRef) -> Result<ResolvedFrame, GearError> {
         let edge = self
             .names
-            .resolve_single(reference)
+            .resolve_nearest(reference)
             .and_then(Shape::as_edge)
             .ok_or(GearError::MissingEdge)?;
         let axis = edge.circle_axis().ok_or(GearError::StraightEdge)?;

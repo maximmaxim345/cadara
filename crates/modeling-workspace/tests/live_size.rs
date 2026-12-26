@@ -298,3 +298,233 @@ fn a_typed_line_length_keeps_the_horizontal_snap() {
         .iter()
         .any(|(_, c)| matches!(c, SketchConstraint::Horizontal { .. })));
 }
+
+/// A tool after a click on its first point at the origin, with the pointer still `rest` away from it.
+fn resting(tool: SketchTool, rest: (f64, f64)) -> (Sketch, ToolState) {
+    let mut sketch = Sketch::default();
+    let mut state = ToolState::default();
+    for change in tool_click(tool, &mut state, at(rest.0, rest.1), &sketch).changes {
+        sketch.apply_change(change);
+    }
+    (sketch, state)
+}
+
+#[test]
+fn a_typed_length_draws_nothing_until_the_pointer_points_somewhere() {
+    // The click lands on the origin, 3 px left of the pointer.
+    let (sketch, mut state) = resting(SketchTool::Line, (0.03, 0.0));
+    type_size(SketchTool::Line, &mut state, 0, Some(5.0), &sketch);
+
+    assert_eq!(state.sizes[0].value, 5.0, "the pill shows what is typed");
+    let out = place_at_cursor(SketchTool::Line, &mut state, &sketch).expect("a cursor");
+    assert!(!out.committed);
+
+    tool_hover(SketchTool::Line, &mut state, at(0.03, 2.0), &sketch);
+    let out = place_at_cursor(SketchTool::Line, &mut state, &sketch).expect("a cursor");
+    assert!(out.committed);
+}
+
+#[test]
+fn a_click_beside_the_end_of_a_typed_line_gives_the_next_direction() {
+    let (mut sketch, mut state) = resting(SketchTool::Line, (0.0, 0.0));
+    let pointer = at(3.0, 0.0);
+    tool_hover(SketchTool::Line, &mut state, pointer, &sketch);
+    type_size(SketchTool::Line, &mut state, 0, Some(1.0), &sketch);
+    let out = place_at_cursor(SketchTool::Line, &mut state, &sketch).expect("a cursor");
+    for change in out.changes {
+        sketch.apply_change(change);
+    }
+    type_size(SketchTool::Line, &mut state, 0, Some(5.0), &sketch);
+    assert!(state.undirected(pointer), "the pointer didn't move");
+
+    let out = tool_click(SketchTool::Line, &mut state, pointer, &sketch);
+
+    assert!(out.committed, "the click points along the line");
+    for change in out.changes {
+        sketch.apply_change(change);
+    }
+    let (xs, _) = xs_and_ys(&sketch);
+    assert!((span(&xs) - 6.0).abs() < 1e-9, "{xs:?}");
+}
+
+#[test]
+fn a_chain_keeps_the_length_typed_on_its_check_dot() {
+    let (mut sketch, mut state) = resting(SketchTool::Line, (0.0, 0.0));
+    for change in tool_click(SketchTool::Line, &mut state, at(3.0, 1.0), &sketch).changes {
+        sketch.apply_change(change);
+    }
+    assert!(state.chain_end().is_some());
+
+    for typed in [Some(0.0), Some(4.0), None] {
+        type_size(SketchTool::Line, &mut state, 0, typed, &sketch);
+        assert_eq!(state.sizes.len(), 1, "typing {typed:?}");
+    }
+    tool_hover(SketchTool::Line, &mut state, at(3.0, 1.0), &sketch);
+    assert!(
+        state.sizes.is_empty(),
+        "with nothing typed the dot hides it"
+    );
+}
+
+#[test]
+fn a_rectangle_typed_before_a_direction_goes_right_and_up() {
+    let (mut sketch, mut state) = resting(SketchTool::Rectangle, (-0.02, -0.02));
+    type_size(SketchTool::Rectangle, &mut state, 0, Some(6.0), &sketch);
+    type_size(SketchTool::Rectangle, &mut state, 1, Some(2.0), &sketch);
+    let out = place_at_cursor(SketchTool::Rectangle, &mut state, &sketch).expect("a cursor");
+    for change in out.changes {
+        sketch.apply_change(change);
+    }
+
+    let (xs, ys) = xs_and_ys(&sketch);
+    assert!(xs.iter().chain(&ys).all(|v| *v >= -0.03), "{xs:?} {ys:?}");
+    assert!((span(&xs) - 6.0).abs() < 1e-9 && (span(&ys) - 2.0).abs() < 1e-9);
+}
+
+/// Two sides of a triangle from the origin, with the length 0.5 typed into the third while the
+/// pointer lies on the first point.
+fn typed_on_the_first_point() -> (Sketch, ToolState) {
+    let mut sketch = Sketch::default();
+    let mut state = ToolState::default();
+    for corner in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0)] {
+        tool_hover(
+            SketchTool::Line,
+            &mut state,
+            at(corner.0, corner.1),
+            &sketch,
+        );
+        let click = tool_click(
+            SketchTool::Line,
+            &mut state,
+            at(corner.0, corner.1),
+            &sketch,
+        );
+        for change in click.changes {
+            sketch.apply_change(change);
+        }
+    }
+    tool_hover(SketchTool::Line, &mut state, at(0.4, 0.4), &sketch);
+    type_size(SketchTool::Line, &mut state, 0, Some(0.5), &sketch);
+    tool_hover(SketchTool::Line, &mut state, at(0.03, 0.02), &sketch);
+    (sketch, state)
+}
+
+#[test]
+fn a_click_that_closes_the_chain_drops_the_typed_length() {
+    let (mut sketch, mut state) = typed_on_the_first_point();
+    let out = tool_click(SketchTool::Line, &mut state, at(0.03, 0.02), &sketch);
+    assert!(out.finished, "the click closes the chain");
+    for change in out.changes {
+        sketch.apply_change(change);
+    }
+    assert!(lengths(&sketch).is_empty(), "{:?}", lengths(&sketch));
+    assert_eq!(sketch.points.len(), 3);
+}
+
+#[test]
+fn enter_places_the_typed_length_over_the_first_point() {
+    let (mut sketch, mut state) = typed_on_the_first_point();
+    let out = place_at_cursor(SketchTool::Line, &mut state, &sketch).expect("hovered");
+    assert!(!out.finished, "the line ends short of the first point");
+    for change in out.changes {
+        sketch.apply_change(change);
+    }
+    let lengths: Vec<f64> = lengths(&sketch).iter().map(|(value, ..)| *value).collect();
+    assert_eq!(lengths, [0.5]);
+}
+
+/// Two sides of a triangle from the origin, with `length` typed into the third while the pointer
+/// lies on the way back to the first point, placed with Enter.
+fn entered_third_side(length: f64) -> (Sketch, bool) {
+    let (mut sketch, mut state) = typed_on_the_first_point();
+    tool_hover(SketchTool::Line, &mut state, at(0.4, 0.41), &sketch);
+    type_size(SketchTool::Line, &mut state, 0, Some(length), &sketch);
+    let out = place_at_cursor(SketchTool::Line, &mut state, &sketch).expect("hovered");
+    assert!(out.committed);
+    for change in out.changes {
+        sketch.apply_change(change);
+    }
+    (sketch, out.finished)
+}
+
+#[test]
+fn a_typed_length_that_reaches_the_first_point_joins_it() {
+    let (sketch, finished) = entered_third_side(2.0_f64.sqrt());
+    assert!(finished, "the loop ends the chain");
+    assert_eq!(sketch.points.len(), 3);
+    let lengths: Vec<f64> = lengths(&sketch).iter().map(|(value, ..)| *value).collect();
+    assert_eq!(lengths, [2.0_f64.sqrt()], "nothing else gives the length");
+}
+
+#[test]
+fn a_typed_length_short_of_the_first_point_goes_on() {
+    let (sketch, finished) = entered_third_side(2.0_f64.sqrt() - 0.01);
+    assert!(!finished);
+    assert_eq!(sketch.points.len(), 4);
+}
+
+/// A half circle from (1, 0) to (-1, 0) over the origin, the line running from one of its ends to
+/// `cursor` with `length` typed.
+fn line_off_an_arc(cursor: (f64, f64), length: f64) -> (Sketch, ToolState) {
+    let mut sketch = Sketch::default();
+    let ids = [(0.0, 0.0), (1.0, 0.0), (-1.0, 0.0)].map(|(x, y)| {
+        let id = Uuid::new_v4();
+        let pos = Point2D::new(x, y);
+        sketch.points.push((id, SketchPoint { pos, fixed: false }));
+        id
+    });
+    sketch.entities.push((
+        Uuid::new_v4(),
+        SketchEntity::Arc {
+            center: ids[0],
+            start: ids[1],
+            end: ids[2],
+        },
+    ));
+    let mut state = ToolState::default();
+    let first = tool_click(SketchTool::Line, &mut state, at(1.0, 0.0), &sketch);
+    assert!(first.changes.is_empty(), "the line starts on the arc's end");
+    tool_hover(SketchTool::Line, &mut state, at(0.0, -0.2), &sketch);
+    type_size(SketchTool::Line, &mut state, 0, Some(length), &sketch);
+    tool_hover(
+        SketchTool::Line,
+        &mut state,
+        at(cursor.0, cursor.1),
+        &sketch,
+    );
+    (sketch, state)
+}
+
+#[test]
+fn a_first_line_closes_an_arc_over_its_typed_length() {
+    let (mut sketch, mut state) = line_off_an_arc((-0.98, 0.02), 0.5);
+    assert_eq!(state.closing, [Point2D::new(-1.0, 0.0)]);
+    let out = tool_click(SketchTool::Line, &mut state, at(-0.98, 0.02), &sketch);
+    assert!(out.finished, "the line closes the arc");
+    for change in out.changes {
+        sketch.apply_change(change);
+    }
+    assert_eq!(sketch.points.len(), 3);
+    assert!(lengths(&sketch).is_empty());
+}
+
+#[test]
+fn a_first_line_whose_length_reaches_the_end_of_an_arc_joins_it() {
+    let (mut sketch, mut state) = line_off_an_arc((-0.5, 0.0), 2.0);
+    let out = place_at_cursor(SketchTool::Line, &mut state, &sketch).expect("hovered");
+    assert!(out.finished, "the line closes the arc");
+    for change in out.changes {
+        sketch.apply_change(change);
+    }
+    assert_eq!(sketch.points.len(), 3);
+    assert_eq!(lengths(&sketch).len(), 1, "nothing else gives the length");
+}
+
+#[test]
+fn a_first_line_off_no_curve_closes_nothing() {
+    let sketch = Sketch::default();
+    let mut state = ToolState::default();
+    let _ = tool_click(SketchTool::Line, &mut state, at(1.0, 0.0), &sketch);
+    tool_hover(SketchTool::Line, &mut state, at(0.0, 0.0), &sketch);
+    assert!(state.closing.is_empty());
+}

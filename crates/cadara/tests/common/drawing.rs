@@ -6,7 +6,7 @@ use assembly_module::assembly::AssemblyTransaction;
 use assembly_module::explosion::{Along, ExplodeStep, Explosion};
 use assembly_module::AssemblyModule;
 use cadara_lib::harness::ShellHarness;
-use drawing_module::{Drawing, DrawingModule};
+use drawing_module::{Drawing, DrawingModule, DrawingTransaction};
 use iced::Point;
 use project::DataId;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -51,6 +51,17 @@ pub fn drawing(shell: &ShellHarness) -> Drawing {
     let data = shell.tab_data().expect("a tab is on screen");
     let drawing = view.open_data_by_id::<DrawingModule>(data);
     drawing.expect("the tab shows a drawing").persistent.clone()
+}
+
+/// Applies `change` to the drawing on screen as another person's.
+pub fn change_drawing(shell: &mut ShellHarness, change: DrawingTransaction) {
+    let data = shell.tab_data().expect("a tab is on screen");
+    shell.change_project(|view, cb| {
+        let drawing = view.open_data_by_id::<DrawingModule>(data);
+        let drawing = drawing.expect("the tab shows a drawing");
+        drawing.apply_persistent(change, cb);
+    });
+    shell.settle();
 }
 
 /// The number after `key` in the dump line `line`.

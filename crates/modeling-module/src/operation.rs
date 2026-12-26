@@ -58,6 +58,8 @@ pub mod thicken;
 pub mod thread;
 pub mod thread_step;
 
+pub use sketch_offset::JOIN_DISTANCE;
+
 pub trait Operation:
     Clone + Debug + Eq + Hash + Serialize + for<'de> Deserialize<'de> + Send + Sync
 {

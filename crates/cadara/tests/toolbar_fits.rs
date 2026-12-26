@@ -66,7 +66,8 @@ fn more_buttons(shell: &mut ShellHarness) -> Vec<(String, Point)> {
     row(shell)
         .into_iter()
         .filter(|(text, _)| {
-            text == "More" || text.starts_with(|first: char| first.is_ascii_digit())
+            text == "More"
+                || text.starts_with(|first: char| first.is_ascii_digit()) && text != "3D print"
         })
         .map(|(text, bounds)| (text, bounds.center()))
         .collect()
@@ -259,12 +260,40 @@ fn the_more_menu_shows_the_key_of_a_tool_and_the_reason_of_a_greyed_one() {
 }
 
 #[test]
+fn the_more_menu_of_create_lists_its_tools_under_headings() {
+    let _serial = serial();
+    let mut shell = shell(1000.0, "newdoc");
+    let row = shown(&mut shell);
+    let (_, more) = more_buttons(&mut shell).remove(0);
+    shell.click_at(more);
+    let mut listed = 0;
+    for (heading, tools) in shell.tool_headings("Create") {
+        let Some(heading) = heading else { continue };
+        let hidden = tools.iter().filter(|tool| !row.contains(tool));
+        let mut above = None;
+        for tool in hidden {
+            let below = shell.text_bounds(tool).expect("the menu lists it").y;
+            let top = above.get_or_insert_with(|| {
+                let heading = shell.text_bounds(heading);
+                heading
+                    .unwrap_or_else(|| panic!("no heading over {tool}"))
+                    .y
+            });
+            assert!(*top < below, "{tool} comes below {heading}");
+            *top = below;
+            listed += 1;
+        }
+    }
+    assert!(listed > 10, "{listed} tools left the row");
+}
+
+#[test]
 fn a_finger_opens_the_kinds_of_a_tool_from_the_more_menu() {
     let _serial = serial();
     let mut shell = sketch(820.0);
     let (_, draw) = more_buttons(&mut shell)[0];
     shell.page_tap(draw);
-    assert!(shell.shows_text("A"), "Arc shows its key beside its arrow");
+    assert!(!shell.shows_text("A"), "a finger has no key for Arc");
     let kinds = shell.text_bounds("Kinds of Rect").expect("the menu has it");
     shell.page_tap(kinds.center());
     let center = shell

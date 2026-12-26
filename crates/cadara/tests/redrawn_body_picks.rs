@@ -7,6 +7,7 @@ use modeling_module::operation::pattern::{Pattern, PatternSource};
 use modeling_module::operation::sketch::{Sketch, SketchEntity};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
+use modeling_module::session_data::Rollback;
 use modeling_module::step_error::{CombineError, StepWarning};
 use modeling_module::topo::name::NameTag;
 use modeling_module::ModelingModule;
@@ -459,4 +460,123 @@ fn a_click_after_pick_again_confirms_the_held_half() {
     part.msg("accept");
     assert_eq!(warnings_of(&part, 4), 0);
     assert_eq!(halves_moved(&part), [0.0]);
+}
+
+/// The lower half of the ring in the dialog `open` starts from its Parts row.
+fn half_in(open: &str) -> WorkspaceHarness {
+    let mut part = ring_named_by_another_line();
+    cut_in_halves(&mut part);
+    part.msg("part:0");
+    part.msg(open);
+    assert_eq!(held_bodies(&part).len(), 1);
+    part
+}
+
+/// The lower and upper end of each body of the part, from the lowest up.
+fn heights(part: &WorkspaceHarness) -> Vec<(f64, f64)> {
+    let built = data(part).build();
+    let boxes = built.bodies.iter().map(|b| b.shape.bounding_box().unwrap());
+    let mut heights: Vec<(f64, f64)> = boxes
+        .map(|(min, max)| (min[2].round(), max[2].round()))
+        .collect();
+    heights.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    heights
+}
+
+/// Draws the bottom line of the ring again and asserts step 4, which picked the lower half and
+/// left the bodies at `heights_now`, warns and stays on it, also after Looks right.
+fn assert_keeps_the_lower_half(mut part: WorkspaceHarness, heights_now: &[(f64, f64)]) {
+    assert_eq!(heights(&part), heights_now);
+    assert_eq!(warnings_of(&part, 4), 0);
+    let picked = marks(&part);
+    assert_eq!(picked.len(), 1);
+
+    redraw_the_bottom_line(&mut part);
+    assert_eq!(warnings_of(&part, 4), 1);
+    assert_eq!(heights(&part), heights_now);
+
+    part.msg("edit:4");
+    part.msg("looksright");
+    part.msg("accept");
+    assert_ne!(marks(&part), picked);
+    assert_eq!(warnings_of(&part, 4), 0);
+    assert_eq!(heights(&part), heights_now);
+}
+
+#[test]
+fn a_split_keeps_to_the_half_picked() {
+    let mut part = half_in("add:split");
+    part.msg("plane:yz");
+    part.msg("accept");
+    assert_keeps_the_lower_half(part, &[(0.0, 10.0), (0.0, 10.0), (20.0, 30.0)]);
+}
+
+/// Scale 1 making the lower half three times as large about the origin.
+fn scaled_half() -> WorkspaceHarness {
+    let mut part = half_in("add:scale");
+    part.msg("scaleabout:origin");
+    part.msg("value:3");
+    part.msg("accept");
+    part
+}
+
+#[test]
+fn a_scale_keeps_to_the_half_picked() {
+    assert_keeps_the_lower_half(scaled_half(), &[(0.0, 30.0), (20.0, 30.0)]);
+}
+
+#[test]
+fn a_click_after_pick_again_marks_the_half_as_it_was_before_the_scale() {
+    // The lower half as the preview shows it.
+    const SCALED: [f64; 3] = [0.0, -75.0, 5.0];
+    let mut part = scaled_half();
+    redraw_the_bottom_line(&mut part);
+    let cut = data(&part).steps()[3].id;
+    let halves = data(&part).build_until(Rollback::After(cut));
+    let lower = halves.bodies.iter().find(|body| {
+        let (min, _) = body.shape.bounding_box().unwrap();
+        min[2] < 5.0
+    });
+    let mark = halves.piece_mark(&lower.expect("the lower half is there").id);
+
+    part.msg("edit:4");
+    part.msg("view:front");
+    part.msg("fit");
+    part.msg("pickagain:bodies");
+    part.click_world(SCALED);
+    assert_eq!(held_bodies(&part).len(), 1);
+    assert_eq!(marks(&part), Vec::from_iter(mark));
+    // The next click finds it marked as it is now, so it takes it out.
+    part.click_world(SCALED);
+    assert_eq!(held_bodies(&part).len(), 0);
+}
+
+#[test]
+fn a_click_after_pick_again_keeps_the_part_whose_split_is_suppressed() {
+    let mut part = ring();
+    part.msg("add:split");
+    part.msg("plane:yz");
+    part.msg("accept");
+    part.msg("part:0");
+    part.msg("add:scale");
+    part.msg("scaleabout:origin");
+    part.msg("value:2");
+    part.msg("accept");
+    assert_eq!(warnings_of(&part, 3), 0);
+    let marks = |part: &WorkspaceHarness| data(part).steps()[3].piece_marks.len();
+    assert_eq!(marks(&part), 1);
+
+    part.msg("suppress:2");
+    assert_eq!(data(&part).build().bodies.len(), 1);
+    assert_eq!(warnings_of(&part, 3), 1);
+
+    part.msg("edit:3");
+    part.msg("view:front");
+    part.msg("fit");
+    part.msg("pickagain:bodies");
+    part.click_world([0.0, -50.0, 30.0]);
+    assert_eq!(held_bodies(&part).len(), 1);
+    part.msg("accept");
+    assert_eq!(marks(&part), 0);
+    assert_eq!(warnings_of(&part, 3), 0);
 }

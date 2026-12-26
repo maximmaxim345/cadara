@@ -25,6 +25,7 @@ mod joints;
 mod links;
 mod numbers_set;
 mod offset_box;
+mod option_help;
 mod overlay;
 mod overrides;
 mod panels;
@@ -33,12 +34,14 @@ mod pattern_handles;
 mod patterns;
 mod picker;
 mod placed;
+mod placing;
 mod positions;
 mod slide;
 mod suggestions;
+mod tool_help;
 mod views;
 
-pub use boundary::{Message, PickerMessage, OPEN_DIALOG_TIP};
+pub use boundary::{Message, PickerMessage};
 pub use picker::placeable;
 
 use std::collections::BTreeMap;
@@ -51,8 +54,15 @@ pub type Cx<'a> = workspace::Context<'a, Shared>;
 pub type ViewCx<'a> = workspace::ViewContext<'a, Shared>;
 
 /// The dialog on screen: the draft, the edited section, whether the Interference panel frames
-/// the view, whether Export lies over them, and the comment on a sheet.
-type DialogKey = (Option<Uuid>, Option<Uuid>, Option<bool>, bool, Option<u64>);
+/// the view, whether Export lies over them, the comment on a sheet, and whether Measure is open.
+type DialogKey = (
+    Option<Uuid>,
+    Option<Uuid>,
+    Option<bool>,
+    bool,
+    Option<u64>,
+    bool,
+);
 
 /// The Assembly workspace of one tab.
 pub struct AssemblyWorkspace {
@@ -84,6 +94,8 @@ pub struct AssemblyWorkspace {
     pattern_field: Option<assembly_module::tool::pattern::PatternField>,
     /// The parts the Parts field last marked in the view, to tell a new click from them.
     shown_parts: Vec<Uuid>,
+    /// The new part whose dialog shows the numbers that place it.
+    position_open: Option<Uuid>,
     /// What the Pattern dialog keeps beside its draft, `None` until it is read off a draft that
     /// came back without it.
     pattern_dialog: Option<assembly_module::tool::pattern::PatternDialog>,
@@ -147,6 +159,8 @@ pub struct AssemblyWorkspace {
     selected_joint: Option<Uuid>,
     /// The part Insert placed last, until something else is selected or a dialog opens.
     inserted: Option<Uuid>,
+    /// The part Insert placed last, while its place waits for the models that decide it.
+    placing: Option<placing::Placing>,
     /// The saved camera of a newly shown assembly still waits to be shown.
     restore_pending: bool,
     /// The draft Cancel closed last, which Undo opens again.
@@ -203,6 +217,7 @@ impl AssemblyWorkspace {
             joint_dialog: assembly_module::tool::joint::JointDialog::default(),
             pattern_field: None,
             shown_parts: Vec::new(),
+            position_open: None,
             pattern_dialog: None,
             holes: None,
             open_patterns: std::collections::BTreeSet::new(),
@@ -230,6 +245,7 @@ impl AssemblyWorkspace {
             hovered_joint: None,
             selected_joint: None,
             inserted: None,
+            placing: None,
             restore_pending: true,
             cancelled: None,
             reopened: None,
@@ -266,6 +282,8 @@ pub struct Shared {
     pub look_ups: workspace_kit::look_up::LookUps,
     /// The Joint dialog's first-use explanation was dismissed on this machine.
     pub joint_intro_dismissed: bool,
+    /// The Joint dialog shows its limits, for this session.
+    pub limits_open: bool,
     /// Drafts whose preview crashed the app or still waits for its first drawn build, shared with the Part workspace.
     pub preview_guards: workspace_kit::ui::recovery::PreviewGuards,
     /// Names of the parts, joints, patterns, motion links and exploded views this session deleted, by id, for the

@@ -601,3 +601,53 @@ fn on_a_phone_the_thread_is_a_sheet_and_waits_behind_a_step_dialog() {
     shell.workspace_msg("cancel");
     assert!(shell.shows_text("Comment 1"));
 }
+
+#[test]
+fn a_comment_being_edited_or_deleted_cancels_with_view_only_access() {
+    let _serial = serial();
+    for (opens, asks) in [("commentedit:1", "Save"), ("commentdelete:1", "Delete")] {
+        let mut part = block();
+        comment_on(&mut part, TOP, "too thin");
+        part.msg("commentopen:1");
+        part.msg(opens);
+        assert!(part.ui_text(asks).is_some(), "{opens}");
+        part.set_access(project::Access::View);
+        part.take_notices();
+        let cancel = part.ui_text("Cancel").unwrap().center();
+        part.ui_click(cancel);
+        assert_eq!(part.take_notices(), [""; 0], "{opens}");
+        assert!(part.ui_text(asks).is_none(), "{opens}");
+        assert_has(&line(&part, "comments"), "threads=1");
+    }
+}
+
+#[test]
+fn the_page_of_a_project_opens_its_comments_with_view_only_access() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(1440.0, 900.0);
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    shell.workspace_msg("commentwhole");
+    shell.workspace_msg("commenttext:too thin");
+    shell.workspace_msg("commentpost");
+    shell.msg("save");
+    shell.quit();
+    let folder = shell.projects_dir().join("New project");
+    let log = std::fs::read(storage::layout::log_path(&folder)).unwrap();
+    let reg = modules::registry();
+    let mut project = storage::files::deserialize_project(&log, &reg).unwrap();
+    project.set_access(project::Access::View);
+    storage::beside::write(&folder, &project, &reg).unwrap();
+    shell.restart();
+    shell.resize(1440.0, 900.0);
+    shell.msg("openproject:0");
+    shell.settle();
+    assert_eq!(shell.shown_document(), None);
+
+    shell.click_text("1");
+    shell.settle();
+    assert_eq!(shell.file_banner(), None);
+    assert!(shell.shown_document().is_some(), "{:?}", shell.texts());
+    assert!(shell.shows_text("too thin"), "{:?}", shell.texts());
+}

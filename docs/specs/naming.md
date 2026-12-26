@@ -363,10 +363,14 @@ A field that takes one plane, line or edge reads the nearest piece
 (`NameRegistry::resolve_nearest`), of equally near ones the first in the
 order of `sort_by_fingerprint`. Its warning says "A picked edge was cut and
 its nearest piece is used, check it." (or "face"), and Looks right stores
-that piece. Fillet, Chamfer, Shell, Extrude on faces, Draft, Delete face,
-Offset face and Thicken take every piece. A joint snap takes one piece of
-each pick, the first of its edge, face and corner that touch each other,
-and is lost when none do (`joint-alignment.md` section 1).
+that piece. So a Split still cuts along the whole plane of its face, a Gear
+stands on the middle of that piece, or keeps the center of its round edge, a
+Lid lies on that piece of the rim and Convert to sheet reads its walls from
+it. When the piece doesn't do for the step, its error says why. Fillet,
+Chamfer, Shell, Extrude on faces, Draft, Delete face, Offset face and Thicken
+take every piece. A joint snap takes one piece of each pick, the first of its
+edge, face and corner that touch each other, and is lost when none do
+(`joint-alignment.md` section 1).
 Two picks lying on one edge, the halves of a side drawn whole again, are
 both found.
 
@@ -891,23 +895,25 @@ an error too: only the outline of the first of them is compared with the
 outline around all of them, and the two rarely share more than half of their
 curves.
 
-A Pattern, Mirror, Move or Combine that finds its body this way warns "A
-picked body was repaired from its profile, check it.", once per field, with
-Pick again. Looks right stores the id the body has now. A part keeps its
-name, number and eye, and an instance of one body keeps placing it, without
-a warning, as after a reorder. A click in a field of bodies stores the
-current ids of the ones that field holds, and leaves the other field of a
-Combine to its own warning. A Pattern holding a body under its old and its
-new id copies it once. A project saved with both had two copies in the same
-place and now has one, so a later step that picked the second copy fails and
-asks for its body again.
+A Pattern, Mirror, Move, Combine, Split or Scale that finds its body this
+way warns "A picked body was repaired from its profile, check it.", once per
+field, with Pick again. Looks right stores the id the body has now. A part
+keeps its name, number and eye, and an instance of one body keeps placing
+it, without a warning, as after a reorder. A click in a field of bodies
+stores the current ids of the ones that field holds, and leaves the other
+field of a Combine to its own warning. A Pattern holding a body under its old
+and its new id copies it once. A project saved with both had two copies in
+the same place and now has one, so a later step that picked the second copy
+fails and asks for its body again.
 
 An id that is still there may be on another piece too. So a step stores with
 each piece of a cut body it picks a mark of that piece (`Step::piece_marks`,
 one `PieceMark` per body): faces that not every other piece holds, named as
 before any cut, enough of them to tell it from each other piece, up to four
 per piece where it has them, and the center of the piece. The marks are taken
-from the model in view when the body is picked. A body that no cut split has
+from the model in view when the body is picked, for a Scale from the model
+before it. The mark of a piece a Split made holds a cut face of that Split,
+which only tells that the Split made it. A body that neither divided has
 none. Among the pieces of the same body the walk looks in this order
 (`Pieces::marked`):
 
@@ -929,6 +935,13 @@ What the user sees:
   halves apart was drawn again and the part was resized too: the step takes
   the piece with the stored id and warns "A picked body may be another piece
   of a cut, check it."
+- The cut or Split that made the piece no longer divides the body, since it
+  is suppressed, deleted, fails or passes the body by: the step takes the
+  body with the stored id, which holds more than the piece picked, builds as
+  it did before this warning and says "A picked piece is no longer cut off
+  from the rest of its body, check it." Looks right drops the mark. A cut
+  after the step says nothing. A piece whose own id is gone with the Split
+  fails its step instead, and a step without a mark does not warn.
 - The step takes the piece with the stored id, and its mark does not speak
   against it: the step has no mark, since it was saved before modeling version
   26 or its body was whole when it was picked. Or all marked faces are there
@@ -977,8 +990,8 @@ Picked faces and edges are told apart by their position and neighbors
 - Saved format: `Step::piece_marks` and `ModelingTransaction::MarkPieces`,
   modeling version 26 (`saved-format.md` section 2). A body whose id is gone
   is found without it, so for picks saved before too.
-- User sees: a step that copies, moves or combines a body, and the body's
-  name and eye, survive drawing a line of its profile again.
+- User sees: a step that copies, moves, combines, splits or scales a body,
+  and the body's name and eye, survive drawing a line of its profile again.
 - Tests: `tests/redrawn_bodies.rs`, `tests/instances.rs` in
   `assembly-module` and `tests/redrawn_body_picks.rs` in `cadara`.
 

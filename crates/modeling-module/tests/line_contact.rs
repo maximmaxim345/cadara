@@ -255,6 +255,7 @@ fn a_pattern_copy_on_the_rim_stays_its_own_part() {
         direction: Axis::world(WorldAxis::X),
         count: 2,
         spacing: 50.0,
+        second: None,
     };
     add(&mut pd, 7, ModelingOperation::Pattern(pattern));
     let built = pd.build();

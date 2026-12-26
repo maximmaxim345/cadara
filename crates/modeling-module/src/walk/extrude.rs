@@ -12,7 +12,8 @@ use super::{
 use crate::built_model::{NextSide, Turned};
 use crate::operation::coil::{CoilChange, CoilProfile};
 use crate::operation::extrude::{
-    Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection, CUTS_FLIPPED,
+    Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection, ADDS_NOTHING,
+    CUTS_FLIPPED, REMOVES_NOTHING,
 };
 use crate::operation::revolve::RevolveChange;
 use crate::operation::sketch::{merge_regions, PlaneFrame, ResolvedFrame, SketchRegion};
@@ -35,6 +36,10 @@ use occara::shape::{
     AddableToWire, Edge, Face, OperationError, Shape, ShapeHistory, ShapeOperation, Wire,
 };
 use uuid::Uuid;
+
+/// What an Add says that leaves a hollow without an opening, like a lid drawn on the rim of a box.
+const SEALS_HOLLOW: &str =
+    "This closes the hollow inside the part for good. For a lid that comes off, pick New body or use the Lid tool.";
 
 /// The tool solids a region feature built, with samples of the tool when its boolean is checked.
 pub(super) struct RegionTools {
@@ -583,22 +588,20 @@ impl WalkState<'_> {
                     let body = self.body.clone();
                     let added = checked_volume.unwrap_or_else(|| self.volume_of(&tool));
                     let volume = self.volume_of(&body);
-                    (body.solids(), volume, added)
+                    (body.solids(), volume, added, body.hollows())
                 });
                 let fused = self.fuse_into_body(step, tool, new_names, check);
                 fused.map(|fused| {
                     if self.last_fuse == LastFuse::Unchecked {
                         return;
                     }
-                    let Some((solids, volume, added)) = before else {
+                    let Some((solids, volume, added, hollows)) = before else {
                         let parts = fused.solids().len();
                         if parts > 1 {
-                            self.notes.push(StepNote {
-                                step,
-                                message: format!(
-                                    "This makes {parts} separate parts, since its pieces don't touch."
-                                ),
-                            });
+                            let message = format!(
+                                "This makes {parts} separate parts, since its pieces don't touch."
+                            );
+                            self.notes.push(StepNote::new(step, message));
                         }
                         return;
                     };
@@ -634,14 +637,14 @@ impl WalkState<'_> {
                             }
                             Some(Turn::Inside) | None => "",
                         };
-                        warn(&mut self.warnings, format!("This adds nothing.{hint}"));
-                    } else if fused.solids().len() > solids.len() && self.last_fuse != LastFuse::SteppedAside
+                        warn(&mut self.warnings, format!("{ADDS_NOTHING}{hint}"));
+                    } else if fused.solids().len() > solids.len()
+                        && self.last_fuse != LastFuse::SteppedAside
                     {
-                        self.notes.push(StepNote {
-                            step,
-                            message: "Doesn't touch the body, so this becomes a separate part."
-                                .into(),
-                        });
+                        let message = "Doesn't touch the body, so this becomes a separate part.";
+                        self.notes.push(StepNote::new(step, message));
+                    } else if fused.hollows() > hollows {
+                        self.notes.push(StepNote::new(step, SEALS_HOLLOW));
                     }
                 })
             }
@@ -652,16 +655,18 @@ impl WalkState<'_> {
             ExtrudeMode::Subtract => {
                 let removes_nothing = |state: &Self| {
                     match turn {
-                    Some(Turn::Flip(e)) if state.cuts_flipped(step, e) => CUTS_FLIPPED.to_owned(),
-                    Some(Turn::SignedMode { flips: true }) => {
-                        "This cut removes nothing. Press Flip, then pick Subtract, to cut the other way."
-                            .into()
+                        Some(Turn::Flip(e)) if state.cuts_flipped(step, e) => {
+                            CUTS_FLIPPED.to_owned()
+                        }
+                        // Flip would make it an add.
+                        Some(Turn::SignedMode { flips: true }) => {
+                            format!("{REMOVES_NOTHING} Pick Add to add it.")
+                        }
+                        Some(Turn::Inside) => {
+                            format!("{REMOVES_NOTHING} Pick Inside to cut into the body.")
+                        }
+                        _ => REMOVES_NOTHING.into(),
                     }
-                    Some(Turn::Inside) => {
-                        "This cut removes nothing. Pick Inside to cut into the body.".into()
-                    }
-                    _ => "This cut removes nothing.".into(),
-                }
                 };
                 // A checked cut tells from the volume it removed, since the overlap test is a boolean that can fail on its own.
                 let before = check.is_some().then(|| self.volume_of(&self.body.clone()));

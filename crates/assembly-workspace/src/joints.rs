@@ -354,6 +354,8 @@ impl AssemblyWorkspace {
         let Some(bound) = number.limit(&mut limits) else {
             return;
         };
+        // Unchecking the last one folds no row away.
+        cx.shared.limits_open = true;
         self.numbers.retain(|n, _| {
             *n != number.limited() && (!LIMITS.contains(n) || n.limited() != number.limited())
         });
@@ -361,6 +363,9 @@ impl AssemblyWorkspace {
             *bound = self
                 .closing_value(&cx.read(), number.limited())
                 .or_else(|| number.limited().get(&item));
+            self.number_target = Some(number);
+        } else if icara::focus::shown().is_some() {
+            // The ring stays on its box, where a digit checks it again.
             self.number_target = Some(number);
         } else if self.number_target == Some(number) {
             self.number_target = None;
@@ -445,16 +450,32 @@ impl AssemblyWorkspace {
         ))
     }
 
-    /// Whether the build seated a boss in a hole, said only once both snaps are cylinder ends.
+    /// Says that the build seated a boss in a hole, which Flip turns out of it. It says nothing of
+    /// a joint that seats none, which can be right too, like a bolt whose head lies on the rim.
     pub(crate) fn seat_note(&self, cx: &ViewCx<'_>, joint: &Joint) -> Option<&'static str> {
-        let (Some(first), Some(second)) = (&joint.first, &joint.second) else {
-            return None;
+        let seated = self.built(cx)?.seated.contains(&joint.id) && !joint.flip;
+        seated.then_some(modeling_module::snap::SEATED)
+    }
+
+    /// What `joint` lets its parts do, like "Arm turns on Bracket".
+    pub(crate) fn motion_note(&self, cx: &ViewCx<'_>, joint: &Joint) -> Option<String> {
+        let parts = [joint.first.as_deref()?, joint.second.as_deref()?].map(|snap| snap.instance);
+        let [moved, on] = match self.moved_by(cx, joint.id) {
+            Some(moved) if moved == parts[1] => [parts[1], parts[0]],
+            _ => parts,
         };
-        let ends = [first, second]
-            .into_iter()
-            .all(|snap| matches!(snap.at, SnapGeometry::CylinderEnd { .. }));
-        let seated = self.built(cx)?.seated.contains(&joint.id);
-        ends.then_some(modeling_module::snap::seat_note(seated))
+        let does = match joint.kind {
+            JointKind::Rigid => "is fixed to",
+            JointKind::Revolute => "turns on",
+            JointKind::Slider => "slides on",
+            JointKind::Cylindrical => "turns and slides on",
+            JointKind::Planar => "slides and turns flat on",
+            JointKind::Ball => "swivels on",
+        };
+        let [moved, on] = [moved, on].map(|part| Self::instance_name(cx, part));
+        let seated = self.seat_note(cx, joint);
+        let seated = seated.map_or_default(|note| format!(". {note}"));
+        Some(format!("{moved} {does} {on}{seated}"))
     }
 
     /// Which pick or fix the joint draft still needs, `None` when it can be accepted.
@@ -532,6 +553,7 @@ impl AssemblyWorkspace {
             let hovered = self.hovered_joint?;
             Self::assembly(&cx.read()).motion_link(hovered).cloned()
         });
+        let link_shown = link.clone();
         let outlined: Vec<Uuid> = match (Self::draft_joint(&cx.read()), self.hovered_joint) {
             _ if pattern.is_some() => pattern.unwrap_or_default(),
             (Some(joint), _) => self.moved_by(&cx.read(), joint.id).into_iter().collect(),
@@ -558,11 +580,15 @@ impl AssemblyWorkspace {
                 })
                 .collect(),
         };
+        let arrows = link_shown.map_or_default(|link| self.way_arrows(&cx.read(), &link));
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 if s.inbox.outlined_parts != outlined {
                     s.inbox.outlined_parts = outlined;
+                }
+                if s.inbox.way_arrows != arrows {
+                    s.inbox.way_arrows = arrows;
                 }
             });
         self.sync_conflict_ghost(cx);

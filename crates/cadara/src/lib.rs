@@ -56,6 +56,7 @@ mod replace_file;
 mod search;
 mod session_boxes;
 mod sessions;
+mod settings;
 mod step_dialog;
 mod step_import;
 mod sync_status;
@@ -137,6 +138,8 @@ struct App {
     sessions: sessions::Sessions,
     others_drafts: others_drafts::OthersDrafts,
     boxes: session_boxes::Boxes,
+    /// The settings of the app while their box is open.
+    settings: Option<settings::SettingsBox>,
     /// Attachments requested from storage that have not arrived yet.
     loading_attachments: std::collections::BTreeSet<project::AttachmentId>,
     /// Open document tabs in strip order.
@@ -166,6 +169,8 @@ struct App {
     step_asked: Option<uuid::Uuid>,
     /// The project and data the workspace on screen asked a file for.
     file_wanted: Option<(std::path::PathBuf, project::DataId)>,
+    /// A workspace asked for the search with the goals listed.
+    goals_wanted: bool,
     /// The document a file was imported into, whose view frames the scene once it is built.
     import_fit: Option<project::DataId>,
     /// Document previews for tabs and the Projects tab.
@@ -355,6 +360,7 @@ enum Message {
     /// Hides the draft of somebody else in the tab on screen, or shows it again.
     ToggleOthersDraft(uuid::Uuid),
     SessionBox(session_boxes::BoxMessage),
+    Settings(settings::SettingsMessage),
     /// The window a shot is taken of at its next frame.
     #[cfg(debug_driver)]
     DebugAimShot(iced::window::Id),
@@ -422,6 +428,7 @@ impl App {
         native_pinch::install();
         #[cfg(target_os = "macos")]
         native_quit::install();
+        texts::ask_for_finger(icara::pointer::words_for_finger);
         let reg = registry();
         let (project, project_view) = Self::blank_project(&reg);
         let root = storage::layout::projects_root();
@@ -434,6 +441,7 @@ impl App {
         let (library_state, state_reset) = workspace_kit::ui::library::open_state(&root);
         let preview_guards = workspace_kit::ui::recovery::PreviewGuards::default();
         icara::density::start(library_state.touch_density);
+        icara::pointer::start();
         let mut app = Self {
             project,
             project_view,
@@ -466,6 +474,7 @@ impl App {
             sessions: sessions::Sessions::default(),
             others_drafts: others_drafts::OthersDrafts::default(),
             boxes: session_boxes::Boxes::default(),
+            settings: None,
             loading_attachments: std::collections::BTreeSet::new(),
             tabs: Vec::new(),
             closed_by_switch: std::collections::HashMap::new(),
@@ -479,6 +488,7 @@ impl App {
             step_imports: Vec::new(),
             step_asked: None,
             file_wanted: None,
+            goals_wanted: false,
             import_fit: None,
             thumbnails: thumbnails::Thumbnails::default(),
             file_error: None,
@@ -754,6 +764,7 @@ impl App {
             Message::Session(message) => return self.update_sessions(message),
             Message::ToggleOthersDraft(id) => self.toggle_others_draft(id),
             Message::SessionBox(message) => return self.update_session_boxes(message),
+            Message::Settings(message) => self.update_settings(message),
             Message::Thumbnails(event) => self.update_thumbnails(event),
             Message::Undo | Message::Redo => {
                 self.route_undo_redo(matches!(message, Message::Undo));

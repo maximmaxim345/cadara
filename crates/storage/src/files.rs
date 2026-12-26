@@ -105,6 +105,21 @@ pub fn create_project_folder(
     Ok(folder)
 }
 
+/// Creates a project folder like [`create_project_folder`] for `project`, whose own another
+/// window deleted, storing its attachments first, since a sweep may have removed them meanwhile.
+///
+/// # Errors
+/// Returns [`SaveError`] when storing an attachment, creating the folder or writing into it
+/// fails.
+pub fn create_deleted_again(
+    path: &std::path::Path,
+    project: &project::Project,
+    registry: &project::ModuleRegistry,
+) -> Result<std::path::PathBuf, SaveError> {
+    store_attachments(project, &mut BTreeSet::new())?;
+    create_project_folder(path, project, registry)
+}
+
 const ARCHIVED_PROJECT: &str = crate::layout::PROJECT_LOG;
 const ARCHIVED_ATTACHMENTS: &str = "attachments/";
 

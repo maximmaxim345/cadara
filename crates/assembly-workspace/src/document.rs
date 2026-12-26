@@ -17,6 +17,7 @@ use assembly_module::interference::PieceId;
 use assembly_module::joint::{Joint, JointChange};
 use assembly_module::motion_link::{MotionLink, MotionLinkChange};
 use assembly_module::pattern::{InstancePatternChange, InstancePatternKind};
+use assembly_module::position_failure::joint_inside;
 use assembly_module::session::{
     AssemblyDraft, AssemblySession, DraftItem, DraftOrigin, Items, SessionChange,
 };
@@ -593,8 +594,9 @@ impl AssemblyWorkspace {
         }
         self.close_dialog_state(cx);
         cx.shared.preview_guards.forget(cx.path, cx.data);
-        Self::commit_writes(cx, writes);
+        Self::commit_writes(cx, writes.clone());
         if matches!(draft.draft.item, DraftItem::Instance(_)) {
+            self.note_accepted(cx, id, writes);
             Self::select_instance(&cx.read(), Some(id));
             self.inserted = matches!(draft.draft.origin, DraftOrigin::New(())).then_some(id);
         }
@@ -1004,7 +1006,7 @@ impl AssemblyWorkspace {
                 return Some(format!("moving parts of {}", part(id)).into());
             }
             let reset = one
-                .and_then(|to| Self::joint_inside(cx, assembly.instance(id)?, &to.path, to.joint))
+                .and_then(|to| joint_inside(cx.view, assembly.instance(id)?, &to.path, to.joint))
                 .unwrap_or_else(|| "joints".into());
             Some(format!("resetting {reset} of {}", part(id)).into())
         })

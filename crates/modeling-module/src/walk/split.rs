@@ -336,7 +336,7 @@ impl WalkState<'_> {
             SplitTool::Face(reference) => {
                 let picked = self
                     .names
-                    .resolve_single(reference)
+                    .resolve_nearest(reference)
                     .ok_or(PlaneError::MissingFace)?;
                 let whole = picked
                     .as_face()

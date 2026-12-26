@@ -15,6 +15,9 @@ const WORD_GAP: f32 = 4.0;
 /// Space between two of its lines.
 const LINE_GAP: f32 = 3.0;
 
+/// How far a box around a label ends inside its line, so boxes on two lines stay apart.
+const INSET: f32 = 1.0;
+
 /// Side of the mark of a step.
 const MARK: f32 = 10.0;
 
@@ -63,7 +66,7 @@ pub fn guide_text<'a, Message: 'a>(text: &str) -> Element<'a, Message> {
                         width: 1.0,
                         radius: RADIUS_XS.into(),
                     })
-                    .padding(Padding::from([1.0, 0.0]))
+                    .padding(Padding::from([-INSET, 0.0]))
             }
         })
         .collect();

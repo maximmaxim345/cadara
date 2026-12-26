@@ -199,7 +199,7 @@ impl WalkState<'_> {
                     "Two faces meet the {} section along an edge. The loft goes on from the steeper one.",
                     nth_section(side_of(side))
                 );
-                self.notes.push(StepNote { step, message });
+                self.notes.push(StepNote::new(step, message));
             }
         }
         let caps = [loft.cap(LoftSide::Start), loft.cap(LoftSide::End)];

@@ -84,7 +84,9 @@ pub(super) fn idle_through_strokes(
         .enumerate()
         .filter(|(_, (step, _))| state.sees_through(*step))
         .map(|(i, id)| {
-            let stroke = if state.view.picked_curves.contains(id) {
+            let stroke = if state.inbox.step_picks.curves.contains(id) {
+                Stroke::Outline
+            } else if state.view.picked_curves.contains(id) {
                 Stroke::Selected
             } else if state.view.hovered_curve.as_ref() == Some(id)
                 || state
@@ -196,6 +198,7 @@ pub(super) fn idle_region_fills(
             .view
             .picked_regions
             .iter()
+            .chain(&state.inbox.step_picks.regions)
             .any(|(s, r)| s == step && r.boundary == mesh.boundary);
         let hovered = state.inbox.step_highlight.contains(step)
             || state
@@ -242,7 +245,9 @@ pub(super) fn idle_pick_strokes(
 ) -> Option<StrokeBuffer> {
     let mut strokes: Vec<(Stroke, Vec<Segment>)> = Vec::new();
     for (i, id) in sketch.idle_curve_ids.iter().enumerate() {
-        let stroke = if state.view.picked_curves.contains(id) {
+        let stroke = if state.inbox.step_picks.curves.contains(id) {
+            Stroke::Outline
+        } else if state.view.picked_curves.contains(id) {
             Stroke::Selected
         } else if state.view.hovered_curve.as_ref() == Some(id)
             || state.inbox.step_highlight.contains(&id.0)

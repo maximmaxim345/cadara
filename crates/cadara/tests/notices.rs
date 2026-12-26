@@ -133,7 +133,7 @@ fn close_banner(shell: &mut ShellHarness, banner: &str) {
 fn a_failure_shows_above_an_open_bottom_sheet_until_closed() {
     let (mut shell, banner) = after_a_failed_export(390.0, 844.0);
     for (open, title, close) in [
-        ("add:datum", "Datum", "cancel"),
+        ("add:datum", "Datum 1", "cancel"),
         ("export", "Export", "cancel"),
     ] {
         shell.workspace_msg(open);

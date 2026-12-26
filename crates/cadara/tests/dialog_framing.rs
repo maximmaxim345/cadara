@@ -94,3 +94,57 @@ fn insert_leads_the_bar_until_something_else_is_selected() {
         assert_eq!(tiles(&shell)[0], "Joint", "{part}");
     }
 }
+
+/// A hole to measure is zoomed in on first, which leaves the rest of the part out of the view.
+#[test]
+fn measure_leaves_a_close_up_as_it_is() {
+    for (document, size) in [(0, PHONE), (0, [1280.0, 800.0]), (1, [844.0, 390.0])] {
+        for notches in [8.0, 40.0] {
+            let mut shell = framed(document, size);
+            let scene = shell.scene_on_screen().expect("the scene is drawn");
+            let corner = iced::Point::new(scene.x + scene.width * 0.4, scene.center_y());
+            shell.wheel_view(corner, notches);
+            rests(&mut shell);
+            let close = shell.camera();
+            let scene = shell.scene_on_screen();
+            assert!(
+                scene.is_none_or(|scene| scene.width > size[0] || scene.height > size[1]),
+                "{notches} notches in {size:?} show a part of it: {scene:?}"
+            );
+
+            shell.workspace_msg("measure");
+            rests(&mut shell);
+            assert!(shell.camera() == close, "{notches} in {size:?} opened");
+
+            shell.workspace_msg("measure");
+            rests(&mut shell);
+            assert!(shell.camera() == close, "{notches} in {size:?} closed");
+        }
+    }
+}
+
+#[test]
+fn measure_leaves_the_part_it_measures_in_view() {
+    for (document, size) in [(0, [844.0, 390.0]), (1, [844.0, 390.0]), (1, PHONE)] {
+        let mut shell = framed(document, size);
+        let before = width(&shell);
+
+        shell.workspace_msg("measure");
+        rests(&mut shell);
+        let free = shell.free_area().expect("the view has a free area");
+        let scene = shell.scene_on_screen().expect("the scene is drawn");
+        assert!(
+            free.width < size[0] - 200.0 || free.height < size[1] - 200.0,
+            "the panel takes room: {free:?} in {size:?}"
+        );
+        assert!(
+            scene.is_within(&free.expand(1.0)),
+            "document {document} in {size:?}: {scene:?} beside the panel in {free:?}"
+        );
+
+        shell.workspace_msg("measure");
+        rests(&mut shell);
+        let after = width(&shell);
+        assert!((after - before).abs() < 1.0, "{after} instead of {before}");
+    }
+}

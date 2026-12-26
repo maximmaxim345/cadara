@@ -1101,7 +1101,7 @@ fn a_tool_that_can_not_grow_fails_the_cut_with_its_cause() {
     );
     assert_eq!(
         error.to_string(),
-        "This gap is too large for the tool. A gap of 0.2 mm works."
+        "This gap is too large for this body. A gap of 0.2 mm works."
     );
     assert!(cut_out(&ring, 0.2).0.errors.is_empty());
     let (error, tool) = failed(&cross_drilled, 0.2);
@@ -1130,7 +1130,7 @@ fn a_tool_the_clock_ended_is_tried_again() {
         );
         assert_eq!(
             error.to_string(),
-            "Growing this tool took more than a minute on this device, so it was stopped. Change this step to try again, set Gap to 0, or cut with a simpler body."
+            "Growing this body took more than a minute on this device, so it was stopped. Change this step to try again, set Gap to 0, or cut with a simpler body."
         );
     }
     let in_time = File {
@@ -1204,6 +1204,6 @@ fn a_tool_that_needs_too_many_tries_is_not_said_to_grow_by_no_gap() {
     assert_eq!(error, CombineError::GapUntried { tool: Box::new(id) });
     assert_eq!(
         error.to_string(),
-        "The app can't grow this tool by this gap. Try a smaller gap, or cut with a simpler body."
+        "The app can't grow this body by this gap. Try a smaller gap, or cut with a simpler body."
     );
 }

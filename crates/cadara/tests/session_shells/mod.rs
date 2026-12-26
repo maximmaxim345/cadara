@@ -5,7 +5,7 @@
 pub mod common;
 
 use cadara_lib::harness::ShellHarness;
-use common::{App, Here};
+use common::{App, Here, UNDER_LOAD};
 use project::Access;
 use session::{Code, GuestSession, HostSession, Stage};
 use std::path::{Path, PathBuf};
@@ -44,23 +44,23 @@ pub fn rename_project(shell: &mut ShellHarness, name: &str) {
     shell.msg("submitdraft");
 }
 
-/// Runs the shell and `other` until `done`.
-pub fn until(
+/// Runs the shell and `other`, which gives what to print when it fails, until `done`.
+pub fn until<S: std::fmt::Debug>(
     shell: &mut ShellHarness,
     what: &str,
-    mut other: impl FnMut(),
+    mut other: impl FnMut() -> S,
     mut done: impl FnMut(&ShellHarness) -> bool,
 ) {
     let end = Instant::now() + Duration::from_secs(60);
     loop {
         shell.poll();
-        other();
+        let state = other();
         if done(shell) {
             return;
         }
         assert!(
             Instant::now() < end,
-            "waited in vain: {what}, {:?}, {:?}",
+            "waited in vain: {what}, {state:?}, {:?}, {:?}",
             shell.session_dump(),
             shell.file_banner()
         );
@@ -142,8 +142,8 @@ impl Hosted {
         shell.msg("invite:Robin");
         until(&mut shell, "the service", || (), is_reached);
         let code = Code::parse(&shell.session_code().unwrap()).unwrap();
-        let alex = App::new(test, "Alex", Some(&service));
-        let guest = GuestSession::join(&alex.device, code, alex.me.clone(), &alex.reg);
+        let mut alex = App::new(test, "Alex", Some(&service));
+        let guest = alex.join(code);
         let mut hosted = Self {
             service,
             shell,
@@ -173,6 +173,7 @@ impl Hosted {
             || {
                 let (alex, guest) = &mut *both.borrow_mut();
                 alex.pump_guest(guest);
+                format!("{:?}", guest.stage())
             },
             |shell| {
                 let (alex, guest) = &*both.borrow();
@@ -213,20 +214,37 @@ impl Joining {
         let project = robin.project.as_ref().unwrap();
         let mut host =
             HostSession::start(&mut robin.device, &folder, robin.me.clone(), project).unwrap();
-        let mut shell = shell(&service);
+        let shell = shell(&service);
         robin.until_found(&mut host);
         let code = host.code().unwrap().text().replace(' ', "_");
-        shell.msg(&format!("join:{code}:Alex_B"));
         let mut joining = Self {
             service,
             robin,
             host,
             shell,
         };
-        joining.until("the request", |shell, _, host| {
-            !host.requests().is_empty() && dumped(shell, "stage=waiting") == 1
-        });
+        joining.ask(&format!("join:{code}:Alex_B"));
         joining
+    }
+
+    /// Sends the message `join` until the host has the request, again whenever it fails
+    /// [`UNDER_LOAD`]. The service may not know a new code yet when it is used.
+    pub fn ask(&mut self, join: &str) {
+        let failed = |shell: &ShellHarness| {
+            let is = |why| dumped(shell, &format!("stage=NotJoined({why:?})")) == 1;
+            UNDER_LOAD.into_iter().any(is)
+        };
+        loop {
+            self.shell.msg(join);
+            self.until("the request", |shell, _, host| {
+                let asks = host.requests().len() == 1 && dumped(shell, "stage=waiting") == 1;
+                asks || failed(shell)
+            });
+            if !failed(&self.shell) {
+                return;
+            }
+            self.shell.close_banner();
+        }
     }
 
     pub fn joined(test: &str, title: &str, access: Access) -> Self {

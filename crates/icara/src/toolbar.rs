@@ -55,7 +55,7 @@ pub enum Fit {
 /// What a tool does, shown once its tip has grown.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ToolHelp {
-    /// One to three drawings, from what the tool takes to what it makes. Two fit side by side.
+    /// Up to three drawings, from what the tool takes to what it makes. Two fit side by side.
     pub frames: &'static [Drawing],
     /// What it makes, then what to pick first.
     pub text: &'static str,
@@ -70,6 +70,8 @@ pub struct ToolHelp {
 pub struct Tool<Message> {
     pub icon: Icon,
     pub label: String,
+    /// What its tip calls the tool where that says more than the label, like the kind of a `Rect`.
+    pub title: Option<&'static str>,
     /// Armed, drawn filled in the accent color.
     pub active: bool,
     /// Drawn pressed in, like `Select` while no tool is armed or a toggle that is on.
@@ -186,6 +188,7 @@ impl<Message> Tool<Message> {
         Self {
             icon,
             label: label.into(),
+            title: None,
             active,
             pressed: false,
             locked: false,
@@ -226,6 +229,17 @@ impl<Message> Tool<Message> {
     }
 
     #[must_use]
+    pub const fn title(mut self, title: &'static str) -> Self {
+        self.title = Some(title);
+        self
+    }
+
+    /// What a tip calls the tool.
+    pub(crate) fn named(&self) -> &str {
+        self.title.unwrap_or(&self.label)
+    }
+
+    #[must_use]
     pub const fn help(mut self, help: Option<ToolHelp>) -> Self {
         self.help = help;
         self
@@ -235,23 +249,25 @@ impl<Message> Tool<Message> {
     /// name, and what it does once the pointer rests on it.
     pub(crate) fn hinted<'a, B: 'a>(&self, button: Element<'a, B>) -> Element<'a, B> {
         let keyed = |name: &str| {
-            self.key
-                .map_or_else(|| name.to_owned(), |key| format!("{name} ({key})"))
+            let key = self.key.filter(|_| !crate::pointer::words_for_finger());
+            key.map_or_else(|| name.to_owned(), |key| format!("{name} ({key})"))
         };
         let disabled = self.on_press.is_none();
         let hint = match &self.tip {
             Some(reason) if disabled => reason.clone(),
             Some(tip) => keyed(tip),
-            None if self.key.is_some() || self.help.is_some() => keyed(&self.label),
+            None if self.key.is_some() || self.title.is_some() || self.help.is_some() => {
+                keyed(self.named())
+            }
             None => return button,
         };
         let tipped = match self.help {
             Some(help) => crate::help_tip::help_tip(
                 button,
-                HelpTip {
+                &HelpTip {
                     hint: Some(hint),
                     reason: self.tip.clone(),
-                    name: keyed(&self.label),
+                    name: keyed(self.named()),
                     help,
                 },
             ),
@@ -310,6 +326,7 @@ impl<Message> Tool<Message> {
         Tool {
             icon: self.icon,
             label: self.label,
+            title: self.title,
             active: self.active,
             pressed: self.pressed,
             locked: self.locked,
@@ -346,14 +363,70 @@ pub enum Dropdown {
 pub struct ToolGroup<Message> {
     pub caption: String,
     pub tools: Vec<Tool<Message>>,
+    /// The headings of the tools in the gallery and the `more` menu, see `ToolGroup::sections`.
+    pub sections: &'static [Section],
 }
+
+/// A heading and the labels of the tools under it, in order.
+pub type Section = (&'static str, &'static [&'static str]);
 
 impl<Message: Clone> ToolGroup<Message> {
     pub fn new(caption: impl Into<String>, tools: Vec<Tool<Message>>) -> Self {
         Self {
             caption: caption.into(),
             tools,
+            sections: &[],
         }
+    }
+
+    /// Lists the tools under the headings of `sections` in the gallery and the `more` menu. The row
+    /// keeps its order.
+    #[must_use]
+    pub const fn sections(mut self, sections: &'static [Section]) -> Self {
+        self.sections = sections;
+        self
+    }
+
+    /// The `tools` of the group under their headings, first those of no section.
+    pub(crate) fn by_section(&self, tools: &[usize]) -> Vec<(Option<&'static str>, Vec<usize>)> {
+        let called =
+            |label: &str| (tools.iter().copied()).find(|&tool| self.tools[tool].label == label);
+        let listed =
+            |label: &str| (self.sections.iter()).any(|(_, labels)| labels.contains(&label));
+        let rest = (tools.iter().copied())
+            .filter(|&tool| !listed(&self.tools[tool].label))
+            .collect();
+        std::iter::once((None, rest))
+            .chain(self.sections.iter().map(|(heading, labels)| {
+                let tools = labels.iter().filter_map(|label| called(label)).collect();
+                (Some(*heading), tools)
+            }))
+            .filter(|(_, tools): &(_, Vec<usize>)| !tools.is_empty())
+            .collect()
+    }
+
+    /// What each tool of the group and each variant is called and explained as, in the order the
+    /// gallery shows them.
+    #[must_use]
+    pub fn explanations(&self) -> Vec<(String, Option<ToolHelp>)> {
+        self.tools
+            .iter()
+            .flat_map(crate::gallery::tiles_of)
+            .map(|tile| (tile.label.to_owned(), tile.help))
+            .collect()
+    }
+
+    /// The tools under each heading they are listed under in the gallery, first those under none.
+    #[must_use]
+    pub fn headings(&self) -> Vec<(Option<&'static str>, Vec<&str>)> {
+        let all: Vec<_> = (0..self.tools.len()).collect();
+        self.by_section(&all)
+            .into_iter()
+            .map(|(heading, tools)| {
+                let labels = tools.iter().map(|&tool| self.tools[tool].label.as_str());
+                (heading, labels.collect())
+            })
+            .collect()
     }
 
     /// The same group sending `f` of its tools' messages.
@@ -361,6 +434,7 @@ impl<Message: Clone> ToolGroup<Message> {
         ToolGroup {
             caption: self.caption,
             tools: self.tools.into_iter().map(|tool| tool.map(&f)).collect(),
+            sections: self.sections,
         }
     }
 
@@ -392,14 +466,14 @@ impl<Message: Clone> ToolGroup<Message> {
         })
     }
 
-    /// The entries of the menu listing the tools at `hidden`, with their key, or why they are
-    /// greyed, and under touch density the variants of the tools still in the row.
+    /// The entries of the menu listing the tools at `hidden` under their headings, with their key,
+    /// or why they are greyed, and under touch density the variants of the tools still in the row.
     fn more_items(&self, hidden: &[usize]) -> Vec<MenuItem<Message>> {
         let touch = crate::density::touch();
         let marks = hidden
             .iter()
             .any(|&index| self.tools[index].active || self.tools[index].pressed);
-        let tools = hidden.iter().map(|&index| {
+        let entry = |index: usize| {
             let tool = &self.tools[index];
             let greyed = tool.on_press.is_none();
             // A finger can't hover a submenu open, so its press opens it.
@@ -407,7 +481,9 @@ impl<Message: Clone> ToolGroup<Message> {
                 .on_press
                 .clone()
                 .filter(|_| tool.variants.is_empty() || !touch);
-            let mut item = menu_item(tool.label.clone(), on_press).icon(tool.icon);
+            let mut item = menu_item(tool.label.clone(), on_press)
+                .icon(tool.icon)
+                .help(tool.help);
             if let Some(key) = tool.key {
                 item = item.shortcut(key);
             }
@@ -419,7 +495,14 @@ impl<Message: Clone> ToolGroup<Message> {
                 _ if greyed => item,
                 _ => item.submenu(tool.variants.clone()),
             }
-        });
+        };
+        let tools = self
+            .by_section(hidden)
+            .into_iter()
+            .flat_map(|(heading, tools)| {
+                let heading = heading.map(crate::menu::menu_heading);
+                heading.into_iter().chain(tools.into_iter().map(entry))
+            });
         let shown = self
             .tools
             .iter()
@@ -443,7 +526,14 @@ impl<Message: Clone> ToolGroup<Message> {
                 _ => other,
             })
         });
-        tools.chain(variants).collect()
+        let mut items: Vec<_> = tools.collect();
+        let mut variants = variants.peekable();
+        // They belong to no heading.
+        if !self.sections.is_empty() && !items.is_empty() && variants.peek().is_some() {
+            items.push(crate::menu_separator());
+        }
+        items.extend(variants);
+        items
     }
 
     /// The width of the group in its row with the tools at `hidden` in its menu.

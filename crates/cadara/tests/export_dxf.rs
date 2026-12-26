@@ -185,8 +185,10 @@ fn a_selected_face_is_written_with_its_hole_at_full_size() {
     assert_eq!(read(&export(&mut part).unwrap()), plate_outline());
     assert!(!part.has_dialog());
 
-    // The other formats still write the part.
+    // The next export starts with the format of the last one, and the others still write the part.
     part.msg("export");
+    assert!(part.ui_text("60 x 30 mm, 1 hole").is_some());
+    part.msg("exportformat:step");
     assert!(part.ui_text("60 x 30 mm, 1 hole").is_none());
 }
 
@@ -296,12 +298,24 @@ fn a_sketch_exports_from_its_row_before_any_body_is_made() {
     assert!(part.ui_text(line).is_some());
 }
 
+/// Presses the tile `label` of the suggestion bar.
+fn press_tile(part: &mut WorkspaceHarness, label: &str) {
+    let dump = part.dump();
+    let mut lines = dump.iter();
+    let bar = lines.find(|line| line.starts_with("debug dump suggestions:"));
+    let bar = bar.expect("the suggestion bar shows");
+    let tiles = bar.split(" [").nth(1).expect("the bar lists its tiles");
+    let mut names = tiles.split('"').skip(1).step_by(2);
+    let place = names.position(|name| name == label);
+    let place = place.unwrap_or_else(|| panic!("no tile {label} in {bar}"));
+    part.msg(&format!("suggest:{}", place + 1));
+}
+
 #[test]
 fn the_suggestion_of_one_flat_face_opens_the_dialog_on_dxf() {
     let mut part = plate();
     part.click_world([50.0, 15.0, 10.0]);
-    // Extrude, Sketch on face, Shell, Comment, Delete face, Measure and Fillet edges come first.
-    part.msg("suggest:8");
+    press_tile(&mut part, "Export DXF");
     assert!(part.ui_text("60 x 30 mm, 1 hole").is_some());
 }
 
@@ -326,7 +340,7 @@ fn a_face_of_a_placed_part_exports_as_the_part_has_it() {
     assembly.msg("export");
     choose(&mut assembly, "DXF");
     click(&mut assembly, "Selection");
-    let line = "Click a part, then a flat face of it, and open Export again.";
+    let line = "Select a part, then a flat face of it, and open Export again.";
     assert!(assembly.ui_text(line).is_some());
     assembly.msg("cancel");
 
@@ -551,7 +565,7 @@ fn with_nothing_selected_dxf_writes_the_part_from_the_side_chosen() {
     side(&mut part, "Front");
     let line = "Writes Untitled 1 Front.dxf, 60 x 10 mm at full size.";
     assert!(part.ui_text(line).is_some());
-    click(&mut part, "On");
+    click(&mut part, "Hidden lines");
     let front = Drawing {
         size: [60.0, 10.0],
         lines: 6,
@@ -616,9 +630,9 @@ fn a_view_says_it_works_out_its_lines_and_another_side_starts_over() {
 
     side(&mut part, "Front");
     assert!(part.ui_text("Working out the lines…").is_some());
-    click(&mut part, "On");
+    click(&mut part, "Hidden lines");
     assert!(part.ui_text("Working out the lines…").is_some());
-    click(&mut part, "On");
+    click(&mut part, "Hidden lines");
     assert_eq!(waiting(&held), 1, "hidden lines come with the others");
     click(&mut part, "Export 1 file");
     assert!(part.has_dialog(), "Export is greyed until they are there");

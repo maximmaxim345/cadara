@@ -198,6 +198,7 @@ impl App {
             );
         }
         self.submit_typed_text();
+        self.close_settings();
         for index in 0..self.tabs.len() {
             // Every tab saves its camera from before History.
             self.close_history(index);
@@ -658,7 +659,7 @@ impl App {
         let Some((project, _)) = self.project_of(path).filter(|_| holds_changes) else {
             return Ok(None);
         };
-        let target = storage::files::create_project_folder(path, project, &self.reg)?;
+        let target = storage::files::create_deleted_again(path, project, &self.reg)?;
         self.follow_project_copy(path, &target);
         Ok(Some(target))
     }

@@ -261,7 +261,7 @@ impl Player {
         } else {
             part + iced::Vector::new(-20.0, 60.0)
         };
-        let across = if self.touch { 72.0 } else { 180.0 };
+        let across = if self.touch { 72.0 } else { 60.0 };
         self.orbit(beside, iced::Vector::new(across, 0.0));
     }
 

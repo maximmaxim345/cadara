@@ -20,9 +20,18 @@ frames (sketch.md).
    tool gallery. It is greyed with "Make a body first" while the part has
    no body. It has no key: H already shows and hides the selected Design
    tree row.
-2. The dialog opens with its Centers field picking. Clicking a flat face
-   places the hole where the click lands and ends picking, so the handle
-   shows. A click on a cylinder does the same ("On a round face" below).
+2. A flat face or a cylinder selected before Hole takes the hole at the spot
+   where it was clicked, like in Fusion, so select a face, press Hole and type
+   the diameter is all it needs. The suggestion bar offers "Hole" for a flat
+   face. Without a selected face the dialog opens with its Centers field
+   picking. So it does for a face selected without a click on it (with a box),
+   for a face of another shape and for several, with a notice "Click the spot
+   on a face where the hole goes". Clicking a flat face places the hole where
+   the click lands and ends picking there, so the handle shows. A click on a
+   cylinder does the same ("On a round face" below).
+   A face holds one hole for each step, so a further click on it changes
+   nothing, and under Centers the dialog says "One hole for each step. Press
+   Accept, then Hole again for the next." while the hole sits on a face.
    Picking again from the field, a click on a face
    moves the hole there, also onto another face. Clicking a point of a shown
    sketch (a line end, a circle center, a point, drawn or projected) adds a
@@ -33,7 +42,7 @@ frames (sketch.md).
    as dots, and the holes preview while Centers picks, picked on the model
    before the hole like Fillet's Edges, without the handle and its value
    box, which could cover the next point. Editing a placed hole opens with
-   no field picking. References is optional and never picks on its own.
+   no field picking. From edges is optional, item 3 says when it picks on its own.
    A click on or right beside a circular edge places the hole at its center
    on the flat face it bounds, and so does a circular edge selected before
    Hole opens, for which the suggestion bar offers "Hole at center"
@@ -52,19 +61,29 @@ frames (sketch.md).
    hole, the hole is placed at the center and stays there, reading "1 point
    on a face". Selected sketch circles or arcs place a hole at each of
    their centers (`Preselection`).
-3. A hole on a face shows a References field under Centers. It takes up to
+3. A hole on a face has a From edges field under More options (`steps.md`),
+   and while that is closed its dialog says "Set the size. Pick straight edges
+   to place it.", or "Set the size. More options places it from edges." once
+   the field doesn't pick. The field reads
+   "Optional, pick straight edges" while empty. It takes up to
    two straight edges, picked in the view, and each adds a number, "From
    edge 1" and "From edge 2": the distance from the edge to the hole
    center, across the face, starting at the distance the center has. With
    one edge the center keeps its place along the edge, with two it sits
-   where both distances meet. A click on a picked edge removes it, a third
-   edge replaces the second. The first edge picked for a hole that follows
-   a round edge lets go of that one, and the distance counts from where the
+   where both distances meet. A click on a face picks none of its edges
+   (`Inbox::single_edges`). A click on a picked edge removes it, a third
+   edge replaces the second. Once a face holds the hole, From edges picks on
+   its own while it is empty, also while More options is closed, as a click on
+   an edge has nothing else to do then (`edges_next`), so the two clicks after
+   the face place the hole. The first of them opens More options, since a set
+   distance is never hidden, and closing More options before it ends the
+   picking. The handle and its box stay. It doesn't for a hole at the center of
+   a round edge, which an edge would let go of. The first edge picked for a
+   hole that follows a round edge lets go of that one, and the distance counts from where the
    hole is. A new click elsewhere on the same face keeps the references at
    the distances the new point has. A click that takes a round edge drops
    them, also on the same face, and so does a click on another face. A
-   sketch point as the center takes the field away, and its place stays
-   free so Type and the rows below keep theirs. A distance typed as an
+   sketch point as the center takes the field away. A distance typed as an
    expression stays with its edge: when edge 1 is removed, edge 2's
    expression moves to "From edge 1", and the expression of a removed or
    replaced edge is dropped. Distances are above
@@ -89,8 +108,8 @@ frames (sketch.md).
    drill's tip starts, like Fusion, with a drag handle along the hole's axis
    and a value box like Extrude's depth. To face shows an End face field in
    the Depth row that picks one face or datum plane and ends picking,
-   and greys the Tip row, and leaving To face picks into the field the
-   dialog opens with. The caption of a greyed row says why: "Tip, for a
+   and greys the Bottom row, and leaving To face picks into the field the
+   dialog opens with. The caption of a greyed row says why: "Bottom, for a
    hole with a distance". Each hole then runs from its center along the
    drilling direction to where its axis meets that flat face's or datum's plane
    and ends flat there, so a hole drills to the floor of a pocket or through to
@@ -109,21 +128,24 @@ frames (sketch.md).
    before a face is picked keeps the old extent until the pick, and Finish
    waits for it ("Pick the face or plane to drill to."), like Extrude's To
    face. All goes through
-   every body in the drilling direction and greys the Tip row, Depth
+   every body in the drilling direction and greys the Bottom row, Depth
    reading "Through all" and Tip angle "No tip", so the rows below keep
    their place.
-6. Tip: Flat or Angle, shown for Distance, greyed for To face and All. A new hole
-   starts with an
-   Angle tip of 118 degrees, like Fusion's default drill point. Angle adds
+6. Bottom, under More options: Flat or Pointed, for Distance. For To face and
+   All both are greyed and neither shows as pressed. A new hole starts Pointed with a tip
+   of 118 degrees, like Fusion's default drill point. Pointed adds
    "Tip angle", typed, and Flat ends the hole on a flat floor. Switching
-   Type, Extent or Tip away and back keeps what the draft held
+   Type, Extent or Bottom away and back keeps what the draft held
    (`PartWorkspace::drafted_before`).
 7. The hole drills into the face, or against the sketch plane's normal.
-   Flip drills the other way, along the face normal (`Hole::drill`).
+   Flip, under Direction in More options, drills the other way, along the
+   face normal (`Hole::drill`).
 8. Size, between Type and Diameter, sizes the hole for something bought. The
-   rows run Type, Size, Fit, Threaded, Diameter, Extent, Tip and the other
-   numbers, with Threaded beside Fit on an upright phone, so it shows Size and
-   Diameter without scrolling, held sideways the upper half of Size. A hexagon has Across flats in the place of Diameter. The
+   rows run Type, Size, Fit, Threaded, Diameter, Extent, Depth, the numbers of
+   the counterbore or countersink and More options, with Threaded beside Fit on
+   an upright phone, so it shows Size and Diameter without scrolling, held
+   sideways the upper half of Size. A hexagon has Across flats in the place of
+   Diameter. The
    list of Size opens under the field at the size the hole has, with Custom
    first and then the sizes of one group, each with the diameter it gives.
    The tabs over the
@@ -135,7 +157,7 @@ frames (sketch.md).
    chooses the
    clearance, Close, Normal or Loose, or Tap drill for the hole a coarse
    thread is cut into. For anything but a metric screw it is greyed with
-   Threaded, and its caption says "Fit and thread, for metric screws". A size picked
+   Threaded, and its caption says "Fit, for metric screws". A size picked
    first is Normal. Picking a size fills Diameter, and for a Counterbore or
    Countersink the recess that takes the head of a socket head or a socket
    countersunk screw flush, dropping the expressions of the numbers it fills
@@ -162,8 +184,11 @@ frames (sketch.md).
    outside. A group the hole's size is not in marks nothing until a key
    does, so Enter there changes nothing. Space on Size opens the list with
    the keyboard, and Tab goes on from Size once it is closed. The next new
-   hole starts with the size and fit of the last
-   one. While the hole's Design tree row is
+   hole of the session starts as the last one accepted (`LastHole`): with its
+   Type and the numbers of the recess, its size and fit, its thread and All
+   when it went through all. A hole to a distance starts at its first Depth
+   again, and so does one after a hole to a face, since that face was a pick
+   for the last hole. While the hole's Design tree row is
    selected the suggestion bar names its size under the step's name, like
    "M5, normal fit".
 9. An insert fills Diameter with the hole its makers ask for and Depth with
@@ -180,8 +205,8 @@ frames (sketch.md).
    or not, with its expression (`StepTool::own_depth`), or twice the diameter
    in a hole saved with the insert. A Depth typed over the insert's stays.
 10. A Hexagon takes a nut or a hexagon head, a D shaft the shaft of a motor
-   or a knob. Both are pockets with a flat floor, so Tip shows Flat, greyed
-   with "Tip, always flat for a hexagon or D". A Hexagon has "Across flats",
+   or a knob. Both are pockets with a flat floor, so Bottom shows Flat, greyed
+   with "Bottom, always flat for a hexagon or D". A Hexagon has "Across flats",
    "Depth" and "Angle", a D shaft "Diameter", "Across flat" (from the flat to
    the round side across), "Depth" and "Angle". Pressing Hexagon starts with
    the nut of the screw or insert the hole was sized for, else the one
@@ -232,10 +257,13 @@ frames (sketch.md).
    small hole run together into a dark spot. A thread of over 100 turns
    skips some.
    Another size brings its own thread, a clearance fit takes the thread
-   away, and a typed diameter keeps it, so a printed hole can be drilled a
-   little wider. The next new hole is threaded like the last one.
-   `Make printable` under it opens a Thread step that cuts the real thread
-   (`thread.md`, From a hole).
+   away. A typed or dragged diameter keeps it while the thread still fits, so
+   a printed hole can be drilled a little wider, and switches Threaded off
+   once it doesn't, in the undo step of the diameter, with a notice "Threaded
+   is off now, M5 x 0.8 doesn't fit a 12 mm hole"
+   (`PartWorkspace::drop_misfit_thread`). The next new hole is threaded like
+   the last one. `Make printable` under it opens a Thread step that cuts the
+   real thread (`thread.md`, From a hole).
 12. Every number has its label and unit in the dialog. Diameter takes
    typing first, and Tab moves typing on to the next number like other
    steps. The drag handle and its value box sit on the number that takes
@@ -265,7 +293,7 @@ outside or on the wall of a round hole, places the hole there
 (`Hole::cylinder`). It points straight at the cylinder's axis, and the
 Centers field reads "1 point on a round face".
 
-- Two numbers hold it in place of the References field, both in the dialog
+- Two numbers hold it in place of the From edges field, both in the dialog
   and with a handle in the view: "From end", the distance along the cylinder
   from one of its ends, and "Angle around". A click fills both from where it
   lands, the distance to 0.01 mm and the angle to 0.1 degrees. The distance
@@ -377,7 +405,8 @@ Centers field reads "1 point on a round face".
 - "The hole depth must be above 0."
 - "The hole is too wide for its M5 x 0.8 thread. Enter a smaller diameter
   or turn Threaded off." as a warning, for a hole as wide as the screw or
-  wider.
+  wider, whose diameter a parameter changed since or an older version
+  stored.
 - "The hole is too narrow for its M5 x 0.8 thread. Enter a larger diameter
   or turn Threaded off." as a warning, for a hole narrower than the thread's
   inner diameter, 4.134 mm for M5.
@@ -403,10 +432,11 @@ Centers field reads "1 point on a round face".
   into end only part of a hole, and "The
   hole never meets the end face. Pick a face it drills toward, or pick
   Distance." when a hole misses it both ways (Pick again on End face).
-- "A reference edge is no longer in the model. Pick it again." (Pick again
-  on References), "A reference edge is not straight. Pick a straight
-  edge.", "A reference edge points into the face. Pick an edge along it."
-  and "The reference edges are parallel. Pick edges that cross."
+- "An edge the hole is placed from is no longer in the model. Pick it
+  again.", "An edge the hole is placed from is not straight. Pick a straight
+  edge.", "An edge the hole is placed from points into the face. Pick an edge
+  along it." and "The edges the hole is placed from are parallel. Pick edges
+  that cross." (each with Pick again on From edges).
 - "The face this step uses is no longer in the model. Pick another plane or
   face." (Pick again on Plane) when its face is gone, also when a face found
   near it does not lie under every center, so a hole never starts in the air
@@ -631,7 +661,7 @@ has no floor.
    like Fusion. Rejected: positions copied from the sketch.
 3. Depth runs to the shoulder of the tip, like Fusion. Through all goes one
    way only, from the face through the bodies behind it.
-4. References take straight edges, measured across the face plane, and a
+4. From edges takes straight edges, measured across the face plane, and a
    round edge is a pick of Centers, where Fusion has one field for both.
    Fusion also snaps a hole onto vertices, left out here.
 5. To face takes flat and curved faces and datum planes, like Extrude's To
@@ -644,8 +674,8 @@ has no floor.
    several at once, which the view's single handle doesn't do yet.
 8. Default depth twice the diameter, Distance first, with a 118 degree tip,
    like Fusion's 5 mm hole 10 mm deep with its angled drill point. The
-   first hole of a session starts at those 5 mm, later ones at the last
-   hole's diameter.
+   first hole of a session starts at those 5 mm, later ones as the last
+   hole (item 8 of "What the user does").
 9. Hole faces are named by the section they bound, not by their position
    among the sections, so switching the tip or the type keeps the names of
    the other faces. Rejected: a section index, which shifts when a tip is
@@ -682,7 +712,7 @@ has no floor.
 18. Hexagon and D shaft are types, not only sizes, so a custom one can be
     made without a size, and Nut is also a group of sizes, where someone
     looks who has a nut in hand. Rejected: a Hole tool of its own for each,
-    which would repeat Centers, References and Extent.
+    which would repeat Centers, From edges and Extent.
 19. A pocket is only the pocket, without a hole for the screw. A screw hole
     in its floor would double the numbers of the dialog, and the nut often
     sits on the other side of the part. Two Hole steps on one center do it
@@ -765,8 +795,6 @@ and M18.
   freeform faces, several holes at once on a cylinder, placement on vertices
   by a click, or by a drag of the center.
 - Angle handles for the countersink and the tip.
-- Hole from the suggestion bar for a selected face, which holds no point to
-  drill at.
 
 ## Adding to it later
 

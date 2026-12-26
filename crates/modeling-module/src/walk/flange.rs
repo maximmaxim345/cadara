@@ -131,10 +131,10 @@ impl WalkState<'_> {
             });
         }
         if flange.relief == Relief::None && flange.is_set_in() {
-            self.notes.push(StepNote {
+            self.notes.push(StepNote::new(
                 step,
-                message: "Without a relief the sheet tears where the flange ends beside it.".into(),
-            });
+                "Without a relief the sheet tears where the flange ends beside it.",
+            ));
         }
         Ok(())
     }

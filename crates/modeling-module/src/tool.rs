@@ -109,6 +109,11 @@ pub struct StepDialog {
     pub side_picked: bool,
     /// Subtract turned the new Extrude around into the body, so a typed depth runs that way too.
     pub cut_turned: bool,
+    /// The user pressed Flip or dragged the depth of the Extrude.
+    pub aimed: bool,
+    /// The new Extrude as it was when the dialog last changed Add or Subtract for it, `None` once
+    /// the user picks one.
+    pub mode_turned: Option<Extrude>,
     /// What the user chose for a new thread, which its first face leaves alone.
     pub thread_by_hand: ThreadByHand,
 }
@@ -1118,6 +1123,8 @@ impl<'a> StepTool<'a> {
     #[must_use]
     pub fn undo(dialog: &mut StepDialog, redo: bool) -> Writes {
         dialog.batch.end();
+        // The Extrude it goes back to keeps the mode it had.
+        dialog.aimed = false;
         let mut writes = Writes::new();
         writes.session(if redo {
             SessionChange::RedoDraft

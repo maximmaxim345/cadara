@@ -5,8 +5,8 @@
 
 pub mod around;
 pub mod card;
-mod leaf;
 mod list;
+mod parts;
 mod text;
 
 use crate::workspaces::{ASSEMBLY, PART};
@@ -25,7 +25,7 @@ const USUAL_SIZE: iced::Size = iced::Size::new(260.0, 205.0);
 /// again at the end can be a line or two taller.
 const OPENED_SIZE: iced::Size = iced::Size::new(260.0, 225.0);
 /// Degrees the camera turns before the user has looked around.
-const TURN: f32 = 20.0;
+const TURN: f32 = 8.0;
 /// Thousandths a number moves before it counts as another one.
 const CHANGED: u64 = 10;
 
@@ -83,6 +83,8 @@ enum Guide {
     Place,
     /// A joint that lets one part turn on another.
     Join,
+    /// A joint that holds the third part on the two joined before.
+    Hold,
     /// A drag on a part that a joint lets turn.
     Swing,
 }
@@ -253,7 +255,7 @@ const KNOB: Lesson = Lesson {
     ],
 };
 
-/// Two leaves that turn on one axis, in an assembly.
+/// Two leaves that turn on a pin, in an assembly.
 const HINGE: Lesson = Lesson {
     id: "hinge",
     icon: icara::Icon::Hinge,
@@ -275,6 +277,18 @@ const HINGE: Lesson = Lesson {
             id: "joint",
             goal: Goal::Part(|facts| facts.turn.is_some()),
             guide: Guide::Join,
+            dialog: Some("Joint"),
+        },
+        Step {
+            id: "pin",
+            goal: Goal::Part(|facts| facts.instances > 2),
+            guide: Guide::Place,
+            dialog: Some("Insert"),
+        },
+        Step {
+            id: "seat",
+            goal: Goal::Part(|facts| facts.joined > 2),
+            guide: Guide::Hold,
             dialog: Some("Joint"),
         },
         Step {

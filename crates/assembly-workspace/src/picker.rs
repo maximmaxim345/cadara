@@ -76,6 +76,26 @@ impl AssemblyWorkspace {
         placeable(cx.view, cx.data, source)
     }
 
+    /// The document `Insert` and Enter place: the only one the filter leaves, else the selected one.
+    pub(crate) fn chosen(&self, cx: &ViewCx<'_>) -> Option<DataId> {
+        let picker = self.picker.as_ref()?;
+        let filter = picker.filter.to_lowercase();
+        let only = || {
+            let own = Self::assembly(cx).parts().iter();
+            let own = own.map(|part| (part.name.clone(), part.data));
+            let documents = Self::placeable_documents(cx).into_iter();
+            let mut left = own
+                .chain(documents.map(|(name, data, ..)| (name, data)))
+                .filter(|(name, _)| name.to_lowercase().contains(&filter));
+            let (_, data) = left.next()?;
+            (left.next().is_none() && Self::insertable(cx, data).is_ok()).then_some(data)
+        };
+        (!filter.is_empty())
+            .then(only)
+            .flatten()
+            .or(picker.selected)
+    }
+
     /// Opens the picker with the caret in its filter, on a touch screen without it, so no
     /// keyboard covers the list.
     pub(crate) fn open_picker(
@@ -153,6 +173,7 @@ impl AssemblyWorkspace {
             origin: None,
             flexible: None,
         };
+        self.placing = at.is_none().then(|| crate::placing::Placing::of(&instance));
         self.open_draft(cx, DraftItem::Instance(instance), true, false);
     }
 
@@ -220,12 +241,15 @@ impl AssemblyWorkspace {
     ) -> Option<iced::Element<'a, Message>> {
         use iced::widget::{column, container, row, text};
         let picker = self.picker.as_ref()?;
+        let selected = self.chosen(cx);
         // Windows that show dialogs as sheets drop the preview.
         let narrow = !matches!(cx.layout.dialog, workspace::DialogPlace::Float { .. });
+        // One held sideways has room for few rows, so the title and the file button go beside the filter.
+        let low = matches!(cx.layout.dialog, workspace::DialogPlace::Side { .. });
         let project = workspace_kit::ui::library::project_name(cx.path);
         let mut rows = Vec::new();
         let filter = picker.filter.to_lowercase();
-        let grouped = Self::own_part_rows(cx, picker, &filter, &project, &mut rows);
+        let grouped = Self::own_part_rows(cx, selected, &filter, &project, &mut rows);
         if filter.is_empty() {
             Self::picker_children(cx, picker, &FolderPath::Root, 0, &mut rows);
         } else {
@@ -234,10 +258,12 @@ impl AssemblyWorkspace {
                 .filter(|d| d.0.to_lowercase().contains(&filter))
             {
                 let location = workspace_kit::ui::library::folder_names(&folder).join(" / ");
-                rows.push(Self::picker_row(cx, picker, data, name, kind, 0, location));
+                rows.push(Self::picker_row(
+                    cx, selected, data, name, kind, 0, location,
+                ));
             }
         }
-        let preview: iced::Element<'_, Message> = picker.selected.map_or_else(
+        let preview: iced::Element<'_, Message> = selected.map_or_else(
             || {
                 text("Select a document to see it here.")
                     .size(icara::theme::TEXT_SMALL)
@@ -260,7 +286,7 @@ impl AssemblyWorkspace {
                 .into()
             },
         );
-        let submit = picker.selected.map_or_else(
+        let submit = selected.map_or_else(
             || Message::Picker(PickerMessage::Filter(picker.filter.clone())),
             |d| Message::Picker(PickerMessage::Insert(d)),
         );
@@ -283,10 +309,22 @@ impl AssemblyWorkspace {
         if !narrow {
             list = list.push(container(preview).width(240).center_x(240));
         }
-        let heading = (!grouped).then(|| {
-            container(text(project).size(icara::theme::TEXT_BODY))
-                .padding(iced::Padding::ZERO.right(12))
-        });
+        let heading: Option<iced::Element<'_, Message>> = if low {
+            Some(icara::heading("Insert").into())
+        } else {
+            (!grouped).then(|| text(project).size(icara::theme::TEXT_BODY).into())
+        };
+        let heading =
+            heading.map(|heading| container(heading).padding(iced::Padding::ZERO.right(12)));
+        let from_file = icara::pill_button(
+            "From file\u{2026}",
+            Some(Message::Picker(PickerMessage::FromFile)),
+        );
+        let (beside, below) = if low {
+            (Some(from_file), None)
+        } else {
+            (None, Some(from_file))
+        };
         // The heading keeps its slot while the own parts head the list, so the filter keeps its place and its focus.
         let head = row![
             container(heading).width(if narrow {
@@ -296,38 +334,39 @@ impl AssemblyWorkspace {
             }),
             filter
         ]
+        .push(beside.map(|button| container(button).padding(iced::Padding::ZERO.left(8))))
         .align_y(iced::Alignment::Center);
         let footer = icara::action_footer(
             ("Cancel", Some(Message::Picker(PickerMessage::Close))),
             (
                 "Insert",
-                picker
-                    .selected
-                    .map(|d| Message::Picker(PickerMessage::Insert(d))),
+                selected.map(|d| Message::Picker(PickerMessage::Insert(d))),
             ),
         );
         // The list gives up height down to 48 px.
-        let from_file = icara::pill_button(
-            "From file\u{2026}",
-            Some(Message::Picker(PickerMessage::FromFile)),
-        );
         let body = icara::share_column(
-            vec![head.into(), list.into(), from_file.into()],
+            [Some(head.into()), Some(list.into()), below.map(Into::into)]
+                .into_iter()
+                .flatten()
+                .collect(),
             1,
             0.0,
             48.0,
             10.0,
         );
+        let panel = if low {
+            icara::untitled_footed_panel(body, footer)
+        } else {
+            icara::footed_panel("Insert", body, footer)
+        };
         Some(
             container(icara::shield(icara::focus::area(
-                icara::footed_panel("Insert", body, footer)
-                    .width(iced::Length::Fill)
-                    .max_width(720),
+                panel.width(iced::Length::Fill).max_width(720),
                 icara::focus::Area::Dialog,
                 1,
             )))
             .center(iced::Length::Fill)
-            .padding(16)
+            .padding(if low { [4, 16] } else { [16, 16] })
             .into(),
         )
     }
@@ -335,7 +374,7 @@ impl AssemblyWorkspace {
     /// The "In this assembly" group of the assembly's own parts whose name contains `filter`, above the project's documents, `false` when none match.
     fn own_part_rows(
         cx: &ViewCx<'_>,
-        picker: &InsertPicker,
+        selected: Option<DataId>,
         filter: &str,
         project: &str,
         rows: &mut Vec<iced::Element<'static, Message>>,
@@ -362,7 +401,7 @@ impl AssemblyWorkspace {
         for part in own {
             rows.push(Self::picker_row(
                 cx,
-                picker,
+                selected,
                 part.data,
                 part.name.clone(),
                 Kind::placeholder(
@@ -437,7 +476,7 @@ impl AssemblyWorkspace {
         {
             rows.push(Self::picker_row(
                 cx,
-                picker,
+                picker.selected,
                 data,
                 name,
                 kind,
@@ -450,7 +489,7 @@ impl AssemblyWorkspace {
     /// The row of one document, greyed with the reason when it can't be placed.
     fn picker_row(
         cx: &ViewCx<'_>,
-        picker: &InsertPicker,
+        selected: Option<DataId>,
         data: DataId,
         name: String,
         icon: icara::Icon,
@@ -483,7 +522,7 @@ impl AssemblyWorkspace {
             )),
             name: name.into(),
             meta,
-            selected: picker.selected == Some(data),
+            selected: selected == Some(data),
             highlighted: false,
             drop_target: false,
             landing: None,

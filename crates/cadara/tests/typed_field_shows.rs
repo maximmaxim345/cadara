@@ -1,0 +1,104 @@
+//! The keyboard of a phone takes the lower part of the window, and what is typed into still shows
+//! (`docs/specs/ux-core.md` section 6.3).
+#![cfg(debug_driver)]
+
+mod common;
+
+use cadara_lib::harness::ShellHarness;
+use common::drawing::{serial, showing};
+use iced::Rectangle;
+
+/// A phone held upright and on its side, with the height the keyboard leaves of it.
+const UPRIGHT: [f32; 3] = [390.0, 844.0, 508.0];
+const SIDEWAYS: [f32; 3] = [844.0, 390.0, 200.0];
+
+fn turn(shell: &mut ShellHarness, width: f32, height: f32) {
+    shell.resize(width, height);
+    shell.settle_page();
+}
+
+/// Asserts that the field with the caret shows whole, `height` px high.
+fn assert_shows(shell: &mut ShellHarness, height: f32, what: &str) {
+    let shows = shell.typed_field();
+    let shows = shows.unwrap_or_else(|| panic!("{what} is out of sight"));
+    assert!((shows.height - height).abs() < 1.0, "{what}: {shows:?}");
+}
+
+/// Taps every field in sight and opens the keyboard over it, returning how many there are.
+fn type_into_each(shell: &mut ShellHarness, [width, high, low]: [f32; 3]) -> usize {
+    let fields: Vec<Rectangle> = shell.text_fields();
+    let mut typed = 0;
+    for (n, field) in fields.iter().enumerate() {
+        turn(shell, width, high);
+        shell.page_tap(field.center());
+        if shell.typed_field().is_none() {
+            continue;
+        }
+        typed += 1;
+        turn(shell, width, low);
+        assert_shows(shell, field.height, &format!("field {n}"));
+    }
+    typed
+}
+
+#[test]
+fn every_field_of_the_title_block_shows_above_the_keyboard() {
+    let _serial = serial();
+    for (phone, at_least) in [(UPRIGHT, 5), (SIDEWAYS, 2)] {
+        let mut shell = showing("Plate drawing");
+        turn(&mut shell, phone[0], phone[1]);
+        shell.workspace_msg("edittitle");
+        shell.settle_page();
+        if let Some(more) = shell.text_bounds("All inputs") {
+            shell.page_tap(more.center());
+        }
+        let typed = type_into_each(&mut shell, phone);
+        assert!(typed >= at_least, "{typed} fields at {phone:?}");
+    }
+}
+
+#[test]
+fn a_new_parameter_in_the_drawer_shows_above_the_keyboard() {
+    let mut shell = ShellHarness::new();
+    shell.resize(390.0, 844.0);
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    for _ in 0..4 {
+        shell.workspace_msg("add:sketch");
+        shell.workspace_msg("plane:xy");
+        shell.workspace_msg("finish");
+    }
+    shell.ui_msg("drawer");
+    let add = shell.text_bounds("+ Parameter").expect("the drawer has it");
+    shell.page_tap(add.center());
+    let height = shell.typed_field().expect("Name has the caret").height;
+    turn(&mut shell, 390.0, 508.0);
+    assert_shows(&mut shell, height, "Name");
+}
+
+#[test]
+fn the_insert_dialog_keeps_its_buttons_and_its_filter_above_the_keyboard() {
+    let mut shell = ShellHarness::new();
+    shell.resize(844.0, 390.0);
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    shell.msg("newassembly");
+    shell.workspace_msg("insert");
+    shell.settle_page();
+    shell.page_tap(shell.text_fields()[0].center());
+    let filter = shell.typed_field().expect("the filter has the caret");
+    for height in [390.0, 200.0] {
+        turn(&mut shell, 844.0, height);
+        assert_shows(&mut shell, filter.height, "the filter");
+        let window = Rectangle::with_size([844.0, height].into());
+        let buttons = ["From file\u{2026}", "Cancel"].map(|label| {
+            let bounds = shell.text_bounds(label).expect("the button shows");
+            assert!(bounds.is_within(&window), "{label} at {height}: {bounds:?}");
+            bounds.expand([8.0, 4.0])
+        });
+        assert!(
+            buttons[0].intersection(&buttons[1]).is_none(),
+            "{buttons:?} at {height}"
+        );
+    }
+}

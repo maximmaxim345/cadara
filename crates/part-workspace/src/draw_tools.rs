@@ -1,6 +1,7 @@
 //! The Draw group's buttons and the variant each one remembers.
 
 use crate::sketch::SketchMessage;
+use crate::sketch_help::sketch_help;
 use crate::Message;
 use icara::Tool;
 use modeling_module::session_data::SketchTool;
@@ -39,7 +40,8 @@ pub fn buttons(
             )
             .locked(is_active && locked == Some(active))
             .search_names(names)
-            .tip(Some(current.name));
+            .title(current.name)
+            .help(Some(sketch_help(current.tool)));
             let tool = match key {
                 Some(key) => tool.key(key),
                 None => tool,
@@ -53,6 +55,7 @@ pub fn buttons(
                             Some(Message::Sketch(SketchMessage::SetTool(variant.tool))),
                         )
                         .icon(variant.icon)
+                        .help(Some(sketch_help(variant.tool)))
                         .checked(variant.tool == current.tool)
                     })
                     .collect(),

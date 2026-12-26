@@ -53,6 +53,30 @@ pub enum FlatMessage {
     ExportTo(std::path::PathBuf),
 }
 
+impl FlatMessage {
+    /// Whether it writes nothing, so somebody who may only view the project can do it. Their
+    /// `Export` saves no choices.
+    pub const fn reads(&self) -> bool {
+        match self {
+            Self::Accept => false,
+            Self::Toggle
+            | Self::Open(_)
+            | Self::PickBase
+            | Self::ClearBase
+            | Self::KFactor(_)
+            | Self::LeaveKFactor
+            | Self::SubmitKFactor
+            | Self::BendLines(_)
+            | Self::Hover(_)
+            | Self::Select(_)
+            | Self::Cancel
+            | Self::Export => true,
+            #[cfg(debug_driver)]
+            Self::SetKFactor(_) | Self::ExportTo(_) => true,
+        }
+    }
+}
+
 /// A line of the dialog that names a place on the part.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Row {
@@ -150,6 +174,10 @@ impl PartWorkspace {
     }
 
     pub(crate) fn update_flat_pattern(&mut self, cx: &mut Cx<'_>, message: FlatMessage) {
+        let opens = matches!(message, FlatMessage::Toggle | FlatMessage::Open(_));
+        if opens && cx.read_only == Some(workspace::ReadOnly::HISTORY) && cx.refuses(false) {
+            return;
+        }
         match message {
             FlatMessage::Toggle if self.flat_pattern.is_some() => {
                 self.close_flat_pattern(&cx.read());
@@ -171,7 +199,7 @@ impl PartWorkspace {
                 self.edit_flat_pattern(&cx.read(), FlatMessage::LeaveKFactor);
             }
             FlatMessage::Accept | FlatMessage::SubmitKFactor => {
-                if self.save_flat_pattern(cx) {
+                if !cx.refuses(false) && self.save_flat_pattern(cx) {
                     self.close_flat_pattern(&cx.read());
                 }
             }
@@ -395,7 +423,9 @@ impl PartWorkspace {
             .and_then(|text| workspace_kit::export::save_dxf(&name, &text, to));
         match saved {
             Ok(Some(made)) => {
-                self.save_flat_pattern(cx);
+                if cx.read_only.is_none() {
+                    self.save_flat_pattern(cx);
+                }
                 self.close_flat_pattern(&cx.read());
                 cx.request(workspace::Request::Notice(made));
             }

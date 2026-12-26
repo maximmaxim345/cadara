@@ -187,7 +187,7 @@ impl AssemblyWorkspace {
     fn picked_face(&self, cx: &ViewCx<'_>) -> Result<Picked, OutlineError> {
         let refused = |why| Err(OutlineError::Selection(why));
         // The first click on a part selects it as a whole.
-        let nothing = "Click a part, then a flat face of it, and open Export again.";
+        let nothing = "Select a part, then a flat face of it, and open Export again.";
         if self.analysis.measuring() {
             return refused(nothing);
         }
@@ -380,7 +380,7 @@ impl AssemblyWorkspace {
     /// Why Export and Print can't open: an open dialog, or nothing to export.
     pub(crate) fn export_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
         if Self::draft(cx).is_some() {
-            return Some(crate::OPEN_DIALOG_TIP);
+            return Some(workspace_kit::views::OPEN_DIALOG_TIP);
         }
         self.no_body(cx)
     }

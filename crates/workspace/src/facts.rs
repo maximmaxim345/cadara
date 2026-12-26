@@ -51,6 +51,8 @@ pub struct Facts {
     pub unused_on_face: bool,
     /// Parts placed in an assembly that build.
     pub instances: usize,
+    /// The most placed parts that joints hold together, 0 without a joint.
+    pub joined: usize,
     /// The name of a placed part whose document was deleted.
     pub gone: Option<String>,
     /// The name of a joint that lets nothing turn, `None` without one.

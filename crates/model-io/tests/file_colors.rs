@@ -350,6 +350,7 @@ fn a_placement_leaves_a_body_modeled_in_its_part_without_a_color() {
         direction: Axis::world(WorldAxis::Y),
         count: 2,
         spacing: 50.0,
+        second: None,
     };
     add(&mut project, pin, 9, ModelingOperation::Pattern(copies));
 

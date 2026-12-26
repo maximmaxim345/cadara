@@ -3,9 +3,11 @@
 use super::axis_pick::AxisCandidate;
 use super::manipulator::Moved;
 use super::part_drag::PartDrag;
+use super::picking::Ray;
 use super::plane_pick::PlaneCandidate;
 use super::state::SelectedPick;
 use super::value_handle::ValueDragged;
+use modeling_module::expression::Expression;
 use modeling_module::operation::sketch::{OwnedShape, Point2D, SketchChange, SketchConstraint};
 use modeling_module::persistent_data::{StepError, StepNote, StepWarning};
 use modeling_module::topo::name::{CurveFragmentKey, TopoName};
@@ -16,6 +18,8 @@ use uuid::Uuid;
 pub enum ViewRequest {
     /// A sketch transaction a gesture produced, stamped with the sketch step it is for.
     SketchChange(Uuid, SketchChange),
+    /// The formula typed for the size this new dimension of the sketch step holds.
+    DimensionFormula(Uuid, Uuid, Expression),
     /// The drawing tool completed its shape, so the application returns to selection.
     ToolDone,
     /// Constraints completed by picking. The application clears `constraint_picks` and disarms once it writes them.
@@ -71,6 +75,12 @@ pub enum ViewRequest {
     PartDropped(Box<PartDrag>),
     /// A two-finger tap asks to undo.
     Undo,
+    /// The ray of a click that hit nothing of the model, sketches and planes, with no drawing tool
+    /// armed.
+    Missed(Ray),
+    /// The instance of the assembly around the part edited in place that such a click hit, which
+    /// takes no pick, for the application to say so.
+    AroundClicked(Uuid),
     /// A click or tap stopped the animation.
     AnimationStopped,
 }
@@ -96,8 +106,27 @@ pub struct Outbox {
     pub regions_hidden: Vec<Uuid>,
     /// The edited sketch once the regions found last for it are any.
     pub closed_sketch: Option<Uuid>,
-    /// A Scroll input the user chose here, for the application to apply to every tab.
-    pub scroll_input_chosen: Option<super::gesture::ScrollInput>,
+    /// What the shown sketches enclose, mirrored for the application.
+    pub outlines: Outlines,
+}
+
+/// The outlines of the shown sketches, the edited one alone while one is.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Outlines {
+    /// Whether any of the sketches encloses something.
+    pub closed: bool,
+    /// The sketches with curves that enclose nothing, in the order of their steps.
+    pub open: Vec<OpenOutline>,
+}
+
+/// The loose ends of a sketch that encloses nothing.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OpenOutline {
+    pub sketch: Uuid,
+    /// Where they lie in the world.
+    pub ends: std::sync::Arc<[glam::Vec3]>,
+    /// Whether its curves look like a shape meant to close, as opposed to a path.
+    pub meant_closed: bool,
 }
 
 impl Outbox {

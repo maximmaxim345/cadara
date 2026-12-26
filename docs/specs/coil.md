@@ -23,17 +23,17 @@ seeds the tool).
    "spring", "helix" and "spiral". It is never greyed: on an empty part it
    makes the first body. It has no key.
 2. The dialog shows, top to bottom:
-   - Axis, with the origin axes as X, Y and Z buttons and Flip under it,
-     like Revolve's Axis.
+   - Axis, with the origin axes as X, Y and Z buttons under it, like
+     Revolve's Axis.
    - Diameter (mm).
-   - Size by, segment buttons Pitch and Height.
    - Revolutions (turns).
    - Pitch (mm).
-   - Height (mm).
    - Section, segment buttons Circle, Square and Sketch.
    - Section size (mm), or Profiles with Sketch.
    - Operation, segment buttons Add, Subtract and New body, like
      Revolve's Operation.
+   - More options (`steps.md`), which holds Size by, segment buttons Pitch
+     and Height, Height (mm) and Direction with Flip.
 3. Axis takes what Revolve's Axis takes: a sketch line, a straight or
    circular edge, a face (a flat face's normal through its center, a
    cylinder's or cone's axis), a datum axis, a datum plane's normal or an
@@ -66,7 +66,7 @@ seeds the tool).
      by Revolutions.
    The row that is not typed stays in place, greyed, reading its value
    ("= 25 mm"), and follows the other two, so pressing Size by moves no
-   row and a first-time user sees all three. Switching Size by keeps the
+   row. Switching Size by keeps the
    coil as it is: the newly typed row starts at the value it read.
 9. Revolutions takes any number above 0 and up to 100, fractions too
    (2.5 turns end the coil on the other side of the axis). Pitch, Height,
@@ -242,8 +242,8 @@ With Section Sketch:
 - "Pick the profile for the coil." under the dialog while Profiles is
   empty.
 - Revolve's region errors with "coil": "The sketch of this coil was
-  deleted. Pick other regions.", "A picked region is no longer in its
-  sketch. Pick the regions again.", "The sketch has no closed regions to
+  deleted. Pick other profiles.", "A picked region
+  is no longer in its sketch. Pick the regions again.", "The sketch has no closed regions to
   coil. Draw a closed shape in it.".
 - "The axis must lie in the plane of the profile. Pick a line of its
   sketch, or an axis on its plane." with Pick again on Axis.

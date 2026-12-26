@@ -357,15 +357,21 @@ impl PartWorkspace {
         }
     }
 
-    /// A digit typed outside text fields while the dialog is open: replaces Sides with `text` and opens its field for more.
+    /// A character typed outside text fields while the dialog is open: replaces Sides with `text`, or adds it to what is typed into it, and opens its field for more.
     pub(crate) fn type_polygon_key(
         &mut self,
         cx: &mut Cx<'_>,
         text: &str,
     ) -> Option<iced::Task<Message>> {
         Self::polygon_draft(&cx.read())?;
+        let held = self
+            .polygon_typing
+            .is_some()
+            .then(|| Self::polygon_sides_text(&cx.read()))
+            .flatten()
+            .unwrap_or_default();
         self.note_polygon_typing(&cx.read());
-        self.update_number_text(cx, Field::PolygonSides, text.to_string());
+        self.update_number_text(cx, Field::PolygonSides, format!("{held}{text}"));
         self.polygon_focused = true;
         cx.request(workspace::Request::ShowDialogInputs);
         let id = iced::widget::Id::new(SIDES_FIELD);
@@ -533,10 +539,10 @@ impl PartWorkspace {
                 Some(iced::widget::Id::new(SIDES_FIELD)),
             ),
             caption(
-                "Fit",
+                "On the circle",
                 row![
-                    fit("Inscribed", PolygonFit::Inscribed),
-                    fit("Circumscribed", PolygonFit::Circumscribed),
+                    fit("Corners", PolygonFit::Inscribed),
+                    fit("Sides", PolygonFit::Circumscribed),
                 ]
             ),
             icara::tooltip(
@@ -550,8 +556,6 @@ impl PartWorkspace {
         ]
         .spacing(8);
         let body = column![
-            iced::widget::container(icara::prompt_line(prompt, self.prompt_blink.is_some()))
-                .padding(iced::Padding::default().bottom(8)),
             Self::step(cx, step).map(|step| {
                 let mut lines = self.status_lines(cx, &step, |_| false);
                 lines.extend(Self::polygon_drops(cx).map(icara::StatusLine::warning));
@@ -565,15 +569,19 @@ impl PartWorkspace {
             [(Field::PolygonSides, "Sides", Self::polygon_sides_text(cx))],
         );
         Some(
-            icara::Dialog::new(polygon_name(&sketch, edit.id), body)
-                .hint(hints)
-                .actions(
-                    ("Cancel", Some(message(PolygonMessage::Cancel))),
-                    (
-                        "Accept",
-                        (!blocked).then_some(message(PolygonMessage::Accept)),
-                    ),
+            icara::Dialog::new(
+                polygon_name(&sketch, edit.id),
+                icara::option_help(body, crate::option_help::POLYGON),
+            )
+            .hint(Some(self.prompt_above_footer(prompt, hints)))
+            .hold(&edit.id)
+            .actions(
+                ("Cancel", Some(message(PolygonMessage::Cancel))),
+                (
+                    "Accept",
+                    (!blocked).then_some(message(PolygonMessage::Accept)),
                 ),
+            ),
         )
     }
 }

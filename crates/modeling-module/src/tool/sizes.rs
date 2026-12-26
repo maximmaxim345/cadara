@@ -172,6 +172,34 @@ pub fn default_radius(edges: &[TopoRef], rounding: Rounding) -> f64 {
     }
 }
 
+/// The size a Fillet or Chamfer on `edges` starts with, the one accepted `last` where it fits.
+///
+/// Without one it is a tenth of the shortest edge or of the `room` beside the edges, whichever is
+/// larger, since a corner of a flat plate is short but has much room.
+#[must_use]
+pub fn start_radius(
+    last: Option<f64>,
+    edges: &[TopoRef],
+    room: Option<f64>,
+    rounding: Rounding,
+) -> f64 {
+    let size = last.unwrap_or_else(|| {
+        let of_edges = default_radius(edges, rounding);
+        room.map_or(of_edges, |room| of_edges.max(rounding.nice(room / 10.0)))
+    });
+    within_room(size, room, rounding)
+}
+
+/// `size`, or a round one that leaves some of the `room` beside the picked edges when it takes it all.
+#[must_use]
+pub fn within_room(size: f64, room: Option<f64>, rounding: Rounding) -> f64 {
+    // A size as large as the room leaves no face to end on, which the kernel mostly refuses.
+    match room.map(|room| room * 0.9) {
+        Some(most) if most > 0.0 && size > most => rounding.nice(most),
+        _ => size,
+    }
+}
+
 /// Rounds down to 1, 2 or 5 times a power of ten.
 fn round_nice(value: f64) -> f64 {
     // Sizes a hair under a nice number, like single precision mesh bounds, count as that number.

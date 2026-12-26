@@ -4,12 +4,15 @@
 
 use crate::explorer::Item;
 use crate::layout::{Page, SizeClass};
+use crate::settings::words::settings_open;
 use crate::{App, Message};
 use icara::focus::Part;
 use icara::theme::TEXT_LARGE;
 use iced::keyboard::{key::Named, Key as ShellKey};
 use std::path::{Path, PathBuf};
 use workspace_kit::ui::library::{self, project_name, Collection, ProjectCard};
+
+texts::area!(pub(crate) words, "projects");
 
 /// Which top-level tab is showing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -342,13 +345,21 @@ pub const HEADER_SPACING: f32 = 10.0;
 /// Width of the logo, which opens the first Projects page.
 const LOGO_WIDTH: f32 = 93.0;
 
-/// Width of the navigation header without the names of its path and the search field.
-pub fn header_controls() -> f32 {
+/// Width of the navigation header on `page` without the names of its path and the search field,
+/// with the first `pills` of Import and Join.
+pub fn header_controls(page: Page, pills: usize) -> f32 {
     let icon = 2.0f32.mul_add(icara::density::padding(6.0, 18.0), 18.0);
     let pill =
         |label| icara::density::width(icara::text_width(label, icara::theme::TEXT_BODY) + 20.0);
-    let pills = pill(JOIN) + pill("Import");
-    let gaps = 2.0f32.mul_add(HEADER_PADDING.width, 6.0 * HEADER_SPACING);
+    let settings = if page.class == SizeClass::Compact {
+        icon
+    } else {
+        pill(settings_open())
+    };
+    let pills = ["Import", JOIN].into_iter().take(pills);
+    let pills: f32 = pills.map(|label| pill(label) + HEADER_SPACING).sum();
+    let pills = pills + settings;
+    let gaps = 2.0f32.mul_add(HEADER_PADDING.width, 5.0 * HEADER_SPACING);
     3.0f32.mul_add(icon, pills + LOGO_WIDTH + gaps)
 }
 
@@ -382,9 +393,9 @@ pub const DRAFT_ID: &str = "home-draft";
 /// Projects the first page lists as recent.
 const RECENT_PROJECTS: usize = 6;
 
-/// What makes the new collection, project or folder being named, on a touch screen without its keys.
+/// What makes the new collection, project or folder being named, without its keys for a finger.
 pub fn draft_hint() -> &'static str {
-    if icara::density::touch() {
+    if icara::pointer::words_for_finger() {
         "Tap outside to create it."
     } else {
         "Enter creates it, Esc cancels."
@@ -1154,17 +1165,11 @@ impl App {
             .home_listing
             .project(path)
             .map_or(0, |p| p.documents.len());
-        let question = match documents {
-            0 => format!("Delete the project {name}?"),
-            1 => format!("Delete the project {name} and the document inside it?"),
-            n => format!("Delete the project {name} and the {n} documents inside it?"),
-        };
-        let consequence = if cfg!(target_arch = "wasm32") {
-            "This can't be undone."
+        let question = if cfg!(target_arch = "wasm32") {
+            words::projects_delete_project_for_good(name, documents)
         } else {
-            "It moves to the Trash."
+            words::projects_delete_project(name, documents)
         };
-        let question = format!("{question} {consequence}");
         Some(crate::explorer::delete_confirm(
             question,
             Message::Home(HomeMessage::CancelDeleteProject),
@@ -1241,18 +1246,13 @@ impl App {
     fn delete_collection_dialog(&self) -> Option<iced::Element<'_, Message>> {
         let name = self.home.confirm_delete_collection.as_ref()?;
         let projects = self.collection_projects(name).len();
-        let question = match projects {
-            0 => format!("Delete the collection {name}?"),
-            1 => format!("Delete the collection {name} and the project inside it?"),
-            n => format!("Delete the collection {name} and the {n} projects inside it?"),
-        };
-        let consequence = match (cfg!(target_arch = "wasm32"), projects) {
-            (true, _) => "This can't be undone.",
-            (false, 0) => "It moves to the Trash.",
-            (false, _) => "The collection and its projects move to the Trash.",
+        let question = if cfg!(target_arch = "wasm32") {
+            words::projects_delete_collection_for_good(name, projects)
+        } else {
+            words::projects_delete_collection(name, projects)
         };
         Some(crate::explorer::delete_confirm(
-            format!("{question} {consequence}"),
+            question,
             Message::Home(HomeMessage::CancelDeleteCollection),
             Message::Home(HomeMessage::DeleteCollection),
         ))
@@ -1481,13 +1481,6 @@ impl App {
         if let Some(banner) = banner {
             layers = layers.push(banner);
         }
-        let above_buttons =
-            workspace_kit::view_frame::FLOAT_MARGIN + icara::floating::FLOATING_HEIGHT + 8.0;
-        if let Some(list) =
-            self.switcher_list(workspace_kit::view_frame::FLOAT_MARGIN, above_buttons)
-        {
-            layers = layers.push(self.in_safe_area(list));
-        }
         if let Some(menu) = self.tab_menu() {
             layers = layers.push(menu);
         }
@@ -1610,6 +1603,7 @@ impl App {
             }))
             .push((!upright_drawer).then(|| icara::shield(self.switcher_button(false))))
             .spacing(8);
+        let left = self.with_switcher_list(left);
         let search = (phone && !upright_drawer).then(|| {
             icara::tooltip(
                 icara::shield(
@@ -1706,6 +1700,14 @@ impl App {
             )),
             HomeView::Overview => None,
         };
+        let pills = self.header_pills();
+        let settings: iced::Element<'_, Message> = if self.page().class == SizeClass::Compact {
+            // The word would leave the search field no room.
+            let button = icara::icon_button(icara::Icon::Settings, Some(open_settings()));
+            icara::tooltip(button.name(settings_open()), settings_open())
+        } else {
+            settings_button().into()
+        };
         row![
             icara::icon_button(
                 icara::Icon::Back,
@@ -1722,11 +1724,12 @@ impl App {
                 segments,
                 menu
             ),
-            join_button(),
-            icara::pill_button("Import", Some(Message::ImportProject)),
-            self.recent_button(),
-            self.search_field().width(self.search_width()),
         ]
+        .push((pills > 1).then(join_button))
+        .push((pills > 0).then(|| icara::pill_button("Import", Some(Message::ImportProject))))
+        .push(settings)
+        .push(self.recent_button())
+        .push(self.search_field().width(self.search_width()))
         .spacing(HEADER_SPACING)
         .padding([HEADER_PADDING.height, HEADER_PADDING.width])
         .height(HEADER_HEIGHT)
@@ -1787,6 +1790,7 @@ impl App {
             iced::widget::row![
                 join_button(),
                 icara::pill_button("Import", Some(Message::ImportProject)),
+                settings_button(),
             ]
             .spacing(8)
         });
@@ -2570,7 +2574,8 @@ fn new_document_items(
         .collect()
 }
 
-/// What ends the field above it: the keys, or `Cancel` after a touch, as a finger has no Esc.
+/// What ends the field above it: the keys, or the one a keyboard on screen has and `Cancel` after
+/// a touch, as a finger has no Esc.
 fn field_hint<'a>(enter: &str, esc: &str) -> iced::Element<'a, Message> {
     let caption = |hint: String| {
         iced::widget::text(hint)
@@ -2581,7 +2586,7 @@ fn field_hint<'a>(enter: &str, esc: &str) -> iced::Element<'a, Message> {
         return caption(format!("{enter}, {esc}.")).into();
     }
     iced::widget::row![
-        caption(format!("{enter}.")),
+        caption(format!("{}.", enter.replace("Enter", "Done"))),
         icara::link_button("Cancel", Some(Message::Home(HomeMessage::CancelDraft))),
     ]
     .spacing(6)
@@ -2755,6 +2760,14 @@ const JOIN: &str = "Join with a code";
 fn join_button<'a>() -> icara::Button<'a, Message> {
     let join = Message::SessionBox(crate::session_boxes::BoxMessage::Join);
     icara::pill_button(JOIN, Some(join))
+}
+
+const fn open_settings() -> Message {
+    Message::Settings(crate::settings::SettingsMessage::Open)
+}
+
+fn settings_button<'a>() -> icara::Button<'a, Message> {
+    icara::pill_button(settings_open(), Some(open_settings()))
 }
 
 /// The `CADara` wordmark: serif CAD with a small ara.

@@ -170,6 +170,8 @@ pub enum Message {
     Draft(params::DraftMessage),
     /// Opens or closes the list of the Hole or Thread dialog's Size field.
     ToggleSizeList,
+    /// Shows the rows under the More options line of the open step dialog or folds them away.
+    ToggleMoreOptions,
     Loft(crate::loft_sections::LoftMessage),
     /// Lists the sizes of one group in the open list of the Size field.
     ListSizes(modeling_module::operation::hole_size::HoleStandard),
@@ -195,6 +197,8 @@ pub enum Message {
     DrawSize(crate::draw_size::DrawSizeMessage),
     Suggest(crate::suggestions::Suggest),
     Comment(workspace_kit::comments::CommentMessage),
+    /// Undoes the step whose notice says that it failed.
+    UndoFailedStep,
     /// The `Select` button: disarms the sketch tool, or ends Measure and Section.
     Select,
 }
@@ -260,34 +264,65 @@ impl PartWorkspace {
                     Param::Select(_) | Param::ShowUses(_) | Param::CancelDelete
                 )
             }
-            _ => matches!(
-                message,
-                Message::Poll
-                    | Message::SketchPattern(PatternMessage::Cancel)
-                    | Message::SketchPolygon(crate::sketch_polygons::PolygonMessage::Cancel)
-                    | Message::SketchFillet(FilletMessage::Cancel)
-                    | Message::SketchTransform(TransformMessage::Cancel)
-                    | Message::Material(
-                        crate::material_dialog::MaterialMessage::Cancel
-                            | crate::material_dialog::MaterialMessage::CancelDelete
-                    )
-                    | Message::DrawSize(crate::draw_size::DrawSizeMessage::Cancel)
-                    // Enter refuses itself where it would accept a step or open a row.
-                    | Message::Confirm
-                    | Message::Panel(_)
-                    | Message::OpenMenu(..)
-                    | Message::CloseMenu
-                    | Message::HoverMenu(_)
-                    | Message::PickList(_)
-                    | Message::Blur
-                    | Message::PointerPressed
-                    | Message::Analysis(_)
-                    | Message::Escape
-                    | Message::HoverNamed(_)
-                    | Message::DialogResized(..)
-                    | Message::Export(_)
-                    | Message::Select
+            Message::Sketch(sketch) => matches!(
+                sketch,
+                sketch::SketchMessage::HoverGlyph(_) | sketch::SketchMessage::LeaveGlyph(_)
             ),
+            Message::SketchPattern(pattern) => matches!(pattern, PatternMessage::Cancel),
+            Message::SketchPolygon(polygon) => {
+                matches!(polygon, crate::sketch_polygons::PolygonMessage::Cancel)
+            }
+            Message::SketchText(text) => {
+                matches!(text, crate::sketch_texts::TextMessage::Cancel)
+            }
+            Message::SketchFillet(fillet) => matches!(fillet, FilletMessage::Cancel),
+            Message::Drawing(drawing) => {
+                matches!(drawing, crate::drawing_import::DrawingMessage::Cancel)
+            }
+            Message::SketchTransform(transform) => matches!(transform, TransformMessage::Cancel),
+            Message::Loft(loft) => {
+                use crate::loft_sections::LoftMessage as Loft;
+                matches!(loft, Loft::Select(_) | Loft::Hover(..) | Loft::EdgeScroll(_))
+            }
+            Message::ReferenceImage(image) => {
+                matches!(image, reference_images::ImageMessage::CancelPicked)
+            }
+            Message::File(file) => matches!(file, crate::replace_file::FileMessage::Drop),
+            Message::Material(material) => {
+                use crate::material_dialog::MaterialMessage as Material;
+                matches!(material, Material::Cancel | Material::CancelDelete)
+            }
+            Message::DrawSize(size) => {
+                matches!(size, crate::draw_size::DrawSizeMessage::Cancel)
+            }
+            Message::FlatPattern(flat) => flat.reads(),
+            Message::Poll
+            // Enter refuses itself where it would accept a step or open a row.
+            | Message::Confirm
+            | Message::Panel(_)
+            | Message::OpenMenu(..)
+            | Message::CloseMenu
+            | Message::HoverMenu(_)
+            | Message::PickList(_)
+            | Message::Blur
+            | Message::PointerPressed
+            | Message::Analysis(_)
+            | Message::Escape
+            | Message::HoverNamed(_)
+            | Message::DialogResized(..)
+            | Message::Export(_)
+            | Message::ToggleMoreOptions
+            | Message::Select => true,
+            Message::DimensionKey
+            | Message::StepKey(_)
+            | Message::Constraint(_)
+            | Message::Draft(_)
+            | Message::ToggleSizeList
+            | Message::ListSizes(_)
+            | Message::AcceptRepair(_)
+            | Message::ValueBox(_)
+            | Message::Suggest(_)
+            | Message::UndoFailedStep => false,
         }
     }
 
@@ -334,10 +369,6 @@ impl PartWorkspace {
                 return task;
             }
             Message::Analysis(message) => {
-                if let workspace_kit::analysis::AnalysisMessage::ForceTouchDensity(forced) = message
-                {
-                    cx.request(workspace::Request::ForceTouchDensity(forced));
-                }
                 self.update_analysis(&cx.read(), message);
             }
             Message::Constraint(message) => return self.update_constraints(cx, &message),
@@ -364,6 +395,7 @@ impl PartWorkspace {
                 return self.pick_reference_image(cx);
             }
             Message::ToggleSizeList => return self.toggle_size_list(cx),
+            Message::ToggleMoreOptions => return self.toggle_more_options(cx),
             Message::Draft(DraftMessage::AddStep(StepKind::Import)) => {
                 cx.request(workspace::Request::ImportFile { data: cx.data });
             }
@@ -387,6 +419,7 @@ impl PartWorkspace {
             Message::DrawSize(message) => return self.update_draw_size(&cx.read(), message),
             Message::Suggest(suggest) => return self.suggest(cx, suggest),
             Message::Comment(message) => return self.update_comments(cx, message),
+            Message::UndoFailedStep => self.undo_failed_step(cx),
         }
         iced::Task::none()
     }
@@ -413,10 +446,10 @@ impl PartWorkspace {
         use iced::Length::Fill;
 
         vec![
-            stack(self.annotation_overlays(cx))
-                .width(Fill)
-                .height(Fill)
-                .into(),
+            icara::let_through(
+                stack(self.annotation_overlays(cx)).width(Fill).height(Fill),
+                Self::chain_spots(cx),
+            ),
             container(Self::chain_end_mark(cx)).into(),
             stack(Self::section_number_marks(cx))
                 .width(Fill)
@@ -453,7 +486,13 @@ impl PartWorkspace {
                         }
                         workspace_kit::analysis::MeasuredPart::Placed(_) => "Part".into(),
                     })
-                    .map(|panel| workspace::Dialog::unmeasured(panel.map(Message::Analysis)))
+                    .map(|panel| {
+                        workspace::Dialog::measured(
+                            panel.map(Message::Analysis),
+                            &self.dialog_key(cx),
+                            |size| Message::DialogResized(size, None),
+                        )
+                    })
             })
             .or_else(|| self.comment_sheet(cx))
             .or_else(|| self.interference_dialog(cx))
@@ -515,7 +554,8 @@ impl PartWorkspace {
                 .sketch_notice
                 .as_ref()
                 .map(|n| n.text.clone().into())
-                .or_else(|| self.picked_image_notice(cx)),
+                .or_else(|| self.picked_image_notice(cx))
+                .or_else(|| self.failed_step_notice(cx)),
         }
     }
 }
@@ -599,6 +639,11 @@ impl Workspace for PartWorkspace {
         key: &iced::keyboard::Key,
         modifiers: iced::keyboard::Modifiers,
     ) -> Option<Message> {
+        if let Some(text) = self.typed_into_number(cx, key, modifiers) {
+            return Some(Message::Number(crate::numbers::NumberMessage::TypeKey(
+                text,
+            )));
+        }
         let sketching = Self::session(cx).active_sketch.is_some();
         crate::keys::shortcut(key, modifiers, sketching)
     }
@@ -611,7 +656,7 @@ impl Workspace for PartWorkspace {
         if self.sketch_notice.is_some() || self.prompt_blink.is_some() || self.typing_k_factor() {
             subscriptions.push(time::every(time::Duration::from_millis(20)).map(|_| Message::Poll));
         }
-        if self.new_file_busy() {
+        if self.new_file_busy() || self.failed_step.is_some() {
             subscriptions
                 .push(time::every(time::Duration::from_millis(250)).map(|_| Message::Poll));
         }
