@@ -979,8 +979,8 @@ switcher next to the panel button, on the Projects page too (5.6).
 - `All tools` in the toolbar and the suggestion bar's `More` open the
   tool gallery: a search field (5.3.1), then every toolbar group with every tool in toolbar order, starting with the Document group
   (Undo, Redo, Export, 3D print), so a desktop user finds Export where the toolbar
-  has it. `App settings` (`settings.md`) ends that group, in the gallery and the
-  search only. Every tile has one size.
+  has it. `History` (`history.md`) and `App settings` (`settings.md`) end that group,
+  in the gallery and the search only. Every tile has one size.
   `Invalid` tools are greyed with their reason under them, on up to two
   lines, and the whole reason on a press, the armed tool's tile draws armed
   and a pressed one pressed (Select while no tool is armed), a tap on the
@@ -1084,7 +1084,7 @@ switcher next to the panel button, on the Projects page too (5.6).
     distance, ruler. Interference by collision, clash, overlap, gap,
     clearance, fit. Comment by note, annotation, remark, review. Export by
     step, stl, 3mf, obj, save as, download. 3D print by printer, slicer, 3mf,
-    plate.
+    plate. History by timeline, version, branch, earlier, changes.
   - App settings by settings, preferences, options, default units, inches,
     mouse, touchpad, scroll, slicer, display name.
 - Rows only the search lists (`Tool::search_entries`) open a tool another
