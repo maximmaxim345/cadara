@@ -281,7 +281,11 @@ impl AssemblyWorkspace {
             // It stores how the parts joined to it lie on it, so it waits until that is known.
             menu_item(label, None).detail("The model is building")
         } else {
-            menu_item(label, when(RowMessage::ToggleFlexible(id)))
+            menu_item(label, when(RowMessage::ToggleFlexible(id))).detail(if flexible {
+                "Stands as in its own document"
+            } else {
+                "Its joints can move here too"
+            })
         };
         let positions = match (flexible, moves) {
             (true, true) => menu_item("Positions", when(RowMessage::Positions(id))),

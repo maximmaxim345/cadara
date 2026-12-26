@@ -732,7 +732,10 @@ impl AssemblyWorkspace {
                             .then_some("The model is building")
                     };
                     items.push(waits.map_or_else(
-                        || menu_item("Solve joints together", when(RowMessage::SolveTogether)),
+                        || {
+                            menu_item("Solve joints together", when(RowMessage::SolveTogether))
+                                .detail("A loop of joints then keeps its limits too")
+                        },
                         |reason| menu_item("Solve joints together", None).detail(reason),
                     ));
                 }

@@ -1458,7 +1458,8 @@ cabinet that places one Door twice, one door can stand open at 90° while
 the other is shut, and the Door document stays as it is.
 
 Where the user sets it:
-- The row menu of a placed assembly has `Make flexible`, one undo step. It
+- The row menu of a placed assembly has `Make flexible`, one undo step, with
+  "Its joints can move here too" under it. It
   is greyed with "No joint in Door can move" when that is so. Every
   instance is rigid until then, also in projects saved before.
 - Dragging a part of a flexible instance moves it along the joints of its

@@ -159,6 +159,9 @@ Mouse:
   selected step made.
 - Double-click row: edit the step (opens its draft dialog, rolls back to it). A
   sketch opens in sketch mode. Double-click a rolled-back row edits it too.
+- Two entries of the menu say in a second line what they do, as their names
+  don't: `Roll back to here` "Builds only up to this step" and
+  `Suppress` "Leaves it out without deleting it".
 - Right-click row: select it alone (if not already in the selection) and open
   the context menu.
 - Press on a row and move more than 4 px vertically: start a reorder drag (see
