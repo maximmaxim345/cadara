@@ -342,6 +342,29 @@ fn space_checks_and_unchecks_a_limit_and_keeps_the_ring() {
 }
 
 #[test]
+fn a_digit_with_the_ring_on_an_unchecked_limit_checks_it_and_types_into_it() {
+    for presses in [0, 2] {
+        let mut slider = joint("slider");
+        slider.msg("limits");
+        ring_to(&mut slider, "Minimum offset");
+        for _ in 0..presses {
+            slider.ui_key("Space");
+        }
+        let row = slider.ui_text("Minimum offset").expect("the limit");
+
+        slider.ui_key("-");
+        slider.ui_key("7");
+
+        let fields = slider.ui_fields().into_iter().zip(slider.ui_field_texts());
+        let typed: Vec<_> = fields.filter(|(_, text)| text == "-7").collect();
+        assert_eq!(typed.len(), 1, "after {presses} presses of Space");
+        let off = typed[0].0.center_y() - row.center_y();
+        assert!(off.abs() < 6.0, "typed {off} px beside the limit");
+        assert_eq!(slider.ui_ring(), None);
+    }
+}
+
+#[test]
 fn export_and_insert_come_before_cancel() {
     let mut part = part_with_a_box();
     part.ui_msg("export");
