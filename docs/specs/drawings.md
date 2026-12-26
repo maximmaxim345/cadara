@@ -283,7 +283,7 @@ yet" lists the rest.
   distance. An angle that would be written as 0 or 180 degrees is not offered.
 
 - An askew edge or two places askew measure horizontally while the number is above
-  or below them, vertically while it is beside them, else the shortest way. `Kind`
+  or below them, vertically while it is beside them, else the shortest way. `Type`
   picks one for good: Aligned, Horizontal, Vertical, Diameter, Radius or Angle, as
   far as the picks allow.
 - `Decimals` is `Auto` or 0 to 4. `Auto` writes up to 2 digits in millimeters, 3
