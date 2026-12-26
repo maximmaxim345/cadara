@@ -676,7 +676,7 @@ impl AssemblyWorkspace {
                         when(RowMessage::UpdateLink(id)),
                     ));
                 }
-                items.push(menu_item("Rename", when(RowMessage::StartRename(target))));
+                items.push(rename());
                 items.push(menu_item("Delete", when(RowMessage::DeleteLink(id))));
                 items
             }

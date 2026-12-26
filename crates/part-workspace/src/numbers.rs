@@ -117,9 +117,11 @@ impl PartWorkspace {
             Field::SketchPattern(value) => self.pattern_started_and_now(cx, value),
             Field::SketchFillet(value) => self.fillet_started_and_now(cx, value),
             Field::SketchTransform(value) => self.transform_started_and_now(cx, value),
-            Field::SketchOffset | Field::SectionOffset | Field::DrawSize | Field::PolygonSides => {
-                return None
-            }
+            Field::SketchOffset
+            | Field::SectionOffset
+            | Field::DrawSize
+            | Field::PolygonSides
+            | Field::PartnerTeeth => return None,
         };
         let unit = self.field_unit(field);
         let shows = |held: &f64| Self::value_text(cx, unit, *held) == text.trim();

@@ -251,6 +251,7 @@ fn a_placed_assembly_reads_back_with_its_parts_hidden() {
         grounded: false,
         shown: true,
         copy: None,
+        document: None,
     };
     let inner = Arc::new(BuiltModel {
         bodies: Vec::new(),

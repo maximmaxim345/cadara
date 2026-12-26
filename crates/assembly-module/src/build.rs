@@ -1797,17 +1797,8 @@ impl BuildState {
         }
     }
 
-    /// Places the copies of `pattern`, each held where the pattern puts it.
-    fn fill(
-        &mut self,
-        pattern: &InstancePattern,
-        instances: &[Instance],
-        joints: &[Joint],
-    ) -> Result<(), PatternError> {
-        // One still waiting for its first part has not failed.
-        if pattern.parts.is_empty() {
-            return Ok(());
-        }
+    /// What `pattern` repeats: its parts and, of a pattern among them, all that one filled.
+    fn originals(&self, pattern: &InstancePattern, instances: &[Instance]) -> Vec<Original> {
         let mut originals: Vec<Original> = Vec::new();
         for part in &pattern.parts {
             let placed = match self.filled.get(part) {
@@ -1824,6 +1815,21 @@ impl BuildState {
                 }
             }
         }
+        originals
+    }
+
+    /// Places the copies of `pattern`, each held where the pattern puts it.
+    fn fill(
+        &mut self,
+        pattern: &InstancePattern,
+        instances: &[Instance],
+        joints: &[Joint],
+    ) -> Result<(), PatternError> {
+        // One still waiting for its first part has not failed.
+        if pattern.parts.is_empty() {
+            return Ok(());
+        }
+        let originals = self.originals(pattern, instances);
         if originals.iter().all(|o| self.occurrence(o.id).is_none()) {
             return Err(PatternError::NoParts);
         }

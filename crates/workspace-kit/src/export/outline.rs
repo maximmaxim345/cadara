@@ -7,7 +7,7 @@ use model_io::flat::{self, Flat, FlatError, FlatNote};
 use model_io::path2;
 use modeling_module::body::Body;
 use modeling_module::persistent_data::BuiltModel;
-use modeling_module::topo::name::{NameTag, TopoRef};
+use modeling_module::topo::name::{NameTag, RefSelector, TopoRef};
 use occara::shape::{Face, Shape};
 use std::cell::RefCell;
 use std::sync::{Arc, Weak};
@@ -120,7 +120,7 @@ fn part_face<'a>(model: &'a BuiltModel, reference: &TopoRef) -> Option<(&'a Shap
             .find(|o| o.id == reference.name.step)?;
         let own = TopoRef {
             name: reference.name.parents.first()?.clone(),
-            selector: reference.selector,
+            selector: RefSelector::Single,
             fingerprint: reference
                 .fingerprint
                 .transformed(&placed.placement.inverse()),

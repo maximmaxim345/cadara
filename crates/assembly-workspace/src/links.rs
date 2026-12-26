@@ -396,7 +396,7 @@ impl AssemblyWorkspace {
             .find(|joint| Self::assembly(cx).joint(*joint).is_some());
         let name = match note {
             note if joint.is_none() || first == joint => {
-                self.name_cell(target, link.name.clone(), note)
+                self.name_cell(&target, link.name.clone(), note)
             }
             Some(note) => icara::NameCell::Noted(link.name.clone(), note),
             None => link.name.clone().into(),
@@ -412,7 +412,7 @@ impl AssemblyWorkspace {
             .selected(self.selected_joint(cx) == Some(id))
             .on_press(Message::Row(RowMessage::SelectJoint(id)))
             .on_double_click(Message::Row(RowMessage::EditLink(id)))
-            .on_right_press(move |at| Message::OpenMenu(target, at));
+            .on_right_press(move |at| Message::OpenMenu(target.clone(), at));
         let row = if joint.is_some() { row.child() } else { row };
         let row = if updatable {
             let free = Self::draft(cx).is_none() && self.picker.is_none();

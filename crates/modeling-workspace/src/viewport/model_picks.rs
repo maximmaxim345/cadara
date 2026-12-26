@@ -518,19 +518,17 @@ fn rim_between_spheres(
     radius: f32,
 ) -> Option<SnapPick> {
     let center = face.snap?.at;
-    let only_spheres = |rim: &SnapPick| {
-        let mut beside = mesh
-            .faces
-            .iter()
-            .filter(|f| f.edges.contains(&rim.pick.name));
-        beside.all(has_sphere_center)
+    let only_spheres = |rim: &FaceSnap<'_>| {
+        let beside = |f: &&PickableFace| rim.edge.is_some_and(|e| f.edges.contains(&e.name));
+        mesh.faces.iter().filter(beside).all(has_sphere_center)
     };
-    rims(mesh, face, None, camera, position, bounds)
+    rims(mesh, face, camera, position, bounds)
         .into_iter()
         .take_while(|(distance, _)| *distance <= radius)
         .map(|(_, rim)| rim)
         // The seam of a whole ball is an arc about the ball's own center.
         .find(|rim| rim.point.at.distance(center) > 1e-4 && only_spheres(rim))
+        .map(|rim| rim.pick(face, None))
 }
 
 /// The center of the rim of a curved face whose edge lies nearest the cursor on screen,
