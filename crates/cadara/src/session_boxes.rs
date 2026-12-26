@@ -1116,7 +1116,7 @@ impl App {
             CODE_ID,
             Field::Code,
             &form.code,
-            "4K7P WQ2M",
+            words::sessions_code_example(),
         );
         let ready = !form.code.trim().is_empty() && !form.name.trim().is_empty();
         let fields = column![code, self.name_field()].spacing(12);
