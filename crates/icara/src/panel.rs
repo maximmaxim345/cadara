@@ -63,6 +63,21 @@ pub fn footed_panel<'a, Message: 'a>(
     footed_panel_edge_to_edge(title, content, footer)
 }
 
+/// A [`footed_panel`] whose `content` shows its title, where a window is too low for a line of its
+/// own. A field in the content keeps its focus from one to the other.
+pub fn untitled_footed_panel<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    footer: impl Into<Element<'a, Message>>,
+) -> container::Container<'a, Message> {
+    let content = container::Container::new(content).padding(Padding {
+        top: CONTENT_TOP,
+        right: CONTENT_INSET,
+        bottom: CONTENT_BOTTOM,
+        left: CONTENT_INSET,
+    });
+    under_head(iced::widget::space(), content, footer)
+}
+
 /// A [`footed_panel`] whose `content` brings its own space to the outline.
 pub(crate) fn footed_panel_edge_to_edge<'a, Message: 'a>(
     title: impl text::IntoFragment<'a>,
@@ -119,6 +134,15 @@ fn footed<'a, Message: 'a>(
     footer: impl Into<Element<'a, Message>>,
 ) -> container::Container<'a, Message> {
     let head = column![title.into(), rule::horizontal(1).style(heading_rule)].spacing(2);
+    under_head(head, content, footer)
+}
+
+/// `content` between `head` and `footer` in a panel's outline, giving up height first.
+fn under_head<'a, Message: 'a>(
+    head: impl Into<Element<'a, Message>>,
+    content: impl Into<Element<'a, Message>>,
+    footer: impl Into<Element<'a, Message>>,
+) -> container::Container<'a, Message> {
     container::Container::new(crate::share_column(
         vec![head.into(), content.into(), footer.into()],
         1,
