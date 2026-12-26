@@ -336,20 +336,18 @@ impl PartWorkspace {
         // A step that only changes its folder goes before the one after it.
         let to = if stays { places.end } else { moved.to };
         let before = steps.get(to).map(|s| s.id);
-        let change = folder.map_or_else(
-            || {
-                ModelingTransaction::Reorder(Reorder {
-                    id: moved.row,
-                    before,
-                    folder: moved.folder,
-                })
-            },
-            |folder| ModelingTransaction::MoveFolder {
+        let change = match folder {
+            Some(folder) => ModelingTransaction::MoveFolder {
                 id: folder.id,
                 before,
                 steps: folder.steps.clone(),
             },
-        );
+            None => ModelingTransaction::Reorder(Reorder {
+                id: moved.row,
+                before,
+                folder: moved.folder,
+            }),
+        };
         // The cursor stays in its gap when the step it follows moves away.
         let followed = Rollback::After(steps[places.end - 1].id);
         let rollback = (!stays && Self::session(&read).rollback == followed).then(|| {
