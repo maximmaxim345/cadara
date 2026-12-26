@@ -1443,7 +1443,7 @@ fn tool_name(tool: SketchTool) -> &'static str {
                 SketchTool::Project => "Project",
                 _ => "Select",
             },
-            |variant| variant.name,
+            |variant| (variant.name)(),
         )
 }
 

@@ -81,11 +81,11 @@ pub fn panel_button<'a, Message: Clone + 'a>(
         }
     };
     crate::tooltip(
-        crate::hit_area(button.name("Panels")),
+        crate::hit_area(button.name(crate::words::controls_panels())),
         if shown {
-            "Hide the panels"
+            crate::words::controls_panels_hide()
         } else {
-            "Show the panels"
+            crate::words::controls_panels_show()
         },
     )
 }

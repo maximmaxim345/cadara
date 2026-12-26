@@ -172,9 +172,9 @@ fn setting_of(step: &Uuid, name: &str, set: Option<Uuid>) -> Value {
 }
 
 /// The field that says whether a chamfer has a second size, and of which kind.
-const CHAMFER_TYPE: &str = "Chamfer.SetUneven";
+const CHAMFER_TYPE: &str = texts::untranslated("Chamfer.SetUneven");
 /// The field that says whether the radius of a set of edges changes along them.
-const FILLET_END: &str = "Fillet.SetEnd";
+const FILLET_END: &str = texts::untranslated("Fillet.SetEnd");
 
 /// Whether `value` of [`CHAMFER_TYPE`] or [`FILLET_END`] has the part, null for a change of it.
 fn has_part(value: &Value) -> bool {
@@ -924,7 +924,7 @@ fn sketch_writes(step: &Uuid, change: &SketchChange) -> Vec<FieldWrite> {
 }
 
 /// The field of the plane a sketch is on, whose offset is a number of its own.
-const SKETCH_PLANE: &str = "Sketch.SetPlane";
+const SKETCH_PLANE: &str = texts::untranslated("Sketch.SetPlane");
 
 fn plane_value(plane: &SketchPlane) -> Value {
     let plane = SketchChange::SetPlane(plane.base().clone());

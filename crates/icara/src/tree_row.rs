@@ -899,9 +899,13 @@ impl<'a, Message: Clone + 'a> From<TreeRow<'a, Message>> for Element<'a, Message
         let menu_button = row.menu_button && menu.is_some() && !typed;
         let on_key = row.on_key;
         let mark = if row.error {
-            Some(crate::focus::said("failed", error_badge()))
+            Some(crate::focus::said(
+                crate::words::controls_failed(),
+                error_badge(),
+            ))
         } else {
-            (row.warning).then(|| crate::focus::said("warning", warning_badge()))
+            (row.warning)
+                .then(|| crate::focus::said(crate::words::controls_warning(), warning_badge()))
         };
         let mark = match (mark, row.mark_tip) {
             (Some(mark), Some(tip)) => Some(crate::press_tip::finger_tip(

@@ -229,7 +229,7 @@ impl PartWorkspace {
             "duplicate",
         ])
         .help(Some(crate::sketch_help::TRANSFORM))
-        .tip(blocked.then_some(crate::toolbar::OPEN_STEP_TIP))
+        .tip(blocked.then_some(workspace_kit::views::open_dialog_tip()))
     }
 
     pub(crate) fn update_sketch_transform(&mut self, cx: &mut Cx<'_>, message: TransformMessage) {

@@ -1,5 +1,6 @@
 //! What the shell and both workspaces say of documents, inline parts and instances.
 
+use crate::words;
 use assembly_module::assembly::{Assembly, Instance};
 use assembly_module::build::BuiltAssembly;
 use assembly_module::session::DraftItem;
@@ -36,7 +37,7 @@ pub fn occurrence_name(
 #[must_use]
 pub fn and_list(names: &[String]) -> String {
     match names {
-        [rest @ .., last] if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        [rest @ .., last] if !rest.is_empty() => words::kit_list(rest.join(", "), last),
         _ => names.join(""),
     }
 }
@@ -59,7 +60,7 @@ fn shown_in(view: &ProjectView, data: DataId) -> Vec<String> {
 pub fn few_list(names: &[String]) -> String {
     match names {
         [first, second, rest @ ..] if rest.len() > 1 => {
-            format!("{first}, {second} and {} others", rest.len())
+            words::kit_list_short(first, second, rest.len())
         }
         _ => and_list(names),
     }
@@ -68,14 +69,7 @@ pub fn few_list(names: &[String]) -> String {
 /// "Pattern 1 follows it and will place no copies.", `None` without patterns.
 #[must_use]
 pub fn emptied_sentence(patterns: &[String]) -> Option<String> {
-    (!patterns.is_empty()).then(|| {
-        let verb = if patterns.len() == 1 {
-            "follows"
-        } else {
-            "follow"
-        };
-        format!("{} {verb} it and will place no copies.", and_list(patterns))
-    })
+    (!patterns.is_empty()).then(|| words::kit_delete_empties(patterns.len(), and_list(patterns)))
 }
 
 /// The confirm before the inline part `part` of `assembly` goes.
@@ -90,7 +84,7 @@ pub fn delete_part_question(
 ) -> String {
     let name = inline_host(view, part).map_or_else(String::new, |(_, n)| n);
     let Some(host) = view.open_data_by_id::<AssemblyModule>(assembly) else {
-        return format!("Delete {name}?");
+        return words::kit_delete(&name);
     };
     let assembly = &host.persistent;
     let instances = assembly.instances();
@@ -110,22 +104,16 @@ pub fn delete_part_question(
         .chain(links.map(|link| link.name.clone()))
         .chain(patterns(&removal.patterns))
         .collect();
-    let question = if going.is_empty() {
-        format!("Delete {name}?")
-    } else {
-        let verb = if going.len() == 1 { "goes" } else { "go" };
-        format!("Delete {name}? {} {verb} with it.", and_list(&going))
-    };
-    let question = match emptied_sentence(&patterns(&removal.emptied)) {
-        Some(emptied) => format!("{question} {emptied}"),
-        None => question,
-    };
-    let question = match shown_in(view, part).as_slice() {
-        [] => question,
-        [user] => format!("{question} {user} uses it."),
-        users => format!("{question} {} use it.", and_list(users)),
-    };
-    with_draft_note(view, &[part], question)
+    let users = shown_in(view, part);
+    let mut question = vec![words::kit_delete(&name)];
+    if !going.is_empty() {
+        question.push(words::kit_delete_with(going.len(), and_list(&going)));
+    }
+    question.extend(emptied_sentence(&patterns(&removal.emptied)));
+    if !users.is_empty() {
+        question.push(words::kit_delete_used(users.len(), and_list(&users)));
+    }
+    with_draft_note(view, &[part], question.join(" "))
 }
 
 /// `question` followed by the comments on other parts that `documents` hold and that go with them,
@@ -150,20 +138,17 @@ pub fn with_comments_note(
     lost.sort();
     let lost: Vec<String> = lost
         .into_iter()
-        .map(|(name, count)| {
-            let plural = if count == 1 { "" } else { "s" };
-            format!("{count} comment{plural} on {name}")
-        })
+        .map(|(name, count)| words::kit_delete_comments_on(count, &name))
         .collect();
     if lost.is_empty() {
-        question
+        return question;
+    }
+    let lost = words::kit_delete_comments(and_list(&lost));
+    if left {
+        let renumbered = words::kit_delete_comments_renumbered();
+        format!("{question} {lost} {renumbered}")
     } else {
-        let renumbered = if left {
-            " Later ones get new numbers."
-        } else {
-            ""
-        };
-        format!("{question} Also deletes {}.{renumbered}", and_list(&lost))
+        format!("{question} {lost}")
     }
 }
 
@@ -176,7 +161,7 @@ pub fn with_draft_note(view: &ProjectView, data: &[DataId], question: String) ->
             .is_some_and(|part| part.session_data.draft.is_some())
     });
     if drafted {
-        format!("{question} Its unfinished edit goes too.")
+        format!("{question} {}", words::kit_delete_draft())
     } else {
         question
     }

@@ -28,7 +28,7 @@ use workspace::{
 use workspace_kit::history::{change_name, draft_notice, reached_notice};
 use workspace_kit::kinds::Drawn;
 use workspace_kit::view_frame::{bottom_with_suggestion_bar, dialog_cover, MARGIN};
-use workspace_kit::views::OPEN_DIALOG_TIP;
+use workspace_kit::views::open_dialog_tip;
 
 const NO_SHEET_TIP: &str = "Add a view first, which brings the sheet";
 
@@ -520,7 +520,7 @@ impl Workspace for DrawingWorkspace {
             let dialog = self.dialog.as_ref();
             dialog.is_some_and(|dialog| dialog.is_new_view() && dialog.title() == title)
         };
-        let busy = (!free).then_some(OPEN_DIALOG_TIP);
+        let busy = (!free).then_some(open_dialog_tip());
         let no_parent = self.no_parent_tip(cx);
         let sheet = self.sheet(cx).map(|sheet| Message::EditSheet(sheet.id));
         let base = icara::Tool::new(
@@ -628,7 +628,7 @@ impl Workspace for DrawingWorkspace {
             (self.stepped(redo)).map_or_else(|| in_document(redo), |d| d.can_step(redo))
         };
         // Only when it is the dialog that keeps the button off.
-        let held = |redo: bool| (!can(redo) && in_document(redo)).then(|| OPEN_DIALOG_TIP.into());
+        let held = |redo: bool| (!can(redo) && in_document(redo)).then(|| open_dialog_tip().into());
         History {
             label: "Document",
             can_undo: can(false),

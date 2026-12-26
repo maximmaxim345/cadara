@@ -55,6 +55,21 @@ fn negating_an_expression_twice_gives_back_its_text() {
 }
 
 #[test]
+fn a_value_of_the_wrong_kind_is_refused_in_the_words_of_its_field() {
+    for (text, unit, refusal) in [
+        ("2 deg", Unit::Millimeter, "This is not a length."),
+        ("2 mm", Unit::Degree, "This is not an angle."),
+        ("2 mm", Unit::Count, "This is not a count."),
+        ("2 mm", Unit::Percent, "This is not a share."),
+        ("2 mm", Unit::Turns, "This is not a number of turns."),
+        ("2 mm", Unit::Factor, "This is not a factor."),
+    ] {
+        let read = Expression::new(text, Units::default()).evaluate(unit, &[]);
+        assert_eq!(read.unwrap_err().to_string(), refusal);
+    }
+}
+
+#[test]
 fn expressions_read_units_parameters_and_the_typed_default_unit() {
     let parameters = [Parameter::new("width", "40 mm"), Parameter::new("n", "4")];
     let eval = |text: &str, unit, units| Expression::new(text, units).evaluate(unit, &parameters);

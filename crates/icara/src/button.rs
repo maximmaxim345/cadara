@@ -468,7 +468,10 @@ pub(crate) fn fold_button<'a, Message: Clone + 'a>(
     on_press: Message,
 ) -> Button<'a, Message> {
     let icon: Element<'a, Message> = if folded {
-        crate::focus::said("folded", inline_icon(Icon::ChevronDown, 18.0))
+        crate::focus::said(
+            crate::words::controls_folded(),
+            inline_icon(Icon::ChevronDown, 18.0),
+        )
     } else {
         inline_icon(Icon::ChevronUp, 18.0)
     };

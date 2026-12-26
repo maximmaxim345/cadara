@@ -2,6 +2,7 @@ use super::{PersistentData, Settled, SettledStep, Step};
 use crate::expression::{
     parameter_value, Expression, ExpressionError, Parameter, ParameterOverrides, Quantity, Values,
 };
+use crate::number::words;
 use crate::number::{Input, Number};
 use crate::operation::sketch::{Sketch, SketchChange};
 use crate::operation::sketch_commit::followed_changes;
@@ -177,7 +178,7 @@ fn resolve_input(
             if value <= 0.0 {
                 return Err(InputError::OutOfRange {
                     label,
-                    hint: "Enter a value above 0.",
+                    hint: words::fields_hint_dimension(),
                 });
             }
             sketch.set_dimension(*id, value);

@@ -11,7 +11,7 @@ use module::DataSection;
 use render_setup::RenderSetup;
 use workspace::Read;
 use workspace_kit::look_up::LookUp;
-use workspace_kit::views::{self, ViewsMessage, SKETCH_BLOCKS};
+use workspace_kit::views::{self, sketch_blocks, ViewsMessage};
 
 impl PartWorkspace {
     /// Why views neither save nor recall now.
@@ -19,7 +19,7 @@ impl PartWorkspace {
         Self::session(cx)
             .active_sketch
             .is_some()
-            .then_some(SKETCH_BLOCKS)
+            .then_some(sketch_blocks())
     }
 
     /// The views of the document, `None` before its first or in the tab of an inline part.

@@ -1,5 +1,6 @@
 //! Step kinds: what the add buttons create and how each kind shows.
 
+use crate::toolbar::words;
 use icara::Icon;
 use modeling_module::operation::ModelingOperation;
 
@@ -110,38 +111,38 @@ pub const fn step_icon(kind: StepKind) -> Icon {
     }
 }
 
-/// The title of the dialog that edits `operation`.
-pub const fn title(operation: &ModelingOperation) -> &'static str {
-    match operation {
-        ModelingOperation::Sketch(_) => "Sketch",
-        ModelingOperation::Extrude(_) => "Extrude",
-        ModelingOperation::Fillet(_) => "Fillet",
-        ModelingOperation::Chamfer(_) => "Chamfer",
-        ModelingOperation::Hole(_) => "Hole",
-        ModelingOperation::Thread(_) => "Thread",
-        ModelingOperation::Datum(_) => "Datum",
-        ModelingOperation::Shell(_) => "Shell",
-        ModelingOperation::Lid(_) => "Lid",
-        ModelingOperation::Revolve(_) => "Revolve",
-        ModelingOperation::Sweep(_) => "Sweep",
-        ModelingOperation::Loft(_) => "Loft",
-        ModelingOperation::Pattern(_) => "Pattern",
-        ModelingOperation::Move(_) => "Move",
-        ModelingOperation::ReferenceImage(_) => "Image",
-        ModelingOperation::Import(_) => "Import",
-        ModelingOperation::Combine(_) => "Combine",
-        ModelingOperation::Coil(_) => "Coil",
-        ModelingOperation::Split(_) => "Split",
-        ModelingOperation::Gear(_) => "Gear",
-        ModelingOperation::Rib(_) => "Rib",
-        ModelingOperation::Draft(_) => "Draft",
-        ModelingOperation::DeleteFace(_) => "Delete face",
-        ModelingOperation::OffsetFace(_) => "Offset face",
-        ModelingOperation::MoveFace(_) => "Move face",
-        ModelingOperation::Thicken(_) => "Thicken",
-        ModelingOperation::ContourFlange(_) => "Contour flange",
-        ModelingOperation::Flange(_) => "Flange",
-        ModelingOperation::ConvertToSheet(_) => "Convert to sheet",
-        ModelingOperation::Scale(_) => "Scale",
+/// What the tool of `kind` is called, on its button and wherever a text names it.
+pub fn label(kind: StepKind) -> &'static str {
+    match kind {
+        StepKind::Sketch => words::tools_sketch(),
+        StepKind::Extrude => words::tools_extrude(),
+        StepKind::Revolve => words::tools_revolve(),
+        StepKind::Sweep => words::tools_sweep(),
+        StepKind::Loft => words::tools_loft(),
+        StepKind::Coil => words::tools_coil(),
+        StepKind::Gear => words::tools_gear(),
+        StepKind::Rib => words::tools_rib(),
+        StepKind::ContourFlange => words::tools_contour_flange(),
+        StepKind::Flange => words::tools_flange(),
+        StepKind::ConvertToSheet => words::tools_convert_to_sheet(),
+        StepKind::Hole => words::tools_hole(),
+        StepKind::Thread => words::tools_thread(),
+        StepKind::Fillet => words::tools_fillet(),
+        StepKind::Chamfer => words::tools_chamfer(),
+        StepKind::Shell => words::tools_shell(),
+        StepKind::Draft => words::tools_draft(),
+        StepKind::Lid => words::tools_lid(),
+        StepKind::Combine => words::tools_combine(),
+        StepKind::Split => words::tools_split(),
+        StepKind::Pattern => words::tools_pattern(),
+        StepKind::Move => words::tools_move(),
+        StepKind::Scale => words::tools_scale(),
+        StepKind::Datum => words::tools_datum(),
+        StepKind::Image => words::tools_image(),
+        StepKind::Import => words::tools_import(),
+        StepKind::DeleteFace => words::tools_delete_face(),
+        StepKind::OffsetFace => words::tools_offset_face(),
+        StepKind::MoveFace => words::tools_move_face(),
+        StepKind::Thicken => words::tools_thicken(),
     }
 }

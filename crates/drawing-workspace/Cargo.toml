@@ -12,7 +12,7 @@ publish = false
 
 [features]
 # Keeps the debug driver's hooks in builds without debug assertions, such as `--release`.
-debug-driver = ["workspace-kit/debug-driver"]
+debug-driver = ["workspace-kit/debug-driver", "texts/debug-driver"]
 
 [dependencies]
 bytemuck = { workspace = true, features = ["derive"] }
@@ -31,5 +31,6 @@ model-io.workspace = true
 view-lines.workspace = true
 project.workspace = true
 serde_json.workspace = true
+texts.workspace = true
 thiserror.workspace = true
 uuid.workspace = true

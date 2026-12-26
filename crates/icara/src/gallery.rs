@@ -232,11 +232,11 @@ pub fn all_tools_button<'a, Message: Clone + 'a>(
     crate::toolbar::toolbar_group(crate::hit_area(
         crate::button::tool_button(
             inline_icon(Icon::Tools, TOOL_ICON),
-            crate::button::tool_label("All tools").into(),
+            crate::button::tool_label(crate::words::controls_all_tools()).into(),
             crate::button::Look::from_flags(false, open),
             Some(on_press),
         )
-        .name("All tools"),
+        .name(crate::words::controls_all_tools()),
     ))
     .into()
 }
@@ -249,11 +249,11 @@ pub fn search_tools_button<'a, Message: Clone + 'a>(
     crate::toolbar::toolbar_group(crate::hit_area(crate::tooltip(
         crate::button::tool_button(
             inline_icon(Icon::Search, TOOL_ICON),
-            crate::button::tool_label("Search").into(),
+            crate::button::tool_label(crate::words::controls_search()).into(),
             crate::button::Look::from_flags(false, false),
             Some(on_press),
         )
-        .name("Search"),
+        .name(crate::words::controls_search()),
         tip,
     )))
     .into()

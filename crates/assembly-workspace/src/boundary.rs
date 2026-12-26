@@ -36,9 +36,9 @@ use workspace_kit::analysis::{AnalysisMessage, Hold, InterferenceMessage, Sectio
 use workspace_kit::history::KEEPS_CHANGES;
 use workspace_kit::look_up::LookUp;
 use workspace_kit::pick_list::PickListMessage;
-use workspace_kit::ui::recovery::PREVIEW_HELD;
+use workspace_kit::ui::recovery::preview_held;
 use workspace_kit::view_frame::Framing;
-use workspace_kit::views::OPEN_DIALOG_TIP;
+use workspace_kit::views::open_dialog_tip;
 
 /// What the draft of `item` does to `assembly`, like "Moving Bracket".
 fn what_it_does(
@@ -369,8 +369,8 @@ impl KeptDraft {
         let notice = match (fits, held) {
             (true, false) => None,
             (false, false) => Some(ITEM_GONE.to_string()),
-            (true, true) => Some(PREVIEW_HELD.to_string()),
-            (false, true) => Some(format!("{ITEM_GONE} {PREVIEW_HELD}")),
+            (true, true) => Some(preview_held().to_string()),
+            (false, true) => Some(format!("{ITEM_GONE} {}", preview_held())),
         };
         if notice.is_some() {
             data.apply_session(SessionChange::NoteDraft(notice), cb);
@@ -1176,7 +1176,7 @@ impl AssemblyWorkspace {
     fn toolbar_groups(&self, cx: &ViewCx<'_>) -> Vec<icara::ToolGroup<Message>> {
         use icara::Tool;
         let free = Self::draft(cx).is_none();
-        let busy_tip = (!free).then_some(OPEN_DIALOG_TIP);
+        let busy_tip = (!free).then_some(open_dialog_tip());
         let instances = Self::assembly(cx).instances();
         let placed = self
             .built(cx)
@@ -1852,9 +1852,9 @@ impl Workspace for AssemblyWorkspace {
                 || cx.project.can_redo_in(cx.data),
                 |d| !d.draft.redo.is_empty(),
             ),
-            undo_tip: draft.is_some().then_some(OPEN_DIALOG_TIP.into()),
+            undo_tip: draft.is_some().then_some(open_dialog_tip().into()),
             redo_tip: (draft.is_some() && cx.project.can_redo_in(cx.data))
-                .then_some(OPEN_DIALOG_TIP.into()),
+                .then_some(open_dialog_tip().into()),
             undo_name: reopens.or_else(|| {
                 draft
                     .is_none()

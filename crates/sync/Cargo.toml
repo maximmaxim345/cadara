@@ -13,6 +13,7 @@ publish = false
 [dependencies]
 project.workspace = true
 serde.workspace = true
+texts.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 thiserror.workspace = true
 uuid.workspace = true

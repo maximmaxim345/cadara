@@ -169,7 +169,7 @@ impl PatternValue {
 
     /// One line telling what the field accepts.
     #[must_use]
-    pub const fn hint(self) -> &'static str {
+    pub fn hint(self) -> &'static str {
         match self {
             Self::Count | Self::SecondCount => {
                 "Enter a whole number from 2 up, at most 500 instances in all."

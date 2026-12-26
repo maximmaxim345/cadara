@@ -91,6 +91,8 @@ pub mod two_finger_tap;
 mod unfold;
 pub mod value_box;
 
+texts::area!(words, "controls");
+
 pub use button::{
     alert_pill_button, button, colored_segment_button, fold_line, glyph_button, glyph_reach,
     icon_button, icon_link_button, icon_pill_button, joined_pill, joined_value, labeled_button,
@@ -143,7 +145,7 @@ pub use menu::{
 };
 pub use names_button::type_in_place;
 pub use one_line::one_line;
-pub use option_help::{option_help, ChoiceHelp, OptionHelp};
+pub use option_help::{option_help, ChoiceHelp, HelpMark, OptionHelp};
 pub use overflow::{anchored, overflow};
 pub use panel::{
     action_footer, alert_caption, caption, collapsible_panel, controls_panel, dialog_footer,

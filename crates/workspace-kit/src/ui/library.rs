@@ -2,6 +2,7 @@
 //! holding a `project.log`, and app state in a hidden `.library` folder.
 
 use crate::ui::lessons::LessonsState;
+use crate::words;
 use project_info::ProjectInfo;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -233,32 +234,28 @@ pub struct LibraryState {
 /// Settings and recents the library state file held that could not be read.
 #[derive(Debug, thiserror::Error)]
 pub enum StateReset {
-    #[error(
-        "Some settings and recents could not be read and were reset. The file is kept as {0}."
-    )]
+    #[error("{}", words::kit_state_reset_kept(.0))]
     Kept(String),
     /// Kept where the user can't open it, in the browser's storage.
-    #[error("Some settings and recents could not be read and were reset.")]
+    #[error("{}", words::kit_state_reset())]
     KeptUnseen,
-    #[error(
-        "Some settings and recents could not be read and were reset. Keeping the file failed: {0}."
-    )]
+    #[error("{}", words::kit_state_reset_lost(.0))]
     NotKept(std::io::Error),
 }
 
 /// Error writing the library state.
 #[derive(Debug, thiserror::Error)]
 pub enum SaveStateError {
-    #[error("Your recent projects, collections and settings could not be saved: {0}.")]
+    #[error("{}", words::kit_state_not_saved(.0))]
     Io(#[from] std::io::Error),
-    #[error("Your recent projects, collections and settings could not be saved: {0}.")]
+    #[error("{}", words::kit_state_not_saved(.0))]
     Format(#[from] serde_json::Error),
 }
 
 /// Error moving a project into another collection.
 #[derive(Debug, thiserror::Error)]
 pub enum MoveProjectError {
-    #[error("The project folder could not be moved: {0}.")]
+    #[error("{}", words::kit_project_not_moved(.0))]
     Io(#[from] std::io::Error),
     #[error(transparent)]
     State(#[from] SaveStateError),
@@ -267,11 +264,11 @@ pub enum MoveProjectError {
 /// Error creating a collection folder.
 #[derive(Debug, thiserror::Error)]
 pub enum CreateCollectionError {
-    #[error("A collection with this name already exists.")]
+    #[error("{}", words::kit_collection_exists())]
     Exists,
-    #[error("Collection names can't be empty, start with a dot or contain slashes.")]
+    #[error("{}", words::kit_collection_bad_name())]
     InvalidName,
-    #[error("The collection could not be created: {0}.")]
+    #[error("{}", words::kit_collection_not_created(.0))]
     Io(#[from] std::io::Error),
     #[error(transparent)]
     State(#[from] SaveStateError),
@@ -280,13 +277,13 @@ pub enum CreateCollectionError {
 /// Error renaming a collection.
 #[derive(Debug, thiserror::Error)]
 pub enum RenameCollectionError {
-    #[error("Personal holds the projects of the projects folder itself, so it keeps its name.")]
+    #[error("{}", words::kit_personal_keeps_name())]
     Personal,
-    #[error("A collection with this name already exists.")]
+    #[error("{}", words::kit_collection_exists())]
     Exists,
-    #[error("Collection names can't be empty, start with a dot or contain slashes.")]
+    #[error("{}", words::kit_collection_bad_name())]
     InvalidName,
-    #[error("The collection folder could not be renamed: {0}.")]
+    #[error("{}", words::kit_collection_not_renamed(.0))]
     Io(#[from] std::io::Error),
     #[error(transparent)]
     State(#[from] SaveStateError),
@@ -295,9 +292,9 @@ pub enum RenameCollectionError {
 /// Error deleting a collection.
 #[derive(Debug, thiserror::Error)]
 pub enum DeleteCollectionError {
-    #[error("Personal holds the projects of the projects folder itself, so it can't be deleted.")]
+    #[error("{}", words::kit_personal_stays())]
     Personal,
-    #[error("The collection folder could not be deleted: {0}.")]
+    #[error("{}", words::kit_collection_not_deleted(.0))]
     Io(#[from] std::io::Error),
     #[error(transparent)]
     State(#[from] SaveStateError),
@@ -757,9 +754,6 @@ pub fn dismiss_joint_intro(root: &Path) -> Result<(), SaveStateError> {
     })
 }
 
-/// The description of Personal until the user writes another.
-const PERSONAL_DESCRIPTION: &str = "Your private project space.";
-
 /// Makes `text` the description of the collection `name`, as one paragraph. Personal gets its
 /// first one back for an empty text.
 ///
@@ -767,7 +761,7 @@ const PERSONAL_DESCRIPTION: &str = "Your private project space.";
 /// Returns [`SaveStateError`] when the state can not be written.
 pub fn describe_collection(root: &Path, name: &str, text: &str) -> Result<(), SaveStateError> {
     let mut text = project_info::paragraph(text);
-    if name == PERSONAL && text == PERSONAL_DESCRIPTION {
+    if name == PERSONAL && text == words::kit_personal_description() {
         text.clear();
     }
     let state = load_state(root);
@@ -1262,7 +1256,7 @@ pub fn scan(
             .get(PERSONAL)
             .map(|meta| meta.description.clone())
             .filter(|description| !description.is_empty())
-            .unwrap_or_else(|| PERSONAL_DESCRIPTION.to_string()),
+            .unwrap_or_else(|| words::kit_personal_description().to_string()),
     }];
     let card = |path: PathBuf, modified: u64, collection: &str| {
         let loaded = open

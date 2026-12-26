@@ -13,6 +13,7 @@ mod values;
 
 pub use values::Values;
 
+use crate::number::words;
 use crate::number::Unit;
 use project::MAX_TEXT;
 use serde::{Deserialize, Serialize};
@@ -88,12 +89,12 @@ impl LengthUnit {
     }
 
     #[must_use]
-    pub const fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
-            Self::Millimeter => "Millimeters",
-            Self::Centimeter => "Centimeters",
-            Self::Meter => "Meters",
-            Self::Inch => "Inches",
+            Self::Millimeter => words::fields_millimeters(),
+            Self::Centimeter => words::fields_centimeters(),
+            Self::Meter => words::fields_meters(),
+            Self::Inch => words::fields_inches(),
         }
     }
 }
@@ -119,10 +120,10 @@ impl AngleUnit {
     }
 
     #[must_use]
-    pub const fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
-            Self::Degree => "Degrees",
-            Self::Radian => "Radians",
+            Self::Degree => words::fields_degrees(),
+            Self::Radian => words::fields_radians(),
         }
     }
 }
@@ -130,13 +131,13 @@ impl AngleUnit {
 impl Units {
     /// The suffix a field of `unit` shows.
     #[must_use]
-    pub const fn suffix(self, unit: Unit) -> &'static str {
+    pub fn suffix(self, unit: Unit) -> &'static str {
         match (unit, self.angle) {
             (Unit::Millimeter, _) => self.length.suffix(),
             (Unit::Degree, AngleUnit::Degree) => "deg",
             (Unit::Degree, AngleUnit::Radian) => "rad",
-            (Unit::Count, _) => "total",
-            (Unit::Turns, _) => "turns",
+            (Unit::Count, _) => words::fields_suffix_total(),
+            (Unit::Turns, _) => words::fields_suffix_turns(),
             (Unit::Percent, _) => "%",
             (Unit::Factor, _) => "x",
         }
@@ -251,22 +252,44 @@ pub type ParameterOverrides = std::collections::BTreeMap<Uuid, Expression>;
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, thiserror::Error)]
 pub enum ExpressionError {
-    #[error("This is not a number or expression.")]
+    #[error("{}", words::fields_invalid())]
     Invalid,
-    #[error("There is no parameter \u{201c}{0}\u{201d}.")]
+    #[error("{}", words::fields_unknown_name(.0))]
     UnknownName(String),
-    #[error("The parameter {0} is gone. Type a value or another parameter.")]
+    #[error("{}", words::fields_parameter_gone(.0))]
     Gone(String),
-    #[error("Parameter \u{201c}{0}\u{201d} depends on itself.")]
+    #[error("{}", words::fields_cycle(.0))]
     Cycle(String),
-    #[error("This is not {0}.")]
+    /// The kind the field takes, by a name that is the same in every language.
+    #[error("{}", not_of_kind(.0))]
     WrongKind(#[serde(deserialize_with = "crate::transfer::label")] crate::transfer::Label),
-    #[error("This divides by zero.")]
+    #[error("{}", words::fields_divides_by_zero())]
     DivisionByZero,
-    #[error("Put the unit on the whole value, like (10 / 2) mm.")]
+    #[error("{}", words::fields_unit_in_divisor())]
     UnitInDivisor,
-    #[error("This has more than {MAX_NESTING} parentheses inside each other.")]
+    #[error("{}", words::fields_too_nested(MAX_NESTING))]
     TooNested,
+}
+
+// Kinds of values by names that cross from a worker as they are, `not_of_kind` has the words for them.
+const LENGTH: &str = "a length";
+const ANGLE: &str = texts::untranslated("an angle");
+const COUNT: &str = "a count";
+const SHARE: &str = "a share";
+const TURNS: &str = texts::untranslated("a number of turns");
+const FACTOR: &str = "a factor";
+const SAME_KIND: &str = texts::untranslated("the same kind of value");
+
+fn not_of_kind(kind: &str) -> &'static str {
+    match kind {
+        LENGTH => words::fields_not_a_length(),
+        ANGLE => words::fields_not_an_angle(),
+        COUNT => words::fields_not_a_count(),
+        SHARE => words::fields_not_a_share(),
+        FACTOR => words::fields_not_a_factor(),
+        TURNS => words::fields_not_turns(),
+        _ => words::fields_not_the_same_kind(),
+    }
 }
 
 /// A value with the powers of length and angle it carries, in mm and degrees.
@@ -294,9 +317,9 @@ impl Quantity {
     pub(crate) const fn kind(self) -> Option<&'static str> {
         match (self.length, self.angle) {
             (0, 0) => None,
-            (1, 0) => Some("a length"),
-            (0, 1) => Some("an angle"),
-            _ => Some("the same kind of value"),
+            (1, 0) => Some(LENGTH),
+            (0, 1) => Some(ANGLE),
+            _ => Some(SAME_KIND),
         }
     }
 
@@ -329,8 +352,8 @@ impl Quantity {
         let value = (self.value * 1e9).round() / 1e9;
         match (self.length, self.angle) {
             (0, 0) => Some(format!("({value})")),
-            (1, 0) => Some(format!("({value} mm)")),
-            (0, 1) => Some(format!("({value} deg)")),
+            (1, 0) => Some(format!("({value} {})", LengthUnit::Millimeter.suffix())),
+            (0, 1) => Some(format!("({value} {})", "deg")),
             _ => None,
         }
     }
@@ -570,9 +593,9 @@ pub fn replace_names<'a>(text: &str, now: impl Fn(&str) -> Option<Cow<'a, str>>)
 /// Returns why it is refused.
 pub const fn check_name(text: &str) -> Result<(), module::CheckError> {
     if text.len() > MAX_NAME + COUNTED {
-        return Err(module::CheckError(
+        return Err(module::CheckError(texts::untranslated(
             "The name or value of a parameter is too long.",
-        ));
+        )));
     }
     Ok(())
 }
@@ -936,12 +959,12 @@ impl Expression {
             | (Unit::Degree, 0, 1)
             | (Unit::Count | Unit::Percent | Unit::Turns | Unit::Factor, 0, 0) => Ok(value.value),
             (Unit::Millimeter | Unit::Degree, 0, 0) => Ok(value.value * self.units.factor(unit)),
-            (Unit::Millimeter, _, _) => Err(ExpressionError::WrongKind("a length")),
-            (Unit::Degree, _, _) => Err(ExpressionError::WrongKind("an angle")),
-            (Unit::Count, _, _) => Err(ExpressionError::WrongKind("a count")),
-            (Unit::Percent, _, _) => Err(ExpressionError::WrongKind("a share")),
-            (Unit::Turns, _, _) => Err(ExpressionError::WrongKind("a number of turns")),
-            (Unit::Factor, _, _) => Err(ExpressionError::WrongKind("a factor")),
+            (Unit::Millimeter, _, _) => Err(ExpressionError::WrongKind(LENGTH)),
+            (Unit::Degree, _, _) => Err(ExpressionError::WrongKind(ANGLE)),
+            (Unit::Count, _, _) => Err(ExpressionError::WrongKind(COUNT)),
+            (Unit::Percent, _, _) => Err(ExpressionError::WrongKind(SHARE)),
+            (Unit::Turns, _, _) => Err(ExpressionError::WrongKind(TURNS)),
+            (Unit::Factor, _, _) => Err(ExpressionError::WrongKind(FACTOR)),
         }
     }
 

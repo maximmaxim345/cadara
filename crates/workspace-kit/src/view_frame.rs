@@ -975,11 +975,12 @@ pub fn drag_label<'a, M: 'a>(
     let value = drag.value;
     let sign = if value > 0.0 { "+" } else { "" };
     let value = crate::ui::numbers::value_text(units, unit, value);
-    let label = match (unit, units.angle) {
-        (Unit::Degree, AngleUnit::Degree) => format!("{sign}{value}\u{b0}"),
-        (Unit::Degree, AngleUnit::Radian) => format!("{sign}{value} rad"),
-        _ => format!("{sign}{value} {}", units.length.suffix()),
+    let (gap, unit) = match (unit, units.angle) {
+        (Unit::Degree, AngleUnit::Degree) => ("", "\u{b0}"),
+        (Unit::Degree, AngleUnit::Radian) => (" ", "rad"),
+        _ => (" ", units.length.suffix()),
     };
+    let label = format!("{sign}{value}{gap}{unit}");
     let bounds = viewport.bounds();
     let at = state.view.cursor_position;
     Some(

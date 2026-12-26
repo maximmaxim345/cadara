@@ -1,6 +1,7 @@
 //! The pick list a held press opens over the view, to choose one of the things under it, which
 //! each workspace names in its own words.
 
+use crate::words;
 use modeling_workspace::viewport::pick_list::{self, PickCandidate};
 use modeling_workspace::viewport::state::ModelingViewportState;
 
@@ -73,20 +74,49 @@ pub fn layer<'a, M: Clone + 'a>(
     ))
 }
 
+/// What an entry of a pick list is called.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Label {
+    /// `Edge of Extrude 1`: the kind of thing and the name of what it belongs to.
+    Of(&'static str, String),
+    Name(String),
+}
+
+impl std::fmt::Display for Label {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Of(kind, name) => f.write_str(&words::kit_of(kind, name)),
+            Self::Name(name) => f.write_str(name),
+        }
+    }
+}
+
+impl From<String> for Label {
+    fn from(name: String) -> Self {
+        Self::Name(name)
+    }
+}
+
+impl From<&str> for Label {
+    fn from(name: &str) -> Self {
+        Self::Name(name.to_owned())
+    }
+}
+
 /// `labels` with those that read the same numbered in list order, like `Edge 2 of Extrude 1`.
 #[must_use]
-pub fn numbered(labels: &[String]) -> Vec<String> {
+pub fn numbered(labels: &[Label]) -> Vec<String> {
     labels
         .iter()
         .enumerate()
         .map(|(i, label)| {
             if labels.iter().filter(|l| *l == label).count() < 2 {
-                return label.clone();
+                return label.to_string();
             }
             let n = labels[..i].iter().filter(|l| *l == label).count() + 1;
-            match label.split_once(" of ") {
-                Some((kind, step)) => format!("{kind} {n} of {step}"),
-                None => format!("{label} {n}"),
+            match label {
+                Label::Of(kind, name) => words::kit_of_numbered(kind, n, name),
+                Label::Name(name) => format!("{name} {n}"),
             }
         })
         .collect()

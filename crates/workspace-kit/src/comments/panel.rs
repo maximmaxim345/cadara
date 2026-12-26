@@ -1,7 +1,10 @@
 //! The Comments panel: the open threads, those whose pin needs a look, and the resolved ones.
 
 use super::pins::Look;
-use super::{first_line, threads, Card, CommentMessage, Comments, SharesComments, ThreadFilter};
+use super::{
+    first_line, threads, Card, CommentMessage, Comments, Pinned, SharesComments, ThreadFilter,
+};
+use crate::words;
 use annotations::{PinState, Thread};
 use icara::theme::{self, DISABLED_INK, INK, TEXT_CAPTION, TEXT_ROW, TEXT_SMALL, WARNING_INK};
 use iced::widget::{column, container, row, scrollable, text};
@@ -39,7 +42,7 @@ impl Comments {
             )
         });
         let mut rows = column![container(icara::checkbox(
-            "Pins shown",
+            words::kit_comments_pins(),
             !shared.pins_hidden,
             CommentMessage::ShowPins,
         ))
@@ -48,7 +51,7 @@ impl Comments {
             rows = rows.push(container(filter(shared.filter)).padding([4, 4]));
         }
         if none {
-            let none = text("You wrote none of the comments here").size(TEXT_SMALL);
+            let none = text(words::kit_comments_none_mine()).size(TEXT_SMALL);
             rows = rows.push(container(none.color(DISABLED_INK)).padding([4, 4]));
         }
         for (number, thread) in fine {
@@ -56,8 +59,12 @@ impl Comments {
         }
         if !look.is_empty() {
             rows = rows.push(
-                container(text("Needs a look").size(TEXT_CAPTION).color(WARNING_INK))
-                    .padding([4, 4]),
+                container(
+                    text(words::kit_comments_look())
+                        .size(TEXT_CAPTION)
+                        .color(WARNING_INK),
+                )
+                .padding([4, 4]),
             );
             for (number, thread) in look {
                 rows = rows.push(self.row(number, thread));
@@ -71,7 +78,7 @@ impl Comments {
             };
             let fold = row![
                 icara::inline_icon(chevron, 12.0),
-                text(format!("Resolved ({})", resolved.len())).size(TEXT_SMALL),
+                text(words::kit_comments_resolved(resolved.len())).size(TEXT_SMALL),
             ]
             .spacing(6)
             .align_y(iced::Alignment::Center);
@@ -85,9 +92,9 @@ impl Comments {
             }
         }
         let title = match (count, total) {
-            (0, 0) => "Comments".to_string(),
-            _ if count == total => format!("Comments ({count})"),
-            _ => format!("Comments ({count} of {total})"),
+            (0, 0) => words::kit_comments().to_string(),
+            _ if count == total => words::kit_comments_count(count),
+            _ => words::kit_comments_count_of(count, total),
         };
         Some(
             icara::collapsible_panel(
@@ -107,11 +114,25 @@ impl Comments {
         let state = self.state(thread);
         let kind = super::pinned_kind(&thread.pin);
         let note = match state {
-            PinState::Unsure { .. } => Some((format!("May be on another {kind}"), WARNING_INK)),
-            PinState::Gone => Some((format!("Its {kind} is gone"), WARNING_INK)),
-            PinState::PartGone => Some(("Its part is gone".into(), WARNING_INK)),
-            PinState::NotShown => Some(("Not shown now".into(), DISABLED_INK)),
-            PinState::NotBuilt => Some(("Not built now".into(), DISABLED_INK)),
+            PinState::Unsure { .. } => Some((
+                match kind {
+                    Pinned::Edge => words::kit_pin_row_unsure_edge(),
+                    // A placed part is there or gone, never unsure.
+                    Pinned::Face | Pinned::Part => words::kit_pin_row_unsure_face(),
+                },
+                WARNING_INK,
+            )),
+            PinState::Gone => Some((
+                match kind {
+                    Pinned::Face => words::kit_pin_row_gone_face(),
+                    Pinned::Edge => words::kit_pin_row_gone_edge(),
+                    Pinned::Part => words::kit_pin_row_gone_part(),
+                },
+                WARNING_INK,
+            )),
+            PinState::PartGone => Some((words::kit_pin_row_gone_part(), WARNING_INK)),
+            PinState::NotShown => Some((words::kit_pin_row_hidden(), DISABLED_INK)),
+            PinState::NotBuilt => Some((words::kit_pin_row_not_built(), DISABLED_INK)),
             PinState::Found { .. } | PinState::Document => None,
         };
         let grey = thread.is_resolved() || matches!(state, PinState::NotShown | PinState::NotBuilt);
@@ -163,14 +184,10 @@ impl Comments {
 /// The `count` of open comments on what `name` says, which a press on it opens. `None` without
 /// any.
 pub fn count_mark<'a, M: Clone + 'a>(count: usize, name: &str, open: M) -> Option<Element<'a, M>> {
-    let plural = if count == 1 { "" } else { "s" };
     (count > 0).then(|| {
         icara::tooltip(
             icara::count_button(icara::Icon::Comment, count, Some(open)),
-            format!(
-                "{count} comment{plural} on {name}. {}",
-                icara::pointer::tap_word("Click to open it")
-            ),
+            words::kit_comments_mark(count, name),
         )
     })
 }
@@ -185,10 +202,10 @@ fn filter<'a>(chosen: ThreadFilter) -> Element<'a, CommentMessage> {
         )
     };
     row![
-        choice("All", ThreadFilter::All),
+        choice(words::kit_comments_all(), ThreadFilter::All),
         icara::tooltip(
-            choice("Mine", ThreadFilter::Mine),
-            "Comments you wrote or answered"
+            choice(words::kit_comments_mine(), ThreadFilter::Mine),
+            words::kit_comments_mine_tip()
         ),
     ]
     .into()

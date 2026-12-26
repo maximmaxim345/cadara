@@ -93,6 +93,7 @@ impl DataSection for SharedData {
     }
 
     fn undo_history_name(_args: &Self::Args) -> String {
-        "Show drafts of others".into()
+        // No history lists what is shared, so nobody reads this.
+        texts::untranslated("Show drafts of others").into()
     }
 }

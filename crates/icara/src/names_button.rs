@@ -2,6 +2,7 @@
 
 use crate::system_keyboard::{input_state, select, selection};
 use crate::theme::{DIMMED_INK, HOVER_FILL, INK, RADIUS_XS, TEXT_CAPTION, TEXT_SMALL};
+use crate::words;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::operation::{Operation, Outcome};
 use iced::advanced::widget::{tree, Id, Tree};
@@ -11,8 +12,6 @@ use iced::widget::{container, text};
 use iced::{Background, Border, Element, Event, Length, Point, Rectangle, Size, Vector};
 use std::any::Any;
 use std::ops::Range;
-
-texts::area!(words, "controls");
 
 /// Width of the button.
 const WIDTH: f32 = 18.0;

@@ -1,9 +1,11 @@
 //! A finished file, written where the user says or downloaded in a browser.
 
+use crate::words;
+
 /// Why a finished file reached nobody.
 #[derive(Debug, thiserror::Error)]
 pub enum SaveError {
-    #[error("Writing the file failed: {0}")]
+    #[error("{}", words::kit_save_failed(.0))]
     Write(#[from] std::io::Error),
     #[cfg(target_arch = "wasm32")]
     #[error(transparent)]

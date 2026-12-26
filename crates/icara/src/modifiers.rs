@@ -8,7 +8,7 @@ use iced::Event;
 fn on_mac() -> bool {
     web_sys::window()
         .and_then(|w| w.navigator().platform().ok())
-        .is_some_and(|p| p.starts_with("Mac"))
+        .is_some_and(|p| p.starts_with(texts::untranslated("Mac")))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -24,9 +24,9 @@ const fn on_mac() -> bool {
 #[must_use]
 pub fn primary_name() -> &'static str {
     if on_mac() {
-        "Cmd"
+        texts::untranslated("Cmd")
     } else {
-        "Ctrl"
+        texts::untranslated("Ctrl")
     }
 }
 

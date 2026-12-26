@@ -28,10 +28,14 @@ const LIST_WIDTH: f32 = 264.0;
 const BESIDE: f32 = 18.0;
 /// Space between a card and what it opens above or below.
 const GAP: f32 = 6.0;
-/// Side of the `?` after a label under touch density.
+/// Side of the `?` after a label.
 const MARK: f32 = 16.0;
 /// Space between a label and its `?`.
 const MARK_GAP: f32 = 6.0;
+/// How far a `?` may leave the column of its label, less than the space before the control there.
+const MARK_OUT: f32 = 3.0;
+/// Room around a `?` that takes a click of the mouse too.
+const CLICK_ROOM: f32 = 4.0;
 /// Where the label of a check box starts, right of its box.
 const CHECK_LABEL: f32 = 14.0 + 8.0;
 
@@ -105,8 +109,9 @@ impl ChoiceHelp {
 /// Explains the rows of a dialog's `content` with the entries of `help` that have their labels.
 ///
 /// The card of a row or a choice opens once the pointer rested on the label, the choice or the
-/// check box, once the keyboard's ring rested there, and on a long press. Under touch density a
-/// `?` after the label opens the card of the row with all of its choices.
+/// check box, once the keyboard's ring rested there, and on a long press. A click or a tap on the
+/// `?` after the label opens the card of the row with all of its choices and keeps it open. The `?`
+/// is drawn in the free room after the label, so it takes none in the layout and the ring passes it.
 pub fn option_help<'a, Message>(
     content: impl Into<Element<'a, Message>>,
     help: &'static [OptionHelp],
@@ -136,6 +141,9 @@ impl<Message> Explained<'_, Message> {
         self
     }
 }
+
+/// What an operation gets for each `?` after a label, with where that lies.
+pub struct HelpMark;
 
 struct Table {
     help: &'static [OptionHelp],
@@ -336,7 +344,14 @@ impl Find<'_> {
     }
 
     fn label(&mut self, bounds: Rectangle, start: f32, about: About, text: &str) {
-        let width = crate::text_width(text, TEXT_SMALL).min(bounds.width - start);
+        let room = bounds.width - start;
+        let width = crate::text_width(text, TEXT_SMALL).min(room);
+        // In a narrow dialog a label can nearly fill its column, so its `?` comes closer.
+        let gap = if room > width + 1.0 {
+            (room + MARK_OUT - MARK - width).clamp(0.0, MARK_GAP)
+        } else {
+            MARK_GAP
+        };
         let bounds = Rectangle {
             x: bounds.x + start,
             width,
@@ -348,7 +363,7 @@ impl Find<'_> {
         });
         self.found.marks.push(Place {
             bounds: Rectangle {
-                x: bounds.x + bounds.width + MARK_GAP,
+                x: bounds.x + bounds.width + gap,
                 y: bounds.center_y() - MARK / 2.0,
                 width: MARK,
                 height: MARK,
@@ -427,10 +442,16 @@ impl Places {
         under(&self.controls).or_else(|| under(&self.labels))
     }
 
-    /// The `?` a press at `at` hits, which takes nothing from the controls of the rows around it.
-    fn mark_at(&self, at: Point) -> Option<Place> {
-        let reach = |mark: &&Place| {
-            let square = mark.bounds.expand((TOUCH_TARGET - MARK) / 2.0);
+    /// The `?` at `at` by its place among the marks and the labels, which takes nothing from the
+    /// controls of the rows around it. With `touch` it is as large as a finger needs.
+    fn mark_at(&self, at: Point, touch: bool) -> Option<usize> {
+        let room = if touch {
+            (TOUCH_TARGET - MARK) / 2.0
+        } else {
+            CLICK_ROOM
+        };
+        let reach = |mark: &Place| {
+            let square = mark.bounds.expand(room);
             // A check box has its `?` on itself, and its label keeps checking it.
             let on = |control: &&Place| control.bounds.contains(mark.bounds.center());
             let on = self.controls.iter().find(on).map(|control| control.bounds);
@@ -438,7 +459,8 @@ impl Places {
                 let apart = label.bounds.center_y() - mark.bounds.center_y();
                 label.about == mark.about && apart.abs() < 1.0
             });
-            let hit = label.filter(|_| on.is_none()).map_or(square, |label| {
+            let label = label.filter(|_| touch && on.is_none());
+            let hit = label.map_or(square, |label| {
                 let line = Rectangle {
                     y: square.y,
                     height: square.height,
@@ -450,11 +472,10 @@ impl Places {
                 .any(|control| Some(control.bounds) != on && control.bounds.contains(at));
             hit.contains(at) && !taken
         };
-        let nearest = |a: &&Place, b: &&Place| {
-            let from = |place: &Place| place.bounds.center().distance(at);
-            from(a).total_cmp(&from(b))
-        };
-        self.marks.iter().filter(reach).min_by(nearest).copied()
+        let from = |line: &usize| self.marks[*line].bounds.center().distance(at);
+        (0..self.marks.len())
+            .filter(|line| reach(&self.marks[*line]))
+            .min_by(|a, b| from(a).total_cmp(&from(b)))
     }
 }
 
@@ -521,6 +542,8 @@ struct State {
     since: Option<Instant>,
     /// A press or a key closed its card until something else is rested on.
     closed: bool,
+    /// A click on a `?` opened the card, which stays until the next click.
+    pinned: bool,
     /// What the card shows, with where that lies.
     open: Option<Place>,
     /// The `?` or greyed control a finger is down on, or what a long press explains.
@@ -557,6 +580,7 @@ impl State {
 
     const fn close(&mut self) {
         self.open = None;
+        self.pinned = false;
         self.closed = true;
     }
 }
@@ -619,6 +643,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Explained<'_, Mes
             all.find(same).copied()
         };
         state.open = state.open.as_ref().and_then(still);
+        state.pinned &= state.open.is_some();
         state.places = places;
         node
     }
@@ -642,9 +667,6 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Explained<'_, Mes
             cursor,
             viewport,
         );
-        if !density::touch() {
-            return;
-        }
         let state = tree.state.downcast_ref::<State>();
         for mark in &state.places.marks {
             let bounds = mark.bounds + (layout.position() - Point::ORIGIN);
@@ -698,6 +720,10 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Explained<'_, Mes
                 row: &mut RowLabel::default(),
             },
         );
+        let origin = layout.position() - Point::ORIGIN;
+        for mark in &tree.state.downcast_ref::<State>().places.marks {
+            operation.custom(None, mark.bounds + origin, &mut HelpMark);
+        }
     }
 
     #[allow(clippy::too_many_lines, reason = "one arm per kind of event")]
@@ -746,14 +772,14 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Explained<'_, Mes
         // A press may put another option under the mouse, whose card stays closed too.
         let pressed_here = crate::pointer::rests_after_press()
             && at.is_some_and(|at| state.places.at(at).is_some());
+        let mark = at.and_then(|at| state.places.mark_at(at, density::touch()));
         let mut held_lift = None;
         match *event {
             Event::Touch(touch::Event::FingerPressed { .. }) => {
                 let was = state.open.take();
                 state.held = false;
-                let mark = at
-                    .filter(|_| density::touch())
-                    .and_then(|at| state.places.mark_at(at));
+                state.pinned = false;
+                let mark = mark.map(|line| state.places.marks[line]);
                 state.pressed = mark.or_else(|| at.and_then(|at| state.places.at(at)));
                 state
                     .tracker
@@ -774,27 +800,42 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Explained<'_, Mes
                 held_lift = Some(Event::Touch(touch::Event::FingerLost { id, position }));
             }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) if !touch => {
-                let mark = at
-                    .filter(|_| density::touch())
-                    .and_then(|at| state.places.mark_at(at));
+                if let Some(line) = mark {
+                    let mark = state.places.marks[line];
+                    // A second click on the `?` of the card it opened only closes that.
+                    let again = state.pinned && before == Some(mark.about);
+                    state.close();
+                    if !again {
+                        state.open = Some(mark);
+                        state.pinned = true;
+                    }
+                    state.on = Some(state.places.labels[line]);
+                    state.since = None;
+                    shell.capture_event();
+                    shell.invalidate_layout();
+                    shell.request_redraw();
+                    return;
+                }
                 let greyed = at
                     .and_then(|at| state.places.at(at))
                     .filter(|place| place.about.is_some_and(|about| about.reason.is_some()));
                 state.close();
-                state.open = mark.or(greyed);
+                state.open = greyed;
                 if let Some((at, area)) = at.and_then(|at| Some((at, state.places.area(at)?))) {
                     crate::pointer::note_press_on(area, at);
                 }
-                if mark.is_some() {
-                    shell.capture_event();
-                }
             }
-            Event::Keyboard(keyboard::Event::KeyPressed { .. }) if state.on.is_some() => {
+            Event::Mouse(mouse::Event::ButtonPressed(_)) if state.pinned => state.close(),
+            Event::Keyboard(keyboard::Event::KeyPressed { .. })
+                if state.on.is_some() || state.pinned =>
+            {
                 state.close();
             }
-            _ if touch || pressed_here => {}
+            _ if touch || pressed_here || state.pinned => {}
             _ => {
-                let hovered = at.and_then(|at| state.places.at(at));
+                let hovered = mark
+                    .map(|line| state.places.labels[line])
+                    .or_else(|| at.and_then(|at| state.places.at(at)));
                 // Between two frames the ring stays where it was read last.
                 let on = match (hovered, redrawn) {
                     (Some(hovered), _) => Some(hovered),
@@ -860,6 +901,12 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Explained<'_, Mes
         viewport: &Rectangle,
         renderer: &iced::Renderer,
     ) -> mouse::Interaction {
+        let places = &tree.state.downcast_ref::<State>().places;
+        let at = cursor.position_over(layout.bounds());
+        let at = at.map(|at| at - (layout.position() - Point::ORIGIN));
+        if at.is_some_and(|at| places.mark_at(at, density::touch()).is_some()) {
+            return mouse::Interaction::Pointer;
+        }
         self.content.as_widget().mouse_interaction(
             &tree.children[0],
             layout,
@@ -902,6 +949,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Explained<'_, Mes
             tree,
             content: card,
             open: &mut state.open,
+            pinned: &mut state.pinned,
             rows,
             anchor: place.bounds + origin,
         })))
@@ -915,11 +963,13 @@ impl<'a, Message: 'a> From<Explained<'a, Message>> for Element<'a, Message> {
 }
 
 /// The card of one row or choice right of its dialog, or above or below what it explains where
-/// the window has no room there. A tap on it only closes it, the mouse goes through it.
+/// the window has no room there. A tap on it only closes it, and so does a click on one a click
+/// opened. The mouse goes through one it opened by resting.
 struct Card<'a, Message> {
     content: Element<'a, Message>,
     /// What the rows show the card of.
     open: &'a mut Option<Place>,
+    pinned: &'a mut bool,
     tree: &'a mut Tree,
     rows: Rectangle,
     anchor: Rectangle,
@@ -964,18 +1014,39 @@ impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer> for Card<'_
         &mut self,
         event: &Event,
         layout: Layout<'_>,
-        _cursor: mouse::Cursor,
+        cursor: mouse::Cursor,
         _renderer: &iced::Renderer,
         _clipboard: &mut dyn Clipboard,
         shell: &mut Shell<'_, Message>,
     ) {
-        if let Event::Touch(touch::Event::FingerPressed { position, .. }) = event {
-            if layout.bounds().contains(*position) {
-                *self.open = None;
-                shell.capture_event();
-                shell.invalidate_layout();
-                shell.request_redraw();
+        let pressed = match event {
+            Event::Touch(touch::Event::FingerPressed { position, .. }) => {
+                layout.bounds().contains(*position)
             }
+            Event::Mouse(mouse::Event::ButtonPressed(_)) => {
+                *self.pinned && cursor.is_over(layout.bounds())
+            }
+            _ => false,
+        };
+        if pressed {
+            *self.open = None;
+            *self.pinned = false;
+            shell.capture_event();
+            shell.invalidate_layout();
+            shell.request_redraw();
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        _renderer: &iced::Renderer,
+    ) -> mouse::Interaction {
+        if *self.pinned && cursor.is_over(layout.bounds()) {
+            mouse::Interaction::Idle
+        } else {
+            mouse::Interaction::None
         }
     }
 

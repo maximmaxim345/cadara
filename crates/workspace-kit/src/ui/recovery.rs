@@ -3,12 +3,15 @@
 //! or Cancel ends them.
 
 use crate::kinds::Kinds;
+use crate::words;
 use std::path::Path;
 use storage::recovery::{KeptDraft, OpenDraft};
 
 /// Notice in the dialog of a kept draft whose preview was being built when the app last quit unexpectedly.
-pub const PREVIEW_HELD: &str =
-    "The preview did not finish last time, so it starts off. Change a value to turn it back on.";
+#[must_use]
+pub fn preview_held() -> &'static str {
+    words::kit_preview_held()
+}
 
 /// The drafts open in `view` of `branch`, as the workspaces of `kinds` keep them.
 ///
@@ -51,13 +54,11 @@ pub struct ReopenError {
 /// Why a kept draft did not reopen.
 #[derive(Debug, thiserror::Error)]
 pub enum ReopenFailure {
-    #[error(
-        "A step dialog kept from last time could not reopen because its document was deleted."
-    )]
+    #[error("{}", words::kit_reopen_document_gone())]
     DocumentGone,
-    #[error("A step dialog kept from last time could not reopen because its branch was deleted.")]
+    #[error("{}", words::kit_reopen_branch_gone())]
     BranchGone,
-    #[error("The kept drafts are damaged: {0}.")]
+    #[error("{}", words::kit_reopen_damaged(.0))]
     Damaged(serde_json::Error),
 }
 
@@ -167,7 +168,7 @@ enum Marked {
 #[must_use]
 pub fn notice_without_hold(notice: Option<&str>) -> Option<String> {
     let notice = notice?;
-    match notice.strip_suffix(PREVIEW_HELD) {
+    match notice.strip_suffix(preview_held()) {
         Some(rest) if rest.trim().is_empty() => None,
         Some(rest) => Some(rest.trim_end().to_string()),
         None => Some(notice.to_string()),

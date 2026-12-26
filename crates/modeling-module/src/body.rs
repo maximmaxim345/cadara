@@ -120,7 +120,7 @@ impl Body {
     pub fn default_name(&self) -> String {
         self.label
             .clone()
-            .unwrap_or_else(|| format!("Part {}", self.number))
+            .unwrap_or_else(|| format!("{} {}", texts::untranslated("Part"), self.number))
     }
 }
 

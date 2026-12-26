@@ -171,7 +171,7 @@ impl<'a, Message: Clone + 'a> From<SelectionField<'a, Message>> for Element<'a, 
         if let Some(on_clear) = on_clear.filter(|_| picked) {
             chip = chip.push(crate::hit_area(
                 button(crate::icon(crate::Icon::Close, 12.0, INK))
-                    .name(format!("Clear {label}"))
+                    .name(crate::words::controls_clear_field(&label))
                     .style(ghost_button_style)
                     .padding([
                         crate::density::padding(0.0, 12.0 + 2.0),

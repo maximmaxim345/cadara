@@ -39,13 +39,7 @@ pub struct NumberEdit {
 
 /// The id of the dialog field of a step's `number`.
 pub fn step_field_id(number: Number) -> iced::widget::Id {
-    let label = number.label();
-    iced::widget::Id::from(match number {
-        Number::RadiusOf(set) | Number::EndRadiusOf(set) => {
-            format!("step-number-{label}-{set}")
-        }
-        _ => format!("step-number-{label}"),
-    })
+    iced::widget::Id::from(format!("step-number-{number:?}"))
 }
 
 /// The handle being dragged, else the handle that shows.
