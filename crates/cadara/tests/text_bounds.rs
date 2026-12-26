@@ -121,25 +121,21 @@ fn a_rename_leaves_no_expression_of_the_open_dialog_too_long_to_share() {
 }
 
 #[test]
-fn a_change_of_units_that_makes_a_text_too_long_to_share_is_refused() {
-    let units = |part: &WorkspaceHarness| {
+fn a_change_of_units_writes_nothing_into_a_long_expression() {
+    let state = |part: &WorkspaceHarness| {
         let view = part.view();
         let data = view.open_data_by_id::<ModelingModule>(part.data());
-        data.expect("the part is open").persistent.units()
+        let part = &data.expect("the part is open").persistent;
+        let sum = part.parameters()[0].expression.clone();
+        (part.units(), sum)
     };
     let mut part = WorkspaceHarness::part();
-    let before = units(&part);
-    // Each plain number gets a unit behind it.
     part.msg(&format!("addparam:sum=1 mm{}", "+1".repeat(20_000)));
+    let (before, sum) = state(&part);
     part.take_notices();
     part.msg("units:in");
-    assert_eq!(
-        part.take_notices(),
-        ["The units stay, an expression is too long to write them into it."]
-    );
-    assert_eq!(units(&part), before);
-
-    part.msg("delparam:sum");
-    part.msg("units:in");
-    assert_ne!(units(&part), before);
+    assert_eq!(part.take_notices(), Vec::<String>::new());
+    let (after, kept) = state(&part);
+    assert_ne!(after, before);
+    assert_eq!(kept.text, sum.text);
 }
