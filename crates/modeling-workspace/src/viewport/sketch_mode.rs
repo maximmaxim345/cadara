@@ -1593,6 +1593,7 @@ fn stored_points(pending: &[Placed], sketch: &Sketch, changes: &[SketchChange]) 
 
 /// Feed one primary click at `cursor` into the active tool.
 #[must_use]
+#[allow(clippy::too_many_lines)]
 pub fn tool_click(
     tool: SketchTool,
     state: &mut ToolState,

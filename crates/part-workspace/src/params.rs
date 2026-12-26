@@ -1417,6 +1417,7 @@ impl PartWorkspace {
     }
 
     /// Writes a dragged handle's value into the draft as one undo step per drag, opening the draft a selection handle drags.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn apply_value_drags(&mut self, cx: &mut Cx<'_>) {
         let dropped = cx
             .viewport
