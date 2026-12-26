@@ -760,7 +760,7 @@ impl AssemblyWorkspace {
                     ));
                 }
                 items.push(rename());
-                items.push(menu_item("Delete", when(RowMessage::DeleteLink(id))));
+                items.push(menu_item("Delete", when(RowMessage::DeleteLink(id))).shortcut("Del"));
                 items
             }
             RowTarget::Part(data) => vec![
@@ -1233,6 +1233,7 @@ impl AssemblyWorkspace {
 /// What F2, Delete and H do with the keyboard's ring on the row of `target`.
 pub fn row_key(target: &RowTarget, key: &Key) -> Option<Message> {
     let message = match (key.as_ref(), target) {
+        (Key::Named(Named::F2), RowTarget::Copy(_)) => return None,
         (Key::Named(Named::F2), _) => RowMessage::StartRename(target.clone()),
         (Key::Named(Named::Delete | Named::Backspace), RowTarget::Instance(id)) => {
             RowMessage::Delete(*id)
@@ -1240,13 +1241,22 @@ pub fn row_key(target: &RowTarget, key: &Key) -> Option<Message> {
         (Key::Named(Named::Delete | Named::Backspace), RowTarget::Joint(id)) => {
             RowMessage::DeleteJoint(*id)
         }
+        (Key::Named(Named::Delete | Named::Backspace), RowTarget::MotionLink(id)) => {
+            RowMessage::DeleteLink(*id)
+        }
+        (Key::Named(Named::Delete | Named::Backspace), RowTarget::Pattern(id)) => {
+            RowMessage::DeletePattern(*id)
+        }
         (Key::Named(Named::Delete | Named::Backspace), RowTarget::Part(data)) => {
             RowMessage::DeletePart(*data)
         }
         (Key::Named(Named::Delete | Named::Backspace), RowTarget::Explosion(id)) => {
             RowMessage::DeleteExplosion(*id)
         }
-        (Key::Character("h"), RowTarget::Instance(id)) => RowMessage::ToggleHidden(*id),
+        (Key::Character("h"), RowTarget::Instance(id) | RowTarget::Copy(id)) => {
+            RowMessage::ToggleHidden(*id)
+        }
+        (Key::Character("h"), RowTarget::Pattern(id)) => RowMessage::ToggleCopies(*id),
         (Key::Character("h"), RowTarget::Explosion(id)) => RowMessage::ToggleExplosion(*id),
         _ => return None,
     };

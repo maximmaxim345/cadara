@@ -64,7 +64,8 @@ under the Parts panel's rows):
 3. Single click selects a row and shows a larger preview on the right side of
    the dialog, except on Compact and Phone, where the dialog takes the
    window's width and the list all of it. In a short window the list gives
-   up height so `Insert` stays on screen. Double-click, Enter, or `Insert`
+   up height so `Insert` stays on screen. When the filter leaves one document
+   that can be placed, that one is selected. Double-click, Enter, or `Insert`
    places it (step 4). With the keyboard Tab leads into the list, Up and Down
    select, Right and Left open and close a folder and Enter places the row. A
    document is placed whole, with all its bodies.
@@ -1388,8 +1389,9 @@ The dialog:
   joined to it, never the copy.
 - Moving the joint to another of the holes fills the one it left. Once
   the joint is deleted, on no hole or failed, the pattern places no copies
-  and says why. A part with one hole left keeps its pattern without
-  copies.
+  and says why. When its hole is gone from the part it says "The hole this
+  pattern starts from is gone. Edit its joint and pick another hole." A part
+  with one hole left keeps its pattern without copies.
 
 In the Parts panel a pattern has a row below the first part it copies,
 "Pattern 1" with "6 x Leg", closed after Accept. Its arrow opens the rows

@@ -1114,6 +1114,7 @@ instance).
 
 `msg add:insert` (or `msg insert`, key `i`) opens the Insert picker,
 `msg insert:<n>` opens it with the n-th document selected (Enter inserts it),
+`msg insertfilter:<text>` types into its filter,
 `msg insertsrc:<n>` opens the Insert draft of that document right away and
 `msg insert:file` presses `From file…`, which opens the file picker.
 `msg value:x=<mm>` / `msg value:rotate_z=<deg>` type into the placement

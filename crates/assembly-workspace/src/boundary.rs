@@ -634,7 +634,7 @@ impl AssemblyWorkspace {
 
     /// Enter: inserts the document selected in the picker, else accepts the open dialog.
     fn confirm(&mut self, cx: &mut Cx<'_>) {
-        if let Some(source) = self.picker.as_ref().and_then(|p| p.selected) {
+        if let Some(source) = self.chosen(&cx.read()) {
             self.insert(cx, source);
         } else if Self::draft(&cx.read()).is_some() && !self.overlay_open(&cx.read()) {
             self.accept_draft(cx);

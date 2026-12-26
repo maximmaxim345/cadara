@@ -381,6 +381,7 @@ impl AssemblyWorkspace {
     ) -> iced::Element<'a, Message> {
         let id = link.id;
         let target = RowTarget::MotionLink(id);
+        let keyed = target.clone();
         let drafted = Self::draft_link(cx).is_some_and(|link| link.id == id);
         let error = self.link_error(cx, id);
         let warning = (self.changed_teeth(cx, link)).filter(|_| error.is_none());
@@ -412,6 +413,7 @@ impl AssemblyWorkspace {
             .selected(self.selected_joint(cx) == Some(id))
             .on_press(Message::Row(RowMessage::SelectJoint(id)))
             .on_double_click(Message::Row(RowMessage::EditLink(id)))
+            .on_key(move |key| crate::panels::row_key(&keyed, key))
             .on_right_press(move |at| Message::OpenMenu(target.clone(), at));
         let row = if joint.is_some() { row.child() } else { row };
         let row = if updatable {

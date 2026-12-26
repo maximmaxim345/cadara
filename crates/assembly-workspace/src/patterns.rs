@@ -21,6 +21,7 @@ use assembly_module::tool::pattern::{
     emptied_pattern, selected_pattern, HoleJoint, PatternDialog, PatternField, PatternRefusal,
     PatternType,
 };
+use iced::keyboard::{key::Named, Key};
 use modeling_module::operation::pattern::{AxisRef, WorldAxis};
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::shared::Shared;
@@ -1071,6 +1072,7 @@ impl AssemblyWorkspace {
         let id = pattern.id;
         let exporting = self.export.is_some();
         let target = RowTarget::Pattern(id);
+        let keyed = target.clone();
         let open = self.open_patterns.contains(&id);
         let built = self.built(cx);
         let copies: Vec<&PlacedCopy> = built
@@ -1103,6 +1105,7 @@ impl AssemblyWorkspace {
         .on_press(Message::Row(RowMessage::SelectPattern(id)))
         .toggles(exporting)
         .on_double_click(Message::Row(RowMessage::EditPattern(id)))
+        .on_key(move |key| crate::panels::row_key(&keyed, key))
         .on_right_press(move |at| Message::OpenMenu(target.clone(), at));
         let mut rows: Vec<iced::Element<'a, Message>> = vec![row![
             icara::gutter_chevron(open, Message::Row(RowMessage::TogglePattern(id))),
@@ -1130,6 +1133,13 @@ impl AssemblyWorkspace {
                 .and_then(|i| cx.shared.kinds.of(cx.view.module_of(i.source)?));
             let of = copy.of;
             let target = RowTarget::Copy(copy.id);
+            let keyed = target.clone();
+            // The last copy left goes with its pattern.
+            let delete = if self.can_leave_out(cx, copy.id) {
+                RowMessage::LeaveOut(copy.id)
+            } else {
+                RowMessage::DeletePattern(id)
+            };
             let eye = icara::eye_toggle(
                 hidden.contains(&copy.id),
                 Some(Message::Row(RowMessage::ToggleHidden(copy.id))),
@@ -1143,6 +1153,10 @@ impl AssemblyWorkspace {
             .on_press(Message::Row(RowMessage::Select(copy.id)))
             .toggles(exporting)
             .on_double_click(Message::Row(RowMessage::Open(of)))
+            .on_key(move |key| match key {
+                Key::Named(Named::Delete | Named::Backspace) => Some(Message::Row(delete.clone())),
+                _ => crate::panels::row_key(&keyed, key),
+            })
             .on_right_press(move |at| Message::OpenMenu(target.clone(), at));
             rows.extend(self.row_with_inside(cx, copy.id, ROW_INDENT, line.into()));
         }
@@ -1279,7 +1293,7 @@ impl AssemblyWorkspace {
                     .then(|| when(RowMessage::BreakUp(id)))
                     .flatten(),
             ),
-            menu_item("Delete", when(RowMessage::DeletePattern(id))),
+            menu_item("Delete", when(RowMessage::DeletePattern(id))).shortcut("Del"),
         ]
     }
 
@@ -1300,7 +1314,7 @@ impl AssemblyWorkspace {
             Some(Message::Row(RowMessage::ToggleHidden(id))),
         )];
         if self.can_leave_out(cx, id) {
-            items.push(menu_item("Leave out", when(RowMessage::LeaveOut(id))));
+            items.push(menu_item("Leave out", when(RowMessage::LeaveOut(id))).shortcut("Del"));
         }
         items.extend([
             menu_item("Take out of pattern", when(RowMessage::TakeOut(id))),

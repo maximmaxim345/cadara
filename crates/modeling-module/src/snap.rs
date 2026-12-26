@@ -610,15 +610,8 @@ impl OpenEnd {
     }
 }
 
-/// What a dialog says beside Flip about two picks with a cylinder end among them.
-#[must_use]
-pub const fn seat_note(seated: bool) -> &'static str {
-    if seated {
-        "Seated in the hole"
-    } else {
-        "Not seated in a hole"
-    }
-}
+/// What a dialog says beside Flip while a boss seats in a hole.
+pub const SEATED: &str = "Seated in the hole";
 
 /// The open end a cylinder end snap `at` sits on, `None` for other snaps, a closed end or one
 /// that doesn't resolve.

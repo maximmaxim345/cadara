@@ -264,6 +264,7 @@ impl AssemblyWorkspace {
             "pickchoose" => Message::PickList(PickListMessage::Choose(arg.parse().ok()?)),
             "pickhover" => Message::PickList(PickListMessage::Hover(arg.parse().ok())),
             "insert" => Message::Picker(PickerMessage::Open(nth_document(arg))),
+            "insertfilter" => Message::Picker(PickerMessage::Filter(arg.to_owned())),
             "insertsrc" => Message::Picker(PickerMessage::Insert(nth_document(arg)?)),
             "jtype" => Message::Draft(DraftMessage::SetKind(match arg {
                 "rigid" => JointKind::Rigid,
