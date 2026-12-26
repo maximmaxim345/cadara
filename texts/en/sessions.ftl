@@ -24,7 +24,7 @@ sessions-invite-explained = Everyone you admit receives the whole project, inclu
 
 # Sentence below that one and in the box of the host, only in a browser. "You" is the host. The page
 # is the tab of the browser with CADara in it.
-sessions-keep-open = Keep this page open. Others can't reach you while it's closed or your device sleeps.
+sessions-keep-open = Keep this page open. Others can't reach you while it is closed or your device is asleep.
 
 # Label over the text field for the name other people in a session see.
 sessions-name = Your display name
@@ -51,7 +51,7 @@ sessions-copy-both = Copy both
 
 # Hint below the address of the signaling service, in the box of a host with one of their own. "It"
 # is the address, "the code" is the one of the session above it.
-sessions-service-with-code = Guests need it together with the code.
+sessions-service-with-code = Guests need this address along with the code.
 
 # Button in the place of "Copy code" right after the code was copied. One word.
 sessions-code-copied = Copied
@@ -91,7 +91,7 @@ sessions-service-unreachable = Can't reach the signaling service. Retrying. Unti
 
 # The same notice for a host whom people on the local network can't find either, as in a browser. To
 # come back is to join again after the connection broke.
-sessions-service-unreachable-alone = The signaling service can't be reached, retrying. Until it is, nobody can join or come back. Check your internet connection, or the address in { sessions-connection }.
+sessions-service-unreachable-alone = Can't reach the signaling service. Retrying. Until it responds, nobody can join or reconnect. Check your internet connection or the address in { sessions-connection }.
 
 # Notice in the box of the host: the signaling service is newer than this app.
 sessions-service-newer = Update CADara to reach people over the signaling service.
@@ -210,7 +210,7 @@ sessions-code-example = Example: 4K7P WQ2M
 # Link below the text field for the code. It shows one more field, for the address of the signaling
 # service of the host. "Service" is the signaling service, a server in the internet through which
 # the devices of a session find each other.
-sessions-other-service = The host uses another service
+sessions-other-service = The host uses another signaling service
 
 # Label over the text field for the address of the signaling service that the host uses.
 sessions-host-service = Host's signaling service
@@ -352,11 +352,11 @@ sessions-no-service = Can't reach the signaling service. Check your internet con
 # not answer.
 # $host: the host, for example "Robin".
 # $address: the address of the service, for example "wss://meet.example.com".
-sessions-no-host-service = { $host }'s signaling service, { $address }, can't be reached. Check your internet connection, and ask { $host } whether the address is right.
+sessions-no-host-service = Can't reach { $host }'s signaling service ({ $address }). Check your internet connection or ask { $host } if the address is right.
 
 # The same error where the name of the host is not known.
 # $address: the address of the service, for example "wss://meet.example.com".
-sessions-no-host-service-unnamed = The host's signaling service, { $address }, can't be reached. Check your internet connection, and ask the host whether the address is right.
+sessions-no-host-service-unnamed = Can't reach the host's signaling service ({ $address }). Check your internet connection or ask the host if the address is right.
 
 # Error: the two devices can't reach each other. A relay is a server that passes data on between
 # devices which can't connect directly.

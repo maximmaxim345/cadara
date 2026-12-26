@@ -487,7 +487,7 @@ fn a_host_nobody_nearby_finds_does_not_read_that_they_can_join() {
         || (),
         |shell| dumped(shell, "service Internet Unreachable") == 1,
     );
-    assert!(says(&shell, "Until it is, nobody can join or come back."));
+    assert!(says(&shell, "Until it responds, nobody can join or reconnect."));
     assert!(!says(&shell, "local network"), "{:#?}", shell.texts());
 }
 
@@ -585,9 +585,9 @@ fn a_guest_types_the_service_of_a_host_who_reads_it_out() {
         .msg(&format!("boxtype:code:{}", code.replace(' ', "_")));
     assert!(!both.shell.shows_text(HOSTS_SERVICE));
     assert!(says(&both.shell, "No signaling service is set"));
-    both.shell.click_text("The host uses another service");
+    both.shell.click_text("The host uses another signaling service");
     assert!(both.shell.shows_text(HOSTS_SERVICE));
-    assert!(!both.shell.shows_text("The host uses another service"));
+    assert!(!both.shell.shows_text("The host uses another signaling service"));
     assert_eq!(both.shell.join_fields(), (code, Some(String::new())));
 
     both.shell.msg("boxtype:hostservice:meet.example");
@@ -612,7 +612,7 @@ fn a_service_of_the_host_that_cannot_be_reached_is_named() {
         "boxtype:code:4K7P_WQ2M,_signaling_service_{NOBODY}"
     ));
     both.shell.click_text("Request to join");
-    let why = format!("The host's signaling service, {NOBODY}, can't be reached.");
+    let why = format!("Can't reach the host's signaling service ({NOBODY}).");
     both.until("the answer", |shell, _, _| says(shell, &why));
 }
 
