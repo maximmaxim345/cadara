@@ -2,8 +2,12 @@ use assembly_module::assembly::{Assembly, AssemblyTransaction, InstanceTarget};
 use assembly_module::build::{placement_beside, BuiltAssembly, SourceError};
 use assembly_module::session::AssemblySession;
 use modeling_module::body::Body;
-use modeling_module::operation::extrude::{ExtrudeChange, ExtrudeExtent, ExtrudeMode};
-use modeling_module::operation::sketch::{Plane, SketchChange, SketchPlane};
+use modeling_module::operation::datum::DatumPlane;
+use modeling_module::operation::extrude::{Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode};
+use modeling_module::operation::sketch::{
+    Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
+};
+use modeling_module::operation::split::{Split, SplitTool};
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{
     BuiltModel, Create, Delete, ModelingTransaction, PersistentData,
@@ -18,7 +22,8 @@ use uuid::Uuid;
 
 mod common;
 use common::{
-    assembly_of, assert_near, bounds, cube, data_id, instance, source_cube, source_cylinder, Fixed,
+    add, assembly_of, assert_near, bounds, cube, data_id, instance, source_cube, source_cylinder,
+    Fixed,
 };
 
 const LEG: u128 = 900;
@@ -294,6 +299,7 @@ fn redraw(source: &mut PersistentData, base: u128, lines: std::ops::Range<u128>)
         operation: ModelingOperation::Sketch(sketch),
         part_number: None,
         folder: None,
+        joins_touching: false,
     }));
 }
 
@@ -368,6 +374,123 @@ fn a_body_instance_of_a_gone_body_fails() {
         built.instance_errors,
         [(Uuid::from_u128(LEG), SourceError::MissingBody)]
     );
+}
+
+/// Three posts, 2 wide at x 0, 4 and 8, whose lower ends lie at y `ends`, on a bar from y 6 to y 8, split at `y`.
+fn split_posts(ends: [f64; 3], y: f64) -> PersistentData {
+    let [a, b, c] = ends;
+    split_prism(
+        &[
+            (0.0, a),
+            (2.0, a),
+            (2.0, 6.0),
+            (4.0, 6.0),
+            (4.0, b),
+            (6.0, b),
+            (6.0, 6.0),
+            (8.0, 6.0),
+            (8.0, c),
+            (10.0, c),
+            (10.0, 8.0),
+            (0.0, 8.0),
+        ],
+        y,
+    )
+}
+
+/// `corners` on XY extruded 1 up, split at `y` with the piece below it in front.
+fn split_prism(corners: &[(f64, f64)], y: f64) -> PersistentData {
+    let id = Uuid::from_u128;
+    let count = corners.len() as u128;
+    let sketch = Sketch {
+        points: (100..)
+            .zip(corners)
+            .map(|(n, &(x, y))| {
+                let pos = Point2D::new(x, y);
+                (id(n), SketchPoint { pos, fixed: false })
+            })
+            .collect(),
+        entities: (0..count)
+            .map(|i| {
+                let (start, end) = (id(100 + i), id(100 + (i + 1) % count));
+                (id(200 + i), SketchEntity::Line { start, end })
+            })
+            .collect(),
+        ..Sketch::default()
+    };
+    let mut pd = PersistentData::default();
+    add(&mut pd, 1, ModelingOperation::Sketch(sketch));
+    let extrude = Extrude {
+        sketch_id: id(1),
+        extent: ExtrudeExtent::Blind { depth: 1.0 },
+        ..Extrude::default()
+    };
+    add(&mut pd, 2, ModelingOperation::Extrude(extrude));
+    // XZ looks along -y.
+    let plane = DatumPlane {
+        base: SketchPlane::World(Plane::XZ),
+        offset: -y,
+        ..DatumPlane::default()
+    };
+    add(&mut pd, 3, ModelingOperation::Datum(plane));
+    let bodies = vec![pd.build().bodies[0].id.clone()];
+    let tool = Some(SplitTool::Datum(id(3)));
+    add(&mut pd, 4, ModelingOperation::Split(Split { bodies, tool }));
+    pd
+}
+
+#[test]
+fn an_instance_of_a_split_off_piece_never_shows_another_piece() {
+    let ends = [0.0, 2.0, 0.0];
+    let before = split_posts(ends, 3.0);
+    let built = before.build();
+    let at = |x: f64| {
+        let body = built.bodies.iter().find(|body| {
+            let (lo, hi) = bounds(&body.shape);
+            (lo[0] - x).abs() < 1e-3 && hi[1] < 3.1
+        });
+        InstanceTarget::Body(body.expect("a post is a body").id.clone())
+    };
+    // The plane leaves the short post in the middle out.
+    let after = split_posts(ends, 1.0);
+    let middle = body_instance(at(4.0), &after);
+    let gone = [(Uuid::from_u128(LEG), SourceError::MissingBody)];
+    assert_eq!(middle.instance_errors, gone);
+    let last = body_instance(at(8.0), &after);
+    assert!(
+        last.instance_errors.is_empty(),
+        "{:?}",
+        last.instance_errors
+    );
+    let (lo, hi) = bounds(&last.model.shape);
+    assert_near(lo, [8.0, 0.0, 0.0]);
+    assert_near(hi, [10.0, 1.0, 1.0]);
+}
+
+#[test]
+fn an_instance_of_a_split_off_piece_stays_when_another_end_is_farther_from_the_cut() {
+    let bar = |left: f64, right: f64| {
+        let corners = [
+            (0.0, 0.0),
+            (4.0, 0.0),
+            (4.0, right),
+            (2.0, right),
+            (2.0, left),
+            (0.0, left),
+        ];
+        split_prism(&corners, 5.0)
+    };
+    let before = bar(10.0, 8.0).build();
+    let upper = InstanceTarget::Body(before.bodies[1].id.clone());
+    let built = body_instance(upper, &bar(10.0, 11.0));
+    assert!(
+        built.instance_errors.is_empty(),
+        "{:?}",
+        built.instance_errors
+    );
+    let (lo, hi) = bounds(&built.model.shape);
+    assert_near(lo, [0.0, 5.0, 0.0]);
+    assert_near(hi, [4.0, 11.0, 1.0]);
 }
 
 #[test]

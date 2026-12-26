@@ -5,10 +5,14 @@ use crate::number::{Input, Number};
 use crate::operation::{
     chamfer::{ChamferChange, ChamferTarget},
     coil::CoilChange,
+    combine::CombineChange,
     fillet::FilletChange,
     hole::HoleChange,
+    loft::{LoftChange, LoftEnd},
     move_body::MoveBodyChange,
+    on_cylinder::AxisEnd,
     sketch::SketchChange,
+    thread_step::ThreadChange,
     ModelingChange, ModelingOperation, Operation,
 };
 use crate::parameters::Parameters;
@@ -28,6 +32,7 @@ pub use crate::built_model::{
     PlacedImage, RoundSeat, Snapped, ToolPreview, Turned, WallThread,
 };
 pub use crate::step_error::{LostPick, StepError, StepNote, StepWarning};
+pub use crate::walk::CylinderSeat;
 pub use crate::walk::{WalkCache, Walking};
 pub use folders::Folder;
 pub use plain_parameters::{Fitted, Formulas, InnerFormulas, ParameterReads, TypedNote};
@@ -47,6 +52,10 @@ pub struct Step {
     pub expressions: Vec<(Input, Expression)>,
     /// Whether the walk skips this step.
     pub suppressed: bool,
+    /// Leaves no wall between bodies that touch each other where this step adds to them, which steps
+    /// saved before it can keep inside the solid.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub joins_touching: bool,
     /// What tells the picked pieces of cut bodies from the pieces beside them, none for a body
     /// picked before version 26 stored it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -130,6 +139,8 @@ impl Step {
                 let ChamferTarget::Edges(edges) = &c.target;
                 edges.as_slice()
             }
+            ModelingOperation::Flange(f) => &f.edges,
+            ModelingOperation::ConvertToSheet(c) => &c.bends,
             _ => return None,
         };
         Some(&edges.get(error.named_edge()?)?.name)
@@ -174,6 +185,7 @@ impl Step {
 
     /// Applies an edit or expression transaction, ignoring every other transaction. What the
     /// sketch solve of an expression settled on, when it solved or took the stored one.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn apply_edit(&mut self, edit: ModelingTransaction) -> Option<Settled> {
         match edit {
             ModelingTransaction::Edit { change, .. } => {
@@ -203,10 +215,17 @@ impl Step {
                         CoilChange::SetSize(_) | CoilChange::SetSection(_)
                     ) | crate::operation::ModelingChange::Fillet(
                         FilletChange::RemoveSet(_) | FilletChange::SetEnd { end: None, .. }
+                    ) | crate::operation::ModelingChange::Thread(
+                        ThreadChange::SetKind(_)
+                            | ThreadChange::SetSize(_)
+                            | ThreadChange::SetLength(_)
                     ) | crate::operation::ModelingChange::Chamfer(ChamferChange::SetUneven(_))
                         | crate::operation::ModelingChange::ToFillet
+                        | crate::operation::ModelingChange::Combine(CombineChange::SetMode(_))
                 );
+                let freed = freed_weight(&change);
                 let edges = self.hole_edges();
+                let end = self.hole_end();
                 // Leaving Align drops its Offset, typed or as an expression.
                 if matches!(
                     change,
@@ -217,6 +236,17 @@ impl Step {
                 }
                 self.operation.apply_change(change);
                 self.follow_hole_edges(&edges);
+                // A free end has no weight, so a tangent one starts over however the old weight was typed.
+                if let Some(weight) = freed {
+                    self.expressions
+                        .retain(|(input, _)| *input != Input::Number(weight));
+                }
+                // Another cylinder or end leaves nothing of what its numbers were typed for.
+                if end.is_some() && self.hole_end() != end {
+                    self.expressions.retain(|(input, _)| {
+                        !matches!(input, Input::Number(Number::FromEnd | Number::Around))
+                    });
+                }
                 // The converted size keeps the expression it was typed as.
                 if let Some((from, to)) =
                     renamed.filter(|(_, to)| to.get(&self.operation).is_some())
@@ -230,7 +260,7 @@ impl Step {
                         }
                     }
                 }
-                // Switching what sizes a coil, its section or a chamfer or taking a radius from a fillet drops the expressions of the numbers that stop being typed.
+                // Switching what sizes a coil, its section, a chamfer or a Combine's mode or taking a radius from a fillet drops the expressions of the numbers that stop being typed.
                 if drops_numbers {
                     let operation = &self.operation;
                     self.expressions.retain(|(input, _)| input.is_in(operation));
@@ -289,6 +319,17 @@ impl Step {
                 .map(|r| r.edge.name.clone())
                 .collect(),
             _ => Vec::new(),
+        }
+    }
+
+    /// The cylinder a hole sits on, with the end its distance counts from.
+    fn hole_end(&self) -> Option<(TopoName, AxisEnd)> {
+        match &self.operation {
+            ModelingOperation::Hole(hole) => hole
+                .cylinder
+                .as_ref()
+                .map(|on| (on.face.name.clone(), on.end)),
+            _ => None,
         }
     }
 
@@ -613,14 +654,21 @@ impl DataSection for PersistentData {
                 if self.steps.iter().any(|s| s.id == c.id) {
                     return;
                 }
+                let mut operation = c.operation;
+                match &mut operation {
+                    ModelingOperation::Flange(flange) => flange.number_edges(),
+                    ModelingOperation::ConvertToSheet(convert) => convert.number_edges(),
+                    _ => {}
+                }
                 let step = Step {
                     id: c.id,
                     name: c.name,
-                    operation: c.operation,
+                    operation,
                     part_number: c.part_number,
                     expressions: vec![],
                     suppressed: false,
                     piece_marks: vec![],
+                    joins_touching: c.joins_touching,
                 };
                 self.place(step, c.before, c.folder);
             }
@@ -731,5 +779,14 @@ impl DataSection for PersistentData {
             folders: _,
         } = self;
         *steps == other.steps && *parameters == other.parameters && *units == other.units
+    }
+}
+
+/// The weight a loft loses by `change`, which frees one of its ends.
+const fn freed_weight(change: &ModelingChange) -> Option<Number> {
+    match change {
+        ModelingChange::Loft(LoftChange::SetStart(LoftEnd::Free)) => Some(Number::StartWeight),
+        ModelingChange::Loft(LoftChange::SetEnd(LoftEnd::Free)) => Some(Number::EndWeight),
+        _ => None,
     }
 }

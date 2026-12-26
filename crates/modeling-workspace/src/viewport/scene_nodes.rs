@@ -167,18 +167,21 @@ pub struct BeforeDraftNode {
 }
 
 #[node(BeforeDraftNode)]
-/// The model before a previewed Fillet, Chamfer, Hole or Sweep draft, whose edges its field picks, once it is built.
+/// The model before a previewed Fillet, Chamfer, Flange, Convert to sheet, Hole, Sweep or Thread draft, whose edges or walls its field picks, once it is built.
 fn run(&self, project: &ProjectState) -> Option<SharedModel> {
     let part = project.open_data_by_id::<ModelingModule>(self.data_uuid)?;
     let draft = part.session_data().draft.as_ref()?;
-    let picks_edges = matches!(
+    let picks_before = matches!(
         draft.item.operation,
         ModelingOperation::Fillet(_)
             | ModelingOperation::Chamfer(_)
+            | ModelingOperation::Flange(_)
+            | ModelingOperation::ConvertToSheet(_)
             | ModelingOperation::Hole(_)
             | ModelingOperation::Sweep(_)
+            | ModelingOperation::Thread(_)
     );
-    if !draft.preview || !picks_edges {
+    if !draft.preview || !picks_before {
         return None;
     }
     let model = self.cache.0.before_draft_placed_tracked(
@@ -454,7 +457,7 @@ pub fn run(
     sketch: &SketchDrawData,
 ) -> ModelingViewportState {
     let mut state = (*state).clone();
-    // A previewed draft's edge field picks on the model before the draft.
+    // A previewed draft's edge or wall field picks on the model before the draft.
     let picks: &RichMesh = before_draft.as_deref().unwrap_or(mesh);
     // Keep the pick camera on the aspect the renderer draws with.
     state
@@ -1310,13 +1313,14 @@ fn sync_value_handle(
         if drag.handle.target == HandleTarget::Selection(SelectionTool::Edge)
             && state.tools.knob_draft.is_none()
         {
-            state.tools.knob_draft = Some((step, drag.handle.shape));
+            state.tools.knob_draft = Some((step, drag.handle.shape.clone()));
         }
     }
     if state
         .tools
         .knob_draft
-        .is_some_and(|(step, _)| Some(step) != drafted)
+        .as_ref()
+        .is_some_and(|(step, _)| Some(step) != drafted.as_ref())
     {
         state.tools.knob_draft = None;
     }
@@ -1334,13 +1338,13 @@ fn sync_value_handle(
             .filter(|_| !matches!(state.inbox.pick_mode, PickMode::Points | PickMode::Center))
             .and_then(|draft| persistent.resolve(&draft.item, outer).ok())
             .and_then(|step| {
-                knob_handle(state.tools.knob_draft, step.id, &step.operation)
+                knob_handle(state.tools.knob_draft.as_ref(), step.id, &step.operation)
                     .or_else(|| {
                         value_handle(step.id, &step.operation, mesh, state.inbox.handle_number)
                     })
                     .or_else(|| {
                         failed_build_handle(
-                            state.tools.value_handle,
+                            state.tools.value_handle.clone(),
                             step.id,
                             &step.operation,
                             mesh,
@@ -1423,7 +1427,7 @@ fn sync_pattern_handles(
 
 /// The edge knob that opened the drafted fillet or chamfer `step`, at its size on the fillet's side or the chamfer's.
 fn knob_handle(
-    knob: Option<(uuid::Uuid, HandleShape)>,
+    knob: Option<&(uuid::Uuid, HandleShape)>,
     step: uuid::Uuid,
     operation: &modeling_module::operation::ModelingOperation,
 ) -> Option<ValueHandle> {
@@ -1437,7 +1441,7 @@ fn knob_handle(
         target: HandleTarget::Step(step),
         number: modeling_module::number::Number::Radius,
         value,
-        shape,
+        shape: shape.clone(),
     })
 }
 
@@ -1577,6 +1581,7 @@ fn apply_session_transitions(
                 fingerprint: face.fingerprint,
                 planar: face.planar,
                 adjacency: face.adjacency.clone(),
+                thread: None,
             })
             .collect();
         state.outbox.step_faces = picks.into();

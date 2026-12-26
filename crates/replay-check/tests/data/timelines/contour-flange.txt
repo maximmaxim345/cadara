@@ -1,0 +1,19 @@
+Bracket (Part)
+     1  +  0:00:00  local  ● Create Untitled 1
+     2  +  0:00:00  local  ● Set parameter
+     3  +  0:00:02  local  ● Create
+     4  +  0:00:05  local  ● Create
+     5  +  0:00:17  local  ● Create
+     6  +  0:00:19  local  ● Add point
+     7  +  0:00:22  local  ● Set curve
+     8  +  0:00:24  local  ● Rename to Bracket
+    18  +  0:00:44  local  ● Set parameter
+Clip (Part)
+     9  +  0:00:24  local  ● Create Untitled 1
+    10  +  0:00:25  local  ● Rename to Clip
+    11  +  0:00:26  local  ● Create
+    12  +  0:00:26  local  ● Create
+    13  +  0:00:28  local  ● Create
+    14  +  0:00:31  local  ● Create
+    15  +  0:00:34  local  ● Create
+    16  +  0:00:44  local  ● Create

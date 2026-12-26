@@ -507,6 +507,7 @@ impl PartWorkspace {
                     Dxf::Outline(self.outline(cx, dialog, self.exported_now(cx)))
                 }
             }),
+            unit: Self::units(cx).length,
         };
         let send = |message| Message::Export(ExportMessage::Dialog(message));
         let ends = (

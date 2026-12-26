@@ -134,7 +134,7 @@ fn a_groove_around_a_closed_rim_starts_anywhere_on_it() {
             .unwrap();
             let profile = Wire::new(&[&circle]).unwrap().face().unwrap();
             let ring = sweep(&profile, &rim(&body, first));
-            assert!(ring.is_valid() && !ring.self_intersects());
+            assert!(ring.is_valid() && ring.crosses_itself() == Some(false));
             assert_close(ring.volume(), PI * rim_length(0.0));
             let cut = body.subtract(&ring).unwrap();
             assert!(cut.is_valid());

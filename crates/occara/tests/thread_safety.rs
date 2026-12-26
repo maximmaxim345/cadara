@@ -1,11 +1,14 @@
 use std::{sync::Arc, thread};
 
 use occara::{
+    closed_loft::ClosedLoft,
     draft::FaceDraft,
+    flat_sides::FlatSides,
     geom::{Direction, Point},
     pipe_shell::PipeShell,
     shape::{FaceVolumes, SameDomainUnion, Shape, ShapeOperation, ShapeState, Stop},
     step::{read_tree, ReadWatch, StepReadError, StepTree},
+    tangent_loft::TangentLoft,
 };
 
 fn assert_send<T: Send>() {}
@@ -18,6 +21,9 @@ fn shape_history_types_are_send() {
     assert_send::<SameDomainUnion>();
     assert_send::<FaceVolumes>();
     assert_send::<PipeShell>();
+    assert_send::<ClosedLoft>();
+    assert_send::<TangentLoft>();
+    assert_send::<FlatSides>();
     assert_send::<FaceDraft>();
     assert_send::<ShapeState>();
 }

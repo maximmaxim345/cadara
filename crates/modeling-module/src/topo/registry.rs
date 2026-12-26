@@ -5,11 +5,13 @@ use super::name::{
     RefSelector, SubshapeKind, TopoName, TopoRef, NOISE,
 };
 use super::place::{cylinder_side, edge_sides, lie_on_one, Place, Side};
-use occara::shape::{CurveType, Edge, Face, Shape, ShapeHistory, SurfaceType};
+use super::split_pieces::{SplitPiece, SplitPieces};
+use nalgebra::Point3;
+use occara::shape::{CurveType, Edge, Face, Shape, ShapeCopy, ShapeHistory, SurfaceType};
 use sketch_solver::math;
 use std::borrow::Cow;
 use std::cell::OnceCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use uuid::Uuid;
 
@@ -29,6 +31,10 @@ pub struct NameRegistry {
     repairable: Option<HashSet<Uuid>>,
     /// Gathered from `entries` when first asked for.
     gathered: OnceLock<Box<Gathered>>,
+    /// The loft steps, whose sides carry numbers that a changed section can hand to another side.
+    lofts: BTreeSet<Uuid>,
+    /// The pieces of the Splits so far.
+    split_pieces: SplitPieces,
     repairs: Repairs,
 }
 
@@ -124,6 +130,11 @@ impl NameRegistry {
         self.live_of(sub).map(|(name, _)| name)
     }
 
+    /// Where [`Self::name_of`] stands in registration order.
+    pub(crate) fn place_of(&self, sub: &Shape) -> Option<usize> {
+        self.by_name.get(self.name_of(sub)?).copied()
+    }
+
     /// The name [`Self::name_of`] gives `sub`, with the fingerprint registered for `sub`.
     #[must_use]
     pub fn live_of(&self, sub: &Shape) -> Option<(&TopoName, Fingerprint)> {
@@ -137,6 +148,90 @@ impl NameRegistry {
             })
             .min_by_key(|(index, ..)| *index)
             .map(|(_, name, fingerprint)| (name.as_ref(), fingerprint))
+    }
+
+    /// Every name holding `sub`, in registration order.
+    #[must_use]
+    pub fn names_of(&self, sub: &Shape) -> Vec<&TopoName> {
+        let holders = self.by_shape.get(&sub.identity_hash());
+        let mut holders = holders.cloned().unwrap_or_default();
+        holders.sort_unstable();
+        holders
+            .into_iter()
+            .map(|index| &self.entries[index])
+            .filter(|(_, live)| live.iter().any(|s| s.shape.is_same(sub)))
+            .map(|(name, _)| name.as_ref())
+            .collect()
+    }
+
+    /// The faces whose common axis `r` reads: the strips a thread left of the piece of the wall `r` means,
+    /// else the face `r` resolves to.
+    #[must_use]
+    pub fn faces_around_axis(&self, r: &TopoRef) -> Vec<Face> {
+        let runs = self.wall_runs(&r.name);
+        if runs.iter().all(|run| run.thread.is_empty()) {
+            let nearest = self.resolve_nearest(r).and_then(Shape::as_face);
+            return nearest.into_iter().collect();
+        }
+        let [x, y, z] = r.fingerprint.centroid;
+        let picked = Point3::new(x, y, z);
+        let ranked = runs.into_iter().map(|run| {
+            let faces = run.strips.iter().chain(&run.thread);
+            let faces: Vec<Shape> = faces.map(Shape::from_face).collect();
+            let beside = r.adjacency.iter().filter(|name| {
+                let live = self.resolve_or_twins(name);
+                live.iter()
+                    .any(|l| faces.iter().any(|face| touches(face, &l.shape)))
+            });
+            let middle = crate::snap::axis_around(&run.strips);
+            let off = middle.map_or(f64::INFINITY, |(at, _)| (at - picked).norm());
+            (beside.count(), off, run.strips)
+        });
+        let nearest = ranked.min_by(|a, b| b.0.cmp(&a.0).then(a.1.total_cmp(&b.1)));
+        nearest.map_or_else(Vec::new, |(_, _, strips)| strips)
+    }
+
+    /// The faces of the wall `name`, those one thread runs between together, whatever later steps cut the wall into.
+    #[must_use]
+    pub fn wall_runs(&self, name: &TopoName) -> Vec<WallRun> {
+        let live = self.resolve_or_twins(name);
+        let strips: Vec<Face> = live.iter().filter_map(|l| l.shape.as_face()).collect();
+        let walls: HashSet<&TopoName> = strips
+            .iter()
+            .flat_map(|face| self.names_of(&Shape::from_face(face)))
+            .collect();
+        let cut = self
+            .entries
+            .iter()
+            .filter(|(name, _)| walls.iter().any(|wall| name.is_cut_into(wall)))
+            .flat_map(|(_, live)| live.iter().filter_map(|l| l.shape.as_face()));
+        let mut runs: Vec<WallRun> = strips
+            .into_iter()
+            .map(|strip| WallRun {
+                edges: edges_of(&strip),
+                strips: vec![strip],
+                thread: Vec::new(),
+            })
+            .collect();
+        for face in cut {
+            let mut joined = WallRun {
+                edges: edges_of(&face),
+                strips: Vec::new(),
+                thread: vec![face],
+            };
+            let (touching, others): (Vec<_>, Vec<_>) = runs
+                .into_iter()
+                .partition(|run| !run.edges.is_disjoint(&joined.edges));
+            for run in touching {
+                joined.edges.extend(run.edges);
+                joined.strips.extend(run.strips);
+                joined.thread.extend(run.thread);
+            }
+            runs = others;
+            runs.push(joined);
+        }
+        runs.retain(|run| !run.strips.is_empty());
+        runs
     }
 
     /// Registers a subshape created by the current step. Ignores duplicates under
@@ -191,9 +286,36 @@ impl NameRegistry {
         &self.entries
     }
 
-    pub(crate) fn from_entries(entries: Vec<Entry>) -> Self {
+    /// An empty registry that knows the same lofts and pieces of Splits, for names copied over from this one.
+    #[must_use]
+    pub fn emptied(&self) -> Self {
+        Self {
+            lofts: self.lofts.clone(),
+            split_pieces: self.split_pieces.clone(),
+            ..Self::default()
+        }
+    }
+
+    /// The loft steps among those that made the named subshapes.
+    pub(crate) const fn lofts(&self) -> &BTreeSet<Uuid> {
+        &self.lofts
+    }
+
+    /// Notes that `step` is a loft, whose numbered sides [`Self::found_by_fingerprint`] looks at closer.
+    pub(crate) fn note_loft(&mut self, step: Uuid) {
+        self.lofts.insert(step);
+    }
+
+    /// Notes the lofts `other` knows, whose names are copied into this one.
+    pub(crate) fn note_lofts_of(&mut self, other: &Self) {
+        self.lofts.extend(&other.lofts);
+    }
+
+    /// A registry of `entries`, `lofts` being the loft steps among those that made them.
+    pub(crate) fn from_entries(entries: Vec<Entry>, lofts: BTreeSet<Uuid>) -> Self {
         let mut registry = Self {
             entries: Arc::new(entries),
+            lofts,
             ..Self::default()
         };
         registry.reindex();
@@ -378,6 +500,7 @@ impl NameRegistry {
                 .collect();
             other.tell_apart_from(&held);
         }
+        self.lofts.extend(other.lofts);
         Arc::make_mut(&mut self.entries).extend(Arc::unwrap_or_clone(other.entries));
         self.reindex();
     }
@@ -400,6 +523,35 @@ impl NameRegistry {
             }
         }
         self.reindex();
+    }
+
+    /// Registers the image `copy` gives of every subshape of `solid` that `of` names, under what
+    /// `rename` makes of each of its names.
+    pub(crate) fn insert_images(
+        &mut self,
+        of: &Self,
+        solid: &Shape,
+        copy: &ShapeCopy,
+        rename: impl Fn(&TopoName) -> TopoName,
+    ) {
+        let in_solid = ShapeMap::of([((), solid.clone())]);
+        for (name, live) in of.entries.iter() {
+            for sub in live.iter().filter(|sub| in_solid.get(&sub.shape).is_some()) {
+                if let Some(shape) = copy.image(&sub.shape) {
+                    let fingerprint = sub.fingerprint;
+                    self.insert_live(rename(name), LiveSubshape { shape, fingerprint });
+                }
+            }
+        }
+    }
+
+    /// Adds the subshapes of `other`, to those of the same name where there are any.
+    pub(crate) fn absorb(&mut self, other: Self) {
+        for (name, live) in Arc::unwrap_or_clone(other.entries) {
+            for live in live {
+                self.insert_live(TopoName::clone(&name), live);
+            }
+        }
     }
 
     /// Registration positions of the names on the faces of `solid`, sorted.
@@ -682,7 +834,8 @@ impl NameRegistry {
         self.resolution(r).0
     }
 
-    /// Whether `r` resolves by its fingerprint to another subshape than its name, index or neighbors pick, or with its name gone.
+    /// Whether `r` resolves by its fingerprint to another subshape than its name, index or neighbors pick, or with its name gone,
+    /// or by a number on a loft that may have gone to another side since, or only by a number a Split gave, without its fingerprint.
     #[must_use]
     pub fn found_by_fingerprint(&self, r: &TopoRef) -> bool {
         self.found_by(r) == FoundBy::Fingerprint
@@ -739,7 +892,9 @@ impl NameRegistry {
         let chosen_matches = live.iter().any(|l| {
             l.fingerprint.matches(&r.fingerprint) && chosen.is_some_and(|c| c.is_same(&l.shape))
         });
+        let by_split = r.name.numbered_by_split();
         let renumbered = (r.name.holds_order_index()
+            || by_split
             || matches!(r.selector, RefSelector::Fragment { .. }))
             && !chosen_matches;
         let matching = renumbered
@@ -758,7 +913,17 @@ impl NameRegistry {
             .filter(|_| !chosen_matches)
             .and_then(|chosen| self.other_piece(r, chosen))
             .map_or_else(
-                || (chosen.into_iter().collect(), FoundBy::Name),
+                || {
+                    // The piece may have moved on with the number, which nothing but the user can tell.
+                    let doubted = chosen.is_some_and(|c| by_split || self.numbered_anew(c, r))
+                        && !chosen_matches;
+                    let by = if doubted {
+                        FoundBy::Fingerprint
+                    } else {
+                        FoundBy::Name
+                    };
+                    (chosen.into_iter().collect(), by)
+                },
                 |(found, by)| (vec![found], by),
             )
     }
@@ -890,6 +1055,36 @@ impl NameRegistry {
         (touched, by_chosen, gone)
     }
 
+    /// Whether the name of `r` holds a number on a loft and `chosen` is not clearly the nearest to `r` of the loft's sides.
+    fn numbered_anew(&self, chosen: &Shape, r: &TopoRef) -> bool {
+        if !r.name.holds_step_of(&self.lofts) || !self.told_apart_by_number(&r.name) {
+            return false;
+        }
+        let sides = self
+            .entries
+            .iter()
+            .filter(|(name, _)| name.kind == r.name.kind && name.holds_step_of(&self.lofts));
+        let (mut own, mut next) = (f64::INFINITY, f64::INFINITY);
+        for side in sides.flat_map(|(_, live)| live) {
+            let off = distance(&side.fingerprint.centroid, &r.fingerprint.centroid);
+            if !side.shape.is_same(chosen) {
+                next = next.min(off);
+            } else if facing_alike(&side.fingerprint.geometry, &r.fingerprint.geometry) {
+                own = off;
+            }
+        }
+        next.is_finite() && own > NEAREST_RATIO * next
+    }
+
+    /// Whether only a number tells the subshape of `name` from another one, or tells the sides next to it apart.
+    fn told_apart_by_number(&self, name: &TopoName) -> bool {
+        let alike = self
+            .entries
+            .iter()
+            .filter(|(other, _)| other.alike_but_order(name));
+        name.holds_side_number() || alike.map(|(_, live)| live.len()).sum::<usize>() > 1
+    }
+
     /// The one live subshape of `name`, its twins or the names numbered alike whose fingerprint matches `fingerprint`.
     #[must_use]
     pub fn matching_alike(
@@ -897,7 +1092,7 @@ impl NameRegistry {
         name: &TopoName,
         fingerprint: &Fingerprint,
     ) -> Option<&LiveSubshape> {
-        let ordered = name.holds_order_index();
+        let ordered = name.holds_order_index() || name.numbered_by_split();
         let alike = self
             .entries
             .iter()
@@ -1059,12 +1254,21 @@ impl NameRegistry {
         })
     }
 
-    /// The live subshapes of `name`, else of the twins it once named alike, see [`TopoName::untwins_to`].
+    /// The live subshapes of `name`, else of the names standing for it, see [`TopoName::untwins_to`],
+    /// else of [`Self::current_name`].
     #[must_use]
     pub fn resolve_or_twins(&self, name: &TopoName) -> Vec<&LiveSubshape> {
-        let live = self.resolve_as_before(name);
+        let find = |name: &TopoName| -> Vec<&LiveSubshape> {
+            let live = self.resolve_as_before(name);
+            if live.is_empty() {
+                self.twins_of(name)
+            } else {
+                live
+            }
+        };
+        let live = find(name);
         if live.is_empty() {
-            self.twins_of(name)
+            self.current_name(name).map_or_default(|name| find(&name))
         } else {
             live
         }
@@ -1094,7 +1298,33 @@ impl NameRegistry {
         found
     }
 
-    /// The live subshapes of the twins `shared` named alike before they had names of their own.
+    /// `name` after the pieces of Splits it is on are known by something else than when it was
+    /// stored, `None` when nothing in it changed.
+    #[must_use]
+    pub fn current_name(&self, name: &TopoName) -> Option<TopoName> {
+        self.split_pieces.current_name(name)
+    }
+
+    /// These names with the pieces of the Splits that made them, which the names alone do not tell.
+    #[must_use]
+    pub fn with_split_pieces(self, pieces: SplitPieces) -> Self {
+        Self {
+            split_pieces: pieces,
+            ..self
+        }
+    }
+
+    pub(crate) fn add_split_pieces(&mut self, pieces: impl IntoIterator<Item = SplitPiece>) {
+        self.split_pieces.extend(pieces);
+    }
+
+    #[must_use]
+    pub const fn split_pieces(&self) -> &SplitPieces {
+        &self.split_pieces
+    }
+
+    /// The live subshapes of the twins `shared` named alike before they had names of their own, and
+    /// of the pieces a Split took off it.
     fn twins_of(&self, shared: &TopoName) -> Vec<&LiveSubshape> {
         let mut twins = Vec::new();
         for (_, live) in self
@@ -1152,7 +1382,7 @@ impl NameRegistry {
             .count()
     }
 
-    fn adjacency_score(&self, candidate: &Shape, adjacency: &[TopoName]) -> usize {
+    pub(super) fn adjacency_score(&self, candidate: &Shape, adjacency: &[TopoName]) -> usize {
         adjacency
             .iter()
             .filter(|n| {
@@ -1584,6 +1814,9 @@ const REPAIR_SCORE: f64 = 0.25;
 /// How much better than the second best candidate the best must score.
 const REPAIR_MARGIN: f64 = 0.1;
 
+/// How far from its old place a numbered side of a loft may lie, over the way to the next side.
+const NEAREST_RATIO: f64 = 1.0 / 3.0;
+
 /// Largest angle, as its cosine, between a target's and a candidate's direction.
 pub(super) const REPAIR_COS_ANGLE: f64 = 0.984_807_753_012_208; // cos(10 degrees)
 
@@ -1625,15 +1858,14 @@ fn repair_score(candidate: &Fingerprint, target: &Fingerprint) -> f64 {
         _ => target.size.sqrt(),
     }
     .max(1e-9);
-    let distance = candidate
-        .centroid
-        .iter()
-        .zip(&target.centroid)
-        .map(|(x, y)| (x - y).powi(2))
-        .sum::<f64>()
-        .sqrt();
+    let off = distance(&candidate.centroid, &target.centroid);
     let resized = (candidate.size - target.size).abs() / target.size.max(1e-9);
-    distance / scale + if target.size > 0.0 { resized } else { 0.0 }
+    off / scale + if target.size > 0.0 { resized } else { 0.0 }
+}
+
+fn distance(a: &[f64; 3], b: &[f64; 3]) -> f64 {
+    let squares = a.iter().zip(b).map(|(x, y)| (x - y).powi(2));
+    squares.sum::<f64>().sqrt()
 }
 
 /// Whether a candidate lies on the same kind of geometry, oriented and sized alike.
@@ -1805,22 +2037,23 @@ impl Neighbors<'_> {
     /// The sorted names of the faces sharing a vertex with `sub`, `sub` itself left out.
     #[must_use]
     pub fn of(&self, sub: &Shape) -> Vec<TopoName> {
+        self.faces_of(sub).into_keys().cloned().collect()
+    }
+
+    /// The named faces sharing a vertex with `sub`, `sub` itself left out.
+    pub(crate) fn faces_of(&self, sub: &Shape) -> BTreeMap<&TopoName, &Shape> {
         let Surroundings {
             faces,
             vertices,
             vertex_faces,
         } = &*self.surroundings;
-        let mut names: Vec<TopoName> = sub
-            .vertices()
+        sub.vertices()
             .filter_map(|v| vertices.find(&Shape::from_vertex(&v)))
             .flat_map(|v| &vertex_faces[v])
             .map(|&f| &faces.shapes[f])
             .filter(|face| !face.is_same(sub))
-            .filter_map(|face| self.names.name_of(face).cloned())
-            .collect();
-        names.sort_unstable();
-        names.dedup();
-        names
+            .filter_map(|face| Some((self.names.name_of(face)?, face)))
+            .collect()
     }
 
     /// A reference to `sub`, see [`NameRegistry::reference`].
@@ -1949,7 +2182,7 @@ impl<T: Copy> ShapeMap<T> {
     }
 }
 
-fn subshapes_of_kind(shape: &Shape, kind: SubshapeKind) -> Vec<Shape> {
+pub(crate) fn subshapes_of_kind(shape: &Shape, kind: SubshapeKind) -> Vec<Shape> {
     match kind {
         SubshapeKind::Face => shape.faces().map(|f| Shape::from_face(&f)).collect(),
         SubshapeKind::Edge => shape.edges().map(|e| Shape::from_edge(&e)).collect(),
@@ -1981,4 +2214,22 @@ impl Measured {
             .collect();
         sort_by_fingerprint(live, |l| l.fingerprint)
     }
+}
+
+/// A piece of a wall with the thread around it.
+#[derive(Debug, Clone)]
+pub struct WallRun {
+    /// What is left of the wall, one face without a thread.
+    pub strips: Vec<Face>,
+    /// The faces the thread cut into it.
+    pub thread: Vec<Face>,
+    /// The edges of all of them, by identity.
+    edges: HashSet<u64>,
+}
+
+fn edges_of(face: &Face) -> HashSet<u64> {
+    let edges = face.edges();
+    edges
+        .map(|edge| Shape::from_edge(&edge).identity_hash())
+        .collect()
 }

@@ -4,6 +4,7 @@
 //! also what it crosses. The camera holds still while a box drags, so what
 //! the box can take is projected onto the screen once, when it starts.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use glam::{Vec2, Vec3};
@@ -108,6 +109,7 @@ impl BoxMode {
             mode @ (PickMode::Edges
             | PickMode::Faces
             | PickMode::Regions
+            | PickMode::Sections
             | PickMode::Profiles
             | PickMode::Curves
             | PickMode::CurvesAndEdges
@@ -116,8 +118,10 @@ impl BoxMode {
             PickMode::Off
             | PickMode::ExactPoints
             | PickMode::Plane
+            | PickMode::PlanesOrFaces
             | PickMode::Axis
             | PickMode::Rim
+            | PickMode::Corners
             | PickMode::Center
             | PickMode::Snaps
             | PickMode::PartSnaps { .. }
@@ -199,7 +203,15 @@ impl BoxDrag {
         let grid =
             (mode.faces() || mode.edges() || mode.parts()).then(|| Grid::new(&view, mesh, clip));
         if let Some(grid) = &grid {
-            model_items(&mut items, mode, &view, mesh, grid, clip);
+            model_items(
+                &mut items,
+                mode,
+                state.picks_whole_threads(),
+                &view,
+                mesh,
+                grid,
+                clip,
+            );
         }
         match (mode, active) {
             (BoxMode::Sketch, Some((sketch, frame))) => {
@@ -214,7 +226,10 @@ impl BoxDrag {
             }
             (
                 BoxMode::Field(
-                    kind @ (PickMode::Curves | PickMode::CurvesAndEdges | PickMode::Points),
+                    kind @ (PickMode::Curves
+                    | PickMode::CurvesAndEdges
+                    | PickMode::Points
+                    | PickMode::Sections),
                 ),
                 _,
             ) => {
@@ -234,6 +249,11 @@ impl BoxDrag {
                             (PickMode::Points, SketchPick::Point(id)) => {
                                 Some(Target::Point(step, id))
                             }
+                            (PickMode::Sections, SketchPick::Point(id))
+                                if shown.takes_section(state, id) =>
+                            {
+                                Some(Target::Point(step, id))
+                            }
                             _ => None,
                         },
                     );
@@ -241,7 +261,10 @@ impl BoxDrag {
             }
             _ => {}
         }
-        if matches!(mode, BoxMode::Field(PickMode::Regions | PickMode::Profiles)) {
+        if matches!(
+            mode,
+            BoxMode::Field(PickMode::Regions | PickMode::Sections | PickMode::Profiles)
+        ) {
             for shown in sketches {
                 region_items(&mut items, &view, shown);
             }
@@ -351,7 +374,7 @@ impl BoxDrag {
                 .view
                 .selected
                 .iter()
-                .any(|p| state.uses(p, &pick.name, &pick.fingerprint, model))
+                .any(|p| state.pick_is(p, &pick.name, &pick.fingerprint, model))
             {
                 state.view.select(pick, None);
             }
@@ -699,12 +722,15 @@ impl Grid {
 fn model_items(
     items: &mut Vec<Item>,
     mode: BoxMode,
+    whole_threads: bool,
     view: &Projector,
     mesh: &RichMesh,
     grid: &Grid,
     clip: Clip,
 ) {
     let mut parts: Vec<Item> = Vec::new();
+    // The item of each thread, by the face that stands for it.
+    let mut threads: HashMap<usize, usize> = HashMap::new();
     for (index, face) in mesh.faces.iter().enumerate() {
         let placed = face.name.tag == NameTag::Inserted;
         let item = if placed && mode.parts() {
@@ -723,8 +749,21 @@ fn model_items(
             && mode != BoxMode::Field(PickMode::Parts)
             && (mode != BoxMode::Field(PickMode::Profiles) || face.planar)
         {
-            items.push(Item::new(Target::Pick(face_pick(face))));
-            items.last_mut().expect("pushed above")
+            // Every face of a thread belongs to the item of the face that stands for it.
+            let thread = face.thread.filter(|_| whole_threads);
+            let at = thread.and_then(|of| threads.get(&of.stands).copied());
+            let at = at.unwrap_or_else(|| {
+                let whole = thread.map_or(face, |of| &mesh.faces[of.stands]);
+                items.push(Item::new(Target::Pick(SelectedPick {
+                    thread: thread.map(|of| of.step),
+                    ..face_pick(whole)
+                })));
+                items.len() - 1
+            });
+            if let Some(of) = thread {
+                threads.insert(of.stands, at);
+            }
+            &mut items[at]
         } else {
             continue;
         };
@@ -751,6 +790,7 @@ fn model_items(
         .edges
         .iter()
         .filter(|e| e.name.tag != NameTag::Inserted)
+        .filter(|e| e.thread.is_none() || !whole_threads)
     {
         let mut pieces = edge.polyline.array_windows::<2>();
         if pieces.clone().all(|ends| clip.touches(*ends))

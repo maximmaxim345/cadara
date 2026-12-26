@@ -1,5 +1,6 @@
 use crate::operation::extrude::RegionSelection;
 use crate::persistent_data::{Create, ModelingTransaction, Rename, Step};
+use crate::topo::name::TopoRef;
 use module::draft::Drafted;
 use module::DataSection;
 use serde::{Deserialize, Serialize};
@@ -221,6 +222,11 @@ pub trait StepDraft: Sized {
     #[must_use]
     fn steps_from(&self, steps: &[Step]) -> BTreeSet<Uuid>;
 
+    /// The edge references of the steps after this fillet or chamfer once it goes into `steps`,
+    /// suppressed ones too, that name an edge it picks.
+    #[must_use]
+    fn later_picks(&self, steps: Vec<Step>) -> Vec<TopoRef>;
+
     /// Whether a step before the draft in `steps` puts material into the own
     /// body, leaving suppressed steps out for a new step.
     #[must_use]
@@ -269,6 +275,13 @@ impl StepDraft for Draft {
             .collect()
     }
 
+    fn later_picks(&self, mut steps: Vec<Step>) -> Vec<TopoRef> {
+        self.splice_into(&mut steps);
+        crate::dependencies::later_picks(&steps)
+            .remove(&self.item.id)
+            .unwrap_or_default()
+    }
+
     fn body_before(&self, steps: &[Step]) -> bool {
         let mut steps = steps.to_vec();
         self.splice_into(&mut steps);
@@ -296,6 +309,7 @@ impl StepDraft for Draft {
                     name: self.item.name.clone(),
                     operation: self.item.operation.clone(),
                     part_number: self.item.part_number,
+                    joins_touching: self.item.joins_touching,
                     folder: None,
                 });
                 std::iter::once(create)

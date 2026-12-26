@@ -10,6 +10,7 @@ use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, R
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
+use modeling_module::operation::thread_step::{ThreadSize, ThreadStep};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{
     BuiltModel, Create, Derive, ModelingTransaction, PersistentData,
@@ -90,6 +91,7 @@ fn steps(points: &[(f64, f64)], entities: &[SketchEntity], depth: f64) -> Persis
             name: format!("Step {step}"),
             operation,
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }
@@ -142,7 +144,11 @@ fn two_blocks() -> PersistentData {
 }
 
 fn post() -> Arc<BuiltModel> {
-    part(
+    Arc::new(post_steps().build())
+}
+
+fn post_steps() -> PersistentData {
+    steps(
         &[(0.0, 0.0)],
         &[SketchEntity::Circle {
             center: Uuid::from_u128(100),
@@ -150,6 +156,30 @@ fn post() -> Arc<BuiltModel> {
         }],
         5.0,
     )
+}
+
+/// The post with an M4 thread.
+fn threaded_post() -> Arc<BuiltModel> {
+    let mut pd = post_steps();
+    let built = pd.build();
+    let mut faces = built.shape.faces();
+    let wall = faces.find(|face| face.cylinder_radius().is_some());
+    let wall = Shape::from_face(&wall.expect("the post is round"));
+    let mut thread = ThreadStep {
+        faces: vec![(built.neighbors().reference(&wall)).expect("the wall has a name")],
+        ..ThreadStep::default()
+    };
+    thread.pick_size(Some(ThreadSize::metric("M4")));
+    pd.apply(ModelingTransaction::Create(Create {
+        id: Uuid::from_u128(3),
+        before: None,
+        name: "Thread 1".to_string(),
+        operation: ModelingOperation::Thread(thread),
+        part_number: None,
+        folder: None,
+        joins_touching: true,
+    }));
+    Arc::new(pd.build())
 }
 
 struct Table(Vec<(DataId, Arc<BuiltModel>)>);
@@ -825,6 +855,23 @@ fn a_mesh_copying_what_did_not_move_equals_a_fresh_one() {
         assert_eq!(copied(&before, &after), expected);
         assert_equal(&after, &rich_mesh(&built));
     }
+}
+
+#[test]
+fn a_copied_thread_points_at_its_face_in_the_new_mesh() {
+    let sources = Table(vec![(data_id(), plate(2.0)), (data_id(), threaded_post())]);
+    let cache = MeshCache::default();
+    let mesh = |built: Arc<BuiltModel>| cache.mesh(&SharedModel(built, true));
+    let before = mesh(assembly(&sources, 0.0, HIDDEN));
+    let built = assembly(&sources, 0.0, 1);
+
+    let after = mesh(Arc::clone(&built));
+
+    assert_eq!(copied(&before, &after), [true, true, false]);
+    let post = &after.pieces[1].parts[0].faces;
+    let mut threads = after.faces.iter().filter_map(|face| face.thread).peekable();
+    assert!(threads.peek().is_some() && threads.all(|of| post.contains(&of.stands)));
+    assert_equal(&after, &rich_mesh(&built));
 }
 
 #[test]

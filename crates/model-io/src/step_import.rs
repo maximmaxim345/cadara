@@ -84,6 +84,7 @@ fn import_step(
             format,
         }),
         part_number: None,
+        joins_touching: true,
         folder: None,
     })
 }

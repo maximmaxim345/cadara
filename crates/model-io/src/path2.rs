@@ -324,10 +324,40 @@ pub(crate) fn chained<T>(curves: Vec<(Curve2, T)>, gap: f64) -> Vec<(Path2, Vec<
         near.filter(|end| apart(p, *end) < gap).count() == 1
     };
     let mut left: Vec<Option<(Curve2, T)>> = curves.into_iter().map(Some).collect();
+    let is_short = |curve: &Option<(Curve2, T)>| match curve {
+        Some((Curve2::Line([start, end]), _)) => apart(*start, *end) < gap,
+        _ => false,
+    };
+    // A line shorter than the gap is only in the way where the curves beside it meet without it.
+    for at in 0..left.len() {
+        let [start, end] = both[at];
+        // The ends of other curves near `p`, without those nearer to its other end.
+        let beside = |p: [f64; 2], far: [f64; 2]| {
+            let near = ends.near(p);
+            let near = near.filter(|other| *other != at && left[*other].is_some());
+            let near = near.flat_map(|other| both[other].map(|own| (other, own)));
+            near.filter(|(_, own)| apart(p, *own) < gap && apart(p, *own) <= apart(far, *own))
+                .collect::<Vec<_>>()
+        };
+        let is_spare = || {
+            let after = beside(end, start);
+            let mut before = beside(start, end).into_iter();
+            before.any(|(one, a)| {
+                let mut after = after.iter();
+                after.any(|(other, b)| *other != one && apart(a, *b) < gap)
+            })
+        };
+        if is_short(&left[at]) && is_spare() {
+            left[at] = None;
+        }
+    }
+    // One that stays is no start, as a path could leave it by the wrong end.
+    let mut starts: Vec<usize> = (0..left.len()).collect();
+    starts.sort_by_key(|at| is_short(&left[*at]));
     let mut paths = Vec::new();
     // Loose ends first, so no open path starts in its middle.
     for open in [true, false] {
-        for at in 0..left.len() {
+        for &at in &starts {
             let Some((curve, tag)) = left[at].take_if(|(curve, _)| {
                 !open || !curve.closed() && (loose(curve.start()) || loose(curve.end()))
             }) else {
@@ -347,11 +377,9 @@ pub(crate) fn chained<T>(curves: Vec<(Curve2, T)>, gap: f64) -> Vec<(Path2, Vec<
                 let Some((curve, tag)) = next.and_then(|at| left[at].take()) else {
                     break;
                 };
-                path.curves.push(if apart(curve.start(), end) < gap {
-                    curve
-                } else {
-                    curve.reversed()
-                });
+                let is_ahead = apart(curve.start(), end) <= apart(curve.end(), end);
+                path.curves
+                    .push(if is_ahead { curve } else { curve.reversed() });
                 tags.push(tag);
             }
             join(&mut path);

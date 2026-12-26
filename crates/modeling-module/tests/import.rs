@@ -3,20 +3,25 @@ use common::{add, cube};
 use modeling_module::expression::LengthUnit;
 use modeling_module::inputs::{NoProject, ProjectInputs};
 use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
-use modeling_module::operation::extrude::ExtrudeMode;
+use modeling_module::operation::extrude::{
+    Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
+};
 use modeling_module::operation::import::{
     contents, read_ahead, FileFormat, FilePart, Import, Scale,
 };
+use modeling_module::operation::pattern::{Axis, WorldAxis};
+use modeling_module::operation::revolve::Revolve;
 use modeling_module::operation::sketch::{
     PlaneFrame, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::sweep::{PathCurve, Sweep};
-use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::PersistentData;
+use modeling_module::operation::{ModelingChange, ModelingOperation};
+use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
 use modeling_module::step_error::{ImportError, PathError, ProfileError, WalkError};
 use modeling_module::topo::name::{NameTag, RefSelector, SubshapeKind, TopoName, TopoRef};
+use module::DataSection;
 use nalgebra::{Point3, Vector3};
-use occara::geom::{Axis, Direction, Point, Transformation, Vector};
+use occara::geom::{self, Direction, Point, Transformation, Vector};
 use occara::shape::{Compound, Edge, Shape, Wire};
 use occara::step::{Content, Product, ReadWatch};
 use std::f64::consts::{PI, TAU};
@@ -365,6 +370,74 @@ fn a_saved_import_without_a_format_is_a_step_file() {
     assert_eq!(serde_json::from_value::<Import>(saved).unwrap(), stl);
 }
 
+/// What the only error of `built` says.
+fn only_error(built: &BuiltModel) -> String {
+    let [error] = built.errors.as_slice() else {
+        panic!("one step fails: {:?}", built.errors);
+    };
+    error.error.to_string()
+}
+
+#[test]
+fn an_extrude_without_its_only_face_asks_for_a_region_or_a_face() {
+    let (files, id) = bracket();
+    let mut pd = imported(id);
+    let plate = pd.build_with(&files);
+    let flat = plate
+        .shape
+        .faces()
+        .find(|f| f.surface().as_plane().is_some());
+    let flat = Shape::from_face(&flat.expect("the plate has flat faces"));
+    let face = plate.names.reference(&flat, &plate.shape);
+    let extrude = Extrude {
+        extent: ExtrudeExtent::Blind { depth: 5.0 },
+        regions: RegionSelection::Regions(vec![]),
+        faces: vec![face.expect("the face is named")],
+        ..Extrude::default()
+    };
+    add(&mut pd, 2, ModelingOperation::Extrude(extrude));
+    let built = pd.build_with(&files);
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+
+    pd.apply(ModelingTransaction::Edit {
+        step_id: Uuid::from_u128(2),
+        change: ModelingChange::Extrude(ExtrudeChange::SetFaces(vec![])),
+    });
+    let built = pd.build_with(&files);
+    assert_eq!(
+        only_error(&built),
+        "Pick a sketch region or a face to extrude."
+    );
+    assert_eq!(built.bodies.len(), 3);
+}
+
+#[test]
+fn a_revolve_without_a_sketch_asks_for_a_region() {
+    let mut pd = PersistentData::default();
+    let revolve = Revolve {
+        axis: Some(Axis::world(WorldAxis::X)),
+        regions: RegionSelection::Regions(vec![]),
+        ..Revolve::default()
+    };
+    add(&mut pd, 2, ModelingOperation::Revolve(revolve));
+    assert_eq!(only_error(&pd.build()), "Pick a sketch region to revolve.");
+}
+
+#[test]
+fn an_extrude_whose_sketch_is_gone_still_says_so() {
+    let mut pd = PersistentData::default();
+    let extrude = Extrude {
+        sketch_id: Uuid::from_u128(77),
+        extent: ExtrudeExtent::Blind { depth: 5.0 },
+        ..Extrude::default()
+    };
+    add(&mut pd, 2, ModelingOperation::Extrude(extrude));
+    assert_eq!(
+        only_error(&pd.build()),
+        "The sketch of this extrude was deleted. Pick other regions."
+    );
+}
+
 /// The STEP file with every decimal number rounded to `digits` places, like a program writing fewer.
 fn rounded_numbers(step: &[u8], digits: usize) -> Vec<u8> {
     let text = std::str::from_utf8(step).unwrap();
@@ -409,7 +482,7 @@ fn turned_box_step() -> Vec<u8> {
             fillet.add(5.0, &edge).unwrap();
         }
     }
-    let axis = Axis::new(
+    let axis = geom::Axis::new(
         &Point::new(3.3, -7.1, 11.7),
         &Direction::new(1.0, 2.0, 3.0).unwrap(),
     );

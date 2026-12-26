@@ -75,12 +75,23 @@ pub enum Icon {
     Combine,
     /// A spring seen from the side, its section at the start.
     Coil,
+    /// A box in two halves beside a dashed line, for splitting a body.
+    Split,
+    /// A small square growing into a large one, for scaling a body.
+    Scale,
     Gear,
     /// A bracket seen from the side, a wall across its corner.
     Rib,
     /// A block with one side leaning away from the upright it had.
     DraftFaces,
+    /// A bent sheet seen from its end, the curve it follows on its outside.
+    ContourFlange,
+    /// A sheet seen from its end with a wall bent up at its edge.
+    Flange,
+    /// A box cut across, one corner bent and the other ripped open.
+    ConvertToSheet,
     Hole,
+    Thread,
     Pattern,
     Mirror,
     Move,
@@ -214,6 +225,8 @@ pub enum Icon {
     OffsetFace,
     /// An arc with a second one inside it, closed at both ends, for thickening faces.
     Thicken,
+    /// A block with an arrow to its dashed side, moved and leaning, for moving faces.
+    MoveFace,
 }
 
 impl Icon {
@@ -247,10 +260,16 @@ impl Icon {
             Self::Lid => outlines::LID,
             Self::Combine => outlines::COMBINE,
             Self::Coil => outlines::COIL,
+            Self::Split => outlines::SPLIT,
+            Self::Scale => outlines::SCALE,
             Self::Gear => outlines::GEAR,
             Self::Rib => outlines::RIB,
             Self::DraftFaces => outlines::DRAFT_FACES,
+            Self::ContourFlange => outlines::CONTOUR_FLANGE,
+            Self::Flange => outlines::FLANGE,
+            Self::ConvertToSheet => outlines::CONVERT_TO_SHEET,
             Self::Hole => outlines::HOLE,
+            Self::Thread => outlines::THREAD,
             Self::Pattern => outlines::PATTERN,
             Self::Mirror => outlines::MIRROR,
             Self::Move => outlines::MOVE,
@@ -350,6 +369,7 @@ impl Icon {
             Self::DeleteFace => outlines::DELETE_FACE,
             Self::OffsetFace => outlines::OFFSET_FACE,
             Self::Thicken => outlines::THICKEN,
+            Self::MoveFace => outlines::MOVE_FACE,
         };
         (outline, matches!(self, Self::ChevronUp))
     }

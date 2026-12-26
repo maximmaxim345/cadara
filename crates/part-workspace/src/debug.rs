@@ -7,7 +7,7 @@ use crate::numbers::NumberMessage;
 use crate::parameters::ParamMessage;
 use crate::params::{
     ChamferType, CoilSizeKind, DraftMessage, ExtentKind, HoleExtentKind, HoleType,
-    RevolveExtentKind,
+    RevolveExtentKind, SweepExtentKind,
 };
 use crate::parts_panel::PanelMessage;
 use crate::replace_file::FileMessage;
@@ -15,21 +15,29 @@ use crate::selection::PickField;
 use crate::sketch::SketchMessage;
 use crate::step_kind::StepKind;
 use crate::suggestions::{Preset, Suggest};
+use crate::thread_dialog::ThreadEdit;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 #[cfg(debug_driver)]
 use modeling_module::operation::sketch_spline::named_by_curves;
 use modeling_module::operation::{
     coil::CoilSection,
+    contour_flange::WidthSide,
     extrude::ExtrudeMode,
-    hole_size::{HoleFit, ISO_METRIC},
+    flange::{FlangePosition, Relief},
+    gear::GearType,
+    hole_size::{HoleFit, HoleStandard},
+    move_face::MoveFaceKind,
     pattern::WorldAxis,
     rib::RibSide,
-    sketch::{Plane, SketchConstraint, SketchPlane},
+    scale::ScaleCenter,
+    sketch::{Plane, Point2D, SketchConstraint, SketchPlane},
     sweep::SweepOrientation,
+    thread_step::ThreadKind,
     ModelingOperation,
 };
 use modeling_module::session_data::{Rollback, SketchTool, StepDraft};
 use modeling_module::step_error::{SketchError, WalkError};
+use modeling_module::topo::name::CapSide;
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::constrain;
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
@@ -42,6 +50,14 @@ use workspace::Read;
 use workspace_kit::analysis::{AnalysisMessage, SectionMessage};
 use workspace_kit::look_up::LookUp;
 use workspace_kit::pick_list::PickListMessage;
+
+/// The designation of the metric screw `name` names, in any case.
+fn metric_size(name: &str) -> Option<&'static str> {
+    let sizes = HoleStandard::IsoMetric.designations();
+    sizes
+        .into_iter()
+        .find(|designation| designation.eq_ignore_ascii_case(name))
+}
 
 impl PartWorkspace {
     /// Adds a parameter from `name=expression` through the panel's own row editing.
@@ -138,7 +154,7 @@ impl PartWorkspace {
         lines: &mut Vec<String>,
         s: &ModelingViewportState,
     ) {
-        let Some(handle) = s.tools.value_handle else {
+        let Some(handle) = &s.tools.value_handle else {
             return;
         };
         let bounds = cx.viewport.bounds();
@@ -147,7 +163,9 @@ impl PartWorkspace {
             .and_then(|line| match handle.shape {
                 HandleShape::Arrow { .. } => Some(line[0].midpoint(line[1])),
                 HandleShape::Arc { .. } => line.last().copied(),
-                HandleShape::Knob { .. } | HandleShape::Steps { .. } => line.first().copied(),
+                HandleShape::Knob { .. } | HandleShape::Steps { .. } | HandleShape::Path(_) => {
+                    line.first().copied()
+                }
             })
             .and_then(|p| {
                 s.view
@@ -399,24 +417,63 @@ impl PartWorkspace {
                 })
                 .collect();
             lines.push(format!("debug dump numbers: {}", numbers.join(" ")));
+            let sections: Vec<String> = Self::section_numbers(cx)
+                .into_iter()
+                .map(|(number, at)| format!("{number}=({:.0}, {:.0})", at.x, at.y))
+                .collect();
+            if !sections.is_empty() {
+                lines.push(format!("debug dump sections: {}", sections.join(" ")));
+            }
+            if let Some(list) = self.section_rows(cx) {
+                lines.push(format!("debug dump section list: {list}"));
+            }
             if let Some(gear) = Self::resolved_gear(cx) {
                 lines.push(format!(
-                    "debug dump gear: outside={} partner={:?}",
-                    Self::value_text(cx, crate::numbers::Unit::Millimeter, gear.outside()),
+                    "debug dump gear: {}={} partner={:?}",
+                    crate::dialogs::gear_size_label(gear.kind).to_lowercase(),
+                    Self::value_text(cx, crate::numbers::Unit::Millimeter, gear.size()),
                     self.partner_line(cx, &gear)
                 ));
             }
             if let ModelingOperation::Hole(hole) = &draft.item.operation {
                 lines.push(hole.size.as_ref().map_or_else(
                     || "debug dump size: custom".into(),
-                    |size| format!("debug dump size: {} {:?}", size.designation, size.fit),
+                    |size| match size.standard {
+                        HoleStandard::HexNut | HoleStandard::DShaft => {
+                            format!("debug dump size: {size}")
+                        }
+                        _ => format!("debug dump size: {} {:?}", size.designation, size.fit),
+                    },
                 ));
+                if hole.is_pocket() {
+                    lines.push(hole.along.as_ref().map_or_else(
+                        || "debug dump pocket: along=none".into(),
+                        |along| {
+                            let Point2D { x, y } = along.direction;
+                            let edge = if along.edge.is_some() {
+                                "stored"
+                            } else {
+                                "none"
+                            };
+                            format!("debug dump pocket: along=({x:.3}, {y:.3}) edge={edge}")
+                        },
+                    ));
+                }
                 lines.push(format!(
                     "debug dump thread: {}",
                     hole.thread
                         .as_ref()
                         .map_or_else(|| "none".into(), ToString::to_string)
                 ));
+            }
+            if let ModelingOperation::Thread(thread) = &draft.item.operation {
+                let size = thread.size.as_ref();
+                lines.push(format!(
+                    "debug dump size: {}",
+                    size.map_or("custom", |size| size.designation.as_str())
+                ));
+                let hand = if thread.left_handed { " left hand" } else { "" };
+                lines.push(format!("debug dump thread: {}{hand}", thread.label()));
             }
         }
         let fits: Vec<String> = self
@@ -456,10 +513,11 @@ impl PartWorkspace {
                     .position(|s| s.id == step.id)
                     .map_or_else(|| "draft".to_string(), |i| i.to_string());
                 if let Some(error) = s.outbox.step_errors.iter().find(|e| e.step == step.id) {
+                    let error = Self::ungrown_tool(cx, error)
+                        .unwrap_or_else(|| error.text(Self::units(cx)));
                     lines.push(format!(
                         "debug dump step: {row} {} error: {}",
-                        step.name,
-                        error.text(Self::units(cx))
+                        step.name, error
                     ));
                 }
                 if let Some(warning) = s
@@ -979,6 +1037,7 @@ impl PartWorkspace {
                 "fillet" => StepKind::Fillet,
                 "chamfer" => StepKind::Chamfer,
                 "hole" => StepKind::Hole,
+                "thread" => StepKind::Thread,
                 "datum" => StepKind::Datum,
                 "shell" => StepKind::Shell,
                 "lid" => StepKind::Lid,
@@ -986,15 +1045,21 @@ impl PartWorkspace {
                 "sweep" => StepKind::Sweep,
                 "loft" => StepKind::Loft,
                 "coil" => StepKind::Coil,
+                "contourflange" => StepKind::ContourFlange,
+                "flange" => StepKind::Flange,
+                "converttosheet" => StepKind::ConvertToSheet,
                 "gear" => StepKind::Gear,
                 "pattern" => StepKind::Pattern,
                 "move" => StepKind::Move,
                 "combine" => StepKind::Combine,
+                "split" => StepKind::Split,
                 "rib" => StepKind::Rib,
                 "draft" => StepKind::Draft,
                 "deleteface" => StepKind::DeleteFace,
                 "offsetface" => StepKind::OffsetFace,
+                "moveface" => StepKind::MoveFace,
                 "thicken" => StepKind::Thicken,
+                "scale" => StepKind::Scale,
                 _ => return None,
             })),
             "flatpattern" => return Self::flat_pattern_debug(arg),
@@ -1058,11 +1123,13 @@ impl PartWorkspace {
                 "point" => crate::params::DatumGroup::Point,
                 _ => return None,
             })),
-            "mtype" => Message::Draft(DraftMessage::SetMoveType(match arg {
-                "free" => crate::align::MoveType::Free,
-                "align" => crate::align::MoveType::Align,
+            "mtype" => Message::Draft(match arg {
+                "along" => DraftMessage::SetMoveFaceKind(MoveFaceKind::Along),
+                "turn" => DraftMessage::SetMoveFaceKind(MoveFaceKind::Turn),
+                "free" => DraftMessage::SetMoveType(crate::align::MoveType::Free),
+                "align" => DraftMessage::SetMoveType(crate::align::MoveType::Align),
                 _ => return None,
-            })),
+            }),
             "psource" => Message::Draft(DraftMessage::SetPatternObjects(match arg {
                 "features" => crate::params::PatternObjects::Features,
                 "bodies" => crate::params::PatternObjects::Bodies,
@@ -1082,9 +1149,34 @@ impl PartWorkspace {
                 Message::Draft(DraftMessage::SetGap(gap))
             }
             "snapfit" => Message::Draft(DraftMessage::ToggleSnapFit),
+            "scaleabout" => Message::Draft(DraftMessage::SetScaleCenter(match arg {
+                "bodies" => ScaleCenter::Bodies,
+                "origin" => ScaleCenter::Origin,
+                "vertex" => ScaleCenter::Vertex(None),
+                _ => return None,
+            })),
             "keeptools" => Message::Draft(DraftMessage::ToggleKeepTools),
             "chain" => Message::Draft(DraftMessage::ToggleSweepChain),
             "connected" => Message::Draft(DraftMessage::ToggleConnectedFaces),
+            "closed" => Message::Draft(DraftMessage::ToggleLoftClosed),
+            "loftstart" | "loftend" => Message::Draft(DraftMessage::SetLoftTangent(
+                if head == "loftstart" {
+                    CapSide::Start
+                } else {
+                    CapSide::End
+                },
+                match arg {
+                    "free" => false,
+                    "tangent" => true,
+                    _ => return None,
+                },
+            )),
+            "sectionup" | "sectiondown" => {
+                Message::Loft(crate::loft_sections::LoftMessage::Shift {
+                    from: arg.parse().ok()?,
+                    later: head == "sectiondown",
+                })
+            }
             "flip" if self.analysis.section_shown() => {
                 Message::Analysis(AnalysisMessage::Section(SectionMessage::ToggleFlip))
             }
@@ -1129,6 +1221,12 @@ impl PartWorkspace {
             }
             "flip"
                 if Self::draft(cx)
+                    .is_some_and(|d| matches!(d.item.operation, ModelingOperation::Sweep(_))) =>
+            {
+                Message::Draft(DraftMessage::FlipSweep)
+            }
+            "flip"
+                if Self::draft(cx)
                     .is_some_and(|d| crate::align::align_of(&d.item.operation).is_some()) =>
             {
                 Message::Draft(DraftMessage::FlipAlign)
@@ -1157,10 +1255,59 @@ impl PartWorkspace {
                 "angle" => ChamferType::Angle,
                 _ => return None,
             })),
+
+            "flip"
+                if Self::draft(cx).is_some_and(|d| {
+                    matches!(d.item.operation, ModelingOperation::ContourFlange(_))
+                }) =>
+            {
+                Message::Draft(DraftMessage::FlipSheet)
+            }
+            "widthside" => Message::Draft(DraftMessage::SetWidthSide(match arg {
+                "one" => WidthSide::One,
+                "symmetric" => WidthSide::Symmetric,
+                "other" => WidthSide::Other,
+                _ => return None,
+            })),
+            "position" => Message::Draft(DraftMessage::SetFlangePosition(match arg {
+                "beyond" => FlangePosition::Beyond,
+                "flush" => FlangePosition::Flush,
+                _ => return None,
+            })),
+            "relief" => Message::Draft(DraftMessage::SetRelief(match arg {
+                "square" => Relief::Square,
+                "round" => Relief::Round,
+                "none" => Relief::None,
+                _ => return None,
+            })),
+            "flip"
+                if Self::draft(cx)
+                    .is_some_and(|d| matches!(d.item.operation, ModelingOperation::Thread(_))) =>
+            {
+                Message::Draft(DraftMessage::Thread(ThreadEdit::Flip))
+            }
+            "hsize" | "tsize" if arg == "list" => Message::ToggleSizeList,
+            "tsize" => Message::Draft(DraftMessage::Thread(ThreadEdit::Size(match arg {
+                "custom" => None,
+                _ => Some(metric_size(arg)?),
+            }))),
+            "tkind" => Message::Draft(DraftMessage::Thread(ThreadEdit::Kind(match arg {
+                "screw" => ThreadKind::Screw,
+                "jarlid" => ThreadKind::JarLid,
+                _ => return None,
+            }))),
+            "tlength" => Message::Draft(DraftMessage::Thread(ThreadEdit::WholeFace(match arg {
+                "whole" => true,
+                "distance" => false,
+                _ => return None,
+            }))),
+            "tleft" => Message::Draft(DraftMessage::Thread(ThreadEdit::LeftHand)),
             "htype" => Message::Draft(DraftMessage::SetHoleType(match arg {
                 "simple" => HoleType::Simple,
                 "counterbore" => HoleType::Counterbore,
                 "countersink" => HoleType::Countersink,
+                "hexagon" => HoleType::Hexagon,
+                "dshaft" => HoleType::DShaft,
                 _ => return None,
             })),
             "hextent" => Message::Draft(DraftMessage::SetHoleExtent(match arg {
@@ -1174,16 +1321,29 @@ impl PartWorkspace {
                 "angle" => true,
                 _ => return None,
             })),
-            "hsize" if arg == "list" => Message::ToggleSizeList,
             "hsize" => Message::Draft(DraftMessage::SetHoleSize(match arg {
                 "custom" => None,
-                _ => Some(
-                    ISO_METRIC
-                        .iter()
-                        .find(|row| row.designation.eq_ignore_ascii_case(arg))?
-                        .designation,
-                ),
+                _ => Some(HoleStandard::ALL.into_iter().find_map(|standard| {
+                    // A nut shares its name with the screw it goes on.
+                    let after = match standard {
+                        HoleStandard::HexNut => "nut",
+                        _ => "",
+                    };
+                    let typed = arg.replace(' ', "");
+                    let name = standard.designations().into_iter().find(|name| {
+                        let name = format!("{}{after}", name.replace(' ', ""));
+                        name.eq_ignore_ascii_case(&typed)
+                    })?;
+                    Some((standard, name))
+                })?),
             })),
+            "hsizes" => Message::ListSizes(match arg {
+                "screw" => HoleStandard::IsoMetric,
+                "insert" => HoleStandard::HeatSetInsert,
+                "wood" => HoleStandard::WoodScrew,
+                "nut" => HoleStandard::HexNut,
+                _ => return None,
+            }),
             "hfit" => Message::Draft(DraftMessage::SetHoleFit(match arg {
                 "close" => HoleFit::Close,
                 "normal" => HoleFit::Normal,
@@ -1191,6 +1351,7 @@ impl PartWorkspace {
                 "tap" => HoleFit::TapDrill,
                 _ => return None,
             })),
+            "hprint" => Message::Draft(DraftMessage::MakePrintable),
             "hthread" => Message::Draft(DraftMessage::SetHoleThreaded(match arg {
                 "on" => true,
                 "off" => false,
@@ -1417,7 +1578,8 @@ impl PartWorkspace {
                     "profiles" => PickField::Profiles,
                     "endface" => PickField::EndFace,
                     "edges" => PickField::Edges,
-                    "faces" => PickField::OpenFaces,
+                    "face" => PickField::Face,
+                    "faces" => PickField::Faces,
                     "axis" => PickField::Axis,
                     "center" => PickField::Center,
                     "secondaxis" => PickField::SecondAxis,
@@ -1438,6 +1600,8 @@ impl PartWorkspace {
                     "target" => PickField::Target,
                     "tools" => PickField::Tools,
                     "rim" => PickField::Rim,
+                    "splitter" => PickField::Splitter,
+                    "vertex" => PickField::Vertex,
                     "from" => PickField::AlignFrom,
                     "to" => PickField::AlignTo,
                     "curve" => PickField::Curve,
@@ -1500,9 +1664,21 @@ impl PartWorkspace {
                 "sketch" => CoilSection::Sketch,
                 _ => return None,
             })),
+            "geartype" => Message::Draft(DraftMessage::SetGearType(match arg {
+                "outside" => GearType::Outside,
+                "ring" => GearType::Ring,
+                "rack" => GearType::Rack,
+                _ => return None,
+            })),
             "sweepprofile" => Message::Draft(DraftMessage::SetSweepRound(match arg {
                 "sketch" => false,
                 "round" => true,
+                _ => return None,
+            })),
+            "sweepextent" => Message::Draft(DraftMessage::SetSweepExtent(match arg {
+                "whole" => SweepExtentKind::WholePath,
+                "distance" => SweepExtentKind::Distance,
+                "share" => SweepExtentKind::Share,
                 _ => return None,
             })),
             "hollow" => Message::Draft(DraftMessage::ToggleSweepHollow),

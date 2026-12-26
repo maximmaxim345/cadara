@@ -48,6 +48,7 @@ fn check(sketch: Sketch, text: &str, points: &[(u128, f64, f64)]) {
         operation: ModelingOperation::Sketch(sketch),
         part_number: None,
         folder: None,
+        joins_touching: true,
     }));
     let typed = ModelingTransaction::SetExpression {
         step_id: SKETCH,

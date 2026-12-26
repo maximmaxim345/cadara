@@ -108,6 +108,8 @@ struct PlaneAxis {
   gp_Ax2 axis;
 
   static PlaneAxis create(const Point &origin, const Direction &direction);
+  static PlaneAxis create_with_x(const Point &origin, const Direction &direction,
+                                 const Direction &x);
   PlaneAxis clone() const;
 
   Point location() const;
@@ -189,7 +191,7 @@ struct Transformation {
   void mirror_plane(const PlaneAxis &plane);
   void translate(const Vector &vector);
   void rotate(const Axis &axis, double angle);
-  void scale(double factor);
+  void scale(const Point &center, double factor);
 };
 
 struct CylindricalSurface {

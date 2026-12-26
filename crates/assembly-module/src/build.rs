@@ -30,7 +30,6 @@ use modeling_module::persistent_data::{BuiltModel, Derived, Lookups, ModelBounds
 use modeling_module::placement::Placement;
 use modeling_module::snap::{found_on_wall, SnapError, SnapGeometry};
 use modeling_module::step_error::{InputError, StepError};
-use modeling_module::topo::registry::NameRegistry;
 use modeling_module::transfer::{ModelIndex, Reader, Writer};
 use module::DataSection;
 use nalgebra::{Isometry3, Point3, Translation3, UnitQuaternion, Vector3};
@@ -1182,7 +1181,7 @@ const INSERT_GAP: f64 = 10.0;
 #[must_use]
 pub fn placement_beside(scene: &BuiltModel, source: Option<&BuiltModel>) -> Placement {
     let corner = source
-        .and_then(|s| s.shape.bounding_box())
+        .and_then(BuiltModel::bounds)
         .map_or([0.0; 3], |(min, _)| min);
     corner_beside(scene, corner)
 }
@@ -1191,7 +1190,7 @@ pub fn placement_beside(scene: &BuiltModel, source: Option<&BuiltModel>) -> Plac
 /// parts of `scene` on +X.
 #[must_use]
 pub fn corner_beside(scene: &BuiltModel, corner: [f64; 3]) -> Placement {
-    let Some((_, scene_max)) = scene.shape.bounding_box() else {
+    let Some((_, scene_max)) = scene.bounds() else {
         return Placement::default();
     };
     Placement {
@@ -1228,7 +1227,7 @@ fn select(target: &InstanceTarget, built: Arc<BuiltModel>) -> Result<Arc<BuiltMo
         }
     }
     let body = built.body(id).ok_or(SourceError::MissingBody)?.clone();
-    let mut names = NameRegistry::default();
+    let mut names = built.names.emptied();
     let subshapes = body
         .shape
         .faces()

@@ -3,16 +3,18 @@ use modeling_module::number::Number;
 use modeling_module::occurrence::Leaf;
 use modeling_module::operation::datum_axis::WorldLine;
 use modeling_module::operation::sketch::ResolvedFrame;
+use modeling_module::operation::sweep::PathEnd;
 use modeling_module::persistent_data::{
     BuiltModel, Derive, HandleAnchor, StepError, StepNote, StepWarning, WallThread,
 };
+use modeling_module::topo::cut_thread::CutThread;
 use modeling_module::topo::name::{Fingerprint, NameTag, TopoName};
-use modeling_module::topo::registry::NameRegistry;
+use modeling_module::topo::registry::{NameRegistry, WallRun};
 use modeling_module::VIEW_DEFLECTION;
 use nalgebra::Isometry3;
-use occara::shape::{FaceSpan, MappedMesh, Shape};
+use occara::shape::{Face, FaceSpan, MappedMesh, Shape};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::ops::{Deref, Range};
 use std::sync::{Arc, OnceLock};
@@ -139,6 +141,7 @@ pub struct PreviewMesh {
     pub removed: GhostMesh,
     pub handle: Option<HandleAnchor>,
     pub number_handles: Vec<(Number, HandleAnchor)>,
+    pub path_start: Option<PathEnd>,
 }
 
 /// Triangles and edge polylines of preview solids, never pickable.
@@ -224,6 +227,8 @@ pub struct PickableFace {
     /// A cylinder, whose closed circular rims joints take as its ends.
     pub cylinder: Option<Cylinder>,
     pub snap: Option<SnapPoint>,
+    /// The thread it is a flank, an end or a strip of the wall of.
+    pub thread: Option<OfThread>,
     /// Range into `mesh.indices`, length is a multiple of 3.
     pub start: usize,
     pub count: usize,
@@ -245,6 +250,8 @@ pub struct EdgeData {
     pub axial: bool,
     /// Its faces join tangentially, so a fillet or chamfer leaves it as it is.
     pub smooth: bool,
+    /// The thread all its faces belong to.
+    pub thread: Option<OfThread>,
 }
 
 impl Deref for PickableFace {
@@ -338,6 +345,120 @@ fn edge_anchor(edge: &occara::shape::Edge) -> Option<Anchor> {
     })
 }
 
+/// The walls of `built` with a thread cut into them.
+fn threaded_walls(built: &BuiltModel) -> Vec<WallRun> {
+    let names = built.shape.faces().filter_map(|face| {
+        let name = built.names.name_of(&Shape::from_face(&face))?;
+        name.thread_face().is_some().then_some(name)
+    });
+    let threads: HashSet<&TopoName> = names.collect();
+    let mut walls: HashSet<&TopoName> = HashSet::new();
+    let mut threaded = Vec::new();
+    for face in built.shape.faces().filter(|_| !threads.is_empty()) {
+        let Some(name) = built.names.name_of(&Shape::from_face(&face)) else {
+            continue;
+        };
+        if face.cylinder_span().is_none() || threads.contains(name) || !walls.insert(name) {
+            continue;
+        }
+        let runs = built.names.wall_runs(name).into_iter();
+        threaded.extend(runs.filter(|run| !run.thread.is_empty()));
+    }
+    threaded
+}
+
+/// The middle of the axis of the strips each thread left of its wall, by the identity of the strip.
+fn thread_anchors(walls: &[WallRun]) -> HashMap<u64, Anchor> {
+    let mut anchors = HashMap::new();
+    for run in walls {
+        if let Some((at, _)) = modeling_module::snap::axis_around(&run.strips) {
+            let anchor = Anchor::Face(SnapKind::CylinderAxis, at.into());
+            anchors.extend(run.strips.iter().map(|strip| (identity(strip), anchor)));
+        }
+    }
+    anchors
+}
+
+/// The thread a face or an edge belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OfThread {
+    /// The face that stands for all of it, its index among the faces of the mesh: the largest strip of the
+    /// wall, else the largest face of the thread.
+    pub stands: usize,
+    /// The Thread step that cut it.
+    pub step: uuid::Uuid,
+}
+
+/// Which of `threads` each face belongs to, and whether as a strip of the wall, by the identity of the face.
+fn thread_members(threads: &[CutThread]) -> HashMap<u64, (usize, bool)> {
+    let of = |(index, thread): (usize, &CutThread)| {
+        let made = thread.faces.iter().map(|face| (face, false));
+        let strips = thread.strips.iter().map(|face| (face, true));
+        let all = strips.chain(made);
+        all.map(|(face, strip)| (identity(face), (index, strip)))
+            .collect::<Vec<_>>()
+    };
+    threads.iter().enumerate().flat_map(of).collect()
+}
+
+/// Notes on each of `faces` the thread it belongs to, `members` telling which for each, and returns
+/// what each of `threads` became.
+fn note_threads(
+    faces: &mut [(PickableFace, Option<Anchor>)],
+    members: &[Option<(usize, bool)>],
+    threads: &[CutThread],
+) -> Vec<Option<OfThread>> {
+    let mut largest: Vec<Option<((bool, usize), usize)>> = vec![None; threads.len()];
+    for (index, ((face, _), member)) in faces.iter().zip(members).enumerate() {
+        if let Some((of, strip)) = *member {
+            let size = (strip, face.count);
+            if largest[of].is_none_or(|(most, _)| most < size) {
+                largest[of] = Some((size, index));
+            }
+        }
+    }
+    let threads: Vec<Option<OfThread>> = (threads.iter().zip(largest))
+        .map(|(thread, largest)| {
+            let (_, stands) = largest?;
+            let step = thread.step;
+            Some(OfThread { stands, step })
+        })
+        .collect();
+    for ((face, _), member) in faces.iter_mut().zip(members) {
+        face.thread = member.and_then(|(of, _)| threads[of]);
+    }
+    threads
+}
+
+fn identity(face: &Face) -> u64 {
+    Shape::from_face(face).identity_hash()
+}
+
+/// The edges of `face`, by identity.
+fn rim(face: &Face) -> Vec<u64> {
+    face.edges()
+        .map(|edge| Shape::from_edge(&edge).identity_hash())
+        .collect()
+}
+
+/// The thread every face at each edge of it belongs to, by the identity of the edge.
+fn thread_edges(built: &BuiltModel, members: &HashMap<u64, (usize, bool)>) -> HashMap<u64, usize> {
+    let mut around: HashMap<u64, Option<usize>> = HashMap::new();
+    for face in built.shape.faces().filter(|_| !members.is_empty()) {
+        let of = members.get(&identity(&face)).map(|(of, _)| *of);
+        for edge in rim(&face) {
+            let shared = around.entry(edge).or_insert(of);
+            if *shared != of {
+                *shared = None;
+            }
+        }
+    }
+    let of_one = around
+        .into_iter()
+        .filter_map(|(edge, of)| Some((edge, of?)));
+    of_one.collect()
+}
+
 fn cylinder(face: &occara::shape::Face) -> Option<Cylinder> {
     let span = face.cylinder_span()?;
     Some(if span.boss {
@@ -348,7 +469,7 @@ fn cylinder(face: &occara::shape::Face) -> Option<Cylinder> {
 }
 
 /// The center of a planar or spherical face, or the middle of a cylindrical or conical face's axis.
-fn face_anchor(face: &occara::shape::Face, planar: bool) -> Option<Anchor> {
+fn face_anchor(face: &Face, planar: bool) -> Option<Anchor> {
     if planar {
         let center = modeling_module::snap::face_center(face)?;
         return Some(Anchor::Face(
@@ -365,6 +486,47 @@ fn face_anchor(face: &occara::shape::Face, planar: bool) -> Option<Anchor> {
 
 fn semantic_name(names: &NameRegistry, sub: &Shape) -> Option<TopoName> {
     names.name_of(sub).cloned()
+}
+
+/// The edges where the surface of a face closes, by identity.
+fn seams(built: &BuiltModel) -> HashSet<u64> {
+    built
+        .shape
+        .faces()
+        .flat_map(|face| {
+            face.edges()
+                .filter(|edge| face.is_seam(edge))
+                .map(|edge| Shape::from_edge(&edge).identity_hash())
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// The edges whose faces join tangentially, by identity.
+fn smooth_edges(built: &BuiltModel) -> HashSet<u64> {
+    let edges = built.shape.smooth_edges();
+    edges.iter().map(Shape::identity_hash).collect()
+}
+
+/// The edges where one turn of a thread goes on as the next, by identity.
+fn between_turns(built: &BuiltModel) -> HashSet<u64> {
+    let mut strips: HashMap<u64, TopoName> = HashMap::new();
+    let mut between = HashSet::new();
+    for face in built.shape.faces() {
+        let name = built.names.name_of(&Shape::from_face(&face));
+        let Some(name) = name.filter(|name| name.thread_face().is_some()) else {
+            continue;
+        };
+        for edge in face.edges() {
+            let edge = Shape::from_edge(&edge).identity_hash();
+            if let Some(other) = strips.insert(edge, name.clone()) {
+                if other.same_strip(name) {
+                    between.insert(edge);
+                }
+            }
+        }
+    }
+    between
 }
 
 /// Triangulates `built` and its preview until meshing them only reads, keeping the triangles in
@@ -434,6 +596,7 @@ struct SentPreview {
     removed: Vec<Vec<glam::Vec3>>,
     handle: Option<HandleAnchor>,
     number_handles: Vec<(Number, HandleAnchor)>,
+    path_start: Option<PathEnd>,
 }
 
 impl Derive for RichMesh {
@@ -460,8 +623,9 @@ impl Derive for RichMesh {
             preview: self.preview.as_ref().map(|preview| SentPreview {
                 added: preview.added.edges.clone(),
                 removed: preview.removed.edges.clone(),
-                handle: preview.handle,
+                handle: preview.handle.clone(),
                 number_handles: preview.number_handles.clone(),
+                path_start: preview.path_start,
             }),
             buffers: meshes
                 .iter()
@@ -541,6 +705,13 @@ fn edge_size(edge: &PickableEdge, points: usize, snaps: usize) -> usize {
 }
 
 impl RichMesh {
+    /// The face that stands for the thread `face` belongs to, else `face` itself.
+    #[must_use]
+    pub fn whole<'a>(&'a self, face: &'a PickableFace) -> &'a PickableFace {
+        let stands = face.thread.and_then(|of| self.faces.get(of.stands));
+        stands.unwrap_or(face)
+    }
+
     /// Reads what [`Derive::to_bytes`] wrote, `None` when the bytes are not such a mesh.
     #[must_use]
     pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
@@ -579,6 +750,7 @@ impl RichMesh {
                 },
                 handle: preview.handle,
                 number_handles: preview.number_handles,
+                path_start: preview.path_start,
             }),
             None => None,
         };
@@ -710,16 +882,28 @@ impl RichMesh {
                 .iter()
                 .map(|index| index - old + new),
         );
+        let later = |of: OfThread| OfThread {
+            stands: of.stands - part.faces.start + start.faces,
+            ..of
+        };
         self.faces.extend(
             from.faces[part.faces.clone()]
                 .iter()
                 .map(|face| PickableFace {
                     start: face.start - indices.start + start.indices,
+                    thread: face.thread.map(later),
                     ..face.clone()
                 }),
         );
-        self.edges
-            .extend_from_slice(&from.edges[part.edges.clone()]);
+        let edges = from.edges[part.edges.clone()].iter();
+        self.edges.extend(edges.map(|edge| match edge.thread {
+            // Its thread stands elsewhere among the faces of this mesh.
+            Some(of) if later(of) != of => PickableEdge(Arc::new(EdgeData {
+                thread: Some(later(of)),
+                ..(*edge.0).clone()
+            })),
+            _ => edge.clone(),
+        }));
         self.unnamed_edges
             .extend_from_slice(&from.unnamed_edges[part.unnamed_edges.clone()]);
         self.thread_lines
@@ -989,6 +1173,10 @@ impl SourceMesh {
             .collect();
         let around = built.neighbors();
         let mut unnamed = 0;
+        let anchors = thread_anchors(&threaded_walls(built));
+        let threads = CutThread::all(&built.names, &built.shape);
+        let members = thread_members(&threads);
+        let mut of_threads = Vec::new();
         let mut faces = Vec::new();
         let spans = mapped.map_or_else(Vec::new, MappedMesh::face_spans);
         let bodies = node_bodies(built, &spans, &indices, nodes.len());
@@ -996,6 +1184,7 @@ impl SourceMesh {
             let sub = Shape::from_face(&face);
             if let Some((name, fingerprint)) = built.names.live_of(&sub) {
                 let planar = face.surface().as_plane().is_some();
+                of_threads.push(members.get(&sub.identity_hash()).copied());
                 faces.push((
                     PickableFace {
                         names: Arc::new(FaceNames {
@@ -1011,37 +1200,30 @@ impl SourceMesh {
                         axial: planar || face.revolution_axis().is_some(),
                         cylinder: cylinder(&face),
                         snap: None,
+                        thread: None,
                         start: span.start,
                         count: span.count,
                     },
-                    face_anchor(&face, planar),
+                    anchors
+                        .get(&sub.identity_hash())
+                        .copied()
+                        .or_else(|| face_anchor(&face, planar)),
                 ));
             } else {
                 unnamed += 1;
             }
         }
-        let seams: std::collections::HashSet<u64> = built
-            .shape
-            .faces()
-            .flat_map(|face| {
-                face.edges()
-                    .filter(|edge| face.is_seam(edge))
-                    .map(|edge| Shape::from_edge(&edge).identity_hash())
-                    .collect::<Vec<_>>()
-            })
-            .collect();
-        let smooth: std::collections::HashSet<u64> = built
-            .shape
-            .smooth_edges()
-            .iter()
-            .map(Shape::identity_hash)
-            .collect();
+        let threads = note_threads(&mut faces, &of_threads, &threads);
+        let threaded = thread_edges(built, &members);
+        let mut seams = seams(built);
+        seams.extend(between_turns(built));
+        let smooth = smooth_edges(built);
         let mut edges = Vec::new();
         let mut unnamed_edges = Vec::new();
         let polylines = mapped.map_or_else(Vec::new, MappedMesh::edge_polylines);
         for (polyline, edge) in polylines.into_iter().zip(built.shape.edges()) {
             let sub = Shape::from_edge(&edge);
-            // Degenerate edges have no geometry, and seams only split a face where its surface closes.
+            // Degenerate edges have no geometry, and seams only split a face where its surface closes, like the turns of a thread.
             if polyline.len() < 2 || seams.contains(&sub.identity_hash()) {
                 continue;
             }
@@ -1055,6 +1237,9 @@ impl SourceMesh {
                         snaps: Vec::new(),
                         axial: edge.is_line() || edge.circle_axis().is_some(),
                         smooth: smooth.contains(&sub.identity_hash()),
+                        thread: threaded
+                            .get(&sub.identity_hash())
+                            .and_then(|&of| threads[of]),
                     })),
                     polyline.to_vec(),
                     edge_anchor(&edge),
@@ -1122,8 +1307,9 @@ impl SourceMesh {
             preview: built.preview.as_ref().map(|preview| PreviewMesh {
                 added: GhostMesh::of(&preview.added),
                 removed: GhostMesh::cut(&preview.removed, preview.thread.as_ref()),
-                handle: preview.handle,
+                handle: preview.handle.clone(),
                 number_handles: preview.number_handles.clone(),
+                path_start: preview.path_start,
             }),
             pieces: Vec::new(),
             index: PickIndexSlot::default(),
@@ -1214,6 +1400,11 @@ impl SourceMesh {
         into.mesh
             .indices
             .extend(self.indices.iter().map(|i| offset + i));
+        let earlier = into.faces.len();
+        let later = |of: OfThread| OfThread {
+            stands: earlier + of.stands,
+            ..of
+        };
         into.faces
             .extend(self.faces.iter().map(|(face, anchor)| PickableFace {
                 names: Arc::new(FaceNames {
@@ -1226,6 +1417,7 @@ impl SourceMesh {
                 axial: face.axial,
                 cylinder: face.cylinder,
                 snap: snaps(*anchor).into_iter().next(),
+                thread: face.thread.map(later),
                 start: start.indices + face.start,
                 count: face.count,
             }));
@@ -1239,6 +1431,7 @@ impl SourceMesh {
                     snaps: snaps(*anchor),
                     axial: edge.axial,
                     smooth: edge.smooth,
+                    thread: edge.thread.map(later),
                 }))
             }));
         into.unnamed_edges.extend(

@@ -2664,6 +2664,7 @@ name = "modeling-module"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "log",
  "module",
  "nalgebra",
  "occara",
@@ -3947,6 +3948,7 @@ dependencies = [
  "module",
  "modules",
  "nalgebra",
+ "occara",
  "project",
  "render-setup",
  "serde",
@@ -3956,6 +3958,7 @@ dependencies = [
  "uuid",
  "wasm-bindgen-test",
  "wasm-libc",
+ "web-time",
  "zip",
 ]
 

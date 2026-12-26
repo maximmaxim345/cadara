@@ -58,6 +58,8 @@ pub enum NameTag {
     // unchanged: ExtrudeCap, ExtrudeSide, ExtrudeCapEdge, ExtrudeSpineEdge,
     // FaceExtrude*, FilletFace, ChamferFace, HoleWall, ShellInnerFace,
     // SweepSide, LoftSide, PatternInstance, Imported, Inserted, SplitPiece
+    // added with their steps: Contour* (contour-flange.md), Flange* (flange.md),
+    // SheetRip (convert-to-sheet.md)
     /// Face no step names on purpose. Parents: its named neighbor faces.
     FaceAmong { index: u32 },
     /// Edge no step names on purpose. Parents: the two faces it lies between.
@@ -643,7 +645,9 @@ selects both.
 - Pieces a later boolean splits a face or edge into still share its name.
   A pick stands for the piece nearest its fingerprint
   (`SelectedPick::stands_for`), so a click selects and highlights one
-  piece and a click on the other adds it.
+  piece and a click on the other adds it. A step that names what it makes after
+  a picked edge has to tell the pieces apart itself. Flange and Convert to
+  sheet do so with a stored number per pick (`flange.md`, Face names).
 
 ### Later twins
 
@@ -775,6 +779,20 @@ without saying so. Shell and Extrude of faces follow these rules
 - Saved format: none.
 - Tests: `tests/shell_split_face.rs`, `tests/extrude_split_face.rs`,
   `tests/hole_split_face.rs`.
+
+Sheet metal steps name every face they make, and their edges get the fallback
+names of section 2:
+
+- Contour flange: `ContourLeg`, `ContourBend`, `ContourEnd` and
+  `ContourFlank`, by the sketch curves they come from and no index
+  (`contour-flange.md`, Face names).
+- Flange: `FlangeLeg`, `FlangeBend`, `FlangeTip`, `FlangeFlank`,
+  `FlangeBendFlank` and `FlangeRelief`, with the picked edge as their only
+  parent (`flange.md`, Face names).
+- Convert to sheet: `FlangeBend`, `FlangeFlank` and `FlangeRelief` for its
+  bends, and `SheetRip` for the end of a wall at an edge, with both walls as
+  parents, and at a blunt inward corner the wall past it as a third
+  (`convert-to-sheet.md`, Face names).
 
 ## 14. Extrude ends on a curved face
 
@@ -956,6 +974,191 @@ Picked faces and edges are told apart by their position and neighbors
   name and eye, survive drawing a line of its profile again.
 - Tests: `tests/redrawn_bodies.rs`, `tests/instances.rs` in
   `assembly-module` and `tests/redrawn_body_picks.rs` in `cadara`.
+
+## 17. A loft to a point
+
+A loft that starts or ends at a point (`sweep-loft.md`) has no cap there and
+no section at whose corners its side faces could be found.
+
+- The point is `LoftTip { side }`, kind `Vertex`, `Start` for the first
+  section and `End` for the last one. A fallback `VertexOf` would change
+  with every edge added to the profile.
+- The side faces, and with them the edges between them, are named as in the
+  same loft without the point, whatever corners the regions have. That loft
+  is built for its names alone, and the kernel's history of the edges of the
+  first region says which face is which. The sections count regions only, so
+  a point added before or after the regions renames nothing.
+- One case is left: where every region's edge under a side is cut, the side
+  has no `LoftSide` name and is told by its neighbors. Such a side is
+  renamed when a point is added to a loft joined to or cut from a body,
+  since its neighbors there are other faces, and a step on it asks for a
+  repair. That is 8 of the 10 sides between a rectangle and a hexagon.
+- With one region a side is `LoftSide { section: 0, boundary }` after the
+  fragment it grew from. Two fragments with the same two ends (a half disc)
+  make twins, as in a loft without a point.
+- The edge without length that closes a side at the tip is `EdgeBetween`
+  the tip and the side, so it takes no number from the edges between two
+  sides.
+- With `makes_planes` (`sweep-loft.md`) a flat side has no such edge.
+- A loft without a point is named as before.
+
+- Saved format: one new `NameTag` variant, `LoftTip`.
+- User sees: a fillet on an edge running into the point survives moving the
+  point, changing the profile and adding a corner to it.
+- Tests: `tests/loft_to_point.rs`, `tests/loft_planes.rs`.
+
+## 18. A closed loft
+
+A closed loft (`sweep-loft.md`) has no caps. Its sides are
+`LoftSide { section: 0, boundary }` after the fragments of the first section
+they run through, by the history of the build. That is the name they have in
+the open loft while every section has as many corners, so closing or opening
+a loft keeps the picks on its sides. Where another section cuts a fragment,
+its faces share the name and are told apart by their order along it.
+
+Where a loft puts a flat ring on a plane (`makes_planes`), the seam across the
+ring is gone. The two corners it ran between take their names from the edges
+left at them. Its faces and rims keep theirs.
+
+- User sees: a fillet on an edge along the ring survives a move of a section.
+- Tests: `tests/closed_loft.rs`, `tests/loft_planes.rs`.
+
+## 19. A numbered side of a loft that may be another one
+
+Where the sections of a loft have different numbers of corners, some of its
+sides, and the edges between them, are told apart only by a number given by
+where they lie (`FaceAmong`, `EdgeBetween`, `Twin`). Another order of the
+sections, or one of them drawn anew, can give that number to another side
+while the name still exists.
+
+- It concerns a pick on a loft whose name holds such a number, or has several
+  subshapes numbered alike. Where its subshape no longer matches the stored
+  fingerprint, and none numbered alike does either, the pick stays on the
+  subshape its number leads to. It says "A pick was repaired from its
+  position, check it." unless that one faces the same way and its middle lies
+  at most a third as far from the old place as the middle of any other face, or
+  edge, of the loft. So the shape of a saved project never changes by this, it
+  only gains the warning.
+- Looks right stores what the pick resolves to now, as for every repaired pick.
+- A loft that moves as a whole, like one on a block that got higher, also warns
+  once it moves further than that third, though the pick is on the right side.
+  Each further change can warn again. Keeping quiet where the side has kept its
+  size and no other has it would hide a wrong one: after a move of sections
+  another piece of a straight section can be exactly as long.
+- It holds for picks of later steps and for joints on the loft, also after a
+  later step has cut or joined it.
+- The third is measured, not derived. It compares with every side of the loft,
+  since two edges from the same corner have different names and a pick can
+  change from the one to the other.
+- Left for later: names for these sides that hold no number. A side could be
+  named after the fragments it touches on every section, from the kernel's
+  history as in a closed loft. Saved names must still resolve, so it needs a
+  mark on new lofts as `follows_turns` is one.
+- Tests: `tests/loft_order.rs`.
+
+## 20. Split pieces
+
+A Split (`split.md`) leaves every name on the piece that stays the body and
+renames every subshape of the others, so no two pieces share a name.
+
+- `SplitOff { side, index }` holds the name in the whole body as its first
+  parent. `side` is the side of the plane or face the piece lies on.
+- `SplitCut { side, index }` names a face the Split makes, its first parent
+  the seed of the body it split. It is wrapped in a `Twin { index: 0 }` whose
+  second parent is a face beside it that no other cut face of its piece
+  touches, of several the one with the fewest faces around it, then the
+  smallest name. This also holds for the only cut face of a piece, as the cut
+  may leave it and make another one. Cut faces without such a neighbor are
+  numbered as twins by the faces around them.
+- What lies on cut faces told apart this way is numbered apart: `untwined`
+  still gives the shared name, which body ids hold, but `untwined_parents`
+  and `unsplit` keep these twins.
+- The last parent of both is what the piece is known by, so a name follows
+  its piece and not the place the piece has among others. It is a face the
+  body had that lies on no other piece, else such an edge, else such a
+  vertex, else a face no other piece on the same side has. Of several it is
+  one of the earliest step, so what is added later doesn't take its place,
+  then the one whose corners stay farthest from the cut, so the plane passes
+  the others first, then the smallest name. A face with a place among others
+  in its name or its parents is never taken, an edge or vertex only while
+  nothing else is numbered alike. The parent holds the name without numbered
+  twins and without the `SplitOff` of earlier Splits, so names grow by a fixed
+  amount per Split.
+- Going straight to the faces no other piece on the side has is not enough.
+  The piece that is alone on its side then goes by the shared top of a comb,
+  which the next tooth has too.
+- The build keeps, per piece, all faces no other piece on its side has
+  (`SplitPieces`). A stored name or body id that no longer resolves is
+  rewritten to what the only piece with that face is known by now
+  (`NameRegistry::current_name`), also where it is a parent of a later name.
+  Nothing of this is saved.
+- The kept side is ordered by where the face, edge or vertex a piece is known
+  by was registered, not by all its faces, since any of the others may move to
+  another piece with the cut.
+- The parents of these names and of a twin with a neighbor have a meaning by
+  their place, so comparing names never sorts them. Else the side of a disc on
+  a piece known by the shaft and the shaft on a piece known by that side would
+  be one name.
+- `index` is `None` for a piece known by something. The others on a side are
+  numbered by their oldest face names, and that index counts as a place among
+  others: a pick whose fingerprint matches another one follows it with a
+  warning, as for `EdgeBetween`. One without any match stays where the number
+  is and warns too, as the piece may have moved on with the number.
+- A stored name that no longer resolves finds the subshapes holding it as
+  the first parent of a `SplitOff`, as it finds twins (section 13). So a
+  pick made before a Split was put in front of it stays on its face or edge
+  on whichever piece has it.
+- Saved format: two new `NameTag` variants, written only for Splits.
+- Tests: `tests/split.rs`.
+
+## 21. A Fillet or Chamfer edge a cut divides
+
+A cut leaves the pieces of an edge under one name, and a pick made before the
+cut may fit none of them better than the others: half of a 60 mm edge is not
+like the edge that was picked. Then the name still resolves, but the repair of
+section 10 refuses to choose. A Fillet or Chamfer doesn't have to choose,
+since rounding all pieces is what the user asked for
+(`NameRegistry::pick_pieces`):
+
+1. When the reference finds no piece, every piece on the line of the picked
+   edge is taken whose middle lies within the old length, or in whose length
+   the old middle lies. Arcs compare the same way, by angle on their circle.
+   Pieces a cut put on other bodies (`SplitPiece`) count too.
+2. A pick made on one piece of an edge that was already cut stays on that
+   piece, also when the cut moves, the body grows or the piece is cut again:
+   the stored neighbors at its two ends bound it. When one of them is gone
+   only the length counts.
+3. When not all pieces are taken, the step builds and warns "A picked edge was
+   cut into pieces and not all of them are rounded, check it." ("chamfered" on
+   a Chamfer). That is so when the edge has grown since the pick and a piece
+   lies outside its old length, and when the reference does find one piece, as
+   after a cut through the whole body: the step rounds that one as it always
+   did. Pick again opens the Edges field, where a click on a missing piece
+   adds it. Looks right, offered when each such pick takes one piece, stores
+   that piece. Both end the warning for good. After Looks right the pick is
+   that piece alone, so a cut made shallower later doesn't bring the other
+   half back.
+4. When the kernel refuses the pieces of rule 1 beside other picked edges, the
+   step builds without them and warns that the edge was lost.
+5. A piece a later step refers to stays with that step, a suppressed one too:
+   when rule 1 would take such a piece, the pick is lost as if the rule did
+   not exist. So a part whose lost edge was rounded again by a second Fillet
+   keeps its shape. A piece that rule 3 leaves out and a later step rounds
+   doesn't warn. The sets of a Fillet with several radii keep their pieces from
+   each other the same way.
+
+The view lights the pieces the step takes (`ModelingViewportState::pick_is`),
+and a click on one of them takes only that piece away: the others stay as
+picks of their own. When rule 4 leaves the pieces out, the view still lights
+them while the step warns that the edge was lost. When rule 5 does, it lights
+the one nearest to the pick, as in any other field.
+
+Edges on other curves than lines and circles, other steps than Fillet and
+Chamfer, and names that no longer exist resolve as before.
+
+- Saved format: none. A pick that found an edge before still finds that edge.
+- User sees: moving a cut above a Fillet keeps both halves of the edge round.
+- Tests: `tests/divided_edges.rs` here and in `cadara`.
 
 ## Tests
 

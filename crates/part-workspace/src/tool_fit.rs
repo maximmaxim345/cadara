@@ -54,15 +54,22 @@ const fn takes(kind: StepKind) -> &'static str {
         StepKind::Pattern => "Pattern takes faces, edges or a body",
         StepKind::Move => "Move takes a face of a body",
         StepKind::Combine => "Combine takes faces or rows of bodies",
+        StepKind::Split => "Split takes bodies and a plane or face",
+        StepKind::Scale => "Scale takes faces or rows of bodies",
         StepKind::Datum => "Datum takes flat faces or planes",
         StepKind::Image => "Image takes a flat face or plane",
         StepKind::Hole => "Hole takes a click on a face or sketch points",
+        StepKind::Thread => "Thread takes the round face of a rod or a hole",
         StepKind::Import => "Import picks a file",
         StepKind::Rib => "Rib takes a sketch curve",
         StepKind::Draft => "Draft takes faces and a plane",
         StepKind::DeleteFace => "Delete face takes faces",
         StepKind::OffsetFace => "Offset face takes faces",
+        StepKind::MoveFace => "Move face takes faces and an axis",
         StepKind::Thicken => "Thicken takes faces",
+        StepKind::ContourFlange => "Contour flange takes a sketch curve",
+        StepKind::Flange => "Flange takes edges",
+        StepKind::ConvertToSheet => "Convert to sheet takes a face",
     }
 }
 
@@ -74,6 +81,7 @@ const fn makes_body(kind: StepKind) -> bool {
         | StepKind::Sweep
         | StepKind::Loft
         | StepKind::Coil
+        | StepKind::ContourFlange
         | StepKind::Gear
         | StepKind::Import => true,
         StepKind::Sketch
@@ -84,6 +92,8 @@ const fn makes_body(kind: StepKind) -> bool {
         | StepKind::Pattern
         | StepKind::Move
         | StepKind::Combine
+        | StepKind::Split
+        | StepKind::Scale
         | StepKind::Datum
         | StepKind::Image
         | StepKind::Hole
@@ -91,7 +101,11 @@ const fn makes_body(kind: StepKind) -> bool {
         | StepKind::Draft
         | StepKind::DeleteFace
         | StepKind::OffsetFace
-        | StepKind::Thicken => false,
+        | StepKind::Thicken
+        | StepKind::Flange
+        | StepKind::ConvertToSheet
+        | StepKind::Thread
+        | StepKind::MoveFace => false,
     }
 }
 
@@ -216,17 +230,27 @@ impl PartWorkspace {
             StepKind::Combine if Self::model_in_view(cx).bodies.len() < 2 => {
                 Some("Make two bodies first")
             }
+            StepKind::Split | StepKind::Scale if Self::model_in_view(cx).bodies.is_empty() => {
+                Some("Make a body first")
+            }
             StepKind::Extrude if !has_sketch() && !has_solid() => Some("Draw a sketch first"),
-            StepKind::Revolve | StepKind::Sweep | StepKind::Loft | StepKind::Rib
+            StepKind::Revolve
+            | StepKind::Sweep
+            | StepKind::Loft
+            | StepKind::Rib
+            | StepKind::ContourFlange
                 if !has_sketch() =>
             {
                 Some("Draw a sketch first")
             }
             StepKind::Fillet
             | StepKind::Chamfer
+            | StepKind::Flange
+            | StepKind::ConvertToSheet
             | StepKind::Shell
             | StepKind::Lid
             | StepKind::Hole
+            | StepKind::Thread
             | StepKind::Pattern
             | StepKind::Move
             | StepKind::Rib
@@ -234,6 +258,7 @@ impl PartWorkspace {
             | StepKind::DeleteFace
             | StepKind::OffsetFace
             | StepKind::Thicken
+            | StepKind::MoveFace
                 if !has_solid() =>
             {
                 Some("Make a body first")

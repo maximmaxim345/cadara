@@ -400,6 +400,7 @@ impl PartWorkspace {
             contents,
             found: pixels,
         } = file;
+        cx.request(workspace::Request::FileOpened);
         let stem = std::path::Path::new(name)
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())

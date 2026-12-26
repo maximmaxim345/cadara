@@ -7,6 +7,7 @@ use super::shared::Shared;
 use super::sketch_mode::{cursor_on_plane, entity_strokes};
 use super::sketch_overlay::resolved_sketch;
 use super::sketch_regions::ShownRegions;
+use super::state::{ModelingViewportState, PointPick};
 use modeling_module::inputs::{HeldFiles, ProjectInputs};
 use modeling_module::operation::sketch::{ResolvedFrame, Sketch, SketchEntity};
 use modeling_module::persistent_data::BuiltModel;
@@ -30,6 +31,18 @@ pub struct VisibleSketch {
     pub frame: ResolvedFrame,
     /// Its regions, none while they are still being found.
     pub profile: Arc<Profile>,
+}
+
+impl VisibleSketch {
+    /// Whether a loft takes `point` as its section of this sketch, or took it before more was drawn.
+    pub(super) fn takes_section(&self, state: &ModelingViewportState, point: Uuid) -> bool {
+        let picked = PointPick::Sketch {
+            sketch: self.step_id,
+            point,
+        };
+        state.view.picked_points.contains(&picked)
+            || self.sketch.section_point(self.profile.regions.len()) == Some(point)
+    }
 }
 
 /// The regions of a shown sketch with what they were made from.
@@ -287,15 +300,16 @@ pub fn near_cursor(
     .is_some_and(|p| p.distance(glam::Vec2::new(cursor.x, cursor.y)) <= POINT_PICK_PX)
 }
 
-/// The sketch point nearest to the cursor within the pick radius.
+/// The sketch point nearest to the cursor within the pick radius, of those `takes` keeps.
 #[must_use]
 pub fn point_hit(
     sketches: &[VisibleSketch],
     camera: &Camera,
     cursor: iced::Point,
     bounds: iced::Rectangle,
+    takes: impl Fn(&VisibleSketch, Uuid) -> bool,
 ) -> Option<(Uuid, Uuid)> {
-    point_hit_within(sketches, camera, cursor, bounds, POINT_PICK_PX)
+    point_hit_within(sketches, camera, cursor, bounds, POINT_PICK_PX, takes)
         .map(|(_, sketch, point, _)| (sketch, point))
 }
 
@@ -306,6 +320,7 @@ pub(super) fn point_hit_within(
     cursor: iced::Point,
     bounds: iced::Rectangle,
     radius: f32,
+    takes: impl Fn(&VisibleSketch, Uuid) -> bool,
 ) -> Option<(f32, Uuid, Uuid, glam::Vec3)> {
     let cursor = glam::Vec2::new(cursor.x, cursor.y);
     let mut best: Option<(f32, Uuid, Uuid, glam::Vec3)> = None;
@@ -316,7 +331,8 @@ pub(super) fn point_hit_within(
                 continue;
             };
             let distance = (screen - cursor).length();
-            if distance <= radius && best.is_none_or(|(d, ..)| distance < d) {
+            if distance <= radius && best.is_none_or(|(d, ..)| distance < d) && takes(visible, *id)
+            {
                 best = Some((distance, visible.step_id, *id, at));
             }
         }

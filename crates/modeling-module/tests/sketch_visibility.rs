@@ -66,6 +66,7 @@ fn showing_a_used_sketch_sticks_when_another_step_uses_it() {
         part_number: None,
         expressions: vec![],
         suppressed: false,
+        joins_touching: true,
         piece_marks: vec![],
     });
     assert!(!session.step_hidden(&steps, Uuid::from_u128(SKETCH)));

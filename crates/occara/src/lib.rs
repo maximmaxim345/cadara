@@ -6,9 +6,11 @@
 // lint is not applicable here.
 #![allow(clippy::non_send_fields_in_send_ty)]
 
+pub mod closed_loft;
 pub mod draft;
 mod error;
 mod ffi;
+pub mod flat_sides;
 
 pub use error::KernelError;
 pub mod geom;
@@ -18,6 +20,7 @@ pub mod matching;
 pub mod pipe_shell;
 pub mod shape;
 pub mod step;
+pub mod tangent_loft;
 
 #[doc(hidden)]
 pub mod internal {

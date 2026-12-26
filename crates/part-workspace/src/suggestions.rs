@@ -549,6 +549,15 @@ impl PartWorkspace {
             .iter()
             .filter(|p| p.kind == SubshapeKind::Face)
             .collect();
+        if let ([face], 1) = (faces.as_slice(), state.view.selected.len()) {
+            if let Some(label) = Self::thread_label(cx, face.thread) {
+                let edit = face
+                    .thread
+                    .map(|step| Candidate::Edit(step, "Edit thread", Icon::Thread));
+                let candidates = [edit, Some(Candidate::Measure)];
+                return Some((label, candidates.into_iter().flatten().collect()));
+            }
+        }
         let edges = state.view.selected.len() - faces.len();
         let measure = |n: usize| (n <= 2).then_some(Candidate::Measure);
         let fillet = Self::has_sharp_edge(cx, &faces)
@@ -1138,11 +1147,13 @@ fn round_face_candidates(n: usize, fillet: Option<Candidate>) -> Vec<Option<Cand
     let by_count = |one, many| if n == 1 { one } else { many };
     let tool = |kind, label| Some(Candidate::Tool(kind, label));
     vec![
+        tool(StepKind::Thread, "Thread"),
         fillet,
         tool(
             StepKind::OffsetFace,
             by_count("Offset face", "Offset faces"),
         ),
+        tool(StepKind::MoveFace, by_count("Move face", "Move faces")),
         tool(StepKind::Thicken, "Thicken"),
         tool(
             StepKind::DeleteFace,

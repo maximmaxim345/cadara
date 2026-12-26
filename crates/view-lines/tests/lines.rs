@@ -7,7 +7,8 @@ mod common;
 use occara::shape::Shape;
 use std::f64::consts::TAU;
 use view_lines::{
-    view_lines, Curve2, Direction, Frame, Item, LineKind, Options, Placed, Solid, ViewLine, Work,
+    joined, view_lines, Curve2, Direction, Frame, Item, LineKind, Options, Placed, Solid, ViewLine,
+    Work,
 };
 
 fn seen(shape: &Shape, from: Direction) -> Vec<ViewLine> {
@@ -682,4 +683,32 @@ fn a_trail_toward_the_viewer_is_no_line_and_none_changes_the_others() {
     assert!(lines.iter().any(|line| line.kind == LineKind::Trail));
     lines.retain(|line| line.kind != LineKind::Trail);
     assert_eq!(lines, sliced(&block, Direction::Iso, Options::default()));
+}
+
+#[test]
+fn parts_that_overlap_join_without_the_points_before_the_end() {
+    let line = vec![[-10.0, 0.0], [0.0, 0.0]];
+    let on = vec![[-0.01, 0.0], [-0.002, 0.0], [0.004, 0.0], [5.0, 0.0]];
+    let whole = vec![vec![[-10.0, 0.0], [0.0, 0.0], [0.004, 0.0], [5.0, 0.0]]];
+    assert_eq!(joined(vec![on, line]), whole);
+}
+
+#[test]
+fn a_part_that_turns_right_after_the_join_keeps_its_turn() {
+    let line = vec![[-10.0, 0.0], [0.0, 0.0]];
+    let turning = vec![
+        [-0.01, 0.0],
+        [-0.002, 0.0],
+        [-0.002, -5.0],
+        [-5.0, -5.0],
+        [5.0, -8.0],
+    ];
+    let whole = vec![vec![
+        [-10.0, 0.0],
+        [0.0, 0.0],
+        [-0.002, -5.0],
+        [-5.0, -5.0],
+        [5.0, -8.0],
+    ]];
+    assert_eq!(joined(vec![turning, line]), whole);
 }

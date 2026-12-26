@@ -22,6 +22,7 @@ use crate::model_names::ModelNames;
 use crate::number::Number;
 use crate::occurrence::{CopyOf, Occurrence};
 use crate::operation::sketch::{ResolvedFrame, Sketch};
+use crate::operation::sweep::PathEnd;
 use crate::step_error::{LostPick, StepError, StepNote, StepWarning};
 use crate::topo::name::{Fingerprint, TopoName};
 use crate::topo::registry::{LiveSubshape, NameRegistry};
@@ -204,6 +205,7 @@ impl Writer {
                     (name.as_ref().clone(), live)
                 })
                 .collect(),
+            lofts: model.names.lofts().clone(),
         });
         Model {
             id,
@@ -242,10 +244,11 @@ impl Writer {
             preview: model.preview.as_ref().map(|preview| Preview {
                 added: preview.added.iter().map(|s| self.shape(s)).collect(),
                 removed: preview.removed.iter().map(|s| self.shape(s)).collect(),
-                handle: preview.handle,
+                handle: preview.handle.clone(),
                 number_handles: preview.number_handles.clone(),
                 align_from: preview.align_from,
                 thread: preview.thread,
+                path_start: preview.path_start,
             }),
         }
     }
@@ -455,7 +458,9 @@ impl Reader {
                 let all = all.into_iter().map(live).collect::<Option<_>>()?;
                 Some((Arc::new(name), all))
             });
-            let names = NameRegistry::from_entries(names.collect::<Option<_>>()?);
+            let pieces = model.origins.split_pieces().clone();
+            let names = NameRegistry::from_entries(names.collect::<Option<_>>()?, own.lofts)
+                .with_split_pieces(pieces);
             (shape(own.shape)?, names.into())
         } else {
             placed(&occurrences)?
@@ -496,6 +501,7 @@ impl Reader {
                 number_handles: preview.number_handles,
                 align_from: preview.align_from,
                 thread: preview.thread,
+                path_start: preview.path_start,
             }),
             None => None,
         };
@@ -718,6 +724,8 @@ impl Model {
 struct OwnShape {
     shape: usize,
     names: Vec<(TopoName, Vec<(usize, Fingerprint)>)>,
+    /// The loft steps, see [`NameRegistry::lofts`].
+    lofts: BTreeSet<Uuid>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -758,6 +766,7 @@ struct Preview {
     number_handles: Vec<(Number, HandleAnchor)>,
     align_from: Option<[f64; 3]>,
     thread: Option<WallThread>,
+    path_start: Option<PathEnd>,
 }
 
 /// Text the code names as a literal, an alias working around serde's derive, which borrows every field spelled `&str`.

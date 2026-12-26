@@ -1,7 +1,7 @@
 //! Import steps: the solids of a file attached to the project.
 
 use crate::step_error::ImportError;
-use occara::geom::Transformation;
+use occara::geom::{Point, Transformation};
 use occara::shape::Shape;
 use occara::step::{
     Location, Occurrence, ReadWatch, Srgb, StepModel, StepReadError, StepSolid, StepTree,
@@ -545,7 +545,7 @@ pub(crate) fn solids(
             let shape = if part.scale.is_one() {
                 solid.shape.clone()
             } else {
-                let scaling = Transformation::scaling(part.scale.factor());
+                let scaling = Transformation::scaling(&Point::new(0.0, 0.0, 0.0), part.scale.factor());
                 solid
                     .shape
                     .transform_op(&scaling)

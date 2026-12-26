@@ -4,6 +4,7 @@
 use model_io::flat::unfold::{DoubtKind, Refused, UnfoldError, Unfolded};
 use model_io::flat::FlatNote;
 use model_io::path2::{bounds, Curve2, Path2};
+use modeling_module::expression::LengthUnit;
 use modeling_module::snap::FaceNormal;
 use nalgebra::Vector3;
 use occara::geom::{Axis, Direction, Point, Vector};
@@ -213,6 +214,32 @@ fn a_bracket_has_the_length_worked_out_by_hand_from_either_side() {
             near(bend.angle, FRAC_PI_2, 1e-9);
             near(bend.radius, 2.0, 1e-9);
             assert_eq!((bend.up, bend.faces.len()), (up, 2));
+        }
+    }
+}
+
+#[test]
+fn steps_in_the_rim_smaller_than_its_ends_are_joined_at_leave_no_gap() {
+    // Without the second of two such steps the lines beside them would lie too far apart to be joined.
+    let one = vec![[60.0, 20.0], [60.0005, 20.0]];
+    let two = vec![[60.0, 20.0], [60.0007, 20.0], [60.0012, 20.0005]];
+    let three = [two.clone(), vec![[60.002, 20.0005]]].concat();
+    for steps in [one, two, three] {
+        let end = steps[steps.len() - 1][0];
+        let corners = [
+            vec![[0.0, 0.0], [60.0, 0.0]],
+            steps,
+            vec![[end, 40.0], [0.0, 40.0]],
+        ];
+        let mut corners = corners.concat();
+        // Whichever of its edges comes first, and either way around.
+        for _ in 0..corners.len() {
+            corners.rotate_left(1);
+            for way in [1.0, -1.0] {
+                let plate = face(&corners, |[x, y]| [x * way, y, 0.0]);
+                let plate = plate.extrude(&Vector::new(0.0, 0.0, 2.0)).unwrap();
+                near(area(&unfold(&plate)), 2400.0, 0.05);
+            }
         }
     }
 }
@@ -595,7 +622,8 @@ fn a_corner_without_its_radii_says_which_to_make() {
     let error = refused(&sharp);
     assert_eq!(
         error.to_string(),
-        "This edge has no bend. Round it inside by 2 mm and outside by 4 mm with Fillet."
+        "This edge has no bend. Round it inside by 2 mm and outside by 4 mm with Fillet. \
+         Convert to sheet bends the edges of a hollow part at once."
     );
     assert_eq!(error.at.len(), 1);
 
@@ -692,13 +720,96 @@ fn a_change_of_thickness_is_refused_or_doubted() {
         &profile(&stepped, 0.0, 30.0),
         &[([0.0, 0.0], 4.0), ([2.0, 2.0], 2.0)],
     );
-    assert_eq!(refused(&stepped).why, Refused::Raised);
+    let changes = |thickness, here| Refused::Thickness {
+        thickness,
+        here: Some(here),
+    };
+    assert_eq!(refused(&stepped).why, changes(2.0, 4.0));
 
     let thin = cut(&bracket(), &block([50.0, -1.0, 1.0], [61.0, 31.0, 5.0]));
     let flat = unfold(&thin);
     let left_out = 1.0 - bracket().volume() / thin.volume();
     assert_eq!(told(&flat, left_out), [DoubtKind::Thinner]);
     near(size(&flat)[0], 96.5239, 1e-4);
+}
+
+#[test]
+fn a_refusal_names_its_sizes_in_the_unit_asked_for() {
+    let thick = bracket()
+        .fuse(&block([50.0, 0.0, 0.0], [60.0, 30.0, 4.0]))
+        .unwrap();
+    let sharp = profile(&L, 0.0, 30.0);
+    let uneven = round(&sharp, &[([0.0, 0.0], 3.0), ([2.0, 2.0], 2.0)]);
+    for (shape, inches) in [
+        (
+            thick,
+            "The sheet is 0.07874 in at the base face, but 0.15748 in here.",
+        ),
+        (
+            sharp,
+            "This edge has no bend. Round it inside by 0.07874 in and outside by 0.15748 in \
+             with Fillet. Convert to sheet bends the edges of a hollow part at once.",
+        ),
+        (
+            uneven,
+            "The outside of this bend doesn't follow its inside, which has a radius of 0.07874 \
+             in. Round it outside by 0.15748 in with Fillet.",
+        ),
+    ] {
+        let error = refused(&shape);
+        assert_eq!(error.text(LengthUnit::Inch), inches);
+        assert_eq!(error.text(LengthUnit::Millimeter), error.to_string());
+        assert!(error.to_string().contains("2 mm"), "{error}");
+    }
+}
+
+#[test]
+fn a_flange_of_another_thickness_is_named_from_either_side() {
+    // A flange joined to the end of a plate, up or down and flush with its bottom or its top. Its
+    // bend starts at the plate or after a flat part.
+    let part = |[plate, flange]: [f64; 2], up: bool, bottom: f64, flat: f64, y: [f64; 2]| {
+        let (from, x) = (30.0, 60.0 + flat + 2.0 + flange);
+        let (low, high, inner) = (bottom, bottom + flange, x - flange);
+        let (section, radii) = if up {
+            let end = low + 30.0;
+            let start = [[from, low], [x, low], [x, end]];
+            let section = [&start[..], &[[inner, end], [inner, high], [from, high]]].concat();
+            (section, [([x, low], 2.0 + flange), ([inner, high], 2.0)])
+        } else {
+            let end = high - 30.0;
+            let start = [[from, low], [inner, low], [inner, end]];
+            let section = [&start[..], &[[x, end], [x, high], [from, high]]].concat();
+            (section, [([x, high], 2.0 + flange), ([inner, low], 2.0)])
+        };
+        let whole = round(&profile(&section, y[0], y[1]), &radii);
+        let flange = cut(&whole, &block([20.0, -10.0, -10.0], [60.0, 90.0, 10.0]));
+        let plate = block([0.0; 3], [60.0, 50.0, plate]);
+        plate.fuse(&flange).unwrap()
+    };
+    for [plate, flange] in [[3.0, 2.0], [2.0, 3.0]] {
+        for up in [true, false] {
+            for bottom in [0.0, plate - flange] {
+                for (flat, y) in [(0.0, [0.0, 50.0]), (0.0, [10.0, 30.0]), (6.0, [10.0, 30.0])] {
+                    let shape = part([plate, flange], up, bottom, flat, y);
+                    let side = if up { 1.0 } else { -1.0 };
+                    for (toward, thickness, here) in [
+                        ([0.0, 0.0, 1.0], plate, flange),
+                        ([0.0, 0.0, -1.0], plate, flange),
+                        ([side, 0.0, 0.0], flange, plate),
+                        ([-side, 0.0, 0.0], flange, plate),
+                    ] {
+                        // The largest face of the plate, or a face of the leg.
+                        let base = facing(&shape, toward);
+                        let error = Unfolded::of(&shape, Some(&base), K).unwrap_err();
+                        let here = Some(here);
+                        let named = Refused::Thickness { thickness, here };
+                        let case = format!("{plate} {flange} {up} {bottom} {flat} {toward:?}");
+                        assert_eq!((error.why, error.at.len()), (named, 1), "{case}");
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[test]

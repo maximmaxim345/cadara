@@ -397,6 +397,23 @@ pub(crate) fn fold_button<'a, Message: Clone + 'a>(
     icon_button_of(icon, Some(on_press))
 }
 
+/// An [`icon_button`] at the end of a row, whose line and highlight show through until it is hovered.
+pub fn row_icon_button<'a, Message: Clone + 'a>(
+    glyph: Icon,
+    on_press: Option<Message>,
+) -> Button<'a, Message> {
+    icon_button(glyph, on_press).style(|_theme, status| {
+        let style = button_style(status, false, 0.0, RADIUS_SM);
+        match status {
+            Status::Active | Status::Disabled => Style {
+                background: None,
+                ..style
+            },
+            Status::Hovered | Status::Pressed => style,
+        }
+    })
+}
+
 /// Bare annotation icon rendered over the viewport, built with [`glyph_button`].
 pub struct GlyphButton<Message> {
     glyph: Icon,

@@ -97,6 +97,8 @@ fn drill_with(
             size: None,
             thread: None,
             concentric: None,
+            along: None,
+            cylinder: None,
         }),
     );
 }

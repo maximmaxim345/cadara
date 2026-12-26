@@ -423,6 +423,21 @@ impl PlaneAxis {
         Self(ffi::PlaneAxis_create(&location.0, &direction.0))
     }
 
+    /// With `x` laid across `direction` as its X axis, where a cylinder on it has its seam.
+    ///
+    /// # Errors
+    /// Returns [`DirectionError`] when `x` runs along `direction`.
+    pub fn with_x(
+        location: &Point,
+        direction: &Direction,
+        x: &Direction,
+    ) -> Result<Self, DirectionError> {
+        Ok(Self(
+            ffi::PlaneAxis_create_with_x(&location.0, &direction.0, &x.0)
+                .map_err(KernelError::from)?,
+        ))
+    }
+
     #[must_use]
     pub fn location(&self) -> Point {
         Point(ffi::PlaneAxis_location(&self.0))
@@ -758,14 +773,6 @@ pub trait Transformable: Sized {
 pub struct Transformation(pub(crate) cxx::UniquePtr<ffi::Transformation>);
 
 impl Transformation {
-    /// Scaling about the origin, which a negative `factor` also mirrors through it.
-    #[must_use]
-    pub fn scaling(factor: f64) -> Self {
-        let mut transformation = ffi::Transformation_new();
-        ffi::Transformation_scale(transformation.pin_mut(), factor);
-        Self(transformation)
-    }
-
     #[must_use]
     pub fn mirror(axis: &Axis) -> Self {
         let mut transformation = ffi::Transformation_new();
@@ -793,6 +800,15 @@ impl Transformation {
     pub fn rotation(axis: &Axis, angle: f64) -> Self {
         let mut transformation = ffi::Transformation_new();
         ffi::Transformation_rotate(transformation.pin_mut(), &axis.0, angle);
+        Self(transformation)
+    }
+
+    /// `factor` times the size about `center`, which stays in place. A negative `factor` also
+    /// mirrors through it.
+    #[must_use]
+    pub fn scaling(center: &Point, factor: f64) -> Self {
+        let mut transformation = ffi::Transformation_new();
+        ffi::Transformation_scale(transformation.pin_mut(), &center.0, factor);
         Self(transformation)
     }
 

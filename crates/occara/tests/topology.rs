@@ -305,6 +305,28 @@ fn revolution_axis_runs_through_the_middle_of_cones_and_cylinders() {
 }
 
 #[wasm_bindgen_test(unsupported = test)]
+fn the_seam_of_a_cylinder_lies_where_its_x_axis_points() {
+    wasm_libc::init();
+    let base = Point::new(1.0, 2.0, 3.0);
+    let up = Direction::new(0.0, 0.0, 1.0).unwrap();
+    // Slanted along the axis, which only leaves the part across it.
+    let x = Direction::new(3.0, 4.0, 5.0).unwrap();
+    let axis = PlaneAxis::with_x(&base, &up, &x).unwrap();
+    let cylinder = Shape::cylinder(&axis, 5.0, 2.0).unwrap();
+    assert_eq!(cylinder.vertices().count(), 2);
+    for vertex in cylinder.vertices() {
+        let (x, y, _) = vertex.point().get_coordinates();
+        assert!(
+            (x - 4.0).abs() < 1e-9 && (y - 6.0).abs() < 1e-9,
+            "({x}, {y})"
+        );
+    }
+    assert!(PlaneAxis::with_x(&base, &up, &up).is_err());
+    let down = Direction::new(0.0, 0.0, -1.0).unwrap();
+    assert!(PlaneAxis::with_x(&base, &up, &down).is_err());
+}
+
+#[wasm_bindgen_test(unsupported = test)]
 fn moved_shape_reuses_the_source_triangulation() {
     wasm_libc::init();
     let axis = PlaneAxis::new(
@@ -401,4 +423,36 @@ fn the_tip_of_a_cone_has_no_edge_polyline() {
             "an edge of one point draws as a dot: {polyline:?}"
         );
     }
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn an_arc_around_an_axis_extrudes_to_a_cylinder() {
+    // Turned by 37 degrees and far away, where three points of so small an arc don't give its axis exactly.
+    let [x, y] = [1963.7, -1741.3];
+    let at = |along: f64, up: f64| Point::new(along.mul_add(0.8, x), along.mul_add(0.6, y), up);
+    let (center, normal) = (at(0.0, 5.0), Direction::new(-0.6, 0.8, 0.0).unwrap());
+    let (start, end) = (at(0.03, 5.0), at(0.0, 4.97));
+    let arc = Edge::arc_around(&center, &normal, &start, &end).expect("the end is on the circle");
+    let quarter = 0.03 * std::f64::consts::FRAC_PI_2;
+    assert!((arc.length().unwrap() - quarter).abs() < 1e-9);
+    let ring = Wire::new(&[
+        &arc,
+        &Edge::line(&end, &center).unwrap(),
+        &Edge::line(&center, &start).unwrap(),
+    ])
+    .unwrap();
+    let bend = ring.face().unwrap();
+    let bend = bend.extrude(&Vector::new(-6.0, 8.0, 0.0)).unwrap();
+    let round: Vec<f64> = bend
+        .faces()
+        .filter_map(|face| face.cylinder_radius())
+        .collect();
+    assert_eq!(round.len(), 1);
+    assert!((round[0] - 0.03).abs() < 1e-9);
+    let whole = Edge::arc_around(&center, &normal, &start, &start).expect("it is a circle");
+    assert!((whole.length().unwrap() - 4.0 * quarter).abs() < 1e-9);
+    let off = at(0.05, 5.0);
+    assert!(Edge::arc_around(&center, &normal, &start, &off).is_none());
+    assert!(Edge::arc_around(&center, &normal, &center, &end).is_none());
 }
