@@ -20,7 +20,7 @@ and value fields that show `{ depth: 30.0 }` debug text.
 ## 1. Entering a sketch
 
 Flow A, pick after invoking (Fusion 360, Onshape):
-1. User clicks `Sketch` in the Create group (or presses S in model mode).
+1. User clicks `Sketch` in the Create group (or presses Shift+S in model mode).
 2. A sketch draft is created at the timeline cursor. The Sketch dialog opens
    in "choose plane" state. Nothing is drawn yet, no camera change.
 3. The viewport shows the origin frame: three translucent square planes
@@ -33,7 +33,7 @@ Flow A, pick after invoking (Fusion 360, Onshape):
    also when the datum is hidden.
 4. Hover over a plane or planar face: it fills with `ACCENT` at 30% and its
    name shows as a cursor tooltip ("XY plane", "Face of Extrude 1", "Plane 1").
-   Non-planar faces show the not-allowed cursor and no highlight.
+   Curved faces don't highlight.
 5. Click: the plane is chosen, origin planes fade out, the camera animates
    orthographically onto it (existing behavior), the dialog switches to the
    "sketching" state, the header shows the sketch toolbar. A sketch with
@@ -106,15 +106,15 @@ aligned (see design-panel.md).
 
 ## 2. Toolbar and naming
 
-In sketch mode the header replaces the Document and Create groups with:
+In sketch mode the history group is named `Sketch`, and these groups take the
+place of the others:
 
-```
- Draw                                             Modify                      Constrain
-┌──────────────────────────────────────────────┐  ┌───────────────────────┐   ┌────────────────────────────────────────┐
-│ Select Line Rect Circle Arc Spline Slot ...  │  │ Trim Extend Constr.   │   │ Dim Coinc Conc Horiz Vert Para Perp    │
-│ Esc     L    R     C    A                    │  │  T     E    X   Proj  │   │  D   ...  Tan Equal Mid Sym Collin Fix │
-└──────────────────────────────────────────────┘  └───────────────────────┘   └────────────────────────────────────────┘
-```
+| Group | Tools in order |
+|---|---|
+| Draw | Select (Esc), Line (L), Rect (R), Circle (C), Arc (A), Spline, Slot, Polygon, Point (N), Text |
+| Modify | Trim (T), Extend (E), Offset, Construction (X), Project (P), Fillet, Chamfer, Move, Import DXF |
+| Pattern | Mirror, Linear, Circular |
+| Constrain | Dimension (D), then the constraints of section 3 |
 
 - `Select` (`box_select::select_tool`) is the first button of the Draw group, and of the Create group in a Part and the Assemble group in an Assembly. It draws pressed while no tool is armed (outside a sketch: no Measure, Section panel or Insert picker open). A press on it disarms the armed tool: the sketch tool, else Measure, the Section panel (one holding changes stays open and says so like Esc) and the Insert picker. An open dialog greys it like the other tools. Its menu holds `Select` and `Box select` (checked while the next drag draws a box), which the tool gallery shows as two tiles.
 - An armed tool's button (and gallery tile) draws with an `ACCENT` fill and a white glyph and label, a pressed one (Select, the Construction and Ground toggles) grey. Constrain buttons carry no mark for the selection.
@@ -152,15 +152,15 @@ In sketch mode the header replaces the Document and Create groups with:
   - A line that leaves an arc's end closer along the arc than along the
     axis keeps its angle past 3 degrees, so the arc runs on without a kink.
     An arc that itself ends within 3 degrees of the axis doesn't count.
-- `Constr` becomes `Construction` (toggle, X): converts selected curves to
+- `Construction` (toggle, X) converts selected curves to
   construction (dashed) or back. With nothing selected it arms the next drawn
   shape as construction.
-- `Move`, last in Modify, moves, turns, scales and copies the selection
+- `Move` in Modify moves, turns, scales and copies the selection
   (sketch-transform.md).
-- `Project` keeps its name with tooltip "Project model edges into this sketch".
+- `Project` has the tooltip "Project model edges into this sketch".
 - `Import DXF`, last in the Modify group, brings a drawing's lines, arcs and
   circles into the sketch (`dxf-import.md`).
-- `Dim` is `Dimension` (D), the first and largest button in Constrain, as in
+- `Dimension` (D) is the first and largest button in Constrain, as in
   every industry tool (SolidWorks Smart Dimension, Fusion Sketch Dimension).
 - No `Finish sketch` button and no loose sketch name in the header. The name
   lives in the dialog title ("Sketch 2"), finishing is the dialog's `Finish`
@@ -377,9 +377,10 @@ Constraint first (S empty):
 4. Click a Constrain button: A is armed (button shows pressed), P is empty,
    prompt shows the first need ("Perpendicular: pick a line").
 5. While armed, hover only highlights entities that keep P a valid prefix or
-   complete it. Others get no highlight and the not-allowed cursor.
-6. Click a valid entity: it joins P (shown in `ACCENT` with a small index badge
-   1, 2, 3). Click an entity already in P: removes it from P.
+   complete it. Others get no highlight.
+6. Click a valid entity: it joins P (shown in the selection color, and as a
+   numbered chip in the suggestion bar). Click an entity already in P: removes
+   it from P.
 7. Click an invalid entity: ignored, the prompt blinks once.
 8. Click empty canvas: no change (P is kept), so a sloppy click never loses
    picks. The one exception is placing a Dimension (section 4).
@@ -405,7 +406,7 @@ Both directions:
     inputs write anything. Therefore geometry first and constraint first
     produce identical results for the same entities, in any order.
 16. If a new constraint would over define the sketch, nothing is written,
-    the conflicting constraints flash in `DANGER` for 1.5 s and the prompt says
+    the conflicting constraints flash in `DANGER` for 4 s and the prompt says
     "This would over define the sketch (conflicts with Perpendicular 2)".
 17. Redundant constraints (already implied, like Horizontal on a line that is
     already Horizontal) are not added. The prompt says "Already horizontal",
@@ -430,7 +431,7 @@ constraints that contradict each other (the sketch no longer solves) or
 repeat each other (one follows from the others). The sketch then names
 the constraints that cause it, so nobody searches the whole sketch.
 
-18. The conflicting constraints are the constraints whose removal alone
+19. The conflicting constraints are the constraints whose removal alone
     makes the sketch solve without repeats, like SolidWorks' conflicting
     relations. A rectangle whose top side repeats its width names both
     widths and the two verticals between them, a triangle dimensioned on
@@ -467,17 +468,17 @@ the constraints that cause it, so nobody searches the whole sketch.
     form it has without it (`sketch_solver::Swap`). The search
     (`SketchDefinition::conflicts`, `System::conflicts`) runs once per
     sketch state, in the viewport's `SketchDefinitionNode`.
-19. Their glyphs show in `DANGER` without hover and with `Show all
+20. Their glyphs show in `DANGER` without hover and with `Show all
     constraints` off, their dimension values draw as pills outlined and
     lettered in `DANGER`, and the curves they hold draw in `DANGER`.
-20. The sketch dialog's status block says "These constraints over define
+21. The sketch dialog's status block says "These constraints over define
     the sketch. Remove or change one:" with one `DANGER` pill per
     conflicting constraint, named "Vertical 2" or, for a dimension, by its
     kind and value as its pill shows it ("Distance 20 mm"). Hovering a pill
     highlights its geometry like hovering its glyph. Clicking a constraint
     selects it like a click on its glyph, with its Remove beside the glyph,
     clicking a dimension opens its value like a click on its pill. The line
-    replaces the walk's "do not solve with these dimension values" error,
+    replaces the walk's "don't solve with these dimension values" error,
     its error for projected geometry and its error for constraints that
     contradict each other after a merge, which say the same. When an edit
     that arrived while the sketch was open leaves it like that, the first
@@ -485,8 +486,8 @@ the constraints that cause it, so nobody searches the whole sketch.
     section 8). Deleting a parameter one of the dimensions reads puts the
     parameter's value in its place and keeps the walk's error on the step
     until the sketch solves again (`saved-format.md` section 13).
-21. Rule 16 names the constraints a refused one conflicts with by the same
-    rule 18 and the same names: "This would over define the sketch
+22. Rule 16 names the constraints a refused one conflicts with by the same
+    rule 19 and the same names: "This would over define the sketch
     (conflicts with Distance 20 mm, Vertical 2)". Only the geometry the
     refused constraint joins through constraints is searched, so a repeat
     elsewhere in the sketch (a Horizontal on a line whose ends are also
@@ -750,8 +751,9 @@ Visibility:
 - `Show all constraints` checkbox in the Sketch dialog (shortcut Shift+C)
   shows every glyph at all times. Remembered per user.
 - Dimensions are always visible (they are design intent, not decoration).
-- Coincident points never show a glyph. They render as a filled dot, free
-  endpoints as hollow dots.
+- Coincident points show no glyph, except for an automatic Coincident, which
+  needs one to be kept by (`drag-constrain.md` section 4). They render as a
+  filled dot, free endpoints as hollow dots.
 
 Placement: 24 x 18 px glyph plates (16 px icons) in one row per element
 (`⊥ ∥ =`), along the curve and 10 px clear of it, so clear of its points too.
@@ -797,10 +799,14 @@ Interaction:
   glyph on the other entity highlights too, and a tooltip names it
   ("Perpendicular: Line 3, Line 7").
 - Click a glyph: selects the constraint (plate gets `ACTIVE_FILL` and outline).
-  It does not select geometry. Ctrl/Cmd+click adds to the selection.
-- Delete or Backspace deletes selected constraints and geometry together (one
-  undo entry).
-- Right-click glyph: `Delete`, later `Suppress`.
+  It does not select geometry. One constraint is selected at a time, and a
+  second click on its glyph lets go of it.
+- A selected glyph shows its actions beside it: `✕` deletes a constraint,
+  `Keep` and `Remove` go with an automatic one (`drag-constrain.md` section
+  4), `Edit` with a pattern's, `Edit` and `Take control` with a fillet's or
+  chamfer's.
+- Delete or Backspace deletes the selected constraint and geometry together
+  (one undo entry).
 - Selected constraints do not stay selected after the next click elsewhere
   (fixes "it stays selected").
 
@@ -826,8 +832,9 @@ editing.
 - Accepted input: a number, a number with a unit (`10`, `10mm`, `1 in`,
   `45deg`), a fraction (below) and expressions. Invalid input gives the field a `DANGER`
   outline and a one-line hint below it. Accept is disabled while invalid.
-- Document length unit is millimeters in phase 1, angles in degrees. Values
-  show 2 decimals, trailing zeros trimmed ("10 mm", "12.5 mm").
+- Numbers show and are read in the document's units, millimeters and degrees
+  at first (`design-panel.md`, Units of a document). Trailing zeros are
+  trimmed ("10 mm", "12.5 mm").
 - Fractions, in every number field and Parameters row:
   - `1/2 in`, `3/8 in` or `10/2 mm` is that part of the unit: half an inch.
     A whole number may stand before it: `1 1/2 in` is 1.5 in. Without a unit
@@ -861,11 +868,10 @@ editing.
 Pickable outside sketch mode with no tool armed: faces (ray pick), edges
 (12 px band, existing), and closed sketch regions of visible sketches.
 
-- Hover: face tints `ACCENT` at 25%. A sketch region tints its
-  interior. Edges thicken. A cursor tooltip names the owner after 600 ms
-  ("Face of Extrude 1", "Region of Sketch 2").
-- Click selects (replaces), Ctrl/Cmd+click toggles, click empty canvas clears.
-  Esc clears.
+- Hover: a face tints, a sketch region tints its interior and an edge
+  thickens. No tip names them outside a field that picks.
+- A click adds to the selection or takes out what it already holds, a click
+  on empty canvas clears it and so does Esc (`picking.md`).
 - Regions win over faces when coplanar and the sketch is visible (Fusion
   "profile" priority).
 - A sketch with too many crossing curves (section 2) offers no region, and
@@ -886,7 +892,7 @@ Extrude flow B, tool first:
 2. Each click on a region or planar face toggles it in the field. Preview
    updates live. Taking the only face of a part without a sketch away says
    "Pick a sketch region or a face to extrude."
-3. Clicking another field (for example `Up to face` for that extent) makes it
+3. Clicking another field (for example `End face` for the extent To face) makes it
    the active field. Picks go to the active field only, and a field that
    holds several picks adds to them when it becomes active again. A field
    that holds one pick (`End face`) ends picking once a click fills it, so
@@ -1074,10 +1080,11 @@ Extrude flow B, tool first:
   the pieces a line cuts them into keep their names when the plane faces the
   other way. Where it runs back along itself, as that rim
   does seen from the side, it is drawn once and is open there. It bounds
-  regions, carries a Sweep path, cuts in Trim and is copied by Mirror and
-  the patterns, and its ends take what a projected line's ends take. Offset,
-  a dimension of its size, Tangent and a point held on it don't take it yet
-  and say so. Drawing doesn't snap to such an edge before it is projected.
+  regions, carries a Sweep path, cuts in Trim and is copied by Mirror, Offset
+  and the patterns, and its ends take what a projected line's ends take.
+  Tangent takes it and points can be held on it. Only a dimension of its size
+  is refused: "A projected curve has no single size. Dimension its ends."
+  Drawing doesn't snap to such an edge before it is projected.
 - Drawing and point drags snap onto model vertices and edges as projected
   onto the sketch plane (Fusion's auto project on reference). A click or
   release that commits Coincident onto a model vertex or Point on curve
@@ -1110,7 +1117,7 @@ Extrude flow B, tool first:
 ## 8. Drawing tool variants
 
 Rect, Circle and Arc each draw one of several variants, Fusion 360's set,
-and the Draw group gains Slot after Arc:
+and the Draw group has Slot and Polygon after Spline:
 
 | Button | Variants, the first one the default |
 |---|---|
@@ -1382,7 +1389,7 @@ switching per document, expressions and named parameters, driven (reference)
 dimensions in parentheses (SolidWorks), a context mini toolbar of valid
 constraints next to the selection.
 
-Out of scope: text, 3D sketches.
+Out of scope: 3D sketches.
 
 ## Acceptance criteria
 
@@ -1391,11 +1398,12 @@ new `msg`. `dump` must additionally log the armed constraint, pick list,
 selection and DOF count.
 
 1. `msg add:sketch`, `shot`: three translucent origin planes visible, the
-   dialog shows "Pick a plane or a flat face", no XY/YZ/XZ buttons, Finish
-   greyed.
+   dialog shows "Pick a plane or a flat face in the view." and the XY, XZ and
+   YZ buttons under Plane, Finish greyed.
 2. Hover the XZ plane center, `shot`: only that plane is highlighted. `press`,
    `release`: camera faces XZ, dialog shows `Plane [ XZ plane ]` and the
-   header shows Draw, Modify, Constrain groups and no "Finish sketch" text.
+   header shows Draw, Modify, Pattern, Constrain groups and no "Finish
+   sketch" text.
 3. Esc right after `msg add:sketch`: the timeline has no new row and
    `msg undo` does not change the step count.
 4. Draw a rectangle, `dump` shows nothing armed. Header Perpendicular button
@@ -1441,7 +1449,8 @@ Every recommendation below was accepted.
    convention for repeated sketch tools).
 4. Allow `Extrude` from sketch mode (finish and extrude in one step, as Fusion
    does)? Recommendation: phase 2, as `Accept and extrude` in the dialog, to
-   keep "Create tools disabled while a draft is open" intact.
+   keep "Create tools disabled while a draft is open" intact. Built as
+   `Finish and extrude` in the suggestion bar (`ux-core.md` section 3.2).
 5. Glyphs default hidden conflicts with Fusion, where they show by default.
    Recommendation: hover-driven, the toggle serves Fusion
    users.

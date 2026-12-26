@@ -203,13 +203,13 @@ double settle(gp_Pnt &point, const std::vector<Hold> &holds) {
     };
     for (const Hold &hold : holds) {
       if (hold.surface != nullptr) {
-        const auto near = hold.surface->nearest(point);
-        if (!near) {
+        const auto held = hold.surface->nearest(point);
+        if (!held) {
           continue;
         }
-        const gp_XYZ gap = point.XYZ() - near->first.XYZ();
-        const double away = gap.Dot(near->second.XYZ());
-        pull(near->second.XYZ(), away);
+        const gp_XYZ gap = point.XYZ() - held->first.XYZ();
+        const double away = gap.Dot(held->second.XYZ());
+        pull(held->second.XYZ(), away);
         worst = std::max(worst, gap.Modulus());
       } else if (!hold.curve.IsNull()) {
         const auto at = parameter_on(hold.curve, point);

@@ -413,11 +413,19 @@ impl TryFrom<String> for Path {
     }
 }
 
+impl std::str::FromStr for Path {
+    type Err = PathCreationError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::new(value.to_string())
+    }
+}
+
 impl TryFrom<&str> for Path {
     type Error = PathCreationError;
 
     fn try_from(value: &str) -> Result<Self, Self::Error> {
-        Self::new(value.to_string())
+        value.parse()
     }
 }
 

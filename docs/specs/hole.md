@@ -16,10 +16,10 @@ frames (sketch.md).
 
 ## What the user does
 
-1. Hole sits in the Create group after Loft, in the toolbar and the tool
-   gallery. It is greyed with "Make a body first" while the part has no
-   body. It has no key: H already shows and hides the selected Design tree
-   row.
+1. Hole sits in the Create group after Convert to sheet, in the toolbar and the
+   tool gallery. It is greyed with "Make a body first" while the part has
+   no body. It has no key: H already shows and hides the selected Design
+   tree row.
 2. The dialog opens with its Centers field picking. Clicking a flat face
    places the hole where the click lands and ends picking, so the handle
    shows. A click on a cylinder does the same ("On a round face" below).

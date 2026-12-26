@@ -263,9 +263,7 @@ pub use module_data::{ModuleId, ModuleRegistry, ModuleVersions, VersionError};
 pub use oplog::{Change, LogEntry, LogPayload};
 pub use private::{Access, WriteRefusal};
 pub use project::ProjectView;
-pub use proposal::{
-    AcceptMergeError, MergeBehind, MergeProposal, MergeSide, Merged, ProposeMergeError,
-};
+pub use proposal::{AcceptMergeError, MergeProposal, MergeSide, Merged, ProposeMergeError};
 pub use read_only::UserStateAt;
 pub use receive::{
     Delivery, Invalid, LoadReport, MAX_CLOCK, MAX_OLD_CLOCK, MAX_REFUSED, MAX_WAITING_BYTES,

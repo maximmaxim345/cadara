@@ -38,10 +38,10 @@ occ::handle<Geom_Plane> plane_under(const TopoDS_Face &face) {
   // 1e-7 beside exact ones, so this one goes through the poles furthest apart.
   const NCollection_Array2<gp_Pnt> &poles = surface->Poles();
   const gp_Pnt corner = poles.Value(1, 1);
-  const auto furthest = [&](const auto &far) {
+  const auto furthest = [&](const auto &reach) {
     gp_Pnt best = corner;
     for (const gp_Pnt &pole : poles) {
-      best = far(pole) > far(best) ? pole : best;
+      best = reach(pole) > reach(best) ? pole : best;
     }
     return best;
   };
