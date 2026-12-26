@@ -241,6 +241,40 @@ fn a_click_on_another_body_replaces_a_target_found_again() {
     assert_eq!(combined(&part), (Some(block), vec![]));
 }
 
+#[test]
+fn a_new_tool_replaces_the_lost_one_and_leaves_the_one_found_again() {
+    let mut part = ring();
+    for x in [40.0, 60.0, 80.0] {
+        add_block(&mut part, x);
+    }
+    part.msg("add:combine");
+    part.msg("field:target");
+    part.msg("part:3");
+    part.msg("field:tools");
+    part.msg("part:0");
+    part.msg("part:1");
+    part.msg("accept");
+    redraw_the_naming_line(&mut part);
+    // Without its Extrude the first block is gone.
+    part.msg("row:3");
+    part.msg("delete");
+    part.ui_key("Enter");
+    let bodies = data(&part).build().bodies;
+    let [ring, middle, target] = [0, 1, 2].map(|body: usize| bodies[body].id.clone());
+    let combine = data(&part).steps().len() - 1;
+    part.msg(&format!("edit:{combine}"));
+    part.msg("field:tools");
+    part.msg("part:1");
+    assert_eq!(
+        combined(&part),
+        (Some(target.clone()), vec![ring, middle.clone()])
+    );
+    part.msg("view:front");
+    part.msg("fit");
+    part.click_world(WALL);
+    assert_eq!(combined(&part), (Some(target), vec![middle]));
+}
+
 /// How many warnings the step at `index` has.
 fn warnings_of(part: &WorkspaceHarness, index: usize) -> usize {
     let step = data(part).steps()[index].id;
