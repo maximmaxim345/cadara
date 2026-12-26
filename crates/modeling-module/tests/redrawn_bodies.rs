@@ -1513,3 +1513,25 @@ fn a_body_of_a_region_is_not_found_in_the_region_beside_it() {
         );
     }
 }
+
+#[test]
+fn a_step_on_a_half_warns_when_the_cut_is_suppressed() {
+    let sketch = profile(Plane::XZ, RING);
+    for (step, missing) in picking_steps() {
+        let mut pd = halved(sketch.clone(), picks(&sketch));
+        let built = pd.build();
+        // The half that keeps the id of the ring.
+        let ring = built.bodies.iter().find(|b| b.id.step == id(MAKER));
+        let half = ring.expect("a half keeps the id").id.clone();
+        pick(&mut pd, Some(&built), step(half));
+        assert_eq!(messages(&pd), [""; 0], "{missing}");
+        pd.apply(ModelingTransaction::Suppress {
+            step_id: id(41),
+            suppressed: true,
+        });
+        let gone = "A picked piece is no longer cut off from the rest of its body, check it.";
+        assert_eq!(messages(&pd), [gone], "{missing}");
+        assert_eq!(warned(&pd)[0].pick_again.as_ref(), Some(&missing));
+        looks_right(&mut pd);
+    }
+}
