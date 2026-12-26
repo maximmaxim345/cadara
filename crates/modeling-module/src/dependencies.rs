@@ -107,6 +107,7 @@ impl ModelingOperation {
             Self::Revolve(revolve) => revolve.axis.as_ref(),
             Self::Datum(datum) => datum.kind.line(),
             Self::MoveFace(m) => m.axis.as_ref(),
+            Self::Coil(coil) => coil.axis.as_ref(),
             Self::Pattern(
                 Pattern::Linear {
                     direction: axis, ..
