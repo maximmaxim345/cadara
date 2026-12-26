@@ -35,6 +35,7 @@ mod contour_flange;
 mod convert_to_sheet;
 mod corners;
 mod crossing;
+mod cut_tools;
 mod cylinder;
 mod datum;
 mod delete_face;
@@ -465,6 +466,8 @@ struct WalkState<'a> {
     gears: Vec<crate::operation::gear::BuiltGear>,
     /// Body after each step walked so far, in step order, for patterns.
     snapshots: Vec<(Uuid, Shape)>,
+    /// What the steps walked so far cut with, for patterns.
+    cut_tools: Vec<cut_tools::CutTools>,
     /// Names of the suppressed steps, for the errors of steps reading them.
     suppressed: HashMap<Uuid, String>,
     /// The picks of later steps that keep pieces from the fillet or chamfer being applied.
@@ -523,6 +526,7 @@ impl<'a> WalkState<'a> {
             images: Vec::new(),
             gears: Vec::new(),
             snapshots: Vec::new(),
+            cut_tools: Vec::new(),
             suppressed: steps
                 .iter()
                 .filter(|s| s.suppressed)

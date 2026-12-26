@@ -1,3 +1,4 @@
+use super::cut_tools::{shells, Cover, CutTools, MOST_KEPT};
 use super::cylinder::line_at;
 use super::sound_cut::{Cut, Proof, Taken};
 use super::touching::{self, Changes};
@@ -18,12 +19,12 @@ use uuid::Uuid;
 const ROW_NAMES: u32 = 1 << 16;
 
 /// Where a pattern puts one copy.
-struct Placement {
+pub(super) struct Placement {
     /// The copy's place in names, `(1..)` along the first direction.
-    index: u32,
+    pub(super) index: u32,
     /// The copy's number in messages, where the original is instance 1.
-    number: u32,
-    transformation: geom::Transformation,
+    pub(super) number: u32,
+    pub(super) transformation: geom::Transformation,
 }
 
 /// What a pattern step adds and removes per copy.
@@ -124,6 +125,12 @@ struct InstanceFit {
     lands: bool,
 }
 
+/// The instances of a pattern that copy what its features changed, some of the `count` it has beside the original.
+struct Copies<'a> {
+    placed: Vec<&'a Placement>,
+    count: usize,
+}
+
 /// Whether a pattern copy lands on its original, as a mirror through the feature does.
 fn coincides(copy: &Shape, original: &Shape) -> bool {
     if let (Some((a_min, a_max)), Some((b_min, b_max))) =
@@ -163,6 +170,47 @@ fn changed_solids(shape: &Shape, other: &Shape) -> Shape {
         }
     }
     changed.build()
+}
+
+/// Names the faces, edges and vertices `op` moved out of `source` as copy `index` of the names `of` has for them.
+pub(super) fn copied_names(
+    step: Uuid,
+    index: u32,
+    source: &Shape,
+    op: &ShapeOperation,
+    of: &NameRegistry,
+) -> NameRegistry {
+    let mut names = NameRegistry::default();
+    let subshapes = source
+        .faces()
+        .map(|f| (SubshapeKind::Face, Shape::from_face(&f)))
+        .chain(
+            source
+                .edges()
+                .map(|e| (SubshapeKind::Edge, Shape::from_edge(&e))),
+        )
+        .chain(
+            source
+                .vertices()
+                .map(|v| (SubshapeKind::Vertex, Shape::from_vertex(&v))),
+        );
+    for (kind, sub) in subshapes {
+        let Some(parent) = of.name_of(&sub).cloned() else {
+            continue;
+        };
+        for moved in op.modified(&sub) {
+            names.insert(
+                TopoName {
+                    step,
+                    kind,
+                    tag: NameTag::PatternInstance { index },
+                    parents: vec![parent.clone()],
+                },
+                moved,
+            );
+        }
+    }
+    names
 }
 
 impl WalkState<'_> {
@@ -236,7 +284,7 @@ impl WalkState<'_> {
         self.note_landed(step, p, &landed, placements.len());
     }
 
-    /// Names the faces, edges and vertices `op` moved out of `source` as copy `index` of their source names.
+    /// [`copied_names`] of the names the model holds.
     fn instance_names(
         &self,
         step: Uuid,
@@ -244,37 +292,7 @@ impl WalkState<'_> {
         source: &Shape,
         op: &ShapeOperation,
     ) -> NameRegistry {
-        let mut names = NameRegistry::default();
-        let subshapes = source
-            .faces()
-            .map(|f| (SubshapeKind::Face, Shape::from_face(&f)))
-            .chain(
-                source
-                    .edges()
-                    .map(|e| (SubshapeKind::Edge, Shape::from_edge(&e))),
-            )
-            .chain(
-                source
-                    .vertices()
-                    .map(|v| (SubshapeKind::Vertex, Shape::from_vertex(&v))),
-            );
-        for (kind, sub) in subshapes {
-            let Some(parent) = self.names.name_of(&sub).cloned() else {
-                continue;
-            };
-            for moved in op.modified(&sub) {
-                names.insert(
-                    TopoName {
-                        step,
-                        kind,
-                        tag: NameTag::PatternInstance { index },
-                        parents: vec![parent.clone()],
-                    },
-                    moved,
-                );
-            }
-        }
-        names
+        copied_names(step, index, source, op, &self.names)
     }
 
     /// What the source features at `indices` of the snapshots added and removed, `None` after a failure.
@@ -393,22 +411,95 @@ impl WalkState<'_> {
         let Some(placements) = self.pattern_placements(step, p) else {
             return;
         };
+        let range = indices.iter().min().zip(indices.iter().max());
+        let (&first, &last) = range.expect("a pattern has a source");
+        let openings = self.openings(&changes.sides.1, (first, last), placements.len());
+        let (points, covering) = openings
+            .covered(&self.body, &placements)
+            .unwrap_or_default();
+        let covered = openings.covers(&points);
+        let tools = body_is_empty(&changes.sides.0)
+            .then(|| self.tools_between(first, last))
+            .flatten();
+        let mut copies = Copies {
+            placed: placements.iter().collect(),
+            count: placements.len(),
+        };
+        let fresh = self.clone();
+        if let Some(tools) = &tools {
+            // A pattern of this one copies them too.
+            let count: usize = tools.iter().map(|tools| tools.shapes.len()).sum();
+            if count * placements.len() <= MOST_KEPT {
+                let removed = &changes.sides.1;
+                let moves = |transformation: &geom::Transformation| {
+                    let copy = removed.transform_op(transformation).shape();
+                    copy.is_ok_and(|copy| !coincides(&copy, removed))
+                };
+                let placed = copies.placed.iter().copied();
+                let placed: Vec<_> = placed.filter(|to| moves(&to.transformation)).collect();
+                self.cut_tools
+                    .extend(CutTools::copied(step, tools, &placed));
+            }
+            let cut = (tools.as_slice(), &changes.sides.1);
+            let whole = if openings.closed_later {
+                Vec::new()
+            } else {
+                self.take_whole_tools(cut, first, (&covered, &covering), &placements)
+            };
+            if whole.contains(&true) {
+                let mut whole = whole.into_iter();
+                let (whole, open) = (copies.placed.into_iter())
+                    .partition::<Vec<_>, _>(|_| whole.next() == Some(true));
+                copies.placed = open;
+                if let Err(error) = self.cut_whole_copies(step, cut, &whole, &covering) {
+                    *self = fresh;
+                    self.fail(step, error);
+                    return;
+                }
+            }
+        }
         let proven = indices
             .iter()
             .any(|&index| self.copies_proven_cut(self.snapshots[index].0));
+        if !copies.placed.is_empty() {
+            self.copy_changes(step, p, changes, proven, &copies);
+        }
+        if self.errors.len() > fresh.errors.len() {
+            if copies.placed.len() < copies.count {
+                // Without the copies cut with the whole tool.
+                let errors = std::mem::replace(self, fresh).errors;
+                self.errors = errors;
+            }
+            return;
+        }
+        let hollow = covered.iter().position(|cover| *cover == Cover::Whole);
+        let hollow = hollow.filter(|_| tools.is_none() && shells(&self.body) > shells(&fresh.body));
+        if let Some(at) = hollow {
+            *self = fresh;
+            let instance = placements[at].number;
+            self.fail(step, PatternError::Hollow { instance });
+            return;
+        }
+        self.warn_covered(step, &openings, &points, &placements);
+    }
+
+    /// Applies the copies of `changes` to the body, `proven` when each has to prove its cut.
+    fn copy_changes(
+        &mut self,
+        step: Uuid,
+        p: &Pattern,
+        changes: Changes,
+        proven: bool,
+        copies: &Copies,
+    ) {
         // A saved pattern named its faces after the plain cuts.
         let keeps_names = !self.joins_touching && self.preview_step != Some(step);
         let plain = changes.plain.filter(|_| keeps_names).map(|plain| {
             let mut walk = self.clone();
-            walk.copy_deltas(step, p, &PatternDeltas::new(plain, proven), &placements);
+            walk.copy_deltas(step, p, &PatternDeltas::new(plain, proven), copies);
             walk
         });
-        self.copy_deltas(
-            step,
-            p,
-            &PatternDeltas::new(changes.sides, proven),
-            &placements,
-        );
+        self.copy_deltas(step, p, &PatternDeltas::new(changes.sides, proven), copies);
         if let Some(plain) = plain.filter(|plain| plain.holds_up_to(self)) {
             *self = plain;
         }
@@ -432,26 +523,21 @@ impl WalkState<'_> {
             && (!walled(&solids) || walled(&wanted))
     }
 
-    /// Applies the copies of `deltas` at the `placements` to the body.
-    fn copy_deltas(
-        &mut self,
-        step: Uuid,
-        p: &Pattern,
-        deltas: &PatternDeltas,
-        placements: &[Placement],
-    ) {
+    /// Applies the `copies` of `deltas` to the body.
+    fn copy_deltas(&mut self, step: Uuid, p: &Pattern, deltas: &PatternDeltas, copies: &Copies) {
         let mut short_cuts = ShortCuts::default();
         let (mut loose_joins, mut landed) = (Vec::new(), Vec::new());
         // One boolean slows down sharply with each tool on a spline surface the body shares, as a cut through a fillet has.
         let on_spline = deltas.sub.faces().any(|face| face.is_spline());
         if body_is_empty(&deltas.add) && !on_spline {
-            let Some(short) = self.cut_pattern_copies(step, placements, deltas, &mut landed) else {
+            let Some(short) = self.cut_pattern_copies(step, &copies.placed, deltas, &mut landed)
+            else {
                 return;
             };
             short_cuts = short;
         } else {
             let mut body = BodyMeasure::default();
-            for placement in placements {
+            for placement in &copies.placed {
                 let Some(fit) = self.apply_pattern_instance(step, placement, deltas, &mut body)
                 else {
                     return;
@@ -465,18 +551,14 @@ impl WalkState<'_> {
                 }
             }
         }
-        self.note_landed(step, p, &landed, placements.len());
+        self.note_landed(step, p, &landed, copies.count);
         let plural = |list: &[String]| list.len() > 1;
         let ShortCuts { less, nothing } = short_cuts;
-        for (instances, what) in [
-            (less, "less than the original"),
-            (nothing, "nothing, as the body has no material there"),
-        ] {
-            if !instances.is_empty() {
-                let verb = if plural(&instances) { "cut" } else { "cuts" };
-                self.warn_instances(step, &instances, &format!("{verb} {what}"));
-            }
+        if !less.is_empty() {
+            let verb = if plural(&less) { "cut" } else { "cuts" };
+            self.warn_instances(step, &less, &format!("{verb} less than the original"));
         }
+        self.warn_of_no_cuts(step, &nothing);
         if !loose_joins.is_empty() {
             let verb = if plural(&loose_joins) {
                 "don't"
@@ -503,7 +585,15 @@ impl WalkState<'_> {
         self.notes.push(StepNote::new(step, message));
     }
 
-    fn warn_instances(&mut self, step: Uuid, instances: &[String], what: &str) {
+    fn warn_of_no_cuts(&mut self, step: Uuid, instances: &[String]) {
+        if !instances.is_empty() {
+            let verb = if instances.len() > 1 { "cut" } else { "cuts" };
+            let what = format!("{verb} nothing, as the body has no material there");
+            self.warn_instances(step, instances, &what);
+        }
+    }
+
+    pub(super) fn warn_instances(&mut self, step: Uuid, instances: &[String], what: &str) {
         let noun = if instances.len() > 1 {
             "Instances"
         } else {
@@ -523,7 +613,7 @@ impl WalkState<'_> {
     fn cut_pattern_copies(
         &mut self,
         step: Uuid,
-        placements: &[Placement],
+        placements: &[&Placement],
         deltas: &PatternDeltas,
         landed: &mut Vec<String>,
     ) -> Option<ShortCuts> {
