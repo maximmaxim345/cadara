@@ -89,9 +89,9 @@ card and the ring of `Show me` (`lessons.md` section 4) and framing
   gallery and draws the ring there, also for a tile the suggestion bar has
   no room for. A name of the side panels opens these when they are hidden.
 - `Undo` gets its ring around the round arrow at the bottom of a phone.
-- `History` lies in the menu of the document's name. The ring leads there and
+- `History` and `New drawing` lie in the menu of the document's name. The ring leads there and
   opens nothing by itself: it lies around the button of the side panels while they are
-  hidden, then around the document's name, then around `History` in the open
+  hidden, then around the document's name, then around the entry in the open
   menu. A press on each of these takes it on, any other press ends it.
 - A variant under the arrow of a tool, such as `Circumscribed polygon`, gets
   its ring in the tool gallery, which shows every variant.

@@ -19,8 +19,8 @@ const ENDING: usize = 3;
 const SHORT: usize = 3;
 /// Tools named under a goal's title in the search.
 const NAMED_TOOLS: usize = 3;
-/// The entry of the document's menu that opens its History.
-const HISTORY: &str = "History";
+/// The entries of the document's menu the goals name.
+const DOCUMENT_MENU: [&str; 2] = ["History", "New drawing"];
 
 /// The English texts, in the order the search lists them.
 static ENGLISH: LazyLock<Texts> = LazyLock::new(|| {
@@ -39,7 +39,7 @@ pub const DOCUMENT_NAME: Id = Id::new("goal-document-name");
 
 /// What the user presses to bring up the control of `name`, in order.
 pub fn way(name: &str) -> Vec<Id> {
-    if name == HISTORY {
+    if DOCUMENT_MENU.contains(&name) {
         vec![PANELS_BUTTON, DOCUMENT_NAME]
     } else {
         Vec::new()

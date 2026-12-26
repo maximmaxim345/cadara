@@ -68,6 +68,7 @@
     "Finish and extrude",
     "Projects",
     "History",
+    "New drawing",
     "Flip",
     "All",
     "New body",
@@ -265,6 +266,31 @@
         "Draw the opening with [Rect], [Circle] or [Line].",
         "Click [Finish and extrude] and set the Depth.",
         "Click [Flip], so it cuts into the part. [All] cuts right through it.",
+        "Click [Accept]."
+      ]
+    },
+    {
+      "title": "Put text on a part",
+      "words": [
+        "engrave",
+        "engraving",
+        "emboss",
+        "letters",
+        "lettering",
+        "label",
+        "logo",
+        "name plate",
+        "write",
+        "writing",
+        "font",
+        "sign"
+      ],
+      "start": "solid",
+      "steps": [
+        "Click [Sketch], then the flat face to write on.",
+        "Click [Text], then where the letters start. Type them, set the Height and click [Accept].",
+        "Click [Finish and extrude] and set the Depth, such as 1 mm.",
+        "The letters stand out of the part. Click [Flip] to cut them into it instead.",
         "Click [Accept]."
       ]
     },
@@ -695,6 +721,30 @@
         "Click [Export].",
         "Pick 3MF in [Format], or STL for an older slicer.",
         "Click the right button at the bottom to save the file, then open it in your slicer."
+      ]
+    },
+    {
+      "title": "Make a drawing with sizes on paper",
+      "words": [
+        "sheet",
+        "blueprint",
+        "technical drawing",
+        "2d",
+        "dimension",
+        "views",
+        "page",
+        "pdf",
+        "workshop"
+      ],
+      "start": "any",
+      "steps": [
+        {
+          "text": "Open the part or assembly. Click its name above the lists on the left, not the tab, and pick [New drawing].",
+          "small": "Open the part or assembly. Click the round button at the bottom left, then the name of the document at the top, and pick [New drawing]."
+        },
+        "Side view adds more sides of it to the sheet.",
+        "Dimension writes a size: click a line, then a free spot beside it.",
+        "Export saves the sheet as a PDF to print."
       ]
     },
     {
