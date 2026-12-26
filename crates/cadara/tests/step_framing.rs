@@ -41,7 +41,7 @@ fn open_extrude(shell: &mut ShellHarness) -> f32 {
     shell.workspace_msg("edit:1");
     assert!(shell.comes_to_rest(), "the dialog opens");
     shell.settle();
-    shell.text_bounds("Extrude").expect("the dialog shows").y
+    shell.text_bounds("Extrude 1").expect("the dialog shows").y
 }
 
 #[test]
