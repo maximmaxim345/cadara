@@ -179,6 +179,12 @@ impl<Message> MenuItem<Message> {
         }
     }
 
+    /// What a press on the entry sends.
+    #[must_use]
+    pub const fn message(&self) -> Option<&Message> {
+        self.on_press.as_ref()
+    }
+
     /// Whether the entry takes a press or opens a submenu.
     #[must_use]
     pub const fn is_enabled(&self) -> bool {

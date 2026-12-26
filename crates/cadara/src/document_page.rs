@@ -114,7 +114,8 @@ impl App {
             .controls
             .as_ref()
             .map_or(layout, |controls| layout.with_controls(controls.height));
-        let notice_bottom = if panels.bar.is_some() || page.timeline() {
+        let notice_bottom = if panels.bar.is_some() || panels.controls.is_some() || page.timeline()
+        {
             workspace_kit::view_frame::bar_above_buttons(&layout, sheet > 0.0)
         } else {
             SUGGESTION_BAR_GAP
@@ -380,7 +381,8 @@ impl App {
     }
 
     /// The suggestion bar under the workspace's `controls`, as its own layer at the bottom of
-    /// the free area, else for the floating buttons on Compact and Phone.
+    /// the free area, else for the floating buttons on Compact and Phone. A viewer has no bar,
+    /// only the controls.
     fn suggestion_bar<'a>(
         &'a self,
         page: Page,
@@ -390,34 +392,37 @@ impl App {
         strip: Vec<icara::Tool<Message>>,
         dialog: bool,
     ) -> (Layer<'a>, Layer<'a>) {
-        let Some(bar) = bar else {
+        if bar.is_none() && controls.is_none() {
             return (None, None);
-        };
+        }
         let open = self.gallery == Some(Gallery::Suggestions);
         let more = Message::Gallery((!open).then_some(Gallery::Suggestions));
         let shape = page.bar_place(sheet, false).0;
         let tools = |tools| shield(container(tools).id(icara::TOOLS));
-        let bar = tools(icara::suggestion_bar(
-            icara::SuggestionBar {
-                label: bar.label,
-                detail: bar.detail,
-                done: bar.done.map(Message::Workspace),
-                picks: bar.picks,
-                tiles: bar
-                    .suggestions
-                    .into_iter()
-                    .map(|suggestion| icara::Tile {
-                        icon: suggestion.icon,
-                        label: suggestion.label,
-                        message: suggestion.message.map(Message::Workspace),
-                        reason: suggestion.reason,
-                    })
-                    .collect(),
-                more: strip.is_empty().then(|| more.clone()),
-                busy: bar.busy,
-            },
-            shape,
-        ));
+        let bar = bar.map(|bar| {
+            let bar = tools(icara::suggestion_bar(
+                icara::SuggestionBar {
+                    label: bar.label,
+                    detail: bar.detail,
+                    done: bar.done.map(Message::Workspace),
+                    picks: bar.picks,
+                    tiles: bar
+                        .suggestions
+                        .into_iter()
+                        .map(|suggestion| icara::Tile {
+                            icon: suggestion.icon,
+                            label: suggestion.label,
+                            message: suggestion.message.map(Message::Workspace),
+                            reason: suggestion.reason,
+                        })
+                        .collect(),
+                    more: strip.is_empty().then(|| more.clone()),
+                    busy: bar.busy,
+                },
+                shape,
+            ));
+            self.page_part(Part::Suggestions, bar)
+        });
         let controls = controls.map(|controls| {
             let content = container(map(controls.content))
                 .style(icara::theme::panel_style)
@@ -425,7 +430,6 @@ impl App {
                 .height(controls.height);
             self.page_part(Part::Controls, shield(content))
         });
-        let bar = self.page_part(Part::Suggestions, bar);
         if page.small() {
             let strip = (!strip.is_empty()).then(|| {
                 let running = self.tool_beside(&strip);

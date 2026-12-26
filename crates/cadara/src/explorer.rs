@@ -63,6 +63,7 @@ impl ExplorerMessage {
             self,
             Self::Select(_)
                 | Self::Activate(_)
+                | Self::OpenComments(_)
                 | Self::ToggleFolder(_)
                 | Self::ToggleParts(_)
                 | Self::OpenFolder(_)

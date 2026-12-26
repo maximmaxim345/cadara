@@ -262,34 +262,63 @@ impl PartWorkspace {
                     Param::Select(_) | Param::ShowUses(_) | Param::CancelDelete
                 )
             }
-            _ => matches!(
-                message,
-                Message::Poll
-                    | Message::SketchPattern(PatternMessage::Cancel)
-                    | Message::SketchPolygon(crate::sketch_polygons::PolygonMessage::Cancel)
-                    | Message::SketchFillet(FilletMessage::Cancel)
-                    | Message::SketchTransform(TransformMessage::Cancel)
-                    | Message::Material(
-                        crate::material_dialog::MaterialMessage::Cancel
-                            | crate::material_dialog::MaterialMessage::CancelDelete
-                    )
-                    | Message::DrawSize(crate::draw_size::DrawSizeMessage::Cancel)
-                    // Enter refuses itself where it would accept a step or open a row.
-                    | Message::Confirm
-                    | Message::Panel(_)
-                    | Message::OpenMenu(..)
-                    | Message::CloseMenu
-                    | Message::HoverMenu(_)
-                    | Message::PickList(_)
-                    | Message::Blur
-                    | Message::PointerPressed
-                    | Message::Analysis(_)
-                    | Message::Escape
-                    | Message::HoverNamed(_)
-                    | Message::DialogResized(..)
-                    | Message::Export(_)
-                    | Message::Select
+            Message::Sketch(sketch) => matches!(
+                sketch,
+                sketch::SketchMessage::HoverGlyph(_) | sketch::SketchMessage::LeaveGlyph(_)
             ),
+            Message::SketchPattern(pattern) => matches!(pattern, PatternMessage::Cancel),
+            Message::SketchPolygon(polygon) => {
+                matches!(polygon, crate::sketch_polygons::PolygonMessage::Cancel)
+            }
+            Message::SketchText(text) => {
+                matches!(text, crate::sketch_texts::TextMessage::Cancel)
+            }
+            Message::SketchFillet(fillet) => matches!(fillet, FilletMessage::Cancel),
+            Message::Drawing(drawing) => {
+                matches!(drawing, crate::drawing_import::DrawingMessage::Cancel)
+            }
+            Message::SketchTransform(transform) => matches!(transform, TransformMessage::Cancel),
+            Message::Loft(loft) => {
+                use crate::loft_sections::LoftMessage as Loft;
+                matches!(loft, Loft::Select(_) | Loft::Hover(..) | Loft::EdgeScroll(_))
+            }
+            Message::ReferenceImage(image) => {
+                matches!(image, reference_images::ImageMessage::CancelPicked)
+            }
+            Message::File(file) => matches!(file, crate::replace_file::FileMessage::Drop),
+            Message::Material(material) => {
+                use crate::material_dialog::MaterialMessage as Material;
+                matches!(material, Material::Cancel | Material::CancelDelete)
+            }
+            Message::DrawSize(size) => {
+                matches!(size, crate::draw_size::DrawSizeMessage::Cancel)
+            }
+            Message::FlatPattern(flat) => flat.reads(),
+            Message::Poll
+            // Enter refuses itself where it would accept a step or open a row.
+            | Message::Confirm
+            | Message::Panel(_)
+            | Message::OpenMenu(..)
+            | Message::CloseMenu
+            | Message::HoverMenu(_)
+            | Message::PickList(_)
+            | Message::Blur
+            | Message::PointerPressed
+            | Message::Analysis(_)
+            | Message::Escape
+            | Message::HoverNamed(_)
+            | Message::DialogResized(..)
+            | Message::Export(_)
+            | Message::Select => true,
+            Message::DimensionKey
+            | Message::StepKey(_)
+            | Message::Constraint(_)
+            | Message::Draft(_)
+            | Message::ToggleSizeList
+            | Message::ListSizes(_)
+            | Message::AcceptRepair(_)
+            | Message::ValueBox(_)
+            | Message::Suggest(_) => false,
         }
     }
 

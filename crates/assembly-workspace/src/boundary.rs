@@ -439,7 +439,17 @@ impl AssemblyWorkspace {
             }
             Message::Draft(draft) => matches!(
                 draft,
-                DraftMessage::Cancel | DraftMessage::CancelBox | DraftMessage::CancelTyping(_)
+                DraftMessage::Cancel
+                    | DraftMessage::CancelBox
+                    | DraftMessage::CancelTyping(_)
+                    // The focus moves through the fields of a dialog that is still open.
+                    | DraftMessage::NumberFocused(_)
+                    | DraftMessage::NumberBlurred(_)
+                    | DraftMessage::OverrideFocused(_)
+                    | DraftMessage::OverrideBlurred(_)
+                    | DraftMessage::Position(PositionMessage::Focus(_) | PositionMessage::Blur(_))
+                    | DraftMessage::TabKey(_)
+                    | DraftMessage::RingAt(_)
             ),
             Message::Comment(comment) => comment.reads(),
             Message::Animation(animation) => {
@@ -448,30 +458,38 @@ impl AssemblyWorkspace {
                     AnimationMessage::Stop | AnimationMessage::Frame(_)
                 )
             }
-            _ => matches!(
-                message,
-                Message::Poll
-                    | Message::Analysis(_)
-                    | Message::Export(_)
-                    | Message::OpenMenu(..)
-                    | Message::CloseMenu
-                    | Message::PickList(_)
-                    | Message::ParamMenu(..)
-                    | Message::TogglePartsPanel
-                    | Message::ToggleJointsPanel
-                    | Message::PutTogether
-                    | Message::FoldLookUp(_)
-                    | Message::OpenLookUp(_)
-                    // The user's hint state in the library, not the project.
-                    | Message::DismissJointIntro
-                    | Message::Picker(PickerMessage::Close)
-                    // Enter refuses itself where it would accept something.
-                    | Message::Confirm
-                    | Message::Escape
-                    | Message::DialogResized(..)
-                    | Message::SectionOffset(_)
-                    | Message::Select
-            ),
+            Message::Picker(picker) => matches!(picker, PickerMessage::Close),
+            Message::Poll
+            | Message::Analysis(_)
+            | Message::Export(_)
+            | Message::OpenMenu(..)
+            | Message::CloseMenu
+            | Message::PickList(_)
+            | Message::ParamMenu(..)
+            | Message::TogglePartsPanel
+            | Message::ToggleJointsPanel
+            | Message::PutTogether
+            // How far an exploded view is apart lives in the session.
+            | Message::Slide(_)
+            | Message::FoldLookUp(_)
+            | Message::OpenLookUp(_)
+            // The user's hint state in the library, not the project.
+            | Message::DismissJointIntro
+            // Enter refuses itself where it would accept something.
+            | Message::Confirm
+            | Message::Escape
+            | Message::DialogResized(..)
+            | Message::SectionOffset(_)
+            | Message::Select => true,
+            Message::NewPart
+            | Message::AddJoint
+            | Message::AddPattern
+            | Message::AddMotionLink(_)
+            | Message::FillHoles
+            | Message::Ground
+            | Message::Move
+            | Message::Explode
+            | Message::SetUnits(_) => false,
         }
     }
 

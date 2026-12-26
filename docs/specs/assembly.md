@@ -1156,6 +1156,9 @@ Showing one:
   have no line.
 - Accept and opening an eye move the camera only to bring a moved part back
   into the free area (`framing.md`).
+- With view only access (`sessions.md`) the eye and the controls work as for
+  anyone. In History the eye shows the parts apart or together, without the
+  controls.
 - Which view shows belongs to the tab and is not saved. A document opens
   together. A named view keeps it (`named-views.md`), so recalling one shows
   the parts as far apart as they were when it was saved.
