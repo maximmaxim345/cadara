@@ -51,6 +51,7 @@ fn square(low: f64, high: f64, ids: u128) -> Sketch {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        real_size: false,
         from_circles: vec![],
     }
 }
@@ -78,6 +79,7 @@ fn cube_with_post() -> RichMesh {
             name: String::new(),
             operation,
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }
@@ -96,6 +98,7 @@ fn knob_on_edge_at(mesh: &RichMesh, middle: Vec3) -> Vec3 {
         .expect("the model has the edge");
     let mut state = ModelingViewportState::default();
     state.view.selected.insert(SelectedPick {
+        thread: None,
         name: edge.name.clone(),
         kind: SubshapeKind::Edge,
         fingerprint: edge.fingerprint,

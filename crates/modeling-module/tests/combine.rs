@@ -90,6 +90,7 @@ fn combine(pd: &mut PersistentData, mode: CombineMode, keep_tools: bool) -> (Bod
             tools: vec![tool.clone()],
             mode,
             keep_tools,
+            gap: 0.0,
         }),
     );
     (target, tool)
@@ -155,6 +156,7 @@ fn combine_overlapping(
             tools: order.iter().map(|&i| tools[i].clone()).collect(),
             mode,
             keep_tools,
+            gap: 0.0,
         }),
     );
 }
@@ -328,6 +330,7 @@ fn an_intersect_inside_the_target_keeps_the_target_identity() {
             tools: vec![tool],
             mode: CombineMode::Intersect,
             keep_tools: false,
+            gap: 0.0,
         }),
     );
     let built = pd.build();
@@ -413,6 +416,7 @@ fn a_cut_that_removes_nothing_warns_and_an_empty_intersect_fails() {
                 tools: vec![body_at(&built, 5.0, 5.0)],
                 mode,
                 keep_tools: false,
+                gap: 0.0,
             }),
         );
         pd.build()
@@ -457,6 +461,7 @@ fn combined(
             tools: vec![ids.1.clone()],
             mode,
             keep_tools: false,
+            gap: 0.0,
         }),
     );
     (pd.build(), ids.0, ids.1)
@@ -491,6 +496,7 @@ fn a_cut_splitting_the_target_keeps_its_id_on_the_same_piece_when_sizes_swap() {
                 tools: vec![tool],
                 mode: CombineMode::Cut,
                 keep_tools: false,
+                gap: 0.0,
             }),
         );
         let built = pd.build();
@@ -597,6 +603,7 @@ fn joined_to_a_cut_spring(pitch: f64, min: (f64, f64), max: (f64, f64)) -> (Buil
                 tools: vec![bodies[1].id.clone()],
                 mode,
                 keep_tools: false,
+                gap: 0.0,
             }),
         );
     };
@@ -642,6 +649,7 @@ fn an_intersect_of_tools_apart_inside_the_target_says_so() {
             tools: vec![body_at(&built, 0.0, -1.0), body_at(&built, 3.0, -1.0)],
             mode: CombineMode::Intersect,
             keep_tools: false,
+            gap: 0.0,
         }),
     );
     let built = pd.build();
@@ -706,6 +714,7 @@ fn imported_bodies_combine_as_target_and_as_tool() {
             tools: vec![native.clone()],
             mode: CombineMode::Cut,
             keep_tools: true,
+            gap: 0.0,
         }),
     );
     let pins: Vec<BodyId> = imported
@@ -722,6 +731,7 @@ fn imported_bodies_combine_as_target_and_as_tool() {
             tools: pins.clone(),
             mode: CombineMode::Join,
             keep_tools: false,
+            gap: 0.0,
         }),
     );
     let built = pd.build_with(&files);
@@ -751,6 +761,7 @@ fn every_piece_a_combine_cut_makes_came_from_the_target() {
             tools: vec![body_at(&whole, 1.0, -1.0), body_at(&whole, 3.0, -1.0)],
             mode: CombineMode::Cut,
             keep_tools: true,
+            gap: 0.0,
         }),
     );
     let built = pd.build();

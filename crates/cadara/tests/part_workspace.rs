@@ -11,9 +11,11 @@ use modeling_module::operation::draft::DraftFaces;
 use modeling_module::operation::extrude::{ExtrudeExtent, RegionSelection};
 use modeling_module::operation::fillet::FilletTarget;
 use modeling_module::operation::pattern::{AxisRef, Pattern};
+use modeling_module::operation::scale::{Scale, ScaleCenter};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchConstraint, SketchEntity, SketchPlane,
 };
+use modeling_module::operation::split::{Split, SplitTool};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::section_view::SectionPlane;
 use modeling_module::session_data::Draft;
@@ -2005,6 +2007,7 @@ fn outlined_over_the_preview(part: &WorkspaceHarness) -> Vec<f64> {
         name: item.name,
         operation: item.operation,
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     let content = OverlayContent {
@@ -2172,6 +2175,154 @@ fn drag_up_from_x_20(part: &mut WorkspaceHarness) {
     part.release();
 }
 
+fn drafted_split(part: &WorkspaceHarness) -> Split {
+    match drafted_operation(part) {
+        ModelingOperation::Split(split) => split,
+        other => panic!("expected a split, got {other:?}"),
+    }
+}
+
+/// Extrudes `depth` mm as a new body what `tool` draws from `from` to `to` on XY.
+fn add_body(part: &mut WorkspaceHarness, tool: &str, from: (f64, f64), to: (f64, f64), depth: f64) {
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg(&format!("tool:{tool}"));
+    part.click_sketch(from.0, from.1);
+    part.click_sketch(to.0, to.1);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg(&format!("value:{depth}"));
+    part.msg("emode:newbody");
+    part.msg("accept");
+    part.msg("view:top");
+    part.msg("fit");
+}
+
+/// The volumes of the part's bodies, in the order of the Parts panel.
+fn body_volumes(part: &WorkspaceHarness) -> Vec<f64> {
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    let built = data.persistent.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    built
+        .bodies
+        .iter()
+        .map(|body| body.shape.volume().round())
+        .collect()
+}
+
+#[test]
+fn a_split_of_the_only_body_starts_with_it_and_asks_for_the_plane() {
+    let mut part = WorkspaceHarness::part();
+    add_body(&mut part, "rect", (-10.0, 0.0), (30.0, 25.0), 10.0);
+    part.msg("add:split");
+    let fields = dump_line(&part, "debug dump fields:");
+    assert!(
+        fields.contains(r#"Bodies=Some("1 body") Splitter=None"#),
+        "{fields}"
+    );
+    part.msg("plane:yz");
+    assert_eq!(drafted_split(&part).tool, Some(SplitTool::World(Plane::YZ)));
+    part.msg("accept");
+    let mut volumes = body_volumes(&part);
+    volumes.sort_by(f64::total_cmp);
+    assert_eq!(volumes, [2_500.0, 7_500.0]);
+}
+
+#[test]
+fn a_split_from_a_selected_datum_cuts_with_it() {
+    let mut part = WorkspaceHarness::part();
+    box_under_a_datum(&mut part);
+    part.click_world(ON_THE_DATUM);
+    part.msg("add:split");
+    let split = drafted_split(&part);
+    assert_eq!(split.tool, Some(SplitTool::Datum(datum_id(&part))));
+    assert_eq!(split.bodies.len(), 1);
+}
+
+#[test]
+fn a_split_takes_a_datum_from_its_design_tree_row() {
+    let mut part = WorkspaceHarness::part();
+    box_under_a_datum(&mut part);
+    part.msg("add:split");
+    // Sketch 1, Extrude 1, Datum 1.
+    part.msg("row:2");
+    assert_eq!(
+        drafted_split(&part).tool,
+        Some(SplitTool::Datum(datum_id(&part)))
+    );
+}
+
+#[test]
+fn a_split_from_a_face_of_the_only_body_cuts_with_that_face() {
+    let mut part = WorkspaceHarness::part();
+    box_under_a_datum(&mut part);
+    part.click_world(ON_THE_TOP_FACE);
+    part.msg("add:split");
+    let split = drafted_split(&part);
+    assert!(matches!(split.tool, Some(SplitTool::Face(_))), "{split:?}");
+    assert_eq!(split.bodies.len(), 1);
+}
+
+#[test]
+fn a_split_from_faces_of_two_bodies_splits_both() {
+    let mut part = WorkspaceHarness::part();
+    add_body(&mut part, "rect", (0.0, 0.0), (40.0, 25.0), 10.0);
+    add_body(&mut part, "rect", (60.0, 0.0), (80.0, 25.0), 10.0);
+    part.click_world([20.0, 12.0, 10.0]);
+    part.click_world([70.0, 12.0, 10.0]);
+    part.msg("add:split");
+    let split = drafted_split(&part);
+    assert_eq!((split.bodies.len(), split.tool), (2, None));
+}
+
+#[test]
+fn a_face_selected_beside_a_part_is_what_a_split_of_that_part_cuts_with() {
+    let mut part = WorkspaceHarness::part();
+    add_body(&mut part, "rect", (0.0, 0.0), (40.0, 25.0), 20.0);
+    add_body(&mut part, "rect", (60.0, 0.0), (80.0, 25.0), 10.0);
+    part.msg("part:0");
+    part.click_world_holding([70.0, 12.0, 10.0], iced::keyboard::Modifiers::SHIFT);
+    part.msg("add:split");
+    let split = drafted_split(&part);
+    assert!(matches!(split.tool, Some(SplitTool::Face(_))), "{split:?}");
+    part.msg("accept");
+    let mut volumes = body_volumes(&part);
+    volumes.sort_by(f64::total_cmp);
+    assert_eq!(volumes, [5_000.0, 10_000.0, 10_000.0]);
+}
+
+#[test]
+fn the_split_with_field_takes_a_curved_face_clicked_in_the_view() {
+    let mut part = WorkspaceHarness::part();
+    add_body(&mut part, "rect", (-20.0, -20.0), (20.0, 20.0), 10.0);
+    add_body(&mut part, "circle", (0.0, 0.0), (5.0, 0.0), 30.0);
+    part.msg("part:0");
+    part.msg("add:split");
+    part.msg("view:front");
+    part.msg("fit");
+    part.click_world([0.0, -5.0, 20.0]);
+    let split = drafted_split(&part);
+    assert!(matches!(split.tool, Some(SplitTool::Face(_))), "{split:?}");
+    part.msg("accept");
+    let core = std::f64::consts::PI * 250.0;
+    let mut volumes = body_volumes(&part);
+    volumes.sort_by(f64::total_cmp);
+    assert_eq!(volumes, [core, core * 3.0, 16_000.0 - core].map(f64::round));
+}
+
+#[test]
+fn split_needs_a_body() {
+    let mut part = WorkspaceHarness::part();
+    draw_rectangle(&mut part);
+    part.msg("finish");
+    let tools = dump_line(&part, "debug dump tools:");
+    assert!(
+        tools.contains(r#"Split=Invalid("Make a body first")"#),
+        "{tools}"
+    );
+}
+
 fn gear(part: &WorkspaceHarness) -> modeling_module::operation::gear::Gear {
     match drafted_operation(part) {
         ModelingOperation::Gear(gear) => gear,
@@ -2204,7 +2355,7 @@ fn a_gear_on_an_empty_part_needs_no_pick() {
     assert!(fields.contains(r#"Center=Some("Origin")"#), "{fields}");
     let drafted = dump_line(&part, "debug dump gear:");
     assert!(
-        drafted.contains("outside=44")
+        drafted.contains("outer diameter=44")
             && drafted.contains(
                 "Put its center 40 mm from this one along the part's X and set its Turn to 9 deg."
             ),
@@ -2228,7 +2379,7 @@ fn the_gear_dialog_works_out_a_second_gear_from_typed_teeth_and_parameters() {
     part.msg("partnerteeth:40");
     let drafted = dump_line(&part, "debug dump gear:");
     assert!(
-        drafted.contains("outside=33")
+        drafted.contains("outer diameter=33")
             && drafted.contains(
                 "center 45 mm from this one along the part's X and set its Turn to 4.5 deg"
             ),
@@ -2246,6 +2397,89 @@ fn the_gear_dialog_works_out_a_second_gear_from_typed_teeth_and_parameters() {
         draft(&part).is_none(),
         "the calculator is no part of the step, so its text blocks nothing"
     );
+}
+
+/// The first error above the footer of the open dialog.
+fn status_error(part: &WorkspaceHarness) -> Option<String> {
+    part.dump()
+        .into_iter()
+        .find(|line| line.starts_with("debug dump status: error"))
+}
+
+#[test]
+fn a_ring_takes_a_smaller_gear_inside_and_a_rack_one_on_top() {
+    let mut part = WorkspaceHarness::part();
+    let line = |part: &WorkspaceHarness| dump_line(part, "debug dump gear:");
+    part.msg("add:gear");
+    part.msg("geartype:ring");
+    // The calculator still holds the 20 teeth it starts with.
+    assert!(
+        line(&part).contains("outer diameter=55")
+            && line(&part).contains("This ring takes a gear of 8 to 12 teeth. More jam in it."),
+        "{}",
+        line(&part)
+    );
+    assert_eq!(status_error(&part), None);
+    part.msg("value:teeth=40");
+    part.msg("partnerteeth:32");
+    assert!(
+        line(&part).contains("center 8 mm from this one"),
+        "{}",
+        line(&part)
+    );
+    part.msg("partnerteeth:20");
+    assert!(
+        line(&part)
+            .contains("center 20 mm from this one along the part's X and set its Turn to 9 deg"),
+        "{}",
+        line(&part)
+    );
+    let numbers = dump_line(&part, "debug dump numbers:");
+    assert!(numbers.contains(r#"Back="5""#), "{numbers}");
+
+    part.msg("geartype:rack");
+    part.msg("partnerteeth:33");
+    assert!(
+        line(&part).contains("length=251.3")
+            && line(&part).contains("center 33 mm from this one toward the tips of the teeth"),
+        "{}",
+        line(&part)
+    );
+    part.msg("geartype:outside");
+    let numbers = dump_line(&part, "debug dump numbers:");
+    assert!(!numbers.contains("Back"), "{numbers}");
+    part.msg("undo");
+    assert_eq!(
+        gear(&part).kind,
+        modeling_module::operation::gear::GearType::Rack,
+        "a change of the Type is one undo step"
+    );
+}
+
+#[test]
+fn a_ring_with_too_few_teeth_says_so_and_takes_no_fewer() {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:gear");
+    part.msg("value:teeth=12");
+    part.msg("geartype:ring");
+    let status = dump_line(&part, "debug dump status:");
+    assert!(
+        status.contains("A ring needs 20 teeth or more. Enter more teeth."),
+        "{status}"
+    );
+    part.msg("value:teeth=24");
+    assert_eq!(status_error(&part), None);
+    for refused in ["19", "5", "300", "20.5", "2 +"] {
+        part.msg(&format!("value:teeth={refused}"));
+        assert_eq!(gear(&part).teeth, 12, "back to before the typing");
+        let dump = part.dump();
+        assert!(
+            dump.iter().any(|line| line.contains(
+                "status: error: Teeth: A ring takes a whole number from 20 to 200, like 40."
+            )),
+            "{refused}: {dump:?}"
+        );
+    }
 }
 
 #[test]
@@ -3327,6 +3561,103 @@ fn an_image_drag_leaves_a_number_alone_whose_parameter_changed_since() {
     );
 }
 
+/// A sketch on the XY plane with a line 30 mm down and one 50 mm along from its end, seen from the top.
+fn bent_line(part: &mut WorkspaceHarness) {
+    bent_line_along(part, 50.0);
+}
+
+/// [`bent_line`] with the second line `length` long.
+fn bent_line_along(part: &mut WorkspaceHarness, length: f64) {
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:line");
+    part.click_sketch(0.0, 30.0);
+    part.click_sketch(0.0, 0.0);
+    part.click_sketch(length, 0.0);
+    part.msg("escape");
+    part.msg("finish");
+    part.msg("view:top");
+    part.msg("fit");
+}
+
+/// A point of the second line of [`bent_line`].
+const ON_THE_BENT_LINE: [f64; 3] = [30.0, 0.0, 0.0];
+
+fn contour_flange(
+    operation: &ModelingOperation,
+) -> modeling_module::operation::contour_flange::ContourFlange {
+    match operation {
+        ModelingOperation::ContourFlange(flange) => flange.clone(),
+        other => panic!("expected a contour flange, got {other:?}"),
+    }
+}
+
+/// The Contour flange in the open dialog.
+fn drafted_flange(
+    part: &WorkspaceHarness,
+) -> modeling_module::operation::contour_flange::ContourFlange {
+    contour_flange(&drafted_operation(part))
+}
+
+#[test]
+fn a_contour_flange_from_a_selected_line_takes_the_lines_joined_to_it() {
+    let mut part = WorkspaceHarness::part();
+    bent_line(&mut part);
+    part.click_world(ON_THE_BENT_LINE);
+    part.msg("add:contourflange");
+    let flange = drafted_flange(&part);
+    assert_eq!(flange.curve.curves.len(), 2);
+    // Half of the 80 mm the lines run, down to 20.
+    assert_eq!(flange.width, 20.0);
+}
+
+#[test]
+fn a_line_clicked_in_the_contour_flange_dialog_sizes_the_width() {
+    let mut part = WorkspaceHarness::part();
+    bent_line(&mut part);
+    part.msg("add:contourflange");
+    assert_eq!(drafted_flange(&part).curve.curves.len(), 0);
+    part.msg("value:width=35");
+    part.click_world(ON_THE_BENT_LINE);
+    let flange = drafted_flange(&part);
+    assert_eq!(flange.curve.curves.len(), 2);
+    assert_eq!(flange.width, 35.0, "a typed width stays");
+}
+
+#[test]
+fn a_typed_thickness_leaves_the_width_to_the_curve() {
+    let mut part = WorkspaceHarness::part();
+    bent_line_along(&mut part, 90.0);
+    part.msg("add:contourflange");
+    part.msg("value:thickness=1.5");
+    part.click_world(ON_THE_BENT_LINE);
+    let flange = drafted_flange(&part);
+    // Half of 120 mm, down to 50.
+    assert_eq!((flange.width, flange.thickness), (50.0, 1.5));
+}
+
+#[test]
+fn an_accepted_contour_flange_is_a_bent_sheet_the_flat_pattern_unrolls() {
+    let mut part = WorkspaceHarness::part();
+    bent_line(&mut part);
+    part.click_world(ON_THE_BENT_LINE);
+    part.msg("add:contourflange");
+    part.msg("value:thickness=2");
+    part.msg("value:inside_radius=3");
+    part.msg("accept");
+    assert_eq!(draft(&part), None, "Accept closes the dialog");
+    // The lines are the outside, so the bend takes 3 + 2 mm of each.
+    let section = std::f64::consts::FRAC_PI_2.mul_add(4.0, 80.0 - 2.0 * 5.0) * 2.0;
+    let volume = built_volume(&part);
+    assert!((volume - section * 20.0).abs() < 1e-3, "{volume}");
+    part.msg("flatpattern");
+    let sheet = dump_line(&part, "debug dump flat pattern:");
+    assert!(
+        sheet.contains("bends=[90°") && sheet.contains("radius 3.000"),
+        "{sheet}"
+    );
+}
+
 #[test]
 fn a_typed_sketch_offset_stores_the_offset_alone() {
     let mut part = WorkspaceHarness::part();
@@ -3344,4 +3675,474 @@ fn a_typed_sketch_offset_stores_the_offset_alone() {
         .next_back();
     let expected = serde_json::json!({ "SetOffset": 12.0 });
     assert_eq!(change, Some(&expected), "{logged:?}");
+}
+
+#[test]
+fn flip_in_the_contour_flange_dialog_puts_the_sheet_on_the_other_side() {
+    let mut part = WorkspaceHarness::part();
+    bent_line(&mut part);
+    part.click_world(ON_THE_BENT_LINE);
+    part.msg("add:contourflange");
+    let before = drafted_flange(&part).lies_right();
+    part.msg("flip");
+    assert_eq!(drafted_flange(&part).lies_right(), !before);
+    part.msg("widthside:symmetric");
+    assert_eq!(
+        drafted_flange(&part).side,
+        modeling_module::operation::contour_flange::WidthSide::Symmetric
+    );
+    part.msg("undo");
+    part.msg("undo");
+    assert_eq!(drafted_flange(&part).lies_right(), before);
+}
+
+#[test]
+fn a_cleared_curve_of_an_edited_contour_flange_can_be_picked_again() {
+    let mut part = WorkspaceHarness::part();
+    bent_line(&mut part);
+    part.click_world(ON_THE_BENT_LINE);
+    part.msg("add:contourflange");
+    part.msg("accept");
+    part.msg("edit:1");
+    part.msg("clear:curve");
+    assert!(drafted_flange(&part).curve.curves.is_empty());
+    part.click_world(ON_THE_BENT_LINE);
+    assert_eq!(drafted_flange(&part).curve.curves.len(), 2);
+}
+
+#[test]
+fn a_second_contour_flange_starts_with_the_sheet_of_the_first() {
+    let mut part = WorkspaceHarness::part();
+    bent_line(&mut part);
+    part.click_world(ON_THE_BENT_LINE);
+    part.msg("add:contourflange");
+    part.msg("value:thickness=1.5");
+    part.msg("value:inside_radius=2.5");
+    part.msg("accept");
+    part.msg("add:contourflange");
+    let flange = drafted_flange(&part);
+    assert_eq!((flange.thickness, flange.bend_radius), (1.5, 2.5));
+}
+
+#[test]
+fn a_contour_flange_above_the_rollback_bar_starts_with_the_sheet_before_it() {
+    let mut part = WorkspaceHarness::part();
+    bent_line(&mut part);
+    part.click_world(ON_THE_BENT_LINE);
+    part.msg("add:contourflange");
+    part.msg("value:thickness=1");
+    part.msg("accept");
+    part.msg("rollback:0");
+    part.msg("add:contourflange");
+    assert_eq!(drafted_flange(&part).thickness, 2.0);
+    part.msg("cancel");
+    part.msg("rollback:end");
+    part.msg("add:contourflange");
+    assert_eq!(drafted_flange(&part).thickness, 1.0);
+}
+
+#[test]
+fn contour_flange_is_greyed_until_there_is_a_sketch() {
+    let mut part = WorkspaceHarness::part();
+    let tool = |part: &WorkspaceHarness| {
+        let line = dump_line(part, "debug dump tools:");
+        let at = line.find("ContourFlange=").expect("the tools list it");
+        line[at..].to_owned()
+    };
+    let empty = tool(&part);
+    bent_line(&mut part);
+    let sketched = tool(&part);
+    let greyed = r#"ContourFlange=Invalid("Draw a sketch first")"#;
+    assert!(empty.starts_with(greyed), "{empty}");
+    assert!(sketched.starts_with("ContourFlange=Partial"), "{sketched}");
+}
+
+/// A sheet of 40 x 25 x 2 mm seen from the front above, so the edges of its front rim are apart.
+fn sheet(part: &mut WorkspaceHarness) {
+    sheet_of(part, 2.0);
+}
+
+fn sheet_of(part: &mut WorkspaceHarness, thickness: f64) {
+    draw_rectangle(part);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg(&format!("value:{thickness}"));
+    part.msg("accept");
+    part.msg("view:iso");
+    part.msg("fit");
+}
+
+/// The middle of the top edge along the front of the [`sheet`].
+const FRONT: [f64; 3] = [20.0, 0.0, 2.0];
+/// The same along its right side.
+const RIGHT: [f64; 3] = [40.0, 12.5, 2.0];
+
+/// The Flange in the open dialog.
+fn drafted_bend(part: &WorkspaceHarness) -> modeling_module::operation::flange::Flange {
+    match drafted_operation(part) {
+        ModelingOperation::Flange(flange) => flange,
+        other => panic!("expected a flange, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_flange_from_a_selected_edge_is_sized_to_the_sheet() {
+    let mut part = WorkspaceHarness::part();
+    sheet(&mut part);
+    part.click_world(FRONT);
+    let edge = only_selected(&part);
+    part.msg("add:flange");
+    let flange = drafted_bend(&part);
+    assert_eq!(flange.edges, [edge.reference()]);
+    assert_eq!((flange.length, flange.bend_radius), (20.0, 2.0));
+    part.msg("accept");
+    assert_eq!(draft(&part), None, "Accept closes the dialog");
+    // The outside is 20 long to the corner, of which the bend takes 2 + 2 mm.
+    let section = std::f64::consts::FRAC_PI_2.mul_add(3.0, 16.0) * 2.0;
+    let volume = built_volume(&part);
+    assert!(
+        (volume - 40.0f64.mul_add(section, 2000.0)).abs() < 1e-3,
+        "{volume}"
+    );
+    part.msg("flatpattern");
+    let sheet = dump_line(&part, "debug dump flat pattern:");
+    assert!(sheet.contains("bends=[90°"), "{sheet}");
+}
+
+#[test]
+fn edges_clicked_in_the_flange_dialog_size_what_nobody_typed() {
+    let mut part = WorkspaceHarness::part();
+    sheet(&mut part);
+    part.msg("add:flange");
+    let blocked = dump_line(&part, "debug dump accept:");
+    assert!(blocked.contains("Pick the edges of the sheet"), "{blocked}");
+    part.msg("value:length=12");
+    part.click_world(FRONT);
+    part.click_world(RIGHT);
+    let flange = drafted_bend(&part);
+    assert_eq!(flange.edges.len(), 2);
+    assert_eq!(flange.length, 12.0, "a typed length stays");
+    assert_eq!((flange.relief_width, flange.gap), (2.0, 0.5));
+    part.click_world(RIGHT);
+    assert_eq!(
+        drafted_bend(&part).edges.len(),
+        1,
+        "a second click drops it"
+    );
+}
+
+#[test]
+fn a_flange_is_sized_by_the_first_edge_at_a_rim() {
+    let mut part = WorkspaceHarness::part();
+    sheet_of(&mut part, 5.0);
+    part.msg("add:flange");
+    let sizes = |part: &WorkspaceHarness| {
+        let flange = drafted_bend(part);
+        let edges = flange.edges.len();
+        (
+            edges,
+            flange.length,
+            flange.bend_radius,
+            flange.relief_width,
+        )
+    };
+    // The corner of the sheet, an edge through its thickness.
+    let corner = [40.0, 0.0, 2.5];
+    part.click_world(corner);
+    assert_eq!(sizes(&part), (1, 20.0, 2.0, 2.0));
+    part.click_world([20.0, 0.0, 5.0]);
+    assert_eq!(sizes(&part), (2, 50.0, 5.0, 5.0));
+    part.click_world(corner);
+    assert_eq!(sizes(&part), (1, 50.0, 5.0, 5.0));
+    part.msg("value:inside_radius=3");
+    part.click_world([40.0, 12.5, 5.0]);
+    assert_eq!(sizes(&part), (2, 50.0, 3.0, 5.0));
+}
+
+#[test]
+fn position_relief_and_insets_of_a_flange_change_in_the_dialog() {
+    use modeling_module::operation::flange::{FlangePosition, Relief};
+    let mut part = WorkspaceHarness::part();
+    sheet(&mut part);
+    part.click_world(FRONT);
+    part.msg("add:flange");
+    part.msg("position:flush");
+    assert_eq!(drafted_bend(&part).position, FlangePosition::Flush);
+    assert!(part.ui_text("Relief").is_none(), "no edge is set in yet");
+    part.msg("value:start_inset=5");
+    part.msg("relief:round");
+    assert!(part.ui_text("Relief").is_some());
+    let flange = drafted_bend(&part);
+    assert_eq!((flange.inset, flange.relief), ([5.0, 0.0], Relief::Round));
+    part.msg("undo");
+    part.msg("undo");
+    part.msg("undo");
+    assert_eq!(drafted_bend(&part).position, FlangePosition::Beyond);
+}
+
+#[test]
+fn the_edges_of_an_edited_flange_can_be_picked_again() {
+    let mut part = WorkspaceHarness::part();
+    sheet(&mut part);
+    part.click_world(FRONT);
+    part.msg("add:flange");
+    part.msg("accept");
+    part.msg("edit:2");
+    assert_eq!(drafted_bend(&part).edges.len(), 1);
+    part.msg("clear:edges");
+    assert!(drafted_bend(&part).edges.is_empty());
+    part.click_world(RIGHT);
+    assert_eq!(drafted_bend(&part).edges.len(), 1);
+    part.msg("accept");
+    assert_eq!(draft(&part), None);
+}
+
+#[test]
+fn an_edge_that_is_no_rim_says_so_in_the_flange_dialog() {
+    let mut part = WorkspaceHarness::part();
+    extruded_rectangle(&mut part);
+    part.msg("fit");
+    part.click_world([20.0, 0.0, 10.0]);
+    part.msg("add:flange");
+    let status = dump_line(&part, "debug dump status: error:");
+    assert!(status.contains("too thick for a sheet"), "{status}");
+}
+
+#[test]
+fn flange_is_greyed_until_there_is_a_body() {
+    let mut part = WorkspaceHarness::part();
+    let tool = |part: &WorkspaceHarness| {
+        let line = dump_line(part, "debug dump tools:");
+        let at = line.find(" Flange=").expect("the tools list it") + 1;
+        line[at..].to_owned()
+    };
+    let empty = tool(&part);
+    sheet(&mut part);
+    let sheet = tool(&part);
+    let greyed = r#"Flange=Invalid("Make a body first")"#;
+    assert!(empty.starts_with(greyed), "{empty}");
+    assert!(sheet.starts_with("Flange=Partial"), "{sheet}");
+}
+
+/// A box of 40 x 25 x 10 mm hollowed out 0.5 mm thick and open at the top, seen from the front above.
+fn hollow_box(part: &mut WorkspaceHarness) {
+    extruded_rectangle(part);
+    part.msg("view:iso");
+    part.msg("fit");
+    part.click_world([10.0, 5.0, 10.0]);
+    part.msg("add:shell");
+    part.msg("accept");
+    part.msg("view:iso");
+    part.msg("fit");
+}
+
+/// The Convert to sheet in the open dialog.
+fn drafted_sheet(
+    part: &WorkspaceHarness,
+) -> modeling_module::operation::convert_to_sheet::ConvertToSheet {
+    match drafted_operation(part) {
+        ModelingOperation::ConvertToSheet(convert) => convert,
+        other => panic!("expected a conversion, got {other:?}"),
+    }
+}
+
+/// On the outside of the front wall of the [`hollow_box`], away from its edges.
+const FRONT_WALL: [f64; 3] = [20.0, 0.0, 5.0];
+
+#[test]
+fn one_click_on_a_wall_makes_a_box_a_sheet_that_lies_flat() {
+    let mut part = WorkspaceHarness::part();
+    hollow_box(&mut part);
+    part.msg("add:converttosheet");
+    let blocked = dump_line(&part, "debug dump accept:");
+    assert!(blocked.contains("Pick the face that stays"), "{blocked}");
+    part.click_world(FRONT_WALL);
+    let convert = drafted_sheet(&part);
+    assert!(convert.face.is_some());
+    assert_eq!(convert.bends.len(), 4);
+    assert_eq!(
+        (convert.bend_radius, convert.gap, convert.relief),
+        (0.5, 0.1, 0.5)
+    );
+    part.msg("accept");
+    assert_eq!(draft(&part), None, "Accept closes the dialog");
+    part.msg("flatpattern");
+    let sheet = dump_line(&part, "debug dump flat pattern:");
+    assert_eq!(sheet.matches("90°").count(), 4, "{sheet}");
+}
+
+#[test]
+fn a_wall_selected_first_fills_the_conversion() {
+    let mut part = WorkspaceHarness::part();
+    hollow_box(&mut part);
+    part.click_world(FRONT_WALL);
+    let face = only_selected(&part);
+    part.msg("add:converttosheet");
+    let convert = drafted_sheet(&part);
+    assert_eq!(convert.face, Some(face.reference()));
+    assert_eq!(convert.bends.len(), 4);
+}
+
+#[test]
+fn edges_picked_before_the_face_stay_the_ones_to_bend() {
+    let mut part = WorkspaceHarness::part();
+    hollow_box(&mut part);
+    part.msg("add:converttosheet");
+    part.msg("field:edges");
+    part.click_world([40.0, 0.0, 5.0]);
+    assert_eq!(drafted_sheet(&part).bends.len(), 1);
+    part.msg("field:face");
+    part.click_world(FRONT_WALL);
+    let convert = drafted_sheet(&part);
+    assert!(convert.face.is_some());
+    assert_eq!(convert.bends.len(), 1);
+}
+
+#[test]
+fn a_click_on_another_edge_rips_the_one_it_replaces() {
+    let mut part = WorkspaceHarness::part();
+    hollow_box(&mut part);
+    part.msg("add:converttosheet");
+    part.click_world(FRONT_WALL);
+    let before = drafted_sheet(&part).bends;
+    // The upright edges of the front wall are bent, the one between the right wall and the back isn't.
+    part.msg("view:back");
+    part.msg("fit");
+    part.click_world([40.0, 25.0, 5.0]);
+    let after = drafted_sheet(&part).bends;
+    assert_eq!(after.len(), 4);
+    assert_ne!(after, before);
+    part.click_world([40.0, 25.0, 5.0]);
+    assert_eq!(
+        drafted_sheet(&part).bends.len(),
+        3,
+        "a second click rips it"
+    );
+    part.msg("fit");
+    let status = dump_line(&part, "debug dump status: error:");
+    assert!(status.contains("A wall hangs on no bend"), "{status}");
+    part.msg("undo");
+    assert_eq!(drafted_sheet(&part).bends, after);
+}
+
+#[test]
+fn a_click_on_the_inside_of_a_wall_adds_its_edges_and_keeps_its_bend() {
+    let mut part = WorkspaceHarness::part();
+    hollow_box(&mut part);
+    part.msg("add:converttosheet");
+    part.click_world(FRONT_WALL);
+    let before = drafted_sheet(&part).bends;
+    // The back wall, seen over the front one.
+    part.click_world([20.0, 24.5, 6.0]);
+    let after = drafted_sheet(&part).bends;
+    assert_eq!(after.len(), 4);
+    let kept = before.iter().filter(|edge| after.contains(edge)).count();
+    assert_eq!(kept, 2, "the bends at the floor stay");
+}
+
+#[test]
+fn another_face_brings_its_own_edges_and_keeps_typed_numbers() {
+    let mut part = WorkspaceHarness::part();
+    hollow_box(&mut part);
+    part.msg("add:converttosheet");
+    part.msg("value:inside_radius=1");
+    part.click_world(FRONT_WALL);
+    let front = drafted_sheet(&part);
+    assert_eq!((front.bend_radius, front.relief), (1.0, 0.5));
+    part.msg("field:face");
+    part.click_world([40.0, 12.0, 5.0]);
+    let right = drafted_sheet(&part);
+    assert_ne!(right.face, front.face);
+    assert_ne!(right.bends, front.bends);
+    assert_eq!(right.bends.len(), 4);
+    assert_eq!(right.bend_radius, 1.0);
+}
+
+#[test]
+fn a_block_says_why_it_is_no_sheet() {
+    let mut part = WorkspaceHarness::part();
+    extruded_rectangle(&mut part);
+    part.msg("view:iso");
+    part.msg("fit");
+    part.click_world(FRONT_WALL);
+    part.msg("add:converttosheet");
+    let status = dump_line(&part, "debug dump status: error:");
+    assert!(status.contains("too thick for a sheet"), "{status}");
+}
+
+#[test]
+fn convert_to_sheet_is_greyed_until_there_is_a_body() {
+    let mut part = WorkspaceHarness::part();
+    let tool = |part: &WorkspaceHarness| {
+        let line = dump_line(part, "debug dump tools:");
+        let at = line.find(" ConvertToSheet=").expect("the tools list it") + 1;
+        line[at..].to_owned()
+    };
+    let empty = tool(&part);
+    hollow_box(&mut part);
+    let hollow = tool(&part);
+    let greyed = r#"ConvertToSheet=Invalid("Make a body first")"#;
+    assert!(empty.starts_with(greyed), "{empty}");
+    assert!(hollow.starts_with("ConvertToSheet=Partial"), "{hollow}");
+}
+
+fn drafted_scale(part: &WorkspaceHarness) -> Scale {
+    match drafted_operation(part) {
+        ModelingOperation::Scale(scale) => scale,
+        other => panic!("expected a scale, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_scale_of_the_only_body_takes_a_factor_right_away() {
+    let mut part = WorkspaceHarness::part();
+    add_body(&mut part, "rect", (0.0, 0.0), (40.0, 25.0), 10.0);
+    part.msg("add:scale");
+    let scale = drafted_scale(&part);
+    assert_eq!((scale.bodies.len(), scale.factor), (1, 1.0));
+    assert_eq!(scale.center, ScaleCenter::Bodies);
+    part.msg("value:2");
+    part.msg("accept");
+    assert_eq!(body_volumes(&part), [80_000.0]);
+}
+
+#[test]
+fn a_scale_from_a_face_of_the_only_body_keeps_that_body() {
+    let mut part = WorkspaceHarness::part();
+    box_under_a_datum(&mut part);
+    part.click_world(ON_THE_TOP_FACE);
+    part.msg("add:scale");
+    assert_eq!(drafted_scale(&part).bodies.len(), 1);
+}
+
+#[test]
+fn a_scale_from_a_face_and_a_parts_row_takes_both_bodies() {
+    let mut part = WorkspaceHarness::part();
+    add_body(&mut part, "rect", (0.0, 0.0), (40.0, 25.0), 20.0);
+    add_body(&mut part, "rect", (60.0, 0.0), (80.0, 25.0), 10.0);
+    part.msg("part:0");
+    part.click_world_holding([70.0, 12.0, 10.0], iced::keyboard::Modifiers::SHIFT);
+    part.msg("add:scale");
+    assert_eq!(drafted_scale(&part).bodies.len(), 2);
+}
+
+#[test]
+fn a_scale_about_a_vertex_waits_for_the_corner_clicked_in_the_view() {
+    let mut part = WorkspaceHarness::part();
+    add_body(&mut part, "rect", (0.0, 0.0), (40.0, 25.0), 10.0);
+    part.msg("add:scale");
+    part.msg("value:2");
+    part.msg("scaleabout:vertex");
+    let fields = dump_line(&part, "debug dump fields:");
+    assert!(fields.contains("Vertex=None"), "{fields}");
+    part.click_world([40.0, 25.0, 10.0]);
+    let center = drafted_scale(&part).center;
+    assert!(matches!(center, ScaleCenter::Vertex(Some(_))), "{center:?}");
+    part.msg("accept");
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    let built = data.persistent.build();
+    let (min, max) = built.bodies[0].shape.bounding_box().unwrap();
+    let found = [min, max].map(|corner| corner.map(f64::round));
+    assert_eq!(found, [[-40.0, -25.0, -10.0], [40.0, 25.0, 10.0]]);
 }

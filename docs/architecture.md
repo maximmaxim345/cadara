@@ -69,7 +69,7 @@ Node, those of `crates/web-check/tests/` in a browser.
 | `module` | The `Module` and `DataSection` traits, the draft engine both modules share |
 | `project-info` | What a project says about itself, its description and tags: one data of a module of its own that belongs to no document |
 | `modules` | `registry()` and `kinds()`: every module a project may hold data of and the kind the model cache builds it as, registered once |
-| `replay-check` | Tests only: the baseline projects replay on every target as recorded natively |
+| `replay-check` | Tests only: on every target the baseline projects replay as recorded natively and a printable screw fits its nut |
 | `web-check` | Tests only: the app's shell runs in a browser |
 | `signaling` | The service that introduces two devices of a session to each other: its messages, its rules and the program `cadara-signaling` (`docs/signaling.md`), without a UI |
 | `joining` | How a guest proves itself to the host of a session and comes back: the code, what both sides do, step by step, and all the cryptography in `proof`, without a network or a UI |
@@ -1090,7 +1090,8 @@ Owns what a part is and how it builds.
 body names, parameters and units. `ModelingOperation` (`src/operation.rs`)
 has these kinds: Sketch, Extrude, Fillet, Chamfer, Datum, Hole, Shell, Revolve,
 Sweep, Loft, Pattern, Move, ReferenceImage, Import, Combine, Coil, Gear, Rib,
-Draft, DeleteFace, OffsetFace, Thicken, Lid.
+Draft, DeleteFace, OffsetFace, Thicken, Lid, ContourFlange,
+Flange, ConvertToSheet, Split, Scale, Thread, MoveFace.
 `ModelingTransaction`
 (`src/persistent_data/transaction.rs`) creates, deletes, renames, reorders,
 suppresses and edits steps, sets expressions and parameters, and replaces
@@ -1143,12 +1144,35 @@ coplanar faces with `unify_same_domain` and remaps names through it.
 `checked_boolean` judges every boolean of the walk, by the `Check` of a Coil
 or by `Sound`, and retries it with a fuzzy value. The merge shapes the
 names, so it belongs to the compatibility promise as much as the solver
-does. Failures are data: `WalkState::fail` pushes a `StepError`.
+does. The kernel doesn't compare the solids of one argument with each other,
+so touching ones keep the wall between them. A step with
+`Step::joins_touching` gives each solid as an argument of its own, one saved
+before that flag gives them as one, since the two ways name faces and edges
+differently. `src/walk/touching.rs` checks the merged result and its volume
+against what the solids and the tool fill together, and takes the other way
+when the first is unsound. `subtract_from_body` cuts touching solids as one
+argument and each on its own only when that check fails, or when the tool is so
+small that the rounding of the solids could hide a missed one. The check measures
+with `Shape::measures`, since `Shape::volume` can be off by 1% on a twisted
+sweep. A tool that touches one body only along a line of a round face, which
+the kernel often gets wrong, goes through `src/walk/line_contact.rs`. It judges
+the fuse the same way, looks for crossings near the tool and, on a bad result,
+fuses the tool again a tiny step off the line, unless that would open a flat
+contact. The Join of a Combine does the same through `src/walk/join.rs`, tool by
+tool when it has several. A Pattern copies what its features changed. For touching
+bodies `touching::changes` can't trust a plain cut, which can put the wall or a
+whole body into both sides. It drops the pieces that lie inside the other
+state, found by points inside each piece, and what is left has to explain how
+the volume changed, measured against the size of the feature. A saved Pattern
+keeps the plain cuts, and the names they gave, where its result is the same.
+Failures are data: `WalkState::fail` pushes a `StepError`.
 
 **The walk cache.** `WalkCache` (`src/walk/cache.rs`) keeps one chain of
 `Link`s per part: for each step of the part's last walk, the resolved step,
 its input error, whether it was the previewed draft, which attachments it
-read, and the full walk state after it (`Link::after`, so memory per open
+read, for a Fillet or Chamfer the picks of later steps that keep pieces of a
+cut edge (`later_picks` in `src/dependencies.rs`, `naming.md` section 21),
+and the full walk state after it (`Link::after`, so memory per open
 part grows with steps times model size). `Walking::resume` restores the
 state after the longest prefix whose links match the planned steps by
 equality of the resolved `Step` and those flags, the reserved part numbers
@@ -3101,7 +3125,7 @@ each on five bodies: `triangulate` (and the meshing that calls it),
 `fillet`, `chamfer`, `shell`, `Face::extrude_op`, `Face::from_wires` and
 `Compound::add` (one flag). The queries, the copies, `transform_op`,
 `moved_op`, `remove_faces_op`, `offset_faces_op`, `offset_patch_op`,
-`thicken_op` (which offsets a copy of its faces) and a boolean that
+`move_faces_op`, `thicken_op` (which offsets a copy of its faces) and a boolean that
 crosses the body wrote nothing, and neither did `FaceDraft` on two bodies
 (`crates/occara/tests/draft.rs`). Every caller
 outside the walk hands the writing ones shapes no other thread holds yet,
@@ -3488,9 +3512,11 @@ and `ModelingOperation::mode` in `operation.rs`, `consumed_sketches`,
   names of its changes.
 - `walk.rs` (`WalkState::apply` dispatches by kind) and `walk/<kind>.rs`:
   the build. A step with an add, subtract or intersect mode (Extrude,
-  Revolve, Sweep, Loft, Coil, Gear) merges its tool through `merge_feature_tool`
+  Revolve, Sweep, Loft, Coil, Contour flange, Gear) merges its tool through `merge_feature_tool`
   (`walk/extrude.rs`), with its `ProfileFeature` (`step_error.rs`), and a
   step that only adds material goes through `fuse_into_body` (section 3.3).
+  Both take every body they touch. A step that keeps to one body, like Flange
+  or Convert to sheet, names it to `fuse_into_solids` and `subtract_from_solids`.
 - `dependencies.rs`: the steps and picks it references, and the error of
   a missing input.
 - `step_error.rs`: its errors.
@@ -3930,6 +3956,8 @@ tools.
   versus session" in section 4).
 - A tool writes changes as transactions through a `ChangeBuilder`, never
   as edited JSON, so every replay gives the same state.
+- A tool that makes a new step without `StepTool` sets
+  `Create::joins_touching`, else the step builds like one saved before it.
 - Nothing locks a project. The app keeps an open project's log in memory
   and autosave rewrites the whole file (`Autosave`, `Save`), but
   only over the log it read or wrote, and joins one another writer stored

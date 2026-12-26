@@ -55,6 +55,7 @@ fn previewed_block() -> Arc<modeling_module::persistent_data::BuiltModel> {
             name: String::new(),
             operation,
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }
@@ -66,6 +67,7 @@ fn previewed_block() -> Arc<modeling_module::persistent_data::BuiltModel> {
         expressions: vec![],
         suppressed: false,
         merged: false,
+        joins_touching: true,
         piece_marks: vec![],
     };
     let session = SessionData {

@@ -127,6 +127,7 @@ pub fn create(id: Uuid, name: &str, operation: ModelingOperation) -> ModelingTra
         operation,
         part_number: None,
         folder: None,
+        joins_touching: false,
     })
 }
 

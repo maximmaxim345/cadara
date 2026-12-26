@@ -129,6 +129,7 @@ fn a_step_too_large_to_solve_fails_and_keeps_its_geometry() {
         name: "Sketch".into(),
         operation: ModelingOperation::Sketch(sketch),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     data.apply(ModelingTransaction::SetParameter(Parameter::new(

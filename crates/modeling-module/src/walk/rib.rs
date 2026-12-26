@@ -69,7 +69,7 @@ impl WalkState<'_> {
         let chain = match OpenChain::of(sketch, &rib.curve.curves) {
             Ok(chain) => chain,
             Err(error) => {
-                self.fail(step, error);
+                self.fail(step, RibError::from(error));
                 return;
             }
         };

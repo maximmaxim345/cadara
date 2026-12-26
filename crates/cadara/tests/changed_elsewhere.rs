@@ -135,6 +135,7 @@ fn a_step_that_comes_back_takes_only_the_edits_of_the_dialog() {
             name: "Plate".into(),
             operation: extrude.operation,
             part_number: extrude.part_number,
+            joins_touching: true,
             folder: None,
         }),
     );
@@ -998,6 +999,7 @@ fn add_inline_part(assembly: &mut WorkspaceHarness) -> project::DataId {
                 name: step.name.clone(),
                 operation: step.operation.clone(),
                 part_number: step.part_number,
+                joins_touching: true,
                 folder: None,
             })
         })

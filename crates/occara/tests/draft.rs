@@ -204,7 +204,8 @@ fn a_tilt_and_the_crossing_check_write_nothing_into_the_solid() {
         let side = face_at(&solid, [0.0, -5.0, 4.0]);
         let saved = solid.write_binary().unwrap();
         let tilted = tilt(&solid, &[&side], TILT).shape().unwrap();
-        assert!(!tilted.self_intersects() && !solid.self_intersects());
+        assert_eq!(tilted.crosses_itself(), Some(false));
+        assert_eq!(solid.crosses_itself(), Some(false));
         assert!(solid.write_binary().unwrap() == saved);
     }
 }

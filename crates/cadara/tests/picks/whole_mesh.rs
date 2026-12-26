@@ -255,6 +255,7 @@ impl<'a> Probe<'a> {
                             planar: true,
                             adjacency: edge.adjacency.clone(),
                             t: (b_t - a_t).mul_add(along, a_t),
+                            thread: None,
                             at: point,
                         },
                         distance,
@@ -344,6 +345,7 @@ pub fn face_hit(mesh: &RichMesh, ray: &Ray, clip: Clip) -> Option<PickHit> {
                         planar: face.planar,
                         adjacency: face.adjacency.clone(),
                         t,
+                        thread: None,
                         at: ray.origin + ray.dir * t,
                     });
                 }

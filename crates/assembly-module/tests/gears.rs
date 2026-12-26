@@ -704,6 +704,7 @@ fn a_gear_that_cut_its_shape_into_another_part_is_none() {
             tools: body(true).into_iter().collect(),
             mode,
             keep_tools,
+            gap: 0.0,
         };
         add(&mut both, 301, ModelingOperation::Combine(combine));
         assert_eq!(both.build().errors, []);

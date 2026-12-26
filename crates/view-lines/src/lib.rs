@@ -49,6 +49,8 @@ mod work;
 
 pub use curve::Curve2;
 pub use frame::{Direction, Frame, Placed};
+#[doc(hidden)]
+pub use join::joined;
 pub use solid::Solid;
 pub use work::Work;
 

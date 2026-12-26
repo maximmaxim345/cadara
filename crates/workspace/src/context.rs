@@ -18,6 +18,8 @@ pub enum Request {
     OpenComments(DataId),
     /// Shows a failed file operation in the shell's error banner.
     FileError(String),
+    /// Ends the tab's file error, since a file opened after it.
+    FileOpened,
     /// Renders the missing thumbnails of the project.
     Thumbnails,
     /// Turns the touch density setting on or off.

@@ -3,6 +3,7 @@
 use super::Row;
 use model_io::flat::unfold::{Doubt, DoubtKind, UnfoldError, Unfolded};
 use modeling_module::body::BodyId;
+use modeling_module::expression::LengthUnit;
 use modeling_module::operation::sketch::Point2D;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::topo::name::TopoRef;
@@ -90,6 +91,16 @@ pub(super) enum About {
 struct Base {
     face: Face,
     repaired: Option<&'static str>,
+}
+
+impl FlatError {
+    /// The message with its sizes in `unit`.
+    pub(super) fn text(&self, unit: LengthUnit) -> String {
+        match self {
+            Self::BaseGone => self.to_string(),
+            Self::Unfold(error) => error.text(unit),
+        }
+    }
 }
 
 impl Base {

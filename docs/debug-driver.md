@@ -65,7 +65,7 @@ those lines drawn):
   field's floating suggestion list take each event first, as the runtime
   hands them, and the widgets under an overlay see no cursor; `uitouch`
   reaches them the same way.
-- `key NAME [cmd|ctrl|shift]...`: key press (`Escape`, `Delete`,
+- `key NAME [cmd|ctrl|shift|alt]...`: key press (`Escape`, `Delete`,
   `Backspace`, `Enter`, `Tab`, `ArrowUp`, `ArrowDown`, `ArrowLeft`,
   `ArrowRight`, `Home`, `End`, `F2`, `F6`, `F10`, `Menu`, `Space` (which types
   a space into a focused field), or a character, e.g. `key f`) replayed into the
@@ -233,7 +233,7 @@ of a Revolve, Pattern, Coil or Angle datum, the Line or First line of the
 other datums), `secondaxis` (the Second line of a datum point), `points`, `point` and `cylinder` (of the Datum types of those names), `centers`, `references`, `plane` (the Plane field of a Datum,
 Mirror or Image), `secondplane` (the Second plane of a Midway datum or a datum axis), `features`, `bodies`, `path`, `guide` (a sweep's Guide
 rail), `sections`, `centerline` (a loft's Centerline), `body`, `target`,
-`tools`, `curve` (a rib's Curve) and `set<n>` (the Edges of the n-th set of
+`tools`, `curve` (a rib's or contour flange's Curve) and `set<n>` (the Edges of the n-th set of
 a Fillet with several radii, counted from 1), and `from` and `to` of an
 Align. `msg pickagain:NAME` and `msg removelost:NAME` press Pick again and
 Remove beside the warning or error of that field.
@@ -244,7 +244,10 @@ it back on the origin.
 `dump` logs what each pick field of the open dialog holds as the dialog
 shows it (`debug dump fields: Profiles=Some("2 profiles")`, `None` while
 empty), and the text of its number fields as they show it (`debug dump
-numbers: Depth="6"`). The counts in the `debug dump:` line are the view's own picks
+numbers: Depth="6"`). For a Loft it gives the number each section
+shows and where it lies in the window (`debug dump sections: 1=(620, 410)`), and the
+rows of its section list, the selected one starred (`debug dump section list:
+"1. Sketch 1" "2. Sketch 3 point"*`). The counts in the `debug dump:` line are the view's own picks
 (`selected` faces and edges, `picked_regions`, `picked_curves`), which a
 dialog may hold elsewhere.
 
@@ -586,8 +589,8 @@ edited, so a set shot on another day can differ there.
 
 ## Steps
 
-`msg add:NAME` takes `sketch`, `extrude`, `fillet`, `chamfer`, `hole`,
-`datum`, `shell`, `draft`, `combine`, `revolve`, `sweep`, `loft`, `coil`, `gear`, `rib`, `pattern`, `move`, `deleteface`, `offsetface`, `thicken` and `lid`,
+`msg add:NAME` takes `sketch`, `extrude`, `fillet`, `chamfer`, `hole`, `thread`,
+`datum`, `shell`, `draft`, `combine`, `split`, `revolve`, `sweep`, `loft`, `coil`, `gear`, `rib`, `contourflange`, `flange`, `converttosheet`, `pattern`, `move`, `deleteface`, `offsetface`, `moveface`, `thicken`, `lid` and `scale`,
 and `pipe` for a Sweep with a round profile, like the tool search's `Pipe or tube`. The Move dialog starts on the picked or only body,
 `msg field:body` then takes the body of the next face clicked, and the
 manipulator or `msg value:x=<mm>` / `msg value:rotate_z=<deg>` place it.
@@ -601,25 +604,44 @@ picked face.
 `msg extent:<blind|symmetric|through|toface|tonext>` and
 `msg emode:<add|subtract|newbody>` set the Extrude options, `msg flip`
 presses its Flip and `msg value:taper_angle=<deg>` types its Taper angle.
-`msg htype:<simple|counterbore|countersink>`,
+`msg htype:<simple|counterbore|countersink|hexagon|dshaft>`,
 `msg hextent:<distance|toface|all>` and `msg htip:<flat|angle>` set the Hole
 options (`toface` then picks its End face), `msg flip` presses its Flip,
-`msg field:centers` takes the face or sketch points clicked next,
+`msg field:centers` takes the face, cylinder or sketch points clicked next,
 `msg field:references` its edges and `msg field:endface` the face it drills
-to. `msg hsize:<m5|...|custom>` picks its Size, `msg hsize:list` opens or
-closes the list of sizes, and `msg hfit:<close|normal|loose|tap>` sets its
-Fit, `msg hthread:<on|off>` its Threaded. `dump` logs the first two
-(`debug dump size: M5 Normal`, `custom`) and the thread
-(`debug dump thread: M5 x 0.8`, `none`). Its numbers type by label, such as
-`msg value:counterbore_depth=3` or `msg value:from_edge_1=4`.
+to. `msg hsize:<m5|m3x5.7|4mm|m3nut|5x4.5mm|...|custom>` picks its Size, `msg hsize:list`
+opens or closes the list of sizes, `msg hsizes:<screw|insert|wood|nut>` presses
+one of its tabs, and `msg hfit:<close|normal|loose|tap>` sets its
+Fit, `msg hthread:<on|off>` its Threaded and `msg hprint` presses its
+Make printable. `dump` logs the first two
+(`debug dump size: M5 Normal`, `M3 x 5.7 Normal`, `M3 nut`,
+`5 x 4.5 mm D shaft`, `custom`) and the thread
+(`debug dump thread: M5 x 0.8`, `none`), and for a hexagon or D the direction
+in its plane its first flat ran along at an angle of 0 when it was placed and
+whether the edge it follows is stored
+(`debug dump pocket: along=(1.000, 0.000) edge=stored`, `along=none`). Its
+numbers type by label, such as `msg value:counterbore_depth=3` or
+`msg value:from_edge_1=4`, and `msg value:from_end=20` and
+`msg value:angle_around=90` on a cylinder.
 `msg sweepprofile:<sketch|round>` sets the Sweep's Profile, and `msg hollow`
 toggles Hollow of a round one, whose sizes type as `msg value:diameter=<mm>`
 and `msg value:thickness=<mm>`.
+`msg tkind:<screw|jarlid>` picks a Thread's Kind,
+`msg tsize:<m5|...|custom>` its Size and `msg tsize:list` opens or closes
+its list, `msg tlength:<whole|distance>` sets its Extent, `msg tleft`
+presses Left hand and `msg flip` its Flip. `msg field:faces` takes the
+round faces clicked next, and its numbers type by label, such as
+`msg value:play=0.2`. `dump` logs its size (`debug dump size: M10`,
+`custom`) and the thread (`debug dump thread: M10 x 1.5`,
+`M10 x 1.5 left hand`, `Jar lid, 4 mm pitch`).
 `msg sweeptype:<path|guide>` sets the Sweep's Type (`guide` also starts
 picking its Guide rail), `msg orientation:<perpendicular|parallel>` its
 Orientation and `msg scaling:<none|scale>` the Profile scaling of a guide rail
 sweep. `msg value:taper_angle=<deg>` and `msg value:twist_angle=<deg>` type
 into its Taper and Twist angles.
+`msg sweepextent:<whole|distance|share>` sets the Sweep's Extent, `msg flip`
+presses its Flip, and `msg value:distance=<mm>` or `msg value:share=<percent>`
+types its number.
 `msg axis:<x|y|z>` puts that origin axis into the Axis field of a Revolve,
 Coil, Pattern or Angle datum, and `msg flip` presses the field's Flip.
 `msg coilsize:<pitch|height>` sets the Coil's Size by and
@@ -632,11 +654,22 @@ Flip and `msg value:thickness=<mm>` types its Thickness.
 A Draft takes the faces clicked next with `msg field:faces`, its Neutral plane
 with `msg field:plane` or `msg plane:<xy|yz|xz>`, `msg flip` presses its Flip and
 `msg value:angle=<deg>` types its Angle.
+`msg flip` also presses the Contour flange's Flip, `msg widthside:<one|symmetric|other>`
+sets its Direction, `msg emode:` its Operation, and its numbers type as
+`msg value:width=<mm>`, `msg value:thickness=<mm>` and `msg value:inside_radius=<mm>`.
+`msg position:<beyond|flush>` sets a Flange's Position and
+`msg relief:<square|round|none>` its Relief, `msg field:edges` takes the edges
+clicked next, and its numbers type as `msg value:length=<mm>`, `angle` (degrees),
+`inside_radius`, `start_inset`, `end_inset`, `relief_width`, `relief_depth` and
+`corner_gap`. In Convert to sheet `msg field:face` and `msg field:edges` pick into
+its two fields, and its numbers type as `inside_radius`, `corner_gap` and `relief`.
 A Gear's numbers type by label, such as `msg value:teeth=40` or
-`msg value:play=0.3`, `msg emode:<add|newbody>` sets its Operation and
+`msg value:play=0.3`, `msg geartype:<outside|ring|rack>` sets its Type,
+`msg emode:<add|newbody>` its Operation and
 `msg partnerteeth:<n>` types the teeth of the second gear. `dump` logs the
-width across its tips and the line about the second gear (`debug dump gear:
-outside=44 partner=Some("Put its center ...")`).
+width of the gear or ring or the length of the rack and the line about the
+second gear (`debug dump gear: outer diameter=44 partner=Some("Put its center
+...")`, `length=` for a rack).
 `msg rextent:<oneside|symmetric|twosides>` sets the Revolve Extent, and
 `msg value:second_angle=<deg>` types its Second angle. `dump` logs the drafted
 axis, the axes drawn in the view (`shown`) and the one under the cursor
@@ -644,8 +677,11 @@ axis, the axes drawn in the view (`shown`) and the one under the cursor
 `msg field:rim` picks the Rim of a Lid, `msg gap:<tight|sliding|loose>` presses a
 button under its Gap, `msg snapfit` toggles its Snap fit, and its numbers type
 by label, such as `msg value:lip_height=6` or `msg value:snap_size=0.6`.
-`msg connected` presses the Connected faces checkbox of the Delete face dialog,
-whose Faces `msg field:faces` picks, as in the Offset face and Thicken dialogs.
+`msg connected` presses the Connected faces checkbox of the Delete face and
+Move face dialogs, whose Faces `msg field:faces` picks, as in the Offset face
+and Thicken dialogs. `msg mtype:<along|turn>` sets the Type of Move face,
+`msg axis:<x|y|z>`, `msg flip` and `msg field:axis` its Direction or Axis, and
+`msg value:<n>` its Distance in mm or its Angle in degrees.
 `msg side:<outside|inside>` sets the Side of a Thicken.
 `msg dgroup:<plane|axis|point>` sets the Type of a Datum and
 `msg dtype:<offset|angle|midway|points|edgepoint|tangent|axis|axispoints|axisplanes|point|pointlines|pointplane>`
@@ -662,9 +698,20 @@ presses their Flip, and `dump` logs the points the dialog holds
 `msg psource:<features|bodies>` what it copies (and picks into that field),
 and `msg pnewbody` toggles New body for copied bodies.
 `msg cmode:<join|cut|intersect>` sets the Combine mode, `msg keeptools`
-toggles its Keep tools, and `msg field:target` and `msg field:tools` pick
+toggles its Keep tools, `msg gap:<tight|sliding|loose>` picks one of its
+gaps for a Cut (`msg value:gap=<mm>` types one), and `msg field:target` and `msg field:tools` pick
 into its Target and Tools (a face click or `msg part:<n>` picks a body).
-`msg chain` toggles Chain selection under the Sweep dialog's Path field.
+`msg field:splitter` picks into a Split's "Split with", which a click
+on a plane or face or `msg plane:<xy|yz|xz>` fills.
+`msg scaleabout:<bodies|origin|vertex>` sets the point a Scale keeps in
+place (`vertex` picks into its Vertex field, like `msg field:vertex`).
+`msg chain` toggles Chain selection under the Sweep dialog's Path field,
+`msg closed` the Closed checkbox of the Loft dialog, whose section list
+`msg sectionup:<n>` and `msg sectiondown:<n>` click the arrows of row n of, counted
+from 0. `key ArrowUp` and `key ArrowDown` select a row there, with `alt` they move it.
+`msg loftstart:<free|tangent>` and `msg loftend:<free|tangent>` set the Start
+and End of the Loft dialog, `msg value:start_weight=<factor>` and
+`msg value:end_weight=<factor>` type their weights.
 A press held in place for 0.5 s or a right click (`rpress`, `rrelease`)
 outside sketch mode opens the pick list when more than one face, edge,
 region, sketch curve or plane the pick mode takes lies under it (`press`,
@@ -685,8 +732,8 @@ shape may be wrong" warning, keeping the repaired picks, and `msg looksright:<n>
 presses the n-th Looks right of the step, counted from 0.
 
 Value handles: a previewed Extrude (Distance or Symmetric), Revolve, Fillet,
-Chamfer, Shell, Lid, Draft, Offset face or Thicken shows a drag handle on its number (an arrow, or a knob
-on the arc of a Revolve or Draft). `dump` logs the label and value its box shows and its `grab` point: drag it
+Chamfer, Shell, Lid, Draft, Offset face, Move face, Thicken or Flange shows a drag handle on its number (an arrow, or a knob
+on the arc of a Revolve, a Draft or a turned face). `dump` logs the label and value its box shows and its `grab` point: drag it
 with `move`/`press`/`move`/`release` split over several command files. Drags
 snap to steps by the distance dragged, the value and zoom (see `docs/specs/ux-core.md` section 2.5), Shift drags freely. The
 same line names the handle on the selection (`Selection(Extrude)` or

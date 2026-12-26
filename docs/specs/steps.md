@@ -265,12 +265,14 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   warns, naming the sketch ("Sketch 3 has errors, so Extrude 4 may be
   wrong."), and one whose sketch failed names it in its error ("Sketch 3
   failed, so Extrude 4 can't build.").
-- A Fillet or Chamfer that lost some of its edges rounds the rest and warns
+- A Fillet, Chamfer, Flange or Convert to sheet that lost some of its edges builds the rest and warns
   how many it lost, with Pick again, and fails only with none left. Edges
   on a suppressed step count as lost, and the warning names the step: "1 of
   3 picked edges is on Extrude 2, which is suppressed.", or "2 of 3 picked
   edges were lost, 1 of them on Extrude 2, which is suppressed."
-- A field holding a list of picks (edges, faces, bodies, features, path
+- A Fillet or Chamfer rounds every piece of a picked edge an earlier step cut,
+  and warns with Pick again, and Looks right where it can keep what it took,
+  when it leaves some out (`naming.md` section 21)field holding a list of picks (edges, faces, bodies, features, path
   curves, loft sections) keeps a pick the model lost (`BuiltModel::lost_picks`)
   until a new one takes its place: each pick added takes the place of one
   lost pick, also in the order of the list, and further ones are added
@@ -361,7 +363,9 @@ open with its values, and Accept writes only what was changed in it.
   alone fails too, and names a face under 0.1 mm wide by its width. When
   that edge builds alone and the room is half the way to another picked
   edge across the face, it names both edges as meeting there. Else the
-  text says what to try.
+  text says what to try. When smaller sizes were tried and failed too and an
+  edge ends in a corner more than 0.01 mm off its faces (`combine.md`), it
+  names that edge and says to leave it out
 - The size in such a text reads in the unit of the document that shows it,
   rounded down to two digits there as well ("Try a radius of 0.031 in or
   less." for 0.8 mm), so typing it builds. The build keeps the size in
@@ -382,6 +386,12 @@ open with its values, and Accept writes only what was changed in it.
   thin wall behind its edge does, builds and warns "The chamfer cuts through a face behind its
   edges, so the body crosses itself. Try a smaller distance." (a fillet
   says radius). A handle drag checks it on release.
+- Where fillets meet in a corner, rounding decides whether the kernel
+  closes it. When such a fillet comes out broken, the release builds it
+  again with its radius changed by at most 0.0000001 mm, up and down, up to
+  five times, and takes the first sound one (`with_nudged_radii` in
+  `walk/edge_feature.rs`). A fillet that crosses another face is not tried
+  again, and a chamfer neither.
 - A fillet or chamfer that makes a solid the kernel's checks refuse out of
   one they pass also builds, and warns on release "The fillet left faces
   that don't fit together, so later steps and exports can go wrong. Try a
@@ -503,11 +513,68 @@ open with its values, and Accept writes only what was changed in it.
   such as 7 mm with a radius of 5 mm, until Stop or Cancel ends the build. A
   slightly different thickness builds.
 
-## Bodies that overlap each other
+## Adds that touch the body only along a line
 
-- Extrude, Revolve, Sweep, Loft, Coil, Gear, Rib, Hole and Pattern take bodies that
+- The flat end of a handle that lies against a round neck touches it only
+  along a line, as do two round posts side by side. Such an Extrude,
+  Revolve, Sweep, Loft or Pattern isn't joined along that line.
+- When the kernel's own result there is wrong, as it is for most handles
+  that reach past the rim of the neck, the added solid is moved about
+  0.000001 mm off the line and joined where else it reaches the body. The
+  step warns "This touches the body only along a line, so it isn't joined
+  there. Move it into the body." What reaches the body nowhere else stays
+  a part of its own.
+- The move never opens or shifts a face lying flat on a face of the body.
+  Where it would, or where the moved solid gives a wrong result as well,
+  the step fails with "This can't be joined where it touches the body only
+  along a line. Move it into the body or away from it." and the model
+  stays as it was before the step. A Pattern fails with its usual message
+  for a copy that can't be combined.
+- A result counts as wrong when the kernel finds it invalid, its volume
+  isn't that of the body and the added solid together, or it crosses
+  itself near the added solid and the body didn't before. When that volume
+  can't be computed, a valid result stays. While a handle of the step is
+  dragged, this check waits for the release, and the step says nothing
+  about what it adds.
+- A saved step whose result was right builds as before. One whose result
+  was wrong builds the new one or fails.
+- An Add that reaches two bodies touching each other, and a Coil, have
+  their own checks and don't move. A Combine that joins bodies moves its
+  tools the same way (`combine.md`).
+
+## Bodies that overlap or touch each other
+
+- Extrude, Revolve, Sweep, Loft, Coil, Gear, Rib, Contour flange, Hole and Pattern take bodies that
   overlap each other like bodies that touch: an Add fuses every body it
   touches into one, and a cut cuts each body it reaches.
+- An Add over bodies that touch each other fuses every body as its own
+  shape, which leaves no wall between them inside the solid. A step saved
+  before version 31 of the Part data (`saved-format.md`) fuses them as one
+  shape and can keep that wall, as two faces lying on each other, with a
+  line across the faces outside where the bodies meet. The wall shows in
+  Section. It stays when the step is edited and goes when the step is made
+  again.
+  A New body that keeps its faces (`naming.md`) stays a body of its own
+  where the tool meets it only along a line.
+- Either way the solids it made are checked: the kernel has to find them
+  valid if it found every body valid before, and their volume has to be
+  that of the bodies and the tool together. When a way fails, the other one
+  is taken. When both fail, the bodies fused as one shape stay, with the
+  warning "The result isn't a sound solid, so later steps and exports may
+  fail." While a handle of the Add is dragged, the bodies are fused as one
+  shape and the check waits for the release. A Coil has its own check and
+  fails in place of that (`coil.md`).
+- A cut over bodies that touch each other checks what it left the same way,
+  against the volume of the bodies without the tool. When that fails, or a
+  small cut through large bodies misses one, every body is cut on its own, and
+  when that fails too, the first result stays with the same warning. A cutting
+  Coil only has its own check, and fails when that refuses the bodies cut as
+  one shape. A cut that leaves nothing of the model fails, also when the
+  bodies touch.
+- A Pattern of a feature that added to or cut touching bodies copies what
+  the feature changed, without the wall between the bodies. What it added
+  and removed has to explain how the volume of the bodies changed.
+- A copied cut that runs through touching bodies cuts every body it reaches.
 
 ## Revolve extent
 
@@ -890,10 +957,18 @@ in whole millimeters or twentieths of an inch.
 
 - A previewed draft draws what it adds green and what it removes red, both
   translucent.
-- Extrude, Revolve, Sweep, Loft, Coil, Gear, Rib, Lid, Thicken, Pattern, Hole and Combine record
-  their tool, every other step (Fillet, Chamfer, Shell, Draft, Move, Delete
-  face, Offset face) records the difference of the body before and after it,
-  and when those volumes don't add up its faces are tinted instead.
+- Extrude, Revolve, Sweep, Loft, Coil, Gear, Rib, Lid, Contour flange, Thicken, Pattern, Hole and Combine record
+  their tool, every other step (Fillet, Chamfer, Flange, Convert to sheet, Shell, Draft, Move, Delete
+  face, Offset face, Split, Scale, Move face) records the difference of the body before and after it.
+  When those volumes don't add up its faces are tinted instead. The volume of
+  a freeform body (a loft, a sweep) is only known to about 1 in 10,000, more
+  than a small rounding on it holds, so there the difference counts when it
+  holds every face the step made, to within 1 % of its area.
+  The faces of a Thread are always tinted, since what it removes would cover
+  it (`thread.md`).
+- The difference leaves out a solid that takes a face the step only trimmed or
+  left as it was, so a cut that goes wrong in the kernel doesn't tint the
+  whole body.
 - The removed volume and its edges also draw faded where the model hides
   them, so a pocket's depth shows from outside.
 - While a handle drags, the faces are tinted and the difference shows on
@@ -902,8 +977,8 @@ in whole millimeters or twentieths of an inch.
   sits (`ToolPreview::handle`).
 - The Parts panel lists the parts the previewed step makes, also while
   editing a step, unless it adds more than once like a pattern's copies.
-- Fillet and Chamfer keep their preview on while their Edges field picks
-  (`edge-pick-preview.md`).
+- Fillet, Chamfer, Flange and Convert to sheet keep their preview on while their Edges field picks
+  (`edge-pick-preview.md`), and Thread while its Faces field does.
 
 ## Pattern and Fillet specifics
 
@@ -931,6 +1006,8 @@ in whole millimeters or twentieths of an inch.
   the other features.".
 - New fillets and chamfers start with an empty edge list and stay inert
   until edges are picked.
+- A Pattern copy that lies wholly inside the body adds nothing, without a
+  line, since the body already fills its place.
 - A Pattern copy that lands on its original adds nothing and shows an info
   line: "The mirrored copy lands on the original, so this adds nothing.",
   "Every copy lands on the original, so this adds nothing." when all copies

@@ -91,6 +91,7 @@ fn part_in_project(drafts: &[(u128, ModelingOperation)]) -> (Project, DataId) {
             name: format!("Step {id}"),
             operation,
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }

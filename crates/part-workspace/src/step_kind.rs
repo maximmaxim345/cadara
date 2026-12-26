@@ -12,6 +12,7 @@ pub enum StepKind {
     Chamfer,
     Datum,
     Hole,
+    Thread,
     Shell,
     Lid,
     Combine,
@@ -28,7 +29,13 @@ pub enum StepKind {
     Draft,
     DeleteFace,
     OffsetFace,
+    MoveFace,
     Thicken,
+    ContourFlange,
+    Flange,
+    ConvertToSheet,
+    Split,
+    Scale,
 }
 
 /// Step kind of an operation, for icons and per-kind tree controls.
@@ -39,6 +46,7 @@ pub const fn step_kind(operation: &ModelingOperation) -> StepKind {
         ModelingOperation::Fillet(_) => StepKind::Fillet,
         ModelingOperation::Chamfer(_) => StepKind::Chamfer,
         ModelingOperation::Hole(_) => StepKind::Hole,
+        ModelingOperation::Thread(_) => StepKind::Thread,
         ModelingOperation::Datum(_) => StepKind::Datum,
         ModelingOperation::Shell(_) => StepKind::Shell,
         ModelingOperation::Lid(_) => StepKind::Lid,
@@ -51,12 +59,18 @@ pub const fn step_kind(operation: &ModelingOperation) -> StepKind {
         ModelingOperation::Import(_) => StepKind::Import,
         ModelingOperation::Combine(_) => StepKind::Combine,
         ModelingOperation::Coil(_) => StepKind::Coil,
+        ModelingOperation::Split(_) => StepKind::Split,
         ModelingOperation::Gear(_) => StepKind::Gear,
         ModelingOperation::Rib(_) => StepKind::Rib,
         ModelingOperation::Draft(_) => StepKind::Draft,
         ModelingOperation::DeleteFace(_) => StepKind::DeleteFace,
         ModelingOperation::OffsetFace(_) => StepKind::OffsetFace,
+        ModelingOperation::MoveFace(_) => StepKind::MoveFace,
         ModelingOperation::Thicken(_) => StepKind::Thicken,
+        ModelingOperation::ContourFlange(_) => StepKind::ContourFlange,
+        ModelingOperation::Flange(_) => StepKind::Flange,
+        ModelingOperation::ConvertToSheet(_) => StepKind::ConvertToSheet,
+        ModelingOperation::Scale(_) => StepKind::Scale,
     }
 }
 
@@ -73,6 +87,7 @@ pub const fn step_icon(kind: StepKind) -> Icon {
         StepKind::Fillet => Icon::Fillet,
         StepKind::Chamfer => Icon::Chamfer,
         StepKind::Hole => Icon::Hole,
+        StepKind::Thread => Icon::Thread,
         StepKind::Shell => Icon::Shell,
         StepKind::Lid => Icon::Lid,
         StepKind::Combine => Icon::Combine,
@@ -81,10 +96,16 @@ pub const fn step_icon(kind: StepKind) -> Icon {
         StepKind::Move => Icon::Move,
         StepKind::Image => Icon::Image,
         StepKind::Import => Icon::Import,
+        StepKind::Split => Icon::Split,
         StepKind::Rib => Icon::Rib,
         StepKind::Draft => Icon::DraftFaces,
         StepKind::DeleteFace => Icon::DeleteFace,
         StepKind::OffsetFace => Icon::OffsetFace,
+        StepKind::MoveFace => Icon::MoveFace,
         StepKind::Thicken => Icon::Thicken,
+        StepKind::ContourFlange => Icon::ContourFlange,
+        StepKind::Flange => Icon::Flange,
+        StepKind::ConvertToSheet => Icon::ConvertToSheet,
+        StepKind::Scale => Icon::Scale,
     }
 }

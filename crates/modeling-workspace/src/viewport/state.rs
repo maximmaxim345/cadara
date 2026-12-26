@@ -42,6 +42,8 @@ pub struct SelectedPick {
     pub planar: bool,
     /// Names of the faces around it, see [`TopoRef::adjacency`].
     pub adjacency: Vec<TopoName>,
+    /// The Thread step, for the face that stands for a whole thread.
+    pub thread: Option<Uuid>,
 }
 
 impl SelectedPick {
@@ -53,6 +55,12 @@ impl SelectedPick {
             fingerprint: self.fingerprint,
             adjacency: self.adjacency.clone(),
         }
+    }
+
+    /// The step that made this, for a thread the one that cut it.
+    #[must_use]
+    pub fn made_by(&self) -> Uuid {
+        self.thread.unwrap_or(self.name.step)
     }
 
     /// Whether [`Self::reference`] is the pick `reference` stores.
@@ -74,7 +82,8 @@ impl SelectedPick {
         fingerprint: &Fingerprint,
         model: Option<&SharedModel>,
     ) -> bool {
-        let same = self.name == *name;
+        let current = model.and_then(|m| m.0.names.beside(&self.name).current_name(&self.name));
+        let same = self.name == *name || current.as_ref() == Some(name);
         if same && self.fingerprint == *fingerprint {
             return true;
         }
@@ -461,6 +470,9 @@ pub struct Inbox {
     /// A dialog rewrites the edited sketch, so no drag takes hold of its points and curves, set by
     /// the application.
     pub sketch_held: bool,
+    /// The field reads which step made a face, so a click on a thread picks its face alone, set by
+    /// the application.
+    pub thread_faces: bool,
     /// A dimension whose value is being typed, with where its value sits.
     pub dimension_preview: Option<(SketchConstraint, Option<Point2D>)>,
     /// The box of the field typing a dimension, around the spot of its value in pixels, with
@@ -500,6 +512,12 @@ pub struct Inbox {
     /// A click on a placed part picks its face or edge at once, not the part first, set by the
     /// application.
     pub items_first: bool,
+    /// The edges picked are for a fillet or chamfer, which takes every piece of one that was cut.
+    pub picks_pieces: bool,
+    /// The held picks are the edges of a fillet or chamfer.
+    pub holds_pieces: bool,
+    /// The picks of later steps that keep pieces of a cut edge from the open fillet or chamfer.
+    pub later_picks: Vec<TopoRef>,
     /// The open pattern of placed parts and which of its values drag, set by the application.
     pub part_pattern: Option<(
         super::pattern_handles::PartPattern,
@@ -522,7 +540,7 @@ pub struct Inbox {
     pub shown_axes: Vec<ShownAxis>,
     /// The picked points of the open Datum, marked in the view, set by the application.
     pub held_points: Vec<glam::Vec3>,
-    /// The picked edges of the open Fillet, Chamfer or Sweep while its field is idle and the edges the open Hole follows or refers to, drawn picked, set by the application.
+    /// The picked edges of the open Fillet, Chamfer, Flange, Convert to sheet or Sweep while its field is idle and the edges the open Hole follows or refers to, drawn picked, set by the application.
     pub held_picks: Vec<SelectedPick>,
     /// The bodies the idle Target or Tools field of an open Combine holds while the other one
     /// picks, drawn picked, set by the application.
@@ -740,13 +758,87 @@ impl ModelingViewportState {
 
     /// Whether the edge `name` of `model` is one the application holds picked for the open dialog.
     #[must_use]
+    pub fn pick_is(
+        &self,
+        pick: &SelectedPick,
+        name: &TopoName,
+        fingerprint: &Fingerprint,
+        model: Option<&SharedModel>,
+    ) -> bool {
+        self.takes(pick, name, fingerprint, model, self.inbox.picks_pieces)
+    }
+
+    /// [`Self::pick_is`], with `pieces` standing for what a fillet or chamfer takes of a cut edge.
+    fn takes(
+        &self,
+        pick: &SelectedPick,
+        name: &TopoName,
+        fingerprint: &Fingerprint,
+        model: Option<&SharedModel>,
+        pieces: bool,
+    ) -> bool {
+        if pieces && name.kind == SubshapeKind::Edge && name.is_piece_of_same(&pick.name) {
+            if let Some(model) = model {
+                let names = &model.0.names;
+                let taken = names
+                    .pick_pieces(&pick.reference(), &self.inbox.later_picks)
+                    .taken;
+                if !taken.is_empty() {
+                    return (pick.name == *name && pick.fingerprint == *fingerprint)
+                        || taken
+                            .iter()
+                            .filter_map(|piece| names.live_of(piece))
+                            .any(|(_, at)| at == *fingerprint);
+                }
+            }
+        }
+        self.uses(pick, name, fingerprint, model)
+    }
+
+    /// Whether the edge `name` of `model` is one the application holds picked for the open dialog.
+    #[must_use]
     pub fn holds(
         &self,
         name: &TopoName,
         fingerprint: &Fingerprint,
         model: Option<&SharedModel>,
     ) -> bool {
-        (self.inbox.held_picks.iter()).any(|pick| self.uses(pick, name, fingerprint, model))
+        (self.inbox.held_picks.iter())
+            .any(|pick| self.takes(pick, name, fingerprint, model, self.inbox.holds_pieces))
+    }
+
+    /// Takes the pick `existing` out of the selection, leaving the pieces beside `entry` it also
+    /// stood for as picks of their own.
+    pub(crate) fn unpick(&mut self, existing: &SelectedPick, entry: &SelectedPick) {
+        self.view.selected.shift_remove(existing);
+        let edges_of = (self.view.before_draft.as_ref()).or(self.view.model.as_ref());
+        let Some(model) = edges_of.filter(|_| self.inbox.picks_pieces) else {
+            return;
+        };
+        let names = &model.0.names;
+        let taken = names
+            .pick_pieces(&existing.reference(), &self.inbox.later_picks)
+            .taken;
+        let is_clicked =
+            |piece: &&Shape| (names.live_of(piece)).is_some_and(|(_, at)| at == entry.fingerprint);
+        if taken.len() < 2 || !taken.iter().any(is_clicked) {
+            return;
+        }
+        let around = names.neighbors(&model.0.shape);
+        let others: Vec<SelectedPick> = taken
+            .into_iter()
+            .filter(|piece| !is_clicked(piece))
+            .filter_map(|piece| around.reference(piece))
+            .map(|piece| SelectedPick {
+                kind: piece.name.kind,
+                name: piece.name,
+                fingerprint: piece.fingerprint,
+                planar: existing.planar,
+                adjacency: piece.adjacency,
+                thread: None,
+            })
+            .collect();
+        self.view.selected.extend(others);
     }
 
     /// Whether `pick` stands for the subshape `name` and `fingerprint` describe in `model` or the last build found it again there.
@@ -796,6 +888,7 @@ impl ModelingViewportState {
                 fingerprint: to.fingerprint,
                 planar: true,
                 adjacency: to.adjacency.clone(),
+                thread: None,
             })
             .collect();
         let selected = &mut self.view.selected;
@@ -823,11 +916,10 @@ impl ModelingViewportState {
         fingerprint: &Fingerprint,
         model: Option<&SharedModel>,
     ) -> bool {
-        self.view
-            .selected
-            .iter()
-            .chain(self.view.picked_snaps.iter().map(|snap| &snap.pick))
-            .any(|pick| self.uses(pick, name, fingerprint, model))
+        let selected = &self.view.selected;
+        (selected.iter()).any(|pick| self.pick_is(pick, name, fingerprint, model))
+            || (self.view.picked_snaps.iter())
+                .any(|snap| self.uses(&snap.pick, name, fingerprint, model))
     }
 
     /// The `model_picks` that the hover, the armed constraint's picks, a
@@ -889,6 +981,31 @@ impl ModelingViewportState {
             super::picking::TOUCH_EDGE_PICK_RADIUS
         } else {
             super::picking::EDGE_PICK_RADIUS
+        }
+    }
+
+    /// Whether a click on a thread picks all of it. Fillet and Chamfer take its edges and faces one
+    /// by one, to say why they can't, and a path runs along its edges.
+    #[must_use]
+    pub fn picks_whole_threads(&self) -> bool {
+        let edges = matches!(
+            self.inbox.pick_mode,
+            PickMode::Edges | PickMode::CurvesAndEdges
+        );
+        !(self.inbox.thread_faces || edges)
+    }
+
+    /// The thread `hit` belongs to where a click picks all of it, else `hit` itself.
+    #[must_use]
+    pub fn whole_thread(
+        &self,
+        mesh: &model_mesh::rich_mesh::RichMesh,
+        hit: super::picking::PickHit,
+    ) -> super::picking::PickHit {
+        if self.picks_whole_threads() {
+            super::picking::whole_thread(mesh, hit)
+        } else {
+            hit
         }
     }
 
@@ -1238,6 +1355,7 @@ impl ModelingViewportState {
         matches!(
             self.inbox.pick_mode,
             PickMode::Regions
+                | PickMode::Sections
                 | PickMode::Curves
                 | PickMode::CurvesAndEdges
                 | PickMode::Points
@@ -1746,6 +1864,8 @@ pub enum PickMode {
     FacesOrDatums,
     /// Regions of visible sketches.
     Regions,
+    /// Regions of visible sketches, and the Point of one without a region.
+    Sections,
     /// Regions of visible sketches and planar faces.
     Profiles,
     /// Curves of visible sketches.
@@ -1760,10 +1880,14 @@ pub enum PickMode {
     ExactPoints,
     /// Origin planes, datum planes, and planar faces are pickable as a sketch plane.
     Plane,
+    /// Like [`Self::Plane`], with curved faces too.
+    PlanesOrFaces,
     /// Sketch lines, straight and circular edges, faces with an axis, datum planes and the origin axes.
     Axis,
     /// Whole instances, each click adding one to `selected_parts` or taking it out.
     Parts,
+    /// Corners of the own model, where its edges end.
+    Corners,
     /// Snap points of faces and edges, on own parts and instances.
     Snaps,
     /// Snap points of the part's own faces and edges, and with `planes` also shown datum and
@@ -1775,6 +1899,22 @@ pub enum PickMode {
     Measure,
     /// Points on a reference image's plane, for calibrating its scale.
     Calibrate,
+}
+
+impl PickMode {
+    /// Whether the origin planes show and pick, beside datum planes and faces.
+    #[must_use]
+    pub const fn offers_planes(self) -> bool {
+        matches!(
+            self,
+            Self::Plane | Self::PlanesOrFaces | Self::PartSnaps { planes: true }
+        )
+    }
+
+    /// Whether a face picks beside the planes.
+    pub(super) const fn takes_face(self, planar: bool) -> bool {
+        planar || matches!(self, Self::PlanesOrFaces)
+    }
 }
 
 /// A face or edge picked for its snap point.
@@ -1824,6 +1964,7 @@ fn stored_pick(
             fingerprint: reference.fingerprint,
             planar: true,
             adjacency: reference.adjacency.clone(),
+            thread: None,
         });
     };
     let occurrence = built.occurrences.iter().find(|o| o.id == instance)?;
@@ -1838,6 +1979,7 @@ fn stored_pick(
             .iter()
             .map(|n| placed_name(instance, n))
             .collect(),
+        thread: None,
     })
 }
 
@@ -1901,6 +2043,45 @@ impl SnapPick {
             },
         };
         Some((instance, at, on))
+    }
+
+    /// The vertex a corner of the own model lies on, `None` for any other snap.
+    #[must_use]
+    pub fn vertex(&self, built: &BuiltModel) -> Option<TopoRef> {
+        match self.geometry(built)? {
+            (None, SnapGeometry::Vertex { vertex, .. }, _) => Some(*vertex),
+            _ => None,
+        }
+    }
+
+    /// The pick of the corner `vertex` names in the own model, `None` when `built` lacks it.
+    #[must_use]
+    pub fn of_vertex(vertex: &TopoRef, built: &BuiltModel) -> Option<Self> {
+        let shape = built.names.resolve_single(vertex)?;
+        let (edge, end) = built.shape.edges().find_map(|edge| {
+            let ends: [_; 2] = edge.endpoints()?.into();
+            let end = ends
+                .iter()
+                .position(|v| Shape::from_vertex(v).is_same(shape))?;
+            Some((Shape::from_edge(&edge), u8::from(end == 1)))
+        })?;
+        let (x, y, z) = shape.as_vertex()?.get_coordinates();
+        let edge = built.names.reference(&edge, &built.shape)?;
+        Some(Self {
+            pick: SelectedPick {
+                name: edge.name,
+                kind: SubshapeKind::Edge,
+                fingerprint: edge.fingerprint,
+                planar: true,
+                adjacency: edge.adjacency,
+                thread: None,
+            },
+            point: SnapPoint {
+                kind: SnapKind::EdgeEnd(end),
+                at: glam::Vec3::new(x as f32, y as f32, z as f32),
+            },
+            on: None,
+        })
     }
 
     /// The joint snap on the picked instance. `None` when `built` lacks the

@@ -13,7 +13,8 @@ use modeling_module::persistent_data::{
     BuiltModel, Create, ModelingTransaction, PersistentData, Step,
 };
 use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
-use modeling_module::topo::name::{NameTag, TopoName};
+use modeling_module::topo::name::{untwined_parents, CapSide, NameTag, TopoName};
+use modeling_module::topo::registry::NameRegistry;
 use module::DataSection;
 use occara::shape::Shape;
 use std::collections::HashMap;
@@ -22,9 +23,11 @@ use web_time::Instant;
 
 pub mod datums;
 pub mod fillets;
+pub mod hollow;
 pub mod picks;
 pub mod plates;
 pub mod split;
+pub mod threads;
 pub mod twin_cases;
 
 /// A clock that stands still, so the trial builds explaining a failure never run out of time.
@@ -75,6 +78,7 @@ pub fn add(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
         name: format!("Step {id}"),
         operation,
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
 }
@@ -127,6 +131,7 @@ pub fn rect_sketch(plane: SketchPlane, id_base: u128, min: (f64, f64), max: (f64
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        real_size: false,
         from_circles: vec![],
     }
 }
@@ -230,7 +235,11 @@ pub fn assert_numbered_apart(built: &BuiltModel) {
                 | NameTag::FaceExtrudeCapEdge { .. }
                 | NameTag::FaceExtrudeSpineEdge { .. }
         ) {
-            if let Some(other) = seen.insert(name.untwined(), name) {
+            let untwined = TopoName {
+                parents: untwined_parents(&name.parents),
+                ..name.clone()
+            };
+            if let Some(other) = seen.insert(untwined, name) {
                 assert_eq!(other, name, "two names untwin alike");
             }
         }
@@ -253,6 +262,30 @@ pub fn assert_numbered_apart(built: &BuiltModel) {
     }
 }
 
+/// Where the middle of the end named `side` of the sweep `step` lies.
+#[track_caller]
+pub fn end_of(built: &BuiltModel, step: Uuid, side: CapSide) -> [f64; 3] {
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let mut faces = built.shape.faces().map(|f| Shape::from_face(&f));
+    let cap = faces.find(|f| {
+        built.names.name_of(f).is_some_and(|name| {
+            matches!(&name.tag, NameTag::ExtrudeCap { side: s, .. } if *s == side)
+                && name.step == step
+        })
+    });
+    NameRegistry::fingerprint(&cap.expect("the end has a name")).centroid
+}
+
+/// `pd` as saved before `Step::joins_touching`.
+pub fn saved_before_joining(pd: &PersistentData) -> PersistentData {
+    let mut saved = serde_json::to_value(pd).expect("the data serializes");
+    let steps = saved["steps"].as_array_mut().expect("the steps are a list");
+    for step in steps {
+        let step = step.as_object_mut().expect("a step is an object");
+        assert_eq!(step.remove("joins_touching"), Some(true.into()));
+    }
+    serde_json::from_value(saved).expect("data without the field reads")
+}
 /// A session with a new step running `operation` in its open dialog, which previews.
 pub fn drafting(operation: ModelingOperation) -> SessionData {
     SessionData {
@@ -266,6 +299,7 @@ pub fn drafting(operation: ModelingOperation) -> SessionData {
                 suppressed: false,
                 merged: false,
                 piece_marks: vec![],
+                joins_touching: true,
             },
             origin: DraftOrigin::New(None),
             preview: true,

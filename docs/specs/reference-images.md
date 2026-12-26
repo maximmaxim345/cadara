@@ -178,7 +178,8 @@ Creating:
 2. After a pick, the app reads the header for the pixel size, keeps the
    bytes for the draft, and opens an Image draft at the timeline cursor,
    named after the file (`board.jpg` becomes `board`). A file that is not a
-   readable PNG or JPEG shows the usual file error and opens nothing.
+   readable PNG or JPEG shows the usual file error and opens nothing. That
+   error ends once a later image opens.
 3. The draft's Plane field is active and the view offers origin planes,
    datums and planar faces, as for a sketch's plane. Picking one shows the
    image centered on the plane's origin, or the face's centroid, as wide as

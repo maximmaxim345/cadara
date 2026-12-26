@@ -59,6 +59,7 @@ fn box_data(width: f64, length: f64, depth: f64) -> PersistentData {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        real_size: false,
         from_circles: vec![],
     };
     let mut pd = PersistentData::default();
@@ -68,6 +69,7 @@ fn box_data(width: f64, length: f64, depth: f64) -> PersistentData {
         name: "sketch".into(),
         operation: ModelingOperation::Sketch(sketch),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     pd.apply(ModelingTransaction::Create(Create {
@@ -86,6 +88,7 @@ fn box_data(width: f64, length: f64, depth: f64) -> PersistentData {
             taper: 0.0,
         }),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     pd
@@ -116,6 +119,7 @@ fn cylinder() -> BuiltModel {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        real_size: false,
         from_circles: vec![],
         automatic: vec![],
         settles: false,
@@ -144,6 +148,7 @@ fn cylinder() -> BuiltModel {
             name: "step".into(),
             operation,
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }
@@ -178,6 +183,7 @@ fn drilled_box() -> BuiltModel {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        real_size: false,
         from_circles: vec![],
         automatic: vec![],
         settles: false,
@@ -205,6 +211,7 @@ fn drilled_box() -> BuiltModel {
             name: "step".into(),
             operation,
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }
@@ -714,6 +721,7 @@ fn an_edge_keeps_its_full_zone_on_the_side_of_a_wide_face() {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        real_size: false,
         from_circles: vec![],
         automatic: vec![],
         settles: false,
@@ -741,6 +749,7 @@ fn an_edge_keeps_its_full_zone_on_the_side_of_a_wide_face() {
             name: "step".into(),
             operation,
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }
@@ -806,6 +815,7 @@ fn a_face_picks_between_two_edges_of_an_acute_corner() {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        real_size: false,
         from_circles: vec![],
     };
     let mut pd = PersistentData::default();
@@ -832,6 +842,7 @@ fn a_face_picks_between_two_edges_of_an_acute_corner() {
             name: "step".into(),
             operation,
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }
@@ -1086,6 +1097,7 @@ fn face_click_in_an_edge_field_leaves_out_its_smooth_edges() {
             }]),
         )),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     let built = pd.build();
@@ -1187,8 +1199,18 @@ fn measure_clicks_at(
     built: &BuiltModel,
     points: &[iced::Point],
 ) -> modeling_workspace::viewport::state::ModelingViewportState {
+    let measure = modeling_workspace::viewport::state::PickMode::Measure;
+    clicks_at(built, points, measure)
+}
+
+/// Clicks each of the window points `points` on `built` seen from above.
+fn clicks_at(
+    built: &BuiltModel,
+    points: &[iced::Point],
+    pick_mode: modeling_workspace::viewport::state::PickMode,
+) -> modeling_workspace::viewport::state::ModelingViewportState {
     use modeling_workspace::viewport::scene_nodes::UpdateStateNode;
-    use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+    use modeling_workspace::viewport::state::ModelingViewportState;
     use viewport::{ProjectState, ViewportEvent};
 
     let mut reg = project::ModuleRegistry::new();
@@ -1214,7 +1236,7 @@ fn measure_clicks_at(
         }
         .into(),
         inbox: modeling_workspace::viewport::state::Inbox {
-            pick_mode: PickMode::Measure,
+            pick_mode,
             ..Default::default()
         }
         .into(),
@@ -1275,6 +1297,49 @@ fn measure_takes_a_corner_within_16_px_on_a_narrow_face() {
     let snap = measured_point(&measure_clicks_at(&built, &[at]));
     assert!(matches!(snap.point.kind, SnapKind::EdgeEnd(_)), "{snap:?}");
     assert!(snap.point.at.distance(corner) < 1e-4, "{snap:?}");
+}
+
+#[test]
+fn a_corner_pick_takes_the_visible_corner_and_finds_it_again() {
+    use modeling_workspace::viewport::state::{PickMode, SnapPick};
+    let corner = Vec3::new(1.0, 1.0, 0.3);
+    let built = demo_box();
+    let at = screen_step(corner, Vec3::new(0.5, 0.5, 0.3), 8.0);
+    let state = clicks_at(&built, &[at], PickMode::Corners);
+    let snap = measured_point(&state);
+    assert!(snap.point.at.distance(corner) < 1e-4, "{snap:?}");
+    let vertex = snap.vertex(&built).expect("a corner is a vertex");
+    let again = SnapPick::of_vertex(&vertex, &built).expect("the vertex is a corner");
+    assert!(again.point.at.distance(corner) < 1e-4, "{again:?}");
+    assert_eq!(again.vertex(&built), Some(vertex));
+}
+
+#[test]
+fn a_corner_pick_down_an_edge_takes_its_near_corner() {
+    use modeling_workspace::viewport::state::PickMode;
+    // The camera looks down just beside the edge at (0.499, 0.499), so its far corner shows nearer the middle.
+    let built = box_data(0.499, 0.499, 0.3).build();
+    let middle = screen_point(Vec3::new(0.5, 0.5, 0.0));
+    let snap = measured_point(&clicks_at(&built, &[middle], PickMode::Corners));
+    let near = Vec3::new(0.499, 0.499, 0.3);
+    assert!(snap.point.at.distance(near) < 1e-4, "{snap:?}");
+}
+
+#[test]
+fn a_corner_pick_leaves_out_hidden_corners_faces_and_circle_centers() {
+    use modeling_workspace::viewport::state::PickMode;
+    let hidden = screen_point(Vec3::new(0.0, 0.0, 0.0));
+    let middle = screen_point(Vec3::new(0.5, 0.5, 0.3));
+    let center = screen_point(Vec3::new(0.0, 0.0, 1.0));
+    for (built, at) in [
+        (box_data(1.0, 1.0, 3.0).build(), hidden),
+        (demo_box(), middle),
+        (cylinder(), center),
+    ] {
+        let state = clicks_at(&built, &[at], PickMode::Corners);
+        assert!(state.view.picked_snaps.is_empty(), "{at:?}");
+        assert!(state.view.selected.is_empty(), "{at:?}");
+    }
 }
 
 #[test]
@@ -1576,6 +1641,7 @@ fn rich_mesh_carries_walk_errors() {
             taper: 0.0,
         }),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     let mesh = common::drawn(pd.build());
@@ -1613,6 +1679,7 @@ fn first_line_lands_in_a_fresh_empty_sketch() {
         name: "sketch".into(),
         operation: ModelingOperation::Sketch(Sketch::default()),
         part_number: None,
+        joins_touching: true,
         folder: None,
     });
 
@@ -1717,6 +1784,7 @@ fn camera_realigns_when_active_sketch_plane_changes() {
         name: "sketch".into(),
         operation: ModelingOperation::Sketch(Sketch::default()),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     data.apply_session(SessionChange::EnterSketch(sketch_id));
@@ -1807,6 +1875,7 @@ fn jittery_touchpad_click_still_draws() {
         name: "sketch".into(),
         operation: ModelingOperation::Sketch(Sketch::default()),
         part_number: None,
+        joins_touching: true,
         folder: None,
     });
     let mut reg = project::ModuleRegistry::new();
@@ -1918,6 +1987,7 @@ fn rich_mesh_names_merged_touching_rectangles() {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        real_size: false,
         from_circles: vec![],
     };
     let mut pd = PersistentData::default();
@@ -1927,6 +1997,7 @@ fn rich_mesh_names_merged_touching_rectangles() {
         name: "sketch".into(),
         operation: ModelingOperation::Sketch(sketch),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     pd.apply(ModelingTransaction::Create(Create {
@@ -1945,6 +2016,7 @@ fn rich_mesh_names_merged_touching_rectangles() {
             taper: 0.0,
         }),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     let built = pd.build();
@@ -2006,6 +2078,7 @@ impl RectangleSketch {
             name: "sketch".into(),
             operation: ModelingOperation::Sketch(Sketch::default()),
             part_number: None,
+            joins_touching: true,
             folder: None,
         });
         let mut reg = project::ModuleRegistry::new();
@@ -2261,6 +2334,7 @@ fn demo_steps(with_extrude: bool) -> Vec<ModelingTransaction> {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        real_size: false,
         from_circles: vec![],
     };
     let mut txs = vec![ModelingTransaction::Create(Create {
@@ -2269,6 +2343,7 @@ fn demo_steps(with_extrude: bool) -> Vec<ModelingTransaction> {
         name: "sketch".into(),
         operation: ModelingOperation::Sketch(sketch),
         part_number: None,
+        joins_touching: true,
         folder: None,
     })];
     if with_extrude {
@@ -2288,6 +2363,7 @@ fn demo_steps(with_extrude: bool) -> Vec<ModelingTransaction> {
                 taper: 0.0,
             }),
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }
@@ -2768,6 +2844,7 @@ fn faces_click_on_a_small_hole_picks_its_wall() {
             ..Hole::default()
         }),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     let state = ModelingViewportState {
@@ -2812,6 +2889,7 @@ fn faces_click_beside_a_large_bore_picks_the_flat_face() {
             ..Hole::default()
         }),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     let state = ModelingViewportState {
@@ -2880,6 +2958,7 @@ fn axis_click_beside_a_bore_takes_its_rim() {
             ..Hole::default()
         }),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     let state = ModelingViewportState {
@@ -2947,6 +3026,7 @@ fn hidden_datums_never_pick() {
             ..Default::default()
         }),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     let state = ModelingViewportState {
@@ -3042,6 +3122,45 @@ fn a_face_behind_an_origin_plane_takes_the_plane_pick() {
 }
 
 #[test]
+fn a_curved_face_picks_beside_the_planes_only_where_the_field_takes_it() {
+    use modeling_workspace::viewport::plane_pick::plane_at;
+    use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+    let mesh = rich_mesh(&cylinder());
+    let camera = Camera {
+        yaw: 0.0,
+        pitch: 0.0,
+        aspect: 1.0,
+        ..Camera::default()
+    };
+    let camera = Camera {
+        pos: Vec3::new(0.0, 0.0, 0.5) - camera.front() * 5.0,
+        ..camera
+    };
+    let picked = |pick_mode| {
+        let state = ModelingViewportState {
+            view: modeling_workspace::viewport::state::ViewState {
+                camera: camera.clone(),
+                ..Default::default()
+            }
+            .into(),
+            inbox: modeling_workspace::viewport::state::Inbox {
+                pick_mode,
+                ..Default::default()
+            }
+            .into(),
+            ..Default::default()
+        };
+        plane_at(&state, &mesh, iced::Point::new(400.0, 400.0), test_bounds())
+    };
+    assert_eq!(picked(PickMode::Plane), None);
+    let wall = picked(PickMode::PlanesOrFaces);
+    assert!(
+        matches!(&wall, Some(PlaneCandidate::Face(face)) if !face.planar),
+        "{wall:?}"
+    );
+}
+
+#[test]
 fn a_datum_behind_an_origin_plane_takes_the_plane_pick() {
     use modeling_module::operation::datum::DatumPlane;
     use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
@@ -3057,6 +3176,7 @@ fn a_datum_behind_an_origin_plane_takes_the_plane_pick() {
             ..Default::default()
         }),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     // Looking down at the far quarter of the datum through the XZ and YZ planes.
@@ -3111,6 +3231,7 @@ fn a_datum_parallel_to_an_origin_plane_competes_with_it_by_depth() {
             ..Default::default()
         }),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     let mesh = rich_mesh(&pd.build());
@@ -3435,6 +3556,7 @@ fn a_double_click_on_a_polygon_opens_it_in_a_reopened_sketch() {
         name: "sketch".into(),
         operation: ModelingOperation::Sketch(sketch),
         part_number: None,
+        joins_touching: true,
         folder: None,
     });
 
@@ -3526,6 +3648,7 @@ fn box_under_a_datum() -> Vec<ModelingTransaction> {
             ..Default::default()
         }),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     txs

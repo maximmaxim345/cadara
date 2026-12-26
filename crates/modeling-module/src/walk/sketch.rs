@@ -613,6 +613,7 @@ fn entity_edge(entity: &SketchEntity, sketch: &Sketch, frame: &ResolvedFrame) ->
 }
 
 /// An arc's circle and its counterclockwise span from the start point.
+#[derive(Clone)]
 pub(super) struct ArcSpan {
     pub center: Point2D,
     pub radius: f64,

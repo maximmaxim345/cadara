@@ -70,6 +70,7 @@ fn plate() -> Arc<RichMesh> {
             name: "step".into(),
             operation,
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }

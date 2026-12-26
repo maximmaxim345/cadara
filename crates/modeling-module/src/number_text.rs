@@ -50,13 +50,13 @@ pub const fn decimals(units: Units, unit: Unit) -> u8 {
     match (unit, units.length, units.angle) {
         (Unit::Millimeter, LengthUnit::Millimeter, _)
         | (Unit::Degree, _, AngleUnit::Degree)
-        | (Unit::Turns, ..) => 2,
+        | (Unit::Turns | Unit::Percent, ..) => 2,
         (Unit::Millimeter, LengthUnit::Centimeter, _) => 3,
         (Unit::Millimeter, LengthUnit::Inch, _)
         | (Unit::Degree, _, AngleUnit::Radian)
         | (Unit::Factor, ..) => 4,
         (Unit::Millimeter, LengthUnit::Meter, _) => 5,
-        (Unit::Count | Unit::Percent, ..) => 0,
+        (Unit::Count, ..) => 0,
     }
 }
 
@@ -91,6 +91,15 @@ pub fn value_in(
         .evaluate(unit.unwrap_or(Unit::Count), scope)
         .ok()?;
     Some(unit.map_or_else(|| format_value(value), |unit| with_unit(units, unit, value)))
+}
+
+/// A size of `value` mm in `unit`: with 2 decimals in millimeters, else to 5 digits.
+#[must_use]
+pub fn size_text(unit: LengthUnit, value: f64) -> String {
+    match unit {
+        LengthUnit::Millimeter => format_value(value),
+        unit => format_significant(value / unit.millimeters(), 5),
+    }
 }
 
 /// Whether a key typing `text` starts typing a number: a digit, `.` or `-`.

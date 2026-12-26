@@ -90,6 +90,7 @@ fn change(random: &mut Random, project: &Project, reg: &ModuleRegistry, part: Da
                 ModelingOperation::Sketch(Sketch::default())
             },
             part_number: None,
+            joins_touching: true,
             folder: None,
         }),
     }

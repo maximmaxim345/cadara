@@ -7,6 +7,7 @@ use crate::built_model::{NextSide, PlacedImage, ToolPreview};
 use crate::inputs::{ProjectInputs, WalkedStep};
 use crate::persistent_data::{LostPick, Step, StepError, StepNote, StepWarning};
 use crate::step_error::InputError;
+use crate::topo::name::TopoRef;
 use crate::topo::registry::NameRegistry;
 use occara::shape::{Compound, Shape};
 use project::{Attachment, AttachmentId};
@@ -101,6 +102,8 @@ struct Chain {
     /// The names of the walk's parts, which some warnings name.
     part_names: Vec<(BodyId, String)>,
     links: Vec<Link>,
+    /// Whether an earlier walk went on past these links, so a model already shown has shapes of later steps too.
+    went_on: bool,
     /// The solid pairs the walk tested for overlap, which the next walk reuses for the solids it shares.
     overlaps: Overlaps,
 }
@@ -112,6 +115,8 @@ pub(super) struct Link {
     error: Option<InputError>,
     /// Whether the step was the previewed draft, and then whether a handle of it was dragged.
     previewed: Option<bool>,
+    /// The picks of later steps that kept pieces from the step.
+    later_picks: Vec<TopoRef>,
     /// The attachments the step read, and whether the project held them.
     attachments: Vec<(AttachmentId, bool)>,
     after: Arc<Saved>,
@@ -187,6 +192,7 @@ pub(super) struct Planned<'p, 's> {
     pub(super) step: &'p (Cow<'s, Step>, Option<InputError>),
     pub(super) role: Role,
     pub(super) previewed: Option<bool>,
+    pub(super) later_picks: Vec<TopoRef>,
     pub(super) walked: crate::inputs::WalkedStep,
 }
 
@@ -230,6 +236,7 @@ fn walked_alike(
                 && link.step == **step
                 && link.error == *error
                 && link.previewed == planned.previewed
+                && link.later_picks == planned.later_picks
                 && (same_reserved || !link.after.bodies.read_reserved())
                 && (same_part_names || !link.after.read_part_names)
                 && link
@@ -347,8 +354,8 @@ impl Walking<'_> {
         let shared = chain.shared(state, planned, recorder);
         let links = chain.links[..shared].to_vec();
         let overlaps = chain.overlaps.clone();
-        // A walk ending inside the chain shares edges with later models already shown, which meshing this one would write into.
-        let copy = shared < planned.len() || shared < chain.links.len();
+        // A walk ending inside the last one shares edges with later models already shown, which meshing this one would write into.
+        let copy = shared < planned.len() || shared < chain.links.len() || chain.went_on;
         drop(chain);
         *self.cache.ahead() = Some(Ahead {
             plan: plan(planned).collect(),
@@ -495,11 +502,21 @@ impl Walking<'_> {
 
     /// Keeps the links of the walk that ended in `state`, for other walks to read once the result is triangulated.
     pub(super) fn keep(&self, state: &WalkState<'_>, links: Vec<Link>) {
+        // A walk that writes into the last one's chain goes on just as far.
+        let went_on = state.ended_by_clock
+            || (self.sharing.borrow().is_none() && {
+                let chain = self.cache.read();
+                let old = links.len().checked_sub(1).and_then(|i| chain.links.get(i));
+                let same_end = (links.last().zip(old))
+                    .is_some_and(|(new, old)| Arc::ptr_eq(&new.after, &old.after));
+                same_end && (chain.went_on || links.len() < chain.links.len())
+            });
         *self.kept.borrow_mut() = Some(Chain {
             suppressed: state.suppressed.clone(),
             reserved: state.bodies.reserved().clone(),
             part_names: state.part_names.clone(),
             links,
+            went_on,
             overlaps: state.overlaps.clone(),
         });
     }
@@ -531,6 +548,7 @@ impl Link {
             step: step.clone().into_owned(),
             error: error.clone(),
             previewed: planned.previewed,
+            later_picks: planned.later_picks.clone(),
             attachments: recorder.take(),
             after: Arc::new(state.save()),
         }

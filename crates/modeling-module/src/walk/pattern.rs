@@ -1,6 +1,10 @@
-use super::{body_is_empty, kernel_point, touches, united, WalkState};
+use super::cylinder::line_at;
+use super::sound_cut::{Cut, Proof, Taken};
+use super::touching::{self, Changes};
+use super::{body_is_empty, kernel_point, touches, united, CutError, LastFuse, WalkState};
 use crate::body::{Body, BodyId};
 use crate::operation::pattern::{Pattern, PatternSource, MAX_COUNT};
+use crate::operation::ModelingOperation;
 use crate::step_error::{ListPick, PatternError, StepNote, StepWarning, WalkError};
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
@@ -14,6 +18,43 @@ struct PatternDeltas {
     add: Shape,
     sub: Shape,
     sub_mass: f64,
+    /// Whether every copy has to prove its cut.
+    proven: bool,
+}
+
+/// Three slanted lines through every solid of `tools`.
+fn proof_of(tools: &[Shape]) -> Proof {
+    /// Directions as shares of the size of the solid, off its likely planes of symmetry.
+    const WAYS: [[f64; 3]; 3] = [[1.0, 0.83, 0.71], [-0.77, 1.0, 0.89], [0.87, -0.73, 1.0]];
+    let mut proof = Proof {
+        lines: Vec::new(),
+        near: f64::INFINITY,
+    };
+    for (low, high) in tools
+        .iter()
+        .flat_map(Shape::solids)
+        .filter_map(|solid| solid.enclosing_box())
+    {
+        let size = Vector3::from(high) - Vector3::from(low);
+        let middle = Vector3::from(low) + size * 0.5;
+        proof.near = proof.near.min(size.min() * 5e-3);
+        proof.lines.extend(WAYS.map(|way| {
+            let way = size.component_mul(&Vector3::from(way));
+            line_at((middle + way * 0.02).into(), way.normalize())
+        }));
+    }
+    proof
+}
+
+impl PatternDeltas {
+    fn new((add, sub): (Shape, Shape), proven: bool) -> Self {
+        Self {
+            proven,
+            sub_mass: sub.volume(),
+            add,
+            sub,
+        }
+    }
 }
 
 /// Measures of the body kept between pattern copies, `None` once stale.
@@ -227,7 +268,7 @@ impl WalkState<'_> {
     ///
     /// A feature that failed changed nothing: the failure names it, and with others that did
     /// change something a warning does.
-    fn feature_deltas(&mut self, step: Uuid, indices: &[usize]) -> Option<PatternDeltas> {
+    fn feature_deltas(&mut self, step: Uuid, indices: &[usize]) -> Option<Changes> {
         let first = *indices.iter().min().expect("a pattern has a source");
         let last = *indices.iter().max().expect("a pattern has a source");
         let before = if first == 0 {
@@ -244,25 +285,17 @@ impl WalkState<'_> {
             return None;
         };
         let empty = || Compound::builder().build();
-        let delta_add = if body_is_empty(&before) {
-            after.clone()
+        let whole = |sides| Some(Changes { sides, plain: None });
+        let changes = if body_is_empty(&before) {
+            whole((after, empty()))
+        } else if body_is_empty(&after) {
+            whole((empty(), empty()))
         } else {
-            let op = after.subtract_op(&before);
-            let Ok(delta) = op.shape() else {
-                self.fail(step, PatternError::Boolean);
-                return None;
-            };
-            delta
+            touching::changes(&before, &after)
         };
-        let delta_sub = if body_is_empty(&before) || body_is_empty(&after) {
-            empty()
-        } else {
-            let op = before.subtract_op(&after);
-            let Ok(delta) = op.shape() else {
-                self.fail(step, PatternError::Boolean);
-                return None;
-            };
-            delta
+        let Some(changes) = changes else {
+            self.fail(step, PatternError::Boolean);
+            return None;
         };
         let failed = indices
             .iter()
@@ -270,7 +303,8 @@ impl WalkState<'_> {
             .find(|source| self.errors.iter().any(|e| e.step == *source));
         let name = |id: Uuid| self.step_names.get(&id).cloned().unwrap_or_default();
         let named = failed.map(|feature| (name(feature), name(step)));
-        if body_is_empty(&delta_add) && body_is_empty(&delta_sub) {
+        let (add, sub) = &changes.sides;
+        if body_is_empty(add) && body_is_empty(sub) {
             match named {
                 Some((feature, name)) => {
                     self.fail(
@@ -293,11 +327,27 @@ impl WalkState<'_> {
                 pick_again: None,
             });
         }
-        Some(PatternDeltas {
-            sub_mass: delta_sub.volume(),
-            add: delta_add,
-            sub: delta_sub,
-        })
+        Some(changes)
+    }
+
+    /// Whether `source` is a hole on a cylinder, which proves its cut so that its copies do too, or a
+    /// pattern that repeats one.
+    fn copies_proven_cut(&self, source: Uuid) -> bool {
+        let Some(at) = self.steps.iter().position(|step| step.id == source) else {
+            return false;
+        };
+        match &self.steps[at].operation {
+            ModelingOperation::Hole(hole) => hole.on_cylinder().is_some(),
+            ModelingOperation::Pattern(pattern) => match pattern.source() {
+                PatternSource::Features(sources) => sources.iter().any(|id| {
+                    // A source stands before its pattern, so this ends.
+                    self.steps[..at].iter().any(|step| step.id == *id)
+                        && self.copies_proven_cut(*id)
+                }),
+                PatternSource::Bodies { .. } => false,
+            },
+            _ => false,
+        }
     }
 
     fn apply_feature_pattern(&mut self, step: Uuid, sources: &[Uuid], p: &Pattern) {
@@ -324,27 +374,73 @@ impl WalkState<'_> {
             }
             return;
         }
-        let Some(deltas) = self.feature_deltas(step, &indices) else {
+        let Some(changes) = self.feature_deltas(step, &indices) else {
             return;
         };
         let Some(transforms) = self.pattern_transforms(step, p) else {
             return;
         };
+        let proven = indices
+            .iter()
+            .any(|&index| self.copies_proven_cut(self.snapshots[index].0));
+        // A saved pattern named its faces after the plain cuts.
+        let keeps_names = !self.joins_touching && self.preview_step != Some(step);
+        let plain = changes.plain.filter(|_| keeps_names).map(|plain| {
+            let mut walk = self.clone();
+            walk.copy_deltas(step, p, &PatternDeltas::new(plain, proven), &transforms);
+            walk
+        });
+        self.copy_deltas(
+            step,
+            p,
+            &PatternDeltas::new(changes.sides, proven),
+            &transforms,
+        );
+        if let Some(plain) = plain.filter(|plain| plain.holds_up_to(self)) {
+            *self = plain;
+        }
+    }
+
+    /// Whether the body of this walk is as sound as the one of `other` and fills the same space, or only `other` failed.
+    fn holds_up_to(&self, other: &Self) -> bool {
+        if self.errors.len() != other.errors.len() {
+            return self.errors.len() < other.errors.len();
+        }
+        let (solids, wanted) = (self.body.solids(), other.body.solids());
+        let volume =
+            |solids: &[Shape]| touching::volumes(solids).map(|volumes| volumes.iter().sum::<f64>());
+        let (Some(filled), Some(expected)) = (volume(&solids), volume(&wanted)) else {
+            return false;
+        };
+        let walled = |solids: &[Shape]| solids.iter().any(touching::walled);
+        solids.len() == wanted.len()
+            && (filled - expected).abs() <= expected * touching::ROUNDING
+            && (self.body.is_valid() || !other.body.is_valid())
+            && (!walled(&solids) || walled(&wanted))
+    }
+
+    /// Applies the copies of `deltas` the `transforms` give to the body.
+    fn copy_deltas(
+        &mut self,
+        step: Uuid,
+        p: &Pattern,
+        deltas: &PatternDeltas,
+        transforms: &[geom::Transformation],
+    ) {
         let mut short_cuts = ShortCuts::default();
         let (mut loose_joins, mut landed) = (Vec::new(), Vec::new());
         // One boolean slows down sharply with each tool on a spline surface the body shares, as a cut through a fillet has.
         let on_spline = deltas.sub.faces().any(|face| face.is_spline());
         if body_is_empty(&deltas.add) && !on_spline {
-            let Some(short) = self.cut_pattern_copies(step, &transforms, &deltas, &mut landed)
-            else {
+            let Some(short) = self.cut_pattern_copies(step, transforms, deltas, &mut landed) else {
                 return;
             };
             short_cuts = short;
         } else {
             let mut body = BodyMeasure::default();
-            for (index, transformation) in (1..).zip(&transforms) {
+            for (index, transformation) in (1..).zip(transforms) {
                 let Some(fit) =
-                    self.apply_pattern_instance(step, index, transformation, &deltas, &mut body)
+                    self.apply_pattern_instance(step, index, transformation, deltas, &mut body)
                 else {
                     return;
                 };
@@ -440,7 +536,7 @@ impl WalkState<'_> {
         }
         let before = self.body.clone();
         let mass_before = self.volume_of(&before);
-        if self.subtract_from_body(step, &copies, names, None).is_err() {
+        if self.cut_copies(step, &copies, names, deltas).is_err() {
             self.fail(step, PatternError::Boolean);
             return None;
         }
@@ -458,6 +554,26 @@ impl WalkState<'_> {
             }
         }
         Some(short)
+    }
+
+    /// Cuts `copies` of what `deltas` removed out of the body.
+    fn cut_copies(
+        &mut self,
+        step: Uuid,
+        copies: &[Shape],
+        names: NameRegistry,
+        deltas: &PatternDeltas,
+    ) -> Result<(), CutError> {
+        if !deltas.proven {
+            return self.subtract_from_body(step, copies, names, None);
+        }
+        let proof = proof_of(copies);
+        let cut = Cut {
+            solids: self.body.solids(),
+            tools: copies.to_vec(),
+            taken: Taken::Tools,
+        };
+        self.subtract_proven(step, &[cut], names, &proof)
     }
 
     /// Applies one transformed copy of the pattern deltas to the body,
@@ -496,7 +612,7 @@ impl WalkState<'_> {
                 let whole = self.body.clone();
                 let before = body.mass.unwrap_or_else(|| self.volume_of(&whole));
                 if self
-                    .subtract_from_body(step, std::slice::from_ref(&copy), names, None)
+                    .cut_copies(step, std::slice::from_ref(&copy), names, deltas)
                     .is_err()
                 {
                     self.fail(step, PatternError::Boolean);
@@ -516,7 +632,8 @@ impl WalkState<'_> {
                 };
                 let after = before.map(|before| {
                     let after = fused.solids().len();
-                    fit.touches &= after <= before
+                    fit.touches &= self.last_fuse == LastFuse::SteppedAside
+                        || after <= before
                         || body
                             .previewed
                             .iter()

@@ -68,6 +68,7 @@ impl Fixture {
                 name: format!("Step {step}"),
                 operation,
                 part_number: None,
+                joins_touching: true,
                 folder: None,
             }),
             &mut cb,
@@ -462,6 +463,7 @@ fn straight_edges_snap_to_their_nearest_end() {
     assert_eq!(state.view.hovered.as_ref(), Some(&top.name));
     let pick = SnapPick {
         pick: SelectedPick {
+            thread: None,
             name,
             kind: modeling_module::topo::name::SubshapeKind::Edge,
             fingerprint,
@@ -470,6 +472,7 @@ fn straight_edges_snap_to_their_nearest_end() {
         },
         point: SnapPoint { kind, at },
         on: Some(SelectedPick {
+            thread: None,
             name: top.name.clone(),
             kind: modeling_module::topo::name::SubshapeKind::Face,
             fingerprint: top.fingerprint,

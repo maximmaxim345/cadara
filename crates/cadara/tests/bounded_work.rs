@@ -109,6 +109,7 @@ fn part_with(sketch: Sketch) -> WorkspaceHarness {
             name: "Sketch".into(),
             operation: ModelingOperation::Sketch(sketch),
             part_number: None,
+            joins_touching: true,
             folder: None,
         }),
         &mut cb,

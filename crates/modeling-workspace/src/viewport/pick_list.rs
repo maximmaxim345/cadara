@@ -10,7 +10,7 @@ use super::{
     model_picks::{apply_candidate, face_edges, selected_pick},
     picking::{face_hit, near_edges, ray_triangle, screen_ray, PickHit},
     plane_pick::{plane_quads, PlaneCandidate},
-    sketch_picks::{curves_near, regions_under, VisibleSketch, CURVE_PICK_PX},
+    sketch_picks::{curves_near, point_hit, regions_under, VisibleSketch, CURVE_PICK_PX},
     state::{ModelingViewportState, PickMode, SelectedPick},
 };
 use model_mesh::rich_mesh::RichMesh;
@@ -31,21 +31,24 @@ pub enum PickCandidate {
     Region(Uuid, RegionRef),
     /// A curve of a shown sketch, as sketch step and entity.
     Curve(Uuid, Uuid),
+    /// A point of a shown sketch, as sketch step and point.
+    Point(Uuid, Uuid),
     Plane(PlaneCandidate),
 }
 
 impl PickCandidate {
-    /// The step a double tap on it opens: the one that made a face, the sketch of a region or curve, a datum's own.
+    /// The step a double tap on it opens: the one that made a face, the sketch of a region, curve or point, a datum's own.
     #[must_use]
     pub fn step(&self) -> Option<Uuid> {
         match self {
             Self::Pick(hit) | Self::FaceEdges(hit, _)
                 if hit.kind == SubshapeKind::Face && hit.name.tag != NameTag::Inserted =>
             {
-                Some(hit.name.step)
+                Some(hit.thread.unwrap_or(hit.name.step))
             }
             Self::Region(step, _)
             | Self::Curve(step, _)
+            | Self::Point(step, _)
             | Self::Plane(PlaneCandidate::Datum(step)) => Some(*step),
             Self::Pick(_)
             | Self::FaceEdges(..)
@@ -83,10 +86,12 @@ pub(super) fn offered(state: &ModelingViewportState) -> bool {
                 | PickMode::Faces
                 | PickMode::FacesOrDatums
                 | PickMode::Regions
+                | PickMode::Sections
                 | PickMode::Curves
                 | PickMode::CurvesAndEdges
                 | PickMode::Profiles
                 | PickMode::Plane
+                | PickMode::PlanesOrFaces
                 | PickMode::Measure
         )
 }
@@ -132,9 +137,9 @@ fn clear_hover(state: &mut ModelingViewportState) {
 /// Everything under `at` the pick mode takes, each nearest first.
 ///
 /// Edges near it, the face in front and in plain selection and Measure its
-/// body, or the part placing it and each assembly around that, regions and
-/// curves of shown sketches, then planes (only shown datums in plain
-/// selection, Measure and [`PickMode::FacesOrDatums`]).
+/// body, or the part placing it and each assembly around that, a point a loft
+/// takes, regions and curves of shown sketches, then planes (only shown datums
+/// in plain selection, Measure and [`PickMode::FacesOrDatums`]).
 #[must_use]
 #[allow(clippy::too_many_lines, reason = "one block per kind of candidate")]
 pub fn candidates(
@@ -148,7 +153,9 @@ pub fn candidates(
     let clip = state.clip(mesh);
     let ray = screen_ray(camera, at, bounds);
     let mode = state.inbox.pick_mode;
+    let whole = |hit| state.whole_thread(mesh, hit);
     let mut out = Vec::new();
+    let mut thread = None;
     if matches!(
         mode,
         PickMode::Normal
@@ -157,18 +164,21 @@ pub fn candidates(
             | PickMode::Rim
             | PickMode::Measure
     ) {
-        out.extend(
-            near_edges(mesh, camera, at, bounds, clip, state.edge_pick_radius())
-                .into_iter()
-                .map(|edge| PickCandidate::Pick(edge.hit)),
-        );
+        let edges = near_edges(mesh, camera, at, bounds, clip, state.edge_pick_radius());
+        let hits = edges.into_iter().map(|edge| whole(edge.hit));
+        let (edges, threads): (Vec<_>, Vec<_>) =
+            hits.partition(|hit| hit.kind == SubshapeKind::Edge);
+        thread = threads.into_iter().next();
+        out.extend(edges.into_iter().map(PickCandidate::Pick));
     }
-    // Only the face in front, which the cursor shows.
-    let face = face_hit(mesh, &ray, clip);
+    // Only the face in front, which the cursor shows, after the thread it is just beside.
+    let face = face_hit(mesh, &ray, clip).map(whole);
+    let same = |a: &PickHit, b: &PickHit| a.name == b.name && a.fingerprint == b.fingerprint;
+    let thread = thread.filter(|thread| face.as_ref().is_none_or(|face| !same(thread, face)));
     let placed = placed_around(face.as_ref(), out.first());
     out.extend(match mode {
-        PickMode::Normal | PickMode::Measure => face
-            .into_iter()
+        PickMode::Normal | PickMode::Measure => (thread.into_iter())
+            .chain(face)
             .flat_map(|face| {
                 let body =
                     (face.name.tag != NameTag::Inserted).then(|| PickCandidate::Body(face.clone()));
@@ -193,16 +203,22 @@ pub fn candidates(
             .map(PickCandidate::Pick)
             .into_iter()
             .collect(),
-        PickMode::Plane => face
-            .filter(|f| f.planar)
+        PickMode::Plane | PickMode::PlanesOrFaces => face
+            .filter(|f| mode.takes_face(f.planar))
             .map(|face| PickCandidate::Plane(PlaneCandidate::Face(Box::new(selected_pick(face)))))
             .into_iter()
             .collect(),
         _ => Vec::new(),
     });
+    if mode == PickMode::Sections {
+        let point = point_hit(sketches, camera, at, bounds, |sketch, point| {
+            sketch.takes_section(state, point)
+        });
+        out.extend(point.map(|(sketch, point)| PickCandidate::Point(sketch, point)));
+    }
     if matches!(
         mode,
-        PickMode::Normal | PickMode::Regions | PickMode::Profiles
+        PickMode::Normal | PickMode::Regions | PickMode::Sections | PickMode::Profiles
     ) {
         out.extend(
             regions_under(sketches, camera, at, bounds)
@@ -230,7 +246,7 @@ pub fn candidates(
                 .map(|id| PickCandidate::Plane(PlaneCandidate::Datum(id))),
         );
     }
-    if mode == PickMode::Plane {
+    if mode.offers_planes() {
         let mut planes: Vec<(f32, PlaneCandidate)> = plane_quads(state, mesh)
             .into_iter()
             .filter_map(|(candidate, q)| {
@@ -304,7 +320,7 @@ pub fn hover(state: &mut ModelingViewportState, index: Option<usize>) {
             }
             state.view.plane_hover = Some(plane);
         }
-        None => {}
+        Some(PickCandidate::Point(..)) | None => {}
     }
 }
 

@@ -21,28 +21,35 @@ use crate::operation::{
     chamfer::{ChamferChange, SecondSize},
     coil::{CoilChange, CoilSize},
     combine::CombineChange,
+    contour_flange::ContourFlangeChange,
+    convert_to_sheet::ConvertToSheetChange,
     datum::{DatumChange, DatumKind},
     delete_face::DeleteFaceChange,
     draft::DraftFacesChange,
     extrude::{ExtrudeChange, ExtrudeExtent},
     fillet::FilletChange,
+    flange::FlangeChange,
     gear::GearChange,
     hole::{HoleChange, HoleKind, HoleTip},
     lid::LidChange,
-    loft::LoftChange,
+    loft::{LoftChange, LoftEnd},
     move_body::MoveBodyChange,
+    move_face::MoveFaceChange,
     offset_face::OffsetFaceChange,
     pattern::{Pattern, PatternChange},
     reference_image::ReferenceImageChange,
     revolve::{RevolveChange, RevolveExtent},
     rib::RibChange,
+    scale::ScaleChange,
     shell::ShellChange,
     sketch::{SketchChange, SketchConstraint, SketchEntity, SketchPlane},
     sketch_pattern::PatternValue,
     sketch_polygon::SketchPolygon,
     sketch_text::TextChange,
-    sweep::SweepChange,
+    split::SplitChange,
+    sweep::{PartLength, SweepChange},
     thicken::ThickenChange,
+    thread_step::{ThreadChange, ThreadLength},
     ModelingChange, ModelingOperation, Operation,
 };
 use crate::persistent_data::{ModelingTransaction, PersistentData, Rename, SetBodyMaterial, Step};
@@ -245,7 +252,7 @@ fn each_number(change: &mut ModelingChange, f: Visit) {
         }
         ModelingChange::Datum(DatumChange::SetOffset(offset)) => f(Number::Offset, offset),
         ModelingChange::Datum(DatumChange::SetKind(kind)) => {
-            if let DatumKind::Angle { angle, .. } = &mut **kind {
+            if let DatumKind::Angle { angle, .. } | DatumKind::Tangent { angle, .. } = &mut **kind {
                 degrees(Number::DatumAngle, angle, f);
             }
         }
@@ -316,7 +323,70 @@ fn each_number(change: &mut ModelingChange, f: Visit) {
             GearChange::SetWidth(width) => f(Number::Width, width),
             GearChange::SetPlay(play) => f(Number::Play, play),
             GearChange::SetTurn(turn) => degrees(Number::Turn, turn, f),
-            GearChange::SetCenter(_) | GearChange::SetNewBody(_) => {}
+            GearChange::SetBack(back) => f(Number::Back, back),
+            GearChange::SetCenter(_) | GearChange::SetNewBody(_) | GearChange::SetType(_) => {}
+        },
+        ModelingChange::Combine(CombineChange::SetGap(gap)) => f(Number::Gap, gap),
+        ModelingChange::Loft(LoftChange::SetStart(LoftEnd::Tangent { weight })) => {
+            f(Number::StartWeight, weight);
+        }
+        ModelingChange::Loft(LoftChange::SetEnd(LoftEnd::Tangent { weight })) => {
+            f(Number::EndWeight, weight);
+        }
+        ModelingChange::Sweep(SweepChange::SetPart(Some(part))) => match &mut part.length {
+            PartLength::Distance(distance) => f(Number::Distance, distance),
+            PartLength::Share(share) => f(Number::Share, share),
+        },
+        ModelingChange::Scale(ScaleChange::SetFactor(factor)) => f(Number::Factor, factor),
+        ModelingChange::MoveFace(MoveFaceChange::SetDistance(distance)) => {
+            f(Number::Travel, distance);
+        }
+        ModelingChange::MoveFace(MoveFaceChange::SetAngle(angle)) => {
+            degrees(Number::DatumAngle, angle, f);
+        }
+        ModelingChange::Flange(change) => match change {
+            FlangeChange::SetLength(length) => f(Number::Length, length),
+            FlangeChange::SetAngle(angle) => degrees(Number::BendAngle, angle, f),
+            FlangeChange::SetBendRadius(radius) => f(Number::BendRadius, radius),
+            FlangeChange::SetInset([start, end]) => {
+                f(Number::StartInset, start);
+                f(Number::EndInset, end);
+            }
+            FlangeChange::SetReliefWidth(width) => f(Number::ReliefWidth, width),
+            FlangeChange::SetReliefDepth(depth) => f(Number::ReliefDepth, depth),
+            FlangeChange::SetGap(gap) => f(Number::CornerGap, gap),
+            FlangeChange::SetEdges(_)
+            | FlangeChange::SetPosition(_)
+            | FlangeChange::SetRelief(_) => {}
+        },
+        ModelingChange::ContourFlange(change) => match change {
+            ContourFlangeChange::SetWidth(width) => f(Number::Width, width),
+            ContourFlangeChange::SetThickness(thickness) => f(Number::Thickness, thickness),
+            ContourFlangeChange::SetBendRadius(radius) => f(Number::BendRadius, radius),
+            ContourFlangeChange::SetCurve(_)
+            | ContourFlangeChange::SetRightOf(_)
+            | ContourFlangeChange::SetSide(_)
+            | ContourFlangeChange::SetMode(_) => {}
+        },
+        ModelingChange::ConvertToSheet(change) => match change {
+            ConvertToSheetChange::SetBendRadius(radius) => f(Number::BendRadius, radius),
+            ConvertToSheetChange::SetGap(gap) => f(Number::CornerGap, gap),
+            ConvertToSheetChange::SetRelief(relief) => f(Number::Relief, relief),
+            ConvertToSheetChange::SetFace { .. } | ConvertToSheetChange::SetBends(_) => {}
+        },
+        ModelingChange::Thread(change) => match change {
+            ThreadChange::SetDiameter(diameter) => f(Number::Diameter, diameter),
+            ThreadChange::SetPitch(pitch) => f(Number::Pitch, pitch),
+            ThreadChange::SetLength(ThreadLength::Distance { length }) => {
+                f(Number::ThreadLength, length);
+            }
+            ThreadChange::SetPlay(play) => f(Number::Play, play),
+            ThreadChange::SetFaces(_)
+            | ThreadChange::SetKind(_)
+            | ThreadChange::SetSize(_)
+            | ThreadChange::SetLength(ThreadLength::WholeFace)
+            | ThreadChange::SetLeftHanded(_)
+            | ThreadChange::SetFlipped(_) => {}
         },
         ModelingChange::Lid(change) => match change {
             LidChange::SetThickness(thickness) => f(Number::Thickness, thickness),
@@ -379,13 +449,20 @@ fn each_number(change: &mut ModelingChange, f: Visit) {
             | SweepChange::SetOrientation(_)
             | SweepChange::SetGuide(_)
             | SweepChange::SetAlong(_)
-            | SweepChange::SetRound(None),
+            | SweepChange::SetRound(None)
+            | SweepChange::SetPart(None),
         )
         | ModelingChange::Loft(
             LoftChange::SetSections(_)
             | LoftChange::SetMode(_)
             | LoftChange::SetCenterline(_)
-            | LoftChange::SetOwnsFaces(_),
+            | LoftChange::SetOwnsFaces(_)
+            | LoftChange::SetPoints(_)
+            | LoftChange::SetClosed(_)
+            | LoftChange::SetFollowsTurns(_)
+            | LoftChange::SetStart(LoftEnd::Free)
+            | LoftChange::SetEnd(LoftEnd::Free)
+            | LoftChange::SetMakesPlanes(_),
         )
         | ModelingChange::ToChamfer
         | ModelingChange::ToFillet
@@ -404,6 +481,11 @@ fn each_number(change: &mut ModelingChange, f: Visit) {
             | DraftFacesChange::SetFlipped(_),
         )
         | ModelingChange::DeleteFace(DeleteFaceChange::SetFaces(_))
+        | ModelingChange::Split(SplitChange::SetBodies(_) | SplitChange::SetTool(_))
+        | ModelingChange::Scale(ScaleChange::SetBodies(_) | ScaleChange::SetCenter(_))
+        | ModelingChange::MoveFace(
+            MoveFaceChange::SetFaces(_) | MoveFaceChange::SetAxis(_) | MoveFaceChange::SetKind(_),
+        )
         | ModelingChange::OffsetFace(OffsetFaceChange::SetFaces(_))
         | ModelingChange::Thicken(ThickenChange::SetFaces(_) | ThickenChange::SetMode(_)) => {}
     }
@@ -500,6 +582,23 @@ fn hole_numbers(change: &mut HoleChange, f: Visit) {
             f(Number::CountersinkDiameter, sink_diameter);
             degrees(Number::CountersinkAngle, angle, f);
         }
+        HoleChange::SetKind(HoleKind::Hexagon { width, turn }) => {
+            f(Number::AcrossFlats, width);
+            degrees(Number::Turn, turn, f);
+        }
+        HoleChange::SetKind(HoleKind::DShaft {
+            diameter,
+            flat,
+            turn,
+        }) => {
+            f(Number::Diameter, diameter);
+            f(Number::AcrossFlat, flat);
+            degrees(Number::Turn, turn, f);
+        }
+        HoleChange::SetCylinder(Some(placed)) => {
+            f(Number::FromEnd, &mut placed.distance);
+            degrees(Number::Around, &mut placed.angle, f);
+        }
         HoleChange::SetDrill(Some(drill)) => {
             if let HoleTip::Angle { angle } = &mut drill.tip {
                 degrees(Number::TipAngle, angle, f);
@@ -525,7 +624,9 @@ fn hole_numbers(change: &mut HoleChange, f: Visit) {
         | HoleChange::SetDrill(None)
         | HoleChange::SetSize(_)
         | HoleChange::SetThread(_)
-        | HoleChange::SetConcentric(_) => {}
+        | HoleChange::SetConcentric(_)
+        | HoleChange::SetAlong(_)
+        | HoleChange::SetCylinder(None) => {}
     }
 }
 
@@ -540,7 +641,7 @@ const fn sets_a_field(change: &ModelingChange) -> bool {
             | ModelingChange::Fillet(FilletChange::AddSet(_) | FilletChange::RemoveSet(_))
             | ModelingChange::Extrude(ExtrudeChange::SetOwnsFaces(_))
             | ModelingChange::Revolve(RevolveChange::SetOwnsFaces(_))
-            | ModelingChange::Loft(LoftChange::SetOwnsFaces(_))
+            | ModelingChange::Loft(LoftChange::SetOwnsFaces(_) | LoftChange::SetMakesPlanes(_))
     )
 }
 
@@ -570,6 +671,34 @@ const fn is_only_numbers(change: &ModelingChange) -> bool {
                     | GearChange::SetWidth(_)
                     | GearChange::SetPlay(_)
                     | GearChange::SetTurn(_)
+                    | GearChange::SetBack(_)
+            )
+            | ModelingChange::Combine(CombineChange::SetGap(_))
+            | ModelingChange::Scale(ScaleChange::SetFactor(_))
+            | ModelingChange::MoveFace(
+                MoveFaceChange::SetDistance(_) | MoveFaceChange::SetAngle(_)
+            )
+            | ModelingChange::Flange(
+                FlangeChange::SetLength(_)
+                    | FlangeChange::SetAngle(_)
+                    | FlangeChange::SetBendRadius(_)
+                    | FlangeChange::SetInset(_)
+                    | FlangeChange::SetReliefWidth(_)
+                    | FlangeChange::SetReliefDepth(_)
+                    | FlangeChange::SetGap(_)
+            )
+            | ModelingChange::ContourFlange(
+                ContourFlangeChange::SetWidth(_)
+                    | ContourFlangeChange::SetThickness(_)
+                    | ContourFlangeChange::SetBendRadius(_)
+            )
+            | ModelingChange::ConvertToSheet(
+                ConvertToSheetChange::SetBendRadius(_)
+                    | ConvertToSheetChange::SetGap(_)
+                    | ConvertToSheetChange::SetRelief(_)
+            )
+            | ModelingChange::Thread(
+                ThreadChange::SetDiameter(_) | ThreadChange::SetPitch(_) | ThreadChange::SetPlay(_)
             )
             | ModelingChange::Lid(
                 LidChange::SetThickness(_)
@@ -781,7 +910,8 @@ fn sketch_writes(step: &Uuid, change: &SketchChange) -> Vec<FieldWrite> {
         | SketchChange::AddSplinePoint { .. }
         | SketchChange::RemoveSplinePoint { .. }
         | SketchChange::SetSplineHandle { .. }
-        | SketchChange::SetSplineClosed { .. } => Vec::new(),
+        | SketchChange::SetSplineClosed { .. }
+        | SketchChange::KeepSize => Vec::new(),
     }
 }
 
@@ -945,7 +1075,9 @@ impl FieldWrites for ModelingModule {
                     | MoveBodyChange::SetAlign(Some(_))
             ) | ModelingChange::ReferenceImage(
                 ReferenceImageChange::SetPlacement { .. } | ReferenceImageChange::MoveNumbers(_)
-            ) | ModelingChange::Sweep(SweepChange::SetRound(Some(_)))
+            ) | ModelingChange::Sweep(
+                SweepChange::SetRound(Some(_)) | SweepChange::SetPart(Some(_))
+            ) | ModelingChange::Flange(FlangeChange::SetInset(_))
                 | ModelingChange::Fillet(FilletChange::SetEnd { end: Some(_), .. })
                 | ModelingChange::Sketch(
                     SketchChange::SetPlane(_)

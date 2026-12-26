@@ -3,8 +3,8 @@
 //! here compares old pins with other faces.
 
 use modeling_module::topo::name::{
-    CapSide, CurveFragmentKey, FragmentStart, GearFace, LidPart, NameTag, RegionKey, SubshapeKind,
-    TopoName,
+    BendSide, CapSide, CurveFragmentKey, FragmentStart, GearFace, GearSide, LidPart, NameTag,
+    RegionKey, ReliefWall, SheetFace, SplitSide, SubshapeKind, ThreadFace, TopoName,
 };
 use std::collections::BTreeSet;
 use uuid::Uuid;
@@ -75,10 +75,26 @@ const fn place(tag: &NameTag) -> usize {
         NameTag::Lid { .. } => 33,
         NameTag::GearTooth { .. } => 34,
         NameTag::GearEnd { .. } => 35,
+        NameTag::SplitCut { .. } => 36,
+        NameTag::SplitOff { .. } => 37,
+        NameTag::ContourLeg { .. } => 38,
+        NameTag::ContourBend { .. } => 39,
+        NameTag::ContourEnd { .. } => 40,
+        NameTag::ContourFlank { .. } => 41,
+        NameTag::FlangeLeg { .. } => 42,
+        NameTag::FlangeBend { .. } => 43,
+        NameTag::FlangeTip => 44,
+        NameTag::FlangeFlank { .. } => 45,
+        NameTag::FlangeBendFlank { .. } => 46,
+        NameTag::FlangeRelief { .. } => 47,
+        NameTag::SheetRip => 48,
+        NameTag::LoftTip { .. } => 49,
+        NameTag::GearBack { .. } => 50,
+        NameTag::Thread { .. } => 51,
     }
 }
 
-const KINDS: usize = 36;
+const KINDS: usize = 52;
 
 #[test]
 fn a_name_loses_its_place_in_a_list_or_order_and_every_cut() {
@@ -145,6 +161,16 @@ fn a_name_loses_its_place_in_a_list_or_order_and_every_cut() {
             NameTag::VertexOf { index: 3 },
             NameTag::VertexOf { index: 0 },
         ),
+        (
+            NameTag::SplitCut {
+                side: SplitSide::Front,
+                index: Some(3),
+            },
+            NameTag::SplitCut {
+                side: SplitSide::Front,
+                index: Some(0),
+            },
+        ),
     ];
     let kept = [
         NameTag::ExtrudeCap {
@@ -194,8 +220,50 @@ fn a_name_loses_its_place_in_a_list_or_order_and_every_cut() {
             face: GearFace::Gap,
         },
         NameTag::GearEnd { side },
+        NameTag::ContourLeg {
+            entity: Uuid::from_u128(3),
+            face: SheetFace::Drawn,
+        },
+        NameTag::ContourBend {
+            curves: [3, 4].map(Uuid::from_u128),
+            face: SheetFace::Offset,
+        },
+        NameTag::ContourEnd {
+            entity: Uuid::from_u128(3),
+            side,
+        },
+        NameTag::ContourFlank { side },
+        NameTag::FlangeLeg {
+            face: BendSide::Inside,
+        },
+        NameTag::FlangeBend {
+            face: BendSide::Outside,
+        },
+        NameTag::FlangeTip,
+        NameTag::FlangeFlank { side },
+        NameTag::FlangeBendFlank { side },
+        NameTag::FlangeRelief {
+            side,
+            wall: ReliefWall::Back,
+        },
+        NameTag::SheetRip,
+        NameTag::LoftTip { side },
+        NameTag::GearBack {
+            side: GearSide::First,
+        },
+        NameTag::Thread {
+            face: ThreadFace::Root,
+            turn: 3,
+        },
     ];
-    let whole = [NameTag::SplitPiece { index: 3 }, NameTag::Twin { index: 3 }];
+    let whole = [
+        NameTag::SplitPiece { index: 3 },
+        NameTag::Twin { index: 3 },
+        NameTag::SplitOff {
+            side: SplitSide::Front,
+            index: Some(3),
+        },
+    ];
 
     let mut seen = BTreeSet::new();
     let kept = kept.map(|tag| (tag.clone(), tag));

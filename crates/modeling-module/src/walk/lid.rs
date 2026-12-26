@@ -156,7 +156,7 @@ impl WalkState<'_> {
     /// Puts `solid` of the body back with the grooves of a snap.
     fn cut_grooves(&mut self, step: Uuid, solid: &Shape, grooved: &snap::Grooved) {
         if !grooved.exact {
-            self.preview_cuts(step, &grooved.tools);
+            self.preview_cuts(step, solid, &grooved.tools);
         } else if self.preview_step == Some(step) {
             self.preview.removed.extend(grooved.tools.iter().cloned());
         }

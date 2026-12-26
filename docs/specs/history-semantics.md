@@ -383,7 +383,7 @@ alone: the three angles of a turn, a sketch pattern, a polygon, the round
 profile of a Sweep and the end of a fillet's changing radius, the
 placement of a part as Ground stores it, and what older builds wrote: the
 whole placement of a part (before version 19 of the Assembly module), of a
-Move step (before version 48 of the Part module) or a reference image and
+Move step (before version 68 of the Part module) or a reference image and
 the plane of a sketch with its offset (both before version 35). A field
 written so competes for nothing when it stores what its writer had, which is
 the value of the newest write that was its input, else the one its object was

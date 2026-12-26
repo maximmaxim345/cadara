@@ -358,6 +358,7 @@ impl AssemblyWorkspace {
                 PickCandidate::Plane(PlaneCandidate::Face(face)) => of("Face", &face.name),
                 PickCandidate::Plane(PlaneCandidate::Datum(_)) => "Datum".into(),
                 PickCandidate::Body(_) => "Body".into(),
+                PickCandidate::Point(..) => "Point".into(),
                 PickCandidate::Region(..) => "Region".into(),
                 PickCandidate::Curve(..) => "Curve".into(),
             })

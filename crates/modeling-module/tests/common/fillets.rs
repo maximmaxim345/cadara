@@ -195,6 +195,7 @@ pub fn previewed(pd: &PersistentData, operation: ModelingOperation) -> ToolPrevi
                 suppressed: false,
                 merged: false,
                 piece_marks: vec![],
+                joins_touching: true,
             },
             origin: DraftOrigin::New(None),
             preview: true,

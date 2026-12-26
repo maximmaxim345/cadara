@@ -107,6 +107,7 @@ fn accept(app: &mut App, step: &Step) -> LogKey {
         name: step.name.clone(),
         operation: step.operation.clone(),
         part_number: step.part_number,
+        joins_touching: true,
         folder: None,
     };
     part.apply_persistent(ModelingTransaction::Create(create), &mut changes);

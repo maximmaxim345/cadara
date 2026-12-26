@@ -33,7 +33,11 @@ mod chain_ends;
 mod chamfer_sides;
 mod coil;
 mod combine;
+mod contour_flange;
+mod convert_to_sheet;
+mod corners;
 mod crossing;
+mod cylinder;
 mod datum;
 mod delete_face;
 mod draft;
@@ -42,32 +46,50 @@ mod edge_feature;
 mod edge_sets;
 mod end_face;
 mod extrude;
+mod flange;
 mod gear;
+mod grow;
 mod hole;
+mod move_face;
+mod moved_faces;
 mod offset_face;
 mod overlaps;
+pub use convert_to_sheet::HollowSheet;
+pub use cylinder::{place_on_cylinder, CylinderSeat};
 pub use drill::{drilled_points, edge_line, followed_center, outward, plane_turned};
+pub use flange::sheet_thickness;
 mod import;
+mod join;
 mod lid;
+mod line_contact;
 mod loft;
 mod move_body;
 mod naming;
+mod path_part;
 mod pattern;
+mod pocket;
 mod preview;
+mod prism;
 mod projected_curve;
 mod reference_image;
 mod references;
 mod revolve;
 mod rib;
 mod round_profile;
+mod scale;
 mod shell;
 mod sketch;
+mod sound_cut;
+mod split;
 mod split_face;
 mod sweep;
 mod sweep_path;
 mod thicken;
+mod thread;
+mod touching;
 
 pub use cache::{WalkCache, Walking};
+pub use pocket::{face_under, longest_edge};
 pub use references::{axis_line, face_frame, face_normal_line, point_at};
 pub use sketch::{project_edge, project_vertex};
 pub use sweep_path::ChainEdges;
@@ -205,6 +227,7 @@ impl PersistentData {
         let mut state = WalkState::new(&recorder, steps);
         state.preview_step = plan.preview;
         state.handle_drag = plan.handle_drag;
+        state.dragged = plan.dragged;
         state.part_names = self.body_names().to_vec();
         let outer = sources.outer_parameters(&self.outer_names(steps));
         let parameters = self.parameters().scoped(&outer);
@@ -214,6 +237,7 @@ impl PersistentData {
             .iter()
             .map(|(s, _)| s.resolved(&values))
             .collect();
+        let mut later_picks = crate::dependencies::later_picks(steps);
         let mut before = 0;
         let planned: Vec<cache::Planned<'_, '_>> = plan
             .steps
@@ -228,6 +252,7 @@ impl PersistentData {
                     step: resolved,
                     role: *role,
                     previewed: (plan.preview == Some(step.id)).then_some(plan.handle_drag),
+                    later_picks: later_picks.remove(&step.id).unwrap_or_default(),
                     walked,
                 }
             })
@@ -240,10 +265,13 @@ impl PersistentData {
             .names
             .repair_only(Some(plan.steps.iter().map(|(step, _)| step.id).collect()));
         for planned in &planned[taken..] {
+            state.later_picks.clone_from(&planned.later_picks);
             match planned.role {
                 Role::Apply => {
                     state.apply(planned.step, planned.walked);
-                    if let Some(cache) = cache.filter(|cache| cache.keeps()) {
+                    // What the clock ended is tried again by the next walk, so it and what follows isn't kept.
+                    let ended = state.ended_by_clock;
+                    if let Some(cache) = cache.filter(|cache| cache.keeps() && !ended) {
                         links.push(cache::Link::after(planned, &state, &recorder));
                         cache.walked(&state, &links);
                     }
@@ -305,6 +333,7 @@ impl PersistentData {
                 .collect(),
             preview: None,
             handle_drag: false,
+            dragged: None,
         };
         self.walk(&self.steps, &plan, sources, before.hidden_parts, cache)
     }
@@ -342,6 +371,8 @@ struct Plan<'s> {
     /// The draft step shown as a preview.
     preview: Option<Uuid>,
     handle_drag: bool,
+    /// The draft step whose handle is dragged, shown or not.
+    dragged: Option<Uuid>,
 }
 
 impl<'s> Plan<'s> {
@@ -363,6 +394,7 @@ impl<'s> Plan<'s> {
             steps: planned,
             preview: None,
             handle_drag: false,
+            dragged: None,
         }
     }
 
@@ -392,6 +424,7 @@ impl<'s> Plan<'s> {
             steps: planned,
             preview: draft.preview.then_some(draft.step.id),
             handle_drag,
+            dragged: handle_drag.then_some(draft.step.id),
         }
     }
 }
@@ -410,6 +443,7 @@ struct SketchOutput {
 }
 
 #[derive(Clone)]
+#[allow(clippy::struct_excessive_bools)]
 struct WalkState<'a> {
     sources: &'a dyn ProjectInputs,
     /// All steps of the model, also those the walk leaves out.
@@ -435,6 +469,8 @@ struct WalkState<'a> {
     snapshots: Vec<(Uuid, Shape)>,
     /// Names of the suppressed steps, for the errors of steps reading them.
     suppressed: HashMap<Uuid, String>,
+    /// The picks of later steps that keep pieces from the fillet or chamfer being applied.
+    later_picks: Vec<TopoRef>,
     /// Names of all steps, for the errors and warnings of steps reading them.
     step_names: HashMap<Uuid, String>,
     /// The steps making a New body that holds no face, edge or corner of another one.
@@ -448,8 +484,14 @@ struct WalkState<'a> {
     heir: Option<crate::body::Heir>,
     /// The draft step shown as a preview, whose additions stay out of the body.
     preview_step: Option<Uuid>,
+    /// [`Step::joins_touching`] of the step being applied.
+    joins_touching: bool,
     /// Whether a drag handle of the draft is being dragged, which skips the preview's body difference.
     handle_drag: bool,
+    last_fuse: LastFuse,
+    /// The draft step whose handle is dragged, also while its preview is off. A fillet or chamfer before it builds as without
+    /// the drag, since the cache keeps it for after the release.
+    dragged: Option<Uuid>,
     preview: ToolPreview,
     preview_model: PreviewModel,
     /// The bodies of [`PreviewModel::Made`], which the Parts panel lists while the draft is open.
@@ -458,6 +500,8 @@ struct WalkState<'a> {
     overlaps: overlaps::Overlaps,
     /// What is left of the time the walk may spend explaining failed fillets and chamfers.
     diagnosis_left: web_time::Duration,
+    /// Whether the clock ended a step the kernel might have built, so another walk may get further.
+    ended_by_clock: bool,
 }
 
 impl<'a> WalkState<'a> {
@@ -486,6 +530,7 @@ impl<'a> WalkState<'a> {
                 .filter(|s| s.suppressed)
                 .map(|s| (s.id, s.name.clone()))
                 .collect(),
+            later_picks: Vec::new(),
             step_names: steps.iter().map(|s| (s.id, s.name.clone())).collect(),
             own_body_steps: steps
                 .iter()
@@ -499,13 +544,17 @@ impl<'a> WalkState<'a> {
             ),
             heir: None,
             preview_step: None,
+            joins_touching: false,
             handle_drag: false,
+            last_fuse: LastFuse::Plain,
+            dragged: None,
             preview: ToolPreview::default(),
             preview_model: PreviewModel::None,
             preview_bodies: None,
             volumes: Rc::default(),
             overlaps: overlaps::Overlaps::default(),
             diagnosis_left: edge_feature::DIAGNOSIS_TIME,
+            ended_by_clock: false,
         }
     }
 
@@ -549,7 +598,11 @@ impl<'a> WalkState<'a> {
             let body = self.body.clone();
             return Some((None, self.volume_of(&body)));
         };
-        let united = united(&arguments.shapes)?;
+        let united = if arguments.intact {
+            united(&touching::copies(&arguments.shapes)?)?
+        } else {
+            united(&arguments.shapes)?
+        };
         let volume = united_volume(&self.volumes, &united, untouched)?;
         Some((Some(united), volume))
     }
@@ -692,13 +745,32 @@ impl<'a> WalkState<'a> {
     /// Fuses `tool` with its `names` into the body, or makes it the body when there is none.
     /// Returns the fused body, which the previewed draft keeps apart from the body.
     /// Given a [`Check`] of the tool, the fuse goes through [`checked_boolean`].
+    #[allow(clippy::too_many_lines)]
     fn fuse_into_body(
         &mut self,
         step: Uuid,
         tool: Shape,
         names: NameRegistry,
         check: Option<Check>,
-    ) -> Result<Shape, OperationError> {
+    ) -> Result<Shape, FuseError> {
+        // Fusing the whole model would also merge the bodies that only touch each other.
+        let pieces = tool.solids();
+        let picks = |solid: &Shape| pieces.iter().any(|piece| touches(solid, piece));
+        self.fuse_into_solids(step, tool, names, check, picks)
+    }
+
+    /// [`Self::fuse_into_body`] with only the solids of the body that `picks` accepts.
+    #[allow(clippy::too_many_lines)]
+    fn fuse_into_solids(
+        &mut self,
+        step: Uuid,
+        mut tool: Shape,
+        mut names: NameRegistry,
+        check: Option<Check>,
+        picks: impl Fn(&Shape) -> bool,
+    ) -> Result<Shape, FuseError> {
+        self.last_fuse = LastFuse::Plain;
+        let pieces = tool.solids();
         if body_is_empty(&self.body) {
             if self.preview_adds(step, &tool) {
                 self.keep_preview_model(&tool, names, &[]);
@@ -708,11 +780,7 @@ impl<'a> WalkState<'a> {
             }
             return Ok(tool);
         }
-        // Fusing the whole model would also merge the bodies that only touch each other.
-        let pieces = tool.solids();
-        let (reached, untouched) = split_reached(&self.body, |solid| {
-            pieces.iter().any(|piece| touches(solid, piece))
-        });
+        let (reached, untouched) = split_reached(&self.body, picks);
         if reached.is_empty() {
             let result = Compound::builder().add(&self.body).add(&tool).build();
             if self.preview_adds(step, &tool) {
@@ -730,72 +798,104 @@ impl<'a> WalkState<'a> {
         };
         let own = self.own_bodies(&reached);
         let arguments = self.overlaps.arguments(&reached);
-        let tools = std::slice::from_ref(&tool);
-        let fuse = |fuzzy: Option<f64>| {
-            let op = match (&arguments, fuzzy) {
-                (None, None) => target.fuse_op(&tool),
-                (None, Some(fuzzy)) => target.fuse_all_fuzzy_op(tools, fuzzy),
-                (Some(arguments), fuzzy) => fuse_overlapping(&arguments.shapes, &tool, fuzzy),
-            };
-            let fused = op.shape()?;
-            if fused.solids().is_empty() {
-                return Err(OperationError::Invalid);
-            }
-            let (op, fused) = without_seams(op, fused, (&reached, &own), &tool, fuzzy)?;
+        let touching = touching::share_argument(&reached, arguments.as_ref());
+        let fuse_tool = |tool: &Shape, fuzzy: Option<f64>| {
+            let (op, fused) = fuse_solids(&target, arguments.as_ref(), tool, fuzzy)?;
+            let (op, fused) = without_seams(op, fused, (&reached, &own), tool, fuzzy)?;
             Ok((op, with_untouched(fused, &untouched)))
+        };
+        // `without_seams` already takes out the wall to a body owning its faces, and keeps that body
+        // apart where the tool meets it only along a line.
+        let joins_touching = self.joins_touching && !own.contains(&true);
+        // The bodies each as an argument of its own leave no wall between two that touch.
+        let alone = overlaps::Arguments::alone(&reached, joins_touching);
+        let fuse_alone = |fuzzy: Option<f64>| {
+            let (op, fused) = fuse_solids(&target, Some(&alone), &tool, fuzzy)?;
+            Ok((Booleans(vec![op]), with_untouched(fused, &untouched)))
         };
         let previewed = self.preview_step == Some(step);
         let body = self.body.clone();
         let volumes = Rc::clone(&self.volumes);
         let checked = if let Some(check) = check {
-            let (union, body_volume) = self
-                .judged_body(arguments.as_ref(), &untouched)
-                .ok_or(OperationError::Invalid)?;
-            let tool_volume = check.volume;
-            let samples = ToolSamples::new(&check, &body);
-            let slack = 1e-6 * (body_volume + tool_volume);
-            let least = tool_volume * 1e-3;
-            let shared = Shared::new(union.as_ref().unwrap_or(&target), tools, tool_volume);
-            let judge = |made: &Shape, fuzzy: Option<f64>| {
-                let volume = solid_volume(&volumes, made)?;
-                let pieces = made.solids().len().saturating_sub(untouched.len());
-                let sound = volume > body_volume.max(tool_volume) - slack
-                    && volume <= body_volume + tool_volume + slack
-                    && made.is_valid()
-                    && samples.agree(volume - body_volume, |inside| tool_volume - inside)
-                    // A tool that vanished must lie in the body, and one kept whole or apart must stay out of it.
-                    && (volume - body_volume > least || samples.inside())
-                    && ((pieces == 1 && volume < body_volume + tool_volume - least)
-                        || samples.clear())
-                    && shared.agree(fuzzy, volume - body_volume, |shared| tool_volume - shared);
-                sound.then_some(volume)
-            };
-            // A flush tool kept apart from the body means the boolean missed the faces they share.
-            let defect = |made: &Shape| {
-                keeps_flush_apart(made, &untouched)
-                    || leaves_two_sided_face(made, &untouched, &body)
-            };
-            let run = |fuzzy| shared.alongside(fuzzy, || fuse(fuzzy));
-            checked_boolean(
-                run,
-                Some(&body),
-                judge,
-                defect,
-                None,
-                &volumes,
-                OperationError::Invalid,
-            )?
+            let apart = (touching && joins_touching)
+                .then(|| {
+                    self.checked_fuse(&check, &target, &tool, Some(&alone), &untouched, fuse_alone)
+                        .ok()
+                })
+                .flatten();
+            match apart {
+                Some(checked) => checked,
+                None => self.checked_fuse(
+                    &check,
+                    &target,
+                    &tool,
+                    arguments.as_ref(),
+                    &untouched,
+                    |fuzzy| fuse_tool(&tool, fuzzy),
+                )?,
+            }
         } else {
-            let balance = arguments.is_none().then(|| Balance {
-                adds: true,
-                body: self.volume_of(&body),
-                shared: Shared::new(&target, tools, self.volume_of(&tool)),
-            });
-            let inputs = vec![target.clone(), tool.clone()];
-            let sound = Sound::new(inputs, &untouched, balance, &volumes);
+            let body_volume = self.volume_of(&body);
+            let fuse_checked = |tool: &Shape, before: Option<&Shape>| {
+                let balance = arguments.is_none().then(|| Balance {
+                    adds: true,
+                    body: body_volume,
+                    shared: Shared::new(&target, std::slice::from_ref(tool), volumes.volume(tool)),
+                });
+                let inputs = vec![target.clone(), tool.clone()];
+                Sound::new(inputs, &untouched, balance, &volumes).checked(
+                    |fuzzy| fuse_tool(tool, fuzzy),
+                    before,
+                    OperationError::Invalid,
+                )
+            };
+            let judge = || touching::Judge {
+                reached: &reached,
+                untouched: &untouched,
+                expected: touching::Expected::new(&reached, arguments.is_some(), &pieces),
+                refuses_walls: false,
+            };
+            // Dragging a handle shows only the tool, so the release checks the fuse.
+            let dragged = self.handle_drag && previewed;
+            let contact = (!touching)
+                .then(|| line_contact::LineContact::find(&reached, &tool))
+                .flatten();
+            if dragged && (touching || contact.is_some()) {
+                self.last_fuse = LastFuse::Unchecked;
+            }
+            let judged = if dragged {
+                None
+            } else if touching {
+                let (checked, is_sound) = touching::Ways {
+                    plain: || fuse_checked(&tool, Some(&body)),
+                    alone: || fuse_alone(None).map(|made| Checked::merged(made, Some(&body))),
+                    alone_first: joins_touching,
+                }
+                .sound(&judge())?;
+                if !is_sound {
+                    self.warn_of_unsound(step);
+                }
+                Some(checked)
+            } else if let Some(contact) = contact {
+                let fuse = |tool: &Shape| fuse_checked(tool, Some(&body));
+                let (checked, aside) = contact.fuse(&judge(), &tool, fuse)?;
+                if let Some((op, aside)) = aside {
+                    names.apply_history(&op, &aside);
+                    tool = aside;
+                    self.last_fuse = LastFuse::SteppedAside;
+                    self.warn_once(step, LINE_CONTACT);
+                }
+                Some(checked)
+            } else {
+                None
+            };
             // The preview of an addition shows the tool, so its model keeps the faces unmerged.
-            let before = (!previewed).then_some(&body);
-            sound.checked(fuse, before, OperationError::Invalid)?
+            match judged {
+                // Judged as the accepted step has it, which merging the faces can leave unsound.
+                Some(checked) if previewed => checked.unmerged(),
+                Some(checked) => checked,
+                None => fuse_checked(&tool, (!previewed).then_some(&body))?,
+            }
         };
         if self.preview_adds(step, &tool) {
             self.keep_preview_model(&checked.body, names, &checked.history());
@@ -805,13 +905,68 @@ impl<'a> WalkState<'a> {
         Ok(self.body.clone())
     }
 
+    /// The body `fuse` joins `tool` into through [`checked_boolean`], where the reached solids are the `target`
+    /// or, when some overlap each other, the `arguments`.
+    fn checked_fuse(
+        &self,
+        check: &Check,
+        target: &Shape,
+        tool: &Shape,
+        arguments: Option<&overlaps::Arguments>,
+        untouched: &[Shape],
+        fuse: impl Fn(Option<f64>) -> Result<(Booleans, Shape), OperationError>,
+    ) -> Result<Checked<Booleans>, OperationError> {
+        let body = self.body.clone();
+        let volumes = Rc::clone(&self.volumes);
+        let (union, body_volume) = self
+            .judged_body(arguments, untouched)
+            .ok_or(OperationError::Invalid)?;
+        let tool_volume = check.volume;
+        let samples = ToolSamples::new(check, target);
+        let slack = 1e-6 * (body_volume + tool_volume);
+        let least = tool_volume * 1e-3;
+        let shared = Shared::new(
+            union.as_ref().unwrap_or(target),
+            std::slice::from_ref(tool),
+            tool_volume,
+        );
+        let judge = |made: &Shape, fuzzy: Option<f64>| {
+            let volume = solid_volume(&volumes, made)?;
+            let pieces = made.solids().len().saturating_sub(untouched.len());
+            let sound = volume > body_volume.max(tool_volume) - slack
+                && volume <= body_volume + tool_volume + slack
+                && made.is_valid()
+                && samples.agree(volume - body_volume, |inside| tool_volume - inside)
+                // A tool that vanished must lie in the body, and one kept whole or apart must stay out of it.
+                && (volume - body_volume > least || samples.inside())
+                && ((pieces == 1 && volume < body_volume + tool_volume - least)
+                    || samples.clear())
+                && shared.agree(fuzzy, volume - body_volume, |shared| tool_volume - shared);
+            sound.then_some(volume)
+        };
+        // A flush tool kept apart from the body means the boolean missed the faces they share.
+        let defect = |made: &Shape| {
+            keeps_flush_apart(made, untouched) || leaves_two_sided_face(made, untouched, &body)
+        };
+        let run = |fuzzy| shared.alongside(fuzzy, || fuse(fuzzy));
+        checked_boolean(
+            run,
+            Some(&body),
+            judge,
+            defect,
+            None,
+            &volumes,
+            OperationError::Invalid,
+        )
+    }
+
     /// Adds `tool` with its `names` to the model as bodies of their own, or makes it the body when there is none.
     fn add_bodies(
         &mut self,
         step: Uuid,
         tool: Shape,
         names: NameRegistry,
-    ) -> Result<(), OperationError> {
+    ) -> Result<(), FuseError> {
         if body_is_empty(&self.body) {
             return self.fuse_into_body(step, tool, names, None).map(drop);
         }
@@ -829,12 +984,32 @@ impl<'a> WalkState<'a> {
     /// Cuts every one of `tools`, which may overlap each other, out of the body in one boolean,
     /// or out of each argument on its own when reached solids overlap each other.
     /// Given a [`Check`] of the tools, the cut goes through [`checked_boolean`].
+    #[allow(clippy::too_many_lines)]
     fn subtract_from_body(
         &mut self,
         step: Uuid,
         tools: &[Shape],
         names: NameRegistry,
         check: Option<Check>,
+    ) -> Result<(), CutError> {
+        // Touching bodies make the whole model a self-interfering argument, so only reached solids go in.
+        let (reached, _) = split_reached(&self.body, |solid| {
+            tools.iter().any(|tool| overlaps(solid, tool))
+                || check.as_ref().is_some_and(|check| check.reaches(solid))
+        });
+        let picks = |solid: &Shape| reached.iter().any(|r| r.is_same(solid));
+        self.subtract_from_solids(step, tools, names, check, picks)
+    }
+
+    /// [`Self::subtract_from_body`] from only the solids of the body that `picks` accepts.
+    #[allow(clippy::too_many_lines)]
+    fn subtract_from_solids(
+        &mut self,
+        step: Uuid,
+        tools: &[Shape],
+        names: NameRegistry,
+        check: Option<Check>,
+        picks: impl Fn(&Shape) -> bool,
     ) -> Result<(), CutError> {
         let body = self.body.clone();
         let volumes = Rc::clone(&self.volumes);
@@ -843,11 +1018,7 @@ impl<'a> WalkState<'a> {
             || tools.iter().map(|tool| self.volume_of(tool)).sum(),
             |check| check.volume,
         );
-        // Touching bodies make the whole model a self-interfering argument, so only reached solids go in.
-        let (reached, untouched) = split_reached(&self.body, |solid| {
-            tools.iter().any(|tool| overlaps(solid, tool))
-                || check.as_ref().is_some_and(|check| check.reaches(solid))
-        });
+        let (reached, untouched) = split_reached(&self.body, picks);
         let target = if let ([_], []) = (reached.as_slice(), untouched.as_slice()) {
             self.body.clone()
         } else {
@@ -863,26 +1034,8 @@ impl<'a> WalkState<'a> {
             let volume = arguments.as_ref().and_then(once).unwrap_or(body_volume);
             volume <= tool_volume * (1.0 + 1e-6)
         };
-        let cut = |fuzzy: Option<f64>| -> Result<_, CutError> {
-            let subtract = |target: &Shape| {
-                fuzzy.map_or_else(
-                    || target.subtract_all_op(tools),
-                    |fuzzy| target.subtract_all_fuzzy_op(tools, fuzzy),
-                )
-            };
-            let (ops, cut) = if let Some(arguments) = &arguments {
-                let ops: Vec<ShapeOperation> = arguments.shapes.iter().map(subtract).collect();
-                let mut pieces = Vec::new();
-                for op in &ops {
-                    pieces.extend(op.shape()?.solids());
-                }
-                (ops, compound_of(&pieces))
-            } else {
-                let op = subtract(&target);
-                let cut = op.shape()?;
-                (vec![op], cut)
-            };
-            let op = Booleans(ops);
+        let cut_from = |targets: &[Shape], tools: &[Shape], fuzzy| -> Result<_, CutError> {
+            let (op, cut) = cut_solids(targets, tools, fuzzy)?;
             let result = with_untouched(cut, &untouched);
             if result.solids().is_empty() {
                 return Err(if can_remove_all() {
@@ -893,11 +1046,17 @@ impl<'a> WalkState<'a> {
             }
             Ok((op, result))
         };
+        let targets = arguments.as_ref().map_or_else(
+            || std::slice::from_ref(&target),
+            |arguments| arguments.shapes.as_slice(),
+        );
+        let cut = |fuzzy| cut_from(targets, tools, fuzzy);
         let checked = if let Some(check) = check {
             let (union, body_volume) = self
                 .judged_body(arguments.as_ref(), &untouched)
                 .ok_or(CutError::Kernel)?;
-            let samples = ToolSamples::new(&check, &body);
+            // What the tool shares with the solids left alone stays.
+            let samples = ToolSamples::new(&check, &target);
             let slack = 1e-6 * (body_volume + tool_volume);
             let least = tool_volume * 1e-3;
             let shared = Shared::new(union.as_ref().unwrap_or(&target), tools, tool_volume);
@@ -933,9 +1092,36 @@ impl<'a> WalkState<'a> {
             });
             let inputs = [std::slice::from_ref(&target), tools].concat();
             let sound = Sound::new(inputs, &untouched, balance, &volumes);
-            sound.checked(cut, Some(&body), CutError::Kernel)?
+            let pieces = touching::pieces_apart(tools);
+            if pieces.is_some()
+                || targets
+                    .iter()
+                    .any(|target| touching::may_touch(&target.solids()))
+            {
+                let judge = touching::Judge {
+                    reached: &reached,
+                    untouched: &untouched,
+                    expected: touching::Expected::after_cut(&reached, tools),
+                    refuses_walls: pieces.is_some(),
+                };
+                let (checked, is_sound) = touching::Ways {
+                    plain: || sound.checked(cut, Some(&body), CutError::Kernel),
+                    alone: || {
+                        cut_from(&reached, pieces.as_deref().unwrap_or(tools), None)
+                            .map(|made| Checked::merged(made, Some(&body)))
+                    },
+                    alone_first: false,
+                }
+                .sound(&judge)?;
+                if !is_sound {
+                    self.warn_of_unsound(step);
+                }
+                checked
+            } else {
+                sound.checked(cut, Some(&body), CutError::Kernel)?
+            }
         };
-        self.preview_cuts(step, tools);
+        self.preview_cuts(step, &target, tools);
         self.take_checked(names, checked);
         Ok(())
     }
@@ -1135,6 +1321,29 @@ impl<'a> WalkState<'a> {
         });
     }
 
+    /// Warns once that `step` leaves a solid the kernel's checks refuse or with the wrong volume.
+    fn warn_of_unsound(&mut self, step: Uuid) {
+        self.warn_once(
+            step,
+            "The result isn't a sound solid, so later steps and exports may fail.",
+        );
+    }
+
+    fn warn_once(&mut self, step: Uuid, message: &str) {
+        if !self
+            .warnings
+            .iter()
+            .any(|w| w.step == step && w.message == message)
+        {
+            self.warnings.push(StepWarning {
+                step,
+                message: message.into(),
+                accept: Vec::new(),
+                pick_again: None,
+            });
+        }
+    }
+
     /// Fails `step`, which found no output of `input`, naming `input` when it failed and else with `missing`.
     fn fail_without(&mut self, step: Uuid, input: Uuid, missing: ProfileError) {
         if !self.errors.iter().any(|e| e.step == input) {
@@ -1186,6 +1395,7 @@ impl<'a> WalkState<'a> {
             return;
         }
         self.sources.walking(walked);
+        self.joins_touching = step.joins_touching;
         let before = self.body.clone();
         let failed_before = self.errors.len();
         match &step.operation {
@@ -1205,13 +1415,20 @@ impl<'a> WalkState<'a> {
             ModelingOperation::Import(i) => self.apply_import(step.id, i),
             ModelingOperation::Combine(c) => self.apply_combine(step.id, c),
             ModelingOperation::Coil(c) => self.apply_coil(step.id, c),
+            ModelingOperation::Split(s) => self.apply_split(step.id, s),
             ModelingOperation::Gear(g) => self.apply_gear(step.id, g),
             ModelingOperation::Rib(r) => self.apply_rib(step.id, r),
             ModelingOperation::Draft(d) => self.apply_draft(step.id, d),
             ModelingOperation::DeleteFace(d) => self.apply_delete_face(step.id, d),
             ModelingOperation::OffsetFace(o) => self.apply_offset_face(step.id, o),
+            ModelingOperation::MoveFace(m) => self.apply_move_face(step.id, m),
             ModelingOperation::Thicken(t) => self.apply_thicken(step.id, t),
             ModelingOperation::Lid(l) => self.apply_lid(step.id, l),
+            ModelingOperation::ContourFlange(f) => self.apply_contour_flange(step.id, f),
+            ModelingOperation::Flange(f) => self.apply_flange(step.id, f),
+            ModelingOperation::ConvertToSheet(c) => self.apply_convert_to_sheet(step.id, c),
+            ModelingOperation::Scale(s) => self.apply_scale(step.id, s),
+            ModelingOperation::Thread(t) => self.apply_thread(step.id, t),
         }
         if let Some(name) = step
             .operation
@@ -1224,7 +1441,14 @@ impl<'a> WalkState<'a> {
             }
         }
         self.warn_of_failed_sketches(step);
-        self.preview_diff(step.id, &before);
+        // A Split changes no volume, and comparing the shapes takes several times as long as the cut.
+        // A thread shows itself, since what it removes would cover it.
+        if !matches!(
+            step.operation,
+            ModelingOperation::Split(_) | ModelingOperation::Thread(_)
+        ) {
+            self.preview_diff(step.id, &before);
+        }
         let heir = self.heir.take();
         if self
             .snapshots
@@ -1256,6 +1480,7 @@ impl<'a> WalkState<'a> {
 
 /// The model the previewed draft's additions make, which stay out of the body.
 #[derive(Clone, Default)]
+#[allow(clippy::large_enum_variant)]
 enum PreviewModel {
     #[default]
     None,
@@ -1266,6 +1491,34 @@ enum PreviewModel {
 
 /// Gaps and overlaps up to this size count as touching when a checked boolean is tried again.
 const BOOLEAN_FUZZY: f64 = 1e-4;
+
+/// The warning of an Add that stepped aside from a [`line_contact::LineContact`].
+const LINE_CONTACT: &str =
+    "This touches the body only along a line, so it isn't joined there. Move it into the body.";
+
+/// How the last fuse went, for what its step says about the volume and the parts it adds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LastFuse {
+    Plain,
+    /// It left its check to the release of a handle, so its volume tells nothing.
+    Unchecked,
+    /// It moved its tool off a line the tool touched the body along, with the [`LINE_CONTACT`] warning.
+    SteppedAside,
+}
+
+/// Why a tool can't be added to the body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FuseError {
+    Kernel,
+    /// The tool touches the body along a line, where the kernel gives no sound result.
+    LineContact,
+}
+
+impl From<OperationError> for FuseError {
+    fn from(_: OperationError) -> Self {
+        Self::Kernel
+    }
+}
 
 /// Gaps and skins up to this size, well inside [`BOOLEAN_FUZZY`], count as a tool's side lying on a face.
 const FLUSH: f64 = BOOLEAN_FUZZY / 4.0;
@@ -1278,6 +1531,24 @@ struct Check {
 }
 
 impl Check {
+    const fn empty() -> Self {
+        Self {
+            volume: 0.0,
+            samples: Vec::new(),
+        }
+    }
+
+    /// Adds a tool of `volume`, whose `samples` weigh in proportion to it.
+    fn add(&mut self, volume: f64, samples: Vec<([f64; 3], f64)>) {
+        let total: f64 = samples.iter().map(|(_, weight)| weight).sum();
+        self.volume += volume;
+        self.samples.extend(
+            samples
+                .into_iter()
+                .map(|(point, weight)| (point, weight / total * volume)),
+        );
+    }
+
     /// Whether a sample lies in `solid`, which the overlap test can miss where the boolean does.
     fn reaches(&self, solid: &Shape) -> bool {
         let points: Vec<[f64; 3]> = self.samples.iter().map(|(point, _)| *point).collect();
@@ -1483,6 +1754,33 @@ impl<H> Checked<H> {
             body,
         }
     }
+
+    /// What a boolean `made` with the faces merged the solids `before` didn't hold, or as it is without
+    /// `before` or when the merge fails.
+    fn merged((op, result): (H, Shape), before: Option<&Shape>) -> Self {
+        let merged = before.and_then(|before| merge_faces(&result, before));
+        Self::new(op, result, merged)
+    }
+
+    /// Gives the edges the merged body shares back what the merge wrote into them.
+    fn undo_merge(&self) {
+        if let Some(merge) = &self.merge {
+            merge.undo();
+        }
+    }
+
+    /// The body with its faces as the boolean made them.
+    fn unmerged(self) -> Self {
+        self.undo_merge();
+        Self::new(self.op, self.result, None)
+    }
+
+    /// Takes back [`Self::undo_merge`].
+    fn redo_merge(&self) {
+        if let Some(merge) = &self.merge {
+            merge.redo();
+        }
+    }
 }
 
 impl<H: ShapeHistory> Checked<H> {
@@ -1566,15 +1864,11 @@ fn checked_boolean<E, H>(
         Ok(Some((plain, false))) => Ok(plain),
         Ok(Some((plain, true))) => {
             // The retry runs on edges the merged body shares.
-            if let Some(merge) = &plain.merge {
-                merge.undo();
-            }
+            plain.undo_merge();
             if let Ok(Some(clean)) = retried(true) {
                 return Ok(clean);
             }
-            if let Some(merge) = &plain.merge {
-                merge.redo();
-            }
+            plain.redo_merge();
             Ok(plain)
         }
         Ok(None) => retried(false)?.ok_or(broken),
@@ -1606,11 +1900,15 @@ struct Balance<'a> {
 impl Balance<'_> {
     /// Whether the boolean could leave `volume` whatever the tools share with the body.
     fn allows(&self, volume: f64) -> bool {
-        let tools = self.shared.tool_volume;
+        self.allows_from(self.body, self.shared.tool_volume, volume)
+    }
+
+    /// [`Self::allows`] for a boolean of a `body` and `tools` of these volumes.
+    fn allows_from(&self, body: f64, tools: f64, volume: f64) -> bool {
         let (least, most) = if self.adds {
-            (self.body.max(tools), self.body + tools)
+            (body.max(tools), body + tools)
         } else {
-            (self.body - tools, self.body)
+            (body - tools, body)
         };
         let slack = VOLUME_SLACK * most;
         (least - slack..=most + slack).contains(&volume)
@@ -1674,13 +1972,29 @@ impl<'a> Sound<'a> {
         let balance = self.balance.as_ref();
         let agrees = || balance.is_none_or(|balance| balance.agrees(volume, fuzzy));
         let sound = solids.iter().all(|solid| self.volumes.volume(solid) > 0.0)
-            && balance.is_none_or(|balance| balance.allows(volume))
+            && balance.is_none_or(|balance| {
+                balance.allows(volume) || self.allows_measured(balance, &solids)
+            })
             && if self.draws(made) {
                 fuzzy.is_none() || agrees()
             } else {
                 fuzzy.is_none() && solids.iter().all(Shape::is_valid) && agrees()
             };
         (sound || !self.inputs_draw()).then_some(volume)
+    }
+
+    /// [`Balance::allows`] for the `solids` made, by volumes that hold on a side along a spline, where
+    /// [`FaceVolumes`] can be off by more than a small tool. They take longer, so only a refusal asks for them.
+    fn allows_measured(&self, balance: &Balance, solids: &[Shape]) -> bool {
+        let volume = |shapes: &[Shape]| touching::volumes(shapes).map(|v| v.iter().sum::<f64>());
+        let Some((target, tools)) = self.inputs.split_first() else {
+            return false;
+        };
+        let target = volume(std::slice::from_ref(target));
+        target
+            .zip(volume(tools))
+            .zip(volume(solids))
+            .is_some_and(|((body, tools), made)| balance.allows_from(body, tools, made))
     }
 
     /// Whether every face of `made` that no input has draws whole.
@@ -1725,17 +2039,6 @@ fn draws_whole<'a>(shape: &Shape, known: impl IntoIterator<Item = &'a Shape>) ->
     Shape::draw_whole(&faces, crate::VIEW_DEFLECTION)
         .into_iter()
         .all(|whole| whole)
-}
-
-/// Fuses the overlapping `solids` with `tool` in one run.
-fn fuse_overlapping(solids: &[Shape], tool: &Shape, fuzzy: Option<f64>) -> ShapeOperation {
-    let (first, rest) = solids.split_first().expect("two solids overlap");
-    let mut tools = rest.to_vec();
-    tools.push(tool.clone());
-    fuzzy.map_or_else(
-        || first.fuse_all_op(&tools),
-        |fuzzy| first.fuse_all_fuzzy_op(&tools, fuzzy),
-    )
 }
 
 /// Whether every edge of `shape` is straight or part of a circle.
@@ -1952,6 +2255,61 @@ fn compound_of(solids: &[Shape]) -> Shape {
     compound.build()
 }
 
+/// Every one of `targets` with the `tools` cut out, each in a boolean of its own.
+fn cut_solids(
+    targets: &[Shape],
+    tools: &[Shape],
+    fuzzy: Option<f64>,
+) -> Result<(Booleans, Shape), OperationError> {
+    let subtract = |target: &Shape| {
+        fuzzy.map_or_else(
+            || target.subtract_all_op(tools),
+            |fuzzy| target.subtract_all_fuzzy_op(tools, fuzzy),
+        )
+    };
+    let ops = Booleans(targets.iter().map(subtract).collect());
+    if let [op] = ops.0.as_slice() {
+        let cut = op.shape()?;
+        return Ok((ops, cut));
+    }
+    let mut pieces = Vec::new();
+    for op in &ops.0 {
+        pieces.extend(op.shape()?.solids());
+    }
+    Ok((ops, compound_of(&pieces)))
+}
+
+/// `target` fused with `tool`, its solids given to the kernel as `arguments` when they are not to be one.
+fn fuse_solids(
+    target: &Shape,
+    arguments: Option<&overlaps::Arguments>,
+    tool: &Shape,
+    fuzzy: Option<f64>,
+) -> Result<(ShapeOperation, Shape), OperationError> {
+    let op = match (arguments, fuzzy) {
+        (None, None) => target.fuse_op(tool),
+        (None, Some(fuzzy)) => target.fuse_all_fuzzy_op(std::slice::from_ref(tool), fuzzy),
+        (Some(arguments), fuzzy) => {
+            let (first, rest) = arguments.shapes.split_first().expect("two solids overlap");
+            let mut tools = rest.to_vec();
+            tools.push(tool.clone());
+            if arguments.intact {
+                first.fuse_all_intact_op(&tools, fuzzy.unwrap_or_default())
+            } else {
+                fuzzy.map_or_else(
+                    || first.fuse_all_op(&tools),
+                    |fuzzy| first.fuse_all_fuzzy_op(&tools, fuzzy),
+                )
+            }
+        }
+    };
+    let fused = op.shape()?;
+    if fused.solids().is_empty() {
+        return Err(OperationError::Invalid);
+    }
+    Ok((op, fused))
+}
+
 /// `solids` fused into one shape, `None` when the fuse fails.
 fn united(solids: &[Shape]) -> Option<Shape> {
     match solids {
@@ -1982,10 +2340,17 @@ fn with_untouched(made: Shape, untouched: &[Shape]) -> Shape {
 
 /// Whether `tool` overlaps `solid`, counting a failed test as overlapping so the boolean reports it.
 fn overlaps(solid: &Shape, tool: &Shape) -> bool {
-    solid
-        .intersect_op(tool)
-        .shape()
-        .map_or(true, |common| common.volume() > 1e-9)
+    let shares_volume = |tool: &Shape| {
+        solid
+            .intersect_op(tool)
+            .shape()
+            .map_or(true, |common| common.volume() > 1e-9)
+    };
+    // The kernel can miss what a tool of touching pieces shares with the solid.
+    shares_volume(tool) || {
+        let pieces = tool.solids();
+        touching::may_touch(&pieces) && pieces.iter().any(shares_volume)
+    }
 }
 
 /// Whether two solids touch or one lies inside the other, which the kernel finds only between solids, not compounds.

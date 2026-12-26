@@ -10,26 +10,33 @@ use crate::operation::{
     chamfer::{ChamferChange, ChamferTarget, SecondSize},
     coil::{CoilChange, CoilSection, CoilSize},
     combine::{CombineChange, CombineMode},
+    contour_flange::{ContourFlangeChange, WidthSide},
+    convert_to_sheet::ConvertToSheetChange,
     datum::{DatumChange, DatumKind},
     delete_face::DeleteFaceChange,
     draft::DraftFacesChange,
     extrude::{ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection},
     fillet::{FilletChange, FilletTarget},
-    gear::{GearCenter, GearChange},
+    flange::{FlangeChange, FlangePosition, Relief},
+    gear::{GearCenter, GearChange, GearType},
     hole::{HoleChange, HoleKind, HoleTip},
     lid::LidChange,
-    loft::LoftChange,
+    loft::{LoftChange, LoftEnd},
     move_body::MoveBodyChange,
+    move_face::{MoveFaceChange, MoveFaceKind},
     offset_face::OffsetFaceChange,
     pattern::{Pattern, PatternChange},
     reference_image::ReferenceImageChange,
     revolve::{RevolveChange, RevolveExtent},
     rib::{RibChange, RibSide},
+    scale::{ScaleCenter, ScaleChange},
     shell::ShellChange,
     sketch::{DistanceAxis, Plane, SketchChange, SketchConstraint, SketchPlane},
     sketch_text::{SketchFont, TextAlign, TextPlace},
-    sweep::{CurveChain, RoundProfile, SweepChange, SweepOrientation},
+    split::{SplitChange, SplitTool},
+    sweep::{CurveChain, PartLength, RoundProfile, SweepChange, SweepOrientation},
     thicken::ThickenChange,
+    thread_step::{ThreadChange, ThreadKind, ThreadLength},
     ModelingChange, ModelingOperation,
 };
 use crate::persistent_data::{PersistentData, Step};
@@ -59,6 +66,7 @@ pub fn object_name(data: &PersistentData, object: &Value) -> Option<String> {
 }
 
 /// The label of the field `target`.
+#[allow(clippy::match_same_arms, clippy::too_many_lines)] // One line for each step.
 pub fn field_name(data: &PersistentData, target: &Value) -> Option<String> {
     if target.get("parameter").is_some() {
         return Some("Value".into());
@@ -97,8 +105,40 @@ pub fn field_name(data: &PersistentData, target: &Value) -> Option<String> {
         // A circle shows its diameter, as its dimension does.
         "radius" => "Diameter",
         "Extrude.SetExtent" | "Hole.SetExtent" | "Revolve.SetExtent" => "Extent",
-        "Extrude.SetMode" | "Revolve.SetMode" | "Sweep.SetMode" | "Loft.SetMode"
-        | "Coil.SetMode" | "Thicken.SetMode" | "Gear.SetNewBody" => "Operation",
+        "Extrude.SetMode"
+        | "Revolve.SetMode"
+        | "Sweep.SetMode"
+        | "Loft.SetMode"
+        | "Coil.SetMode"
+        | "Thicken.SetMode"
+        | "Gear.SetNewBody"
+        | "ContourFlange.SetMode" => "Operation",
+        "Gear.SetType" | "Thread.SetKind" => "Type",
+        "Loft.SetPoints" => "Points",
+        "Loft.SetClosed" => "Closed",
+        "Loft.SetFollowsTurns" => "Follow turned sections",
+        "Loft.SetStart" => "Start",
+        "Loft.SetEnd" => "End",
+        "Sweep.SetPart" => "Part of the path",
+        "Hole.SetAlong" => "Direction",
+        "Hole.SetCylinder" => "Place on the cylinder",
+        "Split.SetBodies" | "Scale.SetBodies" => "Bodies",
+        "Split.SetTool" => "Split by",
+        "Scale.SetCenter" => "Center",
+        "MoveFace.SetFaces" | "Thread.SetFaces" => "Faces",
+        "MoveFace.SetAxis" => "Axis",
+        "MoveFace.SetKind" => "Move",
+        "Flange.SetEdges" => "Edges",
+        "Flange.SetPosition" => "Position",
+        "Flange.SetRelief" => "Relief",
+        "ContourFlange.SetCurve" | "ContourFlange.SetRightOf" => "Curve",
+        "ContourFlange.SetSide" => "Side",
+        "ConvertToSheet.SetFace" => "Face",
+        "ConvertToSheet.SetBends" => "Bends",
+        "Thread.SetSize" => "Size",
+        "Thread.SetLength" => "Extent",
+        "Thread.SetLeftHanded" => "Left hand",
+        "Thread.SetFlipped" => "Flip",
         "Extrude.SetRegions"
         | "Revolve.SetRegions"
         | "Sweep.SetRegions"
@@ -287,7 +327,13 @@ fn change_text(data: &PersistentData, change: &ModelingChange) -> Option<String>
             }
             LoftChange::SetMode(mode) => operation(*mode),
             LoftChange::SetCenterline(line) => return Some(curves(line)),
-            LoftChange::SetOwnsFaces(_) => return None,
+            LoftChange::SetPoints(points) => return Some(counted(points.len(), "point")),
+            LoftChange::SetClosed(on) | LoftChange::SetFollowsTurns(on) => yes(*on),
+            LoftChange::SetStart(end) | LoftChange::SetEnd(end) => match end {
+                LoftEnd::Free => "Free",
+                LoftEnd::Tangent { .. } => "Tangent",
+            },
+            LoftChange::SetOwnsFaces(_) | LoftChange::SetMakesPlanes(_) => return None,
         },
         ModelingChange::Pattern(PatternChange::Set(pattern)) => match pattern {
             Pattern::Mirror { .. } => "Mirror",
@@ -306,6 +352,79 @@ fn change_text(data: &PersistentData, change: &ModelingChange) -> Option<String>
                 Some(_) => "Aligned",
             },
         },
+        ModelingChange::Split(change) => match change {
+            SplitChange::SetBodies(bodies) => return Some(counted_bodies(bodies.len())),
+            SplitChange::SetTool(tool) => match tool {
+                None => "None",
+                Some(SplitTool::World(p)) => return Some(plane(data, &SketchPlane::World(*p))),
+                Some(SplitTool::Datum(id)) => return Some(named(data, *id)),
+                Some(SplitTool::Face(_)) => "A face",
+            },
+        },
+        ModelingChange::Scale(change) => match change {
+            ScaleChange::SetBodies(bodies) => return Some(counted_bodies(bodies.len())),
+            ScaleChange::SetCenter(ScaleCenter::Bodies) => "The middle of the bodies",
+            ScaleChange::SetCenter(ScaleCenter::Origin) => "Origin",
+            ScaleChange::SetCenter(ScaleCenter::Vertex(None)) => "None",
+            ScaleChange::SetCenter(ScaleCenter::Vertex(Some(_))) => "A corner",
+            ScaleChange::SetFactor(_) => return None,
+        },
+        ModelingChange::MoveFace(change) => match change {
+            MoveFaceChange::SetFaces(faces) => return Some(counted(faces.len(), "face")),
+            MoveFaceChange::SetKind(MoveFaceKind::Along) => "Along",
+            MoveFaceChange::SetKind(MoveFaceKind::Turn) => "Turn",
+            MoveFaceChange::SetAxis(_)
+            | MoveFaceChange::SetDistance(_)
+            | MoveFaceChange::SetAngle(_) => return None,
+        },
+        ModelingChange::Flange(change) => match change {
+            FlangeChange::SetEdges(edges) => return Some(counted(edges.len(), "edge")),
+            FlangeChange::SetPosition(FlangePosition::Beyond) => "Beyond edge",
+            FlangeChange::SetPosition(FlangePosition::Flush) => "Flush",
+            FlangeChange::SetRelief(Relief::None) => "None",
+            FlangeChange::SetRelief(Relief::Square) => "Square",
+            FlangeChange::SetRelief(Relief::Round) => "Round",
+            FlangeChange::SetLength(_)
+            | FlangeChange::SetAngle(_)
+            | FlangeChange::SetBendRadius(_)
+            | FlangeChange::SetInset(_)
+            | FlangeChange::SetReliefWidth(_)
+            | FlangeChange::SetReliefDepth(_)
+            | FlangeChange::SetGap(_) => return None,
+        },
+        ModelingChange::ContourFlange(change) => match change {
+            ContourFlangeChange::SetCurve(line) => return Some(curves(line)),
+            ContourFlangeChange::SetRightOf(on) => return Some(counted(on.len(), "curve")),
+            ContourFlangeChange::SetSide(WidthSide::One) => "One side",
+            ContourFlangeChange::SetSide(WidthSide::Symmetric) => "Symmetric",
+            ContourFlangeChange::SetSide(WidthSide::Other) => "Other side",
+            ContourFlangeChange::SetMode(mode) => operation(*mode),
+            ContourFlangeChange::SetWidth(_)
+            | ContourFlangeChange::SetThickness(_)
+            | ContourFlangeChange::SetBendRadius(_) => return None,
+        },
+        ModelingChange::ConvertToSheet(change) => match change {
+            ConvertToSheetChange::SetFace { face, .. } => {
+                return Some(counted(usize::from(face.is_some()), "face"));
+            }
+            ConvertToSheetChange::SetBends(edges) => return Some(counted(edges.len(), "edge")),
+            ConvertToSheetChange::SetBendRadius(_)
+            | ConvertToSheetChange::SetGap(_)
+            | ConvertToSheetChange::SetRelief(_) => return None,
+        },
+        ModelingChange::Thread(change) => match change {
+            ThreadChange::SetFaces(faces) => return Some(counted(faces.len(), "face")),
+            ThreadChange::SetKind(ThreadKind::Screw) => "Screw",
+            ThreadChange::SetKind(ThreadKind::JarLid) => "Jar lid",
+            ThreadChange::SetSize(Some(size)) => return Some(size.designation.clone()),
+            ThreadChange::SetSize(None) => "None",
+            ThreadChange::SetLength(ThreadLength::WholeFace) => "Whole face",
+            ThreadChange::SetLength(ThreadLength::Distance { .. }) => "Distance",
+            ThreadChange::SetLeftHanded(on) | ThreadChange::SetFlipped(on) => yes(*on),
+            ThreadChange::SetDiameter(_) | ThreadChange::SetPitch(_) | ThreadChange::SetPlay(_) => {
+                return None
+            }
+        },
         ModelingChange::Gear(change) => match change {
             GearChange::SetCenter(center) => match &**center {
                 GearCenter::Origin => "Origin",
@@ -317,7 +436,11 @@ fn change_text(data: &PersistentData, change: &ModelingChange) -> Option<String>
             },
             GearChange::SetNewBody(true) => "New body",
             GearChange::SetNewBody(false) => "Add",
+            GearChange::SetType(GearType::Outside) => "Outside",
+            GearChange::SetType(GearType::Ring) => "Ring",
+            GearChange::SetType(GearType::Rack) => "Rack",
             GearChange::SetTeeth(_)
+            | GearChange::SetBack(_)
             | GearChange::SetModule(_)
             | GearChange::SetWidth(_)
             | GearChange::SetPlay(_)
@@ -346,7 +469,7 @@ fn change_text(data: &PersistentData, change: &ModelingChange) -> Option<String>
             CombineChange::SetMode(CombineMode::Cut) => "Cut",
             CombineChange::SetMode(CombineMode::Intersect) => "Intersect",
             CombineChange::SetKeepTools(keep) => yes(*keep),
-            CombineChange::SetTarget(_) => return None,
+            CombineChange::SetTarget(_) | CombineChange::SetGap(_) => return None,
         },
         ModelingChange::Coil(change) => match change {
             CoilChange::SetSize(CoilSize::Pitch { .. }) => "Pitch",
@@ -403,6 +526,13 @@ fn sketch_text(data: &PersistentData, change: &SketchChange) -> Option<String> {
     None
 }
 
+fn counted_bodies(count: usize) -> String {
+    match count {
+        1 => "1 body".into(),
+        n => format!("{n} bodies"),
+    }
+}
+
 fn curves(chain: &CurveChain) -> String {
     counted(chain.curves.len(), "curve")
 }
@@ -453,6 +583,11 @@ fn sweep_text(data: &PersistentData, change: &SweepChange) -> Option<String> {
         SweepChange::SetOrientation(SweepOrientation::Perpendicular) => "Perpendicular",
         SweepChange::SetOrientation(SweepOrientation::Parallel) => "Parallel",
         SweepChange::SetGuide(None) => "None",
+        SweepChange::SetPart(None) => "The whole path",
+        SweepChange::SetPart(Some(part)) => match part.length {
+            PartLength::Distance(_) => "Distance",
+            PartLength::Share(_) => "Share",
+        },
         SweepChange::SetRound(None) => "Sketch",
         SweepChange::SetRound(Some(RoundProfile { wall: None, .. })) => "Round",
         SweepChange::SetRound(Some(RoundProfile { wall: Some(_), .. })) => "Round, hollow",
@@ -470,6 +605,8 @@ fn hole_text(data: &PersistentData, change: &HoleChange) -> Option<String> {
         HoleChange::SetKind(HoleKind::Simple { .. }) => "Simple",
         HoleChange::SetKind(HoleKind::Counterbore { .. }) => "Counterbore",
         HoleChange::SetKind(HoleKind::Countersink { .. }) => "Countersink",
+        HoleChange::SetKind(HoleKind::Hexagon { .. }) => "Hexagon",
+        HoleChange::SetKind(HoleKind::DShaft { .. }) => "D shaft",
         HoleChange::SetExtent(e) => extent(e),
         HoleChange::SetPoints(None) => "Placed by hand",
         HoleChange::SetPoints(Some(points)) => {
@@ -488,7 +625,11 @@ fn hole_text(data: &PersistentData, change: &HoleChange) -> Option<String> {
         HoleChange::SetThread(Some(thread)) => return Some(thread.to_string()),
         HoleChange::SetSize(None)
         | HoleChange::SetThread(None)
+        | HoleChange::SetAlong(None)
+        | HoleChange::SetCylinder(None)
         | HoleChange::SetConcentric(None) => "None",
+        HoleChange::SetAlong(Some(_)) => "Picked",
+        HoleChange::SetCylinder(Some(_)) => "Set",
         HoleChange::SetConcentric(Some(_)) => return None,
     };
     Some(text.into())

@@ -60,6 +60,7 @@ fn plate() -> BuiltModel {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        real_size: false,
         from_circles: vec![],
     };
     let mut pd = PersistentData::default();
@@ -86,6 +87,7 @@ fn plate() -> BuiltModel {
             name: "step".into(),
             operation,
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }
@@ -123,6 +125,7 @@ fn span(face: &PickableFace) -> std::ops::Range<u32> {
 
 fn selected(face: &PickableFace) -> SelectedPick {
     SelectedPick {
+        thread: None,
         name: face.name.clone(),
         kind: SubshapeKind::Face,
         fingerprint: face.fingerprint,
@@ -297,6 +300,7 @@ fn halved_plate() -> BuiltModel {
             name: "step".into(),
             operation,
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }

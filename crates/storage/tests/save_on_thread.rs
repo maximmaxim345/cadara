@@ -82,6 +82,7 @@ impl Fixture {
                 operation: ModelingOperation::Sketch(Sketch::default()),
                 part_number: None,
                 folder: None,
+                joins_touching: false,
             }),
             &mut cb,
         );

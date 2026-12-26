@@ -221,6 +221,7 @@ fn a_negative_depth_adds_while_there_is_no_body() {
             expressions: vec![],
             suppressed: false,
             merged: false,
+            joins_touching: true,
             piece_marks: vec![],
         },
         origin: DraftOrigin::New(None),

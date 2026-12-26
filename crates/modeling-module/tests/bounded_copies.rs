@@ -128,6 +128,7 @@ fn a_sketch_with_too_many_copies_warns() {
         name: "Sketch".into(),
         operation: ModelingOperation::Sketch(sketch),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     let built = data.build();

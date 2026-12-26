@@ -64,6 +64,7 @@ const NO_FIELD: &[&str] = &[
     "Edit Sketch ReleaseFillet",
     "Edit Sketch SetConstraint",
     "Edit Sketch SetFromCircle",
+    "Edit Sketch KeepSize",
     "Edit Sketch SettleCopies",
     "Edit Sketch AddSplinePoint",
     "Edit Sketch RemoveSplinePoint",

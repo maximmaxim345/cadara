@@ -10,6 +10,7 @@ use crate::operation::{ModelingChange, ModelingOperation};
 use crate::parameters::Parameters;
 use crate::persistent_data::{Create, ModelingTransaction, Rename, Step};
 use crate::placement::{differs, MovedNumbers};
+use crate::topo::name::TopoRef;
 use module::draft::Drafted;
 use module::DataSection;
 use serde::{Deserialize, Serialize};
@@ -314,6 +315,7 @@ fn create(step: &Step, before: Option<Uuid>) -> Vec<ModelingTransaction> {
         name: step.name.clone(),
         operation: step.operation.clone(),
         part_number: step.part_number,
+        joins_touching: step.joins_touching,
         folder: None,
     }))
     .chain(suppress)
@@ -344,6 +346,11 @@ pub trait StepDraft: Sized {
     /// The draft's step and the steps after it once it goes into `steps`, which none of its inputs can name.
     #[must_use]
     fn steps_from(&self, steps: &[Step]) -> BTreeSet<Uuid>;
+
+    /// The edge references of the steps after this fillet or chamfer once it goes into `steps`,
+    /// suppressed ones too, that name an edge it picks.
+    #[must_use]
+    fn later_picks(&self, steps: Vec<Step>) -> Vec<TopoRef>;
 
     /// Whether a step before the draft in `steps` puts material into the own
     /// body, leaving suppressed steps out for a new step.
@@ -404,6 +411,13 @@ impl StepDraft for Draft {
             .skip_while(|s| s.id != self.item.id)
             .map(|s| s.id)
             .collect()
+    }
+
+    fn later_picks(&self, mut steps: Vec<Step>) -> Vec<TopoRef> {
+        self.splice_into(&mut steps);
+        crate::dependencies::later_picks(&steps)
+            .remove(&self.item.id)
+            .unwrap_or_default()
     }
 
     fn body_before(&self, steps: &[Step]) -> bool {

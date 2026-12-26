@@ -12,7 +12,8 @@
 //! record says in its message why the recorded result was wrong, since a
 //! saved project that builds differently breaks the promise of
 //! `docs/specs/saved-format.md`. `data/baselines/build` holds the debug driver
-//! scripts that built the four projects with joint loops, `drawing`, the gears and `ball-in-socket`.
+//! scripts that built `thread`, the four projects with joint loops, `drawing` and
+//! `ball-in-socket`, and the ones that built `flat-loft` and the gears.
 
 mod common;
 use common::{baseline_path, open_baseline};
@@ -473,6 +474,11 @@ fn parts_and_an_assembly_with_comments_build_as_recorded() {
 }
 
 #[test]
+fn inserts_wood_screws_nuts_and_a_shaft_build_as_recorded() {
+    check("hole-pockets");
+}
+
+#[test]
 fn part_beside_a_material_library_builds_as_recorded() {
     check("materials");
 }
@@ -490,6 +496,11 @@ fn split_bars_with_assigned_materials_build_as_recorded() {
 #[test]
 fn an_assembly_with_exploded_views_builds_as_recorded() {
     check("exploded-views");
+}
+
+#[test]
+fn threads_build_as_recorded() {
+    check("thread");
 }
 
 #[test]
@@ -655,8 +666,33 @@ fn baselines_read_alike_through_the_migration_pass() {
 }
 
 #[test]
+fn closed_lofts_build_as_recorded() {
+    check("closed-loft");
+}
+
+#[test]
+fn tangent_lofts_build_as_recorded() {
+    check("tangent-loft");
+}
+
+#[test]
+fn a_loft_on_planes_builds_as_recorded() {
+    check("flat-loft");
+}
+
+#[test]
 fn coil_project_builds_as_recorded() {
     check("coil");
+}
+
+#[test]
+fn holes_on_round_faces_build_as_recorded() {
+    check("round-holes");
+}
+
+#[test]
+fn a_cut_with_a_gap_builds_as_recorded() {
+    check("combine-gap");
 }
 
 #[test]
@@ -675,8 +711,13 @@ fn imported_plate_with_deleted_faces_builds_as_recorded() {
 }
 
 #[test]
-fn imported_plate_with_moved_faces_builds_as_recorded() {
+fn imported_plate_with_offset_faces_builds_as_recorded() {
     check("offset-face");
+}
+
+#[test]
+fn imported_plate_with_moved_and_turned_faces_builds_as_recorded() {
+    check("move-face");
 }
 
 #[test]
@@ -840,4 +881,19 @@ fn copies_of_copies_sharing_an_id_build_as_recorded() {
 #[test]
 fn copies_of_copies_that_follow_build_as_recorded() {
     check("settled-copies");
+}
+
+#[test]
+fn contour_flange_project_builds_as_recorded() {
+    check("contour-flange");
+}
+
+#[test]
+fn flange_project_builds_as_recorded() {
+    check("flange");
+}
+
+#[test]
+fn convert_to_sheet_project_builds_as_recorded() {
+    check("convert-to-sheet");
 }

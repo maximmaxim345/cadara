@@ -15,7 +15,7 @@
 //!
 //! Shading normals are not recorded. Each vertex's is checked to be a unit
 //! vector, or zero where its surface has none, on the outer side of every
-//! triangle it belongs to.
+//! triangle it belongs to that is higher than the view's deflection.
 
 mod common;
 use common::{baseline_path, open_baseline};
@@ -25,6 +25,7 @@ use model_mesh::mesh_cache::{MeshCache, SharedModel};
 use model_mesh::rich_mesh::RichMesh;
 use model_mesh::snap::SnapPoint;
 use modeling_module::persistent_data::Derive;
+use modeling_module::VIEW_DEFLECTION;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -371,8 +372,10 @@ fn assert_normals_face_out(name: &str, mesh: &RichMesh) {
     for triangle in mesh.mesh.indices.as_chunks::<3>().0 {
         let [a, b, c] = triangle.map(|i| mesh.mesh.vertices[i as usize]);
         let facet = (b - a).cross(c - a);
-        // Rounding decides the side of a triangle without area.
-        let facet = (facet.length() > 1e-9).then(|| facet.normalize());
+        let longest = (b - a).length().max((c - a).length()).max((c - b).length());
+        // The mesh strays from its surface by the deflection, so a triangle lower than that may lean anywhere.
+        #[allow(clippy::cast_possible_truncation)]
+        let facet = (facet.length() > longest * VIEW_DEFLECTION as f32).then(|| facet.normalize());
         for &vertex in triangle {
             let normal = mesh.normals[vertex as usize];
             if normal == glam::Vec3::ZERO {
@@ -604,8 +607,10 @@ baselines! {
     align: "align",
     ball_arms: "ball-arms",
     body_materials: "body-materials",
+    closed_loft: "closed-loft",
     coil: "coil",
     comments: "comments",
+    combine_gap: "combine-gap",
     datum_axes: "datum-axes",
     draft: "draft",
     taper: "taper",
@@ -619,13 +624,16 @@ baselines! {
     example: "example",
     example_desk_lamp: "example-desk-lamp",
     exploded_views: "exploded-views",
+    flat_loft: "flat-loft",
     four_bar: "four-bar",
+    hole_pockets: "hole-pockets",
     gears: "gears",
     four_bar_together: "four-bar-together",
     flexible_door: "flexible-door",
     holes: "holes",
     joint_conflict: "joint-conflict",
     lid: "lid",
+    move_face: "move-face",
     materials: "materials",
     named_views: "named-views",
     offset_face: "offset-face",
@@ -635,6 +643,7 @@ baselines! {
     pin_in_hole: "pin-in-hole",
     ball_in_socket: "ball-in-socket",
     polygons: "polygons",
+    round_holes: "round-holes",
     settled_angle: "settled-angle",
     settled_copies: "settled-copies",
     settled_sketch: "settled-sketch",
@@ -644,9 +653,14 @@ baselines! {
     sketch_offset_curves: "sketch-offset-curves",
     slider_crank: "slider-crank",
     sweep_chain: "sweep-chain",
+    tangent_loft: "tangent-loft",
     tester_a: "tester-a",
     tester_b: "tester-b",
     tester_b_limits: "tester-b-limits",
     rib: "rib",
+    contour_flange: "contour-flange",
+    flange: "flange",
+    convert_to_sheet: "convert-to-sheet",
+    thread: "thread",
     text_on_curves: "text-on-curves",
 }

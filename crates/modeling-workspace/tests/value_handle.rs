@@ -62,6 +62,7 @@ fn unit_square() -> Sketch {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        real_size: false,
         from_circles: vec![],
     }
 }
@@ -92,6 +93,7 @@ fn model(cube: bool) -> PersistentData {
             name: String::new(),
             operation,
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }
@@ -110,6 +112,7 @@ fn previewed(pd: &PersistentData, operation: ModelingOperation) -> RichMesh {
                 expressions: vec![],
                 suppressed: false,
                 merged: false,
+                joins_touching: true,
                 piece_marks: vec![],
             },
             origin: DraftOrigin::New(None),
@@ -259,6 +262,7 @@ fn cylinder() -> PersistentData {
             name: String::new(),
             operation,
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }
@@ -359,7 +363,7 @@ fn drag_in(
     rounding: Rounding,
 ) -> (ValueDrag, Option<f64>) {
     let mut drag = ValueDrag::new(
-        handle,
+        handle.clone(),
         camera,
         bounds(),
         screen(camera, handle.at(handle.value)),
@@ -383,7 +387,7 @@ fn a_fine_arrow_drag_follows_the_cursor_along_the_arrow() {
 fn an_arrow_drags_to_round_inches_in_a_document_in_inches() {
     let camera = iso();
     let handle = arrow(Number::Depth, 25.4, Vec3::Z);
-    let (drag, value) = drag_in(&camera, handle, 63.0, false, Rounding::Inches);
+    let (drag, value) = drag_in(&camera, handle.clone(), 63.0, false, Rounding::Inches);
     let (value, step) = (
         value.expect("a drag") / 25.4,
         drag.step.expect("a step") / 25.4,
@@ -558,6 +562,8 @@ fn a_finger_pulls_an_arrow_of_an_exploded_view_as_far_as_it_travels() {
             ..arrow(Number::Distance, from, Vec3::Z)
         };
         let press = screen(&camera, handle.at(from));
+
+        let end = screen(&camera, handle.at(to));
         let mut drag = ValueDrag::new(
             handle,
             &camera,
@@ -566,7 +572,6 @@ fn a_finger_pulls_an_arrow_of_an_exploded_view_as_far_as_it_travels() {
             true,
             Rounding::Millimeters,
         );
-        let end = screen(&camera, handle.at(to));
         let dragged = drag.update(&camera, bounds(), end, false, None);
         let value = dragged.expect("the view answers the drag").value;
         let step = drag.step.expect("the drag snaps");
@@ -616,6 +621,98 @@ fn a_count_dragged_far_below_two_in_one_move_stops_at_two() {
     assert_eq!(value, Some(2.0));
 }
 
+/// A path 20 mm up from the origin, around half a circle of radius 10 and back down, seen from the front.
+fn hook(number: Number, value: f64, whole: f64) -> ValueHandle {
+    let bend = std::f64::consts::PI * 10.0;
+    let length = 40.0 + bend;
+    let mut points = vec![(0.0, Vec3::ZERO)];
+    points.extend((0..=60).map(|i| {
+        let turn = std::f32::consts::PI * i as f32 / 60.0;
+        let at = Vec3::new(10.0 - 10.0 * turn.cos(), 0.0, 20.0 + 10.0 * turn.sin());
+        (20.0 + bend * f64::from(i) / 60.0, at)
+    }));
+    points.push((length, Vec3::new(20.0, 0.0, 0.0)));
+    let scale = whole / length;
+    ValueHandle {
+        target: HandleTarget::Step(Uuid::nil()),
+        number,
+        value,
+        shape: HandleShape::Path(points.iter().map(|(at, p)| (at * scale, *p)).collect()),
+    }
+}
+
+#[test]
+fn a_path_handle_follows_the_cursor_around_a_bend_to_the_paths_end() {
+    let camera = front(80.0);
+    let whole = 40.0 + std::f64::consts::PI * 10.0;
+    let handle = hook(Number::Distance, 10.0, whole);
+    assert!(close(handle.at(10.0), Vec3::new(0.0, 0.0, 10.0)));
+    let middle = whole / 2.0;
+    assert!(close(handle.at(middle), Vec3::new(10.0, 0.0, 30.0)));
+    for to in [15.0, 25.0, middle, 50.0, 60.0] {
+        let (_, value) = drag_to(&camera, handle.clone(), to, true);
+        let value = value.expect("the view answers the drag");
+        assert!((value - to).abs() < 0.05, "{value} instead of {to}");
+    }
+    // Past the end it stops there, though the length is no round step.
+    let from = screen(&camera, handle.at(10.0));
+    let mut drag = ValueDrag::new(
+        handle,
+        &camera,
+        bounds(),
+        from,
+        false,
+        Rounding::Millimeters,
+    );
+    let past = screen(&camera, Vec3::new(20.0, 0.0, -15.0));
+    let dragged = drag.update(&camera, bounds(), past, false, None);
+    assert_eq!(dragged.map(|d| d.value), Some(whole));
+}
+
+#[test]
+fn a_share_drags_in_whole_percent() {
+    let camera = front(80.0);
+    let handle = hook(Number::Share, 20.0, 100.0);
+    let (_, value) = drag_to(&camera, handle, 43.3, false);
+    assert_eq!(value, Some(43.0));
+}
+
+/// Where a path closes, both of its ends lie under the cursor.
+#[test]
+fn a_path_handle_stays_near_its_value_where_the_path_closes() {
+    let camera = front(80.0);
+    let ring = |i: u32| {
+        let turn = std::f32::consts::TAU * i as f32 / 60.0;
+        let at = Vec3::new(20.0 * turn.cos(), 0.0, 20.0 * turn.sin());
+        (f64::from(i) / 0.6, at)
+    };
+    for (value, least, most) in [(90.0, 98.0, 100.0), (10.0, 0.0, 10.0)] {
+        let handle = ValueHandle {
+            target: HandleTarget::Step(Uuid::nil()),
+            number: Number::Share,
+            value,
+            shape: HandleShape::Path((0..=60).map(ring).collect()),
+        };
+        let from = screen(&camera, handle.at(value));
+        let mut drag = ValueDrag::new(
+            handle,
+            &camera,
+            bounds(),
+            from,
+            false,
+            Rounding::Millimeters,
+        );
+        // A little to either side of the seam.
+        for z in [-0.5, 0.5] {
+            let at = screen(&camera, Vec3::new(20.0, 0.0, z));
+            let dragged = drag.update(&camera, bounds(), at, true, None);
+            // At the very start the handle keeps its value, as no part is left there.
+            let dragged = dragged.map_or(value, |d| d.value);
+            assert!((least..=most).contains(&dragged), "{dragged} from {value}");
+        }
+    }
+}
+
 #[test]
 fn a_finger_turns_a_small_arc_only_once_clear_of_its_axis() {
     let mut camera = iso();
@@ -636,7 +733,7 @@ fn a_finger_turns_a_small_arc_only_once_clear_of_its_axis() {
     };
     let turned = |touch| {
         let mut drag = ValueDrag::new(
-            handle,
+            handle.clone(),
             &camera,
             bounds(),
             at(5.0, 0.0),

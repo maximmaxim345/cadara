@@ -790,6 +790,7 @@ fn drafted(lid: Lid, handle_drag: bool) -> BuiltModel {
         suppressed: false,
         merged: false,
         piece_marks: vec![],
+        joins_touching: true,
     };
     let session = SessionData {
         draft: Some(Draft {

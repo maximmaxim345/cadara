@@ -30,6 +30,7 @@ mod glyphs;
 mod history;
 mod in_place;
 mod keys;
+mod loft_sections;
 mod lost_picks;
 mod manipulator;
 mod material_dialog;
@@ -43,6 +44,7 @@ mod pattern_boxes;
 mod pick_list;
 mod reference_images;
 mod row_selection;
+mod section_numbers;
 mod selection;
 mod selection_handle;
 mod size_field;
@@ -57,6 +59,7 @@ mod sketch_texts;
 mod sketch_transforms;
 mod step_kind;
 mod suggestions;
+mod thread_dialog;
 mod tool_fit;
 mod tool_help;
 mod toolbar;
@@ -128,16 +131,21 @@ pub struct PartWorkspace {
     host_reads: workspace_kit::documents::HostReads,
     /// The units the texts being typed are in, `None` before the first update.
     typed_in: Option<modeling_module::expression::Units>,
-    /// A number field was typed into since the dialog opened.
-    numbers_edited: bool,
+    /// The number fields typed into since the dialog opened.
+    numbers_edited: std::collections::BTreeSet<crate::numbers::Number>,
     /// The draft's step when the view left, which tells a view coming back that another view of
     /// the same draft changed it.
     left_draft: Option<modeling_module::persistent_data::Step>,
     /// What the step dialog keeps beside its draft: the running undo batch and a pending End face.
     dialog: modeling_module::tool::StepDialog,
+    /// The rows of the Loft dialog's section list.
+    loft_rows: crate::loft_sections::LoftRows,
     /// The extrude whose Accept waits for its build.
+    /// The new Thread step and the Hole step whose walls it takes once the model holds them.
+    printable: Option<(Uuid, Uuid)>,
+    /// The To next extrude whose Accept waits for its build.
     accept_on_land: Option<modeling_module::operation::ModelingOperation>,
-    /// The open list of the Hole dialog's Size field.
+    /// The open list of the Hole or Thread dialog's Size field.
     size_list: Option<size_field::SizeList>,
     /// Typed distance of the drafted image's calibration, `None` while it is not calibrating.
     calibration: Option<crate::reference_images::CalibrationInput>,
@@ -253,6 +261,8 @@ pub struct PartWorkspace {
     parameter_rows: std::cell::RefCell<Option<crate::parameters::ShownRows>>,
     /// The sketch and fillet dialog the fillet blocker last judged, with its answer.
     fillet_blocked: std::cell::RefCell<crate::sketch_fillets::BlockedState>,
+    /// The walls the end model leaves without the real thread of a Hole step.
+    unthreaded: std::cell::RefCell<crate::thread_dialog::Unthreaded>,
     /// The sketch and pattern the pattern dialog last judged, with its answers.
     judged_pattern: std::cell::RefCell<Option<crate::sketch_patterns::JudgedPattern>>,
     transform_built: std::cell::RefCell<crate::sketch_transforms::TransformState>,
@@ -339,9 +349,10 @@ impl PartWorkspace {
             numbers: std::collections::BTreeMap::new(),
             host_reads: workspace_kit::documents::HostReads::default(),
             typed_in: None,
-            numbers_edited: false,
+            numbers_edited: std::collections::BTreeSet::new(),
             left_draft: None,
             dialog: modeling_module::tool::StepDialog::default(),
+            loft_rows: crate::loft_sections::LoftRows::default(),
             accept_on_land: None,
             calibration: None,
             partner_teeth: crate::dialogs::PARTNER_TEETH.into(),
@@ -390,10 +401,12 @@ impl PartWorkspace {
             solved_sketch: std::cell::RefCell::default(),
             parameter_rows: std::cell::RefCell::default(),
             fillet_blocked: std::cell::RefCell::default(),
+            unthreaded: std::cell::RefCell::default(),
             judged_pattern: std::cell::RefCell::default(),
             transform_built: std::cell::RefCell::default(),
             number_edit: None,
             size_list: None,
+            printable: None,
             number_target: None,
             timeline_hovered: false,
             shown_rows: crate::design_panel::ShownRows::default(),
