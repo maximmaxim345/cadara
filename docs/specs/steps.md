@@ -998,9 +998,10 @@ in whole millimeters or twentieths of an inch.
   New body is on. Switching the pattern type keeps the Features or Bodies
   field picking.
 - The first feature picked into a new Linear pattern chooses its Direction and
-  Spacing so the copies fit on the body (`size_to_first_pick`). Once the user
-  chose or flipped the Direction, or typed a number, a picked feature changes
-  neither. Another pattern type starts over.
+  Spacing so the copies fit on the body (`size_to_first_pick`). A
+  Direction the user chose or flipped stays, and only the Spacing is fitted
+  along it (`fit_directions`), and so does a Direction 2. Once the user typed
+  a number, a picked feature changes neither. Another pattern type starts over.
 - `Second direction` repeats the row of a Linear pattern in more rows. It
   starts with 2 rows across the Direction, in the plane the first feature was
   drawn on, spaced to fit the body (Bodies: with a gap of half the body), and

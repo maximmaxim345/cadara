@@ -5301,7 +5301,6 @@ impl PartWorkspace {
                         | ModelingOperation::ConvertToSheet(_)
                         | ModelingOperation::Thread(_)
                 ))
-            && !self.direction_set
             && !matches!(
                 operation,
                 ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_)
@@ -5316,7 +5315,11 @@ impl PartWorkspace {
                     cx.shared.last_sizes.of(Self::rounding(&cx.read())),
                 );
             } else {
-                Self::size_to_first_pick(&cx.read(), &built, &mut operation);
+                if self.direction_set {
+                    Self::space_along_direction(&cx.read(), &built, &mut operation);
+                } else {
+                    Self::size_to_first_pick(&cx.read(), &built, &mut operation);
+                }
                 for number in &self.numbers_edited {
                     if let Some(typed) = number.get(&draft.item.operation) {
                         number.set(&mut operation, typed);
@@ -5476,6 +5479,39 @@ impl PartWorkspace {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Spaces the copies of a new linear pattern to fit on the body along the direction it keeps.
+    fn space_along_direction(
+        cx: &ViewCx<'_>,
+        model: &BuiltModel,
+        operation: &mut ModelingOperation,
+    ) {
+        let ModelingOperation::Pattern(Pattern::Linear {
+            source: PatternSource::Features(steps),
+            direction,
+            count,
+            spacing,
+            ..
+        }) = operation
+        else {
+            // Bodies only take a spacing along the direction they have.
+            Self::size_to_first_pick(cx, model, operation);
+            return;
+        };
+        let body = model.body_of_steps(steps).unwrap_or(&model.shape);
+        if let Some(((body, feature), (_, along))) = (body.exact_box())
+            .zip(model.steps_bounds(steps))
+            .zip(model.axis_line(direction))
+        {
+            *spacing = modeling_module::operation::pattern::fitted_spacing(
+                body,
+                feature,
+                along,
+                *count,
+                Self::rounding(cx),
+            );
         }
     }
 
