@@ -271,7 +271,7 @@ impl CoilChange {
             Self::SetSize(_) => "Set pitch or height",
             Self::SetSection(_) => "Set section",
             Self::SetSectionSize(_) => "Set section size",
-            Self::SetMode(_) => "Set mode",
+            Self::SetMode(_) => "Set operation",
             Self::SetProfile(_) => "Set profile",
         }
     }

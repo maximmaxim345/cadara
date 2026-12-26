@@ -29,6 +29,7 @@ pub mod number;
 mod opened;
 mod own_document;
 pub mod pattern;
+pub mod position_failure;
 pub mod references;
 pub mod removal;
 mod saved_draft;

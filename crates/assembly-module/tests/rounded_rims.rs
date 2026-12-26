@@ -425,6 +425,7 @@ fn a_snap_on_a_copy_of_a_pattern_or_in_a_sub_assembly_follows_its_own_rim() {
             direction: Axis::world(WorldAxis::X),
             count: 3,
             spacing: 30.0,
+            second: None,
         };
         add(&mut part, 4, ModelingOperation::Pattern(pattern));
         if let Some(how) = how.filter(|_| !before) {

@@ -915,7 +915,10 @@ impl WorkspaceState {
                 .collect(),
             bar: None,
             strip: Vec::new(),
-            controls: None,
+            // A viewer slides an exploded view apart, in History only its eye shows it.
+            controls: panels
+                .controls
+                .filter(|_| *why != workspace::ReadOnly::HISTORY),
             ..panels
         }
     }

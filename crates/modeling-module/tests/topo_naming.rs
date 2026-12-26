@@ -513,6 +513,7 @@ fn stored_fingerprints_match_fresh_ones_after_a_fillet_and_a_pattern() {
             direction: Axis::world(WorldAxis::X),
             count: 2,
             spacing: 10.0,
+            second: None,
         }),
     );
     let built = pd.build();

@@ -267,6 +267,7 @@ fn along(steps: &[u128], axis: WorldAxis, count: u32, spacing: f64) -> Pattern {
         direction: world(axis),
         count,
         spacing,
+        second: None,
     }
 }
 

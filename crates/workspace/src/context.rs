@@ -22,8 +22,6 @@ pub enum Request {
     FileOpened,
     /// Renders the missing thumbnails of the project.
     Thumbnails,
-    /// Turns the touch density setting on or off.
-    ForceTouchDensity(bool),
     /// Shows a short notice at the bottom of the document page in place of the file error banner.
     Notice(String),
     /// Opens the dialog's sheet to its short height when it shows only its title row.
@@ -39,6 +37,8 @@ pub enum Request {
     ImportFile { data: DataId },
     /// Edits the source of `instance` of the tab's assembly in place, inside the tab.
     EditInPlace { instance: uuid::Uuid },
+    /// Opens the tool search with its goals listed before anything is typed.
+    ShowGoals,
     /// Shows the side panels, in the drawer on Compact and Phone, so a field in them shows.
     ShowPanels,
 }

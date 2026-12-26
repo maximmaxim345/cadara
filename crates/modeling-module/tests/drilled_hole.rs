@@ -1042,3 +1042,20 @@ fn a_name_tells_the_holes_it_counts_and_takes_others() {
     assert_eq!(shifted, between(4, 5), "the parents stay in order");
     assert_ne!(between(1, 4).without_order(), shifted.without_order());
 }
+
+#[test]
+fn errors_and_undo_call_the_edges_as_the_dialog_does() {
+    let errors = [
+        HoleError::MissingEdge,
+        HoleError::CurvedEdge,
+        HoleError::EdgeIntoFace,
+        HoleError::ParallelEdges,
+    ];
+    for error in errors {
+        let text = error.to_string();
+        assert!(text.contains("the hole is placed from"), "{text}");
+        assert!(!text.to_lowercase().contains("reference"), "{text}");
+    }
+    let edges = HoleChange::SetReferences(Vec::new());
+    assert_eq!(edges.undo_name(), "Set from edges");
+}

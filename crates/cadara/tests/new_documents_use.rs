@@ -1,4 +1,4 @@
-//! `New documents use` in the title menu sets the unit a new Part starts in.
+//! The settings of the app hold the unit a new document starts in.
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::ShellHarness;
@@ -27,21 +27,20 @@ fn unit(shell: &ShellHarness) -> LengthUnit {
     part.expect("a Part is on screen").persistent.units().length
 }
 
-/// Whether the title menu names `unit` as the one new documents use.
-fn menu_names(shell: &mut ShellHarness, unit: LengthUnit) -> bool {
-    shell.msg("title_menu");
-    let shown = shell.shows_text(unit.name());
-    shell.msg("escape");
-    assert!(!shell.shows_text(unit.name()), "the menu is closed again");
-    shown
+/// Whether the settings of the app name `unit` as the one new documents start in.
+fn is_chosen(shell: &mut ShellHarness, unit: LengthUnit) -> bool {
+    shell.msg("settings");
+    let settings = shell.settings_dump().expect("the settings are open");
+    shell.msg("settings:close");
+    settings.starts_with(&format!("new documents={} ", unit.suffix()))
 }
 
 #[test]
 fn a_new_part_starts_in_the_unit_chosen_and_the_ones_before_keep_theirs() {
     let mut shell = part();
-    assert!(menu_names(&mut shell, LengthUnit::Millimeter));
+    assert!(is_chosen(&mut shell, LengthUnit::Millimeter));
     shell.msg("newdocunits:in");
-    assert!(menu_names(&mut shell, LengthUnit::Inch));
+    assert!(is_chosen(&mut shell, LengthUnit::Inch));
     assert_eq!(unit(&shell), LengthUnit::Millimeter);
 
     another_part(&mut shell);
@@ -58,7 +57,7 @@ fn switching_the_unit_of_a_part_leaves_the_setting_alone() {
     let mut shell = part();
     shell.workspace_msg("units:in");
     assert_eq!(unit(&shell), LengthUnit::Inch);
-    assert!(menu_names(&mut shell, LengthUnit::Millimeter));
+    assert!(is_chosen(&mut shell, LengthUnit::Millimeter));
     another_part(&mut shell);
     assert_eq!(unit(&shell), LengthUnit::Millimeter);
 }
@@ -97,7 +96,7 @@ fn a_new_assembly_starts_in_the_unit_chosen() {
     let mut shell = part();
     shell.msg("newdocunits:in");
     shell.msg("newassembly");
-    assert!(menu_names(&mut shell, LengthUnit::Inch));
+    assert!(is_chosen(&mut shell, LengthUnit::Inch));
     let view = shell.project_view().expect("a project is open");
     let data = shell.tab_data().expect("the assembly is open");
     let assembly = view.open_data_by_id::<assembly_module::AssemblyModule>(data);

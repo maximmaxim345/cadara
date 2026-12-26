@@ -135,7 +135,9 @@ fn the_length_of_a_line_stays_in_the_row_while_it_is_typed() {
         assert_eq!(shown(&shell, "Length"), field);
         assert!(!placed(&shell));
         shell.key("Enter");
-        assert!(placed(&shell), "Enter draws the line");
+        assert!(!placed(&shell), "the line has no direction yet");
+        tap_view(&mut shell, Point::new(230.0, 120.0));
+        assert!(placed(&shell), "the tap draws the line");
     }
 }
 
@@ -257,4 +259,52 @@ fn a_menu_that_leaves_no_room_hides_the_row_until_it_closes() {
     shell.msg("chip:close");
     assert!(shell.comes_to_rest());
     assert!(shell.shows_text("Width 0 mm"));
+}
+
+/// The open sketch as the dump counts it, which changes with each line.
+fn lines_drawn(shell: &ShellHarness) -> String {
+    line(shell, "debug dump draft:")
+}
+
+#[test]
+fn the_length_of_the_next_line_of_a_chain_takes_typing() {
+    let mut shell = started("line");
+    tap_view(&mut shell, Point::new(150.0, 200.0));
+    assert!(shell.comes_to_rest());
+    let before = lines_drawn(&shell);
+
+    let at = shown(&shell, "Length 0 mm").center();
+    shell.tap_at(at);
+    assert!(shell.comes_to_rest());
+    shell.key("4");
+    shell.key("0");
+
+    let sizes = line(&shell, "debug dump drawsize:");
+    assert!(
+        sizes.contains("40\") sizes=[Length=40.000 typed"),
+        "{sizes}"
+    );
+    assert_eq!(lines_drawn(&shell), before, "nothing is placed yet");
+}
+
+#[test]
+fn a_length_typed_before_a_direction_waits_for_a_tap() {
+    let mut shell = started("line");
+    // The first line ends beside the point the tap was aimed at.
+    tap_view(&mut shell, Point::new(153.0, 200.0));
+    assert!(shell.comes_to_rest());
+    let before = lines_drawn(&shell);
+    type_first(&mut shell, "Length 0 mm", false);
+
+    shell.key("Enter");
+
+    assert_eq!(lines_drawn(&shell), before, "no line without a direction");
+    let bar = line(&shell, "debug dump suggestions:");
+    assert!(bar.contains("Tap where the line goes"), "{bar}");
+    let sizes = line(&shell, "debug dump drawsize:");
+    assert!(sizes.contains("text=None"), "the keyboard closes: {sizes}");
+    assert!(sizes.contains("Length=40.000 typed"), "{sizes}");
+
+    tap_view(&mut shell, Point::new(260.0, 206.0));
+    assert_ne!(lines_drawn(&shell), before, "the tap gives the direction");
 }

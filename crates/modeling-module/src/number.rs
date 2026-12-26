@@ -156,6 +156,10 @@ pub enum Number {
     Play,
     /// How far a thread runs from the end it starts at.
     ThreadLength,
+    /// How many rows a linear pattern makes along its second direction.
+    SecondCount,
+    /// How far apart the rows of a linear pattern are.
+    SecondSpacing,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -242,7 +246,7 @@ impl Number {
             Self::Relief => "Relief",
             Self::StartWeight => "Start weight",
             Self::EndWeight => "End weight",
-            Self::Share => "Share",
+            Self::Share => "Percent",
             Self::Factor => "Scale factor",
             Self::AcrossFlats => "Across flats",
             Self::AcrossFlat => "Across flat",
@@ -252,6 +256,8 @@ impl Number {
             Self::Module => "Module",
             Self::Back => "Back",
             Self::Play => "Play",
+            Self::SecondCount => "Count 2",
+            Self::SecondSpacing => "Spacing 2",
         }
     }
 
@@ -359,11 +365,12 @@ impl Number {
             | Self::ChamferAngle
             | Self::BendAngle
             | Self::Around => Unit::Degree,
-            Self::Count | Self::Teeth => Unit::Count,
+            Self::Count | Self::SecondCount | Self::Teeth => Unit::Count,
             Self::Revolutions => Unit::Turns,
             Self::Opacity | Self::Share => Unit::Percent,
             Self::StartWeight | Self::EndWeight | Self::Factor => Unit::Factor,
             Self::Spacing
+            | Self::SecondSpacing
             | Self::Depth
             | Self::Radius
             | Self::RadiusOf(_)
@@ -489,7 +496,15 @@ impl Number {
                 MoveFaceKind::Along => &[Self::Travel],
                 MoveFaceKind::Turn => &[Self::DatumAngle],
             },
-            ModelingOperation::Pattern(Pattern::Linear { .. }) => &[Self::Count, Self::Spacing],
+            ModelingOperation::Pattern(Pattern::Linear { second: None, .. }) => {
+                &[Self::Count, Self::Spacing]
+            }
+            ModelingOperation::Pattern(Pattern::Linear { .. }) => &[
+                Self::Count,
+                Self::Spacing,
+                Self::SecondCount,
+                Self::SecondSpacing,
+            ],
             ModelingOperation::Pattern(Pattern::Circular { .. }) => &[Self::Count, Self::Angle],
             ModelingOperation::OffsetFace(_)
             | ModelingOperation::Move(MoveBody { align: Some(_), .. }) => &[Self::Offset],
@@ -639,6 +654,12 @@ impl Number {
             ) => Some(f64::from(*count)),
             (Self::Spacing, ModelingOperation::Pattern(Pattern::Linear { spacing, .. })) => {
                 Some(*spacing)
+            }
+            (Self::SecondCount, ModelingOperation::Pattern(pattern)) => {
+                pattern.second().map(|second| f64::from(second.count))
+            }
+            (Self::SecondSpacing, ModelingOperation::Pattern(pattern)) => {
+                pattern.second().map(|second| second.spacing)
             }
             (Self::Angle, ModelingOperation::Pattern(Pattern::Circular { angle, .. })) => {
                 Some(angle.to_degrees())
@@ -807,6 +828,18 @@ impl Number {
             ) => *count = value as u32,
             (Self::Spacing, ModelingOperation::Pattern(Pattern::Linear { spacing, .. })) => {
                 *spacing = value;
+            }
+            // Parsing only accepts whole counts from 2 up.
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            (Self::SecondCount, ModelingOperation::Pattern(pattern)) => {
+                if let Some(second) = pattern.second_mut() {
+                    second.count = value as u32;
+                }
+            }
+            (Self::SecondSpacing, ModelingOperation::Pattern(pattern)) => {
+                if let Some(second) = pattern.second_mut() {
+                    second.spacing = value;
+                }
             }
             (Self::Angle, ModelingOperation::Pattern(Pattern::Circular { angle, .. })) => {
                 *angle = value.to_radians();
@@ -1229,7 +1262,7 @@ impl Number {
     #[must_use]
     pub fn accepts(self, value: f64) -> bool {
         match self {
-            Self::Depth | Self::Spacing => value.abs() > 1e-12,
+            Self::Depth | Self::Spacing | Self::SecondSpacing => value.abs() > 1e-12,
             Self::Radius
             | Self::RadiusOf(_)
             | Self::EndRadius
@@ -1297,7 +1330,7 @@ impl Number {
                     && value.fract() == 0.0
             }
             Self::Module => Gear::MODULE.contains(&value),
-            Self::Count => value >= 2.0 && value.fract() == 0.0,
+            Self::Count | Self::SecondCount => value >= 2.0 && value.fract() == 0.0,
         }
     }
 
@@ -1310,8 +1343,16 @@ impl Number {
             return Some(self.hint_in(operation));
         }
         // `accepts` has no upper end, since it decides what a saved expression stores.
-        if self == Self::Count && value > f64::from(MAX_COUNT) {
-            return Some("Enter a whole number from 2 to 10000, like 3.");
+        if matches!(self, Self::Count | Self::SecondCount) {
+            if value > f64::from(MAX_COUNT) {
+                return Some("Enter a whole number from 2 to 10000, like 3.");
+            }
+            let mut counted = operation.clone();
+            self.set(&mut counted, value);
+            if matches!(&counted, ModelingOperation::Pattern(p) if p.instances() > u64::from(MAX_COUNT))
+            {
+                return Some("Both counts make over 10000 instances. Enter a smaller count.");
+            }
         }
         let ModelingOperation::Revolve(revolve) = operation else {
             return None;
@@ -1353,7 +1394,9 @@ impl Number {
     #[must_use]
     pub const fn hint(self) -> &'static str {
         match self {
-            Self::Depth | Self::Spacing => "Enter a length other than 0, like 10 or 5 mm.",
+            Self::Depth | Self::Spacing | Self::SecondSpacing => {
+                "Enter a length other than 0, like 10 or 5 mm."
+            }
             Self::Radius
             | Self::RadiusOf(_)
             | Self::EndRadius
@@ -1396,7 +1439,7 @@ impl Number {
             }
             Self::ChamferAngle => "Enter an angle from 1 to under 180, like 45 or 30 deg.",
             Self::Opacity => "Enter a share from 0 to 100, like 50.",
-            Self::Share => "Enter a share above 0 and up to 100, like 50.",
+            Self::Share => "Enter a number above 0 and up to 100, like 50.",
             Self::Angle => "Enter an angle up to 360, like 90 or 180 deg.",
             Self::SecondAngle => "Enter an angle up to 360, like 90 deg.",
             Self::DatumAngle | Self::Turn | Self::Around => {
@@ -1412,7 +1455,7 @@ impl Number {
             }
             Self::Twist => "Enter an angle from -36000 to 36000, like 90 or -360 deg.",
             Self::StartWeight | Self::EndWeight => "Enter a weight from 0.01 to 20, like 1 or 2.5.",
-            Self::Count => "Enter a whole number from 2 up, like 3.",
+            Self::Count | Self::SecondCount => "Enter a whole number from 2 up, like 3.",
             Self::Teeth => "Enter a whole number from 8 to 200, like 20.",
             Self::Module => "Enter a length from 0.5 to 20, like 2 mm.",
             Self::Play => "Enter a length from 0 up, like 0.4 or 0.2 mm.",

@@ -282,7 +282,7 @@ fn tab_visits_every_control_of_a_sketch_dialog() {
 
 #[test]
 fn tab_visits_every_control_of_the_dialogs_that_look_and_export() {
-    for name in ["section", "measure", "export"] {
+    for name in ["section", "measure", "export", "print"] {
         let mut part = part_with_a_box();
         part.ui_msg(name);
         walk(&mut part, name);
@@ -304,8 +304,24 @@ fn up_and_down_step_through_the_formats_of_export() {
 }
 
 #[test]
+fn up_and_down_step_through_the_slicers_of_print_and_never_ask_for_another() {
+    let mut part = part_with_a_box();
+    part.ui_msg("print");
+    part.ui_msg("printslicer:/nowhere/Slic3r");
+    ring_to(&mut part, "Slicer");
+    // `Choose…` comes next, which would open the system's file picker.
+    part.ui_key("ArrowDown");
+    assert!(part.ui_text("Slic3r").is_some());
+    part.ui_key("ArrowUp");
+    assert!(part.ui_text("System default").is_some());
+    part.ui_key("ArrowDown");
+    assert!(part.ui_text("Slic3r").is_some(), "it is still listed");
+}
+
+#[test]
 fn space_checks_and_unchecks_a_limit_and_keeps_the_ring() {
     let mut slider = joint("slider");
+    slider.msg("limits");
     let mut before = Vec::new();
     while slider.ui_ring().as_deref() != Some("Minimum offset") {
         assert!(before.len() < 30, "Tab never reaches the limit: {before:?}");
@@ -329,6 +345,7 @@ fn space_checks_and_unchecks_a_limit_and_keeps_the_ring() {
 fn a_digit_with_the_ring_on_an_unchecked_limit_checks_it_and_types_into_it() {
     for presses in [0, 2] {
         let mut slider = joint("slider");
+        slider.msg("limits");
         ring_to(&mut slider, "Minimum offset");
         for _ in 0..presses {
             slider.ui_key("Space");

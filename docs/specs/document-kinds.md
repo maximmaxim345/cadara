@@ -427,8 +427,10 @@ impl ProjectView {
   assembly's document), `AddInlinePart { name: "Part N" }` and `AddInstance`
   with its origin where Insert places a part, 10 mm past the parts already
   placed on +X (the origin in an empty assembly, grounded when it is the
-  first instance), as one undo step. The part opens in its own tab ("Part
-  1 (in Table)"). N counts on past every `Part N` the assembly lists as
+  first instance), as one undo step. The part opens in place, in the
+  Assembly's tab with the other parts dimmed around it
+  (`edit-in-place.md`), and `Open` shows it in its own tab ("Part 1 (in
+  Table)"). N counts on past every `Part N` the assembly lists as
   its own part, every name its Parts rows show and every document in its
   folder, so a part moved to its own document ("Part 1") and the next new
   part ("Part 2") never share a name.
@@ -744,7 +746,8 @@ Part tab:
   the suggestion bar's `Sketch` start the first sketch.
 - An inline part's tab is named "Leg (in Table)", its title box shows "Leg"
   with "in Table" below, its title menu adds `Move to own document` and
-  `Show assembly`. Rename renames the inline part.
+  `Show assembly`. Rename renames the inline part, as does `Rename` on its
+  Parts row in the Assembly while it is placed once.
 
 Debug driver messages: `newdoc[:folder]`
 stays Part, `newassembly[:folder]`, `newpart` (inline, in the open

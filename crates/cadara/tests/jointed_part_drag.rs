@@ -608,6 +608,7 @@ fn a_press_on_a_greyed_limit_checks_it_and_types_into_it() {
     for finger in [false, true] {
         let mut harness = door();
         harness.msg("editjoint:0");
+        harness.msg("limits");
         let before = assembly(&harness).joints()[0].clone();
         let greyed = number_box(&mut harness, "Minimum angle");
 
@@ -632,6 +633,7 @@ fn a_press_on_a_greyed_limit_checks_it_and_types_into_it() {
 fn typing_a_minimum_tab_and_a_maximum_checks_both_limits() {
     let mut harness = door();
     harness.msg("editjoint:0");
+    harness.msg("limits");
     let before = assembly(&harness).joints()[0].clone();
     let greyed = number_box(&mut harness, "Minimum angle");
 
@@ -989,6 +991,10 @@ fn pulling_a_leaf_opens_the_door_of_a_flexible_instance_alone() {
     let document = door.data();
     let own = assembly(&door);
     let mut harness = cabinet(door);
+    harness.msg("partmenu:1");
+    let note = harness.ui_text("Its joints can move here too");
+    assert!(note.is_some(), "the menu says what `Make flexible` does");
+    harness.msg("escape");
     harness.msg("partflexible:1");
     assert_eq!(positions(&harness, 1), Some(Vec::new()));
     let made = harness.history_names().0;

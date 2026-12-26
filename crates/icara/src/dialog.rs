@@ -343,11 +343,11 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
         let toggle = sheet_button(label, chevron, height.on_toggle.clone());
         let toggles = height.more || height.collapsed || self.list;
         let title: Element<'a, Message> = if toggles {
-            mouse_area(heading(self.title))
+            mouse_area(titled(self.title))
                 .on_press(height.on_toggle)
                 .into()
         } else {
-            heading(self.title).into()
+            titled(self.title).into()
         };
         let head = row![title, space().width(Length::Fill)]
             .push(toggles.then(|| crate::hit_area(toggle)))
@@ -403,19 +403,16 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
         let accepts = self.accepts();
         dialog_area(
             container(
-                column![
-                    container(heading(self.title)).padding([10, 12]),
-                    hairline(OUTLINE),
-                ]
-                .push(self.pinned.map(pinned_row))
-                .push(
-                    container(sheet_scroll(
-                        container(self.body).padding([8, 12]).width(Length::Fill),
-                    ))
-                    .height(height),
-                )
-                .push(self.hint.map(sheet_hint))
-                .push(self.footer.map(|f| f.in_sheet(0.0))),
+                column![titled(self.title).padding([10, 12]), hairline(OUTLINE),]
+                    .push(self.pinned.map(pinned_row))
+                    .push(
+                        container(sheet_scroll(
+                            container(self.body).padding([8, 12]).width(Length::Fill),
+                        ))
+                        .height(height),
+                    )
+                    .push(self.hint.map(sheet_hint))
+                    .push(self.footer.map(|f| f.in_sheet(0.0))),
             )
             .style(bottom_sheet_style)
             .width(Length::Fill),
@@ -443,7 +440,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
             ("Hide", Icon::ChevronUp)
         };
         let head = row![
-            heading(self.title),
+            titled(self.title),
             space().width(Length::Fill),
             crate::hit_area(sheet_button(label, chevron, on_toggle)),
         ]
@@ -551,6 +548,11 @@ fn dialog_area<'a, Message: 'a>(
     } else {
         crate::focus::area(dialog, crate::focus::Area::Dialog, 0)
     }
+}
+
+/// The title of a sheet, which no ring lies around: a control on the page may be called the same.
+fn titled<'a, Message: 'a>(title: text::Fragment<'a>) -> container::Container<'a, Message> {
+    container(heading(title)).id(crate::NO_CONTROL)
 }
 
 /// A small button of a sheet's title row, `label` beside `chevron`.

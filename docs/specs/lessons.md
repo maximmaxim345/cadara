@@ -23,12 +23,15 @@ state (`saved-format.md` section 9).
 | Shelf bracket | an L with 60 mm legs, 4 mm thick and 20 mm wide | a parameter, a rule, dimensions |
 | Wall plate | a hollow plate of 80 x 40 x 10 mm with three holes and an opening | Shell, Hole, Pattern, a sketch on a face |
 | Knob | a turned knob with a broken edge and a shaft hole | Revolve, an axis, Chamfer |
-| Hinge | an Assembly of two leaves that swing on one axis | Insert, grounding, a Revolute joint, dragging a jointed part |
+| Hinge | an Assembly of two leaves that swing on a pin | Insert, grounding, a Revolute and a Rigid joint, dragging a jointed part |
 
-- The hinge places a Part named `Hinge leaf`, half a hinge of ordinary
-  steps, which `Start` puts beside the lesson's Assembly. A second leaf
-  turned over fits on it: closed the plates lie 2 mm apart, and they swing
-  open to flat without cutting into each other.
+- The hinge places two Parts of ordinary steps, `Hinge leaf`, half a
+  hinge, and `Hinge pin`, which `Start` puts beside the lesson's Assembly.
+  A second leaf turned over fits on the first: closed the plates lie 2 mm
+  apart, and they swing open to flat without cutting into each other. The
+  pin fills the bore of both with 0.2 mm of play around it. It stands on
+  its head, so the ring that lands on the hinge faces up where it is
+  placed, and the picks are the same as for the leaves.
 - The minutes a lesson says it takes were computed from its texts and
   clicks, not measured.
 
@@ -59,7 +62,7 @@ The key tag:
 | Draw the outline | a sketch has a closed shape | lines, a circle, a polygon |
 | Add a hole | a shape has an opening, or the solid has a hole | a Hole step, an Extrude that cuts |
 | Make it solid | the part has a solid | Revolve, Sweep, Loft, Coil |
-| Look around | the camera turned 20 degrees | the view cube |
+| Look around | the camera turned 8 degrees, a short drag | the view cube |
 | Round two corners | the solid has a Fillet or Chamfer | a fillet in the sketch, once it is solid |
 | Change the width | the first solid's sketch got another longer side | a drag, a parameter |
 
@@ -98,13 +101,18 @@ The hinge:
 | Place the first leaf | the assembly has a part | any part, also one made in place |
 | Place the other one | it has two | |
 | Join them | a joint lets a part turn | Cylindrical, any two snaps |
+| Place the pin | it has three | |
+| Put the pin in | joints hold three parts together | any joint, any snaps |
 | Swing it | the first such joint got another angle | a typed Angle |
 
 - Grounding has no step of its own: the first part is grounded as it is
   placed, so the text of the second step says what that means.
 - A Rigid or Slider joint leaves `Join them` open, and the text then names
-  it and says how to make it Revolute. With fewer than two parts, or no
+  it and says how to make it Revolute. With too few parts to join, or no
   joint that turns, the text says so and that the step can be skipped.
+- The pin goes in after the leaves are joined, with the Rigid joint the
+  dialog starts with, so the lesson shows both: a joint that lets a part
+  turn and one that holds it. The swing comes last, with the whole hinge.
 - Every step but `Look around`, `Change the width`, `Change one number` and
   `Swing it` asks the document as it stands, so Undo opens it again. Those
   four stay done once reached, since what shows them passes.
@@ -134,7 +142,8 @@ The hinge:
   button, or beside the cube in a window lower than 560 px. It holds the lesson's name, a mark for each step, the step and
   its text. `[Rect]` in a text draws as a small button and names a control
   as the app labels it.
-- The text is for the pointer used last: clicks and keys, or taps.
+- The text is for the pointer used last: clicks and keys, or taps
+  (`ux-core.md` section 6.1).
 - Where the text would not fit, a line above it says what to do first:
   open the sketch again, close the gap in the shape, leave the sketch, or
   open the Design, the Parameters, the Parts or the Joints list while its
@@ -187,10 +196,16 @@ The hinge:
   names, starting over with another step or text. The next press anywhere
   ends the ring, and the link is only there while the page shows such a
   control.
+- The ring lies on the outline of its control and reaches 2 px out of it, so it
+  touches no other control and not the frame of the panel.
 - The ring follows its control without scrolling to it again, so the user can
   look at the rest of the page. A tool comes before a step or part the
   user gave the same name. The names in the suggestion bar and on the tabs
-  never get a ring.
+  and the title of a dialog never get a ring, and a greyed button of its
+  footer only while the page shows nothing else the text names.
+- A control that the suggestion bar repeats from the toolbar gets its ring in
+  the toolbar, where the text says it is, and in the bar only while the
+  toolbar doesn't show it.
 - It takes no keys while the keyboard's ring is elsewhere: Enter and Esc keep
   their meaning. F6 and Tab reach it as a part of the page (`ux-core.md` 6.5),
   and Esc hides it while the ring is in it. The offer stays on Esc.
@@ -228,17 +243,17 @@ the card makes room (`lessons/around.rs`).
   starts the lesson. The project is made the first time. A
   project of that name the user made stays theirs, and the lessons get
   `Lessons (2)`.
-- The part of a lesson shows millimeters whatever `New documents use` says,
+- The part of a lesson shows millimeters whatever unit new documents use,
   as its texts give their sizes in them.
 - The next `Start` puts `Key tag 2` in the same project, also after the
   project was renamed or moved. Once it was deleted, `Start` makes it anew.
-  A second hinge places the `Hinge leaf` the project has.
+  A second hinge places the `Hinge leaf` and `Hinge pin` the project has.
 - Undo on the Projects page takes the document back, for the hinge with its
-  leaf.
+  leaf and pin.
 - `Continue at 5/7` opens the part the lesson was left in, wherever it
   lies, and shows a hidden card again. With several under way it is the one
-  started last. When no document of the project is named `Hinge leaf`,
-  because it was deleted or renamed, the hinge gets a new one.
+  started last. When no document of the project is named `Hinge leaf` or
+  `Hinge pin`, because it was deleted or renamed, the hinge gets a new one.
 - Once finished the card says `Finished` and `Start again`, which makes a
   new part.
 
@@ -267,7 +282,8 @@ the card makes room (`lessons/around.rs`).
 ## 7. Texts
 
 - The texts lie in `crates/cadara/assets/lessons/en.json`, by lesson and
-  step, one for mouse and touchpad and, where it differs, one for touch.
+  step, one for mouse and touchpad and, where tap for click is not enough,
+  one for touch.
 - `crates/cadara/tests/lessons.rs` plays the key tag and
   `crates/cadara/tests/more_lessons.rs` the other lessons, with real clicks
   and keys on a desktop and with taps on a phone. They use every control the

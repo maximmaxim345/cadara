@@ -8,7 +8,7 @@ use crate::numbers::Number;
 use crate::selection::{Filled, PickField, Preselection};
 use crate::suggestions::Preset;
 use modeling_module::operation::{
-    extrude::RegionSelection,
+    extrude::{ExtrudeExtent, RegionSelection},
     hole::{Hole, HoleChange, HoleKind},
     hole_size::HoleSize,
     lid::Lid,
@@ -205,6 +205,8 @@ impl PartWorkspace {
         let step = draft.item.id;
         let name = draft.item.name.clone();
         self.numbers_edited.clear();
+        self.direction_set = [false; 2];
+        self.axes_picked = [false; 2];
         self.face_clicks = Vec::new();
         self.dialog = StepDialog {
             single_faces: matches!(draft.item.operation, ModelingOperation::MoveFace(_)),
@@ -270,6 +272,12 @@ impl PartWorkspace {
             (plane.is_some() && !without_plane && (!filled || plane_left))
                 .then_some(PickField::Plane)
         });
+        let picking = picking.or_else(|| match &operation {
+            ModelingOperation::Hole(hole) => crate::selection::edges_next(hole),
+            _ => None,
+        });
+        let misses_spot =
+            matches!(operation, ModelingOperation::Hole(_)) && !filled && preselection.has_faces();
         let is_sketch = matches!(operation, ModelingOperation::Sketch(_));
         // Only a face picked before pressing Sketch gives a new sketch its plane up front.
         let preselected_plane = matches!(
@@ -295,6 +303,10 @@ impl PartWorkspace {
             }
         } else if let Some(field) = picking {
             self.activate_field(cx, field);
+        }
+        if misses_spot {
+            let spot = "Click the spot on a face where the hole goes";
+            self.notify(icara::pointer::tap_word(spot).into_owned());
         }
     }
 
@@ -404,12 +416,7 @@ impl PartWorkspace {
             ModelingOperation::Hole(hole) => {
                 *hole = Hole::new(rounding.size(5.0, 0.25));
                 if let Some(last) = &last.hole {
-                    *hole = Hole::new(last.diameter);
-                    if let Some(kind) = last.pocket {
-                        hole.kind = kind;
-                    }
-                    hole.thread.clone_from(&last.thread);
-                    hole.pick_size(last.size.clone());
+                    *hole = last.started();
                 }
             }
             ModelingOperation::Thread(thread) => {
@@ -501,6 +508,18 @@ impl PartWorkspace {
                 })
     }
 
+    /// The draft as the other of Add and Subtract, once its build landed and says that it changes
+    /// nothing as it is.
+    pub(crate) fn mode_turned(&self, cx: &ViewCx<'_>) -> Option<ModelingOperation> {
+        let tool = Self::tool(cx);
+        if !tool.may_turn_mode(&self.dialog) {
+            return None;
+        }
+        let shown = self.cache.landed(cx.view, cx.data, Self::placed(cx))?;
+        let mut warnings = shown.model().warnings.iter();
+        warnings.find_map(|w| tool.mode_turned(&self.dialog, w))
+    }
+
     /// Accepts the draft whose Accept waited for its build once that landed, unless the draft
     /// changed meanwhile.
     pub(crate) fn accept_landed(&mut self, cx: &mut Cx<'_>) {
@@ -524,14 +543,19 @@ impl PartWorkspace {
     pub(crate) fn hides_warning(&self, cx: &ViewCx<'_>, warning: &StepWarning) -> bool {
         Self::prompts_warning(cx, &warning.message)
             || Self::tool(cx).chooses_side(warning, &self.dialog)
-            // The model from before the cut turned around stands in for the build that lands next.
+            // The model from before the cut turned around, or from before the mode changed, stands
+            // in for the build that lands next.
             || (self.dialog.cut_turned
                 && Self::tool(cx).cuts_flipped(warning)
+                && self.awaits_build(cx))
+            || (Self::tool(cx).may_turn_mode(&self.dialog)
+                && Self::tool(cx).changes_nothing(warning)
                 && self.awaits_build(cx))
     }
 
     /// Commits the draft as one change batch and closes its dialog. A To next extrude waits for
-    /// its build, which says the side to store, and a new Subtract for the one that may turn it around.
+    /// its build, which says the side to store, and a new Extrude for the one that may turn its cut
+    /// around or change its mode.
     pub(crate) fn accept_draft(&mut self, cx: &mut Cx<'_>) {
         if !self.finish_dimension_edit(cx) {
             return;
@@ -552,9 +576,9 @@ impl PartWorkspace {
             return;
         }
         let to_next = matches!(&draft.item.operation, ModelingOperation::Extrude(e) if e.extent.ends_on_next());
-        if (to_next || Self::tool(&cx.read()).may_turn_cut(&self.dialog))
-            && self.awaits_build(&cx.read())
-        {
+        let tool = Self::tool(&cx.read());
+        let may_turn = tool.may_turn_cut(&self.dialog) || tool.may_turn_mode(&self.dialog);
+        if (to_next || may_turn) && self.awaits_build(&cx.read()) {
             self.accept_on_land = Some(draft.item.operation);
             return;
         }
@@ -569,11 +593,11 @@ impl PartWorkspace {
         self.keep_path_start(cx);
         Self::end_preview_hold(cx);
         let new_fonts = Self::new_font_files(cx, &draft.item.operation);
-        self.sizes_to_remember = Some((draft.item.id, draft.item.operation));
         // Opened again, the step keeps its pick and the warning about it.
         self.only_region = None;
         let picked_image = Self::picked_image_file(&cx.read());
         let writes = Self::tool(&cx.read()).accept_landed(landed);
+        let before = cx.project.history_mark();
         Self::commit(cx, |data, cb| {
             if let Some(file) = picked_image {
                 cb.add_shared_attachment(file);
@@ -586,6 +610,8 @@ impl PartWorkspace {
             }
             modeling_module::tool::record(writes, data, cb);
         });
+        let accepted = Some(cx.project.history_mark()).filter(|mark| *mark != before);
+        self.accepted = Some((draft.item.id, draft.item.operation, accepted));
         if Self::draft(&cx.read()).is_none() {
             self.selected_step = None;
         }
@@ -769,13 +795,32 @@ pub struct Sizes {
     lid_play: Option<f64>,
 }
 
-/// The diameter of the last hole, with the size it was picked for, its thread and its outline as a pocket.
+/// What the next hole takes over from the last one: its type with the numbers, the size it was picked for, its thread and whether it goes through all.
 #[derive(Debug)]
 pub struct LastHole {
     pub(crate) diameter: f64,
+    /// The type of the hole, a pocket at a turn of 0.
+    kind: HoleKind,
     size: Option<HoleSize>,
     thread: Option<Box<Thread>>,
-    pocket: Option<HoleKind>,
+    through_all: bool,
+}
+
+impl LastHole {
+    /// A new hole like this one, placed nowhere yet and to a depth with room for its recess.
+    fn started(&self) -> Hole {
+        let mut hole = Hole::new(self.diameter);
+        hole.thread.clone_from(&self.thread);
+        hole.pick_size(self.size.clone());
+        // The size starts a type of its own, and its recess may have been changed by hand.
+        hole.kind = self.kind;
+        if self.through_all {
+            hole.extent = ExtrudeExtent::ThroughAll;
+        } else if let ExtrudeExtent::Blind { depth } = hole.extent {
+            hole.seat_recess(depth);
+        }
+        hole
+    }
 }
 
 impl Sizes {
@@ -795,7 +840,8 @@ impl Sizes {
                     diameter: hole.diameter(),
                     size: hole.size.clone(),
                     thread: hole.thread.clone(),
-                    pocket: hole.unturned(),
+                    kind: hole.unturned().unwrap_or(hole.kind),
+                    through_all: hole.extent == ExtrudeExtent::ThroughAll,
                 });
             }
             ModelingOperation::Fillet(fillet) => self.fillet = Some(fillet.radius),

@@ -298,3 +298,85 @@ fn a_typed_line_length_keeps_the_horizontal_snap() {
         .iter()
         .any(|(_, c)| matches!(c, SketchConstraint::Horizontal { .. })));
 }
+
+/// A tool after a click on its first point at the origin, with the pointer still `rest` away from it.
+fn resting(tool: SketchTool, rest: (f64, f64)) -> (Sketch, ToolState) {
+    let mut sketch = Sketch::default();
+    let mut state = ToolState::default();
+    for change in tool_click(tool, &mut state, at(rest.0, rest.1), &sketch).changes {
+        sketch.apply_change(change);
+    }
+    (sketch, state)
+}
+
+#[test]
+fn a_typed_length_draws_nothing_until_the_pointer_points_somewhere() {
+    // The click lands on the origin, 3 px left of the pointer.
+    let (sketch, mut state) = resting(SketchTool::Line, (0.03, 0.0));
+    type_size(SketchTool::Line, &mut state, 0, Some(5.0), &sketch);
+
+    assert_eq!(state.sizes[0].value, 5.0, "the pill shows what is typed");
+    let out = place_at_cursor(SketchTool::Line, &mut state, &sketch).expect("a cursor");
+    assert!(!out.committed);
+
+    tool_hover(SketchTool::Line, &mut state, at(0.03, 2.0), &sketch);
+    let out = place_at_cursor(SketchTool::Line, &mut state, &sketch).expect("a cursor");
+    assert!(out.committed);
+}
+
+#[test]
+fn a_click_beside_the_end_of_a_typed_line_gives_the_next_direction() {
+    let (mut sketch, mut state) = resting(SketchTool::Line, (0.0, 0.0));
+    let pointer = at(3.0, 0.0);
+    tool_hover(SketchTool::Line, &mut state, pointer, &sketch);
+    type_size(SketchTool::Line, &mut state, 0, Some(1.0), &sketch);
+    let out = place_at_cursor(SketchTool::Line, &mut state, &sketch).expect("a cursor");
+    for change in out.changes {
+        sketch.apply_change(change);
+    }
+    type_size(SketchTool::Line, &mut state, 0, Some(5.0), &sketch);
+    assert!(state.undirected(pointer), "the pointer didn't move");
+
+    let out = tool_click(SketchTool::Line, &mut state, pointer, &sketch);
+
+    assert!(out.committed, "the click points along the line");
+    for change in out.changes {
+        sketch.apply_change(change);
+    }
+    let (xs, _) = xs_and_ys(&sketch);
+    assert!((span(&xs) - 6.0).abs() < 1e-9, "{xs:?}");
+}
+
+#[test]
+fn a_chain_keeps_the_length_typed_on_its_check_dot() {
+    let (mut sketch, mut state) = resting(SketchTool::Line, (0.0, 0.0));
+    for change in tool_click(SketchTool::Line, &mut state, at(3.0, 1.0), &sketch).changes {
+        sketch.apply_change(change);
+    }
+    assert!(state.chain_end().is_some());
+
+    for typed in [Some(0.0), Some(4.0), None] {
+        type_size(SketchTool::Line, &mut state, 0, typed, &sketch);
+        assert_eq!(state.sizes.len(), 1, "typing {typed:?}");
+    }
+    tool_hover(SketchTool::Line, &mut state, at(3.0, 1.0), &sketch);
+    assert!(
+        state.sizes.is_empty(),
+        "with nothing typed the dot hides it"
+    );
+}
+
+#[test]
+fn a_rectangle_typed_before_a_direction_goes_right_and_up() {
+    let (mut sketch, mut state) = resting(SketchTool::Rectangle, (-0.02, -0.02));
+    type_size(SketchTool::Rectangle, &mut state, 0, Some(6.0), &sketch);
+    type_size(SketchTool::Rectangle, &mut state, 1, Some(2.0), &sketch);
+    let out = place_at_cursor(SketchTool::Rectangle, &mut state, &sketch).expect("a cursor");
+    for change in out.changes {
+        sketch.apply_change(change);
+    }
+
+    let (xs, ys) = xs_and_ys(&sketch);
+    assert!(xs.iter().chain(&ys).all(|v| *v >= -0.03), "{xs:?} {ys:?}");
+    assert!((span(&xs) - 6.0).abs() < 1e-9 && (span(&ys) - 2.0).abs() < 1e-9);
+}

@@ -27,21 +27,6 @@ pub fn ellipsized<'a, Message: 'a>(
     })
 }
 
-/// [`ellipsized`] in the serif font of headings.
-pub fn ellipsized_heading<'a, Message: 'a>(
-    content: impl Into<String>,
-    size: f32,
-    max_width: f32,
-) -> Element<'a, Message> {
-    Element::new(Ellipsized {
-        content: content.into(),
-        size,
-        font: Some(crate::fonts::SERIF_SEMIBOLD),
-        max_width,
-        ..Ellipsized::default()
-    })
-}
-
 /// `content` at `size`, wrapped onto at most `lines` lines, its end cut and replaced by an ellipsis past them.
 pub fn ellipsized_lines<'a, Message: 'a>(
     content: impl Into<String>,

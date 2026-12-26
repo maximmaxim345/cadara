@@ -78,7 +78,7 @@ Constraints:
   on this side of an arm. Pick the arm's other end instead."
 - Both sides of a used arm (one at a free end) count as free until something
   holds them, also at splines saved before that dimension existed. Such a
-  sketch may have read `Fully defined` and now says what is still free, though
+  sketch may have read `Fully defined, nothing can move` and now says what is still free, though
   nothing in it moved. An arm nobody used follows the points and counts for
   nothing. `Show what is still free` shows every used arm, with its free ends
   marked.

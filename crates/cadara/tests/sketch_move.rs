@@ -250,12 +250,20 @@ fn geometry_does_not_drag_while_the_dialog_is_open() {
 }
 
 #[test]
-fn a_tool_key_waits_for_the_move_to_finish() {
+fn delete_waits_for_the_move_and_a_letter_goes_into_the_number() {
     let mut part = selected_rectangle();
     part.msg("smove");
     let before = drafted(&part);
-    part.key("x");
+    part.key("Delete");
     assert_eq!(part.notice().as_deref(), Some("Finish the move first."));
+    assert_eq!(drafted(&part), before);
+
+    let mut part = selected_rectangle();
+    part.msg("smove");
+    let before = drafted(&part);
+    part.ui_type("x");
+    assert_eq!(part.notice(), None);
+    assert_eq!(part.ui_field_texts()[0], "x");
     assert_eq!(drafted(&part), before);
 }
 

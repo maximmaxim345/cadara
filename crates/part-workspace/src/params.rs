@@ -8,7 +8,7 @@ use workspace::Read;
 
 use crate::align::MoveType;
 use crate::draft::DraftBatch;
-use crate::numbers::{Input, Number};
+use crate::numbers::{Input, Number, Unit};
 use crate::selection::PickField;
 use crate::selection::Preselection;
 use crate::step_kind::StepKind;
@@ -55,6 +55,15 @@ use modeling_workspace::viewport::value_handle::{HandleTarget, ValueDragged};
 use uuid::Uuid;
 
 pub use modeling_module::tool::extrude::ExtentKind;
+
+/// The open draft as a handle drag found it, for Esc to put back.
+#[derive(Debug, Clone, Copy)]
+pub struct ValueDragStart {
+    /// How many undo steps it had.
+    history: usize,
+    aimed: bool,
+    side_picked: bool,
+}
 
 /// Extents the revolve dialog can switch to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -301,10 +310,14 @@ pub enum DraftMessage {
     SetRevolveExtent(RevolveExtentKind),
     /// Puts the origin axis into the draft's Axis field.
     SetAxis(WorldAxis),
-    /// Puts the origin axis into the Second line field of a datum point.
+    /// Puts the origin axis into the Second line field of a datum point or the Direction 2 field of a pattern.
     SetSecondAxis(WorldAxis),
     /// Runs the draft's axis the other way.
     FlipAxis,
+    /// Runs the second direction of a linear pattern the other way.
+    FlipSecondAxis,
+    /// The Second direction checkbox of a linear pattern.
+    SetSecondDirection(bool),
     /// Faces or runs the drafted datum the other way, a Tangent one from the cylinder's other side.
     FlipDatum,
     /// Runs the drafted Distance or To next extrude the other way.
@@ -445,6 +458,7 @@ impl PartWorkspace {
             DraftMessage::SetRevolveExtent(kind) => self.set_revolve_extent(cx, *kind),
             DraftMessage::SetExtrudeMode(mode) => {
                 let turn_back = Self::tool(&cx.read()).turns_back(&self.dialog, *mode);
+                self.dialog.mode_turned = None;
                 if let Some(operation) = Self::tool(&cx.read()).with_mode(*mode) {
                     self.edit_draft(cx, |op| *op = operation);
                 }
@@ -501,11 +515,16 @@ impl PartWorkspace {
             DraftMessage::SetSecondAxis(world) => {
                 self.set_axis_field(cx, PickField::SecondAxis, AxisRef::World(*world));
             }
-            DraftMessage::FlipAxis => self.edit_draft(cx, |op| {
-                if let Some(axis) = crate::selection::axis_of_mut(op) {
-                    axis.flip = !axis.flip;
-                }
-            }),
+            DraftMessage::FlipAxis => {
+                let mut direction = false;
+                self.edit_draft(cx, |op| {
+                    direction = crate::selection::sets_direction(PickField::Axis, op);
+                    if let Some(axis) = crate::selection::axis_of_mut(op) {
+                        axis.flip = !axis.flip;
+                    }
+                });
+                self.direction_set[0] |= direction;
+            }
             DraftMessage::FlipDatum => self.edit_draft(cx, |op| {
                 if let ModelingOperation::Datum(datum) = op {
                     if let Some(flip) = flip_mut(&mut datum.kind) {
@@ -691,6 +710,17 @@ impl PartWorkspace {
                 }
             }),
             DraftMessage::SetPatternObjects(objects) => self.set_pattern_objects(cx, *objects),
+            DraftMessage::SetSecondDirection(on) => self.set_second_direction(cx, *on),
+            DraftMessage::FlipSecondAxis => {
+                self.direction_set[1] = true;
+                self.edit_draft(cx, |op| {
+                    if let ModelingOperation::Pattern(p) = op {
+                        if let Some(second) = p.second_mut() {
+                            second.direction.flip = !second.direction.flip;
+                        }
+                    }
+                });
+            }
             DraftMessage::TogglePatternNewBody => self.edit_draft(cx, |op| {
                 if let ModelingOperation::Pattern(p) = op {
                     if let PatternSource::Bodies { new_body, .. } = p.source_mut() {
@@ -1078,6 +1108,31 @@ impl PartWorkspace {
         })
     }
 
+    /// Switches Threaded off once a typed or dragged diameter leaves the thread no room, in the
+    /// undo step of that diameter, and says so.
+    pub(crate) fn drop_misfit_thread(&mut self, cx: &mut Cx<'_>) {
+        let Some(ModelingOperation::Hole(hole)) = Self::resolved_draft(&cx.read()) else {
+            return;
+        };
+        let misfit = (hole.thread.as_ref())
+            .filter(|thread| thread.misfit(hole.diameter()).is_some())
+            .map(ToString::to_string);
+        let Some(thread) = misfit else {
+            return;
+        };
+        let batch = Some(DraftBatch::Number(Number::Diameter));
+        self.edit_draft_in(cx, batch, |op| {
+            if let ModelingOperation::Hole(hole) = op {
+                hole.set_threaded(false);
+            }
+        });
+        let width = Self::value_text(&cx.read(), Unit::Millimeter, hole.diameter());
+        let unit = Self::units(&cx.read()).suffix(Unit::Millimeter);
+        self.notify(format!(
+            "Threaded is off now, {thread} doesn't fit a {width} {unit} hole"
+        ));
+    }
+
     /// Edits the drafted hole with `edit`.
     fn edit_hole(&mut self, cx: &mut Cx<'_>, edit: impl FnOnce(&mut Hole)) {
         self.edit_draft(cx, |op| {
@@ -1362,6 +1417,7 @@ impl PartWorkspace {
     }
 
     /// Writes a dragged handle's value into the draft as one undo step per drag, opening the draft a selection handle drags.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn apply_value_drags(&mut self, cx: &mut Cx<'_>) {
         let dropped = cx
             .viewport
@@ -1432,7 +1488,11 @@ impl PartWorkspace {
                 if dragged.first {
                     self.dialog.batch.end();
                     self.load_numbers();
-                    self.value_drag_history = Self::draft(&cx.read()).map(|d| d.history.len());
+                    self.value_drag_start = Self::draft(&cx.read()).map(|d| ValueDragStart {
+                        history: d.history.len(),
+                        aimed: self.dialog.aimed,
+                        side_picked: self.dialog.side_picked,
+                    });
                 }
                 let fits = Self::resolved_draft(&cx.read()).is_some_and(|operation| {
                     dragged.number.refusal(&operation, dragged.value).is_none()
@@ -1440,6 +1500,7 @@ impl PartWorkspace {
                 if dragged.signed {
                     self.set_edge_size(cx, dragged.value);
                 } else if fits {
+                    self.dialog.aimed |= dragged.number == Number::Depth;
                     self.dialog.side_picked |= dragged.number == Number::Depth
                         && Self::draft(&cx.read()).is_some_and(|d| {
                             matches!(&d.item.operation, ModelingOperation::Extrude(e)
@@ -1454,7 +1515,10 @@ impl PartWorkspace {
             _ => {}
         }
         if !dragging {
-            self.value_drag_history = None;
+            let ended = self.value_drag_start.take().is_some();
+            if ended && self.dialog.batch.current() == Some(DraftBatch::Number(Number::Diameter)) {
+                self.drop_misfit_thread(cx);
+            }
             self.pattern_fit_pending |= self.pattern_drag_start.take().is_some();
             self.end_selection_drag(cx);
             self.leave_zero(cx);
@@ -1475,10 +1539,12 @@ impl PartWorkspace {
             drag.cancel();
         } else if let Some(start) = self.pattern_drag_start.take() {
             Self::restore_pattern(cx, start);
-        } else if let Some(history) = self.value_drag_history {
-            if Self::draft(&cx.read()).is_some_and(|d| d.history.len() > history) {
-                Self::commit_session(cx, SessionChange::RevertDraft(history));
+        } else if let Some(start) = self.value_drag_start {
+            if Self::draft(&cx.read()).is_some_and(|d| d.history.len() > start.history) {
+                Self::commit_session(cx, SessionChange::RevertDraft(start.history));
             }
+            self.dialog.aimed = start.aimed;
+            self.dialog.side_picked = start.side_picked;
             if let Some(draft) = Self::draft(&cx.read()) {
                 self.rename_draft.clone_from(&draft.item.name);
             }
@@ -1547,6 +1613,7 @@ impl PartWorkspace {
             direction: Axis::world(WorldAxis::X),
             count: 3,
             spacing,
+            second: None,
         }
     }
 
@@ -1557,6 +1624,10 @@ impl PartWorkspace {
             _ => PatternSource::default(),
         };
         let linear = Self::default_linear(&cx.read(), source);
+        if kind != PatternKind::Linear {
+            self.direction_set = [false; 2];
+            self.axes_picked = [false; 2];
+        }
         self.edit_draft(cx, |op| {
             let ModelingOperation::Pattern(pattern) = op else {
                 return;
@@ -1683,7 +1754,7 @@ impl PartWorkspace {
             .state
             .plugin_state::<ModelingViewportState>()
             .map_or_default(|s| Preselection::of(&s, self.body_selected.clone()))
-            .with_row(self.selected_row(cx))
+            .with_rows(self.rows.ids(&Self::steps(cx)))
     }
 
     /// A pattern copies the selected body row's body while no face is picked.
@@ -1797,6 +1868,7 @@ impl PartWorkspace {
         };
         self.dialog.flipped = Some(extrude.clone());
         self.dialog.side_picked = true;
+        self.dialog.aimed = true;
         self.edit_draft(cx, |op| *op = ModelingOperation::Extrude(extrude));
         if negated.is_some() {
             Self::set_step_expression(cx, step_id, Input::Number(Number::Depth), negated);
@@ -1825,6 +1897,27 @@ impl PartWorkspace {
                 data.apply_session(SessionChange::EditDraft(edit), cb);
             }
         });
+    }
+
+    /// Changes Add to Subtract, or back, for a new Extrude whose mode the user has not picked, once
+    /// its build says that it changes nothing as it is. Part of the newest undo step.
+    pub(crate) fn turn_landed_mode(&mut self, cx: &mut Cx<'_>) {
+        let Some(operation) = self.mode_turned(&cx.read()) else {
+            return;
+        };
+        let before = Self::draft(&cx.read()).map(|d| d.item.operation.clone());
+        if let Some(ModelingOperation::Extrude(before)) = before {
+            self.dialog.mode_turned = Some(before);
+        }
+        let edits = Self::tool(&cx.read()).edits(&operation);
+        Self::commit(cx, |data, cb| {
+            for edit in edits {
+                data.apply_session(SessionChange::EditDraft(edit), cb);
+            }
+        });
+        if self.accept_on_land.is_some() {
+            self.accept_on_land = Self::draft(&cx.read()).map(|d| d.item.operation.clone());
+        }
     }
 
     /// Turns a new Subtract that runs away from the body around once its build says so.

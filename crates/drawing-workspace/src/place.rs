@@ -40,43 +40,95 @@ pub fn over(sheet: &Sheet, view: &Area) -> Option<Over> {
         .then_some(Over::TitleBlock)
 }
 
-/// The place on `sheet` for a new view of `size`, clear of its title block and of the views in
-/// `taken`.
+/// The place on `sheet` for a new view of `size`, clear of its title block, of the views in `taken`
+/// and of the notes and dimensions in `marks`.
 ///
-/// It is right of the last of them, else below it, else the free place nearest to the middle of
-/// the room above the title block. Without a free place it is that middle.
+/// It is right of the last view, else below it, past the marks there, else the free place nearest
+/// to the middle of the room above the title block. Without one it lies on marks, and without
+/// room between the views it is that middle.
 #[must_use]
-pub fn clear_place(sheet: &Sheet, taken: &[Area], size: [f64; 2]) -> Place {
+pub fn clear_place(sheet: &Sheet, taken: &[Area], marks: &[Area], size: [f64; 2]) -> Place {
     let middle = sheet.room().middle();
     let border = sheet.border().grown(-INSET);
     let block = sheet.title_block().grown(INSET);
-    let clear = |at: &Place| {
+    let fits = |at: &Place| {
         let new = Area::around(*at, size);
         border.holds(&new)
             && !block.overlaps(&new)
             && !taken.iter().any(|other| other.grown(GAP).overlaps(&new))
     };
+    let marked = |at: &Place| {
+        let new = Area::around(*at, size).grown(INSET);
+        marks.iter().any(|mark| mark.overlaps(&new))
+    };
+    let [width, height] = sheet.size();
+    let step = STEP.max(width.max(height) / STEPS);
     let beside = taken.last().and_then(|last| {
         let ([x, y], beside) = (last.middle(), last.size());
         let away = [0, 1].map(|axis| beside[axis].midpoint(size[axis]) + GAP);
-        [[x + away[0], y], [x, y - away[1]]].into_iter().find(clear)
+        let past = |start: Place, by: [f64; 2]| {
+            let next = |at: &Place| Some([0, 1].map(|axis| at[axis] + by[axis]));
+            std::iter::successors(Some(start), next)
+                .take_while(fits)
+                .find(|at| !marked(at))
+        };
+        past([x + away[0], y], [step, 0.0]).or_else(|| past([x, y - away[1]], [0.0, -step]))
     });
-    let [width, height] = sheet.size();
-    let step = STEP.max(width.max(height) / STEPS);
     let steps = |axis: usize| {
         #[expect(clippy::cast_possible_truncation, reason = "a sheet is small")]
         let count = (sheet.size()[axis] / step) as i32;
         (-count..=count).map(move |index| f64::from(index).mul_add(step, middle[axis]))
     };
-    let from_middle = |at: &Place| (at[0] - middle[0]).hypot(at[1] - middle[1]);
+    let rank = |at: &Place| (marked(at), (at[0] - middle[0]).hypot(at[1] - middle[1]));
     beside
         .or_else(|| {
             steps(0)
                 .flat_map(|x| steps(1).map(move |y| [x, y]))
-                .filter(clear)
-                .min_by(|a, b| from_middle(a).total_cmp(&from_middle(b)))
+                .filter(fits)
+                .map(|at| (rank(&at), at))
+                .min_by(|(a, _), (b, _)| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)))
+                .map(|(_, at)| at)
         })
         .unwrap_or(middle)
+}
+
+/// The shortest way that brings all of `along`, which keep their places to each other, 5 mm inside
+/// the border of `sheet`, clear of its title block and 10 mm from `others`, `None` without one.
+#[must_use]
+pub fn way_clear(sheet: &Sheet, along: &[Area], others: &[Area]) -> Option<[f64; 2]> {
+    let border = sheet.border().grown(-INSET);
+    let block = sheet.title_block().grown(INSET);
+    // As far as the border lets them go either way.
+    let ends = [0, 1].map(|axis| {
+        let down = along.iter().map(|view| border.low[axis] - view.low[axis]);
+        let up = along.iter().map(|view| border.high[axis] - view.high[axis]);
+        [
+            down.fold(f64::NEG_INFINITY, f64::max),
+            up.fold(f64::INFINITY, f64::min),
+        ]
+    });
+    if ends.iter().any(|[least, most]| least > most) {
+        return None;
+    }
+    let ways = |axis: usize, past_block: fn(&Area, &Area) -> f64| {
+        let [least, most] = ends[axis];
+        let past = along.iter().map(move |view| past_block(&block, view));
+        (std::iter::once(0.0).chain(past)).map(move |way| way.clamp(least, most))
+    };
+    let clear = |way: &[f64; 2]| {
+        along.iter().all(|view| {
+            let moved = Area {
+                low: [0, 1].map(|axis| view.low[axis] + way[axis]),
+                high: [0, 1].map(|axis| view.high[axis] + way[axis]),
+            };
+            !block.overlaps(&moved) && !others.iter().any(|other| other.grown(GAP).overlaps(&moved))
+        })
+    };
+    let length = |way: &[f64; 2]| way[0].hypot(way[1]);
+    ways(0, |block, view| block.low[0] - view.high[0])
+        .flat_map(|x| ways(1, |block, view| block.high[1] - view.low[1]).map(move |y| [x, y]))
+        .filter(clear)
+        .min_by(|a, b| length(a).total_cmp(&length(b)))
 }
 
 /// Why a sheet does not show all of a view, or shows it over the view it belongs to.

@@ -17,6 +17,7 @@ use assembly_module::session::DraftItem;
 use assembly_module::tool::motion_link::LinkTeeth;
 use modeling_module::expression::Units;
 use modeling_module::number::Unit;
+use modeling_workspace::viewport::joint_handle::WayArrow;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 
@@ -46,8 +47,18 @@ fn teeth_text([first, second]: [u32; 2]) -> String {
     format!("{first} and {second} teeth")
 }
 
-/// What a link says whose gears have other teeth than its numbers came from.
-fn changed_text(was: [u32; 2], now: [u32; 2]) -> String {
+/// How far a turn of a gear slides the rack it runs on.
+fn rolls_text(units: Units, per: f64) -> String {
+    let per = with_unit(units, Unit::Millimeter, per);
+    format!("one turn of the gear moves the rack {per}")
+}
+
+/// What a link says whose gears have other teeth than its numbers came from, or whose gear slides
+/// its rack by `rack` now.
+fn changed_text(units: Units, was: [u32; 2], now: [u32; 2], rack: Option<f64>) -> String {
+    if let Some(per) = rack {
+        return format!("The teeth changed. Now {}.", rolls_text(units, per));
+    }
     let [first, second] = was;
     format!(
         "The gears have {} now, this link is for {first} and {second}.",
@@ -70,6 +81,14 @@ fn misfit_text(units: Units, misfit: Misfit) -> String {
         ),
         Misfit::Distance { is, needed } => format!(
             "The axes of the gears are {} apart. Their teeth need {}.",
+            length(is),
+            length(needed)
+        ),
+        Misfit::FromRack { is, .. } if is <= 0.0 => {
+            "The gear lies behind the teeth of the rack, so they can't mesh.".into()
+        }
+        Misfit::FromRack { is, needed } => format!(
+            "The axis of the gear is {} from the middle of the rack's teeth. Its teeth need {}.",
             length(is),
             length(needed)
         ),
@@ -238,33 +257,48 @@ impl AssemblyWorkspace {
         }
     }
 
-    /// The gears both joints of the drafted motion link turn.
+    /// The gears both joints of the drafted motion link turn, or a gear and its rack.
     fn drafted_gears(&self, cx: &ViewCx<'_>) -> Option<GearPair> {
         self.built(cx)?.gear_pair(&Self::draft_link(cx)?.motion)
     }
 
     /// What the dialog of a motion link says about its gears: where its numbers come from, and
-    /// what keeps the teeth from meshing.
+    /// what keeps the teeth from meshing or runs them against each other.
     pub(crate) fn gear_lines(&self, cx: &ViewCx<'_>) -> Vec<icara::StatusLine<'static, Message>> {
         use icara::StatusLine;
         let link = Self::draft_link(cx);
         let Some((link, built)) = link.zip(self.built(cx)) else {
             return Vec::new();
         };
+        let pair = built.gear_pair(&link.motion);
+        let rack = pair.as_ref().and_then(GearPair::rack_per_turn);
+        let rolls = rack.map(|per| rolls_text(Self::units(cx), per));
         let teeth = LinkTeeth::of(&link.motion, &built).map(|teeth| match teeth {
-            LinkTeeth::Used(teeth) => {
-                StatusLine::info(format!("Set from the gears' {}.", teeth_text(teeth)))
+            LinkTeeth::Used(teeth) => StatusLine::info(rolls.map_or_else(
+                || format!("Set from the gears' {}.", teeth_text(teeth)),
+                |rolls| format!("Set from the teeth: {rolls}."),
+            )),
+            LinkTeeth::Unused(teeth) => StatusLine::info(rolls.map_or_else(
+                || format!("The gears have {}.", teeth_text(teeth)),
+                |rolls| format!("By the teeth, {rolls}."),
+            ))
+            .action("Use them", Some(Message::Draft(DraftMessage::UseTeeth))),
+            LinkTeeth::Changed { was, now } => {
+                StatusLine::warning(changed_text(Self::units(cx), was, now, rack))
+                    .action("Update", Some(Message::Draft(DraftMessage::UseTeeth)))
             }
-            LinkTeeth::Unused(teeth) => {
-                StatusLine::info(format!("The gears have {}.", teeth_text(teeth)))
-                    .action("Use them", Some(Message::Draft(DraftMessage::UseTeeth)))
-            }
-            LinkTeeth::Changed { was, now } => StatusLine::warning(changed_text(was, now))
-                .action("Update", Some(Message::Draft(DraftMessage::UseTeeth))),
         });
-        let misfit = (built.gear_pair(&link.motion)).and_then(|pair| pair.misfit());
-        let misfit = misfit.map(|misfit| StatusLine::warning(misfit_text(Self::units(cx), misfit)));
-        teeth.into_iter().chain(misfit).collect()
+        let fit = pair.and_then(|pair| match pair.misfit() {
+            Some(misfit) => Some(StatusLine::warning(misfit_text(Self::units(cx), misfit))),
+            None if link.motion.reversed == pair.rolls_reversed() => None,
+            None => {
+                let second = rack.map_or("second gear", |_| "rack");
+                let against = format!("The teeth push the {second} the other way.");
+                let flip = Message::Draft(DraftMessage::ToggleReverse);
+                Some(StatusLine::warning(against).action("Flip", Some(flip)))
+            }
+        });
+        teeth.into_iter().chain(fit).collect()
     }
 
     /// Which pick or fix the motion link draft still needs, `None` when it can be accepted.
@@ -313,7 +347,7 @@ impl AssemblyWorkspace {
             }
         }
         fields = fields.push(row![icara::segment_button(
-            "Reverse",
+            "Flip",
             link.motion.reversed,
             Some(Message::Draft(DraftMessage::ToggleReverse))
         )]);
@@ -341,8 +375,10 @@ impl AssemblyWorkspace {
     /// What the row of `link` warns about: its gears have other teeth than its numbers came from.
     pub(crate) fn changed_teeth(&self, cx: &ViewCx<'_>, link: &MotionLink) -> Option<String> {
         link.motion.teeth?;
-        match LinkTeeth::of(&link.motion, &*self.built(cx)?)? {
-            LinkTeeth::Changed { was, now } => Some(changed_text(was, now)),
+        let built = self.built(cx)?;
+        let rack = built.gear_pair(&link.motion)?.rack_per_turn();
+        match LinkTeeth::of(&link.motion, &built)? {
+            LinkTeeth::Changed { was, now } => Some(changed_text(Self::units(cx), was, now, rack)),
             LinkTeeth::Used(_) | LinkTeeth::Unused(_) => None,
         }
     }
@@ -381,6 +417,7 @@ impl AssemblyWorkspace {
     ) -> iced::Element<'a, Message> {
         let id = link.id;
         let target = RowTarget::MotionLink(id);
+        let keyed = target.clone();
         let drafted = Self::draft_link(cx).is_some_and(|link| link.id == id);
         let error = self.link_error(cx, id);
         let warning = (self.changed_teeth(cx, link)).filter(|_| error.is_none());
@@ -412,6 +449,7 @@ impl AssemblyWorkspace {
             .selected(self.selected_joint(cx) == Some(id))
             .on_press(Message::Row(RowMessage::SelectJoint(id)))
             .on_double_click(Message::Row(RowMessage::EditLink(id)))
+            .on_key(move |key| crate::panels::row_key(&keyed, key))
             .on_right_press(move |at| Message::OpenMenu(target.clone(), at));
         let row = if joint.is_some() { row.child() } else { row };
         let row = if updatable {
@@ -435,5 +473,65 @@ impl AssemblyWorkspace {
         sides
             .filter_map(|side| self.moved_by(cx, side.joint))
             .collect()
+    }
+
+    /// Which way the parts of `link` move together: Joint 1 as its value grows, Joint 2 as it
+    /// follows.
+    pub(crate) fn way_arrows(&self, cx: &ViewCx<'_>, link: &MotionLink) -> Vec<WayArrow> {
+        let Some(built) = self.built(cx) else {
+            return Vec::new();
+        };
+        let signs = [1.0, link.motion.sign()];
+        let sides = link.motion.sides.iter().zip(signs);
+        let arrow = |(side, sign): (&Option<LinkedValue>, f64)| {
+            let side = side.as_ref()?;
+            let axis = built.joint_axis(side.joint)?;
+            let corners = self.moved_corners(
+                cx,
+                side.joint,
+                modeling_module::persistent_data::BuiltModel::bounding_box,
+            );
+            let along = (axis * nalgebra::Vector3::z() * sign).cast::<f32>();
+            let along = glam::Vec3::new(along.x, along.y, along.z);
+            let from = axis.translation.vector.cast::<f32>();
+            let from = glam::Vec3::new(from.x, from.y, from.z);
+            let (low, high) = corners
+                .iter()
+                .fold((glam::Vec3::MAX, glam::Vec3::MIN), |(low, high), corner| {
+                    (low.min(*corner), high.max(*corner))
+                });
+            if corners.is_empty() {
+                return None;
+            }
+            let middle = low.midpoint(high);
+            let turns = side.number == JointNumber::Angle;
+            let past = |corner: &glam::Vec3| {
+                let off = *corner - if turns { from } else { middle };
+                let ahead = off.dot(along);
+                if turns {
+                    (off - along * ahead).length()
+                } else {
+                    ahead.abs()
+                }
+            };
+            let furthest = corners.iter().map(past).fold(0.0, f32::max);
+            Some(WayArrow {
+                at: if turns {
+                    from + along * (middle - from).dot(along)
+                } else {
+                    middle
+                },
+                along,
+                turns,
+                reach: furthest * 0.4,
+                clear_of: None,
+            })
+        };
+        let mut arrows: Vec<WayArrow> = sides.filter_map(arrow).collect();
+        if let [first, second] = &mut arrows[..] {
+            first.clear_of = Some(second.nearest_to(first.at));
+            second.clear_of = Some(first.nearest_to(second.at));
+        }
+        arrows
     }
 }

@@ -36,7 +36,7 @@ Node, those of `crates/web-check/tests/` in a browser.
 
 | Crate | Owns |
 |---|---|
-| `cadara` | The app: shell, Projects page, tabs, the list of kinds, the autosave loop, import, debug driver, web glue |
+| `cadara` | The app: shell, Projects page, tabs, the box with the settings of the app (`settings.rs`), the list of kinds, the autosave loop, import, debug driver, web glue |
 | `workspace-kit` | What the shell and the workspaces share: the kinds of document and what the shell lends a workspace, the settings of the projects folder and reopening the drafts of its recovery file, background work, reading and comparing STEP files, Section, Measure and Interference, export, the pick list, the free part of the view, value boxes, the Parameters panel, undo notices |
 | `part-workspace` | The Part workspace: steps, sketches, the Design tree, the Parts and Parameters panels, the Material dialog |
 | `assembly-workspace` | The Assembly workspace: inserting, moving and joining parts, the Parts, Joints and Parameters panels |
@@ -568,7 +568,7 @@ The complete list found, since it is the part most likely to matter:
   also reads the outline of the picked face (`Flat::of_face`), once per model,
   while it is drawn (`OutlineCache`), but never waits there for the model
   (`ModelCache::built_now`, `ModelCache::shown_now`).
-- The picture of the Print dialog, drawn again when it is turned, zoomed or
+- The picture of the 3D print dialog, drawn again when it is turned, zoomed or
   changed, and the turning of one body when a face is put down. On the web
   also reading the bodies once per change of the model.
 - On the web: writing the solids of an export into the request of its worker
@@ -1740,7 +1740,7 @@ it takes and loses today. No node of a scene graph can fail yet.
 Assembly tabs (`src/viewport.rs`, `ModelingViewportPlugin`). Its scene graph
 nodes are in `src/viewport/scene_nodes.rs`: `ModelNode`, `MeshingNode`,
 `BeforeDraftNode` and its meshing, `SceneBoundsNode`, `SceneGeometryNode`,
-`SceneMaterialsNode`, `RenderNode`, `UpdateStateNode`, `InitStateNode`, plus sketch overlay and definition
+`SceneMaterialsNode`, `RenderNode`, `UpdateStateNode`, `AroundClickNode`, `InitStateNode`, plus sketch overlay and definition
 nodes (`sketch_overlay.rs`), the drafts of others as one more translucent
 volume of the overlay layer (`others_drafts.rs`), the nodes that find sketch regions
 (`sketch_regions.rs`) and reference images.
@@ -1856,6 +1856,10 @@ volume of the overlay layer (`others_drafts.rs`), the nodes that find sketch reg
   as the part was lit in the Assembly. The tracer lays its floor under
   the backdrop's positions too (`tracer::geometry::ground`), so the floor
   and its shadows lie where the Assembly has them.
+  A click that hits nothing of the part leaves `UpdateStateNode` as
+  `ViewRequest::Missed`, and `AroundClickNode` after it, the only node that
+  tries a click on the backdrop, names the instance hit, for the shell's
+  notice.
 - **Rendering.** `RenderPipeline` (`rendering.rs`) draws a frame in two
   stages sharing one render pass and its depth texture. The surface stage
   (`Surface`, `rendering/surface.rs`) draws the frame's `Scene` and writes
@@ -3256,7 +3260,7 @@ Drawing must never build or wait (`NoBuildsHere`). The one walk outside the
 cache is the debug driver's (`crates/part-workspace/src/debug.rs`,
 `build_with`). Natively an export meshes and writes on a thread of
 `background::spawn_kernel_work` (`crates/workspace-kit/src/export/job.rs`),
-and an opened Print dialog reads its bodies on another (`export/print.rs`).
+and an opened 3D print dialog reads its bodies on another (`export/print.rs`).
 The click takes the model, whose shapes nothing changes once they are
 published, and the thread only reads them: meshing and STEP both work on
 copies. The dialog holds the running export (`Job`) for its first half second
@@ -3640,7 +3644,9 @@ keep it on its piece of a cut body, `picks_mut` there and
   `docs/debug-driver.md`.
 - An icon in `crates/icara/icons/` and `Icon` (`crates/icara/src/icon.rs`).
 - One to three drawings in `crates/icara/drawings/` and the text of its tip in
-  `tool_help.rs` (`step_help`).
+  `tool_help.rs` (`step_help`). The tools of a sketch have theirs in
+  `sketch_help.rs`, those of the Assembly, the Drawing and the tools several
+  workspaces share in the `tool_help.rs` of their crate.
 
 **Files in `crates/occara`**, when the step needs a kernel call `occara`
 lacks: the C++ wrapper in `cpp/` and `include/`, its declaration in

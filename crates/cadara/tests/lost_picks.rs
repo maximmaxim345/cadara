@@ -384,7 +384,7 @@ fn a_new_tool_body_takes_the_place_of_a_lost_one() {
     part.msg("row:3");
     part.msg("delete");
     part.ui_key("Enter");
-    let gone = "A tool body is no longer in the model. Pick the tools again.";
+    let gone = "One of the other bodies is no longer in the model. Pick them again.";
     assert_eq!(complaints(&part), [gone]);
     edit_last(&mut part);
     part.msg("removelost:tools");

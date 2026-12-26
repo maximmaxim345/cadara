@@ -43,11 +43,24 @@ pub(super) const fn shown(tool: SketchTool, clicks: usize) -> bool {
 }
 
 /// The cursor moved so the shape takes the typed sizes, on the side of the first point the cursor is on.
+/// A cursor that rests where it placed that point is on no side: a line stays at its start and
+/// other shapes go right and up.
 pub(super) fn sized(tool: SketchTool, state: &ToolState, cursor: Cursor) -> Cursor {
     let ([first], true) = (state.pending.as_slice(), state.holds_size()) else {
         return cursor;
     };
-    let (dx, dy) = (cursor.pos.x - first.pos.x, cursor.pos.y - first.pos.y);
+    let resting = state.undirected(cursor);
+    if resting && tool == SketchTool::Line {
+        return Cursor {
+            pos: first.pos,
+            ..cursor
+        };
+    }
+    let (dx, dy) = if resting {
+        (0.0, 0.0)
+    } else {
+        (cursor.pos.x - first.pos.x, cursor.pos.y - first.pos.y)
+    };
     let half = if tool == SketchTool::CenterRectangle {
         0.5
     } else {
@@ -217,17 +230,18 @@ pub(super) fn live(
         .collect()
 }
 
-/// Driving dimensions holding the typed sizes on what `measured` measures.
+/// Driving dimensions holding the typed sizes on what `measured` measures, each with the index of its size and its id.
 pub(super) fn typed_dimensions(
     tool: SketchTool,
     state: &ToolState,
     measured: &[SketchConstraint],
-) -> Vec<SketchChange> {
+) -> Vec<(usize, Uuid, SketchChange)> {
     measured
         .iter()
         .zip(state.typed)
         .zip(state.settled)
-        .filter_map(|((constraint, typed), settled)| {
+        .enumerate()
+        .filter_map(|(index, ((constraint, typed), settled))| {
             let shown = typed.or(settled)?;
             let radius = if ellipse::draws(tool) {
                 shown / ellipse::shown_per_radius(tool)
@@ -245,10 +259,8 @@ pub(super) fn typed_dimensions(
                 },
                 _ => return None,
             };
-            Some(SketchChange::AddConstraint {
-                id: Uuid::new_v4(),
-                constraint,
-            })
+            let id = Uuid::new_v4();
+            Some((index, id, SketchChange::AddConstraint { id, constraint }))
         })
         .collect()
 }

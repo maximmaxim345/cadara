@@ -64,14 +64,20 @@ under the Parts panel's rows):
 3. Single click selects a row and shows a larger preview on the right side of
    the dialog, except on Compact and Phone, where the dialog takes the
    window's width and the list all of it. In a short window the list gives
-   up height so `Insert` stays on screen. Double-click, Enter, or `Insert`
+   up height so `Insert` stays on screen, and on a phone held sideways the
+   title and `From file…` share the line of the filter, so that a row still
+   shows above the keyboard. When the filter leaves one document
+   that can be placed, that one is selected. Double-click, Enter, or `Insert`
    places it (step 4). With the keyboard Tab leads into the list, Up and Down
    select, Right and Left open and close a folder and Enter places the row. A
    document is placed whole, with all its bodies.
 4. Placing from the dialog: the part appears so its bounding box sits at the
    origin for the first insert, or right next to the existing parts (+X side,
-   10 mm gap) for later ones, so parts never start inside each other.
-5. `From file…` under the list imports a STEP or STL file and places it in one step
+   10 mm gap) for later ones, so parts never start inside each other. A part
+   whose model still builds takes that place once it is built, also after
+   `Accept` and still as one undo step. It stays where it is once the user
+   moved it, typed a position, joined it or changed anything else.
+5. `From file…` under the list, or beside the filter, imports a STEP or STL file and places it in one step
    (`attachments-and-step-import.md`, Part 3).
 
 Path B, drag and drop: a row of the Projects page dropped on the Assembly's
@@ -111,7 +117,7 @@ axes in phase 2):
 Insert or Move dialog fields, updated live while dragging and editable:
 
 ```
-┌ Insert Engine block ──────────────┐
+┌ Move Engine block ────────────────┐
 │ From Engine block                 │
 │ X                        [ 0 mm ] │
 │ Y                        [ 0 mm ] │
@@ -124,6 +130,11 @@ Insert or Move dialog fields, updated live while dragging and editable:
 │     Cancel      │     Accept      │
 └─────────────────┴─────────────────┘
 ```
+
+The Insert dialog keeps the six numbers behind a `Position` line, closed at
+first, since a new part is mostly pulled into place or joined. A click on the
+line opens them. While they are closed a typed number goes to the first of the
+part's sizes below, or nowhere without one. Move shows them at once.
 
 Moving a part later:
 - Select a part (viewport click or Parts row), press M or `Move` in its row's menu: a
@@ -343,8 +354,8 @@ Rules:
   arrow's side clear of the moved part when one is.
 - The Insert, Move and Joint dialogs' first number takes typing as they
   open, like a step dialog's. Tab in a number keeps the value and moves
-  typing to the next number (outlined in `ACCENT`), so letters are
-  shortcuts again and a digit types into that number. Enter keeps a typed
+  typing to the next number (outlined in `ACCENT`), and a digit or a letter
+  types into that number, like in a step's dialog (`ux-core.md` 2.4.1). Enter keeps a typed
   value with the dialog open, Enter with nothing typed accepts it.
 - Typing stays with the number the user last typed into, clicked or set
   with its handle: after Enter in it, a digit typed outside fields replaces
@@ -463,7 +474,9 @@ room.", in a browser also "The desktop app shows more." It keeps its
 place, its joints hold as always and an export contains it, so the same
 assembly differs between devices only in what it draws.
 
-The menu of a Parts row has `Rename` (this instance), `Move` (M),
+The menu of a Parts row has `Rename` (this instance, but the part itself where
+a part made in this Assembly is placed once, so the Parts panel and the `Parts`
+of the part's own tab show one name), `Move` (M),
 `Parameters` (section 11), `Make flexible` and `Positions` for a placed
 assembly (section 14), `Ground`/`Unground`, `Open` (its source in its own
 tab, as a double-click does), `Edit in place` (`edit-in-place.md`), `Move to
@@ -761,7 +774,9 @@ Which limits a joint has:
 Each limit is off by default and works on its own, so a joint can have only
 a Maximum.
 
-The Joint dialog, under Offset and Angle, shows a `Limits` caption and one
+The last line of the Joint dialog reads "Limits: how far the joint can go".
+A press opens it, for every joint until the app closes, and it is open while a
+limit is set, greyed with "Stays open while a limit is set". Under it stands one
 row per limit of the motion: a checkbox named after the limit
 (`Minimum angle`), which once checked shows the limit's number with its
 unit (degrees or mm) on the right, like the other numbers. Unchecked, a
@@ -772,10 +787,10 @@ does a digit typed while Tab's ring is on the unchecked limit.
 ```
 │ Offset            [ 0 mm   ] │
 │ Angle             [ 35 °   ] │
-│ Limits                       │
+│ [ Flip ]                     │
+│ v Limits                     │
 │ [x] Minimum angle [ 0 °    ] │
 │ [x] Maximum angle [ 110 °  ] │
-│ [ Flip ]                     │
 ```
 
 - Checking a limit sets it to the joint's current value, so nothing moves,
@@ -952,11 +967,13 @@ Where the user sets them:
   placement fields when the placed part has parameters (Onshape
   configures on insert).
 - The row menu of an instance in the Parts panel has `Parameters`,
-  which opens the same instance draft with only the `Parameters` group,
+  which opens the same instance draft with only the part's sizes,
   titled "Parameters of Leg 2". It is greyed with "Leg has no
   parameters" for a part without any, and with "Only parts have
   parameters" for a placed assembly, whose joints section 14 sets. A held instance (jointed,
   grounded) can be configured too, which Move can't do.
+- The dialog heads the fields `Sizes of this copy only`, so nobody takes them
+  for the part's own.
 - One value field per parameter of the part, in the part's order,
   labeled with its name and the Assembly's unit for the part's value,
   showing the expression in effect and its value when it is no number in
@@ -1089,7 +1106,8 @@ Making one:
   other side, and the parts follow a finger as they follow the mouse. Esc or
   Undo during a pull takes back the pull alone.
 - `Along` takes an edge or a face of a placed part too: a straight edge, a
-  circle's or cylinder's axis, a flat face's normal. A direction is kept in
+  circle's or cylinder's axis, a flat face's normal. X, Y and Z of the
+  assembly stand below it under `Origin axis`, in the colors of their arrows. A direction is kept in
   the frame of the part it follows, so it turns with the part when a joint
   turns it. `Flip` turns it around.
 - `Distance` is typed, or shown and typed at the tip of the arrow, clear of
@@ -1158,6 +1176,9 @@ Showing one:
   have no line.
 - Accept and opening an eye move the camera only to bring a moved part back
   into the free area (`framing.md`).
+- With view only access (`sessions.md`) the eye and the controls work as for
+  anyone. In History the eye shows the parts apart or together, without the
+  controls.
 - Which view shows belongs to the tab and is not saved. A document opens
   together. A named view keeps it (`named-views.md`), so recalling one shows
   the parts as far apart as they were when it was saved.
@@ -1329,13 +1350,13 @@ The dialog:
 - Accept, Cancel, Undo inside the dialog and Undo after Cancel work as in
   Insert and Joint. One pattern is one undo step.
 
-`Holes` fills the holes like the one a copied part is joined in:
+`Holes` fills the holes like the one a copied part sits in, here in a Cover:
 
 ```
 ┌ Pattern 1 ─────────────────────────┐
 │ Type    [ Linear | Circular |Holes]│
 │ Parts   [ Bolt                   x]│
-│ Joint   [ Rigid 1, on Plate ]      │
+│ Holes in: Cover                    │
 │ 8 holes, 7 copies                  │
 │              [ Cancel ] [ Accept ] │
 └────────────────────────────────────┘
@@ -1362,9 +1383,12 @@ The dialog:
   too. The holes of a body extruded from a drilled face go by the same
   points. Centers without a sketch point and imported holes count by their
   order.
-- `Joint` lists the joints holding a copied part in a hole, one button
-  each, the first with free holes chosen. There are no numbers, the part
-  decides how many.
+- `Holes in` says whose holes are filled. Only where the copied parts sit in
+  the holes of several parts, as a bolt through a cover and its housing,
+  it is a choice, one button per part, the first with free holes chosen. A part
+  with several sets of holes the copied parts sit in has a button for each,
+  with its number: `Cover, 8 holes`. Which joint holds the part in its hole is
+  never asked. There are no numbers, the part with the holes decides how many.
 - A new pattern leaves out a hole another placement of the same part is
   joined in or a copy of the part lies in already, also a copy another pattern
   made of the same placement, and the line says so
@@ -1387,8 +1411,9 @@ The dialog:
   joined to it, never the copy.
 - Moving the joint to another of the holes fills the one it left. Once
   the joint is deleted, on no hole or failed, the pattern places no copies
-  and says why. A part with one hole left keeps its pattern without
-  copies.
+  and says why. When its hole is gone from the part it says "The hole this
+  pattern starts from is gone. Edit its joint and pick another hole." A part
+  with one hole left keeps its pattern without copies.
 
 In the Parts panel a pattern has a row below the first part it copies,
 "Pattern 1" with "6 x Leg", closed after Accept. Its arrow opens the rows
@@ -1460,7 +1485,8 @@ cabinet that places one Door twice, one door can stand open at 90° while
 the other is shut, and the Door document stays as it is.
 
 Where the user sets it:
-- The row menu of a placed assembly has `Make flexible`, one undo step. It
+- The row menu of a placed assembly has `Make flexible`, one undo step, with
+  "Its joints can move here too" under it. It
   is greyed with "No joint in Door can move" when that is so. Every
   instance is rigid until then, also in projects saved before.
 - Dragging a part of a flexible instance moves it along the joints of its
@@ -1629,9 +1655,14 @@ Making one:
   Both can be linked to each other, which makes a screw and its nut one
   joint. Choosing the motion the other field has swaps the two. A Planar joint
   links its turn about the axis, and its slides across stay free.
-- `Reverse` turns the direction around, as two gears that mesh need.
-- The parts both joints move are outlined.
-- Linking joints, changing a number and `Reverse` move nothing: the link holds
+- `Flip` turns the direction around, as two gears that mesh need.
+- The parts both joints move are outlined, and an arrow on each shows which way
+  it goes when Joint 1 grows: round the axis of a joint that turns, along that
+  of one that slides. `Flip` turns the arrow of Joint 2 around, so a rack that
+  would run against its pinion shows before `Accept`. The head of a turn lies on
+  the side away from the other arrow. Hovering the link's row shows the same
+  arrows.
+- Linking joints, changing a number and `Flip` move nothing: the link holds
   from where the joints stand at that time. So teeth that mesh stay so.
 
 What it does:
@@ -1654,12 +1685,12 @@ What it does:
 
 Gears, for two joints that turn a part with a Gear step (`gear.md`):
 - With both joints picked, each number becomes the teeth of the other gear, so
-  20 and 40 teeth turn 40° and 20°, and `Reverse` is set the way the teeth
+  20 and 40 teeth turn 40° and 20°, and `Flip` is set the way the teeth
   roll: on for gears that face the same way, off where one is turned over. A
   line says "Set from the gears' 20 and 40 teeth.".
 - While no number is typed, each joint picked fills in both numbers and
-  `Reverse` anew, and one that turns no gear sets them back to 360° and off.
-  Once a number is typed, before or after, both numbers and `Reverse` stay
+  `Flip` anew, and one that turns no gear sets them back to 360° and off.
+  Once a number is typed, before or after, both numbers and `Flip` stay
   whatever is picked. For two gears the line then says "The gears have 20 and 40
   teeth.", with `Use them`.
 - `Interlock teeth` turns the part of Joint 2 until its teeth lie in the middle
@@ -1669,23 +1700,38 @@ Gears, for two joints that turn a part with a Gear step (`gear.md`):
   gears lie, so they may face each other, be turned over or sit anywhere
   around each other. Accept stores it in the same undo step as the link. It is
   greyed once the teeth interlock, and where no turn would do it.
+- A gear and a rack (`gear.md`) work the same where one joint turns the gear
+  and the other slides the rack along its bar. The numbers are 360° and what a
+  turn rolls off, π × module × teeth, and `Flip` is set so the rack goes the
+  way the teeth push it. The line says "Set from the teeth: one turn of the gear
+  moves the rack 75.4 mm.", and `Interlock teeth` slides the rack where that is
+  Joint 2. A gear in a ring turns the way the ring does, so `Flip` is off
+  where they face the same way. Two rings, two racks or a ring and a rack don't
+  run on each other and fill in nothing.
 - One line names what doesn't fit, the first of:
   - "The axes of the gears are 12° off parallel, so their teeth can't mesh."
   - "The gears have modules of 2 mm and 1.5 mm. Teeth mesh only with the same
     module." Modules that read the same with two decimals count as the same.
   - "The axes of the gears are 62.5 mm apart. Their teeth need 60 mm.", from
-    0.01 mm off.
+    0.01 mm off. For a rack "The axis of the gear is 13 mm from the middle of the
+    rack's teeth. Its teeth need 12 mm." or "The gear lies behind the teeth of
+    the rack, so they can't mesh."
   - "The gears are 3 mm apart along their axes, so their teeth don't meet.",
     or "The gears only touch at their ends, so their teeth don't meet."
 
   It blocks nothing, since a third gear or a chain between two gears links them
   as well. Only the first two grey `Interlock teeth`.
+- Where the teeth fit but `Flip` runs them against each other, a warning says
+  "The teeth push the rack the other way.", for two gears "the second gear",
+  with `Flip` to turn it around. It blocks nothing either.
 - Once `Teeth` of a gear changes, a link filled in from the teeth has a wrong
   ratio, since it takes no parameters. Its rows show the warning badge and
   `Update` in place of the other joint's name. `Update` takes the new numbers in
   one undo step and moves nothing, as does `Update to the new teeth` in the
   row's menu. The row's tooltip and the dialog, there with `Update`, say "The
-  gears have 20 and 60 teeth now, this link is for 20 and 40.".
+  gears have 20 and 60 teeth now, this link is for 20 and 40.", or for a rack
+  "The teeth changed. Now one turn of the gear moves the rack 94.25 mm.", also
+  after another `Module`.
 - A gear counts where its axis is the joint's axis, within the 0.000001 mm
   and radians a joint holds, and no other gear of that part lies on it. Which of
   the joint's two parts holds it doesn't matter, so a grounded gear counts too,

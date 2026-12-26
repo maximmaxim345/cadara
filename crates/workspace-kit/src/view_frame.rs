@@ -241,6 +241,7 @@ pub fn animating(viewport: &viewport::Viewport) -> bool {
         .with_plugin_state_mut(|s: &mut ModelingViewportState| {
             s.view.view_animation.is_some()
                 || s.view.sketch_follow.is_some()
+                || s.returns_from_keyboard()
                 || s.view.recognizer.waiting()
                 || s.tools.point_drag.as_ref().is_some_and(|d| d.settling)
                 || (s.view.pivot_dot.is_some() && !s.view.pivot.is_some_and(|p| p.held))
@@ -670,31 +671,70 @@ pub fn request_points_fit(
         .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.fit_if_covered = Some(fit));
 }
 
+/// What the view does beside a dialog that opens or closes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Framing {
+    /// Nothing, also while no dialog shows.
+    #[default]
+    None,
+    /// Frames the scene.
+    Scene,
+    /// Frames the scene unless the user zoomed in on a part of it, which the dialog is for.
+    KeepCloseUp,
+}
+
 /// The dialog on screen, framing the scene beside it once its height is known, when it closes and when the window's size changes.
 #[derive(Debug, Default)]
 pub struct DialogFrame<K> {
     shown: K,
     place: Option<(std::mem::Discriminant<workspace::DialogPlace>, bool, bool)>,
     pending: bool,
-    framing: bool,
+    framing: Framing,
+    /// Whether the fit to ask for leaves a close-up as it is.
+    keep_close_up: bool,
     /// The fit to ask for with no dialog on screen: `true` after one closed, `false` after the window moved their place.
     idle: Option<bool>,
     /// The dialog height the last framing beside it asked with.
     asked_height: f32,
     /// The view's size the last request saw.
     size: iced::Size,
+    /// The largest height of the view since its width last changed, before the on-screen keyboard.
+    full_height: f32,
+    keyboard: Keyboard,
+    /// Another dialog showed or closed since the keyboard came up.
+    replaced: bool,
 }
+
+/// The on-screen keyboard, which takes part of the window's height.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum Keyboard {
+    #[default]
+    Away,
+    Open,
+    /// It closed, and the view waits for the height of the dialog to come back.
+    Closed,
+}
+
+/// What made the view another size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Resize {
+    Window,
+    Keyboard,
+}
+
+/// Least height an on-screen keyboard takes, more than the bars of a browser that come and go.
+const KEYBOARD_HEIGHT: f32 = 100.0;
 
 impl<K: PartialEq> DialogFrame<K> {
     /// Notes the dialog `key` on screen and where `layout` places it, measuring a newly shown,
-    /// moved, collapsed, expanded, grown or shrunk one again and framing beside it when `frames`, which is false
-    /// while no dialog shows. While none shows, a window whose size class moves dialogs to another
+    /// moved, collapsed, expanded, grown or shrunk one again and framing beside it as `framing` says, which is
+    /// [`Framing::None`] while no dialog shows. While none shows, a window whose size class moves dialogs to another
     /// place pans the scene out from under the panels like a dialog closing.
     pub fn show(
         &mut self,
         key: K,
         layout: &workspace::Layout,
-        frames: bool,
+        framing: Framing,
         dialog_height: &mut f32,
     ) {
         let collapsed = matches!(
@@ -709,18 +749,23 @@ impl<K: PartialEq> DialogFrame<K> {
         );
         let full = matches!(layout.dialog, DialogPlace::Bottom { full: true, .. });
         let place = Some((std::mem::discriminant(&layout.dialog), collapsed, full));
+        self.replaced |= key != self.shown;
         if key != self.shown || place != self.place {
+            let frames = framing != Framing::None;
+            let was_beside = self.framing != Framing::None;
             let replaced = !frames
-                && !self.framing
+                && !was_beside
                 && self
                     .place
                     .is_some_and(|(was, ..)| Some(was) != place.map(|(now, ..)| now));
-            let closed = self.framing && !frames;
+            let closed = was_beside && !frames;
+            self.keep_close_up =
+                Framing::KeepCloseUp == if closed { self.framing } else { framing };
             self.idle = (closed || replaced).then_some(closed);
             self.shown = key;
             self.place = place;
             self.pending = frames;
-            self.framing = frames;
+            self.framing = framing;
             *dialog_height = 0.0;
         }
     }
@@ -742,11 +787,13 @@ impl<K: PartialEq> DialogFrame<K> {
     ) {
         if let Some(closed) = self.idle.take() {
             request_idle_fit(viewport, layout, bar, closed);
+            self.keeps_close_up(viewport);
         }
         if dialog_height > 0.0 && std::mem::take(&mut self.pending) {
             request_fit(viewport, layout, draft, dialog_height);
+            self.keeps_close_up(viewport);
             self.asked_height = dialog_height;
-        } else if self.framing
+        } else if self.framing != Framing::None
             && dialog_height > 0.0
             && dialog_height.total_cmp(&self.asked_height).is_ne()
         {
@@ -761,27 +808,108 @@ impl<K: PartialEq> DialogFrame<K> {
                     }
                 });
         }
-        if laid_out(viewport, layout) && self.resized(viewport.bounds().size()) && !self.pending {
-            let covers = if self.framing {
-                let bar = bar.then(|| suggestion_bar_cover(viewport, layout, Some(dialog_height)));
-                let mut covers = covers(viewport, layout, dialog_height);
-                covers.extend(bar);
-                covers
-            } else {
-                idle_covers(viewport, layout, bar)
-            };
+        let resize = laid_out(viewport, layout)
+            .then(|| self.resized(viewport.bounds().size()))
+            .flatten();
+        match resize {
+            Some(Resize::Keyboard) if self.keyboard == Keyboard::Open => {
+                self.replaced = false;
+                viewport
+                    .state
+                    .with_plugin_state_mut(ModelingViewportState::keyboard_opened);
+            }
+            Some(Resize::Window) => {
+                viewport
+                    .state
+                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                        s.view.before_keyboard = None;
+                    });
+            }
+            _ => {}
+        }
+        let closed = self.keyboard == Keyboard::Closed;
+        if self.pending || !(closed || resize == Some(Resize::Window)) {
+            return;
+        }
+        let covers = if self.framing == Framing::None {
+            idle_covers(viewport, layout, bar)
+        } else {
+            let bar = bar.then(|| suggestion_bar_cover(viewport, layout, Some(dialog_height)));
+            let mut covers = covers(viewport, layout, dialog_height);
+            covers.extend(bar);
+            covers
+        };
+        if closed {
+            self.keyboard = Keyboard::Away;
+            request_view_before_keyboard(viewport, covers, self.replaced);
+        } else {
             request_resized_fit(viewport, covers);
         }
     }
 
-    /// Whether the view has another `size` than at the last call. A change of the height alone
-    /// after a touch is the on-screen keyboard of a browser, which comes and goes.
-    fn resized(&mut self, size: iced::Size) -> bool {
-        let was = std::mem::replace(&mut self.size, size);
-        let keyboard = was.width.total_cmp(&size.width).is_eq()
-            && icara::pointer::last_kind() == icara::pointer::Kind::Touch;
-        was != size && was != iced::Size::ZERO && !keyboard
+    /// Lets the fit just asked for leave a close-up as it is when the dialog wants that.
+    fn keeps_close_up(&self, viewport: &viewport::Viewport) {
+        viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                if let Some(fit) = &mut s.inbox.fit_if_covered {
+                    fit.keep_close_up = self.keep_close_up;
+                }
+            });
     }
+
+    /// How the view's size changed since the last call. A change of the height alone after a touch
+    /// is the on-screen keyboard of a browser, which comes and goes.
+    fn resized(&mut self, size: iced::Size) -> Option<Resize> {
+        let was = std::mem::replace(&mut self.size, size);
+        if was == size {
+            return None;
+        }
+        let touched = was.width.total_cmp(&size.width).is_eq()
+            && icara::pointer::last_kind() == icara::pointer::Kind::Touch;
+        if !touched {
+            self.full_height = size.height;
+            self.keyboard = Keyboard::Away;
+            return (was != iced::Size::ZERO).then_some(Resize::Window);
+        }
+        self.full_height = self.full_height.max(size.height);
+        let open = size.height < self.full_height - KEYBOARD_HEIGHT;
+        if open == (self.keyboard == Keyboard::Open) {
+            return None;
+        }
+        self.keyboard = if open {
+            Keyboard::Open
+        } else {
+            Keyboard::Closed
+        };
+        Some(Resize::Keyboard)
+    }
+}
+
+/// Asks the viewport for the view from before the on-screen keyboard, out from under `covers`. Once
+/// the dialog was `replaced` meanwhile that view is outdated, and the scene is framed as after a
+/// dialog that closed.
+fn request_view_before_keyboard(
+    viewport: &viewport::Viewport,
+    covers: Vec<iced::Rectangle>,
+    replaced: bool,
+) {
+    viewport
+        .state
+        .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+            if !replaced {
+                s.inbox.keyboard_closed = Some(covers);
+                return;
+            }
+            s.view.before_keyboard = None;
+            let fit = s.inbox.fit_if_covered.get_or_insert_with(|| FitIfCovered {
+                zoom_out: true,
+                pan_first: true,
+                ..FitIfCovered::default()
+            });
+            fit.covers = covers;
+            fit.closed = true;
+        });
 }
 
 /// Asks the viewport to bring the scene out from under `covers` in a resized window, unless the

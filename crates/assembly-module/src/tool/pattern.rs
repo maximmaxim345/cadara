@@ -260,6 +260,8 @@ pub struct HoleJoint {
     pub joint: Uuid,
     /// The part with the holes.
     pub holder: Uuid,
+    /// The hole the joint holds a part in.
+    own: CopyKey,
     /// The other holes like the one of the joint.
     pub others: Vec<CopyKey>,
     /// Those of `others` that another placement of the joined part, a copy some other pattern
@@ -281,6 +283,11 @@ impl HoleJoint {
         } else {
             0
         }
+    }
+
+    /// Whether `other` fills the same holes, from another of them or for another part.
+    fn fills_with(&self, other: &Self) -> bool {
+        self.holder == other.holder && (self.own == other.own || self.others.contains(&other.own))
     }
 
     /// Whether one pattern holds the copies for all `others`.
@@ -310,6 +317,24 @@ fn likeliest(joints: &[HoleJoint]) -> Option<&HoleJoint> {
         .iter()
         .find(|j| j.free() > 0)
         .or_else(|| joints.first())
+}
+
+/// The holes `joints` offer to fill, each set once: by the joint `on` where it holds a part in one
+/// of them, else by the first with free ones.
+#[must_use]
+pub fn hole_sets(joints: &[HoleJoint], on: Option<Uuid>) -> Vec<&HoleJoint> {
+    let mut sets: Vec<&HoleJoint> = Vec::new();
+    for joint in joints {
+        let Some(set) = sets.iter_mut().find(|set| set.fills_with(joint)) else {
+            sets.push(joint);
+            continue;
+        };
+        let better = set.free() == 0 && joint.free() > 0;
+        if Some(joint.joint) == on || (better && Some(set.joint) != on) {
+            *set = joint;
+        }
+    }
+    sets
 }
 
 /// How far, in millimeters, a copy lies off a hole it still fills.
@@ -399,6 +424,7 @@ impl ItemTool<'_> {
             found.push(HoleJoint {
                 joint: joint.id,
                 holder: holder.id,
+                own: CopyKey::Hole(holes.own.key.clone()),
                 copies: others.len() * going,
                 others,
                 taken,

@@ -10,8 +10,11 @@ mod workshop;
 
 use assemblies::{assemble, instance, joint, new_assembly, origin, JOINT, LEG, TOP};
 use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
+use assembly_module::flexible::Position;
 use assembly_module::joint::{Joint, JointChange, JointKind, JointLimits, Limits};
+use assembly_module::motion_link::{LinkedMotion, LinkedValue, MotionLink};
 use assembly_module::number::Number as AssemblyNumber;
+use assembly_module::pattern::{InstancePattern, InstancePatternKind, PatternAxis};
 use merge_review::{review_left, About, Item, Review, Session};
 use model_cache::ModelCache;
 use modeling_module::expression::{Expression, Parameter, Units};
@@ -20,6 +23,7 @@ use modeling_module::operation::extrude::{
     Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
 };
 use modeling_module::operation::fillet::{Fillet, FilletChange, FilletTarget, RadiusSet};
+use modeling_module::operation::pattern::AxisRef;
 use modeling_module::operation::sketch::{
     Point2D, SketchChange, SketchConstraint, SketchEntity, SketchPoint, ORIGIN,
 };
@@ -505,19 +509,8 @@ fn a_pick_on_a_line_drawn_again_is_repaired_and_one_that_is_gone_is_lost() {
     }
 }
 
-#[test]
-fn a_joint_whose_part_or_face_the_other_branch_changed_shows_in_the_assembly() {
-    let mut shop = Workshop::new();
-    shop.assemble(AssemblyTransaction::RemoveInstance(TOP));
-    shop.on_tall(|shop| {
-        shop.assemble(AssemblyTransaction::AddJoint(joint(origin(), origin())));
-    });
-    let item = shop.only();
-    assert_eq!(item.about, About::LostAnchor);
-    assert_eq!(item.object, Some(json!({ "joint": JOINT })));
-    assert_eq!(item.name.as_deref(), Some("Joint 1"));
-
-    let mut shop = Workshop::new();
+/// The top face of the bracket, which another extrude then makes on Main.
+fn top_of_a_bracket_built_again(shop: &mut Workshop) -> TopoRef {
     let whole = ModelCache::new(modules::kinds())
         .built(&shop.view(), shop.peer.part)
         .unwrap();
@@ -532,6 +525,23 @@ fn a_joint_whose_part_or_face_the_other_branch_changed_shows_in_the_assembly() {
             folder: None,
         },
     ));
+    top
+}
+
+#[test]
+fn a_joint_whose_part_or_face_the_other_branch_changed_shows_in_the_assembly() {
+    let mut shop = Workshop::new();
+    shop.assemble(AssemblyTransaction::RemoveInstance(TOP));
+    shop.on_tall(|shop| {
+        shop.assemble(AssemblyTransaction::AddJoint(joint(origin(), origin())));
+    });
+    let item = shop.only();
+    assert_eq!(item.about, About::LostAnchor);
+    assert_eq!(item.object, Some(json!({ "joint": JOINT })));
+    assert_eq!(item.name.as_deref(), Some("Joint 1"));
+
+    let mut shop = Workshop::new();
+    let top = top_of_a_bracket_built_again(&mut shop);
     shop.on_tall(|shop| {
         let snap = SnapGeometry::FaceCenter(top);
         shop.assemble(AssemblyTransaction::AddJoint(joint(snap, origin())));
@@ -541,6 +551,132 @@ fn a_joint_whose_part_or_face_the_other_branch_changed_shows_in_the_assembly() {
     assert_eq!(review.groups[0].name, "/Table");
     assert_eq!(item.about, About::RepairedPick);
     assert_eq!(item.text, "Snap 1 was found by its position, check it.");
+}
+
+const SHELF: Uuid = Uuid::from_u128(0x504);
+const SHELF_JOINT: Uuid = Uuid::from_u128(0x505);
+
+/// The table with a Shelf, where Top and Shelf each turn on Leg, on both branches.
+fn turning() -> Workshop {
+    let mut shop = Workshop::new();
+    let shelf = instance(SHELF, shop.peer.part, "Shelf", 200.0);
+    shop.assemble(AssemblyTransaction::AddInstance(shelf));
+    let mut hinge = joint(origin(), origin());
+    hinge.kind = JointKind::Revolute;
+    // Motion links need joints that hold together.
+    hinge.together = true;
+    let mut second = hinge.clone();
+    second.id = SHELF_JOINT;
+    second.name = "Joint 2".into();
+    second.second.as_mut().unwrap().instance = SHELF;
+    for joint in [hinge, second] {
+        shop.assemble(AssemblyTransaction::AddJoint(joint));
+    }
+    shop.bring_to_tall();
+    shop
+}
+
+/// A motion link that turns Top and Shelf together.
+fn linked() -> AssemblyTransaction {
+    let side = |joint| {
+        Some(LinkedValue {
+            joint,
+            number: AssemblyNumber::Angle,
+            per: 1.0,
+            at: 0.0,
+        })
+    };
+    AssemblyTransaction::AddMotionLink(MotionLink {
+        id: Uuid::from_u128(0x506),
+        name: "Motion link 1".into(),
+        motion: LinkedMotion {
+            sides: [side(JOINT), side(SHELF_JOINT)],
+            ..LinkedMotion::default()
+        },
+    })
+}
+
+/// Copies Top along `reference` of the instance `on`.
+fn along(on: Uuid, reference: TopoRef) -> AssemblyTransaction {
+    AssemblyTransaction::AddPattern(InstancePattern {
+        id: Uuid::from_u128(0x507),
+        name: "Pattern 1".into(),
+        parts: vec![TOP],
+        kind: InstancePatternKind::Linear {
+            direction: PatternAxis {
+                on: Some(on),
+                reference: AxisRef::Face(Box::new(reference)),
+                flip: false,
+            },
+            count: 3,
+            spacing: 60.0,
+        },
+        skipped: Vec::new(),
+        expressions: Default::default(),
+    })
+}
+
+#[test]
+fn a_motion_link_whose_joint_the_other_branch_removed_is_a_lost_anchor() {
+    let mut shop = turning();
+    shop.assemble(AssemblyTransaction::RemoveJoint(SHELF_JOINT));
+    shop.on_tall(|shop| shop.assemble(linked()));
+    let item = shop.only();
+    assert_eq!(item.about, About::LostAnchor);
+    let link = Uuid::from_u128(0x506);
+    assert_eq!(item.object, Some(json!({ "link": link })));
+    assert_eq!(item.name.as_deref(), Some("Motion link 1"));
+}
+
+#[test]
+fn a_pattern_whose_axis_the_other_branch_changed_shows_in_the_assembly() {
+    let pattern = json!({ "pattern": Uuid::from_u128(0x507) });
+    let mut shop = turning();
+    let top = top_of_a_bracket_built_again(&mut shop);
+    shop.on_tall(|shop| shop.assemble(along(LEG, top.clone())));
+    let item = shop.only();
+    assert_eq!(item.about, About::RepairedPick);
+    assert_eq!(item.object.as_ref(), Some(&pattern));
+    assert_eq!(item.text, "Direction was found by its position, check it.");
+
+    let mut shop = turning();
+    shop.assemble(AssemblyTransaction::RemoveInstance(SHELF));
+    shop.on_tall(|shop| shop.assemble(along(SHELF, top)));
+    let item = shop.only();
+    assert_eq!(item.about, About::LostAnchor);
+    assert_eq!(item.object, Some(pattern));
+    assert_eq!(item.name.as_deref(), Some("Pattern 1"));
+}
+
+#[test]
+fn positions_of_a_flexible_assembly_that_fail_only_in_the_result_are_an_item() {
+    let mut shop = turning();
+    let room = new_assembly(&mut shop.peer, &shop.reg, "/Room");
+    let placed = instance(LEG, shop.table, "Table", 0.0);
+    let edit = |change| AssemblyTransaction::EditInstance { id: LEG, change };
+    let flexible = edit(InstanceChange::SetFlexible(true));
+    let all = [AssemblyTransaction::AddInstance(placed), flexible];
+    assemble(&mut shop.peer, &shop.reg, room, all);
+    shop.bring_to_tall();
+
+    shop.assemble(linked());
+    shop.on_tall(|shop| {
+        let turned = [(JOINT, 90.0), (SHELF_JOINT, 10.0)].map(|(joint, angle)| {
+            edit(InstanceChange::SetPosition(Position {
+                path: Vec::new(),
+                joint,
+                number: AssemblyNumber::Angle,
+                value: Some(angle),
+            }))
+        });
+        assemble(&mut shop.peer, &shop.reg, room, turned);
+    });
+    let review = shop.review();
+    let item = only(&review);
+    assert_eq!(review.groups[0].name, "/Room");
+    assert_eq!(item.about, About::Error);
+    assert_eq!(item.object, Some(json!({ "instance": LEG })));
+    assert!(item.text.starts_with("Motion link 1 "), "{}", item.text);
 }
 
 #[test]

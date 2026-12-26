@@ -38,8 +38,9 @@ Header on every Projects page (`collection.png`):
   instead.
 - The search field is 340 px wide. Where the window has no room for about 12
   letters of each name beside it, as on a tablet held upright, it narrows
-  down to 200 px first. The width depends on the window and how deep the page
-  is, not on the names (`App::search_width`).
+  down to 200 px first, then `Join with a code` and after it `Import` leave
+  the header, which the first page always shows. The width depends on the
+  window and how deep the page is, not on the names (`App::search_width`).
 - `‹` `›`: history back and forward within the Projects tab (Alt+Left,
   Alt+Right, mouse buttons 4 and 5). Greyed at the ends.
 - Breadcrumb segments are clickable, the last one is the current page and is
@@ -47,6 +48,8 @@ Header on every Projects page (`collection.png`):
 - `⟲` Recent: dropdown of the 10 most recently opened documents across all
   projects, with thumbnail, name and `in Project` secondary text. A deleted
   document leaves it, and is back in its place when Undo brings it back.
+- `Import` and `Settings`, the settings of the app (`settings.md`). On Phone,
+  which has no header, they sit under Recent projects.
 - Search: see below.
 
 ## Home page
@@ -286,8 +289,9 @@ document explorer.
 What was done on the page in this session is undone there, step by step:
 creating, renaming, moving and deleting documents and folders,
 duplicating documents (`duplicate.md` section 6.1), and renaming,
-deleting and moving out inline parts. Changes inside a document
-belong to that document's own Undo.
+deleting and moving out inline parts. So is a merge of a branch into the
+open one (`branches.md` section 8), which reads `Undo merge of Tall`.
+Changes inside a document belong to that document's own Undo.
 
 - Ctrl/Cmd+Z undoes, Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y redo.
 - A tap of two fingers anywhere on the page undoes, as on the view of a
@@ -360,7 +364,8 @@ is for, written on its page and shown on its card.
 - Enter or a press or tap outside the field saves, Esc keeps the text from
   before. On a window narrow enough for the drawer, Esc leaves the field
   first and closes the drawer next. After a touch `Cancel` stands beside
-  "Enter saves it." in place of Esc.
+  "Done saves it." in place of Esc, as the key of the keyboard on screen is
+  labeled.
 - A press outside saves on its release, so what it hit, such as `Export
   project…`, keeps its place under the pointer and acts too, with the text
   saved before.
@@ -401,7 +406,8 @@ A project has tags, words it is found by across collections, such as
   Enter adds the tag and leaves the field open for the next one, Enter or a
   press outside while it is empty closes it, and so does Esc, dropping what
   is typed ("Enter adds the tag, Esc closes."). After a touch `Cancel`
-  stands beside "Enter adds the tag." in place of Esc. A press outside adds what is typed on its release, so a
+  stands beside "Done adds the tag." in place of Esc. A press outside adds
+  what is typed on its release, so a
   press on the cross of a tag takes off that tag. Closing the window,
   Ctrl/Cmd+F and a page that hides keep what is typed as they do for a
   description. After a page that hid, the tag is added and the field is

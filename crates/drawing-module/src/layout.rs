@@ -30,6 +30,16 @@ impl Area {
         }
     }
 
+    /// The one around `points`, `None` without any.
+    #[must_use]
+    pub fn of(points: impl IntoIterator<Item = [f64; 2]>) -> Option<Self> {
+        let point = |at| Self { low: at, high: at };
+        points.into_iter().map(point).reduce(|a, b| Self {
+            low: [0, 1].map(|axis| a.low[axis].min(b.low[axis])),
+            high: [0, 1].map(|axis| a.high[axis].max(b.high[axis])),
+        })
+    }
+
     #[must_use]
     pub fn size(&self) -> [f64; 2] {
         [0, 1].map(|axis| self.high[axis] - self.low[axis])

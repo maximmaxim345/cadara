@@ -1,6 +1,6 @@
 //! A control that can have the ring.
 
-use super::{shown, types_number, Area, Role};
+use super::{shown, types_into_number, Area, Role};
 use crate::theme::{FOCUS, INVERSE_INK, RADIUS_SM};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::operation::{Focusable, TextInput};
@@ -522,7 +522,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Stop<'_, Message>
                     return;
                 }
                 // The field itself takes the digit, in place of its text.
-                _ if ring && self.role == Role::Number && types_number(key, *modifiers) => {
+                _ if ring && self.role == Role::Number && types_into_number(event) => {
                     mark.ring = false;
                     self.open_field(&mut tree.children[0], layout, renderer);
                 }

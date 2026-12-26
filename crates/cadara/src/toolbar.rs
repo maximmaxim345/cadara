@@ -1,6 +1,8 @@
 //! The header: tab bar, the history group and the workspace's toolbar groups.
 
+use crate::history_mode::HistoryMessage;
 use crate::layout::{Gallery, SizeClass, STRIP_GAP};
+use crate::settings::{SettingsMessage, APP_LABEL, SEARCH_NAMES};
 use crate::tabs::ShellMenu;
 use crate::tool_search::ToolSearchMessage;
 use crate::{App, Message};
@@ -14,6 +16,37 @@ const TOOLBAR_SPACING: f32 = 10.0;
 /// Least height the branch menu takes, over its button where there is no room above it.
 const LEAST_MENU: f32 = 220.0;
 pub const SEARCH_BUTTON_ID: &str = "tool-search-button";
+
+/// What Export does, for its tip.
+const EXPORT: icara::ToolHelp = icara::ToolHelp {
+    frames: &[],
+    text: "Saves a file to use outside of CADara, like a PDF of a drawing, or a model \
+           for a 3D printer or another CAD program.",
+};
+/// What 3D print does and Export doesn't, for its tip.
+const PRINT: icara::ToolHelp = icara::ToolHelp {
+    frames: &[],
+    text: if cfg!(target_arch = "wasm32") {
+        "Lays parts flat for a 3D printer and downloads them for your slicer, the program \
+         that gets them ready to print. Export saves files as modeled."
+    } else {
+        "Lays parts flat for a 3D printer and hands them to your slicer, the program \
+         that gets them ready to print. Export saves files as modeled."
+    },
+};
+
+/// What History does, for its tip.
+const HISTORY: icara::ToolHelp = icara::ToolHelp {
+    frames: &[],
+    text: "Shows how this document came to be. Look at any earlier state, measure or export it, \
+           or start a branch from there.",
+};
+/// What App settings does, for its tip.
+const SETTINGS: icara::ToolHelp = icara::ToolHelp {
+    frames: &[],
+    text:
+        "Holds the unit of new documents, how scrolling moves the view, your name and the slicer.",
+};
 
 impl App {
     /// The tab bar over the toolbar groups along the top edge, the groups alone without tabs.
@@ -157,6 +190,7 @@ impl App {
                         .then_some(Message::Workspace(export)),
                 )
                 .search_names(&["step", "stl", "3mf", "obj", "save as", "download"])
+                .help(Some(EXPORT))
                 .tip(history.export_tip),
             );
         }
@@ -164,16 +198,37 @@ impl App {
             tools.push(
                 Tool::new(
                     icara::Icon::Print,
-                    "Print",
+                    "3D print",
                     false,
                     history
                         .print_tip
                         .is_none()
                         .then_some(Message::Workspace(print)),
                 )
-                .search_names(&["3d print", "printer", "slicer", "3mf", "plate"])
+                .search_names(&["printer", "slicer", "3mf", "plate"])
+                .help(Some(PRINT))
                 .tip(history.print_tip),
             );
+        }
+        if gallery && !read_only {
+            let blocked = self.history_blocked();
+            let open = Message::History(HistoryMessage::Open);
+            tools.push(
+                Tool::new(
+                    icara::Icon::Recent,
+                    "History",
+                    false,
+                    blocked.is_none().then_some(open),
+                )
+                .search_names(&["timeline", "version", "branch", "earlier", "changes"])
+                .help(Some(HISTORY))
+                .tip(blocked),
+            );
+        }
+        if gallery {
+            let open = Message::Settings(SettingsMessage::Open);
+            let settings = Tool::new(icara::Icon::Settings, APP_LABEL, false, Some(open));
+            tools.push(settings.search_names(SEARCH_NAMES).help(Some(SETTINGS)));
         }
         let mut groups = workspace.toolbar(show);
         crate::tool_places::set(&mut groups);

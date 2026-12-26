@@ -92,7 +92,7 @@ choose plane                            sketching
 ┌ Sketch 2 ───────────────────┐        ┌ Sketch 2 ───────────────────┐
 │ Pick a plane or a flat face │        │ Plane   [ XY plane      ✕ ] │
 │ in the view.                │        │ Offset            [ 0 mm  ] │
-│ Plane   [ nothing picked  ] │        │ 7 degrees of freedom left   │
+│ Plane   [ Pick a plane    ] │        │ 7 sizes or places are ...   │
 │                             │        │ ☐ Show all constraints      │
 ├──────────────┬──────────────┤        ├──────────────┬──────────────┤
 │   Cancel     │   Finish     │        │   Cancel     │   Finish     │
@@ -157,7 +157,7 @@ place of the others:
   shape as construction.
 - `Move` in Modify moves, turns, scales and copies the selection
   (sketch-transform.md).
-- `Project` has the tooltip "Project model edges into this sketch".
+- `Project` keeps its name. Its tip says that it copies edges of the model.
 - `Import DXF`, last in the Modify group, brings a drawing's lines, arcs and
   circles into the sketch (`dxf-import.md`).
 - `Dimension` (D) is the first and largest button in Constrain, as in
@@ -171,9 +171,10 @@ place of the others:
 - Constrain buttons are never greyed just because nothing is selected. They
   are greyed only when the current selection cannot start that constraint
   (section 3).
-- Degrees of freedom: dialog line `7 degrees of freedom left` (tooltip "The
-  sketch can still move or resize in 7 ways. Add dimensions or constraints
-  until it is fully defined"), `Fully defined` with a check, or `Over
+- Degrees of freedom: dialog line `7 sizes or places are still free`
+  (tooltip "The sketch can still move or resize in 7 ways. Add dimensions or
+  constraints until it is fully defined"), `Fully defined, nothing can move`
+  with a check, or `Over
   defined` in `DANGER` with the conflicting constraints highlighted
   (section 3, "Over defined sketches"). The suggestion bar reads the same
   line while nothing is selected.
@@ -189,8 +190,9 @@ place of the others:
 - Show free: an under defined sketch offers to show what can still move,
   as a `Show what is still free` checkbox, first in the dialog's list of
   checkboxes under the degrees of freedom line (ticked while it shows,
-  greyed while nothing is free), and as a `Show free` tile (eye) before
-  `Finish and extrude` in the suggestion bar while nothing is selected. On
+  greyed while nothing is free), and as a `Show free` tile (eye) after
+  `Finish and extrude` and `Finish` in the suggestion bar while nothing is
+  selected. On
   Phone the box sits in the popover of the dialog's chip. Ticking or
   pressing it shows it:
   - The points and curves that can still move draw in `ACCENT`, curves 3 px
@@ -215,8 +217,8 @@ place of the others:
     zooms in.
   - It stays while the user adds constraints and dimensions, drags, selects
     and undoes, so the free part shrinks as the sketch gets defined. It ends
-    when the box is unticked, on the bar's `Done` tile (which replaces
-    `Show free` while it shows), on Esc once nothing else takes Esc
+    when the box is unticked, on the bar's `Hide free` tile (which
+    replaces `Show free` while it shows), on Esc once nothing else takes Esc
     (section 3 rule 11, after the selection clears), when a drawing or
     modify tool arms, when the sketch is fully or over defined (the box
     unticks), and when the sketch closes. It is view state and never saved.
@@ -224,6 +226,19 @@ place of the others:
     (the solver's null space at the solved sketch, and two more solves that
     tell real groups from points that only stay apart to first order), so
     with it off a change costs what it did before.
+- Open outline (`crates/part-workspace/src/open_outline.rs`): while the
+  curves enclose nothing, the dialog says above its footer "Open outline.
+  Join the marked ends to extrude it.", and each end no other curve goes on
+  from carries a ring. It is an info line, since a Rib,
+  a Sweep path and a Contour flange take open curves.
+  - It shows only once Select is armed again, so never while a chain runs or
+    a tool draws, and hides its rings during a drag.
+  - It takes three curves or more, or two ends that nearly meet (closer than
+    a tenth of the drawing's size), so the first lines of a sketch and a
+    simple path say nothing. Construction curves don't count.
+  - It stays away once anything is enclosed, and in a sketch a step already
+    builds from.
+  - On Phone it shows under the dialog's chip, beside the view cube.
 - A closed profile (curves joined end to end without a branch) that
   crosses or touches itself warns in the dialog's status block and on its
   Design tree row: "The profile crosses itself, check its dimensions." Its
@@ -913,7 +928,13 @@ Extrude flow B, tool first:
 - An extrude's depth is signed along the profile normal: outward for
   faces, the sketch plane's normal for sketches. Until Add, Subtract or New
   body is picked, a negative depth subtracts and a positive one adds
-  (`Extrude::mode`). A picked mode stays. A negative depth adds while the
+  (`Extrude::mode`). A picked mode stays. In the dialog of a new Distance
+  extrude the body decides too: a negative depth whose cut removes nothing
+  becomes an Add, and after a Flip or a drag of the depth an add that lies in
+  the body becomes a Subtract (`StepTool::mode_turned`), so a sketch below a
+  body, whose normal runs into it, adds downward and cuts upward. That is
+  part of the same undo step, and an Accept pressed before the build that
+  decides it waits for it. A negative depth adds while the
   part has no body yet, and a depth that leaves Distance or Symmetric or
   reads a parameter keeps the mode it has then.
 - Flip (beside Depth, for Distance and To next, greyed for Symmetric and
@@ -1040,10 +1061,9 @@ Extrude flow B, tool first:
 - An extrude that changes nothing says so in its dialog: "This cut removes
   nothing." and "This adds nothing.", for Distance followed by a pointer to
   Flip once a mode is picked, for a cut only when it removes something the
-  other way. While the depth's sign sets the mode, an add
-  points to Subtract and a Distance cut to Flip, then Subtract, since the
-  flipped depth adds. A To next that adds nothing points to Flip when it
-  adds something the other way.
+  other way. While the depth's sign sets the mode, an add points to Subtract
+  and a Distance cut to Add. A To next that adds nothing points to Flip when
+  it adds something the other way.
 - A cut that would remove the whole body fails with "This cut would remove
   the whole body. Make it smaller, or delete the body instead." and the
   body stays.
@@ -1057,13 +1077,17 @@ Extrude flow B, tool first:
   also when the accepted step opens again, and leaves once the profile
   touches the body or another Operation is picked. New body builds the
   same parts without it.
+- An Add that leaves a hollow without an opening, like a cover extruded on the
+  rim of a box, says so in an info line: "This closes the hollow inside the
+  part for good. For a lid that comes off, pick New body or use the Lid
+  tool." A cover that leaves an opening says nothing.
 
 - Picking a planar face of a body extrudes that face (press-pull).
 - Sketch dropdown buttons (`Sketch 1` pills) go away: the sketch is implied by
   the picked regions.
 - Selection fields replace every "Use picked face", "Use selected faces" and
   `pick_edges`/`done` banner: Fillet and Chamfer use an `Edges` field, Shell an
-  `Faces to remove` field, all with the same rules.
+  `Leave open` field, all with the same rules.
 - In sketch mode, model faces and edges are pickable for Project and as
   dimension references, shown with the same hover tint.
 - A model edge projects as the line, circle, arc, ellipse or elliptical arc
@@ -1244,6 +1268,9 @@ show no size yet, and the line shows no angle yet.
   with less room between the two than both need, the side count sits beside the
   diameter on the bar (`ValueRoom::stack`). Right after the first click, before the
   cursor moves, they read 0 x 0 beside that point.
+- In a chain the pill also takes typing right after a click, on the chain's
+  check dot (section 8), which hides the length only while nothing is typed
+  into it.
 - A finger's tap leaves no cursor to follow, so the next corner may land
   anywhere around the first point. Until a finger draws the shape, the sizes
   sit with their names in a row (`Length 0 mm`, `Width 0 mm` `Height 0 mm`)
@@ -1254,8 +1281,8 @@ show no size yet, and the line shows no angle yet.
   the first point lies within 100 px of the left one, and on Phone at the
   left under the sketch's chip while the point is close to both or level
   with them, as where the system keyboard leaves a low view. Under the chip
-  it goes below the chip's note or its open popover, and a popover that
-  leaves no room hides it until it closes. The first point and the window
+  it goes below the chip's note, its open popover or the card of a lesson,
+  and a popover that leaves no room hides it until it closes. The first point and the window
   choose the place (`PartWorkspace::parked_row`), so typing never moves it.
   It moves only when the window or what shows under the chip changes, as
   when the keyboard opens or closes, and never while a finger is down.
@@ -1271,7 +1298,16 @@ show no size yet, and the line shows no angle yet.
   that lost the focus selects its text, as in a dialog, so a new number
   replaces the old one. The shape holds still while the mouse is over a
   pill or a panel (`pointer_free`). A value reads units and parameters
-  like a dimension's field and keeps the number they give.
+  like a dimension's field. A formula like `0+thick` stays the formula of the
+  dimension it makes, in the same undo step, as when typed into the
+  dimension later.
+- While these values show, `(`, `=` and a letter that begins the name of a
+  parameter of the document type into the outlined one too, upper or lower
+  case, so `thick` never arms Circle. A letter no name begins with stays the
+  shortcut of its tool, and before the first point every letter does. Once a
+  value is being typed every key goes on in it. Tab first completes a name
+  begun with, like in the other number fields, while the text isn't a value
+  yet.
 - A typed value holds that size on the side of the first point the cursor
   is on, and the cursor sets the rest. While a size is held the second
   click snaps nothing but a line's direction (`ToolState::typed`): a
@@ -1285,7 +1321,12 @@ show no size yet, and the line shows no angle yet.
   (its chain goes on with the next length live), the width on a horizontal side, the
   height on a vertical one, the circle's diameter, the polygon circle's
   diameter (its side count only sets the count). Untyped sizes stay
-  free. When the placed shape reaches outside the free part of the
+  free. While the pointer still rests where it placed the last point, as after a
+  finger's tap or after Enter, a typed length has no direction yet: the bar's
+  prompt reads `Click where the line goes`, Enter keeps the length, and the next
+  click or tap gives the direction, also where the pointer rests once that is off
+  the line's start. A rectangle or
+  ellipse goes right and up from there. When the placed shape reaches outside the free part of the
   view, the view zooms out until it fits, its first point held still on
   screen (unless it lies near the edge), like after a typed dimension
   (section 4). While a size reads 0 a click places nothing and Enter moves typing
@@ -1362,7 +1403,7 @@ NEW:
 - `value_field`: label, text input, unit suffix, validation outline and hint.
 - `selection_field`: label, chip with count or name, clear `✕`, active outline;
   clicking makes it the pick target.
-- `prompt_line`: one-line instruction in the dialog under the title, can blink.
+- `prompt_line`: one-line instruction above the footer of the dialog, can blink.
 - `checkbox` styled for the paper theme (`Show all constraints`).
 - Viewport side (not icara, `modeling-workspace` render nodes): origin plane
   quads, ruler/dimension annotations, glyph plates anchored to geometry, hover

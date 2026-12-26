@@ -1683,3 +1683,48 @@ fn an_exploded_view_accepted_or_renamed_opens_a_folded_views_panel() {
     shell.workspace_msg("explosionrename:0");
     assert_eq!(shell.field_count(), 1, "the name is typed");
 }
+
+#[test]
+fn a_viewer_slides_and_plays_an_exploded_view() {
+    let mut shell = shell();
+    lift(&mut shell);
+    shell.msg("save");
+    shell.quit();
+    let folder = shell.projects_dir().join("Pair");
+    let log = std::fs::read(storage::layout::log_path(&folder)).unwrap();
+    let reg = modules::registry();
+    let mut project = storage::files::deserialize_project(&log, &reg).unwrap();
+    project.set_access(project::Access::View);
+    storage::beside::write(&folder, &project, &reg).unwrap();
+    shell.restart();
+    shell.resize(1440.0, 900.0);
+    shell.msg("openproject:0");
+    shell.msg("opendoc:1");
+    shell.settle();
+
+    assert!(!shell.shows_text("Put together"));
+    shell.workspace_msg("explosioneye:0");
+    shell.settle();
+    let button = shell
+        .text_bounds("Put together")
+        .expect("the controls show");
+    assert!(slide_line(&shell).contains("amount=Some(1000)"));
+    shell.click_at(Point::new(button.x - 90.0, button.center_y()));
+    shell.settle();
+    assert!(
+        !slide_line(&shell).contains("amount=Some(1000)"),
+        "a press on the slider moves it"
+    );
+    shell.workspace_msg("playexploded");
+    assert!(slide_line(&shell).contains("playing=true"));
+    shell.workspace_msg("playframe:60");
+    assert!(slide_line(&shell).contains("amount=Some(1000)"));
+    shell.resize(390.0, 844.0);
+    shell.settle();
+    let button = shell.text_bounds("Put together").expect("also on a phone");
+    assert!(button.x + button.width < 390.0 && button.y + button.height < 844.0);
+    shell.click_text("Put together");
+    shell.settle();
+    assert!(!shell.shows_text("Put together"));
+    assert_eq!(shell.shown_notice(), None);
+}

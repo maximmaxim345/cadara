@@ -47,7 +47,7 @@ fn a_new_chamfer_has_one_distance() {
 #[test]
 fn two_starts_at_the_distance_and_typing_goes_to_the_second() {
     let mut part = equal();
-    click_text(&mut part, "Two");
+    click_text(&mut part, "Two sizes");
     assert_eq!(second(&part), Some(SecondSize::Distance(3.0)));
     assert!(part.ui_text("Distance 2").is_some());
     assert!(handle(&part).contains("Distance 2=3 "), "{}", handle(&part));
@@ -56,7 +56,7 @@ fn two_starts_at_the_distance_and_typing_goes_to_the_second() {
 #[test]
 fn angle_starts_at_45_degrees_and_typing_goes_to_it() {
     let mut part = equal();
-    click_text(&mut part, "Angle");
+    click_text(&mut part, "Size + angle");
     assert_eq!(
         second(&part),
         Some(SecondSize::Angle(std::f64::consts::FRAC_PI_4))

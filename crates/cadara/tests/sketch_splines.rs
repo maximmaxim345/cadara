@@ -600,7 +600,7 @@ fn resolved_back(part: &WorkspaceHarness) -> f64 {
 fn freedom_left(part: &mut WorkspaceHarness) -> usize {
     (2..40)
         .find(|n| {
-            let line = format!("{n} degrees of freedom left");
+            let line = format!("{n} sizes or places are still free");
             part.ui_text(&line).is_some()
         })
         .expect("the dialog says how free the sketch is")

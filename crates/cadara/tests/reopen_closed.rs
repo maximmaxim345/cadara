@@ -195,6 +195,8 @@ fn an_inline_part_comes_back_after_it_moved_to_its_own_document() {
     let mut shell = open_documents(&[]);
     shell.msg("newassembly");
     shell.workspace_msg("newpart");
+    shell.msg("backtohost");
+    shell.workspace_msg("partopen:0");
     assert_eq!(shell.tab_names(), ["Untitled 1", "Part 1 (in Untitled 1)"]);
     shell.msg("closetab:1");
     shell.msg("closetab:1");

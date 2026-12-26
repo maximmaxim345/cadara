@@ -1099,22 +1099,31 @@ impl WorkspaceHarness {
             .flat_map(|name| crate::debug_driver::key_press(name, std::iter::empty()))
             .collect();
         let mut ui = std::mem::take(&mut self.ui);
-        let (mut messages, status) = ui.send(self.page(), self.window, &events);
+        let (messages, status) = ui.send(self.page(), self.window, &events);
         self.ui = ui;
-        for (event, status) in events.iter().zip(status) {
-            if let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
-                key, modifiers, ..
-            }) = event
-            {
-                if status == iced::event::Status::Ignored {
-                    messages.extend(self.workspace.shortcut(self.show(), key, *modifiers));
-                }
-            }
-        }
         let mut tasks = Vec::new();
         for message in messages {
             tasks.push(self.with_workspace(|workspace, lend| workspace.update(lend, message)));
             self.refresh();
+        }
+        for (event, status) in events.iter().zip(status) {
+            if let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                key,
+                modified_key,
+                modifiers,
+                ..
+            }) = event
+            {
+                if status == iced::event::Status::Ignored {
+                    let key = &icara::focus::typed_key(key, modified_key, *modifiers);
+                    if let Some(message) = self.workspace.shortcut(self.show(), key, *modifiers) {
+                        tasks.push(
+                            self.with_workspace(|workspace, lend| workspace.update(lend, message)),
+                        );
+                        self.refresh();
+                    }
+                }
+            }
         }
         for task in tasks {
             self.run(task);
@@ -1137,6 +1146,13 @@ impl WorkspaceHarness {
             .into_iter()
             .map(|(name, role, bounds)| (name.to_owned(), role, bounds))
             .collect()
+    }
+
+    /// How the controls of the open dialog show, the greyed ones too, in order.
+    pub fn ui_shows_controls(&mut self) -> Vec<icara::focus::Shows> {
+        let mut walk = icara::focus::Walk::default();
+        self.operate(&mut walk);
+        walk.shows()
     }
 
     /// Types `text` key by key.
@@ -1304,6 +1320,36 @@ impl WorkspaceHarness {
         read.0
     }
 
+    /// Where the inputs of the open dialog or sheet show, and how far they are scrolled down.
+    pub fn ui_inputs(&mut self) -> Option<(iced::Rectangle, f32)> {
+        struct Find(Option<(iced::Rectangle, f32)>);
+        impl iced::advanced::widget::Operation for Find {
+            fn traverse(
+                &mut self,
+                operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
+            ) {
+                operate(self);
+            }
+
+            fn scrollable(
+                &mut self,
+                id: Option<&iced::widget::Id>,
+                bounds: iced::Rectangle,
+                _content_bounds: iced::Rectangle,
+                translation: iced::Vector,
+                _state: &mut dyn iced::advanced::widget::operation::Scrollable,
+            ) {
+                let inputs = [icara::DIALOG_INPUTS, icara::SHEET_INPUTS.into()];
+                if id.is_some_and(|id| inputs.contains(id)) {
+                    self.0 = Some((bounds, translation.y));
+                }
+            }
+        }
+        let mut find = Find(None);
+        self.operate(&mut find);
+        find.0
+    }
+
     fn find_fields(&mut self, id: Option<iced::widget::Id>) -> Vec<iced::Rectangle> {
         let mut find = FindFields {
             id,
@@ -1371,7 +1417,13 @@ impl WorkspaceHarness {
                 self.ui.covers = self.covers(cursor);
                 self.event(event, cursor);
             }
-            iced::Event::Keyboard(Event::KeyPressed { key, modifiers, .. }) if ignored => {
+            iced::Event::Keyboard(Event::KeyPressed {
+                key,
+                modified_key,
+                modifiers,
+                ..
+            }) if ignored => {
+                let key = &icara::focus::typed_key(key, modified_key, *modifiers);
                 let shortcut = self.workspace.shortcut(self.show(), key, *modifiers);
                 let primary = icara::modifiers::primary_held(*modifiers);
                 if let Some(message) = shortcut {
@@ -1711,6 +1763,56 @@ impl WorkspaceHarness {
             .collect()
     }
 
+    /// The labels of the toolbar's tools that can run now.
+    #[must_use]
+    pub fn tools_to_run(&self) -> Vec<String> {
+        let groups = self.workspace.toolbar(self.show());
+        let tools = groups.into_iter().flat_map(|group| group.tools);
+        tools
+            .filter(|tool| tool.on_press.is_some())
+            .map(|tool| tool.label)
+            .collect()
+    }
+
+    /// Presses the toolbar's tool `label`.
+    ///
+    /// # Panics
+    /// Panics when the toolbar has no such tool or greys it.
+    pub fn run_tool(&mut self, label: &str) {
+        let groups = self.workspace.toolbar(self.show());
+        let mut tools = groups.into_iter().flat_map(|group| group.tools);
+        let tool = tools.find(|tool| tool.label == label);
+        let press = tool.and_then(|tool| tool.on_press);
+        self.send(press.unwrap_or_else(|| panic!("{label} can't run")));
+    }
+
+    /// Every tip on the page.
+    pub fn ui_tips(&mut self) -> Vec<String> {
+        struct Read(Vec<String>);
+        impl iced::advanced::widget::Operation for Read {
+            fn traverse(
+                &mut self,
+                operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
+            ) {
+                operate(self);
+            }
+
+            fn custom(
+                &mut self,
+                _id: Option<&iced::widget::Id>,
+                _bounds: iced::Rectangle,
+                state: &mut dyn std::any::Any,
+            ) {
+                if let Some(tip) = state.downcast_ref::<icara::TipOf>() {
+                    self.0.push(tip.0.clone());
+                }
+            }
+        }
+        let mut read = Read(Vec::new());
+        self.operate(&mut read);
+        read.0
+    }
+
     /// What the tips of Undo and Redo name.
     #[must_use]
     pub fn history_names(&self) -> (Option<String>, Option<String>) {
@@ -1761,6 +1863,17 @@ impl WorkspaceHarness {
             .panels(self.show())
             .notice
             .map(|notice| notice.text)
+    }
+
+    /// The labels of the buttons in the workspace's notice.
+    #[must_use]
+    pub fn notice_buttons(&self) -> Vec<&'static str> {
+        self.workspace
+            .panels(self.show())
+            .notice
+            .map_or_else(Vec::new, |notice| {
+                notice.buttons.iter().map(|(label, _)| *label).collect()
+            })
     }
 
     /// Applies `changes` to the data `data` past the workspace, as another person's changes
@@ -1832,10 +1945,39 @@ impl WorkspaceHarness {
         &self.project
     }
 
-    /// Lets the project take changes or stops it, as a host raises or lowers a guest.
+    /// Lets the project take changes or stops it, as a host raises or lowers a guest, with what
+    /// writes greyed like in the shell while it takes none.
     pub fn set_access(&mut self, access: project::Access) {
         self.project.set_access(access);
+        let refused = self.project.write_refusal();
+        self.workspace
+            .set_read_only(refused.map(|why| workspace::ReadOnly {
+                text: why.to_string().into(),
+                short: "View only access",
+            }));
         self.refresh();
+    }
+
+    /// The tools of the toolbar that take a press, their variants and what the tool search lists
+    /// beside them, each by its name with what it sends.
+    #[must_use]
+    pub fn tools(&self) -> Vec<(String, WorkspaceMessage)> {
+        let groups = self.workspace.toolbar(self.show());
+        let mut found = Vec::new();
+        for tool in groups.into_iter().flat_map(|group| group.tools) {
+            let label = tool.label;
+            let variants = tool.variants.iter().filter_map(|variant| {
+                let message = variant.message()?.clone();
+                Some((format!("{label}, {}", variant.label), message))
+            });
+            let entries = tool.search_entries.iter().filter_map(|entry| {
+                let message = entry.on_press.clone()?;
+                Some((format!("{label}, {}", entry.label), message))
+            });
+            found.extend(variants.chain(entries));
+            found.extend(tool.on_press.map(|message| (label.clone(), message)));
+        }
+        found
     }
 
     #[must_use]
@@ -3640,7 +3782,8 @@ impl ShellHarness {
 
     /// Runs `msg density:on` or `msg density:off`.
     pub fn density(&mut self, on: bool) {
-        self.app.force_touch_density(on);
+        self.app
+            .update_settings(crate::settings::SettingsMessage::TouchSized(on));
         if !on {
             icara::density::set_touched(false);
         }
@@ -4039,6 +4182,28 @@ impl ShellHarness {
             .collect()
     }
 
+    /// The tools of the toolbar group `caption` under the headings the gallery lists them under.
+    #[must_use]
+    pub fn tool_headings(&self, caption: &str) -> Vec<(Option<&'static str>, Vec<String>)> {
+        let groups = self.app.toolbar_groups(true);
+        let group = groups.iter().find(|group| group.caption == caption);
+        let headings = group.map_or_else(Vec::new, icara::ToolGroup::headings);
+        (headings.into_iter())
+            .map(|(heading, tools)| (heading, tools.into_iter().map(String::from).collect()))
+            .collect()
+    }
+
+    /// What the tip of each tool and variant the gallery shows explains, by its name, without Undo
+    /// and Redo, whose tips name the change.
+    #[must_use]
+    pub fn tool_explanations(&self) -> Vec<(String, Option<icara::ToolHelp>)> {
+        let groups = self.app.toolbar_groups(true);
+        let tools = groups.iter().flat_map(icara::ToolGroup::explanations);
+        tools
+            .filter(|(name, _)| !["Undo", "Redo"].contains(&name.as_str()))
+            .collect()
+    }
+
     /// The tools the tool search lists for `text`, each with whether it takes a press.
     #[must_use]
     pub fn found_tools(&self, text: &str) -> Vec<(String, bool)> {
@@ -4067,7 +4232,7 @@ impl ShellHarness {
         let Some(search) = &self.app.tool_search else {
             return Vec::new();
         };
-        let rows = self.app.found(&search.text).into_iter().enumerate();
+        let rows = self.app.rows(search).into_iter().enumerate();
         rows.map(|(row, found)| {
             let highlighted = row == search.highlight;
             match found {
@@ -4865,8 +5030,68 @@ impl ShellHarness {
         }
     }
 
+    /// The part of the field with the caret that shows, `None` without one or when it is
+    /// scrolled out of sight.
+    pub fn typed_field(&mut self) -> Option<iced::Rectangle> {
+        #[derive(Default)]
+        struct Typed {
+            /// The lists so far: where each shows, its content and how far that is scrolled.
+            lists: Vec<(iced::Rectangle, iced::Rectangle, iced::Vector)>,
+            shows: Option<iced::Rectangle>,
+        }
+        impl iced::advanced::widget::Operation for Typed {
+            fn traverse(
+                &mut self,
+                operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
+            ) {
+                operate(self);
+            }
+
+            fn scrollable(
+                &mut self,
+                _id: Option<&iced::widget::Id>,
+                bounds: iced::Rectangle,
+                content: iced::Rectangle,
+                translation: iced::Vector,
+                _state: &mut dyn iced::advanced::widget::operation::Scrollable,
+            ) {
+                self.lists.push((bounds, content, translation));
+            }
+
+            fn focusable(
+                &mut self,
+                _id: Option<&iced::widget::Id>,
+                bounds: iced::Rectangle,
+                state: &mut dyn iced::advanced::widget::operation::Focusable,
+            ) {
+                if state.is_focused() {
+                    let around = self.lists.iter().rev();
+                    self.shows = around
+                        .filter(|(_, content, _)| content.contains(bounds.center()))
+                        .try_fold(bounds, |shown, (list, _, scrolled)| {
+                            (shown - *scrolled).intersection(list)
+                        });
+                }
+            }
+        }
+        let mut typed = Typed::default();
+        self.with_page(|ui, renderer, _| ui.operate(renderer, &mut typed));
+        let window = iced::Rectangle::with_size(self.app.window);
+        typed.shows.and_then(|shows| shows.intersection(&window))
+    }
+
     /// Whether the header search has the focus.
     pub fn focused_search(&mut self) -> bool {
+        self.focused(crate::search::SEARCH_ID)
+    }
+
+    /// Whether the field of the tool search has the focus.
+    pub fn focused_tool_search(&mut self) -> bool {
+        self.focused(crate::tool_search::FIELD_ID)
+    }
+
+    /// Whether the widget `id` has the focus.
+    fn focused(&mut self, id: &'static str) -> bool {
         struct Focused(Option<iced::widget::Id>);
         impl iced::advanced::widget::Operation for Focused {
             fn traverse(
@@ -4889,7 +5114,7 @@ impl ShellHarness {
         }
         let mut focused = Focused(None);
         self.with_page(|ui, renderer, _| ui.operate(renderer, &mut focused));
-        focused.0 == Some(iced::widget::Id::new(crate::search::SEARCH_ID))
+        focused.0 == Some(iced::widget::Id::new(id))
     }
 
     /// The document whose picture the card of the project `name` shows, `None` while it shows the
@@ -4994,6 +5219,12 @@ impl ShellHarness {
     #[must_use]
     pub fn marks_pending(&self) -> usize {
         self.app.history_marks_pending()
+    }
+
+    /// The line the debug driver's `dump` logs of the settings of the app while their box is open.
+    #[must_use]
+    pub fn settings_dump(&self) -> Option<String> {
+        self.app.debug_settings_dump()
     }
 
     /// The lines the debug driver's `dump` logs of the sessions of the shown project.

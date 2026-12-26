@@ -1,6 +1,7 @@
 // Expected values come from the platform's math library, independent of `sketch_solver::math`.
 #![allow(clippy::disallowed_methods)]
 
+use modeling_module::operation::coil::{Coil, CoilSection, CoilSize};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::pattern::{Axis, AxisRef};
 use modeling_module::operation::revolve::{Revolve, RevolveExtent};
@@ -429,10 +430,25 @@ fn a_step_built_from_a_sketch_with_errors_says_so() {
             extent: RevolveExtent::OneSide,
         }),
     );
+    let coil = Coil {
+        axis: Some(Axis::picked(AxisRef::SketchLine {
+            sketch: id(SKETCH),
+            entity: id(72),
+        })),
+        diameter: 5.0,
+        revolutions: 2.0,
+        size: CoilSize::Pitch { pitch: 2.0 },
+        section: CoilSection::Circle,
+        section_size: 0.5,
+        mode: ExtrudeMode::NewBody,
+        profile: None,
+    };
+    add_step(&mut pd, 700, ModelingOperation::Coil(coil));
     for (step, name) in [
         (SKETCH, "Sketch 2"),
         (EXTRUDE, "Extrude 2"),
         (600, "Revolve 1"),
+        (700, "Coil 1"),
     ] {
         pd.apply(ModelingTransaction::Rename(Rename {
             id: id(step),
@@ -459,6 +475,10 @@ fn a_step_built_from_a_sketch_with_errors_says_so() {
     assert_eq!(
         warnings(600),
         ["Sketch 2 has errors, so Revolve 1 may be wrong."]
+    );
+    assert_eq!(
+        warnings(700),
+        ["Sketch 2 has errors, so Coil 1 may be wrong."]
     );
 }
 

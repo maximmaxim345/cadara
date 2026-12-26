@@ -5,16 +5,22 @@ use modeling_module::operation::extrude::{
     Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
 };
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
+use modeling_module::operation::gear::{Gear, GearCenter};
 use modeling_module::operation::hole::{Hole, HoleTip};
+use modeling_module::operation::lid::Lid;
 use modeling_module::operation::loft::Loft;
+use modeling_module::operation::pattern::{Axis, WorldAxis};
+use modeling_module::operation::revolve::{Revolve, RevolveExtent};
 use modeling_module::operation::sketch::{
     Plane, PlaneFrame, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
+use modeling_module::operation::split::{Split, SplitTool};
 use modeling_module::operation::sweep::CurveChain;
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
 use modeling_module::profile::{build_profile, RegionRef};
-use modeling_module::topo::name::{RefSelector, TopoRef};
+use modeling_module::step_error::{ConvertError, WalkError};
+use modeling_module::topo::name::{CapSide, NameTag, RefSelector, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
 use module::DataSection;
 use occara::shape::{Edge, Face, Shape};
@@ -23,6 +29,7 @@ use uuid::Uuid;
 
 mod common;
 use common::add;
+use common::hollow::{converted, DOWN};
 
 const SKETCH: u128 = 100;
 const EXTRUDE: u128 = 200;
@@ -53,10 +60,10 @@ fn point((x, y): At) -> SketchPoint {
     }
 }
 
-/// The profile through `corners`, picked and extruded by `depth`.
-fn prism(plane: Plane, corners: &[At], depth: f64) -> PersistentData {
+/// The profile through `corners`.
+fn outline(plane: Plane, corners: &[At]) -> Sketch {
     let n = corners.len() as u128;
-    let sketch = Sketch {
+    Sketch {
         plane: SketchPlane::World(plane),
         points: (0..)
             .zip(corners)
@@ -66,8 +73,12 @@ fn prism(plane: Plane, corners: &[At], depth: f64) -> PersistentData {
             .map(|i| (id(LINES + i), line(CORNERS + i, CORNERS + (i + 1) % n)))
             .collect(),
         ..Sketch::default()
-    };
-    extruded(sketch, depth)
+    }
+}
+
+/// The profile through `corners`, picked and extruded by `depth`.
+fn prism(plane: Plane, corners: &[At], depth: f64) -> PersistentData {
+    extruded(outline(plane, corners), depth)
 }
 
 /// The one region of `sketch`, picked and extruded by `depth`.
@@ -1604,4 +1615,176 @@ fn a_face_cut_in_two_is_both_pieces_and_never_the_pillar_in_its_gap() {
     assert_eq!((found.len(), tops.len()), (2, 3));
     let largest = &tops[..2];
     assert!(found.iter().all(|f| largest.iter().any(|t| t.is_same(f))));
+}
+
+/// Adds `operation`, which takes the picked face or edge, draws the side of the pick again with a
+/// gap in it through `again` and builds.
+#[track_caller]
+fn cut_apart(
+    mut pd: PersistentData,
+    operation: ModelingOperation,
+    again: impl Fn(&mut PersistentData),
+) -> BuiltModel {
+    add(&mut pd, STEP, operation);
+    let whole = pd.build();
+    assert_eq!(whole.errors, []);
+    assert_eq!(whole.warnings, []);
+    again(&mut pd);
+    pd.build()
+}
+
+const CUT_FACE: &str = "A picked face was cut and its nearest piece is used, check it.";
+const CUT_EDGE: &str = "A picked edge was cut and its nearest piece is used, check it.";
+
+#[test]
+fn a_split_by_a_face_a_notch_cut_cuts_along_its_whole_plane() {
+    let corners = [
+        (0.0, 0.0),
+        (80.0, 0.0),
+        (80.0, 10.0),
+        (30.0, 10.0),
+        (30.0, 50.0),
+        (0.0, 50.0),
+    ];
+    let pd = prism(Plane::XY, &corners, HIGH);
+    let split = Split {
+        bodies: vec![pd.build().bodies[0].id.clone()],
+        tool: Some(SplitTool::Face(Box::new(picked_face(
+            &pd,
+            [55.0, 10.0, 5.0],
+        )))),
+    };
+    let notch = [(65.0, 10.0), (65.0, 5.0), (45.0, 5.0), (45.0, 10.0)];
+    let built = cut_apart(pd, ModelingOperation::Split(split), |pd| {
+        redraw(pd, 2, 6, &notch);
+    });
+    assert_eq!(built.errors, []);
+    assert_eq!(warnings(&built), [CUT_FACE]);
+    let mut volumes: Vec<f64> = built.bodies.iter().map(|b| b.shape.volume()).collect();
+    volumes.sort_by(f64::total_cmp);
+    let [base, column] = volumes[..] else {
+        panic!("{volumes:?}");
+    };
+    assert!((base - (80.0 * 10.0 - 20.0 * 5.0) * HIGH).abs() < 1e-6);
+    assert!((column - 30.0 * 40.0 * HIGH).abs() < 1e-6);
+}
+
+/// The middle of the end of the gear.
+fn gear_end(built: &BuiltModel) -> [f64; 3] {
+    let end = built.shape.faces().find(|face| {
+        let name = built.names.name_of(&Shape::from_face(face));
+        name.is_some_and(|n| n.tag == NameTag::GearEnd { side: CapSide::End })
+    });
+    let (at, _) = end.and_then(|end| end.centroid_and_area()).unwrap();
+    at
+}
+
+fn gear(center: GearCenter) -> ModelingOperation {
+    ModelingOperation::Gear(Gear {
+        center,
+        teeth: 10,
+        ..Gear::default()
+    })
+}
+
+#[test]
+fn a_gear_on_a_face_a_notch_cut_stands_on_the_nearest_piece() {
+    let pd = prism(Plane::XY, &PLATE, 60.0);
+    let center = GearCenter::Face(picked_face(&pd, [40.0, 0.0, 30.0]));
+    let built = cut_apart(pd, gear(center), |pd| redraw(pd, 0, 4, &NOTCH));
+    assert_eq!(built.errors, []);
+    assert_eq!(warnings(&built), [CUT_FACE]);
+    let at = gear_end(&built);
+    assert!(near(at, [15.0, -10.0, 30.0]), "{at:?}");
+}
+
+#[test]
+fn a_gear_on_a_round_edge_a_notch_cut_keeps_its_center() {
+    let profile = Bulged {
+        front: 0.0,
+        back: 40.0,
+        width: 60.0,
+        half: std::f64::consts::FRAC_PI_3,
+    };
+    let pd = profile.drawn(HIGH);
+    let ((x, y), _) = profile.arc(false, profile.half);
+    let [edge, _] = front_picks(&pd, HIGH);
+    let center = GearCenter::Edge(edge);
+    let built = cut_apart(pd, gear(center), |pd| {
+        redraw_bulge(pd, &profile, false, Again::Notched);
+    });
+    assert_eq!(built.errors, []);
+    assert_eq!(warnings(&built), [CUT_EDGE]);
+    let at = gear_end(&built);
+    assert!(near(at, [x, y, HIGH + 10.0]), "{at:?}");
+}
+
+#[test]
+fn a_lid_on_a_rim_a_groove_cut_lies_on_the_nearest_piece() {
+    let corners = [
+        (0.0, 0.0),
+        (40.0, 0.0),
+        (40.0, 30.0),
+        (32.0, 30.0),
+        (32.0, 4.0),
+        (0.0, 4.0),
+    ];
+    let mut pd = PersistentData::default();
+    let sketch = outline(Plane::XZ, &corners);
+    add(&mut pd, SKETCH, ModelingOperation::Sketch(sketch));
+    let revolve = Revolve {
+        sketch_id: id(SKETCH),
+        axis: Some(Axis::world(WorldAxis::Z)),
+        angle: std::f64::consts::TAU,
+        mode: ExtrudeMode::Add,
+        owns_faces: false,
+        regions: RegionSelection::All,
+        extent: RevolveExtent::OneSide,
+    };
+    add(&mut pd, EXTRUDE, ModelingOperation::Revolve(revolve));
+    let rim = Some(picked_face(&pd, [0.0, 0.0, 30.0]));
+    let lid = Lid {
+        rim,
+        ..Lid::default()
+    };
+    let groove = [(38.0, 30.0), (38.0, 24.0), (34.0, 24.0), (34.0, 30.0)];
+    let built = cut_apart(pd, ModelingOperation::Lid(lid), |pd| {
+        redraw(pd, 2, 6, &groove);
+    });
+    assert_eq!(built.errors, []);
+    assert_eq!(warnings(&built), [CUT_FACE]);
+    assert_eq!(built.bodies.len(), 2);
+    let (min, max) = built.shape.bounding_box().expect("it has a size");
+    assert!(near(min, [-40.0, -40.0, 0.0]) && near(max, [40.0, 40.0, 32.0]));
+}
+
+#[test]
+fn a_sheet_from_a_face_a_notch_cut_says_what_keeps_it_from_being_one() {
+    let corners = [
+        (0.0, 0.0),
+        (60.0, 0.0),
+        (60.0, 2.0),
+        (2.0, 2.0),
+        (2.0, 40.0),
+        (0.0, 40.0),
+    ];
+    let pd = prism(Plane::XZ, &corners, 30.0);
+    let was = pd.build();
+    let mut convert = converted(&pd, DOWN);
+    let placed = |pick: &TopoRef| {
+        let sub = was.names.resolve_single(pick).expect("just picked");
+        let [_, placed] = picks(&was, sub);
+        placed
+    };
+    convert.face = convert.face.as_ref().map(placed);
+    convert.bends = convert.bends.iter().map(placed).collect();
+    let notch = [(20.0, 0.0), (20.0, 0.5), (40.0, 0.5), (40.0, 0.0)];
+    let built = cut_apart(pd, ModelingOperation::ConvertToSheet(convert), |pd| {
+        redraw(pd, 0, 6, &notch);
+    });
+    let errors: Vec<&WalkError> = built.errors.iter().map(|e| &e.error).collect();
+    let [WalkError::ConvertToSheet(ConvertError::Thinner { .. })] = errors[..] else {
+        panic!("{errors:?}");
+    };
+    assert!(warnings(&built).contains(&CUT_FACE));
 }

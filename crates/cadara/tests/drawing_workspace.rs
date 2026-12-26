@@ -9,12 +9,11 @@ use assembly_module::assembly::{AssemblyTransaction, InstanceChange, InstanceTar
 use assembly_module::explosion::ExplosionChange;
 use cadara_lib::harness::ShellHarness;
 use common::drawing::{
-    at, drawing, explode, lifted, line, number, on_screen, open, pair, pick, serial, sheet_point,
-    showing, source_of, with_exploded_view, Written, LID_OFF,
+    at, change_drawing, drawing, explode, lifted, line, number, on_screen, open, pair, pick,
+    serial, sheet_point, showing, source_of, with_exploded_view, Written, LID_OFF,
 };
 use drawing_module::{
-    Direction, DrawingModule, DrawingTransaction, Paper, ProjectionAngle, Scale, Shows, Side,
-    ViewChange,
+    Direction, DrawingTransaction, Paper, ProjectionAngle, Scale, Shows, Side, ViewChange,
 };
 use iced::{mouse, touch, Point};
 use modeling_module::expression::Parameter;
@@ -71,6 +70,41 @@ fn a_new_drawing_of_a_part_shows_its_front_in_the_middle_of_a_sheet() {
     shell.msg("undo");
     let view = shell.project_view();
     assert!(!view.is_some_and(|view| view.documents().any(|d| d.name() == "Plate drawing 2")));
+}
+
+#[test]
+fn a_new_drawing_is_numbered_by_what_lies_beside_its_document() {
+    let _serial = serial();
+    let mut shell = showing("Plate");
+    let names = |shell: &ShellHarness| {
+        let view = shell.project_view().unwrap();
+        let paths = view.documents().filter_map(|d| Some(d.path()?.to_string()));
+        paths.collect::<std::collections::BTreeSet<_>>()
+    };
+    shell.msg("home");
+    shell.msg("newfolder:Plate_drawing_2");
+    let before = names(&shell);
+    open(&mut shell, "Plate");
+    shell.msg("newdrawing");
+    shell.settle();
+    let after = names(&shell);
+    let made: Vec<_> = after.difference(&before).collect();
+    assert_eq!(made, ["/Plate drawing 3"], "a folder has the second name");
+
+    // The first drawing leaves, and its name is free here.
+    shell.msg("home");
+    shell.msg("movedoc:1:Plate_drawing_2");
+    let before = names(&shell);
+    assert!(
+        before.contains("/Plate drawing 2/Plate drawing"),
+        "{before:?}"
+    );
+    open(&mut shell, "Plate");
+    shell.msg("newdrawing");
+    shell.settle();
+    let after = names(&shell);
+    let made: Vec<_> = after.difference(&before).collect();
+    assert_eq!(made, ["/Plate drawing"]);
 }
 
 /// What stands in the title block and beside the border.
@@ -551,11 +585,10 @@ fn the_scroll_settings_and_pinches_reach_the_sheet() {
     scroll(&mut shell, before, 0.0, 10.0);
     assert!(zoom(&shell) > whole, "a wheel zooms");
 
-    // The setting is chosen in the view menu of a part.
     shell.workspace_msg("fit");
     shell.workspace_msg("opensource:0");
     shell.settle();
-    shell.workspace_msg("scrollinput:touchpad");
+    shell.msg("scrollinput:touchpad");
     let part = shell.camera().expect("the part drew");
     let at = Point::new(700.0, 500.0);
     scroll(&mut shell, at, 0.0, 0.0);
@@ -886,9 +919,12 @@ fn dialog_edge(shell: &ShellHarness) -> f64 {
 }
 
 #[test]
-fn a_new_side_view_shows_beside_the_dialog_and_the_sheet_stays_there() {
+fn a_new_side_view_shows_beside_the_dialog_and_the_sheet_goes_back() {
     let _serial = serial();
     let mut shell = new_drawing();
+    // Low enough that the view would lie under the dialog.
+    shell.resize(1440.0, 760.0);
+    lay_out(&mut shell);
     let (front, zoom) = (
         on_screen(&shell, "Front"),
         number(&shell.dump()[0], "zoom="),
@@ -906,9 +942,16 @@ fn a_new_side_view_shows_beside_the_dialog_and_the_sheet_stays_there() {
     assert_near([0.0, moved.y], [0.0, front.y], "only as far as needed");
     assert!((number(&shell.dump()[0], "zoom=") - zoom).abs() < 1e-9);
 
-    shell.workspace_msg("accept");
+    // Another side moves it on, and closing the dialog takes all of it back.
+    shell.workspace_msg("viewside:left");
     lay_out(&mut shell);
-    assert_near(travel(&shell, "Front", moved), [0.0, 0.0], "Accept");
+    for close in ["accept", "cancel"] {
+        shell.workspace_msg(close);
+        lay_out(&mut shell);
+        assert_near(travel(&shell, "Front", front), [0.0, 0.0], close);
+        shell.workspace_msg("sideview");
+        lay_out(&mut shell);
+    }
 }
 
 #[test]
@@ -938,6 +981,11 @@ fn a_sheet_moved_or_a_view_dragged_beside_the_dialog_stays_where_it_was_put() {
     swipe(&mut shell, false, beside, [-120.0, 0.0], false);
     lay_out(&mut shell);
     assert_near(travel(&shell, "Front", front), [-120.0, 0.0], "the sheet");
+    let mut closed = side_dialog();
+    swipe(&mut closed, false, beside, [-120.0, 0.0], false);
+    closed.workspace_msg("accept");
+    lay_out(&mut closed);
+    assert_near(travel(&closed, "Front", front), [-120.0, 0.0], "Accept");
     // The view goes elsewhere and back, both times placed by the dialog.
     for side in ["above", "right"] {
         shell.workspace_msg(&format!("viewside:{side}"));
@@ -1168,17 +1216,6 @@ fn a_short_sheet_offers_the_side_and_the_direction_of_a_view() {
             .collect();
         assert_eq!(shown, ["Above", "Bottom"], "{width} x {height}");
     }
-}
-
-/// Applies `change` to the drawing on screen as another person's.
-fn change_drawing(shell: &mut ShellHarness, change: DrawingTransaction) {
-    let data = shell.tab_data().expect("a tab is on screen");
-    shell.change_project(|view, cb| {
-        let drawing = view.open_data_by_id::<DrawingModule>(data);
-        let drawing = drawing.expect("the tab shows a drawing");
-        drawing.apply_persistent(change, cb);
-    });
-    shell.settle();
 }
 
 #[test]
@@ -1558,6 +1595,103 @@ fn a_dialog_names_the_view_on_the_title_block() {
     shell.workspace_msg("cancel");
     shell.workspace_msg("editview:0");
     assert!(shell.shows_text("It lies on the title block."));
+}
+
+#[test]
+fn a_new_side_view_moves_its_view_up_from_the_title_block() {
+    let _serial = serial();
+    let mut shell = new_drawing();
+    let front = drawing(&shell).sheets()[0].views()[0].id;
+    // The view below it would reach down to 26 mm, and the title block goes up to 32 mm.
+    let low = [153.5, 100.0];
+    change_drawing(
+        &mut shell,
+        DrawingTransaction::EditView {
+            id: front,
+            change: ViewChange::SetPlace(low.map(|at| at.try_into().expect("finite"))),
+        },
+    );
+    shell.workspace_msg("sideview");
+    lay_out(&mut shell);
+    assert_eq!(at(&shell, "Front"), low, "there is room on its left");
+    shell.workspace_msg("viewside:above");
+    lay_out(&mut shell);
+    assert_eq!(at(&shell, "Front"), [153.5, 111.0], "5 mm of paper between");
+    assert!(!shell.shows_text("It lies on the title block."));
+    // It is part of the choice.
+    shell.msg("undo");
+    lay_out(&mut shell);
+    assert_eq!(at(&shell, "Front"), low);
+    shell.msg("redo");
+    lay_out(&mut shell);
+
+    // Dragged down the new view warns, and the front stays where it was moved.
+    let from = on_screen(&shell, "draft");
+    swipe(&mut shell, false, from, [0.0, 80.0], false);
+    lay_out(&mut shell);
+    assert_eq!(at(&shell, "Front"), [153.5, 111.0]);
+    assert!(shell.shows_text("It lies on the title block."));
+    shell.msg("undo");
+    lay_out(&mut shell);
+
+    shell.workspace_msg("accept");
+    shell.settle();
+    assert_eq!(at(&shell, "Front"), [153.5, 111.0]);
+    shell.msg("undo");
+    shell.settle();
+    assert_eq!(drawing(&shell).sheets()[0].views().len(), 1);
+    assert_eq!(at(&shell, "Front"), low, "one undo takes both back");
+}
+
+#[test]
+fn the_dialog_warns_while_a_view_lies_on_another() {
+    let _serial = serial();
+    let mut shell = new_drawing();
+    let says = "Iso lies on Front. Choose a smaller scale or drag it.";
+    shell.workspace_msg("baseview");
+    shell.workspace_msg("viewfrom:iso");
+    lay_out(&mut shell);
+    assert!(!shell.shows_text(says), "it has a place of its own");
+    // No place is free for one this large.
+    shell.workspace_msg("scale:2:1");
+    lay_out(&mut shell);
+    assert!(shell.shows_text(says), "{:#?}", shell.texts());
+    shell.workspace_msg("scale:1:2");
+    lay_out(&mut shell);
+    assert!(!shell.shows_text(says));
+
+    // Dropped on the front view, and beside it again.
+    let [from, front] = ["draft", "Front"].map(|name| on_screen(&shell, name));
+    let by = [front.x - from.x, front.y - from.y];
+    swipe(&mut shell, false, from, by, false);
+    lay_out(&mut shell);
+    assert!(shell.shows_text(says), "{:#?}", shell.texts());
+    let on_front = on_screen(&shell, "draft");
+    swipe(&mut shell, false, on_front, by.map(|by| -by), false);
+    lay_out(&mut shell);
+    assert!(!shell.shows_text(says));
+}
+
+#[test]
+fn on_a_phone_the_warning_stands_above_the_suggestion_bar() {
+    let _serial = serial();
+    let (mut shell, widen) = with_growing_side();
+    widen(&mut shell, 280.0);
+    let says =
+        "There is no room for Right next to Front. Choose a smaller scale or a larger sheet.";
+    shell.resize(390.0, 844.0);
+    shell.key("Escape");
+    lay_out(&mut shell);
+    let note = shell.text_bounds(says).expect("the sheet says it");
+    let bar = shell.text_bounds("Nothing selected").expect("the bar");
+    let zoom = number(&shell.dump()[0], "zoom=");
+    let views = ["Front", "Right"]
+        .map(|name| f64::from(on_screen(&shell, name).y) + size(&shell, name)[1] / 2.0 * zoom);
+    for bottom in views {
+        assert!(f64::from(note.y) > bottom, "{note:?} covers {bottom}");
+    }
+    let below = bar.y - (note.y + note.height);
+    assert!((0.0..60.0).contains(&below), "{note:?} over {bar:?}");
 }
 
 #[test]
@@ -2167,6 +2301,9 @@ fn with_inline_part() -> (ShellHarness, DataId) {
     let assembly = shell.tab_data().unwrap();
     let plate = source_of(&shell, "Plate");
     shell.workspace_msg("newpart");
+    // It starts in place, the drawing is made from its own tab. It is placed after the two plates.
+    shell.msg("backtohost");
+    shell.workspace_msg("partopen:2");
     shell.settle();
     let part = shell.tab_data().unwrap();
     assert_ne!(part, assembly);

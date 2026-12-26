@@ -18,7 +18,7 @@ step dialogs (`steps.md`).
 2. The dialog shows a Bodies field and a "Split with" field, the origin
    planes as XY, XZ and YZ buttons under the second.
 3. Bodies takes one or more bodies, picked by any of their faces or their
-   row in the Parts panel, and highlights them whole. A second pick on a
+   row in the Parts panel, and lights them whole. A second pick on a
    body removes it. A new Split starts with the only body of the part, so
    it opens picking what to split with.
 4. "Split with" takes one origin plane, datum plane (in the view or by its
@@ -48,6 +48,8 @@ step dialogs (`steps.md`).
 - Any other curved face (a loft, a sweep, a spline side) cuts as it is and
   has to reach through the body, as its surface has no natural end.
 - The body a face belongs to stays as it is, unless Bodies holds it.
+- A piece an earlier cut left is found again after an edit above like in a
+  Move, with a warning when it may be another one (`naming.md` section 16).
 
 ## Which piece stays the part
 

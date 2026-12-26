@@ -8,50 +8,55 @@ use crate::operation::open_chain::OpenChain;
 use crate::operation::ModelingOperation;
 use uuid::Uuid;
 
-/// What the sheets of a part have in common, in mm. A flange or conversion has the thickness of the sheet it is bent from, which isn't known here.
+/// What the sheets of a part have in common, in mm.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Sheet {
+    /// That of the newest contour flange. A flange or conversion has the thickness of the sheet it
+    /// is bent from, which isn't known here.
     pub thickness: Option<f64>,
+    /// That of the newest contour flange, flange or conversion.
     pub bend_radius: f64,
 }
 
 impl StepTool<'_> {
-    /// The sheet of the newest unsuppressed contour flange, flange or conversion before the step `before`, or of all, with
-    /// the values its expressions have now. `outer` holds the parameters of the assembly around the
-    /// part.
+    /// The sheet of the unsuppressed steps before the step `before`, or of all, with the values
+    /// their expressions have now. `outer` holds the parameters of the assembly around the part.
     #[must_use]
     pub fn last_sheet(&self, before: Option<Uuid>, outer: &[Parameter]) -> Option<Sheet> {
         let steps = self.steps();
         let end = before.and_then(|before| steps.iter().position(|step| step.id == before));
-        steps[..end.unwrap_or(steps.len())]
-            .iter()
-            .rev()
-            .filter(|step| !step.suppressed)
-            .find(|step| {
-                matches!(
+        let mut bend_radius = None;
+        for step in steps[..end.unwrap_or(steps.len())].iter().rev() {
+            if step.suppressed
+                || !matches!(
                     step.operation,
                     ModelingOperation::ContourFlange(_)
                         | ModelingOperation::Flange(_)
                         | ModelingOperation::ConvertToSheet(_)
                 )
-            })
-            .and_then(
-                |step| match &self.persistent.resolved(step, outer).0.operation {
-                    ModelingOperation::ContourFlange(flange) => Some(Sheet {
+            {
+                continue;
+            }
+            match &self.persistent.resolved(step, outer).0.operation {
+                ModelingOperation::ContourFlange(flange) => {
+                    return Some(Sheet {
                         thickness: Some(flange.thickness),
-                        bend_radius: flange.bend_radius,
-                    }),
-                    ModelingOperation::Flange(flange) => Some(Sheet {
-                        thickness: None,
-                        bend_radius: flange.bend_radius,
-                    }),
-                    ModelingOperation::ConvertToSheet(convert) => Some(Sheet {
-                        thickness: None,
-                        bend_radius: convert.bend_radius,
-                    }),
-                    _ => None,
-                },
-            )
+                        bend_radius: bend_radius.unwrap_or(flange.bend_radius),
+                    });
+                }
+                ModelingOperation::Flange(flange) => {
+                    bend_radius.get_or_insert(flange.bend_radius);
+                }
+                ModelingOperation::ConvertToSheet(convert) => {
+                    bend_radius.get_or_insert(convert.bend_radius);
+                }
+                _ => {}
+            }
+        }
+        bend_radius.map(|bend_radius| Sheet {
+            thickness: None,
+            bend_radius,
+        })
     }
 }
 

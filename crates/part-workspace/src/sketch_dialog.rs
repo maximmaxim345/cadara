@@ -45,8 +45,10 @@ impl PartWorkspace {
                 .map(|(prompt, blink)| icara::prompt_line(prompt, blink))
         };
         let chipped = cx.layout.chip.is_some();
+        let open = self.open_sketch_note(cx);
         let (prompt, note) = if chipped {
-            (None, prompt)
+            let open = open.map(|open| icara::prompt_line(open, false));
+            (None, prompt.or(open))
         } else {
             (prompt, None)
         };
@@ -99,10 +101,14 @@ impl PartWorkspace {
         if !chipped {
             // A floating dialog keeps the prompt's line while no tool prompts, so arming one moves no button.
             let floating = matches!(cx.layout.dialog, workspace::DialogPlace::Float { .. });
-            let prompt = prompt.or_else(|| floating.then(|| icara::prompt_line("\u{a0}", false)));
+            let prompt: Option<iced::Element<'a, Message>> = match (prompt, open) {
+                (Some(prompt), _) => Some(prompt.into()),
+                (None, Some(open)) => Some(icara::status_block([icara::StatusLine::info(open)])),
+                (None, None) => floating.then(|| icara::prompt_line("\u{a0}", false).into()),
+            };
             let hint = match (prompt, hint) {
                 (Some(prompt), Some(hint)) => Some(column![prompt, hint].spacing(4).into()),
-                (prompt, hint) => prompt.map(Into::into).or(hint),
+                (prompt, hint) => prompt.or(hint),
             };
             return icara::Dialog::new(&self.rename_draft, body)
                 .hint(hint)
@@ -149,7 +155,11 @@ impl PartWorkspace {
                 icara::checkbox("Snap and add constraints", !cx.shared.snap_off, |snap| {
                     Message::Sketch(SketchMessage::Snap(snap))
                 }),
-                format!("Hold {key} to draw or drag one shape without snapping."),
+                if icara::pointer::words_for_finger() {
+                    "Zoom in to place a point beside a snap without turning this off.".to_owned()
+                } else {
+                    format!("Hold {key} to draw or drag one shape without snapping.")
+                },
             ),
         ]
         .spacing(8)
@@ -306,9 +316,16 @@ impl PartWorkspace {
 
 /// The line of an under defined sketch with `dof` degrees of freedom.
 pub fn not_fully_defined(dof: usize) -> String {
-    let degrees = if dof == 1 { "degree" } else { "degrees" };
-    format!("{dof} {degrees} of freedom left")
+    let missing = if dof == 1 {
+        "size or place is"
+    } else {
+        "sizes or places are"
+    };
+    format!("{dof} {missing} still free")
 }
+
+/// The line of a sketch without freedom.
+pub const FULLY_DEFINED: &str = "Fully defined, nothing can move";
 
 /// Size of the check mark of a fully defined sketch.
 const DOF_ICON: f32 = 14.0;
@@ -457,7 +474,7 @@ fn dof_line<'a>(status: SolveStatus, state: Option<ConstraintState>) -> iced::El
         }
         (SolveStatus::Converged, Some(ConstraintState::FullyConstrained)) => iced::widget::row![
             icara::icon(icara::Icon::Check, DOF_ICON, icara::theme::INK),
-            text("Fully defined").size(icara::theme::TEXT_SMALL),
+            text(FULLY_DEFINED).size(icara::theme::TEXT_SMALL),
         ]
         .spacing(4)
         .align_y(iced::Alignment::Center)

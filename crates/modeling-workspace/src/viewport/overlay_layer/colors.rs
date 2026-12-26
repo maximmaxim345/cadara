@@ -1,7 +1,7 @@
 use iced::wgpu::{self, util::DeviceExt};
 
 use crate::viewport::overlay_layer::strokes::Stroke;
-use crate::viewport::overlays::{HOVER_TINT, SELECTED_TINT};
+use crate::viewport::overlays::{BodyWash, HOVER_TINT, SELECTED_TINT};
 
 const fn opaque([r, g, b]: [f32; 3]) -> [f32; 4] {
     [r, g, b, 1.0]
@@ -13,6 +13,14 @@ const SELECTED_COLOR: [f32; 4] = opaque(SELECTED_TINT);
 /// The tints of faces nearly the color above, lighter than such a face is ever lit.
 const PALE_HOVER_COLOR: [f32; 4] = [0.72, 0.85, 1.0, 1.0];
 const PALE_SELECTED_COLOR: [f32; 4] = [1.0, 0.86, 0.62, 1.0];
+/// The [`BodyWash`]es over whole bodies in their order, lighter than the tints and thin enough
+/// that the shading below still shows the shape.
+const WASH_COLORS: [[f32; 4]; 4] = [
+    [1.0, 0.70, 0.32, 0.50],
+    [1.0, 0.92, 0.76, 0.60],
+    [0.45, 0.68, 1.0, 0.35],
+    [0.80, 0.90, 1.0, 0.50],
+];
 const EDGE_COLOR: [f32; 4] = [0.15, 0.15, 0.15, 1.0];
 /// Ink around the hatched caps of a section.
 const CUT_COLOR: [f32; 4] = [0.04, 0.04, 0.05, 1.0];
@@ -87,6 +95,7 @@ pub(super) struct Colors {
     pub(super) selected: ColorBinding,
     pub(super) pale_hover: ColorBinding,
     pub(super) pale_selected: ColorBinding,
+    washes: [ColorBinding; 4],
     pub(super) edge: ColorBinding,
     cut: ColorBinding,
     slice: ColorBinding,
@@ -147,6 +156,10 @@ impl Colors {
         }
     }
 
+    pub(super) const fn wash(&self, wash: BodyWash) -> &wgpu::BindGroup {
+        &self.washes[wash as usize].bind_group
+    }
+
     pub(super) fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> Self {
         let color = |c| ColorBinding::new(device, layout, c);
         Self {
@@ -154,6 +167,7 @@ impl Colors {
             selected: color(SELECTED_COLOR),
             pale_hover: color(PALE_HOVER_COLOR),
             pale_selected: color(PALE_SELECTED_COLOR),
+            washes: WASH_COLORS.map(color),
             edge: color(EDGE_COLOR),
             cut: color(CUT_COLOR),
             slice: color(SLICE_COLOR),

@@ -14,7 +14,7 @@ use crate::oval::{Oval, OvalPart};
 use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey};
 use region_walls::RegionWalls;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::f64::consts::{FRAC_PI_2, TAU};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -41,6 +41,18 @@ pub struct Profile {
     /// Texts lie over the curves: their letters neither cut a curve nor open a hole in its regions.
     pub texts: Vec<TextProfile>,
 }
+
+/// The ends of the curves of a sketch that encloses nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LooseEnds {
+    /// Where one curve ends and no other goes on.
+    pub ends: Vec<Point2D>,
+    /// Whether the curves look like a shape meant to close: three or more of them, or two ends that nearly meet.
+    pub meant_closed: bool,
+}
+
+/// How near two loose ends lie for a shape that nearly closes, as a share of its size.
+const NEARLY_CLOSED: f64 = 0.1;
 
 /// The letters of one text.
 #[derive(Debug, Clone, PartialEq)]
@@ -2029,6 +2041,49 @@ impl Profile {
         self.regions
             .iter()
             .chain(self.texts.iter().flat_map(|text| &text.letters.regions))
+    }
+
+    /// Where the curves end without another going on there, `None` once anything is enclosed or
+    /// while there are no curves.
+    #[must_use]
+    pub fn loose_ends(&self) -> Option<LooseEnds> {
+        if self.too_large || self.all_regions().next().is_some() {
+            return None;
+        }
+        let mut met: HashMap<ProfileVertex, (usize, Point2D)> = HashMap::new();
+        for fragment in &self.fragments {
+            let (start, end) = fragment.curve.ends();
+            for (vertex, at) in [(fragment.start, start), (fragment.end, end)] {
+                met.entry(vertex).or_insert((0, at)).0 += 1;
+            }
+        }
+        let mut loose: Vec<(ProfileVertex, Point2D)> = met
+            .iter()
+            .filter(|(_, (curves, _))| *curves == 1)
+            .map(|(vertex, (_, at))| (*vertex, *at))
+            .collect();
+        loose.sort_by_key(|(vertex, _)| *vertex);
+        let ends: Vec<Point2D> = loose.into_iter().map(|(_, at)| at).collect();
+        if ends.is_empty() {
+            return None;
+        }
+        let curves: HashSet<Uuid> = self.fragments.iter().map(|f| f.key.entity).collect();
+        let nearly_meet = || {
+            let points: Vec<Point2D> = self
+                .fragments
+                .iter()
+                .flat_map(|fragment| fragment.curve.points(16))
+                .collect();
+            let [left, low, right, high] = box_around(&points);
+            let near = NEARLY_CLOSED * (right - left).hypot(high - low);
+            ends.iter()
+                .enumerate()
+                .any(|(i, a)| ends[i + 1..].iter().any(|b| a.distance(*b) < near))
+        };
+        Some(LooseEnds {
+            meant_closed: curves.len() >= 3 || nearly_meet(),
+            ends,
+        })
     }
 
     /// The pick of `region` at `probe`, of the whole text for a letter.

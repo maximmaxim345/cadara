@@ -229,3 +229,26 @@ fn an_offset_field_left_keeps_the_distance() {
     };
     field_keeps(&mut part, "pattern-number-Distance", distance);
 }
+
+#[test]
+fn a_minus_typed_first_is_no_error_and_moves_no_button() {
+    // Without a click the keys go into the box at the arrow.
+    for clicked in [true, false] {
+        let mut part = extruded(10.0, "mm");
+        let field = part
+            .ui_field("step-number-Depth")
+            .expect("the dialog shows the depth");
+        let accept = part.ui_text("Accept");
+        assert!(accept.is_some());
+        if clicked {
+            part.ui_click(field.center());
+        }
+        for key in ["-", "3"] {
+            part.ui_type(key);
+            let hint = |text: &str| text.starts_with("Depth: ");
+            assert!(!part.ui_texts().iter().any(|(text, _)| hint(text)), "{key}");
+            assert_eq!(part.ui_text("Accept"), accept, "after {key}");
+        }
+        assert_size(depth(&part), -3.0, "typed");
+    }
+}

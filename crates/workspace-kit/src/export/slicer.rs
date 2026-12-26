@@ -13,11 +13,11 @@ const SYSTEM_FAILS_WITHIN: Duration = Duration::from_secs(3);
 /// Why no slicer has the file.
 #[derive(Debug, thiserror::Error)]
 pub enum SlicerError {
-    #[error("No program for 3MF files was found. Choose your slicer in the Print dialog.")]
+    #[error("No program for 3MF files was found. Choose your slicer in the 3D print dialog.")]
     Unknown,
     /// Like [`Self::Unknown`], found out by opening the file.
     #[error(
-        "No program for 3MF files was found. Choose your slicer in the Print dialog. The file is \
+        "No program for 3MF files was found. Choose your slicer in the 3D print dialog. The file is \
          {}.", .file.display()
     )]
     Nobody { file: PathBuf },

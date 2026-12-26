@@ -829,6 +829,7 @@ fn a_rib_repeats_in_a_pattern() {
             direction: Axis::world(WorldAxis::Y),
             count: 2,
             spacing: 20.0,
+            second: None,
         }),
     );
     let volume = added(&bracket(), &pd.build());

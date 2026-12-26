@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 use viewport::ProjectState;
 
+use super::outbox::{OpenOutline, Outlines};
 use super::sketch_overlay::{idle_sketches, lifted, resolved_sketch};
 use model_mesh::mesh_cache::SharedModel;
 
@@ -131,6 +132,8 @@ pub struct SketchRegions {
     /// The profile picks read and the fill of each of its regions, `None` while the curves cross
     /// too often to find them.
     found: Option<(Arc<Profile>, Vec<RegionMesh>)>,
+    /// Its loose ends while the curves enclose nothing.
+    open: Option<OpenOutline>,
     /// How long they took to find, which a count drag reads to stay responsive.
     pub took: web_time::Duration,
 }
@@ -153,6 +156,18 @@ impl ShownRegions {
             .iter()
             .find(|regions| regions.source.step == step)
             .map(AsRef::as_ref)
+    }
+}
+
+impl ShownRegions {
+    /// What the sketches enclose, for the application.
+    #[must_use]
+    pub fn outlines(&self, shown: impl Fn(Uuid) -> bool) -> Outlines {
+        let shown = || self.0.iter().filter(|regions| shown(regions.source.step));
+        Outlines {
+            closed: shown().any(|regions| regions.closed()),
+            open: shown().filter_map(|regions| regions.open.clone()).collect(),
+        }
     }
 }
 
@@ -223,9 +238,22 @@ impl SketchRegions {
                 let meshes = fills(&source, &profile, last).unwrap_or_default();
                 (Arc::new(profile), meshes)
             });
+        let open = found
+            .as_ref()
+            .and_then(|(profile, _)| profile.loose_ends())
+            .map(|loose| OpenOutline {
+                sketch: source.step,
+                ends: loose
+                    .ends
+                    .into_iter()
+                    .map(|p| lifted(&source.frame, p))
+                    .collect(),
+                meant_closed: loose.meant_closed,
+            });
         Self {
             source,
             found,
+            open,
             took: started.elapsed(),
         }
     }

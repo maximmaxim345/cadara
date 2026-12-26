@@ -943,12 +943,19 @@ impl PartWorkspace {
             ));
         }
         if one {
-            items.push(menu_item(
-                "Roll back to here",
-                (!cursor_below).then_some(Message::Step(StepMessage::SetRollback(
-                    Rollback::After(last),
-                ))),
-            ));
+            items.push(
+                menu_item(
+                    "Roll back to here",
+                    (!cursor_below).then_some(Message::Step(StepMessage::SetRollback(
+                        Rollback::After(last),
+                    ))),
+                )
+                .detail(if cursor_below {
+                    "Already built only up to here"
+                } else {
+                    "Builds only up to this step"
+                }),
+            );
             if rollback != Rollback::End {
                 items.push(menu_item(
                     "Roll to end",
@@ -976,10 +983,20 @@ impl PartWorkspace {
             );
         }
         let suppress = steps.iter().any(|s| rows.contains(&s.id) && !s.suppressed);
-        items.push(menu_item(
+        let detail = if one && folder.is_none() {
+            "Leaves it out without deleting it"
+        } else {
+            "Leaves them out without deleting them"
+        };
+        let toggle = menu_item(
             if suppress { "Suppress" } else { "Unsuppress" },
             Some(Message::Step(StepMessage::Suppress(rows, suppress))),
-        ));
+        );
+        items.push(if suppress {
+            toggle.detail(detail)
+        } else {
+            toggle
+        });
         if let Some(folder) = folder {
             items.push(
                 menu_item("Ungroup", Some(Message::Step(StepMessage::Ungroup(folder))))

@@ -36,7 +36,7 @@ pub struct HollowSheet<'a> {
 
 impl<'a> HollowSheet<'a> {
     pub fn of(model: &'a BuiltModel, face: &TopoRef) -> Option<Self> {
-        let face = model.names.resolve_single(face)?.as_face()?;
+        let face = model.names.resolve_nearest(face)?.as_face()?;
         let solid = solid_of(&model.shape.solids(), &face)?.1;
         let walls = Walls::of(&solid, &face, &model.names).ok()?;
         Some(Self { model, walls })
@@ -128,7 +128,7 @@ impl WalkState<'_> {
         let Some(face) = &convert.face else {
             return;
         };
-        let Some(face) = self.names.resolve_single(face).and_then(Shape::as_face) else {
+        let Some(face) = self.names.resolve_nearest(face).and_then(Shape::as_face) else {
             self.fail(step, ConvertError::MissingFace);
             return;
         };
@@ -238,7 +238,7 @@ impl WalkState<'_> {
         };
         if let Some(edge) = sheet.sharing() {
             warn(format!(
-                "Laid flat, the wall bent at {} would lie on another one. Click another of its edges to bend it there instead.",
+                "Laid flat, the wall bent at {} would lie on another one. Pick another of its edges to bend it there instead.",
                 sheet.picked(edge)
             ));
         }

@@ -8,11 +8,10 @@ use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 
 use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
-use assembly_module::build::{BuiltAssembly, JointError};
+use assembly_module::build::BuiltAssembly;
 use assembly_module::flexible::{self, Flexible};
 use assembly_module::joint::Joint;
 use assembly_module::linkage::JointValue;
-use assembly_module::motion_link::LinkError;
 use assembly_module::number::{Number, Numbered};
 use assembly_module::session::{AssemblyDraft, DraftItem};
 use assembly_module::swing::BallTurn;
@@ -281,7 +280,11 @@ impl AssemblyWorkspace {
             // It stores how the parts joined to it lie on it, so it waits until that is known.
             menu_item(label, None).detail("The model is building")
         } else {
-            menu_item(label, when(RowMessage::ToggleFlexible(id)))
+            menu_item(label, when(RowMessage::ToggleFlexible(id))).detail(if flexible {
+                "Stands as in its own document"
+            } else {
+                "Its joints can move here too"
+            })
         };
         let positions = match (flexible, moves) {
             (true, true) => menu_item("Positions", when(RowMessage::Positions(id))),
@@ -329,70 +332,10 @@ impl AssemblyWorkspace {
         self.open_draft(cx, DraftItem::Instance(instance), false, true);
     }
 
-    /// The name of `joint`, or of a motion link, inside `instance`, after those of the instances of
-    /// `path` leading to it.
-    pub(crate) fn joint_inside(
-        cx: &ViewCx<'_>,
-        instance: &Instance,
-        path: &[Uuid],
-        joint: Uuid,
-    ) -> Option<String> {
-        let open = |source| {
-            Some(
-                cx.view
-                    .open_data_by_id::<AssemblyModule>(source)?
-                    .persistent,
-            )
-        };
-        let mut assembly = open(instance.source)?;
-        let mut way = String::new();
-        for inner in path {
-            let name =
-                workspace_kit::documents::instance_name(cx.view, assembly.instances(), *inner);
-            way = format!("{way}{name}, ");
-            assembly = open(assembly.instance(*inner)?.source)?;
-        }
-        let name = (assembly.joint(joint).map(|joint| &joint.name))
-            .or_else(|| Some(&assembly.motion_link(joint)?.name))?;
-        Some(format!("{way}{name}"))
-    }
-
     /// Why the joints or motion links of `instance`, or of a flexible one in it, don't hold at its
     /// positions where they hold in their document.
     pub(crate) fn position_failure(&self, cx: &ViewCx<'_>, instance: &Instance) -> Option<String> {
-        let built = self.built(cx)?;
-        let (path, failed) = (built.position_failures.iter())
-            .find(|(path, _)| path.first() == Some(&instance.id))?;
-        let inside = (path.iter()).try_fold(&built, |around, inner| around.inside(*inner))?;
-        let name = Self::joint_inside(cx, instance, &path[1..], *failed)?;
-        if inside.displacing.contains(failed) {
-            return Some(format!(
-                "{name} keeps a joint off its position. Give one of them another value or Reset it."
-            ));
-        }
-        let conflicts = |others: &str| format!("It conflicts with {others}.");
-        let limited = |limits: &str| format!("It can't hold within {limits}.");
-        // They hold in their own document, so its way out would be the wrong one.
-        let joint = (inside.joint_errors.iter()).find(|(joint, _)| joint == failed);
-        let why = if let Some((_, error)) = joint {
-            match error {
-                JointError::Conflict(others) => conflicts(others),
-                JointError::Limits(limits) => limited(limits),
-                error => error.to_string(),
-            }
-        } else {
-            match &(inside.link_errors.iter())
-                .find(|(link, _)| link == failed)?
-                .1
-            {
-                LinkError::Conflict(others) => conflicts(others),
-                LinkError::Limits(limits) => limited(limits),
-                error => error.to_string(),
-            }
-        };
-        Some(format!(
-            "{name} fails with these positions. {why} Give it another value or Reset it."
-        ))
+        self.built(cx)?.position_failure(cx.view, instance)
     }
 
     /// The joint `position` is of in the drafted instance.

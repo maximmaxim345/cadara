@@ -543,6 +543,57 @@ fn the_nearer_of_two_places_hides_the_farther() {
     }
 }
 
+/// A plate with a hole, turned by `turned`, on a boss as wide as the hole, seen from above.
+fn hole_over_a_boss(turned: f64, first: usize, aside: Option<Shape>) -> Vec<ViewLine> {
+    let boss = common::block([-20.0, -20.0, 0.0], [40.0, 40.0, 5.0])
+        .fuse(&common::rod([0.0; 3], 4.0, 10.0))
+        .unwrap();
+    let link = common::block([-10.0, -7.0, 0.0], [40.0, 14.0, 6.0])
+        .subtract(&common::rod([0.0, 0.0, -1.0], 4.0, 8.0))
+        .unwrap();
+    let [boss, link] = [boss, link].map(|shape| Solid::read(&shape).unwrap());
+    let aside = aside.map(|shape| Solid::read(&shape).unwrap());
+    let mut over = occara::step::IDENTITY;
+    let (sin, cos) = (libm::sin(turned), libm::cos(turned));
+    (over[0][0], over[0][1], over[1][0], over[1][1]) = (cos, -sin, sin, cos);
+    over[2][3] = 10.0;
+    let mut placed = vec![Placed::from(&boss), Placed::new(&link, over).unwrap()];
+    placed.rotate_left(first);
+    placed.extend(aside.as_ref().map(Placed::from));
+    let mut work = Work::new(placed, Direction::Top.frame(), Options::default());
+    work.advance(|| false).unwrap()
+}
+
+/// The sweeps of the visible arcs of 4 mm around the middle.
+fn rims(lines: &[ViewLine]) -> Vec<f64> {
+    let rim = |curve: &&Curve2| matches!(curve, Curve2::Arc { radius, .. } if near(*radius, 4.0));
+    let sweep = |curve: &Curve2| match curve {
+        Curve2::Arc { sweep, .. } => *sweep,
+        _ => unreachable!("only arcs are kept"),
+    };
+    visible(lines).into_iter().filter(rim).map(sweep).collect()
+}
+
+#[test]
+fn a_turned_hole_over_a_boss_of_its_size_is_one_circle() {
+    for turned in [0.0, 5.0, 37.0, 90.0, 121.5] {
+        for first in [0, 1] {
+            let rims = rims(&hole_over_a_boss(f64::to_radians(turned), first, None));
+            assert_eq!(rims, [TAU], "{turned} degrees, {first} first");
+        }
+    }
+}
+
+#[test]
+fn a_turned_hole_over_a_boss_half_under_a_bar_is_one_arc() {
+    for first in [0, 1] {
+        let bar = common::block([0.0, -30.0, 30.0], [30.0, 60.0, 2.0]);
+        let rims = rims(&hole_over_a_boss(f64::to_radians(37.0), first, Some(bar)));
+        assert_eq!(rims.len(), 1, "{rims:?}");
+        assert!((rims[0] - TAU / 2.0).abs() < 0.01, "{rims:?}");
+    }
+}
+
 #[test]
 fn a_placement_that_stretches_or_mirrors_is_refused() {
     let block = Solid::read(&common::block([0.0; 3], [1.0; 3])).unwrap();

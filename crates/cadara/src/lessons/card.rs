@@ -165,7 +165,7 @@ fn words<'a>(
     let parameters = matches!(guide, Guide::Parameter | Guide::Retune);
     let joints = case == "stiff";
     let gone = guide == Guide::Place && facts.gone.is_some() && facts.dialog.is_none();
-    let controls = controls(text.now());
+    let controls = controls(&text.now());
     let hidden = controls
         .iter()
         .any(|label| facts.deselected.contains(label));
@@ -233,8 +233,9 @@ fn case(guide: Guide, facts: &Facts, own: bool) -> &'static str {
         Guide::OnFace if facts.unused_on_face && dialog => "dialog",
         Guide::OnFace if facts.unused_on_face => "finished",
         Guide::Join if dialog && facts.stiff_joint.is_some() => "stiff-dialog",
-        Guide::Place | Guide::Join if dialog => "dialog",
+        Guide::Place | Guide::Join | Guide::Hold if dialog => "dialog",
         Guide::Join if facts.instances < 2 => "alone",
+        Guide::Hold if facts.instances < 3 => "alone",
         Guide::Join if facts.stiff_joint.is_some() => "stiff",
         Guide::Swing if facts.turn.is_none() => "no-joint",
         _ => "",
@@ -258,7 +259,7 @@ fn controls(text: &str) -> Vec<String> {
 fn filled<'a>(words: &'a Words, facts: &Facts) -> Cow<'a, str> {
     let text = words.now();
     if !text.contains('{') {
-        return text.into();
+        return text;
     }
     let times = |number: &str, by: f64| {
         let size = number.parse::<f64>();
@@ -356,7 +357,7 @@ impl Said<'_> {
                         done.len()
                     ),
                     hints: Vec::new(),
-                    text: words.now().into(),
+                    text: words.now(),
                     end: (&texts().done, LessonMessage::Done),
                 })
             }
