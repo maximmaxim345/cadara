@@ -52,6 +52,7 @@ impl App {
             .unwrap_or_else(|| (stored, shown_camera(&tab.viewport)));
         let names = instance_names(&view, host, instance);
         let drafted = crate::workspaces::kinds().has_draft(&view, source);
+        self.close_drawer();
         self.with_workspace(WorkspaceState::leave);
         self.keep_export(index, true);
         self.refresh_shown_thumbnail();
@@ -93,6 +94,7 @@ impl App {
     /// Ends editing in place in the tab on screen, showing the Assembly as it was left.
     pub(crate) fn back_to_host(&mut self) {
         if let Some(index) = self.active_doc {
+            self.close_drawer();
             self.end_in_place(index, None);
         }
     }

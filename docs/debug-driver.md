@@ -850,7 +850,7 @@ its instances and joints, `msg deldoc:<n>` asks to delete the n-th
 document and `msg delfolder:<folder>` a folder with its documents, each
 confirmed by `msg confirmdel`. In an inline part's tab
 `msg owndoc` moves it to its own document and `msg showassembly` opens its
-assembly.
+assembly. `msg showinproject` shows the tab's document on the Projects page.
 
 ## Sketch
 

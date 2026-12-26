@@ -259,6 +259,7 @@ impl App {
         data: project::DataId,
         index: usize,
     ) {
+        self.close_drawer();
         if let Some(index) = self
             .tabs
             .iter()

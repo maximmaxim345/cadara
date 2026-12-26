@@ -1135,6 +1135,7 @@ impl App {
             ("sheet", "full") => Message::Sheet(SheetMessage::Set(true)),
             ("sheet", "short") => Message::Sheet(SheetMessage::Set(false)),
             ("sheet", "collapse") => Message::Sheet(SheetMessage::Collapse),
+            ("showinproject", "") => Message::Title(TitleMessage::ShowInProject),
             ("chip", "open") => Message::Sheet(SheetMessage::Chip(true)),
             ("chip", "close") => Message::Sheet(SheetMessage::Chip(false)),
             ("safearea", edges) => {
