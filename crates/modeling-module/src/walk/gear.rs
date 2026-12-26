@@ -107,7 +107,7 @@ impl WalkState<'_> {
             GearCenter::Face(reference) => {
                 let face = self
                     .names
-                    .resolve_single(reference)
+                    .resolve_nearest(reference)
                     .and_then(Shape::as_face)
                     .ok_or(GearError::MissingFace)?;
                 let normal = FaceNormal::Outward.of(&face).ok_or(GearError::CurvedFace)?;
@@ -136,7 +136,7 @@ impl WalkState<'_> {
     fn edge_frame(&self, reference: &TopoRef) -> Result<ResolvedFrame, GearError> {
         let edge = self
             .names
-            .resolve_single(reference)
+            .resolve_nearest(reference)
             .and_then(Shape::as_edge)
             .ok_or(GearError::MissingEdge)?;
         let axis = edge.circle_axis().ok_or(GearError::StraightEdge)?;
