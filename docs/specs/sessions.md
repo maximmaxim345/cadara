@@ -249,8 +249,9 @@ connected, with `Disconnect` and `Connect`.
   store, and `Cancel` closes it, also that of a text or a drawing in a sketch
   and that of a comment being edited or deleted.
 - A viewer can open the flat pattern of a part and export it
-  (`flat-pattern.md` section 3), and slide and play an exploded view
-  (`assembly.md` section 12).
+  (`flat-pattern.md` section 3), slide and play an exploded view
+  (`assembly.md` section 12), and open the comments of a document from the
+  page of the project (`comments.md` section 5.7).
 - A viewer can still orbit, cut and hide parts for themselves: their
   camera, sections and hidden parts (`saved-format.md` section 6) stay on
   their device. They are no entries of the project's log, not in the
