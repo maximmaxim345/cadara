@@ -193,6 +193,7 @@ impl Analysis {
             )
             .key("V")
             .tip(blocker)
+            .help(Some(crate::tool_help::SECTION))
             .search_names(&["cross section", "clipping"])
             .fit(icara::Fit::Partial),
             icara::Tool::new(
@@ -203,6 +204,7 @@ impl Analysis {
             )
             .key("U")
             .tip(blocker)
+            .help(Some(crate::tool_help::MEASURE))
             .search_names(&["distance", "ruler"])
             .fit(icara::Fit::Partial),
         ]
@@ -225,6 +227,7 @@ impl Analysis {
             tip.is_none().then_some(AnalysisMessage::ToggleInterference),
         )
         .tip(tip)
+        .help(Some(crate::tool_help::INTERFERENCE))
         .search_names(&["collision", "clash", "overlap", "gap", "clearance", "fit"])
         .fit(icara::Fit::Partial)
     }

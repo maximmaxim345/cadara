@@ -6,7 +6,7 @@ use crate::theme::{
     armed_style, button_style, ACCENT, DIMMED_INK, DISABLED_INK, RADIUS_MD, TEXT_CAPTION,
     TEXT_TINY, TOOL_ICON,
 };
-use crate::toolbar::{Fit, Tool, ToolGroup};
+use crate::toolbar::{Fit, Tool, ToolGroup, ToolHelp};
 use iced::widget::{column, container, stack, text};
 use iced::{Alignment, Element, Length};
 
@@ -140,13 +140,19 @@ pub fn tool_gallery<'a, Message: Clone + 'a>(
                 let look = Look::from_flags(shown.armed, shown.pressed);
                 if shown.variant {
                     let glyph = inline_icon(shown.icon, TOOL_ICON);
-                    return crate::finger_tap(tile(
-                        glyph,
-                        shown.label.to_owned(),
-                        None,
-                        look,
-                        shown.on_press,
-                    ));
+                    let tile = tile(glyph, shown.label.to_owned(), None, look, shown.on_press);
+                    return crate::finger_tap(match shown.help {
+                        Some(help) => crate::help_tip::help_tip(
+                            tile,
+                            &crate::help_tip::HelpTip {
+                                hint: None,
+                                reason: None,
+                                name: shown.label.to_owned(),
+                                help,
+                            },
+                        ),
+                        None => tile.into(),
+                    });
                 }
                 let glyph = if shown.on_press.is_some() {
                     inline_icon(shown.icon, TOOL_ICON)
@@ -163,13 +169,13 @@ pub fn tool_gallery<'a, Message: Clone + 'a>(
                     shown.on_press,
                 )
                 .into();
-                let tile = match tool.help {
+                let tile = match shown.help {
                     Some(help) => crate::help_tip::help_tip(
                         tile,
-                        crate::help_tip::HelpTip {
+                        &crate::help_tip::HelpTip {
                             hint: note.clone(),
                             reason: tool.tip.clone(),
-                            name: tool.label.clone(),
+                            name: tool.named().to_owned(),
                             help,
                         },
                     ),
@@ -245,9 +251,9 @@ pub fn search_tools_button<'a, Message: Clone + 'a>(
 }
 
 /// One tile [`tool_gallery`] shows for a tool.
-struct Tile<'t, Message> {
+pub struct Tile<'t, Message> {
     icon: Icon,
-    label: &'t str,
+    pub label: &'t str,
     armed: bool,
     pressed: bool,
     on_press: Option<Message>,
@@ -255,10 +261,11 @@ struct Tile<'t, Message> {
     key: Option<&'static str>,
     /// Stands for a variant of the tool, not the tool itself.
     variant: bool,
+    pub help: Option<ToolHelp>,
 }
 
 /// The tiles of `tool`: one per variant, the armed or pressed one being its checked variant, else one for the tool.
-fn tiles_of<Message: Clone>(tool: &Tool<Message>) -> Vec<Tile<'_, Message>> {
+pub fn tiles_of<Message: Clone>(tool: &Tool<Message>) -> Vec<Tile<'_, Message>> {
     if tool.variants.is_empty() {
         return vec![Tile {
             icon: tool.icon,
@@ -268,6 +275,7 @@ fn tiles_of<Message: Clone>(tool: &Tool<Message>) -> Vec<Tile<'_, Message>> {
             on_press: tool.on_press.clone(),
             key: tool.key,
             variant: false,
+            help: tool.help,
         }];
     }
     tool.variants
@@ -287,6 +295,7 @@ fn tiles_of<Message: Clone>(tool: &Tool<Message>) -> Vec<Tile<'_, Message>> {
                 },
                 key: tool.key.filter(|_| checked),
                 variant: true,
+                help: variant.help,
             }
         })
         .collect()

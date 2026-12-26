@@ -30,6 +30,7 @@ mod sizes;
 mod start;
 mod thumbnail;
 mod title_dialog;
+mod tool_help;
 mod view_dialog;
 mod words;
 

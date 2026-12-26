@@ -222,21 +222,26 @@ impl PartWorkspace {
                 Some(OPEN_STEP_TIP)
             }
             _ if fixed => Some("A stored pattern keeps its type."),
-            _ if kind == PatternType::Offset => Some("Offset curves to the side"),
             _ => None,
         };
-        icara::Tool::new(
+        let tool = icara::Tool::new(
             icon,
             label,
             open.is_some_and(|(open, _)| open == kind),
             (!fixed).then_some(Message::SketchPattern(PatternMessage::Open(kind))),
-        )
-        .search_names(match kind {
+        );
+        let tool = match kind {
+            PatternType::Linear => tool.title("Linear pattern"),
+            PatternType::Circular => tool.title("Circular pattern"),
+            PatternType::Mirror | PatternType::Offset => tool,
+        };
+        tool.search_names(match kind {
             PatternType::Mirror => &["pattern"],
             PatternType::Linear => &["linear pattern", "rectangular pattern", "array"],
             PatternType::Circular => &["circular pattern", "polar pattern", "array"],
             PatternType::Offset => &["inset"],
         })
+        .help(Some(crate::sketch_help::pattern_help(kind)))
         .tip(tip)
     }
 

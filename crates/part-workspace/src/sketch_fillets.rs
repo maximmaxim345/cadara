@@ -294,15 +294,16 @@ impl PartWorkspace {
             } else {
                 &["bevel"]
             })
-            .tip(Some(if other_dialog {
-                OPEN_STEP_TIP
-            } else if fixed {
-                "A stored fillet or chamfer keeps its kind."
-            } else if is_fillet(shape) {
-                "Round sketch corners"
+            .help(Some(if is_fillet(shape) {
+                crate::sketch_help::FILLET
             } else {
-                "Cut sketch corners"
+                crate::sketch_help::CHAMFER
             }))
+            .tip(if other_dialog {
+                Some(OPEN_STEP_TIP)
+            } else {
+                fixed.then_some("A stored fillet or chamfer keeps its kind.")
+            })
         })
         .collect()
     }

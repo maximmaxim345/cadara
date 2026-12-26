@@ -592,7 +592,7 @@ impl PartWorkspace {
                 .then_some(Message::Drawing(DrawingMessage::Start)),
         )
         .search_names(&["insert DXF", "drawing", "AutoCAD"])
-        .tip(Some("Lines, arcs and circles from a DXF file"))
+        .help(Some(crate::sketch_help::IMPORT_DXF))
     }
 
     #[cfg(debug_driver)]

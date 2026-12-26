@@ -249,6 +249,7 @@ impl Comments {
             self.waiting == Some(Waiting::New),
             blocker.is_none().then_some(CommentMessage::Tool),
         )
+        .help(Some(crate::tool_help::COMMENT))
         .tip(blocker)
         .search_names(&["note", "annotation", "remark", "review"])
         .fit(icara::Fit::Partial)

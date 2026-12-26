@@ -8,6 +8,7 @@ use crate::joints::SnapField;
 use crate::panels::RowTarget;
 use crate::positions::PositionMessage;
 use crate::slide::SlideMessage;
+use crate::tool_help;
 use crate::{AssemblyWorkspace, Cx, Shared, ViewCx};
 use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
 use assembly_module::joint::{JointAxis, JointKind};
@@ -1179,6 +1180,7 @@ impl AssemblyWorkspace {
                     false,
                     free.then_some(Message::NewPart),
                 )
+                .help(Some(tool_help::NEW_PART))
                 .search_names(&["new component", "create part"])
                 .tip(busy_tip),
                 Tool::new(
@@ -1187,6 +1189,7 @@ impl AssemblyWorkspace {
                     self.picker.is_some(),
                     free.then_some(Message::Picker(PickerMessage::Open(None))),
                 )
+                .help(Some(tool_help::INSERT))
                 .key("I")
                 .search_names(&["insert component", "place", "add part", "instance"])
                 .tip(busy_tip),
@@ -1196,6 +1199,7 @@ impl AssemblyWorkspace {
                     Self::draft_joint(cx).is_some(),
                     (free && instances.len() > 1).then_some(Message::AddJoint),
                 )
+                .help(Some(tool_help::JOINT))
                 .key("J")
                 .search_names(&["mate", "constraint", "connect"])
                 .tip(if free {
@@ -1211,6 +1215,7 @@ impl AssemblyWorkspace {
                     Self::draft_link(cx).is_some(),
                     (free && link_refusal.is_none()).then_some(Message::AddMotionLink(None)),
                 )
+                .help(Some(tool_help::MOTION_LINK))
                 .search_names(&[
                     "gear",
                     "rack and pinion",
@@ -1232,6 +1237,7 @@ impl AssemblyWorkspace {
                     moving,
                     (free && selected.is_some() && move_blocker.is_none()).then_some(Message::Move),
                 )
+                .help(Some(tool_help::MOVE))
                 .key("M")
                 .search_names(&["transform", "translate", "rotate"])
                 .tip(match (free, selected) {
@@ -1254,6 +1260,7 @@ impl AssemblyWorkspace {
                     false,
                     (free && instance.is_some()).then_some(Message::Ground),
                 )
+                .help(Some(tool_help::GROUND))
                 .pressed(free && grounded)
                 .key("G")
                 .search_names(&["fix", "anchor", "lock"])
@@ -1277,6 +1284,7 @@ impl AssemblyWorkspace {
                     Self::draft_pattern(cx).is_some(),
                     (free && !instances.is_empty()).then_some(Message::AddPattern),
                 )
+                .help(Some(tool_help::PATTERN))
                 .search_names(&["replicate", "array", "duplicate", "copies", "fasteners"])
                 .tip(if free {
                     instances.is_empty().then_some("Insert a part to copy it")
@@ -1291,6 +1299,7 @@ impl AssemblyWorkspace {
                     Self::draft_explosion(cx).is_some(),
                     (free && self.placed_parts(cx) > 1).then_some(Message::Explode),
                 )
+                .help(Some(tool_help::EXPLODE))
                 .search_names(&["exploded view", "take apart"])
                 .tip(if Self::draft_explosion(cx).is_some() {
                     None
@@ -1305,6 +1314,7 @@ impl AssemblyWorkspace {
                     false,
                     delete.clone().map(Message::Row),
                 )
+                .help(Some(tool_help::DELETE))
                 .search_names(&["remove"])
                 .tip(if !free {
                     busy_tip

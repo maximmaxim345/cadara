@@ -3644,7 +3644,9 @@ keep it on its piece of a cut body, `picks_mut` there and
   `docs/debug-driver.md`.
 - An icon in `crates/icara/icons/` and `Icon` (`crates/icara/src/icon.rs`).
 - One to three drawings in `crates/icara/drawings/` and the text of its tip in
-  `tool_help.rs` (`step_help`).
+  `tool_help.rs` (`step_help`). The tools of a sketch have theirs in
+  `sketch_help.rs`, those of the Assembly, the Drawing and the tools several
+  workspaces share in the `tool_help.rs` of their crate.
 
 **Files in `crates/occara`**, when the step needs a kernel call `occara`
 lacks: the C++ wrapper in `cpp/` and `include/`, its declaration in

@@ -228,11 +228,8 @@ impl PartWorkspace {
             "copy",
             "duplicate",
         ])
-        .tip(Some(if blocked {
-            "Finish the open dialog first."
-        } else {
-            "Move, turn, scale or copy curves and points"
-        }))
+        .help(Some(crate::sketch_help::TRANSFORM))
+        .tip(blocked.then_some(crate::toolbar::OPEN_STEP_TIP))
     }
 
     pub(crate) fn update_sketch_transform(&mut self, cx: &mut Cx<'_>, message: TransformMessage) {

@@ -36,6 +36,7 @@ mod placed;
 mod positions;
 mod slide;
 mod suggestions;
+mod tool_help;
 mod views;
 
 pub use boundary::{Message, PickerMessage};

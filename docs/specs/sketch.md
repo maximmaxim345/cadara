@@ -157,7 +157,7 @@ place of the others:
   shape as construction.
 - `Move` in Modify moves, turns, scales and copies the selection
   (sketch-transform.md).
-- `Project` has the tooltip "Project model edges into this sketch".
+- `Project` keeps its name. Its tip says that it copies edges of the model.
 - `Import DXF`, last in the Modify group, brings a drawing's lines, arcs and
   circles into the sketch (`dxf-import.md`).
 - `Dimension` (D) is the first and largest button in Constrain, as in

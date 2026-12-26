@@ -580,6 +580,9 @@ impl PartWorkspace {
                     on_press,
                 )
                 .locked(locked == Some(SketchTool::Constrain(kind)))
+                .help(Some(crate::sketch_help::sketch_help(
+                    SketchTool::Constrain(kind),
+                )))
                 .search_names(match kind {
                     ConstraintKind::Dimension => {
                         &["distance", "length", "radius", "diameter", "angle"]

@@ -53,6 +53,7 @@ mod size_field;
 mod sketch;
 mod sketch_dialog;
 mod sketch_fillets;
+mod sketch_help;
 mod sketch_losses;
 mod sketch_patterns;
 mod sketch_plane;

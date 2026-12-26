@@ -8,8 +8,21 @@ use iced::{Element, Point, Rectangle, Size};
 /// Space between the tip and its anchor.
 const GAP: f32 = 4.0;
 
-/// `tip` centered under `anchor`, or above it where the window ends below. It takes no events.
+/// Where a tip opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// Centered under its anchor, or above it where the window ends below.
+    Below,
+    /// Right of its anchor, or left of it, or like [`Self::Below`] where neither side has room.
+    Beside,
+}
+
+/// Space between a tip beside its anchor and the anchor, past the frame of a menu around it.
+const SIDE_GAP: f32 = 9.0;
+
+/// `tip` at `place` of `anchor`. It takes no events.
 pub struct TipOverlay<'a, 'b, Message> {
+    pub place: Place,
     pub tip: &'b mut Element<'a, Message>,
     pub tree: &'b mut Tree,
     pub anchor: Rectangle,
@@ -25,6 +38,19 @@ impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer>
             &layout::Limits::new(Size::ZERO, bounds),
         );
         let size = node.size();
+        if self.place == Place::Beside {
+            let right = self.anchor.x + self.anchor.width + SIDE_GAP;
+            let left = self.anchor.x - SIDE_GAP - size.width;
+            let x = if right + size.width <= bounds.width {
+                Some(right)
+            } else {
+                (left >= 0.0).then_some(left)
+            };
+            if let Some(x) = x {
+                let lowest = (bounds.height - size.height).max(0.0);
+                return node.move_to(Point::new(x, self.anchor.y.clamp(0.0, lowest)));
+            }
+        }
         let centered = self.anchor.center_x() - size.width / 2.0;
         let x = centered.clamp(0.0, (bounds.width - size.width).max(0.0));
         let below = self.anchor.y + self.anchor.height + GAP;

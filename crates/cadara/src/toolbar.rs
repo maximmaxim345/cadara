@@ -13,15 +13,27 @@ use workspace_kit::view_frame::FLOAT_MARGIN;
 
 /// Gap between the toolbar and the Search and `All tools` buttons at its end.
 const TOOLBAR_SPACING: f32 = 10.0;
-/// What 3D print does and Export doesn't.
-const PRINT_TIP: &str = if cfg!(target_arch = "wasm32") {
-    "Lays parts flat for a 3D printer and downloads them for your slicer. Export saves files as modeled."
-} else {
-    "Lays parts flat for a 3D printer and hands them to your slicer. Export saves files as modeled."
-};
 /// Least height the branch menu takes, over its button where there is no room above it.
 const LEAST_MENU: f32 = 220.0;
 pub const SEARCH_BUTTON_ID: &str = "tool-search-button";
+
+/// What Export does, for its tip.
+const EXPORT: icara::ToolHelp = icara::ToolHelp {
+    frames: &[],
+    text: "Saves a file to use outside of CADara, like a PDF of a drawing, or a model \
+           for a 3D printer or another CAD program.",
+};
+/// What 3D print does and Export doesn't, for its tip.
+const PRINT: icara::ToolHelp = icara::ToolHelp {
+    frames: &[],
+    text: if cfg!(target_arch = "wasm32") {
+        "Lays parts flat for a 3D printer and downloads them for your slicer, the program \
+         that gets them ready to print. Export saves files as modeled."
+    } else {
+        "Lays parts flat for a 3D printer and hands them to your slicer, the program \
+         that gets them ready to print. Export saves files as modeled."
+    },
+};
 
 impl App {
     /// The tab bar over the toolbar groups along the top edge, the groups alone without tabs.
@@ -165,6 +177,7 @@ impl App {
                         .then_some(Message::Workspace(export)),
                 )
                 .search_names(&["step", "stl", "3mf", "obj", "save as", "download"])
+                .help(Some(EXPORT))
                 .tip(history.export_tip),
             );
         }
@@ -180,7 +193,8 @@ impl App {
                         .then_some(Message::Workspace(print)),
                 )
                 .search_names(&["printer", "slicer", "3mf", "plate"])
-                .tip(history.print_tip.or(Some(PRINT_TIP))),
+                .help(Some(PRINT))
+                .tip(history.print_tip),
             );
         }
         if gallery && !read_only {
