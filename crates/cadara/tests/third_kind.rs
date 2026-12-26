@@ -263,7 +263,6 @@ impl Workspace for PostWorkspace {
             annotations: Vec::new(),
             empty_state: None,
             side: Vec::new(),
-            side_folded: None,
             view_controls: None,
             dialog: None,
             overlays: Vec::new(),

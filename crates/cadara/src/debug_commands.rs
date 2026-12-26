@@ -231,10 +231,12 @@ impl App {
             running.push(VIEW_WAITS.into());
         }
         let state = tab.viewport.state.plugin_state::<ModelingViewportState>();
+        // These move on with every frame of the view, and behind the Projects page nothing draws it.
+        let drawn = !on_projects;
         let moving = state
             .as_ref()
             .is_some_and(|s| s.view.view_animation.is_some() || s.view.sketch_view_pending);
-        if wait.camera && moving {
+        if wait.camera && drawn && moving {
             running.push("the camera animation".into());
         }
         let refining = state.as_ref().is_some_and(|s| {
@@ -244,7 +246,7 @@ impl App {
                     RenderStatus::Preparing | RenderStatus::Tracing { refining: true, .. }
                 )
         });
-        if wait.refined && refining {
+        if wait.refined && drawn && refining {
             running.push("the ray traced view refining".into());
         }
         if wait.sketch && state.is_some_and(|s| s.view.last_sketch_frame.is_none()) {
@@ -1087,11 +1089,12 @@ impl App {
         }
     }
 
-    /// Maps a debug command of the drawer, the tool gallery, the tool search, a sheet, the lesson card or the phone's search button to its message.
+    /// Maps a debug command of the drawer, the tool gallery, the tool search, a sheet, the lesson card, the phone's search button or the unit of new documents to its message.
     fn debug_layout_message(&self, head: &str, arg: &str) -> Option<Message> {
         use crate::layout::{Gallery, SheetMessage};
         Some(match (head, arg) {
             ("drawer", "") => Message::TogglePanels,
+            ("newdocunits", unit) => debug_new_documents_use(unit)?,
             ("recent", "") => Message::Home(HomeMessage::ToggleRecent),
             ("switcher", "") => Message::Tab(TabMessage::ToggleSwitcher),
             ("reopentab", "") => Message::Tab(TabMessage::Reopen),
@@ -1401,4 +1404,12 @@ fn running_message(head: &str, arg: &str) -> Option<Message> {
         ("closing", "close") => Message::AnswerClosing(true),
         _ => return None,
     })
+}
+
+/// The message picking the length unit of suffix `unit` for new documents.
+fn debug_new_documents_use(unit: &str) -> Option<Message> {
+    modeling_module::expression::LengthUnit::ALL
+        .into_iter()
+        .find(|length| length.suffix() == unit)
+        .map(|length| Message::Title(TitleMessage::NewDocumentsUse(length)))
 }

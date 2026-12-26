@@ -1,0 +1,96 @@
+//! How the view follows a dialog that opens and closes (`docs/specs/framing.md`).
+#![cfg(debug_driver)]
+
+use cadara_lib::harness::ShellHarness;
+
+const PHONE: [f32; 2] = [390.0, 844.0];
+
+/// The Part or the Assembly at `document` of the pair, framed in a window of `size`.
+fn framed(document: usize, size: [f32; 2]) -> ShellHarness {
+    let projects =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/edit-in-place");
+    let mut shell = ShellHarness::with_projects(&projects);
+    shell.resize(size[0], size[1]);
+    shell.msg("openproject:0");
+    shell.msg(&format!("opendoc:{document}"));
+    shell.settle();
+    shell.workspace_msg("fit");
+    rests(&mut shell);
+    shell
+}
+
+/// Lays the sheet out, then lets the camera frame beside it.
+fn rests(shell: &mut ShellHarness) {
+    shell.comes_to_rest();
+    shell.settle();
+}
+
+fn width(shell: &ShellHarness) -> f32 {
+    shell.scene_on_screen().expect("the scene is drawn").width
+}
+
+#[test]
+fn a_closed_dialog_gives_the_scene_the_whole_free_view_again() {
+    // The flat Part is as wide above a sheet, so it opens a floating dialog.
+    for (document, opens, size) in [(0, "edit:1", [1000.0, 800.0]), (1, "joint", [375.0, 667.0])] {
+        let mut shell = framed(document, size);
+        let before = width(&shell);
+
+        shell.workspace_msg(opens);
+        rests(&mut shell);
+        let beside = width(&shell);
+        assert!(
+            (beside / before - 1.0).abs() > 0.05,
+            "{opens}: {beside} beside the dialog, {before} without"
+        );
+
+        shell.workspace_msg("cancel");
+        rests(&mut shell);
+        let after = width(&shell);
+        assert!(
+            (after - before).abs() < 1.0,
+            "{opens}: {after} instead of {before}"
+        );
+    }
+}
+
+#[test]
+fn an_opened_sheet_keeps_the_parts_clear_of_the_buttons_on_its_edge() {
+    let mut shell = framed(1, PHONE);
+    shell.workspace_msg("insertsrc:0");
+    rests(&mut shell);
+    shell.workspace_msg("accept");
+    rests(&mut shell);
+
+    shell.workspace_msg("joint");
+    rests(&mut shell);
+
+    let parts = shell.scene_on_screen().expect("the scene is drawn");
+    let title = shell.text_bounds("All inputs").expect("the sheet is short");
+    let buttons = title.y - 90.0;
+    assert!(parts.y + parts.height < buttons, "{parts:?} {buttons}");
+}
+
+/// The tiles of the suggestion bar before `More`.
+fn tiles(shell: &ShellHarness) -> Vec<String> {
+    let mut texts = shell.texts();
+    let more = texts.iter().rposition(|text| text == "More");
+    texts.truncate(more.expect("the bar shows"));
+    texts.split_off(texts.len() - 3)
+}
+
+#[test]
+fn insert_leads_the_bar_until_something_else_is_selected() {
+    let mut shell = framed(1, PHONE);
+    shell.workspace_msg("insertsrc:0");
+    rests(&mut shell);
+    shell.workspace_msg("accept");
+    rests(&mut shell);
+    assert_eq!(tiles(&shell), ["Insert", "Joint", "Move"]);
+
+    for part in ["part:1", "part:2"] {
+        shell.workspace_msg(part);
+        rests(&mut shell);
+        assert_eq!(tiles(&shell)[0], "Joint", "{part}");
+    }
+}

@@ -85,7 +85,7 @@ there. The menu and the document switcher reopen a closed document
 ## Ray traced view
 
 [Ray traced](ray-traced-view.md) requires WebGPU with compute support.
-On WebGL 2 the View menu keeps Modeling and disables Ray traced.
+On WebGL 2 the View menu disables Ray traced.
 On WebGPU a separate worker builds the acceleration structures. The
 page transfers each new source's triangles once while that source
 remains in the scene. Modeling stays available while a build runs.

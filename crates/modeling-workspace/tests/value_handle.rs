@@ -12,6 +12,7 @@ use modeling_module::operation::sketch_pattern::PatternValue;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData, Step};
 use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
+use modeling_module::tool::sizes::Rounding;
 use modeling_module::topo::name::{RefSelector, TopoRef};
 use modeling_workspace::viewport::camera::{Camera, StandardView};
 use modeling_workspace::viewport::scene_nodes::{rich_mesh, RichMesh};
@@ -346,12 +347,23 @@ fn arrow(number: Number, value: f64, direction: Vec3) -> ValueHandle {
 
 /// Drags `handle` from where it sits at its value to where it sits at `to`.
 fn drag_to(camera: &Camera, handle: ValueHandle, to: f64, fine: bool) -> (ValueDrag, Option<f64>) {
+    drag_in(camera, handle, to, fine, Rounding::Millimeters)
+}
+
+fn drag_in(
+    camera: &Camera,
+    handle: ValueHandle,
+    to: f64,
+    fine: bool,
+    rounding: Rounding,
+) -> (ValueDrag, Option<f64>) {
     let mut drag = ValueDrag::new(
         handle,
         camera,
         bounds(),
         screen(camera, handle.at(handle.value)),
         false,
+        rounding,
     );
     let dragged = drag.update(camera, bounds(), screen(camera, handle.at(to)), fine, None);
     (drag, dragged.map(|d| d.value))
@@ -364,6 +376,34 @@ fn a_fine_arrow_drag_follows_the_cursor_along_the_arrow() {
     let (_, value) = drag_to(&camera, handle, 3.3, true);
     let value = value.expect("the view answers the drag");
     assert!((value - 3.3).abs() < 0.05, "{value}");
+}
+
+#[test]
+fn an_arrow_drags_to_round_inches_in_a_document_in_inches() {
+    let camera = iso();
+    let handle = arrow(Number::Depth, 25.4, Vec3::Z);
+    let (drag, value) = drag_in(&camera, handle, 63.0, false, Rounding::Inches);
+    let (value, step) = (
+        value.expect("a drag") / 25.4,
+        drag.step.expect("a step") / 25.4,
+    );
+    assert!(
+        (value - 2.4).abs() < 1e-9 && (step - 0.2).abs() < 1e-9,
+        "{value} {step}"
+    );
+
+    let (drag, value) = drag_in(&camera, handle, 27.0, false, Rounding::Inches);
+    let (value, step) = (
+        value.expect("a drag") / 25.4,
+        drag.step.expect("a step") / 25.4,
+    );
+    let steps = value / step;
+    assert!((steps - steps.round()).abs() < 1e-9, "{value} {step}");
+    let nice = [1.0, 2.0, 5.0].into_iter().any(|first| {
+        let power = (step / first).log10();
+        (power - power.round()).abs() < 1e-9
+    });
+    assert!(nice && step < 0.2, "{step}");
 }
 
 #[test]
@@ -495,7 +535,14 @@ fn zoomed_out_a_finger_drags_a_small_length_by_1_mm_steps() {
     let camera = front(4000.0);
     let handle = arrow(Number::Radius, 2.0, Vec3::Z);
     let press = screen(&camera, handle.at(2.0));
-    let mut drag = ValueDrag::new(handle, &camera, bounds(), press, true);
+    let mut drag = ValueDrag::new(
+        handle,
+        &camera,
+        bounds(),
+        press,
+        true,
+        Rounding::Millimeters,
+    );
     let below = iced::Point::new(press.x, press.y + 8.0);
     let dragged = drag.update(&camera, bounds(), below, false, None);
     assert_eq!(dragged.map(|d| d.value), Some(1.0));
@@ -510,7 +557,14 @@ fn a_finger_pulls_an_arrow_of_an_exploded_view_as_far_as_it_travels() {
             ..arrow(Number::Distance, from, Vec3::Z)
         };
         let press = screen(&camera, handle.at(from));
-        let mut drag = ValueDrag::new(handle, &camera, bounds(), press, true);
+        let mut drag = ValueDrag::new(
+            handle,
+            &camera,
+            bounds(),
+            press,
+            true,
+            Rounding::Millimeters,
+        );
         let end = screen(&camera, handle.at(to));
         let dragged = drag.update(&camera, bounds(), end, false, None);
         let value = dragged.expect("the view answers the drag").value;
@@ -559,6 +613,42 @@ fn a_count_dragged_far_below_two_in_one_move_stops_at_two() {
     };
     let (_, value) = drag_to(&camera, handle, -3.0, false);
     assert_eq!(value, Some(2.0));
+}
+
+#[test]
+fn a_finger_turns_a_small_arc_only_once_clear_of_its_axis() {
+    let mut camera = iso();
+    camera.set_view(StandardView::Top);
+    let unit = camera.world_per_pixel_at(Vec3::ZERO, bounds().height);
+    let at = |right: f32, up: f32| screen(&camera, Vec3::new(right, up, 0.0) * unit);
+    let handle = ValueHandle {
+        target: HandleTarget::Step(Uuid::nil()),
+        number: Number::Angle,
+        value: 135.0,
+        shape: HandleShape::Arc {
+            center: Vec3::ZERO,
+            axis: Vec3::Z,
+            from: Vec3::NEG_Y * 5.0 * unit,
+            both_ways: false,
+            range: [-360.0, 360.0],
+        },
+    };
+    let turned = |touch| {
+        let mut drag = ValueDrag::new(
+            handle,
+            &camera,
+            bounds(),
+            at(5.0, 0.0),
+            touch,
+            Rounding::Millimeters,
+        );
+        [(-8.0, -1.0), (-20.0, 0.0), (0.0, -20.0)].map(|(right, up)| {
+            let _ = drag.update(&camera, bounds(), at(right, up), false, None);
+            drag.value
+        })
+    };
+    assert_eq!(turned(true), [135.0, 135.0, 225.0]);
+    assert_eq!(turned(false), [-45.0, -45.0, 45.0]);
 }
 
 /// The +X side of the unit cube, tilted by `degrees` about XY.

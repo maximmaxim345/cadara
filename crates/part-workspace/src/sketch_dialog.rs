@@ -237,7 +237,7 @@ impl PartWorkspace {
                 .find(|(input, _)| *input == Input::SketchOffset)
                 .map_or_else(
                     || Self::value_text(cx, Unit::Millimeter, sketch.plane.offset()),
-                    |(_, expression)| expression.text.clone(),
+                    |(_, expression)| Self::formula_text(cx, expression, Unit::Millimeter),
                 ),
         )
     }

@@ -13,6 +13,10 @@ pub struct AssemblyUserData {
     pub sections: Vec<SectionView>,
     /// Instances the user hid.
     pub hidden: BTreeSet<Uuid>,
+    /// Parts and assemblies the user hid inside placed assemblies, each as the instances from this
+    /// assembly down to it, at least two.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub hidden_inside: BTreeSet<Vec<Uuid>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Hash, Serialize, Deserialize)]
@@ -20,6 +24,7 @@ pub enum UserChange {
     SetView(SavedView),
     Section(SectionChange),
     SetHidden(Uuid, bool),
+    SetHiddenInside(Vec<Uuid>, bool),
 }
 
 impl AssemblyUserData {
@@ -31,15 +36,20 @@ impl AssemblyUserData {
             view,
             sections,
             hidden,
+            hidden_inside,
         } = self;
         let sections = sections
             .iter()
             .map(|section| UserChange::Section(SectionChange::Set(section.clone())));
         let hidden = hidden.iter().map(|id| UserChange::SetHidden(*id, true));
+        let inside = hidden_inside
+            .iter()
+            .map(|path| UserChange::SetHiddenInside(path.clone(), true));
         view.map(UserChange::SetView)
             .into_iter()
             .chain(sections)
             .chain(hidden)
+            .chain(inside)
             .collect()
     }
 }
@@ -57,6 +67,12 @@ impl DataSection for AssemblyUserData {
             UserChange::SetHidden(id, false) => {
                 self.hidden.remove(&id);
             }
+            UserChange::SetHiddenInside(path, true) => {
+                self.hidden_inside.insert(path);
+            }
+            UserChange::SetHiddenInside(path, false) => {
+                self.hidden_inside.remove(&path);
+            }
         }
     }
 
@@ -64,7 +80,7 @@ impl DataSection for AssemblyUserData {
         match args {
             UserChange::SetView(_) => "Save view",
             UserChange::Section(change) => change.history_name(),
-            UserChange::SetHidden(..) => "Toggle part visibility",
+            UserChange::SetHidden(..) | UserChange::SetHiddenInside(..) => "Toggle part visibility",
         }
         .into()
     }

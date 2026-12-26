@@ -909,7 +909,7 @@ impl PartWorkspace {
         analysis.sync_densities(|part| {
             let body = match part {
                 MeasuredPart::Body(id) => self.body_material(cx, id),
-                MeasuredPart::Instance(_) => None,
+                MeasuredPart::Placed(_) => None,
             };
             workspace_kit::materials::measured_densities(stored(cx), &[body], |_| {
                 "Set one with Material\u{2026} in the Parts panel.".into()

@@ -872,6 +872,20 @@ impl PartWorkspace {
         }))
     }
 
+    /// `value` of the open dialog when typing into it started and as it is now.
+    pub(crate) fn transform_started_and_now(
+        &self,
+        cx: &ViewCx<'_>,
+        value: TransformValue,
+    ) -> [Option<f64>; 2] {
+        let typing = self.transform_typing.as_ref().filter(|(v, _)| *v == value);
+        let held = |edit: &TransformDraft| edit.dialog.values.get(value);
+        [
+            typing.map(|(_, edit)| held(edit)),
+            Self::transform_draft(cx).map(held),
+        ]
+    }
+
     /// Takes typed text of a number field of the dialog, previewing it when it evaluates.
     pub(crate) fn transform_number_input(
         &self,

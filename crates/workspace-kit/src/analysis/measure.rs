@@ -30,8 +30,9 @@ enum Pick {
     /// Boxed like `Point`, both are large.
     Entity(Box<SelectedPick>),
     Point(Box<SnapPick>),
-    /// An instance selected as a whole part.
-    Part(uuid::Uuid),
+    /// An instance selected as a whole part, or a part or assembly inside a placed one, as the
+    /// instances from the shown assembly down to it.
+    Part(Vec<uuid::Uuid>),
     /// A body of the part picked as a whole.
     Body(Box<BodyId>),
     /// A datum plane, by its step.
@@ -40,7 +41,8 @@ enum Pick {
 
 /// What the Measure panel names a picked part by.
 pub enum MeasuredPart<'a> {
-    Instance(uuid::Uuid),
+    /// The instances from the shown assembly down to it.
+    Placed(&'a [uuid::Uuid]),
     Body(&'a BodyId),
 }
 
@@ -206,7 +208,7 @@ impl Pick {
         match self {
             Self::Entity(entity) => part_of(entity),
             Self::Point(snap) => part_of(&snap.pick),
-            Self::Part(part) => Some(*part),
+            Self::Part(path) => path.first().copied(),
             Self::Body(_) | Self::Datum(_) => None,
         }
     }
@@ -366,7 +368,14 @@ impl Analysis {
                     .map(|snap| Pick::Point(Box::new(snap))),
             )
             .chain(state.view.selected_datums.iter().copied().map(Pick::Datum))
-            .chain(state.view.selected_parts.iter().copied().map(Pick::Part))
+            .chain(
+                state
+                    .view
+                    .selected_parts
+                    .iter()
+                    .map(|part| Pick::Part(vec![*part])),
+            )
+            .chain(state.view.selected_inside.iter().cloned().map(Pick::Part))
             .chain(
                 state
                     .view
@@ -413,7 +422,10 @@ impl Analysis {
                             Pick::Point(point) => {
                                 s.view.picked_snaps.retain(|p| p != point.as_ref());
                             }
-                            Pick::Part(part) => s.view.selected_parts.retain(|p| p != part),
+                            Pick::Part(path) => {
+                                s.view.selected_parts.retain(|p| path[..] != [*p]);
+                                s.view.selected_inside.retain(|p| p != path);
+                            }
                             Pick::Body(body) => s.view.picked_bodies.retain(|b| b != body.as_ref()),
                             Pick::Datum(datum) => s.view.selected_datums.retain(|d| d != datum),
                         }
@@ -464,7 +476,7 @@ impl Analysis {
             return;
         };
         tool.densities = match tool.picks.as_slice() {
-            [Pick::Part(part)] => Some(densities(MeasuredPart::Instance(*part))),
+            [Pick::Part(path)] => Some(densities(MeasuredPart::Placed(path))),
             [Pick::Body(body)] => Some(densities(MeasuredPart::Body(body))),
             _ => None,
         };
@@ -488,12 +500,10 @@ fn picked_body_faces(built: &BuiltModel, picks: &[Pick]) -> BTreeSet<TopoName> {
 fn body_source(built: &BuiltModel, pick: &Pick) -> Option<(Shape, Isometry3<f64>)> {
     match pick {
         Pick::Body(body) => Some((built.body(body)?.shape.clone(), Isometry3::identity())),
-        Pick::Part(part) => {
-            let occurrence = built
-                .occurrences
-                .iter()
-                .find(|o| o.id == *part && o.shown)?;
-            Some((occurrence.source.shape.clone(), occurrence.placement))
+        Pick::Part(path) => {
+            let placed = built.placed_at(path).filter(|p| p.shown)?;
+            let source = placed.occurrence().shown_source().shape.clone();
+            Some((source, placed.placement))
         }
         Pick::Entity(_) | Pick::Point(_) | Pick::Datum(_) => None,
     }
@@ -525,10 +535,10 @@ fn target(built: &BuiltModel, pick: &Pick) -> Option<Target> {
     };
     match pick {
         Pick::Point(snap) => Some(Target::Point(snap.point.at.as_dvec3().into())),
-        Pick::Part(part) => built
-            .occurrences
-            .iter()
-            .find(|o| o.id == *part && o.shown)?
+        Pick::Part(path) => built
+            .placed_at(path)
+            .filter(|p| p.shown)?
+            .in_model()
             .placed_shape()
             .map(Target::Part),
         Pick::Body(body) => Some(Target::Part(built.body(body)?.shape.clone())),
@@ -577,7 +587,7 @@ impl Analysis {
                     Pick::Entity(_) => "Edge".into(),
                     Pick::Point(_) => "Point".into(),
                     Pick::Datum(_) => "Plane".into(),
-                    Pick::Part(part) => part_name(MeasuredPart::Instance(*part)),
+                    Pick::Part(path) => part_name(MeasuredPart::Placed(path)),
                     Pick::Body(body) => part_name(MeasuredPart::Body(body)),
                 })
                 .collect();

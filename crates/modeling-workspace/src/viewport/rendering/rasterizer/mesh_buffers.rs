@@ -4,7 +4,7 @@ use iced::wgpu::{self, util::DeviceExt};
 
 use crate::viewport::rendering::{normals::pack_normal, vertex_bytes};
 use glam::DAffine3;
-use scene::{Geometry, Occurrence};
+use scene::{Geometry, Run};
 
 #[derive(Debug)]
 pub(super) struct MeshBuffers {
@@ -19,7 +19,7 @@ struct Piece {
     index_count: u32,
 }
 
-/// The buffers of one occurrence, which every mesh holding the occurrence's piece draws.
+/// The buffers of one instance of the shown document, which every mesh holding it where it stands draws.
 #[derive(Debug)]
 pub(super) struct PieceBuffers {
     key: u64,
@@ -32,7 +32,7 @@ pub(super) struct PieceBuffers {
 }
 
 impl MeshBuffers {
-    /// The buffers of each occurrence of `geometry`, taking those of an occurrence `kept` holds
+    /// The buffers of each instance of `geometry`, taking those of an instance `kept` holds
     /// over building them again.
     pub(super) fn build(
         device: &wgpu::Device,
@@ -40,20 +40,13 @@ impl MeshBuffers {
         kept: impl Fn(u64) -> Option<Arc<PieceBuffers>>,
     ) -> Self {
         let pieces = geometry
-            .occurrences()
-            .iter()
-            .filter(|occurrence| {
-                !occurrence.world.vertices.is_empty() && !occurrence.world.indices.is_empty()
-            })
-            .map(|occurrence| {
-                let buffers = kept(occurrence.key).unwrap_or_else(|| {
-                    Arc::new(PieceBuffers::build(device, geometry, occurrence, None))
+            .instances()
+            .filter(|(_, run)| !run.vertices.is_empty() && !run.indices.is_empty())
+            .map(|(key, run)| {
+                let buffers = kept(key).unwrap_or_else(|| {
+                    Arc::new(PieceBuffers::build(device, geometry, key, &run, None))
                 });
-                Piece {
-                    buffers,
-                    index_count: u32::try_from(occurrence.world.indices.len())
-                        .expect("the piece fits in a draw call"),
-                }
+                Piece::new(buffers, &run)
             })
             .collect();
         Self {
@@ -62,24 +55,15 @@ impl MeshBuffers {
         }
     }
 
-    /// The buffers of each occurrence of `geometry` with its positions and normals moved by
+    /// The buffers of each instance of `geometry` with its positions and normals moved by
     /// `transform`, sharing none with other meshes.
     pub(super) fn moved(device: &wgpu::Device, geometry: &Geometry, transform: DAffine3) -> Self {
         let pieces = geometry
-            .occurrences()
-            .iter()
-            .filter(|occurrence| {
-                !occurrence.world.vertices.is_empty() && !occurrence.world.indices.is_empty()
-            })
-            .map(|occurrence| Piece {
-                buffers: Arc::new(PieceBuffers::build(
-                    device,
-                    geometry,
-                    occurrence,
-                    Some(transform),
-                )),
-                index_count: u32::try_from(occurrence.world.indices.len())
-                    .expect("the piece fits in a draw call"),
+            .instances()
+            .filter(|(_, run)| !run.vertices.is_empty() && !run.indices.is_empty())
+            .map(|(key, run)| {
+                let buffers = PieceBuffers::build(device, geometry, key, &run, Some(transform));
+                Piece::new(Arc::new(buffers), &run)
             })
             .collect();
         Self {
@@ -101,7 +85,7 @@ impl MeshBuffers {
         !self.pieces.is_empty()
     }
 
-    /// Draws each occurrence.
+    /// Draws each instance.
     pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         for piece in &self.pieces {
             piece.buffers.bind(pass);
@@ -110,15 +94,24 @@ impl MeshBuffers {
     }
 }
 
+impl Piece {
+    fn new(buffers: Arc<PieceBuffers>, run: &Run) -> Self {
+        Self {
+            buffers,
+            index_count: u32::try_from(run.indices.len()).expect("the piece fits in a draw call"),
+        }
+    }
+}
+
 impl PieceBuffers {
-    /// The triangles of `occurrence` in `geometry`, moved by `moved` when given.
+    /// The triangles of `run` in `geometry`, moved by `moved` when given.
     fn build(
         device: &wgpu::Device,
         geometry: &Geometry,
-        occurrence: &Occurrence,
+        key: u64,
+        run: &Run,
         moved: Option<DAffine3>,
     ) -> Self {
-        let run = &occurrence.world;
         let positions = &geometry.world_positions()[run.vertices.clone()];
         let moved_positions: Option<Vec<glam::Vec3>> = moved.map(|transform| {
             positions
@@ -162,7 +155,7 @@ impl PieceBuffers {
             usage: wgpu::BufferUsages::INDEX,
         });
         Self {
-            key: occurrence.key,
+            key,
             vertex,
             body,
             normal,

@@ -307,9 +307,85 @@ touch the subshape (share a vertex), itself excluded. `PickableFace` and
 so no site stores `adjacency: vec![]`. Inserted parts store
 the source document's names, like the name itself.
 
-When the name resolves to nothing, `resolve_all` repairs in this order,
-but only while the step that made the name is part of the walk: a name of
-a suppressed or deleted step is lost (`NameRegistry::repair_only`).
+A new pick also stores where it lay (`RefSelector::Near`, `topo/place.rs`):
+the box around it and how the two faces beside an edge leave it, or
+whether a cylinder face is a boss or the wall of a hole. An arc and a part
+of a cylinder also store the way from their axis to their centroid, any
+other curved face its normal at its middle (`Place::bulge`). The Part
+workspace adds this place to every pick a step did not hold before
+(`ModelingOperation::place_new_picks`), and Looks right to every face, edge
+or corner it stores (`Neighbors::placed_reference`). A pick saved without
+one, and every snap of a joint, has `RefSelector::Single`.
+
+When the name resolves to nothing, `resolve_all` repairs the pick, but only
+while the step that made the name is part of the walk: a name of a
+suppressed or deleted step is lost (`NameRegistry::repair_only`).
+
+A pick with a place only takes what is plausible there. A candidate has to
+face alike, lie between faces that leave it alike (within the repair angle),
+and be near: across from the picked piece, its middle no farther away than
+that piece's box is long, a corner within half its shortest edge, a whole
+circle or cylinder with its middle inside the old one's box.
+1. Everything lying on the picked line, circle, plane or cylinder with one
+   middle inside the other is a piece of it, and the pick stands for all
+   pieces: an edge a notch cut in two is both halves. Of faces, only those
+   beside a stored neighbor when some are, so a pillar in the gap of a
+   picked ring is no piece of it.
+2. After a resize the picked side lies elsewhere than its stored place, which
+   a build never changes. The candidates the same step made that lie on one
+   line or surface, all of its pieces together, and bulge the way the pick
+   did, within the repair angle, take over when they touch
+   every stored neighbor still in the model and more of them than the pieces
+   of 1. Only the redrawn face itself may be gone from the neighbors of an
+   edge or corner, and more than half of them must be left. So the next
+   riser of a stair, the other wall of a channel and the hole beside a lost
+   one never stand in for it, nor the other end of a slot or the back of a
+   plate whose front and back are arcs.
+3. Otherwise the pick is lost, also when a resized side was drawn again so
+   that it no longer reaches both of its neighbors, or a resized arc in
+   pieces, each of which bulges another way. No position alone decides.
+
+Two shapes look alike to this rule. A side cut back at both corners keeps
+its middle, which lies where the pick lay, so the pieces of 2 only take over
+from pieces on the old place when they do not lie behind it. A side moved
+back and then drawn with a boss that reaches exactly to its old place is
+taken for that, and a side drawn forward at both corners for a moved one
+with a notch.
+
+A field that takes one plane, line or edge reads the nearest piece
+(`NameRegistry::resolve_nearest`), of equally near ones the first in the
+order of `sort_by_fingerprint`. Its warning says "A picked edge was cut and
+its nearest piece is used, check it." (or "face"), and Looks right stores
+that piece. Fillet, Chamfer, Shell, Extrude on faces, Draft, Delete face,
+Offset face and Thicken take every piece. A joint snap takes one piece of
+each pick, the first of its edge, face and corner that touch each other,
+and is lost when none do (`joint-alignment.md` section 1).
+Two picks lying on one edge, the halves of a side drawn whole again, are
+both found.
+
+A circle that is only read for its center or axis outlives its rounding. The
+face of a fillet or chamfer has the edge it took as its one parent, so when
+the name of a picked circle is gone and such a face names it, the circle
+between that face and the flat face the pick stored as its neighbor stands
+in (`NameRegistry::rounded_rim`). It has the center and the plane of the old
+one, so nothing warns and the pick is left as it is stored: without the
+fillet it finds its own circle again. Joint snaps on a circle and on the end
+of a cylinder read it, and the axis of a Revolve, a Pattern, a Coil and a
+Datum, and a Datum on the center of a circle. A fillet, a chamfer or a projection of the circle
+itself does not, nor does a pick stored without a place. A circle whose
+rounding was rounded again on the flat face, or cut off there, is lost, only
+the end of a cylinder then goes to where its wall ends (`joint-snaps.md`,
+What is stored).
+
+In an assembly a name also says which instance it lies on, nested ones
+included. A pick there is only repaired on its own instance, never on
+another part at the same place.
+
+The build keeps what it found for a pick until the names change, and looks
+the faces at an edge up in one index (`Repairs` in `topo/registry.rs`).
+
+A pick without a place (`RefSelector::Single`) is repaired as before places
+were stored, however far away the candidate is:
 1. Candidates of the same kind and `GeometryKey` variant, facing the same
    way (plane normals within the repair angle, axes parallel), scored by how
    many stored neighbors touch them. Keep the top score if it is more than
@@ -351,9 +427,10 @@ directions.
 hint, and counting them would block reordering and deleting the steps next
 to every pick.
 
-- Saved format: none (the field exists, it now holds data).
-- User sees: picks survive edits that move or resize the picked face, as
-  long as its neighbors are still there. A pick on one half of a cut body, or
+- Saved format: the variant `RefSelector::Near` (modeling version 46).
+- User sees: picks survive edits that move or resize the picked face, and
+  one drawn again as long as its neighbors are still there. A pick never
+  moves to another side of the part: the step says it is lost. A pick on one half of a cut body, or
   on one wall of a tube, stays there when a line or a circle is drawn again.
 - Not covered: the plane of a Section put on a face, which stores the name
   alone.
@@ -913,6 +990,14 @@ Sections 10 to 12:
   line.
 - Repair by neighbors: a face pick whose name died and whose face moved
   beyond the fingerprint tolerance resolves through its neighbors.
+- Lost picks (`tests/lost_picks.rs`): plates, brackets and channels with one
+  side deleted and drawn again at random, straight, tilted or as an arc, also
+  after it was moved, where a picked edge, corner or hole
+  face never moves to another place, and a pick saved without its place
+  is repaired as it was.
+- Lost joint snaps (`assembly-module/tests/redrawn_joints.rs`): the same for a
+  joint, also on a copy of a pattern and inside a sub-assembly, and one saved
+  without its place is repaired as it was.
 - Picks from `rich_mesh` carry their neighbor names, and a step's
   dependencies leave out the adjacency steps.
 
@@ -931,8 +1016,8 @@ migration that rewrites stored names, which needs a rebuild per step.
 2. A pick repaired through its neighbors shows a light warning in the step
    status ("a pick was repaired, check it"), as a step warning through the
    existing warnings path. Looks right beside it
-   stores the repaired subshape's current reference as one undo step, which
-   clears the warning.
+   stores the repaired subshape's current reference as one undo step, one
+   for each piece of a cut edge, which clears the warning.
 3. `SplitPiece { index }` orders the pieces of a split name by their names,
    not by size, so a dimension change that swaps sizes keeps the names on
    their bodies. Rule: compare the pieces by the

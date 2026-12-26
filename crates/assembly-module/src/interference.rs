@@ -42,9 +42,9 @@ impl From<&Occurrence> for Piece {
     fn from(part: &Occurrence) -> Self {
         Self {
             id: PieceId::Instance(part.id),
-            shape: part.source.shape.clone(),
+            shape: part.shown_source().shape.clone(),
             placement: part.placement,
-            source: Arc::clone(&part.source),
+            source: Arc::clone(part.shown_source()),
         }
     }
 }
@@ -53,7 +53,9 @@ impl Piece {
     /// The instances `model` shows, or its bodies without the `hidden` ones.
     #[must_use]
     pub fn shown(model: &Arc<BuiltModel>, hidden: &BTreeSet<PartId>) -> Vec<Self> {
-        let instances = model.occurrences.iter().filter(|o| o.shown).map(Self::from);
+        // An assembly with all its parts hidden shows nothing.
+        let visible = |o: &&Occurrence| o.leaves().iter().any(|leaf| leaf.shown);
+        let instances = model.occurrences.iter().filter(visible).map(Self::from);
         let bodies = model
             .bodies
             .iter()

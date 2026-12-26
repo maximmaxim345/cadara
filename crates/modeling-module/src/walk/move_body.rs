@@ -3,7 +3,7 @@ use crate::occurrence::{isometry, kernel_steps};
 use crate::operation::move_body::{Align, AlignPick, AlignTo, MoveBody};
 use crate::snap::{open_cylinder_end, seat_note, FaceNormal, SnapGeometry};
 use crate::step_error::{MoveError, StepNote, StepWarning};
-use nalgebra::{Point3, Quaternion, Translation3, UnitQuaternion, Vector3};
+use nalgebra::{Isometry3, Point3, Quaternion, Translation3, UnitQuaternion, Vector3};
 use occara::geom;
 use occara::shape::{Compound, Shape};
 use uuid::Uuid;
@@ -20,9 +20,9 @@ impl WalkState<'_> {
             self.fail(step, MoveError::MissingBody);
             return;
         };
-        let steps = match &m.align {
+        let (transformations, placement) = match &m.align {
             Some(align) => match self.align_steps(step, &moved.shape, align) {
-                Ok(steps) => steps,
+                Ok(aligned) => aligned,
                 Err(error) => {
                     self.fail(step, error);
                     return;
@@ -32,8 +32,8 @@ impl WalkState<'_> {
         };
         let bodies = self.bodies.bodies();
         let mut shape = moved.shape.clone();
-        for transformation in steps {
-            let op = shape.transform_op(&transformation);
+        for transformation in &transformations {
+            let op = shape.transform_op(transformation);
             let Ok(next) = op.shape() else {
                 self.fail(step, MoveError::Kernel);
                 return;
@@ -48,17 +48,21 @@ impl WalkState<'_> {
             shape = next;
             self.body = model;
         }
+        for gear in self.gears.iter_mut().filter(|g| moved.has_gear(g.step)) {
+            gear.frame = gear.frame.moved(&placement);
+        }
     }
 
-    /// The turn, then the shift, that lay `from` of `align` on its `to`, none until both are picked.
+    /// The turn, then the shift, that lay `from` of `align` on its `to`, none until both are picked,
+    /// and both as one placement.
     fn align_steps(
         &mut self,
         step: Uuid,
         moved: &Shape,
         align: &Align,
-    ) -> Result<Vec<geom::Transformation>, MoveError> {
+    ) -> Result<(Vec<geom::Transformation>, Isometry3<f64>), MoveError> {
         let Some(from) = &align.from else {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), Isometry3::identity()));
         };
         let from_frame = from
             .frame(&self.names, &self.body)
@@ -67,7 +71,7 @@ impl WalkState<'_> {
             return Err(MoveError::FromElsewhere);
         }
         let Some(to) = &align.to else {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), Isometry3::identity()));
         };
         let to_frame = match to {
             AlignTo::Snap(to) => {
@@ -119,7 +123,8 @@ impl WalkState<'_> {
                 shift.x, shift.y, shift.z,
             )));
         }
-        Ok(steps)
+        let about_start = Translation3::from(start.coords - turn * start.coords);
+        Ok((steps, Translation3::from(shift) * about_start * turn))
     }
 
     /// Warns about each pick of an axis whose end is gone, since the body may now lie turned over.
@@ -162,12 +167,13 @@ impl WalkState<'_> {
     }
 }
 
-/// The rotations about the pivot and the shift of a move by its numbers.
-fn placement_steps(m: &MoveBody) -> Vec<geom::Transformation> {
+/// The rotations about the pivot and the shift of a move by its numbers, and all as one placement.
+fn placement_steps(m: &MoveBody) -> (Vec<geom::Transformation>, Isometry3<f64>) {
     let pivot = Point3::from(m.pivot);
     let turn = isometry(&m.placement);
     let about_pivot = Translation3::from(turn.rotation * -pivot.coords + pivot.coords);
-    kernel_steps(&(about_pivot * turn))
+    let placement = about_pivot * turn;
+    (kernel_steps(&placement), placement)
 }
 
 /// The smallest turn taking the unit vector `from` onto `to`, by square roots only. Half a turn

@@ -1,7 +1,7 @@
 //! Numbers with an expression that a joint can't take, as the other joints of its loop hold it.
 
 use crate::build::BuiltAssembly;
-use crate::linkage::{Bodies, Jointed};
+use crate::linkage::Bodies;
 use crate::number::Number;
 use uuid::Uuid;
 
@@ -19,24 +19,23 @@ pub struct HeldNumber {
 
 impl BuiltAssembly {
     /// The numbers with an expression the other joints keep from their value, in joint order.
-    /// Those of a joint that closes a loop follow the others anyway, so they never count.
+    /// Those of a joint that closes a loop follow the others anyway, so they never count, nor do
+    /// those of a joint inside a flexible instance.
     pub fn held_numbers(&self) -> &[HeldNumber] {
         self.held.get_or_init(|| self.find_held())
     }
 
     fn find_held(&self) -> Vec<HeldNumber> {
-        let bound: Vec<_> = (self.applied.iter().zip(&self.joint_moves))
+        let own = |joint: Uuid| self.joint_path(joint).0.is_empty();
+        let bound: Vec<_> = (self.applied.iter().zip(&self.moves))
             .filter(|(joint, (_, moves))| moves.is_some() && joint.bound.contains(&true))
+            .filter(|(joint, _)| own(joint.id))
             .map(|(joint, _)| joint)
             .collect();
         if bound.is_empty() {
             return Vec::new();
         }
-        let occurrences = &self.held_parts();
-        let bodies = Bodies::of(Jointed {
-            occurrences,
-            ..self.jointed()
-        });
+        let bodies = Bodies::of(self.jointed());
         (bound.into_iter())
             .flat_map(|joint| {
                 let stands = bodies.value(joint);

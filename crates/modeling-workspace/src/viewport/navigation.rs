@@ -1,13 +1,13 @@
 use super::{
     camera::{Camera, Projection},
-    gesture::{Gesture, GestureKind},
+    gesture::{Gesture, GestureKind, PointerKind},
     picking::{pick, screen_ray},
     state::{FitIfCovered, ModelingViewportState},
 };
 use iced::time::{Duration, Instant};
 use model_mesh::rich_mesh::RichMesh;
 use uuid::Uuid;
-use view_cube::region_at;
+use view_cube::{region_at, region_tapped};
 
 pub mod view_cube;
 
@@ -112,6 +112,10 @@ pub fn fit_if_covered(
     else {
         return;
     };
+    if request.resized {
+        frame_resized(state, &request, points, bounds);
+        return;
+    }
     // A restored close-up, a scene larger than the view, stays as it was saved.
     if request.restore
         && state
@@ -123,7 +127,14 @@ pub fn fit_if_covered(
         return;
     }
     let shown = state.view_of(&state.view.camera);
-    frame_if_covered(state, &request, points, changed, bounds);
+    if request.closed && state.framed_beside_dialog() {
+        state.fit_animated();
+    } else {
+        frame_if_covered(state, &request, points, changed, bounds);
+    }
+    if request.arrows {
+        bring_arrows_into_view(state, &request, points, bounds);
+    }
     let framed = state.view_of(
         state
             .view
@@ -137,6 +148,36 @@ pub fn fit_if_covered(
         }
     } else if !framed.same_as(&shown) {
         state.view.restored = None;
+    }
+}
+
+/// Brings `points` out from under the covers of a resized window, unless the user placed the view.
+/// Every size starts from the view before the first one, so a window back at its size shows it again.
+fn frame_resized(
+    state: &mut ModelingViewportState,
+    request: &FitIfCovered,
+    points: &[glam::Vec3],
+    bounds: iced::Rectangle,
+) {
+    if !state.view_is_framed() {
+        return;
+    }
+    let from = state.view.camera.clone();
+    let before = state.view.before_resize.take();
+    let before = before.unwrap_or_else(|| from.clone());
+    state.view.camera = before.clone();
+    state.note_framed();
+    frame_if_covered(state, request, points, &[], bounds);
+    if let Some(moved) = state.view.view_animation.take() {
+        state.view.camera = moved.to;
+    }
+    state.view.before_resize = Some(before);
+    if !state
+        .view_of(&state.view.camera)
+        .same_as(&state.view_of(&from))
+    {
+        state.view.restored = None;
+        state.animate_to(from);
     }
 }
 
@@ -190,6 +231,60 @@ fn frame_if_covered(
     } else if !(focused && too_large) {
         state.pan_into_free_frame(screen, bounds);
     }
+}
+
+/// Moves the view on from where it is or is going when an arrow of the placement manipulator ends
+/// under a panel or out of the view there, until the arrows and the scene of `points` lie in the
+/// free area.
+fn bring_arrows_into_view(
+    state: &mut ModelingViewportState,
+    request: &FitIfCovered,
+    points: &[glam::Vec3],
+    bounds: iced::Rectangle,
+) {
+    let Some(manipulator) = state.inbox.manipulator else {
+        return;
+    };
+    let scale = state.manipulator_scale(&manipulator);
+    let arrows = |camera: &Camera| {
+        let lines = super::manipulator::handles(camera, bounds, &manipulator, scale);
+        let arrows = lines
+            .iter()
+            .filter(|(handle, _)| matches!(handle, super::manipulator::Handle::Arrow(_)));
+        let ends: Vec<_> = arrows.flat_map(|(_, line)| line.iter().copied()).collect();
+        camera.screen_box(&ends, bounds)
+    };
+    let going = state.view.view_animation.as_ref().map(|a| a.to.clone());
+    let mut camera = going.unwrap_or_else(|| state.view.camera.clone());
+    let seen =
+        |arrows: iced::Rectangle| arrows.is_within(&bounds) && !request.covers(arrows, bounds);
+    if arrows(&camera).is_none_or(seen) {
+        return;
+    }
+    let framed = state.framed_at(&camera);
+    let free = state.free_rect(bounds);
+    // The arrows keep their size on screen, so each step leaves a smaller rest to zoom out.
+    for _ in 0..12 {
+        let (Some(arrows), Some(scene)) = (arrows(&camera), camera.screen_box(points, bounds))
+        else {
+            return;
+        };
+        let both = arrows.union(&scene);
+        let too_large = (both.width / free.width).max(both.height / free.height);
+        if too_large > 1.001 {
+            camera.zoom_at(too_large, camera.target);
+            continue;
+        }
+        let shift = shift_into(both, free);
+        let scale = camera.world_per_pixel_at(manipulator.origin(), bounds.height);
+        camera.pan(-shift.x * scale, shift.y * scale);
+        break;
+    }
+    if framed {
+        state.view.framed_zoom = Some(camera.view_height());
+    }
+    let from = std::mem::replace(&mut state.view.camera, camera);
+    state.animate_to(from);
 }
 
 /// Half the width of a value handle's arrow on screen.
@@ -534,12 +629,14 @@ pub(super) fn navigate(state: &mut ModelingViewportState, event: &iced::Event) {
 }
 
 /// Gestures over the view cube: hovering highlights a region, a tap turns
-/// the camera to it and a drag from it orbits. Returns whether the cube
-/// took the gesture.
+/// the camera to it and a drag from it orbits. A finger's tap beside the cube
+/// takes its nearest face, but while `sketching`, where it may draw. Returns
+/// whether the cube took the gesture.
 pub(super) fn view_cube_gesture(
     state: &mut ModelingViewportState,
     gesture: &Gesture,
     bounds: iced::Rectangle,
+    sketching: bool,
 ) -> bool {
     let rect = state.view_cube_rect(bounds);
     let at = gesture.position;
@@ -547,7 +644,12 @@ pub(super) fn view_cube_gesture(
         GestureKind::DragStart { from } => from,
         _ => at,
     };
-    let cube = region_at(&state.view.camera, rect, pressed);
+    let tap = matches!(gesture.kind, GestureKind::Tap | GestureKind::DoubleTap);
+    let cube = if tap && gesture.pointer == PointerKind::Touch && !sketching {
+        region_tapped(&state.view.camera, rect, at)
+    } else {
+        region_at(&state.view.camera, rect, pressed)
+    };
     if !matches!(gesture.kind, GestureKind::Hover) {
         state.view.view_cube_hover = None;
     }

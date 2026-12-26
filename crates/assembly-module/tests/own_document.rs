@@ -1,10 +1,17 @@
 use assembly_module::assembly::{AssemblyTransaction, InlinePart};
+use assembly_module::joint::{Joint, Snap, Turn};
 use assembly_module::references::insertable;
 use assembly_module::{move_to_own_document, AssemblyModule};
 use modeling_module::expression::Parameter;
+use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::persistent_data::ModelingTransaction;
+use modeling_module::snap::SnapGeometry;
 use modeling_module::ModelingModule;
-use project::{ChangeBuilder, DataId, DocumentId, ModuleId, ModuleRegistry, Project, ProjectView};
+use nalgebra::UnitQuaternion;
+use project::{
+    Change, ChangeBuilder, DataId, DocumentId, ModuleId, ModuleRegistry, Project, ProjectView,
+};
+use uuid::Uuid;
 
 mod common;
 use common::instance;
@@ -162,4 +169,45 @@ fn a_moved_part_keeps_the_assembly_parameters_it_reads() {
         .map(|p| p.name.as_str())
         .collect();
     assert_eq!(names, ["depth", "gap", "wide"]);
+}
+
+#[test]
+fn a_copy_of_an_assembly_keeps_how_its_snaps_are_turned() {
+    let mut f = Fixture::new();
+    let (table, leg) = f.table();
+    let on = |axis| Snap::new(Uuid::from_u128(1), SnapGeometry::Origin { axis }, None);
+    let turned = UnitQuaternion::from_euler_angles(0.1, -0.2, 0.3);
+    let joint = Joint {
+        first: Some(Box::new(on(WorldAxis::X))),
+        second: Some(Box::new(Snap {
+            turned: Turn::of(&turned),
+            ..on(WorldAxis::Z)
+        })),
+        ..Joint::default()
+    };
+    let view = f.view();
+    let mut cb = ChangeBuilder::from(&view);
+    let assembly = view.open_data_by_id::<AssemblyModule>(table).unwrap();
+    assembly.apply_persistent(AssemblyTransaction::AddJoint(joint.clone()), &mut cb);
+    f.project.apply_changes(cb, &f.reg).unwrap();
+
+    let view = f.view();
+    let document = view.owner_of(table).unwrap();
+    let copy = DataId::from_uuid(Uuid::new_v4());
+    let mut cb = ChangeBuilder::from(&view);
+    cb.push(Change::DuplicateDocument {
+        source: document,
+        branch: f.project.current_branch(),
+        taken: f.project.heads(),
+        document: DocumentId::from_uuid(Uuid::new_v4()),
+        path: "/Furniture/Table 2".try_into().unwrap(),
+        data: vec![(table, copy), (leg, DataId::from_uuid(Uuid::new_v4()))],
+    });
+    f.project.apply_changes(cb, &f.reg).unwrap();
+
+    let bytes = f.project.to_bytes(&f.reg).unwrap();
+    let project = Project::from_bytes(&bytes, &f.reg).unwrap();
+    let view = project.create_view(&f.reg).unwrap();
+    let copied = view.open_data_by_id::<AssemblyModule>(copy).unwrap();
+    assert_eq!(copied.persistent.joints(), [joint]);
 }

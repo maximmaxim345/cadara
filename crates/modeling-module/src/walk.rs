@@ -13,7 +13,7 @@ use crate::step_error::{
     CombineError, InputError, ListPick, LostPick, MoveError, PatternError, ProfileError, StepError,
     StepNote, StepWarning, WalkError,
 };
-use crate::topo::name::TopoRef;
+use crate::topo::name::{SubshapeKind, TopoRef};
 use crate::topo::registry::{FoundBy, NameRegistry, ShapeMap};
 use nalgebra::{Point3, Vector3};
 use occara::geom::{Direction, DirectionError, Point, Vector};
@@ -41,6 +41,7 @@ mod edge_feature;
 mod edge_sets;
 mod end_face;
 mod extrude;
+mod gear;
 mod hole;
 mod offset_face;
 mod overlaps;
@@ -425,7 +426,9 @@ struct WalkState<'a> {
     datum_reach: HashMap<Uuid, Vec<Point3<f64>>>,
     datum_axes: HashMap<Uuid, WorldLine>,
     datum_points: HashMap<Uuid, Point3<f64>>,
+    hole_points: crate::holes::HolePoints,
     images: Vec<(Uuid, crate::built_model::PlacedImage)>,
+    gears: Vec<crate::operation::gear::BuiltGear>,
     /// Body after each step walked so far, in step order, for patterns.
     snapshots: Vec<(Uuid, Shape)>,
     /// Names of the suppressed steps, for the errors of steps reading them.
@@ -472,7 +475,9 @@ impl<'a> WalkState<'a> {
             datum_reach: HashMap::new(),
             datum_axes: HashMap::new(),
             datum_points: HashMap::new(),
+            hole_points: HashMap::new(),
             images: Vec::new(),
+            gears: Vec::new(),
             snapshots: Vec::new(),
             suppressed: steps
                 .iter()
@@ -574,6 +579,8 @@ impl<'a> WalkState<'a> {
             }
             self.body = visible.build();
         }
+        let mut gears = self.gears;
+        gears.retain(|gear| bodies.iter().any(|body| body.has_gear(gear.step)));
         let (bodies, unpreviewed_bodies) = match self.preview_bodies {
             Some(previewed) => (previewed, Some(bodies)),
             None => (bodies, None),
@@ -581,6 +588,8 @@ impl<'a> WalkState<'a> {
         BuiltModel {
             derived: crate::built_model::Derived::default(),
             lookups: crate::built_model::Lookups::default(),
+            holes: crate::holes::ModelHoles::on(self.hole_points),
+            bounds: crate::built_model::ModelBounds::default(),
             shape: self.body,
             occurrences: Vec::new(),
             names: self.names.into(),
@@ -608,6 +617,7 @@ impl<'a> WalkState<'a> {
             datum_axes: by_step(self.datum_axes),
             datum_points: by_step(self.datum_points),
             images: self.images,
+            gears,
             threads: Vec::new(),
             bodies,
             unpreviewed_bodies,
@@ -937,23 +947,47 @@ impl<'a> WalkState<'a> {
                 return false;
             }
         }
-        let found: Vec<(&TopoRef, FoundBy)> = step
-            .operation
-            .topo_references()
-            .into_iter()
-            .map(|r| (r, self.names.found_by(r)))
-            .collect();
-        for (by, said) in [
-            (FoundBy::Neighbors, "neighbors"),
-            (FoundBy::Fingerprint, "position"),
+        let cut = |r: &TopoRef| {
+            !step.operation.takes_every_piece(r) && self.names.resolve_all(r).len() > 1
+        };
+        let (mut by_neighbors, mut by_position) = (Vec::new(), Vec::new());
+        let (mut edges, mut faces) = (Vec::new(), Vec::new());
+        for r in step.operation.topo_references() {
+            if step.operation.takes_axis() && self.names.rounded_rim(r).is_some() {
+                continue;
+            }
+            let by = self.names.found_by(r);
+            if by == FoundBy::Name {
+                continue;
+            }
+            match (cut(r), by) {
+                (true, _) if r.name.kind == SubshapeKind::Face => faces.push(r),
+                (true, _) => edges.push(r),
+                (_, FoundBy::Neighbors) => by_neighbors.push(r),
+                _ => by_position.push(r),
+            }
+        }
+        for (found, message) in [
+            (
+                by_neighbors,
+                "A pick was repaired from its neighbors, check it.",
+            ),
+            (
+                by_position,
+                "A pick was repaired from its position, check it.",
+            ),
+            (
+                edges,
+                "A picked edge was cut and its nearest piece is used, check it.",
+            ),
+            (
+                faces,
+                "A picked face was cut and its nearest piece is used, check it.",
+            ),
         ] {
-            let repaired: Vec<&TopoRef> = found
-                .iter()
-                .filter_map(|(r, found_by)| (*found_by == by).then_some(*r))
-                .collect();
-            if let Some(first) = repaired.first() {
+            if let Some(first) = found.first() {
                 let pick_again = step.operation.pick_again(first);
-                self.warn_of_repair(step, &repaired, said, pick_again);
+                self.warn_of_repair(step, &found, message, pick_again);
             }
         }
         self.warn_of_redrawn_bodies(step);
@@ -1064,24 +1098,30 @@ impl<'a> WalkState<'a> {
         on_pieces.map_or(Cow::Borrowed(step), Cow::Owned)
     }
 
-    /// Warns that `step` resolved `repaired` from their `by`, with Looks right storing what they resolve to now.
+    /// Warns with `message` that `step` found `repaired` again, with Looks right storing what they resolve to now.
     fn warn_of_repair(
         &mut self,
         step: &Step,
         repaired: &[&TopoRef],
-        by: &str,
+        message: &str,
         pick_again: Option<WalkError>,
     ) {
-        let replacements: Vec<(TopoRef, TopoRef)> = repaired
-            .iter()
-            .filter_map(|r| {
-                let live = self.names.resolve_single(r)?;
-                Some(((*r).clone(), self.names.reference(live, &self.body)?))
-            })
-            .collect();
+        let around = self.names.neighbors(&self.body);
+        let mut replacements: Vec<(TopoRef, TopoRef)> = Vec::new();
+        for r in repaired {
+            let mut found = self.names.resolve_all(r);
+            if !step.operation.takes_every_piece(r) {
+                found.truncate(1);
+            }
+            for live in found {
+                if let Some(found) = around.reference(live) {
+                    replacements.push(((*r).clone(), around.placed(found, live)));
+                }
+            }
+        }
         self.warnings.push(StepWarning {
             step: step.id,
-            message: format!("A pick was repaired from its {by}, check it."),
+            message: message.into(),
             accept: (!replacements.is_empty())
                 .then_some(ModelingTransaction::ReplaceReferences {
                     step_id: step.id,
@@ -1163,6 +1203,7 @@ impl<'a> WalkState<'a> {
             ModelingOperation::Import(i) => self.apply_import(step.id, i),
             ModelingOperation::Combine(c) => self.apply_combine(step.id, c),
             ModelingOperation::Coil(c) => self.apply_coil(step.id, c),
+            ModelingOperation::Gear(g) => self.apply_gear(step.id, g),
             ModelingOperation::Rib(r) => self.apply_rib(step.id, r),
             ModelingOperation::Draft(d) => self.apply_draft(step.id, d),
             ModelingOperation::DeleteFace(d) => self.apply_delete_face(step.id, d),

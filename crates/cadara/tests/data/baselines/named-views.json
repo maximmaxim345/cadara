@@ -44,7 +44,7 @@
           ]
         },
         {
-          "error": "The placed part has no design yet. Open it and model it.",
+          "error": "This part has no body. Open it to model one or to bring back a suppressed step.",
           "id": "02c23e57-070b-4985-ae36-43d6ae97208e",
           "rotation": null,
           "translation": null

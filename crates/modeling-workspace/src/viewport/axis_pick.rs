@@ -53,7 +53,8 @@ impl AxisCandidate {
     pub fn pattern_axis(&self, built: &BuiltModel) -> Option<PatternAxis> {
         let on_part = |pick: &SelectedPick| {
             let (on, reference) = part_reference(pick, built)?;
-            Some((on?, Box::new(reference)))
+            let part = built.occurrences.iter().find(|o| Some(o.id) == on)?;
+            Some((part.id, Box::new(part.stored_reference(&reference))))
         };
         let (on, reference) = match self {
             Self::World(axis) => return Some(PatternAxis::world(*axis)),

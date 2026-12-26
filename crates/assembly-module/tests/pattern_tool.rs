@@ -6,7 +6,9 @@ mod common;
 use assembly_module::assembly::{Assembly, AssemblyTransaction};
 use assembly_module::build::BuiltAssembly;
 use assembly_module::number::{Number, Numbered};
-use assembly_module::pattern::{InstancePattern, InstancePatternKind, PatternAxis};
+use assembly_module::pattern::{
+    CopyKey, InstancePattern, InstancePatternChange, InstancePatternKind, PatternAxis,
+};
 use assembly_module::session::DraftItem;
 use assembly_module::tool::pattern::{
     selected_pattern, PatternBlocker, PatternDialog, PatternRefusal, PatternType,
@@ -117,7 +119,7 @@ impl Assy {
 
     fn edit(&mut self, edits: Vec<AssemblyTransaction>) {
         let mut batches = std::mem::take(&mut self.batches);
-        let writes = self.read(|tool, _| tool.edit(&mut batches, None, edits));
+        let writes = self.read(|tool, _| tool.edit(&mut batches, None, edits, None));
         self.batches = batches;
         self.record(writes);
     }
@@ -204,8 +206,8 @@ fn a_new_pattern_copies_the_selected_parts_in_a_line() {
     let pattern = assy.pattern();
     assert_eq!(pattern.name, "Pattern 1");
     assert_eq!(pattern.parts, [SECOND]);
-    assert_eq!(pattern.kind.count(), 3);
-    assert_eq!(*pattern.kind.axis(), PatternAxis::world(WorldAxis::X));
+    assert_eq!(pattern.kind.count(), Some(3));
+    assert_eq!(pattern.kind.axis(), Some(&PatternAxis::world(WorldAxis::X)));
     assert_eq!(assy.copies().len(), 2, "the copies show before Accept");
     assert_eq!(assy.assembly().patterns(), []);
 
@@ -261,8 +263,8 @@ fn the_type_keeps_a_picked_axis_and_a_changed_count() {
     assy.type_number(Number::Count, "8");
     assy.switch(PatternType::Linear);
     let kind = assy.pattern().kind;
-    assert_eq!(*kind.axis(), PatternAxis::world(WorldAxis::Y));
-    assert_eq!(kind.count(), 8);
+    assert_eq!(kind.axis(), Some(&PatternAxis::world(WorldAxis::Y)));
+    assert_eq!(kind.count(), Some(8));
 }
 
 #[test]
@@ -280,6 +282,30 @@ fn a_copy_stands_for_its_whole_pattern() {
     assert_eq!(assy.pattern().parts, [earlier]);
     assy.toggle(&copies[..1]).unwrap();
     assert!(assy.pattern().parts.is_empty());
+}
+
+#[test]
+fn the_highest_count_reads_the_places_left_out_too() {
+    let mut assy = Assy::new();
+    assy.open(&[SECOND]);
+    assy.type_number(Number::Count, "100");
+    let row = assy.pattern().id;
+    let skipped = (1..=50).map(|index| AssemblyTransaction::EditPattern {
+        id: row,
+        change: InstancePatternChange::SetSkipped(CopyKey::Index(index), true),
+    });
+    assy.edit(skipped.collect());
+    assert_eq!(assy.copies().len(), 49);
+    assy.accept();
+    let copies = assy.copies();
+    assy.open(&copies);
+    let most = assy.read(|tool, built| tool.most_places(built));
+    assert_eq!(most, 6);
+    assy.type_number(Number::Count, &most.to_string());
+    assert_eq!(assy.blocker(), None);
+    assy.type_number(Number::Count, &(most + 1).to_string());
+    assert_eq!(assy.blocker(), Some(PatternBlocker::Failed));
+    assert_eq!(assy.read(|tool, built| tool.most_places(built)), most);
 }
 
 #[test]
@@ -335,7 +361,7 @@ fn an_accepted_edit_and_a_cancelled_one() {
     assert_eq!(assy.copies().len(), 2, "Undo in the dialog");
     assy.record(ItemTool::undo(&mut batches, true));
     assy.accept();
-    assert_eq!(assy.assembly().patterns()[0].kind.count(), 7);
+    assert_eq!(assy.assembly().patterns()[0].kind.count(), Some(7));
 }
 
 #[test]
@@ -386,7 +412,7 @@ fn through_the_other_type(
     assy.reopen(0);
     let other = match own {
         PatternType::Linear => PatternType::Circular,
-        PatternType::Circular => PatternType::Linear,
+        PatternType::Circular | PatternType::Holes => PatternType::Linear,
     };
     in_dialog(&mut assy, other);
     assy
@@ -515,6 +541,45 @@ fn a_type_switched_while_somebody_changes_the_count_keeps_the_new_count() {
     );
     for pattern in patterns {
         assert_eq!(PatternType::of(&pattern.kind), PatternType::Circular);
-        assert_eq!(pattern.kind.count(), 8);
+        assert_eq!(pattern.kind.count(), Some(8));
+    }
+}
+
+#[test]
+fn a_look_at_holes_leaves_no_count_and_axis_of_before() {
+    let assy = through_the_other_type(
+        PatternType::Linear,
+        |assy| {
+            assy.axis(PatternAxis::world(WorldAxis::Y)).unwrap();
+            assy.type_number(Number::Count, "size / 10");
+        },
+        |assy, _| {
+            assy.switch(PatternType::Holes);
+            assert!(assy.pattern().expressions.is_empty());
+            assy.switch(PatternType::Linear);
+        },
+    );
+    let shown = assy.pattern();
+    assert_eq!(shown.kind.count(), Some(3));
+    assert_eq!(shown.kind.axis(), Some(&PatternAxis::world(WorldAxis::X)));
+    let rebased = assy.read(|tool, _| {
+        let draft = tool.draft().expect("the dialog is open").clone();
+        draft.rebased(tool.assembly()).0.draft.item
+    });
+    assert_eq!(rebased, DraftItem::Pattern(shown.clone()));
+    let mut assy = assy;
+    assy.accept();
+    assert_eq!(assy.assembly().patterns(), [shown]);
+}
+
+#[test]
+fn a_switch_to_holes_while_somebody_types_the_count_leaves_no_count() {
+    let patterns = merged(
+        edited(|a| a.switch(PatternType::Holes)),
+        edited(|b| b.type_number(Number::Count, "size / 10")),
+    );
+    for pattern in patterns {
+        assert_eq!(pattern.kind.count(), None);
+        assert!(pattern.expressions.is_empty(), "{:?}", pattern.expressions);
     }
 }
