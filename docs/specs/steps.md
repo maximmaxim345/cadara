@@ -356,6 +356,40 @@ open with its values, and Accept writes only what was changed in it.
 - Values of a step that change elsewhere show in its open dialog only after
   it closes. Accept keeps them unless the dialog changed the same input.
 
+## Help on an option
+
+An option whose label can't say what it does has a card: its name, a small
+drawing where words are not enough, and at most two short sentences. The
+step dialogs, the Polygon, Flat pattern, Material, Joint and Export dialogs
+and the views of a drawing have them. An option like Depth, Count or Flip has
+none, since a card would only repeat its label.
+
+- Mouse: the card opens once the pointer rested on the label, on one choice or
+  on a checkbox for 0.8 s. On a label it lists every choice that has words of
+  its own. An open card goes on to the next option at once. A press closes it
+  until the pointer rests on something else. The box of a number and a pick
+  field open none, only their labels, so nothing covers the view while the
+  user types or picks.
+- Finger: under touch density a small `?` stands after such a label. The
+  whole label takes the tap, and the choices above and below it keep their
+  44 px. A tap on it opens the card and the next tap anywhere closes it. A long
+  press on a choice opens the card of that choice.
+- Keyboard: resting the ring on an option for 0.8 s opens its card, a key
+  closes it. A screen reader is told the words after the name of the control.
+- The card opens right of the dialog, or above what it explains where the
+  window has no room there, as on a phone. A tap on it only closes it.
+- A greyed option says at once why it is greyed, like "Pick an axis first" on
+  Flip, on hover and on a tap, and so does the label of a row that is greyed
+  as a whole: Flip without an axis or a plane, Bottom, Fit and
+  Threaded of a Hole, "Add another radius", `Export DXF` of a Flat pattern and
+  `Edit` of a Material. A greyed number says it in its field.
+
+The words stand in the `option_help.rs` of the Part and the Assembly
+workspace, and one line, `icara::option_help(rows, HELP)`, gives them to the
+rows of a dialog, found by their labels. `crates/cadara/tests/option_help.rs`
+opens the step dialogs and the Joint dialog and fails for an option that has
+neither a card nor a place on its list of plain labels.
+
 ## Why a step fails
 
 - A fillet or chamfer on at most four chains of edges that does not build

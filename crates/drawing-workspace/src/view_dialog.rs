@@ -43,6 +43,18 @@ pub const SIDES: [(&str, Side); 4] = [
 
 /// Millimeters of paper between a view and a new side view of it, which leave room for dimensions.
 const GAP: f64 = 20.0;
+/// What the options of the dialog do, for the words a label can't explain.
+const HELP: &[icara::OptionHelp] = &[
+    icara::OptionHelp::new(
+        "Tangent edges",
+        "Lines where a rounding runs into a face. Most drawings leave them out.",
+    )
+    .frames(&[icara::drawings::DRAWING_TANGENT_EDGES]),
+    icara::OptionHelp::new(
+        "Center marks",
+        "Small crosses in the middle of the circles, to measure from.",
+    ),
+];
 
 #[must_use]
 pub fn direction_name(direction: Direction) -> &'static str {
@@ -687,6 +699,7 @@ impl DrawingWorkspace {
             }),
         ]
         .spacing(8);
+        let body = icara::option_help(body, HELP);
         (body.into(), self.view_notes(cx, dialog))
     }
 

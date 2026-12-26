@@ -137,7 +137,7 @@ frames (sketch.md).
    chooses the
    clearance, Close, Normal or Loose, or Tap drill for the hole a coarse
    thread is cut into. For anything but a metric screw it is greyed with
-   Threaded, and its caption says "Fit and thread, for metric screws". A size picked
+   Threaded, and its caption says "Fit, for metric screws". A size picked
    first is Normal. Picking a size fills Diameter, and for a Counterbore or
    Countersink the recess that takes the head of a socket head or a socket
    countersunk screw flush, dropping the expressions of the numbers it fills

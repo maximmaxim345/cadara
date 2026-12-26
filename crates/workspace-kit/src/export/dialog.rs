@@ -113,6 +113,11 @@ pub enum Output {
 const ROLLED_BACK: &str = "The model is rolled back. Steps below the marker are not in the file.";
 /// What a program opening an STL file has to be told, since the file cannot say it.
 const STL_NOTE: &str = "STL has no unit. The numbers are millimeters.";
+/// What the options of the Export dialog do, for the words a label can't explain.
+const HELP: &[icara::OptionHelp] = &[icara::OptionHelp::new(
+    "Quality",
+    "How finely round faces are cut into triangles. High prints smoother and makes a larger file.",
+)];
 /// What a program opening an OBJ file has to be told, since the file cannot say it.
 const OBJ_NOTE: &str = "OBJ has no unit. The numbers are millimeters, with Z up.";
 /// How long an export without a dialog, as the debug driver asks for, waits for the lines of a view.
@@ -658,7 +663,7 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
             icara::action_footer(("Cancel", Some(close)), (action, save.filter(|_| ready)))
         };
         let line = iced::widget::container(line).padding(iced::Padding::ZERO.top(8));
-        icara::Dialog::new("Export", icara::short_end(body))
+        icara::Dialog::new("Export", icara::option_help(icara::short_end(body), HELP))
             .hint(Some(line))
             .footer(footer)
     }

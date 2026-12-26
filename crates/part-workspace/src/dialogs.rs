@@ -1036,7 +1036,10 @@ impl PartWorkspace {
                 panel = panel.push(caption("Operation", mode_row(extrude.mode())));
             }
         }
-        panel.into()
+        let to_face = self.dialog.end_face_pending
+            || matches!(&step.operation,
+            ModelingOperation::Hole(hole) if hole.extent != ExtrudeExtent::ThroughAll);
+        crate::option_help::explained(panel, &step.operation, to_face)
     }
 
     /// The selection field of one pick input of the drafted operation.
