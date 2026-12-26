@@ -923,6 +923,9 @@ fn dialog_edge(shell: &ShellHarness) -> f64 {
 fn a_new_side_view_shows_beside_the_dialog_and_the_sheet_stays_there() {
     let _serial = serial();
     let mut shell = new_drawing();
+    // Low enough that the view would lie under the dialog.
+    shell.resize(1440.0, 760.0);
+    lay_out(&mut shell);
     let (front, zoom) = (
         on_screen(&shell, "Front"),
         number(&shell.dump()[0], "zoom="),
