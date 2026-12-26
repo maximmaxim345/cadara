@@ -41,6 +41,10 @@ card and the ring of `Show me` (`lessons.md` section 4) and framing
   when many tools are found, so a tool typed by its name stays where it was.
 - The first tool that can run is highlighted, else the first goal. So
   Space, a tool's name and Enter still run the tool.
+- `How do I...` in the suggestion bar of a Part with nothing selected opens the
+  search with the first eight goals of a Part listed before anything is typed.
+  On a touch screen the field waits for a tap there, so the keyboard doesn't
+  cover the list.
 - While a tab shows an earlier state in History no goal is listed, since
   nothing can be built there.
 - The web app leaves out a goal marked `desktop` (section 4), which is

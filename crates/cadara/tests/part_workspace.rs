@@ -1219,7 +1219,11 @@ fn a_flat_face_offers_to_fillet_its_edges_until_they_are_round() {
 #[test]
 fn the_suggestion_bar_offers_finish_and_extrude_while_the_sketch_encloses_a_region() {
     let offers = |part: &WorkspaceHarness| {
-        dump_line(part, "debug dump suggestions:").contains("Finish and extrude")
+        let bar = dump_line(part, "debug dump suggestions:");
+        let (tiles, greyed) = bar
+            .split_once(" greyed=")
+            .expect("it lists the greyed tiles");
+        tiles.contains("Finish and extrude") && !greyed.contains("Finish and extrude")
     };
     let mut part = WorkspaceHarness::part();
     part.msg("add:sketch");
@@ -1246,7 +1250,7 @@ fn finish_and_extrude_says_when_the_region_it_showed_for_is_gone() {
     part.stall_meshes();
     part.click_sketch(20.0, 0.0);
     part.msg("suggest:3");
-    part.msg("suggest:2");
+    part.msg("suggest:1");
 
     assert_eq!(
         part.notice().as_deref(),

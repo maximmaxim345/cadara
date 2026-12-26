@@ -630,7 +630,8 @@ impl App {
                         .with_workspace(|workspace, lend| workspace.debug_message(lend, head, arg))
                         .flatten();
                     if let Some(task) = task {
-                        return task.map(Message::Workspace);
+                        let task = task.map(Message::Workspace);
+                        return iced::Task::batch([task, self.open_wanted_goals()]);
                     }
                 }
             }

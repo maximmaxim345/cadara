@@ -185,10 +185,19 @@ impl App {
         let task = self
             .with_workspace(|workspace, lend| workspace.update(lend, message))
             .map_or_else(iced::Task::none, |task| task.map(Message::Workspace));
+        let task = iced::Task::batch([task, self.open_wanted_goals()]);
         let Some((path, data)) = self.file_wanted.take() else {
             return task;
         };
         iced::Task::batch([task, self.pick_step(&path, Place::Document(data))])
+    }
+
+    /// Lists the goals once the workspace on screen asked for them.
+    pub(crate) fn open_wanted_goals(&mut self) -> iced::Task<Message> {
+        if !std::mem::take(&mut self.goals_wanted) {
+            return iced::Task::none();
+        }
+        self.update_tool_search(crate::tool_search::ToolSearchMessage::OpenGoals)
     }
 
     /// Ends the file error of the tab on screen.
@@ -234,6 +243,7 @@ impl App {
             }
             Request::ShowView if self.page().small() => self.show_panels(false),
             Request::ShowPanels => self.show_panels(true),
+            Request::ShowGoals => self.goals_wanted = true,
             Request::ShowView => {}
             Request::HideDialogPopover => self.sheet.chip_open = false,
             Request::ImportFile { data } => {

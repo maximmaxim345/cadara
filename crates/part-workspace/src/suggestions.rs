@@ -51,8 +51,10 @@ use std::sync::{Arc, Weak};
 use uuid::Uuid;
 use workspace::{Read, Suggestion, SuggestionBar};
 
+const FINISH_AND_EXTRUDE: &str = "Finish and extrude";
 /// The bar's label in a part without steps.
 const EMPTY_PART: &str = "Empty part";
+const NOTHING_SELECTED: &str = "Nothing selected";
 
 /// Degrees from parallel or perpendicular within which two lines suggest that constraint first.
 const NEAR_DEGREES: f64 = 10.0;
@@ -147,6 +149,8 @@ pub enum Suggest {
     EditSketch(Uuid),
     /// Measures the selected faces and edges.
     Measure,
+    /// Lists what the user may want to make, with how it is done.
+    ShowGoals,
     /// Ends the armed tool the way Esc does.
     Done,
     /// A new datum plane on an origin plane or a datum.
@@ -162,8 +166,8 @@ enum Candidate {
     Start(StepKind, &'static str),
     /// A plain action, always shown.
     Action(String, Icon, Message),
-    /// An action the selection can't take now, greyed in its place.
-    Greyed(String, Icon),
+    /// An action the selection can't take now, greyed in its place, with why as its tip.
+    Greyed(String, Icon, Option<&'static str>),
     /// A constraint on the selection and one more pick.
     ConstraintWith(ConstraintKind, &'static str, SketchPick),
     Preset(StepKind, Preset, &'static str, Icon),
@@ -198,6 +202,7 @@ type SuggestionKey = (
     bool,
     bool,
     Option<Uuid>,
+    bool,
 );
 
 impl PartWorkspace {
@@ -217,6 +222,7 @@ impl PartWorkspace {
             state.tools.show_free,
             self.dimension_unreadable(cx),
             state.outbox.closed_sketch,
+            cx.layout.chip.is_some(),
         );
         let mut cache = self.suggestion_cache.borrow_mut();
         let current = cache.view.ptr_eq(&Arc::downgrade(cx.view))
@@ -267,11 +273,13 @@ impl PartWorkspace {
             return Vec::new();
         }
         let candidates = sketch.map_or_else(
-            || vec![Candidate::Start(StepKind::Sketch, "Sketch")],
+            || Self::idle_part(cx).1,
             |(id, sketch)| {
-                let closed = state.outbox.closed_sketch == Some(id) && !Self::sketch_used(cx, id);
-                let definition = || self.definition(&sketch);
-                sketch_candidates(&sketch, definition, &[], closed, state.tools.show_free).1
+                let idle = IdleSketch {
+                    draws: false,
+                    ..Self::idle_sketch(cx, state, id)
+                };
+                sketch_candidates(&sketch, || self.definition(&sketch), &[], idle).1
             },
         );
         let fits = self.tool_fits(cx);
@@ -279,8 +287,17 @@ impl PartWorkspace {
         candidates
             .into_iter()
             .filter_map(|candidate| Self::suggestion(cx, candidate, &preselection, &fits))
+            .filter(|suggestion| suggestion.message.is_some())
             .map(|suggestion| suggestion.label)
             .collect()
+    }
+
+    fn idle_sketch(cx: &ViewCx<'_>, state: &ModelingViewportState, id: Uuid) -> IdleSketch {
+        IdleSketch {
+            closed: (!Self::sketch_used(cx, id)).then(|| state.outbox.closed_sketch == Some(id)),
+            free_shown: state.tools.show_free,
+            draws: cx.layout.chip.is_none(),
+        }
     }
 
     /// Whether a step builds from the sketch `id`, or the sketch is suppressed.
@@ -305,9 +322,6 @@ impl PartWorkspace {
             bar.picks = picks;
             bar.suggestions.clear();
             bar.suggestions.extend(self.whole_document_suggestion());
-        }
-        if bar.done.is_none() && state.tools.show_free && state.tools.sketch_selection.is_empty() {
-            bar.done = Some(Message::Sketch(SketchMessage::ToggleShowFree));
         }
         bar.busy = state.view.dragging
             || state.tools.tool_drag
@@ -416,7 +430,7 @@ impl PartWorkspace {
     fn bar(&self, cx: &ViewCx<'_>, state: &ModelingViewportState) -> SuggestionBar<Message> {
         let (label, candidates) = self.candidates(cx, state).unwrap_or_else(|| {
             (
-                describe(state, false).unwrap_or_else(|| "Nothing selected".into()),
+                describe(state, false).unwrap_or_else(|| NOTHING_SELECTED.into()),
                 Vec::new(),
             )
         });
@@ -426,6 +440,9 @@ impl PartWorkspace {
         let (label, detail) = match sketch {
             Some(draft) => (draft.item.name.clone(), Some(label)),
             None if label == EMPTY_PART => (label, Some(tap("Click a plane, then Sketch"))),
+            None if label == NOTHING_SELECTED && !Self::parts(cx).is_empty() => {
+                (label, Some(tap("Click a face or an edge")))
+            }
             None => {
                 let size = self.selected_hole_size(cx, &label);
                 (label, size)
@@ -517,15 +534,39 @@ impl PartWorkspace {
                 ],
             );
         }
-        let label = if Self::steps(cx).is_empty() {
-            EMPTY_PART
+        Self::idle_part(cx)
+    }
+
+    /// The name and candidates while nothing at all is selected: what the part can take next.
+    fn idle_part(cx: &ViewCx<'_>) -> (String, Vec<Candidate>) {
+        let mut candidates = vec![Candidate::Start(StepKind::Sketch, "Sketch")];
+        let goals = Candidate::Action(
+            "How do I...".into(),
+            Icon::Book,
+            Message::Suggest(Suggest::ShowGoals),
+        );
+        if Self::steps(cx).is_empty() {
+            candidates.push(goals);
+            return (EMPTY_PART.into(), candidates);
+        }
+        if Self::parts(cx).is_empty() {
+            candidates.extend([
+                Candidate::Start(StepKind::Extrude, "Extrude"),
+                Candidate::Start(StepKind::Revolve, "Revolve"),
+                goals,
+            ]);
         } else {
-            "Nothing selected"
-        };
-        (
-            label.into(),
-            vec![Candidate::Start(StepKind::Sketch, "Sketch")],
-        )
+            candidates.extend([
+                goals,
+                Candidate::Action(
+                    "Export".into(),
+                    Icon::Export,
+                    Message::Export(ExportMessage::Open(None)),
+                ),
+                Candidate::Measure,
+            ]);
+        }
+        (NOTHING_SELECTED.into(), candidates)
     }
 
     /// The selection's name and its list of candidates in order.
@@ -535,13 +576,11 @@ impl PartWorkspace {
         state: &ModelingViewportState,
     ) -> Option<(String, Vec<Candidate>)> {
         if let Some((id, sketch)) = Self::active_sketch(cx) {
-            let used = Self::sketch_used(cx, id);
             let (label, candidates) = sketch_candidates(
                 &sketch,
                 || self.definition(&sketch),
                 &state.tools.sketch_selection,
-                state.outbox.closed_sketch == Some(id) && !used,
-                state.tools.show_free,
+                Self::idle_sketch(cx, state, id),
             );
             return Some((label, candidates));
         }
@@ -741,7 +780,7 @@ impl PartWorkspace {
                 let message = Message::Draft(DraftMessage::AddStep(StepKind::Pattern));
                 Candidate::Action(label, icon, message)
             } else {
-                Candidate::Greyed(label, icon)
+                Candidate::Greyed(label, icon, None)
             }
         });
         Some((
@@ -753,7 +792,7 @@ impl PartWorkspace {
                 if !has_eye(kind) {
                     None
                 } else if step.suppressed {
-                    Some(Candidate::Greyed(eye.0.into(), eye.1))
+                    Some(Candidate::Greyed(eye.0.into(), eye.1, None))
                 } else {
                     action(
                         eye.0,
@@ -781,7 +820,11 @@ impl PartWorkspace {
                         Message::Step(StepMessage::SetRollback(Rollback::After(id))),
                     )
                 } else if rollback == Rollback::End {
-                    Some(Candidate::Greyed("Roll back to here".into(), Icon::Back))
+                    Some(Candidate::Greyed(
+                        "Roll back to here".into(),
+                        Icon::Back,
+                        None,
+                    ))
                 } else {
                     action(
                         "Roll to end",
@@ -904,12 +947,12 @@ impl PartWorkspace {
                 )
             }
             Candidate::Action(label, icon, message) => (label, icon, message),
-            Candidate::Greyed(label, icon) => {
+            Candidate::Greyed(label, icon, reason) => {
                 return Some(Suggestion {
                     label,
                     icon,
                     message: None,
-                    reason: None,
+                    reason: reason.map(Into::into),
                 })
             }
             Candidate::ConstraintWith(kind, label, extra) => {
@@ -970,7 +1013,7 @@ impl PartWorkspace {
                 Message::Step(StepMessage::AcceptStep),
             ),
             Candidate::FinishAndExtrude => (
-                "Finish and extrude".into(),
+                FINISH_AND_EXTRUDE.into(),
                 Icon::Extrude,
                 Message::Suggest(Suggest::FinishAndExtrude),
             ),
@@ -1019,6 +1062,7 @@ impl PartWorkspace {
                     });
                 self.press_constraint(cx, kind);
             }
+            Suggest::ShowGoals => cx.request(workspace::Request::ShowGoals),
             Suggest::Measure => {
                 self.update_analysis(
                     &cx.read(),
@@ -1394,14 +1438,69 @@ const fn plane_name(plane: Plane) -> &'static str {
     }
 }
 
-/// The name of a sketch's selection and its candidates, with its `definition` while nothing is selected, Finish and extrude only for a `closed` one no step builds from, Show free while the free geometry is not `shown`.
+/// What the bar of a sketch goes by while nothing is selected.
+#[derive(Debug, Clone, Copy)]
+struct IdleSketch {
+    /// It encloses something, `None` once a step builds from it.
+    closed: Option<bool>,
+    free_shown: bool,
+    /// The bar offers the drawing tools while the sketch is empty. The strip of a phone has them already.
+    draws: bool,
+}
+
+/// The tiles of a sketch without a selection, `free` while something can still move. Each keeps
+/// its place while the sketch grows: Finish and extrude greys until something is closed, Hide
+/// free stands where Show free was, and only the end of the row goes.
+fn idle_candidates(sketch: &Sketch, free: bool, idle: IdleSketch) -> Vec<Candidate> {
+    if sketch.points.is_empty() && sketch.entities.is_empty() {
+        let tool = |label: &str, icon, tool| {
+            Candidate::Action(
+                label.into(),
+                icon,
+                Message::Sketch(SketchMessage::ToolButton(tool)),
+            )
+        };
+        let mut tiles = Vec::new();
+        if idle.draws {
+            tiles.extend([
+                tool("Line", Icon::Line, SketchTool::Line),
+                tool("Rect", Icon::Rectangle, SketchTool::Rectangle),
+                tool("Circle", Icon::Circle, SketchTool::Circle),
+            ]);
+        }
+        tiles.push(Candidate::Finish);
+        return tiles;
+    }
+    let extrude = idle.closed.map(|closed| {
+        if closed {
+            Candidate::FinishAndExtrude
+        } else {
+            let why = "Draw a closed shape to extrude first.";
+            Candidate::Greyed(FINISH_AND_EXTRUDE.into(), Icon::Extrude, Some(why))
+        }
+    });
+    let show_free = free.then(|| {
+        let (label, icon) = if idle.free_shown {
+            ("Hide free", Icon::EyeHidden)
+        } else {
+            ("Show free", Icon::Eye)
+        };
+        let message = Message::Sketch(SketchMessage::ToggleShowFree);
+        Candidate::Action(label.into(), icon, message)
+    });
+    [extrude, Some(Candidate::Finish), show_free]
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
+/// The name of a sketch's selection and its candidates, with its `definition` and the tiles of [`idle_candidates`] while nothing is selected.
 #[allow(clippy::too_many_lines)]
 fn sketch_candidates(
     sketch: &Sketch,
     definition: impl FnOnce() -> (SolveStatus, Option<ConstraintState>),
     selection: &[SketchPick],
-    closed: bool,
-    shown: bool,
+    idle: IdleSketch,
 ) -> (String, Vec<Candidate>) {
     use ConstraintKind as K;
     if selection.is_empty() {
@@ -1414,27 +1513,15 @@ fn sketch_candidates(
                 crate::sketch_dialog::not_fully_defined(dof)
             }
             (SolveStatus::Converged, Some(ConstraintState::FullyConstrained)) => {
-                "Fully defined".into()
+                crate::sketch_dialog::FULLY_DEFINED.into()
             }
             (SolveStatus::Converged, None) => "Solved".into(),
             (SolveStatus::TooLarge, _) => "Too large to solve".into(),
             _ => "Over defined".into(),
         };
-        let free = !shown
-            && status == SolveStatus::Converged
+        let free = status == SolveStatus::Converged
             && matches!(state, Some(ConstraintState::UnderConstrained { .. }));
-        let candidates = [
-            free.then(|| {
-                Candidate::Action(
-                    "Show free".into(),
-                    Icon::Eye,
-                    Message::Sketch(SketchMessage::ToggleShowFree),
-                )
-            }),
-            closed.then_some(Candidate::FinishAndExtrude),
-            Some(Candidate::Finish),
-        ];
-        return (label, candidates.into_iter().flatten().collect());
+        return (label, idle_candidates(sketch, free, idle));
     }
     let mut lines = Vec::new();
     let (mut circles, mut arcs, mut points, mut axes) = (0, 0, 0, 0);

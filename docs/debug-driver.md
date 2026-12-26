@@ -785,9 +785,10 @@ swapends:<n>` its `Swap ends`. The radii of a changing set are labelled
 `Set 2 start radius` and so on.
 
 `dump` logs the suggestion bar (`debug dump suggestions:`): the selection's
-name or the armed tool's, the line under it, the tiles in order and the
-armed tool's pick chips. `msg suggest:<n>` presses the n-th tile, counted
-from 1, and `msg suggest:done` presses `Done`.
+name or the armed tool's, the line under it, the tiles in order, the armed
+tool's pick chips and the tiles that are greyed. `msg suggest:<n>` presses
+the n-th tile, counted from 1, and `msg suggest:done` presses the `Done` of
+an armed tool.
 
 While the dialog tells about an open outline, `dump` also logs how many
 ends the view rings (`debug dump open outline: 2 loose ends`).

@@ -37,6 +37,8 @@ pub enum Request {
     ImportFile { data: DataId },
     /// Edits the source of `instance` of the tab's assembly in place, inside the tab.
     EditInPlace { instance: uuid::Uuid },
+    /// Opens the tool search with its goals listed before anything is typed.
+    ShowGoals,
     /// Shows the side panels, in the drawer on Compact and Phone, so a field in them shows.
     ShowPanels,
 }

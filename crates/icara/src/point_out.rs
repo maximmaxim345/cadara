@@ -35,6 +35,10 @@ pub const USER_NAMES: Id = Id::new("icara-user-names");
 /// Marks a container of tools, where [`PointOut::tools`] looks.
 pub const TOOLS: Id = Id::new("icara-tools");
 
+/// Marks a container repeating controls the page has elsewhere, such as the suggestion bar, whose
+/// controls are taken only when no other shows.
+pub const REPEATS: Id = Id::new("icara-repeats");
+
 /// Which controls of a page to look for.
 #[derive(Default)]
 pub struct PointOut {
@@ -115,6 +119,8 @@ struct Hit {
     user_named: bool,
     /// It does nothing yet.
     greyed: bool,
+    /// It lies among controls the page has elsewhere too.
+    repeated: bool,
     scrolls: Vec<Scroll>,
     /// The boxes around it that are smaller than the page, by their place among those met.
     panels: Vec<usize>,
@@ -136,6 +142,7 @@ enum Mark {
     UserNames,
     Greyed,
     Tools,
+    Repeats,
 }
 
 struct Find<'w> {
@@ -159,6 +166,8 @@ struct Find<'w> {
     user_names: bool,
     /// What is visited lies in a greyed button.
     greyed: bool,
+    /// What is visited lies among controls the page has elsewhere too.
+    repeats: bool,
     /// What is visited lies among the tools.
     tools: bool,
     hits: Vec<Hit>,
@@ -167,8 +176,9 @@ struct Find<'w> {
 impl<'w> Find<'w> {
     /// The control the page shows for `wanted`: one the app names before one the user does, the
     /// control itself before the button of its menu, one in view before one scrolled out of it,
-    /// and the topmost of those, where a button comes before a field named like it in the same
-    /// dialog. A greyed button is taken only while the page has nothing else. Without one, the last container on the way to it.
+    /// one that repeats no other, and the topmost of those, where a button comes before a field
+    /// named like it in the same dialog. A greyed button is taken only while the page has nothing
+    /// else. Without one, the last container on the way to it.
     fn on(content: &mut dyn FnMut(&mut dyn Operation), wanted: &'w PointOut) -> Option<Hit> {
         let mut find = Self {
             wanted,
@@ -183,6 +193,7 @@ impl<'w> Find<'w> {
             last: None,
             user_names: false,
             greyed: false,
+            repeats: false,
             tools: false,
             hits: Vec::new(),
         };
@@ -197,7 +208,14 @@ impl<'w> Find<'w> {
         };
         let label = labels.into_iter().nth(turn)?;
         let hits = || find.hits.iter().filter(|hit| hit.label == label);
-        let rank = |hit: &&Hit| (!hit.user_named, hit.is != Is::Opener, hit.shown);
+        let rank = |hit: &&Hit| {
+            (
+                !hit.user_named,
+                hit.is != Is::Opener,
+                hit.shown,
+                !hit.repeated,
+            )
+        };
         let topmost = hits().max_by_key(rank)?;
         let beside = |hit: &&Hit| rank(hit) == rank(&topmost) && hit.shares_panel(topmost);
         Some(hits().find(beside).unwrap_or(topmost).clone())
@@ -248,6 +266,7 @@ impl<'w> Find<'w> {
             shown: seen.is_some_and(|seen| seen.area() >= control.area() * 0.9),
             user_named: self.user_names,
             greyed: self.greyed,
+            repeated: self.repeats,
             scrolls: self.scrolls.clone(),
             panels: self.panels.clone(),
         });
@@ -271,9 +290,10 @@ impl Operation for Find<'_> {
         if mark == Some(Mark::NoControl) {
             return;
         }
-        let (user_names, greyed, tools) = (self.user_names, self.greyed, self.tools);
+        let before = (self.user_names, self.greyed, self.repeats, self.tools);
         self.greyed |= mark == Some(Mark::Greyed);
         self.user_names |= mark == Some(Mark::UserNames);
+        self.repeats |= mark == Some(Mark::Repeats);
         self.tools |= mark == Some(Mark::Tools);
         let marked = self.marked;
         if mark == Some(Mark::Control) {
@@ -291,7 +311,7 @@ impl Operation for Find<'_> {
         }
         operate(self);
         self.panels.truncate(panels);
-        (self.user_names, self.greyed, self.tools) = (user_names, greyed, tools);
+        (self.user_names, self.greyed, self.repeats, self.tools) = before;
         self.marked = marked;
         if around.is_some() {
             self.boxes.pop();
@@ -308,6 +328,7 @@ impl Operation for Find<'_> {
             Some(id) if *id == NO_CONTROL => Mark::NoControl,
             Some(id) if *id == USER_NAMES => Mark::UserNames,
             Some(id) if *id == GREYED => Mark::Greyed,
+            Some(id) if *id == REPEATS => Mark::Repeats,
             Some(id) if *id == TOOLS => Mark::Tools,
             _ => Mark::Controls,
         };

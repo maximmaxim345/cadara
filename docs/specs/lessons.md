@@ -194,6 +194,9 @@ The hinge:
   user gave the same name. The names in the suggestion bar and on the tabs
   and the title of a dialog never get a ring, and a greyed button of its
   footer only while the page shows nothing else the text names.
+- A control that the suggestion bar repeats from the toolbar gets its ring in
+  the toolbar, where the text says it is, and in the bar only while the
+  toolbar doesn't show it.
 - It takes no keys while the keyboard's ring is elsewhere: Enter and Esc keep
   their meaning. F6 and Tab reach it as a part of the page (`ux-core.md` 6.5),
   and Esc hides it while the ring is in it. The offer stays on Esc.

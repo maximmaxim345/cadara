@@ -780,8 +780,14 @@ impl PartWorkspace {
                 .flat_map(|bar| &bar.suggestions)
                 .map(|s| s.label.as_str())
                 .collect();
+            let greyed: Vec<&str> = bar
+                .iter()
+                .flat_map(|bar| &bar.suggestions)
+                .filter(|s| s.message.is_none())
+                .map(|s| s.label.as_str())
+                .collect();
             lines.push(format!(
-                "debug dump suggestions: selection={selection:?} detail={detail:?} {labels:?} picks={picks:?}"
+                "debug dump suggestions: selection={selection:?} detail={detail:?} {labels:?} picks={picks:?} greyed={greyed:?}"
             ));
             if let Some(list) = &s.tools.pick_list {
                 let entries = Self::candidate_labels(cx, &list.candidates);

@@ -30,12 +30,16 @@ pub struct ToolSearch {
     pub highlight: usize,
     /// Lives in the open tool gallery's field, not over the view.
     in_gallery: bool,
+    /// Lists goals before anything is typed.
+    goals: bool,
 }
 
 /// Interactions with the tool search.
 #[derive(Debug, Clone)]
 pub enum ToolSearchMessage {
     Open,
+    /// Opens the search with goals listed before anything is typed.
+    OpenGoals,
     Input(String),
     Move(isize),
     /// Runs the tool or opens the goal of this row, else of the highlighted one.
@@ -73,8 +77,29 @@ impl App {
         tools.chain(goals).collect()
     }
 
+    /// The rows of the open `search`.
+    pub(crate) fn rows(&self, search: &ToolSearch) -> Vec<Found> {
+        if search.goals && search.text.trim().is_empty() {
+            let goals = self.listed_goals().into_iter().take(MOST_ROWS);
+            return goals.map(Found::Goal).collect();
+        }
+        self.found(&search.text)
+    }
+
     pub(crate) fn update_tool_search(&mut self, message: ToolSearchMessage) -> iced::Task<Message> {
         match message {
+            ToolSearchMessage::OpenGoals => {
+                let open = self.update_tool_search(ToolSearchMessage::Open);
+                if let Some(search) = &mut self.tool_search {
+                    search.goals = true;
+                }
+                // The keyboard of a phone would cover the list.
+                return if icara::pointer::last_kind() == icara::pointer::Kind::Touch {
+                    iced::Task::none()
+                } else {
+                    open
+                };
+            }
             ToolSearchMessage::Open => {
                 let busy = self
                     .tab()
@@ -101,6 +126,7 @@ impl App {
                     text: String::new(),
                     highlight: 0,
                     in_gallery: false,
+                    goals: false,
                 });
                 // The number a digit typed just before starts editing takes the focus only now.
                 return icara::focus::drop_ring().then(|typing| {
@@ -126,7 +152,7 @@ impl App {
                 let count = self
                     .tool_search
                     .as_ref()
-                    .map_or(0, |search| self.found(&search.text).len());
+                    .map_or(0, |search| self.rows(search).len());
                 if let (Some(search), Some(last)) = (&mut self.tool_search, count.checked_sub(1)) {
                     search.highlight = search.highlight.saturating_add_signed(step).min(last);
                 }
@@ -136,7 +162,7 @@ impl App {
                     return iced::Task::none();
                 };
                 let message = self
-                    .found(&search.text)
+                    .rows(search)
                     .into_iter()
                     .nth(row.unwrap_or(search.highlight))
                     .and_then(Found::on_press);
@@ -164,6 +190,7 @@ impl App {
                 text: String::new(),
                 highlight: 0,
                 in_gallery: true,
+                goals: false,
             })
     }
 
@@ -247,7 +274,7 @@ impl App {
             ""
         };
         log::error!("debug dump tool search: {:?}{place}", search.text);
-        for (row, found) in self.found(&search.text).into_iter().enumerate() {
+        for (row, found) in self.rows(search).into_iter().enumerate() {
             let mark = if row == search.highlight { ">" } else { " " };
             let tool = match found {
                 Found::Tool(tool) => tool,
@@ -283,11 +310,11 @@ impl App {
     /// The rows `search` finds, `None` while its field is empty.
     fn tool_search_rows(&self, search: &ToolSearch) -> Option<iced::Element<'_, Message>> {
         let send = |message| Message::ToolSearch(message);
-        if search.text.trim().is_empty() {
+        if search.text.trim().is_empty() && !search.goals {
             return None;
         }
         let (mut tools, mut goals) = (Vec::new(), Vec::new());
-        for (row, found) in self.found(&search.text).into_iter().enumerate() {
+        for (row, found) in self.rows(search).into_iter().enumerate() {
             let run = send(ToolSearchMessage::Run(Some(row)));
             let highlighted = row == search.highlight;
             match found {
