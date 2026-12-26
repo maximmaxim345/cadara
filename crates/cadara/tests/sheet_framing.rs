@@ -47,7 +47,7 @@ fn a_new_hole_shows_its_size_without_scrolling() {
         (844.0, 390.0, &["Type", "Size"]),
     ] {
         let shell = new_hole(width, height);
-        let prompt = "Pick a face or sketch points for the hole.";
+        let prompt = "Pick a flat face, a cylinder or sketch points for the hole.";
         let end = shell
             .text_bounds(prompt)
             .expect("the line under the inputs");
