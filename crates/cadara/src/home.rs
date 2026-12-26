@@ -11,6 +11,8 @@ use iced::keyboard::{key::Named, Key as ShellKey};
 use std::path::{Path, PathBuf};
 use workspace_kit::ui::library::{self, project_name, Collection, ProjectCard};
 
+texts::area!(pub(crate) words, "projects");
+
 /// Which top-level tab is showing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ActiveTab {
@@ -1162,17 +1164,11 @@ impl App {
             .home_listing
             .project(path)
             .map_or(0, |p| p.documents.len());
-        let question = match documents {
-            0 => format!("Delete the project {name}?"),
-            1 => format!("Delete the project {name} and the document inside it?"),
-            n => format!("Delete the project {name} and the {n} documents inside it?"),
-        };
-        let consequence = if cfg!(target_arch = "wasm32") {
-            "This can't be undone."
+        let question = if cfg!(target_arch = "wasm32") {
+            words::projects_delete_project_for_good(name, documents)
         } else {
-            "It moves to the Trash."
+            words::projects_delete_project(name, documents)
         };
-        let question = format!("{question} {consequence}");
         Some(crate::explorer::delete_confirm(
             question,
             Message::Home(HomeMessage::CancelDeleteProject),
@@ -1249,18 +1245,13 @@ impl App {
     fn delete_collection_dialog(&self) -> Option<iced::Element<'_, Message>> {
         let name = self.home.confirm_delete_collection.as_ref()?;
         let projects = self.collection_projects(name).len();
-        let question = match projects {
-            0 => format!("Delete the collection {name}?"),
-            1 => format!("Delete the collection {name} and the project inside it?"),
-            n => format!("Delete the collection {name} and the {n} projects inside it?"),
-        };
-        let consequence = match (cfg!(target_arch = "wasm32"), projects) {
-            (true, _) => "This can't be undone.",
-            (false, 0) => "It moves to the Trash.",
-            (false, _) => "The collection and its projects move to the Trash.",
+        let question = if cfg!(target_arch = "wasm32") {
+            words::projects_delete_collection_for_good(name, projects)
+        } else {
+            words::projects_delete_collection(name, projects)
         };
         Some(crate::explorer::delete_confirm(
-            format!("{question} {consequence}"),
+            question,
             Message::Home(HomeMessage::CancelDeleteCollection),
             Message::Home(HomeMessage::DeleteCollection),
         ))

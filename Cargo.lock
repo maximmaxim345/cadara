@@ -782,6 +782,7 @@ dependencies = [
  "signaling",
  "storage",
  "sync",
+ "texts",
  "thiserror 2.0.21",
  "tokio",
  "tracing-subscriber",
