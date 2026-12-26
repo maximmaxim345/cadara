@@ -1,5 +1,5 @@
 //! The Motion link dialog driven through its tool, without a UI: its first joints, picks and their
-//! refusal, the ratio and Reverse, what blocks Accept, and a joint whose own motions are linked.
+//! refusal, the ratio and Flip, what blocks Accept, and a joint whose own motions are linked.
 
 use assembly_module::assembly::{Assembly, AssemblyTransaction};
 use assembly_module::build::BuiltAssembly;

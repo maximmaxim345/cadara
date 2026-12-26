@@ -1196,7 +1196,7 @@ patbox:<count|spacing|angle>` clicks its value box.
 picks `msg selectjoint:<n>`, or a click on a part the joint moves, fills it.
 `msg value:Joint_1_turns=<deg>` (or `Joint_1_slides=<mm>`, `Joint_2_...`) sets
 how far a joint moves, `msg linkmotion:<first|second>=<angle|offset>` which
-motion of a Cylindrical joint is meant and `msg reverse` toggles Reverse.
+motion of a Cylindrical joint is meant and `msg reverse` toggles Flip.
 For two gears `msg interlock` presses `Interlock teeth`, `msg useteeth` the
 `Use them` or `Update` of the line about their teeth, and
 `msg updatelink:<n>` the `Update` in the n-th link's row.
