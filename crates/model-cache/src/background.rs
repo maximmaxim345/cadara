@@ -776,14 +776,8 @@ impl ModelCache {
         found.value.ok().map(|shown| Arc::clone(shown.model()))
     }
 
-    /// The part built up to its open draft once that build landed, starting none.
-    #[must_use]
-    pub fn before_draft_ready(&self, view: &ProjectView, data: DataId) -> Option<Arc<BuiltModel>> {
-        self.before_draft_placed_ready(view, data, None)
-    }
-
-    /// Like [`Self::before_draft_ready`], with the overrides of the instance at `placed` for a
-    /// part edited in place.
+    /// The part built up to its open draft once that build landed, starting none, with the
+    /// overrides of the instance at `placed` for a part edited in place.
     #[must_use]
     pub fn before_draft_placed_ready(
         &self,
