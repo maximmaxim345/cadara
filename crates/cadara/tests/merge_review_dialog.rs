@@ -197,7 +197,8 @@ fn a_merge_with_an_open_item_says_how_many_are_left() {
     open_review(&mut shell);
     shell.msg("mergeaccept");
     shell.settle_review();
-    let told = "Merged Tall into Main. 1 item left to review. Undo it on the Projects page.";
+    let told = "Merged Tall into Main. 1 item left to review in History. \
+                Undo it on the Projects page.";
     assert!(shell.shows_text(told), "{:?}", shell.texts());
 }
 

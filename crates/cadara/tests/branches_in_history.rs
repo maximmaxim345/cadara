@@ -200,7 +200,7 @@ fn the_questions_name_drafts_only_while_the_open_branch_has_one() {
         };
         shell.msg("history");
         shell.click_text("Branch from here");
-        let new = format!("Starts the whole New project project from Main.{stay}");
+        let new = format!("Copies the whole project \"New project\" as it is here on Main.{stay}");
         assert!(shell.shows_text(&new), "{new} {:?}", shell.texts());
         shell.msg("branchcancel");
         shell.msg("branchpick:Tall");
@@ -210,6 +210,19 @@ fn the_questions_name_drafts_only_while_the_open_branch_has_one() {
         shell.msg("branchcancel");
         shell.msg("present");
     }
+}
+
+#[test]
+fn an_older_point_is_named_with_its_time() {
+    let _serial = serial();
+    let mut shell = bracket();
+    shell.msg("history");
+    shell.msg("historyprev");
+    shell.settle_view();
+    shell.click_text("Branch from here");
+    let texts = shell.texts();
+    let copies = "Copies the whole project \"New project\" as it was on Main at ";
+    assert!(has(&texts, copies), "{texts:?}");
 }
 
 /// What the Part on screen has hidden and the sections it holds.

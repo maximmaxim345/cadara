@@ -298,12 +298,13 @@ keeps the source frozen while the review is open (section 5).
   documents, which `Present` holds (`history.md` section 2): Bracket's
   newest mark gives a branch without the Shaft created after it,
   `Present` one with Shaft.
-- Its dialog names what it starts from: "Starts the whole Workshop project
-  from Main at 16 Dec, 10:38. Your drafts stay on Main.", the last
+- Its dialog says what it copies: "Copies the whole project "Workshop" as
+  it was on Main at 16 Dec, 10:38. Your drafts stay on Main.", the last
   sentence only while the open branch has a draft. A `Branch name`
   field holds a free name ("Variant 1"), selected for typing, above
   `Cancel` and `Create and switch`. The dialog follows the timeline: at
-  another point it names that one. At `Present` it names the branch alone.
+  another point it names that one. At `Present` it reads "Copies the whole
+  project "Workshop" as it is here on Main."
 - The new branch looks as the preview did: the steps, parts and sketches
   its maker has hidden or shown on the branch it starts from and their
   sections go along as they are now, also from an older point, where the
@@ -548,8 +549,8 @@ keeps the source frozen while the review is open (section 5).
   in the review only, don't count as left open, and show afterwards where
   the app shows them today (the step's error, the snap's warning mark).
 - After a merge a notice says "Merged Tall into Main." or "Merged Tall
-  into Main. 1 item left to review.", followed by "Undo it on the Projects
-  page.", and the tab leaves History and shows the open branch. Where the
+  into Main. 1 item left to review in History.", followed by "Undo it on
+  the Projects page.", and the tab leaves History and shows the open branch. Where the
   merge deletes the document of the tab, the tab closes and the notice shows
   on the tab beside it, or on the Projects page after the last one. The review's
   choices are written right after the merge, each as
