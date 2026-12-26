@@ -56,6 +56,38 @@ pub const CREATE_TOOLS: [(&str, StepKind); 30] = [
     ("Thicken", StepKind::Thicken),
 ];
 
+/// The headings the tools of the Create group are listed under where they don't stand in a row.
+pub const CREATE_SECTIONS: &[icara::Section] = &[
+    (
+        "Shapes",
+        &[
+            "Sketch", "Extrude", "Revolve", "Sweep", "Loft", "Rib", "Coil", "Gear",
+        ],
+    ),
+    ("Holes and edges", &["Hole", "Thread", "Fillet", "Chamfer"]),
+    (
+        "Faces",
+        &[
+            "Offset face",
+            "Move face",
+            "Thicken",
+            "Draft",
+            "Delete face",
+        ],
+    ),
+    (
+        "Bodies",
+        &[
+            "Shell", "Lid", "Combine", "Split", "Pattern", "Move", "Scale",
+        ],
+    ),
+    (
+        "Sheet metal",
+        &["Contour flange", "Flange", "Convert to sheet"],
+    ),
+    ("Helpers", &["Datum", "Image", "Import"]),
+];
+
 /// The key that opens the tool of `kind` outside a sketch, a letter with or without `Shift+`.
 pub const fn step_key(kind: StepKind) -> Option<&'static str> {
     match kind {
@@ -345,7 +377,8 @@ impl PartWorkspace {
                         .map(|(label, kind)| add(label, kind)),
                 )
                 .collect(),
-        );
+        )
+        .sections(CREATE_SECTIONS);
         let mut inspecting: Vec<_> = self
             .analysis
             .tools(open_tip)

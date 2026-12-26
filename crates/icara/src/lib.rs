@@ -130,7 +130,9 @@ pub use inline_text::{
     commit_outside, inline_text, inline_text_hint, on_escape, press_outside, MAX_INPUT, MAX_NAME,
 };
 pub use keep_focus::keep_focus;
-pub use menu::{bounded_context_menu, context_menu, menu_item, menu_separator, MenuItem};
+pub use menu::{
+    bounded_context_menu, context_menu, menu_heading, menu_item, menu_separator, MenuItem,
+};
 pub use one_line::one_line;
 pub use overflow::{anchored, overflow};
 pub use panel::{
@@ -169,7 +171,7 @@ pub use theme::theme;
 pub use timeline::{show_row, timeline, DropLine, Gap, RailMark};
 pub use toolbar::{
     captioned_group, fitting_toolbar, hidden_tools, more_id, more_menu, tool_strip, toolbar_group,
-    Dropdown, Fit, SearchEntry, Tool, ToolGroup, ToolHelp, STRIP_MORE, TOOL_STRIP_HEIGHT,
+    Dropdown, Fit, SearchEntry, Section, Tool, ToolGroup, ToolHelp, STRIP_MORE, TOOL_STRIP_HEIGHT,
 };
 pub use tooltip::{
     accent_icon_tip, icon_tip, row_tooltip, side_tooltip, tip, tip_size, tooltip, TipOf,
