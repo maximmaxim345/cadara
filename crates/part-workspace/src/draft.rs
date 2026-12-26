@@ -303,7 +303,8 @@ impl PartWorkspace {
             self.activate_field(cx, field);
         }
         if misses_spot {
-            self.notify("Click the spot on a face where the hole goes".into());
+            let spot = "Click the spot on a face where the hole goes";
+            self.notify(icara::pointer::tap_word(spot).into_owned());
         }
     }
 
