@@ -9,12 +9,11 @@ use assembly_module::assembly::{AssemblyTransaction, InstanceChange, InstanceTar
 use assembly_module::explosion::ExplosionChange;
 use cadara_lib::harness::ShellHarness;
 use common::drawing::{
-    at, drawing, explode, lifted, line, number, on_screen, open, pair, pick, serial, sheet_point,
-    showing, source_of, with_exploded_view, Written, LID_OFF,
+    at, change_drawing, drawing, explode, lifted, line, number, on_screen, open, pair, pick,
+    serial, sheet_point, showing, source_of, with_exploded_view, Written, LID_OFF,
 };
 use drawing_module::{
-    Direction, DrawingModule, DrawingTransaction, Paper, ProjectionAngle, Scale, Shows, Side,
-    ViewChange,
+    Direction, DrawingTransaction, Paper, ProjectionAngle, Scale, Shows, Side, ViewChange,
 };
 use iced::{mouse, touch, Point};
 use modeling_module::expression::Parameter;
@@ -1168,17 +1167,6 @@ fn a_short_sheet_offers_the_side_and_the_direction_of_a_view() {
             .collect();
         assert_eq!(shown, ["Above", "Bottom"], "{width} x {height}");
     }
-}
-
-/// Applies `change` to the drawing on screen as another person's.
-fn change_drawing(shell: &mut ShellHarness, change: DrawingTransaction) {
-    let data = shell.tab_data().expect("a tab is on screen");
-    shell.change_project(|view, cb| {
-        let drawing = view.open_data_by_id::<DrawingModule>(data);
-        let drawing = drawing.expect("the tab shows a drawing");
-        drawing.apply_persistent(change, cb);
-    });
-    shell.settle();
 }
 
 #[test]

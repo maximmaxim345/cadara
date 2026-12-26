@@ -292,9 +292,12 @@ yet" lists the rest.
   in inches and 1 for angles. Millimeters and angles leave out zeros at the end,
   and inches keep them, after ASME Y14.5. Rounding is not marked: 12.345 mm reads
   12.35 and 0.004 mm reads 0.
-- `Accept` or Enter places the number beside the view, wherever the pointer is. Undo and Redo step through
-  the picks while there are any, and through the drawing while there are none. Esc
-  drops the picks first, then closes the dialog.
+- `Accept` or Enter places the number beside the view, wherever the pointer is,
+  on the side of what it measures. Where it would lie on the title block it goes
+  to the other side of the view, when it lies inside the border there and on no
+  other view, dimension or note. Undo and Redo step through the picks while there are any, and
+  through the drawing while there are none. Esc drops the picks first, then
+  closes the dialog.
 - Clicks on a view that shows an Iso corner measure only a radius, a diameter and
   the length of one straight edge, which are true to size there. The others say why
   not.

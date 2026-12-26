@@ -608,7 +608,7 @@ impl DrawingWorkspace {
     }
 
     /// What the notes and the dimensions of `sheet` take of it.
-    fn marks(&self, drawing: &Drawing, sheet: &Sheet) -> Vec<Area> {
+    pub(crate) fn marks(&self, drawing: &Drawing, sheet: &Sheet) -> Vec<Area> {
         let notes = (sheet.notes().iter()).flat_map(|note| {
             model_io::sheet::note(note, note.at.map(Finite::get))
                 .into_iter()
