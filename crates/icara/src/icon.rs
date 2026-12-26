@@ -163,8 +163,6 @@ pub enum Icon {
     LinearPattern,
     CircularPattern,
     Dimension,
-    /// A corner held square, for constraining in general.
-    Constrain,
     Coincident,
     Concentric,
     Horizontal,
@@ -328,7 +326,6 @@ impl Icon {
             Self::LinearPattern => outlines::LINEAR_PATTERN,
             Self::CircularPattern => outlines::CIRCULAR_PATTERN,
             Self::Dimension => outlines::DIMENSION,
-            Self::Constrain => outlines::CONSTRAIN,
             Self::Coincident => outlines::COINCIDENT,
             Self::Concentric => outlines::CONCENTRIC,
             Self::Horizontal => outlines::HORIZONTAL,
