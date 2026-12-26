@@ -483,7 +483,10 @@ fn a_window_that_lost_the_session_says_so_and_takes_it_back() {
         dumped(shell, "elsewhere=true") == 1
     });
     let banner = both.shell.file_banner().unwrap_or_default();
-    assert!(banner.contains("Another window of CADara has"), "{banner}");
+    assert!(
+        banner.contains("Another CADara window took over the session for"),
+        "{banner}"
+    );
     both.shell.msg("invite");
     assert!(says(&both.shell, "took over this session"));
     both.shell.click_text("Move session here");

@@ -260,7 +260,7 @@ fn the_unit_of_a_document_is_where_the_settings_say_at_each_window_size() {
     for (width, height) in WINDOWS {
         let mut shell = part(width, height);
         shell.msg("settings");
-        let says = "To change it, open the menu of its title at the top of the side panels and pick Length.";
+        let says = "To change it, open the document's title menu at the top of the side panels and choose Length.";
         assert!(
             shell.texts().iter().any(|text| text.ends_with(says)),
             "at {width}"

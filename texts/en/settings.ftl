@@ -25,9 +25,9 @@ settings-documents = New documents
 # Label over the buttons Millimeters, Centimeters, Meters and Inches.
 settings-length-unit = Length unit
 
-# Hint below the units. The menu of a document's title opens with a press on its name, which lies at
+# Hint below the units. The title menu of a document opens with a press on its name, which lies at
 # the top of the panels on the left. "Length" is an entry there, such as "Length: Millimeters".
-settings-length-unit-hint = A document you already have keeps its unit. To change it, open the menu of its title at the top of the side panels and pick Length.
+settings-length-unit-hint = Existing documents keep their unit. To change it, open the document's title menu at the top of the side panels and choose Length.
 
 # Heading of the second group: the devices the user points with.
 settings-input = Mouse and touch

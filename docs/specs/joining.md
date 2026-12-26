@@ -139,9 +139,9 @@ stands in place of "the host".
   first warns that someone with the same user id was in the project before,
   and `Yes, admit Alex` ends the old access (`sessions.md` section 2).
 - One guest is connected once. A second window of the same install takes
-  the connection over. The first one says "Another window of CADara has the
-  session of Workshop now. Press Move session here under Session… in the
-  project's menu.", and the box there offers `Move session here`. Which window of
+  the connection over. The first one says "Another CADara window took over
+  the session for Workshop. Open Session… in the project's menu to move it back.",
+  and the box there offers `Move session here`. Which window of
   a host hosts is in `sessions.md` section 1.
 - The secrets lie beside the project in the projects folder, in files that
   are in no `.cadara`, no copy made with `Save a copy` or Duplicate, and not
