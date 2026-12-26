@@ -6,7 +6,9 @@ use crate::operation::sketch_polygon::{PolygonPart, SketchPolygon};
 use crate::operation::sketch_spline::SplinePoint;
 use crate::operation::sketch_text::{SketchText, TextChange};
 use crate::oval::{Oval, OvalPart};
-use crate::profile::{build_profile, profile_with_texts, FragmentCurve, Profile, ProfileLoop};
+use crate::profile::{
+    build_profile, profile_with_texts, too_busy_for_regions, FragmentCurve, Profile, ProfileLoop,
+};
 use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey, SubshapeKind, TopoRef};
 use nalgebra::{Isometry3, Point3, Rotation3, UnitQuaternion, Vector3};
 use occara::geom::{Direction, Point, Transformable, Transformation};
@@ -418,6 +420,9 @@ pub struct Sketch {
     /// pattern, and in those without any (`docs/specs/sketch-patterns.md` section 1).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub settles: bool,
+    /// Holds curves that came in at their real size, so its first dimension never scales it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub real_size: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -956,6 +961,8 @@ pub enum SketchChange {
         entity: Uuid,
         closed: bool,
     },
+    /// Marks the sketch as holding curves at their real size, until nothing is left in it.
+    KeepSize,
     /// Changes one field of text `entity`.
     SetText {
         entity: Uuid,
@@ -1128,6 +1135,7 @@ impl Hash for SketchChange {
                 entity.hash(state);
                 closed.hash(state);
             }
+            Self::KeepSize => 31u8.hash(state),
             Self::SetText { entity, change } => {
                 30u8.hash(state);
                 entity.hash(state);
@@ -1210,6 +1218,15 @@ impl Sketch {
             .map(|(id, _)| *id)
             .filter(|id| !used.contains(id) && !self.is_sharp(*id))
             .collect()
+    }
+
+    /// The Point that makes the sketch a loft section when it has no region: its only lone one. None while its curves cross too often to show their regions.
+    #[must_use]
+    pub fn section_point(&self, regions: usize) -> Option<Uuid> {
+        let [point] = self.lone_points()[..] else {
+            return None;
+        };
+        (regions == 0 && !too_busy_for_regions(self)).then_some(point)
     }
 
     /// Position of a stored point, of [`ORIGIN`], of a fixed axis point, or of an arm's end by its [`back_end`](super::sketch_spline::back_end).
@@ -2107,6 +2124,7 @@ impl crate::operation::Operation for Sketch {
             SketchChange::SetText { entity, change } => self.change_text(entity, change),
             SketchChange::DeleteFillet { id } => self.delete_fillet(id),
             SketchChange::ReleaseFillet { id } => self.release_fillet(id),
+            SketchChange::KeepSize => self.real_size = true,
             SketchChange::SetFromCircle { id, circle } => {
                 match self.from_circles.iter_mut().find(|(i, _)| *i == id) {
                     Some((_, stored)) => *stored = circle,
@@ -2134,6 +2152,9 @@ impl crate::operation::Operation for Sketch {
             }
         } else if let Some(id) = moved {
             self.place_derived_from(id);
+        }
+        if structural && self.entities.is_empty() && self.points.is_empty() {
+            self.real_size = false;
         }
         if !self.from_circles.is_empty() {
             let recorded = self.from_circles.len();
@@ -2227,6 +2248,7 @@ impl SketchChange {
             Self::RemoveSplinePoint { .. } => "Remove spline point",
             Self::SetSplineHandle { .. } => "Shape spline",
             Self::SetSplineClosed { .. } => "Close spline",
+            Self::KeepSize => "Keep size",
             Self::SetText { .. } => "Change text",
         }
     }

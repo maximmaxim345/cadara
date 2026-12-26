@@ -683,6 +683,9 @@ When it scales, all of these hold:
 - Nothing else fixes the sketch's size: no projected model vertex or edge
   (also not one the new dimension itself picks), no Fix, no linear
   pattern and no offset, whose spacing and distance are lengths.
+- No DXF drawing was imported into the sketch. A drawing has its real size
+  (`dxf-import.md`), so a dimension beside it moves only what it measures,
+  also on curves drawn before the import.
 - The part has no body yet: no earlier step built geometry, and the sketch
   does not lie on a face or a plane offset from one.
 - No reference image lies on the sketch's plane. The image never scales
@@ -695,9 +698,10 @@ When it scales, all of these hold:
 
 Otherwise the typed value solves as above, keeping the nearest shape.
 
-What is stored: nothing new. The scale is the moved points and changed
-circle radii and text heights, in the same undo step as the dimension, so one Undo takes
-both back.
+What is stored: nothing new for the scale. It is the moved points and
+changed circle radii and text heights, in the same undo step as the
+dimension, so one Undo takes both back. An import stores that the sketch
+keeps its size (`Sketch::real_size`, set by `SketchChange::KeepSize`).
 
 Camera: like after every typed value (above), the view zooms out when the
 scaled curves leave the free part of the view, holding the point that
@@ -862,7 +866,8 @@ Extrude flow B, tool first:
    regions or flat faces"). No preview, Accept disabled. There is no "all
    regions" default.
 2. Each click on a region or planar face toggles it in the field. Preview
-   updates live.
+   updates live. Taking the only face of a part without a sketch away says
+   "Pick a sketch region or a face to extrude."
 3. Clicking another field (for example `Up to face` for that extent) makes it
    the active field. Picks go to the active field only, and a field that
    holds several picks adds to them when it becomes active again. A field
@@ -1314,7 +1319,8 @@ like Fusion's Point.
   the saved project, the recovery file of an open sketch and the `.cadara`
   export hold it with no new data. Exports to STEP, STL, 3MF and OBJ write
   bodies, and DXF the curves of a sketch, never its points.
-- Loft to a point is not part of the Point tool yet.
+- A Loft starts or ends at the Point of a sketch that holds nothing else to
+  loft (`sweep-loft.md`).
 
 Debug driver: `msg tool:point` arms Point.
 

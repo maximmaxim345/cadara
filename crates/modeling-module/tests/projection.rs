@@ -39,6 +39,7 @@ fn add_step(pd: &mut PersistentData, step: u128, operation: ModelingOperation) {
         name: "x".into(),
         operation,
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
 }
@@ -82,6 +83,7 @@ fn sketch(points: Vec<(u128, f64, f64)>, entities: Vec<(u128, SketchEntity)>) ->
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        real_size: false,
         from_circles: vec![],
     }
 }

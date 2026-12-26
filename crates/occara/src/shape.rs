@@ -17,6 +17,17 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::pin::Pin;
 
+pub use crate::ffi::ffi::Growth;
+
+/// Asked by the kernel whether to give up.
+pub(crate) struct StopCheck<'a>(&'a dyn Fn() -> bool);
+
+impl StopCheck<'_> {
+    pub(crate) fn stops(&self) -> bool {
+        self.0()
+    }
+}
+
 pub struct Vertex(pub(crate) cxx::UniquePtr<ffi::Vertex>);
 
 impl Vertex {
@@ -367,6 +378,76 @@ impl Shape {
         )
     }
 
+    /// The parts of every one of `lines` that lie in a solid of the shape, in order, measured from the
+    /// line's point along its direction, `None` when the kernel can't tell. Many lines at once cost
+    /// little more than one.
+    #[must_use]
+    pub fn spans_along(&self, lines: &[Line], tolerance: f64) -> Option<Vec<Vec<[f64; 2]>>> {
+        let flat: Vec<f64> = lines
+            .iter()
+            .flat_map(|line| [line.point, line.direction])
+            .flatten()
+            .collect();
+        let mut spans = vec![Vec::new(); lines.len()];
+        for solid in self.solids() {
+            let (mut out, mut ends, mut clean) = (Vec::new(), Vec::new(), Vec::new());
+            logged(ffi::Shape_line_crossings(
+                &solid.0, &flat, tolerance, &mut out, &mut ends, &mut clean,
+            ))?
+            .then_some(())?;
+            let mut from = 0;
+            for (((line, spans), end), clean) in lines.iter().zip(&mut spans).zip(ends).zip(clean) {
+                let end = end as usize;
+                let mut crossings = out[from..end].to_vec();
+                from = end;
+                crossings.sort_by(f64::total_cmp);
+                spans.extend(if clean == 1 && crossings.len() % 2 == 0 {
+                    crossings.as_chunks::<2>().0.to_vec()
+                } else {
+                    solid.spans_between(line, &crossings, tolerance)?
+                });
+            }
+        }
+        for spans in &mut spans {
+            spans.sort_by(|a, b| a[0].total_cmp(&b[0]));
+            spans.dedup_by(|next, last| {
+                let joins = next[0] <= last[1] + tolerance;
+                if joins {
+                    last[1] = last[1].max(next[1]);
+                }
+                joins
+            });
+        }
+        Some(spans)
+    }
+
+    /// The parts of `line` between neighboring `crossings` whose middle lies in the shape, for a line
+    /// that runs through an edge, which counts twice, or along a face.
+    fn spans_between(
+        &self,
+        line: &Line,
+        crossings: &[f64],
+        tolerance: f64,
+    ) -> Option<Vec<[f64; 2]>> {
+        let parts: Vec<[f64; 2]> = crossings
+            .windows(2)
+            .map(|ends| [ends[0], ends[1]])
+            .filter(|[from, to]| to - from > 2.0 * tolerance)
+            .collect();
+        let middles: Vec<[f64; 3]> = parts
+            .iter()
+            .map(|[from, to]| line.at(f64::midpoint(*from, *to)))
+            .collect();
+        let states = self.classify_points(&middles, tolerance)?;
+        let inside = parts.into_iter().zip(states);
+        Some(
+            inside
+                .filter(|(_, state)| *state == PointState::Inside)
+                .map(|(part, _)| part)
+                .collect(),
+        )
+    }
+
     /// Whether a face of the shape has empty space on both sides, or the shape on both sides,
     /// found from the other faces a line along its normal crosses within `step` of it.
     #[must_use]
@@ -457,10 +538,16 @@ impl Shape {
         logged(ffi::Shape_is_closed_solid(&self.0)).unwrap_or(false)
     }
 
-    /// Whether faces or edges of the shape cross each other, `false` when the kernel cannot tell.
+    /// Whether faces or edges of the shape cross each other, `None` when the kernel cannot tell.
     #[must_use]
     pub fn self_intersects(&self) -> bool {
-        logged(ffi::Shape_self_intersects(&self.0)).unwrap_or(false)
+        self.crosses_itself().unwrap_or(false)
+    }
+
+    /// Whether faces or edges of the shape cross each other, `None` when the kernel cannot tell.
+    #[must_use]
+    pub fn crosses_itself(&self) -> Option<bool> {
+        logged(ffi::Shape_self_intersects(&self.0))
     }
 
     /// Whether the shape and `other` meet in a point or a curve, `false` when the kernel cannot tell.
@@ -474,6 +561,15 @@ impl Shape {
     pub fn bounding_box(&self) -> Option<([f64; 3], [f64; 3])> {
         let mut out = [0.0; 6];
         logged(ffi::Shape_bounding_box(&self.0, &mut out))?
+            .then(|| ([out[0], out[1], out[2]], [out[3], out[4], out[5]]))
+    }
+
+    /// The smallest box around the shape, which unlike [`Self::bounding_box`] no triangulation the
+    /// shape holds shifts. It can take a tenth of a second on many curved faces.
+    #[must_use]
+    pub fn exact_box(&self) -> Option<([f64; 3], [f64; 3])> {
+        let mut out = [0.0; 6];
+        logged(ffi::Shape_exact_box(&self.0, &mut out))?
             .then(|| ([out[0], out[1], out[2]], [out[3], out[4], out[5]]))
     }
 
@@ -731,6 +827,17 @@ impl Shape {
         ))
     }
 
+    /// [`Shape::fuse_all_op`] that leaves this shape and `tools` as they are, where the other booleans may
+    /// raise tolerances in them. Treats gaps and overlaps up to `fuzzy` as touching.
+    #[must_use]
+    pub fn fuse_all_intact_op(&self, tools: &[Self], fuzzy: f64) -> ShapeOperation {
+        ShapeOperation::from(ffi::Shape_fuse_all_intact_op(
+            &self.0,
+            &shape_list(tools),
+            fuzzy,
+        ))
+    }
+
     /// [`Shape::subtract_all_op`] that treats gaps and overlaps up to `fuzzy` as touching.
     #[must_use]
     pub fn subtract_all_fuzzy_op(&self, tools: &[Self], fuzzy: f64) -> ShapeOperation {
@@ -761,6 +868,42 @@ impl Shape {
     #[must_use]
     pub fn split_op(&self, tools: &[Self]) -> ShapeOperation {
         ShapeOperation::from(ffi::Shape_split_op(&self.0, &shape_list(tools)))
+    }
+
+    /// This solid with all its faces moved out by `distance`, sharp edges staying sharp.
+    /// Every face, edge and corner counts as modified into the one it became.
+    ///
+    /// It fails once `stop` says so, which the kernel asks now and then.
+    /// The kernel hands out some broken solids as sound ones, so check what comes back.
+    #[must_use]
+    pub fn grow_op(&self, distance: f64, how: Growth, stop: &dyn Fn() -> bool) -> ShapeOperation {
+        ShapeOperation::from(ffi::Shape_grow_op(
+            &self.0,
+            distance,
+            &how,
+            &StopCheck(stop),
+        ))
+    }
+
+    /// The distance between the shells of this solid and `other`, also when one lies inside the other,
+    /// `None` when the kernel can't tell.
+    #[must_use]
+    pub fn shell_distance(&self, other: &Self) -> Option<f64> {
+        logged(ffi::Shape_shell_distance(&self.0, &other.0))
+    }
+
+    /// Whether growing by `distance` closes round holes or inner roundings of this solid, `None` when the kernel fails.
+    /// The kernel then needs [`Growth::without_closing`].
+    #[must_use]
+    pub fn closes_by(&self, distance: f64) -> Option<bool> {
+        logged(ffi::Shape_closes_by(&self.0, distance))
+    }
+
+    /// This solid with its closed hollows filled, any other shape as it is.
+    /// It shares the outer faces, `None` when the kernel fails.
+    #[must_use]
+    pub fn without_hollows(&self) -> Option<Self> {
+        logged(ffi::Shape_without_hollows(&self.0)).map(Self)
     }
 
     /// This solid without `faces`, the faces around them grown until they close the gap.
@@ -802,13 +945,44 @@ impl Shape {
         ShapeOperation::from(ffi::thicken_op(&shape_list(faces), thickness))
     }
 
+    /// This solid with `faces` moved by `motion`, the others cut or grown on the surface they have until all meet again.
+    /// Every face, edge and corner counts as modified into the one it became.
+    #[must_use]
+    pub fn move_faces_op(&self, faces: &[Self], motion: &FaceMotion) -> ShapeOperation {
+        let (axis, amount, turns) = motion.parts();
+        ShapeOperation::from(ffi::Shape_move_faces_op(
+            &self.0,
+            &shape_list(faces),
+            axis,
+            amount,
+            turns,
+        ))
+    }
+
     /// This shape without `other` and `other` without this shape, cut from one
     /// intersection, `None` when either cut fails.
+    ///
+    /// On freeform bodies the kernel can keep the whole body in a cut. Solids holding material
+    /// both shapes have are left out, told by the faces both have on the same surface.
     #[must_use]
     pub fn differences(&self, other: &Self) -> Option<(Self, Self)> {
         let cuts = logged(ffi::Shape_differences(&self.0, &other.0))?;
         let mut cuts = to_shapes(&cuts).into_iter();
         Some((cuts.next()?, cuts.next()?))
+    }
+
+    /// Whether `cuts`, the [`Shape::differences`] to `before`, hold every face of this shape
+    /// that lies on no surface of `before`, each area within the share `tolerance`.
+    /// `false` when no face is new.
+    #[must_use]
+    pub fn new_faces_bound(&self, before: &Self, cuts: &[Self], tolerance: f64) -> bool {
+        logged(ffi::Shape_new_faces_bound(
+            &self.0,
+            &before.0,
+            &shape_list(cuts),
+            tolerance,
+        ))
+        .unwrap_or(false)
     }
 }
 
@@ -842,6 +1016,21 @@ unsafe impl Send for Shape {}
 // operations write into them (`docs/architecture.md`, "Thread safety"), so a shape other threads
 // hold must be triangulated before they get it, and copied with `deep_copy` before such an operation.
 unsafe impl Sync for Shape {}
+
+/// A line through a point along a direction of length 1.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Line {
+    pub point: [f64; 3],
+    pub direction: [f64; 3],
+}
+
+impl Line {
+    /// The point `along` the line.
+    #[must_use]
+    pub fn at(&self, along: f64) -> [f64; 3] {
+        std::array::from_fn(|i| self.direction[i].mul_add(along, self.point[i]))
+    }
+}
 
 /// The tolerances, flags, points and curves the vertices, edges and faces of a shape had when
 /// [`Shape::state`] took them, without the surfaces.
@@ -1223,7 +1412,7 @@ pub enum OperationError {
 pub struct MeshError(#[from] KernelError);
 
 /// The shapes `list` holds, none when the kernel failed to list them.
-fn listed(list: Result<cxx::UniquePtr<ffi::ShapeList>, cxx::Exception>) -> Vec<Shape> {
+pub(crate) fn listed(list: Result<cxx::UniquePtr<ffi::ShapeList>, cxx::Exception>) -> Vec<Shape> {
     logged(list).map_or_else(Vec::new, |list| to_shapes(&list))
 }
 
@@ -1287,6 +1476,47 @@ impl ShapeHistory for FilletBuilder {
 
     fn is_deleted(&self, sub: &Shape) -> bool {
         logged(ffi::FilletBuilder_is_deleted(&self.0, &sub.0)).unwrap_or(false)
+    }
+}
+
+/// How [`Shape::move_faces_op`] moves faces.
+#[derive(Debug, Clone)]
+pub enum FaceMotion {
+    Along {
+        axis: geom::Axis,
+        distance: f64,
+    },
+    /// Turned by `angle` in radians.
+    About {
+        axis: geom::Axis,
+        angle: f64,
+    },
+}
+
+impl FaceMotion {
+    fn parts(&self) -> (&ffi::Axis, f64, bool) {
+        match self {
+            Self::Along { axis, distance } => (&axis.0, *distance, false),
+            Self::About { axis, angle } => (&axis.0, *angle, true),
+        }
+    }
+
+    /// Whether `edge`, where the face `moved` by this meets the face `still`, keeps its curve: it slides along the still
+    /// face, or the moved face slides along it. Faces that run smoothly into each other only meet again when it does.
+    #[must_use]
+    pub fn keeps_edge(&self, edge: &Edge, moved: &Face, still: &Face) -> bool {
+        let (axis, amount, turns) = self.parts();
+        logged(ffi::edge_follows(
+            &edge.0, &moved.0, &still.0, axis, amount, turns,
+        ))
+        .unwrap_or(false)
+    }
+
+    /// Whether this only slides `face` along its own surface, as a hole moved along its axis.
+    #[must_use]
+    pub fn slides(&self, face: &Face) -> bool {
+        let (axis, amount, turns) = self.parts();
+        logged(ffi::face_slides(&face.0, axis, amount, turns)).unwrap_or(false)
     }
 }
 
@@ -1890,6 +2120,22 @@ impl Edge {
         ))
     }
 
+    /// An arc counterclockwise around `normal` from `start` to `end`, `None` when `start` lies on the axis or
+    /// `end` isn't on the circle. The whole circle when both are the same point.
+    ///
+    /// Extruded along `normal` it always makes a cylinder. The axis of [`Self::arc_of_circle`] is read from its
+    /// points, so a small arc far from the origin can make an extrusion surface instead.
+    #[must_use]
+    pub fn arc_around(
+        center: &geom::Point,
+        normal: &geom::Direction,
+        start: &geom::Point,
+        end: &geom::Point,
+    ) -> Option<Self> {
+        let edge = logged(ffi::Edge_arc_around(&center.0, &normal.0, &start.0, &end.0))?;
+        (!edge.is_null()).then(|| Self(edge))
+    }
+
     /// The part of an ellipse between two angles, whose axes end at `first` and `second` at a right angle, either the longer.
     ///
     /// The angles are those of the circle it is squeezed from, 0 at `first` and a quarter turn at `second`. A full turn makes one closed edge.
@@ -1951,6 +2197,13 @@ impl Edge {
         let mut length = 0.0;
         logged(ffi::Edge_length(&self.0, &mut length))?;
         Some(length)
+    }
+
+    /// How far in mm this edge or a corner at its end may lie beside the faces it belongs to,
+    /// `None` when the kernel can't tell.
+    #[must_use]
+    pub fn looseness(&self) -> Option<f64> {
+        logged(ffi::Edge_looseness(&self.0))
     }
 
     /// [`Self::centroid`] and [`Self::length`] from one integration.
@@ -2059,6 +2312,21 @@ impl Edge {
                 tolerance: out[i + 6],
             })
         })
+    }
+
+    /// The stretch of the edge between two lengths from its curve's first end, `None` where the
+    /// curve has none. On a full circle a stretch may run past either end.
+    #[must_use]
+    pub fn part(&self, from: f64, to: f64) -> Option<Self> {
+        let edge = logged(ffi::Edge_part(&self.0, from, to))?;
+        (!edge.is_null()).then(|| Self(edge))
+    }
+
+    /// The lengths from the curve's first end at which it crosses the plane through `origin`,
+    /// shortest first.
+    #[must_use]
+    pub fn crossings(&self, origin: &geom::Point, normal: &geom::Direction) -> Vec<f64> {
+        logged(ffi::Edge_crossings(&self.0, &origin.0, &normal.0)).unwrap_or_default()
     }
 }
 
@@ -2255,6 +2523,15 @@ impl Face {
             end: [out[3], out[4], out[5]],
             boss: out[6] > 0.5,
         })
+    }
+
+    /// The surface of this face as far as it can pass through `around`, facing the same way: a
+    /// plane or cylinder past it, a cone up to its apex and a full sphere or torus. A face on
+    /// another surface keeps its own bounds. `None` for an empty `around` or when the kernel fails.
+    #[must_use]
+    pub fn whole_surface(&self, around: &Shape) -> Option<Self> {
+        let face = logged(ffi::Face_whole_surface(&self.0, &around.0))?;
+        (!face.is_null()).then(|| Self(face))
     }
 
     /// The center and own axes of a spherical face, `None` for other surfaces or when the kernel
@@ -2455,7 +2732,28 @@ pub struct Wire(pub(crate) cxx::UniquePtr<ffi::Wire>);
 #[error("Failed to build wire: {0}")]
 pub struct WireError(#[from] KernelError);
 
+/// How the end of a [`Wire`] lies to a point.
+#[derive(Debug, Clone)]
+pub struct WireEnd {
+    /// How far the wire runs on past the place nearest to the point, 0 where it ends there or stops
+    /// short of it.
+    pub past: f64,
+    /// The point moved along the wire's direction, level with the end.
+    pub level: geom::Point,
+}
+
 impl Wire {
+    /// The end of the wire that is nearest to `point` along the wire. `None` when the kernel can't
+    /// follow it.
+    #[must_use]
+    pub fn end_by(&self, point: &geom::Point) -> Option<WireEnd> {
+        let mut out = [0.0; 4];
+        logged(ffi::Wire_end_by(&self.0, &point.0, &mut out))?;
+        let [past, x, y, z] = out;
+        let level = geom::Point::new(x, y, z);
+        Some(WireEnd { past, level })
+    }
+
     /// # Errors
     /// Returns [`WireError`] when the edges do not connect into a single wire.
     pub fn new(edges: &[&dyn AddableToWire]) -> Result<Self, WireError> {
@@ -2534,6 +2832,13 @@ impl AddableToWire for Wire {
     }
 }
 
+/// One section of a loft. A point is only allowed as the first or the last one.
+#[derive(Clone, Copy)]
+pub enum LoftSection<'a> {
+    Wire(&'a Wire),
+    Point(&'a Vertex),
+}
+
 pub struct Loft(pub(crate) cxx::UniquePtr<ffi::Loft>);
 
 impl Loft {
@@ -2549,8 +2854,25 @@ impl Loft {
         self
     }
 
+    pub fn add_sections(&mut self, sections: &[LoftSection<'_>]) -> &mut Self {
+        for section in sections {
+            match section {
+                LoftSection::Wire(wire) => ffi::Loft_add_wire(self.0.pin_mut(), &wire.0),
+                LoftSection::Point(vertex) => ffi::Loft_add_vertex(self.0.pin_mut(), &vertex.0),
+            }
+        }
+        self
+    }
+
     pub fn ensure_wire_compatibility(&mut self, check: bool) -> &mut Self {
         ffi::Loft_ensure_wire_compatibility(self.0.pin_mut(), check);
+        self
+    }
+
+    /// Joins the right corners also where the sections face 80 degrees or more apart. Without it
+    /// the kernel may join the inside of one to the outside of another there.
+    pub fn follow_turns(&mut self, follow: bool) -> &mut Self {
+        ffi::Loft_follow_turns(self.0.pin_mut(), follow);
         self
     }
 

@@ -160,7 +160,7 @@ The project is organized as a Cargo workspace with the following key crates:
 - **`sketch-solver`**: Levenberg-Marquardt constraint solver for 2D sketches
 - **`sketch-text`**: The outlines of letters in the four built in fonts and in font files, without a UI crate. `icara` takes its semibold fonts from it
 - **`shots`**: `cargo make shots`, which turns debug driver shots into PNG files, compares two sets of shots and runs a driver script that takes a set (`docs/debug-driver.md`, Picture comparison)
-- **`replay-check`**: Tests only, the baseline projects replay to the saved data recorded natively, each floating point number within 1e-6 of its size (within 1e-6 below a size of 1) and everything else exactly, on every platform and on the web (`cargo make test-wasm`)
+- **`replay-check`**: Tests only, the baseline projects replay to the saved data recorded natively, each floating point number within 1e-6 of its size (within 1e-6 below a size of 1) and everything else exactly, and a printable screw fits its nut, on every platform and on the web (`cargo make test-wasm`)
 - **`wasm-libc`**: The libc and libc++ functions `wasm32-unknown-unknown-libcxx` leaves to the wasm build
 
 ### Core Architectural Concepts
@@ -394,7 +394,9 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `branches.md`: branches of a project in History, switching, Branch from here and the merge review
 - `coil.md`: the Coil step, springs and helical cuts around an axis
 - `combine.md`: the Combine step joining, cutting or intersecting existing bodies
+- `contour-flange.md`: the Contour flange step, a bent sheet along an open sketch curve
 - `delete-face.md`: the Delete face step removing holes, pockets, bosses, fillets and chamfers of any body
+- `convert-to-sheet.md`: the Convert to sheet step, a hollow body of flat walls made into a sheet with bends and rips
 - `design-panel.md`: the Design tree, the Parts and Parameters panels and the document title
 - `document-kinds.md`: Part, Assembly and Drawing documents, their data, inline parts and the workspace boundary
 - `draft.md`: the Draft step, faces tilted about a neutral plane
@@ -406,8 +408,9 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `edit-in-place.md`: editing a placed part with the Part's tools inside its Assembly, with each placement's overrides
 - `export.md`: STEP, STL, 3MF and OBJ export of Parts and Assemblies, DXF export of a flat face, a sketch or a view
 - `flat-pattern.md`: the Flat pattern tool, which lays a bent sheet flat, its warnings and its DXF file
+- `flange.md`: the Flange step, walls bent up from the edges of a sheet with their reliefs and corners
 - `framing.md`: when the camera frames the scene on its own, and the free area
-- `gear.md`: the Gear step, straight teeth outside, and where a second gear runs with it
+- `gear.md`: the Gear step, a gear, ring or rack with straight teeth, and where a second gear runs with it
 - `history.md`: the History timeline of a document and opening an earlier state read only
 - `hole.md`: the Hole step
 - `history-semantics.md`: what a new entry records of what its writer had seen, sessions across branch switches, frozen merges, forks, pins and duplicates, conflicts and their review, Undo inside a merge, user state across branches, data with a fixed id created on first use, the branch list and what a peer can do between two packets
@@ -417,6 +420,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `lessons.md`: the guided first lesson, who is offered it, its card and when a step is done
 - `lid.md`: the Lid step making a plate with a lip for the rim of a hollow body
 - `materials.md`: materials and mass of bodies: the material library, the Material dialog, drawing, mass and the colors of an export
+- `move-face.md`: the Move face step moving or turning faces of any body, with the faces around them following
 - `named-views.md`: views saved under a name in a document, recalled on any screen shape, and the render setup that holds them
 - `naming.md`: stable names for faces and edges and how picks are repaired
 - `offset-face.md`: the Offset face step moving faces of any body along their normals
@@ -428,6 +432,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `reference-images.md`: reference images on a plane and their calibration
 - `rib.md`: the Rib step, walls from open sketch curves
 - `saved-format.md`: the project file, versions, user data, the recovery file and compatibility
+- `scale.md`: the Scale step making bodies larger or smaller
 - `section-measure.md`: the Section and Measure tools
 - `sessions.md`: inviting people with a code, roles, other people's drafts and editing offline in a live session
 - `sketch.md`: sketching, constraints, dimensions, drawing tools and selection feeding Extrude
@@ -440,10 +445,12 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `sketch-text.md`: texts on a line, an arc or a spline, their dialog, fonts, own font files and how their letters build
 - `sketch-transform.md`: moving, turning, scaling and copying sketch curves
 - `sketch-trim.md`: the sketch Trim and Extend tools
+- `split.md`: the Split step cutting bodies into separate parts
 - `steps.md`: what every dialog shares: Esc, the status block, failures, undo and previews, and the Datum types
 - `sweep-loft.md`: sweep twist, taper, orientation and guide rail, and the loft centerline
 - `sweep-path.md`: the Sweep path and chain selection
 - `thicken.md`: the Thicken step growing picked faces into a solid of one thickness
+- `thread.md`: the Thread step, real screw threads on rods and in holes for printing, and their play
 - `ux-core.md`: gestures, handles, the suggestion bar, the view cube, screen sizes, touch
   and screen readers
 - `web.md`: what is particular to the app in a browser

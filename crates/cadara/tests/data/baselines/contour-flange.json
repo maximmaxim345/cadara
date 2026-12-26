@@ -1,0 +1,174 @@
+{
+  "assemblies": [],
+  "parts": [
+    {
+      "data": "152a91c5-1eb9-4c02-97ff-33c4af5fc51d",
+      "name": "Bracket 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            -50.0,
+            -2.6645352591003757e-15,
+            50.0,
+            0.0,
+            30.000000000000004
+          ],
+          "edges": 60,
+          "error": null,
+          "faces": 22,
+          "name": "Contour flange 1",
+          "solids": 1,
+          "vertices": 40,
+          "volume": 16587.942194439143,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            -50.0,
+            -2.6645352591003757e-15,
+            50.0,
+            0.0,
+            30.000000000000004
+          ],
+          "edges": 63,
+          "error": null,
+          "faces": 23,
+          "name": "Fillet 1",
+          "solids": 1,
+          "vertices": 42,
+          "volume": 16563.79948782136,
+          "warnings": []
+        }
+      ]
+    },
+    {
+      "data": "c9a2d9fc-e5f6-419f-8741-1289c3fe1a7d",
+      "name": "Clip 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -10.0,
+            -20.0,
+            -10.0,
+            50.0,
+            0.0,
+            0.0
+          ],
+          "edges": 12,
+          "error": null,
+          "faces": 6,
+          "name": "Extrude 1",
+          "solids": 1,
+          "vertices": 8,
+          "volume": 12000.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -10.0,
+            -20.0,
+            -10.0,
+            50.0,
+            0.0,
+            0.0
+          ],
+          "edges": 12,
+          "error": null,
+          "faces": 6,
+          "name": "Sketch 2",
+          "solids": 1,
+          "vertices": 8,
+          "volume": 12000.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -10.0,
+            -20.0,
+            -10.0,
+            50.0,
+            0.0,
+            0.0
+          ],
+          "edges": 36,
+          "error": null,
+          "faces": 14,
+          "name": "Contour flange 1",
+          "solids": 1,
+          "vertices": 24,
+          "volume": 11653.150444078461,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -10.0,
+            -20.0,
+            -10.0,
+            50.0,
+            0.0,
+            0.0
+          ],
+          "edges": 36,
+          "error": null,
+          "faces": 14,
+          "name": "Sketch 3",
+          "solids": 1,
+          "vertices": 24,
+          "volume": 11653.150444078461,
+          "warnings": []
+        },
+        {
+          "bodies": 2,
+          "bounds": [
+            -10.0,
+            -20.0,
+            -10.0,
+            55.0,
+            10.0,
+            50.0
+          ],
+          "edges": 72,
+          "error": null,
+          "faces": 28,
+          "name": "Contour flange 2",
+          "solids": 2,
+          "vertices": 48,
+          "volume": 13318.814150222051,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,128 @@
+# Builds the baseline project `flat-loft` with the debug driver (docs/debug-driver.md, Picture
+# comparison):
+#
+#   cargo make shots run --app target/debug/cadara --out /tmp/flat-loft \
+#     crates/cadara/tests/data/baselines/build/flat-loft.txt
+#
+# which writes `/tmp/flat-loft/flat-loft.cadara`. In it a loft goes from a rectangle to a
+# smaller one 35 mm above it. Its four slanted edges are rounded, it is hollowed from the top,
+# and a boss stands on one of its slanted sides.
+
+resize 1440 900
+
+msg newproject:Flat loft
+wait
+
+msg newdoc
+wait
+
+msg docname:Hopper
+msg doccommit
+wait
+
+msg add:sketch
+msg plane:xy
+msg tool:rect
+wait
+
+click sketch -40 -25
+
+click sketch 40 25
+
+msg finish
+wait
+
+msg add:datum
+wait
+msg plane:xy
+msg value:35
+msg accept
+wait
+
+msg row:1
+wait
+msg add:sketch
+wait
+msg tool:rect
+wait
+
+click sketch -30 -18
+
+click sketch 30 18
+
+msg finish
+wait
+
+msg view:iso
+wait
+msg fit
+wait
+msg add:loft
+wait
+
+click world 0 0 35
+wait
+msg view:bottom
+wait
+click world 0 0 0
+wait
+msg accept
+wait
+
+msg view:top
+wait
+msg add:fillet
+wait
+click world 35 21.5 17.5
+wait
+click world -35 21.5 17.5
+wait
+click world -35 -21.5 17.5
+wait
+click world 35 -21.5 17.5
+wait
+msg value:5
+msg accept
+wait
+
+click world 0 0 35
+wait
+msg add:shell
+wait
+msg value:3
+msg accept
+wait
+
+msg view:front
+wait
+click world 0 -21.5 17.5
+wait
+msg add:sketch
+wait
+msg tool:circle
+wait
+
+click sketch 0 0
+
+click sketch 6 0
+
+msg finish
+wait
+msg add:extrude
+wait
+msg value:8
+msg accept
+wait
+
+msg eye:1
+msg view:iso
+wait
+msg fit
+wait
+
+msg save
+msg home
+wait
+
+msg exportproject:0:{out}/flat-loft.cadara
+wait

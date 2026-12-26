@@ -1,0 +1,139 @@
+{
+  "assemblies": [],
+  "parts": [
+    {
+      "data": "8c003f70-d0ad-4010-857d-5f6cd51b48cd",
+      "name": "Untitled 1 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 2",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 3",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -24.502358353297314,
+            -9.403339598694687,
+            -4.0000001,
+            24.502358353297314,
+            24.000000100000005,
+            4.0000001
+          ],
+          "edges": 8,
+          "error": null,
+          "faces": 4,
+          "name": "Loft 1",
+          "solids": 1,
+          "vertices": 4,
+          "volume": 5578.836360194637,
+          "warnings": []
+        }
+      ]
+    },
+    {
+      "data": "6171c6fb-fc5c-4ad4-873c-5fcbb7aca6bc",
+      "name": "Untitled 2 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 2",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 3",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 4",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -41.000000100000015,
+            -43.00002955616953,
+            -10.000000100000003,
+            45.00000010000001,
+            43.000029556169494,
+            10.000000100000003
+          ],
+          "edges": 12,
+          "error": null,
+          "faces": 6,
+          "name": "Loft 1",
+          "solids": 1,
+          "vertices": 6,
+          "volume": 50170.966710118635,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}

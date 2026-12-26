@@ -425,7 +425,7 @@ suggestion bar can never disagree with the toolbar.
   changes.
 - While a menu, the pick list or a confirm question (the Delete parameter
   confirm) is open, digits and Enter do nothing to the dialog behind it. The
-  open list of a Hole's Size takes them itself (`hole.md`).
+  open list of a Hole's or Thread's Size takes them itself (`hole.md`).
 - While the question before deleting a step, a part or a parameter shows,
   the letters of the tools, S and Space for the tool search, F2, H,
   Delete, the arrow keys and Undo do nothing either. Enter deletes, unless the
@@ -542,7 +542,8 @@ constraints) have their own checks.
 | One flat face | Extrude, Sketch on face, Shell with this face open, Delete face, Measure, Fillet its edges, Export DXF |
 | A flat face that is mostly opening | Extrude, Sketch on face, Lid, Delete face, Measure, Fillet its edges, Export DXF |
 | Several flat faces | Extrude, Shell with these faces open, Delete faces, Measure (two faces), Fillet their edges |
-| A curved face | Fillet its edges, Offset face, Thicken, Delete face, Shell with this face open, Measure |
+| A thread (`thread.md`) | Edit thread, Measure |
+| A curved face | Thread (a round one), Fillet its edges, Offset face, Move face, Thicken, Delete face, Shell with this face open, Measure |
 | One straight edge | Fillet, Chamfer, Measure |
 | A circular edge | Fillet, Chamfer, Circular pattern around its axis, Hole at its center, Measure |
 | Several edges | Fillet, Chamfer |
@@ -857,7 +858,7 @@ switcher next to the panel button, on the Projects page too (5.6).
   an input keep its row in place (Extrude's All shows a greyed Depth
   reading "Through all" and its To next one reading "To next", and a short sheet ends at an Extrude or Hole To face's End face as
   at Depth). A short sheet of a Midway Datum, which has no number, ends at
-  its Second plane.
+  its Second plane, and that of a Split at its "Split with" field.
 - The camera frames the free area beside or above the sheet
   (the sheet counts as covering that side), and
   above the floating buttons riding on it, again when a bottom sheet grows
@@ -982,15 +983,19 @@ switcher next to the panel button, on the Projects page too (5.6).
   in gallery order. The search names are:
   - Part: Extrude by extrusion, pad, boss. Revolve by lathe, revolution.
     Sweep by swept. Hole by drill, counterbore, countersink, clearance,
-    tap, screw, thread. Fillet by round. Chamfer by bevel. Shell by hollow. Draft
-    by taper, tilt, slope. Lid by cover, cap, box, enclosure,
-    snap fit. Combine by boolean, union, subtract, intersect. Pattern by array, linear pattern, rectangular
+    tap, screw, thread, nut, insert, heat-set insert, hexagon, D shaft,
+    shaft, wood screw, potentiometer. Thread by screw, bolt, nut, tap,
+    helix, modeled thread, jar, lid, bottle. Fillet by round. Chamfer by bevel.
+    Shell by hollow. Draft by taper, tilt, slope. Lid by cover, cap, box, enclosure,
+    snap fit. Combine by boolean, union, subtract, intersect. Split by split body,
+    divide, slice, cut in two. Pattern by array, linear pattern, rectangular
     pattern. Move by transform, translate, rotate, and Align opens it as an
-    Align (`align.md`). Datum by plane, work
-    plane, construction plane, reference plane, and by axis and point with
-    the same three words. Image by canvas, picture, photo, reference
+    Align (`align.md`). Scale by resize,
+    enlarge, shrink. Datum by plane, work plane, construction plane,
+    reference plane, and by axis and point with the same three words. Image by canvas, picture, photo, reference
     image. Delete face by remove face, heal, defeature, fill hole.
-    Offset face by press pull, push pull, move face, resize hole.
+    Offset face by press pull, push pull, resize hole. Move face by move
+    hole, rotate face, tilt face, draft angle.
     Thicken by thick, offset surface, cover, liner, grip.
   - Sketch: Rect by square. Polygon by hexagon. Slot by obround, oblong.
     Offset by inset. Construction by centerline. Project by include,

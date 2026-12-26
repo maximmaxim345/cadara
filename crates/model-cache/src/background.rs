@@ -289,10 +289,26 @@ impl ModelCache {
     /// and no stand-in, starting no build. Stays `false` once its build was stopped or failed.
     #[must_use]
     pub fn shown_landed(&self, view: &Arc<ProjectView>, data: DataId) -> bool {
-        let Some(build) = crate::shown_build(&self.kinds, view, data) else {
-            return true;
-        };
-        let key = (data, build);
+        let build = crate::shown_build(&self.kinds, view, data);
+        build.is_none_or(|build| self.has_landed(view, (data, build)))
+    }
+
+    /// Like [`Self::shown_landed`], for the part `data` edited in place at `placed`.
+    #[must_use]
+    pub fn placed_landed(
+        &self,
+        view: &Arc<ProjectView>,
+        data: DataId,
+        placed: crate::Placed,
+    ) -> bool {
+        let build = crate::placed_build(view, data, placed, false);
+        build.map_or_else(
+            || self.shown_landed(view, data),
+            |build| self.has_landed(view, (data, build)),
+        )
+    }
+
+    fn has_landed(&self, view: &Arc<ProjectView>, key: (DataId, Build)) -> bool {
         let generation = self.generation.load(std::sync::atomic::Ordering::Acquire);
         let answered = self
             .answers()

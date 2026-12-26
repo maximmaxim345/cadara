@@ -1,0 +1,20 @@
+Nut (Part)
+     8  +  0:00:14  other  ● Create Untitled 1
+    10  +  0:00:14  other  ● Rename to Nut
+    11  +  0:00:15  other  ● Create
+    12  +  0:00:16  other  ● Create
+    13  +  0:00:20  other  ● Create
+Rod (Part)
+    14  +  0:00:23  other  ● Create Untitled 1
+    16  +  0:00:23  other  ● Rename to Rod
+    17  +  0:00:24  other  ● Create
+    18  +  0:00:24  other  ● Create
+    19  +  0:00:30  other  ● Create
+Screw (Part)
+     1  +  0:00:00  other  ● Create Untitled 1
+     2  +  0:00:00  other  ● Rename to Screw
+     3  +  0:00:01  other  ● Create
+     4  +  0:00:02  other  ● Create
+     5  +  0:00:03  other  ● Create
+     6  +  0:00:04  other  ● Create
+     7  +  0:00:09  other  ● Create

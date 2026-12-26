@@ -161,6 +161,7 @@ fn rounded(mut pd: PersistentData, operation: ModelingOperation) -> BuiltModel {
         name: "Round".into(),
         operation,
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     pd.build()

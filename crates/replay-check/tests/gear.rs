@@ -71,6 +71,7 @@ fn bits(gear: &Gear) -> String {
                 }
             }
             OutlineCurve::Arc(points) => numbers.extend(points.iter().flatten()),
+            OutlineCurve::Line(points) => numbers.extend(points.iter().flatten()),
         }
     }
     let hash = hash(numbers);

@@ -12,6 +12,7 @@ keywords.workspace = true
 publish = false
 
 [dependencies]
+log.workspace = true
 module.workspace = true
 uuid.workspace = true
 blake3.workspace = true

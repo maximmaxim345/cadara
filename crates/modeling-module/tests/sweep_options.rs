@@ -452,6 +452,7 @@ fn lofted(sections: [u128; 2]) -> BuiltModel {
                 sketch: Uuid::from_u128(PATH),
                 curves: vec![Uuid::from_u128(PATH_LINE)],
             },
+            ..Loft::default()
         }),
     );
     pd.build()
@@ -498,6 +499,7 @@ fn a_loft_whose_centerline_lost_its_curves_saves_without_one() {
             sketch: Uuid::from_u128(PATH),
             curves: Vec::new(),
         },
+        ..Loft::default()
     };
     let saved = serde_json::to_value(&loft).expect("the loft serializes");
     assert!(saved.get("centerline").is_none(), "{saved}");

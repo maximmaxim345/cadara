@@ -470,12 +470,17 @@ fn frame_from(origin: Point3<f64>, z: Vector3<f64>, x: Vector3<f64>) -> Isometry
 /// A frame at `origin` with Z along `z` and X along the part's X axis laid across it.
 fn frame(origin: Point3<f64>, z: Vector3<f64>) -> Isometry3<f64> {
     let z = z.normalize();
+    frame_from(origin, z, across(z))
+}
+
+/// The part's X axis laid across the unit vector `z`, its Y axis where `z` runs close to X.
+pub(crate) fn across(z: Vector3<f64>) -> Vector3<f64> {
     let reference = if z.x.abs() > 0.9 {
         Vector3::y()
     } else {
         Vector3::x()
     };
-    frame_from(origin, z, reference - z * reference.dot(&z))
+    reference - z * reference.dot(&z)
 }
 
 fn point(p: &occara::geom::Point) -> Point3<f64> {
@@ -635,6 +640,25 @@ pub fn open_cylinder_end(
         boss: end.boss,
         radius: face.cylinder_radius()?,
     })
+}
+
+/// The middle of the axis `faces` share, and its direction, `None` without faces or for ones that have no axis.
+#[must_use]
+pub fn axis_around(faces: &[Face]) -> Option<(Point3<f64>, Vector3<f64>)> {
+    let first = faces.first()?;
+    let axis = first.revolution_axis()?;
+    let (at, along) = (point(&axis.location()), vector(&axis.direction()));
+    if faces.len() == 1 {
+        return Some((at, along));
+    }
+    let spans = faces.iter().filter_map(Face::cylinder_span);
+    let ends = spans.flat_map(|span| [span.start, span.end].map(Point3::from));
+    let (low, high) = ends
+        .map(|end| (end - at).dot(&along))
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), end| {
+            (low.min(end), high.max(end))
+        });
+    Some((at + along * f64::midpoint(low, high), along))
 }
 
 /// Whether the sphere center snap `at` sits in a ball rather than a socket, with Z of its frame in
@@ -886,9 +910,17 @@ pub fn frame_at(
                 .unwrap_or_else(|| vector(&axis.direction()));
             Ok(frame(point(&axis.location()), normal))
         }
-        SnapGeometry::CylinderAxis(_) => {
-            let wall = RoundWall::around(face()?)?;
-            Ok(frame(wall.middle, upward(wall.along)))
+        SnapGeometry::CylinderAxis(reference) => {
+            let faces = names.faces_around_axis(reference);
+            let gone = |face: &Face| {
+                let face = Shape::from_face(face);
+                shape.faces().all(|f| !Shape::from_face(&f).is_same(&face))
+            };
+            if faces.first().is_none_or(gone) {
+                return Err(SnapError::FaceGone);
+            }
+            let (at, along) = axis_around(&faces).ok_or(SnapError::NotCylindrical)?;
+            Ok(frame(at, upward(along)))
         }
         SnapGeometry::CylinderEnd { .. } => {
             let is_rounded = used.rounding.is_some();

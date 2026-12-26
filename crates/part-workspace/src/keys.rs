@@ -9,6 +9,7 @@ use workspace_kit::ui::numbers::starts_number;
 use crate::constraint_tool::ConstraintMessage;
 use crate::design_panel::StepMessage;
 use crate::flat_pattern::FlatMessage;
+use crate::loft_sections::LoftMessage;
 use crate::material_dialog::MaterialMessage;
 use crate::numbers::NumberMessage;
 use crate::params::DraftMessage;
@@ -143,10 +144,26 @@ impl PartWorkspace {
             | Message::DimensionKey
             | Message::StepKey(_)
             | Message::Step(StepMessage::TreeKey(_))
+            | Message::Loft(LoftMessage::ShiftSelected(_))
             | Message::Analysis(
                 workspace_kit::analysis::AnalysisMessage::Section(_)
                 | workspace_kit::analysis::AnalysisMessage::ToggleMeasure,
             ) if confirming_delete => Some(iced::Task::none()),
+            // A text field lets the arrow keys through.
+            Message::Step(StepMessage::TreeKey(
+                design_panel::TreeKey::Up | design_panel::TreeKey::Down,
+            ))
+            | Message::Loft(LoftMessage::ShiftSelected(_))
+                if self.types_text() || self.params.confirm_delete.is_some() =>
+            {
+                Some(iced::Task::none())
+            }
+            Message::Step(StepMessage::TreeKey(
+                key @ (design_panel::TreeKey::Up | design_panel::TreeKey::Down),
+            )) if Self::lists_sections(&cx.read()) => {
+                let later = *key == design_panel::TreeKey::Down;
+                Some(self.step_section_row(&cx.read(), later))
+            }
             Message::Step(StepMessage::TreeKey(design_panel::TreeKey::Rename))
                 if !self.tree_focused && self.renaming.is_none() && self.views.selected() =>
             {
@@ -199,6 +216,14 @@ impl PartWorkspace {
             }
             _ => self.leave_value_field(cx, message),
         }
+    }
+
+    /// Whether a text field of the page is open, a name, a parameter or a number.
+    const fn types_text(&self) -> bool {
+        self.renaming.is_some()
+            || self.params.edit.is_some()
+            || self.number_edit.is_some()
+            || self.focused_number.is_some()
     }
 
     /// Counts a tool or constraint pressed with `message`, in the toolbar, the gallery or the bar
@@ -692,6 +717,13 @@ pub fn shortcut(
         _ if design_panel::tree_key(key, modifiers).is_some() => {
             design_panel::tree_key(key, modifiers)
                 .map(|key| Message::Step(StepMessage::TreeKey(key)))
+        }
+        Key::Named(arrow @ (Named::ArrowUp | Named::ArrowDown))
+            if modifiers.alt() && !primary && !modifiers.shift() =>
+        {
+            Some(Message::Loft(LoftMessage::ShiftSelected(
+                arrow == Named::ArrowDown,
+            )))
         }
         _ if workspace_kit::analysis::shortcut(key, modifiers).is_some() => {
             workspace_kit::analysis::shortcut(key, modifiers).map(Message::Analysis)

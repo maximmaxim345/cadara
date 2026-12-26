@@ -2618,6 +2618,7 @@ dependencies = [
  "glam 0.34.4",
  "model-cache",
  "modeling-module",
+ "module",
  "modules",
  "nalgebra",
  "occara",
@@ -2654,6 +2655,7 @@ name = "modeling-module"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "log",
  "module",
  "nalgebra",
  "occara",
@@ -3925,6 +3927,7 @@ dependencies = [
  "module",
  "modules",
  "nalgebra",
+ "occara",
  "project",
  "render-setup",
  "serde",
@@ -3934,6 +3937,7 @@ dependencies = [
  "uuid",
  "wasm-bindgen-test",
  "wasm-libc",
+ "web-time",
  "zip",
 ]
 

@@ -1,8 +1,8 @@
 //! Importing a DXF drawing into a sketch of a Part, through its dialog.
 #![cfg(debug_driver)]
 
-use cadara_lib::harness::WorkspaceHarness;
-use modeling_module::operation::sketch::Sketch;
+use cadara_lib::harness::{ShellHarness, WorkspaceHarness};
+use modeling_module::operation::sketch::{Sketch, SketchConstraint, SketchEntity};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::ModelingModule;
 use std::fmt::Write;
@@ -311,4 +311,182 @@ fn a_unit_seldom_drawn_in_is_offered_for_the_file_that_names_it() {
         .ui_text("The file names a unit CADara doesn't know. Check the size.")
         .is_some());
     assert_eq!(part.ui_text("mil"), None);
+}
+
+/// Draws a rough line from (-30, -10) to (-10, -10) in a new sketch on XY.
+fn rough_line(part: &mut WorkspaceHarness) {
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:line");
+    part.click_sketch(-30.0, -10.0);
+    part.click_sketch(-10.0, -10.0);
+    part.msg("done");
+    part.msg("tool:select");
+}
+
+/// The plate of 40 by 20 mm with its hole of 5 mm at (10, 10), accepted into the open sketch or a new one.
+fn accept_plate(part: &mut WorkspaceHarness) {
+    import(part, "plate.dxf", &plate(Some(5), 0.0));
+    if part.ui_text("Import DXF").is_none() {
+        part.msg("plane:xy");
+    }
+    part.msg("accept");
+    assert_eq!(state(part), "none");
+}
+
+/// Gives the curve at `on` a first dimension of `value` with its value at `at`.
+fn dimension(part: &mut WorkspaceHarness, on: (f64, f64), at: (f64, f64), value: &str) {
+    part.msg("constraint:dimension");
+    part.click_sketch(on.0, on.1);
+    part.click_sketch(at.0, at.1);
+    part.msg(&format!("dimval:{value}"));
+    part.msg("dimcommit");
+    part.msg("escape");
+    let lengths = sketch(part).constraints;
+    let lengths = lengths.iter().filter(|(_, constraint)| {
+        matches!(
+            constraint,
+            SketchConstraint::Distance { .. } | SketchConstraint::Radius { .. }
+        )
+    });
+    assert_eq!(lengths.count(), 1, "it has its dimension");
+}
+
+/// The x and y of every point in micrometers, and the radius of every circle, in the order they came.
+fn places(sketch: &Sketch) -> (Vec<[i64; 2]>, Vec<i64>) {
+    let rounded = |v: f64| (v * 1e3).round() as i64;
+    let points = sketch.points.iter();
+    let radii = sketch.entities.iter();
+    (
+        points
+            .map(|(_, p)| [rounded(p.pos.x), rounded(p.pos.y)])
+            .collect(),
+        radii
+            .filter_map(|(_, entity)| match entity {
+                SketchEntity::Circle { radius, .. } => Some(rounded(*radius)),
+                _ => None,
+            })
+            .collect(),
+    )
+}
+
+#[test]
+fn the_first_dimension_moves_only_what_it_measures() {
+    let mut part = WorkspaceHarness::part();
+    accept_plate(&mut part);
+    let (points, radii) = places(&sketch(&part));
+    assert_eq!(radii, [2_500]);
+    dimension(&mut part, (12.5, 10.0), (18.0, 14.0), "6");
+    assert_eq!(places(&sketch(&part)), (points, vec![3_000]));
+}
+
+#[test]
+fn an_import_keeps_its_size_in_a_sketch_opened_again() {
+    let mut part = WorkspaceHarness::part();
+    accept_plate(&mut part);
+    part.msg("finish");
+    part.reopen();
+    part.msg("edit:0");
+    let (points, _) = places(&sketch(&part));
+    dimension(&mut part, (12.5, 10.0), (18.0, 14.0), "6");
+    assert_eq!(places(&sketch(&part)), (points, vec![3_000]));
+}
+
+#[test]
+fn an_import_keeps_the_curves_drawn_before_it_too() {
+    let mut part = WorkspaceHarness::part();
+    rough_line(&mut part);
+    accept_plate(&mut part);
+    let (before, radii) = places(&sketch(&part));
+    dimension(&mut part, (-20.0, -10.0), (-20.0, -16.0), "30");
+    let (after, now) = places(&sketch(&part));
+    assert_eq!(after[2..], before[2..], "the plate stays");
+    assert_eq!(now, radii);
+    assert_eq!((after[1][0] - after[0][0]).abs(), 30_000);
+}
+
+#[test]
+fn undoing_an_import_lets_the_first_dimension_scale_again() {
+    let mut part = WorkspaceHarness::part();
+    rough_line(&mut part);
+    let drawn = sketch(&part);
+    accept_plate(&mut part);
+    let imported = sketch(&part);
+    assert!(imported.real_size);
+    part.msg("undo");
+    assert_eq!(sketch(&part), drawn);
+    part.msg("redo");
+    assert_eq!(sketch(&part), imported);
+    part.msg("undo");
+    dimension(&mut part, (-20.0, -10.0), (-20.0, -16.0), "40");
+    let (points, _) = places(&sketch(&part));
+    assert_eq!(points[..2], [[-60_000, -20_000], [-20_000, -20_000]]);
+}
+
+/// Picks the plate's curves and deletes them.
+fn delete_plate(part: &mut WorkspaceHarness) {
+    let middles = [
+        (20.0, 0.0),
+        (40.0, 10.0),
+        (20.0, 20.0),
+        (0.0, 10.0),
+        (12.5, 10.0),
+        (20.0, 30.0),
+    ];
+    for (x, y) in middles {
+        part.click_sketch(x, y);
+        part.ui_key("Delete");
+    }
+}
+
+#[test]
+fn a_sketch_keeps_its_size_until_everything_in_it_is_deleted() {
+    let mut part = WorkspaceHarness::part();
+    accept_plate(&mut part);
+    delete_plate(&mut part);
+    assert_eq!(sketch(&part).entities, []);
+    assert!(!sketch(&part).real_size);
+
+    // What was drawn beside a drawing keeps the size it was drawn at.
+    let mut part = WorkspaceHarness::part();
+    rough_line(&mut part);
+    accept_plate(&mut part);
+    delete_plate(&mut part);
+    assert_eq!(sketch(&part).entities.len(), 1);
+    dimension(&mut part, (-20.0, -10.0), (-20.0, -16.0), "40");
+    let (points, _) = places(&sketch(&part));
+    assert!(points.iter().all(|[_, y]| *y == -10_000), "{points:?}");
+}
+
+#[test]
+fn a_drawing_that_opens_ends_the_error_of_the_one_before() {
+    let folder = std::env::temp_dir().join(format!("cadara-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&folder).unwrap();
+    let whole = plate(Some(4), 0.0);
+    let write = |name: &str, text: &str| {
+        let path = folder.join(name);
+        std::fs::write(&path, text).unwrap();
+        format!("dxf:{}", path.display())
+    };
+    let broken = write("broken.dxf", &whole[..whole.len() / 2]);
+    let good = write("plate.dxf", &whole);
+
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    shell.workspace_msg("add:sketch");
+    shell.workspace_msg("plane:xy");
+    let failed = |shell: &ShellHarness| {
+        let banner = shell.file_banner();
+        banner.is_some_and(|text| text.starts_with("Importing the drawing failed."))
+    };
+    shell.workspace_msg(&broken);
+    assert!(failed(&shell));
+    shell.workspace_msg(&good);
+    assert_eq!(shell.file_banner(), None);
+    shell.workspace_msg("accept");
+    shell.workspace_msg(&broken);
+    assert!(failed(&shell), "the same error shows again");
+    std::fs::remove_dir_all(&folder).unwrap();
 }

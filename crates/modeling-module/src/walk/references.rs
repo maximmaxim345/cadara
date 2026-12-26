@@ -171,16 +171,14 @@ fn reference_line(
             Ok((a, crate::snap::upward(b - a)))
         }
         AxisRef::Face(reference) => {
-            let face = names
-                .resolve_nearest(reference)
-                .and_then(Shape::as_face)
-                .ok_or(AxisError::MissingFace)?;
-            if let Some(normal) = face_normal.of(&face) {
-                let center = crate::snap::face_center(&face).ok_or(AxisError::MissingFace)?;
+            let faces = names.faces_around_axis(reference);
+            let face = faces.first().ok_or(AxisError::MissingFace)?;
+            if let Some(normal) = face_normal.of(face) {
+                let center = crate::snap::face_center(face).ok_or(AxisError::MissingFace)?;
                 return Ok((center, normal));
             }
-            let axis = face.revolution_axis().ok_or(AxisError::NoFaceAxis)?;
-            Ok((point3(&axis.location()), upward(&axis.direction())))
+            let (at, along) = crate::snap::axis_around(&faces).ok_or(AxisError::NoFaceAxis)?;
+            Ok((at, crate::snap::upward(along)))
         }
     }
 }

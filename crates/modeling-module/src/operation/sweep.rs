@@ -40,6 +40,62 @@ pub struct Sweep {
     /// options from `orientation` to `guide`.
     #[serde(default, skip_serializing_if = "is_default")]
     pub round: Option<RoundProfile>,
+    /// `None` sweeps along the whole path.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub part: Option<SweepPart>,
+}
+
+/// The part of a path a sweep runs along, from the path's start.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct SweepPart {
+    pub length: PartLength,
+    /// Runs from the other end of the path, or the other way around a closed one.
+    pub flipped: bool,
+    /// The end of the path the part runs from unless `flipped`, so an earlier change leaves the
+    /// part where it is. Without it, or once the path no longer ends there, the names of the
+    /// path's ends decide.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub start: Option<PathEnd>,
+}
+
+/// An end of one curve of a path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct PathEnd {
+    /// The sketch curve, or the `id` of [`PathCurve::Edge`].
+    pub curve: Uuid,
+    /// The end the curve was drawn toward.
+    pub last: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum PartLength {
+    /// Millimeters along the path.
+    Distance(f64),
+    /// Percent of the path's length.
+    Share(f64),
+}
+
+impl PartLength {
+    /// The length along a path of `total` millimeters.
+    #[must_use]
+    pub fn of(self, total: f64) -> f64 {
+        match self {
+            Self::Distance(length) => length,
+            Self::Share(percent) => total * (percent / 100.0),
+        }
+    }
+}
+
+impl Eq for SweepPart {}
+
+impl Hash for SweepPart {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        std::mem::discriminant(&self.length).hash(state);
+        let (PartLength::Distance(value) | PartLength::Share(value)) = self.length;
+        value.to_bits().hash(state);
+        self.flipped.hash(state);
+        self.start.hash(state);
+    }
 }
 
 /// The section of a rod, or of a tube with a `wall`.
@@ -198,6 +254,7 @@ impl Hash for Sweep {
         self.guide.hash(state);
         self.along.hash(state);
         self.round.hash(state);
+        self.part.hash(state);
     }
 }
 
@@ -217,6 +274,7 @@ impl Default for Sweep {
             guide: None,
             along: Vec::new(),
             round: None,
+            part: None,
         }
     }
 }
@@ -244,6 +302,7 @@ pub enum SweepChange {
     SetGuide(Option<SweepGuide>),
     SetAlong(Vec<PathCurve>),
     SetRound(Option<RoundProfile>),
+    SetPart(Option<SweepPart>),
 }
 
 impl Eq for SweepChange {}
@@ -262,6 +321,7 @@ impl Hash for SweepChange {
             Self::SetGuide(g) => g.hash(state),
             Self::SetAlong(along) => along.hash(state),
             Self::SetRound(round) => round.hash(state),
+            Self::SetPart(part) => part.hash(state),
         }
     }
 }
@@ -283,6 +343,7 @@ impl crate::operation::Operation for Sweep {
             SweepChange::SetGuide(g) => self.guide = g,
             SweepChange::SetAlong(along) => self.along = along,
             SweepChange::SetRound(round) => self.round = round,
+            SweepChange::SetPart(part) => self.part = part,
         }
     }
 
@@ -324,6 +385,9 @@ impl crate::operation::Operation for Sweep {
         if self.round != target.round {
             changes.push(SweepChange::SetRound(target.round));
         }
+        if self.part != target.part {
+            changes.push(SweepChange::SetPart(target.part));
+        }
         changes
     }
 }
@@ -343,6 +407,7 @@ impl SweepChange {
             Self::SetTaper(_) => "Set taper",
             Self::SetGuide(_) => "Set guide rail",
             Self::SetRound(_) => "Set round profile",
+            Self::SetPart(_) => "Set extent",
         }
     }
 }

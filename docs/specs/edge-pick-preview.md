@@ -15,12 +15,19 @@ picking on the original edges.
   rounded or cut body, with the removed material in red and added material
   (a concave edge) in green, and the knob with its value box on the edge
   under the largest rounded or cut face.
+- This holds on freeform bodies (a loft, a sweep) too. Where the kernel can't
+  work out what the step removes, only the rounded or cut faces are tinted
+  (`docs/specs/steps.md`, Previews).
 - A click on a picked edge removes it, and the preview follows. An edge found
   again for a lost pick draws as picked too, and a click on it removes it.
   Where the picked edge was cut in two, the click removes only the clicked
   piece. Picking and
   removing edges is one undo step each in the dialog's own history, as
   today.
+- An edge a step before the Fillet has cut is picked and lit on all the pieces
+  the Fillet rounds. A click on one of them removes only that piece
+  (`naming.md` section 21), and a click on a face means only the pieces around
+  that face.
 - Edges pick on the body before the step, never on the preview: the
   rounded faces and their edges never hover or pick, and an edge the
   preview rounded away or covered stays where it was for hover and
@@ -152,6 +159,9 @@ two sizes takes the Distance as its radius and drops Distance 2 or the Angle,
 which a line under `Type` says before the switch. A chamfer made from a
 fillet is Equal.
 
+A Flange behaves the same way (`flange.md`), its flanges in green and its
+reliefs in red, and so does Convert to sheet (`convert-to-sheet.md`).
+
 ## What is stored
 
 A Fillet's further sets are in `Fillet::more_sets`, each with an id, a radius
@@ -188,7 +198,7 @@ stored as before, as references to the body before the step.
   a rollback) are checked against this body while the Edges field picks
   with the preview on, kept until it lands and then checked against it.
 - The viewport meshes that body in the background while a Fillet,
-  Chamfer, Hole or Sweep draft previews (`BeforeDraftNode`, `BeforeDraftMeshingNode`),
+  Chamfer, Flange, Convert to sheet, Hole or Sweep draft previews (`BeforeDraftNode`, `BeforeDraftMeshingNode`),
   and hover, clicks, box selection and the pick list of the edge field use
   its mesh once it was made from the current body. The edge highlights
   draw from it too.
@@ -213,7 +223,7 @@ stored as before, as references to the body before the step.
 
 ## Left out
 
-- Shell's, Draft's, Delete face's, Offset face's and Thicken's faces, Lid's rim, Hole's centers, Move's body, Combine's bodies,
+- Shell's, Draft's, Delete face's, Offset face's, Move face's and Thicken's faces, Lid's rim, Hole's centers, Move's body, Combine's bodies,
   Datum, Image, the End face of an extrude and an axis pick still turn the
   preview off while they pick.
   Their picks would land on faces the preview moved or removed, which needs

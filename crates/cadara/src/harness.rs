@@ -972,6 +972,32 @@ impl WorkspaceHarness {
         }
     }
 
+    /// Holds a finger on the window point `from` for a long press, drags it to `to` in steps and
+    /// lifts it, like `uitouch` lines split over frames.
+    pub fn ui_finger_drag(&mut self, from: iced::Point, to: iced::Point) {
+        use iced::touch::{Event, Finger};
+        let id = Finger(1);
+        icara::pointer::note_kind(icara::pointer::Kind::Touch);
+        self.ui.cursor = from;
+        let position = from;
+        self.ui_event(&iced::Event::Touch(Event::FingerPressed { id, position }));
+        let held = std::time::Instant::now() + icara::pointer::LONG_PRESS;
+        self.ui_event(&iced::Event::Window(iced::window::Event::RedrawRequested(
+            held,
+        )));
+        self.settle();
+        for step in 1..=8 {
+            #[allow(clippy::cast_precision_loss)]
+            let position = from + (to - from) * (step as f32 / 8.0);
+            self.ui.cursor = position;
+            self.ui_event(&iced::Event::Touch(Event::FingerMoved { id, position }));
+            self.settle();
+        }
+        let position = to;
+        self.ui_event(&iced::Event::Touch(Event::FingerLifted { id, position }));
+        self.settle();
+    }
+
     /// Moves the pointer to the window point `at`, like `uimove X Y`.
     pub fn ui_move(&mut self, at: iced::Point) {
         self.ui_event(&iced::Event::Mouse(iced::mouse::Event::CursorMoved {
