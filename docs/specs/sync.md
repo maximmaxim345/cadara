@@ -1,8 +1,8 @@
 # Sync: what peers of one project send each other
 
-Status: built as the `sync` crate (steps 28 and 29 of the foundations plan),
-with peers in memory. Nothing in the app uses it yet: the transport and every
-part of the UI follow (`sessions.md`).
+Status: built as the `sync` crate (steps 28 and 29 of the foundations plan).
+The `connection` crate has its transports and the `session` crate drives it
+for the app (`sessions.md`, `joining.md`).
 
 Scope: the messages between two peers that share a project, from the check
 of versions to a state in which both hold the same entries and files, what
@@ -398,9 +398,10 @@ host's device (`Admission::to_bytes`, `saved-format.md` section 14.16).
   can hold a file up for 20 s whenever its turn comes. A guest has only one.
 - A file whose entry had not arrived when the app ended stays on the device
   if that entry never comes.
-- Which of this device's changes the host has stored is known while they
-  are connected. A status that survives a restart ("1 change waiting",
-  `sessions.md` section 6) needs the app to keep it.
+- Which of this device's changes the host has stored is known from what the
+  host last said. The app keeps that beside the project (`join.state`,
+  `saved-format.md` section 14.16), so "1 change waiting" (`sessions.md`
+  section 6) survives a restart.
 
 ## 10. Checks
 
