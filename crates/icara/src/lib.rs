@@ -39,6 +39,7 @@ pub mod hit_area;
 pub mod icon;
 pub mod inline_text;
 pub mod keep_focus;
+mod let_through;
 pub mod menu;
 pub mod modifiers;
 mod mouse_enter;
@@ -134,6 +135,7 @@ pub use inline_text::{
     commit_outside, inline_text, inline_text_hint, on_escape, press_outside, MAX_INPUT, MAX_NAME,
 };
 pub use keep_focus::keep_focus;
+pub use let_through::let_through;
 pub use menu::{
     bounded_context_menu, context_menu, menu_heading, menu_item, menu_separator, MenuItem,
 };
