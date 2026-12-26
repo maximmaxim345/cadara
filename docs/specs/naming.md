@@ -348,9 +348,16 @@ circle or cylinder with its middle inside the old one's box.
    riser of a stair, the other wall of a channel and the hole beside a lost
    one never stand in for it, nor the other end of a slot or the back of a
    plate whose front and back are arcs.
+   A whole circle has two neighbors only, as a rim has a cap and its wall,
+   so half is enough for one when the line found lies around the old axis
+   (`Place::whole_circle`, false in older saves). A round rim resized and
+   then cut into arcs so keeps its fillet, with the warning. A corner
+   rounded elsewhere on that face, the rim of the hole in it and the other
+   end of the wall never stand in for it.
 3. Otherwise the pick is lost, also when a resized side was drawn again so
    that it no longer reaches both of its neighbors, or a resized arc in
-   pieces, each of which bulges another way. No position alone decides.
+   pieces, each of which bulges another way, or a rim whose wall leaned more
+   than the repair angle when it was picked. No position alone decides.
 
 Two shapes look alike to this rule. A side cut back at both corners keeps
 its middle, which lies where the pick lay, so the pieces of 2 only take over
@@ -1218,6 +1225,9 @@ Sections 10 to 12:
   after it was moved, where a picked edge, corner or hole
   face never moves to another place, and a pick saved without its place
   is repaired as it was.
+- Whole circles (`tests/resized_circles.rs`): a round rim resized and then
+  cut into arcs, and the other circles and arcs that must not stand in for
+  it.
 - Lost joint snaps (`assembly-module/tests/redrawn_joints.rs`): the same for a
   joint, also on a copy of a pattern and inside a sub-assembly, and one saved
   without its place is repaired as it was.
