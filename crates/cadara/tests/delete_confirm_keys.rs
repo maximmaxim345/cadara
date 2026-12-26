@@ -57,7 +57,7 @@ fn enter_on_the_delete_confirm_of_a_project_deletes_it() {
     let mut shell = third_document_selected();
     shell.msg("delproject:0");
     let question =
-        "Delete the project New project and the 3 documents inside it? It moves to the Trash.";
+        "Delete the project New project and the 3 documents inside it? It will be moved to the Trash.";
     assert!(shell.shows_text(question), "the confirm opens");
 
     shell.key("Enter");

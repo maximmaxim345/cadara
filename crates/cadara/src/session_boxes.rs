@@ -12,6 +12,7 @@ use project::{Access, ParticipantId};
 use session::{
     Caller, Code, GuestSession, HostSession, HostedElsewhere, Name, NotJoined, Participant,
     Refusal, Relay, Request, Service, ServiceAddress, ServiceState, Settings, Stage, Trouble,
+    CODE_SIGNS,
 };
 use std::path::{Path, PathBuf};
 use texts::common::{common_cancel, common_close};
@@ -38,6 +39,12 @@ const SCROLLBAR_GAP: f32 = 8.0;
 pub const MAX_NAME: usize = 4 * 60;
 /// The most bytes of an address, a user or a password.
 const MAX_SETTING: usize = 512;
+
+/// How a session code looks, two groups of four.
+const CODE: icara::CodeSigns = icara::CodeSigns {
+    allowed: CODE_SIGNS,
+    groups: &[4, 4],
+};
 
 const CODE_ID: &str = "session-code";
 const HOST_SERVICE_ID: &str = "session-host-service";
@@ -129,6 +136,7 @@ enum Shown {
 /// What the fields of the boxes hold.
 #[derive(Default)]
 struct Form {
+    /// The signs of a code typed so far.
     code: String,
     /// `None` while the Join box has no field for it.
     host_service: Option<String>,
@@ -138,6 +146,18 @@ struct Form {
     relay_user: String,
     relay_password: String,
     local_network: bool,
+}
+
+impl Form {
+    /// Takes the signs of a code out of `typed`, and the address that was copied with it.
+    fn type_code(&mut self, typed: &str) {
+        let (typed, address) = pasted(typed);
+        if let Some(address) = address {
+            let end = address.floor_char_boundary(MAX_SETTING);
+            self.host_service = Some(address[..end].into());
+        }
+        self.code = CODE.read(typed);
+    }
 }
 
 /// The request on screen.
@@ -326,8 +346,6 @@ fn field<'a>(
     placeholder: &str,
 ) -> Element<'a, Message> {
     let max = match kind {
-        // A pasted one may come with the address of the signaling service.
-        Field::Code => 64 + MAX_SETTING,
         Field::Name => MAX_NAME,
         _ => MAX_SETTING,
     };
@@ -547,20 +565,19 @@ impl App {
             BoxMessage::Type(field, Typed(typed)) => {
                 self.boxes.error = None;
                 let form = &mut self.boxes.form;
-                if let (Field::Code, (code, Some(address))) = (field, pasted(&typed)) {
-                    form.code = code.trim().into();
-                    form.host_service = Some(address.into());
-                    return iced::Task::none();
-                }
-                *match field {
-                    Field::Code => &mut form.code,
+                let held = match field {
+                    Field::Code => {
+                        form.type_code(&typed);
+                        return iced::Task::none();
+                    }
                     Field::HostService => form.host_service.get_or_insert_default(),
                     Field::Name => &mut form.name,
                     Field::Service => &mut form.service,
                     Field::Relay => &mut form.relay,
                     Field::RelayUser => &mut form.relay_user,
                     Field::RelayPassword => &mut form.relay_password,
-                } = typed;
+                };
+                *held = typed;
             }
             BoxMessage::OtherService => {
                 self.boxes.form.host_service.get_or_insert_default();
@@ -1215,13 +1232,14 @@ impl App {
         });
         let error = self.boxes.error.clone().or(failed);
         let error = error.map(|error| icara::status_block([StatusLine::error(error)]));
-        let code = field(
-            words::sessions_code(),
+        let code = icara::code_field(
+            CODE,
             CODE_ID,
-            Field::Code,
             &form.code,
-            "4K7P WQ2M",
+            |typed| boxed(BoxMessage::Type(Field::Code, Typed(typed))),
+            boxed(BoxMessage::Submit),
         );
+        let code = column![icara::caption(words::sessions_code(), code)];
         let service = form.host_service.as_ref().map(|address| {
             column![
                 field(
@@ -1239,11 +1257,11 @@ impl App {
             let shows = Some(boxed(BoxMessage::OtherService));
             icara::link_button(words::sessions_other_service(), shows)
         });
-        let ready = !form.code.trim().is_empty() && !form.name.trim().is_empty();
+        let ready = form.code.len() == CODE.count() && !form.name.trim().is_empty();
         let own = form.host_service.as_deref().unwrap_or_default();
         let reach = own.trim().is_empty().then(|| self.reach_line()).flatten();
         let has_service = service.is_some();
-        let fields = column![column![code].push(link).spacing(4)]
+        let fields = column![code.push(link).spacing(4)]
             .push(service)
             .push(self.name_field())
             .spacing(12);
@@ -1395,7 +1413,7 @@ impl App {
         let content = column![
             text(words::sessions_request_code(asked.request.code.as_str()))
                 .size(icara::theme::TEXT_HEADING),
-            said(words::sessions_check(&title, name)),
+            said(words::sessions_check(name, &title)),
             access.spacing(2),
             said(role_text(asked.role, name)),
             hint(words::sessions_roles_all()),

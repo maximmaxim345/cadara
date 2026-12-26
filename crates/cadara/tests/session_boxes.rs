@@ -19,6 +19,11 @@ fn code_of(shell: &ShellHarness) -> session::Code {
     session::Code::parse(&shell.session_code().unwrap()).unwrap()
 }
 
+/// `code` as the Join box holds it, without the dash.
+fn signs(code: &session::Code) -> String {
+    code.text().replace('-', "")
+}
+
 /// Whether a text the window shows holds `part`.
 fn says(shell: &ShellHarness, part: &str) -> bool {
     shell.texts().iter().any(|text| text.contains(part))
@@ -89,6 +94,10 @@ fn a_host_invites_admits_and_removes_somebody_with_clicks() {
     };
     let code = format!("Request code {}", code.as_str());
     assert!(both.shell.shows_text(&code));
+    assert!(says(
+        &both.shell,
+        "before sharing Workshop. Alex is just a display name"
+    ));
     assert_eq!(dumped(&both.shell, "role=ViewOnly"), 1);
     assert!(says(&both.shell, "Alex can orbit"));
     both.shell.click_text("Edit shared branches");
@@ -128,7 +137,7 @@ fn a_known_user_id_is_let_in_only_once_the_host_said_who_it_is() {
     both.shell.settle_requests_for(LONG);
     both.shell.double_click_text("Admit Alex");
     assert!(both.shell.shows_text(again));
-    let warning = "Someone called Alex was in this project with the same user id";
+    let warning = "Someone named Alex was in this project with the same user ID";
     assert!(says(&both.shell, warning));
     assert_eq!(both.shell.file_banner(), None);
     // A second click right after the first one reads nothing.
@@ -487,7 +496,10 @@ fn a_host_nobody_nearby_finds_does_not_read_that_they_can_join() {
         || (),
         |shell| dumped(shell, "service Internet Unreachable") == 1,
     );
-    assert!(says(&shell, "Until it is, nobody can join or come back."));
+    assert!(says(
+        &shell,
+        "Until it responds, nobody can join or reconnect."
+    ));
     assert!(!says(&shell, "local network"), "{:#?}", shell.texts());
 }
 
@@ -498,9 +510,12 @@ fn a_browser_offers_no_way_over_the_local_network() {
     // No session runs or is looked for here, so nothing is announced.
     shell.msg("localnetwork:on");
     shell.msg("invite");
-    assert!(says(&shell, "only people on your local network can meet"));
+    assert!(says(
+        &shell,
+        "only people on your local network can connect"
+    ));
     shell.msg("browserboxes");
-    assert!(says(&shell, "so no session can be found"));
+    assert!(says(&shell, "so sessions can't be found"));
     shell.msg("connection");
     assert!(!says(&shell, "local network"), "{:#?}", shell.texts());
 }
@@ -517,7 +532,7 @@ fn a_host_in_a_browser_reads_to_keep_the_page_open() {
     shell.msg("boxtype:name:Robin");
     shell.click_text("Start session");
     until(&mut shell, "the service", || (), is_reached);
-    assert!(shell.shows_text("Session of Workshop") && says(&shell, keep));
+    assert!(shell.shows_text("Session for Workshop") && says(&shell, keep));
 }
 
 #[test]
@@ -548,7 +563,7 @@ fn a_guest_joins_over_the_service_of_the_host_and_keeps_their_own() {
     both.shell.msg(&own);
     pastes(&mut both);
     assert!(both.shell.shows_text(HOSTS_SERVICE));
-    let code = both.host.code().unwrap().text();
+    let code = signs(both.host.code().unwrap());
     assert_eq!(both.shell.join_fields(), (code, Some(address.to_owned())));
     asks_robin(&mut both);
     both.shell.click_text("Cancel");
@@ -556,6 +571,47 @@ fn a_guest_joins_over_the_service_of_the_host_and_keeps_their_own() {
     both.shell.click_text("Save");
     let kept = Settings::stored(both.shell.projects_dir()).unwrap();
     assert_eq!(kept.service.unwrap().as_str(), format!("{NOBODY}/"));
+}
+
+#[test]
+fn a_guest_types_the_signs_of_a_code_one_by_one() {
+    let mut shell = Hosted::workshop(&Here::start());
+    shell.msg(&format!("signaling:{NOBODY}"));
+    shell.msg("join");
+    shell.msg("boxtype:name:Alex");
+    let types = |shell: &mut ShellHarness, keys: &str| {
+        for key in keys.chars() {
+            shell.key_in_field("session-code", &key.to_string());
+        }
+    };
+    let holds = |shell: &ShellHarness, code: &str| shell.join_fields().0 == code;
+    types(&mut shell, "4k7");
+    assert!(holds(&shell, "4K7"));
+    for key in ["o", "0", "i", "1"] {
+        types(&mut shell, key);
+        shell.key_in_field("session-code", "Space");
+        assert!(holds(&shell, "4K7"), "{key}");
+        types(&mut shell, "p");
+        assert!(holds(&shell, "4K7P"));
+        shell.key_in_field("session-code", "Backspace");
+        assert!(holds(&shell, "4K7"));
+    }
+    types(&mut shell, "pwq2");
+
+    // Only Enter answers before the code is whole.
+    let short = "Session codes have 8 letters";
+    shell.click_text("Request to join");
+    assert!(!says(&shell, short));
+    shell.key_in_field("session-code", "Enter");
+    assert!(says(&shell, short));
+    types(&mut shell, "ma");
+    assert!(holds(&shell, "4K7PWQ2M") && !says(&shell, short));
+    shell.msg("boxtype:name:");
+    shell.click_text("Request to join");
+    assert!(shell.shows_text("Session code"), "asked without a name");
+    shell.msg("boxtype:name:Alex");
+    shell.click_text("Request to join");
+    assert!(!shell.shows_text("Session code"));
 }
 
 const HOSTS_SERVICE: &str = "Host's signaling service";
@@ -577,17 +633,19 @@ fn a_guest_types_the_service_of_a_host_who_reads_it_out() {
     let mut both = Joining::new("boxes-typed-service");
     let address = both.service.address();
     let address = address.as_str().trim_end_matches('/').to_owned();
-    let code = both.host.code().unwrap().text();
+    let code = signs(both.host.code().unwrap());
     both.shell.msg("canceljoin");
     both.shell.msg("signaling:");
     both.shell.msg("join");
-    both.shell
-        .msg(&format!("boxtype:code:{}", code.replace(' ', "_")));
+    both.shell.msg(&format!("boxtype:code:{code}"));
     assert!(!both.shell.shows_text(HOSTS_SERVICE));
     assert!(says(&both.shell, "No signaling service is set"));
-    both.shell.click_text("The host uses another service");
+    both.shell
+        .click_text("The host uses another signaling service");
     assert!(both.shell.shows_text(HOSTS_SERVICE));
-    assert!(!both.shell.shows_text("The host uses another service"));
+    assert!(!both
+        .shell
+        .shows_text("The host uses another signaling service"));
     assert_eq!(both.shell.join_fields(), (code, Some(String::new())));
 
     both.shell.msg("boxtype:hostservice:meet.example");
@@ -611,8 +669,9 @@ fn a_service_of_the_host_that_cannot_be_reached_is_named() {
     both.shell.msg(&format!(
         "boxtype:code:4K7P_WQ2M,_signaling_service_{NOBODY}"
     ));
+    assert_eq!(both.shell.join_fields().0, "4K7PWQ2M", "a space is fine");
     both.shell.click_text("Request to join");
-    let why = format!("The host's signaling service, {NOBODY}, can't be reached.");
+    let why = format!("Can't reach the host's signaling service ({NOBODY}).");
     both.until("the answer", |shell, _, _| says(shell, &why));
 }
 
@@ -672,10 +731,13 @@ fn a_window_that_lost_the_session_says_so_and_takes_it_back() {
         dumped(shell, "elsewhere=true") == 1
     });
     let banner = both.shell.file_banner().unwrap_or_default();
-    assert!(banner.contains("Another window of CADara has"), "{banner}");
+    assert!(
+        banner.contains("Another CADara window took over the session for"),
+        "{banner}"
+    );
     both.shell.msg("invite");
-    assert!(says(&both.shell, "took this session over"));
-    both.shell.click_text("Take it back here");
+    assert!(says(&both.shell, "took over this session"));
+    both.shell.click_text("Move session here");
     both.until("the guest", |shell, _, _| {
         dumped(shell, "connected=true") == 1
     });
@@ -696,12 +758,9 @@ fn a_guest_joins_with_clicks_and_reads_what_they_may_do() {
     ] {
         let mut both = Joining::new("boxes-guest");
         both.shell.msg("canceljoin");
-        let code = both.host.code().unwrap().text().replace(' ', "_");
+        let code = both.host.code().unwrap().text();
         both.shell.click_text("Join with a code");
         assert!(says(&both.shell, "The host chooses what you can edit."));
-        both.shell.msg("boxtype:code:4K7P");
-        both.shell.click_text("Request to join");
-        assert!(says(&both.shell, "A session code has 8 letters"));
         both.shell.msg(&format!("boxtype:code:{code}"));
         both.shell.msg("boxtype:name:Alex");
         both.shell.click_text("Request to join");
@@ -757,7 +816,7 @@ fn a_guest_who_is_not_let_in_reads_why() {
     both.shell.dismiss_file_banner();
     assert!(!both.shell.shows_text(declined));
 
-    let code = both.host.code().unwrap().text().replace(' ', "_");
+    let code = both.host.code().unwrap().text();
     both.host.replace_code();
     let host = &mut both.host;
     both.robin.until_found(host);
@@ -797,7 +856,7 @@ fn the_menus_of_a_project_and_a_document_open_its_session() {
     shell.click_text("CAD");
     shell.right_click_text("Workshop");
     shell.click_text("Session\u{2026}");
-    assert!(shell.shows_text("Session of Workshop"));
+    assert!(shell.shows_text("Session for Workshop"));
 }
 
 #[test]

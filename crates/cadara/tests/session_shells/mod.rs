@@ -216,7 +216,7 @@ impl Joining {
             HostSession::start(&mut robin.device, &folder, robin.me.clone(), project).unwrap();
         let shell = shell(&service);
         robin.until_found(&mut host);
-        let code = host.code().unwrap().text().replace(' ', "_");
+        let code = host.code().unwrap().text();
         let mut joining = Self {
             service,
             robin,

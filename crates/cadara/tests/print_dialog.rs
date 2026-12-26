@@ -287,8 +287,8 @@ fn the_size_fields_show_only_for_a_printer_of_another_size() {
         .is_some());
     assert!(part.ui_text("220 x 220 x 250 mm").is_some() && part.ui_text("Width").is_none());
     click(&mut part, "220 x 220 x 250 mm");
-    click(&mut part, "Other size");
-    for shown in ["Other size", "Width", "Depth", "Height"] {
+    click(&mut part, "Custom size");
+    for shown in ["Custom size", "Width", "Depth", "Height"] {
         assert!(part.ui_text(shown).is_some(), "{shown}");
     }
     assert!(part.ui_text("Prusa MK4").is_none(), "the list closed");
@@ -310,7 +310,7 @@ fn the_size_fields_show_only_for_a_printer_of_another_size() {
     part.msg("printsize:width:123");
     part.msg("escape");
     part.msg("print");
-    assert!(part.ui_text("Other size").is_some() && part.ui_text("Width").is_some());
+    assert!(part.ui_text("Custom size").is_some() && part.ui_text("Width").is_some());
 }
 
 #[cfg(unix)]

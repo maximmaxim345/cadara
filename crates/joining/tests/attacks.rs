@@ -11,7 +11,7 @@ use wasm_bindgen_test::wasm_bindgen_test;
 /// The two halves of the code of `world`.
 fn halves(world: &World) -> (String, String) {
     let text = world.host.code().unwrap().text();
-    let (room, ending) = text.split_once(' ').unwrap();
+    let (room, ending) = text.split_once('-').unwrap();
     (room.to_owned(), ending.to_owned())
 }
 

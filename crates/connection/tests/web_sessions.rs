@@ -201,7 +201,7 @@ async fn a_page_visits_a_page_comes_back_and_hears_of_the_end() {
     let said = said(&console);
     assert!(said.contains("Ended"), "{said}");
     let text = code.text();
-    let (room, ending) = text.split_once(' ').unwrap();
+    let (room, ending) = text.split_once('-').unwrap();
     let secret = String::from(pass.secret.clone());
     for hidden in [room, ending, pass.room.as_str(), &secret, "ice-pwd"] {
         assert!(!said.contains(hidden), "{hidden} in {said}");

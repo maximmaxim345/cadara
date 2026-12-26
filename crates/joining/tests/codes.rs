@@ -10,6 +10,7 @@ fn a_code_reads_as_it_is_written() {
         let code = Code::random();
         let text = code.text();
         assert_eq!(text.len(), 9);
+        assert_eq!(text.find('-'), Some(4), "{text}");
         assert!(!text.contains(['O', '0', 'I', '1']));
         assert_eq!(Code::parse(&text), Ok(code));
     }
@@ -19,9 +20,10 @@ fn a_code_reads_as_it_is_written() {
 #[test]
 #[wasm_bindgen_test]
 fn case_spaces_and_dashes_do_not_matter() {
-    let code = Code::parse("4K7P WQ2M").unwrap();
+    let code = Code::parse("4K7P-WQ2M").unwrap();
     for text in [
         "4k7pwq2m",
+        "4K7P WQ2M",
         " 4K7P-WQ2M\n",
         "4K 7P\u{a0}wq\u{2013}2M",
         "4-K-7-P-W-Q-2-M",

@@ -494,6 +494,15 @@ fn the_same_guest_in_two_windows_is_in_the_newer_one() {
 }
 
 #[test]
+fn a_request_code_kept_by_an_older_build_shows_with_a_dash() {
+    for kept in ["\"7KP W2M\"", "\"7KP-W2M\""] {
+        let code: session::RequestCode = serde_json::from_str(kept).unwrap();
+        assert_eq!(code.as_str(), "7KP-W2M");
+        assert_eq!(serde_json::to_string(&code).unwrap(), "\"7KP-W2M\"");
+    }
+}
+
+#[test]
 fn a_new_code_keeps_who_is_in() {
     let mut table = Table::joined("new-code", Access::Edit);
     let old = table.code();
