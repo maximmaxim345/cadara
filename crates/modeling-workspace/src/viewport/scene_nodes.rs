@@ -518,7 +518,7 @@ pub fn run(
     if state.view.before_draft.as_ref() != before {
         state.view.before_draft = before.cloned();
     }
-    let drawn = super::state::DrawnMesh(std::sync::Arc::clone(mesh));
+    let drawn = super::state::DrawnMesh::new(mesh);
     if state.view.mesh.as_ref() != Some(&drawn) {
         state.view.mesh = Some(drawn);
     }
