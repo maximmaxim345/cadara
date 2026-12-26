@@ -127,6 +127,26 @@ fn a_newcomers_words_find_the_goal_first() {
     assert_eq!(part.found_goals(""), Vec::<String>::new());
 }
 
+/// A tool made for a goal saves the sketch or the numbers it took before.
+#[test]
+fn a_goal_teaches_the_tool_made_for_it() {
+    let goals = ShellHarness::goals();
+    for (title, tool, button) in [
+        ("Make a lid for a box", "Lid", "Snap fit"),
+        ("Drill a hole for a screw", "Hole", "Countersink"),
+        ("Sink a nut into a part", "Hole", "Hexagon"),
+        ("Make two parts fit into each other", "Combine", "Subtract"),
+        ("Make a tube or a bent rod", "Sweep", "Round"),
+    ] {
+        let goal = goals.iter().find(|goal| goal.title == title);
+        let goal = goal.unwrap_or_else(|| panic!("no goal `{title}`"));
+        assert!(goal.tools.iter().any(|name| name == tool), "{goal:?}");
+        assert!(goal.others.iter().any(|name| name == button), "{goal:?}");
+        let sketches = goal.tools.iter().any(|name| name == "Sketch");
+        assert_eq!(sketches, tool == "Sweep", "{goal:?}");
+    }
+}
+
 #[test]
 fn small_words_alone_find_no_goal() {
     let _serial = serial();
@@ -257,9 +277,15 @@ fn every_name_gets_a_ring(size: (f32, f32)) {
         &["add:coil", "axis:z", "emode:newbody", "accept"],
     );
     part.settle_builds();
-    for dialog in ["extrude", "hole", "pattern", "combine", "datum"] {
+    for dialog in [
+        "extrude", "hole", "pattern", "combine", "datum", "lid", "sweep",
+    ] {
         play(&mut part, &[&format!("add:{dialog}")]);
         ring(&mut part, &mut wanted);
+        if dialog == "sweep" {
+            play(&mut part, &["sweepprofile:round"]);
+            ring(&mut part, &mut wanted);
+        }
         if dialog == "pattern" {
             play(&mut part, &["ptype:mirror"]);
             ring(&mut part, &mut wanted);
@@ -501,8 +527,8 @@ fn a_variant_of_a_tool_gets_its_ring_in_the_gallery() {
         ask(
             &mut part,
             &[
-                "goal:open:Sink a nut into a part",
-                "goal:show:Circumscribed polygon",
+                "goal:open:Center something or keep lines equal",
+                "goal:show:Center rectangle",
             ],
         );
         part.settle_page();
@@ -513,15 +539,13 @@ fn a_variant_of_a_tool_gets_its_ring_in_the_gallery() {
         assert!(!part.shows_text("Box select"));
         assert_eq!(part.goal_ring(), None);
         assert!(!part.goal().contains("not on the page"), "{}", part.goal());
-        ask(&mut part, &["goal:show:Circumscribed polygon"]);
+        ask(&mut part, &["goal:show:Center rectangle"]);
         part.settle_page();
         let ring = part.goal_ring().expect("a ring in the gallery");
         part.page_click(ring.center());
         let armed = part.dump();
         assert!(
-            armed
-                .iter()
-                .any(|line| line.contains("CircumscribedPolygon")),
+            armed.iter().any(|line| line.contains("CenterRectangle")),
             "{armed:?}"
         );
     }
