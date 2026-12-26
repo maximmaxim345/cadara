@@ -653,15 +653,6 @@ impl App {
         }
     }
 
-    /// Turns the touch density setting on or off and saves it.
-    pub(crate) fn force_touch_density(&mut self, forced: bool) {
-        icara::density::set_forced(forced);
-        let root = storage::layout::projects_root();
-        if let Err(e) = workspace_kit::ui::library::set_touch_density(&root, forced) {
-            self.report_file_error(format!("Saving the touch density setting failed. {e}"));
-        }
-    }
-
     #[cfg(debug_driver)]
     pub(crate) fn debug_dump_layout(&self) {
         let window = self.window;

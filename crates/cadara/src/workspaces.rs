@@ -222,7 +222,6 @@ impl App {
                     self.refresh_missing_thumbnails_in(&path);
                 }
             }
-            Request::ForceTouchDensity(forced) => self.force_touch_density(forced),
             Request::FileOpened => self.end_tab_error(),
             Request::Notice(text) => {
                 self.end_tab_error();

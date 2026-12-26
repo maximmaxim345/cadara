@@ -520,9 +520,6 @@ impl AssemblyWorkspace {
             }
             Message::Analysis(message) => {
                 self.join_for_analysis(cx, &message);
-                if let AnalysisMessage::ForceTouchDensity(forced) = message {
-                    cx.request(workspace::Request::ForceTouchDensity(forced));
-                }
                 self.update_analysis(&cx.read(), message);
             }
             Message::Views(message) => return self.update_views(cx, message),
@@ -2149,8 +2146,6 @@ const fn stops_animation(message: &Message) -> bool {
                     | AnalysisMessage::SetView(_)
                     | AnalysisMessage::ToggleProjection
                     | AnalysisMessage::SetOrthographic(_)
-                    | AnalysisMessage::SetScrollInput(_)
-                    | AnalysisMessage::ForceTouchDensity(_)
                     | AnalysisMessage::RayTraced(_)
                     | AnalysisMessage::Finish(_)
                     | AnalysisMessage::Studio(_)

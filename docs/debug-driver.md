@@ -267,7 +267,7 @@ and `up` in one command file, since a press held for 0.5 s becomes a long
 press. A long press is `down`, a `sleep` of at least 0.6 s, then `move`
 lines or `up`.
 
-`msg density:on` turns `Touch-sized controls` of the `View` menu on,
+`msg density:on` turns `Touch-sized controls` of the app's settings on,
 `msg density:off` turns it off and forgets the touches of the session, so
 only a Compact or Phone window keeps touch density. `dump` logs the size
 class, the orientation, the window size, whether touch density is on, the
@@ -348,6 +348,14 @@ choice, outside sketch mode, and `msg perspective` and `msg orthographic`
 pick one. `msg viewmenu` opens or closes the `View ▾` menu.
 `msg scrollinput:<auto|wheel|touchpad>` sets the Scroll input setting,
 saved in the library state of the projects root.
+
+`msg settings` opens the settings of the app and `msg settings:close` closes
+them (`docs/specs/settings.md`). `msg settingsname:<name>` types the display
+name (`_` for a space), and while the box is open the messages of the printer
+(`printsize`, `printtyped`, `printsizes`, `printslicers`, `printslicer`) go to
+it. `dump` then
+logs what it shows (`debug dump settings: new documents=mm scroll=Automatic
+touch=false printer=220 x 220 x 250 slicer=None name="Alex" error=None`).
 
 `hold [cmd|ctrl|shift]...` holds modifiers until the next `hold`, which
 `hold` alone ends: the viewport and the widget tree see them held for every
@@ -1739,8 +1747,8 @@ panel, and `dump` logs the
 selected row (`debug dump parameters: selected=Some("width")`). Number fields take
 expressions: `msg value:depth*2`, `msg dimval:width`, then `key Tab` takes
 the first completion shown under the field. `msg units:<mm|cm|m|in|deg|rad>`
-sets the units of the document, in an inline part those of its Assembly, `msg newdocunits:<mm|cm|m|in>` picks what `New
-documents use` in the title menu.
+sets the units of the document, in an inline part those of its Assembly, `msg newdocunits:<mm|cm|m|in>` picks the unit new
+documents start in.
 
 The same messages work in an Assembly tab on its own table, `msg showuses`
 selecting the rows of the instances and joints that read the parameter and

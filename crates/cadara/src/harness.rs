@@ -3629,7 +3629,8 @@ impl ShellHarness {
 
     /// Runs `msg density:on` or `msg density:off`.
     pub fn density(&mut self, on: bool) {
-        self.app.force_touch_density(on);
+        self.app
+            .update_settings(crate::settings::SettingsMessage::TouchSized(on));
         if !on {
             icara::density::set_touched(false);
         }
@@ -4983,6 +4984,12 @@ impl ShellHarness {
     #[must_use]
     pub fn marks_pending(&self) -> usize {
         self.app.history_marks_pending()
+    }
+
+    /// The line the debug driver's `dump` logs of the settings of the app while their box is open.
+    #[must_use]
+    pub fn settings_dump(&self) -> Option<String> {
+        self.app.debug_settings_dump()
     }
 
     /// The lines the debug driver's `dump` logs of the sessions of the shown project.

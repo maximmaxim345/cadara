@@ -334,10 +334,6 @@ impl PartWorkspace {
                 return task;
             }
             Message::Analysis(message) => {
-                if let workspace_kit::analysis::AnalysisMessage::ForceTouchDensity(forced) = message
-                {
-                    cx.request(workspace::Request::ForceTouchDensity(forced));
-                }
                 self.update_analysis(&cx.read(), message);
             }
             Message::Constraint(message) => return self.update_constraints(cx, &message),

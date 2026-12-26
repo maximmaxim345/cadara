@@ -198,6 +198,7 @@ impl App {
             );
         }
         self.submit_typed_text();
+        self.close_settings();
         for index in 0..self.tabs.len() {
             // Every tab saves its camera from before History.
             self.close_history(index);

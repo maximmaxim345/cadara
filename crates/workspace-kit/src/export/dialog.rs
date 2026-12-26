@@ -7,6 +7,7 @@ use super::job::Making;
 use super::job::{current, failed_line, made_line, Job};
 use super::outline::size_line;
 use super::print::{Print, PrintMessage, Solids};
+use super::printer::PrinterList;
 use super::{
     Choices, Contents, DrawingChoices, ExportError, Files, Format, Outline, OutlineError, Picked,
 };
@@ -84,9 +85,8 @@ pub enum List {
     Formats,
     /// The sides a view is drawn from.
     Sides,
-    /// The sizes of printers.
-    Printers,
-    Slicers,
+    /// The sizes of printers or the slicers.
+    Printer(PrinterList),
 }
 
 #[derive(Debug, Clone)]
@@ -728,11 +728,15 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
         let runs = line.is_some();
         let choose = (!runs).then_some(move |message| send(DialogMessage::Print(message)));
         let ready = print.ready(self.checked(parts));
-        let toggle = move |list| send(DialogMessage::Toggle(list));
+        let toggle = move |list| send(DialogMessage::Toggle(List::Printer(list)));
+        let open = match self.open {
+            Some(List::Printer(list)) if !runs => Some(list),
+            _ => None,
+        };
         let body = self
             .first_rows(Some(PRINTS), (parts, lacking, rolled_back), runs, send)
             .push(print.plate_view(self.checked(parts), place, choose))
-            .push(print.settings_view(self.open.filter(|_| !runs), toggle, choose));
+            .push(print.settings_view(open, toggle, choose));
         let picked = !self.picked_parts(parts).is_empty();
         let line = line
             .or_else(|| self.failed.clone())
@@ -1015,8 +1019,8 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
             }),
             ("exportformats", _) => DialogMessage::Toggle(List::Formats),
             ("exportviews", _) => DialogMessage::Toggle(List::Sides),
-            ("printsizes", _) => DialogMessage::Toggle(List::Printers),
-            ("printslicers", _) => DialogMessage::Toggle(List::Slicers),
+            ("printsizes", _) => DialogMessage::Toggle(List::Printer(PrinterList::Sizes)),
+            ("printslicers", _) => DialogMessage::Toggle(List::Printer(PrinterList::Slicers)),
             ("exportparts", "all") => DialogMessage::Pick(all(), true),
             ("exportparts", "none") => DialogMessage::Pick(all(), false),
             ("exportpart", n) => {

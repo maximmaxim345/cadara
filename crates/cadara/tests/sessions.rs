@@ -49,6 +49,25 @@ fn the_host_lets_a_guest_in_and_both_draw() {
 }
 
 #[test]
+fn a_host_who_changes_their_name_in_the_settings_is_called_so_by_the_next_guest() {
+    let mut both = Hosted::new("shell-renames");
+    both.shell.msg("settings");
+    both.shell.msg("settingsname:Sam");
+    both.shell.msg("settings:close");
+    let code = Code::parse(&both.shell.session_code().unwrap()).unwrap();
+    both.alex = App::new("shell-renames-kim", "Kim", Some(&both.service));
+    let (me, reg) = (both.alex.me.clone(), &both.alex.reg);
+    both.guest = GuestSession::join(&both.alex.device, code, me, reg);
+    both.until("the request", |_, _, guest| {
+        matches!(guest.stage(), Stage::Waiting { .. })
+    });
+    let Stage::Waiting { host, .. } = both.guest.stage() else {
+        panic!("no request");
+    };
+    assert_eq!(host.as_str(), "Sam");
+}
+
+#[test]
 fn a_declined_guest_and_an_ended_session_leave_nobody() {
     let mut both = Hosted::new("shell-declines");
     both.shell.msg("decline:0");

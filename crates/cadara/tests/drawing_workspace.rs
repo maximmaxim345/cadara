@@ -551,11 +551,10 @@ fn the_scroll_settings_and_pinches_reach_the_sheet() {
     scroll(&mut shell, before, 0.0, 10.0);
     assert!(zoom(&shell) > whole, "a wheel zooms");
 
-    // The setting is chosen in the view menu of a part.
     shell.workspace_msg("fit");
     shell.workspace_msg("opensource:0");
     shell.settle();
-    shell.workspace_msg("scrollinput:touchpad");
+    shell.msg("scrollinput:touchpad");
     let part = shell.camera().expect("the part drew");
     let at = Point::new(700.0, 500.0);
     scroll(&mut shell, at, 0.0, 0.0);

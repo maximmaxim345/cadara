@@ -246,7 +246,8 @@ Lamp.3mf. Open it in your slicer."
 - Nothing in a project.
 - The printer's size and the slicer are settings of the user, in
   `.library/state.json` of the projects folder (`print`). A Part, an
-  Assembly and every project use the same. When a size typed last can't be
+  Assembly and every project use the same, and the settings of the app show
+  them too (`settings.md`). When a size typed last can't be
   kept, `Cancel` and Esc first say why and then close.
 
 ## Decisions

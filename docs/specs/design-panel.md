@@ -617,8 +617,6 @@ Replaces the always-visible text input.
     unit and a check on the one in use (Units of a document, below)
   - `New drawing` (`drawings.md`), greyed with the reason when there is
     nothing to draw
-  - `New documents use ▸` with the length unit a new document starts in
-    below it, `Millimeters` (Starting unit below)
   - `Show lesson` while the running lesson is hidden (`lessons.md`)
   - `Export` (`export.md`) and `3D print` (`print.md`)
   - `History` (`history.md`), greyed with "Finish the sketch
@@ -631,9 +629,12 @@ Replaces the always-visible text input.
   - `Show in project` (switches to the Projects tab, reveals and selects the
     document)
   - `Invite…`, or `Session…` once the project is in one (`sessions.md`)
-- Starting unit: `New documents use` is a setting of the app, for every
-  project, kept with the other settings (`saved-format.md` section 9). It
-  starts at millimeters.
+  - separator
+  - `App settings…`, last, opens the settings of the app (`settings.md`).
+    Everything above it is about this document
+- Starting unit: `Length unit` under `New documents` in the settings of the app
+  (`settings.md`), for every project, kept with the other settings
+  (`saved-format.md` section 9). It starts at millimeters.
   - A new Part, a new Assembly and a Part made from a STEP file start in it.
     Undo takes the new document back in one step.
   - It never changes a document that exists, and switching a document's own

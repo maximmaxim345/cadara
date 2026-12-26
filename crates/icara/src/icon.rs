@@ -191,6 +191,8 @@ pub enum Icon {
     Forward,
     Search,
     Recent,
+    /// Two sliders, for the settings of the app.
+    Settings,
     Folder,
     Person,
     /// A stack of cards, for a collection of projects.
@@ -348,6 +350,7 @@ impl Icon {
             Self::Forward => outlines::FORWARD,
             Self::Search => outlines::SEARCH,
             Self::Recent => outlines::RECENT,
+            Self::Settings => outlines::SETTINGS,
             Self::Folder => outlines::FOLDER,
             Self::Person => outlines::PERSON,
             Self::Collection => outlines::COLLECTION,

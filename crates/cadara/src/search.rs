@@ -269,7 +269,7 @@ impl App {
     /// between pages as deep as each other.
     pub(crate) fn search_width(&self) -> f32 {
         let names = self.breadcrumb().len() - 1;
-        let beside = crate::home::header_controls() + icara::breadcrumb_room(names);
+        let beside = crate::home::header_controls(self.page()) + icara::breadcrumb_room(names);
         (self.page().window.width - beside).clamp(LEAST_SEARCH, SEARCH_WIDTH)
     }
 

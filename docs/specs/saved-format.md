@@ -809,8 +809,8 @@ the stored positions, into its output, never into the stored sketch.
 - `.library/state.json` in the projects folder holds what belongs to the
   user and not to a project: recents, collection icons and descriptions,
   and settings (Show constraints, Draw variants, Scroll input, Touch-sized
-  controls, the Joint intro, New documents use, the printer's size and the
-  slicer of Print), the side count of the last polygon, and the guided lessons (`lessons.md` section 6). It is
+  controls, the Joint intro, the unit of new documents, the printer's size and the
+  slicer of 3D print), the side count of the last polygon, and the guided lessons (`lessons.md` section 6). It is
   JSON.
 - Two windows or browser tabs on one projects folder keep each other's
   changes. A write takes what the file holds by then and changes only what
