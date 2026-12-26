@@ -306,9 +306,16 @@ impl PartWorkspace {
 
 /// The line of an under defined sketch with `dof` degrees of freedom.
 pub fn not_fully_defined(dof: usize) -> String {
-    let degrees = if dof == 1 { "degree" } else { "degrees" };
-    format!("{dof} {degrees} of freedom left")
+    let missing = if dof == 1 {
+        "size or place is"
+    } else {
+        "sizes or places are"
+    };
+    format!("{dof} {missing} still free")
 }
+
+/// The line of a sketch without freedom.
+pub const FULLY_DEFINED: &str = "Fully defined, nothing can move";
 
 /// Size of the check mark of a fully defined sketch.
 const DOF_ICON: f32 = 14.0;
@@ -457,7 +464,7 @@ fn dof_line<'a>(status: SolveStatus, state: Option<ConstraintState>) -> iced::El
         }
         (SolveStatus::Converged, Some(ConstraintState::FullyConstrained)) => iced::widget::row![
             icara::icon(icara::Icon::Check, DOF_ICON, icara::theme::INK),
-            text("Fully defined").size(icara::theme::TEXT_SMALL),
+            text(FULLY_DEFINED).size(icara::theme::TEXT_SMALL),
         ]
         .spacing(4)
         .align_y(iced::Alignment::Center)

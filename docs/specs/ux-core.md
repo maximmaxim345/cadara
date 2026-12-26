@@ -569,7 +569,8 @@ constraints) have their own checks.
 | Selection | Candidates in order |
 |---|---|
 | Nothing, empty part | Sketch (opens the plane picker) |
-| Nothing, a part with bodies | Sketch |
+| Nothing, a part with sketches but no body | Sketch, Extrude, Revolve |
+| Nothing, a part with bodies | Sketch, Export, Measure |
 | An origin plane | Sketch on it, Datum |
 | A datum in the view (`picking.md`) | Sketch on it, Datum, Section at it, Measure, Hide, Edit |
 | A datum and other picks | Mirror (faces and one datum), Measure (one other pick) |
@@ -586,7 +587,8 @@ constraints) have their own checks.
 | Sketch curves or points (outside sketch mode) | Hole, Edit sketch and Export DXF (when all are in one sketch) |
 | A Datum row | Sketch on it, then as a step row |
 | A step row | Edit, Pattern (an Extrude, Revolve, Sweep, Loft, Coil, Hole, Fillet, Chamfer or Pattern, greyed while the model has no face of it, left out for a step with a repair), Hide or Show (rows with an eye, greyed while suppressed), Suppress or Unsuppress, Roll back to here (Roll to end on the row rolled back to, greyed on the last row at the end), Delete, then for a step with an error its repair (`Pick again` for the named input) |
-| Sketch mode, nothing selected | Show free (while something is free and not shown), Finish and extrude (a closed profile no step uses, regions shown), Finish |
+| Sketch mode, an empty sketch | Line, Rect and Circle (not on Phone, whose strip has them), Finish |
+| Sketch mode, nothing selected | Finish and extrude (regions shown, greyed with its reason until something is closed, left out while a step uses the sketch), Finish, Show free (Hide free in its place while it shows, left out while nothing is free) |
 | Sketch geometry of one polygon, fillet, chamfer, pattern or offset | Edit polygon, Edit fillet, Edit chamfer, Edit pattern or Edit offset, then as below |
 | One sketch line | Dimension, Horizontal, Vertical, Construction, Delete |
 | One circle or arc | Dimension, Construction, Delete |
@@ -620,6 +622,12 @@ constraints) have their own checks.
 | A part inside a placed Assembly (`assembly.md` section 16) | Open, Open the Assembly it is in, Hide or Show |
 | A joint's motion plays | Stop |
 
+- The tiles of a sketch keep their places once something is drawn, so a
+  learned place never holds another button: what can't run yet is greyed,
+  and what doesn't apply is only ever missing at the end of the row. An
+  empty sketch has tiles of its own.
+- With nothing selected in a part with a body, the label's second line says
+  `Click a face or an edge`, which is how the rest of the bar is reached.
 - Fillet its edges shows only while one of the faces has a sharp edge, so
   a face whose edges are all rounded doesn't offer it, and for flat faces
   it comes last.

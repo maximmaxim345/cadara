@@ -92,7 +92,7 @@ choose plane                            sketching
 ┌ Sketch 2 ───────────────────┐        ┌ Sketch 2 ───────────────────┐
 │ Pick a plane or a flat face │        │ Plane   [ XY plane      ✕ ] │
 │ in the view.                │        │ Offset            [ 0 mm  ] │
-│ Plane   [ nothing picked  ] │        │ 7 degrees of freedom left   │
+│ Plane   [ nothing picked  ] │        │ 7 sizes or places are ...   │
 │                             │        │ ☐ Show all constraints      │
 ├──────────────┬──────────────┤        ├──────────────┬──────────────┤
 │   Cancel     │   Finish     │        │   Cancel     │   Finish     │
@@ -171,9 +171,10 @@ place of the others:
 - Constrain buttons are never greyed just because nothing is selected. They
   are greyed only when the current selection cannot start that constraint
   (section 3).
-- Degrees of freedom: dialog line `7 degrees of freedom left` (tooltip "The
-  sketch can still move or resize in 7 ways. Add dimensions or constraints
-  until it is fully defined"), `Fully defined` with a check, or `Over
+- Degrees of freedom: dialog line `7 sizes or places are still free`
+  (tooltip "The sketch can still move or resize in 7 ways. Add dimensions or
+  constraints until it is fully defined"), `Fully defined, nothing can move`
+  with a check, or `Over
   defined` in `DANGER` with the conflicting constraints highlighted
   (section 3, "Over defined sketches"). The suggestion bar reads the same
   line while nothing is selected.
@@ -189,8 +190,9 @@ place of the others:
 - Show free: an under defined sketch offers to show what can still move,
   as a `Show what is still free` checkbox, first in the dialog's list of
   checkboxes under the degrees of freedom line (ticked while it shows,
-  greyed while nothing is free), and as a `Show free` tile (eye) before
-  `Finish and extrude` in the suggestion bar while nothing is selected. On
+  greyed while nothing is free), and as a `Show free` tile (eye) after
+  `Finish and extrude` and `Finish` in the suggestion bar while nothing is
+  selected. On
   Phone the box sits in the popover of the dialog's chip. Ticking or
   pressing it shows it:
   - The points and curves that can still move draw in `ACCENT`, curves 3 px
@@ -215,8 +217,8 @@ place of the others:
     zooms in.
   - It stays while the user adds constraints and dimensions, drags, selects
     and undoes, so the free part shrinks as the sketch gets defined. It ends
-    when the box is unticked, on the bar's `Done` tile (which replaces
-    `Show free` while it shows), on Esc once nothing else takes Esc
+    when the box is unticked, on the bar's `Hide free` tile (which
+    replaces `Show free` while it shows), on Esc once nothing else takes Esc
     (section 3 rule 11, after the selection clears), when a drawing or
     modify tool arms, when the sketch is fully or over defined (the box
     unticks), and when the sketch closes. It is view state and never saved.

@@ -27,7 +27,7 @@ fn sharp_angle(part: &mut WorkspaceHarness) {
         part.click_sketch(x, y);
     }
     // Finish and extrude.
-    part.msg("suggest:2");
+    part.msg("suggest:1");
     part.msg("value:30");
     part.msg("accept");
     part.msg("escape");
@@ -624,7 +624,7 @@ fn a_base_face_found_in_another_part_counts_as_gone() {
     part.click_sketch(5.0, -60.0);
     part.click_sketch(7.0, -2.0);
     // Finish and extrude.
-    part.msg("suggest:2");
+    part.msg("suggest:1");
     part.msg("emode:newbody");
     part.msg("value:30");
     part.msg("accept");
@@ -708,7 +708,7 @@ fn a_pin_past_the_edge_is_said_to_be_left_out() {
     part.msg("tool:circle");
     part.click_sketch(20.0, -1.0);
     part.click_sketch(20.5, -1.0);
-    part.msg("suggest:2");
+    part.msg("suggest:1");
     part.msg("value:35");
     part.msg("emode:add");
     part.msg("accept");
