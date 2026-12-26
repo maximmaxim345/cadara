@@ -32,10 +32,13 @@ Afterwards, with the Select tool:
   bends one side of the curve only. At a free end of the curve the arm has one
   length for both sides, so a pull on either end bends the curve and a
   dimension on the arm does too. While a constraint holds the arm's direction,
-  a pull changes the length alone. The point never moves with its arm's end.
-  An arm end snaps to nothing. The arms start where the curve has them, so the
-  first pull bends from there. With an arm in place, dragging the points on
-  one side of it leaves the curve on the other alone.
+  a pull changes the length alone. While a dimension holds the length of the
+  pulled side, a pull only turns the arm, and one along the arm does nothing.
+  A dashed line then runs from the held end to the cursor, with a lock beside
+  the end, clear of the values and points. The point never moves with its
+  arm's end. An arm end snaps to nothing. The arms start where the curve has
+  them, so the first pull bends from there. With an arm in place, dragging the
+  points on one side of it leaves the curve on the other alone.
 - A double click on the curve adds a point there. The curve shifts a little
   beside it, as it now bends evenly across one more point (0.3 to 1.6 mm on a
   test curve 41 mm wide). Next to an arm it stays as it was on the arm's
@@ -63,25 +66,71 @@ Constraints:
   Vertical, Parallel, Perpendicular and Tangent take it as its arm, also
   with the arm's own point picked beside it. An arm end, its point and a line
   take an Angle. A click on an arm end nobody used yet stores the arm first.
+- A dimension holds the length of each side of an arm. A click with
+  `Dimension` on the arm end toward the next point and on the arm's point
+  gives the length there, a click on the other end alone the length on that
+  side. It is a dimension like every other one: a value with a unit, an
+  expression, parentheses when something else sets it, and a value of 0 or
+  less is refused. At a free end of the curve both sides are one and take one
+  dimension. When points go and a middle point becomes the last, a dimension
+  on the side toward the point before stays as that one. The other end takes
+  nothing but its own length and that angle: "Only its own length can be set
+  on this side of an arm. Pick the arm's other end instead."
+- Both sides of a used arm (one at a free end) count as free until something
+  holds them, also at splines saved before that dimension existed. Such a
+  sketch may have read `Fully defined` and now says what is still free, though
+  nothing in it moved. An arm nobody used follows the points and counts for
+  nothing. `Show what is still free` shows every used arm, with its free ends
+  marked.
 - `Tangent` on a spline and a line, arc or other spline that share an end
   turns the spline's arm there into the direction of the other curve and
-  holds it. Two curves that share both ends take one Tangent per corner, the
+  holds it. A fixed spline stays and the other curve turns to it. Two curves that share both ends take one Tangent per corner, the
   second press holds the other. The glyph and the notices name it as Tangent
   with both curves.
+- `Tangent` with any curve that shares no end holds the two where they come
+  nearest to touching, and the place slides along while either moves. At the
+  end of an open curve it stops, and so it does where a curve bends back, as
+  in a dent. The direction there is held as well, so what shows as Tangent
+  touches and runs along. Where that can't be, as with a line held steeper
+  than the dent ever gets, the sketch can't be solved, like with any other
+  contradiction, and nothing moves. Two curves that cross at exactly a right
+  angle can't be solved either, until one is turned a little.
+- `Coincident` holds a point anywhere on the curve, also on a projected one. A
+  point drawn or dragged near it snaps onto it, and a line that ends there
+  along the curve takes Tangent, as on an arc. Past the end of an open curve
+  it slides straight on, as past the end of a line.
+
+## Trim and Extend
+
+- Trim cuts a spline where other curves cross it, and what is left runs where
+  it ran to within 1e-9 mm. A closed one opens, one cut in its middle becomes
+  two. The new end is held on the curve that cut it.
+- A cut gives its new end and the nearest point that stays an arm, which hold
+  the curve there. A point that had one keeps its direction, and the side
+  toward the cut gets shorter. An open end without an arm needs none. The
+  points further away stay as they were.
+- A dimension or constraint that held the length or the end of an arm the cut
+  or Extend makes shorter, on either of its sides, goes, as Equal and Midpoint
+  of a trimmed line do, and the notice names it. What holds the arm's direction
+  stays.
+- Extend runs the curve straight on from its end to the first curve it meets.
+  The old end stays a point of it and gets an arm, so the part before does not
+  move.
+- Such an arm is like one the user pulled. It keeps its direction when the
+  points beside it are dragged, until Delete on its end gives it back and the
+  curve bends evenly there again.
+- `Add point` is exact between two arms, as after two cuts in one gap. Elsewhere
+  it moves the curve a little, by 0.3 to 1.6 mm on a test curve 41 mm wide.
 
 What the other tools say, in a notice at the bottom or in the tip of a greyed
 button:
 
 | The user tries | They read |
 | --- | --- |
-| Trim on a spline | "Trim can't cut a spline yet. Its regions still work: finish the sketch and pick only the area you need." |
-| Extend on a spline | "Extend can't lengthen a spline yet. Drag its last point instead." |
-| Offset on a spline, or on a chain with one | "Offset takes lines, arcs and circles. Spline 1 is left out." |
 | sketch Fillet or Chamfer at a spline's end | "A corner with a spline can't be rounded here. Round the edge of the solid with Fillet." |
-| a point held on a spline | "A point can't stay on a spline yet. Use one of the spline's own points." |
+| one of its own points held on it | "This point already shapes the spline" |
 | Dimension on a spline | "A spline has no single size. Dimension its points." |
-| Tangent with a curve that shares no end | "Tangent on a spline needs a line, arc or spline that shares one of its ends" |
-| Rib along a spline, or along a chain with one | "A rib can't follow a spline yet. Draw its edge with lines and arcs." |
+| Rib along a spline, or along a chain with one | "A rib can't follow a spline or an ellipse yet. Draw its edge with lines and arcs." |
 | Parallel or Equal with a spline | what they need, as for every wrong pick |
 
 A spline that crosses itself bounds the areas its loops enclose, and gives
@@ -117,6 +166,13 @@ profile.
   spline of two points open. `AddSplinePoint` puts its point between the two
   neighbors in the order points lie along the line from one to the other, by
   their ids where they lie alike.
+- `SketchConstraint::ArmLength { arm, value }` holds `back` of the arm whose
+  stored end is `arm`. While it drives, the arm's `back` is that value after
+  every change of the sketch. It goes with the arm, and when the arm's point
+  becomes the first of an open curve. When the point becomes the last, it
+  turns into the `Distance` from the point to the arm's end with the same id
+  and value, as the side it held shapes the curve there. Other dimensions that
+  held the arm's end go, also where both sides were as long.
 - An arm's end belongs to its spline: it goes with its point, with the spline
   and when the arm is given back, with the constraints on it.
 - After a solve the arms of moved points move along with them, unless the
@@ -193,12 +249,37 @@ such a side are summed piece by piece (`measure_volume` in
 `crates/occara/cpp/shape.cpp`), since the kernel's integral over a whole side
 is up to 0.2 % off.
 
+## Points and Tangents along it
+
+The solver knows a spline, a projected curve and an ellipse as a `Curve`
+(`crates/sketch-solver/src/curve.rs`) and computes the place a constraint is
+about as a point of its own: the one nearest to a held point, or the one where
+the curve runs along the other. A held point then lies on the line along the
+curve there, a constraint the solver has. Two curves are found where they touch
+when the solve starts, and followed from there, so a Tangent never jumps to
+another bend. The place followed is the one where their gap and angle are least
+together. A Tangent along such a curve is one constraint of the solver that
+holds the touch and the direction (`Constraint::Touch`). Where the two run
+along each other the place is chosen by the direction, so it takes one freedom
+there and two at an end. A straight open spline runs along a line at every
+place, so a line Tangent to it takes two freedoms where one is counted, and
+such a sketch never shows as fully defined. After arms moved along with their
+points, what is held on the curve is solved once more with the arms where they
+are.
+
 ## Tests
 
 - `crates/modeling-module/tests/splines.rs`: the curve, areas, crossings,
   bodies with Fillet and Shell, arms, arms at a free end, patterns, edits of
-  two writers and Tangent. `spline_names.rs`: the names of the pieces while
-  points come and go.
+  two writers and Tangent. `arm_length.rs`: the dimension on an arm's other
+  side, what it holds, when it goes and what is free without it.
+  `spline_names.rs`: the names of the pieces while points come and go.
+- `crates/modeling-module/tests/held_on_curves.rs`: points and Tangents along
+  every curve, drags and what a cut does to them.
+  `crates/sketch-solver/tests/curves.rs`: the same in the solver alone.
+- `crates/replay-check/tests/spline_cuts.rs`: Trim and Extend leave the curve
+  where it was, natively and on
+  the web.
 - `crates/modeling-workspace/tests/spline_tool.rs`: the tool, the arms and the
   constraint picks. `crates/cadara/tests/sketch_splines.rs`: all of it through
   the workspace.

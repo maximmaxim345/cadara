@@ -985,7 +985,8 @@ switcher next to the panel button, on the Projects page too (5.6).
     tap, screw, thread. Fillet by round. Chamfer by bevel. Shell by hollow. Draft
     by taper, tilt, slope. Lid by cover, cap, box, enclosure,
     snap fit. Combine by boolean, union, subtract, intersect. Pattern by array, linear pattern, rectangular
-    pattern. Move by transform, translate, rotate. Datum by plane, work
+    pattern. Move by transform, translate, rotate, and Align opens it as an
+    Align (`align.md`). Datum by plane, work
     plane, construction plane, reference plane, and by axis and point with
     the same three words. Image by canvas, picture, photo, reference
     image. Delete face by remove face, heal, defeature, fill hole.

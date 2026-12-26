@@ -49,6 +49,7 @@ mod point_out;
 pub mod pointer;
 mod press_tip;
 mod resting;
+pub mod ring_marks;
 mod rows_in_view;
 pub mod scroll_lock;
 pub mod search;
@@ -103,7 +104,7 @@ pub use explorer::{
     empty_state, empty_state_with, file_row, gutter_chevron, thumbnail, FileRow, Landing, RowKeys,
     RowLead,
 };
-pub use field::{bare_checkbox, checkbox, checkbox_maybe, prompt_line, value_field};
+pub use field::{bare_checkbox, checkbox, checkbox_maybe, prompt_line, text_field, value_field};
 pub use finger_tap::finger_tap;
 pub use first_input::short_end;
 pub use floating::{
@@ -130,6 +131,7 @@ pub use panel::{
 };
 pub use paragraph_field::{paragraph_field, Paragraph, ParagraphEdit};
 pub use point_out::{point_out, PointOut, Pointed, NO_CONTROL, USER_NAMES};
+pub use ring_marks::ring_marks;
 pub use rows_in_view::rows_in_view;
 pub use scroll_lock::scroll_lock;
 pub use search::{

@@ -602,6 +602,43 @@ impl WorkspaceHarness {
     /// # Panics
     /// Panics when the workspace has no message of that name.
     pub fn msg(&mut self, name: &str) {
+        self.run_msg(name);
+        self.settle();
+    }
+
+    /// Runs `msg name` like [`Self::msg`], then clicks the world point `at` before the view draws
+    /// the mesh of the changed model, once [`Self::lag_meshes`] made meshes lag.
+    ///
+    /// # Panics
+    /// Panics when no message has that name or the point lies behind the camera.
+    pub fn msg_then_click(&mut self, name: &str, at: [f64; 3]) {
+        self.run_msg(name);
+        self.click_world(at);
+    }
+
+    /// Applies `change` to the open part outside its tab, as another person's change arrives.
+    ///
+    /// # Panics
+    /// Panics when no part is open or the change does not apply.
+    pub fn change_part(&mut self, change: modeling_module::persistent_data::ModelingTransaction) {
+        let mut cb = project::ChangeBuilder::from(&*self.view);
+        self.view
+            .open_data_by_id::<ModelingModule>(self.data)
+            .expect("a part is open")
+            .apply_persistent(change, &mut cb);
+        self.project
+            .apply_changes(cb, &self.reg)
+            .expect("the change applies");
+        self.view = Arc::new(
+            self.project
+                .create_view(&self.reg)
+                .expect("modules of an applied change are registered"),
+        );
+        self.refresh();
+        self.settle();
+    }
+
+    fn run_msg(&mut self, name: &str) {
         match name {
             "undo" | "redo" => {
                 self.with_workspace(|workspace, lend| workspace.undo(lend, name == "redo"));
@@ -618,7 +655,6 @@ impl WorkspaceHarness {
             }
         }
         self.refresh();
-        self.settle();
     }
 
     /// Waits until the export that runs ended, then lets the dialog take its end.
@@ -1066,6 +1102,14 @@ impl WorkspaceHarness {
         for key in text.chars() {
             self.ui_key(&key.to_string());
         }
+    }
+
+    /// Runs a frame of the page, in which its fields follow the system keyboard.
+    pub fn ui_frame(&mut self) {
+        self.ui_event(&iced::Event::Window(iced::window::Event::RedrawRequested(
+            self.now,
+        )));
+        self.settle();
     }
 
     /// The bounds of the text field `id` on the page, while it shows.
@@ -1647,7 +1691,24 @@ impl WorkspaceHarness {
         notice
     }
 
-    /// Takes the notices the workspace asked the shell to show since the last call.
+    /// Gives the project the bytes of an attachment its log names, as storage does while a project loads.
+    ///
+    /// # Panics
+    /// Panics when the log names no such attachment.
+    pub fn receive_attachment(&mut self, bytes: Vec<u8>) {
+        self.project
+            .insert_attachment(project::AttachmentId::of(&bytes), bytes)
+            .expect("the log names the attachment");
+        self.view = Arc::new(
+            self.project
+                .create_view(&self.reg)
+                .expect("modules are registered"),
+        );
+        self.refresh();
+        self.settle();
+    }
+
+    /// Takes the notices and file errors the workspace asked the shell to show since the last call.
     pub fn take_notices(&mut self) -> Vec<String> {
         std::mem::take(&mut self.notices)
     }
@@ -1786,7 +1847,9 @@ impl WorkspaceHarness {
         let result = call(&mut self.workspace, lend);
         self.notices
             .extend(requests.into_iter().filter_map(|request| match request {
-                workspace::Request::Notice(notice) => Some(notice),
+                workspace::Request::Notice(says) | workspace::Request::FileError(says) => {
+                    Some(says)
+                }
                 _ => None,
             }));
         result
@@ -2179,6 +2242,37 @@ impl ShellHarness {
         self.frame();
     }
 
+    /// Turns the wheel over the view of the tab on screen at `at` by `notches`, which zooms in
+    /// for a positive number.
+    ///
+    /// # Panics
+    /// Panics when no tab is on screen.
+    pub fn wheel_view(&mut self, at: iced::Point, notches: f32) {
+        use iced::mouse::{Event, ScrollDelta};
+        let bounds = iced::Rectangle::with_size(self.app.window);
+        let delta = ScrollDelta::Lines { x: 0.0, y: notches };
+        for event in [
+            Event::CursorMoved { position: at },
+            Event::WheelScrolled { delta },
+        ] {
+            let changed = self
+                .app
+                .tab()
+                .expect("a tab is on screen")
+                .viewport
+                .update_at(
+                    &iced::Event::Mouse(event),
+                    bounds,
+                    iced::mouse::Cursor::Available(at),
+                    iced::time::Instant::now(),
+                );
+            if changed {
+                self.run(crate::Message::ViewportChanged);
+            }
+        }
+        self.frame();
+    }
+
     /// Where the camera of the tab on screen shows the world point `at` in millimeters.
     ///
     /// # Panics
@@ -2232,6 +2326,30 @@ impl ShellHarness {
             .collect();
         let window = iced::Rectangle::with_size(self.app.window);
         state.view.camera.screen_box(&corners, window)
+    }
+
+    /// The mesh the view of the tab on screen draws. `None` without a tab.
+    ///
+    /// # Panics
+    /// Panics when the view fails to compute.
+    #[must_use]
+    pub fn drawn_mesh(&self) -> Option<Arc<model_mesh::rich_mesh::RichMesh>> {
+        let drawn = self
+            .app
+            .tab()?
+            .viewport
+            .compute_primitive()
+            .expect("the view of the tab on screen computes");
+        (drawn as Box<dyn Any>)
+            .downcast::<modeling_workspace::viewport::RenderPrimitive>()
+            .ok()
+            .map(|drawn| drawn.overlays.mesh)
+    }
+
+    /// Lets `time` pass for the tabs off screen, without waiting for it.
+    pub fn hidden_for(&mut self, time: std::time::Duration) {
+        self.app
+            .let_hidden_scenes_go(iced::time::Instant::now() + time);
     }
 
     /// The instance the tab on screen edits in place, with its assembly.
@@ -2825,7 +2943,7 @@ impl ShellHarness {
     }
 
     /// Draws the window without input until a frame sends no message, whether it gets there within
-    /// 50 frames.
+    /// 50 frames. They lie at least 16 ms apart, so a camera glide ends in them however fast they draw.
     pub fn comes_to_rest(&mut self) -> bool {
         self.draw_to_rest(iced_runtime::user_interface::Cache::default())
             .is_some()
@@ -2847,6 +2965,7 @@ impl ShellHarness {
         mut cache: iced_runtime::user_interface::Cache,
     ) -> Option<iced_runtime::user_interface::Cache> {
         let mut renderer = headless_renderer();
+        let mut now = iced::time::Instant::now();
         for _ in 0..50 {
             let mut messages = Vec::new();
             let mut ui = iced_runtime::UserInterface::build(
@@ -2855,7 +2974,8 @@ impl ShellHarness {
                 cache,
                 &mut renderer,
             );
-            let frame = iced::window::Event::RedrawRequested(iced::time::Instant::now());
+            now = (now + std::time::Duration::from_millis(16)).max(iced::time::Instant::now());
+            let frame = iced::window::Event::RedrawRequested(now);
             let _ = ui.update(
                 &[iced::Event::Window(frame)],
                 iced::mouse::Cursor::Unavailable,

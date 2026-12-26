@@ -23,6 +23,9 @@ pub struct SettledStep {
     pub points: Vec<SettledPoint>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub radii: Vec<SettledRadius>,
+    /// The sketch did not solve and keeps its plain expressions, so the walk still reports it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unsolved: bool,
 }
 
 /// A point's id and its settled x and y.
@@ -100,6 +103,16 @@ impl SettledStep {
             step,
             points,
             radii,
+            unsolved: false,
+        }
+    }
+
+    pub(crate) const fn unsolved(step: Uuid) -> Self {
+        Self {
+            step,
+            points: Vec::new(),
+            radii: Vec::new(),
+            unsolved: true,
         }
     }
 

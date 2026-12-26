@@ -10,8 +10,8 @@ use crate::operation::sketch::{Point2D, ResolvedFrame, Sketch, SketchRegion};
 use crate::operation::{ModelingChange, ModelingOperation, Operation};
 use crate::persistent_data::{ModelingTransaction, PersistentData, Step};
 use crate::step_error::{
-    CombineError, InputError, MoveError, PatternError, ProfileError, StepError, StepNote,
-    StepWarning, WalkError,
+    CombineError, InputError, ListPick, LostPick, MoveError, PatternError, ProfileError, StepError,
+    StepNote, StepWarning, WalkError,
 };
 use crate::topo::name::{SubshapeKind, TopoRef};
 use crate::topo::registry::{FoundBy, NameRegistry, ShapeMap};
@@ -53,6 +53,7 @@ mod move_body;
 mod naming;
 mod pattern;
 mod preview;
+mod projected_curve;
 mod reference_image;
 mod references;
 mod revolve;
@@ -252,6 +253,7 @@ impl PersistentData {
                     state.errors = trial.errors;
                     state.warnings = trial.warnings;
                     state.notes = trial.notes;
+                    state.lost_picks = trial.lost_picks;
                     state.next_sides = trial.next_sides;
                 }
             }
@@ -328,7 +330,7 @@ fn wall_thread(step: &Step) -> Option<WallThread> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Role {
     Apply,
-    /// Applied aside, keeping only its errors, warnings and notes.
+    /// Applied aside, keeping only its errors, warnings, notes and lost picks.
     Trial,
 }
 
@@ -415,6 +417,7 @@ struct WalkState<'a> {
     errors: Vec<StepError>,
     warnings: Vec<StepWarning>,
     notes: Vec<StepNote>,
+    lost_picks: Vec<LostPick>,
     next_sides: Vec<crate::built_model::NextSide>,
     sketch_outputs: HashMap<Uuid, SketchOutput>,
     /// Resolved frames of datum plane steps walked so far.
@@ -465,6 +468,7 @@ impl<'a> WalkState<'a> {
             errors: Vec::new(),
             warnings: Vec::new(),
             notes: Vec::new(),
+            lost_picks: Vec::new(),
             next_sides: Vec::new(),
             sketch_outputs: HashMap::new(),
             datum_frames: HashMap::new(),
@@ -592,6 +596,7 @@ impl<'a> WalkState<'a> {
             errors: self.errors,
             warnings: self.warnings,
             notes: self.notes,
+            lost_picks: self.lost_picks,
             next_sides: self.next_sides,
             sketch_frames: by_step(
                 self.sketch_outputs
@@ -627,6 +632,59 @@ impl<'a> WalkState<'a> {
             error: error.into(),
             suppressed: None,
         });
+    }
+
+    /// Notes that `step` found nothing for `pick`.
+    fn lose(&mut self, step: Uuid, pick: ListPick) {
+        let on = match &pick {
+            ListPick::Subshape(reference) => Some(reference.name.step),
+            ListPick::Body(body) => Some(body.step),
+            ListPick::Step(step) => Some(*step),
+            ListPick::Region(_) | ListPick::SketchItem(_) => None,
+        };
+        self.lost_picks.push(LostPick {
+            step,
+            pick,
+            suppressed: on.is_some_and(|on| self.suppressed.contains_key(&on)),
+        });
+    }
+
+    /// Notes the `faces` of `step` that are gone.
+    fn lose_faces(&mut self, step: Uuid, faces: &[TopoRef]) {
+        for face in faces {
+            if self.picked_faces(std::slice::from_ref(face)).unresolved {
+                self.lose(step, ListPick::Subshape(Box::new(face.clone())));
+            }
+        }
+    }
+
+    /// Notes the `bodies` of `step` that are gone, `true` when one is.
+    fn lose_bodies(&mut self, step: Uuid, bodies: &[BodyId]) -> bool {
+        let gone: Vec<BodyId> = bodies
+            .iter()
+            .filter(|id| self.bodies.body(id).is_none())
+            .cloned()
+            .collect();
+        let any = !gone.is_empty();
+        for body in gone {
+            self.lose(step, ListPick::Body(body));
+        }
+        any
+    }
+
+    /// Notes the `curves` of `step` the walked `sketch` no longer has.
+    fn lose_curves(&mut self, step: Uuid, sketch: Uuid, curves: &[Uuid]) {
+        let Some(output) = self.sketch_outputs.get(&sketch) else {
+            return;
+        };
+        let gone: Vec<Uuid> = curves
+            .iter()
+            .copied()
+            .filter(|curve| !output.entity_edges.contains_key(curve))
+            .collect();
+        for curve in gone {
+            self.lose(step, ListPick::SketchItem(curve));
+        }
     }
 
     /// Fuses `tool` with its `names` into the body, or makes it the body when there is none.

@@ -104,6 +104,7 @@ fn ring(sketch: &Sketch, depth: f64) -> ModelingOperation {
             probe: region.probe,
             pattern: None,
             accepted: Vec::new(),
+            must_keep_half: true,
         }]),
         ..whole
     })

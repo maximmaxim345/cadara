@@ -438,6 +438,7 @@ fn a_sphere_center_turns_with_its_body_and_never_flips() {
                     translation: [0.0; 3],
                     rotation_deg,
                 },
+                align: None,
             }),
         );
         let [x, y, z] = rotation_deg.map(f64::to_radians);

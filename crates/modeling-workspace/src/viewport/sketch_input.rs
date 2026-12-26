@@ -2,7 +2,7 @@ use iced::time::Instant;
 use modeling_module::operation::sketch::{Point2D, ResolvedFrame, Sketch, ORIGIN, X_AXIS, Y_AXIS};
 use modeling_module::operation::sketch_spline::arm_changes;
 use modeling_module::persistent_data::ModelProjection;
-use modeling_module::profile::shown_profile;
+use modeling_module::profile::{build_profile, too_busy_for_regions, Profile};
 use modeling_module::session_data::{ConstraintKind, SketchTool};
 use modeling_module::topo::name::CurveFragmentKey;
 use uuid::Uuid;
@@ -188,8 +188,10 @@ pub(super) fn drag_to(
             state.view.dragging = true;
             if !state.tools.tool_drag {
                 state.tools.tool_drag = true;
-                // A point's drag places it at the release alone.
-                if state.tools.tool_state.pending.is_empty() && active_tool != SketchTool::Point {
+                // A point's or text's drag places it at the release alone.
+                if state.tools.tool_state.pending.is_empty()
+                    && !matches!(active_tool, SketchTool::Point | SketchTool::Text)
+                {
                     let press = state
                         .view
                         .press_position
@@ -458,7 +460,12 @@ fn region_at(
     {
         state.tools.sketch_region_profile = Some((
             sketch.clone(),
-            shown_profile(step_id, sketch).unwrap_or_default(),
+            // The field takes the curves around a region, so letters over it don't stand in the way.
+            if too_busy_for_regions(sketch) {
+                Profile::default()
+            } else {
+                build_profile(step_id, sketch)
+            },
         ));
     }
     let (_, profile) = state.tools.sketch_region_profile.as_ref()?;
@@ -601,15 +608,22 @@ pub(super) fn sketch_snap_at(
             )
         })
         .flatten();
-    let hit = if let Some((handle, at)) = arm.and_then(|end| Some((end.handle?, end.at))) {
-        Snap::Point(handle, at)
+    let arm = arm.and_then(|end| Some((end.picked_id(sketch, state.tools.last_tool)?, end.at)));
+    let hit = if let Some((end, at)) = arm {
+        Snap::Point(end, at)
     } else if matches!(state.tools.last_tool, SketchTool::Trim | SketchTool::Extend) {
         edit_snap(sketch, cursor, px_per_world)
     } else if pick && state.inbox.sketch_curves_only && state.tools.last_tool == SketchTool::Select
     {
-        curve_snap(sketch, cursor, px_per_world)
+        curve_snap(sketch, cursor, px_per_world, &state.tools.sketch_files)
     } else {
-        snap(sketch, cursor, px_per_world, state.view.pointer_touch)
+        snap(
+            sketch,
+            cursor,
+            px_per_world,
+            state.view.pointer_touch,
+            &state.tools.sketch_files,
+        )
     };
     Some((*step_id, hit))
 }
@@ -856,7 +870,12 @@ pub(super) fn handle_left_release(
                 } else if let Some((_, cursor)) =
                     plane_cursor(state, active_sketch, state.view.cursor_position, bounds)
                 {
-                    if let Some(refusal) = edit_refusal(session.active_tool, sketch, cursor) {
+                    if let Some(refusal) = edit_refusal(
+                        session.active_tool,
+                        sketch,
+                        cursor,
+                        &state.tools.sketch_files,
+                    ) {
                         state.outbox.replace(ViewRequest::Refused(refusal));
                     }
                     state.tools.tool_state.model = model_snaps(state, mesh, bounds, cursor);

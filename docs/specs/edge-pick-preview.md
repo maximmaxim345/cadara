@@ -200,6 +200,9 @@ stored as before, as references to the body before the step.
 - Picked edges stay highlighted where they were.
 - Of a pick the step found again, every piece it uses is highlighted, also
   after Esc and for the edges a Hole keeps its distances to.
+- Only the picked piece of an edge a slot or rib splits is highlighted, also
+  once the preview rounds it away, and a click on the other piece adds it
+  (`SelectedPick::stands_for` compares on the model the picks land on).
 - An edited fillet opens with its edge selection active.
 
 ## Our choices

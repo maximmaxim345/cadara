@@ -80,7 +80,7 @@ faces touching (`Joint::facing`). A joint has one exception: when both snaps are
 cylinder ends, one a boss and the other a hole at least as wide, it seats
 the boss inside the hole, both Z axes pointing the same way, so the two
 picked ends are flush. A boss up to a millionth of the hole's radius wider
-still fits (`joint::FIT_TOLERANCE`), so a pin modeled at the hole's radius
+still fits (`snap::FIT_TOLERANCE`), so a pin modeled at the hole's radius
 seats. Only the picked cylinders count, never another one ending at the
 same spot. A face center or circle center never seats, so a part picked by
 its end face stands on the hole like two faces touching, as in the build

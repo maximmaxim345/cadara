@@ -653,3 +653,59 @@ fn a_box_around_what_sections_keep_takes_the_faces_left_in_view() {
         assert_eq!(counts(&state).0, faces, "faces taken with {kept} kept");
     }
 }
+
+#[test]
+fn a_box_takes_nothing_of_a_body_cut_away_where_it_touches_another() {
+    use modeling_module::section_view::{SectionPlane, SectionView};
+    // A wider slab under the slab, touching it on XY.
+    let mut steps = slab();
+    let ModelingOperation::Sketch(mut wider) = steps.steps()[0].operation.clone() else {
+        panic!("the slab starts with its sketch")
+    };
+    for (_, point) in &mut wider.points {
+        point.pos = Point2D::new(
+            point.pos.x.mul_add(1.2, -0.1),
+            point.pos.y.mul_add(1.2, -0.1),
+        );
+    }
+    let down = Extrude {
+        sketch_id: Uuid::from_u128(200),
+        extent: ExtrudeExtent::Blind { depth: -0.1 },
+        picked_mode: Some(ExtrudeMode::NewBody),
+        owns_faces: false,
+        regions: RegionSelection::All,
+        faces: Vec::new(),
+        faces_oriented: true,
+        ends_on_plane: true,
+        taper: 0.0,
+    };
+    for (id, operation) in [
+        (200, ModelingOperation::Sketch(wider)),
+        (201, ModelingOperation::Extrude(down)),
+    ] {
+        steps.apply(ModelingTransaction::Create(Create {
+            id: Uuid::from_u128(id),
+            before: None,
+            name: format!("Step {id}"),
+            operation,
+            part_number: None,
+            folder: None,
+        }));
+    }
+    let view = View::of(steps, BOUNDS);
+    let (from, to) = (iced::Point::new(2.0, 2.0), iced::Point::new(798.0, 798.0));
+    for flip in [false, true] {
+        let mut state = view.state();
+        state.inbox.sections = vec![SectionView {
+            id: Uuid::new_v4(),
+            name: String::new(),
+            plane: SectionPlane::World(Plane::XY),
+            offset: 0.0,
+            eye: view.camera.pos.to_array(),
+            flip,
+            shown: true,
+        }];
+        let state = view.run(state, &held_drag(from, to));
+        assert_eq!(counts(&state), (3, 9), "one slab as seen, flipped {flip}");
+    }
+}

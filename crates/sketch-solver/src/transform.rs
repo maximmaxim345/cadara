@@ -1,5 +1,6 @@
 //! The placements of computed points, shared with code that places copies outside a solve.
 
+use crate::curve::{beyond, end_of, PlacedCurve};
 use crate::math;
 use crate::real::{mul_add, Real};
 
@@ -55,15 +56,35 @@ pub fn radial_offset<T: Real>(p: Vec2<T>, center: Vec2<T>, delta: f64) -> Vec2<T
 }
 
 /// A curve moved to the side, as [`corner`] intersects it.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Offset<T = f64> {
+#[derive(Clone, Copy)]
+pub enum Offset<'a> {
     /// The line through `from` and `to` moved `distance` to its left.
+    Line {
+        from: Vec2<f64>,
+        to: Vec2<f64>,
+        distance: f64,
+    },
+    /// The circle about `center` through `through`, its radius changed by `delta`.
+    Circle {
+        center: Vec2<f64>,
+        through: Vec2<f64>,
+        delta: f64,
+    },
+    /// The start of `curve`, or with `end` its end. It is moved already, and runs straight on past both.
+    Free {
+        curve: &'a dyn PlacedCurve,
+        end: bool,
+    },
+}
+
+/// An [`Offset`] whose corners need no search, in any number.
+#[derive(Clone, Copy)]
+pub(crate) enum Plain<T> {
     Line {
         from: Vec2<T>,
         to: Vec2<T>,
         distance: f64,
     },
-    /// The circle about `center` through `through`, its radius changed by `delta`.
     Circle {
         center: Vec2<T>,
         through: Vec2<T>,
@@ -71,10 +92,37 @@ pub enum Offset<T = f64> {
     },
 }
 
-impl<T: Real> Offset<T> {
+impl<'a> Offset<'a> {
+    /// The curve as one whose corners need no search, or else the free one with which end of it.
+    const fn plain(self) -> Result<Plain<f64>, (&'a dyn PlacedCurve, bool)> {
+        match self {
+            Self::Line { from, to, distance } => Ok(Plain::Line { from, to, distance }),
+            Self::Circle {
+                center,
+                through,
+                delta,
+            } => Ok(Plain::Circle {
+                center,
+                through,
+                delta,
+            }),
+            Self::Free { curve, end } => Err((curve, end)),
+        }
+    }
+
     /// Where `p` on the source curve lands on the moved one.
     #[must_use]
-    pub fn moved(&self, p: Vec2<T>) -> Vec2<T> {
+    pub fn moved(&self, p: Vec2<f64>) -> Vec2<f64> {
+        match *self {
+            Self::Line { from, to, distance } => line_offset(p, (from, to), distance),
+            Self::Circle { center, delta, .. } => radial_offset(p, center, delta),
+            Self::Free { curve, end } => beyond(curve, end_of(curve, end))[0],
+        }
+    }
+}
+
+impl<T: Real> Plain<T> {
+    fn moved(&self, p: Vec2<T>) -> Vec2<T> {
         match *self {
             Self::Line { from, to, distance } => line_offset(p, (from, to), distance),
             Self::Circle { center, delta, .. } => radial_offset(p, center, delta),
@@ -82,9 +130,97 @@ impl<T: Real> Offset<T> {
     }
 }
 
+/// The parameter of `curve` where it meets `other` nearest its start, or with `end` nearest its end, `None` where they miss. The place `near` is where the curves they are moved from meet.
+#[must_use]
+#[allow(
+    clippy::suboptimal_flops,
+    reason = "a fused multiply-add rounds differently from one platform to the next"
+)]
+pub fn meeting(
+    near: Vec2<f64>,
+    curve: &dyn PlacedCurve,
+    end: bool,
+    other: Offset<'_>,
+) -> Option<f64> {
+    /// Most one step moves a parameter, so the search stays at this end.
+    const STRIDE: f64 = 0.25;
+    const ROUNDS: usize = 60;
+    /// Farthest apart the two may stay.
+    const APART: f64 = 1e-9;
+    let cross = |a: Vec2<f64>, b: Vec2<f64>| a.0 * b.1 - a.1 * b.0;
+    let start = other.moved(near);
+    let mut param = end_of(curve, end);
+    let mut theirs = match other {
+        Offset::Free { curve, end } => end_of(curve, end),
+        Offset::Line { .. } | Offset::Circle { .. } => 0.0,
+    };
+    let mut apart = f64::INFINITY;
+    for _ in 0..ROUNDS {
+        let [at, way] = beyond(curve, param);
+        // How far off the other curve the place is, and the step to it.
+        let (off, step, other_step) = match other {
+            Offset::Line { from, to, .. } => {
+                let length = math::hypot(to.0 - from.0, to.1 - from.1).max(1e-12);
+                let along = ((to.0 - from.0) / length, (to.1 - from.1) / length);
+                let off = cross(along, (at.0 - start.0, at.1 - start.1));
+                (off, -off / cross(along, way), 0.0)
+            }
+            Offset::Circle {
+                center,
+                through,
+                delta,
+            } => {
+                let radius = math::hypot(through.0 - center.0, through.1 - center.1) + delta;
+                let out = (at.0 - center.0, at.1 - center.1);
+                let reach = math::hypot(out.0, out.1).max(1e-12);
+                let off = reach - radius;
+                let change = (out.0 * way.0 + out.1 * way.1) / reach;
+                (off, -off / change, 0.0)
+            }
+            Offset::Free { curve, .. } => {
+                let [to, onward] = beyond(curve, theirs);
+                let gap = (to.0 - at.0, to.1 - at.1);
+                let share = cross(way, onward);
+                let off = math::hypot(gap.0, gap.1);
+                (off, cross(gap, onward) / share, cross(gap, way) / share)
+            }
+        };
+        apart = off.abs();
+        if !(step.is_finite() && other_step.is_finite()) {
+            break;
+        }
+        let (step, other_step) = (
+            step.clamp(-STRIDE, STRIDE),
+            other_step.clamp(-STRIDE, STRIDE),
+        );
+        param += step;
+        theirs += other_step;
+        if step.abs().max(other_step.abs()) < 1e-14 {
+            break;
+        }
+    }
+    (apart < APART).then_some(param)
+}
+
 /// Where `first` and `second` meet nearest the two places `near` moves to, their closest point where they miss.
 #[must_use]
-pub fn corner<T: Real>(near: Vec2<T>, first: Offset<T>, second: Offset<T>) -> Vec2<T> {
+pub fn corner(near: Vec2<f64>, first: Offset<'_>, second: Offset<'_>) -> Vec2<f64> {
+    let ((curve, end), other) = match (first.plain(), second.plain()) {
+        (Ok(first), Ok(second)) => return plain_corner(near, first, second),
+        (Err(free), _) => (free, second),
+        (_, Err(free)) => (free, first),
+    };
+    meeting(near, curve, end, other).map_or_else(
+        || {
+            let (a, b) = (first.moved(near), second.moved(near));
+            (f64::midpoint(a.0, b.0), f64::midpoint(a.1, b.1))
+        },
+        |param| beyond(curve, param)[0],
+    )
+}
+
+/// [`corner`] of two curves that need no search.
+pub(crate) fn plain_corner<T: Real>(near: Vec2<T>, first: Plain<T>, second: Plain<T>) -> Vec2<T> {
     let (on_first, on_second) = (first.moved(near), second.moved(near));
     let guess = (
         on_first.0.midpoint(on_second.0),
@@ -100,8 +236,8 @@ pub fn corner<T: Real>(near: Vec2<T>, first: Offset<T>, second: Offset<T>) -> Ve
     };
     match (first, second) {
         (
-            Offset::Line { from, to, .. },
-            Offset::Line {
+            Plain::Line { from, to, .. },
+            Plain::Line {
                 from: f2, to: t2, ..
             },
         ) => {
@@ -121,22 +257,22 @@ pub fn corner<T: Real>(near: Vec2<T>, first: Offset<T>, second: Offset<T>) -> Ve
             )
         }
         (
-            Offset::Line { from, to, .. },
-            Offset::Circle {
+            Plain::Line { from, to, .. },
+            Plain::Circle {
                 center,
                 through,
                 delta,
             },
         )
         | (
-            Offset::Circle {
+            Plain::Circle {
                 center,
                 through,
                 delta,
             },
-            Offset::Line { from, to, .. },
+            Plain::Line { from, to, .. },
         ) => {
-            let on_line = if matches!(first, Offset::Line { .. }) {
+            let on_line = if matches!(first, Plain::Line { .. }) {
                 on_first
             } else {
                 on_second
@@ -157,12 +293,12 @@ pub fn corner<T: Real>(near: Vec2<T>, first: Offset<T>, second: Offset<T>) -> Ve
             }))
         }
         (
-            Offset::Circle {
+            Plain::Circle {
                 center: c1,
                 through: p1,
                 delta: d1,
             },
-            Offset::Circle {
+            Plain::Circle {
                 center: c2,
                 through: p2,
                 delta: d2,

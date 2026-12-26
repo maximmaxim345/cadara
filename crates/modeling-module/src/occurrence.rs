@@ -282,6 +282,16 @@ fn without(source: &Arc<BuiltModel>, paths: &[Vec<Uuid>]) -> Option<Arc<BuiltMod
     Some(drawn)
 }
 
+/// `shape` where `placement` puts it, sharing its geometry and triangulation, `None` when the kernel fails.
+#[must_use]
+pub fn placed_shape(shape: &Shape, placement: &Isometry3<f64>) -> Option<Shape> {
+    let mut placed = shape.clone();
+    for transformation in kernel_steps(placement) {
+        placed = placed.moved_op(&transformation).shape().ok()?;
+    }
+    Some(placed)
+}
+
 impl Occurrence {
     /// Leaves out what `paths` lead to, each the instances from one its source places down to the
     /// hidden one. A path to something gone hides nothing.
@@ -380,10 +390,6 @@ impl Occurrence {
     /// The shown source's shape moved into place, sharing its geometry and triangulation, `None` when the kernel fails.
     #[must_use]
     pub fn placed_shape(&self) -> Option<Shape> {
-        let mut shape = self.shown_source().shape.clone();
-        for transformation in kernel_steps(&self.placement) {
-            shape = shape.moved_op(&transformation).shape().ok()?;
-        }
-        Some(shape)
+        placed_shape(&self.shown_source().shape, &self.placement)
     }
 }

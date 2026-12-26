@@ -233,8 +233,9 @@ other datums), `secondaxis` (the Second line of a datum point), `points`, `point
 Mirror or Image), `secondplane` (the Second plane of a Midway datum or a datum axis), `features`, `bodies`, `path`, `guide` (a sweep's Guide
 rail), `sections`, `centerline` (a loft's Centerline), `body`, `target`,
 `tools`, `curve` (a rib's Curve) and `set<n>` (the Edges of the n-th set of
-a Fillet with several radii, counted from 1). `msg pickagain:NAME` presses
-Pick again beside the warning or error of that field.
+a Fillet with several radii, counted from 1), and `from` and `to` of an
+Align. `msg pickagain:NAME` and `msg removelost:NAME` press Pick again and
+Remove beside the warning or error of that field.
 
 `msg field:center` picks into a Gear's Center, and `msg clear:center` puts
 it back on the origin.
@@ -589,6 +590,10 @@ edited, so a set shot on another day can differ there.
 and `pipe` for a Sweep with a round profile, like the tool search's `Pipe or tube`. The Move dialog starts on the picked or only body,
 `msg field:body` then takes the body of the next face clicked, and the
 manipulator or `msg value:x=<mm>` / `msg value:rotate_z=<deg>` place it.
+`msg mtype:<free|align>` sets its Type and `msg add:align` opens it as an
+Align. `msg field:from` and `msg field:to` take the snap clicked next, `msg
+plane:<xy|yz|xz>` puts To on that origin plane, `msg flip` presses its Flip
+and `msg value:offset=<mm>` types its Offset.
 `msg plane:<xy|yz|xz|face>` puts the sketch being placed, or else the open
 dialog's Plane field (Datum, Mirror, Image, Draft), on that origin plane or the
 picked face.
@@ -853,7 +858,7 @@ assembly.
 
 ## Sketch
 
-`msg tool:<select|line|rect|rect-center|rect-3pt|circle|circle-2pt|circle-3pt|arc|arc-center|arc-tangent|spline|slot|polygon|polygon-out|point|trim|project|extend>`
+`msg tool:<select|line|rect|rect-center|rect-3pt|circle|circle-2pt|circle-3pt|ellipse|ellipse-arc|arc|arc-center|arc-tangent|spline|text|slot|polygon|polygon-out|point|trim|project|extend>`
 picks a tool (a Rect, Circle, Arc or Polygon variant also becomes its button's
 remembered variant), `msg selecttool` presses the `Select` button of the
 toolbar on screen (in a Part or an Assembly outside a sketch it closes
@@ -890,7 +895,8 @@ point, then `move`s in separate files) `debug dump drag:` logs the dragged
 point, where the preview put it, `gap_px` to the cursor, the `tentative`
 snaps, the constraints `broken` so far, the one `holding` the point and the
 tentative snaps a release now drops (`dropping`: outside their catch zone
-or held under 120 ms). During a curve drag (`press` on a line, circle or
+or held under 120 ms) and whether a dimension keeps the pulled end of a
+spline's arm from the cursor (`locked`). During a curve drag (`press` on a line, circle or
 arc away from its points) `debug dump curve drag:` logs the curve,
 `gap_px`, the constraints `broken` so far and the one `holding` it.
 `key Escape` cancels the drag. `msg selcon:<n>` on an automatic constraint
@@ -921,7 +927,8 @@ section 2), or unticks it while the free geometry shows. `dump`
 logs `debug dump free:` with `shown=` and every free point of the active
 sketch with where it slides (`along (x, y)` or `anywhere`), then each group
 of points that only move together with where it slides (`still` when it
-only turns) and `turns`.
+only turns) and `turns`, then the arm ends of splines marked as free in the
+view (`arms=`).
 
 `msg deletelost` presses Delete on the open sketch's line for its lost
 projections, removing them with their constraints as one draft step.
@@ -964,6 +971,15 @@ center, sides and fit, the side count of the next one (`next_sides`,
 remembered per user) and the open
 dialog's values, what blocks Accept and the warning of what its side
 count removes (`drops`) (`debug dump polygons:`).
+
+Texts: `msg tool:text` arms the Text tool and a click opens the dialog.
+`msg text:<words>` types into its text field, `msg value:height=<text>` into
+Height, `msg textfont:<sans|serif|stencil|mono>`,
+`msg openfont:<path>` with the font file at `path`, `msg textturn`,
+`msg textalign:<left|center|right>` and `msg textstands:<on|middle|under>`
+press the choices, and `msg edittext:<n>` opens the dialog of the n-th text
+(from 0). `dump` logs the texts and the open dialog's blocker and missing
+letters (`debug dump texts:`).
 
 Offsets: `msg spattern:offset` presses Offset and opens its dialog (Curves
 picks while nothing was selected before). A click on a curve picks its
@@ -1327,16 +1343,23 @@ leaves a row out (`debug dump measure: picks=2
 quantities=[Distance(26.248809496813376), Components([17.0, 0.0, 20.0]),
 PlaneDistance(20.0), Angle(0.0)] mass=None computing=false apart=false`).
 
-In an Assembly tab `msg interference` opens or closes the Interference
-panel on the selected parts. Rows count from 0 as the panel lists them:
+In a Part or an Assembly tab `msg interference` opens or closes the
+Interference panel on the selected parts, and `msg interference:gap:<text>`
+types into its `Gaps below`. Rows count from 0 as the panel lists them,
+the overlaps, then the gaps, then the touching pairs:
 `msg interference:hover:<n>` hovers a row and `msg interference:unhover`
 ends it, `msg interference:select:<n>` presses a row,
 `msg interference:stop` and `msg interference:again` press Stop and Check
-again. `dump` logs the parts, the pairs compared of those to compare, how
+again, and `msg interference:touching` folds or unfolds the touching pairs. `dump` logs the parts, the pairs compared of those to compare, how
 many the kernel compared rather than reused, whether it runs, stopped or
-waits for a drag, each overlapping pair with its volume, the touching count
-and the hovered and selected rows (`debug dump interference: parts=4
-pairs=2/2 compared=2 ... overlaps=[Block+Pin:785.398163] touching=1`).
+waits for a drag or an open step, each overlapping pair with its volume, the
+size of `Gaps below` in mm, each gap below it with its distance (`at most`
+when the search gave up), the touching pairs, whether they are folded, and
+whether a row is hovered and selected (`debug dump interference:
+parts=4 pairs=3/3 compared=3 ... overlaps=[Block+Pin:785.398163] limit=0.2
+gaps=[Block+Lid:0.100000] touching=[Pin+Lid] folded=false hovered=false
+selected=true`). It logs every row, also those the panel leaves out after
+the first 100 of a list.
 
 Section, Measure, `msg fit`, `msg projection` and `msg view:` work the same
 in Part and Assembly tabs (`crates/workspace-kit/src/analysis.rs`).

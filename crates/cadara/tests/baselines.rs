@@ -543,6 +543,11 @@ fn slider_crank_closed_by_its_slider_builds_as_recorded() {
 }
 
 #[test]
+fn bodies_aligned_by_a_wall_and_by_a_face_build_as_recorded() {
+    check("align");
+}
+
+#[test]
 fn door_held_by_two_hinges_builds_as_recorded() {
     check("door-on-two-hinges");
 }
@@ -585,6 +590,16 @@ fn sketch_angle_settled_by_deleting_its_parameter_builds_as_recorded() {
 #[test]
 fn sketch_offsets_build_as_recorded() {
     check("sketch-offset");
+}
+
+#[test]
+fn sketch_offset_curves_build_as_recorded() {
+    check("sketch-offset-curves");
+}
+
+#[test]
+fn text_on_an_arc_and_a_spline_builds_as_recorded() {
+    check("text-on-curves");
 }
 
 #[test]

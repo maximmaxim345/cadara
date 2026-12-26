@@ -723,6 +723,9 @@ impl App {
         if self.active_tab == home::ActiveTab::Projects {
             subscriptions.push(time::every(time::Duration::from_secs(30)).map(|_| Message::Poll));
         }
+        if self.hides_scene() {
+            subscriptions.push(time::every(time::Duration::from_secs(10)).map(|_| Message::Poll));
+        }
         if self.thumbnail_outdated() {
             subscriptions.push(time::every(time::Duration::from_secs(1)).map(|_| Message::Poll));
         }
@@ -765,13 +768,14 @@ pub fn run_cadara() {
         console_log::init().expect("Initialize logger");
         std::panic::set_hook(Box::new(console_error_panic_hook::hook));
         wasm_libc::init();
-        // A build worker runs this program without a window, only to build.
+        // A worker runs this program without a window, only to build or to compare parts.
         if web_sys::window().is_none() {
             return;
         }
         web::install();
         // Nothing set it before, since the program starts once.
         let _ = workspace_kit::export::AWAY.set(worker::export);
+        let _ = workspace_kit::analysis::AWAY.set(worker::check);
         wasm_bindgen_futures::spawn_local(async {
             let store = storage::fs::platform();
             store.load().await;

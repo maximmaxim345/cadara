@@ -1,7 +1,8 @@
 mod common;
 
-use assembly_module::interference::{compare, Check, Kept, Overlap};
-use common::{source_cube, source_rod, source_tube};
+use assembly_module::interference::{compare, serve, Check, Gap, Kept, Overlap, Piece, PieceId};
+use common::{cube, source_cube, source_rod, source_tube};
+use modeling_module::body::PartId;
 use modeling_module::occurrence::Occurrence;
 use modeling_module::operation::coil::{Coil, CoilSection, CoilSize};
 use modeling_module::operation::extrude::ExtrudeMode;
@@ -11,10 +12,11 @@ use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use nalgebra::Isometry3;
 use occara::geom::Point;
 use occara::shape::{Compound, Edge, Shape, Wire};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use uuid::Uuid;
 
-fn placed(id: u128, source: &Arc<BuiltModel>, [x, y, z]: [f64; 3]) -> Occurrence {
+fn occurrence(id: u128, source: &Arc<BuiltModel>, [x, y, z]: [f64; 3]) -> Occurrence {
     Occurrence {
         id: Uuid::from_u128(id),
         data: common::data_id(),
@@ -25,6 +27,21 @@ fn placed(id: u128, source: &Arc<BuiltModel>, [x, y, z]: [f64; 3]) -> Occurrence
         shown: true,
         copy: None,
         document: None,
+    }
+}
+
+fn placed(id: u128, source: &Arc<BuiltModel>, at: [f64; 3]) -> Piece {
+    Piece::from(&occurrence(id, source, at))
+}
+
+fn instance(id: u128) -> PieceId {
+    PieceId::Instance(Uuid::from_u128(id))
+}
+
+fn gap(overlap: &Overlap) -> Gap {
+    match overlap {
+        Overlap::Clear(gap) => *gap,
+        other => panic!("expected a gap, got {other:?}"),
     }
 }
 
@@ -56,7 +73,7 @@ fn touching_cubes_are_in_contact() {
         &placed(2, &cube, [1.0, 0.3, 0.0]),
     );
 
-    assert!(matches!(overlap, Overlap::Contact), "{overlap:?}");
+    assert!(matches!(overlap, Overlap::Contact(_)), "{overlap:?}");
 }
 
 #[test]
@@ -68,7 +85,7 @@ fn pin_seated_in_a_hole_of_its_size_is_in_contact() {
         &placed(2, &pin, [0.0, 0.0, -1.0]),
     );
 
-    assert!(matches!(overlap, Overlap::Contact), "{overlap:?}");
+    assert!(matches!(overlap, Overlap::Contact(_)), "{overlap:?}");
 }
 
 #[test]
@@ -148,13 +165,15 @@ fn open_face_crossing_a_solid_touches_it() {
     });
     let overlap = compare(&placed(1, &sheet, [0.0; 3]), &placed(2, &cube, [0.0; 3]));
 
-    assert!(matches!(overlap, Overlap::Contact), "{overlap:?}");
+    assert!(matches!(overlap, Overlap::Contact(_)), "{overlap:?}");
 }
 
 #[test]
 fn space_the_solids_of_one_part_share_counts_once() {
     let cube = source_cube();
-    let shifted = placed(9, &cube, [0.5, 0.0, 0.0]).placed_shape().unwrap();
+    let shifted = occurrence(9, &cube, [0.5, 0.0, 0.0])
+        .placed_shape()
+        .unwrap();
     let two_cubes = Arc::new(BuiltModel {
         shape: Compound::builder().add(&cube.shape).add(&shifted).build(),
         ..(*cube).clone()
@@ -176,6 +195,7 @@ fn parts_far_apart_are_never_compared() {
             placed(2, &cube, [5.0, 0.0, 0.0]),
         ],
         None,
+        0.0,
         &mut Kept::default(),
     );
 
@@ -191,11 +211,11 @@ fn check_against_one_part_holds_only_its_pairs() {
         placed(2, &cube, [0.5, 0.0, 0.0]),
         placed(3, &cube, [0.25, 0.0, 0.0]),
     ];
-    let check = Check::new(parts, Some(Uuid::from_u128(2)), &mut Kept::default());
+    let check = Check::new(parts, Some(&instance(2)), 0.0, &mut Kept::default());
 
-    let pairs: Vec<[Uuid; 2]> = check.pairs().into_iter().map(|p| p.parts).collect();
+    let pairs: Vec<[PieceId; 2]> = check.pairs().into_iter().map(|p| p.parts).collect();
     assert_eq!(pairs.len(), 2);
-    assert!(pairs.iter().all(|p| p.contains(&Uuid::from_u128(2))));
+    assert!(pairs.iter().all(|p| p.contains(&instance(2))));
 }
 
 #[test]
@@ -209,6 +229,7 @@ fn check_after_one_part_moved_compares_only_the_pairs_with_it() {
             placed(3, &cube, [0.75, 0.0, 0.0]),
         ],
         None,
+        0.0,
         &mut kept,
     );
     first.run();
@@ -221,6 +242,7 @@ fn check_after_one_part_moved_compares_only_the_pairs_with_it() {
             placed(3, &cube, [0.75, 0.5, 0.0]),
         ],
         None,
+        0.0,
         &mut kept,
     );
     second.run();
@@ -240,13 +262,190 @@ fn check_after_a_part_was_hidden_and_shown_again_compares_nothing() {
     ];
     let mut kept = Kept::default();
     for shown in [parts.clone(), vec![parts[0].clone(), parts[2].clone()]] {
-        let check = Check::new(shown, None, &mut kept);
+        let check = Check::new(shown, None, 0.0, &mut kept);
         check.run();
         check.keep(&mut kept);
     }
 
-    let again = Check::new(parts, None, &mut kept);
+    let again = Check::new(parts, None, 0.0, &mut kept);
 
     assert_eq!(again.compared(), 0);
     assert!(again.done());
+}
+
+#[test]
+fn parts_apart_have_the_gap_between_their_closest_points() {
+    let cube = source_cube();
+    let overlap = compare(
+        &placed(1, &cube, [0.0; 3]),
+        &placed(2, &cube, [1.15, 0.0, 0.0]),
+    );
+
+    let gap = gap(&overlap);
+    assert!((gap.distance - 0.15).abs() < 1e-9, "{gap:?}");
+    let [on_first, on_second] = gap.ends;
+    assert!((on_first[0] - 1.0).abs() < 1e-9, "{gap:?}");
+    assert!((on_second[0] - 1.15).abs() < 1e-9, "{gap:?}");
+}
+
+#[test]
+fn pin_in_a_wider_hole_has_the_gap_around_it() {
+    let overlap = compare(
+        &placed(1, &source_tube(), [0.0; 3]),
+        &placed(2, &source_rod(0.15, 4.0), [0.0, 0.0, -1.0]),
+    );
+
+    let gap = gap(&overlap);
+    assert!((gap.distance - 0.05).abs() < 1e-9, "{gap:?}");
+}
+
+#[test]
+fn pairs_apart_are_compared_within_the_reach_of_the_check_only() {
+    let cube = source_cube();
+    let parts = vec![
+        placed(1, &cube, [0.0; 3]),
+        placed(2, &cube, [1.1, 0.0, 0.0]),
+        placed(3, &cube, [2.4, 0.0, 0.0]),
+    ];
+    let mut kept = Kept::default();
+    let near = Check::new(parts.clone(), None, 0.2, &mut kept);
+    near.run();
+    near.keep(&mut kept);
+    let wider = Check::new(parts, None, 0.5, &mut kept);
+    wider.run();
+
+    assert_eq!(near.progress(), (1, 1));
+    assert_eq!(wider.progress(), (2, 2));
+    assert_eq!(wider.compared(), 1);
+}
+
+#[test]
+fn bodies_of_a_part_are_checked_without_the_hidden_ones() {
+    let mut source = PersistentData::default();
+    for (x, step) in [(0.0, 1), (1.1, 3), (2.2, 5)] {
+        cube(&mut source, x, step);
+    }
+    let part = Arc::new(source.build());
+    let hidden = BTreeSet::from([PartId::Body(part.bodies[2].id.clone())]);
+
+    let shown = Piece::shown(&part, &hidden);
+
+    let ids: Vec<_> = shown.iter().map(|piece| piece.id.clone()).collect();
+    assert_eq!(
+        ids,
+        [0, 1].map(|i: usize| PieceId::Body(part.bodies[i].id.clone()))
+    );
+    let check = Check::new(shown, None, 0.2, &mut Kept::default());
+    check.run();
+    let pairs = check.pairs();
+    let gap = gap(pairs[0].overlap.as_ref().unwrap());
+    assert!((gap.distance - 0.1).abs() < 1e-9, "{gap:?}");
+}
+
+/// Serves `check` as a worker would, landing what it replies.
+fn serve_check(check: &Check) {
+    let request = check.request().unwrap();
+    serve(&request, |reply| check.land(Some(&reply))).unwrap();
+}
+
+#[test]
+fn served_check_finds_what_this_thread_finds() {
+    let cube = source_cube();
+    let sheet = Arc::new(BuiltModel {
+        shape: Shape::from_face(&cube.shape.faces().next().unwrap()),
+        ..(*cube).clone()
+    });
+    let parts = vec![
+        placed(1, &cube, [0.0; 3]),
+        placed(2, &cube, [0.5, 0.0, 0.0]),
+        placed(3, &cube, [-1.0, 0.0, 0.0]),
+        placed(4, &source_rod(0.1, 0.5), [2.0, 0.5, 0.0]),
+        placed(5, &sheet, [0.0, 0.0, 3.0]),
+    ];
+    let own = Check::new(parts.clone(), None, 5.0, &mut Kept::default());
+    own.run();
+    let served = Check::new(parts, None, 5.0, &mut Kept::default());
+    serve_check(&served);
+
+    assert!(served.done());
+    assert_eq!(served.progress(), (10, 10));
+    for (own, served) in own.pairs().iter().zip(served.pairs()) {
+        match (own.overlap.as_ref().unwrap(), served.overlap.unwrap()) {
+            (Overlap::Clear(own), Overlap::Clear(served)) => assert_eq!(*own, served),
+            (Overlap::Contact(own), Overlap::Contact(served)) => assert_eq!(*own, served),
+            (
+                Overlap::Interference { volume, solid },
+                Overlap::Interference {
+                    volume: served,
+                    solid: served_solid,
+                },
+            ) => {
+                assert_eq!(*volume, served);
+                assert_eq!(
+                    solid.bounding_box().unwrap(),
+                    served_solid.bounding_box().unwrap()
+                );
+            }
+            (own, served) => panic!("{own:?} was served as {served:?}"),
+        }
+    }
+}
+
+#[test]
+fn pair_a_worker_broke_down_on_is_compared_again_by_the_next_check() {
+    let cube = source_cube();
+    let parts = vec![
+        placed(1, &cube, [0.0; 3]),
+        placed(2, &cube, [0.5, 0.0, 0.0]),
+        placed(3, &cube, [0.75, 0.0, 0.0]),
+    ];
+    let mut kept = Kept::default();
+    let check = Check::new(parts.clone(), None, 0.0, &mut kept);
+    check.land(None);
+    serve_check(&check);
+
+    let pairs = check.pairs();
+    assert!(check.done() && check.broke_down());
+    assert!(matches!(pairs[0].overlap, Some(Overlap::BrokeDown)));
+    assert_volume(pairs[1].overlap.as_ref().unwrap(), 0.25);
+    assert_volume(pairs[2].overlap.as_ref().unwrap(), 0.75);
+
+    check.keep(&mut kept);
+    let again = Check::new(parts, None, 0.0, &mut kept);
+    assert_eq!(again.progress(), (2, 3));
+    serve_check(&again);
+    assert!(!again.broke_down());
+    assert_volume(again.pairs()[0].overlap.as_ref().unwrap(), 0.5);
+}
+
+#[test]
+fn released_results_stay_known_while_their_model_lives() {
+    let cube = source_cube();
+    let parts = vec![
+        placed(1, &cube, [0.0; 3]),
+        placed(2, &cube, [0.5, 0.0, 0.0]),
+    ];
+    let mut kept = Kept::default();
+    let check = Check::new(parts.clone(), None, 0.0, &mut kept);
+    check.run();
+    check.keep(&mut kept);
+
+    kept.release();
+
+    assert!(Check::new(parts, None, 0.0, &mut kept).done());
+}
+
+#[test]
+fn pair_that_lands_after_the_check_stopped_is_dropped() {
+    let cube = source_cube();
+    let parts = vec![
+        placed(1, &cube, [0.0; 3]),
+        placed(2, &cube, [0.5, 0.0, 0.0]),
+    ];
+    let check = Check::new(parts, None, 0.0, &mut Kept::default());
+    let request = check.request().unwrap();
+    check.stop();
+    serve(&request, |reply| check.land(Some(&reply))).unwrap();
+
+    assert_eq!(check.progress(), (0, 1));
 }

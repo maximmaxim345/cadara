@@ -598,6 +598,26 @@ pub fn request_moved_fit(
         .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.fit_if_covered = Some(fit));
 }
 
+/// Asks the viewport to bring `points` beside a dialog of `dialog_height`, if one reaches under the
+/// panels or out of the view: panning when they fit, else framing the scene.
+pub fn request_points_fit(
+    viewport: &viewport::Viewport,
+    layout: &workspace::Layout,
+    dialog_height: f32,
+    points: Vec<glam::Vec3>,
+) {
+    let fit = FitIfCovered {
+        covers: covers(viewport, layout, dialog_height),
+        zoom_out: true,
+        pan_first: true,
+        focus: points,
+        ..FitIfCovered::default()
+    };
+    viewport
+        .state
+        .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.fit_if_covered = Some(fit));
+}
+
 /// The dialog on screen, framing the scene beside it once its height is known, when it closes and when the window's size changes.
 #[derive(Debug, Default)]
 pub struct DialogFrame<K> {

@@ -3,6 +3,8 @@
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
 
+use assembly_module::interference::PieceId;
+use modeling_module::body::PartId;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_user_data::UserChange;
 use modeling_module::section_view::SectionPlane;
@@ -10,7 +12,7 @@ use modeling_module::session_data::DraftOrigin;
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::state::{FitIfCovered, ModelingViewportState};
-use workspace_kit::analysis::AnalysisMessage;
+use workspace_kit::analysis::{AnalysisMessage, Hold, InterferenceMessage};
 
 /// Which dialog shows: the step's, the sketch's or its pattern's, the Section panel's, the Material dialog, or Export over any of them.
 // The dialogs are independent of each other.
@@ -24,6 +26,8 @@ pub struct DialogKey {
     section: Option<uuid::Uuid>,
     /// Whether the Flat pattern dialog shows a result, which it frames beside itself.
     flat_pattern: Option<bool>,
+    /// Whether the open Interference panel shows the first result of its opening.
+    interference: Option<bool>,
     material: bool,
     export: bool,
 }
@@ -37,6 +41,7 @@ impl PartWorkspace {
             && !self.side_dialog_open()
             && self.export.is_none()
             && self.flat_pattern.is_none()
+            && !self.interfering(cx)
         {
             let insets = workspace_kit::view_frame::column_insets(cx.viewport, &cx.layout);
             return Some(if bar {
@@ -88,7 +93,8 @@ impl PartWorkspace {
             .is_some_and(|d| matches!(d.item.operation, ModelingOperation::Sketch(_)))
             && Self::pattern_draft(cx).is_none()
             && Self::fillet_draft(cx).is_none()
-            && Self::transform_draft(cx).is_none();
+            && Self::transform_draft(cx).is_none()
+            && Self::text_draft(cx).is_none();
         if sketch {
             cx.layout.chipped().with_strip()
         } else {
@@ -234,12 +240,92 @@ impl PartWorkspace {
             sketching: Self::session(cx).active_sketch.is_some(),
             pattern: Self::pattern_draft(cx).is_some()
                 || Self::fillet_draft(cx).is_some()
-                || Self::transform_draft(cx).is_some(),
+                || Self::transform_draft(cx).is_some()
+                || Self::text_draft(cx).is_some(),
             polygon: Self::polygon_draft(cx).is_some() || self.open_drawing().is_some(),
             section: self.analysis.section_edited(),
             flat_pattern: self.laying_out(),
             material: self.material.is_some(),
             export: self.export.is_some(),
+            interference: self
+                .analysis
+                .interference_framed()
+                .filter(|_| self.interfering(cx)),
+        }
+    }
+
+    /// Whether the Interference panel shows, which a step's dialog and a sketch hide.
+    pub(crate) fn interfering(&self, cx: &ViewCx<'_>) -> bool {
+        self.analysis.interfering() && !self.interference_covered(cx)
+    }
+
+    fn interference_covered(&self, cx: &ViewCx<'_>) -> bool {
+        self.selected_step.is_some()
+            || Self::draft(cx).is_some()
+            || Self::session(cx).active_sketch.is_some()
+    }
+
+    /// Checks for interference again once the shown model changed and no step is edited.
+    pub(crate) fn sync_interference(&mut self, cx: &ViewCx<'_>) {
+        let covered = self.interference_covered(cx);
+        self.analysis.sync_interference(
+            cx.viewport,
+            &Self::session(cx).hidden_parts,
+            covered.then_some(Hold::Drafting),
+        );
+    }
+
+    /// Keeps the dialog's height, unless the Interference panel was drawn before the first result
+    /// of its opening landed.
+    pub(crate) fn dialog_resized(&self, cx: &mut Cx<'_>, size: iced::Size, framed: Option<bool>) {
+        if framed.is_none() || self.analysis.interference_framed() == framed {
+            cx.shared.dialog_height = size.height;
+        }
+    }
+
+    /// The panel of the Interference tool, unless a step is edited.
+    pub(crate) fn interference_dialog<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+    ) -> Option<workspace::Dialog<'a, Message>> {
+        let panel = self
+            .analysis
+            .interference_panel(
+                &cx.layout,
+                Self::units(cx),
+                self.cache.building(cx.data),
+                |piece| Self::piece_name(cx, piece),
+            )
+            .filter(|_| self.interfering(cx))?;
+        let framed = self.analysis.interference_framed() == Some(true);
+        Some(workspace::Dialog::measured(
+            panel.map(Message::Analysis),
+            &(self.analysis.interference_layout(), framed),
+            move |size| Message::DialogResized(size, Some(framed)),
+        ))
+    }
+
+    /// What Measure or Interference draws over the view.
+    pub(crate) fn inspect_overlay<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+    ) -> Option<iced::Element<'a, Message>> {
+        let units = Self::units(cx);
+        self.analysis
+            .measure_overlay(cx.viewport, units)
+            .or_else(|| {
+                self.analysis
+                    .interference_overlay(cx.viewport, units)
+                    .filter(|_| self.interfering(cx))
+            })
+            .map(|overlay| overlay.map(Message::Analysis))
+    }
+
+    /// The name of what an Interference check compares, which in a Part are its bodies.
+    pub(crate) fn piece_name(cx: &ViewCx<'_>, piece: &PieceId) -> String {
+        match piece {
+            PieceId::Body(body) => Self::part_title(cx, &PartId::Body(body.clone())),
+            PieceId::Instance(_) => "Part".into(),
         }
     }
 
@@ -250,10 +336,14 @@ impl PartWorkspace {
             || key.section.is_some()
             || key.flat_pattern == Some(true)
             || key.material
-            || key.export;
+            || key.export
+            || key.interference == Some(true);
         let layout = self.shown_layout(&cx.read());
         self.dialog_frame
             .show(key, &layout, frames, &mut cx.shared.dialog_height);
+        if key.interference == Some(false) {
+            self.dialog_frame.shows_unframed();
+        }
         let cx = &cx.read();
         self.sync_free_frame(cx);
         self.dialog_frame.request(
@@ -306,10 +396,10 @@ impl PartWorkspace {
         }
     }
 
-    /// Section, Measure and the view controls, which only open while no draft is open.
+    /// Section, Measure, Interference and the view controls, which only open while no draft is open.
     pub(crate) fn update_analysis(&mut self, cx: &ViewCx<'_>, message: AnalysisMessage) {
         let mut seeds = None;
-        if self.analysis.opens(message) {
+        if self.analysis.opens(&message) {
             if Self::draft(cx).is_some() {
                 return;
             }
@@ -328,16 +418,26 @@ impl PartWorkspace {
                 self.release_fields(cx);
             }
         }
-        let closes_measure =
-            matches!(message, AnalysisMessage::ToggleMeasure) && self.analysis.measuring();
+        let measured = self.analysis.measuring();
+        let selects = matches!(
+            message,
+            AnalysisMessage::Interference(InterferenceMessage::Select(_))
+        );
         self.analysis.update(
             cx.viewport,
             &Self::user(cx).sections,
             Self::units(cx),
             message,
         );
-        if closes_measure {
+        if measured && !self.analysis.measuring() {
             self.release_fields(cx);
+        }
+        if selects {
+            self.analysis.bring_pair_into_view(
+                cx.viewport,
+                &Self::dialog_layout(cx),
+                cx.shared.dialog_height,
+            );
         }
         if let Some((selected, body)) = seeds.filter(|_| self.analysis.measuring()) {
             cx.viewport

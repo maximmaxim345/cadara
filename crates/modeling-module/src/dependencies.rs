@@ -11,6 +11,7 @@ use crate::operation::fillet::{Fillet, FilletTarget};
 use crate::operation::gear::{Gear, GearCenter};
 use crate::operation::hole::Hole;
 use crate::operation::loft::Loft;
+use crate::operation::move_body::{AlignTo, MoveBody};
 use crate::operation::pattern::{AxisRef, Pattern, PatternSource};
 use crate::operation::point::PointRef;
 use crate::operation::sketch::{SketchEntity, SketchPlane};
@@ -180,7 +181,7 @@ impl ModelingOperation {
                 }
             }
             Self::Import(_) => {}
-            Self::Move(m) => refs.steps.extend(m.body.as_ref().map(|body| body.step)),
+            Self::Move(m) => move_refs(m, &mut refs),
             Self::Combine(c) => refs
                 .steps
                 .extend(c.target.iter().chain(&c.tools).map(|body| body.step)),
@@ -289,6 +290,7 @@ fn loft_sketches(loft: &Loft) -> Vec<Uuid> {
 impl ModelingOperation {
     /// The failure naming the input that holds `reference`, which picking again repairs.
     #[must_use]
+    #[allow(clippy::too_many_lines, reason = "one arm per kind of step")]
     pub fn pick_again(&self, reference: &TopoRef) -> Option<WalkError> {
         let on = |plane: &SketchPlane| {
             let mut refs = Refs::default();
@@ -382,6 +384,14 @@ impl ModelingOperation {
                 PatternError::Plane(PlaneError::MissingFace).into()
             }
             Self::Pattern(_) => PatternError::Axis(AxisError::MissingEdge).into(),
+            Self::Move(m) => {
+                let from = m.align.as_ref()?.from.as_ref();
+                if from.is_some_and(|from| from.references().contains(&reference)) {
+                    MoveError::MissingFrom.into()
+                } else {
+                    MoveError::MissingTo.into()
+                }
+            }
             Self::DeleteFace(_) => DeleteFaceError::MissingFace.into(),
             Self::OffsetFace(_) => OffsetFaceError::MissingFace.into(),
             Self::Thicken(_) => ThickenError::MissingFace.into(),
@@ -671,6 +681,18 @@ impl ModelingOperation {
                 }
                 | Pattern::Circular { axis, .. } => axis_refs_mut(&mut axis.reference, &mut refs),
             },
+            Self::Move(m) => {
+                if let Some(align) = &mut m.align {
+                    if let Some(from) = &mut align.from {
+                        refs.extend(from.references_mut());
+                    }
+                    match &mut align.to {
+                        Some(AlignTo::Snap(to)) => refs.extend(to.references_mut()),
+                        Some(AlignTo::Plane(plane)) => plane_refs_mut(plane, &mut refs),
+                        None => {}
+                    }
+                }
+            }
             Self::DeleteFace(delete) => refs.extend(&mut delete.faces),
             Self::OffsetFace(offset) => refs.extend(&mut offset.faces),
             Self::Thicken(thicken) => refs.extend(&mut thicken.faces),
@@ -680,7 +702,7 @@ impl ModelingOperation {
                     PathCurve::Sketch { .. } => None,
                 }));
             }
-            Self::Loft(_) | Self::Import(_) | Self::Move(_) | Self::Combine(_) | Self::Rib(_) => {}
+            Self::Loft(_) | Self::Import(_) | Self::Combine(_) | Self::Rib(_) => {}
         }
         refs
     }
@@ -831,6 +853,21 @@ fn axis_refs<'a>(axis: &'a AxisRef, refs: &mut Refs<'a>) {
         AxisRef::Datum(id) | AxisRef::DatumAxis(id) => refs.steps.push(*id),
         AxisRef::SketchLine { sketch, .. } => refs.steps.push(*sketch),
         AxisRef::Edge(reference) | AxisRef::Face(reference) => topo_refs(reference, refs),
+    }
+}
+
+fn move_refs<'a>(m: &'a MoveBody, refs: &mut Refs<'a>) {
+    refs.steps.extend(m.body.as_ref().map(|body| body.step));
+    let Some(align) = &m.align else {
+        return;
+    };
+    if let Some(from) = &align.from {
+        refs.topo.extend(from.references());
+    }
+    match &align.to {
+        Some(AlignTo::Snap(to)) => refs.topo.extend(to.references()),
+        Some(AlignTo::Plane(plane)) => plane_refs(plane, refs),
+        None => {}
     }
 }
 

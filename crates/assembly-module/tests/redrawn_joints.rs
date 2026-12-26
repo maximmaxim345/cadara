@@ -50,6 +50,7 @@ fn plate() -> PersistentData {
         probe: region.probe,
         pattern: None,
         accepted: Vec::new(),
+        must_keep_half: true,
     };
     let ModelingOperation::Extrude(whole) = extrude(1, 10.0) else {
         unreachable!("it makes an extrude")

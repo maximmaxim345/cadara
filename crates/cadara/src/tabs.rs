@@ -3,6 +3,8 @@
 
 use crate::project_io::ErrorOn;
 use crate::{home, App, Message};
+use iced::time::{Duration, Instant};
+use model_mesh::mesh_cache::MeshCache;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use workspace_kit::kinds::{Kind, WorkspaceState};
@@ -35,6 +37,20 @@ pub struct Tab {
     pub duplicated: bool,
     /// The camera the tab had before a switch of branch, shown once its view exists.
     pub kept_view: Option<modeling_module::persistent_user_data::SavedView>,
+    pub scene: Scene,
+}
+
+/// How long a tab is off screen before it lets go of its scene.
+const HIDDEN_FOR: Duration = Duration::from_secs(60);
+
+/// What the view of a tab holds of its last frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scene {
+    OnScreen,
+    /// Off screen since then, still holding it.
+    Hidden(Instant),
+    /// Off screen for a while, which only the scene of a part outlives.
+    Settled,
 }
 
 /// The assembly a tab's data is edited inside, kept as it was for returning to it.
@@ -131,6 +147,7 @@ impl Tab {
             history: None,
             duplicated: false,
             kept_view: None,
+            scene: Scene::OnScreen,
         })
     }
 }
@@ -216,6 +233,56 @@ impl App {
 
     pub(crate) fn tab_mut(&mut self) -> Option<&mut Tab> {
         self.tabs.get_mut(self.active_doc?)
+    }
+
+    /// Notes which tabs are off screen at `now`, and lets those hidden for a while go of their scene.
+    pub(crate) fn let_hidden_scenes_go(&mut self, now: Instant) {
+        let shown = self
+            .active_doc
+            .filter(|_| self.active_tab == home::ActiveTab::Document);
+        for index in 0..self.tabs.len() {
+            let scene = match self.tabs[index].scene {
+                _ if shown == Some(index) => Scene::OnScreen,
+                Scene::OnScreen => Scene::Hidden(now),
+                Scene::Hidden(since)
+                    if now.duration_since(since) >= HIDDEN_FOR
+                        && self.let_scene_go(&self.tabs[index]) =>
+                {
+                    Scene::Settled
+                }
+                scene => scene,
+            };
+            self.tabs[index].scene = scene;
+        }
+    }
+
+    /// Drops the scene of `tab` if it shows an assembly, whose mesh holds a copy of every placed
+    /// part and is quick to make again. The mesh of a part takes longer than its size is worth.
+    /// The view of a part edited in place draws its assembly too, so both go.
+    /// `false` when it has to try again later.
+    fn let_scene_go(&self, tab: &Tab) -> bool {
+        let Some(cache) = self
+            .model_cache_of(&tab.path)
+            .filter(|cache| cache.places_others(tab.home().1))
+        else {
+            return true;
+        };
+        let host = tab.host.iter().map(|host| &host.viewport);
+        for viewport in host.chain([&tab.viewport]) {
+            viewport.state.drop_scene();
+        }
+        let dropped = cache.attached::<MeshCache>().drop_placed();
+        if dropped {
+            workspace_kit::background::return_freed_memory();
+        }
+        dropped
+    }
+
+    /// Whether a tab off screen may still let its scene go.
+    pub(crate) fn hides_scene(&self) -> bool {
+        self.tabs
+            .iter()
+            .any(|tab| matches!(tab.scene, Scene::Hidden(_)))
     }
 
     /// Opens the primary data of a document in a tab, or shows its tab when already open.

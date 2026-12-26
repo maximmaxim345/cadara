@@ -51,6 +51,7 @@ impl WalkState<'_> {
                 .names
                 .resolve_each(std::slice::from_ref(reference), Shape::as_face);
             if missing {
+                self.lose_faces(step, std::slice::from_ref(reference));
                 self.fail(step, DraftFacesError::MissingFace);
             }
             picked.extend(faces.into_iter().map(|face| (index, face)));

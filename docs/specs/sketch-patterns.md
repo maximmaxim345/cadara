@@ -256,6 +256,22 @@ parameter drives it. References to other removed copies stay missing (the
 step shows its missing region error), which is the only reference that
 breaks.
 
+Every way to a pick records this through `Sketch::region_picks`: a click,
+the selection a tool opens with, Finish and extrude and the single region a
+tool picks itself.
+
+A curve outside the pattern may end inside one copy or cross its edge once
+without dividing it, like a line drawn to the center of one hole. That copy
+still counts as the same region, so the picks follow the count. A pick saved
+before `RegionRef::must_keep_half` (`saved-format.md`) follows only when such
+a cut is in every copy, as it did.
+
+A curve that divides a copy makes regions of its own, which are no copies.
+Picks made with a divided copy don't follow: a higher count adds nothing, and
+a lower one that removes a picked copy shows the missing region error. When a
+copy is divided after picks that follow were made, the step shows that error
+until its regions are picked again.
+
 ## 4. UI (`cadara`, `modeling-workspace`)
 
 Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
@@ -378,7 +394,8 @@ In the sketch:
 - Copies draw, pick, snap and take constraints like drawn curves. Dragging a
   copy moves its source through the solver. Delete and Construction skip
   copies, and the prompt says "Copies belong to Linear pattern 1. Edit or
-  delete the pattern." Trim and Extend do nothing on a copy. A selection
+  delete the pattern." Trim and Extend change no copy and say so
+  (`sketch-trim.md`). A selection
   of copies of one pattern offers `Edit pattern` (`Edit offset` for an
   offset) in the suggestion bar, and neither Delete nor Construction. A
   selection of sources no other pattern copies offers it first too, and a
@@ -523,11 +540,10 @@ projection moves and the copies follow.
   are they, under the same ids. "Delete lost projections"
   removes the source with its copies and their constraints, and the
   pattern when it copied nothing else.
-- Edges of other kinds: Project refuses an edge that becomes an ellipse or
-  a spline on the sketch plane, with "This edge projects to a curve that
-  is not a line, circle or arc, which a sketch can't hold.", so none can
-  be picked. A source whose edge turns into one later fails the sketch
-  with those words and has no copy until the edge is a line, arc or circle
+- Edges of other kinds: an edge that becomes an ellipse, an elliptical arc or
+  a spline on the sketch plane is copied by Mirror, Linear and Circular as the same curve in
+  its new place. Offset refuses it. A source of an offset whose edge turns
+  into such a curve later has no copy until the edge is a line, arc or circle
   again. An edge seen end on has no copy either.
 - Constraints and dimensions: a copy of a projection stands as fixed as the
   projection. Drawn geometry can be constrained to it and dimensioned from

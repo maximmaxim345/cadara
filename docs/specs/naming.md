@@ -211,17 +211,18 @@ the `nth` crossing by `by` counted from the entity's start. Several entities
 crossing at one point: `by` is the smallest id. A cut full circle has only
 `Cut` fragments, and so has a cut closed spline. Where both curves are closed
 neither has a start to count from. Two circles go by the side of the line
-through their centers. A closed spline and another closed curve that cross
-twice go by the way: `nth` is `1 << 30` where the cut curve runs into the
-other and one more where it runs out, numbers no count reaches. So when one of
-the two is trimmed or closed later, its cuts get new names and none is passed
-on. For more crossings, and where one of the two crosses itself and so has no
-fixed inside, `nth` holds a hash and the count along the spline, with the
-highest bit set. The hash is of the spline points the crossings lie behind and
-of the way in or out at each, left out where the other curve crosses itself.
-So a name stays while the crossings keep to their gaps, and is gone once a
-point added, deleted or passed changes that. The repair then finds the piece
-by place.
+through their centers. A closed spline or a whole ellipse and another closed
+curve that cross twice go by the way: `nth` is `1 << 30` where the cut curve
+runs into the other and one more where it runs out, numbers no count reaches. So
+when one of the two is trimmed or closed later, its cuts get new names and none
+is passed on. For more crossings, and where one of the two crosses itself and so
+has no fixed inside, `nth` holds a hash and the count along that curve, with the
+highest bit set. The hash is of the spline points the crossings lie behind, or
+of the quarters of the ellipse (from its axis end, for a projected one from
+where the model's edge starts), and of the way in or out at each, left out where
+the other curve crosses itself. So a name stays while the crossings keep to
+their gaps, and is gone once a point added, deleted or passed or a turned
+ellipse changes that. The repair then finds the piece by place.
 
 A name of more than two crossings goes to another piece in two rare cases. One
 is a change that takes every crossing past so many points that the same list
@@ -426,7 +427,7 @@ directions.
 hint, and counting them would block reordering and deleting the steps next
 to every pick.
 
-- Saved format: the variant `RefSelector::Near` (modeling version 35).
+- Saved format: the variant `RefSelector::Near` (modeling version 46).
 - User sees: picks survive edits that move or resize the picked face, and
   one drawn again as long as its neighbors are still there. A pick never
   moves to another side of the part: the step says it is lost. A pick on one half of a cut body, or
@@ -452,7 +453,48 @@ Decision, the start piece and not the longest: its fragments keep their
 `Own` and `Cut` keys, so the side faces built from them keep their names.
 Trimming arcs and circles uses `SetEntity` too.
 
-- Saved format: one new `SketchChange` variant.
+A trimmed circle becomes an arc and a trimmed ellipse an elliptical arc. What
+follows holds for both. A curve numbers its cuts by an arc along
+that arc, and those by a full circle as section 12 says, so the pieces of
+the curves crossing the circle could swap names, and a body built on one of
+them could jump to a neighboring region. So the trim records which circle
+the arc was (`SetFromCircle`, `Sketch::from_circles`), and so does a later
+trim in the middle of that arc for the new arc it adds. Cuts by any arc of
+the circle carry the circle's id, and a cut by or on such an arc has the
+number it would have with the whole circle still there. So the numbers stay
+through every further trim, through Extend and when an arc is deleted.
+
+That holds for arcs that still lie on one circle, with center and radius
+within the point tolerance. When a changed radius takes one off it, the arc
+with the circle's id keeps the names, or the one recorded first once that
+arc is deleted. Each other arc names its cuts by its own id and counts them
+by itself, or with those on the same new circle by the id of the one
+recorded first. When the radii are equal again, the names are the old ones.
+Deleting an arc never passes its names on to one that had left its circle:
+that one is then recorded with the id it goes by.
+
+The piece at the start of the arc keeps the name of the curve cutting there
+instead of `Own`. When a fillet or a chamfer takes that corner, the piece still
+stands for the wall of a picked region that has this name.
+A pattern copy of such an arc is an arc of the copy the
+pattern makes of the circle, whether or not that circle is in the pattern.
+
+What this does not keep:
+
+- The pieces on the new arc of a trim in the middle have that arc's id, as
+  those on a new line have.
+- A curve that is moved off the circle where its missing part was has one
+  cut less, so its other cuts by the circle can get lower numbers although
+  nothing changes to see. A sketch fillet of a corner of the arc moves the
+  other curve off the circle in the same way.
+- A curve drawn later from the start of the arc names the piece there when
+  its id is the smallest.
+
+An arc trimmed by an older build has no record and keeps the names it got,
+so saved projects build as before.
+
+- Saved format: two new `SketchChange` variants, and a field of the sketch
+  that is left out unless a circle was trimmed.
 - User sees: trimming an overhang keeps the line's horizontal, parallel and
   other constraints and the faces and picks built on it. No loose endpoints
   left behind.
@@ -460,9 +502,9 @@ Trimming arcs and circles uses `SetEntity` too.
 ## 12. Region split keeps both halves (decided)
 
 When the exact key is gone, `Profile::covered_by` starts from the region
-holding the probe (else the region keeping at least half of the stored
-boundary fragments) and adds neighboring regions across fragments of entities that
-did not bound the picked region, never across one that did. When a stored
+holding the probe when it keeps at least half of the stored boundary
+fragments (else the region keeping the most of them, at least half) and adds
+neighboring regions across fragments of entities that did not bound the picked region, never across one that did. When a stored
 wall bounds none of them, the start region absorbed a neighbor and is chosen
 alone. All of them are chosen, `merge_regions` unions them, and the cap keeps the stored key
 (section 6), so the body does not change. The stored reference stays as it
@@ -484,13 +526,70 @@ touch the circle or a chord is drawn inside a hole. Where a curve with a lower
 id named a piece, it still warns. Looks right on
 that warning stores the regions it covers now beside the
 reference (`RegionRef::accepted`, empty in older saves), which ends the
-warning until they change and renames nothing. A probe that moved geometry
-left in a neighboring region repairs onto that region, so the step builds
-wrong but warns. The dialog seeds each stored reference as the
+warning until they change and renames nothing.
+
+That start is the rule for picks saved before `RegionRef::must_keep_half`. A
+new pick is found by the sides of its walls (`profile/region_walls.rs`). A side
+is the regions joined across curves that did not bound the pick, never across
+one that did, nor two regions sharing a piece of one, since those lie on its two
+sides. Joining must not put more new curves around them, which would mean the
+search left the pick through a gap in its walls, as past the arc of a fillet.
+When a stored wall bounds none of them any more, only regions with a stored
+piece join. The side keeping the most walls is the pick, and it has to keep at
+least half. Both sides of a wall keep it, so between equals it is the side with
+the fewest new curves around it when that holds the picked point or all walls
+still stand, or else the only one that stored curves enclose completely. A
+moved pick is so found where it went. Without such a side the pick is lost: the
+step fails with "A picked region is no longer in its sketch. Pick the regions
+again." instead of taking the region its probe happens to lie in. The count is
+of stored walls that have a fragment standing for them. Stored pieces along
+lines lying on each other are one wall there, since rounding decides how often
+such lines cut each other. A fragment stands for a wall as in the stored outline
+above, by another curve lying on it or crossing where it starts, and one region
+with the stored outline is found without the half. A circle the pick held whole
+counts once the regions hold all of its pieces.
+Copies the pattern no longer makes are left out of that count, and so are the
+pieces of other curves that start where such a copy cut them, so a plate around
+six slots or with eight notches in its edge keeps its pick when their count
+drops. The curves left must enclose the regions at the probe alone, so a pad
+around a hole, whose outer square was such a copy, is lost and does not become
+the plate. A deleted curve or pattern still counts against the pick.
+Where the cuts of a closed spline got new numbers (section 7) and no side
+keeps half, the regions at the probe are the pick, with the warning, as long as
+its curves and no others enclose them.
+
+Before all that, a new pick is looked for beside trims
+(`profile/trim_gaps.rs`). A trim in the middle of a curve moves its rest onto a
+new curve (section 11), so a wall there gets another id and the cuts are
+counted anew. Nothing saved says which curve it was cut from, but the sketch
+shows it: the new curve comes later in it, runs on along the same line,
+circle or ellipse in the same direction, and starts behind a gap, or touches when the old
+one was extended back. While no region has the outline of the pick, the walls
+of the sketch as it is are named as if the gaps in the curves of the pick were
+closed. The regions with all its walls under those names are the pick, without
+a warning when it is one with the stored outline, so a chamfered corner still
+warns. All gaps are closed first, then only the newest ones, eight sets at
+most (`CLOSED_PER_PICK`). Of older curves that end at the same place the one
+the pick names was trimmed, else the oldest. So a trim neither loses nor moves
+a pick whose region it leaves as it was, and one it changed goes by the rule
+above. Not found this way is a pick whose old curve is deleted after the trim,
+or no longer in line with the new one, and one beside a trim in the middle of a
+spline, as nothing left shows how the spline ran there. `tests/trim_picks.rs` of
+`modeling-module` trims every curve of a few layouts in the middle.
+
+The stored pick does not say on which side of a wall it lay. So a washer whose
+rim is deleted can build its hole, with the warning: standing alone, or on a
+plate once a line crosses it. One whose rim is drawn again is lost, since the
+ring and the hole keep the same wall. `tests/data/region_edits.txt` of
+`modeling-module` lists what ordinary edits do to new and saved picks.
+A pick saved before `RegionRef::must_keep_half` counts its fragments by their
+exact keys and still takes the region at its probe, so the step builds wrong
+but warns. The dialog seeds each stored reference as the
 regions it covers, so both halves show selected and clicking one keeps the
 other as its own reference.
 
-- Saved format: none.
+- Saved format: `RegionRef::must_keep_half`, set on every new pick, false when
+  absent (`saved-format.md` section 11).
 - User sees: a line drawn across an extruded region no longer shrinks the
   body to one half. `tests/regions.rs`
   `region_reference_survives_added_intersection` changes to assert the full
@@ -498,10 +597,10 @@ other as its own reference.
 
 Three more rules keep regions stable: the probe is the scanline midpoint
 farthest from the boundary, circle pieces are keyed by the order along the
-cutter (two full circles by the side of the line through both centers)
-instead of where angle 0 lies, and tangent touches within the point
-tolerance close regions, curves splitting at endpoints of other curves lying
-on them.
+cutter (two full circles, or arcs trimmed from one, by the side of the line
+through both centers) instead of where angle 0 lies, and tangent touches
+within the point tolerance close regions, curves splitting at endpoints of
+other curves lying on them.
 
 ## 13. Twins: no two subshapes a step makes share a name
 
@@ -543,7 +642,7 @@ selects both.
   before.
 - Pieces a later boolean splits a face or edge into still share its name.
   A pick stands for the piece nearest its fingerprint
-  (`ModelingViewportState::pick_is`), so a click selects and highlights one
+  (`SelectedPick::stands_for`), so a click selects and highlights one
   piece and a click on the other adds it.
 
 ### Later twins

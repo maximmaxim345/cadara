@@ -371,6 +371,7 @@ What the file of a face or sketch holds:
 - A sketch in its own coordinates, without construction geometry. A curve
   drawn twice is written once. Two lines that lie on each other only in part
   are both written, so a machine runs along that stretch twice.
+- A text of a sketch is written as the outlines of its letters.
 - Open curves of a sketch are written too, with a warning ("1 line or outline
   is open. It is cut as drawn.").
 - Projected model edges of a sketch are written like drawn curves, since they

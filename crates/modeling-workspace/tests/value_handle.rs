@@ -62,6 +62,7 @@ fn unit_square() -> Sketch {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        from_circles: vec![],
     }
 }
 

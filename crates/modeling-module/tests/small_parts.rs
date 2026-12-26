@@ -5,6 +5,7 @@
 // Expected values come from the platform's math library, independent of `sketch_solver::math`.
 #![allow(clippy::disallowed_methods)]
 
+use modeling_module::inputs::NoProject;
 use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
@@ -65,6 +66,7 @@ fn rect_sketch(plane: SketchPlane, id_base: u128, corners: [(f64, f64); 4]) -> S
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        from_circles: vec![],
     }
 }
 
@@ -303,6 +305,7 @@ fn l_bracket() -> PersistentData {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        from_circles: vec![],
     };
     cut.construction.clear();
     add(&mut pd, 500, ModelingOperation::Sketch(cut));
@@ -568,6 +571,7 @@ fn region_ref_at(sketch_step: u128, sketch: &Sketch, probe: Point2D) -> RegionRe
         Uuid::from_u128(sketch_step),
         sketch,
         &ResolvedFrame::world(Plane::XY),
+        &NoProject,
     )
     .unwrap();
     let profile = modeling_module::profile::build_profile(Uuid::from_u128(sketch_step), sketch);
@@ -578,13 +582,7 @@ fn region_ref_at(sketch_step: u128, sketch: &Sketch, probe: Point2D) -> RegionRe
         .iter()
         .find(|r| r.key == region.key)
         .expect("computed regions cover the profile");
-    RegionRef {
-        key: hit.key.clone(),
-        probe,
-        boundary: hit.key.boundary.clone(),
-        pattern: None,
-        accepted: Vec::new(),
-    }
+    RegionRef::new(hit.key.clone(), probe)
 }
 
 /// 2 x 2 x 0.2 plate with the lens of two overlapping circles cut out.
@@ -647,6 +645,7 @@ fn lens_cut_plate() -> PersistentData {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        from_circles: vec![],
     };
     let lens_region = region_ref_at(300, &lens, Point2D::new(1.15, 1.0));
     add(&mut pd, 300, ModelingOperation::Sketch(lens));

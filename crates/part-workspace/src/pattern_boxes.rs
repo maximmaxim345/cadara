@@ -133,24 +133,31 @@ impl PartWorkspace {
         &'a self,
         cx: &ViewCx<'a>,
     ) -> Option<iced::Element<'a, Message>> {
-        let boxes: Vec<iced::Element<'a, Message>> = self
-            .pattern_box_spots(cx)
-            .into_iter()
-            .map(
-                |PatternBox {
-                     value_box, center, ..
-                 }| {
-                    let width = value_box.width();
-                    placed(cx, center, width, value_box)
-                },
-            )
-            .collect();
-        (!boxes.is_empty()).then(|| {
-            iced::widget::stack(boxes)
+        let typing = self.pattern_box_typing();
+        let mut reading: Vec<iced::Element<'a, Message>> = Vec::new();
+        let mut typed = None;
+        for b in self.pattern_box_spots(cx) {
+            let width = b.value_box.width();
+            let layer = placed(cx, b.center, width, b.value_box);
+            if typing == Some(b.value) {
+                typed = Some(layer);
+                // Keeps the places of the other boxes, so a press on one survives the end of typing.
+                reading.push(iced::widget::Space::new().into());
+            } else {
+                reading.push(layer);
+            }
+        }
+        if reading.is_empty() {
+            return None;
+        }
+        let fill = |layers: Vec<iced::Element<'a, Message>>| -> iced::Element<'a, Message> {
+            iced::widget::stack(layers)
                 .width(iced::Length::Fill)
                 .height(iced::Length::Fill)
                 .into()
-        })
+        };
+        // A layer of its own for the box typed into, so it keeps the focus while others hide.
+        Some(fill(std::iter::once(fill(reading)).chain(typed).collect()))
     }
 
     /// Opens the box of `value` for typing, remembering what the value held for Esc.

@@ -1,6 +1,7 @@
 //! The sizes new steps start with are round in the unit of the document (`docs/specs/steps.md`, Start sizes).
 
 use modeling_module::expression::{LengthUnit, Units};
+use modeling_module::inputs::NoProject;
 use modeling_module::operation::pattern::fitted_linear;
 use modeling_module::operation::sketch::Sketch;
 use modeling_module::tool::sizes::{default_depth, default_radius, Rounding};
@@ -41,8 +42,14 @@ fn sizes_round_down_to_1_2_or_5_of_the_unit() {
 #[test]
 fn sizes_nothing_gives_a_scale_for_are_round_too() {
     let sketch = Sketch::default();
-    assert_same(default_depth(&sketch, Rounding::Millimeters), 10.0);
-    assert_same(default_depth(&sketch, Rounding::Inches), 0.5 * IN);
+    assert_same(
+        default_depth(&sketch, &NoProject, Rounding::Millimeters),
+        10.0,
+    );
+    assert_same(
+        default_depth(&sketch, &NoProject, Rounding::Inches),
+        0.5 * IN,
+    );
     assert_same(default_radius(&[], Rounding::Millimeters), 1.0);
     assert_same(default_radius(&[], Rounding::Inches), 0.05 * IN);
 }

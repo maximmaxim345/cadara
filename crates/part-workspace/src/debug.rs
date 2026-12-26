@@ -33,6 +33,7 @@ use modeling_module::ModelingModule;
 use modeling_workspace::viewport::constrain;
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::sketch_mode::SketchPick;
+use modeling_workspace::viewport::spline_arms::free_ends;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use modeling_workspace::viewport::value_handle::{HandleShape, HandleTarget};
 use uuid::Uuid;
@@ -592,7 +593,7 @@ impl PartWorkspace {
                     })
                     .collect();
                 lines.push(format!("debug dump glyphs: {}", glyphs.join(", ")));
-                lines.push(free_line(&sketch, s.tools.show_free));
+                lines.push(free_line(&sketch, s));
                 if let Some(drag) = s.tools.point_drag.as_ref().filter(|_| s.view.dragging) {
                     let at = s
                         .tools
@@ -614,10 +615,11 @@ impl PartWorkspace {
                         .map(|(_, c)| named(c))
                         .collect();
                     lines.push(format!(
-                        "debug dump drag: point={} at={at:?} gap_px={:.1} tentative={held:?} broken={broken:?} holding={:?} dropping={dropping:?}",
+                        "debug dump drag: point={} at={at:?} gap_px={:.1} tentative={held:?} broken={broken:?} holding={:?} dropping={dropping:?} locked={}",
                         element_name(&sketch, SketchPick::Point(drag.point)),
                         drag.gap_px,
                         drag.holding.as_ref().map(named),
+                        drag.locked().is_some(),
                     ));
                 }
                 if let Some(drag) = s.tools.curve_drag.as_ref().filter(|_| s.view.dragging) {
@@ -839,6 +841,10 @@ impl PartWorkspace {
                     lines.extend(dialog.print_dump(&self.listed(cx)));
                 }
                 lines.extend(self.flat_pattern_dump(cx));
+                lines.extend(
+                    self.analysis
+                        .interference_dump(|piece| Self::piece_name(cx, piece)),
+                );
                 lines.extend(self.material_dump(cx));
                 lines.extend(self.views.dump::<ModelingModule>(
                     cx.view,
@@ -850,6 +856,7 @@ impl PartWorkspace {
                 lines.push(format!("debug dump patterns: {}", self.pattern_dump(cx)));
                 lines.push(format!("debug dump polygons: {}", self.polygon_dump(cx)));
                 lines.push(format!("debug dump drawing: {}", self.drawing_dump()));
+                lines.push(format!("debug dump texts: {}", self.text_dump(cx)));
                 lines.push(format!("debug dump fillets: {}", self.fillet_dump(cx)));
                 lines.push(format!("debug dump move: {}", self.transform_dump(cx)));
                 lines.push(format!("debug dump typing: {}", self.typing_dump(cx)));
@@ -882,11 +889,12 @@ impl PartWorkspace {
         arg: &str,
     ) -> Option<iced::Task<Message>> {
         match name {
-            "addparam" | "image" | "dxf" if cx.refuses(false) => {}
+            "addparam" | "image" | "dxf" | "openfont" if cx.refuses(false) => {}
             "addparam" => self.debug_add_parameter(cx, arg),
             "picklist" => workspace_kit::pick_list::open_at_cursor(cx.viewport),
             "image" => self.add_reference_image_file(cx, std::path::Path::new(arg)),
             "dxf" => self.import_drawing_file(cx, std::path::Path::new(arg)),
+            "openfont" => self.open_font_file(cx, std::path::Path::new(arg)),
             _ => {
                 let message = self.debug_part_message(&cx.read(), name, arg)?;
                 if cx.refuses(Self::reads(&message)) {
@@ -907,11 +915,17 @@ impl PartWorkspace {
         if let Some(message) = Self::debug_polygon_message(cx, head, arg) {
             return Some(message);
         }
+        if let Some(message) = Self::debug_text_message(cx, head, arg) {
+            return Some(message);
+        }
         if let Some(message) = Self::debug_pattern_message(cx, head, arg) {
             return Some(message);
         }
         if let Some(message) = Self::debug_fillet_message(cx, head, arg) {
             return Some(message);
+        }
+        if head == "interference" {
+            return self.analysis.interference_debug(arg).map(Message::Analysis);
         }
         if let Some(message) = self.debug_material_message(head, arg) {
             return Some(message);
@@ -942,6 +956,9 @@ impl PartWorkspace {
         };
         let nth_row = |n: &str| nth_folder(n).or_else(|| nth_step(n));
         Some(match head {
+            "add" if arg == "align" => {
+                Message::Suggest(Suggest::Step(StepKind::Move, Preset::Align))
+            }
             "add" if arg == "pipe" => {
                 Message::Suggest(Suggest::Step(StepKind::Sweep, Preset::Round))
             }
@@ -1030,6 +1047,11 @@ impl PartWorkspace {
                 "point" => crate::params::DatumGroup::Point,
                 _ => return None,
             })),
+            "mtype" => Message::Draft(DraftMessage::SetMoveType(match arg {
+                "free" => crate::align::MoveType::Free,
+                "align" => crate::align::MoveType::Align,
+                _ => return None,
+            })),
             "psource" => Message::Draft(DraftMessage::SetPatternObjects(match arg {
                 "features" => crate::params::PatternObjects::Features,
                 "bodies" => crate::params::PatternObjects::Bodies,
@@ -1093,6 +1115,12 @@ impl PartWorkspace {
                     .is_some_and(|d| matches!(d.item.operation, ModelingOperation::Hole(_))) =>
             {
                 Message::Draft(DraftMessage::FlipHole)
+            }
+            "flip"
+                if Self::draft(cx)
+                    .is_some_and(|d| crate::align::align_of(&d.item.operation).is_some()) =>
+            {
+                Message::Draft(DraftMessage::FlipAlign)
             }
             "flip"
                 if Self::draft(cx)
@@ -1175,15 +1203,22 @@ impl PartWorkspace {
             }
             "pickchoose" => Message::PickList(PickListMessage::Choose(arg.parse().ok()?)),
             "pickhover" => Message::PickList(PickListMessage::Hover(arg.parse().ok())),
-            "plane" => match arg {
-                "face" => return Self::picked_face_plane(cx),
-                _ => Message::Draft(DraftMessage::SetPlane(SketchPlane::World(match arg {
+            "plane" if arg == "face" => return Self::picked_face_plane(cx),
+            "plane" => {
+                let plane = SketchPlane::World(match arg {
                     "xy" => Plane::XY,
                     "yz" => Plane::YZ,
                     "xz" => Plane::XZ,
                     _ => return None,
-                }))),
-            },
+                });
+                let aligns = Self::draft(cx)
+                    .is_some_and(|d| crate::align::align_of(&d.item.operation).is_some());
+                Message::Draft(if aligns {
+                    DraftMessage::SetAlignPlane(plane)
+                } else {
+                    DraftMessage::SetPlane(plane)
+                })
+            }
             "plane2" => Message::Draft(DraftMessage::SetSecondPlane(SketchPlane::World(
                 match arg {
                     "xy" => Plane::XY,
@@ -1366,7 +1401,7 @@ impl PartWorkspace {
                         },
                     )
             }
-            "field" | "clear" | "pickagain" => {
+            "field" | "clear" | "pickagain" | "removelost" => {
                 let field = match arg {
                     "profiles" => PickField::Profiles,
                     "endface" => PickField::EndFace,
@@ -1392,6 +1427,8 @@ impl PartWorkspace {
                     "target" => PickField::Target,
                     "tools" => PickField::Tools,
                     "rim" => PickField::Rim,
+                    "from" => PickField::AlignFrom,
+                    "to" => PickField::AlignTo,
                     "curve" => PickField::Curve,
                     _ => match &Self::draft(cx)?.item.operation {
                         ModelingOperation::Fillet(f) => {
@@ -1404,7 +1441,8 @@ impl PartWorkspace {
                 Message::Draft(match head {
                     "field" => DraftMessage::ActivateField(field),
                     "clear" => DraftMessage::ClearField(field),
-                    _ => DraftMessage::PickAgain(field),
+                    "pickagain" => DraftMessage::PickAgain(field),
+                    _ => DraftMessage::RemoveLost(field),
                 })
             }
             "addradius" => Message::Draft(DraftMessage::AddRadius),
@@ -1493,6 +1531,7 @@ impl PartWorkspace {
                             SketchConstraint::Distance { .. }
                                 | SketchConstraint::PointLineDistance { .. }
                                 | SketchConstraint::Radius { .. }
+                                | SketchConstraint::ArmLength { .. }
                                 | SketchConstraint::Angle { .. }
                         )
                     })
@@ -1577,6 +1616,7 @@ fn tool_named(name: &str) -> Option<SketchTool> {
         "line" => SketchTool::Line,
         "slot" => SketchTool::Slot,
         "spline" => SketchTool::Spline,
+        "text" => SketchTool::Text,
         "point" => SketchTool::Point,
         "trim" => SketchTool::Trim,
         "project" => SketchTool::Project,
@@ -1587,6 +1627,8 @@ fn tool_named(name: &str) -> Option<SketchTool> {
         "circle" => SketchTool::Circle,
         "circle-2pt" => SketchTool::TwoPointCircle,
         "circle-3pt" => SketchTool::ThreePointCircle,
+        "ellipse" => SketchTool::Ellipse,
+        "ellipse-arc" => SketchTool::EllipticalArc,
         "arc" => SketchTool::Arc,
         "arc-center" => SketchTool::CenterArc,
         "arc-tangent" => SketchTool::TangentArc,
@@ -1596,8 +1638,11 @@ fn tool_named(name: &str) -> Option<SketchTool> {
     })
 }
 
-/// The free points of `sketch` with where they slide, and the groups that move together.
-fn free_line(sketch: &modeling_module::operation::sketch::Sketch, shown: bool) -> String {
+/// The free points of `sketch` with where they slide, the groups that move together and the marked arm ends.
+fn free_line(
+    sketch: &modeling_module::operation::sketch::Sketch,
+    state: &ModelingViewportState,
+) -> String {
     use modeling_module::operation::sketch_freedom::Slide;
     let slide = |slide: Option<Slide>| match slide {
         Some(Slide::Along(d)) => format!("along ({:.2}, {:.2})", d.x, d.y),
@@ -1610,6 +1655,10 @@ fn free_line(sketch: &modeling_module::operation::sketch::Sketch, shown: bool) -
         .slides
         .iter()
         .map(|(id, s)| format!("{} {}", name(*id), slide(Some(*s))))
+        .collect();
+    let arms: Vec<String> = free_ends(state, sketch, &freedom)
+        .into_iter()
+        .filter_map(|(end, s)| Some(format!("{} {}", name(end.own_id(sketch)?), slide(Some(s)))))
         .collect();
     let groups: Vec<String> = freedom
         .groups
@@ -1625,8 +1674,10 @@ fn free_line(sketch: &modeling_module::operation::sketch::Sketch, shown: bool) -
         })
         .collect();
     format!(
-        "debug dump free: shown={shown} points=[{}] groups=[{}]",
+        "debug dump free: shown={} points=[{}] groups=[{}] arms=[{}]",
+        state.tools.show_free,
         points.join(", "),
-        groups.join(", ")
+        groups.join(", "),
+        arms.join(", ")
     )
 }

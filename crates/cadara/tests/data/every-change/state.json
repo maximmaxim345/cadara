@@ -1237,6 +1237,18 @@
                         "length": "Millimeter"
                       }
                     }
+                  ],
+                  [
+                    {
+                      "TextHeight": "7e9f87bc-d788-4493-159a-443f651010da"
+                    },
+                    {
+                      "text": "7bb3c2d0c8b823dfc3b85386f4ae1527c0eba7084cb25dca6dd71be60d5c568b",
+                      "units": {
+                        "angle": "Degree",
+                        "length": "Meter"
+                      }
+                    }
                   ]
                 ],
                 "id": "cfb418ca-8700-4849-6941-a4902e277a99",
@@ -1605,6 +1617,64 @@
                 "name": "99e0c299f0711a314e5db7cb5a1082f81ba237af7cff4b8e38b4172c11de3945",
                 "operation": {
                   "Move": {
+                    "align": {
+                      "flip": true,
+                      "from": null,
+                      "offset": 9.25,
+                      "to": {
+                        "Plane": {
+                          "Offset": {
+                            "base": {
+                              "Offset": {
+                                "base": {
+                                  "Face": {
+                                    "frame_hint": {
+                                      "oriented": true,
+                                      "origin_hint": [
+                                        10.25,
+                                        7.25,
+                                        6.75
+                                      ],
+                                      "x_hint": [
+                                        3.0,
+                                        1.5,
+                                        6.5
+                                      ]
+                                    },
+                                    "reference": {
+                                      "adjacency": [],
+                                      "fingerprint": {
+                                        "centroid": [
+                                          6.25,
+                                          2.0,
+                                          5.25
+                                        ],
+                                        "geometry": "Unknown",
+                                        "size": 6.75
+                                      },
+                                      "name": {
+                                        "kind": "Edge",
+                                        "parents": [],
+                                        "step": "bae5cfe9-827d-685c-9fac-08096830058c",
+                                        "tag": {
+                                          "HoleFloor": {
+                                            "center": 1,
+                                            "section": 1
+                                          }
+                                        }
+                                      },
+                                      "selector": "All"
+                                    }
+                                  }
+                                },
+                                "distance": 9.25
+                              }
+                            },
+                            "distance": 9.5
+                          }
+                        }
+                      }
+                    },
                     "body": {
                       "index": 2,
                       "seed": null,
@@ -3104,12 +3174,7 @@
                 "name": "60c4cfea57d5881a05e9bf43f5db03018a3e764f2e8b45caf8379e5da0c2bd53",
                 "operation": {
                   "Sketch": {
-                    "automatic": [
-                      [
-                        "d33acac6-7ff6-f164-0913-60015b95c586",
-                        "be136423-9bf9-4f8d-a1d6-2fabf7c8fe52"
-                      ]
-                    ],
+                    "automatic": [],
                     "constraints": [
                       [
                         "8891e3d4-1652-39a2-da3a-6c550766b551",
@@ -3125,18 +3190,8 @@
                     "construction": [
                       "bd820533-7dfa-ec0a-b86c-522f8e9f5b52"
                     ],
-                    "dimension_labels": [
-                      [
-                        "4b0b8c55-3b8e-bb2e-6811-6317fe82add8",
-                        {
-                          "across": 7.75,
-                          "along": 10.0
-                        }
-                      ]
-                    ],
-                    "driven": [
-                      "928a4e8b-3b0a-2642-e59e-c9c26e21e28e"
-                    ],
+                    "dimension_labels": [],
+                    "driven": [],
                     "entities": [
                       [
                         "36d1d40c-2859-1f2c-ef02-faf2c98fe612",
@@ -3150,6 +3205,12 @@
                       ]
                     ],
                     "fillets": [],
+                    "from_circles": [
+                      [
+                        "36d1d40c-2859-1f2c-ef02-faf2c98fe612",
+                        "36d1d40c-2859-1f2c-ef02-faf2c98fe612"
+                      ]
+                    ],
                     "patterns": [
                       [
                         "aec374a7-db42-c2cb-8077-18eb3701958e",
@@ -7479,6 +7540,1561 @@
                         "step": "1337fcdc-c23a-236a-95d0-5ee52a03cdac"
                       }
                     ]
+                  }
+                },
+                "part_number": 3,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "fa014eac-09ff-6f0e-1e6a-e1a1e7769250",
+                "name": "254c4a4b3c68112c37f867558f73573e04ee038a72a2db8b1fe3cf8045028596",
+                "operation": {
+                  "Sketch": {
+                    "automatic": [
+                      [
+                        "e73fe24f-109c-4ab7-c3f8-adae5f3d3fe2",
+                        "2eeb2ae4-910a-fd1d-e448-5ddc5a7a0fa7"
+                      ]
+                    ],
+                    "constraints": [
+                      [
+                        "9e688d10-59f7-8145-a890-fa3bca829f07",
+                        {
+                          "EqualDistance": {
+                            "a": [
+                              "3a24fd97-df9c-20ce-f00c-0c0d452ceb0f",
+                              "0eadac1a-abcf-9119-f37b-9a2f4fa9687b"
+                            ],
+                            "b": [
+                              "9f45a3fb-5eb5-446b-5017-e61505925423",
+                              "75d8ef3a-311e-184b-c478-55ad6c8556bb"
+                            ]
+                          }
+                        }
+                      ]
+                    ],
+                    "construction": [
+                      "08cb1870-9872-92d6-69c2-ee10335a0273"
+                    ],
+                    "dimension_labels": [
+                      [
+                        "8c504a4d-d949-f278-011f-9f17d1f0ff9c",
+                        {
+                          "across": 6.25,
+                          "along": 8.75
+                        }
+                      ]
+                    ],
+                    "driven": [
+                      "6892ebcf-2a5c-0266-84b3-9e106480e3e2"
+                    ],
+                    "entities": [
+                      [
+                        "5c16dfee-f10e-8913-297d-ab15dfeeb0c1",
+                        {
+                          "Curve": {
+                            "ends": null,
+                            "pieces": [],
+                            "projected": true
+                          }
+                        }
+                      ]
+                    ],
+                    "fillets": [
+                      [
+                        "84c4896c-7620-bb6d-be8c-b6b83339815b",
+                        {
+                          "corners": [
+                            {
+                              "constraints": [],
+                              "curve": "478814c5-c466-420f-5fb9-b16e44a9ed4b",
+                              "sharp": "25090124-4a32-c24e-a3c2-7fcd3ecbf44a",
+                              "sides": [
+                                {
+                                  "curve": "b2ab7e20-0a86-3122-9fc9-fbf846bb35c0",
+                                  "end": "1258022d-0f13-dd2a-2328-4c370a7ff010",
+                                  "was": "9c65624f-1915-33ab-8092-10524206930c"
+                                },
+                                {
+                                  "curve": "cabffb08-1275-0bf0-bcdd-386e05a31de7",
+                                  "end": "d8144add-a8fb-3ebd-9197-f558c5b2c780",
+                                  "was": "a9b0fc8c-56eb-c21c-de36-2d57a9c51298"
+                                }
+                              ]
+                            }
+                          ],
+                          "shape": {
+                            "Chamfer": "Equal"
+                          }
+                        }
+                      ]
+                    ],
+                    "patterns": [
+                      [
+                        "15d581bf-cd47-5aa5-dd67-ac58b2ffdd50",
+                        {
+                          "kind": {
+                            "Circular": {
+                              "angle": 4.75,
+                              "center": "12fef5af-66ee-2a62-d353-028a1b892eb6",
+                              "count": 3,
+                              "spread": "Step"
+                            }
+                          },
+                          "mixed_ids": true,
+                          "sources": [
+                            "ee5becfd-aa13-76ea-30fa-a783ee49aa87"
+                          ]
+                        }
+                      ]
+                    ],
+                    "plane": {
+                      "Offset": {
+                        "base": {
+                          "World": "XY"
+                        },
+                        "distance": 5.75
+                      }
+                    },
+                    "points": [
+                      [
+                        "64f9e42c-0e61-008c-629b-41732d36618d",
+                        {
+                          "fixed": false,
+                          "pos": {
+                            "x": 2.0,
+                            "y": 7.0
+                          }
+                        }
+                      ]
+                    ],
+                    "polygons": [
+                      [
+                        "598ffea1-0ae1-66c7-7792-d0a937e1f5ca",
+                        {
+                          "center": "deafbf2d-aa08-04a1-15e8-79ea4a191ce8",
+                          "fit": "Inscribed",
+                          "sides": 3
+                        }
+                      ]
+                    ],
+                    "settles": true
+                  }
+                },
+                "part_number": 3,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "775ea731-255b-9bf4-47c5-378fc10f51c3",
+                "name": "f53fb346a5d0ae9d51fdaa5c36c408746466eb8e44361c348124309683056a86",
+                "operation": {
+                  "Sketch": {
+                    "automatic": [
+                      [
+                        "db529195-4c03-ec82-78b8-cf840c468bdb",
+                        "dcab579f-e49f-900c-8380-073c56eb2c2c"
+                      ]
+                    ],
+                    "constraints": [
+                      [
+                        "773fa3f1-61ea-acef-9be0-54ece8f3a276",
+                        {
+                          "Vertical": {
+                            "line": "5f62cb66-c967-b403-1adf-595e9cce1bab"
+                          }
+                        }
+                      ]
+                    ],
+                    "construction": [
+                      "37b2c1da-cbbc-0d5c-786e-aa9b540fa246"
+                    ],
+                    "dimension_labels": [
+                      [
+                        "0794a0ea-13e0-7174-7008-92b9e8d96c96",
+                        {
+                          "across": 5.5,
+                          "along": 2.5
+                        }
+                      ]
+                    ],
+                    "driven": [
+                      "75875046-3c88-0b9e-8f41-aff8eb923c09"
+                    ],
+                    "entities": [
+                      [
+                        "c49c882a-1b1d-1690-a48c-ada63bc688bd",
+                        {
+                          "Text": {
+                            "align": "Left",
+                            "content": "564ad27b687779c79adaa62ac6d3a20187eeb0bdc991b23ee44c5c75069702cf",
+                            "font": {
+                              "BuiltIn": "Sans"
+                            },
+                            "height": 5.25,
+                            "mirrored": true,
+                            "on": "59a9a5ed-71d4-08f9-2a4e-9d95227abea8",
+                            "stands": "Under"
+                          }
+                        }
+                      ]
+                    ],
+                    "fillets": [
+                      [
+                        "8d496011-b6d4-7133-20c4-9d6144a1f511",
+                        {
+                          "corners": [
+                            {
+                              "constraints": [],
+                              "curve": "bf4e3390-9609-f15b-cbe8-4ff6a380d479",
+                              "sharp": "77915428-216f-c261-ace5-dd8699dba5a5",
+                              "sides": [
+                                {
+                                  "curve": "5e3a89cb-21e9-dbae-db46-077fb19b2399",
+                                  "end": "f62a4761-4ee1-7dee-7b7b-d55c12b40495",
+                                  "was": "5ec23a29-eb7f-d39e-0b25-33148a5c0bb9"
+                                },
+                                {
+                                  "curve": "ee9af9a1-54ba-e9dc-aded-45b4b38c6b0f",
+                                  "end": "7d77c06b-a8aa-70dc-0458-76ed3d06933d",
+                                  "was": "cd940d42-14a2-5019-2237-d37197ee32f9"
+                                }
+                              ]
+                            }
+                          ],
+                          "shape": {
+                            "Chamfer": "DistanceAngle"
+                          }
+                        }
+                      ]
+                    ],
+                    "patterns": [
+                      [
+                        "2414bd79-cd29-3a31-5576-54a2dbb1c405",
+                        {
+                          "kind": {
+                            "Offset": {
+                              "distance": 6.25,
+                              "right": []
+                            }
+                          },
+                          "sources": [
+                            "094b5e25-476d-06cd-b000-05d2e97bcf80"
+                          ]
+                        }
+                      ]
+                    ],
+                    "plane": {
+                      "World": "YZ"
+                    },
+                    "points": [
+                      [
+                        "4787070f-7824-a122-ed9f-d26a3a18e0e0",
+                        {
+                          "fixed": false,
+                          "pos": {
+                            "x": 2.75,
+                            "y": 5.25
+                          }
+                        }
+                      ]
+                    ],
+                    "polygons": []
+                  }
+                },
+                "part_number": 1,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "b7a50ae8-6424-b18f-fa15-a182dda97b2c",
+                "name": "646bd993f8c63180880255d47fe0261085bd00e8014af61efd4cc274c237d8a7",
+                "operation": {
+                  "Sketch": {
+                    "automatic": [
+                      [
+                        "4af7c68c-8bfc-85e0-85fb-e1b0f4a004eb",
+                        "318b1f70-8191-1e22-d879-8b7fce2df49e"
+                      ]
+                    ],
+                    "constraints": [
+                      [
+                        "7b0aef54-34a3-dcf2-748a-36540035e7cb",
+                        {
+                          "Concentric": {
+                            "a": "17cf6406-8b18-55f9-aea7-bf473c803b12",
+                            "b": "d530ed4d-ea5d-bfe4-0c44-c092aa2c7d9b"
+                          }
+                        }
+                      ]
+                    ],
+                    "construction": [
+                      "e4872f54-cc94-23a0-da38-e54803bfe3e7"
+                    ],
+                    "dimension_labels": [
+                      [
+                        "547a56e1-95b1-48f7-4fa5-0f32fc9af7a6",
+                        {
+                          "across": 8.0,
+                          "along": 6.0
+                        }
+                      ]
+                    ],
+                    "driven": [
+                      "d2830419-0080-7b58-fbe6-1fa846a8adae"
+                    ],
+                    "entities": [
+                      [
+                        "f1c028df-c09f-2fd0-3be9-1d327631e58f",
+                        {
+                          "Curve": {
+                            "ends": null,
+                            "pieces": [],
+                            "projected": true
+                          }
+                        }
+                      ]
+                    ],
+                    "fillets": [
+                      [
+                        "e63736b5-69ec-eeeb-b19f-930c3e35edf6",
+                        {
+                          "corners": [
+                            {
+                              "constraints": [],
+                              "curve": "7f39b367-eda7-479a-815a-a2f3fc74af95",
+                              "sharp": "623cff7b-7181-0fa3-90fb-bbc2cc2d857c",
+                              "sides": [
+                                {
+                                  "curve": "2d4b0175-f097-0176-a5cc-c928bb70b2f4",
+                                  "end": "522298ec-8bf4-bf80-ee3f-07f855c2b6ff",
+                                  "was": "27644d12-fd56-6e91-92a1-1f57ccfd460c"
+                                },
+                                {
+                                  "curve": "14688b6c-5bbf-6c52-1138-08a90d4d460a",
+                                  "end": "9b55772d-0a59-f4a9-5a4e-468062a54d00",
+                                  "was": "f6a83adc-98cb-1e06-6d3c-af6de389c9ba"
+                                }
+                              ]
+                            }
+                          ],
+                          "shape": {
+                            "Chamfer": "Equal"
+                          }
+                        }
+                      ]
+                    ],
+                    "patterns": [
+                      [
+                        "5ac46225-0751-5775-51b8-a483a2d2889b",
+                        {
+                          "kind": {
+                            "Circular": {
+                              "angle": 3.5,
+                              "center": "8eac30ed-35f5-5340-e25e-843beb6e69e6",
+                              "count": 2,
+                              "spread": "Step"
+                            }
+                          },
+                          "sources": [
+                            "47520134-96b2-6b4a-f2f0-461c24549d1c"
+                          ]
+                        }
+                      ]
+                    ],
+                    "plane": {
+                      "Offset": {
+                        "base": {
+                          "World": "XY"
+                        },
+                        "distance": 3.0
+                      }
+                    },
+                    "points": [
+                      [
+                        "75aafd60-92e1-3d71-ef97-7aa9cab3834b",
+                        {
+                          "fixed": false,
+                          "pos": {
+                            "x": 9.75,
+                            "y": 2.5
+                          }
+                        }
+                      ]
+                    ],
+                    "polygons": []
+                  }
+                },
+                "part_number": 2,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "fa2eba61-c721-f6b3-a239-a3880138799e",
+                "name": "813e4d1fd715ddd84d900e7fb3e21e47ff2095a6d1333496f645020ea3e7f6c7",
+                "operation": {
+                  "Sketch": {
+                    "automatic": [
+                      [
+                        "3842f77d-efa9-cd68-465b-9f4c4e4cc4f2",
+                        "d088c856-9e89-21fb-f770-7436ef332d78"
+                      ]
+                    ],
+                    "constraints": [
+                      [
+                        "7db258a9-6e70-8064-41d1-5a8c4048f864",
+                        {
+                          "Concentric": {
+                            "a": "c06f3bf8-95ff-f075-3575-c358808cb2d5",
+                            "b": "51dbe718-f91b-bef0-3ef5-7a7b92c2358d"
+                          }
+                        }
+                      ]
+                    ],
+                    "construction": [
+                      "68fe5b85-7697-72a6-73b3-87595c7435c3"
+                    ],
+                    "dimension_labels": [
+                      [
+                        "71031391-01cd-1522-b0c8-3590fd3f8788",
+                        {
+                          "across": 0.5,
+                          "along": 7.0
+                        }
+                      ]
+                    ],
+                    "driven": [
+                      "8a0f5292-0704-5dd8-3031-7b1a2f602363"
+                    ],
+                    "entities": [
+                      [
+                        "7d50a515-e875-0bd7-9177-0310979df400",
+                        {
+                          "Text": {
+                            "align": "Left",
+                            "content": "479e1787d7df419b8bc6926fa035d4f03f14b11d9206464eb8bf69e9290541db",
+                            "font": {
+                              "BuiltIn": "Mono"
+                            },
+                            "height": 6.5,
+                            "on": "b9dc91ba-049e-0a77-26ab-2a3d011d4ba3",
+                            "stands": "Middle"
+                          }
+                        }
+                      ]
+                    ],
+                    "fillets": [
+                      [
+                        "47778502-feb8-9a3c-5c78-f9298e34e408",
+                        {
+                          "corners": [
+                            {
+                              "constraints": [],
+                              "curve": "d0fad629-1542-588a-9dfb-32b72199bebb",
+                              "sharp": "eca6b8c7-04d3-5edf-7212-8f408a92afa2",
+                              "sides": [
+                                {
+                                  "curve": "f5e09e9e-be22-227d-b86f-b0fafd6b5979",
+                                  "end": "56bbef15-a805-8ab5-fa4d-8e622aa18ce0",
+                                  "was": "53fe7c58-da7e-f18b-86ff-d95737170ea8"
+                                },
+                                {
+                                  "curve": "da5626b7-98f9-f7f9-b6ba-3a9643e6da56",
+                                  "end": "39182724-05a9-c7b6-803b-60956c57b9b9",
+                                  "was": "b615b835-c959-4262-4f28-9eb28c1b2866"
+                                }
+                              ]
+                            }
+                          ],
+                          "shape": "Fillet"
+                        }
+                      ]
+                    ],
+                    "patterns": [
+                      [
+                        "2a7b143f-7090-5be5-4fdf-41ef653f2212",
+                        {
+                          "kind": {
+                            "Offset": {
+                              "distance": 8.25,
+                              "right": []
+                            }
+                          },
+                          "sources": [
+                            "768948ed-21d3-98d6-d536-3dd768a2ca67"
+                          ]
+                        }
+                      ]
+                    ],
+                    "plane": {
+                      "World": "XY"
+                    },
+                    "points": [
+                      [
+                        "5bf3077c-a808-ca34-6dd8-3f00e76cd6a0",
+                        {
+                          "fixed": true,
+                          "pos": {
+                            "x": 5.75,
+                            "y": 1.25
+                          }
+                        }
+                      ]
+                    ],
+                    "polygons": []
+                  }
+                },
+                "part_number": 2,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "e811f6d6-d0db-9da3-a24e-cac67c992258",
+                "name": "0cc5972bce9472e038783d958df87b37dde0d663c9e0eea740d0d2818ef02b97",
+                "operation": {
+                  "Sketch": {
+                    "automatic": [
+                      [
+                        "5787e275-bdb9-9ef9-244c-d19dec727384",
+                        "9a949846-6980-f663-d236-5a98853c0f4f"
+                      ]
+                    ],
+                    "constraints": [
+                      [
+                        "9bf2a774-67b4-71f0-e929-cb67267f6513",
+                        {
+                          "Radius": {
+                            "entity": "cf5ac0af-79b2-ac27-f5ed-8d1a5f1020bf",
+                            "value": 10.0
+                          }
+                        }
+                      ]
+                    ],
+                    "construction": [
+                      "797d335e-6572-5b20-7ab7-4e9b21667796"
+                    ],
+                    "dimension_labels": [
+                      [
+                        "18017513-f3fe-4491-ac3b-8b4f9baabc58",
+                        {
+                          "across": 8.0,
+                          "along": null
+                        }
+                      ]
+                    ],
+                    "driven": [
+                      "b39fea92-16ef-90d7-286e-c5664f509a36"
+                    ],
+                    "entities": [
+                      [
+                        "39f3105a-aa8b-5829-304c-199b1fbf64d9",
+                        {
+                          "Text": {
+                            "align": "Left",
+                            "content": "33696aaf34e546d92a5284012c5cf70adbb16430a02437b9fecac0c3e4673475",
+                            "font": {
+                              "BuiltIn": "Stencil"
+                            },
+                            "height": 6.5,
+                            "on": "07f5e5e1-6b9f-dc48-0c38-316e56d6f1f0",
+                            "stands": "OnLine"
+                          }
+                        }
+                      ]
+                    ],
+                    "fillets": [
+                      [
+                        "8fc5209e-5a35-9da0-a79f-f6aa65649e9b",
+                        {
+                          "corners": [
+                            {
+                              "constraints": [],
+                              "curve": "0a17cee0-2a6a-fe36-4a58-02b4e3d3664a",
+                              "sharp": "6c3cabea-aa25-25c4-0215-d8526f9e9e8f",
+                              "sides": [
+                                {
+                                  "curve": "ed7854e5-3fd3-e072-93d9-c04d4b3e1b32",
+                                  "end": "a9a30bac-415d-cf85-9446-c0389de8355a",
+                                  "was": "39767369-0a40-eb84-3fff-ceb943b80b53"
+                                },
+                                {
+                                  "curve": "ec9c70c9-7715-f3b0-cb6f-6975f65f3457",
+                                  "end": "bde5752e-ff12-dc29-4454-50249a7cd3d1",
+                                  "was": "8e2f8df9-930a-7fff-42a0-447f04cc74c0"
+                                }
+                              ]
+                            }
+                          ],
+                          "shape": "Fillet"
+                        }
+                      ]
+                    ],
+                    "patterns": [
+                      [
+                        "e00901c9-a9aa-7682-689a-69fc9b6ac2ef",
+                        {
+                          "kind": {
+                            "Circular": {
+                              "angle": 6.75,
+                              "center": "2b6d9eab-61e8-8ab1-9f6f-3bccf397d7e4",
+                              "count": 1,
+                              "spread": "Total"
+                            }
+                          },
+                          "sources": [
+                            "47277006-79e5-4caa-48fc-bbe57cb6ecb3"
+                          ]
+                        }
+                      ]
+                    ],
+                    "plane": {
+                      "Face": {
+                        "frame_hint": {
+                          "oriented": true,
+                          "origin_hint": [
+                            5.5,
+                            6.25,
+                            8.75
+                          ],
+                          "x_hint": [
+                            1.75,
+                            2.75,
+                            6.25
+                          ]
+                        },
+                        "reference": {
+                          "adjacency": [
+                            {
+                              "kind": "Edge",
+                              "parents": [],
+                              "step": "3fde8b0b-eccf-73d7-fd9c-c41ed750f8f0",
+                              "tag": {
+                                "Twin": {
+                                  "index": 2
+                                }
+                              }
+                            }
+                          ],
+                          "fingerprint": {
+                            "centroid": [
+                              5.5,
+                              5.5,
+                              4.5
+                            ],
+                            "geometry": {
+                              "Sphere": {
+                                "radius": 7.0
+                              }
+                            },
+                            "size": 7.0
+                          },
+                          "name": {
+                            "kind": "Face",
+                            "parents": [],
+                            "step": "b7ce5313-15a6-b11d-aede-71c0ba7c1b3f",
+                            "tag": "CombineTool"
+                          },
+                          "selector": {
+                            "Fragment": {
+                              "index": 2
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "points": [
+                      [
+                        "d74bd879-f35d-79df-72a0-9e62d10654ec",
+                        {
+                          "fixed": false,
+                          "pos": {
+                            "x": 3.75,
+                            "y": 5.25
+                          }
+                        }
+                      ]
+                    ],
+                    "polygons": [
+                      [
+                        "4e81ea94-ebd1-19a0-d136-fbe8b252d393",
+                        {
+                          "center": "faa42198-4818-f2f4-73fe-c71f9cc8fe11",
+                          "fit": "Inscribed",
+                          "sides": 3
+                        }
+                      ]
+                    ]
+                  }
+                },
+                "part_number": 3,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "2bb76459-21a6-e67c-b768-75ca4ff3b4b0",
+                "name": "6ff3c82c24c44510c21aac4a0316956ef460e3697dd7ae4737ea7d41a5e4ad31",
+                "operation": {
+                  "Sketch": {
+                    "automatic": [
+                      [
+                        "242faa1a-fecf-31ef-889f-11aef65b344c",
+                        "5f892d1d-79bb-1124-d482-487f13a4ae06"
+                      ]
+                    ],
+                    "constraints": [
+                      [
+                        "15dab664-ae2a-2f6e-5c5d-5fc6697060b0",
+                        {
+                          "EqualLength": {
+                            "a": "21a2ac01-5863-0d69-f0cc-857841dbb133",
+                            "b": "f410297d-e4b0-2a91-255d-8683ab29ce84"
+                          }
+                        }
+                      ]
+                    ],
+                    "construction": [
+                      "44a457b8-27ee-bc19-2409-02f9f5cf4721"
+                    ],
+                    "dimension_labels": [
+                      [
+                        "fe09938e-dcdc-a6da-bcea-7daab0b9e917",
+                        {
+                          "across": 6.25,
+                          "along": 5.25
+                        }
+                      ]
+                    ],
+                    "driven": [
+                      "a0d1a429-f522-faef-f20d-51ef789fe4da"
+                    ],
+                    "entities": [
+                      [
+                        "1e0d584e-2df6-515f-9df8-98ef12680a3d",
+                        {
+                          "Text": {
+                            "align": "Right",
+                            "content": "a1c44bda66f12ed31f6863d591045c2db81ff0a761a5fca05f2146c1b9a04e14",
+                            "font": {
+                              "BuiltIn": "Serif"
+                            },
+                            "height": 8.25,
+                            "on": "451fcd0c-4d76-38c3-cd90-a6dec79e8472",
+                            "stands": "OnLine"
+                          }
+                        }
+                      ]
+                    ],
+                    "fillets": [
+                      [
+                        "113d38dc-9f68-9d5c-7b85-39d2d9169b66",
+                        {
+                          "corners": [
+                            {
+                              "constraints": [],
+                              "curve": "e4c7bc9d-2341-8173-72fb-4256842b3eb1",
+                              "sharp": "2313ba04-4fea-c68f-7fc6-5fb4449150c2",
+                              "sides": [
+                                {
+                                  "curve": "d848f220-2792-02e3-19ff-693c3f4dfe26",
+                                  "end": "a59c0b02-e998-5e07-798e-ada59f6a0f7b",
+                                  "was": "4b210818-733c-2c5a-ee10-50c70c5e0282"
+                                },
+                                {
+                                  "curve": "798af404-8472-65a5-c7c3-caed4d0b482e",
+                                  "end": "397a3ec4-fb77-724b-b78d-66c19dca6e6f",
+                                  "was": "00f62707-963a-953e-3548-72439a3c6f94"
+                                }
+                              ]
+                            }
+                          ],
+                          "shape": "Fillet"
+                        }
+                      ]
+                    ],
+                    "patterns": [
+                      [
+                        "e7822598-262a-ad93-2448-d1e0316ffc08",
+                        {
+                          "kind": {
+                            "Mirror": {
+                              "axis": "4ef2b2fe-693d-f3d3-52d0-ecf45d011cf4"
+                            }
+                          },
+                          "sources": [
+                            "42cc9484-1693-21f0-8d09-12ea292e7bb3"
+                          ]
+                        }
+                      ]
+                    ],
+                    "plane": {
+                      "Datum": "c8ca102f-22ab-c013-5cff-37ab48baf353"
+                    },
+                    "points": [
+                      [
+                        "2f7c97fb-0a17-3275-5e51-ce56dd232151",
+                        {
+                          "fixed": false,
+                          "pos": {
+                            "x": 5.25,
+                            "y": 3.75
+                          }
+                        }
+                      ]
+                    ],
+                    "polygons": []
+                  }
+                },
+                "part_number": null,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "197657d3-4dbb-25e5-9e1a-e4b3f4898aee",
+                "name": "5b6a5aaa4bf4de124ff17603084061be71bd7c27a3718b656eb37b38b5dc6b06",
+                "operation": {
+                  "Sketch": {
+                    "automatic": [
+                      [
+                        "8f348156-a072-c936-ccc4-f8bf0aeea124",
+                        "2cd6893e-71bb-b566-b704-8fb5a2015b8c"
+                      ]
+                    ],
+                    "constraints": [
+                      [
+                        "3a6c1c11-8df8-6dea-5b76-4b7e9227a7b1",
+                        {
+                          "Vertical": {
+                            "line": "d2ab9cc6-f1a6-0b77-e89e-8d2521eb7aa1"
+                          }
+                        }
+                      ]
+                    ],
+                    "construction": [
+                      "83dca10e-360a-2414-2dd3-45db86d5b55c"
+                    ],
+                    "dimension_labels": [
+                      [
+                        "99bb1b46-1614-3a3b-0749-4ed4616ffc8f",
+                        {
+                          "across": 5.0,
+                          "along": 8.25
+                        }
+                      ]
+                    ],
+                    "driven": [
+                      "112ef836-07f9-d0d5-1ec5-3789c3f0b634"
+                    ],
+                    "entities": [
+                      [
+                        "4d5552c6-132c-4811-f1c6-31b6b49834c1",
+                        {
+                          "Text": {
+                            "align": "Center",
+                            "content": "c94a93a434675e0bfcd7824a08e1dd9aba1f0668ac0b483dafd8afde3f0c74c8",
+                            "font": {
+                              "BuiltIn": "Sans"
+                            },
+                            "height": 2.5,
+                            "on": "0ad76633-b50f-46c1-82bb-c06ae974c80c",
+                            "stands": "Under"
+                          }
+                        }
+                      ]
+                    ],
+                    "fillets": [
+                      [
+                        "a2efb2a2-cfa3-fea2-6d12-a6aebea951df",
+                        {
+                          "corners": [
+                            {
+                              "constraints": [],
+                              "curve": "39af46c7-44f9-2717-52dc-e0b331e9f099",
+                              "sharp": "8d326e1c-2d0e-bc95-d1a5-0ab8c83124ac",
+                              "sides": [
+                                {
+                                  "curve": "9f20d562-4ab7-ede5-8e9e-39c668995b7e",
+                                  "end": "cdb52ccd-bdfd-63e9-ec75-2902737f436e",
+                                  "was": "3b4c6bde-05e1-7648-3f32-1ac8a23626a4"
+                                },
+                                {
+                                  "curve": "d2814dea-0cf4-a668-1212-967fdb41d524",
+                                  "end": "145ef27d-c6c1-7ce3-1be4-2d2fef3ba6da",
+                                  "was": "efc74b80-f13a-9f8e-70a3-e0117fecc931"
+                                }
+                              ]
+                            }
+                          ],
+                          "shape": "Fillet"
+                        }
+                      ]
+                    ],
+                    "patterns": [
+                      [
+                        "769412d0-8e2c-5a58-cb01-c1c806b594ec",
+                        {
+                          "kind": {
+                            "Circular": {
+                              "angle": 6.75,
+                              "center": "029610e7-9bdd-b963-2dbd-df0b610a3ad1",
+                              "count": 2,
+                              "spread": "Total"
+                            }
+                          },
+                          "sources": [
+                            "93e7a21c-00ca-44c5-b3e9-efc5c0da410c"
+                          ]
+                        }
+                      ]
+                    ],
+                    "plane": {
+                      "Datum": "daccdaf2-bc64-4cb6-11d8-3b561ac769af"
+                    },
+                    "points": [
+                      [
+                        "2d6249c4-3365-6cbc-90fd-e5a9dd050965",
+                        {
+                          "fixed": true,
+                          "pos": {
+                            "x": 10.25,
+                            "y": 5.25
+                          }
+                        }
+                      ]
+                    ],
+                    "polygons": [
+                      [
+                        "4e9a036a-7921-44f5-4b47-38effb649b3c",
+                        {
+                          "center": "491aafaa-54c7-1d0a-6927-9ee9f16891b0",
+                          "fit": "Inscribed",
+                          "sides": 3
+                        }
+                      ]
+                    ]
+                  }
+                },
+                "part_number": null,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "3a6f9a11-a026-f691-222d-5d5b2a713f3c",
+                "name": "876fdc9506380389431a91cbbde367b687b234a7b85971aecd3ad49e236f659e",
+                "operation": {
+                  "Sketch": {
+                    "automatic": [
+                      [
+                        "4cbe389f-d771-6ff9-b950-ab03bfb75366",
+                        "d7f1c3ac-f7f0-2440-458b-f8d5fe8ed408"
+                      ]
+                    ],
+                    "constraints": [
+                      [
+                        "08bae37f-87ad-8794-2726-ffce5007b99b",
+                        {
+                          "Concentric": {
+                            "a": "a297a592-f8a7-ef48-346f-a3fbec687296",
+                            "b": "3e04e037-8018-c7f3-8b6f-f7ba24af6abc"
+                          }
+                        }
+                      ]
+                    ],
+                    "construction": [
+                      "71e0ae9f-a0b9-1b69-1c80-199ab4ed931f"
+                    ],
+                    "dimension_labels": [
+                      [
+                        "f1f03d05-bb07-cba0-a15f-3a9fd0992c37",
+                        {
+                          "across": 10.25,
+                          "along": 2.5
+                        }
+                      ]
+                    ],
+                    "driven": [
+                      "4f391c54-6f30-411a-8148-f12b4ded2718"
+                    ],
+                    "entities": [
+                      [
+                        "42ea5bf2-9e61-dcd7-49da-914f4deccaae",
+                        {
+                          "EllipticalArc": {
+                            "center": "6af8abf8-a47b-fa8a-1f6a-d930eb62efff",
+                            "end": "2f2b58ce-ce21-6b61-8cab-091f5565d1f7",
+                            "major": "ff6c4234-6430-35e0-419a-97bd5d5f2d8b",
+                            "minor": 6.5,
+                            "start": "0292907c-5d72-aa32-13f7-79acabe883e6"
+                          }
+                        }
+                      ]
+                    ],
+                    "fillets": [
+                      [
+                        "5d36000d-3ce5-16f5-0db0-b2d13e37c198",
+                        {
+                          "corners": [
+                            {
+                              "constraints": [],
+                              "curve": "0c1a5fa3-ed44-9b80-bbff-2fde8da6f2b7",
+                              "sharp": "de9aa1bb-ed8f-b42d-84dc-99ca0f360005",
+                              "sides": [
+                                {
+                                  "curve": "30f33ecd-0c22-cd45-c36b-4435341f799f",
+                                  "end": "92aa0f88-92d0-60b1-852f-dc1ea39bcc30",
+                                  "was": "d85d5446-37c2-c0ac-0106-1f8acf52ee2d"
+                                },
+                                {
+                                  "curve": "deab532e-eef9-f7a8-927f-74b5ef22ee47",
+                                  "end": "8ded93fb-cbee-5451-a14b-d59e7414bcb9",
+                                  "was": "499639dc-a539-da5b-63f2-24bdd7105f2f"
+                                }
+                              ]
+                            }
+                          ],
+                          "shape": {
+                            "Chamfer": "TwoDistances"
+                          }
+                        }
+                      ]
+                    ],
+                    "patterns": [
+                      [
+                        "191cca1f-b270-3b56-850d-aec88b30cea0",
+                        {
+                          "kind": {
+                            "Offset": {
+                              "distance": 7.0,
+                              "right": []
+                            }
+                          },
+                          "sources": [
+                            "1d168953-c1bb-073d-dca8-58ba54f81e73"
+                          ]
+                        }
+                      ]
+                    ],
+                    "plane": {
+                      "World": "XY"
+                    },
+                    "points": [
+                      [
+                        "5b678b39-26c6-dd1a-f628-d38092df5620",
+                        {
+                          "fixed": true,
+                          "pos": {
+                            "x": 5.5,
+                            "y": 5.75
+                          }
+                        }
+                      ]
+                    ],
+                    "polygons": []
+                  }
+                },
+                "part_number": 3,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "8d3d1ee3-75c3-1350-4bcb-f1b7236a4176",
+                "name": "467a593cf25affb39fe7f3456081e4dbe557ffda42ff2b88efeb097179cacc2f",
+                "operation": {
+                  "Sketch": {
+                    "automatic": [
+                      [
+                        "6a403e65-c2ce-10bd-5337-6e807f6003dc",
+                        "e0c7e065-ce53-b4db-82cb-006e6d5d4572"
+                      ]
+                    ],
+                    "constraints": [
+                      [
+                        "ca751499-f7b3-c8f6-a441-455bf47e52e7",
+                        {
+                          "Tangent": {
+                            "a": "8f1839e6-883f-e2ed-cb55-cc25ba5a8668",
+                            "b": "c104b71d-658a-a964-fc7e-0415a2ab6536",
+                            "internal": false
+                          }
+                        }
+                      ]
+                    ],
+                    "construction": [
+                      "62300a50-3caf-7200-9000-4b4b0082ace4"
+                    ],
+                    "dimension_labels": [
+                      [
+                        "63bfdcaf-8888-e378-6ad1-aa79b0b22cbe",
+                        {
+                          "across": 9.0,
+                          "along": 0.75
+                        }
+                      ]
+                    ],
+                    "driven": [
+                      "cad3f1f6-72c7-b1e7-7e27-5634977aa744"
+                    ],
+                    "entities": [
+                      [
+                        "b94c71b7-bc14-7a45-d166-c14d9ed863f1",
+                        {
+                          "Ellipse": {
+                            "center": "9cfe6f17-69d0-cce8-27ec-ee73844f5771",
+                            "major": "0cd9ef3f-f142-359f-eb37-5c09f4f63634",
+                            "minor": 4.5
+                          }
+                        }
+                      ]
+                    ],
+                    "fillets": [
+                      [
+                        "247b393d-263b-f9b8-0a59-7fbc6d28e04b",
+                        {
+                          "corners": [
+                            {
+                              "constraints": [],
+                              "curve": "b88daaa0-3532-61fe-337e-f4a10085babd",
+                              "sharp": "a6a9e8ba-7c8a-40f9-2e43-1f9df68c4a38",
+                              "sides": [
+                                {
+                                  "curve": "cd360e67-5e6c-dcac-2c20-3084cc58ae15",
+                                  "end": "bbac3a3c-dda5-94a1-d104-8914d07fd7c8",
+                                  "was": "badf440f-b23b-3a09-4ca2-868d98aaee3d"
+                                },
+                                {
+                                  "curve": "fedc669a-a81d-da67-2917-6f1111519813",
+                                  "end": "9e34fde9-ac10-a857-b67c-072b97e67cc7",
+                                  "was": "8a3e0f8f-ebd1-5fe3-9178-3a4ae095659c"
+                                }
+                              ]
+                            }
+                          ],
+                          "shape": {
+                            "Chamfer": "DistanceAngle"
+                          }
+                        }
+                      ]
+                    ],
+                    "patterns": [
+                      [
+                        "9b6cef78-7201-030a-cb7a-a37325dc838c",
+                        {
+                          "kind": {
+                            "Offset": {
+                              "distance": 4.25,
+                              "right": []
+                            }
+                          },
+                          "sources": [
+                            "42a4a7cb-97d0-598b-0ac6-912a0828fbf8"
+                          ]
+                        }
+                      ]
+                    ],
+                    "plane": {
+                      "Offset": {
+                        "base": {
+                          "Offset": {
+                            "base": {
+                              "Offset": {
+                                "base": {
+                                  "Face": {
+                                    "frame_hint": {
+                                      "oriented": true,
+                                      "origin_hint": [
+                                        3.25,
+                                        4.75,
+                                        1.75
+                                      ],
+                                      "x_hint": [
+                                        9.0,
+                                        4.5,
+                                        3.25
+                                      ]
+                                    },
+                                    "reference": {
+                                      "adjacency": [],
+                                      "fingerprint": {
+                                        "centroid": [
+                                          5.75,
+                                          9.5,
+                                          1.5
+                                        ],
+                                        "geometry": {
+                                          "Torus": {
+                                            "axis": [
+                                              2.0,
+                                              2.0,
+                                              6.75
+                                            ],
+                                            "major": 9.75,
+                                            "minor": 2.25
+                                          }
+                                        },
+                                        "size": 10.25
+                                      },
+                                      "name": {
+                                        "kind": "Vertex",
+                                        "parents": [],
+                                        "step": "b019c888-79c4-6b29-2465-fcaf863609bf",
+                                        "tag": "FilletFace"
+                                      },
+                                      "selector": "All"
+                                    }
+                                  }
+                                },
+                                "distance": 10.25
+                              }
+                            },
+                            "distance": 8.0
+                          }
+                        },
+                        "distance": 4.25
+                      }
+                    },
+                    "points": [
+                      [
+                        "8d8a116a-3c8c-cb78-fe94-bd064b740cee",
+                        {
+                          "fixed": false,
+                          "pos": {
+                            "x": 4.25,
+                            "y": 4.75
+                          }
+                        }
+                      ]
+                    ],
+                    "polygons": []
+                  }
+                },
+                "part_number": null,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "7e870000-0000-4000-8000-000000000001",
+                "name": "Turned text",
+                "operation": {
+                  "Sketch": {
+                    "automatic": [],
+                    "constraints": [],
+                    "construction": [],
+                    "dimension_labels": [],
+                    "driven": [],
+                    "entities": [
+                      [
+                        "7e870000-0000-4000-8000-000000000005",
+                        {
+                          "Arc": {
+                            "center": "7e870000-0000-4000-8000-000000000002",
+                            "end": "7e870000-0000-4000-8000-000000000004",
+                            "start": "7e870000-0000-4000-8000-000000000003"
+                          }
+                        }
+                      ],
+                      [
+                        "7e870000-0000-4000-8000-000000000006",
+                        {
+                          "Text": {
+                            "align": "Center",
+                            "content": "CADara",
+                            "font": {
+                              "BuiltIn": "Sans"
+                            },
+                            "height": 6.0,
+                            "on": "7e870000-0000-4000-8000-000000000005",
+                            "stands": "OnLine",
+                            "turned": true
+                          }
+                        }
+                      ]
+                    ],
+                    "fillets": [],
+                    "patterns": [],
+                    "plane": {
+                      "World": "XY"
+                    },
+                    "points": [
+                      [
+                        "7e870000-0000-4000-8000-000000000002",
+                        {
+                          "fixed": false,
+                          "pos": {
+                            "x": 0.0,
+                            "y": 0.0
+                          }
+                        }
+                      ],
+                      [
+                        "7e870000-0000-4000-8000-000000000003",
+                        {
+                          "fixed": false,
+                          "pos": {
+                            "x": 30.0,
+                            "y": 0.0
+                          }
+                        }
+                      ],
+                      [
+                        "7e870000-0000-4000-8000-000000000004",
+                        {
+                          "fixed": false,
+                          "pos": {
+                            "x": -30.0,
+                            "y": 0.0
+                          }
+                        }
+                      ]
+                    ],
+                    "polygons": []
+                  }
+                },
+                "part_number": null,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "531ade47-21e5-315b-34dd-7f8ceb33cdf9",
+                "name": "279a255673347d401a7f0dc59fc82cba4ca2674391756ec328609c7378eecbe7",
+                "operation": {
+                  "Sketch": {
+                    "automatic": [
+                      [
+                        "6fbb5c66-37a7-21a4-ef70-19cefbfa86e7",
+                        "47e8c5dc-9c24-2a2a-be04-a253f8afa8fe"
+                      ]
+                    ],
+                    "constraints": [
+                      [
+                        "05bc9036-cbc8-ef79-ed2f-aeca484580e7",
+                        {
+                          "Vertical": {
+                            "line": "3ffe88fa-0762-5002-f830-c877c9bcd422"
+                          }
+                        }
+                      ]
+                    ],
+                    "construction": [
+                      "7ab9ea1f-198a-e50a-bd0d-ce7ffd21f240"
+                    ],
+                    "dimension_labels": [
+                      [
+                        "abe343aa-91f5-082f-b97f-0c950b6f09ff",
+                        {
+                          "across": 3.5,
+                          "along": null
+                        }
+                      ]
+                    ],
+                    "driven": [
+                      "ba63ed72-19f0-5c4b-ac63-21ab163bce33"
+                    ],
+                    "entities": [
+                      [
+                        "798d384b-3ae4-b263-706a-504a847f83c7",
+                        {
+                          "Text": {
+                            "align": "Right",
+                            "content": "098b280e3ea6d56028c8bc9cc6bc76c75c5c4857f258152d5c8401fdfb3cbc23",
+                            "font": {
+                              "File": {
+                                "file": "16207ac6550020107872b83d20d81a4bc8035d11fce44cb873a9cbbb242802b2",
+                                "name": "efc7c4e22f12183de59af023ebe09f4a580fd4c3742444009b37f72051bba284"
+                              }
+                            },
+                            "height": 8.75,
+                            "mirrored": true,
+                            "on": "7aed08c3-2169-f3da-d62d-006eee5696bd",
+                            "stands": "Under"
+                          }
+                        }
+                      ]
+                    ],
+                    "fillets": [
+                      [
+                        "115d536e-feb2-0999-6105-705d996a2bca",
+                        {
+                          "corners": [
+                            {
+                              "constraints": [],
+                              "curve": "ca0502a4-6e1a-1b45-3276-ea295f4e5e33",
+                              "sharp": "410d3745-69c3-1816-44b9-b0e147985ba6",
+                              "sides": [
+                                {
+                                  "curve": "d40403c8-ed57-4291-9c68-664011a76854",
+                                  "end": "2f6aa7c9-8930-b7f4-18e0-302117c7ab9b",
+                                  "was": "d8f90e15-725c-b384-56f5-64d68e226be3"
+                                },
+                                {
+                                  "curve": "ab21781f-1569-a20c-3a24-5553a1fa7248",
+                                  "end": "77914332-81a6-b76a-a508-4aea9aed6084",
+                                  "was": "cbb351f6-1f34-14ac-b2a7-f0011390d785"
+                                }
+                              ]
+                            }
+                          ],
+                          "shape": {
+                            "Chamfer": "DistanceAngle"
+                          }
+                        }
+                      ]
+                    ],
+                    "patterns": [
+                      [
+                        "161381ae-1dfc-556f-7bc1-666b98751605",
+                        {
+                          "kind": {
+                            "Circular": {
+                              "angle": 4.75,
+                              "center": "abdccdd0-a36a-dcb0-1a1f-1214c91f2509",
+                              "count": 1,
+                              "spread": "Step"
+                            }
+                          },
+                          "sources": [
+                            "4d3decce-4a12-dd69-2acb-7efe0cba8293"
+                          ]
+                        }
+                      ]
+                    ],
+                    "plane": {
+                      "Datum": "b4e1de85-efec-66bb-8d52-2644729170b6"
+                    },
+                    "points": [
+                      [
+                        "f2857d3b-0f90-bfd7-ec79-4c459c8a8b68",
+                        {
+                          "fixed": false,
+                          "pos": {
+                            "x": 6.0,
+                            "y": 4.0
+                          }
+                        }
+                      ]
+                    ],
+                    "polygons": []
+                  }
+                },
+                "part_number": 2,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "f9e0c203-b79c-4a19-0b50-48dc7738d4cd",
+                "name": "8e939134f3dc994f507038e930355d34fdcb641e820d32091ac3d13ec3b231a2",
+                "operation": {
+                  "Sketch": {
+                    "automatic": [
+                      [
+                        "5f3e679e-61a6-bbb4-f311-f786d43b9bc3",
+                        "12cda741-5c65-7c34-28c1-17dc1f9c3bcc"
+                      ]
+                    ],
+                    "constraints": [
+                      [
+                        "e882129b-999c-885c-2d52-7267141e264c",
+                        {
+                          "ArmLength": {
+                            "arm": "c9165abe-0fe6-a512-32ad-a59087426cd8",
+                            "value": 2.75
+                          }
+                        }
+                      ]
+                    ],
+                    "construction": [
+                      "ee8af115-5fcd-e3fd-a57b-7eb37481277a"
+                    ],
+                    "dimension_labels": [
+                      [
+                        "c8216eaf-26a2-70bb-22e0-5fa76b507a9a",
+                        {
+                          "across": 9.5,
+                          "along": 6.0
+                        }
+                      ]
+                    ],
+                    "driven": [
+                      "d4f425c3-fe39-816a-d58d-4da11658e8e8"
+                    ],
+                    "entities": [
+                      [
+                        "d080741d-4d0e-8e91-6bb0-11cdca7d17cc",
+                        {
+                          "Spline": {
+                            "closed": false,
+                            "through": []
+                          }
+                        }
+                      ]
+                    ],
+                    "fillets": [
+                      [
+                        "0927dc74-7fc3-440a-f11a-1ff20f688002",
+                        {
+                          "corners": [
+                            {
+                              "constraints": [],
+                              "curve": "b9c8815a-97c9-c8b1-80b9-c70047425760",
+                              "sharp": "14d52de8-e0a0-9521-7334-f65e7376bc4b",
+                              "sides": [
+                                {
+                                  "curve": "60a54d2c-8250-23f3-712a-4a9875ca1f74",
+                                  "end": "541aebf2-755a-9f9c-d151-45db0fa24da3",
+                                  "was": "555b5e38-d8dc-d64a-c5b3-748a7e5dbd66"
+                                },
+                                {
+                                  "curve": "18d7c153-1b6a-01f8-53c8-16bd7015abfb",
+                                  "end": "439af47d-ffe5-9dba-df03-fc82bec87801",
+                                  "was": "5e20f20e-8638-1e6c-81f9-cd70fc5e7550"
+                                }
+                              ]
+                            }
+                          ],
+                          "shape": "Fillet"
+                        }
+                      ]
+                    ],
+                    "patterns": [
+                      [
+                        "47a8a312-1921-6339-b881-c7afc652cfbf",
+                        {
+                          "kind": {
+                            "Linear": {
+                              "first": {
+                                "count": 2,
+                                "direction": "0994f118-cff5-d7a0-98f7-f4e011f5d40f",
+                                "spacing": 4.25
+                              },
+                              "second": null
+                            }
+                          },
+                          "sources": [
+                            "2f427e2f-9f5a-65e0-65f8-365c0817a92b"
+                          ]
+                        }
+                      ]
+                    ],
+                    "plane": {
+                      "Offset": {
+                        "base": {
+                          "World": "XZ"
+                        },
+                        "distance": 3.5
+                      }
+                    },
+                    "points": [
+                      [
+                        "eeaf9d98-a108-2545-7c73-1d7d5e75c44f",
+                        {
+                          "fixed": true,
+                          "pos": {
+                            "x": 6.25,
+                            "y": 6.25
+                          }
+                        }
+                      ]
+                    ],
+                    "polygons": []
                   }
                 },
                 "part_number": 3,

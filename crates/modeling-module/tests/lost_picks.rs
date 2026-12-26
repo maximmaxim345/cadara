@@ -79,6 +79,7 @@ fn extruded(sketch: Sketch, depth: f64) -> PersistentData {
         probe: region.probe,
         pattern: None,
         accepted: Vec::new(),
+        must_keep_half: true,
     };
     let mut pd = PersistentData::default();
     add(&mut pd, SKETCH, ModelingOperation::Sketch(sketch));

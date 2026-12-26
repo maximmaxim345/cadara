@@ -45,7 +45,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 /// Variants the app never writes, which the log leaves out.
-const NEVER_WRITTEN: &[(&str, &str)] = &[("LogPayload", "Checkpoint")];
+const NEVER_WRITTEN: &[(&str, &str)] = &[("LogPayload", "Checkpoint"), ("SketchEntity", "Curve")];
 
 /// The part, the assembly and the drawing the log's own lines create, which added lines change.
 const PART: &str = "da7a0000-0000-4000-8000-000000000001";

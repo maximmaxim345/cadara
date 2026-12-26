@@ -6,6 +6,7 @@ use icara::StatusLine;
 use model_io::flat::{self, Flat, FlatError, FlatNote};
 use model_io::path2;
 use modeling_module::body::Body;
+use modeling_module::inputs::ProjectInputs;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::topo::name::{NameTag, RefSelector, TopoRef};
 use occara::shape::{Face, Shape};
@@ -71,6 +72,7 @@ impl OutlineCache {
         &self,
         model: &Arc<BuiltModel>,
         picked: &Picked,
+        inputs: &dyn ProjectInputs,
     ) -> Result<Arc<Flat>, OutlineError> {
         let mut cached = self.0.borrow_mut();
         if let Some(read) = cached.as_ref() {
@@ -78,7 +80,7 @@ impl OutlineCache {
                 return read.flat.clone();
             }
         }
-        let flat = read(model, picked).map(Arc::new);
+        let flat = read(model, picked, inputs).map(Arc::new);
         *cached = Some(Read {
             model: Arc::downgrade(model),
             picked: picked.clone(),
@@ -88,7 +90,11 @@ impl OutlineCache {
     }
 }
 
-fn read(model: &BuiltModel, picked: &Picked) -> Result<Flat, OutlineError> {
+fn read(
+    model: &BuiltModel,
+    picked: &Picked,
+    inputs: &dyn ProjectInputs,
+) -> Result<Flat, OutlineError> {
     match picked {
         Picked::Face(reference) => {
             let (body, face) = part_face(model, reference).ok_or(OutlineError::FaceGone)?;
@@ -101,7 +107,7 @@ fn read(model: &BuiltModel, picked: &Picked) -> Result<Flat, OutlineError> {
                 .iter()
                 .find(|(sketch, _)| sketch == id)
                 .ok_or(OutlineError::SketchGone)?;
-            let flat = Flat::of_sketch(sketch);
+            let flat = Flat::of_sketch(sketch, inputs);
             if flat.cut.is_empty() {
                 return Err(OutlineError::NoCurves);
             }

@@ -211,10 +211,10 @@ fn a_hidden_part_overlaps_nothing() {
         let [a, b] = &built.model.occurrences[..] else {
             panic!("both are placed");
         };
-        compare(a, b)
+        compare(&a.into(), &b.into())
     };
     assert!(matches!(overlap(&[]), Overlap::Interference { .. }));
-    assert!(matches!(overlap(&[&[FIRST, FAR]]), Overlap::Clear));
+    assert!(matches!(overlap(&[&[FIRST, FAR]]), Overlap::Clear(_)));
 }
 
 #[test]

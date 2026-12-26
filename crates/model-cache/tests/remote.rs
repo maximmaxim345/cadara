@@ -275,7 +275,7 @@ fn landed(
 }
 
 #[test]
-fn an_older_assembly_keeps_its_sent_mesh_up_to_a_size_and_is_sent_with_one_again() {
+fn the_page_keeps_the_meshes_of_older_assemblies_up_to_a_size_and_the_replica_none() {
     let sent = |model: &BuiltModel| model.derived.bytes().map(|bytes| bytes.len());
     let mut f = Fixture::new();
     let part = f.part(0.0).1;
@@ -287,12 +287,12 @@ fn an_older_assembly_keeps_its_sent_mesh_up_to_a_size_and_is_sent_with_one_again
 
     for (bytes, kept) in [(0, false), (1 << 20, true)] {
         let first = page(bytes);
-        let mut replica = Replica::new(modules::kinds()).keeping(bytes);
+        let mut replica = Replica::new(modules::kinds());
         let one = landed(&f, &undone, assembly, &mut replica, &first);
         let size = sent(&one).unwrap();
         let two = landed(&f, &edited, assembly, &mut replica, &first);
         assert_eq!(sent(&one), kept.then_some(size));
-        assert_eq!(replica.older_meshes() > 0, kept);
+        assert_eq!(replica.placed_meshes(), 0);
         assert!(sent(&two).unwrap() > size);
 
         let back = landed(&f, &undone, assembly, &mut replica, &first);
@@ -317,7 +317,7 @@ fn an_older_assembly_whose_sent_mesh_is_gone_draws_as_it_was_sent() {
     f.place(assembly, 4, part, 60.0);
 
     let page = page(0);
-    let mut replica = Replica::new(modules::kinds()).keeping(0);
+    let mut replica = Replica::new(modules::kinds());
     let model = landed(&f, &before, assembly, &mut replica, &page);
     let mesh = || MeshCache::default().mesh(&SharedModel(Arc::clone(&model), true));
     let sent = mesh();

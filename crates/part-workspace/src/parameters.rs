@@ -341,6 +341,7 @@ impl PartWorkspace {
             Field::SketchTransform(value) => {
                 Self::transform_draft(&cx.read()).map(|e| e.dialog.values.get(value))
             }
+            Field::TextHeight => Self::text_draft(&cx.read()).map(|edit| edit.text.height),
             Field::SketchFillet(value) => Self::fillet_draft(&cx.read()).map(|e| {
                 let stored = e.dialog.values.get(value);
                 if unit == Unit::Degree {

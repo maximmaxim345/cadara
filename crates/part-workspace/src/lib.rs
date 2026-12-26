@@ -6,6 +6,7 @@
 //! The Part workspace: models one part step by step, with dialogs, drafts,
 //! sketch tools, the Design tree and its panels.
 
+mod align;
 mod chamfer_sizes;
 mod constraint_tool;
 #[cfg(debug_driver)]
@@ -28,6 +29,7 @@ mod glyphs;
 mod history;
 mod in_place;
 mod keys;
+mod lost_picks;
 mod manipulator;
 mod material_dialog;
 mod material_view;
@@ -49,6 +51,7 @@ mod sketch_losses;
 mod sketch_patterns;
 mod sketch_plane;
 mod sketch_polygons;
+mod sketch_texts;
 mod sketch_transforms;
 mod step_kind;
 mod suggestions;
@@ -111,6 +114,10 @@ pub struct PartWorkspace {
     picks_again: bool,
     /// Viewport picks the active field last read.
     read_picks: Option<crate::selection::PickSnapshot>,
+    /// The picks of the active field the view doesn't show, most since the model lost them.
+    unshown_picks: Vec<modeling_module::step_error::ListPick>,
+    /// The model the picks of the active field were last shown in.
+    picks_shown_in: Option<std::sync::Arc<modeling_module::persistent_data::BuiltModel>>,
     /// The clicks on faces for their edges since the draft opened, in the order of its undo steps.
     face_clicks: Vec<crate::chamfer_sizes::FaceClick>,
     /// Text typed into the draft dialog's number fields.
@@ -271,6 +278,10 @@ pub struct PartWorkspace {
     drawing: Option<crate::drawing_import::DrawingImport>,
     /// What the polygon dialog's Sides held when typing into it started.
     polygon_typing: Option<(u32, Option<String>)>,
+    /// What the text dialog's Height held when typing into it started.
+    text_typing: Option<(f64, Option<String>)>,
+    /// The font files opened since the tab opened, which the Text dialog keeps offering.
+    opened_fonts: Vec<modeling_module::operation::sketch_text::SketchFont>,
     /// The drag on the selection's handle in progress.
     selection_drag: Option<crate::selection_handle::SelectionDrag>,
     /// How many undo steps the open draft had when the handle drag in progress first moved.
@@ -288,6 +299,7 @@ pub struct PartWorkspace {
 
 impl PartWorkspace {
     /// The workspace of the part `data`, building its models in `cache`.
+    #[allow(clippy::too_many_lines, reason = "one line per field")]
     pub fn new(data: project::DataId, cache: Arc<model_cache::ModelCache>) -> Self {
         Self {
             data,
@@ -306,6 +318,8 @@ impl PartWorkspace {
             active_field: None,
             picks_again: false,
             read_picks: None,
+            unshown_picks: Vec::new(),
+            picks_shown_in: None,
             face_clicks: Vec::new(),
             numbers: std::collections::BTreeMap::new(),
             host_reads: workspace_kit::documents::HostReads::default(),
@@ -379,6 +393,8 @@ impl PartWorkspace {
             polygon_focused: false,
             drawing: None,
             polygon_typing: None,
+            text_typing: None,
+            opened_fonts: Vec::new(),
             selection_drag: None,
             zero_rest: None,
             typed_fit_pending: false,

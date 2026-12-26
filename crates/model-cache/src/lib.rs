@@ -276,7 +276,7 @@ struct Found {
 /// How many builds besides the one used last of each data the cache keeps, so undo and redo find theirs.
 const OLDER: usize = 8;
 
-/// How many bytes of meshes kept or sent with older models placing others the cache keeps, since
+/// How many bytes of meshes sent with older models placing others the cache keeps, since
 /// such a mesh grows with every instance.
 const OLDER_BYTES: usize = 256 << 20;
 
@@ -306,7 +306,7 @@ pub struct ModelCache {
     background: Option<Arc<dyn Background>>,
     /// Sends builds to a replica of the project instead.
     remote: Option<remote::Link>,
-    /// How many bytes of meshes older models placing others keep.
+    /// How many bytes of the meshes sent with them older models placing others keep.
     older_bytes: usize,
     /// Builds in a replica for a page, so it keeps the mesh of each model it builds with the model,
     /// and keeps no more builds for read only copies than for the project, since the page does.
@@ -378,7 +378,7 @@ impl ModelCache {
         }
     }
 
-    /// Keeps at most `bytes` of the meshes kept or sent with older models placing others.
+    /// Keeps at most `bytes` of the meshes sent with older models placing others.
     #[must_use]
     pub const fn keeping(mut self, bytes: usize) -> Self {
         self.older_bytes = bytes;
@@ -626,6 +626,18 @@ impl ModelCache {
         value
             .downcast()
             .expect("attached values are keyed by their type")
+    }
+
+    /// Whether the build of `data` used last places other models. Builds nothing.
+    #[must_use]
+    pub fn places_others(&self, data: DataId) -> bool {
+        self.lock()
+            .iter()
+            .filter(|(key, _)| key.0 == data)
+            .filter_map(|(_, kept)| kept.first())
+            .max_by_key(|entry| entry.used)
+            .and_then(|entry| entry.value.as_ref().ok())
+            .is_some_and(|shown| !shown.model().occurrences.is_empty())
     }
 
     /// Drops the entries of data `view` no longer holds, those of the
@@ -1103,6 +1115,17 @@ fn drop_oldest(entries: &mut Entries) -> Vec<Entry> {
     dropped
 }
 
+/// The models placing others.
+fn placing(
+    entries: &HashMap<(DataId, Build), Vec<Entry>>,
+) -> impl Iterator<Item = &Arc<BuiltModel>> {
+    entries
+        .values()
+        .flatten()
+        .filter_map(|entry| Some(entry.value.as_ref().ok()?.model()))
+        .filter(|model| !model.occurrences.is_empty())
+}
+
 /// The models placing others that are not the one used last of their data, each with when it was.
 fn older_placing(
     entries: &HashMap<(DataId, Build), Vec<Entry>>,
@@ -1114,7 +1137,7 @@ fn older_placing(
         .filter(|(_, model)| !model.occurrences.is_empty())
 }
 
-/// Lets the older models placing others go of the meshes kept or sent with them, those used
+/// Lets the older models placing others go of the meshes sent with them, those used
 /// longest ago first, until at most `bytes` are left. Their sources' meshes make them again.
 fn drop_older_meshes(entries: &HashMap<(DataId, Build), Vec<Entry>>, mut bytes: usize) {
     let mut older: Vec<(u64, &Arc<BuiltModel>)> = older_placing(entries).collect();

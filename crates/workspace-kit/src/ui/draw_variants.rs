@@ -42,6 +42,12 @@ pub const FAMILIES: [&[DrawTool]; 4] = [
             Icon::ThreePointCircle,
             "3-point circle",
         ),
+        draw_tool(SketchTool::Ellipse, Icon::Ellipse, "Ellipse"),
+        draw_tool(
+            SketchTool::EllipticalArc,
+            Icon::EllipticalArc,
+            "Elliptical arc",
+        ),
     ],
     &[
         draw_tool(SketchTool::Arc, Icon::Arc, "3-point arc"),

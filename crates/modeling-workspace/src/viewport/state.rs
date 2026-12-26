@@ -11,6 +11,7 @@ use assembly_module::joint::Snap;
 use indexmap::IndexSet;
 use model_mesh::mesh_cache::SharedModel;
 use model_mesh::snap::{SnapKind, SnapPoint};
+use modeling_module::operation::move_body::AlignPick;
 use modeling_module::operation::point::PointRef;
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchConstraint, SketchEntity};
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction};
@@ -59,6 +60,53 @@ impl SelectedPick {
     pub fn stores(&self, reference: &TopoRef) -> bool {
         self.name == reference.name && self.fingerprint == reference.fingerprint
     }
+
+    /// Whether this pick stands for the subshape `name` and `fingerprint`
+    /// describe in `model`: of the subshapes sharing its name there, the one
+    /// nearest its fingerprint. A name stored before twins had names of their
+    /// own stands for the nearest of them, a name numbered by rounding noise
+    /// for the one subshape numbered alike that matches its fingerprint, and a
+    /// name that went to another piece of a cut subshape for the piece picked.
+    #[must_use]
+    pub fn stands_for(
+        &self,
+        name: &TopoName,
+        fingerprint: &Fingerprint,
+        model: Option<&SharedModel>,
+    ) -> bool {
+        let same = self.name == *name;
+        if same && self.fingerprint == *fingerprint {
+            return true;
+        }
+        let names = || Some(model?.0.names.beside(&self.name));
+        if self.name.holds_order_index() && (same || name.alike_but_order(&self.name)) {
+            if let Some(found) =
+                names().and_then(|names| names.matching_alike(&self.name, &self.fingerprint))
+            {
+                return found.fingerprint == *fingerprint;
+            }
+        }
+        if name.alike_but_pieces(&self.name) {
+            let beside = model.and_then(|m| m.0.names.found_beside_name(&self.reference()));
+            if let Some(found) = beside {
+                return NameRegistry::fingerprint(found) == *fingerprint;
+            }
+        }
+        if !same && !name.untwins_to(&self.name) {
+            return false;
+        }
+        let Some(names) = names() else {
+            return same;
+        };
+        names
+            .resolve_or_twins(&self.name)
+            .iter()
+            .min_by(|a, b| {
+                let to_pick = |f: &Fingerprint| f.distance(&self.fingerprint);
+                to_pick(&a.fingerprint).total_cmp(&to_pick(&b.fingerprint))
+            })
+            .is_none_or(|nearest| nearest.fingerprint == *fingerprint)
+    }
 }
 
 /// The model geometry projected into the active sketch for snapping, for the
@@ -95,10 +143,11 @@ impl Projectable {
                     .iter()
                     .map(|(_, at)| at.distance(first))
                     .fold(0.0, f64::max);
-                let radius = match p.curve {
-                    Some(SketchEntity::Circle { radius, .. }) => radius,
-                    _ => 0.0,
-                };
+                let radius = p
+                    .curve
+                    .as_ref()
+                    .and_then(SketchEntity::saved_radius)
+                    .unwrap_or(0.0);
                 (first, spread + radius)
             })
             .collect();
@@ -236,13 +285,7 @@ pub struct ViewState {
     /// Point under the cursor while a field picks exact points.
     pub point_hover: Option<super::point_pick::PointCandidate>,
     /// Profiles of the sketches shown in the 3D view, each kept until the one of its changed sketch is found.
-    pub sketch_profiles: Shared<
-        Vec<(
-            Uuid,
-            Sketch,
-            std::sync::Arc<modeling_module::profile::Profile>,
-        )>,
-    >,
+    pub sketch_profiles: Shared<Vec<super::sketch_picks::ShownProfile>>,
     /// The last build, for queries on its exact geometry.
     pub model: Option<SharedModel>,
     /// The model before a previewed draft whose edges are drawn and picked instead of `model`'s.
@@ -270,10 +313,11 @@ pub struct ViewState {
     pub before_resize: Option<Camera>,
     /// The active sketch waits for the free part of the view to look onto its plane.
     pub sketch_view_pending: bool,
+    /// The faces and edges of `selected` a pick in the view added, in the order picked, also
+    /// ones dropped since.
+    pub pick_order: Vec<OrderedPick>,
     /// The scene after a sketch waits to be framed for the model with that sketch.
     pub sketch_fit_pending: bool,
-    /// The face or edge picked last, where the selection's handle sits.
-    pub last_pick: Option<TopoName>,
     /// The view cube face, edge or corner under the cursor.
     pub view_cube_hover: Option<CubeRegion>,
     /// Where a left press on the view cube went down, a drag from it orbits.
@@ -349,6 +393,8 @@ pub struct Tools {
     /// Sketches the walk solves as stored and as the last build walked them,
     /// mirrored for the application.
     pub walked_sketches: Shared<Vec<(Uuid, Sketch, Sketch)>>,
+    /// The files the active sketch reads.
+    pub sketch_files: modeling_module::inputs::HeldFiles,
     /// The model geometry the active sketch can snap onto.
     pub projectable: Option<Projectable>,
     /// Model vertices and edges a constraint pick can take, resolved into the
@@ -430,6 +476,8 @@ pub struct Inbox {
     /// The body whose faces tint selected, the one of the selected Parts row, set by the
     /// application.
     pub selected_body: Option<modeling_module::body::BodyId>,
+    /// The bodies whose edges show in the hover color, set by the application.
+    pub outlined_bodies: Vec<modeling_module::body::BodyId>,
     /// The body whose faces tint hovered, the one of the Parts row under the pointer, set by
     /// the application.
     pub hovered_body: Option<modeling_module::body::BodyId>,
@@ -457,7 +505,7 @@ pub struct Inbox {
     pub shown_axes: Vec<ShownAxis>,
     /// The picked points of the open Datum, marked in the view, set by the application.
     pub held_points: Vec<glam::Vec3>,
-    /// The picked edges of the open Fillet, Chamfer or Sweep while its field is idle, and the round edge the open Hole follows with its reference edges, drawn picked, set by the application.
+    /// The picked edges of the open Fillet, Chamfer or Sweep while its field is idle and the edges the open Hole follows or refers to, drawn picked, set by the application.
     pub held_picks: Vec<SelectedPick>,
     /// The bodies the idle Target or Tools field of an open Combine holds while the other one
     /// picks, drawn picked, set by the application.
@@ -563,20 +611,19 @@ pub struct FitIfCovered {
     pub closed: bool,
 }
 
-/// How far `screen` moves to lie inside `free`, or to cover it where larger.
-pub(super) fn shift_into(screen: iced::Rectangle, free: iced::Rectangle) -> (f32, f32) {
-    let shift = |lo: f32, size: f32, free_lo: f32, free_size: f32| {
-        let (hi, free_hi) = (lo + size, free_lo + free_size);
-        if size <= free_size {
-            (free_lo - lo).max(0.0) + (free_hi - hi).min(0.0)
-        } else {
-            (free_lo - lo).min(0.0) + (free_hi - hi).max(0.0)
-        }
-    };
-    (
-        shift(screen.x, screen.width, free.x, free.width),
-        shift(screen.y, screen.height, free.y, free.height),
-    )
+impl FitIfCovered {
+    /// Whether a panel covers part of `screen` in a view of `bounds`.
+    #[must_use]
+    pub fn covers(&self, screen: iced::Rectangle, bounds: iced::Rectangle) -> bool {
+        self.covers.iter().any(|cover| {
+            screen.intersects(&iced::Rectangle {
+                x: cover.x.mul_add(bounds.width, bounds.x),
+                y: cover.y.mul_add(bounds.height, bounds.y),
+                width: cover.width * bounds.width,
+                height: cover.height * bounds.height,
+            })
+        })
+    }
 }
 
 /// Minimum and maximum corner of a world-space box.
@@ -598,7 +645,52 @@ pub struct ShownAxis {
     pub direction: glam::Vec3,
 }
 
+/// A pick of the view as [`ViewState::pick_order`] keeps it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OrderedPick {
+    pub name: TopoName,
+    /// Where a click hit the face, `None` for an edge or a box.
+    pub at: Option<glam::Vec3>,
+}
+
 impl ViewState {
+    /// Adds `pick` to the selection as the newest one, clicked `at`.
+    pub fn select(&mut self, pick: SelectedPick, at: Option<glam::Vec3>) {
+        let selected = &self.selected;
+        self.pick_order
+            .retain(|o| o.name != pick.name && selected.iter().any(|p| p.name == o.name));
+        self.pick_order.push(OrderedPick {
+            name: pick.name.clone(),
+            at,
+        });
+        self.selected.insert(pick);
+    }
+
+    /// The selected face or edge picked last, where the selection's handle sits.
+    #[must_use]
+    pub fn last_pick(&self) -> Option<&SelectedPick> {
+        self.in_pick_order().next_back().map(|(pick, _)| pick)
+    }
+
+    /// The selected faces and edges in the order picked, the ones no pick in the view added
+    /// first, each with the point clicked on it.
+    pub fn in_pick_order(
+        &self,
+    ) -> impl DoubleEndedIterator<Item = (&SelectedPick, Option<glam::Vec3>)> {
+        let place = |pick: &SelectedPick| self.pick_order.iter().position(|o| o.name == pick.name);
+        let mut selected: Vec<_> = self.selected.iter().map(|p| (place(p), p)).collect();
+        selected.sort_by_key(|(place, _)| *place);
+        selected
+            .into_iter()
+            .map(|(place, pick)| (pick, place.and_then(|i| self.pick_order[i].at)))
+    }
+
+    /// The model clicks pick on, the one before the draft while a previewed draft picks edges.
+    #[must_use]
+    pub fn picks_model(&self) -> Option<&SharedModel> {
+        self.before_draft.as_ref().or(self.model.as_ref())
+    }
+
     /// Selects no part as a whole, neither an instance nor one inside a placed assembly.
     pub fn clear_parts(&mut self) {
         self.selected_parts.clear();
@@ -629,62 +721,27 @@ impl ModelingViewportState {
                 .is_none_or(|(_, piece)| piece == fingerprint)
     }
 
-    /// Whether `pick` stands for the subshape `name` and `fingerprint`
-    /// describe: of the subshapes sharing its name, the one nearest its
-    /// fingerprint. A name stored before twins had names of their own stands
-    /// for the nearest of them, a name numbered by rounding noise for the
-    /// one subshape numbered alike that matches its fingerprint, and a name
-    /// that went to another piece of a cut subshape for the piece picked.
+    /// Whether the edge `name` of `model` is one the application holds picked for the open dialog.
     #[must_use]
-    pub fn pick_is(&self, pick: &SelectedPick, name: &TopoName, fingerprint: &Fingerprint) -> bool {
-        let same = pick.name == *name;
-        if same && pick.fingerprint == *fingerprint {
-            return true;
-        }
-        let edges_of = self.view.before_draft.as_ref();
-        let model = edges_of
-            .filter(|_| name.kind == SubshapeKind::Edge)
-            .or(self.view.model.as_ref());
-        let names = || Some(model?.0.names.beside(&pick.name));
-        if pick.name.holds_order_index() && (same || name.alike_but_order(&pick.name)) {
-            if let Some(found) =
-                names().and_then(|names| names.matching_alike(&pick.name, &pick.fingerprint))
-            {
-                return found.fingerprint == *fingerprint;
-            }
-        }
-        if name.alike_but_pieces(&pick.name) {
-            let beside = model.and_then(|m| m.0.names.found_beside_name(&pick.reference()));
-            if let Some(found) = beside {
-                return NameRegistry::fingerprint(found) == *fingerprint;
-            }
-        }
-        if !same && !name.untwins_to(&pick.name) {
-            return false;
-        }
-        let Some(names) = names() else {
-            return same;
-        };
-        names
-            .resolve_or_twins(&pick.name)
-            .iter()
-            .min_by(|a, b| {
-                let to_pick = |f: &Fingerprint| f.distance(&pick.fingerprint);
-                to_pick(&a.fingerprint).total_cmp(&to_pick(&b.fingerprint))
-            })
-            .is_none_or(|nearest| nearest.fingerprint == *fingerprint)
+    pub fn holds(
+        &self,
+        name: &TopoName,
+        fingerprint: &Fingerprint,
+        model: Option<&SharedModel>,
+    ) -> bool {
+        (self.inbox.held_picks.iter()).any(|pick| self.uses(pick, name, fingerprint, model))
     }
 
-    /// Whether the edge `name` is one the application holds picked for the open dialog.
+    /// Whether `pick` stands for the subshape `name` and `fingerprint` describe in `model` or the last build found it again there.
     #[must_use]
-    pub fn holds(&self, name: &TopoName, fingerprint: &Fingerprint) -> bool {
-        (self.inbox.held_picks.iter()).any(|pick| self.uses(pick, name, fingerprint))
-    }
-
-    /// Whether `pick` stands for the subshape `name` and `fingerprint` describe or the last build found it again there.
-    #[must_use]
-    pub fn uses(&self, pick: &SelectedPick, name: &TopoName, fingerprint: &Fingerprint) -> bool {
-        self.pick_is(pick, name, fingerprint)
+    pub fn uses(
+        &self,
+        pick: &SelectedPick,
+        name: &TopoName,
+        fingerprint: &Fingerprint,
+        model: Option<&SharedModel>,
+    ) -> bool {
+        pick.stands_for(name, fingerprint, model)
             || (self.repaired_to(name, fingerprint).iter()).any(|from| pick.stores(from))
     }
 
@@ -741,14 +798,19 @@ impl ModelingViewportState {
             .flatten()
     }
 
-    /// Whether some pick of the selection or the picked snaps stands for `name` and `fingerprint`.
+    /// Whether some pick of the selection or the picked snaps stands for `name` and `fingerprint` in `model`.
     #[must_use]
-    pub fn is_selected(&self, name: &TopoName, fingerprint: &Fingerprint) -> bool {
+    pub fn is_selected(
+        &self,
+        name: &TopoName,
+        fingerprint: &Fingerprint,
+        model: Option<&SharedModel>,
+    ) -> bool {
         self.view
             .selected
             .iter()
             .chain(self.view.picked_snaps.iter().map(|snap| &snap.pick))
-            .any(|pick| self.uses(pick, name, fingerprint))
+            .any(|pick| self.uses(pick, name, fingerprint, model))
     }
 
     /// The `model_picks` that the hover, the armed constraint's picks, a
@@ -1006,7 +1068,8 @@ impl ModelingViewportState {
     /// Starts panning at the current zoom so `screen`, the scene's box on
     /// screen, moves into the free part of the view or covers it where larger.
     pub fn pan_into_free_frame(&mut self, screen: iced::Rectangle, bounds: iced::Rectangle) {
-        let (dx, dy) = shift_into(screen, self.free_screen_rect(bounds));
+        let free = self.free_screen_rect(bounds);
+        let iced::Vector { x: dx, y: dy } = super::navigation::shift_into(screen, free);
         let Some((min, max)) = self.view.scene_bounds.filter(|_| dx != 0.0 || dy != 0.0) else {
             return;
         };
@@ -1665,6 +1728,11 @@ pub enum PickMode {
     Parts,
     /// Snap points of faces and edges, on own parts and instances.
     Snaps,
+    /// Snap points of the part's own faces and edges, and with `planes` also shown datum and
+    /// origin planes where the model leaves them free.
+    PartSnaps {
+        planes: bool,
+    },
     /// Faces and edges of own parts and instances, or a snap point once the cursor is near it.
     Measure,
     /// Points on a reference image's plane, for calibrating its scale.
@@ -1704,8 +1772,22 @@ pub fn part_reference(pick: &SelectedPick, built: &BuiltModel) -> Option<(Option
     ))
 }
 
-/// The pick showing the stored `reference` on `instance`, `None` when `built` lacks the instance.
-fn stored_pick(instance: Uuid, reference: &TopoRef, built: &BuiltModel) -> Option<SelectedPick> {
+/// The pick showing the stored `reference` on `instance`, or on the model itself without one, `None` when
+/// `built` lacks the instance.
+fn stored_pick(
+    instance: Option<Uuid>,
+    reference: &TopoRef,
+    built: &BuiltModel,
+) -> Option<SelectedPick> {
+    let Some(instance) = instance else {
+        return Some(SelectedPick {
+            name: reference.name.clone(),
+            kind: reference.name.kind,
+            fingerprint: reference.fingerprint,
+            planar: true,
+            adjacency: reference.adjacency.clone(),
+        });
+    };
     let occurrence = built.occurrences.iter().find(|o| o.id == instance)?;
     Some(SelectedPick {
         name: placed_name(instance, &reference.name),
@@ -1796,6 +1878,15 @@ impl SnapPick {
         Some(Snap::new(instance, at, on).picked_in(built))
     }
 
+    /// The snap as an Align of the part keeps it, `None` on an instance.
+    #[must_use]
+    pub fn align_pick(&self, built: &BuiltModel) -> Option<AlignPick> {
+        let (None, at, on) = self.geometry(built)? else {
+            return None;
+        };
+        Some(AlignPick::new(at, on, &built.names, &built.shape))
+    }
+
     /// The picked snap's frame in `built`, `None` when its part or geometry is gone.
     #[must_use]
     pub fn frame(&self, built: &BuiltModel) -> Option<Isometry3<f64>> {
@@ -1814,7 +1905,32 @@ impl SnapPick {
     #[must_use]
     pub fn of(snap: &Snap, built: &BuiltModel) -> Option<Self> {
         let snap = &snap.settled(built);
-        let (kind, reference) = match &snap.at {
+        let frame = snap.frame(built)?;
+        Self::shown(
+            Some(snap.instance),
+            &snap.at,
+            snap.on.as_ref(),
+            &frame,
+            built,
+        )
+    }
+
+    /// The pick showing a stored pick of an Align, `None` when `built` lacks its geometry.
+    #[must_use]
+    pub fn of_align(pick: &AlignPick, built: &BuiltModel) -> Option<Self> {
+        let frame = pick.frame(&built.names, &built.shape).ok()?;
+        Self::shown(None, &pick.at, pick.on.as_deref(), &frame, built)
+    }
+
+    /// The pick of the snap `at` picked from `on`, which lies at `frame`.
+    fn shown(
+        instance: Option<Uuid>,
+        at: &SnapGeometry,
+        on: Option<&TopoRef>,
+        frame: &Isometry3<f64>,
+        built: &BuiltModel,
+    ) -> Option<Self> {
+        let (kind, reference) = match at {
             SnapGeometry::FaceCenter(r) => (SnapKind::FaceCenter, r),
             SnapGeometry::CircleCenter(r) => (SnapKind::CircleCenter, r),
             SnapGeometry::CylinderAxis(r) => (SnapKind::CylinderAxis, r),
@@ -1822,10 +1938,11 @@ impl SnapPick {
             SnapGeometry::SphereCenter(r) => (SnapKind::SphereCenter, r),
             SnapGeometry::EdgeMidpoint(r) => (SnapKind::EdgeMidpoint, r),
             SnapGeometry::Vertex { vertex, edge } => {
-                let part = built.occurrences.iter().find(|o| o.id == snap.instance)?;
-                let placed = part.placed_reference(edge);
+                let model = part_model(instance, built)?;
+                let part = built.occurrences.iter().find(|o| Some(o.id) == instance);
+                let placed = part.map_or_else(|| edge.clone(), |part| part.placed_reference(edge));
                 let end = (0..2).find(|end| {
-                    vertex_at(&part.source, &placed, *end)
+                    vertex_at(model, &placed, *end)
                         .is_some_and(|v| v.name == vertex.name || v.name.untwins_to(&vertex.name))
                 })?;
                 (SnapKind::EdgeEnd(end), edge)
@@ -1833,22 +1950,22 @@ impl SnapPick {
             SnapGeometry::Origin { .. } => return None,
         };
         // A rounded circle shows as the one that took its place.
-        let source = part_model(Some(snap.instance), built)?;
+        let source = part_model(instance, built)?;
         let rounded = source.names.rounded_rim(reference);
         let rounded = rounded.and_then(|rim| source.names.reference(rim.circle, &source.shape));
         let reference = rounded.as_ref().unwrap_or(reference);
-        let at = snap.frame(built)?.translation.vector;
-        let at = glam::Vec3::new(at.x as f32, at.y as f32, at.z as f32);
-        let on = match &snap.at {
+        let on = match at {
             SnapGeometry::CylinderEnd { face, .. } => Some(&**face),
-            _ => snap.on.as_ref(),
+            _ => on,
         };
         let on = match on {
-            Some(face) => Some(stored_pick(snap.instance, face, built)?),
+            Some(face) => Some(stored_pick(instance, face, built)?),
             None => None,
         };
+        let at = frame.translation.vector;
+        let at = glam::Vec3::new(at.x as f32, at.y as f32, at.z as f32);
         Some(Self {
-            pick: stored_pick(snap.instance, reference, built)?,
+            pick: stored_pick(instance, reference, built)?,
             point: SnapPoint { kind, at },
             on,
         })

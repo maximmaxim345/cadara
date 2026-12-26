@@ -37,6 +37,7 @@ fn ruler(measure: Measure) -> Ruler {
         from: ends.0,
         to: ends.1,
         anchors: ends,
+        halved: false,
         corner: None,
     }
 }

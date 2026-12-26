@@ -4,6 +4,7 @@ use crate::{Cx, Message, PartWorkspace, ViewCx};
 use icara::caption;
 use workspace::Read;
 
+use crate::align::{align_of, MoveType};
 use crate::design_panel::StepMessage;
 use crate::numbers::{Field, Number, Unit};
 use crate::params::DraftMessage;
@@ -33,7 +34,7 @@ use modeling_module::operation::{
 };
 use modeling_module::persistent_data::Step;
 use modeling_module::session_data::SessionChange;
-use modeling_module::step_error::{SketchError, WalkError};
+use modeling_module::step_error::{SketchError, StepError, WalkError};
 use modeling_module::tool::datum::{self, DatumInput};
 use modeling_module::tool::extrude::{self, ExtrudeInput};
 use modeling_module::tool::hole::{self, HoleInput};
@@ -114,6 +115,35 @@ impl PartWorkspace {
             .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.named = name);
     }
 
+    /// The line about the edges and points projected into the sketch `step` that `lost` says are gone.
+    fn lost_projections(
+        cx: &ViewCx<'_>,
+        step: &Step,
+        lost: &[&StepError],
+    ) -> Option<icara::StatusLine<'static, Message>> {
+        let first = lost.first()?;
+        let entities: Vec<_> = lost
+            .iter()
+            .filter_map(|e| match e.error {
+                WalkError::Sketch(SketchError::MissingProjection { entity }) => Some(entity),
+                _ => None,
+            })
+            .collect();
+        let text = match entities.len() {
+            1 => first.to_string(),
+            n => format!(
+                "{n} projected edges or points are no longer in the model. Delete them from the sketch, or project others."
+            ),
+        };
+        let editing = Self::active_sketch(cx).is_some_and(|(id, _)| id == step.id);
+        Some(icara::StatusLine::error(text).action(
+            "Delete",
+            editing.then_some(Message::Sketch(SketchMessage::DeleteLostProjections(
+                entities,
+            ))),
+        ))
+    }
+
     /// The errors, warnings and draft notice of [`Self::step_status`], without the errors `hidden` takes.
     pub(crate) fn status_lines(
         &self,
@@ -144,33 +174,14 @@ impl PartWorkspace {
         if let Some(first) = suppressed.first() {
             lines.push(icara::StatusLine::error(first.to_string()));
         }
-        if let Some(first) = lost.first() {
-            let entities: Vec<_> = lost
-                .iter()
-                .filter_map(|e| match e.error {
-                    WalkError::Sketch(SketchError::MissingProjection { entity }) => Some(entity),
-                    _ => None,
-                })
-                .collect();
-            let text = match entities.len() {
-                1 => first.to_string(),
-                n => format!(
-                    "{n} projected edges or points are no longer in the model. Delete them from the sketch, or project others."
-                ),
-            };
-            let editing = Self::active_sketch(cx).is_some_and(|(id, _)| id == step.id);
-            lines.push(icara::StatusLine::error(text).action(
-                "Delete",
-                editing.then_some(Message::Sketch(SketchMessage::DeleteLostProjections(
-                    entities,
-                ))),
-            ));
-        }
+        lines.extend(Self::lost_projections(cx, step, &lost));
         for error in errors {
             let text = error.text(units);
             let line = match self.failed_input(cx, &error.error, step) {
-                Some((label, repair)) => icara::StatusLine::error(format!("{label}: {text}"))
-                    .action("Pick again", repair),
+                Some((label, repair)) => {
+                    let line = icara::StatusLine::error(format!("{label}: {text}"));
+                    Self::lost_actions(cx, &error.error, step).offer(line, repair)
+                }
                 None => icara::StatusLine::error(text),
             };
             let named = step.named_edge(&error.error).cloned();
@@ -197,9 +208,13 @@ impl PartWorkspace {
                 .and_then(|error| self.failed_input(cx, error, step))
             {
                 Some((label, repair)) => {
-                    icara::StatusLine::warning(format!("{label}: {}", warning.message))
-                        .action("Pick again", repair)
-                        .action("Looks right", accept)
+                    let line = icara::StatusLine::warning(format!("{label}: {}", warning.message));
+                    let lost = warning
+                        .pick_again
+                        .as_ref()
+                        .filter(|_| accept.is_none())
+                        .map_or_default(|error| Self::lost_actions(cx, error, step));
+                    lost.offer(line, repair).action("Looks right", accept)
                 }
                 None => icara::StatusLine::warning(warning.message.clone())
                     .action("Looks right", accept),
@@ -228,6 +243,10 @@ impl PartWorkspace {
         cx: &ViewCx<'_>,
         step: &Step,
     ) -> Vec<icara::StatusLine<'static, Message>> {
+        // An Align says how it seats beside Flip.
+        if align_of(&step.operation).is_some() {
+            return Vec::new();
+        }
         let notes = cx
             .viewport
             .state
@@ -321,6 +340,7 @@ impl PartWorkspace {
                 && Self::polygon_draft(cx).is_none()
                 && Self::fillet_draft(cx).is_none()
                 && Self::transform_draft(cx).is_none()
+                && Self::text_draft(cx).is_none()
                 && self.open_drawing().is_none();
             return Some((
                 "Plane",
@@ -350,6 +370,9 @@ impl PartWorkspace {
             }
             if Self::polygon_draft(cx).is_some() {
                 return self.polygon_dialog(cx);
+            }
+            if Self::text_draft(cx).is_some() {
+                return self.text_dialog(cx);
             }
             if Self::fillet_draft(cx).is_some() {
                 return self.fillet_dialog(cx);
@@ -470,9 +493,27 @@ impl PartWorkspace {
                         .size(icara::theme::TEXT_SMALL),
                 );
             }
-            ModelingOperation::Move(_) => {
-                panel = panel.push(self.pick_field(cx, PickField::MoveBody, &step.operation));
-                panel = panel.push(self.number_fields(cx, &step.operation));
+            ModelingOperation::Move(m) => {
+                let kind = |label, kind| {
+                    icara::segment_button(
+                        label,
+                        m.align.is_some() == (kind == MoveType::Align),
+                        Some(Message::Draft(DraftMessage::SetMoveType(kind))),
+                    )
+                };
+                panel = panel.push(caption(
+                    "Type",
+                    row![
+                        kind("Free move", MoveType::Free),
+                        kind("Align", MoveType::Align),
+                    ],
+                ));
+                if let Some(align) = &m.align {
+                    panel = panel.push(self.align_fields(cx, &step, align));
+                } else {
+                    panel = panel.push(self.pick_field(cx, PickField::MoveBody, &step.operation));
+                    panel = panel.push(self.number_fields(cx, &step.operation));
+                }
             }
             ModelingOperation::Chamfer(_) | ModelingOperation::Fillet(_) => {
                 if Self::draft(cx).is_some() {
@@ -899,6 +940,7 @@ impl PartWorkspace {
                 .map(|axis| Self::axis_label(cx, &axis.reference)),
             PickField::Center => Some(Self::center_label(cx, operation)),
             PickField::Centers => field.summary(&Self::without_lost_points(cx, operation)),
+            PickField::AlignFrom | PickField::AlignTo => Self::align_summary(cx, field, operation),
             _ => field.summary(operation),
         };
         let deleted = field.mode_is_axis()
@@ -1461,6 +1503,7 @@ impl PartWorkspace {
             ModelingOperation::Shell(s) if s.faces.is_empty() => Some(PickField::OpenFaces),
             ModelingOperation::Loft(l) if l.sections.len() < 2 => Some(PickField::Sections),
             ModelingOperation::Lid(l) if l.rim.is_none() => Some(PickField::Rim),
+            ModelingOperation::Move(m) if m.align.is_some() => PickField::opening(operation),
             ModelingOperation::Move(m) if m.body.is_none() => Some(PickField::MoveBody),
             ModelingOperation::Combine(c) if c.target.is_none() => Some(PickField::Target),
             ModelingOperation::Combine(c) if c.tools.is_empty() => Some(PickField::Tools),

@@ -4,6 +4,7 @@ use std::cell::Cell;
 
 use nalgebra::DVector;
 
+use crate::curve::{Contact, CurveHandle};
 use crate::jacobian::Metric;
 use crate::math;
 use crate::rank::Triangular;
@@ -165,12 +166,19 @@ impl System {
 
     /// The free variable slots the residuals of `c` read.
     pub(crate) fn reads(&self, c: &Constraint) -> Vec<usize> {
-        let (points, scalars) = c.operands();
+        let (points, scalars, _) = c.operands();
+        self.slots(&points, &scalars)
+    }
+
+    /// The free variable slots `points` and `scalars` depend on, ascending.
+    pub(crate) fn slots(&self, points: &[PointHandle], scalars: &[ScalarHandle]) -> Vec<usize> {
         let mut slots: Vec<usize> = scalars.iter().map(|&s| self.scalar_slot(s)).collect();
-        for p in points {
+        for &p in points {
             self.point_slots(p, &mut slots);
         }
         slots.retain(|&slot| !self.frozen[slot]);
+        slots.sort_unstable();
+        slots.dedup();
         slots
     }
 
@@ -206,6 +214,10 @@ impl System {
                 self.point_slots(near, out);
                 for curve in [first, second] {
                     let (a, b) = match curve {
+                        OffsetCurve::Free { curve, .. } => {
+                            self.curve_slots(curve, out);
+                            continue;
+                        }
                         OffsetCurve::Line { a, b, .. } => (a, b),
                         OffsetCurve::Circle {
                             center, through, ..
@@ -215,7 +227,29 @@ impl System {
                     self.point_slots(b, out);
                 }
             }
+            PointDef::OnCurve { curve, contact, .. } => {
+                self.curve_slots(curve, out);
+                match contact {
+                    Contact::Nearest(p) | Contact::Around { center: p, .. } => {
+                        self.point_slots(p, out);
+                    }
+                    Contact::AlongLine { line: (a, b), .. } => {
+                        self.point_slots(a, out);
+                        self.point_slots(b, out);
+                    }
+                    Contact::Beside { other, .. } => self.curve_slots(other, out),
+                    Contact::End(_) => {}
+                }
+            }
         }
+    }
+
+    fn curve_slots(&self, curve: CurveHandle, out: &mut Vec<usize>) {
+        let def = self.curve_def(curve);
+        for p in &def.points {
+            self.point_slots(*p, out);
+        }
+        out.extend(def.scalars.iter().map(|s| self.scalar_slot(*s)));
     }
 
     pub(crate) fn scalar_slot(&self, s: ScalarHandle) -> usize {
@@ -385,8 +419,7 @@ impl Part<'_> {
         if free.is_empty() || sys.constraints.is_empty() {
             return Some(false);
         }
-        let rows = sys.jacobian_rows(&free);
-        let rows = sys.binding_rows(rows);
+        let rows = sys.binding_rows(sys.holding_rows(&free, &sys.places_read()));
         Some(Triangular::new(free.len(), &rows, RANK_TOLERANCE).rank() < rows.len())
     }
 
@@ -417,11 +450,15 @@ impl Part<'_> {
             if free.is_empty() || sys.constraints.is_empty() {
                 return None;
             }
-            owners.retain(|&i| !sys.constraints[i].may_repeat());
+            let holding = sys.holding();
+            let mut held = holding.iter();
+            owners.retain(|&i| {
+                held.next().copied().unwrap_or(true) && !sys.constraints[i].may_repeat()
+            });
             let m = owners.len();
-            let rows = sys.jacobian_rows(&free);
             let mut columns = vec![Vec::new(); free.len()];
-            for (row, entries) in sys.binding_rows(rows).into_iter().enumerate() {
+            let rows = sys.binding_rows(sys.holding_rows(&free, &sys.places_read()));
+            for (row, entries) in rows.into_iter().enumerate() {
                 for (col, value) in entries {
                     columns[col].push((row, value));
                 }

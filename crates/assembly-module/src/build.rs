@@ -2340,6 +2340,7 @@ fn placed_model(
         errors: Vec::new(),
         warnings: Vec::new(),
         notes: Vec::new(),
+        lost_picks: Vec::new(),
         next_sides: Vec::new(),
         sketch_frames: Vec::new(),
         sketches: Vec::new(),

@@ -18,8 +18,6 @@ use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 use uuid::Uuid;
 
-/// How much wider than its hole, relative to the hole's radius, a boss may be and still seat.
-pub const FIT_TOLERANCE: f64 = 1e-6;
 /// The largest change, in degrees, a roll makes to a value it leaves.
 const ROLLED: f64 = 1e-6;
 
@@ -462,15 +460,9 @@ impl Joint {
             let (source, at) = (&part.source, snap.at.map(|r| part.placed_reference(r)));
             open_cylinder_end(&source.names, &source.shape, &at, snap.face_normal())
         };
-        let (Some(a), Some(b)) = (end(first), end(second)) else {
-            return false;
-        };
-        let (boss, hole) = match (a.boss, b.boss) {
-            (true, false) => (a, b),
-            (false, true) => (b, a),
-            _ => return false,
-        };
-        boss.radius <= hole.radius * (1.0 + FIT_TOLERANCE)
+        end(first)
+            .zip(end(second))
+            .is_some_and(|(first, second)| first.seats(second))
     }
 
     /// Its numbers as stored.

@@ -5,6 +5,7 @@ use super::sizes::{default_depth, default_face_depth, Rounding};
 use super::{StepDialog, StepTool};
 use crate::built_model::{NextSide, Turned};
 use crate::expression::{Expression, Parameter};
+use crate::inputs::ProjectInputs;
 use crate::number::{Input, Number};
 use crate::operation::extrude::{
     Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection, CUTS_FLIPPED,
@@ -79,7 +80,12 @@ pub const fn missing(extrude: &Extrude, end_face_pending: bool) -> Option<Extrud
 
 /// Starts a new Extrude on the newest unsuppressed sketch of `steps`, the built ones
 /// ([`StepTool::built_steps`]), half as deep as the sketch is large, with no profiles picked yet.
-pub fn start(extrude: &mut Extrude, steps: &[Step], rounding: Rounding) {
+pub fn start(
+    extrude: &mut Extrude,
+    steps: &[Step],
+    inputs: &dyn ProjectInputs,
+    rounding: Rounding,
+) {
     let last_sketch =
         steps
             .iter()
@@ -92,7 +98,7 @@ pub fn start(extrude: &mut Extrude, steps: &[Step], rounding: Rounding) {
     if let Some((sketch_id, sketch)) = last_sketch {
         extrude.sketch_id = sketch_id;
         extrude.extent = ExtrudeExtent::Blind {
-            depth: default_depth(sketch, rounding),
+            depth: default_depth(sketch, inputs, rounding),
         };
     }
     extrude.regions = RegionSelection::Regions(vec![]);
@@ -139,13 +145,18 @@ pub fn end_on_datum(extrude: &mut Extrude, datum: Uuid) {
 
 /// Sizes a new Extrude's depth to its first profiles: half the first face, or half the sketch
 /// `sketch` it extrudes.
-pub fn size_to_profiles(extrude: &mut Extrude, sketch: Option<&Sketch>, rounding: Rounding) {
+pub fn size_to_profiles(
+    extrude: &mut Extrude,
+    sketch: Option<&Sketch>,
+    inputs: &dyn ProjectInputs,
+    rounding: Rounding,
+) {
     if let ExtrudeExtent::Blind { depth } | ExtrudeExtent::Symmetric { depth } = &mut extrude.extent
     {
         if !extrude.faces.is_empty() {
             *depth = default_face_depth(&extrude.faces, rounding);
         } else if let Some(sketch) = sketch {
-            *depth = default_depth(sketch, rounding);
+            *depth = default_depth(sketch, inputs, rounding);
         }
     }
 }
@@ -171,7 +182,7 @@ impl StepTool<'_> {
     /// What choosing `kind` as the drafted Extrude's Extent does: a Distance keeps the depth it
     /// has or starts from the profiles' size, To face waits for its End face.
     #[must_use]
-    pub fn extent(&self, kind: ExtentKind) -> Option<ExtentChoice> {
+    pub fn extent(&self, kind: ExtentKind, inputs: &dyn ProjectInputs) -> Option<ExtentChoice> {
         let extrude = self.drafted_extrude()?;
         let rounding = Rounding::of(self.units);
         let depth = Number::Depth
@@ -182,7 +193,7 @@ impl StepTool<'_> {
                 }
                 match self.step(extrude.sketch_id).map(|s| &s.operation) {
                     Some(ModelingOperation::Sketch(sketch)) => {
-                        Some(default_depth(sketch, rounding))
+                        Some(default_depth(sketch, inputs, rounding))
                     }
                     _ => None,
                 }

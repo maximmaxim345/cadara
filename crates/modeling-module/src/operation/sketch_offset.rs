@@ -2,8 +2,9 @@
 
 use super::sketch::{ById, Point2D, Sketch, SketchEntity};
 use super::sketch_projection::ProjectedPoints;
-use sketch_solver::math;
-use sketch_solver::transform::{corner, line_offset, radial_offset, Offset};
+use crate::moved_curve::MovedCurve;
+use sketch_solver::transform::{corner, line_offset, meeting, radial_offset, Offset};
+use sketch_solver::{beyond, end_of, math, PlacedCurve};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
@@ -30,6 +31,12 @@ pub enum OffsetCurve {
         through: Uuid,
         delta: f64,
     },
+    /// The start of the spline, ellipse or projected curve `curve` moved `distance` to its left, or with `end` its end.
+    Free {
+        curve: Uuid,
+        distance: f64,
+        end: bool,
+    },
 }
 
 /// How the copy of a source end point is computed from the source.
@@ -53,6 +60,12 @@ pub enum OffsetPoint {
         first: OffsetCurve,
         second: OffsetCurve,
     },
+    /// The start of `curve` moved `distance` to its left, or with `end` its end.
+    End {
+        curve: Uuid,
+        distance: f64,
+        end: bool,
+    },
 }
 
 /// How every copy of an offset is computed.
@@ -64,9 +77,11 @@ pub struct OffsetPlan {
     pub radii: Vec<(Uuid, f64)>,
     /// How far each copied line moves along its left normal, by source line.
     pub lines: Vec<(Uuid, f64)>,
+    /// How far each copied spline, ellipse and projected curve moves along its left normal, by source curve.
+    pub free: Vec<(Uuid, f64)>,
 }
 
-/// One end of a source line or arc.
+/// One end of an open source curve.
 #[derive(Debug, Clone, Copy)]
 struct End {
     point: Uuid,
@@ -77,31 +92,79 @@ struct End {
     out: (f64, f64),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Shape {
+    Line,
+    /// With its center.
+    Arc(Uuid),
+    /// A spline, a part of an ellipse or a projected curve of any shape.
+    Free,
+}
+
 #[derive(Debug, Clone, Copy)]
 struct Curve {
     id: Uuid,
-    /// A line whose direction the kernel chose, which a rebuild may turn around.
-    projected_line: bool,
-    /// The center of an arc, `None` for a line.
-    center: Option<Uuid>,
+    /// A projected line or curve whose direction the kernel chose, which a rebuild may turn around.
+    turns_around: bool,
+    shape: Shape,
     ends: [End; 2],
 }
 
+/// Where the curve of an entity that is no line, arc or circle ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum FreeEnds {
+    /// It runs back into itself.
+    Closed,
+    At([Uuid; 2]),
+}
+
+impl FreeEnds {
+    pub(super) const fn points(self) -> Option<[Uuid; 2]> {
+        match self {
+            Self::Closed => None,
+            Self::At(points) => Some(points),
+        }
+    }
+}
+
+/// The points at the ends of a spline, ellipse or projected curve, `None` for other entities.
+pub(super) fn free_ends(entity: &SketchEntity) -> Option<FreeEnds> {
+    Some(match entity {
+        SketchEntity::Spline {
+            through,
+            closed: false,
+        } => FreeEnds::At([through.first()?.point, through.last()?.point]),
+        SketchEntity::Curve(curve) => curve.ends.map_or(FreeEnds::Closed, FreeEnds::At),
+        SketchEntity::EllipticalArc { start, end, .. } => FreeEnds::At([*start, *end]),
+        SketchEntity::Spline { closed: true, .. } | SketchEntity::Ellipse { .. } => {
+            FreeEnds::Closed
+        }
+        SketchEntity::Line { .. }
+        | SketchEntity::Circle { .. }
+        | SketchEntity::Arc { .. }
+        | SketchEntity::Text(_)
+        | SketchEntity::Projected { .. } => return None,
+    })
+}
+
 impl Curve {
-    fn of(sketch: &ById<'_>, projected: &ProjectedPoints, id: Uuid) -> Option<Self> {
-        let pos = |id: Uuid| sketch.point_position(id);
+    fn of(
+        sketch: &Sketch,
+        by_id: &ById<'_>,
+        projected: &ProjectedPoints,
+        id: Uuid,
+    ) -> Option<Self> {
+        let pos = |id: Uuid| by_id.point_position(id);
         let unit = |x: f64, y: f64| {
             let length = math::hypot(x, y);
             (length > 1e-12).then(|| (x / length, y / length))
         };
-        let entity = sketch.entity(id)?;
+        let entity = by_id.entity(id)?;
         let keys = match projected.copy_points(id, entity.clone()) {
             SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. } => {
                 [start, end]
             }
-            SketchEntity::Circle { .. }
-            | SketchEntity::Spline { .. }
-            | SketchEntity::Projected { .. } => return None,
+            other => free_ends(&other)?.points()?,
         };
         let projection = projected.resolves(id, &entity);
         match entity {
@@ -110,8 +173,8 @@ impl Curve {
                 let (dx, dy) = unit(b.x - a.x, b.y - a.y)?;
                 Some(Self {
                     id,
-                    projected_line: projection,
-                    center: None,
+                    turns_around: projection,
+                    shape: Shape::Line,
                     ends: [
                         End {
                             point: start,
@@ -134,8 +197,8 @@ impl Curve {
                 let (ex, ey) = unit(e.x - c.x, e.y - c.y)?;
                 Some(Self {
                     id,
-                    projected_line: false,
-                    center: Some(center),
+                    turns_around: false,
+                    shape: Shape::Arc(center),
                     ends: [
                         End {
                             point: start,
@@ -152,69 +215,139 @@ impl Curve {
                     ],
                 })
             }
-            SketchEntity::Circle { .. }
-            | SketchEntity::Spline { .. }
-            | SketchEntity::Projected { .. } => None,
+            entity => {
+                let points = free_ends(&entity)?.points()?;
+                let own = MovedCurve::of(sketch, id, 0.0)?;
+                let end = |last: bool| {
+                    let [_, (x, y)] = beyond(&own, end_of(&own, last));
+                    let (x, y) = unit(x, y)?;
+                    let at = usize::from(last);
+                    Some(End {
+                        point: points[at],
+                        key: keys[at],
+                        at: pos(points[at])?,
+                        out: if last { (x, y) } else { (-x, -y) },
+                    })
+                };
+                Some(Self {
+                    id,
+                    // Every other kind runs the way its points say.
+                    turns_around: projection && matches!(entity, SketchEntity::Curve(_)),
+                    shape: Shape::Free,
+                    ends: [end(false)?, end(true)?],
+                })
+            }
         }
     }
 
     /// The curve moved `distance` along its own left normal, through its end `end`.
     fn moved(&self, end: usize, distance: f64) -> OffsetCurve {
-        // A counterclockwise arc has its center on its left.
-        self.center.map_or(
-            OffsetCurve::Line {
+        match self.shape {
+            Shape::Line => OffsetCurve::Line {
                 a: self.ends[0].point,
                 b: self.ends[1].point,
                 distance,
             },
-            |center| OffsetCurve::Circle {
+            // A counterclockwise arc has its center on its left.
+            Shape::Arc(center) => OffsetCurve::Circle {
                 center,
                 through: self.ends[end].point,
                 delta: -distance,
             },
-        )
+            Shape::Free => OffsetCurve::Free {
+                curve: self.id,
+                distance,
+                end: end == 1,
+            },
+        }
     }
 
     /// The copy of the point at end `end` alone, moved `distance` along the left normal.
     fn moved_end(&self, end: usize, distance: f64) -> OffsetPoint {
         let base = self.ends[end].point;
-        self.center.map_or(
-            OffsetPoint::Line {
+        match self.shape {
+            Shape::Line => OffsetPoint::Line {
                 base,
                 line: (self.ends[0].point, self.ends[1].point),
                 distance,
             },
-            |center| OffsetPoint::Radial {
+            Shape::Arc(center) => OffsetPoint::Radial {
                 base,
                 center,
                 delta: -distance,
             },
-        )
+            Shape::Free => OffsetPoint::End {
+                curve: self.id,
+                distance,
+                end: end == 1,
+            },
+        }
+    }
+
+    /// The one of two joined curves that says where the end of both copies lies has the higher rank, as a line follows any end and an arc one its radius changes to.
+    const fn rank(&self) -> u8 {
+        match self.shape {
+            Shape::Line => 0,
+            Shape::Arc(_) => 1,
+            Shape::Free => 2,
+        }
     }
 }
 
-/// The source lines and arcs of an offset, and the circles among them with whether each is a projected edge.
-fn curves_of(sketch: &Sketch, sources: &[Uuid]) -> (Vec<Curve>, Vec<(Uuid, bool)>) {
+/// The sources of an offset.
+struct Sources {
+    /// Those with two ends.
+    open: Vec<Curve>,
+    /// With whether each is a projected edge.
+    circles: Vec<(Uuid, bool)>,
+    /// The splines, ellipses and projected curves that run back into themselves, with the kernel choosing which way for `true`.
+    loops: Vec<(Uuid, bool)>,
+}
+
+fn curves_of(sketch: &Sketch, sources: &[Uuid]) -> Sources {
     let mut curves = Vec::new();
     let mut circles = Vec::new();
+    let mut loops = Vec::new();
     let projected = sketch.projected_points();
-    let sketch = sketch.by_id();
+    let by_id = sketch.by_id();
     for id in sources {
-        match sketch.entity(*id) {
+        match by_id.entity(*id) {
             Some(circle @ SketchEntity::Circle { .. }) => {
                 circles.push((*id, projected.resolves(*id, &circle)));
             }
-            Some(_) => curves.extend(Curve::of(&sketch, &projected, *id)),
+            Some(entity) if free_ends(&entity) == Some(FreeEnds::Closed) => {
+                let turns = matches!(entity, SketchEntity::Curve(_));
+                loops.push((*id, turns && projected.resolves(*id, &entity)));
+            }
+            Some(_) => curves.extend(Curve::of(sketch, &by_id, &projected, *id)),
             None => {}
         }
     }
-    (curves, circles)
+    Sources {
+        open: curves,
+        circles,
+        loops,
+    }
+}
+
+/// Whether the closed curve `id` runs counterclockwise.
+fn loop_counterclockwise(sketch: &Sketch, id: Uuid) -> bool {
+    MovedCurve::of(sketch, id, 0.0).is_some_and(|own| area_of(&places(&own)) > 0.0)
+}
+
+/// Places along `curve`, close enough together to tell which way it runs around.
+fn places(curve: &MovedCurve) -> Vec<Point2D> {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let count = curve.end() as u32 * 8;
+    (0..count)
+        .map(|i| curve.across(f64::from(i) / 8.0).0)
+        .collect()
 }
 
 /// For both ends of each curve, the curve and its end that joins there.
 type Joins = Vec<[Option<(usize, usize)>; 2]>;
 
-/// The one other curve end that each end of `curves` joins, `None` at a free end or a branch.
+/// The one curve end that each end of `curves` joins, `None` at a free end or a branch.
 fn joins(curves: &[Curve]) -> Joins {
     /// Far wider than [`JOIN_DISTANCE`], so rounding never puts joined ends more than one cell apart.
     const CELL: f64 = 1e-3;
@@ -226,7 +359,10 @@ fn joins(curves: &[Curve]) -> Joins {
             ends.entry(cell(e.at)).or_default().push((at, end));
         }
     }
-    let partner = |curve: usize, at: Point2D| {
+    let partner = |curve: usize, own_end: usize| {
+        let at = curves[curve].ends[own_end].at;
+        // A curve that bends freely may end where it starts.
+        let itself = curves[curve].shape == Shape::Free;
         let (x, y) = cell(at);
         let around = |c: i64| c.saturating_sub(1)..=c.saturating_add(1);
         let mut found = around(x)
@@ -234,21 +370,24 @@ fn joins(curves: &[Curve]) -> Joins {
             .filter_map(|cell| ends.get(&cell))
             .flatten()
             .filter(|(other, end)| {
-                *other != curve && curves[*other].ends[*end].at.distance(at) <= JOIN_DISTANCE
+                (*other != curve || (itself && *end != own_end))
+                    && curves[*other].ends[*end].at.distance(at) <= JOIN_DISTANCE
             });
         let first = *found.next()?;
         found.next().is_none().then_some(first)
     };
-    curves
-        .iter()
-        .enumerate()
-        .map(|(at, curve)| [0, 1].map(|end| partner(at, curve.ends[end].at)))
+    (0..curves.len())
+        .map(|at| [0, 1].map(|end| partner(at, end)))
         .collect()
 }
 
 /// The plan of an offset of `sources` by `distance`, each to its left unless listed in `right`.
 pub fn offset_plan(sketch: &Sketch, sources: &[Uuid], distance: f64, right: &[Uuid]) -> OffsetPlan {
-    let (curves, circles) = curves_of(sketch, sources);
+    let Sources {
+        open: curves,
+        circles,
+        loops,
+    } = curves_of(sketch, sources);
     let joins = joins(&curves);
     // A projected circle may have been picked as an arc of it, and keeps the side that had.
     let inward = |id: Uuid, projected: bool| projected && !right.contains(&id);
@@ -262,6 +401,14 @@ pub fn offset_plan(sketch: &Sketch, sources: &[Uuid], distance: f64, right: &[Uu
             })
             .collect(),
         lines: Vec::new(),
+        free: loops
+            .into_iter()
+            .map(|(id, turns)| {
+                // One the kernel may turn around keeps its side by being outside or inside.
+                let to_right = right.contains(&id) == (!turns || loop_counterclockwise(sketch, id));
+                (id, if to_right { -distance } else { distance })
+            })
+            .collect(),
     };
     let moved: Vec<f64> = steady_sides(sketch, &curves, &joins, right)
         .into_iter()
@@ -269,10 +416,10 @@ pub fn offset_plan(sketch: &Sketch, sources: &[Uuid], distance: f64, right: &[Uu
         .collect();
     let mut placed = HashSet::new();
     for (at, curve) in curves.iter().enumerate() {
-        if curve.center.is_some() {
-            plan.radii.push((curve.id, -moved[at]));
-        } else {
-            plan.lines.push((curve.id, moved[at]));
+        match curve.shape {
+            Shape::Line => plan.lines.push((curve.id, moved[at])),
+            Shape::Arc(_) => plan.radii.push((curve.id, -moved[at])),
+            Shape::Free => plan.free.push((curve.id, moved[at])),
         }
         sides_of(&mut plan, &mut placed, &curves, &joins, at, &moved);
     }
@@ -335,11 +482,11 @@ fn chains(curves: &[Curve], joins: &Joins) -> Vec<Chain> {
     chains
 }
 
-/// Whether each curve moves to its own right: when `right` holds it, but a projected line takes the
+/// Whether each curve moves to its own right: when `right` holds it, but a projected line or curve takes the
 /// side its chain moves to, since a rebuild may turn its direction around.
 fn steady_sides(sketch: &Sketch, curves: &[Curve], joins: &Joins, right: &[Uuid]) -> Vec<bool> {
     let mut sides: Vec<bool> = curves.iter().map(|c| right.contains(&c.id)).collect();
-    if !curves.iter().any(|c| c.projected_line) {
+    if !curves.iter().any(|c| c.turns_around) {
         return sides;
     }
     for chain in chains(curves, joins) {
@@ -347,7 +494,7 @@ fn steady_sides(sketch: &Sketch, curves: &[Curve], joins: &Joins, right: &[Uuid]
         let steady = chain
             .curves
             .iter()
-            .filter(|(at, _)| !curves[*at].projected_line)
+            .filter(|(at, _)| !curves[*at].turns_around)
             .min_by_key(|(at, _)| *at);
         let left = if let Some(steady) = steady {
             left_of_chain(steady)
@@ -366,7 +513,7 @@ fn steady_sides(sketch: &Sketch, curves: &[Curve], joins: &Joins, right: &[Uuid]
             }
         };
         for (at, forward) in chain.curves {
-            if curves[at].projected_line {
+            if curves[at].turns_around {
                 sides[at] = forward != left;
             }
         }
@@ -377,10 +524,18 @@ fn steady_sides(sketch: &Sketch, curves: &[Curve], joins: &Joins, right: &[Uuid]
 /// The sources that move to their own right, so a positive distance puts the copies outside each
 /// closed chain and to the left of the first curve of each open chain.
 pub fn offset_sides(sketch: &Sketch, sources: &[Uuid]) -> Vec<Uuid> {
-    let (curves, circles) = curves_of(sketch, sources);
+    let Sources {
+        open: curves,
+        circles,
+        loops,
+    } = curves_of(sketch, sources);
     let projected_circles = circles
         .into_iter()
         .filter_map(|(id, projected)| projected.then_some(id));
+    let outward = loops
+        .into_iter()
+        .filter(|(id, turns)| *turns || loop_counterclockwise(sketch, *id))
+        .map(|(id, _)| id);
     chains(&curves, &joins(&curves))
         .into_iter()
         .flat_map(|chain| {
@@ -392,6 +547,7 @@ pub fn offset_sides(sketch: &Sketch, sources: &[Uuid]) -> Vec<Uuid> {
         })
         .map(|(at, _)| curves[at].id)
         .chain(projected_circles)
+        .chain(outward)
         .collect()
 }
 
@@ -416,15 +572,14 @@ fn sides_of(
                 let next = &curves[other];
                 let (a, b) = (curve.ends[end].out, next.ends[other_end].out);
                 if -math::mul_add(a.0, b.0, a.1 * b.1) >= TANGENT_COS {
-                    match (curve.center, next.center) {
-                        (None, Some(_)) => {
-                            let mut def = next.moved_end(other_end, moved[other]);
-                            if let OffsetPoint::Radial { base, .. } = &mut def {
-                                *base = point;
-                            }
-                            def
+                    if next.rank() > curve.rank() {
+                        let mut def = next.moved_end(other_end, moved[other]);
+                        if let OffsetPoint::Radial { base, .. } = &mut def {
+                            *base = point;
                         }
-                        _ => curve.moved_end(end, moved[at]),
+                        def
+                    } else {
+                        curve.moved_end(end, moved[at])
                     }
                 } else {
                     OffsetPoint::Corner {
@@ -451,7 +606,19 @@ fn enclosed_area(sketch: &Sketch, curves: &[Curve], chain: &[(usize, bool)]) -> 
     for &(at, ahead) in chain {
         let curve = &curves[at];
         outline.push(curve.ends[usize::from(!ahead)].at);
-        if let Some(center) = curve.center.and_then(|c| sketch.point_position(c)) {
+        if curve.shape == Shape::Free {
+            let own = MovedCurve::of(sketch, curve.id, 0.0);
+            let mut between = own.map_or_else(Vec::new, |own| places(&own));
+            if !ahead {
+                between.reverse();
+            }
+            outline.extend(between);
+        }
+        let center = match curve.shape {
+            Shape::Arc(center) => sketch.point_position(center),
+            Shape::Line | Shape::Free => None,
+        };
+        if let Some(center) = center {
             let (s, e) = (curve.ends[0].at, curve.ends[1].at);
             let start = math::atan2(s.y - center.y, s.x - center.x);
             let sweep = (math::atan2(e.y - center.y, e.x - center.x) - start)
@@ -464,6 +631,11 @@ fn enclosed_area(sketch: &Sketch, curves: &[Curve], chain: &[(usize, bool)]) -> 
             ));
         }
     }
+    area_of(&outline)
+}
+
+/// Twice the signed area `outline` encloses, positive when it runs counterclockwise.
+fn area_of(outline: &[Point2D]) -> f64 {
     outline
         .iter()
         .zip(outline.iter().cycle().skip(1))
@@ -474,26 +646,9 @@ fn enclosed_area(sketch: &Sketch, curves: &[Curve], chain: &[(usize, bool)]) -> 
 impl OffsetPlan {
     /// Where each copied end point lies, from the source positions in `sketch`.
     pub fn positions(&self, sketch: &Sketch) -> HashMap<Uuid, Point2D> {
-        let sketch = sketch.by_id();
-        let pos = |id: Uuid| sketch.point_position(id).map(|p| (p.x, p.y));
-        let curve = |c: OffsetCurve| -> Option<Offset> {
-            Some(match c {
-                OffsetCurve::Line { a, b, distance } => Offset::Line {
-                    from: pos(a)?,
-                    to: pos(b)?,
-                    distance,
-                },
-                OffsetCurve::Circle {
-                    center,
-                    through,
-                    delta,
-                } => Offset::Circle {
-                    center: pos(center)?,
-                    through: pos(through)?,
-                    delta,
-                },
-            })
-        };
+        let by_id = sketch.by_id();
+        let pos = |id: Uuid| by_id.point_position(id).map(|p| (p.x, p.y));
+        let moved = self.moved_curves(sketch);
         self.points
             .iter()
             .filter_map(|(id, def)| {
@@ -512,12 +667,89 @@ impl OffsetPlan {
                         near,
                         first,
                         second,
-                    } => corner(pos(near)?, curve(first)?, curve(second)?),
+                    } => corner(
+                        pos(near)?,
+                        side_of(&by_id, &moved, first)?,
+                        side_of(&by_id, &moved, second)?,
+                    ),
+                    OffsetPoint::End { curve, end, .. } => {
+                        let curve = moved.get(&curve)?;
+                        beyond(curve, end_of(curve, end))[0]
+                    }
                 };
                 Some((*id, Point2D::new(placed.0, placed.1)))
             })
             .collect()
     }
+
+    /// The copied splines, ellipses and projected curves, all of them without the corners.
+    fn moved_curves(&self, sketch: &Sketch) -> HashMap<Uuid, MovedCurve> {
+        self.free
+            .iter()
+            .filter_map(|(id, distance)| Some((*id, MovedCurve::of(sketch, *id, *distance)?)))
+            .collect()
+    }
+
+    /// The moved curve of source `id`, and the parameters where its copy starts and ends, `None` for one that is no spline, ellipse or projected curve.
+    pub fn free_copy(&self, sketch: &Sketch, id: Uuid) -> Option<(MovedCurve, [f64; 2])> {
+        self.free.iter().find(|(free, _)| *free == id)?;
+        let moved = self.moved_curves(sketch);
+        let by_id = sketch.by_id();
+        let own = moved.get(&id)?;
+        let at_end = |end: bool| -> Option<f64> {
+            self.points.iter().find_map(|(_, def)| {
+                let OffsetPoint::Corner {
+                    near,
+                    first,
+                    second,
+                } = *def
+                else {
+                    return None;
+                };
+                let here = |c: OffsetCurve| matches!(c, OffsetCurve::Free { curve, end: e, .. } if curve == id && e == end);
+                let other = if here(first) {
+                    second
+                } else if here(second) {
+                    first
+                } else {
+                    return None;
+                };
+                let near = by_id.point_position(near)?;
+                meeting((near.x, near.y), own, end, side_of(&by_id, &moved, other)?)
+            })
+        };
+        let ends = [false, true].map(|end| at_end(end).unwrap_or_else(|| end_of(own, end)));
+        Some((own.clone(), ends))
+    }
+}
+
+/// The moved curve `c` where its points lie in `sketch`, `moved` holding the free ones.
+fn side_of<'a>(
+    sketch: &ById<'_>,
+    moved: &'a HashMap<Uuid, MovedCurve>,
+    c: OffsetCurve,
+) -> Option<Offset<'a>> {
+    let pos = |id: Uuid| sketch.point_position(id).map(|p| (p.x, p.y));
+    Some(match c {
+        OffsetCurve::Line { a, b, distance } => Offset::Line {
+            from: pos(a)?,
+            to: pos(b)?,
+            distance,
+        },
+        OffsetCurve::Circle {
+            center,
+            through,
+            delta,
+        } => Offset::Circle {
+            center: pos(center)?,
+            through: pos(through)?,
+            delta,
+        },
+        OffsetCurve::Free { curve, end, .. } => Offset::Free {
+            curve: moved.get(&curve)?,
+            end,
+        },
+    })
 }
 
 /// The first source curve whose copy at `copies` turns around, shrinks to nothing or ends off its own curve where two copies miss, `None` when the offset fits.
@@ -537,7 +769,7 @@ pub fn turned_source(
         }
         by_source
     };
-    let (radii, lines) = (first_of(&plan.radii), first_of(&plan.lines));
+    let [radii, lines, free] = [&plan.radii, &plan.lines, &plan.free].map(|list| first_of(list));
     let delta = |id: Uuid| radii.get(&id).copied().unwrap_or(0.0);
     let off_curve =
         |gap: f64, moved: f64| gap.abs() > math::mul_add(TANGENT_SLACK, moved.abs(), OFF_CURVE);
@@ -546,9 +778,10 @@ pub fn turned_source(
         SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. } => {
             Some((copy(start)?, copy(end)?))
         }
-        SketchEntity::Circle { .. }
-        | SketchEntity::Spline { .. }
-        | SketchEntity::Projected { .. } => None,
+        entity => {
+            let [start, end] = free_ends(&entity)?.points()?;
+            Some((copy(start)?, copy(end)?))
+        }
     };
     sources.iter().copied().find(|id| match by_id.entity(*id) {
         Some(line @ SketchEntity::Line { start, end }) => {
@@ -588,6 +821,18 @@ pub fn turned_source(
                     .any(|p| off_curve(p.distance(c) - radius, delta(*id)))
         }
         Some(SketchEntity::Circle { radius, .. }) => radius + delta(*id) <= SHORTEST_RADIUS,
-        _ => false,
+        Some(entity) => plan
+            .free_copy(sketch, *id)
+            .is_some_and(|(moved, [from, to])| {
+                let gap = |param: f64, p: Point2D| {
+                    let [(x, y), _] = beyond(&moved, param);
+                    p.distance(Point2D::new(x, y))
+                };
+                let off = |gap: f64| off_curve(gap, free.get(id).copied().unwrap_or(0.0));
+                moved.folds(from, to)
+                    || copy_ends(*id, entity)
+                        .is_some_and(|(a, b)| off(gap(from, a)) || off(gap(to, b)))
+            }),
+        None => false,
     })
 }

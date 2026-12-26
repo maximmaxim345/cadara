@@ -605,6 +605,28 @@ fn main() {
     }
 }
 
+// The page holds the fonts, so it carries their licenses as well.
+fn font_licenses() -> Result<String, Box<dyn Error>> {
+    let mut files = Vec::new();
+    for dir in ["crates/icara/fonts", "crates/sketch-text/fonts"] {
+        for entry in std::fs::read_dir(dir)? {
+            let path = entry?.path();
+            if path.to_string_lossy().contains("-LICENSE") {
+                files.push(path);
+            }
+        }
+    }
+    files.sort();
+    let mut texts: Vec<String> = Vec::new();
+    for path in files {
+        let text = read_text(&path)?;
+        if !texts.contains(&text) {
+            texts.push(text);
+        }
+    }
+    Ok(texts.join("\n\n"))
+}
+
 fn bundle() -> Result<(), Box<dyn Error>> {
     let crate_dir = Path::new("crates/cadara");
     let mut html = read_text(&crate_dir.join("index.html"))?;
@@ -647,9 +669,11 @@ fn bundle() -> Result<(), Box<dyn Error>> {
     gzip.write_all(&wasm)?;
     let gzip = gzip.finish()?;
     let app = format!(
-        "<script type=\"text/plain\" id=\"cadara-glue\">{}</script>\n\
+        "<script type=\"text/plain\" id=\"font-licenses\">{}</script>\n\
+         <script type=\"text/plain\" id=\"cadara-glue\">{}</script>\n\
          <script type=\"module\">{LOADER}</script>\n\
          <script type=\"application/octet-stream\" id=\"cadara-wasm\">{}</script>",
+        script_safe(&font_licenses()?),
         script_safe(&glue),
         base64(&gzip),
     );

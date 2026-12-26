@@ -64,6 +64,11 @@ How projects were stored and read before, with the names of that time.
   entry (reading them from storage now, receiving them from a peer later).
   It rejects bytes that do not hash to `id` and ids the log does not
   reference.
+- `Project::hold_attachment(bytes) -> AttachmentId` puts a file into the store
+  without logging it, so views, previews and the web worker read it like any
+  other. `Project::attachments` leaves it out, so it is neither saved nor
+  exported nor shared until `add_attachment` adds it. A font opened in the Text
+  dialog waits there until its sketch is accepted (`sketch-text.md`).
 - `fork_replica` shares the store, `merge_remote` takes the union.
 - Reading: `ProjectView::attachment(id) -> Option<&Arc<Attachment>>`.
   `TrackedProjectView::attachment` records `AccessEvent::Attachment(id)`,

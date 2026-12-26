@@ -42,22 +42,30 @@ fn next_surface(ray: Hit, origin: vec3f, direction: vec3f) -> SurfacePoint {
     return SurfacePoint(origin + ray.t * direction, side * normal, side * facet, material);
 }
 
+// How far off `plane` rounding may leave a point on it at `p`.
+// Keep equal to `ClipPlane::slack` in `clip.rs`.
+fn plane_slack(plane: vec4f, p: vec3f) -> f32 {
+    return min(1e-4 + 1e-6 * (abs(plane.w) + dot(abs(plane.xyz), abs(p))), 5e-4);
+}
+
 // A path starts inside the convex intersection of the section half spaces.
-// Once it leaves that volume no triangle beyond the cut can block the light.
+// Once it leaves that volume no triangle beyond the cut can block the light,
+// nor one on the cut, whose body lies beyond.
 fn clip_distance(origin: vec3f, direction: vec3f) -> f32 {
     var limit = 1e16;
     for (var i = 0u; i < frame.sequence.w; i++) {
         let plane = frame.planes[i];
         let rate = dot(direction, plane.xyz);
         if rate > 0.0 {
-            limit = min(limit, (plane.w - dot(origin, plane.xyz)) / rate);
+            limit = min(limit, (plane.w - plane_slack(plane, origin) - dot(origin, plane.xyz)) / rate);
         }
     }
     return limit;
 }
 
 // Estimate the fraction of the broad key and sky that a floor point cannot
-// see. The floor may lie outside a section, so clip both ends of this ray.
+// see. The floor may lie outside a section, so clip both ends of this ray,
+// short of the faces on a plane, whose body may lie beyond.
 fn shadow(p: vec3f, u: vec3f) -> f32 {
     let phi = 2.0 * PI * u.y;
     let key = basis(KEY) * azimuth(1.0 - u.x * (1.0 - KEY_COS), phi);
@@ -68,8 +76,9 @@ fn shadow(p: vec3f, u: vec3f) -> f32 {
         let plane = frame.planes[i];
         let rate = dot(direction, plane.xyz);
         let gap = plane.w - dot(p, plane.xyz);
-        if rate < 0.0 { near = max(near, gap / rate); }
-        else if rate > 0.0 { far = min(far, gap / rate); }
+        let inside = gap - plane_slack(plane, p);
+        if rate < 0.0 { near = max(near, inside / rate); }
+        else if rate > 0.0 { far = min(far, inside / rate); }
         else if gap < 0.0 { return 0.0; }
     }
     if near >= far { return 0.0; }

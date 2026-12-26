@@ -251,6 +251,7 @@ impl PartWorkspace {
         self.selected_step = None;
         self.blur_tree();
         self.analysis.close_measure(cx.viewport);
+        self.analysis.close_interference(cx.viewport);
         self.analysis.hide_section_panel(cx.viewport);
         self.release_fields(&cx.read());
         self.body_selected = None;

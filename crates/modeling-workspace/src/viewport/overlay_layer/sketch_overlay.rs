@@ -1,10 +1,12 @@
 use iced::wgpu::{self, util::DeviceExt};
 use modeling_module::operation::sketch::{
-    Point2D, ResolvedFrame, Sketch, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
+    Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
 };
 use modeling_module::operation::sketch_freedom::Slide;
+use modeling_module::oval::OvalPart;
 use modeling_module::session_data::{ConstraintKind, SketchTool};
 use std::collections::{HashMap, HashSet};
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 use super::Vertex;
 use crate::viewport::{
@@ -13,8 +15,8 @@ use crate::viewport::{
     overlay_layer::strokes::{Segment, Stroke, StrokeBuffer},
     point_drag::PointDrag,
     ruler,
-    sketch_mode::{tessellate_entity, PreviewLine},
-    spline_arms::{shown_arms, ArmEnd},
+    sketch_mode::{entity_strokes, moved_copies, PreviewLine},
+    spline_arms::{free_ends, shown_arms, ArmEnd},
     state::ModelingViewportState,
     value_floor,
 };
@@ -211,35 +213,42 @@ fn overlay_line_list(
         .tool_state
         .drawing
         .filter(|_| !state.tools.tool_state.preview.is_empty());
-    for (id, _) in &active.sketch.entities {
+    let moved = moved_copies(
+        &active.sketch,
+        &state.tools.drag_preview,
+        &state.tools.drag_radii,
+    );
+    for (id, entity) in &active.sketch.entities {
         // The preview draws the spline with the point the next click adds.
         if extended == Some(*id) {
             continue;
         }
-        let Some(polyline) = tessellate_entity(
-            &active.sketch,
+        let copied = matches!(entity, SketchEntity::Curve(_));
+        let polylines = entity_strokes(
+            moved.as_ref().filter(|_| copied).unwrap_or(&active.sketch),
             *id,
             &state.tools.drag_preview,
             &state.tools.drag_radii,
-        ) else {
-            continue;
-        };
+            &active.files,
+        );
         let stroke = entity_stroke(active, state, *id);
         let width = if state.tools.show_free && stroke == Stroke::Free {
             SHOWN_FREE_WIDTH
         } else {
             stroke.width()
         };
-        let points: Vec<glam::Vec3> = polyline
-            .iter()
-            .map(|p| lift_vec3(&active.frame, *p))
-            .collect();
-        let segments = if active.sketch.construction.contains(id) {
-            Segment::dashed(&points, width, CONSTRUCTION_DASH_PX * world_per_px)
-        } else {
-            Segment::polyline(&points, width).collect()
-        };
-        strokes.push((stroke, segments));
+        for polyline in polylines {
+            let points: Vec<glam::Vec3> = polyline
+                .iter()
+                .map(|p| lift_vec3(&active.frame, *p))
+                .collect();
+            let segments = if active.sketch.construction.contains(id) {
+                Segment::dashed(&points, width, CONSTRUCTION_DASH_PX * world_per_px)
+            } else {
+                Segment::polyline(&points, width).collect()
+            };
+            strokes.push((stroke, segments));
+        }
     }
     let mut segment = |from: Point2D, to: Point2D| segment_into(&mut lines, from, to);
     // Plane axes through the sketch origin, so a fresh empty sketch shows
@@ -269,6 +278,7 @@ fn overlay_line_list(
         }
     }
     strokes.extend(arm_strokes(active, state));
+    strokes.extend(axis_dots(active, state));
     strokes.extend(tool_curves(active, state, world_per_px));
     if let Some(line) = state.tools.touch_lift {
         let ends = line.map(|p| lift_vec3(&active.frame, p));
@@ -286,12 +296,12 @@ fn overlay_line_list(
     let at = |point| {
         crate::viewport::sketch_mode::point_pos(&active.sketch, point, &state.tools.drag_preview)
     };
-    let point_tether = state
-        .tools
-        .point_drag
-        .as_ref()
-        .filter(|d| d.gap_px > tether_px)
-        .and_then(|drag| Some((at(drag.point)?, drag.cursor)));
+    let point_tether = state.tools.point_drag.as_ref().and_then(|drag| {
+        drag.locked().or_else(|| {
+            let from = at(drag.point).filter(|_| drag.gap_px > tether_px)?;
+            Some((from, drag.cursor))
+        })
+    });
     let curve_tethers = state
         .tools
         .curve_drag
@@ -329,10 +339,14 @@ fn arm_strokes(
         .flat_map(|end| {
             let [from, at] = [end.from, end.at].map(|p| lift_vec3(&active.frame, p));
             let under = |other: &ArmEnd| other.is(&end);
-            let stroke = if end.handle.is_some_and(|handle| {
-                let pick = crate::viewport::sketch_mode::SketchPick::Point(handle);
+            let own = end.own_id(&active.sketch);
+            let picked = end.picked_id(&active.sketch, state.tools.last_tool);
+            let selected = |id: uuid::Uuid| {
+                let pick = crate::viewport::sketch_mode::SketchPick::Point(id);
                 sketch_stroke(state, &pick) == Stroke::Selected
-            }) {
+            };
+            let mut width = None;
+            let stroke = if picked.is_some_and(selected) {
                 Stroke::Selected
             } else if pulled
                 .as_ref()
@@ -340,8 +354,15 @@ fn arm_strokes(
                 .is_some_and(under)
             {
                 Stroke::Hovered
-            } else {
+            } else if !state.tools.show_free {
                 Stroke::Free
+            } else if own
+                .is_none_or(|own| active.definition.free_points.binary_search(&own).is_ok())
+            {
+                width = Some(SHOWN_FREE_DOT);
+                Stroke::Free
+            } else {
+                Stroke::Faded
             };
             [
                 (
@@ -357,12 +378,60 @@ fn arm_strokes(
                     vec![Segment {
                         a: at,
                         b: at,
-                        width: stroke.dot_width(),
+                        width: width.unwrap_or_else(|| stroke.dot_width()),
                     }],
                 ),
             ]
         })
         .collect()
+}
+
+/// Dots at the ends of the axes of the selected ellipses where no point marks them. A drag there resizes the ellipse.
+fn axis_dots(
+    active: &crate::viewport::sketch_overlay::ActiveSketchDraw,
+    state: &ModelingViewportState,
+) -> Vec<(Stroke, Vec<Segment>)> {
+    let tools = &state.tools;
+    if tools.last_tool != SketchTool::Select || tools.sketch_selection.is_empty() {
+        return vec![];
+    }
+    let picked = |id: &uuid::Uuid| {
+        use crate::viewport::sketch_mode::SketchPick;
+        tools.sketch_selection.iter().any(|pick| {
+            let (SketchPick::Entity(picked) | SketchPick::Point(picked)) = pick;
+            picked == id
+        })
+    };
+    let sketch = ruler::moved(&active.sketch, &tools.drag_preview, &tools.drag_radii);
+    let ends = sketch
+        .entities
+        .iter()
+        .filter(|(id, entity)| {
+            entity
+                .oval()
+                .is_some_and(|oval| picked(id) || picked(&oval.center) || picked(&oval.major))
+                && !active.projected.contains(id)
+                && sketch.pattern_copy(*id).is_none()
+        })
+        .filter_map(|(_, entity)| OvalPart::of(&sketch, entity))
+        .flat_map(|part| {
+            [FRAC_PI_2, PI, -FRAC_PI_2]
+                .into_iter()
+                .filter(move |angle| (angle - part.start).rem_euclid(TAU) <= part.sweep)
+                .map(move |angle| part.oval.at(angle))
+        });
+    ends.map(|at| {
+        let at = lift_vec3(&active.frame, at);
+        (
+            Stroke::Free,
+            vec![Segment {
+                a: at,
+                b: at,
+                width: Stroke::Free.dot_width(),
+            }],
+        )
+    })
+    .collect()
 }
 
 /// The curves the active drawing tool's next click adds, as strokes.
@@ -550,6 +619,7 @@ pub fn dimension_lines(
             dimension_layout::ruler_spot(
                 &ruler,
                 sketch,
+                &state.tools.sketch_files,
                 f64::from(world_per_px),
                 (width, height),
                 covered,
@@ -700,6 +770,15 @@ pub(super) fn build_overlay_buffers(
         }
     }
     if state.tools.show_free {
+        for (end, slide) in free_ends(state, &active.sketch, active.freedom()) {
+            strokes.extend(haloed(freedom_mark(
+                &active.frame,
+                end.at,
+                Some(slide),
+                false,
+                world_per_px,
+            )));
+        }
         for group in &active.freedom().groups {
             strokes.extend(haloed(freedom_mark(
                 &active.frame,

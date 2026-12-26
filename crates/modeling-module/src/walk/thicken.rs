@@ -33,6 +33,7 @@ impl WalkState<'_> {
         }
         let (picked, unresolved) = self.names.resolve_each(&thicken.faces, Shape::as_face);
         if unresolved {
+            self.lose_faces(step, &thicken.faces);
             self.fail(step, ThickenError::MissingFace);
             return;
         }

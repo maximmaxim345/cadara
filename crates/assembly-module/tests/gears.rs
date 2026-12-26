@@ -252,10 +252,10 @@ impl Bench {
     fn overlap(&self) -> f64 {
         let built = self.build();
         let part = |part| (built.model.occurrences.iter()).find(|o| o.id == id(part));
-        match compare(part(ONE).unwrap(), part(TWO).unwrap()) {
-            Overlap::Clear | Overlap::Contact => 0.0,
+        match compare(&part(ONE).unwrap().into(), &part(TWO).unwrap().into()) {
+            Overlap::Clear(_) | Overlap::Contact(_) => 0.0,
             Overlap::Interference { volume, .. } => volume,
-            Overlap::Failed => panic!("the kernel compares two gears"),
+            Overlap::Failed | Overlap::BrokeDown => panic!("the kernel compares two gears"),
         }
     }
 
@@ -571,6 +571,7 @@ fn only_one_gear_on_the_axis_of_the_joint_counts() {
             body: both.build().bodies.first().map(|body| body.id.clone()),
             pivot: [0.0; 3],
             placement: at(x),
+            align: None,
         };
         add(&mut both, 301, ModelingOperation::Move(moved));
         both
@@ -610,6 +611,7 @@ fn a_moved_gear_turns_from_where_it_was_moved() {
             translation: [0.0, 0.0, 2.0],
             rotation_deg: [0.0, 0.0, 13.0],
         },
+        align: None,
     };
     add(&mut first, 301, ModelingOperation::Move(moved));
     let second = Held {

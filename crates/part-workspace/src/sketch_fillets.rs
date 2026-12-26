@@ -111,17 +111,28 @@ fn fillet_error(sketch: &Sketch, shape: CornerShape, error: FilletError) -> Stri
     }
 }
 
-/// Whether `pick` is a spline or a corner one ends at.
-fn on_spline(sketch: &Sketch, pick: SketchPick) -> bool {
-    match pick {
-        SketchPick::Entity(id) => sketch.spline_points(id).is_some(),
-        SketchPick::Point(point) => sketch.entities.iter().any(|(id, entity)| {
-            matches!(entity, SketchEntity::Spline { .. })
-                && sketch
-                    .end_points(*id)
-                    .is_some_and(|ends| ends.iter().any(|end| sketch.joined_points(*end, point)))
-        }),
-    }
+/// The spline, ellipse or projected curve `pick` is, or that ends at the corner it is.
+fn bent_curve_at(sketch: &Sketch, pick: SketchPick) -> Option<&'static str> {
+    let ends_at = |id: Uuid, point: Uuid| {
+        sketch
+            .end_points(id)
+            .is_some_and(|ends| ends.iter().any(|end| sketch.joined_points(*end, point)))
+    };
+    sketch.entities.iter().find_map(|(id, entity)| {
+        let name = match entity {
+            SketchEntity::Spline { .. } => "spline",
+            SketchEntity::Ellipse { .. } => "ellipse",
+            SketchEntity::EllipticalArc { .. } => "elliptical arc",
+            SketchEntity::Curve(_) => "projected curve",
+            SketchEntity::Text(_) => "text",
+            _ => return None,
+        };
+        let hit = match pick {
+            SketchPick::Entity(picked) => picked == *id,
+            SketchPick::Point(point) => ends_at(*id, point),
+        };
+        hit.then_some(name)
+    })
 }
 
 fn corner_error(sketch: &Sketch, error: CornerError) -> String {
@@ -258,7 +269,8 @@ impl PartWorkspace {
         let open = Self::fillet_draft(cx).map(|e| (is_fillet(e.dialog.shape), e.existing));
         let other_dialog = Self::pattern_draft(cx).is_some()
             || Self::polygon_draft(cx).is_some()
-            || Self::transform_draft(cx).is_some();
+            || Self::transform_draft(cx).is_some()
+            || Self::text_draft(cx).is_some();
         [
             (icara::Icon::Fillet, "Fillet", CornerShape::Fillet),
             (
@@ -737,12 +749,13 @@ impl PartWorkspace {
                 }
             }),
             Err(error) => {
-                self.notify(if on_spline(&base, pick) {
-                    "A corner with a spline can't be rounded here. Round the edge of the solid with Fillet."
-                        .into()
-                } else {
-                    corner_error(&base, error)
-                });
+                self.notify(bent_curve_at(&base, pick).map_or_else(
+                    || corner_error(&base, error),
+                    |name| {
+                        let article = if name.starts_with('e') { "an" } else { "a" };
+                        format!("A corner with {article} {name} can't be rounded here. Round the edge of the solid with Fillet.")
+                    },
+                ));
                 self.blink_prompt();
             }
         }

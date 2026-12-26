@@ -9,6 +9,7 @@ use crate::flat_pattern::FlatMessage;
 use crate::material_dialog::MaterialMessage;
 use crate::selection::PickField;
 
+use assembly_module::interference::PieceId;
 use icara::menu_item;
 use iced::keyboard::{key::Named, Key};
 use modeling_module::body::{BodyId, PartId};
@@ -391,6 +392,17 @@ impl PartWorkspace {
             .as_ref()
             .map(|(body, _)| body)
             .filter(|_| shown || self.export.is_some());
+        let outlined: Vec<BodyId> = self
+            .analysis
+            .interference_outlined()
+            .filter(|_| self.interfering(cx))
+            .into_iter()
+            .flatten()
+            .filter_map(|piece| match piece {
+                PieceId::Body(body) => Some(body.clone()),
+                PieceId::Instance(_) => None,
+            })
+            .collect();
         if cx
             .viewport
             .state
@@ -398,6 +410,7 @@ impl PartWorkspace {
             .is_some_and(|s| {
                 s.inbox.selected_body.as_ref() != selected
                     || s.inbox.hovered_body.as_ref() != hovered
+                    || s.inbox.outlined_bodies != outlined
             })
         {
             let (selected, hovered) = (selected.cloned(), hovered.cloned());
@@ -406,6 +419,7 @@ impl PartWorkspace {
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                     s.inbox.selected_body = selected;
                     s.inbox.hovered_body = hovered;
+                    s.inbox.outlined_bodies = outlined;
                 });
         }
     }

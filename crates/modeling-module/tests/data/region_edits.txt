@@ -1,0 +1,231 @@
+picked                   edit                                    meant       new     saved
+rectangle alone          fillet a corner                         15.79    15.79!    15.79!
+rectangle alone          fillet all corners                      15.14    15.14!    15.14!
+rectangle alone          chamfer a corner                        15.50    15.50!    15.50!
+rectangle alone          trim a corner off                       14.00    14.00!    14.00!
+rectangle alone          trim a small part off                   12.00    12.00!    12.00!
+rectangle alone          trim the picked point off                4.00     4.00!     4.00!
+rectangle alone          line across                             16.00    16.00!    16.00!
+rectangle alone          two lines across                        16.00    16.00!    16.00!
+rectangle alone          line across a corner                    16.00    16.00!    16.00!
+rectangle alone          circle inside                           16.00    16.00!    16.00!
+rectangle alone          circle over a side                      16.00    16.00!    16.00!
+rectangle alone          move a little                           16.00     16.00     16.00
+rectangle alone          move elsewhere                          16.00     16.00     16.00
+rectangle alone          move to the edge                        16.00     16.00     16.00
+rectangle alone          move over the edge                      16.00     16.00     16.00
+rectangle alone          move over a corner                      16.00     16.00     16.00
+rectangle alone          resize over the edge                    36.00     36.00     36.00
+rectangle alone          resize away from the point               4.00      4.00      4.00
+rectangle alone          delete a side                         nothing      lost      lost
+rectangle alone          draw a side again                       16.00    16.00!    16.00!
+rectangle alone          draw all sides again                    16.00      lost    16.00!
+rectangle alone          mirror beside it                        16.00     16.00     16.00
+rectangle alone          mirror over it                          16.00    16.00!    16.00!
+rectangle alone          fillet, move elsewhere                  15.79    15.79!    15.79!
+rectangle alone          fillet, move over the edge              15.79    15.79!    15.79!
+rectangle alone          fillet, line across                     15.79    15.79!    15.79!
+rectangle alone          trim a corner off, two lines across     14.00    14.00!    14.00!
+rectangle alone          trim a part off, line across            12.00    12.00!     6.00!
+rectangle alone          move elsewhere, line across             16.00    16.00!    16.00!
+rectangle alone          move over the edge, line across         16.00    16.00!    16.00!
+rectangle on a plate     fillet a corner                         15.79    15.79!   100.00!
+rectangle on a plate     fillet all corners                      15.14    15.14!   100.00!
+rectangle on a plate     chamfer a corner                        15.50    15.50!   100.00!
+rectangle on a plate     trim a corner off                       14.00    14.00!   100.00!
+rectangle on a plate     trim a small part off                   12.00    12.00!    12.00!
+rectangle on a plate     trim the picked point off                4.00      lost    96.00!
+rectangle on a plate     line across                             16.00    16.00!    16.00!
+rectangle on a plate     two lines across                        16.00    16.00!    16.00!
+rectangle on a plate     line across a corner                    16.00    16.00!    16.00!
+rectangle on a plate     circle inside                           16.00    16.00!    84.00!
+rectangle on a plate     circle over a side                      16.00    16.00!    16.00!
+rectangle on a plate     move a little                           16.00     16.00     16.00
+rectangle on a plate     move elsewhere                          16.00     16.00     16.00
+rectangle on a plate     move to the edge                        16.00     16.00     16.00
+rectangle on a plate     move over the edge                      16.00    16.00!    92.00!
+rectangle on a plate     move over a corner                      16.00    16.00!    16.00!
+rectangle on a plate     resize over the edge                    36.00    36.00!    36.00!
+rectangle on a plate     resize away from the point               4.00      4.00      4.00
+rectangle on a plate     delete a side                         nothing      lost   100.00!
+rectangle on a plate     draw a side again                       16.00    16.00!    16.00!
+rectangle on a plate     draw all sides again                    16.00      lost    16.00!
+rectangle on a plate     mirror beside it                        16.00     16.00     16.00
+rectangle on a plate     mirror over it                          16.00    16.00!    16.00!
+rectangle on a plate     fillet, move elsewhere                  15.79    15.79!   100.00!
+rectangle on a plate     fillet, move over the edge              15.79    15.79!    92.00!
+rectangle on a plate     fillet, line across                     15.79    15.79!   100.00!
+rectangle on a plate     trim a corner off, two lines across     14.00    14.00!   100.00!
+rectangle on a plate     trim a part off, line across            12.00    12.00!    44.00!
+rectangle on a plate     move elsewhere, line across             16.00    16.00!    84.00!
+rectangle on a plate     move over the edge, line across         16.00    16.00!    46.00!
+plate around rectangle   fillet a corner                         84.21    84.21!   100.00!
+plate around rectangle   fillet all corners                      84.86    84.86!   100.00!
+plate around rectangle   chamfer a corner                        84.50    84.50!   100.00!
+plate around rectangle   trim a corner off                       86.00    86.00!   100.00!
+plate around rectangle   trim a small part off                   88.00    88.00!    88.00!
+plate around rectangle   trim the picked point off               96.00    96.00!    96.00!
+plate around rectangle   line across                             84.00    84.00!    84.00!
+plate around rectangle   two lines across                        84.00    84.00!    84.00!
+plate around rectangle   line across a corner                    84.00     84.00     84.00
+plate around rectangle   circle inside                           84.00     84.00     84.00
+plate around rectangle   circle over a side                      84.00    84.00!    84.00!
+plate around rectangle   move a little                           84.00     84.00     84.00
+plate around rectangle   move elsewhere                          84.00     84.00     84.00
+plate around rectangle   move to the edge                        84.00    84.00!    84.00!
+plate around rectangle   move over the edge                      92.00    92.00!    92.00!
+plate around rectangle   move over a corner                      96.00    96.00!    96.00!
+plate around rectangle   resize over the edge                    72.00    72.00!    72.00!
+plate around rectangle   resize away from the point              96.00     96.00     96.00
+plate around rectangle   delete a side                          100.00   100.00!   100.00!
+plate around rectangle   draw a side again                       84.00    84.00!    84.00!
+plate around rectangle   draw all sides again                    84.00    84.00!    84.00!
+plate around rectangle   mirror beside it                        84.00    84.00!    84.00!
+plate around rectangle   mirror over it                          84.00    84.00!    84.00!
+plate around rectangle   fillet, move elsewhere                  84.21    84.21!   100.00!
+plate around rectangle   fillet, move over the edge              92.00    92.00!    92.00!
+plate around rectangle   fillet, line across                     84.21    84.21!   100.00!
+plate around rectangle   trim a corner off, two lines across     86.00    86.00!   100.00!
+plate around rectangle   trim a part off, line across            88.00    88.00!    44.00!
+plate around rectangle   move elsewhere, line across             84.00     84.00     84.00
+plate around rectangle   move over the edge, line across         92.00    92.00!    46.00!
+circle alone             trim a small part off                   10.11    10.11!    10.11!
+circle alone             trim the picked point off                2.46     2.46!     2.46!
+circle alone             line across                             12.57    12.57!    12.57!
+circle alone             two lines across                        12.57    12.57!    12.57!
+circle alone             circle inside                           12.57    12.57!    12.57!
+circle alone             circle over it                          12.57    12.57!    12.57!
+circle alone             move a little                           12.57     12.57     12.57
+circle alone             move elsewhere                          12.57     12.57     12.57
+circle alone             move over the edge                      12.57     12.57     12.57
+circle alone             resize over the edges                  113.10    113.10    113.10
+circle alone             resize small                             0.79      0.79      0.79
+circle alone             delete it                             nothing      lost      lost
+circle alone             draw it again                           12.57      lost    12.57!
+circle alone             mirror over it                          12.57    12.57!    12.57!
+circle alone             trim, move elsewhere                    10.11    10.11!    10.11!
+circle alone             line across, move elsewhere             12.57    12.57!      lost
+circle on a plate        trim a small part off                   10.11    10.11!   100.00!
+circle on a plate        trim the picked point off                2.46     2.46!   100.00!
+circle on a plate        line across                             12.57    12.57!    12.57!
+circle on a plate        two lines across                        12.57    12.57!    12.57!
+circle on a plate        circle inside                           12.57    12.57!    12.57!
+circle on a plate        circle over it                          12.57    12.57!    12.57!
+circle on a plate        move a little                           12.57     12.57     12.57
+circle on a plate        move elsewhere                          12.57     12.57     12.57
+circle on a plate        move over the edge                      12.57    12.57!    97.54!
+circle on a plate        resize over the edges                  113.10   113.10!   113.10!
+circle on a plate        resize small                             0.79      0.79      0.79
+circle on a plate        delete it                             nothing      lost   100.00!
+circle on a plate        draw it again                           12.57      lost    12.57!
+circle on a plate        mirror over it                          12.57    12.57!    12.57!
+circle on a plate        trim, move elsewhere                    10.11    10.11!   100.00!
+circle on a plate        line across, move elsewhere             12.57    12.57!    87.43!
+plate around circle      trim a small part off                   89.89    89.89!   100.00!
+plate around circle      trim the picked point off               97.54    97.54!   100.00!
+plate around circle      line across                             87.43    87.43!    87.43!
+plate around circle      two lines across                        87.43    87.43!    87.43!
+plate around circle      circle inside                           87.43     87.43     87.43
+plate around circle      circle over it                          87.43    87.43!    87.43!
+plate around circle      move a little                           87.43     87.43     87.43
+plate around circle      move elsewhere                          87.43     87.43     87.43
+plate around circle      move over the edge                      97.54    97.54!    97.54!
+plate around circle      resize over the edges                 nothing      lost    95.09!
+plate around circle      resize small                            99.21     99.21     99.21
+plate around circle      delete it                              100.00   100.00!   100.00!
+plate around circle      draw it again                           87.43    87.43!    87.43!
+plate around circle      mirror over it                          87.43    87.43!    87.43!
+plate around circle      trim, move elsewhere                    89.89    89.89!   100.00!
+plate around circle      line across, move elsewhere             87.43    87.43!    87.43!
+washer alone             line across                             37.70    37.70!    37.70!
+washer alone             move the hole over the rim              42.68      lost    42.68!
+washer alone             resize the hole                         21.99     21.99     21.99
+washer alone             draw the rim again                      37.70      lost    37.70!
+washer alone             draw the hole again                     37.70    37.70!    37.70!
+washer alone             delete the rim                        nothing    12.57!    12.57!
+washer alone             delete the hole                         50.27    50.27!    50.27!
+washer alone             trim a part of the rim off              34.07    34.07!    34.07!
+washer on a plate        line across                             37.70    37.70!    37.70!
+washer on a plate        move the hole over the rim              42.68      lost    42.68!
+washer on a plate        resize the hole                         21.99     21.99     21.99
+washer on a plate        draw the rim again                      37.70      lost    37.70!
+washer on a plate        draw the hole again                     37.70    37.70!    37.70!
+washer on a plate        delete the rim                        nothing      lost    87.43!
+washer on a plate        delete the hole                         50.27    50.27!    50.27!
+washer on a plate        trim a part of the rim off              34.07    34.07!    87.43!
+left of two cells        fillet a corner                         15.79    15.79!    15.79!
+left of two cells        fillet all corners                      15.14    15.14!    15.14!
+left of two cells        chamfer a corner                        15.50    15.50!    15.50!
+left of two cells        trim a corner off                       14.00    14.00!    14.00!
+left of two cells        trim a small part off                   12.00    12.00!    12.00!
+left of two cells        trim the picked point off                4.00     4.00!     4.00!
+left of two cells        line across                             16.00    16.00!    16.00!
+left of two cells        two lines across                        16.00    16.00!    16.00!
+left of two cells        line across a corner                    16.00    16.00!    16.00!
+left of two cells        circle inside                           16.00    16.00!    16.00!
+left of two cells        circle over a side                      16.00    16.00!    16.00!
+left of two cells        move a little                           16.00     16.00     16.00
+left of two cells        move elsewhere                          16.00     16.00     16.00
+left of two cells        move to the edge                        16.00     16.00     16.00
+left of two cells        move over the edge                      16.00     16.00     16.00
+left of two cells        move over a corner                      16.00     16.00     16.00
+left of two cells        resize over the edge                    36.00     36.00     36.00
+left of two cells        resize away from the point               4.00      4.00      4.00
+left of two cells        delete a side                         nothing    36.00!    36.00!
+left of two cells        draw a side again                       16.00    16.00!    16.00!
+left of two cells        draw all sides again                    16.00      lost    16.00!
+left of two cells        mirror beside it                        16.00     16.00     16.00
+left of two cells        mirror over it                          16.00    16.00!    16.00!
+left of two cells        fillet, move elsewhere                  15.79    15.79!    15.79!
+left of two cells        fillet, move over the edge              15.79    15.79!    15.79!
+left of two cells        fillet, line across                     15.79    15.79!    15.79!
+left of two cells        trim a corner off, two lines across     14.00    14.00!    14.00!
+left of two cells        trim a part off, line across            12.00    12.00!     6.00!
+left of two cells        move elsewhere, line across             16.00    16.00!    16.00!
+left of two cells        move over the edge, line across         16.00    16.00!    16.00!
+plate with notches       8 as picked                           5486.90   5486.90   5486.90
+plate with notches       8 to 1                                5585.86  5585.86!  5585.86!
+plate with notches       11 as picked                          5444.49   5444.49   5444.49
+plate with notches       11 to 2                               5571.73  5571.73!  5571.73!
+plate with notches       10 as picked                          5458.63   5458.63   5458.63
+plate with notches       10 to 9                               5472.77  5472.77!  5472.77!
+plate with notches       12 as picked                          5430.35   5430.35   5430.35
+plate with notches       12 to 3                               5557.59  5557.59!  5557.59!
+plate with notches       6 as picked                           5515.18   5515.18   5515.18
+plate with notches       6 to 2                                5571.73  5571.73!  5571.73!
+plate with notches       2 as picked                           5571.73   5571.73   5571.73
+plate with notches       2 to 6                                5515.18  5571.73!  5571.73!
+plate with notches       3 as picked                           5557.59   5557.59   5557.59
+plate with notches       3 to 12                               5430.35  5557.59!  5557.59!
+plate with holes         8 as picked                           5373.81   5373.81   5373.81
+plate with holes         8 to 1                                5571.73  5571.73!  5571.73!
+plate with holes         11 as picked                          5288.98   5288.98   5288.98
+plate with holes         11 to 2                               5543.45  5543.45!  5543.45!
+plate with holes         10 as picked                          5317.26   5317.26   5317.26
+plate with holes         10 to 9                               5345.53  5345.53!  5345.53!
+plate with holes         12 as picked                          5260.71   5260.71   5260.71
+plate with holes         12 to 3                               5515.18  5515.18!  5515.18!
+plate with holes         6 as picked                           5430.35   5430.35   5430.35
+plate with holes         6 to 2                                5543.45  5543.45!  5543.45!
+plate with holes         2 as picked                           5543.45   5543.45   5543.45
+plate with holes         2 to 6                                5430.35  5543.45!  5543.45!
+plate with holes         3 as picked                           5515.18   5515.18   5515.18
+plate with holes         3 to 12                               5260.71  5515.18!  5515.18!
+disc with notches        8 as picked                           1207.44   1207.44   1207.44
+disc with notches        8 to 1                                1250.49  1250.49!  1250.49!
+disc with notches        11 as picked                          1188.99   1188.99   1188.99
+disc with notches        11 to 2                               1244.34  1244.34!  1244.34!
+disc with notches        10 as picked                          1195.14   1195.14   1195.14
+disc with notches        10 to 9                               1201.29  1201.29!  1201.29!
+disc with notches        12 as picked                          1182.84   1182.84   1182.84
+disc with notches        12 to 3                               1238.19  1238.19!  1238.19!
+disc with notches        6 as picked                           1219.74   1219.74   1219.74
+disc with notches        6 to 2                                1244.34  1244.34!  1244.34!
+disc with notches        2 as picked                           1244.34   1244.34   1244.34
+disc with notches        2 to 6                                1219.74  1244.34!  1244.34!
+disc with notches        3 as picked                           1238.19   1238.19   1238.19
+disc with notches        3 to 12                               1182.84  1238.19!  1238.19!
+half of a part           mirror                                  12.00     12.00     12.00
+half of a part           mirror, line made construction          24.00    24.00!    24.00!
+half of a part           mirror, line deleted                  nothing      lost      lost
+rectangle on a plate     extend a side                           22.00     22.00     22.00

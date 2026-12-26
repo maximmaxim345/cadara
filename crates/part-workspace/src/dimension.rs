@@ -185,10 +185,8 @@ impl PartWorkspace {
             .and_then(|id| {
                 let (step_id, _) = Self::active_sketch(cx)?;
                 let step = Self::step(cx, step_id)?;
-                step.expressions
-                    .into_iter()
-                    .find(|(input, _)| *input == Input::Dimension(id))
-                    .map(|(_, e)| e.text_in(units, Some(unit), &Self::scope_parameters(cx)))
+                step.formula(&Input::Dimension(id))
+                    .map(|e| e.text_in(units, Some(unit), &Self::scope_parameters(cx)))
             })
             .unwrap_or_else(|| workspace_kit::ui::numbers::value_text(units, unit, ruler.value))
     }
@@ -708,6 +706,7 @@ impl PartWorkspace {
             dimension_layout::ruler_spot(
                 ruler,
                 &Self::active_sketch(cx)?.1,
+                &**cx.view,
                 world_per_px,
                 state
                     .inbox
