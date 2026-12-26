@@ -266,11 +266,14 @@ fn a_changing_radius_has_a_handle_at_each_end_that_moves_with_its_radius() {
     let pd = cube();
     let fillet = changing(&pd, &[FRONT], FRONT_LEFT, [1.0, 3.0]);
     let preview = previewed(&pd, ModelingOperation::Fillet(fillet));
-    let [(Number::EndRadius, end)] = preview.number_handles[..] else {
+    let [(Number::EndRadius, end)] = preview.number_handles.as_slice() else {
         panic!("{:?}", preview.number_handles);
     };
-    let start = preview.handle.expect("the start radius has a handle");
-    for (anchor, corner) in [(start, FRONT_LEFT), (end, FRONT_RIGHT)] {
+    let start = preview
+        .handle
+        .clone()
+        .expect("the start radius has a handle");
+    for (anchor, corner) in [(start, FRONT_LEFT), (end.clone(), FRONT_RIGHT)] {
         let HandleAnchor::Arrow { origin, direction } = anchor else {
             panic!("{anchor:?}");
         };

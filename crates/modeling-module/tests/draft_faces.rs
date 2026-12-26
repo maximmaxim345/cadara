@@ -798,6 +798,7 @@ fn a_handle_drag_past_where_the_walls_meet_shows_no_body_turned_inside_out() {
                 expressions: vec![],
                 suppressed: false,
                 piece_marks: vec![],
+                joins_touching: true,
             },
             origin: DraftOrigin::New(None),
             preview: true,

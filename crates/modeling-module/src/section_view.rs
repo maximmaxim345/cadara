@@ -38,7 +38,7 @@ impl SectionPlane {
     /// `None` when the model is empty or lacks the datum or face.
     #[must_use]
     pub fn center_offset(&self, model: &BuiltModel) -> Option<f64> {
-        let (min, max) = model.shape.bounding_box()?;
+        let (min, max) = model.bounds()?;
         let center = (Point3::from(min) + Vector3::from(max)) / 2.0;
         let (origin, direction) = match self {
             Self::World(plane) => {

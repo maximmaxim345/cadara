@@ -1,8 +1,8 @@
 #![allow(clippy::disallowed_methods)]
 
-use occara::geom::{Direction, Point, Transformation, Vector};
+use occara::geom::{Direction, PlaneAxis, Point, Transformation, Vector};
 use occara::pipe_shell::{Orientation, PipeShell};
-use occara::shape::{Edge, Face, FaceVolumes, Loft, Measures, PointState, Shape, Wire};
+use occara::shape::{Edge, Face, FaceVolumes, Line, Loft, Measures, PointState, Shape, Wire};
 use occara::step::{Content, Product};
 use std::f64::consts::PI;
 use wasm_bindgen_test::*;
@@ -85,6 +85,13 @@ fn mean(count: u32, f: impl Fn(f64) -> f64) -> f64 {
     sum / count
 }
 
+fn assert_close(actual: f64, expected: f64) {
+    assert!(
+        (actual - expected).abs() <= 1e-9 * expected.abs().max(1.0),
+        "{actual} != {expected}"
+    );
+}
+
 /// Checks that `shape` measures as `expected`, off by at most `digits` of it.
 fn assert_measures(shape: &Shape, expected: Measures, digits: f64) {
     let measured = shape.measures().unwrap();
@@ -138,6 +145,19 @@ fn hole_takes_its_volume_and_adds_its_wall() {
         2.0 * (40.0 + 10.0 * depth + 4.0 * depth) - 2.0 * PI * r * r + 2.0 * PI * r * depth,
         [(whole * 5.0 - hole * 7.0) / volume, 2.0, depth / 2.0],
     );
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn measures_hold_where_two_cylinders_cross() {
+    wasm_libc::init();
+    let along = |start: Point, direction: Direction| {
+        Shape::cylinder(&start.plane_axis_with(&direction), 1.0, 4.0).unwrap()
+    };
+    let shared = along(Point::new(0.0, 0.0, -2.0), Direction::z())
+        .intersect(&along(Point::new(-2.0, 0.0, 0.0), Direction::x()))
+        .unwrap();
+    let volume = shared.measures().unwrap().volume;
+    assert!((volume - 16.0 / 3.0).abs() < 1e-5, "{volume}");
 }
 
 #[wasm_bindgen_test(unsupported = test)]
@@ -535,4 +555,49 @@ fn a_threaded_rod_measures_its_groove() {
     };
     assert_measures(&threaded, expected, 3.0 * SIX_DIGITS);
     assert_measures(&imported(&threaded), expected, 3.0 * SIX_DIGITS);
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_line_crosses_every_solid_in_order() {
+    wasm_libc::init();
+    let moved = cuboid(2.0, 1.0, 1.0)
+        .moved_op(&Transformation::translation(&Vector::new(10.0, 0.0, 0.0)))
+        .shape()
+        .unwrap();
+    let both = cuboid(1.0, 1.0, 1.0).fuse(&moved).unwrap();
+    let line = |point, direction| Line { point, direction };
+    let lines = [
+        line([5.0, 0.5, 0.5], [1.0, 0.0, 0.0]),
+        line([5.0, 0.5, 0.5], [0.0, 0.0, 1.0]),
+        // Along an edge line of the faces, where a crossing counts twice.
+        line(
+            [0.0, 0.0, 0.0],
+            [
+                std::f64::consts::FRAC_1_SQRT_2,
+                std::f64::consts::FRAC_1_SQRT_2,
+                0.0,
+            ],
+        ),
+    ];
+    let spans = both.spans_along(&lines, 1e-7).unwrap();
+    assert_eq!(spans[0].len(), 2, "{spans:?}");
+    for (at, expected) in spans[0].iter().flatten().zip([-5.0, -4.0, 5.0, 7.0]) {
+        assert_close(*at, expected);
+    }
+    assert!(spans[1].is_empty() && spans[2].is_empty(), "{spans:?}");
+    // Straight through the seam of a cylinder.
+    let axis = PlaneAxis::new(
+        &Point::new(0.0, 0.0, 0.0),
+        &Direction::new(0.0, 0.0, 1.0).unwrap(),
+    );
+    let round = Shape::cylinder(&axis, 2.0, 4.0).unwrap();
+    let across = [
+        line([0.0, 0.0, 1.0], [1.0, 0.0, 0.0]),
+        line([0.0, 0.0, 1.0], [0.0, 1.0, 0.0]),
+    ];
+    for spans in round.spans_along(&across, 1e-7).unwrap() {
+        assert_eq!(spans.len(), 1, "{spans:?}");
+        assert_close(spans[0][0], -2.0);
+        assert_close(spans[0][1], 2.0);
+    }
 }

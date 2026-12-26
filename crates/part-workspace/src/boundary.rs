@@ -149,8 +149,11 @@ pub enum Message {
     /// A press some widget captured.
     PointerPressed,
     Draft(params::DraftMessage),
-    /// Opens or closes the list of the Hole dialog's Size field.
+    /// Opens or closes the list of the Hole or Thread dialog's Size field.
     ToggleSizeList,
+    Loft(crate::loft_sections::LoftMessage),
+    /// Lists the sizes of one group in the open list of the Size field.
+    ListSizes(modeling_module::operation::hole_size::HoleStandard),
     ReferenceImage(reference_images::ImageMessage),
     Analysis(workspace_kit::analysis::AnalysisMessage),
     Views(workspace_kit::views::ViewsMessage),
@@ -329,6 +332,7 @@ impl PartWorkspace {
                 return self.pick_reference_image(cx);
             }
             Message::ToggleSizeList => return self.toggle_size_list(cx),
+            Message::ListSizes(standard) => return self.list_sizes(&cx.read(), standard),
             Message::ReferenceImage(message) => self.update_reference_image(cx, &message),
             Message::Draft(message) => {
                 self.update_params(cx, &message);
@@ -336,6 +340,7 @@ impl PartWorkspace {
                     return crate::fillet_sets::show_last_set();
                 }
             }
+            Message::Loft(message) => return self.update_loft_sections(cx, &message),
             Message::AcceptRepair(n) => self.accept_repair(cx, n),
             Message::HoverNamed(name) => Self::hover_named(&cx.read(), name),
             Message::Export(message) => self.update_export(cx, message),
@@ -347,6 +352,26 @@ impl PartWorkspace {
             Message::Suggest(suggest) => return self.suggest(cx, suggest),
         }
         iced::Task::none()
+    }
+
+    /// What stands at places of the model in the view, under every panel.
+    fn annotations<'a>(&'a self, cx: &ViewCx<'a>) -> Vec<iced::Element<'a, Message>> {
+        use iced::widget::{container, stack};
+        use iced::Length::Fill;
+
+        vec![
+            stack(self.annotation_overlays(cx))
+                .width(Fill)
+                .height(Fill)
+                .into(),
+            container(Self::chain_end_mark(cx)).into(),
+            stack(Self::section_number_marks(cx))
+                .width(Fill)
+                .height(Fill)
+                .into(),
+            container(self.inspect_overlay(cx).filter(|_| self.export.is_none())).into(),
+            container(workspace_kit::box_select::overlay(cx.viewport)).into(),
+        ]
     }
 
     /// The open dialog of the part on screen.
@@ -394,8 +419,7 @@ impl PartWorkspace {
     /// The document page's layers of the part on screen.
     #[allow(clippy::too_many_lines)]
     fn layers<'a>(&'a self, cx: &ViewCx<'a>) -> Panels<'a, Message> {
-        use iced::widget::{container, stack};
-        use iced::Length::Fill;
+        use iced::widget::container;
 
         let bar = self.suggestion_bar(cx);
         let dialog = self.dialog(cx);
@@ -420,15 +444,7 @@ impl PartWorkspace {
             self.draw_size_overlay(cx),
         ];
         Panels {
-            annotations: vec![
-                stack(self.annotation_overlays(cx))
-                    .width(Fill)
-                    .height(Fill)
-                    .into(),
-                container(Self::chain_end_mark(cx)).into(),
-                container(self.inspect_overlay(cx).filter(|_| !exporting)).into(),
-                container(workspace_kit::box_select::overlay(cx.viewport)).into(),
-            ],
+            annotations: self.annotations(cx),
             empty_state: None,
             side: [
                 Some(waiting(self.design_panel(cx).into())),

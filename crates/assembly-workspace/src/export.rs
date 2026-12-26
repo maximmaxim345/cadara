@@ -459,6 +459,7 @@ impl AssemblyWorkspace {
                     Dxf::Outline(self.outline(cx, dialog, built))
                 }
             }),
+            unit: Self::units(cx).length,
         };
         let send = |message| Message::Export(ExportMessage::Dialog(message));
         let ends = (

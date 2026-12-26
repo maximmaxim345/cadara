@@ -12,9 +12,9 @@ handles (`ux-core.md`).
 
 ## What the user does
 
-1. Offset face sits last in the Create group, in the toolbar and the tool
-   gallery. The tool search also finds it by press pull, push pull, move
-   face and resize hole. It is greyed with "Make a body first" while the
+1. Offset face sits in the Create group after Delete face, in the toolbar
+   and the tool gallery. The tool search also finds it by press pull, push
+   pull and resize hole. It is greyed with "Make a body first" while the
    part has no body. It has no key.
 2. The dialog shows a Faces field and the Offset in mm. A positive offset
    moves the faces out of the body, a negative one into it. So a positive
@@ -90,7 +90,7 @@ the picked faces.
 The kernel hands out a body that crosses itself or lost a face as a sound
 one, so the step checks on its own that every face is still there and looks
 the same way, and that no face that moved or changed with a moved one meets
-a face it shares no corner with (`walk/offset_face.rs`). While the arrow is
+a face it shares no corner with (`walk/moved_faces.rs`). While the arrow is
 dragged the last check waits for the release. The volume can't tell: a body
 that crosses itself has the volume the move should give, since the part that
 overlaps counts twice.
@@ -164,7 +164,8 @@ The step stores every face it moves, the ones a click brought too.
 
 ## Left out
 
-- Move face, which moves or turns faces in any direction.
+- Moving or turning faces in any direction, which Move face does
+  (`move-face.md`).
 - Growing past a neighbor, as a wall pushed beyond the end of the face it
   stands on.
 - A new diameter typed for a hole instead of an offset.

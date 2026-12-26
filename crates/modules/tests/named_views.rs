@@ -80,6 +80,7 @@ fn part() -> (project::ModuleRegistry, Project, DocumentId, DataId) {
                     operation,
                     part_number,
                     folder: None,
+                    joins_touching: true,
                 }),
                 &mut cb,
             );

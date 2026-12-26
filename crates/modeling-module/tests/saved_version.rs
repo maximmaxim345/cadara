@@ -109,6 +109,7 @@ fn saved() -> (Vec<u8>, Uuid) {
                 operation: step.operation.clone(),
                 part_number: None,
                 folder: None,
+                joins_touching: true,
             }),
             &mut cb,
         );

@@ -18,9 +18,10 @@ fn top(height: f32) -> Camera {
 }
 
 fn handle(handles: &[ValueHandle], value: PatternValue) -> ValueHandle {
-    *handles
+    handles
         .iter()
         .find(|h| h.target == HandleTarget::Pattern(value))
+        .cloned()
         .expect("the value has a handle")
 }
 

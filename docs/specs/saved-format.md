@@ -255,6 +255,50 @@ Builds on: the CRDT log of the `project` crate, attachments
     fraction and `"` in the text of an expression (`sketch.md` section 6),
     which an older build can't read. Every text of an older version that
     evaluated keeps its value, so older args and drafts read unchanged.
+  - 48 of the Part module: the Contour flange step and its names. Older args
+    and drafts read unchanged.
+  - 49 of the Part module: the Flange step and its names. Older args and
+    drafts read unchanged.
+  - 50 of the Part module: the Convert to sheet step and its names. Older args
+    and drafts read unchanged.
+  - 51 of the Part module: the mark of a sketch that keeps its size
+    (`dxf-import.md`, `Sketch::real_size` with `SketchChange::KeepSize`).
+  - 52 of the Part module: `Loft::points` and the name of a loft's tip.
+    Older args and drafts read unchanged.
+  - 53 of the Part module: `Loft::closed`, off in a loft saved without it.
+    Older args and drafts read unchanged.
+  - 54 of the Part module: `Loft::follows_turns` (section 11). Older args
+    and drafts read unchanged.
+  - 55 of the Part module: `Loft::start` and `Loft::end`, the end
+    conditions of a loft (`sweep-loft.md`). Older args and drafts read
+    unchanged.
+  - 56 of the Part module: `Loft::makes_planes` (section 11). Older args
+    and drafts read unchanged.
+  - 57 of the Part module: sweeps along part of their path (`part`) and
+    the step number `Share`. Older args and drafts read unchanged.
+  - 58 of the Part module: the Split step (`split.md`) and the names of
+    its pieces. Older args and drafts read unchanged.
+  - 59 of the Part module: the Scale step (`scale.md`) and its factor as
+    an input an expression can set. Older args and drafts read unchanged.
+  - 60 of the Part module: `Step::joins_touching` (section 11). Older args
+    and drafts read unchanged.
+  - 61 of the Part module: heat-set inserts, wood screws, nuts and D
+    shafts as the size of a Hole, its hexagon and D shapes and the edge
+    and direction they line up with (`hole.md`). Older args and drafts
+    read unchanged.
+  - 62 of the Part module: the place of a Hole on a cylinder (`hole.md`).
+    Older args and drafts read unchanged.
+  - 63 of the Part module: the Gap of a Combine (`combine.md`). Older args
+    and drafts read unchanged.
+  - 64 of the Part module: the Type and Back of a Gear (`kind`, `back`,
+    `SetType`, `SetBack`), its Back as an input an expression can set
+    (`Number::Back`) and the names of the faces away from its teeth
+    (`GearBack`). Older args and drafts read unchanged.
+  - 65 of the Part module: the Thread step and its names (`thread.md`).
+    Older args and drafts read unchanged.
+  - 66 of the Part module: the Jar lid kind of a Thread and the names of
+    its ridge (`thread.md`). Older args and drafts read unchanged.
+  - 67 of the Part module: the Move face step (`move-face.md`).
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.
@@ -762,7 +806,9 @@ promise covers more than the bytes:
   included. Changing what a stored change does changes saved projects.
 - How the walk builds a step from its stored inputs, also the view's mesh
   deflection (`VIEW_DEFLECTION`), at which a Fillet or Chamfer leaving a
-  face without triangles fails.
+  face without triangles fails, and the list of tries a Fillet broken in a
+  corner takes (`NUDGES` in `walk/edge_feature.rs`), which decides the
+  radius it builds with.
 - Solver results: the walk solves a sketch with projections or dimension
   expressions from its stored positions (`Step::solves_in_walk`), and
   `apply` solves a sketch and stores the result when a dimension
@@ -781,7 +827,8 @@ promise covers more than the bytes:
   closes is covered as well, also after a part of it changed. The baseline
   `four-bar-together` holds one that has to be solved and that a limit
   stops.
-- The teeth of a Gear: `gear_tooth.rs` works the outline out from the
+- The teeth of a Gear: `gear_tooth.rs`, `gear_ring.rs` and `gear_rack.rs`
+  work the outline out from the
   saved numbers with `libm` and a fixed number of steps, to the same bits
   on every platform (`gear.md`, The tooth). Another curve is another
   choice in the file. Its first tooth points along the X
@@ -794,7 +841,9 @@ promise covers more than the bytes:
   one whose subshape no longer matches its stored fingerprint takes the one
   subshape numbered alike that does, warning that it was repaired. A pick of
   a piece of a cut subshape (`SplitPiece`) or of a twin does the same, unless
-  its neighbors speak for the named one (`naming.md` section 10).
+  its neighbors speak for the named one (`naming.md` section 10). On a loft
+  a pick that finds no such match keeps the subshape its number leads to, and
+  warns unless that one is clearly the nearest (`naming.md` section 19).
 - Repair of lost picks: a pick saved with `RefSelector::Single` is repaired
   to the best candidate however far away it is, with its warning, so a
   saved project builds as it did. One made from modeling version 46 on
@@ -847,6 +896,17 @@ promise covers more than the bytes:
   flag. A build from before the flag ends a step carrying it flat, without
   a sign, and refuses a log holding `SetEndsOnPlane` as not a valid
   project.
+- Touching bodies: a step saved without `Create::joins_touching` that adds
+  to bodies touching each other can keep the wall between them inside the
+  solid, and names the faces and edges there as it did (`steps.md`). A new
+  step sets the flag, except one from a draft that a build before the flag
+  left in the recovery file, and one from an open edit of such a step whose
+  step was deleted meanwhile. It belongs to the step for good: editing the
+  step leaves it as it was saved, and only making the step again sets it. A
+  saved Pattern keeps its way of copying, and the names it gave, only where
+  that gives the same body as copying without the wall, so a copied cut can
+  now cut a body it left whole before. A build from before the flag refuses
+  the file (modeling version 31).
 - Bodies sharing a face: an Extrude with New body from a flat face or up to
   a side with its own outline, and an Extrude, a Revolve short of a full
   turn or a Loft with New body from a sketch region another body was made
@@ -911,6 +971,19 @@ promise covers more than the bytes:
   lost doesn't count. A step with an edge without a side is unfinished: it
   builds with a face the app chooses and warns, and how the app chooses may
   change in any version.
+- Corners of a Loft: where two sections of an open loft without a
+  centerline face 80 degrees or more apart, a loft saved without
+  `follows_turns` joins the corners as the kernel did, which can be the
+  wrong ones depending on where each outline starts. A new Loft has the
+  flag, which joins the right ones (`sweep-loft.md`). Opening the dialog of
+  a saved loft, changing it and accepting it keeps what it was saved with.
+  Only a new step gets the flag. Where the sections face less far apart,
+  both build the same shape with the same names.
+- Flat sides of a Loft: a loft saved without `makes_planes` keeps them as the
+  splines the kernel makes, with the fillets, shells and offsets that follow from
+  them. A new Loft has the flag, which puts them on planes (`sweep-loft.md`).
+  As with `follows_turns`, only a new step gets it, never a saved one through
+  its dialog.
 - Region picks: a pick saved without `RegionRef::must_keep_half` takes the
   region at its stored point when no region keeps half of its boundary, and
   warns. A new pick sets the flag and is found by the sides of its walls or
@@ -997,7 +1070,11 @@ message:
   (`Drybox`, `Drybox-1`), a hinge project with and without joint limits
   (`tester-b`, `tester-b-limits`), another project with several parts
   (`tester-a`), the example project a fresh library got before the desk
-  lamp (`example`) and the desk lamp it gets now (`example-desk-lamp`), a sweep along curves picked one by one out of order, a
+  lamp (`example`) and the desk lamp it gets now (`example-desk-lamp`), a sweep along curves picked one by one out of order,
+  closed lofts through three squares and through squares and circles
+  (`closed-loft`), lofts tangent to a block, to the sides of another loft and
+  between two blocks (`tangent-loft`), a loft with flat sides, rounded and
+  hollowed (`flat-loft`), a
   pin seated in its hole and a bushing on the pin by cylinder end snaps
   (`pin-in-hole`), a ball on a stem turning in a tilted socket by sphere center
   snaps (`ball-in-socket`), drilled holes of every type and extent (`holes`),
@@ -1027,11 +1104,19 @@ message:
   on every kind of center (`gears`), ribs along a line, along two joined
   lines and on one side of the sketch's plane with a thickness from a
   parameter (`rib`), an imported plate with faces deleted
-  (`delete-face`), moved (`offset-face`) or thickened (`thicken`), a Part and an Assembly with two
+  (`delete-face`), moved (`offset-face`), moved
+  and turned (`move-face`) or thickened (`thicken`), bent sheets along
+  lines with an added corner, along a drawn arc and cut out of a plate
+  (`contour-flange`), flanges as a tray on a plate made thinner later,
+  flush between reliefs, on another flange, on a bent sheet and on both pieces
+  of a split edge with a fillet on the second one, whose first piece was
+  dropped later (`flange`), a shelled box with a slot over one edge made a
+  sheet, one edge swapped by hand and a flange on its rim (`convert-to-sheet`),
+  a Part and an Assembly with two
   named views each (`named-views`) and an Assembly with three exploded
   views, one with steps whose part was deleted (`exploded-views`), and
   drawings of a part with holes and of an assembly (`drawing`), these three
-  saved as format version 2, all in
+  saved as format version 2, and a printed screw and its nut (`thread`), all in
   `tests/data/baselines/`, read
   as Import reads them and build every step of every part (error, warnings,
   bodies, solids, faces, edges, vertices, volume, bounds) and every
@@ -1048,7 +1133,8 @@ message:
 - `crates/replay-check/tests/gear.rs`: the outlines of 40 gears have the
   bits recorded natively on every platform and on the web, and pairs of
   every number of teeth turn through a whole pitch without an overlap and
-  with the play asked for.
+  with the play asked for. `gear_types.rs` checks 20 rings and 20 racks and
+  the gears that run in and on them.
 - `crates/sketch-solver/tests/recorded_bits.rs`: solves of every
   constraint kind end on their recorded bits, on every platform and on the
   web under `cargo make test-wasm`.
@@ -1092,11 +1178,21 @@ message:
   built at 1c67acd4b (solids, faces, edges, vertices, volume and bounds,
   each number within 1e-6 of its size, and the flat end's corners), until
   another End face is picked.
+- `crates/modeling-module/tests/touching_bodies.rs`: a part of two touching
+  boxes and a slab across them, saved by main at 1b8a3654a, builds the
+  solids, faces, edges and names it built there.
 - `crates/modeling-module/tests/new_body_identity.rs`: a New body saved
   before `owns_faces` still becomes another body when a later step changes
   it, and one with it stays the same body, with the names and ids of the
   older bodies unchanged. An Add joining both leaves the faces, volume and
   valid solid it leaves without the flag.
+- `crates/modeling-module/tests/loft_turning.rs`: a loft through sections
+  facing far apart saved before `follows_turns` builds the volume it did, and
+  `crates/cadara/tests/loft_dialog.rs` accepts its dialog without giving it the
+  flag, nor `makes_planes`.
+- `crates/modeling-module/tests/loft_planes.rs`: a loft saved before
+  `makes_planes` keeps its splines and its saved form, and one with it gives
+  its faces, edges and corners the same names.
 - `crates/assembly-module/tests/joints.rs`: a joint on such a body placed in
   an Assembly holds after that later step, and fails without the flag.
 - `crates/cadara/tests/face_axis_saved_before.rs`: a Pattern and a Revolve

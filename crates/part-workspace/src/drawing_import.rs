@@ -287,6 +287,7 @@ impl PartWorkspace {
         }
         match DrawingImport::read(name, bytes, new_sketch) {
             Ok(import) => {
+                cx.request(workspace::Request::FileOpened);
                 if new_sketch {
                     self.add_step(cx, StepKind::Sketch, None);
                 }

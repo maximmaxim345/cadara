@@ -65,10 +65,7 @@ impl PlanePickBuffers {
                 ..Self::default()
             };
         }
-        if !matches!(
-            state.inbox.pick_mode,
-            PickMode::Plane | PickMode::PartSnaps { planes: true }
-        ) {
+        if !state.inbox.pick_mode.offers_planes() {
             return Self::default();
         }
         let hovered = |c: &PlaneCandidate| state.view.plane_hover.as_ref() == Some(c);

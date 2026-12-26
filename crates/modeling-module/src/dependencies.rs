@@ -3,6 +3,7 @@
 use crate::body::{replace_ids, BodyId};
 use crate::operation::chamfer::ChamferTarget;
 use crate::operation::coil::{Coil, CoilSection};
+use crate::operation::contour_flange::ContourFlange;
 use crate::operation::datum::{DatumKind, DatumPlane};
 use crate::operation::datum_axis::DatumAxis;
 use crate::operation::datum_point::DatumPoint;
@@ -14,20 +15,62 @@ use crate::operation::loft::Loft;
 use crate::operation::move_body::{AlignTo, MoveBody};
 use crate::operation::pattern::{AxisRef, Pattern, PatternSource};
 use crate::operation::point::PointRef;
+use crate::operation::scale::ScaleCenter;
 use crate::operation::sketch::{SketchEntity, SketchPlane};
+use crate::operation::split::SplitTool;
 use crate::operation::sweep::{PathCurve, Sweep};
 use crate::operation::ModelingOperation;
 use crate::persistent_data::{PersistentData, Step};
 use crate::step_error::{
-    AxisError, ChamferError, CoilError, CombineError, DatumError, DeleteFaceError, DraftFacesError,
-    ExtentError, FilletError, GearError, HoleError, LidError, MoveError, OffsetFaceError,
-    PatternError, PickedEdge, PlaneError, PointError, ProfileError, ShellError, SketchError,
-    ThickenError, WalkError,
+    AxisError, ChamferError, CoilError, CombineError, ConvertError, DatumError, DeleteFaceError,
+    DraftFacesError, ExtentError, FilletError, FlangeError, GearError, HoleError, LidError,
+    MoveError, MoveFaceError, OffsetFaceError, PatternError, PickedEdge, PlaneError, PointError,
+    ProfileError, ScaleError, ShellError, SketchError, SplitError, ThickenError, ThreadError,
+    WalkError,
 };
-use crate::topo::name::{RefSelector, TopoRef};
+use crate::topo::name::{RefSelector, SubshapeKind, TopoName, TopoRef};
+use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 use uuid::Uuid;
+
+/// For each fillet and chamfer of `steps`, the edge references of the steps after it, suppressed
+/// ones too, that name an edge it picks. A piece of that edge stays with the later step.
+pub fn later_picks(steps: &[Step]) -> HashMap<Uuid, Vec<TopoRef>> {
+    let edges: Vec<Vec<&TopoRef>> = steps
+        .iter()
+        .map(|step| {
+            let mut refs = step.operation.topo_references();
+            refs.retain(|r| r.name.kind == SubshapeKind::Edge);
+            refs
+        })
+        .collect();
+    let mut naming: HashMap<&TopoName, Vec<(usize, &TopoRef)>> = HashMap::new();
+    for (index, refs) in edges.iter().enumerate() {
+        for r in refs {
+            naming.entry(r.name.uncut()).or_default().push((index, r));
+        }
+    }
+    let picks_edges = |step: &Step| {
+        matches!(
+            step.operation,
+            ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_)
+        )
+    };
+    let mut later = HashMap::new();
+    for (index, step) in steps.iter().enumerate().filter(|(_, s)| picks_edges(s)) {
+        let picks: Vec<TopoRef> = edges[index]
+            .iter()
+            .flat_map(|r| &naming[r.name.uncut()])
+            .filter(|(at, _)| *at > index)
+            .map(|(_, r)| (*r).clone())
+            .collect();
+        if !picks.is_empty() {
+            later.insert(step.id, picks);
+        }
+    }
+    later
+}
 
 impl ModelingOperation {
     /// Steps this operation references directly, possibly with repeats.
@@ -52,6 +95,7 @@ impl ModelingOperation {
             Self::Coil(coil) => coil_sketch(coil).into_iter().collect(),
             // A cleared curve keeps its sketch in view to pick another one.
             Self::Rib(rib) if !rib.curve.sketch.is_nil() => vec![rib.curve.sketch],
+            Self::ContourFlange(flange) => flange_sketch(flange).into_iter().collect(),
             _ => vec![],
         }
     }
@@ -62,6 +106,7 @@ impl ModelingOperation {
         let axis = match self {
             Self::Revolve(revolve) => revolve.axis.as_ref(),
             Self::Datum(datum) => datum.kind.line(),
+            Self::MoveFace(m) => m.axis.as_ref(),
             Self::Pattern(
                 Pattern::Linear {
                     direction: axis, ..
@@ -131,6 +176,16 @@ impl ModelingOperation {
                 let ends = fillet.ends().flat_map(|end| end.start.references());
                 refs.steps.extend(ends.map(|r| r.name.step));
             }
+            Self::Flange(flange) => {
+                for edge in &flange.edges {
+                    topo_refs(edge, &mut refs);
+                }
+            }
+            Self::ConvertToSheet(convert) => {
+                for pick in convert.face.iter().chain(&convert.bends) {
+                    topo_refs(pick, &mut refs);
+                }
+            }
             Self::Chamfer(chamfer) => {
                 let ChamferTarget::Edges(edges) = &chamfer.target;
                 for reference in edges.iter().chain(chamfer.sides().iter().map(|s| &s.face)) {
@@ -159,7 +214,9 @@ impl ModelingOperation {
                     }
                 }
             }
-            Self::Loft(_) | Self::Rib(_) => refs.steps = self.consumed_sketches(),
+            Self::Loft(_) | Self::Rib(_) | Self::ContourFlange(_) => {
+                refs.steps = self.consumed_sketches();
+            }
             Self::Pattern(pattern) => {
                 match pattern.source() {
                     PatternSource::Features(steps) => refs.steps.extend(steps),
@@ -191,6 +248,20 @@ impl ModelingOperation {
                     axis_refs(&axis.reference, &mut refs);
                 }
             }
+            Self::Split(split) => {
+                refs.steps.extend(split.bodies.iter().map(|body| body.step));
+                match &split.tool {
+                    Some(SplitTool::Datum(id)) => refs.steps.push(*id),
+                    Some(SplitTool::Face(face)) => topo_refs(face, &mut refs),
+                    Some(SplitTool::World(_)) | None => {}
+                }
+            }
+            Self::Scale(scale) => {
+                refs.steps.extend(scale.bodies.iter().map(|body| body.step));
+                if let ScaleCenter::Vertex(Some(vertex)) = &scale.center {
+                    topo_refs(vertex, &mut refs);
+                }
+            }
             Self::Gear(gear) => match &gear.center {
                 GearCenter::Origin => {}
                 GearCenter::Face(reference) | GearCenter::Edge(reference) => {
@@ -216,8 +287,21 @@ impl ModelingOperation {
                     topo_refs(face, &mut refs);
                 }
             }
+            Self::MoveFace(m) => {
+                for face in &m.faces {
+                    topo_refs(face, &mut refs);
+                }
+                if let Some(axis) = &m.axis {
+                    axis_refs(&axis.reference, &mut refs);
+                }
+            }
             Self::Thicken(thicken) => {
                 for face in &thicken.faces {
+                    topo_refs(face, &mut refs);
+                }
+            }
+            Self::Thread(thread) => {
+                for face in &thread.faces {
                     topo_refs(face, &mut refs);
                 }
             }
@@ -248,6 +332,12 @@ fn datum_refs<'a>(datum: &'a DatumPlane, refs: &mut Refs<'a>) {
     {
         topo_refs(face, refs);
     }
+}
+
+/// The sketch of a contour flange's curve, also after the curve is cleared to pick another one.
+fn flange_sketch(flange: &ContourFlange) -> Option<Uuid> {
+    let sketch = flange.curve.sketch;
+    (!sketch.is_nil()).then_some(sketch)
 }
 
 /// The sketch a coil sweeps the regions of, read only under [`CoilSection::Sketch`].
@@ -320,6 +410,11 @@ impl ModelingOperation {
                     })
                     .into()
             }
+            Self::Flange(_) => FlangeError::MissingEdge.into(),
+            Self::ConvertToSheet(convert) if convert.face.as_ref() == Some(reference) => {
+                ConvertError::MissingFace.into()
+            }
+            Self::ConvertToSheet(_) => ConvertError::MissingEdge.into(),
             Self::Shell(_) => ShellError::MissingFace.into(),
             Self::Draft(draft) if draft.faces.contains(reference) => {
                 DraftFacesError::MissingFace.into()
@@ -368,8 +463,14 @@ impl ModelingOperation {
             Self::Hole(hole) if hole.followed() == Some(reference) => {
                 HoleError::MissingRound.into()
             }
+            Self::Hole(hole) if hole.on_cylinder().is_some_and(|on| on.face == *reference) => {
+                HoleError::MissingCylinder.into()
+            }
             Self::Hole(hole) if hole.references.iter().any(|r| r.edge == *reference) => {
                 HoleError::MissingEdge.into()
+            }
+            Self::Hole(hole) if hole.lined_up() == Some(reference) => {
+                HoleError::MissingAlong.into()
             }
             Self::Hole(hole) if hole.drill.is_some() => HoleError::MissingEndFace.into(),
             Self::Revolve(_) => ProfileError::Axis(AxisError::MissingEdge).into(),
@@ -380,10 +481,13 @@ impl ModelingOperation {
                 ..
             }) => GearError::MissingEdge.into(),
             Self::Gear(_) => GearError::MissingFace.into(),
+            Self::Thread(_) => ThreadError::MissingFace.into(),
             Self::Pattern(Pattern::Mirror { .. }) => {
                 PatternError::Plane(PlaneError::MissingFace).into()
             }
             Self::Pattern(_) => PatternError::Axis(AxisError::MissingEdge).into(),
+            Self::Split(_) => SplitError::Tool(PlaneError::MissingFace).into(),
+            Self::Scale(_) => ScaleError::MissingVertex.into(),
             Self::Move(m) => {
                 let from = m.align.as_ref()?.from.as_ref();
                 if from.is_some_and(|from| from.references().contains(&reference)) {
@@ -394,6 +498,8 @@ impl ModelingOperation {
             }
             Self::DeleteFace(_) => DeleteFaceError::MissingFace.into(),
             Self::OffsetFace(_) => OffsetFaceError::MissingFace.into(),
+            Self::MoveFace(m) if m.faces.contains(reference) => MoveFaceError::MissingFace.into(),
+            Self::MoveFace(_) => MoveFaceError::Axis(AxisError::MissingEdge).into(),
             Self::Thicken(_) => ThickenError::MissingFace.into(),
             _ => return None,
         })
@@ -407,6 +513,14 @@ impl ModelingOperation {
                 .iter()
                 .any(|(earlier, _)| earlier == from)
             {
+                continue;
+            }
+            if let Self::Flange(flange) = self {
+                flange.replace_edge(from, to);
+                continue;
+            }
+            if let Self::ConvertToSheet(convert) = self {
+                convert.replace_reference(from, to);
                 continue;
             }
             for list in self.picks_mut() {
@@ -438,6 +552,8 @@ impl ModelingOperation {
             | Self::Shell(_)
             | Self::DeleteFace(_)
             | Self::OffsetFace(_)
+            | Self::MoveFace(_)
+            | Self::Thread(_)
             | Self::Thicken(_) => true,
             Self::Chamfer(chamfer) => {
                 let ChamferTarget::Edges(edges) = &chamfer.target;
@@ -478,6 +594,8 @@ impl ModelingOperation {
             Self::Draft(draft) => vec![&mut draft.faces],
             Self::DeleteFace(delete) => vec![&mut delete.faces],
             Self::OffsetFace(offset) => vec![&mut offset.faces],
+            Self::MoveFace(moved) => vec![&mut moved.faces],
+            Self::Thread(thread) => vec![&mut thread.faces],
             Self::Thicken(thicken) => vec![&mut thicken.faces],
             _ => Vec::new(),
         }
@@ -597,6 +715,11 @@ impl ModelingOperation {
                     refs.extend([&mut side.edge, &mut side.face]);
                 }
             }
+            Self::Flange(flange) => refs.extend(&mut flange.edges),
+            Self::ConvertToSheet(convert) => {
+                refs.extend(&mut convert.face);
+                refs.extend(&mut convert.bends);
+            }
             Self::Datum(datum) => {
                 if datum.kind.reads_base() {
                     plane_refs_mut(&mut datum.base, &mut refs);
@@ -640,19 +763,25 @@ impl ModelingOperation {
             Self::ReferenceImage(image) => plane_refs_mut(&mut image.plane, &mut refs),
             Self::Hole(hole) => {
                 let follows = hole.followed().is_some();
+                let lines_up = hole.lined_up().is_some();
                 if hole.points.is_none() {
                     plane_refs_mut(&mut hole.plane, &mut refs);
                 }
                 if follows {
                     refs.extend(hole.concentric.as_deref_mut());
                 }
+                refs.extend(hole.cylinder.as_deref_mut().map(|on| &mut on.face));
                 refs.extend(hole.references.iter_mut().map(|r| &mut r.edge));
+                if lines_up {
+                    refs.extend(hole.along.as_mut().and_then(|along| along.edge.as_mut()));
+                }
                 if let ExtrudeExtent::UpToFace(face) = &mut hole.extent {
                     refs.push(face);
                 }
             }
             Self::Shell(shell) => refs.extend(&mut shell.faces),
             Self::Lid(lid) => refs.extend(&mut lid.rim),
+            Self::Thread(thread) => refs.extend(&mut thread.faces),
             Self::Revolve(revolve) => {
                 if let Some(axis) = &mut revolve.axis {
                     axis_refs_mut(&mut axis.reference, &mut refs);
@@ -695,6 +824,12 @@ impl ModelingOperation {
             }
             Self::DeleteFace(delete) => refs.extend(&mut delete.faces),
             Self::OffsetFace(offset) => refs.extend(&mut offset.faces),
+            Self::MoveFace(m) => {
+                refs.extend(&mut m.faces);
+                if let Some(axis) = &mut m.axis {
+                    axis_refs_mut(&mut axis.reference, &mut refs);
+                }
+            }
             Self::Thicken(thicken) => refs.extend(&mut thicken.faces),
             Self::Sweep(sweep) => {
                 refs.extend(sweep.along.iter_mut().filter_map(|curve| match curve {
@@ -702,12 +837,26 @@ impl ModelingOperation {
                     PathCurve::Sketch { .. } => None,
                 }));
             }
-            Self::Loft(_) | Self::Import(_) | Self::Combine(_) | Self::Rib(_) => {}
+            Self::Split(split) => {
+                if let Some(SplitTool::Face(face)) = &mut split.tool {
+                    refs.push(face);
+                }
+            }
+            Self::Scale(scale) => {
+                if let ScaleCenter::Vertex(Some(vertex)) = &mut scale.center {
+                    refs.push(vertex);
+                }
+            }
+            Self::Loft(_)
+            | Self::Import(_)
+            | Self::Combine(_)
+            | Self::Rib(_)
+            | Self::ContourFlange(_) => {}
         }
         refs
     }
 
-    /// Whether this operation changes the body built so far without referencing it.
+    /// Whether this operation changes or follows the body built so far without referencing it.
     fn acts_on_body(&self) -> bool {
         match self {
             Self::Fillet(fillet) => matches!(fillet.target, FilletTarget::WholeBody),
@@ -715,7 +864,9 @@ impl ModelingOperation {
             | Self::Hole(_)
             | Self::Rib(_)
             | Self::DeleteFace(_)
-            | Self::OffsetFace(_) => true,
+            | Self::OffsetFace(_)
+            | Self::MoveFace(_) => true,
+            Self::Loft(loft) if loft.is_tangent() => true,
             _ => self.material_mode() == Some(ExtrudeMode::Subtract),
         }
     }
@@ -730,6 +881,7 @@ impl ModelingOperation {
             Self::Gear(gear) => Some(gear.mode()),
             Self::Thicken(thicken) => Some(thicken.mode),
             Self::Lid(_) => Some(ExtrudeMode::NewBody),
+            Self::ContourFlange(flange) => Some(flange.mode),
             _ => None,
         }
     }
@@ -747,7 +899,7 @@ pub fn body_before(steps: &[Step], step: Uuid) -> bool {
 }
 
 /// Whether the step at `index` creates a body: the first one adding material,
-/// a New body step, or a pattern of bodies or of steps adding material.
+/// a New body step, a Split, or a pattern of bodies or of steps adding material.
 fn creates_body(steps: &[Step], index: usize) -> bool {
     let adds = |step: &Step| {
         matches!(
@@ -762,6 +914,9 @@ fn creates_body(steps: &[Step], index: usize) -> bool {
                 .any(|step| sources.contains(&step.id) && adds(step)),
             PatternSource::Bodies { bodies, .. } => !bodies.is_empty(),
         };
+    }
+    if let ModelingOperation::Split(split) = &steps[index].operation {
+        return !split.bodies.is_empty();
     }
     match steps[index].operation.material_mode() {
         Some(ExtrudeMode::NewBody) => true,
@@ -906,8 +1061,14 @@ fn hole_refs<'a>(hole: &'a Hole, refs: &mut Refs<'a>) {
     if let Some(round) = hole.followed() {
         topo_refs(round, refs);
     }
+    if let Some(on) = hole.on_cylinder() {
+        topo_refs(&on.face, refs);
+    }
     for reference in &hole.references {
         topo_refs(&reference.edge, refs);
+    }
+    if let Some(edge) = hole.lined_up() {
+        topo_refs(edge, refs);
     }
     extent_refs(&hole.extent, refs);
 }

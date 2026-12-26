@@ -52,15 +52,15 @@ pub fn step_field_id(number: Number) -> iced::widget::Id {
 pub fn shown_handle(state: &ModelingViewportState) -> Option<Shown> {
     if let Some(drag) = &state.tools.value_drag {
         return Some(Shown {
-            handle: drag.handle,
+            handle: drag.handle.clone(),
             value: drag.value,
             finger: drag.touch.then_some(state.view.cursor_position),
         });
     }
-    let handle = state.tools.value_handle?;
+    let handle = state.tools.value_handle.clone()?;
     Some(Shown {
-        handle,
         value: handle.value,
+        handle,
         finger: None,
     })
 }
