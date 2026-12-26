@@ -11,6 +11,7 @@ use crate::theme::{
     panel_translucent_style, DANGER, DIMMED_INK, OUTLINE, PANEL_OUTLINE, TEXT_BODY, TEXT_SMALL,
     WARNING_INK,
 };
+use crate::words;
 use iced::widget::{column, container, mouse_area, row, space, text};
 use iced::{Element, Length};
 
@@ -347,13 +348,13 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
         let short = self.opens_short && height.more && !height.full;
         let whole = height.full || self.list && !short;
         let (label, chevron) = if whole && !height.collapsed {
-            ("Fewer", Icon::ChevronDown)
+            (words::controls_sheet_fewer(), Icon::ChevronDown)
         } else if self.list {
-            ("All items", Icon::ChevronUp)
+            (words::controls_sheet_all_items(), Icon::ChevronUp)
         } else if height.collapsed {
-            ("Inputs", Icon::ChevronUp)
+            (words::controls_sheet_inputs(), Icon::ChevronUp)
         } else {
-            ("All inputs", Icon::ChevronUp)
+            (words::controls_sheet_all_inputs(), Icon::ChevronUp)
         };
         let toggle = sheet_button(label, chevron, height.on_toggle.clone());
         let toggles = height.more || height.collapsed || self.list;
@@ -451,10 +452,14 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
         let accepts = self.accepts();
         let above = self.take_above().map(sheet_pinned);
         let (label, chevron) = if collapsed {
-            let label = if self.list { "All items" } else { "Inputs" };
+            let label = if self.list {
+                words::controls_sheet_all_items()
+            } else {
+                words::controls_sheet_inputs()
+            };
             (label, Icon::ChevronDown)
         } else {
-            ("Hide", Icon::ChevronUp)
+            (words::controls_sheet_hide(), Icon::ChevronUp)
         };
         let head = row![
             titled(self.title),
@@ -584,7 +589,7 @@ fn sheet_button<'a, Message: Clone + 'a>(
             .align_y(iced::Alignment::Center),
     )
     // The label tells what the next press does.
-    .name("Show inputs")
+    .name(words::controls_sheet_show_inputs())
     .style(|_theme, status| crate::theme::button_style(status, false, 1.2, crate::theme::RADIUS_MD))
     .padding([
         crate::density::padding(4.0, crate::density::line(TEXT_SMALL)),

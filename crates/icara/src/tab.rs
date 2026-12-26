@@ -246,10 +246,11 @@ impl<'a, Message: Clone + 'a> From<DocumentTab<'a, Message>> for Element<'a, Mes
             (_, alike) => format!("{label}, {}", alike + 1),
         };
         let close = button(crate::icon(crate::Icon::Close, 14.0, INK))
-            .spoken(format!(
-                "Close {}",
-                if name.is_empty() { &label } else { &name }
-            ))
+            .spoken(crate::words::controls_close_tab(if name.is_empty() {
+                &label
+            } else {
+                &name
+            }))
             .style(|theme, status| button::Style {
                 background: matches!(status, button::Status::Hovered | button::Status::Pressed)
                     .then_some(Background::Color(ACTIVE_FILL)),

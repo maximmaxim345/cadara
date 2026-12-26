@@ -59,17 +59,29 @@ pub trait Keyboard {
     }
 }
 
+const ENTER: &str = texts::untranslated("Enter");
+const UP: &str = texts::untranslated("ArrowUp");
+const DOWN: &str = texts::untranslated("ArrowDown");
+/// Keys the app hears of from any field.
+const FOR_APP: [&str; 5] = [
+    texts::untranslated("Escape"),
+    texts::untranslated("Tab"),
+    texts::untranslated("Shift"),
+    texts::untranslated("Control"),
+    texts::untranslated("Meta"),
+];
+
 /// Whether a keyboard passes the key a browser calls `key` on to the app, `command` with Ctrl or
 /// Cmd held. All others edit the text it holds, `lines` when that has several. `arrows` asks for
 /// Up and Down too.
 #[must_use]
 pub fn is_for_app(key: &str, command: bool, lines: bool, arrows: bool) -> bool {
     match key {
-        "Enter" => !lines || command,
+        ENTER => !lines || command,
         // Where the keyboard wraps the lines, the app does not.
-        "ArrowUp" | "ArrowDown" => lines || arrows,
+        UP | DOWN => lines || arrows,
         // The app hears of the modifiers of a key only after the key.
-        _ => matches!(key, "Escape" | "Tab" | "Shift" | "Control" | "Meta"),
+        _ => FOR_APP.contains(&key),
     }
 }
 
@@ -158,7 +170,11 @@ pub fn name_field<'a, Message: 'a>(
     input: impl Into<Element<'a, Message>>,
     value: &str,
 ) -> Element<'a, Message> {
-    crate::focus::field("Name", value, system_keyboard(input, value))
+    crate::focus::field(
+        crate::words::controls_name(),
+        value,
+        system_keyboard(input, value),
+    )
 }
 
 struct SystemKeyboard<'a, Message> {

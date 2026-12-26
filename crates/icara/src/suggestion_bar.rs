@@ -176,12 +176,22 @@ pub fn suggestion_bar<'a, Message: Clone + 'a>(
     let width = shape.tile;
     let tile =
         move |glyph, label, message, reason| tile(glyph, label, message, reason, width, busy);
-    let done = bar
-        .done
-        .map(|message| tile(Icon::Check, "Done".to_owned(), Some(message), None));
-    let more = bar
-        .more
-        .map(|message| tile(Icon::Tools, "More".to_owned(), Some(message), None));
+    let done = bar.done.map(|message| {
+        tile(
+            Icon::Check,
+            crate::words::controls_done().to_owned(),
+            Some(message),
+            None,
+        )
+    });
+    let more = bar.more.map(|message| {
+        tile(
+            Icon::Tools,
+            crate::words::controls_more().to_owned(),
+            Some(message),
+            None,
+        )
+    });
     let used = usize::from(done.is_some()) + usize::from(more.is_some());
     let rest = (shape.slots + 1).saturating_sub(used);
     let middle: Vec<Element<'a, Message>> = if bar.picks.is_empty() {

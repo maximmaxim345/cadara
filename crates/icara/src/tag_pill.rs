@@ -38,7 +38,8 @@ pub fn removable_tag<'a, Message: Clone + 'a>(
     on_remove: Message,
 ) -> Element<'a, Message> {
     let tag = tag.into();
-    let cross = crate::glyph_button(Icon::Close, Some(on_remove)).name(format!("Remove {tag}"));
+    let cross = crate::glyph_button(Icon::Close, Some(on_remove))
+        .name(crate::words::controls_remove_tag(&tag));
     outlined(
         row![crate::ellipsized(tag, TEXT_BODY, MAX_WIDTH), cross]
             .spacing(2)
