@@ -243,11 +243,11 @@ impl Derived {
 
 impl std::fmt::Debug for Derived {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self.kept() {
+        f.write_str(texts::untranslated(match self.kept() {
             None => "Derived(none)",
             Some(Kept::Made(_)) => "Derived(made)",
             Some(Kept::Read(_)) => "Derived(read)",
-        })
+        }))
     }
 }
 

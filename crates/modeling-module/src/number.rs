@@ -176,6 +176,8 @@ pub enum Unit {
     Factor,
 }
 
+texts::area!(pub(crate) words, "fields");
+
 /// The longest length a field takes, 1 km in mm, either way from 0.
 pub const LENGTH_LIMIT: f64 = 1e6;
 
@@ -185,88 +187,87 @@ impl Unit {
     #[must_use]
     pub fn size_refusal(self, value: f64) -> Option<&'static str> {
         let fits = self != Self::Millimeter || value.abs() <= LENGTH_LIMIT;
-        (!fits).then_some("Enter a length of at most 1 km.")
+        (!fits).then(words::fields_too_long)
     }
 }
 
 impl Number {
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::Depth | Self::HoleDepth => "Depth",
-            Self::Radius | Self::RadiusOf(_) => "Radius",
-            Self::EndRadius | Self::EndRadiusOf(_) => "End radius",
-            Self::Distance | Self::Travel => "Distance",
-            Self::SecondDistance => "Distance 2",
-            Self::Thickness => "Thickness",
-            Self::Diameter => "Diameter",
+            Self::Depth | Self::HoleDepth => words::fields_depth(),
+            Self::Radius | Self::RadiusOf(_) => words::fields_radius(),
+            Self::EndRadius | Self::EndRadiusOf(_) => words::fields_end_radius(),
+            Self::Distance | Self::Travel => words::fields_distance(),
+            Self::SecondDistance => words::fields_distance_2(),
+            Self::Thickness => words::fields_thickness(),
+            Self::Diameter => words::fields_diameter(),
             Self::Angle
             | Self::DatumAngle
             | Self::Turn
             | Self::DraftAngle
             | Self::ChamferAngle
-            | Self::BendAngle => "Angle",
-            Self::Offset => "Offset",
-            Self::Count => "Count",
-            Self::Spacing => "Spacing",
+            | Self::BendAngle => words::fields_angle(),
+            Self::Offset => words::fields_offset(),
+            Self::Count => words::fields_count(),
+            Self::Spacing => words::fields_spacing(),
             Self::X => "X",
             Self::Y => "Y",
             Self::Z => "Z",
-            Self::RotateX => "Rotate X",
-            Self::RotateY => "Rotate Y",
-            Self::RotateZ => "Rotate Z",
-            Self::Width => "Width",
-            Self::Rotation => "Rotation",
-            Self::Opacity => "Opacity",
-            Self::CounterboreDiameter => "Counterbore diameter",
-            Self::CounterboreDepth => "Counterbore depth",
-            Self::CountersinkDiameter => "Countersink diameter",
-            Self::CountersinkAngle => "Countersink angle",
-            Self::TipAngle => "Tip angle",
-            Self::FromEdge1 => "From edge 1",
-            Self::FromEdge2 => "From edge 2",
-            Self::SecondAngle => "Second angle",
-            Self::Taper => "Taper angle",
-            Self::Twist => "Twist angle",
-            Self::Revolutions => "Revolutions",
-            Self::Pitch => "Pitch",
-            Self::Height => "Height",
-            Self::SectionSize => "Section size",
-            Self::LipHeight => "Lip height",
-            Self::LipThickness => "Lip thickness",
-            Self::Gap => "Gap",
-            Self::SnapSize => "Snap size",
-            Self::BendRadius => "Inside radius",
-            Self::Length | Self::ThreadLength => "Length",
-            Self::StartInset => "Start inset",
-            Self::EndInset => "End inset",
-            Self::ReliefWidth => "Relief width",
-            Self::ReliefDepth => "Relief depth",
-            Self::CornerGap => "Corner gap",
-            Self::Relief => "Relief",
-            Self::StartWeight => "Start weight",
-            Self::EndWeight => "End weight",
-            Self::Share => "Percent",
-            Self::Factor => "Scale factor",
-            Self::AcrossFlats => "Across flats",
-            Self::AcrossFlat => "Across flat",
-            Self::FromEnd => "From end",
-            Self::Around => "Angle around",
-            Self::Teeth => "Teeth",
-            Self::Module => "Module",
-            Self::Back => "Back",
-            Self::Play => "Play",
-            Self::SecondCount => "Count 2",
-            Self::SecondSpacing => "Spacing 2",
+            Self::RotateX => words::fields_rotate_x(),
+            Self::RotateY => words::fields_rotate_y(),
+            Self::RotateZ => words::fields_rotate_z(),
+            Self::Width => words::fields_width(),
+            Self::Rotation => words::fields_rotation(),
+            Self::Opacity => words::fields_opacity(),
+            Self::CounterboreDiameter => words::fields_counterbore_diameter(),
+            Self::CounterboreDepth => words::fields_counterbore_depth(),
+            Self::CountersinkDiameter => words::fields_countersink_diameter(),
+            Self::CountersinkAngle => words::fields_countersink_angle(),
+            Self::TipAngle => words::fields_tip_angle(),
+            Self::FromEdge1 => words::fields_from_edge_1(),
+            Self::FromEdge2 => words::fields_from_edge_2(),
+            Self::SecondAngle => words::fields_second_angle(),
+            Self::Taper => words::fields_taper_angle(),
+            Self::Twist => words::fields_twist_angle(),
+            Self::Revolutions => words::fields_revolutions(),
+            Self::Pitch => words::fields_pitch(),
+            Self::Height => words::fields_height(),
+            Self::SectionSize => words::fields_section_size(),
+            Self::LipHeight => words::fields_lip_height(),
+            Self::LipThickness => words::fields_lip_thickness(),
+            Self::Gap => words::fields_gap(),
+            Self::SnapSize => words::fields_snap_size(),
+            Self::BendRadius => words::fields_inside_radius(),
+            Self::Length | Self::ThreadLength => words::fields_length(),
+            Self::StartInset => words::fields_start_inset(),
+            Self::EndInset => words::fields_end_inset(),
+            Self::ReliefWidth => words::fields_relief_width(),
+            Self::ReliefDepth => words::fields_relief_depth(),
+            Self::CornerGap => words::fields_corner_gap(),
+            Self::Relief => words::fields_relief(),
+            Self::StartWeight => words::fields_start_weight(),
+            Self::EndWeight => words::fields_end_weight(),
+            Self::Share => words::fields_percent(),
+            Self::Factor => words::fields_scale_factor(),
+            Self::AcrossFlats => words::fields_across_flats(),
+            Self::AcrossFlat => words::fields_across_flat(),
+            Self::FromEnd => words::fields_from_end(),
+            Self::Around => words::fields_angle_around(),
+            Self::Teeth => words::fields_teeth(),
+            Self::Module => words::fields_module(),
+            Self::Back => words::fields_back(),
+            Self::Play => words::fields_play(),
+            Self::SecondCount => words::fields_count_2(),
+            Self::SecondSpacing => words::fields_spacing_2(),
         }
     }
 
     /// The label in a message about `operation`, telling the radii of a fillet's sets apart.
     #[must_use]
     pub fn label_in(self, operation: &ModelingOperation) -> &'static str {
-        let label = self.field_label(operation);
         let ModelingOperation::Fillet(fillet) = operation else {
-            return label;
+            return self.field_label(operation);
         };
         let place = match self {
             Self::Radius | Self::EndRadius if !fillet.more_sets.is_empty() => Some(0),
@@ -277,29 +278,36 @@ impl Number {
                 .map(|further| further + 1),
             _ => None,
         };
-        place.map_or(label, |place| {
-            crate::transfer::keep(format!("Set {} {}", place + 1, label.to_lowercase()))
+        let Some(set) = place.map(|place| place + 1) else {
+            return self.field_label(operation);
+        };
+        crate::transfer::keep(if matches!(self, Self::EndRadius | Self::EndRadiusOf(_)) {
+            words::fields_set_end_radius(set)
+        } else if self.is_start_of(fillet) {
+            words::fields_set_start_radius(set)
+        } else {
+            words::fields_set_radius(set)
         })
     }
 
     /// The label of the field in the dialog of `operation`, telling the two radii of a fillet that changes along its edge apart.
     #[must_use]
     pub fn field_label(self, operation: &ModelingOperation) -> &'static str {
-        if let (Self::Turn, ModelingOperation::Gear(_)) = (self, operation) {
-            return "Turn";
+        match operation {
+            ModelingOperation::Gear(_) if self == Self::Turn => words::fields_turn(),
+            ModelingOperation::Fillet(fillet) if self.is_start_of(fillet) => {
+                words::fields_start_radius()
+            }
+            _ => self.label(),
         }
-        let ModelingOperation::Fillet(fillet) = operation else {
-            return self.label();
-        };
-        let changes = match self {
+    }
+
+    /// Whether this is the first of the two radii of a set of `fillet` that changes along its edges.
+    fn is_start_of(self, fillet: &Fillet) -> bool {
+        match self {
             Self::Radius => fillet.end.is_some(),
             Self::RadiusOf(id) => fillet.end_of(Some(id)).is_some(),
             _ => false,
-        };
-        if changes {
-            "Start radius"
-        } else {
-            self.label()
         }
     }
 
@@ -336,12 +344,12 @@ impl Number {
 
     /// The label in the value box beside the number's handle, shorter where the box has no room.
     #[must_use]
-    pub const fn box_label(self) -> &'static str {
+    pub fn box_label(self) -> &'static str {
         match self {
-            Self::CounterboreDiameter => "Bore",
-            Self::CounterboreDepth => "Bore depth",
-            Self::CountersinkDiameter => "Sink",
-            Self::Around => "Angle",
+            Self::CounterboreDiameter => words::fields_box_bore(),
+            Self::CounterboreDepth => words::fields_box_bore_depth(),
+            Self::CountersinkDiameter => words::fields_box_sink(),
+            Self::Around => words::fields_angle(),
             _ => self.label(),
         }
     }
@@ -1345,13 +1353,13 @@ impl Number {
         // `accepts` has no upper end, since it decides what a saved expression stores.
         if matches!(self, Self::Count | Self::SecondCount) {
             if value > f64::from(MAX_COUNT) {
-                return Some("Enter a whole number from 2 to 10000, like 3.");
+                return Some(words::fields_hint_count_most());
             }
             let mut counted = operation.clone();
             self.set(&mut counted, value);
             if matches!(&counted, ModelingOperation::Pattern(p) if p.instances() > u64::from(MAX_COUNT))
             {
-                return Some("Both counts make over 10000 instances. Enter a smaller count.");
+                return Some(words::fields_hint_counts_together());
             }
         }
         let ModelingOperation::Revolve(revolve) = operation else {
@@ -1373,12 +1381,12 @@ impl Number {
 
     /// One line telling what the field of `operation` accepts.
     #[must_use]
-    pub const fn hint_in(self, operation: &ModelingOperation) -> &'static str {
+    pub fn hint_in(self, operation: &ModelingOperation) -> &'static str {
         if self.is_teeth_of_a_ring(operation) {
-            return "A ring takes a whole number from 20 to 200, like 40.";
+            return words::fields_hint_ring_teeth();
         }
         if self.is_play_of_a_thread(operation) {
-            return "Enter a length from 0 to 1, like 0.15 mm.";
+            return words::fields_hint_thread_play();
         }
         self.hint()
     }
@@ -1392,11 +1400,9 @@ impl Number {
 
     /// One line telling what the field accepts.
     #[must_use]
-    pub const fn hint(self) -> &'static str {
+    pub fn hint(self) -> &'static str {
         match self {
-            Self::Depth | Self::Spacing | Self::SecondSpacing => {
-                "Enter a length other than 0, like 10 or 5 mm."
-            }
+            Self::Depth | Self::Spacing | Self::SecondSpacing => words::fields_hint_not_zero(),
             Self::Radius
             | Self::RadiusOf(_)
             | Self::EndRadius
@@ -1428,37 +1434,33 @@ impl Number {
             | Self::AcrossFlats
             | Self::AcrossFlat
             | Self::FromEnd
-            | Self::ThreadLength => "Enter a length above 0, like 2 or 0.5 mm.",
-            Self::Gap => "Enter 0 for no gap, or a length from 0.001 mm up, like 0.2 mm.",
-            Self::StartInset | Self::EndInset => "Enter 0 or a length above it, like 5 mm.",
-            Self::BendAngle => "Enter an angle from 2 to 170, like 90 or 45 deg.",
-            Self::Revolutions => "Enter a number of turns above 0 and up to 100, like 5 or 2.5.",
-            Self::Factor => "Enter a factor from 0.001 to 1000, like 2 or 25.4.",
-            Self::CountersinkAngle | Self::TipAngle => {
-                "Enter an angle from 30 to 170, like 90 or 118 deg."
-            }
-            Self::ChamferAngle => "Enter an angle from 1 to under 180, like 45 or 30 deg.",
-            Self::Opacity => "Enter a share from 0 to 100, like 50.",
-            Self::Share => "Enter a number above 0 and up to 100, like 50.",
-            Self::Angle => "Enter an angle up to 360, like 90 or 180 deg.",
-            Self::SecondAngle => "Enter an angle up to 360, like 90 deg.",
-            Self::DatumAngle | Self::Turn | Self::Around => {
-                "Enter an angle from -360 to 360, like 45 or -30 deg."
-            }
-            Self::Taper => "Enter an angle from -89 to 89, like 5 or -10 deg.",
-            Self::DraftAngle => "Enter an angle from -89 to 89 other than 0, like 3 or -5 deg.",
+            | Self::ThreadLength => words::fields_hint_above_zero(),
+            Self::Gap => words::fields_hint_gap(),
+            Self::StartInset | Self::EndInset => words::fields_hint_inset(),
+            Self::BendAngle => words::fields_hint_bend_angle(),
+            Self::Revolutions => words::fields_hint_revolutions(),
+            Self::Factor => words::fields_hint_factor(),
+            Self::CountersinkAngle | Self::TipAngle => words::fields_hint_cone_angle(),
+            Self::ChamferAngle => words::fields_hint_chamfer_angle(),
+            Self::Opacity => words::fields_hint_opacity(),
+            Self::Share => words::fields_hint_percent(),
+            Self::Angle => words::fields_hint_angle(),
+            Self::SecondAngle => words::fields_hint_second_angle(),
+            Self::DatumAngle | Self::Turn | Self::Around => words::fields_hint_turn(),
+            Self::Taper => words::fields_hint_taper(),
+            Self::DraftAngle => words::fields_hint_draft(),
             Self::Offset | Self::Travel | Self::X | Self::Y | Self::Z => {
-                "Enter a length, like 10 or -5 mm."
+                words::fields_hint_any_length()
             }
             Self::RotateX | Self::RotateY | Self::RotateZ | Self::Rotation => {
-                "Enter an angle, like 90 or -45 deg."
+                words::fields_hint_any_angle()
             }
-            Self::Twist => "Enter an angle from -36000 to 36000, like 90 or -360 deg.",
-            Self::StartWeight | Self::EndWeight => "Enter a weight from 0.01 to 20, like 1 or 2.5.",
-            Self::Count | Self::SecondCount => "Enter a whole number from 2 up, like 3.",
-            Self::Teeth => "Enter a whole number from 8 to 200, like 20.",
-            Self::Module => "Enter a length from 0.5 to 20, like 2 mm.",
-            Self::Play => "Enter a length from 0 up, like 0.4 or 0.2 mm.",
+            Self::Twist => words::fields_hint_twist(),
+            Self::StartWeight | Self::EndWeight => words::fields_hint_weight(),
+            Self::Count | Self::SecondCount => words::fields_hint_count(),
+            Self::Teeth => words::fields_hint_teeth(),
+            Self::Module => words::fields_hint_module(),
+            Self::Play => words::fields_hint_play(),
         }
     }
 }
@@ -1509,13 +1511,13 @@ impl Input {
     }
 
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
             Self::Number(number) => number.label(),
-            Self::Dimension(_) => "Dimension",
-            Self::SketchOffset => "Offset",
+            Self::Dimension(_) => words::fields_dimension(),
+            Self::SketchOffset => words::fields_offset(),
             Self::SketchPattern { value, .. } => value.label(),
-            Self::TextHeight(_) => "Height",
+            Self::TextHeight(_) => words::fields_height(),
         }
     }
 

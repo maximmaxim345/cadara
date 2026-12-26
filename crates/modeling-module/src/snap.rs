@@ -1,5 +1,6 @@
 //! Frames of joint snaps, resolved against a part's names in the part's frame.
 
+use crate::number::words;
 use crate::operation::pattern::WorldAxis;
 use crate::topo::name::{GeometryKey, RefSelector, SubshapeKind, TopoRef};
 use crate::topo::place::Side;
@@ -56,16 +57,16 @@ impl SnapGeometry {
 
     /// Where on its part the snap sits, as pick fields name it.
     #[must_use]
-    pub const fn label(&self) -> &'static str {
+    pub fn label(&self) -> &'static str {
         match self {
-            Self::FaceCenter(_) => "face center",
-            Self::SphereCenter(_) => "sphere center",
-            Self::CircleCenter(_) => "circle center",
-            Self::EdgeMidpoint(_) => "edge midpoint",
-            Self::CylinderAxis(_) => "cylinder axis",
-            Self::CylinderEnd { .. } => "cylinder end",
-            Self::Vertex { .. } => "corner",
-            Self::Origin { .. } => "origin",
+            Self::FaceCenter(_) => words::fields_face_center(),
+            Self::SphereCenter(_) => words::fields_sphere_center(),
+            Self::CircleCenter(_) => words::fields_circle_center(),
+            Self::EdgeMidpoint(_) => words::fields_edge_midpoint(),
+            Self::CylinderAxis(_) => words::fields_cylinder_axis(),
+            Self::CylinderEnd { .. } => words::fields_cylinder_end(),
+            Self::Vertex { .. } => words::fields_corner(),
+            Self::Origin { .. } => words::fields_origin(),
         }
     }
 
@@ -431,29 +432,29 @@ pub fn picked_in(
     Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, thiserror::Error,
 )]
 pub enum SnapError {
-    #[error("The face this joint used is no longer in the part. Pick the snap again.")]
+    #[error("{}", words::fields_snap_face_gone())]
     FaceGone,
-    #[error("The edge this joint used is no longer in the part. Pick the snap again.")]
+    #[error("{}", words::fields_snap_edge_gone())]
     EdgeGone,
-    #[error("The vertex this joint used is no longer in the part. Pick the snap again.")]
+    #[error("{}", words::fields_snap_vertex_gone())]
     VertexGone,
-    #[error("A face snap needs a flat face. Pick another snap.")]
+    #[error("{}", words::fields_snap_not_flat())]
     NotPlanar,
-    #[error("A circle snap needs a circular edge. Pick another snap.")]
+    #[error("{}", words::fields_snap_not_circular())]
     NotCircular,
-    #[error("An axis snap needs a cylindrical or conical face. Pick another snap.")]
+    #[error("{}", words::fields_snap_not_round())]
     NotCylindrical,
-    #[error("A cylinder end needs a cylindrical face. Pick another snap.")]
+    #[error("{}", words::fields_snap_not_cylinder())]
     NotCylinder,
-    #[error("A sphere center needs a spherical face. Pick another snap.")]
+    #[error("{}", words::fields_snap_not_sphere())]
     NotSpherical,
-    #[error("An edge snap needs a straight edge. Pick another snap.")]
+    #[error("{}", words::fields_snap_not_straight())]
     NotStraight,
-    #[error("An edge snap needs the face it was picked on. Pick the snap again.")]
+    #[error("{}", words::fields_snap_no_face())]
     NoFace,
-    #[error("The edge this joint used no longer touches its face. Pick the snap again.")]
+    #[error("{}", words::fields_snap_not_touching())]
     NotTouching,
-    #[error("The face this joint used has no direction at the snap. Pick another snap.")]
+    #[error("{}", words::fields_snap_no_direction())]
     NoNormal,
 }
 
@@ -611,7 +612,10 @@ impl OpenEnd {
 }
 
 /// What a dialog says beside Flip while a boss seats in a hole.
-pub const SEATED: &str = "Seated in the hole";
+#[must_use]
+pub fn seated() -> &'static str {
+    words::fields_seated()
+}
 
 /// The open end a cylinder end snap `at` sits on, `None` for other snaps, a closed end or one
 /// that doesn't resolve.

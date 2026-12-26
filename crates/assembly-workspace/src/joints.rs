@@ -454,7 +454,7 @@ impl AssemblyWorkspace {
     /// a joint that seats none, which can be right too, like a bolt whose head lies on the rim.
     pub(crate) fn seat_note(&self, cx: &ViewCx<'_>, joint: &Joint) -> Option<&'static str> {
         let seated = self.built(cx)?.seated.contains(&joint.id) && !joint.flip;
-        seated.then_some(modeling_module::snap::SEATED)
+        seated.then(modeling_module::snap::seated)
     }
 
     /// What `joint` lets its parts do, like "Arm turns on Bracket".
