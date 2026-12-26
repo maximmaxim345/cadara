@@ -30,7 +30,7 @@ pub struct BodyId {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct PieceMark {
     pub body: BodyId,
-    /// Faces no other piece held all of, named as before any cut.
+    /// Faces no other piece held all of, named as before any cut, with a cut face of each Split that made the piece.
     pub faces: Vec<TopoName>,
     /// The center of the piece as the fingerprint of a point, for when `faces` don't tell it from
     /// every other piece. `None` only for a solid the kernel gives no center of.
@@ -488,6 +488,11 @@ fn group<'i>(groups: &HashMap<&'i BodyId, &'i BodyId>, mut id: &'i BodyId) -> &'
     id
 }
 
+/// The Split that made `face` as a cut face.
+fn split_of(face: &TopoName) -> Option<Uuid> {
+    matches!(face.tag, NameTag::SplitCut { .. }).then_some(face.step)
+}
+
 /// How many marked faces another piece should lack, so some may go or be drawn again.
 const TELLING_FACES: usize = 4;
 
@@ -514,7 +519,7 @@ impl<'a> Pieces<'a> {
         self.bodies.iter().position(|body| body.id == *id)
     }
 
-    /// The mark of the body `id`, `None` when no cut split it.
+    /// The mark of the body `id`, `None` when no cut and no Split divided it.
     pub(crate) fn mark(&self, id: &BodyId) -> Option<PieceMark> {
         let body = self.position(id)?;
         let pieces = self.of(body);
@@ -523,7 +528,13 @@ impl<'a> Pieces<'a> {
             .filter(|other| **other != body)
             .map(|other| self.faces(*other))
             .collect();
-        if others.is_empty() {
+        let splits: BTreeMap<Uuid, &TopoName> = self
+            .faces(body)
+            .iter()
+            .filter_map(|face| Some((split_of(face)?, face)))
+            .filter(|(split, _)| self.origins.divided(id, *split))
+            .collect();
+        if others.is_empty() && splits.is_empty() {
             return None;
         }
         // Names numbered by fingerprint order may trade places themselves.
@@ -558,6 +569,11 @@ impl<'a> Pieces<'a> {
                 marked.push(face.clone());
             }
         }
+        for (split, face) in splits {
+            if marked.iter().all(|face| split_of(face) != Some(split)) {
+                marked.push(face.clone());
+            }
+        }
         marked.sort_unstable();
         Some(PieceMark {
             body: id.clone(),
@@ -585,9 +601,13 @@ impl<'a> Pieces<'a> {
             return Marked::ById;
         }
         let holds = |piece: &usize, face: &TopoName| self.faces(*piece).contains(face);
-        let left: Vec<&TopoName> = mark
-            .faces
+        // A numbered cut face only says which Split made the piece.
+        let telling: Vec<&TopoName> = (mark.faces.iter())
+            .filter(|face| !face.holds_order_index())
+            .collect();
+        let left: Vec<&TopoName> = telling
             .iter()
+            .copied()
             .filter(|face| pieces.iter().any(|piece| holds(piece, face)))
             .collect();
         let mut holding: Vec<usize> = pieces.clone();
@@ -619,7 +639,7 @@ impl<'a> Pieces<'a> {
         }
         let stands = if together {
             // Pieces with the same names keep their ids until the order of those names changes.
-            left.len() == mark.faces.len() && holding.contains(&body)
+            left.len() == telling.len() && holding.contains(&body)
         } else {
             holding == [body]
         };
@@ -627,6 +647,31 @@ impl<'a> Pieces<'a> {
             return Marked::ById;
         }
         Marked::Unclear
+    }
+
+    /// Whether the body `id` was marked as a piece of a cut or a Split that no longer divides it, so
+    /// it holds more than the piece picked. Steps that are `later` than the pick say nothing.
+    pub(crate) fn rejoined(
+        &self,
+        id: &BodyId,
+        marks: &[PieceMark],
+        later: impl Fn(Uuid) -> bool,
+    ) -> bool {
+        let Some((mark, body)) = marks
+            .iter()
+            .find(|mark| mark.body == *id)
+            .zip(self.origins.find(self.bodies, id, false))
+        else {
+            return false;
+        };
+        let mut splits = mark.faces.iter().filter_map(split_of);
+        if splits.any(|split| !later(split) && !self.origins.divided(&body.id, split)) {
+            return true;
+        }
+        // The mark of a piece only Splits made holds nothing but their cut faces.
+        let mut others = mark.faces.iter().filter(|face| split_of(face).is_none());
+        let of_cut = mark.faces.is_empty() || others.next().is_some();
+        of_cut && !mark.faces.iter().any(|face| later(face.step)) && !self.origins.was_cut(&body.id)
     }
 
     /// Whether `ids` leave out another piece of the body `id`.
@@ -639,6 +684,25 @@ impl<'a> Pieces<'a> {
 }
 
 impl Origins {
+    /// Whether the Split `split` made the body `id` or cut another one off it.
+    fn divided(&self, id: &BodyId, split: Uuid) -> bool {
+        let mut made = self.came_from.iter().filter(|(new, _)| new.step == split);
+        made.any(|(new, from)| new == id || from == id)
+    }
+
+    /// Whether a cut left the body `id` as one of several pieces, also when the others are gone since.
+    fn was_cut(&self, id: &BodyId) -> bool {
+        if (self.cut_from.iter()).any(|(piece, from)| piece == id || from == id) {
+            return true;
+        }
+        let mut created = self.created.iter();
+        let Some((_, faces)) = created.find(|(made, _)| made == id) else {
+            return false;
+        };
+        let mut others = self.created.iter().filter(|(made, _)| made != id);
+        others.any(|(_, held)| share_uncut(faces, held))
+    }
+
     /// `bodies` with the ones that were one body before cuts together.
     pub(crate) fn pieces<'a>(&'a self, bodies: &'a [Body]) -> Pieces<'a> {
         let mut groups: HashMap<&BodyId, &BodyId> = HashMap::new();

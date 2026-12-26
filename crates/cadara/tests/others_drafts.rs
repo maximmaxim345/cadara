@@ -14,6 +14,8 @@ use serde_json::{json, Value};
 use session::GuestSession;
 use session_shells::common::App;
 use session_shells::{dumped, is_all_stored, Hosted, Joining};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 const LABEL: &str = "draft 0 Alex: Adding Coil 1 hidden=false";
@@ -149,20 +151,55 @@ fn an_accepted_draft_stays_until_its_change_is_there() {
 }
 
 /// What a draft of somebody else leaves alone: the log, Undo, what the tab holds and the files.
-fn kept(shell: &ShellHarness) -> impl PartialEq {
-    let mut files: Vec<_> = walk(shell.projects_dir());
-    files.sort();
-    let bytes = files.iter().map(|file| std::fs::read(file).unwrap());
-    let bytes: Vec<_> = bytes.collect();
-    let entries = shell.log_len();
-    (entries, shell.history_names(), shell.dump(), files, bytes)
+#[derive(PartialEq)]
+struct Kept {
+    entries: usize,
+    history: (Option<String>, Option<String>),
+    dump: Vec<String>,
+    files: BTreeMap<PathBuf, Vec<u8>>,
 }
 
-/// Every file below `folder` but the thumbnails.
-fn walk(folder: &std::path::Path) -> Vec<std::path::PathBuf> {
+/// What the shell holds, once autosave wrote what the test changed.
+fn kept(shell: &mut ShellHarness) -> Kept {
+    shell.autosave();
+    shell.settle();
+    now(shell)
+}
+
+fn now(shell: &ShellHarness) -> Kept {
+    let files = walk(shell.projects_dir()).into_iter();
+    Kept {
+        entries: shell.log_len(),
+        history: shell.history_names(),
+        dump: shell.dump(),
+        files: files
+            .map(|file| {
+                let bytes = std::fs::read(&file);
+                let bytes = bytes.unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+                (file, bytes)
+            })
+            .collect(),
+    }
+}
+
+#[track_caller]
+fn assert_kept(shell: &ShellHarness, before: &Kept) {
+    let now = now(shell);
+    let files = before.files.keys().chain(now.files.keys());
+    let changed: BTreeSet<_> = files
+        .filter(|file| before.files.get(*file) != now.files.get(*file))
+        .collect();
+    assert!(changed.is_empty(), "changed on disk: {changed:?}");
+    assert!(now == *before, "the project or its tab changed");
+}
+
+/// Every file below `folder` a draft could change: without thumbnails and what the window holds
+/// locked while it hosts or builds, which nobody else reads on Windows.
+fn walk(folder: &Path) -> Vec<PathBuf> {
     let entries = std::fs::read_dir(folder).unwrap();
     let paths = entries.map(|entry| entry.unwrap().path());
     paths
+        .filter(|path| !path.ends_with("building"))
         .flat_map(|path| {
             if path.is_dir() {
                 walk(&path)
@@ -170,7 +207,10 @@ fn walk(folder: &std::path::Path) -> Vec<std::path::PathBuf> {
                 vec![path]
             }
         })
-        .filter(|path| path.extension().is_none_or(|kind| kind != "png"))
+        .filter(|path| {
+            let kind = path.extension().and_then(|kind| kind.to_str());
+            !matches!(kind, Some("png" | "lock"))
+        })
         .collect()
 }
 
@@ -179,20 +219,20 @@ fn a_draft_of_somebody_else_only_draws_and_hides() {
     let mut both = Hosted::joined("drafts-hide", "shared");
     let part = shown_part(&both.alex);
     let coil_of_alex = value(&both.alex, &coil(), None);
-    let before = kept(&both.shell);
+    let before = kept(&mut both.shell);
     let peer = both.guest.peer_mut();
     peer.set_unsaved(part.uuid(), &coil_of_alex).unwrap();
     both.until("the draft", |shell, _, _| dumped(shell, LABEL) == 1);
     assert_eq!(drawn(&both.shell), (1, 0));
     assert!(!both.shell.has_draft());
-    assert!(kept(&both.shell) == before);
+    assert_kept(&both.shell, &before);
     both.shell.msg("hidedraft:0");
     assert_eq!(dumped(&both.shell, HIDDEN), 1);
     assert_eq!(drawn(&both.shell), (0, 0));
     both.shell.msg("hidedraft:0");
     assert_eq!(dumped(&both.shell, LABEL), 1);
     assert_eq!(drawn(&both.shell), (1, 0));
-    assert!(kept(&both.shell) == before);
+    assert_kept(&both.shell, &before);
 
     // Hiding ends with the draft.
     both.shell.msg("hidedraft:0");
@@ -476,7 +516,7 @@ fn an_insert_and_a_move_in_an_assembly_reach_the_others() {
     both.until("nothing", |_, _, guest| values(guest).is_empty());
 
     // The same from Alex, which shows in the tab of the assembly alone.
-    let before = kept(&both.shell);
+    let before = kept(&mut both.shell);
     for (mut value, label) in [(moving, "Moving"), (adding, "Adding")] {
         value["by"] = json!("Alex");
         let peer = both.guest.peer_mut();
@@ -485,7 +525,7 @@ fn an_insert_and_a_move_in_an_assembly_reach_the_others() {
         both.until("the draft", |shell, _, _| dumped(shell, &label) == 1);
         assert_eq!(placed(&both.shell, assembly), (2, 1));
         assert!(!both.shell.has_draft());
-        assert!(kept(&both.shell) == before);
+        assert_kept(&both.shell, &before);
     }
     both.shell.msg("opendoc:0");
     both.until("the part", |shell, _, _| dumped(shell, "draft 0") == 0);

@@ -239,22 +239,27 @@ fn a_profile_in_the_middle_of_the_path_sweeps_both_ways() {
 fn a_teardrop_with_one_corner_closes_on_itself() {
     // Two tangents from (30, 0) to a circle of radius 10 around the origin, and the arc between.
     let turn = (10.0f64 / 30.0).acos();
-    let (x, y) = (10.0 * turn.cos(), 10.0 * turn.sin());
-    let points = [(1, (30.0, 0.0)), (2, (x, y)), (3, (x, -y)), (4, (0.0, 0.0))];
-    let arc = SketchEntity::Arc {
-        center: id(4),
-        start: id(2),
-        end: id(3),
-    };
-    let entities = vec![(100, line(1, 2)), (101, arc), (102, line(3, 1))];
-    let path = sketch(SketchPlane::World(Plane::XY), &points, entities);
-    let plane = SketchPlane::World(Plane::XZ);
-    let profile = rect_sketch(plane, 500, (-11.0, -0.5), (-9.0, 0.5));
-    let length = 2.0 * 800.0f64.sqrt() + 10.0 * (2.0 * PI - 2.0 * turn);
-    let built = swept(profile, path.clone(), Sweep::default()).build();
-    assert_close(solid(&built).0, 2.0 * length);
-    let tube = swept(plate(-1.0, 1.0), path, round(3.0, Some(0.5))).build();
-    assert_close(solid(&tube).0, PI * (2.25 - 1.0) * length);
+    let rounded = |value: f64, by: i64| f64::from_bits(value.to_bits().wrapping_add_signed(by));
+    // The last digits decide whether the arc runs on into a tangent with no turn at all.
+    for (dx, dy) in [(0, 0), (-1, -1), (-2, -1), (-3, -1), (2, 0), (3, 0)] {
+        let x = rounded(10.0 * turn.cos(), dx);
+        let y = rounded(10.0 * turn.sin(), dy);
+        let points = [(1, (30.0, 0.0)), (2, (x, y)), (3, (x, -y)), (4, (0.0, 0.0))];
+        let arc = SketchEntity::Arc {
+            center: id(4),
+            start: id(2),
+            end: id(3),
+        };
+        let entities = vec![(100, line(1, 2)), (101, arc), (102, line(3, 1))];
+        let path = sketch(SketchPlane::World(Plane::XY), &points, entities);
+        let plane = SketchPlane::World(Plane::XZ);
+        let profile = rect_sketch(plane, 500, (-11.0, -0.5), (-9.0, 0.5));
+        let length = 2.0 * 800.0f64.sqrt() + 10.0 * (2.0 * PI - 2.0 * turn);
+        let built = swept(profile, path.clone(), Sweep::default()).build();
+        assert_close(solid(&built).0, 2.0 * length);
+        let tube = swept(plate(-1.0, 1.0), path, round(3.0, Some(0.5))).build();
+        assert_close(solid(&tube).0, PI * (2.25 - 1.0) * length);
+    }
 }
 
 /// The volume above a unit of height of a strip 2 mm wide along an arc of `radius`, past its end up to

@@ -47,6 +47,7 @@ mod parts_panel;
 mod pattern_boxes;
 mod pattern_directions;
 mod pick_list;
+mod pick_roles;
 mod reference_images;
 mod row_selection;
 mod section_numbers;

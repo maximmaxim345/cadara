@@ -912,8 +912,10 @@ one `PieceMark` per body): faces that not every other piece holds, named as
 before any cut, enough of them to tell it from each other piece, up to four
 per piece where it has them, and the center of the piece. The marks are taken
 from the model in view when the body is picked, for a Scale from the model
-before it. A body that no cut split has none. Among the pieces of the same
-body the walk looks in this order (`Pieces::marked`):
+before it. The mark of a piece a Split made holds a cut face of that Split,
+which only tells that the Split made it. A body that neither divided has
+none. Among the pieces of the same body the walk looks in this order
+(`Pieces::marked`):
 
 1. The only piece holding all marked faces that are still there. The faces win
    over the center: when a hole is all that tells two pieces apart and it is
@@ -933,6 +935,13 @@ What the user sees:
   halves apart was drawn again and the part was resized too: the step takes
   the piece with the stored id and warns "A picked body may be another piece
   of a cut, check it."
+- The cut or Split that made the piece no longer divides the body, since it
+  is suppressed, deleted, fails or passes the body by: the step takes the
+  body with the stored id, which holds more than the piece picked, builds as
+  it did before this warning and says "A picked piece is no longer cut off
+  from the rest of its body, check it." Looks right drops the mark. A cut
+  after the step says nothing. A piece whose own id is gone with the Split
+  fails its step instead, and a step without a mark does not warn.
 - The step takes the piece with the stored id, and its mark does not speak
   against it: the step has no mark, since it was saved before modeling version
   26 or its body was whole when it was picked. Or all marked faces are there

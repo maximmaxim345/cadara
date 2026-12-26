@@ -16,7 +16,7 @@ test = false
 
 [features]
 # Keeps the debug driver's hooks in builds without debug assertions, such as `--release`.
-debug-driver = ["modeling-workspace/debug-driver"]
+debug-driver = ["modeling-workspace/debug-driver", "texts/debug-driver"]
 
 [dependencies]
 iced.workspace = true
@@ -40,6 +40,7 @@ occara.workspace = true
 project.workspace = true
 project-info.workspace = true
 storage.workspace = true
+texts.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

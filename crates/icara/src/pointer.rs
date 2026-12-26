@@ -315,6 +315,11 @@ pub fn enter_word() -> &'static str {
     }
 }
 
+/// Starts a session no pointer event came in yet.
+pub fn start() {
+    LAST_KIND.with(|last| last.set(None));
+}
+
 /// Records the device of a pointer event that reaches the app outside the widget tree.
 pub fn note_kind(kind: Kind) {
     LAST_KIND.with(|last| last.set(Some(kind)));

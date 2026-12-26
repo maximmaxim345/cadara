@@ -84,8 +84,9 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   the caret from Tab.
 - A digit or a letter typed while the ring is on something else goes to the next number
   after it, so `10`, Tab, `5`, Enter, Enter sets two numbers and accepts, also
-  with a button between them. The field opens with the digit itself, so a
-  Space or Enter typed right after it is part of the typing.
+  with a button between them. On the unchecked box of a joint's limit it
+  checks the limit and goes to its number. The field opens with the digit
+  itself, so a Space or Enter typed right after it is part of the typing.
 - Without a ring everything works as before: Space opens the tool search,
   Enter accepts, and letters go to the number with the blue outline
   (`ux-core.md` 2.4.1) or start their tool in a dialog without one.
@@ -955,6 +956,13 @@ Chamfer, or of the model's shortest side while no edge is picked. A Move face
 starts with a tenth of that side, a Shell, Thicken or Offset face with a
 twentieth. It is rounded down to 1, 2 or 5 times a power of ten in the unit of
 the document, inches in a document in inches and millimeters in all others.
+A Fillet or Chamfer opened with edges selected starts with a tenth of the room
+the faces beside them leave where that is more, so the corner of a 60 x 30 mm
+plate 4 mm thick starts with 2 mm. It starts no larger than those faces allow: on a wall 2 mm thick with 1 mm, also when the last
+one was accepted with 5 mm. The edges tangent to the selected ones count too,
+up to 12, so a wall with round ends 2 mm thick starts with 0.5 mm, half of it
+for each side. More than 12 selected edges are not measured.
+Opened first, it keeps the size its dialog shows when an edge is picked.
 Where nothing gives a scale it is fixed:
 
 | Size | mm, cm, m | in |

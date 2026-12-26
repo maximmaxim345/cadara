@@ -593,6 +593,86 @@ fn a_joint_that_closes_a_loop_takes_limits_where_it_stands() {
     );
 }
 
+/// The box of the number on the row that starts with `label`.
+fn number_box(harness: &mut WorkspaceHarness, label: &str) -> iced::Point {
+    let row = harness.ui_text(label).expect("the row shows").center_y();
+    let boxes = harness.ui_fields().into_iter();
+    boxes
+        .map(|bounds| bounds.center())
+        .find(|center| (center.y - row).abs() < 6.0)
+        .expect("a number on the row")
+}
+
+#[test]
+fn a_press_on_a_greyed_limit_checks_it_and_types_into_it() {
+    for finger in [false, true] {
+        let mut harness = door();
+        harness.msg("editjoint:0");
+        harness.msg("limits");
+        let before = assembly(&harness).joints()[0].clone();
+        let greyed = number_box(&mut harness, "Minimum angle");
+
+        if finger {
+            harness.ui_tap(greyed);
+        } else {
+            harness.ui_click(greyed);
+        }
+        harness.ui_type("-30");
+        harness.ui_key("Tab");
+        harness.msg("accept");
+
+        let joint = assembly(&harness).joints()[0].clone();
+        assert_eq!(joint.limits.angle.min, Some(-30.0), "finger: {finger}");
+        assert_eq!(joint.limits.angle.max, None);
+        assert_eq!(joint.offset, before.offset);
+        assert_eq!(joint.angle_deg, before.angle_deg);
+    }
+}
+
+#[test]
+fn typing_a_minimum_tab_and_a_maximum_checks_both_limits() {
+    let mut harness = door();
+    harness.msg("editjoint:0");
+    harness.msg("limits");
+    let before = assembly(&harness).joints()[0].clone();
+    let greyed = number_box(&mut harness, "Minimum angle");
+
+    harness.ui_click(greyed);
+    for text in ["-30", "90"] {
+        for key in text.split("").filter(|key| !key.is_empty()) {
+            harness.ui_key(key);
+        }
+        harness.ui_key("Tab");
+    }
+    harness.msg("accept");
+
+    let joint = assembly(&harness).joints()[0].clone();
+    assert_eq!(joint.limits.angle.min, Some(-30.0));
+    assert_eq!(joint.limits.angle.max, Some(90.0));
+    assert_eq!(joint.offset, before.offset);
+    assert_eq!(joint.angle_deg, before.angle_deg);
+}
+
+#[test]
+fn typing_after_a_press_on_a_greyed_angle_changes_no_other_number() {
+    let mut harness = parallelogram();
+    harness.msg("editjoint:3");
+    harness.msg("jlimit:maximum_angle");
+    let before = harness.ui_field_texts();
+    let angle = number_box(&mut harness, "Angle");
+
+    harness.ui_click(angle);
+    harness.ui_type("5");
+    assert_eq!(harness.ui_field_texts(), before);
+
+    let limit = number_box(&mut harness, "Maximum angle");
+    harness.ui_click(limit);
+    harness.ui_type("175");
+    harness.msg("accept");
+    let limits = assembly(&harness).joints()[3].limits;
+    assert_eq!(limits.angle.max, Some(175.0));
+}
+
 fn offsets(harness: &WorkspaceHarness) -> Vec<[f64; 3]> {
     let view = harness.view();
     let data = view
@@ -1861,6 +1941,29 @@ fn a_motion_link_turns_both_bars_as_one_undo_step() {
     assert!((dragged[1] - 90.0).abs() < 1.0, "{dragged:?}");
     let first = 30.0 - dragged[1] / 2.0;
     assert!((dragged[0] - first).abs() < 1e-6, "{dragged:?}");
+}
+
+#[test]
+fn a_new_motion_link_moves_no_joint_between_its_two_picks() {
+    let mut harness = linking();
+    harness.show_side_panels();
+    let row = |harness: &mut WorkspaceHarness, name: &str| {
+        harness.ui_text(name).expect("the row shows").center()
+    };
+    let first = row(&mut harness, "Revolute 1");
+    let second = row(&mut harness, "Revolute 2");
+
+    harness.ui_click(first);
+    assert_eq!(row(&mut harness, "Revolute 2"), second);
+    assert!(row(&mut harness, "Motion link 1").y > second.y);
+    harness.ui_click(second);
+    assert_eq!(row(&mut harness, "Revolute 2"), second);
+    assert!(row(&mut harness, "Motion link 1").y > second.y);
+
+    harness.msg("accept");
+    assert_eq!(assembly(&harness).motion_links().len(), 1);
+    let link = row(&mut harness, "Motion link 1").y;
+    assert!(first.y < link && link < row(&mut harness, "Revolute 2").y);
 }
 
 #[test]

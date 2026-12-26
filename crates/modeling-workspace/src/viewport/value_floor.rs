@@ -158,13 +158,27 @@ pub fn live_spots(
         0.0
     };
     let room = ValueRoom::of(state, bounds);
-    let spots = dimension_layout::ruler_spots(
-        &rulers,
-        f64::from(camera.world_per_pixel(bounds.height.max(1.0))),
-        pill_height,
-        covered,
-        state.tools.tool_state.size_side,
-    );
+    let world_per_px = f64::from(camera.world_per_pixel(bounds.height.max(1.0)));
+    let tool = &state.tools.tool_state;
+    let spots = match (rulers.as_slice(), tool.line_side) {
+        ([ruler], Some(side)) => {
+            let width = (state.inbox.size_field).unwrap_or(dimension_layout::DEFAULT_PILL_PX);
+            vec![dimension_layout::chain_spot(
+                ruler,
+                world_per_px,
+                (width, pill_height),
+                covered,
+                (&tool.closing, side),
+            )]
+        }
+        _ => dimension_layout::ruler_spots(
+            &rulers,
+            world_per_px,
+            pill_height,
+            covered,
+            tool.size_side,
+        ),
+    };
     rulers
         .into_iter()
         .zip(spots)

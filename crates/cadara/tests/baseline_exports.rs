@@ -190,7 +190,9 @@ fn body_record(body: &Body) -> Value {
     let edges = first_two(
         body.shape
             .edges()
-            .map(|e| (e.centroid_and_length(), Target::Edge(e))),
+            .map(|e| (e.centroid_and_length(), Target::Edge(e)))
+            // The tip of a cone is an edge without a length, whose centroid differs by platform.
+            .filter(|(at, _)| at.is_some_and(|(_, length)| length > 1e-6)),
     );
     let alone = |targets: &[Target]| {
         targets

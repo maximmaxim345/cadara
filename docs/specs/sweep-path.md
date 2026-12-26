@@ -33,7 +33,8 @@ with Pick again (design-panel.md).
    checkbox as it was saved.
 7. Edges pick on the body before the sweep while its preview shows, so the
    rim a groove cuts away still hovers and picks (edge-pick-preview.md). The
-   picked edges stay drawn as long as the dialog is open.
+   path stays drawn in blue as long as the dialog is open, and the profile
+   in orange beside it while a field picks (`picking.md`, "How picks look").
 8. A sketch curve or an edge selected before pressing Sweep becomes the
    path, with its chain.
 
