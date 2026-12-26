@@ -122,6 +122,7 @@ impl PartWorkspace {
         }
         let row = self.follow_edited_parameter(cx);
         self.turn_landed_cut(cx);
+        self.turn_landed_mode(cx);
         self.poll_new_file(cx);
         self.poll_picked_image(cx);
         self.accept_landed(cx);

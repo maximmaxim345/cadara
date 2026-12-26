@@ -164,6 +164,10 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   another instance or joint, so Looks right, a pick or a corrected number
   never moves its footer up under the pointer, and a Hole keeps its hint
   line while it has no hint.
+- A number only begun, an empty field, a sign or a point, is no error while
+  the caret is in its field in a step dialog or in the Insert, Move, Joint or
+  Pattern dialog of an Assembly: no line comes up and `Accept` stays where it
+  is, greyed. Leaving the field like that shows the line.
 - A pick field of a step dialog never gets shorter while the dialog shows
   the step, so the rows below it stay when a short name replaces one that
   took two lines, and a Hole keeps the place of its References field when a

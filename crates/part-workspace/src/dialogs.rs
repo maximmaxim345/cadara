@@ -323,6 +323,7 @@ impl PartWorkspace {
             if let Some(Err(hint)) = self
                 .numbers
                 .get(&number)
+                .filter(|text| !self.begins(number, text))
                 .map(|text| self.evaluate_field(cx, Field::Step(number), text))
             {
                 lines.push(icara::StatusLine::error(format!(

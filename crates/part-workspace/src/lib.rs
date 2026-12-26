@@ -318,8 +318,8 @@ pub struct PartWorkspace {
     opened_fonts: Vec<modeling_module::operation::sketch_text::SketchFont>,
     /// The drag on the selection's handle in progress.
     selection_drag: Option<crate::selection_handle::SelectionDrag>,
-    /// How many undo steps the open draft had when the handle drag in progress first moved.
-    value_drag_history: Option<usize>,
+    /// The open draft when the handle drag in progress first moved.
+    value_drag_start: Option<crate::params::ValueDragStart>,
     /// The number a handle drag rests at zero on, and whether that turned the draft's preview off.
     zero_rest: Option<(crate::numbers::Number, bool)>,
     /// A typed draft number changed the model, which frames into the free view.
@@ -446,7 +446,7 @@ impl PartWorkspace {
             pattern_fit_pending: false,
             drawing_fit_pending: false,
             draw_size: crate::draw_size::DrawSize::default(),
-            value_drag_history: None,
+            value_drag_start: None,
             comments: workspace_kit::comments::Comments::default(),
             pins_looked_up: None,
         }

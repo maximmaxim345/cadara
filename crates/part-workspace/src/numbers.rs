@@ -216,6 +216,11 @@ impl PartWorkspace {
         self.evaluate_field(cx, field, text).ok()
     }
 
+    /// Whether `text` is a number only begun in the field or box of `number`, with nothing wrong yet.
+    pub(crate) fn begins(&self, number: Number, text: &str) -> bool {
+        self.typed_number() == Some(number) && workspace_kit::ui::numbers::unfinished(text)
+    }
+
     /// The line under a field whose text it does not accept.
     fn field_hint(&self, field: Field) -> &'static str {
         match field {
@@ -458,6 +463,7 @@ impl PartWorkspace {
         let text = text.into();
         let unit = self.field_unit(field);
         let evaluated = self.evaluate_field(cx, field, &text);
+        let begun = matches!(field, Field::Step(number) if self.begins(number, &text));
         let typed = Self::typed_expression(cx, &text);
         let is_expression = typed.is_some();
         let placed_note = typed
@@ -511,7 +517,7 @@ impl PartWorkspace {
                 field,
                 Field::Dimension | Field::Step(Number::StartWeight | Number::EndWeight)
             ));
-        let error = evaluated.err().filter(|_| checked);
+        let error = evaluated.err().filter(|_| checked && !begun);
         // These dialogs list the hint above their footer, so their rows stay in place.
         input = if matches!(
             field,
