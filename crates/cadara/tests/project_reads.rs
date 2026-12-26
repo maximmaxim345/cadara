@@ -40,12 +40,15 @@ fn wait_for_notice(shell: &ShellHarness) {
     }
 }
 
-/// Every file and folder below the projects folder, but the locks of open projects and the
-/// cards the Projects page keeps.
+/// Every file and folder below the projects folder, but the locks of open projects, the cards the
+/// Projects page keeps and the pictures it draws of the examples.
 fn files(shell: &ShellHarness) -> BTreeSet<PathBuf> {
     fn walk(folder: &Path, found: &mut BTreeSet<PathBuf>) {
         for entry in std::fs::read_dir(folder).unwrap() {
             let path = entry.unwrap().path();
+            if path.ends_with("thumbnails/Examples") {
+                continue;
+            }
             if path.is_dir() {
                 walk(&path, found);
             }

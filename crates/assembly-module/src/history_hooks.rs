@@ -645,7 +645,8 @@ impl FieldWrites for AssemblyModule {
                 "axis" => json!(pattern.kind.axis()),
                 "joint" => match pattern.kind {
                     InstancePatternKind::Holes { joint } => json!({ "joint": joint }),
-                    _ => return None,
+                    // No other pattern has one.
+                    _ => json!({ "joint": null }),
                 },
                 "skipped" => json!(pattern.skipped.contains(&place(target)?)),
                 _ => return None,

@@ -930,6 +930,7 @@ pub fn clear_spot(
     low: glam::Vec2,
     high: glam::Vec2,
 ) -> glam::Vec2 {
+    let first = spots[0];
     let clear = |at: glam::Vec2| is_clear(at, half, covers);
     if let Some(at) = spots.into_iter().find(|&at| clear(at)) {
         return at;
@@ -945,14 +946,18 @@ pub fn clear_spot(
         })
     };
     let moved: Vec<glam::Vec2> = spots.into_iter().flat_map(out_of).collect();
-    moved
-        .iter()
-        .copied()
-        .chain(moved.iter().copied().flat_map(out_of))
-        .filter(|&at| at.cmpge(low).all() && at.cmple(high).all() && clear(at))
-        .min_by(|a, b| {
-            a.distance_squared(spots[0])
-                .total_cmp(&b.distance_squared(spots[0]))
-        })
-        .unwrap_or(spots[0])
+    let nearest = |spots: Vec<glam::Vec2>| {
+        spots
+            .iter()
+            .copied()
+            .chain(spots.iter().copied().flat_map(out_of))
+            .filter(|&at| at.cmpge(low).all() && at.cmple(high).all() && clear(at))
+            .min_by(|a, b| {
+                a.distance_squared(first)
+                    .total_cmp(&b.distance_squared(first))
+            })
+    };
+    // Between two covers the gap to one of them may have no room.
+    let tight = || nearest(moved.iter().map(|at| at.clamp(low, high)).collect());
+    nearest(moved.clone()).or_else(tight).unwrap_or(first)
 }

@@ -321,19 +321,14 @@ fn a_part_hidden_inside_a_placed_assembly_draws_nothing_but_keeps_its_bodies() {
 
 /// One body of a part comes that way, since the worker meshes only what it builds.
 #[test]
-fn a_part_sent_without_its_mesh_is_its_own_run_of_the_world_mesh_at_every_depth() {
+fn a_part_sent_without_its_mesh_is_placed_from_the_one_the_page_makes_at_every_depth() {
     let sources = sources();
     let built = at_three_depths(&sources, [-100.0, 0.0, 0.0], mesh_with);
     let geometry = Geometry::of(&sent(&built));
 
-    assert_eq!(geometry.meshes().len(), 6);
+    assert_eq!(geometry.meshes().len(), 2, "the plate and the post");
+    assert_eq!(geometry.occurrences().len(), 6);
     assert_lands_on_the_world_mesh(&geometry);
-    for occurrence in geometry.occurrences() {
-        let mesh = &geometry.meshes()[occurrence.mesh];
-        let world = &geometry.world_positions()[occurrence.world.vertices.clone()];
-        assert_eq!(occurrence.transform, glam::DAffine3::IDENTITY);
-        assert_eq!(mesh.positions(), world);
-    }
 }
 
 #[test]

@@ -554,7 +554,10 @@ fn every_control_of_an_assembly_that_writes_greys_in_history() {
     // The first part is grounded, so Ground would look pressed.
     shell.workspace_msg("part:0");
     let dump = shell.dump();
-    assert!(!has(&dump, "selected=[]"), "a part is selected: {dump:?}");
+    assert!(
+        has(&dump, "selection=Some("),
+        "a part is selected: {dump:?}"
+    );
     assert_writing_controls_grey(&mut shell, "partmenu:0");
     shell.msg("present");
     shell.resize(390.0, 844.0);
