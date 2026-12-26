@@ -784,6 +784,19 @@ fn a_tap_with_two_fingers_says_what_it_undid() {
     }
 }
 
+#[test]
+fn a_tap_with_two_fingers_beside_export_undoes_and_keeps_it_open() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    shell.workspace_msg("deleteview:0");
+    shell.workspace_msg("export");
+    shell.settle();
+    shell.tap_with_two_fingers_at(Point::new(700.0, 500.0));
+    assert_eq!(shell.notice().as_deref(), Some("Undid delete view"));
+    assert_eq!(views(&shell).len(), 3);
+    assert!(shell.shows_text("Format"), "Export stays open");
+}
+
 /// Width and height the dump gives the view `name`.
 fn size(shell: &ShellHarness, name: &str) -> [f64; 2] {
     pair(&line(shell, name), "size=(")

@@ -6,7 +6,8 @@
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::ShellHarness;
-use iced::{Point, Rectangle, Size};
+use iced::touch::{Event as Touch, Finger};
+use iced::{Point, Rectangle, Size, Vector};
 use modeling_module::ModelingModule;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -119,6 +120,17 @@ fn the_model_moves_beside_export() {
     }
 }
 
+/// Taps the view, which takes presses beside Export.
+fn tap_with_two_fingers(shell: &mut ShellHarness, at: Point) {
+    let fingers = [(Finger(1), at), (Finger(2), at + Vector::new(80.0, 0.0))];
+    let down = fingers.map(|(id, position)| Touch::FingerPressed { id, position });
+    let up = fingers.map(|(id, position)| Touch::FingerLifted { id, position });
+    for event in down.into_iter().chain(up) {
+        shell.view_event(&iced::Event::Touch(event), at);
+    }
+    shell.settle();
+}
+
 #[test]
 fn two_fingers_beside_export_undo_like_the_button() {
     let _serial = serial();
@@ -129,7 +141,7 @@ fn two_fingers_beside_export_undo_like_the_button() {
         shell.workspace_msg("export");
         settle(&mut shell);
         for left in ["Undid", "Undid", "Nothing to undo"] {
-            shell.tap_with_two_fingers_at(Point::new(560.0, 200.0));
+            tap_with_two_fingers(&mut shell, Point::new(560.0, 200.0));
             let notice = shell.notice().expect("a notice says what it did");
             assert!(notice.starts_with(left), "{doc}: {notice}");
             assert!(shell.shows_text("Format"), "Export stays open");

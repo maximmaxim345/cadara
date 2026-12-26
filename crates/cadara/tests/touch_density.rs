@@ -199,12 +199,13 @@ fn a_swipe_from_the_title_opens_no_menu_and_a_tap_does() {
         if width < 1000.0 {
             shell.msg("drawer");
         }
-        // The tab above it has the same name.
         let named = shell.texts_beside_card().into_iter();
-        let title = named
+        let mut named: Vec<Point> = named
             .filter_map(|(text, bounds)| (text == "Untitled 1").then(|| bounds.center()))
-            .max_by(|a, b| a.y.total_cmp(&b.y))
-            .expect("the title box shows the name");
+            .collect();
+        named.sort_by(|a, b| a.y.total_cmp(&b.y));
+        // A wide window has the tab of the same name above the title box.
+        let title = named[usize::from(width > 1000.0)];
 
         shell.swipe(title, Point::new(title.x, title.y + 120.0));
         assert!(

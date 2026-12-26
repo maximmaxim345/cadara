@@ -1690,7 +1690,7 @@ impl WorkspaceHarness {
 
     /// Draws a frame like the window after every message, then more until the camera stands
     /// still, each late enough to end any camera move.
-    fn settle(&mut self) {
+    pub fn settle(&mut self) {
         while workspace_kit::export::laying() {
             std::thread::sleep(std::time::Duration::from_millis(1));
             self.refresh();
