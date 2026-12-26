@@ -3606,6 +3606,9 @@ fn an_image_drag_leaves_a_number_alone_whose_parameter_changed_since() {
     part.msg("addparam:side=12");
     part.msg("addparam:tilt=10");
     part.msg(&format!("image:{}", picture.display()));
+    // A thread reads the file, and the dialog opens once it did.
+    workspace_kit::background::finish();
+    part.settle();
     std::fs::remove_file(&picture).expect("it was written");
     part.msg("plane:xy");
     part.msg("value:x=side");
