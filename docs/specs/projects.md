@@ -276,6 +276,11 @@ document explorer.
   picked by Enter (`document-kinds.md` section 5), creates `Untitled N` in
   the selected folder (or root) and opens it in a new tab immediately
   without focusing the title.
+- The first Part of a project gets the project's name in place of `Untitled
+  1`, since a project named `Hook` most often starts with the hook. A project
+  that still has the name it started with, `New project` or one with a
+  number, gives its first Part `Untitled 1`, and so does a Part made after
+  another document.
 - `+ New folder`: inserts a folder row with an inline name field. Enter
   creates it. A new folder's name gets a numeric suffix when a document or
   folder beside it has it, as in `Parts (2)`.
