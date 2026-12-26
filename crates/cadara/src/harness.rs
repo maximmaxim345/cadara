@@ -1700,6 +1700,56 @@ impl WorkspaceHarness {
             .collect()
     }
 
+    /// The labels of the toolbar's tools that can run now.
+    #[must_use]
+    pub fn tools_to_run(&self) -> Vec<String> {
+        let groups = self.workspace.toolbar(self.show());
+        let tools = groups.into_iter().flat_map(|group| group.tools);
+        tools
+            .filter(|tool| tool.on_press.is_some())
+            .map(|tool| tool.label)
+            .collect()
+    }
+
+    /// Presses the toolbar's tool `label`.
+    ///
+    /// # Panics
+    /// Panics when the toolbar has no such tool or greys it.
+    pub fn run_tool(&mut self, label: &str) {
+        let groups = self.workspace.toolbar(self.show());
+        let mut tools = groups.into_iter().flat_map(|group| group.tools);
+        let tool = tools.find(|tool| tool.label == label);
+        let press = tool.and_then(|tool| tool.on_press);
+        self.send(press.unwrap_or_else(|| panic!("{label} can't run")));
+    }
+
+    /// Every tip on the page.
+    pub fn ui_tips(&mut self) -> Vec<String> {
+        struct Read(Vec<String>);
+        impl iced::advanced::widget::Operation for Read {
+            fn traverse(
+                &mut self,
+                operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
+            ) {
+                operate(self);
+            }
+
+            fn custom(
+                &mut self,
+                _id: Option<&iced::widget::Id>,
+                _bounds: iced::Rectangle,
+                state: &mut dyn std::any::Any,
+            ) {
+                if let Some(tip) = state.downcast_ref::<icara::TipOf>() {
+                    self.0.push(tip.0.clone());
+                }
+            }
+        }
+        let mut read = Read(Vec::new());
+        self.operate(&mut read);
+        read.0
+    }
+
     /// What the tips of Undo and Redo name.
     #[must_use]
     pub fn history_names(&self) -> (Option<String>, Option<String>) {

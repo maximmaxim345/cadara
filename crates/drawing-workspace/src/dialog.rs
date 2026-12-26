@@ -621,6 +621,7 @@ pub fn segments<'a, T: Copy + PartialEq, M: Into<Message>>(
 
 /// `notes` below each other, `None` without any.
 pub fn lines<'a>(notes: impl IntoIterator<Item = String>) -> Option<Element<'a, Message>> {
-    let notes: Vec<_> = notes.into_iter().map(note).collect();
+    let said = |line: String| note(icara::pointer::tap_word(&line).into_owned());
+    let notes: Vec<_> = notes.into_iter().map(said).collect();
     (!notes.is_empty()).then(|| column(notes).spacing(4).into())
 }

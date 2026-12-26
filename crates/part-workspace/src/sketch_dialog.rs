@@ -155,7 +155,11 @@ impl PartWorkspace {
                 icara::checkbox("Snap and add constraints", !cx.shared.snap_off, |snap| {
                     Message::Sketch(SketchMessage::Snap(snap))
                 }),
-                format!("Hold {key} to draw or drag one shape without snapping."),
+                if icara::pointer::words_for_finger() {
+                    "Zoom in to place a point beside a snap without turning this off.".to_owned()
+                } else {
+                    format!("Hold {key} to draw or drag one shape without snapping.")
+                },
             ),
         ]
         .spacing(8)

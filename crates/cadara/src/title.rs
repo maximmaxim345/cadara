@@ -54,6 +54,15 @@ fn settings_item() -> icara::MenuItem<Message> {
     )
 }
 
+/// What renames the document typed anew, without its keys for a finger.
+fn rename_hint() -> &'static str {
+    if icara::pointer::words_for_finger() {
+        "Tap outside to rename it."
+    } else {
+        "Enter renames it, Esc cancels."
+    }
+}
+
 impl App {
     /// Document title rename and menu: open the rename field, edit the draft, commit.
     pub(crate) fn update_title(&mut self, message: TitleMessage) -> iced::Task<Message> {
@@ -237,7 +246,7 @@ impl App {
                         Message::Title(TitleMessage::CommitDocRename),
                         Message::Escape,
                     ),
-                    iced::widget::text("Enter renames it, Esc cancels.")
+                    iced::widget::text(rename_hint())
                         .size(icara::theme::TEXT_SMALL)
                         .color(icara::theme::DISABLED_INK),
                 ]

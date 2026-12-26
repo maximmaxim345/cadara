@@ -238,7 +238,7 @@ impl WalkState<'_> {
         };
         if let Some(edge) = sheet.sharing() {
             warn(format!(
-                "Laid flat, the wall bent at {} would lie on another one. Click another of its edges to bend it there instead.",
+                "Laid flat, the wall bent at {} would lie on another one. Pick another of its edges to bend it there instead.",
                 sheet.picked(edge)
             ));
         }

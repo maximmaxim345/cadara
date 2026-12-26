@@ -249,8 +249,8 @@ impl<Message> Tool<Message> {
     /// name, and what it does once the pointer rests on it.
     pub(crate) fn hinted<'a, B: 'a>(&self, button: Element<'a, B>) -> Element<'a, B> {
         let keyed = |name: &str| {
-            self.key
-                .map_or_else(|| name.to_owned(), |key| format!("{name} ({key})"))
+            let key = self.key.filter(|_| !crate::pointer::words_for_finger());
+            key.map_or_else(|| name.to_owned(), |key| format!("{name} ({key})"))
         };
         let disabled = self.on_press.is_none();
         let hint = match &self.tip {

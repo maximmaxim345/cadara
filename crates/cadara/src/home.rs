@@ -390,9 +390,9 @@ pub const DRAFT_ID: &str = "home-draft";
 /// Projects the first page lists as recent.
 const RECENT_PROJECTS: usize = 6;
 
-/// What makes the new collection, project or folder being named, on a touch screen without its keys.
+/// What makes the new collection, project or folder being named, without its keys for a finger.
 pub fn draft_hint() -> &'static str {
-    if icara::density::touch() {
+    if icara::pointer::words_for_finger() {
         "Tap outside to create it."
     } else {
         "Enter creates it, Esc cancels."
@@ -2588,7 +2588,8 @@ fn new_document_items(
         .collect()
 }
 
-/// What ends the field above it: the keys, or `Cancel` after a touch, as a finger has no Esc.
+/// What ends the field above it: the keys, or the one a keyboard on screen has and `Cancel` after
+/// a touch, as a finger has no Esc.
 fn field_hint<'a>(enter: &str, esc: &str) -> iced::Element<'a, Message> {
     let caption = |hint: String| {
         iced::widget::text(hint)
@@ -2599,7 +2600,7 @@ fn field_hint<'a>(enter: &str, esc: &str) -> iced::Element<'a, Message> {
         return caption(format!("{enter}, {esc}.")).into();
     }
     iced::widget::row![
-        caption(format!("{enter}.")),
+        caption(format!("{}.", enter.replace("Enter", "Done"))),
         icara::link_button("Cancel", Some(Message::Home(HomeMessage::CancelDraft))),
     ]
     .spacing(6)
