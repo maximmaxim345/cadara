@@ -78,33 +78,7 @@ impl App {
                 }
             }
             TitleMessage::TitleResized(size) => self.title_height = size.height,
-            TitleMessage::ShowInProject => {
-                self.tabs[index].menu = None;
-                self.close_drawer();
-                let Some(path) = self.project_path().map(std::path::Path::to_path_buf) else {
-                    return iced::Task::none();
-                };
-                let document = self.tabs[index].document;
-                let inline = self.inline_of(&self.tabs[index]).is_some();
-                let data = self.tabs[index].data;
-                let folder = self.project_view.open_document(document).and_then(|doc| {
-                    match doc.path()?.parent() {
-                        project::FolderPath::Path(folder) => Some(folder),
-                        project::FolderPath::Root => None,
-                    }
-                });
-                self.update_tabs(crate::tabs::TabMessage::Jump(0));
-                self.navigate(crate::home::HomeView::Project {
-                    path: path.clone(),
-                    folder,
-                });
-                self.home.selected = Some(if inline {
-                    self.home.open_assemblies.insert((path, document));
-                    Item::Part(data)
-                } else {
-                    Item::Document(document)
-                });
-            }
+            TitleMessage::ShowInProject => self.show_in_project(index),
             TitleMessage::ShowAssembly => {
                 self.tabs[index].menu = None;
                 let Some((host, _, _)) = self.inline_of(&self.tabs[index]) else {
@@ -133,6 +107,36 @@ impl App {
             TitleMessage::NewDrawing => self.new_drawing(index),
         }
         iced::Task::none()
+    }
+
+    /// Shows the document of the tab at `index` selected on the page of its project.
+    fn show_in_project(&mut self, index: usize) {
+        self.tabs[index].menu = None;
+        self.close_drawer();
+        let Some(path) = self.project_path().map(std::path::Path::to_path_buf) else {
+            return;
+        };
+        let document = self.tabs[index].document;
+        let inline = self.inline_of(&self.tabs[index]).is_some();
+        let data = self.tabs[index].data;
+        let folder =
+            self.project_view
+                .open_document(document)
+                .and_then(|doc| match doc.path()?.parent() {
+                    project::FolderPath::Path(folder) => Some(folder),
+                    project::FolderPath::Root => None,
+                });
+        self.update_tabs(crate::tabs::TabMessage::Jump(0));
+        self.navigate(crate::home::HomeView::Project {
+            path: path.clone(),
+            folder,
+        });
+        self.home.selected = Some(if inline {
+            self.home.open_assemblies.insert((path, document));
+            Item::Part(data)
+        } else {
+            Item::Document(document)
+        });
     }
 
     /// Makes a drawing of what the tab at `index` edits, beside its document, and opens it.

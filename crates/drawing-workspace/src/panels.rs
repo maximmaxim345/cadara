@@ -145,6 +145,7 @@ impl DrawingWorkspace {
             view_controls: None,
             dialog: self.export_dialog(cx).or_else(|| self.dialog_panel(cx)),
             overlays: self.menu_layer(cx).into_iter().collect(),
+            asks: false,
             title_menu: Vec::new(),
             bar: self.dialog.is_none().then(|| self.bar(cx)),
             strip: Vec::new(),
