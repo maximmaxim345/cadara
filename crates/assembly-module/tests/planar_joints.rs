@@ -10,7 +10,7 @@ use assembly_module::linkage::LinkageDrag;
 use assembly_module::number::{axis_index, Number, Numbered};
 use assembly_module::tool::joint::switch_axis;
 use common::{assembly_of, data_id, face_at, source_cube, Fixed};
-use modeling_module::expression::{Expression, Parameter, Units};
+use modeling_module::expression::{Expression, Parameter, Units, Values};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::snap::SnapGeometry;
 use module::DataSection;
@@ -269,7 +269,7 @@ fn an_expression_gives_an_offset_across_the_axis_until_a_drag_replaces_it() {
     assert_near(placed(&built, B, BOTTOM), Point3::new(0.5, 8.5, 1.0));
 
     let joint = f.joint().clone();
-    let (resolved, _) = joint.resolved(f.assembly.parameters());
+    let (resolved, _) = joint.resolved(&Values::new(f.assembly.parameters()));
     let slid = resolved.slid_across([0.0, 6.0]).into_iter().collect();
     f.edit(joint.unbinding(slid));
     assert!(f.joint().expressions.is_empty());

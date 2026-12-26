@@ -310,8 +310,12 @@ impl Peer {
         self.project.review_items(reg, BranchId::main()).unwrap()
     }
 
+    /// The lost edits, which a search for all that is gone after every change finds alike.
     pub fn lost(&self, reg: &ModuleRegistry) -> Vec<LostEdit> {
-        self.project.lost_edits(reg, BranchId::main()).unwrap()
+        let lost = self.project.lost_edits(reg, BranchId::main()).unwrap();
+        let in_full = self.project.lost_edits_in_full(reg, BranchId::main());
+        assert_eq!(lost, in_full.unwrap());
+        lost
     }
 
     pub fn reports(&self, reg: &ModuleRegistry) -> Vec<ViewReport> {
@@ -344,6 +348,15 @@ pub fn assert_alike(a: &Peer, b: &Peer, reg: &ModuleRegistry) {
     assert_eq!(a.items(reg), b.items(reg));
     assert_eq!(a.lost(reg), b.lost(reg));
     assert_eq!(a.reports(reg), b.reports(reg));
+}
+
+pub fn extent_of(peer: &Peer, reg: &ModuleRegistry) -> ExtrudeExtent {
+    let data = peer.data(reg);
+    let step = data.steps().iter().find(|s| s.id == EXTRUDE).unwrap();
+    let ModelingOperation::Extrude(extrude) = &step.operation else {
+        panic!("an extrude");
+    };
+    extrude.extent.clone()
 }
 
 /// The extrude depth the part shows.

@@ -749,6 +749,22 @@ fn a_place_left_out_keeps_the_ids_and_numbers_of_the_others() {
 }
 
 #[test]
+fn the_copies_of_a_pattern_are_known_without_a_build() {
+    let (mut assembly, sources) = legs(linear(4, 5.0));
+    let skipped = InstancePatternChange::SetSkipped(CopyKey::Index(2), true);
+    edit(&mut assembly, skipped);
+    let rows = pattern(OUTER, &[PATTERN, leg()], linear(3, 10.0));
+    assembly.apply(AssemblyTransaction::AddPattern(rows));
+    let built = assembly.build(None, &sources);
+    for id in [PATTERN, OUTER] {
+        let copies = built.copies.iter().filter(|copy| copy.pattern == id);
+        let copies: Vec<Uuid> = copies.map(|copy| copy.id).collect();
+        assert_eq!(assembly.copies_of(id), Some(copies));
+    }
+    assert_eq!(assembly.copies_of(leg()), None);
+}
+
+#[test]
 fn a_pattern_fails_when_its_part_is_gone_but_not_while_it_copies_none_yet() {
     let data = data_id();
     let mut assembly = assembly_of(data, &[(LEG, 0.0, true)]);

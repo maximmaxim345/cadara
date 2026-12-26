@@ -210,6 +210,21 @@ pub fn passive_pill<'a, Message: 'a>(
         .into()
 }
 
+/// A [`pill_button`] as wide as with the longest of `labels`, for a button whose label changes
+/// between them.
+pub fn steady_pill_button<'a, Message: Clone + 'a>(
+    label: &'a str,
+    labels: &[&str],
+    on_press: Option<Message>,
+) -> Button<'a, Message> {
+    let widths = labels.iter().map(|l| crate::text_width(l, TEXT_BODY));
+    let width = widths.fold(0.0, f32::max).ceil();
+    button(text(label).size(TEXT_BODY).width(width).center())
+        .style(|_theme, status| button_style(status, false, 1.2, RADIUS_MD))
+        .padding([density::padding(4.0, density::line(TEXT_BODY)), 10.0])
+        .on_press_maybe(on_press)
+}
+
 /// A pill drawn like [`pill_button`] holding `parts` in a row, such as values typed into apart.
 pub fn joined_pill<'a, Message: 'a>(
     parts: impl IntoIterator<Item = Element<'a, Message>>,
@@ -345,6 +360,23 @@ pub fn menu_button<'a, Message: Clone + 'a>(
         .name(label)
         .style(|_theme, status| button_style(status, false, 0.0, RADIUS_SM))
         .padding([density::padding(2.0, density::line(TEXT_BODY)), 6.0])
+        .on_press_maybe(on_press)
+}
+
+/// A [`pill_button`] with a chevron, for opening a menu.
+pub fn pill_menu_button<'a, Message: Clone + 'a>(
+    label: impl text::IntoFragment<'a>,
+    on_press: Option<Message>,
+) -> Button<'a, Message> {
+    let content = iced::widget::row![
+        text(label).size(TEXT_BODY),
+        inline_icon(Icon::ChevronDown, 10.0)
+    ]
+    .spacing(4)
+    .align_y(iced::Alignment::Center);
+    button(content)
+        .style(|_theme, status| button_style(status, false, 1.2, RADIUS_MD))
+        .padding([density::padding(4.0, density::line(TEXT_BODY)), 10.0])
         .on_press_maybe(on_press)
 }
 

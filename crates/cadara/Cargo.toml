@@ -20,6 +20,8 @@ debug-driver = [
   "assembly-workspace/debug-driver",
   "drawing-workspace/debug-driver",
 ]
+# Runs the shell without a window in a web build, for the tests of `web-check`.
+web-harness = []
 
 [dependencies]
 iced = { workspace = true, features = ["fira-sans"] }
@@ -41,8 +43,10 @@ model-cache.workspace = true
 model-io.workspace = true
 model-mesh.workspace = true
 scene.workspace = true
+merge-review.workspace = true
 modules.workspace = true
 render-setup.workspace = true
+annotations.workspace = true
 assembly-module.workspace = true
 materials.workspace = true
 occara.workspace = true
@@ -58,6 +62,8 @@ glam.workspace = true
 nalgebra.workspace = true
 zip.workspace = true
 storage.workspace = true
+session.workspace = true
+sync.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
@@ -71,6 +77,12 @@ tracing-subscriber.workspace = true
 iced_runtime.workspace = true             # The test harness drives widget trees headless
 rfd.workspace = true
 shots.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+connection.workspace = true
+joining.workspace = true
+signaling.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-foundation.workspace = true
@@ -89,6 +101,7 @@ js-sys.workspace = true
 web-sys = { workspace = true, features = [
   "Blob",
   "BlobPropertyBag",
+  "Clipboard",
   "CssStyleDeclaration",
   "DedicatedWorkerGlobalScope",
   "Document",
@@ -128,6 +141,8 @@ web-sys = { workspace = true, features = [
   "WorkerType",
 ] }
 
+[dev-dependencies]
+
 [lib]
 crate-type = ["cdylib", "rlib"]
 name = "cadara_lib"
@@ -135,3 +150,8 @@ name = "cadara_lib"
 [[bench]]
 name = "perf"
 harness = false
+
+[[bench]]
+name = "session"
+harness = false
+required-features = ["debug-driver"]

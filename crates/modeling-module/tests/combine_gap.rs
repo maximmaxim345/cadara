@@ -11,7 +11,7 @@ use modeling_module::operation::coil::{Coil, CoilSection, CoilSize};
 use modeling_module::operation::combine::{Combine, CombineChange, CombineMode};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
-use modeling_module::operation::import::Import;
+use modeling_module::operation::import::{FileFormat, Import};
 use modeling_module::operation::pattern::{Axis, WorldAxis};
 use modeling_module::operation::sketch::{Plane, SketchPlane};
 use modeling_module::operation::{ModelingChange, ModelingOperation};
@@ -390,6 +390,7 @@ fn the_preview_removes_what_the_grown_tool_takes() {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                merged: false,
                 piece_marks: vec![],
                 joins_touching: true,
             },
@@ -484,7 +485,7 @@ fn to_cut_out(
             placed_as_written: true,
             part: None,
             names: None,
-            format: modeling_module::operation::import::FileFormat::Step,
+            format: FileFormat::Step,
         }),
     );
     let built = pd.build_with(&inputs);

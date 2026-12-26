@@ -239,9 +239,11 @@ impl PartWorkspace {
         })
     }
 
-    /// Offers the origin planes in the view of a part with no steps while nothing else picks.
+    /// Offers the origin planes in the view of a part with no steps while nothing else picks,
+    /// never in History, where they start nothing.
     pub(crate) fn sync_origin_planes(&mut self, cx: &ViewCx<'_>) {
-        let offer = Self::steps(cx).is_empty()
+        let offer = cx.read_only.is_none()
+            && Self::steps(cx).is_empty()
             && Self::draft(cx).is_none()
             && self.plane_pick.is_none()
             && self.active_field.is_none()
@@ -284,10 +286,7 @@ impl PartWorkspace {
             return;
         };
         let step_id = draft.item.id;
-        let plane = match &draft.item.operation {
-            ModelingOperation::Sketch(sketch) => sketch.plane.with_base(&for_sketch(plane)),
-            _ => for_sketch(plane),
-        };
+        let plane = for_sketch(plane);
         cx.request(workspace::Request::HideDialogPopover);
         Self::commit(cx, |data, cb| {
             if pick == PlanePick::Change {
@@ -296,7 +295,7 @@ impl PartWorkspace {
             data.apply_session(
                 SessionChange::EditDraft(ModelingTransaction::Edit {
                     step_id,
-                    change: ModelingChange::Sketch(SketchChange::SetPlane(plane)),
+                    change: ModelingChange::Sketch(SketchChange::SetBase(plane)),
                 }),
                 cb,
             );

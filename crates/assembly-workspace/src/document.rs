@@ -5,7 +5,7 @@ use crate::boundary::KeptDraft;
 use crate::dialogs::Number;
 use crate::joints::SnapField;
 use crate::{AssemblyWorkspace, Cx, ViewCx};
-use workspace::Read;
+use workspace::{ChangeName, ItemChange, Read};
 use workspace_kit::documents::{instance_name, occurrence_name, source_name};
 use workspace_kit::history::Cancelled;
 use workspace_kit::look_up::LookUp;
@@ -26,6 +26,7 @@ use assembly_module::tool::ItemTool;
 use assembly_module::user_data::UserChange;
 use assembly_module::AssemblyModule;
 use modeling_module::expression::Units;
+use modeling_module::expression::Values;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use project::{DataId, ProjectView};
 use std::collections::BTreeMap;
@@ -269,7 +270,7 @@ impl AssemblyWorkspace {
         };
         let parameters = Self::assembly(&read).parameters();
         let mut synced = draft.draft.item.clone();
-        synced.sync(parameters);
+        synced.sync(&Values::new(parameters));
         if synced != draft.draft.item {
             let parameters = parameters.to_vec();
             Self::commit_session(cx, SessionChange::SyncDraft(parameters));
@@ -461,7 +462,10 @@ impl AssemblyWorkspace {
             return Some(String::new());
         }
         match &Self::draft(cx)?.draft.item {
-            DraftItem::Instance(_) => None,
+            // Nothing shows a part deleted with its instances, as the status says.
+            DraftItem::Instance(instance) => (Self::tool(cx).deleted()
+                && cx.view.owner_of(instance.source).is_none())
+            .then(String::new),
             DraftItem::Joint(_) => self.joint_blocker(cx),
             DraftItem::Pattern(_) => Self::tool(cx)
                 .pattern_blocker(self.built(cx).as_deref())
@@ -471,6 +475,90 @@ impl AssemblyWorkspace {
                 .map(|blocker| icara::pointer::tap_word(blocker.message()).into()),
             DraftItem::MotionLink(_) => self.link_blocker(cx),
         }
+    }
+
+    /// Follows a deletion outside the dialog of the item it edits, which leaves the dialog open
+    /// to add the item again as it was, with the dialog's edits.
+    pub(crate) fn follow_edited_item(&mut self, cx: &mut Cx<'_>) {
+        // An earlier state in History may not hold the item.
+        if cx.read_only.is_some() {
+            return;
+        }
+        let read = cx.read();
+        let Some(draft) =
+            Self::draft(&read).filter(|d| matches!(d.draft.origin, DraftOrigin::Edit { .. }))
+        else {
+            self.edited = None;
+            self.looked_up = None;
+            return;
+        };
+        let item = &draft.draft.item;
+        let was_deleted = Self::session(&read).draft_deleted.as_ref();
+        let deleted = if let Some(committed) = item.committed(Self::assembly(&read)) {
+            self.edited = Some((committed, cx.project.heads()));
+            self.looked_up = None;
+            None
+        } else if was_deleted.is_none() && self.looked_up != Some(item.id()) {
+            self.looked_up = Some(item.id());
+            let (seen, heads) = self
+                .edited
+                .take()
+                .filter(|(seen, _)| seen.id() == item.id())
+                .unzip();
+            Self::item_before_deletion(&read, item, &heads.unwrap_or_default()).or(seen)
+        } else {
+            was_deleted.cloned()
+        };
+        if deleted.as_ref() != was_deleted {
+            Self::commit_session(cx, SessionChange::SetDraftDeleted(deleted));
+        }
+    }
+
+    /// The item with the id of `item`, which the assembly no longer holds, as it was right before
+    /// it was deleted, with all this window had at the heads `seen` and the names its parameters
+    /// have now.
+    fn item_before_deletion(
+        cx: &ViewCx<'_>,
+        item: &DraftItem,
+        seen: &[project::LogKey],
+    ) -> Option<DraftItem> {
+        let before = cx.view_before(seen, |change| {
+            match change.transaction::<AssemblyModule>() {
+                Some((data, _)) if data != cx.data => false,
+                Some((
+                    _,
+                    AssemblyTransaction::RemoveExplosion(id)
+                    | AssemblyTransaction::RemoveMotionLink(id),
+                )) => *id == item.id(),
+                Some((_, AssemblyTransaction::RemoveJoint(id))) => match item {
+                    DraftItem::MotionLink(link) => link.uses(*id),
+                    _ => *id == item.id(),
+                },
+                Some((_, AssemblyTransaction::RemoveInstance(id))) => match item {
+                    DraftItem::Instance(instance) => instance.id == *id,
+                    DraftItem::Joint(joint) => joint.uses(*id),
+                    DraftItem::Pattern(pattern) => pattern.parts.contains(id),
+                    DraftItem::Explosion(_) => false,
+                    // It goes with a joint of the part, which the link does not tell.
+                    DraftItem::MotionLink(_) => true,
+                },
+                Some((_, AssemblyTransaction::RemovePattern(id))) => match item {
+                    DraftItem::Pattern(pattern) => pattern.id == *id || pattern.parts.contains(id),
+                    _ => false,
+                },
+                _ => false,
+            }
+        })?;
+        let assembly = before
+            .open_data_by_id::<AssemblyModule>(cx.data)?
+            .persistent;
+        let mut deleted = item.committed(assembly)?;
+        let was = assembly.parameters();
+        let now = Self::assembly(cx).parameters();
+        for (from, to) in workspace_kit::parameters::replaced(was, now, was) {
+            Self::replace_in_item(cx, &mut deleted, &from, &to);
+        }
+        Some(deleted)
     }
 
     /// The build of the assembly as it is now, `None` while it is not built yet. Stops an
@@ -486,7 +574,7 @@ impl AssemblyWorkspace {
         let Some(draft) = Self::draft(&cx.read()).cloned() else {
             return;
         };
-        if self.accept_blocker(&cx.read()).is_some() {
+        if self.accept_blocker(&cx.read()).is_some() || cx.refuses(false) {
             return;
         }
         let built = self.standing(cx);
@@ -538,11 +626,9 @@ impl AssemblyWorkspace {
     /// The open draft as Undo after Cancel opens it again, when Cancel keeps it.
     fn keep_cancelled(&self, cx: &ViewCx<'_>) -> Option<Cancelled<KeptDraft, KeptFields>> {
         let data = cx.view.open_data_by_id::<AssemblyModule>(cx.data)?;
-        let kept = KeptDraft {
-            before: self.explode.before,
-            ..KeptDraft::of(&data)
-                .filter(|kept| kept.draft.kept_on_cancel(self.reopened.as_ref()))?
-        };
+        let mut kept = KeptDraft::of(&data)
+            .filter(|kept| kept.draft.kept_on_cancel(self.reopened.as_ref()))?;
+        kept.before = self.explode.before;
         let fields = KeptFields {
             numbers: self.numbers.clone(),
             pattern: self.pattern_dialog.clone(),
@@ -683,19 +769,29 @@ impl AssemblyWorkspace {
 
     /// The part, joint, exploded view or change Undo, or Redo for `redo`, would reach, as its tip names it.
     pub(crate) fn history_name(&self, cx: &ViewCx<'_>, redo: bool) -> Option<String> {
-        self.changes_name(cx, cx.project.history_changes_in(cx.data, redo))
+        self.changes_name(cx, &[], cx.project.history_changes_in(cx.data, redo))
+            .map(|change| change.name)
     }
 
-    /// What `changes` did to the assembly or its views, as the tip of Undo names it.
+    /// What `changes` did to the assembly or its views, as the tip of Undo names it, with each part and joint
+    /// by its name in the view of `cx`, else in the first of `others` holding it.
     #[allow(clippy::too_many_lines)]
     pub(crate) fn changes_name(
         &self,
         cx: &ViewCx<'_>,
+        others: &[&ProjectView],
         changes: &[project::Change],
-    ) -> Option<String> {
+    ) -> Option<ChangeName> {
         use AssemblyTransaction as T;
         let assembly = Self::assembly(cx);
-        let instances = assembly.instances();
+        let states = || {
+            std::iter::once(&**cx.view)
+                .chain(others.iter().copied())
+                .filter_map(|view| {
+                    let data = view.open_data_by_id::<AssemblyModule>(cx.data)?;
+                    Some((view, data.persistent))
+                })
+        };
         let transactions: Vec<&T> = changes
             .iter()
             .filter_map(|c| c.transaction::<AssemblyModule>())
@@ -709,29 +805,36 @@ impl AssemblyWorkspace {
                 .map_or_else(|| fallback.into(), Clone::clone)
         };
         let part = |id: Uuid| {
-            assembly.instance(id).map_or_else(
-                || deleted(id, "a part"),
-                |_| instance_name(cx.view, instances, id),
-            )
+            states()
+                .find(|(_, assembly)| assembly.instance(id).is_some())
+                .map_or_else(
+                    || deleted(id, "a part"),
+                    |(view, assembly)| instance_name(view, assembly.instances(), id),
+                )
         };
         let joint = |id: Uuid| {
-            assembly
-                .joint(id)
+            states()
+                .find_map(|(_, assembly)| assembly.joint(id))
                 .map_or_else(|| deleted(id, "a joint"), |j| j.name.clone())
         };
         let pattern = |id: Uuid| {
-            assembly
-                .pattern(id)
+            states()
+                .find_map(|(_, assembly)| assembly.pattern(id))
                 .map_or_else(|| deleted(id, "a pattern"), |p| p.name.clone())
         };
+        let inline_part = |data: DataId| {
+            states()
+                .find_map(|(_, assembly)| assembly.parts().iter().find(|p| p.data == data))
+                .map_or_else(|| deleted(data.uuid(), "a part"), |p| p.name.clone())
+        };
         let explosion = |id: Uuid| {
-            assembly
-                .explosion(id)
+            states()
+                .find_map(|(_, assembly)| assembly.explosion(id))
                 .map_or_else(|| deleted(id, "an exploded view"), |e| e.name.clone())
         };
         let link = |id: Uuid| {
-            assembly
-                .motion_link(id)
+            states()
+                .find_map(|(_, assembly)| assembly.motion_link(id))
                 .map_or_else(|| deleted(id, "a motion link"), |l| l.name.clone())
         };
         let moved_out = |data: DataId| {
@@ -741,7 +844,14 @@ impl AssemblyWorkspace {
         };
         let named =
             |found: &dyn Fn(&T) -> Option<String>| transactions.iter().find_map(|t| found(t));
-        named(&|t| match t {
+        let added = |found: &dyn Fn(&T) -> Option<String>| {
+            named(found).map(|name| ChangeName {
+                name,
+                item: Some(ItemChange::Added),
+            })
+        };
+        let words = |found: &dyn Fn(&T) -> Option<String>| named(found).map(ChangeName::from);
+        words(&|t| match t {
             T::EditInstance {
                 change: InstanceChange::Rename(name),
                 ..
@@ -750,12 +860,12 @@ impl AssemblyWorkspace {
                 change: JointChange::Rename(name),
                 ..
             }
-            | T::EditPattern {
-                change: InstancePatternChange::Rename(name),
-                ..
-            }
             | T::EditExplosion {
                 change: ExplosionChange::Rename(name),
+                ..
+            }
+            | T::EditPattern {
+                change: InstancePatternChange::Rename(name),
                 ..
             }
             | T::EditMotionLink {
@@ -771,7 +881,7 @@ impl AssemblyWorkspace {
                 T::AddInstance(instance) => Some(part(instance.id)),
                 _ => None,
             })?;
-            named(&|t| match t {
+            words(&|t| match t {
                 T::RemovePattern(id) => Some(format!("breaking up {}", pattern(*id))),
                 T::EditPattern {
                     change: InstancePatternChange::SetSkipped(..),
@@ -781,24 +891,25 @@ impl AssemblyWorkspace {
             })
         })
         .or_else(|| {
-            named(&|t| match t {
-                T::AddInlinePart(added) => Some(added.name.clone()),
-                T::RemoveInlinePart(data) if moved_out(*data) => Some(format!(
-                    "moving {} to its own document",
-                    source_name(cx.view, *data)
-                )),
-                T::RemoveInlinePart(data) => Some(workspace_kit::history::deleting(
-                    &assembly
-                        .parts()
-                        .iter()
-                        .find(|p| p.data == *data)
-                        .map_or_else(|| deleted(data.uuid(), "a part"), |p| p.name.clone()),
-                )),
+            added(&|t| match t {
+                T::AddInlinePart(part) => Some(part.name.clone()),
                 _ => None,
             })
         })
         .or_else(|| {
-            named(&|t| match t {
+            words(&|t| match t {
+                T::RemoveInlinePart(data) if moved_out(*data) => Some(format!(
+                    "moving {} to its own document",
+                    source_name(cx.view, *data)
+                )),
+                T::RemoveInlinePart(data) => {
+                    Some(workspace_kit::history::deleting(&inline_part(*data)))
+                }
+                _ => None,
+            })
+        })
+        .or_else(|| {
+            words(&|t| match t {
                 T::AddInstance(instance) => Some(format!(
                     "inserting {}",
                     instance_name(cx.view, std::slice::from_ref(instance), instance.id)
@@ -808,17 +919,15 @@ impl AssemblyWorkspace {
             })
         })
         .or_else(|| {
-            named(&|t| match t {
-                T::AddJoint(added) => Some(added.name.clone()),
-                T::RemoveJoint(id) => Some(workspace_kit::history::deleting(&joint(*id))),
+            added(&|t| match t {
+                T::AddJoint(joint) => Some(joint.name.clone()),
+                T::AddPattern(pattern) => Some(pattern.name.clone()),
                 _ => None,
             })
         })
         .or_else(|| {
-            named(&|t| match t {
-                T::AddPattern(added) => Some(added.name.clone()),
-                T::RemovePattern(id) => Some(workspace_kit::history::deleting(&pattern(*id))),
-                T::EditPattern { id, .. } => Some(format!("editing {}", pattern(*id))),
+            words(&|t| match t {
+                T::RemoveJoint(id) => Some(workspace_kit::history::deleting(&joint(*id))),
                 T::AddExplosion(added) => Some(added.name.clone()),
                 T::RemoveExplosion(id) => Some(workspace_kit::history::deleting(&explosion(*id))),
                 T::EditExplosion { id, .. } => Some(format!("editing {}", explosion(*id))),
@@ -829,7 +938,14 @@ impl AssemblyWorkspace {
             })
         })
         .or_else(|| {
-            named(&|t| match t {
+            words(&|t| match t {
+                T::RemovePattern(id) => Some(workspace_kit::history::deleting(&pattern(*id))),
+                T::EditPattern { id, .. } => Some(format!("editing {}", pattern(*id))),
+                _ => None,
+            })
+        })
+        .or_else(|| {
+            words(&|t| match t {
                 T::EditInstance {
                     id,
                     change: InstanceChange::SetGrounded(grounded),
@@ -846,7 +962,7 @@ impl AssemblyWorkspace {
             })
         })
         .or_else(|| {
-            named(&|t| match t {
+            words(&|t| match t {
                 T::EditJoint {
                     change: JointChange::SetTogether(_),
                     ..
@@ -855,7 +971,7 @@ impl AssemblyWorkspace {
             })
         })
         .or_else(|| {
-            named(&|t| match t {
+            words(&|t| match t {
                 T::EditInstance {
                     id,
                     change: InstanceChange::SetFlexible(flexible),
@@ -885,12 +1001,12 @@ impl AssemblyWorkspace {
                 (reset.iter()).all(|to| (&to.path, to.joint) == (&first.path, first.joint))
             });
             if one.is_none() && !set.is_empty() {
-                return Some(format!("moving parts of {}", part(id)));
+                return Some(format!("moving parts of {}", part(id)).into());
             }
             let reset = one
                 .and_then(|to| Self::joint_inside(cx, assembly.instance(id)?, &to.path, to.joint))
                 .unwrap_or_else(|| "joints".into());
-            Some(format!("resetting {reset} of {}", part(id)))
+            Some(format!("resetting {reset} of {}", part(id)).into())
         })
         .or_else(|| {
             let id = transactions.iter().find_map(|t| match t {
@@ -916,19 +1032,19 @@ impl AssemblyWorkspace {
                 (true, true, true) => "turning and sliding",
                 _ => "editing",
             };
-            Some(format!("{verb} {}", joint(id)))
+            Some(format!("{verb} {}", joint(id)).into())
         })
         .or_else(|| {
-            named(&|t| match t {
+            words(&|t| match t {
                 T::EditInstance {
                     id,
-                    change: InstanceChange::SetPlacement(_),
+                    change: InstanceChange::SetPlacement(_) | InstanceChange::MoveNumbers(_),
                 } => Some(workspace_kit::history::moving(&part(*id))),
                 _ => None,
             })
         })
         .or_else(|| {
-            named(&|t| match t {
+            words(&|t| match t {
                 T::SetParameter(parameter) => {
                     let reads = self.parameter_reads(cx);
                     let shown = workspace_kit::parameters::shown_expression(&reads, parameter);
@@ -944,10 +1060,15 @@ impl AssemblyWorkspace {
                 workspace_kit::history::change_name(
                     &<Assembly as module::DataSection>::undo_history_name(t),
                 )
+                .into()
             })
         })
-        .or_else(|| workspace_kit::history::rename_name(changes, cx.data))
-        .or_else(|| self.views.history_name(changes, Self::views_setup(cx)))
+        .or_else(|| workspace_kit::history::rename_name(changes, cx.data).map(ChangeName::from))
+        .or_else(|| {
+            self.views
+                .history_name(changes, Self::views_setup(cx))
+                .map(ChangeName::from)
+        })
     }
 }
 

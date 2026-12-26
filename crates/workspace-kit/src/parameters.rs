@@ -8,6 +8,8 @@ use modeling_module::number::Unit;
 use modeling_module::persistent_data::{ParameterReads, TypedNote};
 use uuid::Uuid;
 
+pub use modeling_module::number_text::value_in;
+
 pub const NAME_FIELD: &str = "parameter-name";
 pub const EXPRESSION_FIELD: &str = "parameter-expression";
 /// Widest the name column of the Parameters rows grows, past which names end in an ellipsis.
@@ -27,9 +29,24 @@ pub struct ParamEdit {
     pub opened: String,
     /// Saving what the fields hold now was refused.
     pub refused: bool,
+    /// The parameter as the fields last took it, `None` for a new row.
+    taken: Option<Parameter>,
 }
 
 impl ParamEdit {
+    /// The row of `parameter`, opened for typing with `text` as its value.
+    #[must_use]
+    pub fn of(parameter: &Parameter, text: String) -> Self {
+        Self {
+            original: Some(parameter.name.clone()),
+            name: parameter.name.clone(),
+            expression: text.clone(),
+            opened: text,
+            refused: false,
+            taken: Some(parameter.clone()),
+        }
+    }
+
     pub fn set_name(&mut self, text: String) {
         self.name = text;
         self.refused = false;
@@ -55,6 +72,44 @@ pub struct EditError {
     pub message: String,
     /// More typing can mend it, so it shows only once saving was refused.
     pub unfinished: bool,
+}
+
+/// Gives the row `edit` types into what changed of its parameter in `own` meanwhile, keeping
+/// what was typed. `text` is what the value of a parameter opens as.
+///
+/// Once the parameter was deleted, a row without anything typed closes, any other becomes a new
+/// row, with the notice that says so.
+pub fn follow(
+    edit: &mut Option<ParamEdit>,
+    own: &[Parameter],
+    text: impl FnOnce(&Parameter) -> String,
+) -> Option<String> {
+    let open = edit.as_mut()?;
+    let taken = open.taken.as_ref()?;
+    let typed_name = open.name != taken.name;
+    let typed_expression = open.expression != open.opened;
+    if let Some(now) = own.iter().find(|p| p.id == taken.id) {
+        if now != taken {
+            let mut row = ParamEdit::of(now, text(now));
+            row.refused = open.refused;
+            if typed_name {
+                row.name = std::mem::take(&mut open.name);
+            }
+            if typed_expression {
+                row.expression = std::mem::take(&mut open.expression);
+            }
+            *open = row;
+        }
+        return None;
+    }
+    let notice = format!("{} was deleted since. Enter adds it again.", taken.name);
+    if !typed_name && !typed_expression {
+        *edit = None;
+        return None;
+    }
+    open.original = None;
+    open.taken = None;
+    Some(notice)
 }
 
 /// What stands in for each parameter of `was` that `now` holds under another name or no more:
@@ -161,7 +216,8 @@ pub fn typed_name(text: &str) -> &str {
     }
 }
 
-/// Completions of `scope` for the name typed at the end of `text`, with Create when `create` allows it.
+/// Completions of `scope` for the name typed at the end of `text`, with Create when `create` allows
+/// it and the name is no longer than a parameter's may be.
 #[must_use]
 pub fn suggestions(scope: &[Parameter], text: &str, create: bool) -> Vec<Suggestion> {
     let word = typed_name(text);
@@ -174,7 +230,8 @@ pub fn suggestions(scope: &[Parameter], text: &str, create: bool) -> Vec<Suggest
         .filter(|p| p.name != word && p.name.to_lowercase().starts_with(&lower))
         .map(|p| Suggestion::Use(p.name.clone()))
         .collect();
-    if create && expression::valid_name(word) && !scope.iter().any(|p| p.name == word) {
+    let new = word.len() <= expression::MAX_NAME && scope.iter().all(|p| p.name != word);
+    if create && new && expression::valid_name(word) {
         out.push(Suggestion::Create(word.to_string()));
     }
     out
@@ -248,8 +305,8 @@ fn edited(own: &[Parameter], edit: &ParamEdit, units: Units) -> Vec<Parameter> {
     parameters
 }
 
-/// Why `edit` can't be saved into `own`, which also reads `outer`, `None` when it can. `reads`
-/// tells how the parameters of `own` are read.
+/// Why `edit` can't be saved into `own`, which also reads `outer`, `None` when it can. The formulas
+/// read the parameters as `reads` says.
 #[must_use]
 pub fn edit_error(
     own: &[Parameter],
@@ -297,26 +354,49 @@ pub fn edit_error(
     let kept = own.iter().any(|p| {
         Some(&p.name) == edit.original.as_ref() && p.expression.text == edit.expression.trim()
     });
-    let mut saved = candidate.iter().find(|p| p.name == name)?.clone();
-    // Its readers know it by the name it has now.
-    saved.name = edit.original.clone().unwrap_or(saved.name);
+    let saved = candidate.iter().find(|p| p.name == name)?;
     (!kept)
-        .then(|| size_refusal(&saved, &candidate, reads))
+        .then(|| {
+            let unit = reads.unit_in_place(edit.original.as_deref(), saved, &candidate);
+            size_refusal(saved, &candidate, unit)
+        })
         .flatten()
         .and_then(|refusal| error(EditField::Value, false, refusal.into()))
 }
 
-/// Why `parameter`, read as `reads` says, takes no value as long as it has in `scope`, `None` when
-/// it does.
+/// Why `parameter`, which reads as a `unit`, takes no value as long as it has in `scope`, `None`
+/// when it does.
 #[must_use]
 pub fn size_refusal(
     parameter: &Parameter,
     scope: &[Parameter],
-    reads: &ParameterReads,
+    unit: Option<Unit>,
 ) -> Option<&'static str> {
-    let unit = reads.unit(parameter)?;
-    let sized = reads.with_unit(parameter).expression;
-    unit.size_refusal(sized.evaluate(unit, scope).ok()?)
+    let unit = unit?;
+    unit.size_refusal(parameter.expression.evaluate(unit, scope).ok()?)
+}
+
+/// Why renaming the row of `edit` does nothing, asking `may_replace` whether the expressions reading it may take the new name.
+#[must_use]
+pub fn rename_too_long(
+    edit: &ParamEdit,
+    may_replace: impl FnOnce(&str, &str) -> bool,
+) -> Option<EditError> {
+    let from = edit.original.as_deref()?;
+    let to = edit.name.trim();
+    (from != to && !may_replace(from, to)).then(|| EditError {
+        field: EditField::Name,
+        message: format!(
+            "Too many values use \u{201c}{from}\u{201d} for a name this long. Enter a shorter one."
+        ),
+        unfinished: false,
+    })
+}
+
+/// The notice when parameter `name` stays, since putting its value where it is used makes the expressions too long.
+#[must_use]
+pub fn kept_notice(name: &str) -> String {
+    format!("\u{201c}{name}\u{201d} stays, too many values use it to write its value into each.")
 }
 
 /// What saving a valid edit of a row of `own` changes.
@@ -534,30 +614,6 @@ fn shown_value(reads: &ParameterReads, parameter: &Parameter) -> Option<String> 
     value_in(&taken, reads.scope(), reads.unit(parameter), units).map(|value| format!("= {value}"))
 }
 
-/// `parameter`'s value in `scope` with the suffix of `unit`, a plain number without one.
-#[must_use]
-pub fn value_in(
-    parameter: &Parameter,
-    scope: &[Parameter],
-    unit: Option<Unit>,
-    units: Units,
-) -> Option<String> {
-    let value = parameter
-        .expression
-        .evaluate(unit.unwrap_or(Unit::Count), scope)
-        .ok()?;
-    Some(unit.map_or_else(
-        || crate::ui::numbers::format_value(value),
-        |unit| {
-            format!(
-                "{} {}",
-                crate::ui::numbers::value_text(units, unit, value),
-                units.suffix(unit)
-            )
-        },
-    ))
-}
-
 /// Rows a Parameters panel shows from outside its own table, read only.
 pub struct Outer {
     /// What the rows belong to, like "From Table".
@@ -579,8 +635,8 @@ pub struct Panel<'a, M> {
     pub on_menu: fn(String, iced::Point) -> M,
     pub toggle: M,
     pub escape: M,
-    /// The tab shows an earlier state in History, so `+ Parameter` greys.
-    pub read_only: bool,
+    /// Why the tab only reads, which greys `+ Parameter`.
+    pub read_only: Option<&'a workspace::ReadOnly>,
 }
 
 impl<'a, M: Clone + 'a> Panel<'a, M> {
@@ -590,34 +646,39 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
         use iced::widget::{column, row, text};
 
         let wrap = self.wrap;
-        let field =
-            |id, hint, value: &'a str, on_input: fn(String) -> ParamMessage, on_enter, portion| {
-                let input = icara::inline_text_hint(
-                    hint,
-                    id,
-                    value,
-                    move |t| wrap(on_input(t)),
-                    wrap(on_enter),
-                );
-                icara::focus::field(
-                    hint,
-                    value,
-                    icara::system_keyboard(
-                        icara::select_on_focus(
-                            input.width(iced::Length::FillPortion(portion)),
-                            None,
-                            None,
-                            None,
-                        ),
-                        value,
+        let field = |id,
+                     (hint, max),
+                     value: &'a str,
+                     on_input: fn(String) -> ParamMessage,
+                     on_enter,
+                     portion| {
+            let input = icara::inline_text_hint(
+                hint,
+                max,
+                id,
+                value,
+                move |t| wrap(on_input(t)),
+                wrap(on_enter),
+            );
+            icara::focus::field(
+                hint,
+                value,
+                icara::system_keyboard(
+                    icara::select_on_focus(
+                        input.width(iced::Length::FillPortion(portion)),
+                        None,
+                        None,
+                        None,
                     ),
-                )
-            };
+                    value,
+                ),
+            )
+        };
         let fields = icara::tab_between(
             row![
                 field(
                     NAME_FIELD,
-                    "Name",
+                    ("Name", icara::MAX_NAME),
                     &edit.name,
                     ParamMessage::NameInput,
                     ParamMessage::NameEntered,
@@ -625,7 +686,7 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
                 ),
                 field(
                     EXPRESSION_FIELD,
-                    "Value",
+                    ("Value", icara::MAX_INPUT),
                     &edit.expression,
                     ParamMessage::ExpressionInput,
                     ParamMessage::Commit,
@@ -749,8 +810,10 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
     fn add(&self) -> (&'a str, Option<M>, &'a str) {
         (
             "+ Parameter",
-            (!self.read_only).then(|| (self.wrap)(ParamMessage::Add)),
-            workspace::READ_ONLY,
+            self.read_only
+                .is_none()
+                .then(|| (self.wrap)(ParamMessage::Add)),
+            self.read_only.map_or("", |why| &why.text),
         )
     }
 
@@ -775,11 +838,8 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
                 continue;
             }
             let name = row.name.clone();
-            let line = Self::line(
-                row,
-                name_column,
-                Some(wrap(ParamMessage::EditValue(name.clone()))),
-            );
+            let edit = || wrap(ParamMessage::EditValue(name.clone()));
+            let line = Self::line(row, name_column, self.read_only.is_none().then(edit));
             rows = rows.push(
                 icara::tree_row(
                     icara::RowIcon::Icon(icara::Icon::Parameter),

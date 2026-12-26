@@ -3,6 +3,7 @@
 
 use crate::fs::{Revision, Rewritten};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -213,6 +214,8 @@ pub(crate) struct OpenDrafts {
     written: Vec<Arc<[OpenDraft]>>,
     /// The file as this window last wrote it, if it then held no other window's drafts.
     alone: Option<Revision>,
+    /// Where those read back and not ended here since are, also ones shown and so changed.
+    read: BTreeSet<(project::BranchId, project::DataId)>,
 }
 
 impl OpenDrafts {
@@ -220,6 +223,10 @@ impl OpenDrafts {
     pub(crate) fn read_back(kept: Vec<OpenDraft>) -> Self {
         let kept: Arc<[OpenDraft]> = kept.into();
         Self {
+            read: kept
+                .iter()
+                .map(|draft| (draft.branch, draft.data))
+                .collect(),
             read_back: kept.clone(),
             // The first write may find the log still on its way to storage.
             written: vec![kept.clone()],
@@ -230,6 +237,30 @@ impl OpenDrafts {
 
     pub(crate) fn changed(&self, open: &[OpenDraft]) -> bool {
         *self.kept != *open
+    }
+
+    /// Leaves the drafts read back of the branches `keep` refuses to the windows that have them
+    /// open.
+    pub(crate) fn keep_on(&mut self, keep: impl Fn(project::BranchId) -> bool) {
+        let left = |draft: &OpenDraft| {
+            !keep(draft.branch) && self.read.contains(&(draft.branch, draft.data))
+        };
+        let without = |drafts: &Arc<[OpenDraft]>| -> Arc<[OpenDraft]> {
+            drafts
+                .iter()
+                .filter(|draft| !left(draft))
+                .cloned()
+                .collect()
+        };
+        self.kept = without(&self.kept);
+        self.read_back = without(&self.read_back);
+        self.written = self.written.iter().map(without).collect();
+        self.read.retain(|(branch, _)| keep(*branch));
+    }
+
+    /// Has the next write put back every draft open here, also one another window ended.
+    pub(crate) fn put_back(&mut self) {
+        self.read_back = Arc::default();
     }
 
     /// Makes the recovery file of the project folder `project` hold `open` in place of the
@@ -268,6 +299,8 @@ impl OpenDrafts {
             .filter(|kept| open.contains(kept))
             .cloned()
             .collect();
+        self.read
+            .retain(|read| open.iter().any(|draft| *read == (draft.branch, draft.data)));
         self.kept = open;
         Ok(())
     }

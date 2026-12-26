@@ -12,6 +12,7 @@ use crate::pattern::{
 use crate::tool::joint::{joint_number, kind_label, next_joint_name};
 use crate::tool::pattern::edit_pattern;
 use crate::tool::ItemTool;
+use modeling_module::expression::Values;
 use modeling_module::holes::{snaps_in, Hole, HoleKey};
 use modeling_module::occurrence::{placement, Occurrence};
 use std::collections::{HashMap, HashSet};
@@ -220,7 +221,7 @@ impl ItemTool<'_> {
     #[must_use]
     pub fn taken_out(&self, pattern: &InstancePattern, built: &BuiltAssembly) -> Vec<Uuid> {
         let originals = self.originals(pattern, built);
-        let (resolved, _) = pattern.resolved(self.assembly.parameters());
+        let (resolved, _) = pattern.resolved(&Values::new(self.assembly.parameters()));
         let occurrences = &built.model.occurrences;
         let places = (resolved.kind).places(occurrences, self.assembly.joints(), &originals);
         let ids = places.iter().flatten().flat_map(|(key, _)| {

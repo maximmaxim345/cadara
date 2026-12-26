@@ -59,6 +59,6 @@ pub fn add_to_fresh(
         let _ = storage::fs::store().remove_dir_all(&path);
         return Err(e.into());
     }
-    library::save_state(root, &library::LibraryState::default())?;
+    library::change_state(root, |_| {})?;
     Ok(Some(path))
 }

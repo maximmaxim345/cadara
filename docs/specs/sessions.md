@@ -1,8 +1,10 @@
 # Live sessions: inviting, joining with a code, roles and going offline
 
 Status: draft for the owner's review (step 31 of the foundations plan).
-Built so far is only what a viewer may write and what they keep to
-themselves (section 3), in the `project` crate and without any UI.
+Built: inviting, joining, the request box, roles, the list of people and
+the connection settings (sections 1 to 3), coming back after a lost
+connection, the sync status (section 5), the offline copy of refused
+work (section 6) and other people's drafts (section 4).
 
 Scope: a host inviting people into a project with a session code, guests
 joining with it, the three roles, what every guest receives and shares,
@@ -15,7 +17,9 @@ Builds on: the project log and its merge rule (`saved-format.md`),
 branches and the merge review (planned, steps 24 to 26 of the plan),
 what each change records about what its writer had seen and frozen
 history (`history-semantics.md`, plan step 16a), drafts and the recovery
-file (`saved-format.md` section 7, `steps.md`),
+file (`saved-format.md` section 7, `steps.md`), what peers send each other
+(`sync.md`), how people find each other, the code, the connection settings
+and coming back (`joining.md`),
 the per user camera, sections and visibility (`saved-format.md`
 section 6), attachments (`attachments-and-step-import.md`), screen sizes
 and touch (`ux-core.md` section 5), the web app (`web.md`).
@@ -31,7 +35,7 @@ signaling service the owner hosts, the relay as a setting that is empty
 by default, and the server after live sessions.
 
 A sentence ending in "(open point N)" states the proposal of that open
-point, which is not decided yet.
+point. Those from 12 on are not decided yet.
 
 ## Today
 
@@ -48,8 +52,8 @@ point, which is not decided yet.
 ## 1. Inviting
 
 - The project's menu (on its card, its page title and its breadcrumb
-  segment, `projects.md`) gets `Invite…`, which opens the Invite box
-  (open point 3).
+  segment, `projects.md`) and the title menu of its documents have
+  `Invite…`, which opens the Invite box (open point 3).
 - The Invite box says, before any code shows: "Everyone you admit
   receives the whole project, including every branch, past change and
   attached file. Ending their access can't take those back. Even viewers
@@ -57,25 +61,54 @@ point, which is not decided yet.
   name and the drafts you have open."
 - It has a `Your display name` field, which guests see in every message
   about the host (open point 5).
-- Under it the session code, large, with `Copy code`, and "You approve
-  each person before sharing starts."
+- `Start session` starts it. The box then shows the session code, large, with
+  `Copy code`, and "You approve each person before sharing starts." It says
+  when the signaling service can't be reached or none is set, and when the
+  session can't be stored.
 - A session has one code (5.1A). The same code serves every guest, so a
   group can join from one invitation, and the host still admits each
   person on their own (section 2).
-- `End session` ends the session for everyone, and `Replace code` makes a
-  new code (open point 10). A replaced or ended code admits nobody: a
+- `End session`, left in the box's footer beside `Close`, ends the session
+  for everyone, and `Replace code` beside `Copy code` makes a new code (open
+  point 10). A replaced or ended code admits nobody: a
   guest trying it sees "This code is no longer valid. Ask the host for a
   new one."
-- Closing the Invite box keeps the session running. The project's menu
+- `Cancel` or Esc while the box still says `Starting…` starts no session.
+- Closing the box of a running session keeps it running. The project's menu
   then reads `Session…` and opens the same box, with the people in the
   session listed under the code (section 3).
 - Hosting changes nothing about how the host's tabs, Undo and autosave
   work.
+- One window of CADara hosts a project. In another window `End session`,
+  `Replace code`, letting people in, roles and `Remove` do nothing and say
+  "Another window of CADara hosts the session of this project, or of a copy
+  of it. Change it there, or close that window to go on here." Once the
+  first window is closed, the other one reads what that one stored and
+  hosts by itself, and `Invite…` there does the same. A window that had the
+  project open before the session began learns of it with the next change
+  it saves there. While what the first one stored can't be read, nobody
+  hosts and the window tries again.
+- In a browser the tab opened last hosts, and the one before leaves its
+  guests to it. That one doesn't take them back by itself: once the newer
+  tab is closed, guests have no host until `Invite…` is pressed in the
+  older one or the page is opened again. The window that lost the session
+  says so in a notice, and its `Session…` box offers `Take it back here`.
+- A session goes on by itself only for the install that started it. In a
+  project folder that was copied or synced to somebody else, `Invite…`
+  starts a new session. Of a project and copies of its folder on one device
+  only one is hosted, the one at the place the session was at last. A
+  session that ended keeps no copy from hosting one.
+- When all of `~/CADara` is synced between two computers of one person,
+  both count as the same install and neither learns that the other one
+  hosts. Then only one of them may have CADara open.
+- A backup of a project folder holds the session as it was then. Whoever
+  goes back to one from before a `Remove` or a lowered role gives that
+  person their old access back, and has to take it away again.
 
 ## 2. Joining with a code
 
 - The Projects header gets a `Join with a code` pill before `Import`
-  (beside `Recent projects` on Phone, where `Import` sits there,
+  (both under `Recent projects` on Phone,
   `ux-core.md` section 5.6) (open point 3). It opens the Join box with
   two fields: `Session code` and `Your display name` (open point 5).
 - The Join box says: "The host chooses what you can edit. Joining
@@ -86,7 +119,9 @@ point, which is not decided yet.
   it grants nothing.
 - The guest waits with "Waiting for Robin to let you in", the request
   code of their request ("Request code 7KP W2M", below) with "Robin sees
-  this code beside your request.", and `Cancel`. Nothing of the project
+  this code beside your request.", and `Cancel`. `Wait in the background` or
+  Esc closes the box and keeps the request, `Join with a code` shows it again,
+  and the answer then arrives as a notice. Nothing of the project
   reaches the guest's device before the host admits them and both sides
   agree on versions.
 - The host sees "Alex wants to join Workshop", whichever page or tab is
@@ -94,7 +129,22 @@ point, which is not decided yet.
   W2M"), "Check who is asking before sharing Workshop. Alex is a display
   name. Ask Alex which request code their screen shows.", an `Access for
   Alex` choice and `Decline` and `Admit Alex`. Several waiting guests each
-  get their own request.
+  get their own request, shown one after the other ("1 of 2", `Next
+  request`). The box lies at the bottom right, on Compact and Phone at the
+  bottom, over any open box. Esc doesn't close it, and the page beside it
+  goes on working. On Compact and Phone a press on its title line folds it to
+  that line, which lies beside the view cube, on the Projects page above the
+  floating buttons, and another press opens it again. A new request opens it
+  too.
+- `Decline` and `Admit Alex` answer only the request the box showed when they
+  were pressed. They are grey for half a second once the box shows another
+  person or the warning below, so the second press of a double click answers
+  nothing.
+- When somebody with the same user id was in the project before, `Admit Alex`
+  first warns: "Someone called Alex was in this project with the same user id.
+  Everyone who had the project knows that id, so admit Alex only when you are
+  sure that it is the same person. Their earlier access ends then." `Yes,
+  admit Alex` lets them in.
 - `Access for Alex` starts on `View only` (5.2A), so editing is always
   granted on purpose. Beside the choice the box says what the chosen role
   permits (section 3) and repeats "All roles receive every branch, past
@@ -105,13 +155,16 @@ point, which is not decided yet.
   typed and grants nothing. Two guests may use the same name, and the
   host tells them apart by their request codes. Neither does the user id
   every change carries grant anything, since every guest receives
-  everyone's user id with the history. How a guest who comes back proves
-  to be the same person is not designed yet (open point 1).
+  everyone's user id with the history. A guest who comes back proves
+  to be the same person with a secret of their own (`joining.md` section
+  5).
 - Versions are checked before any change is sent: the project format, the
   version of every module either side can write and the version of the
   unsaved channel that carries drafts. A guest whose app is older is
-  refused with "Update CADara to join this session." What a host with
-  the older app sees is open point 8.
+  refused with "Update CADara to join this session." The host reads once,
+  after admitting them, whose version doesn't fit and who has to update
+  (open point 8): "Alex can't open Workshop yet, since their CADara is
+  older than yours. They need to update it first."
 
 ### Request codes
 
@@ -122,11 +175,13 @@ point, which is not decided yet.
   box, read out in the room or on a call.
 - The request code is derived from the connection that carries the
   request: the keys each side proves on that encrypted connection, and a
-  random value from each side, where the guest's side commits to its
-  value before it sees the host's and reveals it after. So nobody passing
-  the traffic (the signaling service, a relay) and no other requester can
-  steer the code to one they want. A request whose revealed value
-  differs from the one committed to never shows on the host.
+  random value from each side, where the host's side commits to its
+  value before it sees the guest's and reveals it once the request is on
+  the host's screen. So nobody passing the traffic (the signaling
+  service, a relay) and no other requester can steer the code to one they
+  want, and nobody can try a code without the host seeing a request. When
+  the revealed value differs from the one committed to, the guest's
+  screen shows no request code and the request ends.
 - A second requester can't get the request code of Alex's request:
   sending a copy of Alex's request on another connection gives other keys
   and other random values, so it arrives as a request of its own with
@@ -140,16 +195,23 @@ point, which is not decided yet.
 
 ### What the network sees
 
-- Finding the host goes through CADara's signaling service, which sees
-  the code and both sides' network addresses and passes no project data.
+- Two desktop apps on one network find each other directly. Otherwise
+  finding the host goes through a signaling service, which sees the first
+  half of the code and both sides' network addresses and passes no project
+  data (`joining.md` section 4).
 - People in a session see each other's network address.
 - A network that needs a relay while none is set says "This network needs
   a relay to reach Robin. Add a relay address in Connection settings.",
-  with `Connection settings…` opening the `Relay address` field (open
-  point 9). The field is empty by default. Sessions on one local network
-  need no relay.
-- A relay, when set, passes all of the session's traffic. What it can
-  read is designed with the transport (plan step 32).
+  with `Connection settings…` in the box (open point 9). It has the
+  `Signaling service`, `Relay address`, `Relay user`, `Relay password` and,
+  but in a browser, `Find people on the local network`. The relay is empty by
+  default. Sessions on one local network need no relay. Saved settings count
+  at once, also in a session that runs: people who are connected stay on the
+  way they came, and who connects from then on uses the new ones. When the
+  saved settings can't be read, the box says so and shows the ones CADara
+  starts with.
+- A relay, when set, passes all of the session's traffic, encrypted. It
+  sees network addresses, times and sizes (`joining.md` section 4).
 
 ### Receiving the project
 
@@ -169,7 +231,10 @@ point, which is not decided yet.
 ## 3. Roles
 
 The host gives each guest one of three roles and can change it or remove
-the guest at any time from the session list.
+the guest at any time from the session list. A guest hears of a changed role,
+their removal and the end of the session in a notice. In a guest's copy
+`Session…` shows the host, what the guest may do and whether they are
+connected, with `Disconnect` and `Connect`.
 
 | Role | What the guest can do |
 |---|---|
@@ -181,7 +246,10 @@ the guest at any time from the session list.
   request code they were admitted with, their role and whether they are
   connected, with `Change access` and `Remove`.
 - A viewer's writing tools are greyed with "Robin gave you view only
-  access.". A viewer can still orbit, cut and hide parts for themselves:
+  access.", in a document as on the page of the project (`+ New document`,
+  `+ New folder`, `Import STEP…` and the entries of its menus). A dialog that
+  was open when the role was lowered keeps its changes, which `Accept` can't
+  store, and `Cancel` closes it. A viewer can still orbit, cut and hide parts for themselves:
   their camera, sections and hidden parts (`saved-format.md` section 6)
   stay on their device. They are no entries of the project's log, not in
   the viewer's copy either, so nothing the viewer writes later can name
@@ -199,8 +267,11 @@ the guest at any time from the session list.
   then on is private again. Raised once more, they start another session.
 - Every write is checked by the host against the writer's role and
   branch at the moment it arrives: a step, a merge and its destination,
-  and the writer's own user state. A write the role doesn't allow is
-  refused, and the writer keeps the work (section 6).
+  and the writer's own user state (`sync.md` section 8). A write the role
+  doesn't allow is refused, and the writer keeps the work (section 6).
+- `Edit own branch` changes nothing all branches share: no names of
+  branches, also not their own, and no new branches. On other branches such
+  a guest turns, cuts and hides for themselves, like a viewer.
 - `Remove` stops sending the guest anything new and refuses their writes
   from then on. What the guest already received stays on their device.
   Changes the host already accepted from them stay in the project.
@@ -216,7 +287,24 @@ the guest at any time from the session list.
   Adding a shelf" (5.3A).
 - They show by default. Each draft's label has `Hide draft`, which turns
   into `Show draft` (open point 16). Hiding only changes what this person
-  sees, the draft still reaches their device.
+  sees, the draft still reaches their device. It holds through History,
+  another branch and a closed tab and ends with the draft: the
+  next one of the same person shows.
+- The labels are at the top of the view beside the view cube, one below the
+  other. Compact and Phone show two and how many more there are ("2 more"). What a draft adds and cuts is violet, a sketch its curves, also
+  while this person edits a sketch of their own. In History none shows.
+- The name on a label is what the writer calls themselves, like in the
+  request box, and nobody checks it.
+- In an assembly a draft shows the parts it adds, changes or moves, violet at
+  the places it gives them, over the assembly as it is stored: a part being
+  inserted or moved, those a joint brings along, the copies of a pattern
+  and a part dragged in the view without a dialog ("Alex's draft, Moving
+  Bracket"). A draft that moves nothing shows its label alone. An open
+  exploded view isn't sent, and while this person takes the assembly apart
+  the draft still shows its parts put together.
+- A part edited in place inside an assembly is a draft of that part. It
+  shows in the tabs of the part and to whoever edits it in place as well,
+  not in the assembly (open point 15).
 - A draft on another branch never draws over this one.
 - Another person's draft is only a picture: it takes no picks and never
   enters the history, Undo, export, constraints, Measure, Section, mass or
@@ -226,25 +314,55 @@ the guest at any time from the session list.
   arrives as an ordinary change, once), when they leave, lose access,
   disconnect, or nothing has been heard from them for 30 s (open point
   19). A late update never brings back a draft that was closed.
+- An accepted draft stays until its change is in the project of whoever
+  sees it, 10 s at most, so it doesn't vanish and come back. The model with
+  that change then shows once it is built.
+- A draft goes out at most ten times a second, a large one less often, and
+  never before changes that wait. One of more than 256 KiB shows no
+  picture, and a data shows the drafts of at most eight people. While its
+  preview is off for its writer, such as after a crash, others see none.
+- Drafts of others never hold up this person's own work. Natively they
+  build beside it. In the browser, where one worker builds after the
+  other, a draft is built when nothing else waits, and one that takes
+  longer than a second gives way to an own change. Such a draft, one that
+  crashed the worker and one that Stop ended show no picture until they
+  change.
+- A draft that rests on a step which has not arrived shows once that step
+  is there.
+- An app that doesn't know drafts keeps and passes them on without reading
+  them. One whose parts have another version can't join (section 3 of
+  `sync.md`).
 - Your recovery file stays on your install and is never sent
   (`saved-format.md` section 7). Others see your open draft only as the
   preview of this section, while it is open.
 - When an accepted change of someone else arrives under your open draft,
   the draft is rebased onto it by the recovery file's rules: edits that
   no longer apply show their step errors in its dialog, never dropped
-  silently.
+  silently. Not built as it arrives: Accept writes the draft onto the step
+  as it stands then, and until then the dialog shows the draft as it was.
 
 ## 5. Sync status
 
-- While a project is in a session, its card and the title box of each of
-  its documents (open point 17) show where its changes stand, in three
-  states: `Up to date`, `Saved on this device, 2 changes waiting`
-  (written locally, not yet accepted by the host) and `Offline` (no
-  connection to the host).
-- Its tip names the host: "Connected to Robin".
-- `Up to date` means this device holds every change the host accepted
-  and the host accepted every change of this device. Syncing again adds
-  nothing to the project.
+- While a project is open and in a session, its card and the title box of
+  each of its documents (open point 17) show where its changes stand:
+  - `Up to date`: this device holds every change the host accepted and the
+    host accepted every change of this device. Syncing again adds nothing
+    to the project. The host always reads this.
+  - `Syncing`: something is on its way, for 3 seconds at most while changes
+    of this device wait, so that an edit does not flash a count. A file the
+    host doesn't have either is not waited for.
+  - `Saved on this device, 2 changes waiting`: written locally, not yet
+    accepted by the host, with or without a connection. What only the user
+    sees (camera, sections, hidden parts) is not counted. What the host
+    refused counts until it moved into its copy (section 6).
+  - `Offline`: no connection to the host, and nothing waits.
+- Its tip names the host, "Connected to Robin", "Not connected to Robin" or
+  "Another window of CADara is connected to Robin", and then the first five
+  waiting changes in the words of the History timeline ("Leg · Length 650 to
+  680 mm"). The host's tip says how many people are connected.
+- A project that is closed shows no status, also when changes wait in it,
+  since its log is not read for its card. Nothing shows once the session is
+  over.
 - Two people changing the same thing at once follow the merge rules of
   the log. A conflict is listed for review and never stops anyone from
   working on (the plan's "History, branches and merge").
@@ -256,24 +374,25 @@ the guest at any time from the session list.
 - A viewer stays read only on the shared project.
 - An editor keeps working on the branches their role allows (5.4A). Each
   change is saved on the device at once, survives a restart and shows as
-  waiting: "Saved on this device, 1 change waiting", with the list of
-  waiting changes ("Leg, Length 720 to 760 mm") in the status's tip.
+  waiting, with the first of the waiting changes in the status's tip
+  (section 5).
 - A change counts as accepted once the host has stored it with the files
   it needs (section 2, "Receiving the project"). The host's
   acknowledgement only tells the writer. A connection that drops partway
   through leaves every change the host stored accepted, also when its
   acknowledgement never arrived, and every other change waiting, also one
-  whose files were cut off.
+  whose files were cut off. A guest who never reaches the host again before
+  the session ends can't know of an acknowledgement that got lost: such a
+  change goes into an offline copy, although the host has it too.
 - Opening the project from its card reconnects when the host is
   reachable (open point 7). Reconnecting goes in this order:
   1. The host establishes that it is the same person (open point 1) and
      both sides check versions.
-  2. Both sides compare what they hold (the sync crate, plan step 28). A
+  2. Both sides compare what they hold (`sync.md` section 3). A
      waiting change the host already holds was accepted before the
      connection dropped: it is not sent or checked again, it counts as
      accepted whatever the guest's role is now, since a changed role
-     takes effect for the next write (section 3), and the guest sees
-     "Robin accepted your change.".
+     takes effect for the next write (section 3).
   3. Only the changes the host doesn't hold are then submitted and
      checked against the guest's current role, like any write (section
      3), in the order they were written.
@@ -300,19 +419,46 @@ the guest at any time from the session list.
   guest's device, "Workshop (offline copy)", that holds the guest's whole
   local copy with them (open point 13), in the collection of the
   session's project (open point 6). It opens like any project and can be
-  edited freely. The app reveals it and says why: "Your offline edit was
-  saved in a separate project because Robin withdrew your editing
-  access. It did not change the shared design.", naming the reason
-  (access withdrawn, removed from the session, a merge into a branch the
-  role doesn't allow) and, for a change refused with another, "It builds
-  on an edit that was refused.". The host passes on none of them.
-- Waiting changes are dropped only after that copy is written. When
-  writing fails, they stay waiting and the notice offers `Try again`.
+  edited freely. The app adds it to the recent projects and says why:
+  "Your offline work was saved in the separate project Workshop (offline
+  copy), because Robin withdrew your editing access. It did not change the
+  shared design.", naming the reason (access withdrawn, removed from the
+  session, another branch than their own, a merge into a branch the role
+  doesn't allow, the session ended before the work arrived). The host passes
+  on none of them.
+- Refused work that only the user sees (camera, sections, hidden parts)
+  makes no copy.
+- Waiting changes are dropped only after that copy is stored, also where
+  storing takes a while, as in a browser, and only then the notice says that
+  it was saved. Until then the tabs of the project stay as they are. The app
+  reads the stored copy back first. When another window removed it, a further
+  one is written. When more was drawn meanwhile, a further one holds that too,
+  and the first one stays as it is, since somebody may have drawn in it. The
+  app never deletes a copy. A camera, a section or a hidden part saved while
+  the copy is written is in none.
+- A connection that breaks before the changes were dropped starts this anew
+  once the host answered again.
+- When writing the copy or then saving the shared project fails, the changes
+  stay in the project, a notice says so and the app tries again after 5
+  seconds, then after twice as long each time, up to a minute. A further copy
+  of the same project is "Workshop (offline copy 2)".
+- Undo in the shared project no longer reaches the user's accepted changes
+  from before refused ones were dropped, since that starts a new session of
+  the project's log.
+- Refused changes that were not dropped yet are checked again after the next
+  reconnect, and accepted if the role allows them by then.
 - When the host goes offline, everyone keeps their local copy and works
   as above. Hosting never moves to another person on its own.
+- Before `End session` and `Remove` the host takes and stores what guests
+  had already sent, for a second at most, and tells them. A change the host
+  only told it holds, not yet stored in its log, counts as arrived too once
+  the session is over: it lies in the host's project folder and joins the
+  log later. So it goes into no offline copy.
 - `End session` and `Remove` never delete anything on a guest's device.
-  What becomes of an editor's waiting changes after `End session` is
-  open point 11.
+  An editor's own changes that never arrived become an offline copy at once,
+  like refused work (open point 11). Changes of others never do. What this
+  device wrote as a user it lost since, as when `user.json` couldn't be read,
+  counts as the editor's own.
 
 ## 7. Screen sizes, touch and the web
 
@@ -398,8 +544,10 @@ each message.
     codes, each equal to the code on the screen of the peer that sent it.
     Admitting the request with the first Alex's code sends project data
     to the first Alex alone. Asking again after `Cancel` gives a new
-    code. A requester whose revealed value differs from the one it
-    committed to shows no request on the host.
+    code. A host whose revealed value differs from the one it
+    committed to shows no request code on the guest. A requester that
+    leaves before the host revealed its value has shown a request on the
+    host.
 12. A connection dropping partway through acceptance. Alex holds three
     waiting changes, the second needing a file. The connection drops,
     in separate runs, after the host stored the first change and before
@@ -422,8 +570,9 @@ each message.
 
 ## 10. Debug driver
 
-`msg invite` opens the Invite box of the shown project and `msg
-endsession` and `msg replacecode` act in it. `msg join:<code>:<name>` sends
+`msg invite` opens the Invite box of the shown project, `msg join` the Join
+box and `msg connection` the connection settings. `msg
+endsession` and `msg replacecode` act on the session. `msg join:<code>:<name>` sends
 a join request (`_` types a space). On the host `msg admit:<n>:<role>`
 (role `view`, `own` or `shared`), `msg decline:<n>`, `msg
 access:<n>:<role>` and `msg removeguest:<n>` act on the n-th request or
@@ -431,12 +580,11 @@ person of the session list, from 0. `msg disconnect` and `msg reconnect`
 cut and restore the connection, `msg hidedraft:<n>` toggles the n-th
 draft's label. `dump` logs the waiting requests and the session list
 with their request codes, roles and connection, the sync status, the
-waiting changes and the drafts shown.
+first waiting changes and the drafts shown.
 
 ## Left to the implementation
 
-The rate at which a draft preview updates, how a transfer is split and
-resumed, how the session list sorts, and the wording of progress for very
+The rate at which a draft preview updates, how the session list sorts, and the wording of progress for very
 large files.
 
 ## Left out
@@ -453,10 +601,14 @@ document, sharing part of a project, and moving the host role.
 - `saved-format.md` section 6: user state written by a guest counts as
   that guest's, from their user id, with `local` entries a baseline every
   viewer inherits (plan decision 19). Done with format version 2.
-- `ux-core.md` section 5.6: `Join with a code` beside `Import` on Phone.
+- `ux-core.md` section 5.6: `Join with a code` with `Import` on Phone.
 - `docs/debug-driver.md`: the messages of section 10, once built.
 
 ## Open points
+
+Points 1 to 11 are settled as picked or proposed here, and `joining.md` says
+more about 1, 2, 7 and 9. The secret of point 1 lies beside the project
+instead of in the app settings. The rest is open.
 
 Ordered by how much an implementer is blocked without the answer. "Blocks
 step 32" marks those the first implementation step (join with a code,
@@ -468,7 +620,9 @@ plan step 32) needs.
    per install in the app settings and never in the project, and a guest
    without it asks again. B, the host approves every reconnect by hand.
    C, wait for the host receipts and keys of 6A. Pick: A, with B as what
-   happens when the secret is lost.
+   happens when the secret is lost. The host's side of B is built: a guest
+   gets their place back only when the host confirms it (`sync.md`
+   section 8).
 2. The code. Blocks step 32. Proposal: 8 letters and digits that are hard
    to confuse (no O, 0, I, 1), shown as two groups of 4 ("4K7P WQ2M"),
    valid until replaced or ended, and valid again when the host's app
@@ -532,3 +686,6 @@ plan step 32) needs.
 20. A viewer's editable copy. Settled: `Save a copy` in the project's menu
     (`projects.md`) makes an independent project from the local copy, with
     the viewer's own view. Left: only `Export project…`.
+21. The name on a label. It is what the writer calls themselves. Left:
+    showing the name the host admitted them under, which the host would
+    have to pass on with each draft.

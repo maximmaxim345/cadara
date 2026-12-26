@@ -33,7 +33,7 @@ impl Project {
         }
 
         let missing = other.missing_in(self);
-        self.receive(&missing, reg);
+        self.receive_log(&missing, &other.log, reg);
 
         for (id, attachment) in other.attachments() {
             if !self.attachments.contains_key(&id) {

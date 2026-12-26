@@ -1,11 +1,13 @@
 //! Which entries the history of one data shows on a branch, see [`History::marks_on`].
 
-use super::{resolve_sessions, EntryDescription, EntryKind, History, Shape};
+use super::{EntryDescription, EntryKind, History, Shape};
 use crate::branch::BranchId;
 use crate::oplog::{LogEntry, LogPayload};
-use crate::user::SessionId;
-use crate::{resolve, DataId};
+use crate::replay::Upto;
+use crate::rules::Rules;
+use crate::{resolve, DataId, ModuleRegistry};
 use std::collections::{BTreeSet, HashMap};
+use std::rc::Rc;
 use std::sync::Arc;
 
 /// How an entry of a data's history relates to that data.
@@ -49,8 +51,7 @@ impl Shape {
 
 impl History {
     /// The positions of the edits of other branches the merge at `position` made visible on
-    /// the branch it merged into, by today's rule that a merge brings what its source had
-    /// below its clock. Empty for other entries.
+    /// the branch it merged into. Empty for other entries.
     #[must_use]
     pub fn brought(&self, position: usize) -> &[usize] {
         self.brought.get(&position).map_or(&[], Vec::as_slice)
@@ -103,14 +104,16 @@ impl History {
             reached
         };
         let mut marks = Vec::new();
+        let mut merges = Merges::new();
         for (position, entry) in self.entries.iter().enumerate() {
+            self.follow_merges(position, &mut merges);
             let here = entry.branch == Some(branch);
             let target = match entry.kind {
                 EntryKind::Undo { target } | EntryKind::Redo { target } => target,
                 _ => None,
             };
             let via = first.get(&position).copied();
-            let steps_shown = !here && target.is_some_and(|t| self.shown_at(t, branch, position));
+            let steps_shown = !here && target.is_some_and(|t| self.shown_on(t, branch, &merges));
             if !here && via.is_none() && !steps_shown {
                 continue;
             }
@@ -159,55 +162,77 @@ impl History {
             .collect()
     }
 
-    /// Whether `branch` shows the edit at `edit` of another branch right before `position`.
-    fn shown_at(&self, edit: usize, branch: BranchId, position: usize) -> bool {
+    /// Whether `branch` shows the edit at `edit` of another branch while `merges` are in effect.
+    fn shown_on(&self, edit: usize, branch: BranchId, merges: &Merges) -> bool {
         let Some(from) = self.entries[edit].branch else {
             return false;
         };
         from != branch
             && matches!(self.entries[edit].kind, EntryKind::Edit { .. })
-            && resolve::op_is_visible(
-                self.log[edit].lamport,
-                from,
-                branch,
-                u64::MAX,
-                &live_merges(&self.log[..position]),
-            )
+            && resolve::op_is_visible(self.log[edit].lamport, from, branch, u64::MAX, merges)
+    }
+
+    /// Makes `merges`, those in effect before the entry at `position`, those in effect after it.
+    fn follow_merges(&self, position: usize, merges: &mut Merges) {
+        let (at, ends) = match self.entries[position].kind {
+            EntryKind::Merge { .. } => (position, false),
+            EntryKind::Undo { target: Some(at) } => (at, true),
+            EntryKind::Redo { target: Some(at) } => (at, false),
+            _ => return,
+        };
+        let EntryKind::Merge { from, into, .. } = self.entries[at].kind else {
+            return;
+        };
+        let merge = (from, self.log[at].lamport);
+        let into = merges.entry(into).or_default();
+        if !ends {
+            into.push(merge);
+        } else if let Some(ended) = into.iter().position(|other| *other == merge) {
+            into.remove(ended);
+        }
     }
 }
 
-/// The merges in effect at the end of `prefix`, as [`resolve::op_is_visible`] reads them.
-fn live_merges(prefix: &[LogEntry]) -> HashMap<BranchId, Vec<(BranchId, u64)>> {
-    let (active, _) = resolve_sessions(prefix);
-    let live: Vec<&LogEntry> = active
-        .iter()
-        .map(|&p| &prefix[p])
-        .filter(|entry| matches!(entry.payload, LogPayload::MergeBranch { .. }))
-        .collect();
-    resolve::live_merges_index(&live)
-}
+/// The merges in effect into each branch with their sources and clocks, as
+/// [`resolve::op_is_visible`] reads them.
+type Merges = HashMap<BranchId, Vec<(BranchId, u64)>>;
 
-/// The edits a merge at `position` of `log` made visible on `into`: those of other branches,
-/// in effect there, that the merges in effect before it did not make visible and those after
-/// it do.
-pub(super) fn brought(
-    log: &[LogEntry],
-    position: usize,
-    into: BranchId,
-    branch_of: impl Fn(SessionId) -> Option<BranchId>,
-) -> Vec<usize> {
-    let before = live_merges(&log[..position]);
-    let after = live_merges(&log[..=position]);
-    let (active, _) = resolve_sessions(&log[..=position]);
-    (0..position)
-        .filter(|&p| matches!(log[p].payload, LogPayload::Changes(_)) && active.contains(&p))
-        .filter(|&p| {
-            let entry = &log[p];
-            branch_of(entry.session).is_some_and(|branch| {
-                let visible =
-                    |merges| resolve::op_is_visible(entry.lamport, branch, into, u64::MAX, merges);
-                branch != into && !visible(&before) && visible(&after)
-            })
+/// For each merge of `log`, sorted, by its position the edits of other branches it brought into
+/// its branch: those the branch applies right after it and did not right before.
+pub(super) fn brought(log: &[LogEntry], reg: &ModuleRegistry) -> HashMap<usize, Vec<usize>> {
+    let merges: Vec<(usize, BranchId)> = log
+        .iter()
+        .enumerate()
+        .filter_map(|(position, entry)| match entry.payload {
+            LogPayload::MergeBranch { into, .. } => Some((position, into)),
+            _ => None,
+        })
+        .collect();
+    if merges.is_empty() {
+        return HashMap::new();
+    }
+    let rules = Rules::new(log, reg);
+    let applied = |position: Option<usize>, branch| {
+        position.map_or_else(Rc::default, |position| {
+            let entry = &log[position];
+            let upto = rules.up_to(Upto::Key((entry.lamport, entry.session)));
+            rules.effective(branch, &upto)
+        })
+    };
+    merges
+        .into_iter()
+        .map(|(position, into)| {
+            let before = applied(position.checked_sub(1), into);
+            let after = applied(Some(position), into);
+            let brought = (0..position)
+                .filter(|&p| matches!(log[p].payload, LogPayload::Changes(_)))
+                .filter(|&p| {
+                    let key = log[p].key();
+                    after.contains(&key) && !before.contains(&key)
+                })
+                .filter(|&p| rules.branch_of(log[p].session).is_some_and(|b| b != into))
+                .collect();
+            (position, brought)
         })
         .collect()
 }

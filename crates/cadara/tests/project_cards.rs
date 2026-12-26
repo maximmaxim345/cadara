@@ -62,6 +62,7 @@ fn stored_pictures(shell: &mut ShellHarness, pictured: &[&str]) {
             shell.projects_dir(),
             std::path::Path::new("New project"),
             document.primary(),
+            project::BranchId::main(),
         );
         std::fs::create_dir_all(file.parent().expect("the file lies in a folder"))
             .expect("the folder is writable");

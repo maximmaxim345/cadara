@@ -70,13 +70,14 @@ responsive grid (3 columns on Wide, 2 on Medium and Compact, 1 on Phone,
   description (2 lines, ellipsis, no line without one), how many documents
   it holds, its tags bottom left (three, then how many more, such as `+2`, those
   the page is filtered by first),
-  `in <Collection>` bottom right. The card
+  `in <Collection>` bottom right, and above these where its changes stand
+  while it is in a session (`sessions.md` section 5). The card
   follows each change of the project at once: a document created, deleted,
   restored by Undo, renamed or moved on the project page changes its count
   and thumbnail on the way back home, a description or tag written there its
   text. So does closing its last tab: a document whose dialog was open then
   has its pencil at once. Click opens the project page. Right-click: `Open`, `Rename`, `Move to collection ▸`,
-  `Export project…`, `Save a copy`, `Remove from recents`, `Delete`. `Save a
+  `Invite…` (`Session…` while a session runs, `sessions.md`), `Export project…`, `Save a copy`, `Remove from recents`, `Delete`. `Save a
   copy`, also on the project page under `Export project…`, makes an
   independent project `<name> (<YYYY-MM-DD HH-MM>)` beside it with the whole
   history and opens it. It also works for a project that takes no more
@@ -208,9 +209,14 @@ Layout as `project.png`: left `Project` panel (name, description, tags,
   documents, each group sorted by name. Row 44 px for documents (thumbnail
   64x40 px, `project.png`), 36 px for folders. Hairline separators, no boxes.
 - Folder row: disclosure chevron, folder glyph, name, item count. Click the
-  chevron or double-click the row toggles it inline. Expanded state is
-  remembered per user.
-- Document row: thumbnail, name, `edited <relative time>` right aligned.
+  chevron or double-click the row toggles it inline. A collapsed folder
+  shows the pencil mark of a kept draft (`saved-format.md` section 7) when
+  a document inside it or in a folder below holds one, and so does an
+  assembly whose inline parts are hidden for a draft of one of them.
+  Expanded state is remembered per user (not built yet): every folder
+  starts collapsed when the app starts.
+- Document row: thumbnail, name, the count of its open comments
+  (`comments.md` section 5.7), `edited <relative time>` right aligned.
   Double-click or Enter opens it in a tab (focuses the tab if already open).
   Single click selects.
 - A name too long for its row ends in an ellipsis, so the item count or
@@ -226,8 +232,7 @@ Layout as `project.png`: left `Project` panel (name, description, tags,
   0.5 s opens it, Esc cancels the drag. A document or folder dropped
   where its name is taken stays where it was, and the page says "Moving
   failed. A document or folder with this name already exists here."
-  Moving is undoable with Ctrl/Cmd+Z
-  while on the page (phase 2, see decision 3).
+  Moving is undoable, see "Undo on the page" below.
 - Each tree level draws a faint guide line under its parent's chevron,
   inline parts included.
 - A finger drag on a row or card scrolls the page, a long press opens its
@@ -241,7 +246,8 @@ Layout as `project.png`: left `Project` panel (name, description, tags,
 - Context menu on documents: `Open`, `Rename` (F2), `Duplicate`
   (`duplicate.md`), `Move to ▸`, `Delete`. On folders: `New document
   here`, `New folder here`, `Rename`, `Delete`. On empty space: `New part
-  here`, `New assembly here`, `New folder here` and `Import STEP here…`, by
+  here`, `New assembly here`, `New folder here`, `Import STEP here…` and,
+  last after a line, `Undo <what>` and `Redo <what>`, by
   a right click or a long press anywhere on the page that no row, button or
   field takes, down to its edges.
 - Rename: inline, same rules as the design tree (Enter commits, Esc reverts).
@@ -260,11 +266,47 @@ Layout as `project.png`: left `Project` panel (name, description, tags,
   the selected folder (or root) and opens it in a new tab immediately
   without focusing the title.
 - `+ New folder`: inserts a folder row with an inline name field. Enter
-  creates it. A new folder's name gets a numeric suffix when taken.
+  creates it. A new folder's name gets a numeric suffix when a document or
+  folder beside it has it, as in `Parts (2)`.
 - Empty project: centered empty state "This project has no documents yet.
   Start with a part." with `New part` and `New assembly` pills. It stays
   while the title or the panel of the project is edited, only the row of a
   new folder takes its place.
+
+### Undo on the page
+
+What was done on the page in this session is undone there, step by step:
+creating, renaming, moving and deleting documents and folders,
+duplicating documents (`duplicate.md` section 6.1), and renaming,
+deleting and moving out inline parts. Changes inside a document
+belong to that document's own Undo.
+
+- Ctrl/Cmd+Z undoes, Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y redo.
+- A tap of two fingers anywhere on the page undoes, as on the view of a
+  document (`ux-core.md` section 1.4), and presses nothing under the
+  fingers. It does nothing while a menu, a question, a name field, a
+  dropdown or the drawer is open. With nothing left the notice reads
+  "Nothing to undo".
+- The menu of empty space ends with `Undo <what>`, such as `Undo deleting
+  Block (2)`, `Undo moving Block`, `Undo renaming to Bracket` or `Undo
+  creating Parts`. With nothing left it is a greyed `Undo`. While
+  something can be brought back, `Redo <what>` follows it, so a finger gets
+  back what an Undo took also once the notice is gone.
+- What takes something away or moves it says so at the bottom of the page,
+  with an `Undo` button: "Deleted Block (2).", "Moved Block to Parts.",
+  "Moved Block to the top level.", "Moved Leg to its own document.".
+- Every undo and redo on the page names itself the same way, "Undid
+  deleting Block (2)" or "Redid deleting Block (2)", with a button for the
+  way back, `Redo` or `Undo`.
+- A notice with a button shows for 5 s, and goes at once when anything
+  else changes in the project. Its button never takes back a later change.
+  It shows on every page of its project, above the floating buttons on
+  Compact and Phone, and under an open menu or question.
+- An undone or redone move or rename of the folder on screen keeps showing
+  that folder. When the folder on screen is gone, the page above it shows.
+- The first page and the collection pages have no Undo: a deleted project
+  or collection lies in the Trash, and on the web its question says that it
+  can't be undone.
 
 New names: the name of a new collection, project or folder is kept by
 Enter or a press or tap outside its field, Esc drops it, and so does a
@@ -278,6 +320,7 @@ it."
   (`saved-format.md` section 1), read from the stored log, so the Projects
   page lists 100 projects without replaying any of them. Autosave keeps it
   after each write, and a listing keeps it for every project it had to read.
+  It names the user whose open branch it shows (`branches.md` section 2).
 - A project whose log changed since, by another window, another build or
   an outside tool, is read again on the next listing, which writes the
   file anew. A user sees that only as a slower listing, also when every
@@ -424,6 +467,28 @@ Tab and F6 go from part to part in `ux-core.md` 6.5.
   tab showing one of them is closed after a change that builds
   (`pending-nodes.md`, After the app closed during a build). A model without
   one of its steps never makes a thumbnail.
+- Quitting renders none, so it stays instant. A thumbnail that quitting, a
+  crash or closing the browser page left older than its document renders again
+  while the Projects page shows, from the next start on: one after the other,
+  first those on screen (an open dropdown, then the cards from top to bottom),
+  then those of the other cards. The old one shows until the new one is there.
+  The page of a project renders the missing and outdated ones of all its
+  documents: first the rows in view from top to bottom, after scrolling those
+  that came into view, then the other documents of the open folder, then those
+  of the rest of the project.
+- What the user waits for goes first: no thumbnail starts while the document on
+  screen builds or has a draft open. In the browser, where one runs at a time,
+  the parts of an assembly are built one by one before its thumbnail, so
+  opening a document waits for one part at most.
+- Outdated means that the thumbnail shows something else than the document
+  holds now, not that it is older: undoing back to what it shows renders
+  nothing, and neither does moving the camera or renaming. The color of a
+  material its bodies have counts, its name and density don't.
+- A model that fails to build is not tried again until it changes or the app
+  is updated. A render that three starts in a row did not finish, as one that
+  never ends or takes the app down, waits until the page of its project opens.
+- After an update from a version that did not note what a thumbnail shows,
+  every card renders once.
 
 ## Search
 
@@ -453,8 +518,10 @@ Two search surfaces, as the mockups draw both:
 - `Projects` is always the first tab, not closable, not movable.
 - Each document gets one tab: small thumbnail or document glyph, name
   truncated in the middle ("6 cylinder inline...grabcad", as in the mockup),
-  close `✕` always visible (mockup), tooltip with full name and
-  `Collection / Project / Folder` path. The name is cut only where it doesn't
+  close `✕` always visible (mockup), tooltip with full name,
+  `Collection / Project / Folder` path and, once the project has two
+  branches, the open one ("Branch Tall", `branches.md` section 1). The name
+  is cut only where it doesn't
   fit the room before the close button, and tabs narrower than 150 px leave
   out the thumbnail or glyph, so "Untitled 12" reads whole on the narrowest
   tab.
@@ -576,7 +643,8 @@ Every recommendation below was accepted.
 3. Should explorer operations (move, rename, delete) be undoable? They live
    outside a document's history. Recommendation: rename and move undoable
    within the Projects tab session, delete confirmed instead of undoable until
-   a trash exists.
+   a trash exists. Built further since: a delete on the project page is
+   confirmed and undoable, see "Undo on the page".
 4. Should the tab or explorer row mark documents that contain inserted parts
    (a small assembly badge), even though there is one type? Recommendation:
    no badge in phase 1, the thumbnail already shows it. Add a filter

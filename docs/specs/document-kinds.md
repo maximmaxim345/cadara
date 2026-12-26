@@ -179,13 +179,14 @@ pub enum AssemblyTransaction {
     RenameInlinePart { data: DataId, name: String },
     RemoveInlinePart(DataId),
 }
-pub enum InstanceChange { SetPlacement(Placement), SetGrounded(bool), SetTarget(InstanceTarget), Rename(String) }
+pub enum InstanceChange { SetPlacement(Placement), MoveNumbers(MovedNumbers), SetGrounded(bool), SetTarget(InstanceTarget), Rename(String) }
 // JointChange as today plus Rename(String)
 ```
 
 - Edits of a missing instance or joint do nothing. `supersedes` follows
   `saved-format.md` section 5: two `SetPlacement`s of one instance, two
-  `SetOffset`s of one joint and so on.
+  `SetOffset`s of one joint and so on. A `MoveNumbers` supersedes an earlier
+  one whose numbers it all sets.
 - Undo names: "Insert Leg", "Move Leg 1", "Ground Leg 1", "Add joint",
   "Edit Revolute 1", "New part", "Rename part".
 - `AssemblyModule` implements `project::DataReferences` (section 3): its
@@ -570,6 +571,8 @@ pub trait Read<S> { fn read(&self) -> ViewContext<'_, S>; }
 
 pub enum Request {
     OpenTab { document: DocumentId, data: DataId },
+    /// The same with the comments of everyone listed.
+    OpenComments(DataId),
     FileError(String),
     Thumbnails,
     ForceTouchDensity(bool),

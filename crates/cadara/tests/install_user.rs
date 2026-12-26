@@ -147,7 +147,7 @@ fn rewriting_or_resetting_the_settings_leaves_the_user_alone() {
     let state = library_dir(&root).join("state.json");
     std::fs::write(&state, r#"{"recent": [], "show_constraints": true}"#).unwrap();
     assert_eq!(install(&root), first);
-    workspace_kit::ui::library::save_state(&root, &load_state(&root)).unwrap();
+    std::fs::write(&state, serde_json::to_vec(&load_state(&root)).unwrap()).unwrap();
     assert_eq!(install(&root), first);
     std::fs::write(&state, "not json").unwrap();
     let (_, reset) = open_state(&root);
@@ -181,6 +181,22 @@ fn a_file_without_a_user_is_kept_aside_and_a_deleted_one_makes_a_new_user() {
 }
 
 /// A folder in the file's place reads with an error other than a missing file.
+#[test]
+fn a_new_name_stays_with_the_user() {
+    let root = fresh_root();
+    let id = install(&root).id;
+    let mut user = CurrentUser::default();
+    // Named before the install knows its user, and once more after.
+    for name in ["Robin", "Robin B"] {
+        user.set_name(&root, name.to_owned()).unwrap();
+        user.store(&root, std::time::Instant::now()).unwrap();
+        assert_eq!(user.user().id, id);
+        let next = install(&root);
+        assert_eq!((next.id, next.name.as_deref()), (id, Some(name)));
+    }
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
 #[test]
 fn a_user_file_that_does_not_open_stays_and_makes_no_new_user() {
     let root = fresh_root();

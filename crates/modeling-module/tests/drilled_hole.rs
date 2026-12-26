@@ -788,6 +788,7 @@ fn a_previewed_hole_failing_its_sizes_keeps_its_drag_handles() {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                merged: false,
                 joins_touching: true,
                 piece_marks: vec![],
             },

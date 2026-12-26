@@ -4,6 +4,7 @@ use crate::jacobian::{Metric, Normal, Places, Structure};
 use crate::math;
 use crate::rank::{Row, Triangular};
 use crate::system::{PointHandle, ScalarDef, ScalarHandle, System};
+use crate::work::{product, reading_work, Work};
 use nalgebra::DVector;
 use std::collections::BTreeMap;
 
@@ -14,6 +15,8 @@ pub enum SolveStatus {
     Converged,
     /// Solver stalled with residuals remaining: constraints contradict each other.
     Inconsistent,
+    /// Solving takes more than [`crate::MAX_WORK`], so the system stays as it was.
+    TooLarge,
 }
 
 /// Solve statistics returned by [`System::solve`].
@@ -22,6 +25,8 @@ pub struct SolveResult {
     pub status: SolveStatus,
     /// Infinity norm of the final residual vector.
     pub residual: f64,
+    /// Multiplications the solve took, counted from the structure of the system.
+    pub work: u64,
 }
 
 /// Constraint coverage of a system, reported by [`System::analyze`].
@@ -94,10 +99,41 @@ pub enum Kept {
 pub const TOLERANCE: f64 = 1e-10;
 pub const MAX_ITERATIONS: usize = 200;
 const STAGES: u32 = 8;
+/// A solve isn't begun when its work doesn't last for this many steps, about what an easy one takes.
+const FEWEST_STEPS: u64 = 10;
 /// Singular values up to this count as zero for rank and freedom, and the QR reads ones up to about twice it as zero too.
 const SINGULAR: f64 = 1e-8;
 /// Weight of moving a variable against changing a kept quantity.
 const MOVE_WEIGHT: f64 = 1e-2;
+
+/// The equations of the steps of a descent and the work each takes.
+#[derive(Debug, Clone)]
+pub struct Prepared {
+    pub structure: Structure,
+    pub equations: Normal,
+    /// The work of a new Jacobian and its normal equations.
+    pub assembling: u64,
+    /// The work of one step.
+    pub stepping: u64,
+}
+
+impl Prepared {
+    /// `None` when that or the first steps take more than `work`.
+    pub fn new(sys: &System, free: &[usize], metric: &Metric, work: &Work) -> Option<Self> {
+        let structure = Structure::new(sys, free, work)?;
+        work.holds(structure.assemble_work().saturating_mul(FEWEST_STEPS))?;
+        let equations = Normal::new(&structure, metric, FEWEST_STEPS, work)?;
+        let assembling = equations.assemble_work(&structure);
+        let stepping = equations.step_work(&structure);
+        work.holds(FEWEST_STEPS.saturating_mul(assembling.saturating_add(stepping)))?;
+        Some(Self {
+            structure,
+            equations,
+            assembling,
+            stepping,
+        })
+    }
+}
 
 impl System {
     /// Moves free variables until all constraint residuals vanish.
@@ -114,37 +150,54 @@ impl System {
     }
 
     fn solve_in(&mut self, kept: Option<&[Kept]>) -> SolveResult {
-        let free = self.free_slots();
-        // Steps are damped in this metric, so with `kept` they change those quantities least.
-        let metric = kept.map_or_else(
-            || identity(free.len()),
-            |kept| self.kept_metric(&free, kept),
-        );
-        self.solve_by(|sys, target| sys.descend(&free, target, &metric, MAX_ITERATIONS).0)
+        self.bounded(|sys, work| {
+            let free = sys.free_slots();
+            // Steps are damped in this metric, so with `kept` they change those quantities least.
+            let metric = match kept {
+                None => identity(free.len()),
+                Some(kept) => sys.kept_metric(&free, kept, work)?,
+            };
+            sys.reach(|sys, target| {
+                let (gap, _) = sys.descend(&free, target, &metric, MAX_ITERATIONS, work)?;
+                Some(gap)
+            })
+        })
     }
 
-    /// Solves with `descend`, which moves the free variables until the residuals reach a target and returns the largest gap left.
-    pub(crate) fn solve_by(
+    /// Solves with `solve`, which returns the largest residual left, `None` when it takes more than the work it gets.
+    pub(crate) fn bounded(
         &mut self,
-        descend: impl Fn(&mut Self, &DVector<f64>) -> f64,
+        solve: impl FnOnce(&mut Self, &Work) -> Option<f64>,
     ) -> SolveResult {
+        let work = Work::new();
+        let start = self.vars.clone();
+        let residual = solve(self, &work);
+        if residual.is_none() {
+            self.vars = start;
+        }
+        SolveResult {
+            status: match residual {
+                Some(residual) if residual < TOLERANCE => SolveStatus::Converged,
+                Some(_) => SolveStatus::Inconsistent,
+                None => SolveStatus::TooLarge,
+            },
+            residual: residual.unwrap_or(f64::INFINITY),
+            work: work.spent(),
+        }
+    }
+
+    /// Solves with `descend`, which moves the free variables until the residuals reach a target and returns the largest gap left, and returns the largest residual left.
+    pub(crate) fn reach(
+        &mut self,
+        descend: impl Fn(&mut Self, &DVector<f64>) -> Option<f64>,
+    ) -> Option<f64> {
         if self.frozen.iter().all(|frozen| *frozen) || self.constraints.is_empty() {
-            let residual = self
-                .residual_vector()
-                .iter()
-                .fold(0.0_f64, |most, r| most.max(r.abs()));
-            return SolveResult {
-                status: if residual < TOLERANCE {
-                    SolveStatus::Converged
-                } else {
-                    SolveStatus::Inconsistent
-                },
-                residual,
-            };
+            let residuals = self.residual_vector();
+            return Some(residuals.iter().fold(0.0, |most, r| most.max(r.abs())));
         }
         let start = self.vars.clone();
         let none = DVector::zeros(self.residual_vector().len());
-        let mut residual = descend(self, &none);
+        let mut residual = descend(self, &none)?;
         let drags = self
             .constraints
             .iter()
@@ -153,7 +206,7 @@ impl System {
             let stalled = std::mem::replace(&mut self.vars, start);
             let initial = self.residual_vector();
             for stage in (0..STAGES).rev() {
-                residual = descend(self, &(&initial * (f64::from(stage) / f64::from(STAGES))));
+                residual = descend(self, &(&initial * (f64::from(stage) / f64::from(STAGES))))?;
                 if residual >= TOLERANCE {
                     break;
                 }
@@ -163,31 +216,33 @@ impl System {
                 residual = self.residual_vector().amax();
             }
         }
-        SolveResult {
-            status: if residual < TOLERANCE {
-                SolveStatus::Converged
-            } else {
-                SolveStatus::Inconsistent
-            },
-            residual,
-        }
+        Some(residual)
     }
 
-    /// At most `iterations` damped least-squares steps until the residuals reach `target`, returning the largest gap left and the steps taken.
+    /// At most `iterations` damped least-squares steps until the residuals reach `target`, returning the largest gap left and the steps taken, `None` when they take more than `work`.
     pub(crate) fn descend(
         &mut self,
         free: &[usize],
         target: &DVector<f64>,
         metric: &Metric,
         iterations: usize,
-    ) -> (f64, usize) {
-        let structure = Structure::new(self, free);
-        let equations = Normal::new(&structure, metric);
+        work: &Work,
+    ) -> Option<(f64, usize)> {
         let mut residuals = self.residual_vector() - target;
+        if iterations == 0 || residuals.amax() < TOLERANCE {
+            return Some((residuals.amax(), 0));
+        }
+        let prepared = Prepared::new(self, free, metric, work)?;
+        let Prepared {
+            structure,
+            equations,
+            ..
+        } = &prepared;
         let assemble = |sys: &mut Self, residuals: &DVector<f64>| {
-            let jacobian = sys.sparse_jacobian(free, &structure);
-            equations.assemble(&structure, &jacobian, residuals.as_slice())
+            let jacobian = sys.sparse_jacobian(free, structure);
+            equations.assemble(structure, &jacobian, residuals.as_slice())
         };
+        work.spend(prepared.assembling)?;
         let (mut normal, mut gradient) = assemble(self, &residuals);
         let mut lambda = 1e-3;
 
@@ -197,6 +252,7 @@ impl System {
                 break;
             }
             taken += 1;
+            work.spend(prepared.stepping)?;
             let damped = equations.damped(&normal, [lambda]);
             let downhill: Vec<f64> = gradient.iter().map(|g| -g).collect();
             let [step] = equations.symbolic.factor(damped).solve(&downhill);
@@ -218,6 +274,7 @@ impl System {
             });
             if improved {
                 lambda = (lambda / 10.0).max(1e-12);
+                work.spend(prepared.assembling)?;
                 (normal, gradient) = assemble(self, &residuals);
             } else {
                 lambda *= 10.0;
@@ -226,40 +283,41 @@ impl System {
                 }
             }
         }
-        (residuals.amax(), taken)
+        Some((residuals.amax(), taken))
     }
 
     /// Reports degrees of freedom at the current variable values. Call after
-    /// a converged solve. Drag constraints are ignored.
+    /// a converged solve. Drag constraints are ignored. `None` when that takes more work
+    /// than a solve may.
     #[must_use]
-    pub fn analyze(&self) -> ConstraintState {
+    pub fn analyze(&self) -> Option<ConstraintState> {
         let sys = self.without_drags();
         let free = sys.free_slots();
         if free.is_empty() {
-            return ConstraintState::FullyConstrained;
+            return Some(ConstraintState::FullyConstrained);
         }
         if sys.constraints.is_empty() {
-            return ConstraintState::UnderConstrained { dof: free.len() };
+            return Some(ConstraintState::UnderConstrained { dof: free.len() });
         }
         let rows = sys.holding_rows(&free, &sys.places_read());
-        let rank = Triangular::new(free.len(), &rows, SINGULAR).rank();
+        let work = Work::new();
+        let rank = Triangular::within(free.len(), &rows, SINGULAR, &work)?.rank();
         let dof = free.len() - rank;
-        let repeats = || {
-            let count = rows.len();
-            let binding = sys.binding_rows(rows);
-            if binding.len() == count {
-                count > rank
-            } else {
-                binding.len() > Triangular::new(free.len(), &binding, SINGULAR).rank()
-            }
-        };
         if dof > 0 {
-            ConstraintState::UnderConstrained { dof }
-        } else if repeats() {
+            return Some(ConstraintState::UnderConstrained { dof });
+        }
+        let count = rows.len();
+        let binding = sys.binding_rows(rows);
+        let repeats = if binding.len() == count {
+            count > rank
+        } else {
+            binding.len() > Triangular::within(free.len(), &binding, SINGULAR, &work)?.rank()
+        };
+        Some(if repeats {
             ConstraintState::Redundant
         } else {
             ConstraintState::FullyConstrained
-        }
+        })
     }
 
     /// The rows of [`Self::holding_rows`] that must not repeat each other, see [`crate::Constraint::may_repeat`].
@@ -381,7 +439,12 @@ impl System {
     }
 
     /// The metric of steps that change the `kept` quantities least, moving the free variables a little.
-    pub(crate) fn kept_metric(&mut self, free: &[usize], kept: &[Kept]) -> Metric {
+    pub(crate) fn kept_metric(
+        &mut self,
+        free: &[usize],
+        kept: &[Kept],
+        work: &Work,
+    ) -> Option<Metric> {
         let mut column = vec![None; self.vars.len()];
         for (at, &slot) in free.iter().enumerate() {
             column[slot] = Some(at);
@@ -398,6 +461,11 @@ impl System {
             entry.2 = MOVE_WEIGHT;
         }
         for &k in kept {
+            let evaluating = match k {
+                Kept::Offset(a, b) => reading_work(self.reads_of(a) + self.reads_of(b)),
+                Kept::Scalar(s) => reading_work(self.scalar_reads_of(s)),
+            };
+            work.spend(evaluating)?;
             let mut slots = Vec::new();
             match k {
                 Kept::Offset(a, b) => {
@@ -412,6 +480,7 @@ impl System {
                 .collect();
             read.sort_unstable();
             read.dedup();
+            work.spend(2 * read.len() as u64 * evaluating + product(read.len(), read.len()))?;
             let derivatives: Vec<Vec<f64>> = read
                 .iter()
                 .map(|&(_, slot)| {
@@ -436,7 +505,7 @@ impl System {
                 }
             }
         }
-        metric
+        Some(metric)
     }
 }
 

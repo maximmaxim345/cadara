@@ -8,6 +8,7 @@
 
 mod align;
 mod chamfer_sizes;
+mod comments;
 mod constraint_tool;
 #[cfg(debug_driver)]
 mod debug;
@@ -35,6 +36,7 @@ mod manipulator;
 mod material_dialog;
 mod material_view;
 mod numbers;
+mod numbers_set;
 mod parameters;
 mod params;
 mod parts_panel;
@@ -233,6 +235,14 @@ pub struct PartWorkspace {
     >,
     /// The draft as Undo last opened it again, which Cancel keeps again only once it changed.
     reopened: Option<modeling_module::session_data::Draft>,
+    /// The step the open dialog edits, as this window last saw it, and the heads of the history
+    /// it had then.
+    edited: Option<(
+        modeling_module::session_data::DeletedStep,
+        Vec<project::LogKey>,
+    )>,
+    /// The step of the open dialog whose deletion was looked up in the history.
+    looked_up: Option<Uuid>,
     /// Picks were last checked against a model standing in for one still building.
     recheck_picks: bool,
     /// The new step whose sketch was not read as walked yet, with the region it picked by itself.
@@ -310,6 +320,9 @@ pub struct PartWorkspace {
     /// The preview of a drawing changed, which frames it into the free view, also when it shows small.
     drawing_fit_pending: bool,
     draw_size: crate::draw_size::DrawSize,
+    comments: workspace_kit::comments::Comments,
+    /// What the pins of the comments were last looked up in.
+    pins_looked_up: Option<crate::comments::LookedUp>,
 }
 
 impl PartWorkspace {
@@ -329,6 +342,8 @@ impl PartWorkspace {
             selected_constraint: None,
             selected_step: None,
             rename_draft: String::new(),
+            edited: None,
+            looked_up: None,
             value_input: String::new(),
             active_field: None,
             picks_again: false,
@@ -422,6 +437,8 @@ impl PartWorkspace {
             drawing_fit_pending: false,
             draw_size: crate::draw_size::DrawSize::default(),
             value_drag_history: None,
+            comments: workspace_kit::comments::Comments::default(),
+            pins_looked_up: None,
         }
     }
 }
@@ -453,6 +470,8 @@ pub struct PartSession {
     pub bend_lines: bool,
     /// Drafts whose preview crashed the app or still waits for its first drawn build.
     pub preview_guards: workspace_kit::ui::recovery::PreviewGuards,
+    /// The open or closed Comments panel and the comments not posted yet.
+    pub comments: workspace_kit::comments::CommentSession,
 }
 
 impl PartSession {
@@ -479,6 +498,7 @@ impl PartSession {
             snap_off: false,
             bend_lines: true,
             preview_guards,
+            comments: workspace_kit::comments::CommentSession::default(),
         }
     }
 }

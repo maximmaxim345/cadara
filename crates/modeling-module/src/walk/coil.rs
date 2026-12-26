@@ -4,7 +4,7 @@ use super::revolve::{range_along, SIDE_TOLERANCE};
 use super::{kernel_direction, kernel_point, point3, WalkState};
 use crate::built_model::HandleAnchor;
 use crate::number::Number;
-use crate::operation::coil::{Coil, CoilSection, CoilSize};
+use crate::operation::coil::{Coil, CoilSection, CoilSize, MAX_TURNS};
 use crate::operation::pattern::{Axis, AxisRef};
 use crate::operation::sketch::SketchRegion;
 use crate::step_error::{AxisError, CoilError, ProfileError, ProfileFeature, WalkError};
@@ -37,6 +37,10 @@ impl WalkState<'_> {
                 return;
             }
         };
+        if coil.revolutions > MAX_TURNS {
+            self.fail(step, CoilError::TooManyTurns);
+            return;
+        }
         if coil.section == CoilSection::Sketch {
             self.apply_profile_coil(step, coil, &line);
             return;

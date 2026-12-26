@@ -246,10 +246,18 @@ impl PartWorkspace {
         }
         lines.extend(self.other_build_lines(cx, step, &step_errors, &step_warnings));
         lines.extend(self.hidden_regions(cx, step));
+        lines.extend(Self::deleted_line(cx, step));
         if let Some(notice) = Self::draft_notice(cx) {
             lines.push(icara::StatusLine::warning(notice));
         }
         lines
+    }
+
+    /// The warning that `step`, open in its dialog, was deleted since.
+    fn deleted_line(cx: &ViewCx<'_>, step: &Step) -> Option<icara::StatusLine<'static, Message>> {
+        let sketch = matches!(step.operation, ModelingOperation::Sketch(_));
+        (Self::drafting(cx, step.id) && Self::tool(cx).deleted())
+            .then(|| icara::StatusLine::warning(crate::boundary::step_gone(sketch)))
     }
 
     /// The info lines of `step`, which go after every error and warning of its dialog.

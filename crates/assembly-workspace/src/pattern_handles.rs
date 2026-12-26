@@ -98,7 +98,7 @@ impl AssemblyWorkspace {
     /// expression has none, so a drag never replaces it.
     pub(crate) fn sync_pattern_handles(&self, cx: &ViewCx<'_>) {
         let shown = Self::draft_pattern(cx)
-            .filter(|_| self.pattern_field.is_none() && !cx.read_only)
+            .filter(|_| self.pattern_field.is_none() && cx.read_only.is_none())
             .filter(|_| Self::draft(cx).is_some_and(|d| d.draft.preview))
             .zip(self.built(cx))
             .and_then(|(pattern, built)| {

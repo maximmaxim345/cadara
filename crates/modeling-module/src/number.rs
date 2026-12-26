@@ -1,6 +1,7 @@
 //! Labelled numeric inputs of the steps, with their units.
 
 use crate::gear_ring::RingTooth;
+use crate::operation::pattern::MAX_COUNT;
 use crate::operation::sketch::SketchConstraint;
 use crate::operation::sketch_pattern::PatternValue;
 use crate::operation::{
@@ -1307,6 +1308,10 @@ impl Number {
         let too_loose = self.is_play_of_a_thread(operation) && value > MAX_PLAY;
         if too_few || too_loose || !self.accepts(value) {
             return Some(self.hint_in(operation));
+        }
+        // `accepts` has no upper end, since it decides what a saved expression stores.
+        if self == Self::Count && value > f64::from(MAX_COUNT) {
+            return Some("Enter a whole number from 2 to 10000, like 3.");
         }
         let ModelingOperation::Revolve(revolve) = operation else {
             return None;

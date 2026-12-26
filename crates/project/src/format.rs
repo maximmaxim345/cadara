@@ -165,6 +165,25 @@ pub fn inflate(bytes: &[u8]) -> std::io::Result<Vec<u8>> {
     Ok(out)
 }
 
+/// The bytes of a zlib stream another peer sent, which may hold no more than `max` bytes.
+///
+/// # Errors
+/// Returns the [`std::io::Error`] of a damaged stream or one holding more.
+pub fn inflate_within(bytes: &[u8], max: usize) -> std::io::Result<Vec<u8>> {
+    let mut out = Vec::with_capacity(bytes.len().saturating_mul(4).min(max));
+    let limit = u64::try_from(max).unwrap_or(u64::MAX).saturating_add(1);
+    flate2::read::ZlibDecoder::new(bytes)
+        .take(limit)
+        .read_to_end(&mut out)?;
+    if out.len() > max {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "it holds more than allowed",
+        ));
+    }
+    Ok(out)
+}
+
 fn deflate_into(out: Vec<u8>, bytes: &[u8]) -> Vec<u8> {
     let mut encoder = flate2::write::ZlibEncoder::new(out, LEVEL);
     encoder

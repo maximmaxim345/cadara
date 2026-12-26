@@ -10,6 +10,7 @@ use assembly_module::joint::Joint;
 use assembly_module::linkage::JointValue;
 use assembly_module::number::{Number, Numbered};
 use assembly_module::AssemblyModule;
+use modeling_module::expression::Values;
 use nalgebra::{Isometry3, Vector3};
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -41,7 +42,7 @@ impl PlacedAssembly<'_> {
     /// `joint` at the values it is built with.
     pub fn joint(&self, joint: Uuid) -> Option<Cow<'_, Joint>> {
         let joint = self.assembly.joint(joint)?;
-        Some(joint.resolved(self.assembly.parameters()).0)
+        Some(joint.resolved(&Values::new(self.assembly.parameters())).0)
     }
 
     /// See [`BuiltAssembly::joint_axis`], in the frame of the edited assembly.

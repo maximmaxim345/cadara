@@ -40,6 +40,7 @@ pub mod icon;
 pub mod inline_text;
 pub mod keep_focus;
 pub mod menu;
+pub mod modifiers;
 mod note_line;
 pub mod one_line;
 pub mod overflow;
@@ -60,6 +61,7 @@ mod share;
 pub mod share_column;
 pub mod shield;
 mod show_field;
+pub mod side_scroll;
 pub mod slider;
 pub mod status;
 pub mod suggestion_bar;
@@ -70,6 +72,7 @@ pub mod tab_between;
 mod tag_pill;
 pub mod tap_area;
 pub mod tap_outside;
+pub mod text_area;
 pub mod text_field;
 pub mod theme;
 pub mod tile_grid;
@@ -86,8 +89,8 @@ pub mod value_box;
 pub use button::{
     alert_pill_button, button, colored_segment_button, glyph_button, glyph_reach, icon_button,
     icon_link_button, icon_pill_button, joined_pill, joined_value, labeled_button, link_button,
-    menu_button, passive_pill, pill_button, quiet_pill_button, row_icon_button, segment_button,
-    Button, GlyphButton, ICON_PILL_WIDTH,
+    menu_button, passive_pill, pill_button, pill_menu_button, quiet_pill_button, row_icon_button,
+    segment_button, steady_pill_button, Button, GlyphButton, ICON_PILL_WIDTH,
 };
 pub use card::{card, card_title, cut_heading, display_heading};
 pub use card_row::card_row;
@@ -99,8 +102,8 @@ pub use dialog::{Dialog, DialogChip, SheetHeight, DIALOG_INPUTS, SHEET_INPUTS};
 pub use dimension_line::dimension_line;
 pub use drop_below::drop_below;
 pub use ellipsized::{
-    cut_line, ellipsized, ellipsized_before, ellipsized_lines, ellipsized_middle, ellipsized_name,
-    text_width, TEXT_FONT,
+    cut_line, cut_to_width, ellipsized, ellipsized_before, ellipsized_heading, ellipsized_lines,
+    ellipsized_middle, ellipsized_name, text_width, TEXT_FONT,
 };
 pub use explorer::{
     empty_state, empty_state_with, file_row, gutter_chevron, thumbnail, FileRow, Landing, RowKeys,
@@ -120,18 +123,20 @@ pub use guide::{guide_links, guide_marks, guide_pieces, guide_text, GuideMark, G
 pub use held_height::held_height_top;
 pub use hit_area::{hit_area, touch_target};
 pub use icon::{
-    drawing, drawings, eye_toggle, filled_icon, icon, icon_mark, icon_toggle, inline_icon, Drawing,
-    Icon,
+    count_button, drawing, drawings, eye_toggle, filled_icon, icon, icon_mark, icon_toggle,
+    inline_icon, Drawing, Icon,
 };
-pub use inline_text::{commit_outside, inline_text, inline_text_hint, on_escape, press_outside};
+pub use inline_text::{
+    commit_outside, inline_text, inline_text_hint, on_escape, press_outside, MAX_INPUT, MAX_NAME,
+};
 pub use keep_focus::keep_focus;
 pub use menu::{bounded_context_menu, context_menu, menu_item, menu_separator, MenuItem};
 pub use one_line::one_line;
 pub use overflow::{anchored, overflow};
 pub use panel::{
     action_footer, alert_caption, caption, collapsible_panel, controls_panel, dialog_footer,
-    error_banner, folded_panel, footed_panel, hairline, heading, lone_footer, notice_banner, panel,
-    title_panel,
+    error_banner, folded_panel, folding_footed_panel, footed_panel, hairline, heading, lone_footer,
+    notice_banner, panel, title_panel,
 };
 pub use paragraph_field::{paragraph_field, Paragraph, ParagraphEdit};
 pub use point_out::{point_out, PointOut, Pointed, CONTROL, NO_CONTROL, TOOLS, USER_NAMES};
@@ -154,10 +159,11 @@ pub use suggestion_bar::{suggestion_bar, SuggestionBar, Tile};
 pub use swipe::{swipe, swipe_left};
 pub use system_keyboard::{name_field, system_keyboard};
 pub use tab::{document_tab, tab, tab_strip, DocumentTab};
-pub use tab_between::tab_between;
+pub use tab_between::{tab_along, tab_between};
 pub use tag_pill::{removable_tag, tag_labels, tag_pill, tag_row};
 pub use tap_area::{tap_area, TapArea};
 pub use tap_outside::tap_outside;
+pub use text_area::{text_area, TextArea, TextAreaChange, TextAreaContent};
 pub use text_field::{text_field, TextField};
 pub use theme::theme;
 pub use timeline::{show_row, timeline, DropLine, Gap, RailMark};

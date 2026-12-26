@@ -76,6 +76,10 @@ impl Store for Stuck {
         DiskStore.rewrite(path, rewrite)
     }
 
+    fn report_replaced(&self, path: &Path, base: Revision) -> bool {
+        DiskStore.report_replaced(path, base)
+    }
+
     fn take_changed(&self) -> Vec<Changed> {
         DiskStore.take_changed()
     }

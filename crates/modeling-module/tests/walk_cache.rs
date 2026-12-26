@@ -219,6 +219,7 @@ fn a_finished_draft_builds_without_its_preview() {
                 part_number: None,
                 expressions: Vec::new(),
                 suppressed: false,
+                merged: false,
                 joins_touching: true,
                 piece_marks: vec![],
             },
@@ -515,6 +516,7 @@ fn adding() -> (PersistentData, SessionData) {
         part_number: None,
         expressions: Vec::new(),
         suppressed: false,
+        merged: false,
         piece_marks: vec![],
         joins_touching: true,
     };

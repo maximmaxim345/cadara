@@ -30,6 +30,11 @@ what leaving the page writes in `saved-format.md` section 10.
   focus a field (`icara::system_keyboard::focus`, used for every
   programmatic focus of such a field, such as Rename or a dimension value).
 - Text typed while no field has the keyboard is dropped.
+- On a Mac, Cmd does in every text field what Ctrl does elsewhere, such as
+  select all, copy, paste and undo.
+- The text of a comment gets a `<textarea>` instead, so Enter starts a new
+  line. Ctrl+Enter and Cmd+Enter reach the app, which posts it, and so do Up
+  and Down, since the app wraps its lines elsewhere than the browser.
 
 ## Tab and F6
 
@@ -80,6 +85,10 @@ without asking. `export.md` describes the notice.
   (`saved-format.md` section 12).
 - Two tabs with drafts open in one project keep both
   (`saved-format.md` section 12).
+- Two tabs keep each other's recents, collection details and settings, and a
+  tab lists the recents of the others when its Projects page shows
+  (`saved-format.md` section 9). A project another tab created since this one
+  started is not listed until a reload.
 
 ## Keys the browser keeps
 

@@ -297,6 +297,7 @@ pub fn drafting(operation: ModelingOperation) -> SessionData {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                merged: false,
                 piece_marks: vec![],
                 joins_touching: true,
             },

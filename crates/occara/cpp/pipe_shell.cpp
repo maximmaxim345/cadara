@@ -382,6 +382,16 @@ void finish(PipeShell &shell) {
     for (size_t i = 1; i < shell.pipes.size(); ++i) {
       tools.Append(shell.pipes[i]->Shape());
     }
+    for (const TopoDS_Shape &tool : tools) {
+      if (!is_within_reach(tool)) {
+        shell.status = PipeShellStatus::Failed;
+        return;
+      }
+    }
+    if (!is_within_reach(shell.result)) {
+      shell.status = PipeShellStatus::Failed;
+      return;
+    }
     shell.cut = std::make_shared<BRepAlgoAPI_Cut>();
     shell.cut->SetArguments(objects);
     shell.cut->SetTools(tools);

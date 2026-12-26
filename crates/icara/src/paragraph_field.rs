@@ -1,5 +1,6 @@
 //! In-place editing of one paragraph of text that wraps.
 
+use crate::inline_text::MAX_INPUT;
 use crate::theme::{OUTLINE, PANEL, RADIUS_SM, TEXT_BODY};
 use iced::keyboard::{key::Named, Key};
 use iced::widget::text_editor::{self, Action, Binding, Content, Cursor, Edit, Position};
@@ -38,14 +39,22 @@ impl Paragraph {
         self.0.text()
     }
 
-    /// Takes over an edit. Line breaks become spaces, since a paragraph has none.
+    /// Takes over an edit. Line breaks become spaces, since a paragraph has none, and what does not
+    /// fit into [`MAX_INPUT`] bytes is left out.
     pub fn edit(&mut self, edit: ParagraphEdit) {
+        let room = || MAX_INPUT.saturating_sub(self.text().len() - self.selection().len());
         match edit {
             ParagraphEdit::Action(Action::Edit(Edit::Enter)) => {}
+            ParagraphEdit::Action(Action::Edit(Edit::Insert(c))) if room() < c.len_utf8() => {}
             ParagraphEdit::Action(Action::Edit(Edit::Paste(text))) => {
-                let text = Edit::Paste(Arc::new(one_line(&text)));
+                let mut text = one_line(&text);
+                text.truncate(text.floor_char_boundary(room()));
+                let text = Edit::Paste(Arc::new(text));
                 self.0.perform(Action::Edit(text));
             }
+            // The system keyboard leaves the whole text, so a longer one loses what was added.
+            ParagraphEdit::Replace { value, .. }
+                if value.len() > MAX_INPUT.max(self.text().len()) => {}
             ParagraphEdit::Action(action) => self.0.perform(action),
             ParagraphEdit::Replace { value, selection } => {
                 self.0 = Content::with_text(&one_line(&value));

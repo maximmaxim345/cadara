@@ -1,8 +1,8 @@
 //! What the places reading a parameter take a plain value of it as.
 
 use super::{
-    is_literal, is_unit, one_primary, parameter_value, parse_text, Expression, Parameter, Parser,
-    Quantity, Token,
+    is_literal, is_unit, one_primary, parse_text, Expression, Parameter, Parser, Quantity, Token,
+    Values,
 };
 use crate::number::Unit;
 use std::collections::{BTreeMap, BTreeSet};
@@ -64,8 +64,12 @@ pub fn with_suffix(text: &str, suffix: &str) -> String {
 /// `parameters` with a number in place of every plain value, so one of them being 0 divides nothing by zero.
 fn stand_ins(parameters: &[Parameter]) -> Vec<Parameter> {
     let mut stand_ins = parameters.to_vec();
+    let values = Values::new(parameters);
     for (i, stand_in) in stand_ins.iter_mut().enumerate() {
-        if parameter_value(&stand_in.name, parameters).is_ok_and(|v| v.kind().is_none()) {
+        if values
+            .value(&stand_in.name)
+            .is_ok_and(|v| v.kind().is_none())
+        {
             stand_in.expression.text = format!("1.{}", 37 + i);
         }
     }
@@ -76,18 +80,14 @@ fn stand_ins(parameters: &[Parameter]) -> Vec<Parameter> {
 pub(super) fn read_anyway<T>(
     expression: &Expression,
     parameters: &[Parameter],
-    read: impl Fn(Quantity, &Parser<'_>) -> T,
+    read: impl Fn(Quantity, &Parser<'_, '_>) -> T,
 ) -> Option<T> {
     let parse = |parameters: &[Parameter]| {
-        let mut visiting = vec![];
-        parse_text(
-            &expression.text,
-            expression.units,
-            parameters,
-            &mut visiting,
-        )
-        .ok()
-        .map(|(value, parser)| read(value, &parser))
+        let values = Values::new(parameters);
+        let read = parse_text(&expression.text, expression.units, &values)
+            .ok()
+            .map(|(value, parser)| read(value, &parser));
+        read
     };
     parse(parameters).or_else(|| parse(&stand_ins(parameters)))
 }
@@ -126,7 +126,7 @@ pub fn add_taken(name: &str, taken: Taken, parameters: &[Parameter], places: &mu
 }
 
 /// What the name at token `at` is taken as where the whole text is taken as `whole`, `None` when nothing says.
-fn taken_at(at: usize, parser: &Parser<'_>, whole: Option<Taken>) -> Option<Taken> {
+fn taken_at(at: usize, parser: &Parser<'_, '_>, whole: Option<Taken>) -> Option<Taken> {
     let adopted = parser
         .adopted
         .iter()

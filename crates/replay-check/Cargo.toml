@@ -23,6 +23,7 @@ occara.workspace = true
 model-mesh.workspace = true
 nalgebra.workspace = true
 render-setup.workspace = true
+annotations.workspace = true
 sketch-solver.workspace = true
 libm.workspace = true
 serde.workspace = true

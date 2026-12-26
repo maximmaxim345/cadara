@@ -11,7 +11,9 @@ use modeling_module::expression::{Expression, Units};
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchConstraint, SketchEntity};
 use modeling_module::operation::sketch_commit::{
     constraint_value, drive_dimension, driven_dimension, set_dimension_value, DriveError,
+    ValueError,
 };
+use modeling_module::operation::sketch_solve::TOO_LARGE_TO_SOLVE;
 use modeling_module::session_data::{ConstraintKind, SketchTool};
 use modeling_workspace::viewport::dimension_layout::{self, DimensionDrag, Placed};
 use modeling_workspace::viewport::outbox::ViewRequest;
@@ -503,9 +505,16 @@ impl PartWorkspace {
         let Some(value) = constraint_value(constraint) else {
             return false;
         };
-        let Ok(changes) = set_dimension_value(&sketch, id, value) else {
-            self.notify("The other constraints can't reach this value".into());
-            return false;
+        let changes = match set_dimension_value(&sketch, id, value) {
+            Ok(changes) => changes,
+            Err(ValueError::Unreachable) => {
+                self.notify("The other constraints can't reach this value".into());
+                return false;
+            }
+            Err(ValueError::TooLarge) => {
+                self.notify(TOO_LARGE_TO_SOLVE.into());
+                return false;
+            }
         };
         if let Some(collapse) = Self::edit_sketch_keeping_shape(cx, step_id, changes) {
             self.notify(collapse_notice(&sketch, &collapse));

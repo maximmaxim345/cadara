@@ -103,7 +103,7 @@ impl App {
                 layout,
                 in_place,
                 requests: &mut requests,
-                read_only: tab.workspace.read_only(),
+                read_only: tab.workspace.read_only().cloned(),
                 export_stamp: stamp.as_deref(),
             };
             call(&mut tab.workspace, lend)
@@ -204,6 +204,11 @@ impl App {
             Request::OpenTab { document, data } => {
                 if let Some(path) = self.project_path().map(Path::to_path_buf) {
                     self.open_data(&path, document, data);
+                }
+            }
+            Request::OpenComments(data) => {
+                if let Some(path) = self.project_path().map(Path::to_path_buf) {
+                    self.open_comments(&path, data);
                 }
             }
             Request::FileError(error) => {

@@ -6,6 +6,7 @@ use crate::flexible::Position;
 use crate::joint::{Joint, JointChange};
 use crate::linkage::{Bodies, JointValue, Stand};
 use crate::number::{Number, Numbered};
+use modeling_module::expression::Values;
 use modeling_module::occurrence::{isometry, placement};
 use module::DataSection;
 use nalgebra::Isometry3;
@@ -96,7 +97,7 @@ impl BuiltAssembly {
                 AssemblyTransaction::EditJoint { id, .. } => turned.insert(*id),
                 AssemblyTransaction::EditInstance {
                     id,
-                    change: InstanceChange::SetPlacement(_),
+                    change: InstanceChange::SetPlacement(_) | InstanceChange::MoveNumbers(_),
                 } => moved.insert(*id),
                 AssemblyTransaction::EditInstance {
                     id,
@@ -113,7 +114,8 @@ impl BuiltAssembly {
             .chain(moved.iter().chain(&flexed).copied())
             .map(|part| jointed.group_of(part))
             .collect();
-        let resolved = |id: Uuid| Some(dropped.joint(id)?.resolved(dropped.parameters()).0);
+        let values = Values::new(dropped.parameters());
+        let resolved = |id: Uuid| Some(dropped.joint(id)?.resolved(&values).0);
         // Each part on the one its joint hangs it on, that one first.
         let mut stand: HashMap<Uuid, Isometry3<f64>> = HashMap::new();
         let mut left: Vec<&Stand> = (self.stands.iter())
@@ -127,7 +129,7 @@ impl BuiltAssembly {
                 let at = match hung.map(|index| &self.applied[index]) {
                     // Not from this build, which may be older than the last move of the part.
                     None => (dropped.instance(part.id)).map_or(part.placement, |instance| {
-                        isometry(&instance.resolved(dropped.parameters()).0.placement)
+                        isometry(&instance.resolved(&values).0.placement)
                     }),
                     Some(joint) => {
                         let on = joint.other(part.id);
