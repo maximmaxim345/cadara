@@ -141,7 +141,6 @@ crates/icara/src/tab.rs
 crates/icara/src/tag_pill.rs
 crates/icara/src/toolbar.rs
 crates/joining/src/code.rs
-crates/joining/src/control.rs
 crates/joining/src/host.rs
 crates/joining/src/proof.rs
 crates/materials/src/built_in.rs
