@@ -326,8 +326,12 @@ impl Loaded {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    fn render(&self, data: project::DataId) -> std::future::Ready<Rendered> {
-        std::future::ready(render(&self.cache, &self.view, data))
+    #[allow(clippy::future_not_send)]
+    async fn render(&self, data: project::DataId) -> Rendered {
+        match drawn(&self.cache, &self.view, data) {
+            Some(drawn) => drawn.await,
+            None => render_model(&self.cache, &self.view, data),
+        }
     }
 
     /// Renders once the model cache's worker built the model, which the page waits for without blocking.
@@ -587,8 +591,18 @@ pub fn render(
     data: project::DataId,
 ) -> Rendered {
     if let Some(drawn) = drawn(cache, view, data) {
-        return iced::futures::executor::block_on(drawn);
+        return block_on(drawn);
     }
+    render_model(cache, view, data)
+}
+
+/// The thumbnail of the model of `data`.
+#[cfg(not(target_arch = "wasm32"))]
+fn render_model(
+    cache: &Arc<model_cache::ModelCache>,
+    view: &Arc<project::ProjectView>,
+    data: project::DataId,
+) -> Rendered {
     unbuilt(cache, view, data).unwrap_or_else(|| {
         let built = cache.built(view, data);
         if cache.is_partial(view, data) {
