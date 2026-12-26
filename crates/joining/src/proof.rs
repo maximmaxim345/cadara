@@ -307,11 +307,11 @@ impl RequestCode {
         }))
     }
 
-    /// As the screens show it, in two groups of three.
+    /// As the screens show it, two groups of three with a dash between.
     #[must_use]
     pub fn text(&self) -> String {
         let signs = |range: std::ops::Range<usize>| self.0[range].iter().map(|b| char::from(*b));
-        signs(0..3).chain([' ']).chain(signs(3..6)).collect()
+        signs(0..3).chain(['-']).chain(signs(3..6)).collect()
     }
 }
 

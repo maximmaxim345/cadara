@@ -184,7 +184,7 @@ fn both_screens_show_the_same_request_code() {
     let both = certificates(1, 2);
     let [guest, host] = request_codes(&both, &both);
     assert_eq!(guest, host);
-    let signs: Vec<_> = guest.split(' ').map(str::len).collect();
+    let signs: Vec<_> = guest.split('-').map(str::len).collect();
     assert_eq!(signs, [3, 3]);
     assert_ne!(
         request_codes(&both, &both)[0],

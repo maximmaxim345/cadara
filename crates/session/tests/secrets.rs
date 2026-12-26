@@ -70,7 +70,7 @@ fn no_secret_reaches_the_log() {
     log::error!("{:?} {:?}", table.guest.stage(), table.host.participants());
     log::error!("{:?} {:?}", table.host_news, table.guest_news);
 
-    let mut secrets = vec![code.text(), code.text().replace(' ', "")];
+    let mut secrets = vec![code.text(), code.text().replace('-', "")];
     texts(&state(&host_state), &mut secrets);
     texts(&state(&join_state), &mut secrets);
     assert!(secrets.len() > 6, "{}", secrets.len());

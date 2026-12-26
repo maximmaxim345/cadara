@@ -36,6 +36,7 @@ pub use code::{Code, Ending, NoCode, Pass, Secret};
 pub use control::{BadName, Control, Description, Name, Person, MAX_CONTROL, MAX_NAME};
 pub use guest::{Guest, GuestStep, Refusal, Way, MOST_HOSTS};
 pub use host::{Caller, Host, HostState, HostStep, NotAdmitted, Via, ENDED_FOR, MOST_WRONG};
+pub use signaling::CODE_SIGNS;
 
 /// Random bytes of the system, for a secret.
 fn random<const N: usize>() -> [u8; N] {

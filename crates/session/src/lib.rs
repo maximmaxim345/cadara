@@ -28,14 +28,27 @@ pub use guest::{GuestNews, GuestSession, Over, Stage, Trouble};
 pub use host::{
     HostNews, HostSession, HostedElsewhere, NotLetIn, NotStarted, Participant, Request, Service,
 };
-pub use joining::{Caller, Code, Name, Person, Refusal};
+pub use joining::{Caller, Code, Name, Person, Refusal, CODE_SIGNS};
 pub use settings::Settings;
 pub use sync::Waited;
 
-/// The code both screens show for one request, such as "HNC PG5".
+/// The code both screens show for one request, such as "HNC-PG5".
 #[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(transparent)]
+#[serde(from = "String", into = "String")]
 pub struct RequestCode(String);
+
+impl From<String> for RequestCode {
+    /// Reads one a session kept. Older builds wrote a space in place of the dash.
+    fn from(kept: String) -> Self {
+        Self(kept.replace(' ', "-"))
+    }
+}
+
+impl From<RequestCode> for String {
+    fn from(code: RequestCode) -> Self {
+        code.0
+    }
+}
 
 impl RequestCode {
     #[must_use]

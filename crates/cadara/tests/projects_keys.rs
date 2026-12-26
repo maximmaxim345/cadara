@@ -93,7 +93,7 @@ fn arrows_pass_the_cards_of_every_grid() {
         until(&mut shell, "Tab", &first);
         let all = if columns == 1 {
             let mut names = vec![first.clone()];
-            for _ in 0..4 {
+            for _ in 0..5 {
                 shell.ui_key("ArrowDown");
                 names.push(shell.ui_ring().expect("a ring"));
             }
@@ -101,7 +101,8 @@ fn arrows_pass_the_cards_of_every_grid() {
         } else {
             cards(&mut shell)
         };
-        assert_eq!(all.len(), 5, "{width}: {all:?}");
+        assert_eq!(all.len(), 6, "{width}: {all:?}");
+        assert_eq!(all[5], "+ New project", "{width}");
         shell.ui_key("Home");
         assert_eq!(shell.ui_ring().as_ref(), Some(&first), "{width}");
         shell.ui_key("ArrowDown");
@@ -113,7 +114,10 @@ fn arrows_pass_the_cards_of_every_grid() {
 fn first_project(shell: &mut ShellHarness) -> String {
     let texts = shell.texts();
     let heading = texts.iter().position(|text| text == "Recent projects");
-    texts[heading.expect("the home page") + 1].clone()
+    // On a phone the buttons of the header come first.
+    let mut below = texts[heading.expect("the home page")..].iter();
+    let first = below.find(|text| text.starts_with("New project"));
+    first.expect("a project is listed").clone()
 }
 
 #[test]

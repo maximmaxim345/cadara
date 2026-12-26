@@ -1478,8 +1478,8 @@ and requests count from 0 as `dump` lists them.
 - `msg invite`, `msg join` and `msg connection` open the Invite or session box
   of the project, the Join box and the connection settings. `msg
   boxtype:<field>:<text>` fills a field of the open box: `code`,
-  `hostservice`, `name`, `service`, `relay`, `relayuser` or `relaypassword`. Its buttons take `ui*`
-  clicks, and `key Escape` closes it. After `msg browserboxes` the boxes say
+  `hostservice`, `name`, `service`, `relay`, `relayuser` or `relaypassword`.
+  A `code` is read like a pasted one. Its buttons take `ui*` clicks, and `key Escape` closes it. After `msg browserboxes` the boxes say
   what they say in a browser.
 - `msg invite:<name>` hosts a session of the project under this name of the
   user, `msg replacecode` gives it a new code and `msg endsession` ends it.
@@ -1509,10 +1509,10 @@ card and the title box of the shown project say, with its tip after it:
 
 ```text
 debug dump session: box session
-debug dump session: box request code=HNC PG5 role=ViewOnly before=None ready=true folded=false
+debug dump session: box request code=HNC-PG5 role=ViewOnly before=None ready=true folded=false
 debug dump session: hosting runs=true code=true elsewhere=false stored=true
-debug dump session: request 0 Robin code=HNC PG5
-debug dump session: person 0 Kim code=K4W 7TR access=own connected=true removed=false returns=true
+debug dump session: request 0 Robin code=HNC-PG5
+debug dump session: person 0 Kim code=K4W-7TR access=own connected=true removed=false returns=true
 debug dump session: guest host=Alex arrived=true stage=In
 debug dump session: sync waiting=0 refused=0 looks=1
 debug dump session: draft 0 Alex: Adding Extrude 2 hidden=false
@@ -1652,7 +1652,7 @@ field to count.
 `msg printflat` presses `Lay flat`, `msg printapart:<bodies>` and
 `msg printtogether:<bodies>` lay bodies that hold each other side by side or
 as one again (`printapart:0,1`), `msg printsize:<width|depth|height>:<text>`
-types a size, which shows the fields of `Other size`, and `msg printtyped`
+types a size, which shows the fields of `Custom size`, and `msg printtyped`
 leaves the field, `msg printsizes` and `msg printslicers` open or close the
 lists of printers and slicers, `msg exportpart:<n>`
 and `msg exportparts:<all|none>` pick parts, and `msg printopen` presses

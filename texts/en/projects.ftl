@@ -2,6 +2,11 @@
 ### folder with documents, a document is a Part, an Assembly or a Drawing, and a collection is a
 ### group of projects.
 
+# Sentence on the card "+ New project", the last one under Recent projects on the first page, where a
+# click makes a project. It says what a project is for. A part is one thing to make, such as a
+# bracket, and an assembly puts parts together. Four or five words.
+projects-new-project-holds = Holds parts and assemblies.
+
 # Heading of the small box over the page that asks before something is deleted. One word.
 projects-delete-heading = Delete
 
@@ -13,9 +18,9 @@ projects-delete = Delete
 # $project: the name of the project, for example "Desk lamp".
 # $count (number): how many documents are in the project, for example 3.
 projects-delete-project = { $count ->
-    [0] Delete the project { $project }? It moves to the Trash.
-    [one] Delete the project { $project } and the document inside it? It moves to the Trash.
-   *[other] Delete the project { $project } and the { $count } documents inside it? It moves to the Trash.
+    [0] Delete the project { $project }? It will be moved to the Trash.
+    [one] Delete the project { $project } and the document inside it? It will be moved to the Trash.
+   *[other] Delete the project { $project } and the { $count } documents inside it? It will be moved to the Trash.
 }
 
 # Question in a small box over the page, before a project is deleted in the browser, which has no
@@ -33,9 +38,9 @@ projects-delete-project-for-good = { $count ->
 # $collection: the name of the collection, for example "Workshop".
 # $count (number): how many projects are in the collection, for example 3.
 projects-delete-collection = { $count ->
-    [0] Delete the collection { $collection }? It moves to the Trash.
-    [one] Delete the collection { $collection } and the project inside it? The collection and its projects move to the Trash.
-   *[other] Delete the collection { $collection } and the { $count } projects inside it? The collection and its projects move to the Trash.
+    [0] Delete the collection { $collection }? It will be moved to the Trash.
+    [one] Delete the collection { $collection } and the project inside it? Both will be moved to the Trash.
+   *[other] Delete the collection { $collection } and the { $count } projects inside it? The collection and its projects will be moved to the Trash.
 }
 
 # Question in a small box over the page, before a collection is deleted in the browser, which has no

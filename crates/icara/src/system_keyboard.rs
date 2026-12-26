@@ -222,6 +222,15 @@ impl Drop for State {
 
 type InputState = text_input::State<<iced::Renderer as iced::advanced::text::Renderer>::Paragraph>;
 
+/// The text input in `tree`.
+pub(crate) fn input(tree: &Tree) -> Option<&InputState> {
+    if tree.tag == tree::Tag::of::<InputState>() {
+        Some(tree.state.downcast_ref::<InputState>())
+    } else {
+        tree.children.iter().find_map(input)
+    }
+}
+
 pub(crate) fn input_state(tree: &mut Tree) -> Option<&mut InputState> {
     if tree.tag == tree::Tag::of::<InputState>() {
         Some(tree.state.downcast_mut::<InputState>())

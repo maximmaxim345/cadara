@@ -102,7 +102,7 @@ fn random_signs<T: TryFrom<String>>() -> T {
     half.ok().expect("the type is for 4 signs")
 }
 
-/// The code of a session, such as `4K7P WQ2M`.
+/// The code of a session, such as `4K7P-WQ2M`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Code {
     /// Where the service finds the host.
@@ -134,10 +134,10 @@ impl Code {
         Ok(Self { room, ending })
     }
 
-    /// As people read it, in two groups of four.
+    /// As people read it, two groups of four with a dash between.
     #[must_use]
     pub fn text(&self) -> String {
-        format!("{} {}", self.room.as_str(), self.ending.0)
+        format!("{}-{}", self.room.as_str(), self.ending.0)
     }
 }
 
