@@ -139,7 +139,9 @@ pub use panel::{
     notice_banner, panel, title_panel,
 };
 pub use paragraph_field::{paragraph_field, Paragraph, ParagraphEdit};
-pub use point_out::{point_out, PointOut, Pointed, CONTROL, NO_CONTROL, TOOLS, USER_NAMES};
+pub use point_out::{
+    point_out, PointOut, Pointed, CONTROL, NO_CONTROL, REPEATS, TOOLS, USER_NAMES,
+};
 pub use ring_marks::ring_marks;
 pub use rows_in_view::rows_in_view;
 pub use scroll_lock::scroll_lock;

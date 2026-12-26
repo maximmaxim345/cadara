@@ -1,6 +1,6 @@
 //! Which box around a label `point_out` takes for the control.
 
-use icara::{point_out, PointOut, Pointed, NO_CONTROL, TOOLS, USER_NAMES};
+use icara::{point_out, PointOut, Pointed, NO_CONTROL, REPEATS, TOOLS, USER_NAMES};
 use iced::advanced::renderer::Headless;
 use iced::advanced::widget::Tree;
 use iced::advanced::{clipboard, layout, mouse, Layout, Shell};
@@ -253,4 +253,14 @@ fn more_of_the_tool_strip_stands_in_for_a_tool_outside_it() {
     let more = found(strip(), "Trim").expect("the strip has More");
     assert!(more.x >= line.x + line.width, "{more:?} beside {line:?}");
     assert!(more.x + more.width <= 200.0, "{more:?}");
+}
+
+#[test]
+fn a_repeated_control_is_found_only_where_no_other_shows() {
+    let tool = || button(text("Rect")).width(40).height(40);
+    let bar = || container(button(text("Rect")).width(90).height(30)).id(REPEATS);
+    let page = column![tool(), bar()];
+    assert_eq!(found(page.into(), "Rect"), bounds(0.0, 0.0, 40.0, 40.0));
+    let page = column![space().height(40), bar()];
+    assert_eq!(found(page.into(), "Rect"), bounds(0.0, 40.0, 90.0, 30.0));
 }
