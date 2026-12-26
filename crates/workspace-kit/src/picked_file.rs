@@ -100,7 +100,10 @@ pub(crate) mod native {
         ) -> Self {
             Self::spawn(move |watch| match std::fs::read(&file) {
                 Ok(bytes) => unpack(bytes, watch),
-                Err(e) => Some(Err(e.to_string())),
+                Err(e) => {
+                    log::error!("reading {} failed: {e}", file.display());
+                    Some(Err(storage::files::LoadError::from(e).to_string()))
+                }
             })
         }
 

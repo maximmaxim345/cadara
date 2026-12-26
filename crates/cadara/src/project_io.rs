@@ -857,6 +857,12 @@ impl App {
                         path.display(),
                         target.display()
                     );
+                    // The copy holds the newer work, so it lists before the project it is of.
+                    let root = storage::layout::projects_root();
+                    let now = storage::layout::now_secs();
+                    if let Err(e) = ui::library::record_opened(&root, &target, now) {
+                        log::error!("listing the copy first failed: {e}");
+                    }
                     let drafts = self
                         .autosaves()
                         .find(|autosave| autosave.path() == path)
@@ -1356,6 +1362,12 @@ impl App {
             return;
         }
         self.file_error = Some((message, false, on));
+    }
+
+    /// Forgets an error dismissed before, so what the user tries again says when it fails again.
+    pub(crate) fn forget_dismissed_error(&mut self) {
+        let dismissed = |(_, dismissed, on): &mut (_, bool, _)| *dismissed && *on == ErrorOn::Shell;
+        self.file_error.take_if(dismissed);
     }
 
     /// Another value whenever the log of the shown project changed, also where it got shorter.

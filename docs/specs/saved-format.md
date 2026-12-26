@@ -475,7 +475,7 @@ Builds on: the CRDT log of the `project` crate, attachments
   and the original stays as it was. An open draft that its recovery file
   doesn't hold as it is now (section 7), or whose project's folder is gone,
   counts as such a change, also with nothing else to write. A dialog that
-  was cancelled does not. While such changes wait, the banner of the failed write adds
+  was cancelled does not. The copy lists first under Recent projects. While such changes wait, the banner of the failed write adds
   "Closing CADara now tries to keep your changes as a copy of the project
   beside it." When the copy fails too, the window stays open and the banner
   says "Keeping your changes as a copy failed too. If neither works by then,
