@@ -26,6 +26,16 @@ Header on every Projects page (`collection.png`):
  ‹  ›   CADara / Personal / 6 cylinder inline engine / Parts    [Join with a code] [Import]  ⟲   [🔍 Search          ]
 ```
 
+- `+ New part`, filled in ink since it is what one does most, stands before the
+  others on the home page alone. The page of a collection has `New project`
+  and that of a project `+ New document` instead. A click makes a project in
+  Personal and opens an empty Part in it, both named `Untitled N` with the first
+  number no project there has, so nobody has to file a design before drawing
+  it. Where the header leaves the search no 200 px beside it, as on a tablet held
+  upright, and on Phone, the button is the first thing on the page, as wide as
+  the page on Phone. So a new user sees it above the lessons without scrolling.
+  While there are no projects and no lesson is offered it is gone, since the
+  page has a `New part` in its middle then (below).
 - `Join with a code` opens the Join box (`sessions.md` section 2) and
   `Import` picks a file to bring in (`attachments-and-step-import.md`). On
   Phone, which has no header, both sit under the heading of the home page.
@@ -69,15 +79,10 @@ responsive grid (3 columns on Wide, 2 on Medium and Compact, 1 on Phone,
  ┌ Personal  (icon) ┐ ┌ Experiments (icon)┐ ┌ Education (icon) ┐
 ```
 
-- Recent projects: the first card is `+ New part`, "Start drawing right
-  away." It makes a project in Personal and opens an empty Part in it, both
-  named `Untitled N` with the first number no project there has, so nobody
-  has to file a design before drawing it. On a phone it lies above the
-  Learning Center while a new user is offered a lesson, else five lessons
-  would hide it. While there are no projects, a line
+- Recent projects: while there are no projects, a line
   says what a project holds above the buttons `New part`, which does the
-  same, and `New project`, which starts the New project flow below for
-  Personal in its place. After the card come up to 5 most recently opened
+  same as `+ New part` at the top, and `New project`, which starts the New
+  project flow below for Personal in its place. Up to 6 most recently opened
   projects. Card: small
   thumbnail (the most recently edited document that has one, or the outline
   cube while none has, 72x48 px, top right), name,

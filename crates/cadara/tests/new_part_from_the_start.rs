@@ -13,28 +13,23 @@ fn first_launch((width, height): (f32, f32)) -> ShellHarness {
     shell
 }
 
+/// Where the button that starts a part shows, `None` without one.
+fn button(shell: &ShellHarness) -> Option<iced::Rectangle> {
+    shell.text_bounds("+ New part")
+}
+
 #[test]
-fn the_first_card_opens_an_empty_part_in_a_project_of_its_own() {
+fn the_button_opens_an_empty_part_in_a_project_of_its_own() {
     for size in [DESKTOP, PHONE] {
         let mut shell = first_launch(size);
-        let new = shell.text_bounds("+ New part").expect("the card shows");
-        let example = shell.text_bounds("Examples").expect("the project shows");
-        assert!(new.x < example.x || new.y < example.y, "it is the first");
-        assert!(new.y + 100.0 < size.1, "no scrolling brings it up: {new:?}");
         for name in ["Untitled 1", "Untitled 2"] {
-            let card = shell.text_bounds("+ New part").expect("the card shows");
-            shell.page_click(card.center());
+            let new = button(&shell).expect("the button shows");
+            shell.page_click(new.center());
             shell.settle_page();
             assert_eq!(shell.tab_kind(), Some("Part"));
             assert_eq!(shell.shown_tab().as_deref(), Some(name));
-            assert_eq!(
-                shell
-                    .project_view()
-                    .expect("it is open")
-                    .documents()
-                    .count(),
-                1
-            );
+            let view = shell.project_view().expect("it is open");
+            assert_eq!(view.documents().count(), 1);
             shell.msg("home");
             shell.settle_page();
             assert!(shell.text_bounds(name).is_some(), "{name} is recent");
@@ -43,19 +38,78 @@ fn the_first_card_opens_an_empty_part_in_a_project_of_its_own() {
 }
 
 #[test]
-fn without_a_project_the_first_button_opens_a_part_too() {
-    let mut shell = ShellHarness::new();
-    shell.resize(DESKTOP.0, DESKTOP.1);
-    // The examples are a project too.
+fn the_button_is_in_the_header_where_that_has_room_else_first_on_the_page() {
+    // A tablet held upright and a window as narrow as the header gets have no room.
+    let sizes = [(DESKTOP, true), ((900.0, 700.0), true)];
+    let small = [
+        ((820.0, 1180.0), false),
+        ((610.0, 900.0), false),
+        (PHONE, false),
+    ];
+    for (size, header) in sizes.into_iter().chain(small) {
+        for lesson in [true, false] {
+            let mut shell = if lesson {
+                first_launch(size)
+            } else {
+                ShellHarness::new()
+            };
+            shell.density(size.0 < 900.0);
+            shell.resize(size.0, size.1);
+            shell.settle_page();
+            let new = button(&shell).expect("the button shows");
+            let import = shell.text_bounds("Import").expect("the pill shows");
+            let beside = (new.center_y() - import.center_y()).abs() < 2.0;
+            assert_eq!(beside, header, "{size:?} {lesson}: {new:?} {import:?}");
+            assert!(new.y + new.height < 200.0, "{size:?} {lesson}: {new:?}");
+            for heading in ["Recent projects", "Learning Center"] {
+                let below = shell.text_bounds(heading).expect("the section shows");
+                assert!(new.y < below.y, "{size:?} {lesson}: {heading}");
+            }
+        }
+    }
+}
+
+#[test]
+fn only_the_home_page_has_the_button() {
+    for size in [DESKTOP, PHONE] {
+        let mut shell = first_launch(size);
+        shell.msg("openproject:0");
+        shell.settle_page();
+        assert!(button(&shell).is_none(), "the page of a project");
+        shell.msg("nav:1");
+        shell.settle_page();
+        assert!(button(&shell).is_none(), "the page of a collection");
+    }
+}
+
+#[test]
+fn without_a_project_one_button_opens_a_part() {
+    for size in [DESKTOP, PHONE] {
+        let mut shell = ShellHarness::new();
+        shell.resize(size.0, size.1);
+        // The examples are a project too.
+        shell.msg("delproject:0");
+        shell.msg("confirmdelproject");
+        shell.settle_page();
+        assert!(button(&shell).is_none(), "it would say the same twice");
+        let part = shell.text_bounds("New part").expect("the button shows");
+        let project = shell.text_bounds("New project").expect("the button shows");
+        assert!(part.x < project.x);
+        assert!(part.y + part.height < size.1, "it needs no scrolling");
+        shell.page_click(part.center());
+        shell.settle_page();
+        assert_eq!(shell.shown_tab().as_deref(), Some("Untitled 1"));
+    }
+}
+
+#[test]
+fn the_lessons_offered_to_a_new_user_leave_the_button_at_the_top() {
+    let mut shell = first_launch(PHONE);
     shell.msg("delproject:0");
     shell.msg("confirmdelproject");
     shell.settle_page();
-    let part = shell.text_bounds("New part").expect("the button shows");
-    let project = shell.text_bounds("New project").expect("the button shows");
-    assert!(part.x < project.x);
-    shell.page_click(part.center());
-    shell.settle_page();
-    assert_eq!(shell.shown_tab().as_deref(), Some("Untitled 1"));
+    let new = button(&shell).expect("the lessons push the other one down");
+    assert!(new.y < 100.0, "{new:?}");
 }
 
 /// The names of the documents made one after the other by `messages` in a project called `name`.
@@ -90,8 +144,8 @@ fn the_first_part_is_named_like_its_project() {
     assert_eq!(made(None, &["newdoc"]), ["Untitled 1"]);
 }
 
-/// A desktop window with a part made by the card on screen.
-fn part_by_the_card() -> ShellHarness {
+/// A desktop window with a part made by the button on screen.
+fn part_by_the_button() -> ShellHarness {
     let mut shell = ShellHarness::new();
     shell.resize(DESKTOP.0, DESKTOP.1);
     shell.msg("newpart");
@@ -127,8 +181,8 @@ fn names(shell: &ShellHarness) -> [String; 2] {
 }
 
 #[test]
-fn a_project_of_the_card_is_renamed_with_its_part() {
-    let mut shell = part_by_the_card();
+fn a_project_of_the_button_is_renamed_with_its_part() {
+    let mut shell = part_by_the_button();
     let was = names(&shell);
     assert_eq!(was[0], was[1]);
     rename(&mut shell, "hok");
@@ -155,7 +209,7 @@ fn a_project_of_the_card_is_renamed_with_its_part() {
 
 #[test]
 fn renaming_the_part_on_the_page_of_its_project_renames_the_project_too() {
-    let mut shell = part_by_the_card();
+    let mut shell = part_by_the_button();
     let was = names(&shell);
     let index = listed(&mut shell);
     shell.msg(&format!("openproject:{index}"));
@@ -179,7 +233,7 @@ fn renaming_the_part_on_the_page_of_its_project_renames_the_project_too() {
 
 #[test]
 fn a_taken_name_gets_a_number() {
-    let mut shell = part_by_the_card();
+    let mut shell = part_by_the_button();
     rename(&mut shell, "hook");
     shell.msg("newpart");
     let was = names(&shell);
@@ -191,9 +245,9 @@ fn a_taken_name_gets_a_number() {
 
 #[test]
 fn a_project_somebody_named_keeps_its_name() {
-    // Named after the card made it, also like its part.
+    // Named after the button made it, also like its part.
     for name in ["Kitchen", "hook"] {
-        let mut shell = part_by_the_card();
+        let mut shell = part_by_the_button();
         rename(&mut shell, "lamp");
         rename_project(&mut shell, name);
         shell.msg("tab:1");
@@ -225,7 +279,7 @@ fn a_project_made_another_way_keeps_its_name() {
 
 #[test]
 fn a_project_with_two_documents_keeps_its_name() {
-    let mut shell = part_by_the_card();
+    let mut shell = part_by_the_button();
     let was = names(&shell);
     let index = listed(&mut shell);
     shell.msg(&format!("openproject:{index}"));

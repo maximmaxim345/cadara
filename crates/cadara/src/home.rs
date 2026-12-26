@@ -351,8 +351,8 @@ pub const HEADER_SPACING: f32 = 10.0;
 const LOGO_WIDTH: f32 = 93.0;
 
 /// Width of the navigation header on `page` without the names of its path and the search field,
-/// with the first `pills` of Import and Join.
-pub fn header_controls(page: Page, pills: usize) -> f32 {
+/// with the first `pills` of Import and Join, and with `+ New part` for `new_part`.
+pub fn header_controls(page: Page, pills: usize, new_part: bool) -> f32 {
     let icon = 2.0f32.mul_add(icara::density::padding(6.0, 18.0), 18.0);
     let pill =
         |label| icara::density::width(icara::text_width(label, icara::theme::TEXT_BODY) + 20.0);
@@ -361,7 +361,8 @@ pub fn header_controls(page: Page, pills: usize) -> f32 {
     } else {
         pill(settings_open())
     };
-    let pills = ["Import", JOIN].into_iter().take(pills);
+    let new_part = new_part.then(words::projects_new_part);
+    let pills = ["Import", JOIN].into_iter().take(pills).chain(new_part);
     let pills: f32 = pills.map(|label| pill(label) + HEADER_SPACING).sum();
     let pills = pills + settings;
     let gaps = 2.0f32.mul_add(HEADER_PADDING.width, 5.0 * HEADER_SPACING);
@@ -399,7 +400,7 @@ pub const NEW_PROJECT: &str = "New project";
 pub const DRAFT_ID: &str = "home-draft";
 
 /// Projects the first page lists as recent.
-const RECENT_PROJECTS: usize = 5;
+const RECENT_PROJECTS: usize = 6;
 
 /// What makes the new collection, project or folder being named, without its keys for a finger.
 pub fn draft_hint() -> &'static str {
@@ -1712,7 +1713,14 @@ impl App {
         segments
     }
 
-    /// Back and forward, the breadcrumb, and Import.
+    /// Whether the page on screen has the button `+ New part` at its top. Without projects its
+    /// middle has one, unless the lessons offered to a new user push that down.
+    pub(crate) fn offers_new_part(&self) -> bool {
+        self.home_view == HomeView::Overview
+            && (!self.home_listing.projects.is_empty() || self.lessons.state.offer)
+    }
+
+    /// Back and forward, the breadcrumb, `+ New part` and Import.
     fn home_header(&self) -> iced::Element<'_, Message> {
         use iced::widget::row;
 
@@ -1756,6 +1764,7 @@ impl App {
                 menu
             ),
         ]
+        .push(self.new_part_in_header().then(|| new_part_button(false)))
         .push((pills > 1).then(join_button))
         .push((pills > 0).then(|| icara::pill_button("Import", Some(Message::ImportProject))))
         .push(settings)
@@ -1824,14 +1833,12 @@ impl App {
         let heading = column![icara::display_heading("Recent projects")]
             .push(pills)
             .spacing(8);
-        // The lessons a new user is offered fill a phone, and the card would lie below all of them.
-        let on_top = phone && self.lessons.state.offer;
-        let lessons = column![]
-            .push(on_top.then(new_part_card))
-            .push(self.learning_center(columns))
-            .spacing(16);
-        let mut lessons = Some(self.home_part(LESSONS, lessons));
+        // Above the lessons a new user is offered, which fill a phone.
+        let new_part = (self.offers_new_part() && !self.new_part_in_header())
+            .then(|| self.home_part(Part::Toolbar, new_part_button(phone)));
+        let mut lessons = Some(self.home_part(LESSONS, self.learning_center(columns)));
         let mut sections = column![]
+            .push(new_part)
             .push(lessons.take_if(|_| self.lessons.state.offer))
             .push(self.home_part(ACTIONS, heading))
             .spacing(16);
@@ -1856,7 +1863,10 @@ impl App {
                     iced::widget::container(icara::empty_state(
                         "No projects yet. A project holds your parts and assemblies.",
                         [
-                            ("New part", Message::Home(HomeMessage::NewPart)),
+                            (
+                                words::projects_empty_new_part(),
+                                Message::Home(HomeMessage::NewPart),
+                            ),
                             (
                                 "New project",
                                 Message::Home(HomeMessage::StartNewProject(
@@ -1870,9 +1880,7 @@ impl App {
                 ),
             )
         } else {
-            let cards = recent.into_iter().map(|p| self.project_card(p));
-            let new = (!on_top).then(new_part_card);
-            let cards = new.into_iter().chain(cards).collect();
+            let cards = recent.into_iter().map(|p| self.project_card(p)).collect();
             sections.push(self.home_part(LIST, card_grid(cards, columns)))
         };
         sections
@@ -2654,20 +2662,6 @@ pub fn name_taken(from: &Path, to: &Path) -> bool {
     !differs_in_case_only(from, to) || spelled_exactly()
 }
 
-/// The first card of the recent projects, for a user who wants to draw and not to file.
-fn new_part_card<'a>() -> iced::Element<'a, Message> {
-    const NAME: &str = "+ New part";
-    let start = Message::Home(HomeMessage::NewPart);
-    let card = icara::card(
-        icara::card_title(NAME),
-        "Start drawing right away.",
-        iced::widget::space(),
-        icara::icon(icara::Icon::NewPart, 64.0, icara::theme::INK),
-        Some(start.clone()),
-    );
-    card_control(card, NAME.to_owned(), start, None)
-}
-
 /// `card` as a control of the keyboard, which knows it by `name`: Enter sends `open`, Space opens
 /// the menu of its `target` or without one does as Enter, and F2 and Delete act on the target.
 pub fn card_control<'a>(
@@ -2823,6 +2817,12 @@ pub fn with_reason<'a>(
         Some(why) => icara::tooltip(button, why.text.clone()),
         None => button.into(),
     }
+}
+
+/// The button for a user who wants to draw and not to file, as wide as the page when `wide`.
+fn new_part_button<'a>(wide: bool) -> icara::Button<'a, Message> {
+    let start = Message::Home(HomeMessage::NewPart);
+    icara::ink_pill_button(words::projects_new_part(), wide, Some(start))
 }
 
 const JOIN: &str = "Join with a code";

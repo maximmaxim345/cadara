@@ -5,8 +5,8 @@ use crate::focus::{stop, Role};
 use crate::hit_area::touch_wide;
 use crate::icon::{inline_icon, Icon};
 use crate::theme::{
-    armed_style, button_style, ACCENT, ACTIVE_FILL, DANGER, DISABLED_INK, HOVER_FILL, INK, OUTLINE,
-    RADIUS_MD, RADIUS_SM, TEXT_BODY, TEXT_TINY, TOOL_ICON,
+    armed_style, button_style, ink_style, ACCENT, ACTIVE_FILL, DANGER, DISABLED_INK, HOVER_FILL,
+    INK, OUTLINE, RADIUS_MD, RADIUS_SM, TEXT_BODY, TEXT_TINY, TOOL_ICON,
 };
 use iced::widget::{container, text};
 use iced::{Background, Border, Element, Length, Padding, Shadow, Theme};
@@ -280,6 +280,27 @@ pub fn joined_value<'a, Message: Clone + 'a>(
         snap: false,
     });
     crate::hit_area(value)
+}
+
+/// A [`pill_button`] filled in ink, for the one action a page leads to, as wide as the page when
+/// `wide`.
+pub fn ink_pill_button<'a, Message: Clone + 'a>(
+    label: impl text::IntoFragment<'a>,
+    wide: bool,
+    on_press: Option<Message>,
+) -> Button<'a, Message> {
+    let label = label.into_fragment();
+    let pill = if wide {
+        let centered = text(label.clone()).size(TEXT_BODY).center();
+        button(centered.width(Length::Fill))
+            .name(label)
+            .padding([density::padding(4.0, density::line(TEXT_BODY)), 10.0])
+            .width(Length::Fill)
+            .on_press_maybe(on_press)
+    } else {
+        pill_button(label, on_press)
+    };
+    pill.style(|_theme, status| ink_style(status, RADIUS_MD))
 }
 
 /// A [`pill_button`] whose label reads as a secondary value, in [`DISABLED_INK`].

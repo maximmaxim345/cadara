@@ -1264,7 +1264,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   Compact and Phone, opened by the floating panel button as in a document.
 - On Compact and Phone the document switcher floats at the bottom left as
   in a document. Phone has no top bar: the breadcrumb, collapsed to the
-  parent (`‹ Personal`), heads the content, `Join with a code`, `Import` and `Settings`
+  parent (`‹ Personal`), heads the content, on the home page `+ New part`
+  does (`projects.md`), `Join with a code`, `Import` and `Settings`
   sit under Recent projects, and Search is a round button at the bottom right that opens its
   field above the keyboard.
 - Document rows in the explorer get 44 px height on touch, drag to move

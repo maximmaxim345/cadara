@@ -2,6 +2,7 @@
 //! across every collection, or within the page's collection or project.
 
 use crate::home::{HomeMessage, HomeView, HEADER_PADDING};
+use crate::layout::SizeClass;
 use crate::{App, Message};
 use workspace_kit::ui::library::project_name;
 use workspace_kit::ui::library::{self, ProjectCard};
@@ -268,7 +269,7 @@ impl App {
     /// need the room. It counts the names, not their letters, so the header stays as it is
     /// between pages as deep as each other.
     pub(crate) fn search_width(&self) -> f32 {
-        self.beside_path(self.header_pills())
+        self.beside_path(self.header_pills(), self.new_part_in_header())
             .clamp(LEAST_SEARCH, SEARCH_WIDTH)
     }
 
@@ -276,16 +277,24 @@ impl App {
     /// narrowest search its room. The first page always has both.
     pub(crate) fn header_pills(&self) -> usize {
         let names = self.breadcrumb().len() - 1;
-        let fits = |pills: &usize| names == 0 || self.beside_path(*pills) >= LEAST_SEARCH;
+        let fits = |pills: &usize| names == 0 || self.beside_path(*pills, false) >= LEAST_SEARCH;
         (1..=2).rev().find(fits).unwrap_or(0)
     }
 
-    /// Room for the search in the header beside the first `pills` of Import and Join and about
-    /// 12 letters of each name of the path.
-    fn beside_path(&self, pills: usize) -> f32 {
+    /// Whether `+ New part` is in the header, which leaves the narrowest search its room. Else the
+    /// page starts with it.
+    pub(crate) fn new_part_in_header(&self) -> bool {
+        self.offers_new_part()
+            && self.page().class != SizeClass::Phone
+            && self.beside_path(self.header_pills(), true) >= LEAST_SEARCH
+    }
+
+    /// Room for the search in the header beside the first `pills` of Import and Join, `+ New part`
+    /// for `new_part` and about 12 letters of each name of the path.
+    fn beside_path(&self, pills: usize, new_part: bool) -> f32 {
         let names = self.breadcrumb().len() - 1;
-        let beside =
-            crate::home::header_controls(self.page(), pills) + icara::breadcrumb_room(names);
+        let beside = crate::home::header_controls(self.page(), pills, new_part)
+            + icara::breadcrumb_room(names);
         self.page().window.width - beside
     }
 

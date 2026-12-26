@@ -3,9 +3,9 @@
 use crate::App;
 use std::path::{Path, PathBuf};
 
-/// Whether `name` is one the `+ New part` card gives.
+/// Whether `name` is one the button `+ New part` gives.
 fn is_generated(name: &str) -> bool {
-    let number = name.strip_prefix("Untitled ");
+    let number = name.strip_prefix(texts::untranslated("Untitled "));
     number.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
