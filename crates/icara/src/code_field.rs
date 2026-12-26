@@ -1,11 +1,12 @@
 //! A field for a short code, with one box per sign.
 //!
 //! One text input lies under all the boxes, so the keyboard, the clipboard and the system keyboard
-//! know a single field. The boxes show its text, its caret and its selection.
+//! know a single field. The boxes show its text, its caret and its selection,
+//! and a dash between two groups is only drawn.
 
 use crate::one_line::line_input;
 use crate::system_keyboard::{input, input_state, selection};
-use crate::theme::{ACCENT, INK, OUTLINE, PANEL, RADIUS_SM, TEXT_ROW};
+use crate::theme::{ACCENT, DIMMED_INK, INK, OUTLINE, PANEL, RADIUS_SM, TEXT_ROW};
 use crate::TEXT_FONT;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::renderer::{self, Quad, Renderer as _};
@@ -17,8 +18,9 @@ use std::cell::Cell;
 
 /// Between two boxes of a group.
 const GAP: f32 = 4.0;
-/// Between two groups.
+/// Between two groups, where a dash shows.
 const GROUP_GAP: f32 = 14.0;
+const DASH: Size = Size::new(6.0, 1.5);
 /// Width of a box where there is room, unless it is taller.
 const BOX_WIDTH: f32 = 28.0;
 
@@ -164,6 +166,23 @@ impl<Message> CodeField<'_, Message> {
         })
     }
 
+    /// The dash behind each group but the last.
+    fn dashes(&self, bounds: Rectangle) -> impl Iterator<Item = Rectangle> + '_ {
+        let ends = self.signs.groups.iter().scan(0, |end, group| {
+            *end += group;
+            Some(*end)
+        });
+        let count = self.signs.count();
+        let last = ends.filter(move |end| *end < count).map(|end| end - 1);
+        last.filter_map(move |i| self.boxes(bounds).nth(i))
+            .map(move |last| Rectangle {
+                x: last.x + last.width + (GROUP_GAP - DASH.width) / 2.0,
+                y: last.center_y() - DASH.height / 2.0,
+                width: DASH.width,
+                height: DASH.height,
+            })
+    }
+
     /// Where the text input has the sign of the box at `x`, or the end of its text.
     fn aim(&self, bounds: Rectangle, x: f32) -> f32 {
         let before = |r: &Rectangle| r.x + r.width + GAP / 2.0 < x;
@@ -215,6 +234,13 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for CodeField<
         // The last box stays marked behind a whole code.
         let caret = selected.clone().filter(std::ops::Range::is_empty);
         let marked = caret.map(|at| at.start.min(self.signs.count() - 1));
+        for bounds in self.dashes(layout.bounds()) {
+            let quad = Quad {
+                bounds,
+                ..Quad::default()
+            };
+            renderer.fill_quad(quad, DIMMED_INK);
+        }
         for (i, bounds) in self.boxes(layout.bounds()).enumerate() {
             let is_marked = marked == Some(i);
             let background = if selected.as_ref().is_some_and(|range| range.contains(&i)) {
