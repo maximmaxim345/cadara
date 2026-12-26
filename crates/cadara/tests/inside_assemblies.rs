@@ -182,18 +182,31 @@ fn an_inner_part_that_is_deleted_leaves_the_selection() {
     assert_eq!(selected(&table), (0, vec![], 0));
 }
 
+/// The dump line of Measure once the kernel answered, which it does off the drawing thread.
+///
+/// # Panics
+/// Panics when it takes longer than 30 s.
+fn measured(harness: &WorkspaceHarness) -> String {
+    let start = std::time::Instant::now();
+    loop {
+        let measured = line(harness, "measure").expect("Measure is open");
+        if measured.contains("computing=false") {
+            return measured;
+        }
+        assert!(
+            start.elapsed().as_secs() < 30,
+            "still measuring: {measured}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
 #[test]
 fn measure_reads_an_inner_part_and_the_distance_between_two() {
     let mut table = table();
     table.msg("inside:1/1");
     table.msg("measure");
-    for _ in 0..500 {
-        if line(&table, "measure").is_some_and(|m| m.ends_with("computing=false")) {
-            break;
-        }
-        table.wait(10);
-    }
-    let alone = line(&table, "measure").expect("Measure is open");
+    let alone = measured(&table);
     assert!(alone.contains("picks=1"), "{alone}");
     let volume = alone.split_once("Volume(").and_then(|(_, rest)| {
         let (number, _) = rest.split_once(')')?;
@@ -206,13 +219,13 @@ fn measure_reads_an_inner_part_and_the_distance_between_two() {
     );
 
     table.msg("inside:1/0");
-    let two = line(&table, "measure").expect("Measure stays open");
+    let two = measured(&table);
     assert!(
         two.contains("picks=2") && two.contains("Distance(20.0"),
         "{two}"
     );
     table.msg("inside:1/0");
-    let one = line(&table, "measure").expect("Measure stays open");
+    let one = measured(&table);
     assert!(one.contains("picks=1"), "a second press drops it: {one}");
 }
 
