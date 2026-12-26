@@ -748,7 +748,7 @@ rustup run nightly wasm-pack test --node
 cd ../joining
 rustup run nightly wasm-pack test --node
 cd ../storage
-if command -v chromedriver >/dev/null 2>&1; then rustup run nightly wasm-pack test --headless --chrome --chromedriver "$(command -v chromedriver)" --test browser_store && cd ../web-check && WASM_BINDGEN_TEST_TIMEOUT=120 rustup run nightly wasm-pack test --headless --chrome --chromedriver "$(command -v chromedriver)"; elif [ -n "$CI" ]; then echo "The tests in a browser need chromedriver in PATH."; exit 1; else echo "Skipping the tests in a browser: no chromedriver in PATH."; fi # shell2batch:
+if command -v chromedriver >/dev/null 2>&1; then rustup run nightly wasm-pack test --headless --chrome --chromedriver "$(command -v chromedriver)" --test browser_store; cd ../web-check; WASM_BINDGEN_TEST_TIMEOUT=120 rustup run nightly wasm-pack test --headless --chrome --chromedriver "$(command -v chromedriver)"; elif [ -n "$CI" ]; then echo "The tests in a browser need chromedriver in PATH."; exit 1; else echo "Skipping the tests in a browser: no chromedriver in PATH."; fi # shell2batch:
 cd ../connection
 if command -v chromedriver >/dev/null 2>&1; then cargo run -p connection --example beside -- rustup run nightly wasm-pack test --headless --chrome --chromedriver "$(command -v chromedriver)" --test web --test web_sessions; else echo "Skipping the browser connection tests: no chromedriver in PATH."; fi # shell2batch:
 '''
