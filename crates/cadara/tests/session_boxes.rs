@@ -471,6 +471,56 @@ fn the_connection_settings_are_checked_and_kept() {
     assert!(says(&shell, "No signaling service is set"));
 }
 
+/// A service on this device that nobody runs.
+const NOBODY: &str = "ws://127.0.0.1:9";
+
+#[test]
+fn a_host_nobody_nearby_finds_does_not_read_that_they_can_join() {
+    // Without the local network, as in a browser.
+    let mut shell = Hosted::workshop(&Here::start());
+    shell.msg(&format!("signaling:{NOBODY}"));
+    shell.msg("invite");
+    shell.msg("boxtype:name:Robin");
+    shell.click_text("Start session");
+    until(
+        &mut shell,
+        "the answer",
+        || (),
+        |shell| dumped(shell, "service Internet Unreachable") == 1,
+    );
+    assert!(says(&shell, "Until it is, nobody can join or come back."));
+    assert!(!says(&shell, "local network"), "{:#?}", shell.texts());
+}
+
+#[test]
+fn a_browser_offers_no_way_over_the_local_network() {
+    let mut shell = Hosted::workshop(&Here::start());
+    shell.msg("signaling:");
+    // No session runs or is looked for here, so nothing is announced.
+    shell.msg("localnetwork:on");
+    shell.msg("invite");
+    assert!(says(&shell, "only people on your local network can meet"));
+    shell.msg("browserboxes");
+    assert!(says(&shell, "so no session can be found"));
+    shell.msg("connection");
+    assert!(!says(&shell, "local network"), "{:#?}", shell.texts());
+}
+
+#[test]
+fn a_host_in_a_browser_reads_to_keep_the_page_open() {
+    let keep = "Keep this page open.";
+    let service = Here::start();
+    let mut shell = Hosted::workshop(&service);
+    shell.msg("invite");
+    assert!(!says(&shell, keep), "the desktop app has no page");
+    shell.msg("browserboxes");
+    assert!(says(&shell, keep));
+    shell.msg("boxtype:name:Robin");
+    shell.click_text("Start session");
+    until(&mut shell, "the service", || (), is_reached);
+    assert!(shell.shows_text("Session of Workshop") && says(&shell, keep));
+}
+
 #[test]
 fn a_window_that_lost_the_session_says_so_and_takes_it_back() {
     let mut both = Hosted::joined("boxes-lost", "shared");

@@ -38,6 +38,7 @@ works.
 | Browser, no service set | "A browser needs a signaling service to find other people. Set its address in Connection settings." `Request to join` and the code are greyed. |
 | Desktop, the service can't be reached | "CADara can't reach the signaling service. People on your local network can still join." |
 | Browser, the service can't be reached | "CADara can't reach the signaling service. Check your internet connection." |
+| The Session box of a host whose app can't reach the service | "The signaling service can't be reached, retrying. Until it is, only people on your local network can join." In a browser, or without the local network, nobody can: "Until it is, nobody can join or come back. Check your internet connection, or the address in Connection settings." |
 
 ## 2. The code
 
@@ -152,8 +153,8 @@ relay. Check its address and password in Connection settings."
   the project's card reads `Session…`.
 - After 15 s without a sign of life the others see the host as `Offline`,
   and the host sees a guest as away.
-- A browser hosts only while its page is open and awake. The Invite box in a
-  browser says "Keep this page open. Others can't reach you while it's
+- A browser hosts only while its page is open and awake. The Invite box and
+  the Session box in a browser say "Keep this page open. Others can't reach you while it's
   closed or your device sleeps." On a computer the page may be in the
   background. A phone or tablet stops it soon after another app or tab is
   shown, also when the screen locks. Back on the page it connects again at

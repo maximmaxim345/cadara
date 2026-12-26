@@ -60,6 +60,7 @@ impl App {
                 return Some(Message::SessionBox(BoxMessage::Invite(shown()?)));
             }
             "join" if arg.is_empty() => return Some(Message::SessionBox(BoxMessage::Join)),
+            "browserboxes" => return Some(Message::SessionBox(BoxMessage::AsInBrowser)),
             "connection" => return Some(Message::SessionBox(BoxMessage::Settings)),
             "boxtype" => {
                 let (field, typed) = arg.split_once(':')?;

@@ -64,7 +64,8 @@ point. Those from 12 on are not decided yet.
 - `Start session` starts it. The box then shows the session code, large, with
   `Copy code`, and "You approve each person before sharing starts." It says
   when the signaling service can't be reached or none is set, and when the
-  session can't be stored.
+  session can't be stored. In a browser both boxes say to keep the page open
+  (`joining.md` section 6).
 - A session has one code (5.1A). The same code serves every guest, so a
   group can join from one invitation, and the host still admits each
   person on their own (section 2).

@@ -41,6 +41,8 @@ const RELAY_PASSWORD_ID: &str = "session-relay-password";
 
 const INVITE: &str = "Everyone you admit receives the whole project, including every branch, past change and attached file. Ending their access can't take those back. Even viewers can keep a copy after the session ends. People in the session see your name and the drafts you have open.";
 const JOIN: &str = "The host chooses what you can edit. Joining downloads a local copy with all branches, history and attachments. Everyone in the session sees your display name and the drafts you have open, and your changes keep your name in the project's history.";
+const KEEP_OPEN: &str =
+    "Keep this page open. Others can't reach you while it's closed or your device sleeps.";
 const ALL_ROLES: &str = "All roles receive every branch, past change and attachment. Ending access can't take those back.";
 
 /// What the user typed, which no log shows, since codes and passwords are among it.
@@ -92,6 +94,9 @@ pub enum BoxMessage {
     Decline(Asker),
     /// Folds the request to its title line on Compact and Phone, or opens it.
     Fold(bool),
+    /// Says from now on what the boxes say in a browser.
+    #[cfg(debug_driver)]
+    AsInBrowser,
 }
 
 /// Whom the request box showed when one of its buttons was drawn. A press answers only them.
@@ -184,9 +189,28 @@ pub struct Boxes {
     /// Everybody who waits, to tell a new request.
     waiting: Vec<(PathBuf, Caller)>,
     settles: Settles,
+    in_browser: InBrowser,
+}
+
+/// Whether the boxes say what holds in a browser, which finds nobody on the local network.
+struct InBrowser(bool);
+
+#[allow(
+    clippy::derivable_impls,
+    reason = "it is true in the build for the web"
+)]
+impl Default for InBrowser {
+    fn default() -> Self {
+        Self(cfg!(target_arch = "wasm32"))
+    }
 }
 
 impl Boxes {
+    /// Whether people on the local network find each other with these settings.
+    const fn finds_nearby(&self, settings: &Settings) -> bool {
+        settings.local_network && !self.in_browser.0
+    }
+
     /// Whether a box covers the page.
     pub const fn is_open(&self) -> bool {
         self.settings || self.shown.is_some()
@@ -428,9 +452,8 @@ fn settings_link<'a>() -> Element<'a, Message> {
     .into()
 }
 
-/// Whether nobody can be found, or only people nearby, with these settings.
-const fn reach(settings: &Settings) -> Option<&'static str> {
-    let nearby = settings.local_network && cfg!(not(target_arch = "wasm32"));
+/// Whether nobody can be found, or only people `nearby`, with these settings.
+const fn reach(settings: &Settings, nearby: bool) -> Option<&'static str> {
     match (&settings.service, nearby) {
         (Some(_), _) => None,
         (None, true) => Some("No signaling service is set, so only people on your local network can meet. Add one in Connection settings to reach others."),
@@ -512,6 +535,8 @@ impl App {
                 }
             }
             BoxMessage::Fold(folded) => self.boxes.folded = folded,
+            #[cfg(debug_driver)]
+            BoxMessage::AsInBrowser => self.boxes.in_browser = InBrowser(true),
         }
         iced::Task::none()
     }
@@ -675,6 +700,10 @@ impl App {
         )
     }
 
+    fn keep_open_line(&self) -> Option<Element<'_, Message>> {
+        self.boxes.in_browser.0.then(|| said(KEEP_OPEN).into())
+    }
+
     fn copy_session_code(&self) -> iced::Task<Message> {
         let Some(Shown::Session(path)) = &self.boxes.shown else {
             return iced::Task::none();
@@ -777,7 +806,8 @@ impl App {
     }
 
     fn reach_line(&self) -> Option<Element<'_, Message>> {
-        let reach = reach(&self.sessions.settings())?;
+        let settings = self.sessions.settings();
+        let reach = reach(&settings, self.boxes.finds_nearby(&settings))?;
         Some(icara::status_block([StatusLine::warning(reach)]))
     }
 
@@ -797,7 +827,9 @@ impl App {
         let ready = !starts && !self.boxes.form.name.trim().is_empty();
         modal(
             format!("Invite to {title}"),
-            column![said(INVITE), self.name_field()]
+            column![said(INVITE)]
+                .push(self.keep_open_line())
+                .push(self.name_field())
                 .push(self.error_line())
                 .push(self.reach_line())
                 .push(settings_link()),
@@ -840,7 +872,9 @@ impl App {
                 "The browser did not let CADara copy the code. Type it off or read it out.",
             ));
         }
-        lines.extend(host.services().filter_map(service_line));
+        let settings = self.sessions.settings();
+        let nearby = self.boxes.finds_nearby(&settings);
+        lines.extend((host.services()).filter_map(|service| service_line(service, nearby)));
         if let Some(why) = host.not_stored() {
             lines.push(StatusLine::error(format!(
                 "The session could not be stored, retrying. It goes on once it is. {why}"
@@ -858,6 +892,7 @@ impl App {
             column![]
                 .push(code)
                 .push(said("You approve each person before sharing starts."))
+                .push(self.keep_open_line())
                 .push(self.error_line())
                 .push((!lines.is_empty()).then(|| icara::status_block(lines)))
                 .push(self.reach_line())
@@ -1138,8 +1173,7 @@ impl App {
             fields,
             [SERVICE_ID, RELAY_ID, RELAY_USER_ID, RELAY_PASSWORD_ID].map(Id::new),
         );
-        // A browser finds nobody there.
-        let nearby = cfg!(not(target_arch = "wasm32")).then(|| {
+        let nearby = (!self.boxes.in_browser.0).then(|| {
             icara::checkbox(
                 "Find people on the local network",
                 form.local_network,
@@ -1325,16 +1359,22 @@ impl App {
     }
 }
 
-/// What a host hears of one way guests come, when they can't.
-fn service_line<'a>((service, state): (Service, ServiceState)) -> Option<StatusLine<'a, Message>> {
-    let nearby = service == Service::LocalNetwork;
+/// What a host hears of one way guests come, when they can't. Whether people `nearby` find them
+/// tells who still can.
+fn service_line<'a>(
+    (service, state): (Service, ServiceState),
+    nearby: bool,
+) -> Option<StatusLine<'a, Message>> {
     let line = match state {
         ServiceState::Reached => return None,
-        ServiceState::Unreachable if nearby => {
+        ServiceState::Unreachable if service == Service::LocalNetwork => {
             "People on your local network can't find this session, retrying."
         }
-        ServiceState::Unreachable => {
+        ServiceState::Unreachable if nearby => {
             "The signaling service can't be reached, retrying. Until it is, only people on your local network can join."
+        }
+        ServiceState::Unreachable => {
+            "The signaling service can't be reached, retrying. Until it is, nobody can join or come back. Check your internet connection, or the address in Connection settings."
         }
         ServiceState::Update => "Update CADara to reach people over the signaling service.",
         ServiceState::OtherIsOlder => {
