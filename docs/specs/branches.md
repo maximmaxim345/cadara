@@ -308,7 +308,8 @@ keeps the source frozen while the review is open (section 5).
 - The new branch looks as the preview did: the steps, parts and sketches
   its maker has hidden or shown on the branch it starts from and their
   sections go along as they are now, also from an older point, where the
-  preview shows them too. From then on each branch keeps its own (section
+  preview shows them too. A Section made inside History stays there
+  (`history.md` section 6). From then on each branch keeps its own (section
   3).
 - An empty name, or one another branch has (ignoring case), is refused
   under the field with "Enter a name no other branch of this project
