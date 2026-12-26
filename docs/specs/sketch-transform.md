@@ -58,7 +58,8 @@ Accept is greyed while nothing is picked, a number is invalid, the numbers
 leave every picked point and radius where it is (also for a copy, which would
 lie on its original, and for a circle turned about its own middle) or the
 move or copy is refused, and the prompt says why. Tools, constraints, Delete
-and Construction answer "Finish the move first." while the dialog is open.
+and Construction answer "Finish the move first." while the dialog is open. A
+letter goes into the outlined number, like in every dialog (`ux-core.md` 2.4.1).
 
 ## What moves
 
