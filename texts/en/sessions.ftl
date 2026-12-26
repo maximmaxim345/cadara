@@ -203,8 +203,8 @@ sessions-join-explained = The host chooses what you can edit. Joining downloads 
 # Label over the text field for the code the host tells the user.
 sessions-code = Session code
 
-# Grey text in that field while it is empty, which goes once the user types. It shows what a code
-# looks like. The code itself is made up and stays as it is.
+# Placeholder in that field, a grey text that goes once the user types. It shows what a code looks
+# like. The code itself is made up and stays as it is.
 sessions-code-example = Example: 4K7P WQ2M
 
 # Link below the text field for the code. It shows one more field, for the address of the signaling
