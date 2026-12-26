@@ -246,7 +246,7 @@ pub fn candidates(
                 .map(|id| PickCandidate::Plane(PlaneCandidate::Datum(id))),
         );
     }
-    if mode.offers_planes() {
+    if mode.picks_planes() {
         let mut planes: Vec<(f32, PlaneCandidate)> = plane_quads(state, mesh)
             .into_iter()
             .filter_map(|(candidate, q)| {

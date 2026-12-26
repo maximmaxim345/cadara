@@ -1864,13 +1864,15 @@ pub enum PickMode {
 }
 
 impl PickMode {
-    /// Whether the origin planes show and pick, beside datum planes and faces.
+    /// Whether the origin planes show and pick, beside datum planes and faces or snaps.
     #[must_use]
     pub const fn offers_planes(self) -> bool {
-        matches!(
-            self,
-            Self::Plane | Self::PlanesOrFaces | Self::PartSnaps { planes: true }
-        )
+        self.picks_planes() || matches!(self, Self::PartSnaps { planes: true })
+    }
+
+    /// Whether a click picks a plane or a face standing for one, and nothing else.
+    pub(super) const fn picks_planes(self) -> bool {
+        matches!(self, Self::Plane | Self::PlanesOrFaces)
     }
 
     /// Whether a face picks beside the planes.
