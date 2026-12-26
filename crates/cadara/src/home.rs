@@ -342,13 +342,15 @@ pub const HEADER_SPACING: f32 = 10.0;
 /// Width of the logo, which opens the first Projects page.
 const LOGO_WIDTH: f32 = 93.0;
 
-/// Width of the navigation header without the names of its path and the search field.
-pub fn header_controls() -> f32 {
+/// Width of the navigation header without the names of its path and the search field, with the
+/// first `pills` of Import and Join.
+pub fn header_controls(pills: usize) -> f32 {
     let icon = 2.0f32.mul_add(icara::density::padding(6.0, 18.0), 18.0);
     let pill =
         |label| icara::density::width(icara::text_width(label, icara::theme::TEXT_BODY) + 20.0);
-    let pills = pill(JOIN) + pill("Import");
-    let gaps = 2.0f32.mul_add(HEADER_PADDING.width, 6.0 * HEADER_SPACING);
+    let pills = ["Import", JOIN].into_iter().take(pills);
+    let pills: f32 = pills.map(|label| pill(label) + HEADER_SPACING).sum();
+    let gaps = 2.0f32.mul_add(HEADER_PADDING.width, 4.0 * HEADER_SPACING);
     3.0f32.mul_add(icon, pills + LOGO_WIDTH + gaps)
 }
 
@@ -1706,6 +1708,7 @@ impl App {
             )),
             HomeView::Overview => None,
         };
+        let pills = self.header_pills();
         row![
             icara::icon_button(
                 icara::Icon::Back,
@@ -1722,11 +1725,11 @@ impl App {
                 segments,
                 menu
             ),
-            join_button(),
-            icara::pill_button("Import", Some(Message::ImportProject)),
-            self.recent_button(),
-            self.search_field().width(self.search_width()),
         ]
+        .push((pills > 1).then(join_button))
+        .push((pills > 0).then(|| icara::pill_button("Import", Some(Message::ImportProject))))
+        .push(self.recent_button())
+        .push(self.search_field().width(self.search_width()))
         .spacing(HEADER_SPACING)
         .padding([HEADER_PADDING.height, HEADER_PADDING.width])
         .height(HEADER_HEIGHT)

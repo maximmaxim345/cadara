@@ -268,9 +268,24 @@ impl App {
     /// need the room. It counts the names, not their letters, so the header stays as it is
     /// between pages as deep as each other.
     pub(crate) fn search_width(&self) -> f32 {
+        self.beside_path(self.header_pills())
+            .clamp(LEAST_SEARCH, SEARCH_WIDTH)
+    }
+
+    /// How many of Import and Join the header shows: those that leave the path beside the
+    /// narrowest search its room. The first page always has both.
+    pub(crate) fn header_pills(&self) -> usize {
         let names = self.breadcrumb().len() - 1;
-        let beside = crate::home::header_controls() + icara::breadcrumb_room(names);
-        (self.page().window.width - beside).clamp(LEAST_SEARCH, SEARCH_WIDTH)
+        let fits = |pills: &usize| names == 0 || self.beside_path(*pills) >= LEAST_SEARCH;
+        (1..=2).rev().find(fits).unwrap_or(0)
+    }
+
+    /// Room for the search in the header beside the first `pills` of Import and Join and about
+    /// 12 letters of each name of the path.
+    fn beside_path(&self, pills: usize) -> f32 {
+        let names = self.breadcrumb().len() - 1;
+        let beside = crate::home::header_controls(pills) + icara::breadcrumb_room(names);
+        self.page().window.width - beside
     }
 
     /// The results dropdown under the header search, while typing.

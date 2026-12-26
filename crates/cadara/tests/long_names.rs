@@ -61,3 +61,30 @@ fn a_long_collection_name_leaves_its_count_in_view() {
     assert!(count.x + count.width < 720.0, "the count lies at {count:?}");
     assert!(cut(&shell, name) >= 2, "{:?}", shell.texts());
 }
+
+#[test]
+fn a_tablet_held_upright_shows_the_whole_path_of_a_project() {
+    let mut shell = project("Personal", "Tablet stand");
+    shell.density(true);
+    shell.resize(820.0, 1180.0);
+    let header = |shell: &ShellHarness, label: &str| {
+        let at = shell.text_bounds(label);
+        at.is_some_and(|at| at.y < 100.0)
+    };
+    assert!(header(&shell, "Personal") && header(&shell, "Tablet stand"));
+    // The scope of the search is the only text that may be cut.
+    let texts = shell.texts();
+    let mut cut = texts.iter().filter(|text| text.ends_with('\u{2026}'));
+    assert!(cut.all(|text| text.starts_with("in ")), "{texts:?}");
+
+    for width in [1440.0, 820.0, 700.0] {
+        shell.resize(width, 1180.0);
+        shell.msg("nav:0");
+        for label in ["Join with a code", "Import"] {
+            assert!(
+                header(&shell, label),
+                "{label} on the first page at {width}"
+            );
+        }
+    }
+}
