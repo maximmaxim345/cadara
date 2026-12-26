@@ -4,9 +4,11 @@ use crate::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
 use crate::explosion::{Exploded, Explosion};
 use crate::joint::{Joint, JointChange};
 use crate::motion_link::MotionLink;
-use crate::number::{Expressions, Numbered};
+use crate::number::{Expressions, Number, Numbered};
 use crate::pattern::{InstancePattern, InstancePatternChange};
-use modeling_module::expression::{Parameter, ParameterOverrides};
+use modeling_module::expression::{Parameter, ParameterOverrides, Values};
+use modeling_module::parameters::Parameters;
+use modeling_module::placement::{differs, MovedNumbers};
 use module::draft::Drafted;
 use module::DataSection;
 use serde::{Deserialize, Serialize};
@@ -25,6 +27,12 @@ pub struct AssemblySession {
     pub hidden_inside: BTreeSet<Vec<Uuid>>,
     /// Why the open draft may not show what was drafted, shown in its dialog.
     pub draft_notice: Option<String>,
+    /// The item the open draft edits as the assembly last held it, once it was deleted under the dialog.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_deleted: Option<DraftItem>,
+    /// The parameters the open draft read when its tab went to the background or closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_parameters: Option<Parameters>,
     /// The instance, joints or pattern a drag in the view changes, as the drag leaves them so far.
     pub drag: Vec<DraftItem>,
     /// The joints an animation plays, at the values it shows now.
@@ -182,7 +190,8 @@ impl DraftItem {
     }
 
     /// The committed item with this item's id in `assembly`.
-    fn committed(&self, assembly: &Assembly) -> Option<Self> {
+    #[must_use]
+    pub fn committed(&self, assembly: &Assembly) -> Option<Self> {
         match self {
             Self::Instance(instance) => assembly.instance(instance.id).cloned().map(Self::Instance),
             Self::Joint(joint) => assembly.joint(joint.id).cloned().map(Self::Joint),
@@ -192,6 +201,18 @@ impl DraftItem {
                 .cloned()
                 .map(Self::Explosion),
             Self::MotionLink(link) => assembly.motion_link(link.id).cloned().map(Self::MotionLink),
+        }
+    }
+
+    /// Whether `assembly` holds an item of this kind with this item's id.
+    #[must_use]
+    pub fn is_in(&self, assembly: &Assembly) -> bool {
+        match self {
+            Self::Instance(instance) => assembly.instance(instance.id).is_some(),
+            Self::Joint(joint) => assembly.joint(joint.id).is_some(),
+            Self::Pattern(pattern) => assembly.pattern(pattern.id).is_some(),
+            Self::Explosion(explosion) => assembly.explosion(explosion.id).is_some(),
+            Self::MotionLink(link) => assembly.motion_link(link.id).is_some(),
         }
     }
 
@@ -249,7 +270,7 @@ impl DraftItem {
     }
 
     /// Stores the values the item's expressions have in `parameters`.
-    pub fn sync(&mut self, parameters: &[Parameter]) {
+    pub fn sync(&mut self, parameters: &Values<'_>) {
         match self {
             Self::Instance(instance) => instance.sync(parameters),
             Self::Joint(joint) => joint.sync(parameters),
@@ -258,7 +279,9 @@ impl DraftItem {
         }
     }
 
-    fn replace_parameter(&mut self, from: &str, to: &str, overrides: bool) {
+    /// Puts `to` in place of parameter `from` in the item's expressions, with `overrides` also in
+    /// the parameter overrides of a placed part.
+    pub fn replace_parameter(&mut self, from: &str, to: &str, overrides: bool) {
         match self {
             Self::Instance(instance) => {
                 instance.expressions.replace_name(from, to);
@@ -277,6 +300,56 @@ impl DraftItem {
             }
             Self::MotionLink(_) | Self::Explosion(_) => {}
         }
+    }
+}
+
+/// `edits`, which lead from `committed` to `item`, without what they did to a number of a placement
+/// that ends as it was, so they don't undo a move of it made apart.
+fn without_moves_back(
+    edits: &[AssemblyTransaction],
+    committed: &DraftItem,
+    item: &DraftItem,
+) -> Vec<AssemblyTransaction> {
+    let mut kept = edits.to_vec();
+    let (DraftItem::Instance(was), DraftItem::Instance(is)) = (committed, item) else {
+        return kept;
+    };
+    // A draft an older build kept can hold whole placements, which set every number again.
+    let whole = kept.iter().any(|edit| {
+        matches!(
+            edit,
+            AssemblyTransaction::EditInstance {
+                change: InstanceChange::SetPlacement(_),
+                ..
+            }
+        )
+    });
+    let stays = |number: Number| {
+        let values = was.value(number).zip(is.value(number));
+        !whole
+            && was.expressions.get(number) == is.expressions.get(number)
+            && values.is_some_and(|(was, is)| !differs(was, is))
+    };
+    let moves = kept.iter_mut().filter_map(moved_numbers);
+    MovedNumbers::settle(moves, |i| stays(Number::PLACEMENT[i]));
+    kept.retain_mut(|edit| match edit {
+        AssemblyTransaction::EditInstance {
+            change: InstanceChange::SetExpression(number, _),
+            ..
+        } => !stays(*number),
+        edit => moved_numbers(edit).is_none_or(|moved| !moved.is_empty()),
+    });
+    kept
+}
+
+/// The numbers `edit` moves a part by, `None` for any other edit.
+const fn moved_numbers(edit: &mut AssemblyTransaction) -> Option<&mut MovedNumbers> {
+    match edit {
+        AssemblyTransaction::EditInstance {
+            change: InstanceChange::MoveNumbers(moved),
+            ..
+        } => Some(moved),
+        _ => None,
     }
 }
 
@@ -303,38 +376,45 @@ impl AssemblyDraft {
         }
     }
 
-    /// The transactions that accept this draft into `assembly` as one entry. An exploded view
-    /// deleted while its dialog was open is added again as the dialog has it. Whether a new joint
-    /// is solved with all others is up to those in `assembly` now.
+    /// The transactions that accept this draft into `assembly` as one entry, `deleted` being the
+    /// item it edits where that is no longer in the assembly.
+    /// Whether a new joint is solved with all others is up to those in `assembly` now.
+    ///
+    /// A deleted item is added as it was and then edited, so the edits still change it where its
+    /// deletion was undone and the added one is ignored.
     #[must_use]
-    pub fn accept(&self, assembly: &Assembly) -> Vec<AssemblyTransaction> {
-        match (&self.draft.origin, &self.draft.item) {
-            (DraftOrigin::New(()), DraftItem::Instance(instance)) => {
-                vec![assembly.add_instance(instance.clone())]
-            }
-            (DraftOrigin::New(()), DraftItem::Joint(joint)) => {
-                vec![AssemblyTransaction::AddJoint(Joint {
-                    together: assembly.solves_together(),
-                    ..joint.clone()
-                })]
-            }
-            (DraftOrigin::New(()), DraftItem::Pattern(pattern)) => {
-                vec![AssemblyTransaction::AddPattern(pattern.clone())]
-            }
-            (DraftOrigin::New(()), DraftItem::MotionLink(link)) => {
-                vec![AssemblyTransaction::AddMotionLink(link.clone())]
-            }
-            (DraftOrigin::New(()), DraftItem::Explosion(explosion)) => {
-                vec![AssemblyTransaction::AddExplosion(explosion.clone())]
-            }
-            (DraftOrigin::Edit { edits }, item) => match (item.committed(assembly), item) {
-                (Some(committed), _) if committed != *item => edits.clone(),
-                (None, DraftItem::Explosion(explosion)) => {
-                    vec![AssemblyTransaction::AddExplosion(explosion.clone())]
-                }
-                _ => vec![],
-            },
-        }
+    pub fn accept(
+        &self,
+        assembly: &Assembly,
+        deleted: Option<&DraftItem>,
+    ) -> Vec<AssemblyTransaction> {
+        let add = |item: &DraftItem| match item {
+            DraftItem::Instance(instance) => assembly.add_instance(instance.clone()),
+            DraftItem::Joint(joint) => AssemblyTransaction::AddJoint(Joint {
+                together: assembly.solves_together(),
+                ..joint.clone()
+            }),
+            DraftItem::Explosion(explosion) => AssemblyTransaction::AddExplosion(explosion.clone()),
+            DraftItem::Pattern(pattern) => AssemblyTransaction::AddPattern(pattern.clone()),
+            DraftItem::MotionLink(link) => AssemblyTransaction::AddMotionLink(link.clone()),
+        };
+        let item = &self.draft.item;
+        let DraftOrigin::Edit { edits } = &self.draft.origin else {
+            return vec![add(item)];
+        };
+        let committed = item.committed(assembly);
+        let (added, last) = match (&committed, deleted) {
+            (Some(committed), _) => (None, committed),
+            (None, Some(deleted)) => (Some(add(deleted)), deleted),
+            // Deleted before anything followed the dialog.
+            (None, None) => (Some(add(item)), item),
+        };
+        let edits = if last == item {
+            vec![]
+        } else {
+            without_moves_back(edits, last, item)
+        };
+        added.into_iter().chain(edits).collect()
     }
 
     /// Whether Cancel keeps the draft for Undo: it has an undo step and changed since `reopened`, the draft Undo opened again.
@@ -343,13 +423,18 @@ impl AssemblyDraft {
         self.draft.kept_on_cancel(reopened.map(|r| &r.draft))
     }
 
-    /// The draft on top of `assembly` as it is now, and whether its item is still in it.
+    /// The draft on top of `assembly` as it is now, and whether its item is still in it or is
+    /// `deleted`, the item as the assembly last held it.
     ///
     /// An edit draft replays its recorded edits, and those of every undo
-    /// step, onto the committed item. Without that item it becomes a new one.
+    /// step, onto that item. Without one it becomes a new one.
     #[must_use]
-    pub fn rebased(self, assembly: &Assembly) -> (Self, bool) {
-        let committed = self.draft.item.committed(assembly);
+    pub fn rebased(self, assembly: &Assembly, deleted: Option<&DraftItem>) -> (Self, bool) {
+        let committed = self
+            .draft
+            .item
+            .committed(assembly)
+            .or_else(|| deleted.cloned());
         let (draft, fits) = self.draft.rebased_onto(committed.as_ref());
         (
             Self {
@@ -428,6 +513,10 @@ pub enum SessionChange {
     SetDraftPreview(bool),
     /// Shows a notice in the open draft's dialog until the draft closes, `None` removes it.
     NoteDraft(Option<String>),
+    /// The item the open draft edits once it was deleted, `None` when it is back.
+    SetDraftDeleted(Option<DraftItem>),
+    /// The parameters the open draft read when its tab went to the background or closed.
+    SetDraftParameters(Parameters),
     CloseDraft,
     ToggleHidden(Uuid),
     /// Hides what these instances down from the assembly place inside a placed one, or shows it.
@@ -456,6 +545,8 @@ impl DataSection for AssemblySession {
             SessionChange::OpenDraft(draft) => {
                 self.draft = Some(draft);
                 self.draft_notice = None;
+                self.draft_deleted = None;
+                self.draft_parameters = None;
             }
             SessionChange::EditDraft(edit) => {
                 if let Some(draft) = &mut self.draft {
@@ -488,9 +579,13 @@ impl DataSection for AssemblySession {
                 }
             }
             SessionChange::NoteDraft(notice) => self.draft_notice = notice,
+            SessionChange::SetDraftDeleted(deleted) => self.draft_deleted = deleted,
+            SessionChange::SetDraftParameters(read) => self.draft_parameters = Some(read),
             SessionChange::CloseDraft => {
                 self.draft = None;
                 self.draft_notice = None;
+                self.draft_deleted = None;
+                self.draft_parameters = None;
             }
             SessionChange::ToggleHidden(id) => {
                 if !self.hidden.remove(&id) {
@@ -513,10 +608,13 @@ impl DataSection for AssemblySession {
                 if let Some(draft) = &mut self.draft {
                     draft.replace_parameter(&from, &to, overrides);
                 }
+                if let Some(deleted) = &mut self.draft_deleted {
+                    deleted.replace_parameter(&from, &to, overrides);
+                }
             }
             SessionChange::SyncDraft(parameters) => {
                 if let Some(draft) = &mut self.draft {
-                    draft.draft.item.sync(&parameters);
+                    draft.draft.item.sync(&Values::new(&parameters));
                 }
             }
         }
@@ -532,6 +630,8 @@ impl DataSection for AssemblySession {
             SessionChange::DropDraftBatch => "Put back in dialog",
             SessionChange::SetDraftPreview(_) => "Toggle preview",
             SessionChange::NoteDraft(_) => "Note in dialog",
+            SessionChange::SetDraftDeleted(_) => "Note the deleted item",
+            SessionChange::SetDraftParameters(_) => "Note the parameters of the dialog",
             SessionChange::CloseDraft => "Close dialog",
             SessionChange::ToggleHidden(_) | SessionChange::ToggleHiddenInside(_) => {
                 "Toggle part visibility"

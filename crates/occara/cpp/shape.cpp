@@ -63,6 +63,9 @@
 #include <Geom_OffsetSurface.hxx>
 #include <Geom_RectangularTrimmedSurface.hxx>
 #include <Geom_OffsetCurve.hxx>
+#include <cstdint>
+#include <gp_Pln.hxx>
+#include <unordered_map>
 #include <Geom_Plane.hxx>
 #include <Geom_Surface.hxx>
 #include <Geom_SweptSurface.hxx>
@@ -253,6 +256,18 @@ void throw_not_done(const BRepBuilderAPI_MakeShape &maker) {
     message += ": " + dumped;
   }
   throw StdFail_NotDone(message.c_str());
+}
+
+bool is_within_reach(const TopoDS_Shape &shape) {
+  for (TopExp_Explorer it(shape, TopAbs_VERTEX); it.More(); it.Next()) {
+    const gp_Pnt at = BRep_Tool::Pnt(TopoDS::Vertex(it.Current()));
+    for (const double along : {at.X(), at.Y(), at.Z()}) {
+      if (!std::isfinite(along) || Precision::IsInfinite(along)) {
+        return false;
+      }
+    }
+  }
+  return true;
 }
 
 Edge edge_of(BRepBuilderAPI_MakeEdge &maker) {
@@ -457,6 +472,9 @@ Shape Shape::common(const Shape &other) const {
     tools.Append(explorer.Current());
   }
   BRepAlgoAPI_Common common;
+  if (!is_within_reach(shape) || !is_within_reach(other.shape)) {
+    throw_not_done(common);
+  }
   common.SetArguments(arguments);
   common.SetTools(tools);
   return built_shape(common);
@@ -1221,6 +1239,9 @@ bool Shape::new_faces_bound(const Shape &before, const ShapeList &cuts, double t
 
 ShapeList Shape::differences(const Shape &other) const {
   ShapeList list;
+  if (!is_within_reach(shape) || !is_within_reach(other.shape)) {
+    return list;
+  }
   NCollection_List<TopoDS_Shape> arguments;
   arguments.Append(shape);
   arguments.Append(other.shape);
@@ -1330,22 +1351,26 @@ Vertex Shape::as_vertex() const { return Vertex{TopoDS::Vertex(shape)}; }
 
 // ShapeOperation
 
-ShapeOperation ShapeOperation::fuse(const Shape &a, const Shape &b) {
+// The boolean of two shapes, left unfinished when one of them is out of reach.
+template <typename Algo>
+static ShapeOperation with_tool(const Shape &a, const Shape &b) {
   ShapeOperation op;
-  op.maker = std::make_unique<BRepAlgoAPI_Fuse>(a.shape, b.shape);
+  op.maker = is_within_reach(a.shape) && is_within_reach(b.shape)
+                 ? std::make_unique<Algo>(a.shape, b.shape)
+                 : std::make_unique<Algo>();
   return op;
+}
+
+ShapeOperation ShapeOperation::fuse(const Shape &a, const Shape &b) {
+  return with_tool<BRepAlgoAPI_Fuse>(a, b);
 }
 
 ShapeOperation ShapeOperation::subtract(const Shape &a, const Shape &b) {
-  ShapeOperation op;
-  op.maker = std::make_unique<BRepAlgoAPI_Cut>(a.shape, b.shape);
-  return op;
+  return with_tool<BRepAlgoAPI_Cut>(a, b);
 }
 
 ShapeOperation ShapeOperation::intersect(const Shape &a, const Shape &b) {
-  ShapeOperation op;
-  op.maker = std::make_unique<BRepAlgoAPI_Common>(a.shape, b.shape);
-  return op;
+  return with_tool<BRepAlgoAPI_Common>(a, b);
 }
 
 template <typename Algo>
@@ -1354,10 +1379,17 @@ static ShapeOperation with_tools(const Shape &a, const ShapeList &tools,
   NCollection_List<TopoDS_Shape> arguments;
   arguments.Append(a.shape);
   NCollection_List<TopoDS_Shape> list;
+  bool within_reach = is_within_reach(a.shape);
   for (const Shape &tool : tools.shapes) {
     list.Append(tool.shape);
+    within_reach = within_reach && is_within_reach(tool.shape);
   }
   auto algo = std::make_unique<Algo>();
+  if (!within_reach) {
+    ShapeOperation unfinished;
+    unfinished.maker = std::move(algo);
+    return unfinished;
+  }
   algo->SetArguments(arguments);
   algo->SetTools(list);
   if (fuzzy > 0.0) {
@@ -2602,9 +2634,9 @@ bool Edge::part(double from, double to, Edge &out) const {
   }
   const GeomAdaptor_Curve adaptor(curve);
   const double length = GCPnts_AbscissaPoint::Length(adaptor, first, last);
-  const double near = Precision::Confusion();
-  if (to - from <= near || to - from > length + near ||
-      ((from < -near || to > length + near) && !curve->IsPeriodic())) {
+  const double tolerance = Precision::Confusion();
+  if (to - from <= tolerance || to - from > length + tolerance ||
+      ((from < -tolerance || to > length + tolerance) && !curve->IsPeriodic())) {
     return false;
   }
   TopoDS_Vertex ends[2];
@@ -2613,10 +2645,10 @@ bool Edge::part(double from, double to, Edge &out) const {
   double parameters[2];
   const double at[2] = {from, to};
   for (int i = 0; i < 2; ++i) {
-    if (std::abs(at[i]) <= near) {
+    if (std::abs(at[i]) <= tolerance) {
       parameters[i] = first;
       vertices[i] = ends[0];
-    } else if (std::abs(at[i] - length) <= near) {
+    } else if (std::abs(at[i] - length) <= tolerance) {
       parameters[i] = last;
       vertices[i] = ends[1];
     } else {
@@ -3373,6 +3405,89 @@ Shape Loft::first_shape() const {
 
 Shape Loft::last_shape() const {
   return Shape{const_cast<BRepOffsetAPI_ThruSections &>(loft).LastShape()};
+}
+
+// Planar solids
+
+namespace {
+
+// The straight edges between the corners of a planar solid, each made once.
+class CornerEdges {
+public:
+  CornerEdges(const std::vector<gp_Pnt> &corners,
+              const std::vector<double> &tolerances)
+      : corners(corners), tolerances(tolerances) {
+    for (std::size_t i = 0; i < corners.size(); ++i) {
+      TopoDS_Vertex vertex;
+      builder.MakeVertex(vertex, corners[i], tolerances.at(i));
+      vertices.push_back(vertex);
+    }
+  }
+
+  // The edge from corner `a` to `b`, reversed when it was made from `b` to `a`.
+  TopoDS_Shape between(std::uint32_t a, std::uint32_t b) {
+    const auto low = std::min(a, b);
+    const auto high = std::max(a, b);
+    auto [found, added] = edges.try_emplace((std::uint64_t{low} << 32) | high);
+    TopoDS_Edge &edge = found->second;
+    if (added) {
+      const gp_Vec along(corners.at(low), corners.at(high));
+      builder.MakeEdge(edge, new Geom_Line(corners[low], gp_Dir(along)),
+                       std::max(tolerances[low], tolerances[high]));
+      builder.Add(edge, vertices[low].Oriented(TopAbs_FORWARD));
+      builder.Add(edge, vertices[high].Oriented(TopAbs_REVERSED));
+      builder.Range(edge, 0.0, along.Magnitude());
+    }
+    return edge.Oriented(a == low ? TopAbs_FORWARD : TopAbs_REVERSED);
+  }
+
+private:
+  const std::vector<gp_Pnt> &corners;
+  const std::vector<double> &tolerances;
+  std::vector<TopoDS_Vertex> vertices;
+  std::unordered_map<std::uint64_t, TopoDS_Edge> edges;
+  BRep_Builder builder;
+};
+
+} // namespace
+
+Shape Shape::planar_solid(const std::vector<gp_Pnt> &corners,
+                          const std::vector<double> &tolerances,
+                          const std::vector<gp_Pln> &planes,
+                          const std::vector<std::uint32_t> &loops,
+                          const std::vector<std::uint32_t> &shells) {
+  CornerEdges edges(corners, tolerances);
+  BRep_Builder builder;
+  TopoDS_Solid solid;
+  builder.MakeSolid(solid);
+  std::size_t at = 0;
+  std::size_t face_index = 0;
+  for (const auto face_count : shells) {
+    TopoDS_Shell shell;
+    builder.MakeShell(shell);
+    for (std::uint32_t f = 0; f < face_count; ++f) {
+      TopoDS_Face face;
+      builder.MakeFace(face, new Geom_Plane(planes.at(face_index++)),
+                       Precision::Confusion());
+      const auto loop_count = loops.at(at++);
+      for (std::uint32_t l = 0; l < loop_count; ++l) {
+        TopoDS_Wire wire;
+        builder.MakeWire(wire);
+        const auto count = loops.at(at++);
+        for (std::uint32_t i = 0; i < count; ++i) {
+          builder.Add(wire, edges.between(loops.at(at + i),
+                                          loops.at(at + (i + 1) % count)));
+        }
+        at += count;
+        wire.Closed(true);
+        builder.Add(face, wire);
+      }
+      builder.Add(shell, face);
+    }
+    shell.Closed(true);
+    builder.Add(solid, shell);
+  }
+  return Shape{solid};
 }
 
 // SameDomainUnion

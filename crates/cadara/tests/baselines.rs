@@ -269,10 +269,11 @@ fn drawing_record(
                     source,
                     seen,
                     smooth: shown.smooth,
+                    explosion: drawing.explosion(shown.id),
                 };
                 lines.catch_up(&cache, view, &[(shown.id, subject)]);
                 let scale_now = scale.expect("the view is on a sheet");
-                let drawn = lines.drawn(shown.id, subject, scale_now, shown.hidden);
+                let drawn = lines.drawn(shown, subject, scale_now);
                 ViewRecord {
                     shows: shown.shows.clone(),
                     scale,
@@ -313,10 +314,13 @@ fn record_of(file: &str) -> Record {
             } else if view.open_data_by_id::<DrawingModule>(*data).is_some() {
                 record.drawings.push(drawing_record(&view, *data, name));
             } else {
-                assert_eq!(
-                    view.module_of(*data),
-                    Some(project::fixed::RENDER_SETUP_MODULE),
-                    "{name} is a part, an assembly, a drawing or the render setup, which builds nothing"
+                let beside = [
+                    project::fixed::RENDER_SETUP_MODULE,
+                    project::fixed::ANNOTATIONS_MODULE,
+                ];
+                assert!(
+                    view.module_of(*data).is_some_and(|m| beside.contains(&m)),
+                    "{name} is a part, an assembly, a drawing or data beside them, which builds nothing"
                 );
             }
         }
@@ -466,6 +470,11 @@ fn drilled_holes_build_as_recorded() {
 }
 
 #[test]
+fn parts_and_an_assembly_with_comments_build_as_recorded() {
+    check("comments");
+}
+
+#[test]
 fn inserts_wood_screws_nuts_and_a_shaft_build_as_recorded() {
     check("hole-pockets");
 }
@@ -515,6 +524,31 @@ fn desk_lamp_example_builds_as_recorded() {
 #[test]
 fn sweep_along_single_curves_builds_as_recorded() {
     check("sweep-chain");
+}
+
+#[test]
+fn imported_step_files_build_as_recorded() {
+    check("step-import");
+}
+
+#[test]
+fn an_import_saved_with_mirrored_and_scaled_parts_builds_as_recorded() {
+    check("step-import-mirrored");
+}
+
+#[test]
+fn step_files_imported_as_assemblies_build_as_recorded() {
+    check("step-assembly");
+}
+
+#[test]
+fn a_part_with_a_replaced_file_builds_as_recorded() {
+    check("step-replaced");
+}
+
+#[test]
+fn an_assembly_with_a_replaced_file_builds_as_recorded() {
+    check("step-assembly-replaced");
 }
 
 #[test]

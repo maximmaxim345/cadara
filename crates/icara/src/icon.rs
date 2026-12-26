@@ -51,6 +51,10 @@ pub enum Icon {
     BaseView,
     /// A wide and a narrow outline in line, for a view beside another.
     SideView,
+    /// A wide box in cells, for the title block of a drawing.
+    TitleBlock,
+    /// A letter, for a text on a drawing.
+    Note,
     /// A pencil, for a draft kept for later.
     Draft,
     /// A cross, for closing and clearing.
@@ -117,6 +121,8 @@ pub enum Icon {
     Interference,
     /// A sheet with four flanges laid flat, its bends dashed.
     FlatPattern,
+    /// A speech bubble, for comments.
+    Comment,
     /// Two plates with an arrow between them, for showing parts apart.
     Explode,
     Play,
@@ -196,6 +202,14 @@ pub enum Icon {
     Book,
     /// A tag on a ring, for the first guided lesson.
     KeyTag,
+    /// An L with a brace, for the lesson on rules and parameters.
+    ShelfBracket,
+    /// A plate with a row of holes, for the lesson on patterns.
+    WallPlate,
+    /// A turned part from the side, for the lesson on Revolve.
+    Knob,
+    /// Two leaves on one axis, for the lesson on joints.
+    Hinge,
     ChevronDown,
     ChevronUp,
     ChevronRight,
@@ -232,6 +246,8 @@ impl Icon {
             Self::Drawing => outlines::DRAWING,
             Self::BaseView => outlines::BASE_VIEW,
             Self::SideView => outlines::SIDE_VIEW,
+            Self::TitleBlock => outlines::TITLE_BLOCK,
+            Self::Note => outlines::NOTE,
             Self::Draft => outlines::DRAFT,
             Self::Close => outlines::CLOSE,
             Self::Delete => outlines::DELETE,
@@ -277,6 +293,7 @@ impl Icon {
             Self::Measure => outlines::MEASURE,
             Self::Interference => outlines::INTERFERENCE,
             Self::FlatPattern => outlines::FLAT_PATTERN,
+            Self::Comment => outlines::COMMENT,
             Self::Explode => outlines::EXPLODE,
             Self::Play => outlines::PLAY,
             Self::Stop => outlines::STOP,
@@ -342,6 +359,10 @@ impl Icon {
             Self::Collection => outlines::COLLECTION,
             Self::Book => outlines::BOOK,
             Self::KeyTag => outlines::KEY_TAG,
+            Self::ShelfBracket => outlines::SHELF_BRACKET,
+            Self::WallPlate => outlines::WALL_PLATE,
+            Self::Knob => outlines::KNOB,
+            Self::Hinge => outlines::HINGE,
             Self::ChevronDown | Self::ChevronUp => outlines::CHEVRON_DOWN,
             Self::ChevronRight => outlines::CHEVRON_RIGHT,
             Self::Panels => outlines::PANELS,
@@ -609,6 +630,28 @@ pub fn eye_toggle<'a, Message: Clone + 'a>(
     } else {
         eye
     }
+}
+
+/// Borderless button in a row showing `count` beside a small line icon.
+pub fn count_button<'a, Message: Clone + 'a>(
+    glyph: Icon,
+    count: usize,
+    on_press: Option<Message>,
+) -> Element<'a, Message> {
+    let ink = crate::theme::INK;
+    let count = iced::widget::text(count.to_string())
+        .size(crate::theme::TEXT_SMALL)
+        .color(ink);
+    crate::hit_area(
+        crate::button(
+            iced::widget::row![icon(glyph, 14.0, ink), count]
+                .spacing(2)
+                .align_y(iced::Alignment::Center),
+        )
+        .style(|_theme, _status| crate::button::Style::default())
+        .padding(0)
+        .on_press_maybe(on_press),
+    )
 }
 
 /// Borderless button showing a line icon, pressed in while `active`.

@@ -13,7 +13,7 @@ use workspace::{Suggestion, SuggestionBar};
 use workspace_kit::analysis::AnalysisMessage;
 
 impl AssemblyWorkspace {
-    /// The selection's name and the actions it suggests, no bar while a dialog, the Insert picker or Measure is open.
+    /// The selection's name and the actions it suggests, no bar while a dialog, the Insert picker, Measure or Export is open.
     pub(crate) fn suggestion_bar(&self, cx: &ViewCx<'_>) -> Option<SuggestionBar<Message>> {
         if !self.bar_shown(cx) {
             return None;
@@ -31,6 +31,9 @@ impl AssemblyWorkspace {
                 picks: Vec::new(),
                 busy: false,
             });
+        }
+        if let Some(bar) = self.comment_bar() {
+            return Some(bar);
         }
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let busy = state.view.dragging
@@ -94,9 +97,10 @@ impl AssemblyWorkspace {
             && !self.analysis.measuring()
             && !self.analysis.section_shown()
             && !self.analysis.interfering()
+            && !self.comment_sheet_shown(cx)
     }
 
-    fn empty_suggestions(cx: &ViewCx<'_>) -> Vec<Suggestion<Message>> {
+    pub(crate) fn empty_suggestions(cx: &ViewCx<'_>) -> Vec<Suggestion<Message>> {
         let mut suggestions = vec![insert(), tile("New part", Icon::NewPart, Message::NewPart)];
         if Self::assembly(cx).instances().len() >= 2 {
             suggestions.push(tile("Joint", Icon::Joint, Message::AddJoint));

@@ -48,7 +48,8 @@ impl PatternField {
 pub struct JudgedPattern {
     sketch: Sketch,
     id: Uuid,
-    solves: bool,
+    /// Why the pattern can't be accepted, `None` when the sketch solves with it.
+    unsolved: Option<&'static str>,
     /// The source the offset's distance is too large for.
     too_large: Option<Uuid>,
 }
@@ -899,8 +900,8 @@ impl PartWorkspace {
         }
         let (_, sketch) = Self::active_sketch(cx)?;
         let judged = self.judge_pattern(sketch, edit.id);
-        if !judged.solves {
-            return Some("This would over define the sketch.");
+        if judged.unsolved.is_some() {
+            return judged.unsolved;
         }
         if judged.too_large.is_some() {
             return Some("The distance is too large for a curve.");
@@ -916,8 +917,13 @@ impl PartWorkspace {
             .as_ref()
             .is_some_and(|judged| judged.id == id && judged.sketch == sketch);
         if !known {
+            let unsolved = if sketch.too_many_copies() {
+                Some("The patterns of this sketch would make too many copies.")
+            } else {
+                crate::sketch_dialog::unsolved(solve_sketch(&sketch, None).status)
+            };
             *self.judged_pattern.borrow_mut() = Some(JudgedPattern {
-                solves: solve_sketch(&sketch, None).status == sketch_solver::SolveStatus::Converged,
+                unsolved,
                 too_large: sketch.offset_too_large(id),
                 id,
                 sketch,
@@ -928,9 +934,13 @@ impl PartWorkspace {
         })
     }
 
-    /// Whether `message` is the too large offset warning of only the offset the dialog's prompt names.
-    pub(crate) fn prompts_offset(cx: &ViewCx<'_>, message: &str) -> bool {
-        if message != modeling_module::operation::sketch_pattern::OFFSET_TOO_LARGE {
+    /// Whether the prompt of the open pattern dialog already says `message`: that there are too many copies, or the too large offset warning of only the offset it names.
+    pub(crate) fn prompts_warning(cx: &ViewCx<'_>, message: &str) -> bool {
+        use modeling_module::operation::sketch_pattern::{OFFSET_TOO_LARGE, TOO_MANY_COPIES};
+        if message == TOO_MANY_COPIES {
+            return Self::pattern_draft(cx).is_some_and(|edit| complete(&edit.pattern));
+        }
+        if message != OFFSET_TOO_LARGE {
             return false;
         }
         let (Some(edit), Some((_, sketch))) = (Self::pattern_draft(cx), Self::active_sketch(cx))

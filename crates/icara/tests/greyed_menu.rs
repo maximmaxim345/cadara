@@ -1,8 +1,8 @@
 use icara::{context_menu, menu_item, MenuItem};
 use iced::advanced::renderer::Headless;
 use iced::advanced::widget::{Operation, Tree};
-use iced::advanced::{layout, Layout};
-use iced::{Element, Font, Pixels, Point, Rectangle, Size};
+use iced::advanced::{clipboard, layout, mouse, Layout, Shell};
+use iced::{touch, Element, Event, Font, Pixels, Point, Rectangle, Size};
 
 #[derive(Debug, Clone, PartialEq)]
 enum Pick {
@@ -44,6 +44,15 @@ fn a_submenu_keeping_an_entry_stays_open() {
     assert!(view.is_enabled());
 }
 
+fn renderer() -> iced::Renderer {
+    iced::futures::executor::block_on(iced::Renderer::new(
+        Font::DEFAULT,
+        Pixels(16.0),
+        Some("tiny-skia"),
+    ))
+    .expect("tiny-skia renders headless")
+}
+
 /// Where the texts of a menu of `items` lie, each with what it reads.
 fn texts(items: &[MenuItem<Pick>]) -> Vec<(String, Rectangle)> {
     struct Texts(Vec<(String, Rectangle)>);
@@ -56,12 +65,7 @@ fn texts(items: &[MenuItem<Pick>]) -> Vec<(String, Rectangle)> {
             self.0.push((text.to_owned(), bounds));
         }
     }
-    let renderer = iced::futures::executor::block_on(iced::Renderer::new(
-        Font::DEFAULT,
-        Pixels(16.0),
-        Some("tiny-skia"),
-    ))
-    .expect("tiny-skia renders headless");
+    let renderer = renderer();
     let mut menu: Element<'_, Pick> =
         context_menu(Point::ORIGIN, items, None, |_| Pick::Look, Pick::Look);
     let mut tree = Tree::new(&menu);
@@ -98,4 +102,38 @@ fn a_reason_on_two_lines_ends_above_the_next_entry_and_beside_its_shortcut() {
         next.y + next.height <= icara::menu::menu_height(&items),
         "{texts:?}"
     );
+}
+
+#[test]
+fn a_press_on_a_greyed_entry_keeps_the_menu() {
+    let id = touch::Finger(1);
+    let position = Point::new(60.0, 20.0);
+    let presses = [
+        Event::Touch(touch::Event::FingerPressed { id, position }),
+        Event::Touch(touch::Event::FingerLifted { id, position }),
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+    ];
+    let window = Size::new(800.0, 600.0);
+    let renderer = renderer();
+    let items = [menu_item("Shell", None).detail("Pick a face first")];
+    let mut menu = context_menu(Point::ORIGIN, &items, None, |_| "hover", "dismiss");
+    let mut tree = Tree::new(&menu);
+    let limits = layout::Limits::new(Size::ZERO, window);
+    let node = menu.as_widget_mut().layout(&mut tree, &renderer, &limits);
+    let mut messages = Vec::new();
+    for event in presses {
+        menu.as_widget_mut().update(
+            &mut tree,
+            &event,
+            Layout::new(&node),
+            mouse::Cursor::Available(position),
+            &renderer,
+            &mut clipboard::Null,
+            &mut Shell::new(&mut messages),
+            &Rectangle::with_size(window),
+        );
+    }
+    messages.retain(|message| *message != "hover");
+    assert_eq!(messages, Vec::<&str>::new());
 }

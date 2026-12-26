@@ -15,17 +15,24 @@ pub struct View {
     pub hidden: bool,
     /// Whether the edges between faces that run into each other smoothly are drawn, thin.
     pub smooth: bool,
+    /// Whether the middles of circles seen face on are marked.
+    #[serde(default)]
+    pub centers: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Shows {
     /// A part or an assembly.
     Model {
-        /// The primary data of its document.
+        /// The primary data of its document, or a part modeled inside an assembly.
         source: DataId,
         direction: Direction,
         /// Where the middle of the box around its visible lines lies on the sheet.
         at: [Finite; 2],
+        /// The exploded view of the assembly it shows the parts apart as, together without one or
+        /// once the assembly has none of that id.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        explosion: Option<Uuid>,
     },
     /// What another view of the sheet shows, seen from one of its sides and in line with it.
     ///
@@ -61,7 +68,8 @@ pub enum Side {
 }
 
 impl View {
-    /// A view at the scale of its sheet, without hidden and smooth lines, under a new id.
+    /// A view at the scale of its sheet, with center marks and without hidden and smooth lines,
+    /// under a new id.
     #[must_use]
     pub fn new(shows: Shows) -> Self {
         Self {
@@ -70,6 +78,7 @@ impl View {
             scale: None,
             hidden: false,
             smooth: false,
+            centers: true,
         }
     }
 

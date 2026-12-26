@@ -2,7 +2,8 @@
 //! keeps the projects root in memory alone.
 
 use super::{
-    another_project, Changed, Entry, FolderChange, GuardedWriteError, Revision, Rewrite, Rewritten,
+    another_project, Blob, Changed, Entry, FolderChange, GuardedWriteError, Revision, Rewrite,
+    Rewritten,
 };
 use crate::layout::{log_path, PROJECT_LOG};
 use project::format::project_id;
@@ -224,7 +225,7 @@ pub struct MemoryStore {
 struct MemoryState {
     fs: MemoryFs,
     changed: Vec<Changed>,
-    blobs: Vec<(PathBuf, io::Result<Vec<u8>>)>,
+    blobs: Vec<Blob>,
     /// What windows set aside, by path and name.
     aside: BTreeMap<(PathBuf, String), Vec<u8>>,
     /// The guarded writes that never landed, once they stopped landing.
@@ -403,6 +404,19 @@ impl super::Store for MemoryStore {
         }
     }
 
+    fn report_replaced(&self, path: &Path, base: Revision) -> bool {
+        let mut state = self.state();
+        let Ok(stored) = state.fs.read(path) else {
+            return false;
+        };
+        let replaced = Revision::of(&stored) != base;
+        if replaced {
+            let path = path.to_path_buf();
+            state.changed.push(Changed { path, stored });
+        }
+        replaced
+    }
+
     fn take_changed(&self) -> Vec<Changed> {
         std::mem::take(&mut self.state().changed)
     }
@@ -541,25 +555,37 @@ impl super::Store for MemoryStore {
         self.remove_dir_all(path)
     }
 
+    fn touch(&self, path: &Path) -> io::Result<()> {
+        let bytes = self.read(path)?;
+        self.write_atomic(path, &bytes)
+    }
+
     fn write_blob(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
         let now = crate::layout::now_secs();
         let mut state = self.state();
-        if state.fs.read(path).is_ok_and(|stored| stored == bytes) {
-            return Ok(());
-        }
         if let Some(parent) = path.parent() {
             state.fs.create_dir_all(parent)?;
         }
         state.fs.write(path, bytes, now).map(drop)
     }
 
-    fn request_blob(&self, path: &Path) {
-        let mut state = self.state();
-        let read = state.fs.read(path);
-        state.blobs.push((path.to_path_buf(), read));
+    fn write_cached(&self, path: &Path, bytes: &[u8]) {
+        if let Err(e) = self.write_blob(path, bytes) {
+            log::warn!("writing {} to the cache failed: {e}", path.display());
+        }
     }
 
-    fn take_blobs(&self) -> Vec<(PathBuf, io::Result<Vec<u8>>)> {
+    fn request_blob(&self, path: &Path, beside: &Path) {
+        let mut state = self.state();
+        let blob = Blob {
+            path: path.to_path_buf(),
+            read: state.fs.read(path),
+            beside: state.fs.read(beside).ok(),
+        };
+        state.blobs.push(blob);
+    }
+
+    fn take_blobs(&self) -> Vec<Blob> {
         std::mem::take(&mut self.state().blobs)
     }
 

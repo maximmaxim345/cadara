@@ -317,6 +317,7 @@ A DXF file holds flat lines at full size, for a laser cutter, a router, a
 drawing or another CAD tool. CADara writes these files and does not read
 them. A part
 bent from sheet is laid flat first with its own tool (`flat-pattern.md`).
+The PDF and DXF files of a drawing's sheet are in `drawings.md`.
 
 With DXF chosen `Contents` says what the file holds: `Selection`, what was
 selected before the dialog opened, or `View`, parts seen from a side. It
@@ -475,8 +476,9 @@ behind it say what goes through (`crates/model-io/src/flat.rs`):
 
 - STEP and 3MF files carry the color of each body's material
   (`materials.md`, "Exports"). 3MF also names the material of each body.
-- A body without a material has no color in the file, and the program
-  opening it picks one. Metalness, roughness and density are in no file.
+- A body without a material carries the color of the file it was imported
+  from, which 3MF names by its code. Without that it has no color, and the
+  program opening the file picks one. Metalness, roughness and density are in no file.
 - STL, OBJ and DXF have no color.
 
 ## Assemblies

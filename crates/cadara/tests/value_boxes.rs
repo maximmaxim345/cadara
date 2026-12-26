@@ -116,6 +116,18 @@ fn a_refused_value_in_the_step_box_names_its_error_and_keeps_the_number() {
 }
 
 #[test]
+fn a_length_past_1_km_in_the_step_box_names_the_limit_and_keeps_the_number() {
+    let mut part = extrude();
+    type_into_step_box(&mut part, "1e308");
+
+    assert_eq!(depth(&part), "20");
+    assert_eq!(
+        dump_line(&part, "debug dump status:"),
+        "debug dump status: error: Depth: Enter a length of at most 1 km."
+    );
+}
+
+#[test]
 fn a_refused_value_in_the_step_box_previews_the_number_from_before_typing() {
     let mut part = extrude();
     type_into_step_box(&mut part, "1x");

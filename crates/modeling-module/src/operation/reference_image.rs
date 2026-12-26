@@ -1,6 +1,7 @@
 //! Reference image steps: a picture on a plane to trace over in sketches.
 
 use super::sketch::SketchPlane;
+use crate::placement::{differs, keep_last};
 use project::AttachmentId;
 use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
@@ -52,14 +53,69 @@ impl Hash for ReferenceImage {
     }
 }
 
+/// The numbers of the place of an image a move changed, the others left as they are.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct MovedImage {
+    pub center: [Option<f64>; 2],
+    pub rotation_deg: Option<f64>,
+}
+
+impl MovedImage {
+    /// What leads from where `from` lies to where `to` does.
+    #[must_use]
+    pub fn between(from: &ReferenceImage, to: &ReferenceImage) -> Self {
+        let moved = |from, to| differs(from, to).then_some(to);
+        Self {
+            center: [0, 1].map(|i| moved(from.center[i], to.center[i])),
+            rotation_deg: moved(from.rotation_deg, to.rotation_deg),
+        }
+    }
+
+    pub fn apply(&self, image: &mut ReferenceImage) {
+        for (at, moved) in image.center.iter_mut().zip(self.center) {
+            *at = moved.unwrap_or(*at);
+        }
+        image.rotation_deg = self.rotation_deg.unwrap_or(image.rotation_deg);
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Whether this sets every number `earlier` sets.
+    fn covers(&self, earlier: &Self) -> bool {
+        let numbers = |moved: &Self| [moved.center[0], moved.center[1], moved.rotation_deg];
+        let mut both = numbers(self).into_iter().zip(numbers(earlier));
+        both.all(|(own, earlier)| own.is_some() || earlier.is_none())
+    }
+
+    /// Like [`crate::placement::MovedNumbers::settle`], counting X, Y and the angle.
+    pub fn settle<'a>(
+        moves: impl DoubleEndedIterator<Item = &'a mut Self>,
+        stays: impl Fn(usize) -> bool,
+    ) {
+        let mut done = [0, 1, 2].map(stays);
+        for moved in moves.rev() {
+            let [x, y] = &mut moved.center;
+            for (value, done) in [x, y, &mut moved.rotation_deg].into_iter().zip(&mut done) {
+                keep_last(value, done);
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum ReferenceImageChange {
     /// Boxed: a sketch plane dwarfs the other variants.
     SetPlane(Box<SketchPlane>),
+    /// The whole place, which builds before [`Self::MoveNumbers`] wrote for every move.
     SetPlacement {
         center: [f64; 2],
         rotation_deg: f64,
     },
+    /// Only the numbers that moved, so moves along other axes made apart both stay.
+    MoveNumbers(MovedImage),
     SetWidth(f64),
     SetFlipped(bool),
     SetOpacity(f64),
@@ -78,6 +134,11 @@ impl Hash for ReferenceImageChange {
             } => {
                 for c in center.iter().chain([rotation_deg]) {
                     c.to_bits().hash(state);
+                }
+            }
+            Self::MoveNumbers(moved) => {
+                for c in moved.center.iter().chain([&moved.rotation_deg]) {
+                    c.map(f64::to_bits).hash(state);
                 }
             }
             Self::SetWidth(v) | Self::SetOpacity(v) => v.to_bits().hash(state),
@@ -99,6 +160,7 @@ impl crate::operation::Operation for ReferenceImage {
                 self.center = center;
                 self.rotation_deg = rotation_deg;
             }
+            ReferenceImageChange::MoveNumbers(moved) => moved.apply(self),
             ReferenceImageChange::SetWidth(width) => self.width = width,
             ReferenceImageChange::SetFlipped(flipped) => self.flipped = flipped,
             ReferenceImageChange::SetOpacity(opacity) => self.opacity = opacity,
@@ -112,13 +174,9 @@ impl crate::operation::Operation for ReferenceImage {
                 target.plane.clone(),
             )));
         }
-        if self.center.map(f64::to_bits) != target.center.map(f64::to_bits)
-            || self.rotation_deg.to_bits() != target.rotation_deg.to_bits()
-        {
-            changes.push(ReferenceImageChange::SetPlacement {
-                center: target.center,
-                rotation_deg: target.rotation_deg,
-            });
+        let moved = MovedImage::between(self, target);
+        if !moved.is_empty() {
+            changes.push(ReferenceImageChange::MoveNumbers(moved));
         }
         if self.width.to_bits() != target.width.to_bits() {
             changes.push(ReferenceImageChange::SetWidth(target.width));
@@ -138,10 +196,20 @@ impl ReferenceImageChange {
     pub const fn undo_name(&self) -> &'static str {
         match self {
             Self::SetPlane(_) => "Set image plane",
-            Self::SetPlacement { .. } => "Move image",
+            Self::SetPlacement { .. } | Self::MoveNumbers(_) => "Move image",
             Self::SetWidth(_) => "Scale image",
             Self::SetFlipped(_) => "Flip image",
             Self::SetOpacity(_) => "Set image opacity",
+        }
+    }
+
+    /// Whether this sets all that `earlier` set.
+    #[must_use]
+    pub fn covers(&self, earlier: &Self) -> bool {
+        match (self, earlier) {
+            (Self::SetPlacement { .. }, Self::MoveNumbers(_)) => true,
+            (Self::MoveNumbers(own), Self::MoveNumbers(earlier)) => own.covers(earlier),
+            _ => std::mem::discriminant(self) == std::mem::discriminant(earlier),
         }
     }
 }

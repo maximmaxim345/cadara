@@ -3,6 +3,7 @@
 
 use crate::body::{Body, BodyId, Marked, PartId, PieceMark, Pieces};
 use crate::built_model::{BuiltModel, ToolPreview, WallThread};
+use crate::expression::Values;
 use crate::inputs::{NoProject, ProjectInputs, WalkedStep};
 use crate::operation::combine::CombineChange;
 use crate::operation::datum_axis::WorldLine;
@@ -230,10 +231,11 @@ impl PersistentData {
         state.part_names = self.body_names().to_vec();
         let outer = sources.outer_parameters(&self.outer_names(steps));
         let parameters = self.parameters().scoped(&outer);
+        let values = Values::new(&parameters);
         let resolved: Vec<_> = plan
             .steps
             .iter()
-            .map(|(s, _)| s.resolved(&parameters))
+            .map(|(s, _)| s.resolved(&values))
             .collect();
         let mut later_picks = crate::dependencies::later_picks(steps);
         let mut before = 0;
@@ -1397,7 +1399,7 @@ impl<'a> WalkState<'a> {
         let before = self.body.clone();
         let failed_before = self.errors.len();
         match &step.operation {
-            ModelingOperation::Sketch(s) => self.apply_sketch(step.id, s, step.solves_in_walk()),
+            ModelingOperation::Sketch(s) => self.apply_sketch(step.id, s, sketch::Solve::of(step)),
             ModelingOperation::Extrude(e) => self.apply_extrude(step.id, e),
             ModelingOperation::Fillet(f) => self.apply_fillet(step.id, f),
             ModelingOperation::Chamfer(c) => self.apply_chamfer(step.id, c),

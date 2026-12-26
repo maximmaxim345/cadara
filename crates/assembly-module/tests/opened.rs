@@ -807,7 +807,7 @@ fn an_opened_box_comes_back_from_a_message() {
     let built = documents.build(&room);
     let mut writer = Writer::new();
     let written = built.write(&mut writer);
-    let bytes = writer.finish(&written).unwrap();
+    let bytes = writer.message(&written).unwrap();
     let (reader, written): (_, WrittenAssembly) = Reader::read(&bytes).unwrap();
     let read = written.read(&reader).unwrap();
     assert_same_places(&read, &built);

@@ -840,7 +840,7 @@ impl AssemblyWorkspace {
         cx: &ViewCx<'a>,
         explosion: &'a Explosion,
     ) -> iced::Element<'a, Message> {
-        use iced::widget::{column, container, row, scrollable};
+        use iced::widget::{column, container, row};
         let send = |message| Message::Draft(DraftMessage::Explode(message));
         let Some(open) = Self::tool(cx).open_step() else {
             return column![].into();
@@ -873,7 +873,7 @@ impl AssemblyWorkspace {
             )
         };
         column![
-            container(scrollable(self.step_list(cx, explosion, open)).width(iced::Length::Fill))
+            container(icara::scrollable(self.step_list(cx, explosion, open)).width(iced::Length::Fill))
                 .max_height(STEPS_HEIGHT),
             next,
             icara::selection_field(

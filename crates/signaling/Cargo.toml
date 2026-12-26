@@ -1,0 +1,41 @@
+[package]
+name = "signaling"
+description = "Introduces two peers of a session to each other: the messages, the service and its program."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+categories.workspace = true
+keywords.workspace = true
+publish = false
+
+[features]
+# What only the program needs, so the app, which has the service inside, does not.
+program = ["dep:tracing-subscriber"]
+
+[[bin]]
+name = "cadara-signaling"
+path = "src/main.rs"
+required-features = ["program"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+futures-util.workspace = true
+log.workspace = true
+tokio = { workspace = true, features = ["macros", "net", "rt", "sync", "time"] }
+tokio-tungstenite = { workspace = true, features = ["handshake"] }
+tracing-subscriber = { workspace = true, optional = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+futures-util.workspace = true
+log.workspace = true
+tokio-tungstenite = { workspace = true, features = ["connect"] }
+
+[dev-dependencies]
+wasm-bindgen-test.workspace = true

@@ -229,8 +229,8 @@ impl Shape {
         ShapeState(ffi::Shape_state(&self.0))
     }
 
-    /// The shape in OCCT's binary format, then its triangulation, which
-    /// [`Self::read_binary`] of this build reads back with every shared subshape shared.
+    /// The shape in OCCT's binary format, then its triangulation with the deflection that was made
+    /// at, which [`Self::read_binary`] of this build reads back with every shared subshape shared.
     ///
     /// # Errors
     /// Returns [`OperationError`] when the kernel can't write the shape.
@@ -259,6 +259,42 @@ impl Shape {
         Ok(Self(
             ffi::Shape_read_binary(bytes).map_err(KernelError::from)?,
         ))
+    }
+
+    /// The solid bounded by `shells` of flat faces, the outer one first and one per cavity after it.
+    /// The faces share `corners`, each with how far it may lie from the planes that meet there.
+    ///
+    /// # Errors
+    /// Returns [`OperationError`] when a face names a corner there is not or has none around it, or
+    /// an edge has no length.
+    pub fn planar_solid(
+        corners: &[([f64; 3], f64)],
+        shells: &[Vec<PlanarFace>],
+    ) -> Result<Self, OperationError> {
+        let count = |n: usize| u32::try_from(n).map_err(|_| OperationError::Invalid);
+        let points: Vec<f64> = corners.iter().flat_map(|(at, _)| *at).collect();
+        let tolerances: Vec<f64> = corners.iter().map(|(_, tolerance)| *tolerance).collect();
+        let faces = || shells.iter().flatten();
+        // The plane of a face without a loop has no end.
+        let bounded =
+            |face: &PlanarFace| !face.loops.is_empty() && face.loops.iter().all(|l| l.len() > 2);
+        if !faces().all(bounded) {
+            return Err(OperationError::Invalid);
+        }
+        let planes = faces().flat_map(|face| face.point.into_iter().chain(face.normal));
+        let mut loops = Vec::new();
+        for face in faces() {
+            loops.push(count(face.loops.len())?);
+            for around in &face.loops {
+                loops.push(count(around.len())?);
+                loops.extend(around);
+            }
+        }
+        let shells = shells.iter().map(|shell| count(shell.len()));
+        let shells = shells.collect::<Result<Vec<u32>, _>>()?;
+        let planes: Vec<f64> = planes.collect();
+        let solid = ffi::Shape_planar_solid(&points, &tolerances, &planes, &loops, &shells);
+        Ok(Self(solid.map_err(KernelError::from)?))
     }
 
     /// The triangles of [`Shape::triangulate`] at 0.01.
@@ -1395,6 +1431,18 @@ pub(crate) fn to_shapes(list: &ffi::ShapeList) -> Vec<Shape> {
         .iter()
         .map(|shape| Shape(ffi::Shape_clone(shape)))
         .collect()
+}
+
+/// A flat face of [`Shape::planar_solid`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlanarFace {
+    /// A point of its plane.
+    pub point: [f64; 3],
+    /// The normal of its plane out of the solid, of any length but 0.
+    pub normal: [f64; 3],
+    /// The corners around it, counterclockwise seen from outside, and those around each hole
+    /// clockwise, as indices.
+    pub loops: Vec<Vec<u32>>,
 }
 
 /// Error returned when a modeling operation fails to produce a result.

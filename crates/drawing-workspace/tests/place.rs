@@ -1,53 +1,89 @@
 //! Where a new view goes on its sheet.
 
-use drawing_workspace::place::{clear_place, Taken};
+use drawing_module::{Area, Paper, Scale, Sheet};
+use drawing_workspace::place::{clear_place, over, Over};
 
-/// A landscape A4 sheet.
-const A4: [f64; 2] = [297.0, 210.0];
-
-fn view(at: [f64; 2], size: [f64; 2]) -> Taken {
-    Taken { at, size }
+/// A landscape A4 sheet: its border goes from 20, 10 to 287, 200 and its title block is 180 mm
+/// wide and 22 mm high.
+fn a4() -> Sheet {
+    let mut sheet = Sheet::new("Sheet 1", Paper::A4, Scale::FULL);
+    sheet.landscape = true;
+    sheet
 }
+
+/// The middle of the room above the title block.
+const MIDDLE: [f64; 2] = [153.5, 116.0];
 
 #[test]
 fn the_first_view_goes_to_the_middle() {
-    assert_eq!(clear_place(A4, &[], [80.0, 50.0]), [148.5, 105.0]);
+    assert_eq!(clear_place(&a4(), &[], [80.0, 50.0]), MIDDLE);
 }
 
 #[test]
 fn a_view_goes_right_of_the_last_one_when_it_fits() {
-    let first = view([60.0, 150.0], [40.0, 30.0]);
-    let last = view([80.0, 90.0], [60.0, 20.0]);
-    let at = clear_place(A4, &[first, last], [50.0, 40.0]);
+    let first = Area::around([60.0, 150.0], [40.0, 30.0]);
+    let last = Area::around([80.0, 90.0], [60.0, 20.0]);
+    let at = clear_place(&a4(), &[first, last], [50.0, 40.0]);
     assert_eq!(at, [80.0 + 30.0 + 10.0 + 25.0, 90.0]);
 }
 
 #[test]
 fn a_view_goes_below_the_last_one_without_room_on_its_right() {
-    let last = view([200.0, 150.0], [100.0, 40.0]);
-    let at = clear_place(A4, &[last], [80.0, 50.0]);
-    assert_eq!(at, [200.0, 150.0 - 20.0 - 10.0 - 25.0]);
+    let last = Area::around([200.0, 160.0], [100.0, 40.0]);
+    let at = clear_place(&a4(), &[last], [80.0, 50.0]);
+    assert_eq!(at, [200.0, 160.0 - 20.0 - 10.0 - 25.0]);
 }
 
 #[test]
-fn a_view_takes_other_free_room_over_covering_a_view() {
-    // Right of the last view is the border, below it the other view.
-    let other = view([220.0, 60.0], [100.0, 60.0]);
-    let last = view([220.0, 150.0], [100.0, 60.0]);
+fn a_view_takes_other_free_room_over_covering_a_view_or_the_title_block() {
+    // Right of the last view is the border, below it the title block.
+    let last = Area::around([220.0, 100.0], [100.0, 100.0]);
     let size = [80.0, 60.0];
-    let at = clear_place(A4, &[other, last], size);
-    for taken in [other, last] {
-        let apart = (0..2)
-            .any(|i| (at[i] - taken.at[i]).abs() >= (size[i] + taken.size[i]) / 2.0 + 10.0 - 1e-6);
-        assert!(apart, "{at:?} is too close to {taken:?}");
-    }
-    assert!(at[0] - 40.0 >= 25.0 && at[0] + 40.0 <= 297.0 - 15.0);
-    assert!(at[1] - 30.0 >= 15.0 && at[1] + 30.0 <= 210.0 - 15.0);
+    let at = clear_place(&a4(), &[last], size);
+    let new = Area::around(at, size);
+    assert!(!last.grown(10.0).overlaps(&new), "{at:?}");
+    assert_eq!(over(&a4(), &new.grown(5.0)), None, "{at:?}");
+}
+
+#[test]
+fn a_view_fits_beside_the_title_block() {
+    // Only the lower left corner is free.
+    let last = Area::around([153.5, 130.0], [260.0, 120.0]);
+    let at = clear_place(&a4(), &[last], [60.0, 30.0]);
+    assert_eq!(
+        over(&a4(), &Area::around(at, [60.0, 30.0]).grown(5.0)),
+        None
+    );
+    assert!(at[0] < 77.0 && at[1] <= 45.0, "{at:?}");
 }
 
 #[test]
 fn a_view_without_free_room_goes_to_the_middle() {
-    let taken = view([148.5, 105.0], [200.0, 140.0]);
-    assert_eq!(clear_place(A4, &[taken], [80.0, 50.0]), [148.5, 105.0]);
-    assert_eq!(clear_place(A4, &[], [400.0, 300.0]), [148.5, 105.0]);
+    let taken = Area::around(MIDDLE, [200.0, 140.0]);
+    assert_eq!(clear_place(&a4(), &[taken], [80.0, 50.0]), MIDDLE);
+    assert_eq!(clear_place(&a4(), &[], [400.0, 300.0]), MIDDLE);
+}
+
+#[test]
+fn a_view_over_the_border_or_the_title_block_is_told() {
+    let view = |at| over(&a4(), &Area::around(at, [40.0, 20.0]));
+    assert_eq!(view([40.0, 20.0]), None);
+    assert_eq!(view([39.0, 20.0]), Some(Over::Border));
+    assert_eq!(view([200.0, 42.0]), None);
+    assert_eq!(view([200.0, 41.0]), Some(Over::TitleBlock));
+}
+
+#[test]
+fn a_view_finds_room_on_the_largest_paper() {
+    let side = 5000.0.try_into().expect("finite");
+    let paper = Paper::Custom {
+        width: side,
+        height: side,
+    };
+    let sheet = Sheet::new("Sheet 1", paper, Scale::FULL);
+    let last = Area::around([2500.0, 2600.0], [4700.0, 4500.0]);
+    let size = [400.0, 180.0];
+    let new = Area::around(clear_place(&sheet, &[last], size), size);
+    assert!(!last.grown(10.0).overlaps(&new), "{new:?}");
+    assert_eq!(over(&sheet, &new.grown(5.0)), None, "{new:?}");
 }

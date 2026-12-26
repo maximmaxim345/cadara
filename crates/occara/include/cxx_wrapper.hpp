@@ -5,6 +5,7 @@
 #include "flat_sides.hpp"
 #include "geom.hpp"
 #include "hidden_lines.hpp"
+#include "matching.hpp"
 #include "pipe_shell.hpp"
 #include "shape.hpp"
 #include "step.hpp"
@@ -364,6 +365,26 @@ inline std::unique_ptr<Shape> Shape_read_binary(rust::Slice<const std::uint8_t> 
         Shape::read_binary(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
 }
 
+inline std::unique_ptr<Shape> Shape_planar_solid(
+    rust::Slice<const double> corners, rust::Slice<const double> tolerances,
+    rust::Slice<const double> planes, rust::Slice<const std::uint32_t> loops,
+    rust::Slice<const std::uint32_t> shells) {
+    const auto point = [](const rust::Slice<const double>& from, std::size_t at) {
+        return gp_Pnt(from[at], from[at + 1], from[at + 2]);
+    };
+    std::vector<gp_Pnt> points;
+    for (std::size_t i = 0; i + 2 < corners.size(); i += 3) {
+        points.push_back(point(corners, i));
+    }
+    std::vector<gp_Pln> flat;
+    for (std::size_t i = 0; i + 5 < planes.size(); i += 6) {
+        flat.emplace_back(point(planes, i), gp_Dir(point(planes, i + 3).XYZ()));
+    }
+    return std::make_unique<Shape>(Shape::planar_solid(
+        points, {tolerances.begin(), tolerances.end()}, flat, {loops.begin(), loops.end()},
+        {shells.begin(), shells.end()}));
+}
+
 inline std::unique_ptr<FilletBuilder> Shape_fillet(const Shape& s) {
     return std::make_unique<FilletBuilder>(s.fillet());
 }
@@ -554,6 +575,9 @@ inline bool Face_is_spline(const Face& f) {
 }
 
 inline bool Shape_meets(const Shape& a, const Shape& b) {
+    if (!is_within_reach(a.shape) || !is_within_reach(b.shape)) {
+        return false;
+    }
     BRepAlgoAPI_Section section(a.shape, b.shape, false);
     section.Approximation(false);
     section.ComputePCurveOn1(false);
@@ -1027,6 +1051,22 @@ inline std::unique_ptr<Shape> PipeShell_first_shape(const PipeShell& p) {
 
 inline std::unique_ptr<Shape> PipeShell_last_shape(const PipeShell& p) {
     return std::make_unique<Shape>(p.last_shape());
+}
+
+inline std::unique_ptr<Matches> Matches_between(const Shape& before, const Shape& after, double tolerance) {
+    return std::make_unique<Matches>(Matches::between(before, after, tolerance));
+}
+
+inline const std::vector<size_t>& Matches_faces(const Matches& m) {
+    return m.faces;
+}
+
+inline const std::vector<size_t>& Matches_edges(const Matches& m) {
+    return m.edges;
+}
+
+inline const std::vector<size_t>& Matches_vertices(const Matches& m) {
+    return m.vertices;
 }
 
 inline std::unique_ptr<FaceDraft> FaceDraft_create(const Shape& solid, const ShapeList& faces, const geom::Direction& pull, double angle, const geom::Point& neutral) {
@@ -1764,8 +1804,105 @@ inline const std::vector<std::uint8_t>& HiddenLines_hidden(const HiddenLines& l)
 
 namespace step {
 
-inline std::unique_ptr<StepModel> StepModel_read(rust::Slice<const std::uint8_t> bytes, bool colors) {
-    return read(bytes.data(), bytes.size(), colors);
+inline std::unique_ptr<StepWatch> StepWatch_new(rust::Fn<void(std::uint8_t)> report) {
+    return std::make_unique<StepWatch>(report);
+}
+
+inline std::uint8_t StepWatch_percent(const StepWatch& watch) { return watch.percent; }
+
+inline void StepWatch_stop(const StepWatch& watch) { watch.stopped = true; }
+
+inline bool StepWatch_stopped(const StepWatch& watch) { return watch.stopped; }
+
+// Its three codes, nothing for no color.
+inline rust::Vec<std::uint8_t> StepColor_codes(const StepColor& color) {
+    rust::Vec<std::uint8_t> codes;
+    if (color) {
+        std::copy(color->begin(), color->end(), std::back_inserter(codes));
+    }
+    return codes;
+}
+
+inline std::unique_ptr<StepTree> StepTree_read(rust::Slice<const std::uint8_t> bytes,
+                                               const StepWatch& watch, bool as_kernel) {
+    return read_tree(bytes.data(), bytes.size(), watch, as_kernel);
+}
+
+inline bool StepTree_distorts(const StepTree& tree) { return tree.distorts; }
+
+inline std::unique_ptr<StepModel> StepTree_flat(const StepTree& tree) { return flat(tree); }
+
+inline std::size_t StepTree_products(const StepTree& tree) { return tree.products.size(); }
+
+inline rust::String StepTree_product_name(const StepTree& tree, std::size_t product) {
+    return rust::String::lossy(tree.products.at(product).name);
+}
+
+inline bool StepTree_is_assembly(const StepTree& tree, std::size_t product) {
+    return tree.products.at(product).assembly;
+}
+
+inline const std::vector<occara::shape::Shape>& StepTree_solids(const StepTree& tree,
+                                                                std::size_t product) {
+    return tree.products.at(product).solids;
+}
+
+inline rust::Vec<std::uint8_t> StepTree_solid_color(const StepTree& tree, std::size_t product,
+                                                    std::size_t index) {
+    return StepColor_codes(tree.products.at(product).colors.at(index));
+}
+
+inline std::size_t StepTree_skipped(const StepTree& tree, std::size_t product) {
+    return tree.products.at(product).skipped;
+}
+
+// What the product at `parent` places, or the file itself for the number of products.
+inline const std::vector<StepOccurrence>& StepTree_placed(const StepTree& tree,
+                                                          std::size_t parent) {
+    return parent == tree.products.size() ? tree.roots : tree.products.at(parent).occurrences;
+}
+
+inline std::size_t StepTree_occurrences(const StepTree& tree, std::size_t parent) {
+    return StepTree_placed(tree, parent).size();
+}
+
+inline rust::String StepTree_occurrence_name(const StepTree& tree, std::size_t parent,
+                                             std::size_t index) {
+    return rust::String::lossy(StepTree_placed(tree, parent).at(index).name);
+}
+
+inline std::size_t StepTree_occurrence_product(const StepTree& tree, std::size_t parent,
+                                               std::size_t index) {
+    return StepTree_placed(tree, parent).at(index).product;
+}
+
+inline rust::Vec<std::uint8_t> StepTree_occurrence_color(const StepTree& tree, std::size_t parent,
+                                                         std::size_t index) {
+    return StepColor_codes(StepTree_placed(tree, parent).at(index).color);
+}
+
+// The rows of the rigid part of the placement, its last column the translation, then its scale.
+inline rust::Vec<double> StepTree_occurrence_placement(const StepTree& tree, std::size_t parent,
+                                                       std::size_t index) {
+    const gp_Trsf trsf = StepTree_placed(tree, parent).at(index).placement.Transformation();
+    const gp_Mat& turned = trsf.HVectorialPart();
+    rust::Vec<double> values;
+    for (int row = 1; row <= 3; ++row) {
+        for (int column = 1; column <= 3; ++column) {
+            values.push_back(turned.Value(row, column));
+        }
+        values.push_back(trsf.TranslationPart().Coord(row));
+    }
+    values.push_back(trsf.ScaleFactor());
+    return values;
+}
+
+inline rust::Vec<rust::String> StepTree_missing_files(const StepTree& tree) {
+    rust::Vec<rust::String> files;
+    for (const std::string& file : tree.missing_files) {
+        files.push_back(rust::String::lossy(file));
+    }
+    return files;
 }
 
 inline const std::vector<occara::shape::Shape>& StepModel_solids(const StepModel& model) {
@@ -1776,8 +1913,8 @@ inline rust::String StepModel_name(const StepModel& model, std::size_t index) {
     return rust::String(model.names.at(index));
 }
 
-inline const std::vector<double>& StepModel_color(const StepModel& model, std::size_t index) {
-    return model.colors.at(index);
+inline rust::Vec<std::uint8_t> StepModel_color(const StepModel& model, std::size_t index) {
+    return StepColor_codes(model.colors.at(index));
 }
 
 inline std::size_t StepModel_skipped(const StepModel& model) {

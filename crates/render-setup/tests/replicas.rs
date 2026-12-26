@@ -330,7 +330,7 @@ fn a_delete_beside_an_update_settles_both_ways() {
         );
         assert!(b.review_items(&reg, BranchId::main()).unwrap().is_empty());
 
-        a.undo_in(item.data);
+        a.undo_in(data);
         assert!(setup(&a, &reg, document).view(before.id).is_none());
         assert_eq!(
             a.review_items(&reg, BranchId::main()).unwrap(),

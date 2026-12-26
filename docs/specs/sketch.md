@@ -177,6 +177,15 @@ In sketch mode the header replaces the Document and Create groups with:
   defined` in `DANGER` with the conflicting constraints highlighted
   (section 3, "Over defined sketches"). The suggestion bar reads the same
   line while nothing is selected.
+- A sketch whose constraints take more than about a minute to solve
+  (`saved-format.md` section 11) keeps its curves where they are, and the
+  line reads `Too large to solve` in `DANGER` (tooltip "The curves stay
+  where they are. Split the sketch into several."). Adding a constraint or
+  typing a value then writes nothing and the prompt says "This sketch is too
+  large to solve. Split it into several sketches.", as do the pattern,
+  polygon and fillet dialogs in place of accepting. A sketch the walk solves
+  again (parameters, projected edges) fails with the same line. One that
+  solves but is too large to tell what is still free reads `Solved`.
 - Show free: an under defined sketch offers to show what can still move,
   as a `Show what is still free` checkbox, first in the dialog's list of
   checkboxes under the degrees of freedom line (ticked while it shows,
@@ -219,11 +228,12 @@ In sketch mode the header replaces the Document and Create groups with:
   crosses or touches itself warns in the dialog's status block and on its
   Design tree row: "The profile crosses itself, check its dimensions." Its
   regions still build.
-- A dimension takes any length. When the kernel can't make a region of the
-  sketch at that size, or its area is too large for a number, the dialog's
-  status block and the Design tree row say "The sketch is too large or too
-  far from its origin to build. Undo the last change or enter smaller
-  dimensions."
+- A typed dimension is at most 1 km long (`ux-core.md` section 2.4.1), one a
+  saved project or a changed parameter has may be longer. When the kernel can't
+  make a region of the sketch at that size, or its area is too large for a
+  number, the dialog's status block and the Design tree row say "The sketch is
+  too large or too far from its origin to build. Undo the last change or enter
+  smaller dimensions."
   Curves around no region are never too large.
 - The sketch shades its closed regions while it is edited
   (`pending-nodes.md` says what shows while they are found). A sketch whose
@@ -240,6 +250,11 @@ In sketch mode the header replaces the Document and Create groups with:
   step changes, its warning says "A picked region changed, so the shape
   may be wrong. Its regions can't be shown or picked while its sketch has
   this many crossing curves." with Looks right and without Pick again.
+- A sketch whose curves cross at more than 20,000 points (`MAX_CROSSINGS`,
+  counted the same way, about ten seconds of finding regions) builds none.
+  Its row fails with "The curves of this sketch cross too often to find its
+  regions. Split it into several sketches.", its curves stay visible, and a
+  step built from its regions fails because they are gone.
 
 ## 3. Constraint model: both directions, one state machine
 
@@ -462,11 +477,14 @@ the constraints that cause it, so nobody searches the whole sketch.
     highlights its geometry like hovering its glyph. Clicking a constraint
     selects it like a click on its glyph, with its Remove beside the glyph,
     clicking a dimension opens its value like a click on its pill. The line
-    replaces the walk's "do not solve with these dimension values" error
-    and its error for projected geometry, which say the same. Deleting a
-    parameter one of the dimensions reads puts the parameter's value in its
-    place and keeps the walk's error on the step until the sketch solves
-    again (`saved-format.md` section 13).
+    replaces the walk's "do not solve with these dimension values" error,
+    its error for projected geometry and its error for constraints that
+    contradict each other after a merge, which say the same. When an edit
+    that arrived while the sketch was open leaves it like that, the first
+    Finish shows this and keeps the sketch open (`saved-format.md`
+    section 8). Deleting a parameter one of the dimensions reads puts the
+    parameter's value in its place and keeps the walk's error on the step
+    until the sketch solves again (`saved-format.md` section 13).
 21. Rule 16 names the constraints a refused one conflicts with by the same
     rule 18 and the same names: "This would over define the sketch
     (conflicts with Distance 20 mm, Vertical 2)". Only the geometry the
@@ -1110,11 +1128,11 @@ the button's variant: the button shows its icon and its tip names it
 ("Center rectangle (R)"). A press on the button, or its key, arms that
 variant. The choice is remembered per user in the library state, like
 `Show all constraints`, so it survives a relaunch and holds in every
-document. The Draw group gives up width last: it keeps all its tools until
-every other group is down to three, then scrolls on its own like them
-(`ToolGroup::narrows_last`), and on Compact and Phone
-windows the `▾` sits in the scrolling toolbar too, acting on a tap while a
-finger drag along the toolbar scrolls it. The tool gallery (`All tools`)
+document. A tool that left a narrow toolbar opens its variants as a submenu
+of its group's menu, and under touch density the variants of every tool are
+in that menu, as the `▾` is too narrow for a finger (`ux-core.md` 5.3). A
+Phone's tool strip has no `▾` either, its `More` opens the tool gallery. The
+gallery (`All tools`)
 shows a tile per variant in place of the button, whose label wraps onto
 the line a greyed tile keeps for its reason.
 

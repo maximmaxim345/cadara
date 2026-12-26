@@ -4,6 +4,7 @@ use crate::format::{self, DecodeError};
 use crate::migration;
 use crate::module_data::{ModuleId, ModuleVersions, VersionError, MODULE_REGISTRY};
 use crate::oplog::{Change, LogEntry, LogPayload};
+use crate::replay::names_ahead;
 use crate::{LoadReport, LogKey, ModuleRegistry, Project};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -44,6 +45,10 @@ pub enum FromBytesError {
     Version(#[from] VersionError),
     #[error("The file is not a valid CADara project: {0}.")]
     Json(#[from] serde_json::Error),
+    /// The entry at this key names one with no lower key, which no build writes and no replay
+    /// can follow.
+    #[error("The project file is damaged: an entry of its history names a later one.")]
+    NamesAhead(LogKey),
 }
 
 impl Project {
@@ -68,8 +73,8 @@ impl Project {
     }
 
     /// Loads a project saved by [`Project::to_bytes`], for the local user, on Main and without a
-    /// session. What breaks a rule of the stored form is in [`Project::load_reports`], and the
-    /// project still loads.
+    /// session. What breaks another rule of the stored form than that an entry names only lower
+    /// keys is in [`Project::load_reports`], and the project still loads.
     ///
     /// # Errors
     /// Returns [`FromBytesError`] for files of a newer format or module version, unknown modules
@@ -87,6 +92,9 @@ impl Project {
     /// and damaged files.
     pub fn load(bytes: &[u8], reg: &ModuleRegistry) -> Result<Loaded, FromBytesError> {
         let (body, upgraded): (Body, bool) = read_body(bytes, reg)?;
+        if let Some(entry) = body.log.iter().find(|entry| names_ahead(entry)) {
+            return Err(FromBytesError::NamesAhead(entry.key()));
+        }
         let (log, repeated) = without_repeats(body.log);
         let mut project = Self {
             log,
@@ -96,7 +104,7 @@ impl Project {
         project.rebuild_heads();
         project.rebuild_clock();
         project.load_reports =
-            crate::receive::load_reports(&project.log, project.unrecorded_root());
+            crate::receive::load_reports(&project.log, project.unrecorded_root(), reg);
         project
             .load_reports
             .extend(repeated.into_iter().map(LoadReport::Repeated));

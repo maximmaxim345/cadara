@@ -1,0 +1,375 @@
+{
+  "assemblies": [
+    {
+      "data": "4852eb6c-fb82-44a6-a99c-9011cf18ed0b",
+      "instances": [
+        {
+          "error": null,
+          "id": "43c6920c-dc8e-475a-9ba8-d023722540ee",
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "error": null,
+          "id": "0b93504c-b047-4935-a6fe-6b9011ba4040",
+          "rotation": [
+            2.220446049250313e-16,
+            -1.0,
+            0.0,
+            1.0,
+            2.220446049250313e-16,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "translation": [
+            58.0,
+            2.0,
+            -20.0
+          ]
+        },
+        {
+          "error": null,
+          "id": "d25eec6c-8ec9-42da-adc6-946d0c520dcd",
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            2.220446049250313e-16,
+            -1.0,
+            0.0,
+            1.0,
+            2.220446049250313e-16
+          ],
+          "translation": [
+            2.0,
+            30.0,
+            -20.0
+          ]
+        },
+        {
+          "error": null,
+          "id": "2bac5b26-2b17-4ace-b3b7-2242f1d82453",
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      ],
+      "joints": [],
+      "name": "Frame 0"
+    },
+    {
+      "data": "0174df6b-91d1-49a8-91b3-8a4490384c7d",
+      "instances": [
+        {
+          "error": null,
+          "id": "32eebfd1-1a09-4998-9ca2-e5cffc4ce1e8",
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "error": null,
+          "id": "1267e227-c5db-4f37-9c46-07748dde480f",
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "translation": [
+            4.0,
+            4.0,
+            5.0
+          ]
+        }
+      ],
+      "joints": [],
+      "name": "Leg 0"
+    },
+    {
+      "data": "24793309-8468-4816-a871-4afb4d008de0",
+      "instances": [
+        {
+          "error": null,
+          "id": "67a5b35e-f9fd-463c-8a6b-50059b570953",
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "error": null,
+          "id": "a1122e2a-62a3-4af7-bbc4-7c9501901783",
+          "rotation": [
+            -1.0,
+            1.2246467991473532e-16,
+            -1.4997597826618576e-32,
+            1.2246467991473532e-16,
+            1.0,
+            -1.2246467991473532e-16,
+            0.0,
+            -1.2246467991473532e-16,
+            -1.0
+          ],
+          "translation": [
+            20.0,
+            0.0,
+            0.0
+          ]
+        }
+      ],
+      "joints": [],
+      "name": "Pins 0"
+    }
+  ],
+  "parts": [
+    {
+      "data": "96c03970-ea69-4230-b7d2-88a362ee2277",
+      "name": "Bolt 0",
+      "steps": [
+        {
+          "bodies": 1,
+          "bounds": [
+            -4.0,
+            -4.0,
+            0.0,
+            4.0,
+            4.0,
+            13.0
+          ],
+          "edges": 6,
+          "error": null,
+          "faces": 5,
+          "name": "frame.step",
+          "solids": 1,
+          "vertices": 4,
+          "volume": 276.4601535159007,
+          "warnings": []
+        }
+      ]
+    },
+    {
+      "data": "b0611a8e-4029-49af-af3a-608abc40637f",
+      "name": "Foot 0",
+      "steps": [
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            8.0,
+            8.0,
+            5.0
+          ],
+          "edges": 15,
+          "error": null,
+          "faces": 8,
+          "name": "frame.step",
+          "solids": 1,
+          "vertices": 10,
+          "volume": 186.90486225480655,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            8.0,
+            8.0,
+            5.0
+          ],
+          "edges": 18,
+          "error": null,
+          "faces": 9,
+          "name": "Chamfer 1",
+          "solids": 1,
+          "vertices": 12,
+          "volume": 186.65486225480583,
+          "warnings": []
+        }
+      ]
+    },
+    {
+      "data": "d7fa2b55-fe30-4d36-a3b3-a3a47014b126",
+      "name": "Part 4 0",
+      "steps": [
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            12.0,
+            6.0,
+            6.0,
+            18.0
+          ],
+          "edges": 12,
+          "error": null,
+          "faces": 6,
+          "name": "frame.step",
+          "solids": 1,
+          "vertices": 8,
+          "volume": 216.0,
+          "warnings": []
+        }
+      ]
+    },
+    {
+      "data": "7bdf1ad6-9efb-4fde-9126-6eb0a31f86d3",
+      "name": "Plate 0",
+      "steps": [
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            60.0,
+            40.0,
+            5.0
+          ],
+          "edges": 18,
+          "error": null,
+          "faces": 8,
+          "name": "frame.step",
+          "solids": 1,
+          "vertices": 12,
+          "volume": 11607.30091830125,
+          "warnings": []
+        }
+      ]
+    },
+    {
+      "data": "3e7e26f9-b4b8-4ca2-a96e-275d66a93370",
+      "name": "Pin 0",
+      "steps": [
+        {
+          "bodies": 1,
+          "bounds": [
+            -2.0,
+            -2.0,
+            0.0,
+            5.0,
+            2.0,
+            9.0
+          ],
+          "edges": 15,
+          "error": null,
+          "faces": 8,
+          "name": "pins.step",
+          "solids": 1,
+          "vertices": 9,
+          "volume": 145.35670632458113,
+          "warnings": []
+        }
+      ]
+    },
+    {
+      "data": "c06c51a3-c65d-4c58-b0d7-ed4f47e84fbc",
+      "name": "Pin (mirrored) (scaled) 0",
+      "steps": [
+        {
+          "bodies": 1,
+          "bounds": [
+            -10.0,
+            -4.0,
+            -18.0,
+            4.0,
+            4.0,
+            0.0
+          ],
+          "edges": 15,
+          "error": null,
+          "faces": 8,
+          "name": "pins.step",
+          "solids": 1,
+          "vertices": 9,
+          "volume": 1162.853650596649,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -10.0,
+            -4.0,
+            -18.0,
+            4.0,
+            4.0,
+            0.0
+          ],
+          "edges": 17,
+          "error": null,
+          "faces": 9,
+          "name": "Chamfer 1",
+          "solids": 1,
+          "vertices": 10,
+          "volume": 1159.8429576369142,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}

@@ -518,6 +518,34 @@ impl TopoName {
         }
     }
 
+    /// The name a piece a split or a Split step left on another solid had before it, `None` for
+    /// other names.
+    #[must_use]
+    pub fn before_split(&self) -> Option<&Self> {
+        match self.tag {
+            NameTag::SplitPiece { .. } | NameTag::SplitOff { .. } => self.parents.first(),
+            _ => None,
+        }
+    }
+
+    /// The name of the subshape before any split, of all twins the one they share.
+    #[must_use]
+    pub fn whole(&self) -> &Self {
+        match (&self.tag, self.parents.first()) {
+            (
+                NameTag::Twin { .. } | NameTag::SplitPiece { .. } | NameTag::SplitOff { .. },
+                Some(first),
+            ) => first.whole(),
+            _ => self,
+        }
+    }
+
+    /// Whether this is `whole` or names a piece splits made of it.
+    #[must_use]
+    pub fn is_piece_of(&self, whole: &Self) -> bool {
+        std::iter::successors(Some(self), |name| name.before_split()).any(|name| name == whole)
+    }
+
     /// This name of a cut face told apart by `neighbor`, a face beside it.
     #[must_use]
     pub(crate) fn beside(self, neighbor: Self) -> Self {
@@ -806,6 +834,156 @@ impl TopoName {
         }
     }
 
+    /// This name without what tells it apart only by a number or a cut: pieces, twins and
+    /// fragments of a curve count as the whole, positions in a list or in an order as 0. Names
+    /// an edit can swap or split into each other come out equal.
+    ///
+    /// Saved comment pins hold the middles of all with one such name, so a change here is a
+    /// format change (`docs/specs/saved-format.md` section 14.18).
+    #[must_use]
+    pub fn unnumbered(&self) -> Self {
+        if let (
+            NameTag::Twin { .. } | NameTag::SplitPiece { .. } | NameTag::SplitOff { .. },
+            Some(first),
+        ) = (&self.tag, self.parents.first())
+        {
+            return first.unnumbered();
+        }
+        let uncut = |fragment: CurveFragmentKey| CurveFragmentKey {
+            start: FragmentStart::Own,
+            ..fragment
+        };
+        let tag = match self.tag {
+            NameTag::HoleWall { section, .. } => NameTag::HoleWall { center: 0, section },
+            NameTag::HoleFloor { section, .. } => NameTag::HoleFloor { center: 0, section },
+            NameTag::ExtrudeSide { boundary } => NameTag::ExtrudeSide {
+                boundary: uncut(boundary),
+            },
+            NameTag::ExtrudeCapEdge { boundary, side } => NameTag::ExtrudeCapEdge {
+                boundary: uncut(boundary),
+                side,
+            },
+            _ => self.tag.unordered().unwrap_or_else(|| self.tag.clone()),
+        };
+        let mut parents: Vec<Self> = self.parents.iter().map(Self::unnumbered).collect();
+        parents.sort_unstable();
+        Self {
+            step: self.step,
+            kind: self.kind,
+            tag,
+            parents,
+        }
+    }
+
+    /// This name without its positions in an order, with pieces, twins and fragments of a curve
+    /// named like the whole. Names an edit can hand from one subshape to another come out equal,
+    /// but for the positions of holes, which [`Self::holes`] tells.
+    #[must_use]
+    pub fn without_order(&self) -> Self {
+        if let NameTag::Twin { .. } | NameTag::SplitPiece { .. } | NameTag::SplitOff { .. } =
+            self.tag
+        {
+            return self.whole().without_order();
+        }
+        let uncut = |fragment: CurveFragmentKey| CurveFragmentKey {
+            start: FragmentStart::Own,
+            ..fragment
+        };
+        let tag = match self.tag {
+            NameTag::ExtrudeSide { boundary } => NameTag::ExtrudeSide {
+                boundary: uncut(boundary),
+            },
+            NameTag::ExtrudeCapEdge { boundary, side } => NameTag::ExtrudeCapEdge {
+                boundary: uncut(boundary),
+                side,
+            },
+            NameTag::ExtrudeSpineEdge { incident } => NameTag::ExtrudeSpineEdge {
+                incident: incident.map(uncut),
+            },
+            _ => self.tag.unordered().unwrap_or_else(|| self.tag.clone()),
+        };
+        let mut parents: Vec<Self> = self.parents.iter().map(Self::without_order).collect();
+        parents.sort_unstable();
+        Self {
+            step: self.step,
+            kind: self.kind,
+            tag,
+            parents,
+        }
+    }
+
+    /// This name with every copy of a pattern in it counted as the first.
+    #[must_use]
+    pub fn first_copy(&self) -> Self {
+        Self {
+            step: self.step,
+            kind: self.kind,
+            tag: match self.tag {
+                NameTag::PatternInstance { .. } => NameTag::PatternInstance { index: 1 },
+                _ => self.tag.clone(),
+            },
+            parents: self.parents.iter().map(Self::first_copy).collect(),
+        }
+    }
+
+    /// The patterns whose copies it is part of or borders on, each with the number of the copy,
+    /// its own before those of its parents. Saved comment pins keep this order.
+    #[must_use]
+    pub fn copies(&self) -> Vec<(Uuid, u32)> {
+        let mut copies: Vec<(Uuid, u32)> = match self.tag {
+            NameTag::PatternInstance { index } => vec![(self.step, index)],
+            _ => Vec::new(),
+        };
+        for (step, index) in self.parents.iter().flat_map(Self::copies) {
+            if copies.iter().all(|(of, _)| *of != step) {
+                copies.push((step, index));
+            }
+        }
+        copies
+    }
+
+    /// The first of its parents, or of theirs, that is a wall or floor of a hole. Saved comment
+    /// pins depend on it like on [`Self::unnumbered`].
+    #[must_use]
+    pub fn hole(&self) -> Option<&Self> {
+        self.parents.iter().find_map(|parent| match parent.tag {
+            NameTag::HoleWall { .. } | NameTag::HoleFloor { .. } => Some(parent),
+            _ => parent.hole(),
+        })
+    }
+
+    /// The holes this name counts, each once: their step and their position among its centers.
+    #[must_use]
+    pub fn holes(&self) -> Vec<(Uuid, u32)> {
+        let mut holes: Vec<_> = self.parents.iter().flat_map(Self::holes).collect();
+        if let NameTag::HoleWall { center, .. } | NameTag::HoleFloor { center, .. } = self.tag {
+            holes.push((self.step, center));
+        }
+        holes.sort_unstable();
+        holes.dedup();
+        holes
+    }
+
+    /// This name with the position `other` gives for each of its [`Self::holes`].
+    #[must_use]
+    pub fn with_holes(&self, other: &impl Fn(Uuid, u32) -> u32) -> Self {
+        let mut name = self.clone();
+        for parent in &mut name.parents {
+            *parent = parent.with_holes(other);
+        }
+        match &mut name.tag {
+            NameTag::HoleWall { center, .. } | NameTag::HoleFloor { center, .. } => {
+                *center = other(name.step, *center);
+            }
+            // Only these list their parents by name.
+            NameTag::FaceAmong { .. } | NameTag::EdgeBetween { .. } | NameTag::VertexOf { .. } => {
+                name.parents.sort_unstable();
+            }
+            _ => {}
+        }
+        name
+    }
+
     /// Whether this name or one of its parents is a [`NameTag::Twin`].
     #[must_use]
     pub fn holds_twin(&self) -> bool {
@@ -936,6 +1114,24 @@ pub enum GeometryKey {
 }
 
 impl GeometryKey {
+    /// The unit normal, axis or direction, `None` for a kind without one.
+    #[must_use]
+    pub const fn direction(&self) -> Option<[f64; 3]> {
+        match *self {
+            Self::Plane { normal: along }
+            | Self::Line { direction: along }
+            | Self::Cylinder { axis: along, .. }
+            | Self::Cone { axis: along, .. }
+            | Self::Torus { axis: along, .. }
+            | Self::Circle { axis: along, .. } => Some(along),
+            Self::Sphere { .. }
+            | Self::OtherSurface
+            | Self::OtherCurve
+            | Self::Point
+            | Self::Unknown => None,
+        }
+    }
+
     /// The variant and its numbers, for a total order and hashing.
     const fn parts(&self) -> (u8, [f64; 5]) {
         match *self {
@@ -1035,7 +1231,8 @@ pub const NOISE: f64 = 1e-6;
 
 impl Fingerprint {
     /// Its numbers, in the order [`Self::cmp`] compares them.
-    fn numbers(&self) -> [f64; 10] {
+    #[must_use]
+    pub fn numbers(&self) -> [f64; 10] {
         let (variant, geometry) = self.geometry.parts();
         let mut numbers = [0.0; 10];
         numbers[..3].copy_from_slice(&self.centroid);

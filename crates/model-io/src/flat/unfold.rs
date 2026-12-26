@@ -13,7 +13,7 @@ use super::sheet::{
     one_circle, segments_cross, Cut, Exact, Lies, Openings, Pocket, Ring, Sheet, SAME,
 };
 use super::{face_frame, Flat, FlatNote, BEND_DOWN, BEND_UP};
-use crate::dxf::{self, Layer, LayerColor, NotFinite};
+use crate::dxf::{self, Layer, LayerColor, LineType, NotFinite};
 use crate::path2::{chained, straighten, to_segment, Curve2, Path2, JOIN};
 use bends::Bent;
 use modeling_module::expression::LengthUnit;
@@ -326,7 +326,7 @@ impl Unfolded {
             .map(|(name, color, paths)| Layer {
                 name,
                 color,
-                dashed: false,
+                line: LineType::Full,
                 paths,
             }),
         );

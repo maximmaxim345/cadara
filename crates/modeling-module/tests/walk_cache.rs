@@ -5,7 +5,7 @@ use modeling_module::inputs::{Halt, NoProject, ProjectInputs, WalkedStep};
 use modeling_module::number::{Input, Number};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletChange, FilletTarget};
-use modeling_module::operation::import::Import;
+use modeling_module::operation::import::{FileFormat, Import};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
@@ -181,6 +181,10 @@ fn an_import_walked_without_its_file_builds_again_once_the_file_arrives() {
         ModelingOperation::Import(Import {
             attachment: id,
             file_name: "bracket.step".into(),
+            placed_as_written: true,
+            part: None,
+            names: None,
+            format: FileFormat::Step,
         }),
     );
     cube(&mut pd, 100.0, 2);
@@ -215,6 +219,7 @@ fn a_finished_draft_builds_without_its_preview() {
                 part_number: None,
                 expressions: Vec::new(),
                 suppressed: false,
+                merged: false,
                 joins_touching: true,
                 piece_marks: vec![],
             },
@@ -511,6 +516,7 @@ fn adding() -> (PersistentData, SessionData) {
         part_number: None,
         expressions: Vec::new(),
         suppressed: false,
+        merged: false,
         piece_marks: vec![],
         joins_touching: true,
     };

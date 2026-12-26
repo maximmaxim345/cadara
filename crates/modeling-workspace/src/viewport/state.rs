@@ -223,6 +223,16 @@ pub struct ModelingViewportState {
     pub outbox: super::outbox::Outbox,
 }
 
+/// A mesh compared by identity, so states holding it stay cheap to compare.
+#[derive(Debug, Clone)]
+pub struct DrawnMesh(pub std::sync::Arc<model_mesh::rich_mesh::RichMesh>);
+
+impl PartialEq for DrawnMesh {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 /// What the view shows: the camera, the drawn model, the selection, the hover and the pointer.
 #[derive(Default, Clone, Debug, PartialEq)]
 // Input state is naturally a set of independent flags.
@@ -299,6 +309,8 @@ pub struct ViewState {
     pub model: Option<SharedModel>,
     /// The model before a previewed draft whose edges are drawn and picked instead of `model`'s.
     pub before_draft: Option<SharedModel>,
+    /// The mesh the view draws, made from `model`.
+    pub mesh: Option<DrawnMesh>,
     /// World box around the model and visible sketches, `None` when empty.
     pub scene_bounds: SceneBounds,
     /// Whether the model had a body on the previous update, so the first
@@ -318,8 +330,11 @@ pub struct ViewState {
     pub framed_camera: Option<Camera>,
     /// The free part of the view the last automatic framing used, another one now is a dialog that opened or closed.
     pub framed_free: Option<iced::Rectangle>,
-    /// The framed camera before a resized window moved it, which every further size starts from.
-    pub before_resize: Option<Camera>,
+    /// The size of the view that camera was framed in.
+    pub framed_size: iced::Size,
+    /// The framed camera before a resized window moved it, and the size of the view it was framed
+    /// in, which every further size starts from.
+    pub before_resize: Option<(Camera, iced::Size)>,
     /// The active sketch waits for the free part of the view to look onto its plane.
     pub sketch_view_pending: bool,
     /// The faces and edges of `selected` a pick in the view added, in the order picked, also
@@ -327,6 +342,8 @@ pub struct ViewState {
     pub pick_order: Vec<OrderedPick>,
     /// The scene after a sketch waits to be framed for the model with that sketch.
     pub sketch_fit_pending: bool,
+    /// The face or edge a click in the view picked last and where on it the click went.
+    pub clicked: Option<(TopoName, glam::Vec3)>,
     /// The view cube face, edge or corner under the cursor.
     pub view_cube_hover: Option<CubeRegion>,
     /// Where a left press on the view cube went down, a drag from it orbits.
@@ -341,7 +358,8 @@ pub struct ViewState {
     pub restored: Option<(SavedView, SavedView)>,
     /// The camera when the touch gesture in progress began, restored when it is cancelled.
     pub gesture_start: Option<Camera>,
-    /// The gesture being handled comes from a finger.
+    /// The gesture being handled comes from a finger, also set by the application once a finger
+    /// was the last pointer on the window.
     pub pointer_touch: bool,
     /// Where the last orbit turned.
     pub pivot: Option<super::navigation::OrbitPivot>,
@@ -495,6 +513,9 @@ pub struct Inbox {
     pub hovered_body: Option<modeling_module::body::BodyId>,
     /// What clicks pick right now (feature parameter panels set this).
     pub pick_mode: PickMode,
+    /// A click on a placed part picks its face or edge at once, not the part first, set by the
+    /// application.
+    pub items_first: bool,
     /// The edges picked are for a fillet or chamfer, which takes every piece of one that was cut.
     pub picks_pieces: bool,
     /// The held picks are the edges of a fillet or chamfer.
@@ -512,7 +533,7 @@ pub struct Inbox {
     /// one, so the application can say why it takes none there.
     pub snaps_refused: Vec<Uuid>,
     /// An image file picked for a draft, drawn until the project stores it.
-    pub picked_image: Option<(project::AttachmentId, std::sync::Arc<[u8]>)>,
+    pub picked_image: Option<std::sync::Arc<project::Attachment>>,
     /// Image files of every open document, kept decoded while this view doesn't draw them.
     pub retained_images: std::collections::BTreeSet<project::AttachmentId>,
     /// An undo or redo changed the model, so a body it brings into an empty scene keeps the view.
@@ -1151,6 +1172,7 @@ impl ModelingViewportState {
     pub(super) fn note_framed(&mut self) {
         self.view.framed_zoom = Some(self.view.camera.view_height());
         self.view.framed_camera = Some(self.view.camera.clone());
+        self.view.framed_size = self.inbox.view_size;
         self.view.before_resize = None;
     }
 
@@ -1185,8 +1207,7 @@ impl ModelingViewportState {
     /// Starts panning at the current zoom so `screen`, the scene's box on
     /// screen, moves into the free part of the view or covers it where larger.
     pub fn pan_into_free_frame(&mut self, screen: iced::Rectangle, bounds: iced::Rectangle) {
-        let free = self.free_screen_rect(bounds);
-        let iced::Vector { x: dx, y: dy } = super::navigation::shift_into(screen, free);
+        let iced::Vector { x: dx, y: dy } = self.free_frame_shift(screen, bounds);
         let Some((min, max)) = self.view.scene_bounds.filter(|_| dx != 0.0 || dy != 0.0) else {
             return;
         };
@@ -1197,9 +1218,31 @@ impl ModelingViewportState {
         let from = self.view.camera.clone();
         self.view.camera.pan(-dx * scale, dy * scale);
         self.view.framed_camera = Some(self.view.camera.clone());
+        self.view.framed_size = self.inbox.view_size;
         self.view.framed_free = Some(self.fit_frame());
         self.view.before_resize = None;
         self.animate_to(from);
+    }
+
+    /// How far on the screen `screen` has to move to lie in the free part of the view.
+    pub(super) fn free_frame_shift(
+        &self,
+        screen: iced::Rectangle,
+        bounds: iced::Rectangle,
+    ) -> iced::Vector {
+        let free = self.free_screen_rect(bounds);
+        let shift = |lo: f32, size: f32, free_lo: f32, free_size: f32| {
+            let (hi, free_hi) = (lo + size, free_lo + free_size);
+            if size <= free_size {
+                (free_lo - lo).max(0.0) + (free_hi - hi).min(0.0)
+            } else {
+                (free_lo - lo).min(0.0) + (free_hi - hi).max(0.0)
+            }
+        };
+        iced::Vector::new(
+            shift(screen.x, screen.width, free.x, free.width),
+            shift(screen.y, screen.height, free.y, free.height),
+        )
     }
 
     /// The part of the screen the floating panels leave free.
@@ -1401,6 +1444,7 @@ impl ModelingViewportState {
             return (name.tag == NameTag::Inserted).then_some(step);
         }
         (self.inbox.pick_mode == PickMode::Normal
+            && !self.inbox.items_first
             && self.view.last_active_sketch.is_none()
             && name.tag == NameTag::Inserted
             && !self.view.selected_parts.contains(&step)
@@ -1504,10 +1548,8 @@ impl ModelingViewportState {
         view.view_animation = None;
         view.restored = None;
         view.camera.moved_by(rotation, translation);
-        for framed in [&mut view.framed_camera, &mut view.before_resize]
-            .into_iter()
-            .flatten()
-        {
+        let before = view.before_resize.as_mut().map(|(camera, _)| camera);
+        for framed in view.framed_camera.iter_mut().chain(before) {
             framed.moved_by(rotation, translation);
         }
         if let Some((saved, _)) = &mut view.view_before_sketch {
@@ -1737,13 +1779,18 @@ impl ModelingViewportState {
         if self.view.scene_bounds.is_some() {
             self.fit_camera_to_scene();
         } else {
-            if let Some(height) = self.empty_sketch_height() {
-                self.view.camera.projection = super::camera::Projection::Orthographic { height };
-            }
-            let frame = self.fit_frame();
-            self.view.camera.center_in(frame);
-            self.note_framed();
+            self.frame_empty_sketch();
         }
+    }
+
+    /// Centers the camera's target in the free area, at the zoom of an empty sketch.
+    pub(super) fn frame_empty_sketch(&mut self) {
+        if let Some(height) = self.empty_sketch_height() {
+            self.view.camera.projection = super::camera::Projection::Orthographic { height };
+        }
+        let frame = self.fit_frame();
+        self.view.camera.center_in(frame);
+        self.note_framed();
     }
 
     /// The view height at which the shorter side of the free area spans

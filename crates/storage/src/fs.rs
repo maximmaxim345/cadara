@@ -9,15 +9,17 @@
 
 #[cfg(target_arch = "wasm32")]
 mod browser;
+#[cfg(target_arch = "wasm32")]
+mod browser_cache;
 #[cfg(not(target_arch = "wasm32"))]
 mod disk;
 mod memory;
 
-#[cfg(target_arch = "wasm32")]
-pub use browser::BrowserStore;
 #[cfg(all(target_arch = "wasm32", debug_assertions))]
 #[doc(hidden)]
 pub use browser::{close_storage, refused, swap_tab, OtherTab};
+#[cfg(target_arch = "wasm32")]
+pub use browser::{sweep_unused, BrowserStore};
 #[cfg(not(target_arch = "wasm32"))]
 pub use disk::DiskStore;
 pub use memory::{Change, MemoryFs, MemoryStore, Node};
@@ -54,6 +56,15 @@ pub fn platform() -> Box<dyn Store> {
     Box::new(store)
 }
 
+/// A blob [`Store::request_blob`] asked for.
+#[derive(Debug)]
+pub struct Blob {
+    pub path: PathBuf,
+    pub read: io::Result<Vec<u8>>,
+    /// The bytes of the blob asked for beside it, `None` when they can't be read.
+    pub beside: Option<Vec<u8>>,
+}
+
 /// Where the files of the projects root live: the disk, the browser's `IndexedDB` or memory.
 ///
 /// Paths are those of [`crate::layout`], under the projects root. A write may finish later, as
@@ -69,6 +80,18 @@ pub trait Store: Send + Sync {
     /// # Errors
     /// Returns [`io::ErrorKind::NotFound`] when `path` is no file, or the error of the read.
     fn read(&self, path: &Path) -> io::Result<Vec<u8>>;
+
+    /// Reads what the store really holds at `path`, also where [`Store::read`] gives what this
+    /// window knows of it, as in the browser, where another tab may have changed it.
+    ///
+    /// Asked while no write is on its way ([`Store::busy`]). The answer changes nothing for
+    /// [`Store::read`].
+    fn read_stored(
+        &self,
+        path: PathBuf,
+    ) -> Pin<Box<dyn Future<Output = io::Result<Vec<u8>>> + '_>> {
+        Box::pin(std::future::ready(self.read(&path)))
+    }
 
     /// Replaces the file at `path` whole, so a crash or a failed write never leaves it torn.
     ///
@@ -121,7 +144,12 @@ pub trait Store: Send + Sync {
     /// Returns the error of `rewrite`, or the [`io::Error`] of the failed read or write.
     fn rewrite(&self, path: &Path, rewrite: Rewrite) -> io::Result<()>;
 
-    /// The files guarded writes found replaced since the last call.
+    /// Compares the file at `path` with `base` without writing: one holding something else is
+    /// reported by a later [`Store::take_changed`]. `true` when that is known already. A missing
+    /// or unreadable file is left to the next write.
+    fn report_replaced(&self, path: &Path, base: Revision) -> bool;
+
+    /// The files guarded writes and comparisons found replaced since the last call.
     fn take_changed(&self) -> Vec<Changed>;
 
     /// The project folders found moved, deleted or stored again by another window since the last
@@ -130,7 +158,8 @@ pub trait Store: Send + Sync {
         Vec::new()
     }
 
-    /// Whether a guarded write of `path` has yet to land, so the window may still lose it.
+    /// Whether a guarded write or a [`Store::rewrite`] of `path` has yet to land, so the window may
+    /// still lose it.
     fn unsettled(&self, _path: &Path) -> bool {
         false
     }
@@ -164,6 +193,24 @@ pub trait Store: Send + Sync {
     /// is named [`VIEW_ONLY`] brings no deleted project back.
     fn find_aside(&self) {}
 
+    /// Keeps every other window from holding `path` until the [`Hold`] is dropped or the app
+    /// ends in any way. `None` while another one holds it.
+    ///
+    /// A browser and a file system without locks keep nobody out, so what must not happen twice
+    /// is written with [`Store::write_guarded`] too.
+    fn hold(&self, _path: &Path) -> Option<Hold> {
+        Some(Hold::default())
+    }
+
+    /// Whether a guarded write learned after it returned that no file was at `path`, as when
+    /// another tab deleted it, until [`Store::forget_missing`].
+    fn found_missing(&self, _path: &Path) -> bool {
+        false
+    }
+
+    /// Ends what [`Store::found_missing`] says of `path`.
+    fn forget_missing(&self, _path: &Path) {}
+
     fn exists(&self, path: &Path) -> bool;
 
     /// Entries directly inside `dir`.
@@ -171,6 +218,15 @@ pub trait Store: Send + Sync {
     /// # Errors
     /// Returns the [`io::Error`] when `dir` can not be read.
     fn list(&self, dir: &Path) -> io::Result<Vec<Entry>>;
+
+    /// Entries directly inside `dir`, none left out: one that can't be read or followed, and a
+    /// link to an empty folder, as of a drive that is not connected, is an error.
+    ///
+    /// # Errors
+    /// Returns the [`io::Error`] when `dir` or one of its entries can not be read.
+    fn list_whole(&self, dir: &Path) -> io::Result<Vec<Entry>> {
+        self.list(dir)
+    }
 
     /// # Errors
     /// Returns [`io::ErrorKind::AlreadyExists`] when `path` exists, else the [`io::Error`] of
@@ -191,6 +247,10 @@ pub trait Store: Send + Sync {
     /// # Errors
     /// Returns the [`io::Error`] of the failed creation.
     fn create_folder(&self, path: &Path, file: Option<(&str, &[u8])>) -> io::Result<PathBuf>;
+
+    /// Returns once the names in the folder at `path` outlive a power cut, where the store can tell.
+    /// What is written afterwards then never outlives them.
+    fn sync_dir(&self, _path: &Path) {}
 
     /// Moves a file, or a folder with everything inside it.
     ///
@@ -214,18 +274,30 @@ pub trait Store: Send + Sync {
     /// Returns the [`io::Error`] of the failed removal.
     fn discard_dir(&self, path: &Path) -> io::Result<()>;
 
-    /// Writes a blob that never changes once written, such as an attachment. Later file writes
-    /// are stored only after it.
+    /// Makes now the time of the last write of the file at `path`.
+    ///
+    /// # Errors
+    /// Returns the [`io::Error`] of the failed change.
+    fn touch(&self, path: &Path) -> io::Result<()>;
+
+    /// Writes a blob that never changes once written, such as an attachment, and notes the time
+    /// also when it is there already. Later file writes are stored only after it.
     ///
     /// # Errors
     /// Returns the [`io::Error`] of the failed write.
     fn write_blob(&self, path: &Path, bytes: &[u8]) -> io::Result<()>;
 
-    /// Starts reading the blob at `path`, which a later [`Store::take_blobs`] returns.
-    fn request_blob(&self, path: &Path);
+    /// Tries once to write `bytes`, which the app can make anew, at `path`. A failed write is logged
+    /// and lost, and nothing waits for this one: no other write, and neither does [`Store::busy`]
+    /// tell of it. On disk it takes as long as the write, so call it on a thread of its own.
+    fn write_cached(&self, path: &Path, bytes: &[u8]);
+
+    /// Starts reading the blob at `path` and what [`Store::write_cached`] wrote at `beside`, which a later
+    /// [`Store::take_blobs`] returns together.
+    fn request_blob(&self, path: &Path, beside: &Path);
 
     /// The blobs read since the last call.
-    fn take_blobs(&self) -> Vec<(PathBuf, io::Result<Vec<u8>>)>;
+    fn take_blobs(&self) -> Vec<Blob>;
 
     /// Reads the blob at `path`.
     fn read_blob<'a>(
@@ -259,12 +331,19 @@ pub enum Rewritten {
     Removed,
 }
 
+/// What [`Store::hold`] gives the only window that has it.
+#[derive(Debug, Default)]
+pub struct Hold {
+    /// Locked, which the system ends with the file.
+    _lock: Option<std::fs::File>,
+}
+
 /// One entry of a folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     pub path: std::path::PathBuf,
     pub is_dir: bool,
-    /// Seconds since the epoch of the last write.
+    /// Seconds since the epoch of the last write, [`u64::MAX`] when it can't be read.
     pub modified: u64,
 }
 
@@ -291,7 +370,8 @@ impl Revision {
     }
 }
 
-/// A file another writer replaced, found by a guarded write that left it as it was.
+/// A file another writer replaced, found by a guarded write that left it as it was or by a
+/// comparison.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Changed {
     pub path: std::path::PathBuf,

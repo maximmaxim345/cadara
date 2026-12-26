@@ -2,6 +2,7 @@
 
 use crate::math;
 use crate::sparse;
+use crate::work::{product, Work};
 
 /// A sparse row as `(column, value)` by ascending column.
 pub type Row = Vec<(usize, f64)>;
@@ -28,7 +29,17 @@ impl Triangular {
     /// The columns that add no rank are left without a row, so the columns kept have no singular value within `tolerance` of zero.
     #[must_use]
     pub fn new(columns: usize, rows: &[Row], tolerance: f64) -> Self {
-        Self::ordered(columns, rows, tolerance, false)
+        Self::within(columns, rows, tolerance, &Work::unlimited()).expect("the work has no end")
+    }
+
+    /// [`Triangular::new`] within `work`, `None` when it takes more.
+    pub(crate) fn within(
+        columns: usize,
+        rows: &[Row],
+        tolerance: f64,
+        work: &Work,
+    ) -> Option<Self> {
+        Self::ordered(columns, rows, tolerance, false, work)
     }
 
     /// How far each column moves along each direction that leaves `rows` unchanged, as `(direction, value)` over an orthonormal basis.
@@ -36,7 +47,8 @@ impl Triangular {
     /// Directions have numbers with gaps, one direction for each column that adds no rank at `tolerance`.
     #[must_use]
     pub fn motions(columns: usize, rows: &[Row], tolerance: f64) -> Vec<Row> {
-        let factor = Self::ordered(columns, rows, tolerance, true);
+        let factor = Self::ordered(columns, rows, tolerance, true, &Work::unlimited())
+            .expect("the work has no end");
         let directions = columns - factor.rank();
         // The whole basis of a few directions costs less than what follows.
         if directions * directions <= 4 * columns {
@@ -65,26 +77,36 @@ impl Triangular {
         kernel
     }
 
-    /// Reduces `rows` as [`Self::new`] does, with `shallow` in the order of [`sparse::eliminated`] that keeps the paths through the factor short.
-    fn ordered(columns: usize, rows: &[Row], tolerance: f64, shallow: bool) -> Self {
+    /// Reduces `rows` as [`Self::within`] does, with `shallow` in the order of [`sparse::eliminated`] that keeps the paths through the factor short.
+    fn ordered(
+        columns: usize,
+        rows: &[Row],
+        tolerance: f64,
+        shallow: bool,
+        work: &Work,
+    ) -> Option<Self> {
         let cliques: Vec<Vec<usize>> = rows
             .iter()
             .map(|row| row.iter().map(|&(c, _)| c).collect())
             .collect();
-        let (order, _) = sparse::eliminated(columns, cliques.iter().map(Vec::as_slice), shallow);
+        let cliques = cliques.iter().map(Vec::as_slice);
+        let order = sparse::eliminated(columns, cliques, shallow, 1, work)?.order;
         let mut position = vec![0; columns];
         for (at, &column) in order.iter().enumerate() {
             position[column] = at;
         }
-        let mut reduced = Self::reduce(position, rows, tolerance);
-        while let Some(column) = reduced.weakest(tolerance) {
-            reduced.retire(column, tolerance);
+        let mut reduced = Self::reduce(position, rows, tolerance, work)?;
+        loop {
+            work.spend(product(ITERATIONS, reduced.solve_work()))?;
+            let Some(column) = reduced.weakest(tolerance) else {
+                return Some(reduced);
+            };
+            reduced.retire(column, tolerance, work)?;
         }
-        reduced
     }
 
     /// Rotates `rows` into triangular form with each column at its `position`, leaving a column without a row only where every lead it gets is within `tolerance` of zero.
-    fn reduce(position: Vec<usize>, rows: &[Row], tolerance: f64) -> Self {
+    fn reduce(position: Vec<usize>, rows: &[Row], tolerance: f64, work: &Work) -> Option<Self> {
         let columns = position.len();
         let mut reduced = Self {
             position,
@@ -105,33 +127,37 @@ impl Triangular {
             .collect();
         ordered.sort_by_key(|row| row.first().map_or(usize::MAX, |&(at, _)| at));
         for row in ordered {
-            reduced.merge(row, tolerance);
+            reduced.merge(row, tolerance, work)?;
         }
-        reduced
+        Some(reduced)
     }
 
     /// Rotates `row` into the pivots until it pivots itself or vanishes, dropping leads within `tolerance` of zero that nothing pivots on.
-    fn merge(&mut self, mut row: Row, tolerance: f64) {
+    fn merge(&mut self, mut row: Row, tolerance: f64, work: &Work) -> Option<()> {
         while let Some(&(at, lead)) = row.first() {
             match self.pivots.get_mut(at).and_then(Option::as_mut) {
                 Some(pivot) => {
+                    work.spend(4 * (pivot.len() + row.len()) as u64)?;
                     let (rotated, rest) = rotate(pivot, &row, lead);
                     *pivot = rotated;
                     row = rest;
                 }
                 None if at < self.columns && lead.abs() > tolerance => {
                     self.pivots[at] = Some(row);
-                    return;
+                    return Some(());
                 }
                 None => {
+                    work.spend(row.len() as u64)?;
                     row.remove(0);
                 }
             }
         }
+        Some(())
     }
 
     /// Moves `column` after all others without a row, merging its pivot row again.
-    fn retire(&mut self, column: usize, tolerance: f64) {
+    fn retire(&mut self, column: usize, tolerance: f64, work: &Work) -> Option<()> {
+        work.spend(self.pivots.len() as u64)?;
         let from = self.position[column];
         let to = self.pivots.len();
         self.pivots.push(None);
@@ -143,8 +169,15 @@ impl Triangular {
             }
         }
         if let Some(row) = self.pivots[from].take() {
-            self.merge(row, tolerance);
+            self.merge(row, tolerance, work)?;
         }
+        Some(())
+    }
+
+    /// Multiplications of solving with `R` and its transpose once.
+    fn solve_work(&self) -> usize {
+        let entries: usize = self.pivots.iter().flatten().map(Vec::len).sum();
+        2 * (entries + 2 * self.pivots.len())
     }
 
     /// The column a singular value of the kept columns within `tolerance` of zero leans on most, found by inverse iteration.
@@ -392,7 +425,8 @@ fn orthonormal(vectors: &[Vec<f64>]) -> Vec<Vec<f64>> {
     for (at, &k) in order.iter().enumerate() {
         position[k] = at;
     }
-    let factor = Triangular::reduce(position, &rows, 0.0);
+    let factor =
+        Triangular::reduce(position, &rows, 0.0, &Work::unlimited()).expect("the work has no end");
     let mut basis = vec![vec![0.0; n]; vectors.len()];
     let mut y = vec![0.0; vectors.len()];
     for (c, row) in rows.iter().enumerate() {

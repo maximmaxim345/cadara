@@ -220,6 +220,50 @@ fn a_moved_view_keeps_what_it_shows() {
             source: data_id(7),
             direction: Direction::Front,
             at: [5.0, 6.0].map(finite),
+            explosion: None,
         }
     );
+}
+
+#[test]
+fn a_side_view_shows_the_exploded_view_of_the_view_it_belongs_to() {
+    let mut drawing = drawing();
+    let apart = Some(Uuid::from_u128(70));
+    let shown =
+        |drawing: &Drawing| [10, 11, 12, 20].map(|id| drawing.explosion(Uuid::from_u128(id)));
+    assert_eq!(shown(&drawing), [None; 4]);
+    drawing.apply(edit(10, ViewChange::SetExplosion(apart)));
+    assert_eq!(shown(&drawing), [apart, apart, apart, None]);
+
+    let before = drawing.clone();
+    drawing.apply(edit(12, ViewChange::SetExplosion(None)));
+    assert_eq!(drawing, before, "a side view has none of its own");
+}
+
+#[test]
+fn another_source_ends_the_exploded_view() {
+    let mut drawing = drawing();
+    let apart = Some(Uuid::from_u128(70));
+    drawing.apply(edit(10, ViewChange::SetExplosion(apart)));
+    drawing.apply(edit(10, ViewChange::SetSource(data_id(7))));
+    assert_eq!(
+        drawing.explosion(Uuid::from_u128(10)),
+        apart,
+        "the same one"
+    );
+    drawing.apply(edit(10, ViewChange::SetSource(data_id(8))));
+    assert_eq!(drawing.explosion(Uuid::from_u128(10)), None);
+}
+
+#[test]
+fn a_view_without_an_exploded_view_is_stored_as_before() {
+    let view = front(10, data_id(7));
+    let stored = format!(
+        r#"{{"id":"{}","shows":{{"Model":{{"source":"{}","direction":"Front","at":[100.0,150.0]}}}},"scale":null,"hidden":false,"smooth":false,"centers":true}}"#,
+        Uuid::from_u128(10),
+        Uuid::from_u128(7),
+    );
+    assert_eq!(serde_json::to_string(&view).unwrap(), stored);
+    let read: drawing_module::View = serde_json::from_str(&stored).unwrap();
+    assert_eq!(read, view);
 }

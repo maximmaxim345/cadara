@@ -246,10 +246,18 @@ impl PartWorkspace {
         }
         lines.extend(self.other_build_lines(cx, step, &step_errors, &step_warnings));
         lines.extend(self.hidden_regions(cx, step));
+        lines.extend(Self::deleted_line(cx, step));
         if let Some(notice) = Self::draft_notice(cx) {
             lines.push(icara::StatusLine::warning(notice));
         }
         lines
+    }
+
+    /// The warning that `step`, open in its dialog, was deleted since.
+    fn deleted_line(cx: &ViewCx<'_>, step: &Step) -> Option<icara::StatusLine<'static, Message>> {
+        let sketch = matches!(step.operation, ModelingOperation::Sketch(_));
+        (Self::drafting(cx, step.id) && Self::tool(cx).deleted())
+            .then(|| icara::StatusLine::warning(crate::boundary::step_gone(sketch)))
     }
 
     /// The info lines of `step`, which go after every error and warning of its dialog.
@@ -321,6 +329,7 @@ impl PartWorkspace {
                 )));
             }
         }
+        lines.extend(self.new_file_lines());
         if let ModelingOperation::Gear(gear) = &step.operation {
             if let Err(hint) = self.evaluate_field(cx, Field::PartnerTeeth, &self.partner_teeth) {
                 lines.push(icara::StatusLine::error(format!(
@@ -430,8 +439,10 @@ impl PartWorkspace {
         let blocker = drafting
             .then(|| self.accept_blocker(&step.operation))
             .flatten();
-        let accept = (blocker.is_none() && !self.has_invalid_number(cx, &step.operation))
-            .then_some(Message::Step(StepMessage::AcceptStep));
+        let accept = (blocker.is_none()
+            && !self.new_file_blocks()
+            && !self.has_invalid_number(cx, &step.operation))
+        .then_some(Message::Step(StepMessage::AcceptStep));
         // Above the footer, so the inputs stay in place when a status line or the hint comes or goes.
         let lines = self.step_dialog_lines(cx, &step);
         // A Hole keeps its hint line, so the End face prompt of To face moves no row.
@@ -555,14 +566,7 @@ impl PartWorkspace {
                 }
             }
             ModelingOperation::Import(import) => {
-                let size = cx
-                    .view
-                    .attachment(import.attachment)
-                    .map_or_else(|| "missing".into(), |file| file_size(file.len()));
-                panel = panel.push(
-                    text(format!("File: {} ({size})", import.file_name))
-                        .size(icara::theme::TEXT_SMALL),
-                );
+                panel = panel.push(self.import_rows(cx, import));
             }
             ModelingOperation::Move(m) => {
                 let kind = |label, kind| {
@@ -2124,17 +2128,4 @@ pub fn mode_row<'a>(current: ExtrudeMode) -> iced::Element<'a, Message> {
         seg("New body", ExtrudeMode::NewBody),
     ]
     .into()
-}
-
-/// `bytes` in B, KB, MB or GB, whichever stays under 1000.
-fn file_size(bytes: usize) -> String {
-    #[allow(clippy::cast_precision_loss)]
-    let mut size = bytes as f64;
-    for unit in ["B", "KB", "MB"] {
-        if size.round() < 1000.0 {
-            return format!("{size:.0} {unit}");
-        }
-        size /= 1000.0;
-    }
-    format!("{size:.1} GB")
 }

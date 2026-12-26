@@ -8,7 +8,7 @@ use modeling_module::operation::extrude::{
     Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
 };
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
-use modeling_module::operation::import::Import;
+use modeling_module::operation::import::{FileFormat, Import};
 use modeling_module::operation::move_body::MoveBody;
 use modeling_module::operation::pattern::{Axis, WorldAxis};
 use modeling_module::operation::sketch::{Plane, SketchPlane};
@@ -684,6 +684,10 @@ fn imported_bodies_combine_as_target_and_as_tool() {
         ModelingOperation::Import(Import {
             attachment,
             file_name: "bracket.step".into(),
+            placed_as_written: true,
+            part: None,
+            names: None,
+            format: FileFormat::Step,
         }),
     );
     let imported = pd.build_with(&files);

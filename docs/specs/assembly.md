@@ -75,6 +75,8 @@ Path A, Insert dialog (toolbar Assemble > `Insert`, shortcut I):
 5. Placing from the dialog: the part appears so its bounding box sits at the
    origin for the first insert, or right next to the existing parts (+X side,
    10 mm gap) for later ones, so parts never start inside each other.
+6. `From file…` under the list imports a STEP or STL file and places it in one step
+   (`attachments-and-step-import.md`, Part 3).
 
 Path B, drag and drop:
 1. Source: a document row in the Insert dialog, or a document row in the
@@ -191,7 +193,9 @@ Which part moves:
 - The part of the first pick moves, unless it is grounded or already bound to
   ground through rigid joints, then the second part moves instead and a
   one-line note says "Housing is grounded, Shaft moves instead".
-- Both parts grounded: Accept disabled, message "Both parts are grounded".
+- Both parts grounded: Accept disabled, message "Both parts are grounded, so
+  the joint can't move either." with `Unground`, which ungrounds the first part
+  as an undo step of its own.
 
 Rules:
 - Picks on the same part for both fields: the click is refused with the
@@ -223,6 +227,13 @@ Rules:
   pick another snap.", or "This joint holds only the other way round. Flip it,
   or pick another snap." Bars joined from above do that when the last snap is a
   bar's thickness too high.
+- In an assembly saved before its joints were solved together, a joint
+  closing a loop of some 400 loose parts or more fails with "This
+  joint closes a loop of too many parts to solve. Build some of them as an
+  assembly of their own." instead of being solved, and so does one whose
+  parts have not met after about a minute of work, counted in
+  multiplications so every device stops at the same place
+  (`joint_solver::MAX_WORK`).
 - The joint that comes last in the list and can't hold with those before it
   is the one that fails. While a joint is open in its dialog it counts as
   the last, so an edit fails the joint being edited, not the one it breaks.
@@ -452,6 +463,15 @@ naming why and each failed joint on it ("Revolute 1 failed: ..."):
 - A part without a body has not failed and shows no badge while no joint uses it.
 - The Insert and Move dialogs show the same line in their status block.
 
+An assembly shows at most 200,000 faces, in a browser 50,000 since a page
+gets at most 4 GB (`MAX_FACES`). Parts are counted in the order they were
+inserted, hidden ones left out, each placement of a part counting again. A
+part that no longer fits is not drawn, and its row's `●` says "Not shown, since an
+assembly shows at most 200,000 faces. Hide or delete other parts to make
+room.", in a browser also "The desktop app shows more." It keeps its
+place, its joints hold as always and an export contains it, so the same
+assembly differs between devices only in what it draws.
+
 Parts panel actions for inserted parts: `Rename` (this instance), `Move` (M),
 `Ground`/`Unground`, `Open source document` (opens its tab), `Replace with...`
 (phase 2), `Delete` (deletes the insert row and its joints after a confirm
@@ -602,7 +622,7 @@ turns, the group's other parts drag the group.
   single joint, once the drag moves that number. The joint that closes the
   loop keeps its expression, which places nothing.
 - A free part or group moves its root instance's placement
-  (`EditInstance { SetPlacement }`), translation only. A jointed part
+  (`EditInstance { MoveNumbers }`, the numbers that moved), translation only. A jointed part
   changes its joint's stored Angle and offsets (`Joint::dragged`,
   `Joint::slid_across`, `Joint::rolled`, `SetAngle`, `SetOffset` and
   `SetSwing`), the same numbers its
@@ -1186,7 +1206,7 @@ When parts change:
   also in a named view, and Undo of the delete puts them back.
 - A placed assembly moves as one piece, its own exploded views don't show.
 
-Not built: exploded views on drawings.
+A drawing shows an exploded view with the way each part took (`drawings.md`).
 
 ## 13. Patterns of placed parts
 
@@ -1834,7 +1854,7 @@ viewport, `dump` must log snap under cursor, joint fields, and grounded parts.
 6. `msg jtype:revolute`, Accept: the timeline shows `Revolute 1`, `dump`
    lists it with both snaps, and hovering the row highlights both parts.
 7. A joint between two grounded parts: Accept is greyed and the message is
-   visible.
+   visible with `Unground`, a click on which lets the first part move.
 8. Fresh empty document, `shot`: the empty state with `Sketch` and `Insert` is
    centered in the viewport. After adding a sketch it is gone.
 9. First click on an inserted part selects the part (Parts row highlighted),

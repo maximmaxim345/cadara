@@ -206,7 +206,7 @@ fn rows<'a, Message: Clone + 'a>(
         .on_press(choice.on_pick)
         .into()
     });
-    let entries = scrollable(crate::finger_tap(column(entries)))
+    let entries = crate::scrollable(crate::finger_tap(column(entries)))
         .id(list)
         .direction(scrollable::Direction::Vertical(
             scrollable::Scrollbar::new().width(4).scroller_width(4),

@@ -6,21 +6,27 @@
 use iced::{time, Subscription};
 use std::sync::Arc;
 
+mod arrivals;
+mod branch_dialog;
 mod branch_switch;
 mod build_notice;
 mod builds;
+mod card_facts;
 #[cfg(debug_driver)]
 mod debug_commands;
 #[cfg(debug_driver)]
 mod debug_driver;
 #[cfg(debug_driver)]
 mod debug_materials;
+#[cfg(debug_driver)]
+mod debug_sessions;
 mod document_page;
 mod duplicate;
 pub mod example;
 mod explorer;
 mod export_notice;
 mod gallery;
+mod goals;
 #[cfg(debug_driver)]
 #[doc(hidden)]
 pub mod harness;
@@ -34,30 +40,44 @@ mod lessons;
 mod native_pinch;
 #[cfg(target_os = "macos")]
 mod native_quit;
+mod offline_copy;
+mod others_drafts;
+mod page_message;
+mod page_undo;
 mod place_drop;
+mod project_import;
 mod project_io;
 #[cfg(target_os = "linux")]
 mod reader;
 mod recent;
 mod refresh;
 mod reopen;
+mod replace_file;
 mod search;
+mod session_boxes;
+mod sessions;
+mod step_dialog;
 mod step_import;
+mod sync_status;
 mod tabs;
 mod thumbnails;
 mod title;
+pub mod tool_places;
 mod tool_search;
 mod toolbar;
 mod undo;
 #[cfg(target_arch = "wasm32")]
 mod web;
+#[cfg(all(target_arch = "wasm32", feature = "web-harness"))]
+#[doc(hidden)]
+pub mod web_harness;
 #[cfg(target_arch = "wasm32")]
 mod worker;
 pub mod workspaces;
 
 use keys::app_event;
 
-#[allow(clippy::struct_excessive_bools)]
+#[allow(clippy::struct_excessive_bools, reason = "each stands for itself")]
 struct App {
     project: project::Project,
     project_view: Arc<project::ProjectView>,
@@ -92,20 +112,31 @@ struct App {
     title_height: f32,
     /// Measured height of the toolbar header without tabs, on Compact.
     toolbar_height: f32,
+    /// What the page shows around the card of a lesson or goal.
+    around: lessons::around::Around,
     /// Which top-level tab is showing.
     active_tab: home::ActiveTab,
     /// Page inside the Projects tab.
     home_view: home::HomeView,
     /// History, drafts, menus and selection of the Projects tab.
     home: home::HomeState,
+    /// What the page read from the logs of the open projects.
+    card_facts: card_facts::CardFacts,
     /// Cached scan of the projects folder.
     home_listing: workspace_kit::ui::library::Listing,
+    /// The user whose open branches the listing shows.
+    home_listing_user: project::UserId,
     /// Writes the project the App fields edit back to its file, `None`
     /// while no document tab shows.
     autosave: Option<storage::files::Autosave>,
     /// Other loaded projects, shown on the Projects tab or by background
     /// tabs.
     open_projects: Vec<project_io::OpenProject>,
+    /// What others write into the open projects, by project folder.
+    arrivals: std::collections::HashMap<std::path::PathBuf, arrivals::Arrivals>,
+    sessions: sessions::Sessions,
+    others_drafts: others_drafts::OthersDrafts,
+    boxes: session_boxes::Boxes,
     /// Attachments requested from storage that have not arrived yet.
     loading_attachments: std::collections::BTreeSet<project::AttachmentId>,
     /// Open document tabs in strip order.
@@ -116,16 +147,38 @@ struct App {
         (std::path::PathBuf, project::BranchId),
         Vec<(project::DocumentId, project::DataId)>,
     >,
+    /// The branch being started, whose project does not leave a deleted open branch before it.
+    starting_branch: Option<String>,
     /// Tab on screen, or behind the Projects page.
     active_doc: Option<usize>,
     /// Tab drag and close confirmation.
     tab_strip: tabs::TabStrip,
+    /// STEP files being read for their import, oldest first.
+    step_reads: Vec<step_import::StepRead>,
+    /// `.cadara` archives being read for their import, oldest first.
+    #[cfg(not(target_arch = "wasm32"))]
+    archive_reads: Vec<project_import::ArchiveRead>,
+    /// Files read for an Assembly that still builds.
+    step_placings: Vec<step_import::StepPlacing>,
+    /// Files read that wait for the user to say how to import them.
+    step_imports: Vec<step_dialog::StepImport>,
+    /// The one of `step_imports` its dialog asks about where it is imported.
+    step_asked: Option<uuid::Uuid>,
+    /// The project and data the workspace on screen asked a file for.
+    file_wanted: Option<(std::path::PathBuf, project::DataId)>,
+    /// The document a file was imported into, whose view frames the scene once it is built.
+    import_fit: Option<project::DataId>,
     /// Document previews for tabs and the Projects tab.
     thumbnails: thumbnails::Thumbnails,
     /// Last failed file operation, whether its banner was dismissed and where it shows.
     file_error: Option<(String, bool, project_io::ErrorOn)>,
     /// The last save failed, also while another error took its banner.
     saving_fails: bool,
+    /// Messages behind the later one in `file_error`, like it. The ones not dismissed show again
+    /// as it ends.
+    kept_messages: Vec<(String, bool, project_io::ErrorOn)>,
+    /// The page `file_error` showed on first, `None` until it did.
+    message_page: Option<page_message::MessagePage>,
     /// What closing kept the window open for after a failed save, so closing again closes.
     close_refused: Option<project_io::Unsaved>,
     /// The window's logical size inside its safe area, zero until the window reports it.
@@ -146,10 +199,15 @@ struct App {
     dialog_hidden: Option<u64>,
     gallery: Option<layout::Gallery>,
     tool_search: Option<tool_search::ToolSearch>,
+    /// What History asks before it starts, renames, switches to or deletes a branch.
+    branch_dialog: Option<branch_dialog::BranchDialog>,
+    /// The branch row History scrolled into view last.
+    shown_row: Option<history_mode::ShownRow>,
     lessons: lessons::Lessons,
     /// What tells a screen reader the page.
     #[cfg(target_os = "linux")]
     reader: reader::Reader,
+    goals: goals::Goals,
     /// File-driven UI automation, `None` outside debug sessions.
     #[cfg(debug_driver)]
     debug: Option<debug_driver::DebugDriver>,
@@ -182,15 +240,22 @@ enum Message {
     ModelLanded,
     /// Stops the build of the tab on screen.
     StopBuild,
+    /// Stops reading a STEP file, which is then not imported.
+    StopStepRead(uuid::Uuid),
     BuildAgain,
     /// Stops the export that runs without its dialog.
     StopExport,
     /// Closes the window though an export runs, or keeps it open.
     AnswerClosing(bool),
+    #[cfg(not(target_arch = "wasm32"))]
+    CancelArchiveRead(uuid::Uuid),
+    StepImport(step_dialog::StepImportMessage),
     /// The header of the document tab on screen got this size.
     HeaderResized(iced::Size),
     /// The left column of the document tab on screen got this size.
     ColumnResized(iced::Size),
+    /// A hint that shares the page with the card of a lesson or goal got its size.
+    Around(lessons::around::AroundMessage),
     Workspace(workspace_kit::kinds::WorkspaceMessage),
     /// A key press no widget captured.
     Key(iced::keyboard::Key, iced::keyboard::Modifiers),
@@ -214,6 +279,7 @@ enum Message {
     JumpRing(icara::focus::Direction),
     Title(title::TitleMessage),
     History(history_mode::HistoryMessage),
+    Review(history_mode::ReviewMessage),
     Home(home::HomeMessage),
     Tab(tabs::TabMessage),
     File(project_io::FileMessage),
@@ -232,11 +298,11 @@ enum Message {
     /// The archive of an export to download under this name, and how many attachments it lacks.
     #[cfg(target_arch = "wasm32")]
     ProjectArchived(String, Result<Vec<u8>, String>, usize),
-    /// Name and bytes of the STEP file picked in the browser for a project folder.
+    /// Name and bytes of the STEP file picked in the browser for a place in a project.
     #[cfg(target_arch = "wasm32")]
     StepPicked(
         std::path::PathBuf,
-        project::FolderPath,
+        step_import::Place,
         Option<(String, Vec<u8>)>,
     ),
     Thumbnails(thumbnails::Event),
@@ -255,12 +321,15 @@ enum Message {
         /// It shows as a bottom sheet.
         sheet: bool,
     },
+    /// Two fingers tapped the page behind a modal dialog.
+    TapUndo,
     /// The document page shows no dialog.
     NoDialog,
     /// A message of the sheet of the modal dialog.
     ModalSheet(layout::SheetMessage),
     Sheet(layout::SheetMessage),
     Lesson(lessons::LessonMessage),
+    Goal(goals::GoalMessage),
     WindowResized(iced::Size),
     /// Keeps the pages clear of these edges as if a notch covered them, from the debug driver.
     #[cfg(debug_driver)]
@@ -281,6 +350,11 @@ enum Message {
     Redo,
     #[cfg_attr(not(debug_driver), allow(dead_code))]
     Branch(branch_switch::BranchMessage),
+    BranchDialog(branch_dialog::DialogMessage),
+    Session(sessions::SessionMessage),
+    /// Hides the draft of somebody else in the tab on screen, or shows it again.
+    ToggleOthersDraft(uuid::Uuid),
+    SessionBox(session_boxes::BoxMessage),
     /// The window a shot is taken of at its next frame.
     #[cfg(debug_driver)]
     DebugAimShot(iced::window::Id),
@@ -340,6 +414,7 @@ fn registry() -> project::ModuleRegistry {
 
 impl App {
     /// The app on the projects folder, which offers a lesson on a first launch with `offer`.
+    #[allow(clippy::too_many_lines)]
     fn new(offer: bool) -> Self {
         #[cfg(target_os = "macos")]
         native_pinch::install();
@@ -376,20 +451,38 @@ impl App {
             export: export_notice::ExportState::default(),
             title_height: 40.0,
             toolbar_height: 0.0,
+            around: lessons::around::Around::default(),
             active_tab: home::ActiveTab::Projects,
             home_view: home::HomeView::default(),
             home: home::HomeState::default(),
+            card_facts: card_facts::CardFacts::default(),
             home_listing: workspace_kit::ui::library::Listing::default(),
+            home_listing_user: project::UserId::local(),
             autosave: None,
             open_projects: Vec::new(),
+            arrivals: std::collections::HashMap::new(),
+            sessions: sessions::Sessions::default(),
+            others_drafts: others_drafts::OthersDrafts::default(),
+            boxes: session_boxes::Boxes::default(),
             loading_attachments: std::collections::BTreeSet::new(),
             tabs: Vec::new(),
             closed_by_switch: std::collections::HashMap::new(),
+            starting_branch: None,
             active_doc: None,
             tab_strip: tabs::TabStrip::default(),
+            step_reads: Vec::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            archive_reads: Vec::new(),
+            step_placings: Vec::new(),
+            step_imports: Vec::new(),
+            step_asked: None,
+            file_wanted: None,
+            import_fit: None,
             thumbnails: thumbnails::Thumbnails::default(),
             file_error: None,
             saving_fails: false,
+            kept_messages: Vec::new(),
+            message_page: None,
             close_refused: None,
             window: iced::Size::ZERO,
             safe_area: iced::Padding::ZERO,
@@ -401,14 +494,17 @@ impl App {
             dialog_hidden: None,
             gallery: None,
             tool_search: None,
+            branch_dialog: None,
+            shown_row: None,
             lessons: lessons::Lessons::new(library_state.lessons),
             #[cfg(target_os = "linux")]
             reader: reader::Reader::default(),
+            goals: goals::Goals::default(),
             #[cfg(debug_driver)]
             debug: debug_driver::DebugDriver::from_env(),
         };
         if let Some(reset) = state_reset {
-            app.report_file_error(reset.to_string());
+            app.report_error_on(reset.to_string(), project_io::ErrorOn::Reset);
         }
         app.poll_user();
         app.rescan();
@@ -420,6 +516,7 @@ impl App {
                 app.refresh_missing_thumbnails_in(&path);
             }
         }
+        app.resume_hosting();
         app
     }
 
@@ -451,11 +548,16 @@ impl App {
     fn update(&mut self, message: Message) -> iced::Task<Message> {
         #[cfg(target_arch = "wasm32")]
         let _builds = model_cache::NoBuildsHere::enter();
-        let panels_shown = self.panels_shown();
+        let (panels_shown, on_screen) = (self.panels_shown(), self.on_screen());
+        self.end_message_of_left_page();
         if !message.comes_during_a_press() {
             self.settle_draft();
         }
         let task = self.handle(message);
+        self.end_message_of_left_page();
+        if self.on_screen() != on_screen {
+            self.close_drawer_over_another();
+        }
         if panels_shown && !self.panels_shown() {
             if let Some(tab) = self.tab_mut() {
                 tab.workspace.side_panels_hidden();
@@ -465,23 +567,37 @@ impl App {
         #[cfg(debug_driver)]
         viewport::frame_timing::note_view(|| self.debug_timed_document());
         self.drop_stale_tool_search();
+        self.drop_stale_branch_dialog();
         #[cfg(target_arch = "wasm32")]
         web::forward_arrows(self.tool_search.is_some());
+        let on_screen = self.on_screen();
+        let refresh = self.refresh();
+        // The part edited in place may have gone.
+        if self.on_screen() != on_screen {
+            self.close_drawer_over_another();
+        }
         #[cfg(target_arch = "wasm32")]
         web::ask_before_leaving(workspace_kit::export::running());
-        iced::Task::batch([task, self.refresh()])
+        iced::Task::batch([task, refresh])
     }
 
     #[allow(clippy::too_many_lines)]
     fn handle(&mut self, message: Message) -> iced::Task<Message> {
+        if let Some(task) = self.session_box_takes(&message) {
+            return task;
+        }
         match message {
             #[cfg(debug_driver)]
             Message::DebugTick => return self.run_debug_commands(),
             Message::Poll | Message::ViewportChanged | Message::ModelLanded => {}
             Message::StopBuild => self.stop_build(),
+            Message::StopStepRead(id) => self.stop_step_read(id),
             Message::BuildAgain => self.build_again(),
             Message::StopExport => self.stop_export(),
             Message::AnswerClosing(close) => return self.answer_closing(close),
+            #[cfg(not(target_arch = "wasm32"))]
+            Message::CancelArchiveRead(id) => self.cancel_archive_read(id),
+            Message::StepImport(message) => self.update_step_import(message),
             Message::Touched => icara::density::set_touched(true),
             Message::TogglePanels => self.show_panels(!self.panels_shown()),
             Message::BackToHost => self.back_to_host(),
@@ -500,6 +616,7 @@ impl App {
                 self.dialog_shown(key, modal);
                 if sheet && !modal {
                     self.fold_lesson();
+                    self.fold_goal();
                 }
             }
             Message::NoDialog => {
@@ -509,6 +626,8 @@ impl App {
             }
             Message::Sheet(message) => self.sheet.update(self.page(), message),
             Message::Lesson(message) => self.update_lesson(&message),
+            Message::Goal(message) => return self.update_goal(&message),
+            Message::Around(message) => self.around.update(message),
             Message::ModalSheet(message) => self.modal_sheet.update(self.modal_page(), message),
             Message::WindowResized(size) => self.resize_window(size),
             #[cfg(debug_driver)]
@@ -589,6 +708,7 @@ impl App {
             }
             Message::Title(message) => return self.update_title(message),
             Message::History(message) => self.update_history(message),
+            Message::Review(message) => self.update_review(message),
             Message::Home(home::HomeMessage::Escape) if self.asks_closing() => {
                 return self.answer_closing(false);
             }
@@ -615,8 +735,8 @@ impl App {
             #[cfg(debug_driver)]
             Message::ExportProjectTo(path, target) => self.export_project_to(&path, &target),
             #[cfg(target_arch = "wasm32")]
-            Message::StepPicked(path, folder, Some((name, bytes))) => {
-                self.import_step(&path, &folder, std::path::Path::new(&name), bytes);
+            Message::StepPicked(path, place, Some((name, bytes))) => {
+                self.read_step(&path, place, std::path::Path::new(&name), bytes);
             }
             #[cfg(target_arch = "wasm32")]
             Message::StepPicked(_, _, None) => {}
@@ -628,10 +748,15 @@ impl App {
             }
             Message::File(message) => self.update_files(&message),
             Message::Branch(message) => self.update_branches(&message),
+            Message::BranchDialog(message) => return self.update_branch_dialog(message),
+            Message::Session(message) => return self.update_sessions(message),
+            Message::ToggleOthersDraft(id) => self.toggle_others_draft(id),
+            Message::SessionBox(message) => return self.update_session_boxes(message),
             Message::Thumbnails(event) => self.update_thumbnails(event),
             Message::Undo | Message::Redo => {
                 self.route_undo_redo(matches!(message, Message::Undo));
             }
+            Message::TapUndo => self.tap_undo(),
             #[cfg(debug_driver)]
             Message::DebugAimShot(window) => {
                 if let Some(debug) = &self.debug {
@@ -656,10 +781,11 @@ impl App {
 
     fn view(&self) -> iced::Element<'_, Message> {
         let _builds = model_cache::NoBuildsHere::enter();
-        let page = icara::touch_hover(match self.active_tab {
+        let page = match self.active_tab {
             home::ActiveTab::Projects => self.home_page(),
             home::ActiveTab::Document => self.with_ring(self.document_page()),
-        });
+        };
+        let page = icara::touch_hover(self.with_session_boxes(page));
         // The page keeps its place in the tree, so the question never resets it.
         let page = iced::widget::stack![icara::covered(
             page,
@@ -700,6 +826,7 @@ impl App {
         #[cfg(target_arch = "wasm32")]
         subscriptions.extend([web::keyboard_edits(), web::hides(), web::questions()]);
         subscriptions.push(builds::subscription());
+        subscriptions.extend(self.session_ticks());
         subscriptions
             .push(modeling_workspace::viewport::appearance::frames().map(|()| Message::Poll));
         if self.waits_on_time()
@@ -709,10 +836,11 @@ impl App {
         {
             subscriptions.push(time::every(time::Duration::from_millis(20)).map(|_| Message::Poll));
         } else if !self.model_cache.idle()
+            || workspace_kit::picked_file::working()
             || self.tab().is_some_and(|tab| tab.viewport.state.pending())
             || workspace_kit::export::running()
         {
-            // Counts the seconds of the build notice and of an export.
+            // Counts the seconds of the build notice and of an export, and the percent of a read.
             subscriptions
                 .push(time::every(time::Duration::from_millis(250)).map(|_| Message::Poll));
         }
@@ -761,7 +889,10 @@ const DIALOG_LEFT: f32 = workspace_kit::view_frame::COLUMN_MARGIN + SIDE_PANEL_W
 /// # Panics
 ///
 /// Panics if `iced::application::run` fails.
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(start))]
+#[cfg_attr(
+    all(target_arch = "wasm32", not(feature = "web-harness")),
+    wasm_bindgen::prelude::wasm_bindgen(start)
+)]
 pub fn run_cadara() {
     #[cfg(target_arch = "wasm32")]
     {
@@ -780,6 +911,7 @@ pub fn run_cadara() {
             let store = storage::fs::platform();
             store.load().await;
             install_store(store);
+            wasm_bindgen_futures::spawn_local(sweep_unused());
             run_app();
         });
     }
@@ -788,6 +920,7 @@ pub fn run_cadara() {
     {
         tracing_subscriber::fmt::init();
         install_store(storage::fs::platform());
+        std::thread::spawn(sweep_unused);
         run_app();
         workspace_kit::background::exit();
     }
@@ -797,6 +930,30 @@ pub fn run_cadara() {
 fn install_store(store: Box<dyn storage::fs::Store>) {
     if storage::fs::install(store).is_err() {
         log::error!("a store was in use before the app started, keeping it");
+    }
+}
+
+/// Removes imported files no project names any more, once per start.
+#[cfg(not(target_arch = "wasm32"))]
+fn sweep_unused() {
+    let root = storage::layout::projects_root();
+    let now = storage::layout::now_secs();
+    log_sweep(storage::unused::sweep(storage::fs::store(), &root, now));
+}
+
+/// Removes imported files no project names any more, once per start.
+#[cfg(target_arch = "wasm32")]
+async fn sweep_unused() {
+    let root = storage::layout::projects_root();
+    let now = storage::layout::now_secs();
+    log_sweep(storage::fs::sweep_unused(&root, now).await);
+}
+
+fn log_sweep(swept: Result<storage::unused::Swept, storage::unused::SweepError>) {
+    match swept {
+        Ok(swept) if swept == storage::unused::Swept::default() => {}
+        Ok(swept) => log::info!("swept unused imported files: {swept:?}"),
+        Err(e) => log::warn!("{e}"),
     }
 }
 

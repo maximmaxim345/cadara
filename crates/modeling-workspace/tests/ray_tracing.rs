@@ -70,6 +70,7 @@ fn top_view(mesh: Arc<RichMesh>, eye_height: f32) -> RenderPrimitive {
             before_draft: None,
             sketch: Default::default(),
             images: Default::default(),
+            others: Default::default(),
         },
     }
 }
@@ -495,7 +496,7 @@ fn a_reference_image_shows_its_outline_while_it_decodes() {
     gpu.prepare_once(&view);
     let without_file = gpu.pixels(&view);
 
-    view.overlays.state.inbox.picked_image = Some((AttachmentId::of(&file), file));
+    view.overlays.state.inbox.picked_image = Some(Arc::new(Attachment::new(file.to_vec())));
     gpu.prepare_once(&view);
     assert!(
         gpu.pixels(&view) == without_file,
@@ -517,7 +518,7 @@ fn an_image_that_decoded_is_done_before_a_frame_takes_it() {
     };
     let file = red_png([3000, 1800]);
     let mut view = view_of_images(std::slice::from_ref(&file));
-    view.overlays.state.inbox.picked_image = Some((AttachmentId::of(&file), file));
+    view.overlays.state.inbox.picked_image = Some(Arc::new(Attachment::new(file.to_vec())));
     gpu.prepare_once(&view);
     assert!(image_decoding());
     let start = Instant::now();
@@ -537,11 +538,11 @@ fn an_image_dropped_while_it_decodes_keeps_no_later_one_from_showing() {
     let (dropped, file) = (red_png([3000, 1800]), red_png([40, 24]));
     for file in [dropped, file.clone()] {
         let mut view = view_of_images(std::slice::from_ref(&file));
-        view.overlays.state.inbox.picked_image = Some((AttachmentId::of(&file), file));
+        view.overlays.state.inbox.picked_image = Some(Arc::new(Attachment::new(file.to_vec())));
         gpu.prepare_once(&view);
     }
     let mut view = view_of_images(std::slice::from_ref(&file));
-    view.overlays.state.inbox.picked_image = Some((AttachmentId::of(&file), file));
+    view.overlays.state.inbox.picked_image = Some(Arc::new(Attachment::new(file.to_vec())));
     assert_eq!(middle_once_red(&mut gpu, &view), RED);
 }
 
@@ -565,7 +566,7 @@ fn a_damaged_reference_image_keeps_no_later_one_from_showing() {
     let file = red_png([40, 24]);
     let mut view = view_of_images(&[damaged.clone(), file.clone()]);
     view.overlays.images.images[0].file = Some(ImageFile(stored(&damaged)));
-    view.overlays.state.inbox.picked_image = Some((AttachmentId::of(&file), file));
+    view.overlays.state.inbox.picked_image = Some(Arc::new(Attachment::new(file.to_vec())));
     assert_eq!(middle_once_red(&mut gpu, &view), RED);
 }
 

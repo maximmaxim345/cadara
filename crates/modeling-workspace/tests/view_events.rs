@@ -1,5 +1,6 @@
 //! The modeling view driven through a real `viewport::Viewport`, as iced feeds the shader widget.
 
+use iced::touch::{Event as Touch, Finger};
 use iced::widget::shader::Program;
 use iced::{mouse, Point, Rectangle};
 use model_cache::ModelCache;
@@ -342,12 +343,13 @@ fn event_costs(viewport: &viewport::Viewport, from: Point, to: Point) -> [usize;
     );
     let geometry = SceneGeometryNode {}.run(&mesh);
     let materials = SceneMaterials(Arc::new([]));
+    let others = modeling_workspace::viewport::overlays::OthersGhost::default();
     let render = allocated(|| {
         RenderNode {
             placement: nalgebra::Isometry3::identity(),
         }
         .run(
-            &shown, &geometry, &materials, &mesh, &None, &sketch, &images, &None,
+            &shown, &geometry, &materials, &mesh, &None, &sketch, &images, &others, &None,
         )
     });
     [hover, read, frame, render]
@@ -405,6 +407,82 @@ fn events_and_frames_keep_the_profiles_of_a_shown_sketch() {
         profiles(&viewport),
         before,
         "a hover or a frame shares the profiles instead of copying them"
+    );
+}
+
+/// Feeds the finger event `event` with the cursor on the finger, as iced does.
+fn finger(viewport: &viewport::Viewport, id: u64, at: Point, event: fn(Finger, Point) -> Touch) {
+    feed(viewport, iced::Event::Touch(event(Finger(id), at)), at);
+}
+
+fn down(id: Finger, position: Point) -> Touch {
+    Touch::FingerPressed { id, position }
+}
+
+fn to(id: Finger, position: Point) -> Touch {
+    Touch::FingerMoved { id, position }
+}
+
+fn up(id: Finger, position: Point) -> Touch {
+    Touch::FingerLifted { id, position }
+}
+
+/// A frame with the cursor still at `at`.
+fn redraw_at(viewport: &viewport::Viewport, at: Point) {
+    let now = iced::window::Event::RedrawRequested(iced::time::Instant::now());
+    feed(viewport, iced::Event::Window(now), at);
+}
+
+fn turn(viewport: &viewport::Viewport) {
+    viewport
+        .state
+        .with_plugin_state_mut(|s: &mut ModelingViewportState| s.view.camera.rotate(0.05, 0.03));
+}
+
+#[test]
+fn nothing_stays_lit_once_the_last_finger_is_gone() {
+    let viewport = framed_plate();
+    let top = on_top(&viewport);
+    let beside = Point::new(top.x + 60.0, top.y + 40.0);
+    let lit = || state(&viewport).view.hovered.is_some();
+    finger(&viewport, 1, top, down);
+    assert!(lit(), "a finger lights what it touches");
+    finger(&viewport, 2, beside, down);
+    finger(&viewport, 2, Point::new(beside.x + 40.0, beside.y), to);
+    finger(&viewport, 1, top, up);
+    finger(&viewport, 2, beside, up);
+    assert!(!lit(), "after a pinch");
+    turn(&viewport);
+    redraw_at(&viewport, top);
+    assert!(!lit(), "after the camera moved");
+}
+
+#[test]
+fn a_finger_on_a_button_over_the_view_lights_nothing_under_it() {
+    let viewport = framed_plate();
+    let top = on_top(&viewport);
+    let lit = || state(&viewport).view.hovered.is_some();
+    moved(&viewport, top);
+    assert!(lit());
+    turn(&viewport);
+    redraw_at(&viewport, top);
+    assert!(lit(), "a resting mouse lights what comes under it");
+    // The button keeps the finger from the view, the application passes on that there was one.
+    viewport
+        .state
+        .with_plugin_state_mut(|s: &mut ModelingViewportState| s.view.pointer_touch = true);
+    turn(&viewport);
+    redraw_at(&viewport, top);
+    assert!(!lit());
+
+    let viewport = framed_plate();
+    viewport
+        .state
+        .with_plugin_state_mut(|s: &mut ModelingViewportState| s.view.pointer_touch = true);
+    redraw_at(&viewport, top);
+    assert!(
+        state(&viewport).view.hovered.is_none(),
+        "a view just opened"
     );
 }
 

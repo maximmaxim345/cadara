@@ -720,7 +720,7 @@ impl PartWorkspace {
         let (step, sketch) = Self::active_sketch(cx)?;
         let message = Message::SketchText;
         let blocker = self.text_blocker(cx);
-        let content = icara::text_field(
+        let content = icara::wide_text_field(
             "Text",
             CONTENT_FIELD,
             &edit.text.content,

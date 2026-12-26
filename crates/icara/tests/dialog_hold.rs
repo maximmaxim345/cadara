@@ -84,3 +84,31 @@ fn footer_gives_up_the_place_of_a_hint_that_left_when_the_dialog_width_changes()
     let narrower = lay_out_in(&mut dialog_with_wide_hint(false, 250.0), &mut tree, 250.0);
     assert!(narrower < with_hint - 10.0, "{narrower} {with_hint}");
 }
+
+/// A list `items` high between what is pinned above it and the hint below, in a window with room
+/// for `room`.
+fn list_footer_y(items: f32, room: f32) -> f32 {
+    let mut dialog: Element<'static, ()> =
+        icara::Dialog::new("Merge", space().width(Length::Fill).height(items))
+            .list()
+            .pinned(space().height(30))
+            .hint(Some(space().height(20)))
+            .footer(space().width(FOOTER.width).height(FOOTER.height))
+            .floating(300.0);
+    let mut tree = Tree::new(&dialog);
+    tree.diff(dialog.as_widget());
+    let limits = layout::Limits::new(Size::ZERO, Size::new(300.0, room));
+    let node = dialog
+        .as_widget_mut()
+        .layout(&mut tree, &renderer(), &limits);
+    footer_y(Layout::new(&node)).expect("the footer is laid out")
+}
+
+#[test]
+fn a_long_list_scrolls_so_the_footer_stays_in_the_window() {
+    let short = list_footer_y(40.0, 600.0);
+    assert!((list_footer_y(80.0, 600.0) - short - 40.0).abs() < 1.0);
+    let long = list_footer_y(5000.0, 600.0);
+    assert!(long > short + 200.0, "the list takes the room there is");
+    assert!(long + FOOTER.height <= 600.0, "{long}");
+}

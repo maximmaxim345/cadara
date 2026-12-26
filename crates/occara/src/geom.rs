@@ -803,7 +803,8 @@ impl Transformation {
         Self(transformation)
     }
 
-    /// `factor` times the size about `center`, which stays in place. `factor` is above 0.
+    /// `factor` times the size about `center`, which stays in place. A negative `factor` also
+    /// mirrors through it.
     #[must_use]
     pub fn scaling(center: &Point, factor: f64) -> Self {
         let mut transformation = ffi::Transformation_new();

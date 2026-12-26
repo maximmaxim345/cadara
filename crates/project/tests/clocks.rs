@@ -7,9 +7,9 @@ mod minimal_test_module;
 
 use minimal_test_module::MinimalTestModule;
 use project::{
-    ApplyError, BranchId, Change, ChangeBuilder, CreateBranchError, DataId, Invalid, LoadReport,
-    LogEntry, LogKey, LogPayload, ModuleRegistry, Project, ProjectSource, SessionId, UserId,
-    WriteRefusal, MAX_CLOCK, MAX_OLD_CLOCK,
+    ApplyError, BranchId, Change, ChangeBuilder, CreateBranchError, DataId, Denial, Invalid,
+    LoadReport, LogEntry, LogKey, LogPayload, ModuleRegistry, Project, ProjectSource, SessionId,
+    UserId, WriteRefusal, MAX_CLOCK, MAX_OLD_CLOCK,
 };
 use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -361,4 +361,34 @@ fn a_copy_made_while_user_state_is_held_holds_none_of_it() {
     let copy = project.editable_copy();
     assert_eq!(copy.log().len(), project.log().len());
     assert_eq!(shown(&project, &reg, data), (5, 3));
+}
+
+/// Its copy numbers the clocks anew, so none of the refused keys is in there.
+#[wasm_bindgen_test(unsupported = test)]
+fn refused_work_of_a_log_without_clocks_is_known_in_its_copy() {
+    let reg = registry();
+    let (project, data, tall) = used_up(&reg, MAX_CLOCK);
+    let refused = |changes: fn(&LogPayload) -> bool| {
+        let last = project.log().iter().rfind(|entry| changes(entry.payload()));
+        [(last.unwrap().key(), Denial::ViewOnly)].into()
+    };
+    let work = project
+        .refused_work(&refused(|payload| {
+            matches!(payload, LogPayload::Changes(_))
+        }))
+        .unwrap();
+    assert!(work.changes_the_design());
+    let copy = Project::from_bytes(&work.copy().to_bytes(&reg).unwrap(), &reg).unwrap();
+    assert!(copy.write_refusal().is_none(), "numbered anew");
+    assert!(work.is_kept_in(&copy));
+    assert!(!work.is_kept_in(&project));
+    let mut copy = copy;
+    copy.open_branch(tall);
+    assert_eq!(shown(&copy, &reg, data).0, 12);
+    let end = project
+        .refused_work(&refused(|payload| {
+            matches!(payload, LogPayload::NewSession { .. })
+        }))
+        .unwrap();
+    assert!(!end.changes_the_design());
 }

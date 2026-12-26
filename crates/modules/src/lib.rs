@@ -13,12 +13,16 @@ pub fn registry() -> project::ModuleRegistry {
     reg.register::<modeling_module::ModelingModule>();
     reg.register_field_writes::<modeling_module::ModelingModule>();
     reg.register_edits_objects::<modeling_module::ModelingModule>();
+    reg.register_solves_parts::<modeling_module::ModelingModule>();
     reg.register_references::<assembly_module::AssemblyModule>();
     reg.register_references::<drawing_module::DrawingModule>();
+    reg.register_field_writes::<assembly_module::AssemblyModule>();
+    reg.register_edits_objects::<assembly_module::AssemblyModule>();
     reg.register_remap::<assembly_module::AssemblyModule>();
     materials::register(&mut reg);
     project_info::register(&mut reg);
     render_setup::register(&mut reg);
+    annotations::register(&mut reg);
     reg
 }
 

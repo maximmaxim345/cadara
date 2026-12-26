@@ -28,6 +28,7 @@ assembly-module.workspace = true
 drawing-module.workspace = true
 module.workspace = true
 model-cache.workspace = true
+model-io.workspace = true
 view-lines.workspace = true
 project.workspace = true
 serde_json.workspace = true

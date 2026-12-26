@@ -44,6 +44,7 @@ fn check_runs_on_another_thread_while_this_one_reads_it() {
                 placement: Isometry3::translation(x, 0.0, 0.0),
                 grounded: false,
                 shown: true,
+                file_color: None,
                 copy: None,
                 document: None,
             })

@@ -44,8 +44,12 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-/// Variants the app never writes, which the log leaves out.
-const NEVER_WRITTEN: &[(&str, &str)] = &[("LogPayload", "Checkpoint"), ("SketchEntity", "Curve")];
+/// Variants the app never writes, or leaves out as the default, which the log leaves out.
+const NEVER_WRITTEN: &[(&str, &str)] = &[
+    ("LogPayload", "Checkpoint"),
+    ("SketchEntity", "Curve"),
+    ("FileFormat", "Step"),
+];
 
 /// The part, the assembly and the drawing the log's own lines create, which added lines change.
 const PART: &str = "da7a0000-0000-4000-8000-000000000001";
@@ -99,6 +103,10 @@ fn render_setup() -> String {
     <render_setup::RenderSetupModule as module::Module>::uuid().to_string()
 }
 
+fn annotations() -> String {
+    <annotations::AnnotationsModule as module::Module>::uuid().to_string()
+}
+
 fn info() -> String {
     <project_info::ProjectInfoModule as module::Module>::uuid().to_string()
 }
@@ -109,7 +117,16 @@ const SESSION: &str = "5e55107e-0000-4000-8000-000000000002";
 /// The log as a saved project, every module at the version 1 it had when the log was written.
 fn saved(log: &[String]) -> Vec<u8> {
     let head = json!({
-        "modules": { modeling(): 1, assembly(): 1, branches(): 1, drawing(): 1, info(): 1, materials(): 1, render_setup(): 1 },
+        "modules": {
+            modeling(): 1,
+            assembly(): 1,
+            branches(): 1,
+            drawing(): 1,
+            info(): 1,
+            materials(): 1,
+            render_setup(): 1,
+            annotations(): 1,
+        },
         "uuid": "7e57da7a-0000-4000-8000-000000000001",
     })
     .to_string();
@@ -158,6 +175,8 @@ fn state(view: &project::ProjectView) -> Value {
             json!({ "id": id, "materials": library.persistent, "user": library.persistent_user })
         } else if let Some(setup) = view.open_data_by_id::<render_setup::RenderSetupModule>(id) {
             json!({ "id": id, "render_setup": setup.persistent })
+        } else if let Some(comments) = view.open_data_by_id::<annotations::AnnotationsModule>(id) {
+            json!({ "id": id, "annotations": comments.persistent })
         } else if let Some(info) = view.open_data_by_id::<project_info::ProjectInfoModule>(id) {
             json!({ "id": id, "info": info.persistent })
         } else {
@@ -490,6 +509,9 @@ fn trace_entry(seen: &Seen, entry: &Value) -> Result<(), String> {
             ("Transaction", m) if m == render_setup() => seen
                 .trace::<render_setup::RenderSetupChange>(data)
                 .map(drop),
+            ("Transaction", m) if m == annotations() => {
+                seen.trace::<annotations::AnnotationsChange>(data).map(drop)
+            }
             ("Transaction", m) if m == info() => {
                 seen.trace::<project_info::InfoChange>(data).map(drop)
             }
@@ -927,6 +949,12 @@ fn aim(log: &[Value], found: &mut [(Target, Value)]) {
     let shown = named(Target::Drawing, "AddView", Some("view"))
         .first()
         .map(|view| view["id"].clone());
+    let dimension = named(Target::Drawing, "AddDimension", Some("id"))
+        .first()
+        .cloned();
+    let note = named(Target::Drawing, "AddNote", Some("note"))
+        .first()
+        .map(|note| note["id"].clone());
     for (target, value) in found.iter_mut() {
         let variant = kind(value).to_owned();
         let inner = &mut value[&variant];
@@ -973,6 +1001,10 @@ fn aim(log: &[Value], found: &mut [(Target, Value)]) {
             (Target::Drawing, "AddView") => set(&mut inner["sheet"], sheet.as_ref()),
             (Target::Drawing, "EditSheet") => set(&mut inner["id"], sheet.as_ref()),
             (Target::Drawing, "EditView") => set(&mut inner["id"], shown.as_ref()),
+            (Target::Drawing, "AddDimension") => set(&mut inner["view"], shown.as_ref()),
+            (Target::Drawing, "EditDimension") => set(&mut inner["id"], dimension.as_ref()),
+            (Target::Drawing, "AddNote") => set(&mut inner["sheet"], sheet.as_ref()),
+            (Target::Drawing, "EditNote") => set(&mut inner["id"], note.as_ref()),
             _ => {}
         }
     }
@@ -1195,7 +1227,7 @@ fn the_log_holds_every_variant_and_replays_as_recorded() {
 
 /// The fields an old line gains when it is written again, by the type that holds them, with the
 /// default they read as. Each came after the line and is always written.
-fn gained() -> [(&'static str, &'static str, Value); 9] {
+fn gained() -> [(&'static str, &'static str, Value); 10] {
     let open = json!({ "min": null, "max": null });
     [
         ("Hole", "drill", Value::Null),
@@ -1207,6 +1239,7 @@ fn gained() -> [(&'static str, &'static str, Value); 9] {
         ("Sketch", "fillets", json!([])),
         ("Sketch", "polygons", json!([])),
         ("Sweep", "chain", json!(true)),
+        ("View", "centers", json!(false)),
     ]
 }
 
@@ -1214,6 +1247,7 @@ fn gained() -> [(&'static str, &'static str, Value); 9] {
 fn type_under(key: &str) -> &str {
     match key {
         "AddJoint" => "Joint",
+        "view" | "views" => "View",
         key => key,
     }
 }

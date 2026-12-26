@@ -10,6 +10,11 @@ use serde::{Deserialize, Serialize};
 use std::{fmt::Debug, hash::Hash};
 use uuid::Uuid;
 
+/// Why [`DataSection::check`] refuses args, as a full sentence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub struct CheckError(pub &'static str);
+
 /// A trait for data sections that can be modified by transactions defined by the [`Module`] trait.
 ///
 /// Implements the Command pattern.
@@ -37,6 +42,18 @@ pub trait DataSection:
     /// - This function is expected to not error for any valid `args` object.
     // TODO: maybe args should be a ref?
     fn apply(&mut self, args: Self::Args);
+
+    /// Whether the project of another peer takes `args`, asked before they join its log.
+    ///
+    /// Refuse only what no build writes and what makes later args grow, since everything built on
+    /// refused args is left out as well. It sees nothing but `args`, so every peer decides alike.
+    /// Own edits and saved projects never ask.
+    ///
+    /// # Errors
+    /// Returns why they are refused. By default nothing is.
+    fn check(_args: &Self::Args) -> Result<(), CheckError> {
+        Ok(())
+    }
 
     /// Returns the name of the transaction for the undo history.
     ///
@@ -117,6 +134,26 @@ pub trait Module: Clone + Default + Debug + Send + Sync + 'static {
 
     /// Upgrades a kept draft saved at `from_version` to the next version.
     fn migrate_draft(_from_version: u32, _draft: &mut serde_json::Value) {}
+
+    /// How `object` of `data` reads to the user, such as `Extrude 1`, named as the history hooks
+    /// of the module name its objects and fields. `None` when it is gone or has no name.
+    fn object_name(_data: &Self::PersistentData, _object: &serde_json::Value) -> Option<String> {
+        None
+    }
+
+    /// The label of the field `target` of `data`, such as `Depth`.
+    fn field_name(_data: &Self::PersistentData, _target: &serde_json::Value) -> Option<String> {
+        None
+    }
+
+    /// `value` of the field `target` as `data` shows it, a number with its unit, such as `720 mm`.
+    fn value_text(
+        _data: &Self::PersistentData,
+        _target: &serde_json::Value,
+        _value: &serde_json::Value,
+    ) -> Option<String> {
+        None
+    }
 
     /// Upgrades the field a stored choice on a review item names, saved at `from_version`, to
     /// the next version.

@@ -1,6 +1,6 @@
 //! Storage on the file system.
 
-use super::{Changed, Entry, GuardedWriteError, Revision, Rewrite, Rewritten};
+use super::{Blob, Changed, Entry, GuardedWriteError, Hold, Revision, Rewrite, Rewritten};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -37,6 +37,19 @@ fn temp_beside(path: &Path) -> PathBuf {
     path.with_file_name(name)
 }
 
+/// Creates the temp file for `path`, which only this account may read when it holds secrets.
+fn create_temp(temp: &Path, path: &Path) -> io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    if crate::layout::is_secret(path) {
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+    options.open(temp)
+}
+
 /// Writes `bytes` to a hidden temp file beside `path` and has `place` put it there.
 fn through_temp(
     path: &Path,
@@ -46,7 +59,7 @@ fn through_temp(
     use std::io::Write;
 
     let temp = temp_beside(path);
-    let written = std::fs::File::create(&temp).and_then(|mut file| {
+    let written = create_temp(&temp, path).and_then(|mut file| {
         file.write_all(bytes)?;
         file.sync_all()?;
         place(&temp)
@@ -156,6 +169,29 @@ fn lock_beside(path: &Path) -> io::Result<Option<std::fs::File>> {
                 log::warn!("locking {} failed, writing unlocked: {e}", lock.display());
                 return Ok(None);
             }
+        }
+    }
+}
+
+/// Locks the file at `path` for this window alone. A file system without locks keeps nobody out.
+fn hold(path: &Path) -> Option<Hold> {
+    let open = || {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let mut options = std::fs::OpenOptions::new();
+        options.create(true).truncate(false).write(true).open(path)
+    };
+    let locked = open().and_then(|file| match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(std::fs::TryLockError::Error(e)) => Err(e),
+    });
+    match locked {
+        Ok(file) => file.map(|file| Hold { _lock: Some(file) }),
+        Err(e) => {
+            log::warn!("locking {} failed, going on unlocked: {e}", path.display());
+            Some(Hold::default())
         }
     }
 }
@@ -273,29 +309,67 @@ fn list(dir: &Path) -> io::Result<Vec<Entry>> {
         .collect())
 }
 
+/// Entries directly inside `dir`, each followed when it is a link.
+///
+/// # Errors
+/// Returns the [`io::Error`] when `dir` or one of its entries can not be read, also for a link to
+/// an empty folder, which is what the mount point of a drive that is not connected looks like.
+fn list_whole(dir: &Path) -> io::Result<Vec<Entry>> {
+    std::fs::read_dir(dir)?
+        .map(|entry| {
+            let path = entry?.path();
+            let metadata = std::fs::metadata(&path)
+                .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", path.display())))?;
+            if metadata.is_dir() && path.is_symlink() && std::fs::read_dir(&path)?.next().is_none()
+            {
+                let message = format!("{}: the linked folder is empty", path.display());
+                return Err(io::Error::new(io::ErrorKind::NotFound, message));
+            }
+            Ok(Entry {
+                is_dir: metadata.is_dir(),
+                modified: metadata
+                    .modified()
+                    .map_or(u64::MAX, crate::layout::epoch_secs),
+                path,
+            })
+        })
+        .collect()
+}
+
 thread_local! {
-    static READ_BLOBS: std::cell::RefCell<Vec<(PathBuf, io::Result<Vec<u8>>)>> =
+    static READ_BLOBS: std::cell::RefCell<Vec<Blob>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Reads the blob at `path` right away, for the next [`take_blobs`].
-fn request_blob(path: &Path) {
-    let read = std::fs::read(path);
-    READ_BLOBS.with_borrow_mut(|blobs| blobs.push((path.to_path_buf(), read)));
+/// Reads the blobs at `path` and `beside` right away, for the next [`take_blobs`].
+fn request_blob(path: &Path, beside: &Path) {
+    let blob = Blob {
+        path: path.to_path_buf(),
+        read: std::fs::read(path),
+        beside: std::fs::read(beside).ok(),
+    };
+    READ_BLOBS.with_borrow_mut(|blobs| blobs.push(blob));
 }
 
 /// The blobs read since the last call.
 #[must_use]
-fn take_blobs() -> Vec<(PathBuf, io::Result<Vec<u8>>)> {
+fn take_blobs() -> Vec<Blob> {
     READ_BLOBS.take()
 }
 
-/// Writes a blob that never changes once written, so an intact one is kept.
+/// # Errors
+/// Returns the [`io::Error`] of the failed change.
+fn touch(path: &Path) -> io::Result<()> {
+    let file = std::fs::File::options().write(true).open(path)?;
+    file.set_modified(std::time::SystemTime::now())
+}
+
+/// Writes a blob that never changes once written, so an intact one only gets a new date.
 ///
 /// # Errors
 /// Returns the [`io::Error`] of the failed file operation.
 fn write_blob(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    if std::fs::read(path).is_ok_and(|stored| stored == bytes) {
+    if std::fs::read(path).is_ok_and(|stored| stored == bytes) && touch(path).is_ok() {
         return Ok(());
     }
     if let Some(parent) = path.parent().filter(|parent| !parent.is_dir()) {
@@ -388,6 +462,21 @@ fn rewrite(path: &Path, rewrite: &Rewrite) -> io::Result<()> {
 }
 
 /// The files guarded writes found replaced since the last call.
+/// Reports the file at `path` by the next [`take_changed`] when it holds something else than
+/// `base`, `true` then.
+fn report_replaced(path: &Path, base: Revision) -> bool {
+    let Ok(stored) = std::fs::read(path) else {
+        return false;
+    };
+    let replaced = Revision::of(&stored) != base;
+    if replaced {
+        let path = path.to_path_buf();
+        CHANGED.with_borrow_mut(|changed| changed.push(Changed { path, stored }));
+    }
+    replaced
+}
+
+/// The files guarded writes and comparisons found replaced since the last call.
 #[must_use]
 fn take_changed() -> Vec<Changed> {
     CHANGED.take()
@@ -398,6 +487,10 @@ fn take_changed() -> Vec<Changed> {
 pub struct DiskStore;
 
 impl super::Store for DiskStore {
+    fn sync_dir(&self, path: &Path) {
+        sync_folder(path);
+    }
+
     fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
         read(path)
     }
@@ -429,8 +522,16 @@ impl super::Store for DiskStore {
         self::rewrite(path, &rewrite)
     }
 
+    fn report_replaced(&self, path: &Path, base: Revision) -> bool {
+        report_replaced(path, base)
+    }
+
     fn take_changed(&self) -> Vec<Changed> {
         take_changed()
+    }
+
+    fn hold(&self, path: &Path) -> Option<Hold> {
+        hold(path)
     }
 
     fn exists(&self, path: &Path) -> bool {
@@ -439,6 +540,10 @@ impl super::Store for DiskStore {
 
     fn list(&self, dir: &Path) -> io::Result<Vec<Entry>> {
         list(dir)
+    }
+
+    fn list_whole(&self, dir: &Path) -> io::Result<Vec<Entry>> {
+        list_whole(dir)
     }
 
     fn create_dir(&self, path: &Path) -> io::Result<()> {
@@ -469,15 +574,25 @@ impl super::Store for DiskStore {
         discard_dir(path)
     }
 
+    fn touch(&self, path: &Path) -> io::Result<()> {
+        touch(path)
+    }
+
     fn write_blob(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
         write_blob(path, bytes)
     }
 
-    fn request_blob(&self, path: &Path) {
-        request_blob(path);
+    fn write_cached(&self, path: &Path, bytes: &[u8]) {
+        if let Err(e) = write_blob(path, bytes) {
+            log::warn!("writing {} to the cache failed: {e}", path.display());
+        }
     }
 
-    fn take_blobs(&self) -> Vec<(PathBuf, io::Result<Vec<u8>>)> {
+    fn request_blob(&self, path: &Path, beside: &Path) {
+        request_blob(path, beside);
+    }
+
+    fn take_blobs(&self) -> Vec<Blob> {
         take_blobs()
     }
 

@@ -30,17 +30,20 @@ pub struct DialogKey {
     interference: Option<bool>,
     material: bool,
     export: bool,
+    /// The comment on a sheet.
+    comment: Option<u64>,
 }
 
 impl PartWorkspace {
     /// Viewport margins under the floating header, the left column, the
-    /// parameter dialog or the Section panel, the view cube, and the suggestion bar.
+    /// parameter dialog, the Section panel or Export, the view cube, and the suggestion bar.
     pub(crate) fn viewport_insets(&self, cx: &ViewCx<'_>) -> Option<iced::Padding> {
         let bar = self.bar_shown(cx);
         if self.selected_step.is_none()
             && !self.side_dialog_open()
             && self.export.is_none()
             && self.flat_pattern.is_none()
+            && !self.comment_sheet_shown(cx)
             && !self.interfering(cx)
         {
             let insets = workspace_kit::view_frame::column_insets(cx.viewport, &cx.layout);
@@ -247,6 +250,9 @@ impl PartWorkspace {
             flat_pattern: self.laying_out(),
             material: self.material.is_some(),
             export: self.export.is_some(),
+            comment: self
+                .comment_sheet_shown(cx)
+                .then(|| self.comments.card_key()),
             interference: self
                 .analysis
                 .interference_framed()

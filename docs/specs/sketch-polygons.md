@@ -190,7 +190,7 @@ outer circle avoids that, at the cost of one more construction circle.
 
 - Draw group: Polygon after Slot, a split button with the two variants
   (`crates/part-workspace/src/draw_tools.rs`), remembered per user like the others. No key.
-  The Phone tool strip and the tool gallery show it after Slot too.
+  The tool gallery shows it after Slot too.
 - The live sizes are `Diameter` and `Sides` (`size_names`), and Sides
   reads typed text like the dialog's Sides field.
 - `next_click`: "Click a corner" or "Click the middle of a side".

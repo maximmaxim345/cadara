@@ -382,7 +382,7 @@ fn a_copy_of_a_loft_warns_as_the_loft_itself() {
 
     let mut writer = Writer::new();
     let index = writer.model(&after);
-    let bytes = writer.finish(&index).expect("the model is written");
+    let bytes = writer.message(&index).expect("the model is written");
     let (reader, index): (Reader, ModelIndex) = Reader::read(&bytes).expect("and read back");
     let landed = reader.model(index).expect("the model of the message");
     assert_eq!(doubted(&landed.names, &picks), count, "from a worker");
@@ -397,6 +397,7 @@ fn a_copy_of_a_loft_warns_as_the_loft_itself() {
             copy: None,
             document: None,
             drawn: None,
+            file_color: None,
         };
         let shape = occurrence.placed_shape().expect("the kernel places it");
         (shape.clone(), ModelNames::placed([(occurrence, shape)]))

@@ -3,10 +3,12 @@ BRepBuilderAPI_DifferentsPointAndParameter = "BRepBuilderAPI_DifferentsPointAndP
 BRepBuilderAPI_LineThroughIdenticPoints = "BRepBuilderAPI_LineThroughIdenticPoints"
 Reparametrize = "Reparametrize"
 flate2 = "flate2"
+UsefullLength = "UsefullLength"
 
 [default.extend-words]
 loca = "loca"
 metalness = "metalness"
+flate = "flate"
 smove = "smove"
 
 [files]

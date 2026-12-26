@@ -6,16 +6,18 @@ use modeling_module::operation::sketch::Sketch;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction};
 use modeling_module::ModelingModule;
-use project::{ChangeBuilder, DataId, ModuleId, ModuleRegistry, Project};
+use project::{AttachmentId, ChangeBuilder, DataId, ModuleId, ModuleRegistry, Project};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use storage::files::{create_project_folder, Autosave};
-use storage::fs::{self, FolderChange, OtherTab};
+use storage::fs::{self, FolderChange, OtherTab, Revision};
 use storage::layout::{
-    backups_dir, card_cache_path, card_key_path, library_dir, log_path, projects_root,
-    recovery_path,
+    attachment_path, backups_dir, card_cache_path, card_key_path, library_dir, log_path,
+    projects_root, recovery_path,
 };
 use storage::recovery::{self, KeptDraft, OpenDraft};
+use storage::shared_json::{self, DatedList};
+use storage::unused::{Swept, FRESH};
 use uuid::Uuid;
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
@@ -73,6 +75,17 @@ async fn changed() -> Vec<fs::Changed> {
         pause().await;
     }
     panic!("no replaced file reported after 5 s");
+}
+
+/// What the current tab finds stored as read from the attachment `id`.
+async fn kept(root: &Path, id: AttachmentId) -> Option<Vec<u8>> {
+    storage::layout::request_attachment(root, id);
+    loop {
+        if let Some(blob) = fs::store().take_blobs().pop() {
+            return blob.beside;
+        }
+        pause().await;
+    }
 }
 
 /// A tab with the project open.
@@ -1518,6 +1531,43 @@ fn in_view_only(project: &Path) -> PathBuf {
 }
 
 #[wasm_bindgen_test]
+async fn a_comparison_finds_what_another_tab_stored_and_only_that() {
+    wasm_libc::init();
+    fs::store().load().await;
+    let path = PathBuf::from(format!("/compared-{}.log", Uuid::new_v4()));
+    let (first, second) = (Revision::of(b"first"), Revision::of(b"second"));
+    fs::store().write_atomic(&path, b"first").unwrap();
+    stored().await;
+    let mut other = OtherTab::new();
+    fs::swap_tab(&mut other);
+    fs::store().load().await;
+    fs::swap_tab(&mut other);
+
+    assert!(!fs::store().report_replaced(&path, first));
+    assert!(fs::store().busy(), "until storage was read");
+    stored().await;
+    assert!(fs::store().take_changed().is_empty());
+
+    fs::store()
+        .write_guarded(&path, b"second", Some(first), None)
+        .unwrap();
+    stored().await;
+    fs::swap_tab(&mut other);
+    assert!(!fs::store().report_replaced(&path, first));
+    let replaced = changed().await;
+    assert_eq!(replaced[0].stored, b"second");
+    assert!(
+        fs::store().report_replaced(&path, first),
+        "not taken in yet"
+    );
+    assert!(!fs::store().report_replaced(&path, second));
+    assert!(fs::store()
+        .write_guarded(&path, b"third", Some(second), None)
+        .unwrap());
+    stored().await;
+}
+
+#[wasm_bindgen_test]
 async fn a_project_deleted_and_made_again_from_the_same_file_keeps_its_edits() {
     wasm_libc::init();
     fs::store().load().await;
@@ -1603,6 +1653,241 @@ async fn two_tabs_creating_one_file_both_get_what_the_first_stored() {
     fs::store().load().await;
     assert_eq!(fs::store().read(&file).unwrap(), b"third");
     assert_eq!(fs::store().read(&kept).unwrap(), b"first");
+}
+
+#[wasm_bindgen_test]
+async fn a_sweep_deletes_the_blobs_no_stored_project_names() {
+    wasm_libc::init();
+    let day = FRESH;
+    // Another tab, whose mirror knows nothing of the project, sweeps.
+    let mut sweeper = OtherTab::new();
+    fs::swap_tab(&mut sweeper);
+    fs::store().load().await;
+    fs::swap_tab(&mut sweeper);
+    fs::store().load().await;
+    let root = PathBuf::from("/sweep");
+    let reg = registry(false);
+    let mut project = Project::new();
+    let mut cb = ChangeBuilder::from(&project);
+    let named = cb.add_attachment(b"named".to_vec());
+    project.apply_changes(cb, &reg).unwrap();
+    let unused = AttachmentId::of(b"unused");
+    for (id, bytes) in [(named, &b"named"[..]), (unused, &b"unused"[..])] {
+        let path = attachment_path(&root, id);
+        fs::store().write_blob(&path, bytes).unwrap();
+        storage::layout::store_read(&root, id, b"read");
+        while kept(&root, id).await.is_none() {
+            pause().await;
+        }
+    }
+    let path = root.join("Winch");
+    create_project_folder(&path, &project, &reg).unwrap();
+    stored().await;
+
+    fs::swap_tab(&mut sweeper);
+    let now = storage::layout::now_secs();
+    let held = async |id| {
+        let path = attachment_path(&root, id);
+        fs::store().read_blob(&path).await.is_ok()
+    };
+    assert_eq!(
+        fs::sweep_unused(&root, now).await.unwrap(),
+        Swept::default()
+    );
+    let swept = fs::sweep_unused(&root, now + 2 * day).await.unwrap();
+    assert_eq!((swept.set_aside, swept.deleted), (1, 0));
+    let swept = fs::sweep_unused(&root, now + 31 * day).await.unwrap();
+    assert_eq!(swept, Swept::default());
+    assert!(held(unused).await, "its project may still be open");
+    let swept = fs::sweep_unused(&root, now + 33 * day).await.unwrap();
+    assert_eq!((swept.set_aside, swept.deleted), (0, 1));
+    assert!(held(named).await && !held(unused).await);
+    assert_eq!(kept(&root, named).await.as_deref(), Some(&b"read"[..]));
+    assert_eq!(kept(&root, unused).await, None, "it goes with its file");
+
+    // A project of a newer version may name any of them.
+    fs::swap_tab(&mut sweeper);
+    fs::store()
+        .write_blob(&attachment_path(&root, unused), b"unused")
+        .unwrap();
+    fs::store()
+        .write_atomic(&log_path(&path), b"CADARA\xff\xff newer")
+        .unwrap();
+    stored().await;
+    assert!(fs::sweep_unused(&root, now + 2 * day).await.is_err());
+    assert!(held(named).await && held(unused).await);
+    fs::store().remove_dir_all(&path).unwrap();
+    stored().await;
+}
+
+#[wasm_bindgen_test]
+async fn a_tab_still_open_stores_the_files_of_a_project_another_tab_deleted() {
+    wasm_libc::init();
+    let root = storage::layout::projects_root();
+    let path = root.join(format!("Open {}", Uuid::new_v4()));
+    let bytes = Uuid::new_v4().to_string().into_bytes();
+    let reg = registry(false);
+    let mut project = Project::new();
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    let data = view
+        .create_document::<ModelingModule>(&mut cb, "/Part".try_into().unwrap())
+        .primary;
+    let file = cb.add_attachment(bytes.clone());
+    project.apply_changes(cb, &reg).unwrap();
+    fs::store().load().await;
+    storage::layout::store_attachment(&root, file, &bytes).unwrap();
+    create_project_folder(&path, &project, &reg).unwrap();
+    stored().await;
+    let mut writer = Writer::open(&path, data, registry(false));
+    writer.project.insert_attachment(file, bytes).unwrap();
+    writer.autosave.note_stored(file);
+
+    let mut other = OtherTab::new();
+    fs::swap_tab(&mut other);
+    fs::store().load().await;
+    fs::store().remove_dir_all(&path).unwrap();
+    stored().await;
+    let (now, blob) = (storage::layout::now_secs(), attachment_path(&root, file));
+    fs::sweep_unused(&root, now + 2 * FRESH).await.unwrap();
+    assert!(fs::store().read_blob(&blob).await.is_ok());
+    fs::sweep_unused(&root, now + 33 * FRESH).await.unwrap();
+    assert!(fs::store().read_blob(&blob).await.is_err());
+
+    fs::swap_tab(&mut other);
+    writer.add_sketch("Still here");
+    stored().await;
+    assert!(writer.autosave.pending(), "the file is to be stored again");
+    let view = Arc::new(writer.project.create_view(&writer.reg).unwrap());
+    let polled = web_time::Instant::now();
+    writer
+        .autosave
+        .poll(&writer.project, &view, &writer.reg, polled);
+    stored().await;
+    assert!(fs::store().read_blob(&blob).await.is_ok());
+    assert_eq!(steps(&in_storage(&path).await, data), ["Still here"]);
+    fs::sweep_unused(&root, now + 66 * FRESH).await.unwrap();
+    assert!(fs::store().read_blob(&blob).await.is_ok());
+    fs::store().remove_dir_all(&path).unwrap();
+    stored().await;
+}
+
+/// Runs `script` with what it returns.
+async fn script(script: &str) {
+    let promise: js_sys::Promise = js_sys::eval(&format!("(async () => {{ {script} }})()"))
+        .expect("the script runs")
+        .into();
+    wasm_bindgen_futures::JsFuture::from(promise)
+        .await
+        .expect("the script ends well");
+}
+
+#[wasm_bindgen_test]
+async fn a_save_waits_for_no_kept_read_that_hangs_or_fails() {
+    wasm_libc::init();
+    fs::store().load().await;
+    let root = storage::layout::projects_root();
+    let path = root.join(format!("Kept {}", Uuid::new_v4()));
+    let reg = registry(false);
+    let mut project = Project::new();
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    let data = view
+        .create_document::<ModelingModule>(&mut cb, "/Part".try_into().unwrap())
+        .primary;
+    project.apply_changes(cb, &reg).unwrap();
+    create_project_folder(&path, &project, &reg).unwrap();
+    stored().await;
+    let mut writer = Writer::open(&path, data, registry(false));
+    let mut save = async |name: &str| {
+        writer.add_sketch(name);
+        let view = Arc::new(writer.project.create_view(&writer.reg).unwrap());
+        let now = web_time::Instant::now();
+        writer
+            .autosave
+            .poll(&writer.project, &view, &writer.reg, now);
+        stored().await;
+    };
+
+    // A newer version waits for this connection to close, and every later one for the newer.
+    script(
+        "globalThis.cached = await new Promise((resolve, reject) => {
+            const opened = indexedDB.open('cadara-cache', 1);
+            opened.onupgradeneeded = () => opened.result.createObjectStore('reads');
+            opened.onsuccess = () => resolve(opened.result);
+            opened.onerror = reject;
+        });
+        globalThis.newer = new Promise((resolve) => {
+            const opened = indexedDB.open('cadara-cache', 2);
+            opened.onsuccess = () => { opened.result.close(); resolve(); };
+        });",
+    )
+    .await;
+    let bytes = Uuid::new_v4().to_string().into_bytes();
+    let file = AttachmentId::of(&bytes);
+    storage::layout::store_read(&root, file, b"read");
+    storage::layout::store_attachment(&root, file, &bytes).unwrap();
+    save("While it hangs").await;
+    assert_eq!(steps(&in_storage(&path).await, data), ["While it hangs"]);
+    assert!(fs::store()
+        .read_blob(&attachment_path(&root, file))
+        .await
+        .is_ok());
+
+    assert_eq!(kept(&root, file).await, None, "its file arrives without");
+
+    // The newer version is there now, so the write fails.
+    script("cached.close(); await newer;").await;
+    storage::layout::store_read(&root, file, b"read");
+    assert_eq!(kept(&root, file).await, None);
+    assert!(fs::store().poll_writes().is_none());
+    save("After it failed").await;
+    assert_eq!(
+        steps(&in_storage(&path).await, data),
+        ["After it failed", "While it hangs"]
+    );
+    script(
+        "await new Promise((resolve, reject) => {
+            const gone = indexedDB.deleteDatabase('cadara-cache');
+            gone.onsuccess = resolve;
+            gone.onerror = reject;
+        });",
+    )
+    .await;
+    fs::store().remove_dir_all(&path).unwrap();
+    stored().await;
+}
+
+#[wasm_bindgen_test]
+async fn what_another_tab_did_to_a_file_is_read_from_storage() {
+    wasm_libc::init();
+    let mut tab = OtherTab::new();
+    fs::swap_tab(&mut tab);
+    fs::store().load().await;
+    let dir = PathBuf::from(format!("/Personal/Copy {}", Uuid::new_v4()));
+    let file = dir.join("project.cadara");
+    fs::store().create_dir_all(&dir).unwrap();
+    fs::store().write_atomic(&file, b"first").unwrap();
+    stored().await;
+    let storage = || fs::store().read_stored(file.clone());
+    assert_eq!(storage().await.unwrap(), b"first");
+
+    let mut other = OtherTab::new();
+    fs::swap_tab(&mut other);
+    fs::store().load().await;
+    fs::store().write_atomic(&file, b"second").unwrap();
+    stored().await;
+    fs::swap_tab(&mut other);
+    assert_eq!(fs::store().read(&file).unwrap(), b"first");
+    assert_eq!(storage().await.unwrap(), b"second");
+
+    fs::swap_tab(&mut other);
+    fs::store().remove_dir_all(&dir).unwrap();
+    stored().await;
+    fs::swap_tab(&mut other);
+    assert_eq!(fs::store().read(&file).unwrap(), b"first");
+    let gone = storage().await.unwrap_err();
+    assert_eq!(gone.kind(), std::io::ErrorKind::NotFound);
 }
 
 #[wasm_bindgen_test]
@@ -1811,4 +2096,118 @@ async fn two_tabs_keep_both_their_open_drafts() {
     first.keep(&[]);
     stored().await;
     assert!(kept_in_storage(&path).await.is_empty());
+}
+
+const RECENT: &[DatedList] = &[DatedList {
+    field: "recent",
+    id: &["path"],
+    time: "opened",
+}];
+
+/// The JSON file at `path` as the current tab knows it.
+fn known_json(path: &Path) -> serde_json::Value {
+    fs::store().read(path).map_or_else(
+        |_| serde_json::json!({ "recent": [], "touch": false }),
+        |bytes| serde_json::from_slice(&bytes).unwrap(),
+    )
+}
+
+/// The JSON file at `path` as a tab that loads storage now reads it.
+async fn stored_json(path: &Path) -> serde_json::Value {
+    let mut reader = OtherTab::new();
+    fs::swap_tab(&mut reader);
+    fs::store().load().await;
+    let found = known_json(path);
+    fs::swap_tab(&mut reader);
+    found
+}
+
+/// Changes the JSON file at `path` as the app does the library state.
+fn change_shared(path: &Path, change: impl FnOnce(&mut serde_json::Value)) {
+    let before = known_json(path);
+    let mut after = before.clone();
+    change(&mut after);
+    let fields = |value: &serde_json::Value| value.as_object().unwrap().clone();
+    shared_json::change(path, fields(&before), fields(&after), RECENT).unwrap();
+}
+
+fn note_opened(path: &Path, project: &str, opened: u64) {
+    change_shared(path, |state| {
+        let recent = state["recent"].as_array_mut().unwrap();
+        recent.retain(|entry| entry["path"] != project);
+        recent.insert(0, serde_json::json!({ "path": project, "opened": opened }));
+    });
+}
+
+/// A JSON file two tabs know, whose recents hold `Old`.
+async fn shared_by_two_tabs() -> (PathBuf, OtherTab) {
+    fs::store().load().await;
+    let path = PathBuf::from(format!("/shared/{}/state.json", Uuid::new_v4()));
+    note_opened(&path, "Old", 1);
+    stored().await;
+    let mut other = OtherTab::new();
+    fs::swap_tab(&mut other);
+    fs::store().load().await;
+    fs::swap_tab(&mut other);
+    (path, other)
+}
+
+#[wasm_bindgen_test]
+async fn two_tabs_changing_one_json_file_keep_the_changes_of_both() {
+    let (path, mut other) = shared_by_two_tabs().await;
+    fs::swap_tab(&mut other);
+    note_opened(&path, "Theirs", 5);
+    note_opened(&path, "Old", 7);
+    stored().await;
+
+    fs::swap_tab(&mut other);
+    note_opened(&path, "Mine", 6);
+    note_opened(&path, "Old", 2);
+    change_shared(&path, |state| state["touch"] = true.into());
+    stored().await;
+    let both = serde_json::json!({
+        "recent": [
+            { "path": "Old", "opened": 7 },
+            { "path": "Mine", "opened": 6 },
+            { "path": "Theirs", "opened": 5 },
+        ],
+        "touch": true,
+    });
+    assert_eq!(stored_json(&path).await, both);
+
+    fs::swap_tab(&mut other);
+    assert_ne!(known_json(&path), both, "it did not look yet");
+    assert!(shared_json::look(&path, RECENT).unwrap());
+    stored().await;
+    assert_eq!(known_json(&path), both);
+
+    // The first tab never makes a change again that landed long ago.
+    let without = both.to_string().replace("true", "false");
+    fs::store().write_atomic(&path, without.as_bytes()).unwrap();
+    stored().await;
+    fs::swap_tab(&mut other);
+    note_opened(&path, "Later", 9);
+    stored().await;
+    let state = stored_json(&path).await;
+    assert_eq!(state["touch"], false);
+    assert_eq!(state["recent"].as_array().unwrap().len(), 4);
+}
+
+#[wasm_bindgen_test]
+async fn a_change_of_a_json_file_that_failed_lands_beside_those_of_another_tab() {
+    let (path, mut other) = shared_by_two_tabs().await;
+    failing("put", &path.to_string_lossy(), 1);
+    note_opened(&path, "Mine", 6);
+    change_shared(&path, |state| state["touch"] = true.into());
+    fs::swap_tab(&mut other);
+    note_opened(&path, "Theirs", 5);
+    stored().await;
+    fs::swap_tab(&mut other);
+    landed_later().await;
+
+    let state = stored_json(&path).await;
+    let recent = state["recent"].as_array().unwrap();
+    let paths: Vec<_> = recent.iter().map(|entry| &entry["path"]).collect();
+    assert_eq!(paths, ["Mine", "Theirs", "Old"]);
+    assert_eq!(state["touch"], true);
 }

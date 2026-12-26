@@ -95,6 +95,29 @@ fn an_empty_field_empties_the_keyboard_that_holds_the_text_of_the_field_before()
 }
 
 #[test]
+fn a_browser_keyboard_passes_on_what_the_app_does_with_a_key() {
+    use icara::system_keyboard::is_for_app;
+    let one_line = |key| is_for_app(key, false, false, false);
+    let lines = |key, command| is_for_app(key, command, true, false);
+    for key in ["Enter", "Escape", "Tab", "Shift", "Control", "Meta"] {
+        assert!(one_line(key), "{key} stays in the field");
+    }
+    assert!(
+        !lines("Enter", false),
+        "Enter posts instead of starting a line"
+    );
+    assert!(lines("Enter", true), "Ctrl+Enter does not post");
+    for key in ["ArrowUp", "ArrowDown"] {
+        assert!(lines(key, false));
+        assert!(!one_line(key));
+        assert!(is_for_app(key, false, false, true));
+    }
+    for key in ["a", "z", "ArrowLeft", "Backspace"] {
+        assert!(!one_line(key) && !lines(key, true), "{key} reaches the app");
+    }
+}
+
+#[test]
 fn the_system_keyboard_types_a_paragraph_separator_as_a_space_and_keeps_the_caret_behind_it() {
     let keyboard = FakeKeyboard::default();
     icara::system_keyboard::install(keyboard.clone());

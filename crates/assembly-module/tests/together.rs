@@ -1105,7 +1105,7 @@ fn a_new_joint_is_solved_as_those_that_are_there_when_it_is_accepted() {
         (moved_over.assembly(), false, true),
         (old.assembly(), true, false),
     ] {
-        let accepted = draft(joint(opened)).accept(&assembly);
+        let accepted = draft(joint(opened)).accept(&assembly, None);
         let [AssemblyTransaction::AddJoint(added)] = &accepted[..] else {
             panic!("{accepted:?}");
         };

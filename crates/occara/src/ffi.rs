@@ -295,6 +295,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         type ShapeOperation;
         #[namespace = "occara::shape"]
+        type Matches;
+        #[namespace = "occara::shape"]
         type PipeShell;
         #[namespace = "occara::shape"]
         type FaceDraft;
@@ -588,6 +590,19 @@ pub mod ffi {
         fn PipeShell_first_shape(pipe: &PipeShell) -> Result<UniquePtr<Shape>>;
         #[namespace = "occara::shape"]
         fn PipeShell_last_shape(pipe: &PipeShell) -> Result<UniquePtr<Shape>>;
+
+        #[namespace = "occara::shape"]
+        fn Matches_between(
+            before: &Shape,
+            after: &Shape,
+            tolerance: f64,
+        ) -> Result<UniquePtr<Matches>>;
+        #[namespace = "occara::shape"]
+        fn Matches_faces(matches: &Matches) -> &CxxVector<usize>;
+        #[namespace = "occara::shape"]
+        fn Matches_edges(matches: &Matches) -> &CxxVector<usize>;
+        #[namespace = "occara::shape"]
+        fn Matches_vertices(matches: &Matches) -> &CxxVector<usize>;
         #[namespace = "occara::shape"]
         fn FaceDraft_create(
             solid: &Shape,
@@ -751,6 +766,14 @@ pub mod ffi {
         fn Shape_write_binary(shape: &Shape, triangles: bool) -> Result<UniquePtr<CxxString>>;
         #[namespace = "occara::shape"]
         fn Shape_read_binary(bytes: &[u8]) -> Result<UniquePtr<Shape>>;
+        #[namespace = "occara::shape"]
+        fn Shape_planar_solid(
+            corners: &[f64],
+            tolerances: &[f64],
+            planes: &[f64],
+            loops: &[u32],
+            shells: &[u32],
+        ) -> Result<UniquePtr<Shape>>;
         #[namespace = "occara::shape"]
         fn Shape_fillet(shape: &Shape) -> Result<UniquePtr<FilletBuilder>>;
         #[namespace = "occara::shape"]
@@ -1157,13 +1180,70 @@ pub mod ffi {
         #[namespace = "occara::step"]
         type StepModel;
         #[namespace = "occara::step"]
-        fn StepModel_read(bytes: &[u8], colors: bool) -> Result<UniquePtr<StepModel>>;
+        type StepWatch;
+        #[namespace = "occara::step"]
+        fn StepWatch_new(report: fn(u8)) -> UniquePtr<StepWatch>;
+        #[namespace = "occara::step"]
+        fn StepWatch_percent(watch: &StepWatch) -> u8;
+        #[namespace = "occara::step"]
+        fn StepWatch_stop(watch: &StepWatch);
+        #[namespace = "occara::step"]
+        fn StepWatch_stopped(watch: &StepWatch) -> bool;
+        #[namespace = "occara::step"]
+        type StepTree;
+        #[namespace = "occara::step"]
+        fn StepTree_read(
+            bytes: &[u8],
+            watch: &StepWatch,
+            as_kernel: bool,
+        ) -> Result<UniquePtr<StepTree>>;
+        #[namespace = "occara::step"]
+        fn StepTree_distorts(tree: &StepTree) -> bool;
+        #[namespace = "occara::step"]
+        fn StepTree_flat(tree: &StepTree) -> Result<UniquePtr<StepModel>>;
+        #[namespace = "occara::step"]
+        fn StepTree_products(tree: &StepTree) -> usize;
+        #[namespace = "occara::step"]
+        fn StepTree_product_name(tree: &StepTree, product: usize) -> Result<String>;
+        #[namespace = "occara::step"]
+        fn StepTree_is_assembly(tree: &StepTree, product: usize) -> Result<bool>;
+        #[namespace = "occara::step"]
+        fn StepTree_solids(tree: &StepTree, product: usize) -> Result<&CxxVector<Shape>>;
+        #[namespace = "occara::step"]
+        fn StepTree_solid_color(tree: &StepTree, product: usize, index: usize) -> Result<Vec<u8>>;
+        #[namespace = "occara::step"]
+        fn StepTree_skipped(tree: &StepTree, product: usize) -> Result<usize>;
+        #[namespace = "occara::step"]
+        fn StepTree_occurrences(tree: &StepTree, parent: usize) -> Result<usize>;
+        #[namespace = "occara::step"]
+        fn StepTree_occurrence_name(tree: &StepTree, parent: usize, index: usize)
+            -> Result<String>;
+        #[namespace = "occara::step"]
+        fn StepTree_occurrence_product(
+            tree: &StepTree,
+            parent: usize,
+            index: usize,
+        ) -> Result<usize>;
+        #[namespace = "occara::step"]
+        fn StepTree_occurrence_color(
+            tree: &StepTree,
+            parent: usize,
+            index: usize,
+        ) -> Result<Vec<u8>>;
+        #[namespace = "occara::step"]
+        fn StepTree_occurrence_placement(
+            tree: &StepTree,
+            parent: usize,
+            index: usize,
+        ) -> Result<Vec<f64>>;
+        #[namespace = "occara::step"]
+        fn StepTree_missing_files(tree: &StepTree) -> Vec<String>;
         #[namespace = "occara::step"]
         fn StepModel_solids(model: &StepModel) -> &CxxVector<Shape>;
         #[namespace = "occara::step"]
         fn StepModel_name(model: &StepModel, index: usize) -> Result<String>;
         #[namespace = "occara::step"]
-        fn StepModel_color(model: &StepModel, index: usize) -> Result<&CxxVector<f64>>;
+        fn StepModel_color(model: &StepModel, index: usize) -> Result<Vec<u8>>;
         #[namespace = "occara::step"]
         fn StepModel_skipped(model: &StepModel) -> usize;
         #[namespace = "occara::step"]

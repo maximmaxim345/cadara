@@ -272,12 +272,12 @@ impl Walk {
         })
     }
 
-    /// How many stops of its area share the name of the stop `index`.
+    /// How many stops of its area share the name and role of the stop `index`.
     fn alike(&self, index: usize) -> usize {
         let of = &self.stops[index];
         self.stops
             .iter()
-            .filter(|stop| stop.area == of.area && stop.name == of.name)
+            .filter(|stop| (stop.area, stop.role, &stop.name) == (of.area, of.role, &of.name))
             .count()
     }
 
@@ -488,13 +488,13 @@ impl Walk {
 
     /// The closest stop before the control `last` that is still in `area`.
     fn closest_left(&self, area: usize, last: &Last) -> Option<usize> {
-        let (_, before) = last.names.split_last()?;
-        before.iter().enumerate().rev().find_map(|(at, name)| {
-            let earlier = before[..at].iter().filter(|other| *other == name).count();
+        let (_, before) = last.stops.split_last()?;
+        before.iter().enumerate().rev().find_map(|(at, id)| {
+            let earlier = before[..at].iter().filter(|other| *other == id).count();
             (0..self.stops.len())
                 .filter(|index| {
                     let stop = &self.stops[*index];
-                    stop.area == Some(area) && stop.name == *name
+                    stop.area == Some(area) && stop.role == id.1 && stop.name == id.0
                 })
                 .nth(earlier)
                 .filter(|index| self.stops[*index].reachable())
@@ -601,12 +601,12 @@ impl Walk {
 
     /// The stop of `area` that is the control `last`.
     fn find(&self, area: usize, last: &Last) -> Option<usize> {
-        let name = last.names.last()?;
-        let before = last.names.iter().filter(|other| *other == name).count() - 1;
+        let id = last.stops.last()?;
+        let before = last.stops.iter().filter(|other| *other == id).count() - 1;
         let index = (0..self.stops.len())
             .filter(|index| {
                 let stop = &self.stops[*index];
-                stop.area == Some(area) && stop.name == *name
+                stop.area == Some(area) && stop.role == id.1 && stop.name == id.0
             })
             .nth(before)?;
         (self.stops[index].reachable() && self.alike(index) == last.alike).then_some(index)
@@ -617,10 +617,10 @@ impl Walk {
         let stop = &self.stops[index];
         Last {
             area: stop.area.map_or(0, |area| self.areas[area].key),
-            names: self.stops[..=index]
+            stops: self.stops[..=index]
                 .iter()
                 .filter(|other| other.area == stop.area)
-                .map(|other| other.name.clone())
+                .map(FoundStop::id)
                 .collect(),
             alike: self.alike(index),
             dialog: self.dialog(),
@@ -792,6 +792,11 @@ impl Walk {
 }
 
 impl FoundStop {
+    /// What tells it from the other stops of its area.
+    fn id(&self) -> (String, Role) {
+        (self.name.clone(), self.role)
+    }
+
     /// Whether it is the chosen one of its area. A checked box is no choice among the others.
     fn is_chosen(&self) -> bool {
         self.active && self.role != Role::Check

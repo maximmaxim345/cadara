@@ -20,7 +20,7 @@ fn sized_once_and_twice(
     [first, second].map(|(a, b)| {
         sys.constrain(Constraint::Distance(a, b, length));
         assert_eq!(sys.solve().status, SolveStatus::Converged);
-        sys.analyze()
+        sys.analyze().expect("the system is small")
     })
 }
 

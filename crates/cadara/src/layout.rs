@@ -54,6 +54,17 @@ impl SizeClass {
     }
 }
 
+/// Width the bottom row of a phone held upright takes besides the switcher's name: its margins,
+/// the panel button, the switcher's glyph, padding and chevron, and the two round buttons at the
+/// right, with their gaps.
+pub const PHONE_ROW: f32 = 242.0;
+/// Part of [`PHONE_ROW`] the switcher takes without a name, with its gap.
+const SWITCHER_BARE: f32 = 70.0;
+/// Space a floating button keeps left and right of its name.
+const BUTTON_PADDING: f32 = 24.0;
+/// Most width of the name on the button back to an assembly, which with the switcher then without
+/// its name takes no more than `FLOATING_LEFT`.
+const MAX_BACK_LABEL: f32 = 118.0;
 /// Most width of the floating `Finish` button with its gap.
 pub const FINISH_WIDTH: f32 = 90.0;
 /// Gap between the tool strip and the suggestion bar under it.
@@ -209,6 +220,8 @@ pub struct Page {
     /// The window is wider than tall.
     pub landscape: bool,
     pub window: iced::Size,
+    /// The size of the lesson card on a phone once opened, which the view leaves free.
+    pub opened_card: Option<iced::Size>,
     /// The side panels show, as the left column or an open drawer.
     pub panels: bool,
     /// Measured height of the toolbar header without tabs, 0 until known.
@@ -223,11 +236,24 @@ pub struct Page {
     pub safe_area: iced::Padding,
     /// The tab on screen shows an earlier state in History.
     pub history: bool,
-    /// The size of the lesson card the view is framed beside.
+    /// It reviews a merge there, which takes the place of the timeline.
+    pub review: bool,
+    /// Height of the dialog of the review, 0 while it does not show.
+    pub review_height: f32,
+    /// The branches its timeline shows.
+    pub branches: crate::history_mode::Shape,
+    /// The size of the card of a lesson or goal the view is framed beside.
     pub card: Option<iced::Size>,
+    /// Where the card of a lesson or goal lies, on every size of window.
+    pub card_at: Option<iced::Rectangle>,
 }
 
 impl Page {
+    /// The timeline of History shows.
+    pub const fn timeline(self) -> bool {
+        self.history && !self.review
+    }
+
     /// The tab strip heads the window, on Wide and Medium.
     pub fn tabs(self) -> bool {
         self.class >= SizeClass::Medium
@@ -241,6 +267,16 @@ impl Page {
     /// The side panels open as a drawer that dims the view, and buttons float at the bottom.
     pub fn small(self) -> bool {
         self.class <= SizeClass::Compact
+    }
+
+    /// The window has no room for the card of a lesson or goal under the view cube.
+    pub fn low(self) -> bool {
+        self.window.height < SHORT_WINDOW
+    }
+
+    /// The card of a lesson or goal folds to one line, as an open one takes much of the view.
+    pub fn folds_card(self) -> bool {
+        self.class == SizeClass::Phone || self.small() && self.low()
     }
 
     /// The open drawer dims the view behind it.
@@ -284,6 +320,7 @@ impl Page {
     }
 
     /// Where the floating panels lie, for the workspace framing the view between them.
+    #[allow(clippy::too_many_lines)]
     pub fn layout(self) -> workspace::Layout {
         let dialog = if !self.small() {
             let left = if self.panels {
@@ -308,9 +345,24 @@ impl Page {
         };
         // In History the timeline takes the suggestion bar's place.
         let bar_size = |sheet: f32| {
+            if self.review {
+                return if matches!(dialog, workspace::DialogPlace::Bottom { .. }) {
+                    // Framing counts the sheet as covered like a suggestion bar as tall.
+                    let gaps = 2.0 * workspace_kit::view_frame::SUGGESTION_BAR_GAP;
+                    iced::Size::new(self.window.width, (self.review_height - gaps).max(0.0))
+                } else {
+                    iced::Size::ZERO
+                };
+            }
             if self.history {
                 let width = crate::history_mode::span(self).1 - sheet;
-                return iced::Size::new(width, crate::history_mode::height(self));
+                // Beside a side sheet the timeline shows its top row alone.
+                let height = if sheet > 0.0 {
+                    crate::history_mode::collapsed_height(self)
+                } else {
+                    crate::history_mode::height(self)
+                };
+                return iced::Size::new(width, height);
             }
             let shape = self.bar_place(sheet, false).0;
             iced::Size::new(shape.width(), shape.height())
@@ -321,13 +373,30 @@ impl Page {
             workspace::DialogPlace::Side { width, .. } => width,
             _ => 0.0,
         };
-        workspace::Layout {
+        let panels = (self.panels && !self.small()).then_some(workspace::Column {
+            left: workspace_kit::view_frame::COLUMN_MARGIN,
+            width: crate::SIDE_PANEL_WIDTH,
+        });
+        // The workspaces do not know the dialog of a review, which lies beside their view like
+        // the side panels do.
+        let column = match dialog {
+            _ if self.review_height <= 0.0 => panels,
+            workspace::DialogPlace::Float { at, width } => {
+                let left = workspace_kit::view_frame::COLUMN_MARGIN;
+                let width = at.x + width - left;
+                Some(workspace::Column { left, width })
+            }
+            workspace::DialogPlace::Side { width, .. } => {
+                Some(workspace::Column { left: 0.0, width })
+            }
+            _ => panels,
+        };
+        let mut layout = workspace::Layout {
+            window: self.window,
             safe_area: self.safe_area,
+            opened_card: self.opened_card,
             top: self.top(),
-            column: (self.panels && !self.small()).then_some(workspace::Column {
-                left: workspace_kit::view_frame::COLUMN_MARGIN,
-                width: crate::SIDE_PANEL_WIDTH,
-            }),
+            column,
             drawer: (self.panels && self.small()).then(|| self.drawer_width()),
             dialog,
             chip: (self.class == SizeClass::Phone)
@@ -347,7 +416,7 @@ impl Page {
             } else {
                 VIEW_CUBE_SIZE
             },
-            card: self.card,
+            card: None,
             bar: bar_size(0.0),
             bar_beside_sheet: bar_size(sheet),
             strip: if self.class == SizeClass::Phone {
@@ -358,7 +427,34 @@ impl Page {
             bar_between: between(0.0, false),
             bar_between_beside_sheet: between(sheet, false),
             strip_between: between(0.0, true),
+        };
+        let framed = self
+            .card
+            .filter(|_| !self.low())
+            .map(|size| workspace::Card {
+                at: crate::lessons::card::corner(&layout, self.window, size),
+                framed: true,
+            });
+        layout.card = framed.or_else(|| {
+            let at = self.card_at?;
+            Some(workspace::Card { at, framed: false })
+        });
+        layout
+    }
+
+    /// Most width of the name on the button back to the assembly of a part edited in place, beside
+    /// the `finish` button of a sketch. Undo and Redo keep their place on a phone held upright.
+    pub fn back_label(self, finish: bool) -> f32 {
+        if self.class != SizeClass::Phone || self.landscape {
+            return MAX_BACK_LABEL;
         }
+        // The document switcher hides beside `Finish`.
+        let others = if finish {
+            PHONE_ROW - SWITCHER_BARE + FINISH_WIDTH
+        } else {
+            PHONE_ROW
+        };
+        (self.window.width - others - 8.0 - BUTTON_PADDING).clamp(0.0, MAX_BACK_LABEL)
     }
 
     /// The suggestion bar's shape, and whether on Compact and Phone it sits
@@ -416,18 +512,38 @@ impl App {
     pub(crate) fn page(&self) -> Page {
         let window = self.window;
         let class = SizeClass::of(window);
+        let history = self.shown_history();
+        let review = history.and_then(crate::history_mode::HistoryMode::review);
+        let shown = icara::dialog::key_of(&crate::history_mode::REVIEW_KEY);
         Page {
             class,
             landscape: window.width > window.height,
             window,
+            opened_card: self
+                .lessons
+                .opened()
+                .filter(|_| class == SizeClass::Phone && !self.goals.is_open()),
             panels: self.panels_shown(),
             toolbar: self.toolbar_height,
             sheet_collapsed: self.sheet.collapsed,
             sheet_full: self.sheet.full,
             under_chip: self.sheet.under_chip,
             safe_area: self.safe_area,
-            history: self.shown_history().is_some(),
-            card: self.lessons.cover().filter(|_| class != SizeClass::Phone),
+            history: history.is_some(),
+            review: review.is_some(),
+            review_height: review
+                .filter(|_| self.dialog_shown == Some(shown))
+                .map_or(0.0, crate::history_mode::MergeReview::height),
+            branches: history.map_or_else(Default::default, crate::history_mode::Shape::of),
+            card: if self.goals.is_open() {
+                self.goals.cover()
+            } else {
+                self.lessons.cover()
+            }
+            .filter(|_| class != SizeClass::Phone && history.is_none()),
+            card_at: self.around.card.filter(|_| {
+                (self.goals.is_open() || self.lessons.shown.is_some()) && history.is_none()
+            }),
         }
     }
 
@@ -459,11 +575,20 @@ impl App {
             self.modal_sheet.reset();
             self.sheet.chip_open = false;
         } else {
-            if self.dialog_hidden.take() != Some(key) {
+            let review = key == icara::dialog::key_of(&crate::history_mode::REVIEW_KEY);
+            // A review comes on screen again with each document it shows.
+            let stays = review && self.dialog_shown == Some(key);
+            if self.dialog_hidden.take() != Some(key) && !stays {
                 self.sheet.reset();
+                self.sheet.collapsed = review && self.page().class == SizeClass::Phone;
             }
             self.dialog_shown = Some(key);
         }
+        self.close_drawer();
+    }
+
+    /// Closes the drawer of Compact and Phone, which would hide what just opened under it.
+    pub(crate) fn close_drawer(&mut self) {
         if self.page().small() {
             self.show_panels(false);
         }
@@ -505,6 +630,13 @@ impl App {
             (size.height - safe.top - safe.bottom).max(0.0),
         );
         let was_small = (self.window != iced::Size::ZERO).then(|| self.page().small());
+        // Another width moves the buttons that menus hang from and the tools they list.
+        if (self.window.width - size.width).abs() > 0.5 {
+            self.menu_submenu = None;
+            for tab in &mut self.tabs {
+                tab.menu = None;
+            }
+        }
         self.window = size;
         icara::density::set_small_window(
             size.width > 0.0 && SizeClass::of(size) <= SizeClass::Compact,
