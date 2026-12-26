@@ -7,7 +7,8 @@ mod common;
 use occara::shape::Shape;
 use std::f64::consts::TAU;
 use view_lines::{
-    view_lines, Curve2, Direction, Frame, Item, LineKind, Options, Placed, Solid, ViewLine, Work,
+    joined, view_lines, Curve2, Direction, Frame, Item, LineKind, Options, Placed, Solid, ViewLine,
+    Work,
 };
 
 fn seen(shape: &Shape, from: Direction) -> Vec<ViewLine> {
@@ -569,4 +570,32 @@ fn a_frame_is_square_whatever_it_is_made_of() {
 fn reading_a_built_part_meshes_nothing_again() {
     // Else it would write triangles into a shape other threads read.
     assert_eq!(view_lines::DEFLECTION, modeling_module::VIEW_DEFLECTION);
+}
+
+#[test]
+fn parts_that_overlap_join_without_the_points_before_the_end() {
+    let line = vec![[-10.0, 0.0], [0.0, 0.0]];
+    let on = vec![[-0.01, 0.0], [-0.002, 0.0], [0.004, 0.0], [5.0, 0.0]];
+    let whole = vec![vec![[-10.0, 0.0], [0.0, 0.0], [0.004, 0.0], [5.0, 0.0]]];
+    assert_eq!(joined(vec![on, line]), whole);
+}
+
+#[test]
+fn a_part_that_turns_right_after_the_join_keeps_its_turn() {
+    let line = vec![[-10.0, 0.0], [0.0, 0.0]];
+    let turning = vec![
+        [-0.01, 0.0],
+        [-0.002, 0.0],
+        [-0.002, -5.0],
+        [-5.0, -5.0],
+        [5.0, -8.0],
+    ];
+    let whole = vec![vec![
+        [-10.0, 0.0],
+        [0.0, 0.0],
+        [-0.002, -5.0],
+        [-5.0, -5.0],
+        [5.0, -8.0],
+    ]];
+    assert_eq!(joined(vec![turning, line]), whole);
 }

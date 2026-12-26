@@ -263,6 +263,8 @@ fn plate_and_peg(thick: f64, hole: f64, peg: f64) -> Part {
             size: None,
             thread: None,
             concentric: None,
+            along: None,
+            cylinder: None,
         }),
     );
     add(

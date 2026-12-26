@@ -10,7 +10,7 @@ use modeling_module::operation::sketch::{
     Plane, PlaneFrame, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::PersistentData;
+use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::step_error::{HoleError, WalkError};
 use modeling_module::topo::name::{hole_section, NameTag, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
@@ -325,6 +325,44 @@ fn assert_close(actual: f64, expected: f64) {
         (actual - expected).abs() < 1e-3 * expected,
         "{actual} != {expected}"
     );
+}
+
+/// The names of the walls and floors the hole of `built` leaves, in order.
+fn hole_faces(built: &BuiltModel) -> Vec<NameTag> {
+    let mut tags: Vec<NameTag> = built
+        .shape
+        .faces()
+        .filter_map(|face| built.names.name_of(&Shape::from_face(&face)))
+        .filter(|name| name.step == Uuid::from_u128(HOLE))
+        .map(|name| name.tag.clone())
+        .collect();
+    tags.sort_by_key(|tag| format!("{tag:?}"));
+    tags
+}
+
+#[test]
+fn a_hexagon_opens_into_a_tunnel_with_named_flats() {
+    let mut pd = tunneled_block();
+    let hexagon = Hole {
+        kind: HoleKind::Hexagon {
+            width: 2.0,
+            turn: 0.0,
+        },
+        ..hole_from(&mut pd, 10.0, &[(0.0, 0.0)])
+    };
+    let mut drilled = pd.clone();
+    add(&mut drilled, HOLE, ModelingOperation::Hole(hexagon.clone()));
+    let walls: Vec<NameTag> = (0..6)
+        .map(|side| NameTag::HoleWall {
+            center: 0,
+            section: hole_section::FLAT + side,
+        })
+        .collect();
+    assert_eq!(hole_faces(&drilled.build()), walls);
+
+    // The tunnel's crown falls by y * y / 10 beside its middle, by 0.0278 on average.
+    let area = 2.0 * 3.0_f64.sqrt();
+    assert_close(removed(pd, hexagon), area * 5.0278);
 }
 
 /// The volume over a disc of `radius` up to `height`, which varies across the X axis only.

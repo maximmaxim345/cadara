@@ -126,7 +126,7 @@ pub fn point_at(
             let pick = PointPick::Model { point };
             shown.then_some((distance, PointCandidate { pick, at }))
         });
-    let drawn = point_hit_within(sketches, camera, cursor, bounds, radius)
+    let drawn = point_hit_within(sketches, camera, cursor, bounds, radius, |_, _| true)
         .map(|(distance, sketch, point, at)| {
             let pick = PointPick::Sketch { sketch, point };
             (distance, PointCandidate { pick, at })

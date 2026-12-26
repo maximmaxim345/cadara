@@ -91,6 +91,7 @@ impl Fixture {
                     operation,
                     part_number: None,
                     folder: None,
+                    joins_touching: false,
                 });
                 view.open_data_by_id::<ModelingModule>(part)
                     .unwrap()

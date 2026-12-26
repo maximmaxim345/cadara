@@ -43,6 +43,9 @@ in `saved-format.md` section 6, how edges behind a cap pick in
   straight edge the distance between the axis and the edge as for two
   axes and their Angle, an axis and a flat face or a datum plane
   parallel to it its distance from the plane.
+- A click on a thread takes all of it (`thread.md`, A click on a thread). It
+  lists the radius and diameter of its wall, and a distance runs to the
+  nearest of what the thread left of that wall.
 - A shown datum plane is a pick too (`picking.md`, Datum planes),
   measured as the whole plane: alone it lists nothing, with another pick
   it shows the distance to the plane (0 where the pick crosses it) with

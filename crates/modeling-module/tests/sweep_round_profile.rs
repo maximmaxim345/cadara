@@ -17,14 +17,13 @@ use modeling_module::operation::{ModelingOperation, Operation};
 use modeling_module::persistent_data::{BuiltModel, HandleAnchor, PersistentData, Step};
 use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
 use modeling_module::step_error::{ProfileError, WalkError};
-use modeling_module::topo::name::{CapSide, NameTag, TopoRef};
-use modeling_module::topo::registry::NameRegistry;
+use modeling_module::topo::name::{CapSide, TopoRef};
 use occara::shape::Shape;
 use std::f64::consts::{FRAC_PI_2, PI};
 use uuid::Uuid;
 
 mod common;
-use common::{add, rect_sketch};
+use common::{add, end_of, rect_sketch};
 
 const PATH: u128 = 1000;
 const SWEEP: u128 = 1001;
@@ -291,15 +290,7 @@ fn a_fillet_on_the_end_of_a_tube_holds_when_its_sizes_change() {
 /// Where the end named `side` lies.
 #[track_caller]
 fn end(built: &BuiltModel, side: CapSide) -> [f64; 3] {
-    assert!(built.errors.is_empty(), "{:?}", built.errors);
-    let cap = built.shape.faces().map(|f| Shape::from_face(&f)).find(|f| {
-        built.names.name_of(f).is_some_and(|name| {
-            matches!(&name.tag, NameTag::ExtrudeCap { side: s, .. } if *s == side)
-                && name.step == id(SWEEP)
-        })
-    });
-    let cap = cap.expect("the end has a name");
-    NameRegistry::fingerprint(&cap).centroid
+    end_of(built, id(SWEEP), side)
 }
 
 fn near(a: [f64; 3], b: [f64; 3]) -> bool {
@@ -517,6 +508,7 @@ fn handles_sit_at_the_start((mut path, curves): (Sketch, Vec<Uuid>)) {
                 expressions: vec![],
                 suppressed: false,
                 piece_marks: vec![],
+                joins_touching: true,
             },
             origin: DraftOrigin::New(None),
             preview: true,
@@ -541,8 +533,8 @@ fn handles_sit_at_the_start((mut path, curves): (Sketch, Vec<Uuid>)) {
         square.sqrt()
     };
     assert_close(distance(tip(&diameter, 10.0)), 5.0);
-    let [(Number::Thickness, wall)] = &preview.number_handles[..] else {
-        panic!("{:?}", preview.number_handles);
-    };
+    let handles = &preview.number_handles;
+    let wall = handles.iter().find(|(n, _)| *n == Number::Thickness);
+    let (_, wall) = wall.expect("the wall has a handle");
     assert_close(distance(tip(wall, 2.0)), 3.0);
 }

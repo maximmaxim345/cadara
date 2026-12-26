@@ -15,14 +15,19 @@ the body.
 A body lies flat when it is one sheet of one thickness: flat parts joined by
 round bends whose inside and outside turn around one axis. In CADara that is
 an extruded profile with its corners rounded inside by the bend radius `r`
-and outside by `r` plus the thickness.
+and outside by `r` plus the thickness, which the Contour flange step makes
+from an open curve (`contour-flange.md`), the Flange step at the edges of a
+sheet (`flange.md`) and the Convert to sheet step from a hollow body
+(`convert-to-sheet.md`).
 
 Anything else is refused with the reason, and the faces it is about light up
-in the view. A wrong flat sheet costs material, so nothing is guessed:
+in the view. A wrong flat sheet costs material, so nothing is guessed. Sizes
+in a reason read in the document's unit ("The sheet is 0.07874 in at the base
+face, but 0.15748 in here."):
 
 | On the part | What the dialog says |
 |---|---|
-| A corner without its radii | "This edge has no bend. Round it inside by 2 mm and outside by 4 mm with Fillet." |
+| A corner without its radii | "This edge has no bend. Round it inside by 2 mm and outside by 4 mm with Fillet. Convert to sheet bends the edges of a hollow part at once." |
 | Rounded on one side only, or with other radii | "The outside of this bend doesn't follow its inside, which has a radius of 2 mm. Round it outside by 4 mm with Fillet." |
 | A corner that is a piece of a ball or a ring | "This corner is stretched, not bent. Cut a relief there first." |
 | A part of which the flat sheet would leave out more than half | "This part is not one bent sheet: its flat pattern would leave out 58 % of it. Pick another base face, or export a flat face of it as DXF." |
@@ -30,7 +35,7 @@ in the view. A wrong flat sheet costs material, so nothing is guessed:
 | A bend that goes round nearly the whole way | "This bend goes further around than can be laid flat." |
 | Two tabs side by side on one edge, bent by different angles with no gap between them | "Two tabs bend by different angles from one edge. Cut a gap between them." |
 | Flat parts that would lie on one another | "These parts of the sheet overlap once unfolded." |
-| A flat part of another thickness | "The sheet is 2 mm at the base face, but 3 mm here." |
+| A flat part or a bend of another thickness, on whichever side the step between them lies, as where a flange of 2 mm is joined to a plate of 3 mm | "The sheet is 2 mm at the base face, but 3 mm here." |
 | A bend that follows a curve, a cone | Named as such |
 | A rib or boss that reaches the edge of the sheet, a tab that touches one with another radius or bent the other way | "This stands on the sheet at its rim, so where the sheet ends is unclear." |
 | A rim rounded on both sides | "This rim is rounded on both sides. Suppress this rounding first." |
@@ -143,7 +148,8 @@ place of another keeps its entry like its name.
 ## 4. The file
 
 - Named after the document, or after the part when there are several, with
-  "flat pattern" behind it ("Bracket flat pattern.dxf").
+  "flat pattern" behind it ("Bracket flat pattern.dxf"). What no file name can
+  hold becomes `-`, so "Bracket L/R" gives "Bracket L-R flat pattern.dxf".
 - The outline and the openings are on the layer `CUT`, pockets on `POCKET`,
   as `export.md` says. With `Bend lines` on, the middle of each bend is a
   line on `BEND_UP` (green) or `BEND_DOWN` (red). It is cut where an opening
@@ -161,8 +167,6 @@ place of another keeps its entry like its name.
   the material it adds, so one below 0.5 % of the part is not.
 - Cones, rolled tubes and hems pressed flat are refused. A hem with a small
   radius works.
-- Lengths inside the reasons of a refusal are in millimeters, whatever unit
-  the document has.
 - An Assembly has no Flat pattern tool. Open the part, or edit it in place.
 - In History the tool is greyed, as it saves its choices. A flat face of an
   earlier state can still be exported as DXF (`export.md`).

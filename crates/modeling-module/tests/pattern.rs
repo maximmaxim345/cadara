@@ -66,6 +66,7 @@ fn rectangle_sketch(plane: SketchPlane, id_base: u128, corners: [(f64, f64); 4])
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        real_size: false,
         from_circles: vec![],
     }
 }
@@ -400,7 +401,9 @@ fn failing_hole() -> ModelingOperation {
         drill: None,
         size: None,
         thread: None,
+        along: None,
         concentric: None,
+        cylinder: None,
     })
 }
 
@@ -626,6 +629,7 @@ fn previewed_copies_that_each_touch_the_one_before_do_not_warn() {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                joins_touching: true,
                 piece_marks: vec![],
             },
             origin: DraftOrigin::New(None),

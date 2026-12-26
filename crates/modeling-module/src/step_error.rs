@@ -1,8 +1,10 @@
 use crate::body::BodyId;
 use crate::expression::{ExpressionError, LengthUnit, Units};
+use crate::operation::open_chain::ChainError;
 use crate::operation::sketch::ComputeRegionsError;
 use crate::persistent_data::ModelingTransaction;
 use crate::profile::RegionRef;
+use crate::topo::name::CapSide;
 use crate::topo::name::TopoRef;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -33,6 +35,8 @@ impl StepError {
         match (&self.suppressed, &self.error) {
             (None, WalkError::Fillet(error)) => error.text(units.length),
             (None, WalkError::Chamfer(error)) => error.text(units.length),
+            (None, WalkError::ContourFlange(error)) => error.text(units.length),
+            (None, WalkError::Flange(error)) => error.text(units.length),
             _ => self.to_string(),
         }
     }
@@ -114,17 +118,31 @@ pub enum WalkError {
     #[error(transparent)]
     Coil(#[from] CoilError),
     #[error(transparent)]
+    Split(#[from] SplitError),
+    #[error(transparent)]
+    Scale(#[from] ScaleError),
+    #[error(transparent)]
     Gear(#[from] GearError),
     #[error(transparent)]
     DeleteFace(#[from] DeleteFaceError),
     #[error(transparent)]
     OffsetFace(#[from] OffsetFaceError),
     #[error(transparent)]
+    MoveFace(#[from] MoveFaceError),
+    #[error(transparent)]
     Thicken(#[from] ThickenError),
+    #[error(transparent)]
+    Thread(#[from] ThreadError),
     #[error(transparent)]
     Halted(#[from] crate::inputs::Halt),
     #[error(transparent)]
     Rib(#[from] RibError),
+    #[error(transparent)]
+    ContourFlange(#[from] ContourFlangeError),
+    #[error(transparent)]
+    Flange(#[from] FlangeError),
+    #[error(transparent)]
+    ConvertToSheet(#[from] ConvertError),
     /// A sketch the step builds from failed, so it gave nothing to build from.
     #[error("{input} failed, so {step} can't build.")]
     InputFailed {
@@ -150,11 +168,14 @@ impl WalkError {
                 ChamferError::TooLarge { edge, .. }
                 | ChamferError::Meets { edge, .. }
                 | ChamferError::NarrowFace { edge, .. }
+                | ChamferError::LooseCorner { edge }
                 | ChamferError::MissingSide { edge }
                 | ChamferError::AngleTooWide { edge, .. }
                 | ChamferError::Corner(Corner { edge, .. })
                 | ChamferError::Touched(Corner { edge, .. }),
-            ) => edge.0,
+            )
+            | Self::Flange(FlangeError::Edge { edge, .. } | FlangeError::Meet { edge, .. })
+            | Self::ConvertToSheet(ConvertError::Edge { edge, .. }) => edge.0,
             _ => None,
         }
     }
@@ -331,6 +352,7 @@ pub enum ProfileFeature {
     Loft,
     Coil,
     Thicken,
+    ContourFlange,
     Gear,
 }
 
@@ -344,6 +366,7 @@ impl std::fmt::Display for ProfileFeature {
             Self::Coil => "coil",
             Self::Gear => "gear",
             Self::Thicken => "thicken",
+            Self::ContourFlange => "contour flange",
         })
     }
 }
@@ -355,9 +378,6 @@ pub enum PathError {
     Gap,
     #[error("The path turns at a corner. Round the corner with an arc, or pick curves that join without one.")]
     Corner,
-    /// The corner lies at an edge of the body.
-    #[error("The path turns at a corner. Round the corner with a Fillet first, or pick edges that join without one.")]
-    EdgeCorner,
     /// The ends of the edges lie farther from their shared corner than the kernel sweeps across.
     #[error("The path edges meet too loosely to sweep along, as in some imported files. Pick a single edge, or draw the path in a sketch.")]
     Loose,
@@ -401,11 +421,87 @@ fn no_regions(feature: ProfileFeature) -> String {
     }
 }
 
+pub(crate) const fn nth_section(end: CapSide) -> &'static str {
+    match end {
+        CapSide::Start => "first",
+        CapSide::End => "last",
+    }
+}
+
+const fn end_field(end: CapSide) -> &'static str {
+    match end {
+        CapSide::Start => "Start",
+        CapSide::End => "End",
+    }
+}
+
+/// A weight below which the sides of a tangent loft no longer fold back over themselves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoftFold {
+    /// The end to lower, `None` for both.
+    pub end: Option<CapSide>,
+    /// The weight in hundredths.
+    pub hundredths: u16,
+}
+
+impl LoftFold {
+    /// `weight` rounded down, but not below the least one.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    #[must_use]
+    pub const fn hundredths(weight: f64) -> u16 {
+        let exact = weight * 100.0;
+        let hundredths = (exact + 1e-6) as u16;
+        if hundredths == 0 {
+            1
+        } else {
+            hundredths
+        }
+    }
+
+    #[must_use]
+    pub fn weight(self) -> f64 {
+        f64::from(self.hundredths) / 100.0
+    }
+
+    /// The weights of a loft at its start and end after what the message asks for.
+    #[must_use]
+    pub fn lowered(self, [start, end]: [Option<f64>; 2]) -> [Option<f64>; 2] {
+        let lower = |weight: Option<f64>, side| match self.end {
+            Some(end) if end != side => weight,
+            _ => weight.map(|weight| weight.min(self.weight())),
+        };
+        [lower(start, CapSide::Start), lower(end, CapSide::End)]
+    }
+}
+
+impl std::fmt::Display for LoftFold {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let weight = self.weight();
+        match self.end {
+            Some(end) => write!(
+                f,
+                "Lower the weight of {} to {weight} or less.",
+                end_field(end)
+            ),
+            None => write!(f, "Lower the weights of Start and End to {weight} or less."),
+        }
+    }
+}
+
+fn nothing_picked(feature: ProfileFeature) -> String {
+    match feature {
+        ProfileFeature::Extrude => "Pick a sketch region or a face to extrude.".into(),
+        feature => format!("Pick a sketch region to {feature}."),
+    }
+}
+
 /// Why an extrude, revolve, sweep or loft could not be applied.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum ProfileError {
     #[error("{}", missing_sketch(*.0))]
     MissingSketch(ProfileFeature),
+    #[error("{}", nothing_picked(*.0))]
+    NothingPicked(ProfileFeature),
     #[error("A picked region is no longer in its sketch. Pick the regions again.")]
     MissingRegion(ProfileFeature),
     #[error("A picked text was deleted from its sketch. Undo that, or pick the regions again.")]
@@ -456,6 +552,16 @@ pub enum ProfileError {
     ClosedPath,
     #[error("The path closes without lying in one plane, so the profile comes back turned and its ends don't meet. Leave out a curve so the path has two ends.")]
     TurningPath,
+    #[error(
+        "The sweep needs a distance above 0. Enter a larger one, or sweep along the whole path."
+    )]
+    ZeroPart,
+    #[error(
+        "The sweep needs a share above 0 %. Enter a larger one, or sweep along the whole path."
+    )]
+    ZeroShare,
+    #[error("The sweep ends before the path reaches the profile. Sweep a larger part of it, flip it, or draw the profile at the start of the path.")]
+    PartMissesProfile,
     #[error("The profile needs a diameter above 0. Enter a larger one.")]
     ZeroDiameter,
     #[error(
@@ -464,10 +570,18 @@ pub enum ProfileError {
     ZeroWall,
     #[error("The wall leaves no room inside the tube. Enter a wall below half the diameter, or uncheck Hollow for a full rod.")]
     WallFillsTube,
+    #[error("The path turns too tightly at a corner for the profile. Make the profile smaller or the curves beside the corner longer, or round the corner with an arc.")]
+    CornerTooTight,
+    #[error("Another part of the path runs too close to a corner for the mitre there. Make the profile smaller, or keep the path away from its corners.")]
+    CornerNearPath,
+    #[error("With Orientation Parallel a curve that runs in the profile's plane sweeps nothing. Choose Perpendicular, or leave that curve out of the path.")]
+    ParallelInPlane,
+    #[error("Twist, taper and a guide rail need a path without corners. Round its corners, or sweep without them.")]
+    CornerOptions,
     #[error("The sweep has no volume. The profile must sit on the start of the path, across it.")]
     SweepFlat,
     #[error(
-        "The sweep has no volume. Its path stops at a corner, so round the corner with an arc or pick the curves that start at the profile."
+        "The sweep has no volume. Its path stops at a corner, so uncheck Chain selection and add the curves past it, or pick the curves that start at the profile."
     )]
     SweepPathCorner,
     #[error(
@@ -480,10 +594,42 @@ pub enum ProfileError {
         "The loft could not be built through these sections. Try sections that are more alike."
     )]
     LoftSections,
+    #[error("The sketch point of a section was deleted. Pick the sections again.")]
+    MissingLoftPoint,
+    #[error("A point can only be the first or the last section. Move it to an end of the list, or pick the sections again.")]
+    LoftPointBetween,
+    #[error("A loft needs a region. Pick a region for one of its sections.")]
+    LoftPointsOnly,
+    #[error("A loft that ends at a point can't close. Take the point out, or clear Closed.")]
+    LoftClosedPoint,
+    #[error("A closed loft needs a closed centerline. Pick one, leave it out, or clear Closed.")]
+    LoftClosedCenterlineOpen,
+    #[error("The closed loft comes out broken. Put the sections in their order around the ring, or use sections that are more alike.")]
+    LoftClosedBroken,
+    #[error("Whether the closed loft crosses itself could not be told. Move a section a little, or use sections that are more alike.")]
+    LoftClosedUnchecked,
+    #[error("The {} section has an edge without a face beside it. Draw the section along the edges of a face, or set {} to Free.", nth_section(*.0), end_field(*.0))]
+    LoftNoFace(CapSide),
+    #[error("A face beside the {} section lies flat against it, so the loft can't go on from it. Set {} to Free.", nth_section(*.0), end_field(*.0))]
+    LoftFlatFace(CapSide),
+    #[error("The {} section is a point, which has no faces beside it. Set {} to Free.", nth_section(*.0), end_field(*.0))]
+    LoftTangentPoint(CapSide),
+    #[error("The sides fold back over themselves. {0}")]
+    LoftFolds(LoftFold),
+    #[error("The sides fold back over themselves. Change the weights, or use sections that are more alike.")]
+    LoftFoldsAlways,
+    #[error("The loft crosses itself. Change its weights, or use sections that are more alike.")]
+    LoftTangentBroken,
+    #[error("Whether the loft crosses itself could not be told. Change a weight a little, or use sections that are more alike.")]
+    LoftTangentUnchecked,
     #[error("The sketch or a curve of the centerline was deleted. Pick the centerline again.")]
     MissingCenterline,
     #[error("The centerline curves don't join end to end. Pick curves that form one chain.")]
     CenterlineWire,
+    #[error("A loft to a point follows a centerline only with one region. Leave out the centerline, or use one region.")]
+    LoftPointRegions,
+    #[error("The centerline goes on past the point. Pick a centerline that ends at the point.")]
+    LoftPastPoint,
     #[error("The sections can't be lofted along the centerline. Pick a centerline that runs through the sections.")]
     LoftCenterline,
     #[error("The loft comes out broken around this closed centerline. Use fewer sections, or pick an open centerline.")]
@@ -496,6 +642,8 @@ pub enum ProfileError {
         "The {0} could not be combined with the body. Try a slightly different size or position."
     )]
     Boolean(ProfileFeature),
+    #[error("This can't be joined where it touches the body only along a line. Move it into the body or away from it.")]
+    LineContact,
     #[error("Subtract needs a body to cut from. Pick Add or New body.")]
     NoBody(ProfileFeature),
     #[error("This cut would remove the whole body. Make it smaller, or delete the body instead.")]
@@ -509,6 +657,8 @@ pub enum ProfileError {
     Taper,
     #[error("A side along a free form curve can't taper. Set the taper angle to 0, or draw the profile with lines and arcs.")]
     TaperCurved,
+    #[error("The sketch or a curve of the contour flange was deleted. Pick the curve again.")]
+    MissingFlangeCurve,
 }
 
 /// A length the user can type, held in whole nanometres.
@@ -528,18 +678,31 @@ impl Length {
         self.0 as f64 / 1e6
     }
 
+    /// The length in `unit`, rounded to two significant digits.
+    fn about(self, unit: LengthUnit) -> String {
+        self.rounded(unit, f64::round)
+    }
+
+    /// The length in `unit`, rounded up to two significant digits, so the size it names is enough.
+    fn enough(self, unit: LengthUnit) -> String {
+        // The nudge keeps a value already on two digits from rising a step through float division.
+        self.rounded(unit, |scaled| (scaled - 1e-6).ceil())
+    }
+
     /// The length in `unit`, rounded down to two significant digits, so a size that builds in
     /// millimeters still does.
-    #[must_use]
     fn text(self, unit: LengthUnit) -> String {
+        // The nudge keeps a value already on two digits from dropping a step through float division.
+        self.rounded(unit, |scaled| (scaled + 1e-6).floor())
+    }
+
+    fn rounded(self, unit: LengthUnit, round: impl Fn(f64) -> f64) -> String {
         let value = self.to_mm() / unit.millimeters();
         let digits = (1.0 - value.log10().floor()).clamp(0.0, 9.0);
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let digits = digits as usize;
         let scale = (0..digits).fold(1.0, |scale, _| scale * 10.0);
-        // The nudge keeps a value already on two digits from dropping a step through float division.
-        let scaled = value * scale;
-        let value = (scaled + 1e-6).floor() / scale;
+        let value = round(value * scale) / scale;
         let value = format!("{value:.digits$}");
         let value = if value.contains('.') {
             value.trim_end_matches('0').trim_end_matches('.')
@@ -552,7 +715,7 @@ impl Length {
 
 impl std::fmt::Display for Length {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.text(LengthUnit::Millimeter))
+        f.write_str(&self.about(LengthUnit::Millimeter))
     }
 }
 
@@ -669,6 +832,8 @@ impl Corner {
 pub enum FilletError {
     #[error("The picked edges are no longer in the model. Pick the edges again.")]
     MissingTarget,
+    #[error("The edges of a thread can't be rounded. Pick other edges, or put this step before the thread.")]
+    OnThread,
     #[error(
         "Every picked edge joins its faces smoothly, so there is no corner to round. Pick a sharp edge instead."
     )]
@@ -714,6 +879,10 @@ pub enum FilletError {
     Kernel,
     #[error("The fillet could not be built on this edge. Try a smaller radius.")]
     KernelOnEdge,
+    #[error(
+        "The fillet could not be built with a smaller radius either, and {edge} ends in a corner that is not exact, as the Gap of a Combine can leave one. Leave that edge out, or set that Gap to 0."
+    )]
+    LooseCorner { edge: PickedEdge },
 }
 
 impl FilletError {
@@ -746,6 +915,7 @@ impl FilletError {
             | Self::Meets { edge, .. }
             | Self::MeetsSet { edge, .. }
             | Self::NarrowFace { edge, .. }
+            | Self::LooseCorner { edge }
             | Self::Corner(Corner { edge, .. })
             | Self::Touched(Corner { edge, .. }) => edge.0,
             _ => None,
@@ -800,6 +970,10 @@ pub enum ChamferError {
     #[error("The picked edges are no longer in the model. Pick the edges again.")]
     MissingTarget,
     #[error(
+        "The edges of a thread can't be cut. Pick other edges, or put this step before the thread."
+    )]
+    OnThread,
+    #[error(
         "Every picked edge joins its faces smoothly, so there is no corner to cut. Pick a sharp edge instead."
     )]
     SmoothEdge,
@@ -844,6 +1018,10 @@ pub enum ChamferError {
     Kernel,
     #[error("The chamfer could not be built on this edge. Try a smaller distance.")]
     KernelOnEdge,
+    #[error(
+        "The chamfer could not be built with a smaller distance either, and {edge} ends in a corner that is not exact, as the Gap of a Combine can leave one. Leave that edge out, or set that Gap to 0."
+    )]
+    LooseCorner { edge: PickedEdge },
 }
 
 impl ChamferError {
@@ -941,6 +1119,10 @@ pub enum HoleError {
     BoreTooDeep,
     #[error("The countersink must be wider than the hole. Enter a larger countersink diameter.")]
     SinkTooNarrow,
+    #[error(
+        "The flat must cut into the round side. Enter a width across the flat below the diameter."
+    )]
+    FlatOutside,
     #[error("The hole would remove the whole body. Enter a smaller diameter or move the hole.")]
     RemovesBody,
     #[error("The countersink must be shallower than the hole. Make the hole deeper or enter a smaller countersink diameter.")]
@@ -953,6 +1135,20 @@ pub enum HoleError {
     NotRound,
     #[error("The hole whose edge this one follows now drills at sketch points, so this hole stays where it was placed.")]
     RoundAtPoints,
+    #[error(
+        "The edge the pocket lines up with is gone, so the pocket keeps the direction it was placed in."
+    )]
+    MissingAlong,
+    #[error("The round face the hole sits on is no longer in the model. Pick it again.")]
+    MissingCylinder,
+    #[error("The face the hole sits on is no longer a cylinder. Pick a flat face or a cylinder.")]
+    NotCylinder,
+    #[error("Hexagon and D shaft are for flat faces. Pick a flat face, or another type.")]
+    PocketOnRound,
+    #[error("There is material over the hole, so no drill can reach it. Enter another distance or angle.")]
+    Buried,
+    #[error("The hole is too wide for the round face it starts on. Enter a smaller diameter.")]
+    WiderThanInside,
 }
 
 /// Why a datum other than an offset plane does not build.
@@ -1082,7 +1278,38 @@ pub enum CoilError {
     ProfileTurnsOverlapByHeight,
 }
 
+/// Why a thread could not be built.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum ThreadError {
+    #[error("A picked face is no longer in the model. Pick the faces again.")]
+    MissingFace,
+    #[error("A thread needs a round face, like the side of a rod or the wall of a hole. Pick the faces again.")]
+    NotRound,
+    #[error("A picked face goes only partly around. Pick the side of a whole rod or hole.")]
+    PartOfTurn,
+    #[error("The face is too thin for this thread. Pick a smaller size.")]
+    TooThin,
+    #[error("The hole is too wide for this thread. Pick a larger size.")]
+    TooWide,
+    #[error("The pitch is too coarse for this diameter. Enter a smaller pitch.")]
+    TooCoarse,
+    #[error("The thread is too short for its pitch. Make it longer or enter a smaller pitch.")]
+    TooShort,
+    #[error("The thread has more than 100 turns. Make it shorter or enter a larger pitch.")]
+    TooLong,
+    #[error("Something stands on the face where the thread runs, like a rib or a key. Set a Distance that ends before it, or put this step before the one that adds it.")]
+    Blocked,
+    #[error("The groove cuts through the material behind the face. Pick a smaller size, leave more material there, or chamfer the end after the thread.")]
+    CutThrough,
+    #[error("The play leaves nothing of the thread. Enter less play or a larger pitch.")]
+    NoRidge,
+    #[error("The raised thread needs a whole wall under it, without holes, flats or grooves. Set a Distance that ends before them, or pick another face.")]
+    NoWall,
+    #[error("The thread could not be built. Try another length or play.")]
+    Kernel,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum CombineError {
     #[error("The target body is no longer in the model. Pick it again.")]
     MissingTarget,
@@ -1098,10 +1325,60 @@ pub enum CombineError {
     NothingLeft,
     #[error("The bodies could not be combined. Try a slightly different size or position.")]
     Boolean,
+    #[error("The bodies can't be joined where they touch only along a line. Move one into the other or away from it.")]
+    LineContact,
     #[error(
         "Each tool overlaps the target, but no part of it lies in all of them, so nothing would be left. Pick tools that overlap each other inside the target."
     )]
     NoCommonPart,
+    /// `works` is a smaller gap `tool` was seen to grow by.
+    #[error("This gap is too large for the tool. A gap of {works} works.")]
+    GapTooLarge { tool: Box<BodyId>, works: Length },
+    #[error("The app can't grow this tool. Set Gap to 0, or cut with a simpler body.")]
+    GapKernel { tool: Box<BodyId> },
+    /// Like `GapKernel`, but the time ran out before every smaller gap was tried.
+    #[error(
+        "The app can't grow this tool by this gap. Try a smaller gap, or cut with a simpler body."
+    )]
+    GapUntried { tool: Box<BodyId> },
+    /// The clock ended it, so the next walk tries it again.
+    #[error(
+        "Growing this tool took more than a minute on this device, so it was stopped. Change this step to try again, set Gap to 0, or cut with a simpler body."
+    )]
+    GapClock { tool: Box<BodyId> },
+}
+
+impl CombineError {
+    /// The tool that can't grow by the gap.
+    #[must_use]
+    pub const fn ungrown(&self) -> Option<&BodyId> {
+        match self {
+            Self::GapTooLarge { tool, .. }
+            | Self::GapKernel { tool }
+            | Self::GapUntried { tool }
+            | Self::GapClock { tool } => Some(tool),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum SplitError {
+    #[error("A body to split is no longer in the model. Pick the bodies again.")]
+    MissingBody,
+    /// The plane or face the bodies are split with.
+    #[error(transparent)]
+    Tool(#[from] PlaneError),
+    #[error(
+        "The plane or face doesn't pass all the way through the bodies. Pick another one, or move it."
+    )]
+    Misses,
+    #[error("The bodies could not be split here. Try a slightly different position.")]
+    Kernel,
+    #[error(
+        "A body to split crosses itself, so it can't be split here. Change the step where it crosses itself."
+    )]
+    CrossesItself,
 }
 
 /// Why a gear could not be built.
@@ -1121,6 +1398,8 @@ pub enum GearError {
     StraightEdge,
     #[error("The sketch point at the center is gone. Pick another center.")]
     MissingPoint,
+    #[error("A ring needs 20 teeth or more. Enter more teeth.")]
+    FewTeeth,
     #[error("The play leaves the teeth no tip. Enter less play or a larger module.")]
     NoTip,
     #[error("The gear could not be built. Try other sizes.")]
@@ -1247,6 +1526,25 @@ pub enum OffsetFaceError {
     Kernel,
 }
 
+/// Why picked faces could not move along an axis or turn around one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum MoveFaceError {
+    #[error("Move face needs a body. Make a body first.")]
+    NoBody,
+    #[error("A picked face is no longer in the model. Pick the faces again.")]
+    MissingFace,
+    #[error(transparent)]
+    Axis(AxisError),
+    #[error("A picked face or its fillet runs smoothly into a face that can't follow it this way. Pick that face too, or delete the fillet first.")]
+    Smooth,
+    #[error("The faces can't move that far, since a face would vanish or the body would cross itself. Enter a smaller value.")]
+    TooFar,
+    #[error("The faces can't move that far, since {face} would pass through {other}. Enter a smaller value.")]
+    Crossing { face: FaceLook, other: FaceLook },
+    #[error("The faces around the picked ones can't follow them this way. Pick those faces too, like a chamfer beside them, or another axis.")]
+    Kernel,
+}
+
 /// What a message calls a face, which has no name of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum FaceLook {
@@ -1322,4 +1620,385 @@ pub enum LidError {
     SnapThinWall,
     #[error("The app can't make this snap. Try another snap size or lip height.")]
     SnapKernel,
+}
+
+fn line_too_short(needs: Length, unit: LengthUnit) -> String {
+    let needs = needs.enough(unit);
+    format!("A line is too short for the bends at its ends, which need {needs}. Make it longer, or enter a smaller inside radius.")
+}
+
+fn line_too_short_for_thickness(needs: Length, unit: LengthUnit) -> String {
+    let needs = needs.enough(unit);
+    format!("A line is too short for the bends of a sheet this thick, which need {needs}. Make it longer, enter a smaller thickness, or try Flip.")
+}
+
+fn arc_too_tight(needs: Length, unit: LengthUnit) -> String {
+    let needs = needs.enough(unit);
+    format!("An arc of the curve is too tight for this thickness. Draw it with a radius above {needs}, or press Flip.")
+}
+
+/// Why a contour flange could not be built.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum ContourFlangeError {
+    #[error("The curves don't join end to end. Pick curves that form one chain without branches.")]
+    Gap,
+    #[error("A contour flange can't follow a spline yet. Draw its curve with lines and arcs.")]
+    Spline,
+    #[error("The curve is closed. A bent sheet needs two free ends, so leave a gap in the curve.")]
+    Closed,
+    #[error("The curve crosses itself. Pick curves that don't cross.")]
+    MeetsItself,
+    #[error(
+        "The sheet runs into itself. Draw the curve further apart there, enter a smaller thickness, or press Flip."
+    )]
+    SheetMeetsItself,
+    #[error("{}", line_too_short(*.0, LengthUnit::Millimeter))]
+    LineTooShort(Length),
+    /// Its bends need more than the line at any inside radius.
+    #[error("{}", line_too_short_for_thickness(*.0, LengthUnit::Millimeter))]
+    LineTooShortForThickness(Length),
+    #[error(
+        "The curve meets an arc at a corner. Make them tangent, or draw lines there, whose corners get the inside radius."
+    )]
+    ArcCorner,
+    #[error("{}", arc_too_tight(*.0, LengthUnit::Millimeter))]
+    ArcTooTight(Length),
+    #[error(
+        "The sketch no longer draws the projected edge this sheet follows. Repair the edge in the sketch, or pick another curve."
+    )]
+    MissingEdge,
+    #[error("The contour flange could not be built from this curve. Try other sizes.")]
+    Kernel,
+}
+
+impl ContourFlangeError {
+    /// The message with its size in `unit`.
+    fn text(self, unit: LengthUnit) -> String {
+        match self {
+            Self::LineTooShort(needs) => line_too_short(needs, unit),
+            Self::LineTooShortForThickness(needs) => line_too_short_for_thickness(needs, unit),
+            Self::ArcTooTight(needs) => arc_too_tight(needs, unit),
+            error => error.to_string(),
+        }
+    }
+}
+
+impl From<ChainError> for RibError {
+    fn from(error: ChainError) -> Self {
+        match error {
+            ChainError::Gap => Self::Gap,
+            ChainError::Closed => Self::Closed,
+            ChainError::Spline => Self::Spline,
+        }
+    }
+}
+
+impl From<ChainError> for ContourFlangeError {
+    fn from(error: ChainError) -> Self {
+        match error {
+            ChainError::Gap => Self::Gap,
+            ChainError::Closed => Self::Closed,
+            ChainError::Spline => Self::Spline,
+        }
+    }
+}
+
+fn flange_too_short(needs: Length, unit: LengthUnit) -> String {
+    let needs = needs.enough(unit);
+    format!("The flange is too short for its bend, which needs {needs}. Make it longer, or enter a smaller inside radius.")
+}
+
+fn shallow_relief(needs: Length, unit: LengthUnit) -> String {
+    let needs = needs.enough(unit);
+    format!(
+        "A round relief is at least half as deep as it is wide. Enter a depth of {needs} or more."
+    )
+}
+
+/// Why a flange could not be built.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum FlangeError {
+    #[error("The picked edges are no longer in the model. Pick the edges again.")]
+    MissingEdge,
+    #[error("{}", why.about(*edge, LengthUnit::Millimeter))]
+    Edge { edge: PickedEdge, why: EdgeRefusal },
+    #[error("{}", why.about([*edge, *other], LengthUnit::Millimeter))]
+    Meet {
+        edge: PickedEdge,
+        other: PickedEdge,
+        why: MeetRefusal,
+    },
+    #[error("{}", flange_too_short(*.0, LengthUnit::Millimeter))]
+    TooShort(Length),
+    #[error(
+        "A flush flange on part of an edge needs reliefs. Pick Square or Round, or Beyond edge."
+    )]
+    FlushWithoutRelief,
+    #[error("{}", shallow_relief(*.0, LengthUnit::Millimeter))]
+    ShallowRelief(Length),
+    #[error("The flange could not be joined to the sheet. Try a slightly different size.")]
+    Kernel,
+}
+
+impl FlangeError {
+    /// The message with its size in `unit`.
+    fn text(self, unit: LengthUnit) -> String {
+        match self {
+            Self::Edge { edge, why } => why.about(edge, unit),
+            Self::Meet { edge, other, why } => why.about([edge, other], unit),
+            Self::TooShort(needs) => flange_too_short(needs, unit),
+            Self::ShallowRelief(needs) => shallow_relief(needs, unit),
+            error => error.to_string(),
+        }
+    }
+}
+
+/// Why no flange can be bent from one picked edge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EdgeRefusal {
+    Curved,
+    /// One of its faces is curved, as along a bend or a fillet.
+    Rounded,
+    /// It isn't where a flat part ends.
+    NoRim,
+    SlantedRim,
+    /// The rim's other edge is rounded or chamfered.
+    BrokenRim,
+    /// It runs through the sheet's thickness.
+    Across,
+    TooThick(Length),
+    Uneven,
+    /// The sheet goes on past one of its ends, which needs this inset.
+    RunsOn(Length),
+    /// A flush bend would run out of the sheet at a corner that isn't square, unless set in this much.
+    FlushCorner(Length),
+    /// The sheet gets narrower before a flush bend starts, which needs this inset.
+    Narrows(Length),
+    /// A relief would cut a corner that isn't square off, unless set in this much.
+    CutCorner(Length),
+    /// What is cut out for it takes some other piece of the sheet off.
+    CutOff,
+    /// The insets and reliefs leave nothing of it.
+    NoRoom,
+    /// The flush bends beside it leave nothing of it.
+    NoRoomFlush,
+    /// The corners with the flanges beside it take all of it.
+    TooNarrow,
+    /// A flush bend takes more than there is of the sheet.
+    FlushTooDeep(Length),
+    /// The part is thicker than the sheet within this much behind the edge, which a flush bend takes.
+    ThickerBend(Length),
+    /// The part is thicker than the sheet where a relief is cut.
+    ThickerRelief,
+    /// The part is thicker than the sheet where the corner with another flange is cut out.
+    ThickerCorner,
+    /// Its flange ends in a point between two neighbors.
+    Pointed,
+}
+
+impl EdgeRefusal {
+    fn about(self, edge: PickedEdge, unit: LengthUnit) -> String {
+        match self {
+            Self::Curved => format!("{edge} is curved. Pick a straight edge at the rim of a sheet."),
+            Self::Rounded => format!(
+                "{edge} runs along a bend or a rounding. Pick a sharp edge where a flat part of the sheet ends."
+            ),
+            Self::NoRim => format!(
+                "{edge} isn't at the rim of a sheet. Pick an edge where a flat part of the sheet ends."
+            ),
+            Self::SlantedRim => format!(
+                "The rim at {edge} isn't square to the sheet. Pick an edge with a square rim, or suppress the step that slants it."
+            ),
+            Self::BrokenRim => format!(
+                "The other side of the rim at {edge} is rounded or chamfered. Suppress that step, or put the flange before it."
+            ),
+            Self::Across => format!(
+                "{edge} runs through the thickness of the sheet. Pick a long edge of its rim."
+            ),
+            Self::TooThick(thickness) => format!(
+                "The part is {thickness} thick at {edge}, too thick for a sheet of its size. Pick an edge of a thin flat part.",
+                thickness = thickness.about(unit)
+            ),
+            Self::Uneven => format!(
+                "The sheet isn't equally thick all along {edge}. Set the flange in from the ends, or pick another edge."
+            ),
+            Self::RunsOn(inset) => format!(
+                "The sheet goes on past an end of {edge}, where a flange would tear it. Set the flange in there by {inset} or more. For flanges that meet at a corner, pick their edges in one step.",
+                inset = inset.enough(unit)
+            ),
+            Self::FlushCorner(inset) => format!(
+                "{edge} ends at a corner that isn't square, so its flange can't lie flush there. Pick Beyond edge, or set the flange in there by {inset} or more.",
+                inset = inset.enough(unit)
+            ),
+            Self::Narrows(inset) => format!(
+                "The sheet gets narrower right behind an end of {edge}, so its flange can't lie flush there. Pick Beyond edge, or set the flange in there by {inset} or more.",
+                inset = inset.enough(unit)
+            ),
+            Self::CutOff => format!(
+                "The reliefs at {edge} cut a piece of the sheet off. Enter a smaller relief, or other insets."
+            ),
+            Self::CutCorner(inset) => format!(
+                "The relief at {edge} cuts the corner beside it off. Set the flange in there by {inset} or more, or enter a smaller relief.",
+                inset = inset.enough(unit)
+            ),
+            Self::NoRoom => format!("Nothing is left of {edge} for a bend. Enter smaller insets."),
+            Self::NoRoomFlush => format!(
+                "The flush bends beside {edge} leave nothing of it for its own. Enter a smaller inside radius, or pick Beyond edge."
+            ),
+            Self::TooNarrow => format!(
+                "{edge} is too short for the corners with the flanges beside it. Enter a smaller corner gap, or take the edge out of Edges."
+            ),
+            Self::FlushTooDeep(depth) => format!(
+                "A flush bend takes {depth} of the sheet at {edge}, more than there is. Pick Beyond edge, or enter a smaller inside radius.",
+                depth = depth.enough(unit)
+            ),
+            Self::ThickerBend(depth) => format!(
+                "A flush bend takes {depth} of the sheet at {edge}, where the part gets thicker. Pick Beyond edge, or enter a smaller inside radius.",
+                depth = depth.enough(unit)
+            ),
+            Self::ThickerRelief => format!(
+                "The part gets thicker than the sheet within the relief at {edge}. Enter a smaller relief."
+            ),
+            Self::ThickerCorner => format!(
+                "The part gets thicker than the sheet within the corner cut out beside {edge}. Set the flanges in there."
+            ),
+            Self::Pointed => format!(
+                "The flange at {edge} is too long for the angle, as its neighbors meet above it. Make the flanges shorter."
+            ),
+        }
+    }
+}
+
+/// Why the flanges of two picked edges don't go together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MeetRefusal {
+    /// Both lie on one rim, on its two sides.
+    SameRim,
+    /// Their corner isn't square, so both need this inset there.
+    SlantedCorner(Length),
+    /// Their reliefs and bends need this inset at both edges of their corner.
+    Corner(Length),
+    /// The same at a square corner, where they also go together without insets.
+    SquareCorner(Length),
+    /// The sheet between them is too narrow for two flush bends with their reliefs.
+    NarrowFlush,
+    /// The sheet between them is too narrow for their reliefs.
+    NarrowReliefs,
+    /// Their flanges run into each other.
+    Crossing,
+}
+
+impl MeetRefusal {
+    fn about(self, [edge, other]: [PickedEdge; 2], unit: LengthUnit) -> String {
+        match self {
+            Self::SameRim => format!(
+                "{edge} and {other} are the two sides of one rim. Keep only the one on the side to bend to."
+            ),
+            Self::SlantedCorner(inset) => format!(
+                "{edge} and {other} meet at a corner that isn't square. Set both flanges in there by {inset} or more, or give each its own step.",
+                inset = inset.enough(unit)
+            ),
+            Self::Corner(inset) => format!(
+                "The flanges at {edge} and {other} take each other's sheet at their corner. Set both in there by {inset} or more.",
+                inset = inset.enough(unit)
+            ),
+            Self::SquareCorner(inset) => format!(
+                "The flanges at {edge} and {other} take each other's sheet at their corner. Set both in there by {inset} or more, or neither.",
+                inset = inset.enough(unit)
+            ),
+            Self::NarrowFlush => format!(
+                "The sheet between {edge} and {other} is too narrow for two flush bends. Enter a smaller inside radius or relief, or pick Beyond edge."
+            ),
+            Self::NarrowReliefs => format!(
+                "The sheet between {edge} and {other} is too narrow for the reliefs. Enter a smaller relief."
+            ),
+            Self::Crossing => format!(
+                "The flanges at {edge} and {other} run into each other. Make them shorter, or set them in at their corner."
+            ),
+        }
+    }
+}
+
+/// Why a body could not be made into a sheet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum ConvertError {
+    #[error("The picked face is no longer in the model. Pick the face again.")]
+    MissingFace,
+    #[error("The picked face is curved. Pick a flat face of a wall.")]
+    CurvedFace,
+    #[error("The picked edges are no longer in the model. Pick the edges again.")]
+    MissingEdge,
+    #[error("The part is {0} thick behind the picked face, too thick for a sheet. Hollow it with Shell first, or pick a face of a thin wall.")]
+    TooThick(Length),
+    #[error("No other wall meets the picked one, so there is nothing to bend. Bend walls up with Flange instead.")]
+    OneWall,
+    #[error("One wall is {wall} thick, the picked one {sheet}. A sheet has one thickness. Make them equal first.")]
+    OtherThickness { wall: Length, sheet: Length },
+    #[error("A wall is only {left} thick in one place, {sheet} in the rest. A sheet has one thickness. Suppress the step that thins it.")]
+    Thinner { left: Length, sheet: Length },
+    #[error("Three walls meet in one line, and a sheet can't branch. Make the divider a part of its own.")]
+    Branches,
+    #[error("A corner is rounded already. Suppress that step, the bends get their own radius.")]
+    Rounded,
+    #[error("Something other than a sharp edge joins two walls, or stands at the rim or a hole of one. Suppress the step that made it.")]
+    NoSharpEdge,
+    #[error(
+        "Something stands on a wall where it is bent or ripped. Move that step after this one."
+    )]
+    InTheWay,
+    #[error("A wall hangs on no bend. Pick one of its edges.")]
+    LooseWall,
+    #[error("The bends and rips cut a piece of the part off. Enter a smaller inside radius, corner gap or relief.")]
+    CutsOff,
+    #[error("{}", why.about(*edge))]
+    Edge { edge: PickedEdge, why: BendRefusal },
+    #[error("The bends could not be joined to the walls. Try a slightly different size.")]
+    Kernel,
+}
+
+/// Why no bend can be made at one picked edge of a hollow body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BendRefusal {
+    NotBetweenWalls,
+    /// The walls it joins hang together without it.
+    Ring,
+    NoRoom,
+    /// A groove runs into the bend.
+    Uneven,
+    /// The relief of another bend takes the sheet it starts at.
+    Relief,
+}
+
+impl BendRefusal {
+    fn about(self, edge: PickedEdge) -> String {
+        match self {
+            Self::NotBetweenWalls => {
+                format!("{edge} isn't where two walls meet. Take it out of Edges.")
+            }
+            Self::Ring => format!(
+                "{edge} closes a ring of walls, which can't lie flat. Take it out of Edges."
+            ),
+            Self::NoRoom => format!(
+                "Nothing is left of {edge} for a bend. Enter a smaller inside radius or relief."
+            ),
+            Self::Uneven => format!(
+                "The wall isn't equally thick along {edge}. Suppress the step that cuts into it there."
+            ),
+            Self::Relief => {
+                format!("A relief cuts into the bend at {edge}. Enter a smaller relief.")
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum ScaleError {
+    #[error("A body to scale is no longer in the model. Pick the bodies again.")]
+    MissingBody,
+    #[error("The vertex to scale about is no longer in the model. Pick it again.")]
+    MissingVertex,
+    #[error("The scale factor has to be from 0.001 to 1000.")]
+    Factor,
+    #[error("The bodies could not be scaled by this factor. Try a slightly different one.")]
+    Kernel,
 }

@@ -8,13 +8,13 @@ use sketch_solver::math;
 use std::f64::consts::{PI, TAU};
 
 /// The pressure angle in radians.
-const PRESSURE: f64 = 20.0_f64.to_radians();
+pub(crate) const PRESSURE: f64 = 20.0_f64.to_radians();
 /// How far a tooth reaches out of the pitch circle, in modules.
-const ADDENDUM: f64 = 1.0;
+pub(crate) const ADDENDUM: f64 = 1.0;
 /// How far a gap reaches into the pitch circle, in modules.
-const DEDENDUM: f64 = 1.25;
+pub(crate) const DEDENDUM: f64 = 1.25;
 /// The rounding of the rack's tip that leaves the root, in modules.
-const RACK_TIP: f64 = 0.38;
+pub(crate) const RACK_TIP: f64 = 0.38;
 /// Cubic pieces of one side of a tooth.
 const SIDE_PIECES: u32 = 4;
 /// Cubic pieces of the root from its bottom to one side.
@@ -23,7 +23,7 @@ const ROOT_PIECES: u32 = 4;
 const CROSSING_STEPS: u32 = 400;
 const HALVINGS: u32 = 60;
 
-type Point = [f64; 2];
+pub(crate) type Point = [f64; 2];
 
 /// The control points of a cubic Bezier piece, with how much of its curve's parameter it takes.
 pub type Piece = ([Point; 4], f64);
@@ -34,6 +34,7 @@ pub enum OutlineCurve {
     Spline(Vec<Piece>),
     /// An arc from its first through its second to its third point.
     Arc([Point; 3]),
+    Line([Point; 2]),
 }
 
 /// A straight tooth centered on the x axis of a gear centered on the origin. Lengths are in mm.
@@ -58,14 +59,14 @@ pub struct GearTooth {
 }
 
 /// `v` turned by the angle whose sine and cosine are given.
-const fn turned([x, y]: Point, (sin, cos): (f64, f64)) -> Point {
+pub(crate) const fn turned([x, y]: Point, (sin, cos): (f64, f64)) -> Point {
     [
         math::mul_add(x, cos, -(y * sin)),
         math::mul_add(x, sin, y * cos),
     ]
 }
 
-const fn mirrored([x, y]: Point) -> Point {
+pub(crate) const fn mirrored([x, y]: Point) -> Point {
     [x, -y]
 }
 
@@ -78,7 +79,11 @@ const fn moved(at: Point, along: Point, by: f64) -> Point {
 }
 
 /// The cubic through `from` and `to` with their derivatives over a parameter of `span`.
-const fn hermite((from, start): (Point, Point), (to, end): (Point, Point), span: f64) -> Piece {
+pub(crate) const fn hermite(
+    (from, start): (Point, Point),
+    (to, end): (Point, Point),
+    span: f64,
+) -> Piece {
     (
         [
             from,
@@ -90,7 +95,7 @@ const fn hermite((from, start): (Point, Point), (to, end): (Point, Point), span:
     )
 }
 
-const fn reversed(([a, b, c, d], span): Piece) -> Piece {
+pub(crate) const fn reversed(([a, b, c, d], span): Piece) -> Piece {
     ([d, c, b, a], span)
 }
 
@@ -165,15 +170,7 @@ impl GearTooth {
 
     /// The upper side where the roll angle's tangent is `t`, with its derivative.
     fn side_at(&self, t: f64) -> (Point, Point) {
-        let turn = self.base_half - t;
-        let (sin, cos) = math::sin_cos(turn);
-        let base = self.base_radius;
-        // The base circle's point at `turn`, and the unwound string of length `base * t` across it.
-        let at = [
-            base * math::mul_add(t, -sin, cos),
-            base * math::mul_add(t, cos, sin),
-        ];
-        (at, [base * t * cos, base * t * sin])
+        involute(self.base_radius, self.base_half, t)
     }
 
     /// The upper root once the rack has `rolled` on from the root's bottom end, with its derivative over
@@ -197,12 +194,7 @@ impl GearTooth {
 
     /// The upper side from the root to the tip.
     fn side_pieces(&self) -> Vec<Piece> {
-        let [from, to] = self.side;
-        let step = (to - from) / f64::from(SIDE_PIECES);
-        let at = |n: u32| self.side_at(math::mul_add(step, f64::from(n), from));
-        (0..SIDE_PIECES)
-            .map(|n| hermite(at(n), at(n + 1), step))
-            .collect()
+        involute_pieces(self.base_radius, self.base_half, self.side)
     }
 
     /// The upper root from its bottom end to the side.
@@ -336,7 +328,50 @@ impl GearTooth {
 }
 
 /// The tangent of the angle an involute of the circle `base` has unrolled when it reaches `radius`.
-fn roll(radius: f64, base: f64) -> f64 {
+pub(crate) fn roll(radius: f64, base: f64) -> f64 {
     let ratio = radius / base;
     math::mul_add(ratio, ratio, -1.0).max(0.0).sqrt()
+}
+
+/// The involute of the circle `base` that leaves it at the angle `start`, where the roll angle's
+/// tangent is `t`, with its derivative.
+fn involute(base: f64, start: f64, t: f64) -> (Point, Point) {
+    let turn = start - t;
+    let (sin, cos) = math::sin_cos(turn);
+    // The base circle's point at `turn`, and the unwound string of length `base * t` across it.
+    let at = [
+        base * math::mul_add(t, -sin, cos),
+        base * math::mul_add(t, cos, sin),
+    ];
+    (at, [base * t * cos, base * t * sin])
+}
+
+/// The [`involute`] while the tangent runs `from` one value `to` another.
+pub(crate) fn involute_pieces(base: f64, start: f64, [from, to]: [f64; 2]) -> Vec<Piece> {
+    let step = (to - from) / f64::from(SIDE_PIECES);
+    let at = |n: u32| involute(base, start, math::mul_add(step, f64::from(n), from));
+    (0..SIDE_PIECES)
+        .map(|n| hermite(at(n), at(n + 1), step))
+        .collect()
+}
+
+/// The arc counterclockwise around `center` between two angles below half a turn apart, its
+/// parameter the length along it.
+pub(crate) fn arc_piece([x, y]: Point, radius: f64, [from, to]: [f64; 2]) -> Piece {
+    let (sin, cos) = math::sin_cos((to - from) / 4.0);
+    let handle = radius * sin / cos * (4.0 / 3.0);
+    let end = |angle: f64| {
+        let (sin, cos) = math::sin_cos(angle);
+        let at = [math::mul_add(radius, cos, x), math::mul_add(radius, sin, y)];
+        (at, [-sin, cos])
+    };
+    hermite(end(from), end(to), 3.0 * handle)
+}
+
+/// The straight line between two points, its parameter the length along it.
+pub(crate) fn straight_piece(from: Point, to: Point) -> Piece {
+    let (x, y) = (to[0] - from[0], to[1] - from[1]);
+    let length = math::hypot(x, y);
+    let along = [x / length, y / length];
+    hermite((from, along), (to, along), length)
 }

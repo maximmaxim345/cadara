@@ -106,11 +106,14 @@ const fn length(dimension: &SketchConstraint) -> Option<f64> {
     }
 }
 
-/// Whether a driving length, a projection, a fixed point, a linear pattern's spacing or an offset's distance sets the sketch's size.
+/// Whether an imported drawing, a driving length, a projection, a fixed point, a linear pattern's spacing or an offset's distance sets the sketch's size.
 fn size_fixed(sketch: &Sketch) -> bool {
-    sketch.constraints.iter().any(|(id, c)| {
-        matches!(c, SketchConstraint::Fix { .. }) || (length(c).is_some() && !sketch.is_driven(*id))
-    }) || sketch.has_projections()
+    sketch.real_size
+        || sketch.constraints.iter().any(|(id, c)| {
+            matches!(c, SketchConstraint::Fix { .. })
+                || (length(c).is_some() && !sketch.is_driven(*id))
+        })
+        || sketch.has_projections()
         || sketch.points.iter().any(|(_, p)| p.fixed)
         || sketch.patterns.iter().any(|(_, p)| {
             matches!(

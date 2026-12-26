@@ -7,7 +7,7 @@ use super::references::{choose_regions, lacks_font, ChosenRegions};
 use super::split_face::SplitWords;
 use super::{
     body_is_empty, kernel_point, overlaps, point3, scaled_vector, solid_volume, sound_boolean,
-    united, Check, CutError, WalkState,
+    united, Check, CutError, FuseError, LastFuse, WalkState,
 };
 use crate::built_model::{NextSide, Turned};
 use crate::operation::coil::{CoilChange, CoilProfile};
@@ -587,6 +587,9 @@ impl WalkState<'_> {
                 });
                 let fused = self.fuse_into_body(step, tool, new_names, check);
                 fused.map(|fused| {
+                    if self.last_fuse == LastFuse::Unchecked {
+                        return;
+                    }
                     let Some((solids, volume, added)) = before else {
                         let parts = fused.solids().len();
                         if parts > 1 {
@@ -632,7 +635,8 @@ impl WalkState<'_> {
                             Some(Turn::Inside) | None => "",
                         };
                         warn(&mut self.warnings, format!("This adds nothing.{hint}"));
-                    } else if fused.solids().len() > solids.len() {
+                    } else if fused.solids().len() > solids.len() && self.last_fuse != LastFuse::SteppedAside
+                    {
                         self.notes.push(StepNote {
                             step,
                             message: "Doesn't touch the body, so this becomes a separate part."
@@ -685,13 +689,15 @@ impl WalkState<'_> {
                         }
                         Ok(())
                     }
-                    Err(CutError::Kernel) => Err(OperationError::Invalid),
+                    Err(CutError::Kernel) => Err(FuseError::Kernel),
                 }
             }
             ExtrudeMode::NewBody => self.add_bodies(step, tool, new_names),
         };
-        if combined.is_err() {
-            self.fail(step, ProfileError::Boolean(feature));
+        match combined {
+            Ok(()) => {}
+            Err(FuseError::Kernel) => self.fail(step, ProfileError::Boolean(feature)),
+            Err(FuseError::LineContact) => self.fail(step, ProfileError::LineContact),
         }
     }
 
@@ -880,7 +886,12 @@ impl WalkState<'_> {
         tools: impl FnOnce(&mut Self, &ResolvedFrame, &[SketchRegion]) -> Result<T, E>,
     ) {
         let Some(sketch) = self.sketch_outputs.get(&sketch_id) else {
-            self.fail_without(step, sketch_id, ProfileError::MissingSketch(feature));
+            // Without a pick no sketch was read, and a part made of an imported file has none.
+            if matches!(selection, RegionSelection::Regions(picked) if picked.is_empty()) {
+                self.fail(step, ProfileError::NothingPicked(feature));
+            } else {
+                self.fail_without(step, sketch_id, ProfileError::MissingSketch(feature));
+            }
             return;
         };
         if lacks_font(selection, &sketch.regions, &sketch.sketch, self.sources) {
@@ -923,7 +934,10 @@ impl WalkState<'_> {
                 ProfileFeature::Coil => Some(ModelingChange::Coil(CoilChange::SetProfile(Some(
                     CoilProfile { sketch_id, regions },
                 )))),
-                ProfileFeature::Loft | ProfileFeature::Thicken | ProfileFeature::Gear => None,
+                ProfileFeature::Loft
+                | ProfileFeature::Thicken
+                | ProfileFeature::ContourFlange
+                | ProfileFeature::Gear => None,
             };
             let hidden = too_busy_for_regions(&sketch.sketch);
             let message = if hidden {
@@ -1028,6 +1042,7 @@ pub(super) enum Reach {
 }
 
 /// How a prism from a profile toward one side meets the shape it ends on.
+#[allow(clippy::large_enum_variant)]
 pub(super) enum Meeting {
     /// The pieces from the profile up to the target, named.
     Lands((Shape, NameRegistry)),
@@ -1642,7 +1657,7 @@ fn straddles(footprint: &[&Face], (on, normal): (Point3<f64>, Vector3<f64>)) -> 
 }
 
 /// A square face on the plane `end` covering every prism of length `reach` from `corners`.
-fn plane_square(
+pub(super) fn plane_square(
     (on, normal): (Point3<f64>, Vector3<f64>),
     corners: &[Point3<f64>],
     reach: f64,

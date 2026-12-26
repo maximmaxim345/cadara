@@ -286,6 +286,6 @@ impl MoveBodyChange {
 /// The world point a body's rotations turn about by default: its bounding box center.
 #[must_use]
 pub fn default_pivot(shape: &Shape) -> Option<[f64; 3]> {
-    let (min, max) = shape.bounding_box()?;
+    let (min, max) = shape.exact_box()?;
     Some([0, 1, 2].map(|i| f64::midpoint(min[i], max[i])))
 }

@@ -6,6 +6,7 @@
 use crate::curve_crossings::{self, Track};
 use crate::free_curve::{distance_to, sampled, Chain, Cubic};
 use crate::inputs::ProjectInputs;
+use crate::operation::open_chain::Span;
 use crate::operation::sketch::{Point2D, Sketch, SketchEntity};
 use crate::operation::sketch_pattern::PatternKind;
 use crate::operation::sketch_text::{PlacedSide, PlacedText};
@@ -1048,6 +1049,7 @@ fn cut_numbers(
             gaps = (gaps ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
         }
     }
+
     #[allow(clippy::cast_possible_truncation, reason = "a part of a hash is one")]
     let gaps = (gaps >> 32) as u32;
     let mut numbers = vec![Order::Named(0); params.len()];
@@ -1399,6 +1401,48 @@ pub(crate) fn path_meets_itself(
     })
 }
 
+/// Whether lines and arcs joined end to end meet anywhere but where they join, `closed` when the
+/// last one ends where the first starts.
+#[must_use]
+pub(crate) fn spans_meet(spans: &[Span], closed: bool) -> bool {
+    let geoms: Vec<EntityGeom> = spans
+        .iter()
+        .map(|span| match *span {
+            Span::Line { from, to } => EntityGeom::Line { a: from, b: to },
+            Span::Arc {
+                center,
+                radius,
+                from,
+                sweep,
+            } => EntityGeom::Arc {
+                c: center,
+                r: radius,
+                start: from + sweep.min(0.0),
+                sweep: sweep.abs(),
+            },
+        })
+        .collect();
+    // Two curves that join smoothly but for the solver's tolerance cross again close to their joint.
+    let blur = |geom: &EntityGeom| match geom {
+        EntityGeom::Line { .. } | EntityGeom::Spline(_) | EntityGeom::Ellipse(_) => 1e-4,
+        EntityGeom::Arc { r, .. } => (r * 1e-3).max(1e-4),
+    };
+    let last = geoms.len().saturating_sub(1);
+    geoms.iter().enumerate().any(|(i, a)| {
+        geoms.iter().enumerate().skip(i + 1).any(|(j, b)| {
+            let joint = if j == i + 1 {
+                Some(spans[i].at(1.0))
+            } else {
+                (closed && i == 0 && j == last).then(|| spans[j].at(1.0))
+            };
+            let blur = blur(a).max(blur(b));
+            met(a, b)
+                .into_iter()
+                .any(|p| joint.is_none_or(|joint| joint.distance(p) > blur))
+        })
+    })
+}
+
 /// Whether two curves meet anywhere but at an end they share.
 fn meet_apart(a: &EntityGeom, b: &EntityGeom) -> bool {
     let shared = |p: Point2D| {
@@ -1408,6 +1452,11 @@ fn meet_apart(a: &EntityGeom, b: &EntityGeom) -> bool {
                 .any(|(end, _)| end.distance(p) < POINT_TOLERANCE)
         })
     };
+    met(a, b).into_iter().any(|p| !shared(p))
+}
+
+/// Where two curves cross and where one ends on the other.
+fn met(a: &EntityGeom, b: &EntityGeom) -> Vec<Point2D> {
     let crossings = meetings(a, b).into_iter().map(|(p, _, _)| p);
     let touches = a
         .ends()
@@ -1419,7 +1468,7 @@ fn meet_apart(a: &EntityGeom, b: &EntityGeom) -> bool {
                 .filter(|(end, _)| a.touch_param(*end).is_some()),
         )
         .map(|(end, _)| end);
-    crossings.chain(touches).any(|p| !shared(p))
+    crossings.chain(touches).collect()
 }
 
 /// Orders the two crossings of full circles by the side of the line from `own` to `other` they lie on.

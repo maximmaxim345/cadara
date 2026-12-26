@@ -2,7 +2,7 @@
 
 use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode};
-use modeling_module::operation::fillet::{Fillet, FilletTarget};
+use modeling_module::operation::fillet::{Fillet, FilletTarget, RadiusSet};
 use modeling_module::operation::loft::Loft;
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
@@ -24,8 +24,11 @@ const XY: SketchPlane = SketchPlane::World(Plane::XY);
 const STEM: [f64; 3] = [2.0, 12.5, 12.0];
 /// The middle of a long edge of the T's bar.
 const BAR: [f64; 3] = [0.0, 0.0, 12.0];
+/// The middle of the edge at the end of the T's stem.
+const END: [f64; 3] = [0.0, 20.0, 12.0];
 
 const FILLET_WARNING: &str = "The fillet left faces that don't fit together, so later steps and exports can go wrong. Try a smaller radius, or fewer edges at once.";
+const CROSSING_WARNING: &str = "The fillet cuts through a face behind its edges, so the body crosses itself. Try a smaller radius.";
 const CHAMFER_WARNING: &str = "The chamfer left faces that don't fit together, so later steps and exports can go wrong. Try a smaller distance, or fewer edges at once.";
 
 const fn id(id: u128) -> Uuid {
@@ -34,6 +37,11 @@ const fn id(id: u128) -> Uuid {
 
 /// A T 20 wide and 12 deep, its stem 4 wide and 15 long.
 fn tee() -> PersistentData {
+    scaled_tee(1.0)
+}
+
+/// [`tee`] with every length times `scale`.
+fn scaled_tee(scale: f64) -> PersistentData {
     let corners = [
         (-10.0, 0.0),
         (10.0, 0.0),
@@ -45,7 +53,7 @@ fn tee() -> PersistentData {
         (-10.0, 5.0),
     ];
     let point = |(x, y)| SketchPoint {
-        pos: Point2D::new(x, y),
+        pos: Point2D::new(x * scale, y * scale),
         fixed: false,
     };
     let sketch = Sketch {
@@ -66,7 +74,9 @@ fn tee() -> PersistentData {
     add(&mut pd, 1, ModelingOperation::Sketch(sketch));
     let extrude = Extrude {
         sketch_id: id(1),
-        extent: ExtrudeExtent::Blind { depth: 12.0 },
+        extent: ExtrudeExtent::Blind {
+            depth: 12.0 * scale,
+        },
         picked_mode: Some(ExtrudeMode::Add),
         ..Extrude::default()
     };
@@ -130,6 +140,35 @@ fn a_fillet_as_wide_as_the_stem_stays_built_and_warns() {
     assert!(built.shape.volume() < tee().build().shape.volume() - 1.0);
 }
 
+/// Only rounding at the corner of two fillets is worth another try. A little larger or smaller, the one along the stem passes
+/// the kernel's checks but still cuts through the wall behind it, where the other one ends.
+#[test]
+fn a_fillet_as_wide_as_the_stem_stays_broken_beside_another() {
+    for (scale, end_radius) in [(1.0, 4.0), (1.0, 1.0), (10.0, 1.0)] {
+        let mut pd = scaled_tee(scale);
+        let edge = |at: [f64; 3]| vec![edge_at(&pd, at.map(|v| v * scale))];
+        let rounded = Fillet {
+            radius: 4.0 * scale,
+            target: FilletTarget::Edges(edge(STEM)),
+            end: None,
+            more_sets: vec![RadiusSet {
+                id: id(50),
+                radius: end_radius * scale,
+                edges: edge(END),
+                end: None,
+            }],
+        };
+        add(&mut pd, FEATURE, ModelingOperation::Fillet(rounded));
+        let built = pd.build();
+        assert_eq!(
+            warnings(&built),
+            [(id(FEATURE), CROSSING_WARNING)],
+            "{scale} {end_radius}"
+        );
+        assert!(!built.shape.is_valid(), "the fillets have their own radius");
+    }
+}
+
 #[test]
 fn a_chamfer_as_wide_as_the_stem_stays_built_and_warns() {
     let built = on_the_stem(chamfer, 4.0).build();
@@ -177,6 +216,44 @@ fn a_later_fillet_is_not_blamed_for_a_solid_broken_before_it() {
     let edge = edge_at(&pd, BAR);
     add(&mut pd, LATER, fillet(edge, 0.5));
     assert_eq!(warnings(&pd.build()), [(id(FEATURE), FILLET_WARNING)]);
+}
+
+/// The T `steps` build up to `draft`, the last of them, which is open and dragged by a handle with its preview on or off.
+fn dragging(steps: &PersistentData, preview: bool) -> BuiltModel {
+    let (draft, before) = steps.steps().split_last().expect("the T has steps");
+    let mut pd = PersistentData::default();
+    for step in before {
+        add(&mut pd, step.id.as_u128(), step.operation.clone());
+    }
+    pd.build_session(&SessionData {
+        draft: Some(Draft {
+            item: draft.clone(),
+            origin: DraftOrigin::New(None),
+            preview,
+            history: vec![],
+            redo: vec![],
+        }),
+        handle_drag: true,
+        ..SessionData::default()
+    })
+}
+
+/// The next walk takes the steps before the dragged one from the cache, so they build as without the drag.
+#[test]
+fn a_fillet_before_the_dragged_step_still_warns() {
+    let mut pd = on_the_stem(fillet, 4.0);
+    let edge = edge_at(&pd, BAR);
+    add(&mut pd, LATER, fillet(edge, 0.5));
+    assert_eq!(
+        warnings(&dragging(&pd, true)),
+        [(id(FEATURE), FILLET_WARNING)]
+    );
+}
+
+#[test]
+fn a_dragged_fillet_without_its_preview_waits_for_the_release_too() {
+    let pd = on_the_stem(fillet, 4.0);
+    assert_eq!(warnings(&dragging(&pd, false)), []);
 }
 
 #[test]

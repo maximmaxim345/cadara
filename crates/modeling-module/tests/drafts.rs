@@ -48,6 +48,7 @@ impl Fixture {
                     name: "Sketch 1".into(),
                     operation: ModelingOperation::Sketch(Sketch::default()),
                     part_number: None,
+                    joins_touching: true,
                     folder: None,
                 }),
                 cb,
@@ -114,6 +115,7 @@ fn new_fillet_draft(id: Uuid) -> Draft {
             part_number: None,
             expressions: vec![],
             suppressed: false,
+            joins_touching: true,
             piece_marks: vec![],
         },
         origin: DraftOrigin::New(None),
@@ -217,6 +219,7 @@ fn unit_square() -> Sketch {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        real_size: false,
         from_circles: vec![],
     }
 }
@@ -243,6 +246,7 @@ fn session_build_walks_up_to_the_draft() {
             name: String::new(),
             operation,
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }
@@ -255,6 +259,7 @@ fn session_build_walks_up_to_the_draft() {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                joins_touching: true,
                 piece_marks: vec![],
             },
             origin: DraftOrigin::Edit { edits: vec![] },
@@ -302,6 +307,7 @@ fn a_previewed_cut_shows_the_material_it_removes() {
             name: String::new(),
             operation,
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }
@@ -319,6 +325,7 @@ fn a_previewed_cut_shows_the_material_it_removes() {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                joins_touching: true,
                 piece_marks: vec![],
             },
             origin: DraftOrigin::New(None),
@@ -351,7 +358,8 @@ fn changes_to_reproduce_every_changed_field() {
     use modeling_module::operation::move_body::MoveBody;
     use modeling_module::operation::revolve::{Revolve, RevolveExtent};
     use modeling_module::operation::sweep::{
-        CurveChain, PathCurve, RoundProfile, Sweep, SweepGuide, SweepOrientation,
+        CurveChain, PartLength, PathCurve, PathEnd, RoundProfile, Sweep, SweepGuide,
+        SweepOrientation, SweepPart,
     };
     use modeling_module::placement::Placement;
     let pairs = [
@@ -438,6 +446,14 @@ fn changes_to_reproduce_every_changed_field() {
                     diameter: 6.0,
                     wall: Some(1.5),
                 }),
+                part: Some(SweepPart {
+                    length: PartLength::Share(40.0),
+                    flipped: true,
+                    start: Some(PathEnd {
+                        curve: Uuid::from_u128(11),
+                        last: true,
+                    }),
+                }),
             }),
         ),
         (
@@ -450,6 +466,10 @@ fn changes_to_reproduce_every_changed_field() {
                     sketch: Uuid::from_u128(9),
                     curves: vec![Uuid::from_u128(10)],
                 },
+                points: Vec::new(),
+                closed: true,
+                follows_turns: true,
+                ..Loft::default()
             }),
         ),
         (
@@ -702,6 +722,7 @@ fn flipped_old_hole(depth: f64, text: &str) -> (Step, Step) {
                 }),
                 part_number: None,
                 folder: None,
+                joins_touching: true,
             }),
             ModelingTransaction::SetExpression {
                 step_id: id,
@@ -1038,6 +1059,7 @@ fn a_draft_reads_only_the_steps_before_where_it_goes() {
         part_number: None,
         expressions: vec![],
         suppressed: false,
+        joins_touching: true,
         piece_marks: vec![],
     };
     let steps = [step(1), step(2), step(3)];
@@ -1102,6 +1124,7 @@ fn assert_accepts_as_shown(
                 operation,
                 part_number: None,
                 folder: None,
+                joins_touching: true,
             }),
             ModelingTransaction::SetExpression {
                 step_id,

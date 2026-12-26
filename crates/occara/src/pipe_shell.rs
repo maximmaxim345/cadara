@@ -2,7 +2,7 @@
 
 use crate::error::logged;
 use crate::geom::{Axis, Direction};
-use crate::shape::{to_shapes, Face, Shape, Wire};
+use crate::shape::{to_shapes, Face, LoftSection, Shape, Wire};
 use crate::{ffi, KernelError};
 use std::fmt;
 
@@ -83,10 +83,15 @@ impl PipeShell {
 
     /// Skins the closed `sections`, in order, along `spine`.
     #[must_use]
-    pub fn loft(sections: &[&Wire], spine: &Wire) -> Self {
+    pub fn loft(sections: &[LoftSection<'_>], spine: &Wire) -> Self {
         let mut list = ffi::ShapeList_new();
         for section in sections {
-            ffi::ShapeList_push_wire(list.pin_mut(), &section.0);
+            match section {
+                LoftSection::Wire(wire) => ffi::ShapeList_push_wire(list.pin_mut(), &wire.0),
+                LoftSection::Point(vertex) => {
+                    ffi::ShapeList_push_shape(list.pin_mut(), &ffi::Shape_from_vertex(&vertex.0));
+                }
+            }
         }
         Self(ffi::PipeShell_loft(&list, &spine.0).map_err(KernelError::from))
     }

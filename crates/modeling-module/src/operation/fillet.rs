@@ -171,6 +171,14 @@ impl Fillet {
         }
     }
 
+    /// The picked edges of every set but the one at `place`, counting the first set as 0.
+    pub fn picks_beside(&self, place: usize) -> impl Iterator<Item = &TopoRef> {
+        (0..=self.more_sets.len())
+            .filter(move |other| *other != place)
+            .filter_map(|other| self.edges_of_set(other))
+            .flatten()
+    }
+
     /// A chamfer of the same edges with the radius as its distance, `None` for more than one radius or a target a chamfer can't hold.
     #[must_use]
     pub fn to_chamfer(&self) -> Option<crate::operation::chamfer::Chamfer> {

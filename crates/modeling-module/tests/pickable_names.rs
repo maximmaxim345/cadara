@@ -131,6 +131,7 @@ fn circle_sketch(center: (f64, f64), radius: f64, id_base: u128) -> Sketch {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        real_size: false,
         from_circles: vec![],
     }
 }
@@ -236,8 +237,7 @@ fn everything_named_after_loft() {
         ModelingOperation::Loft(Loft {
             sections: vec![Uuid::from_u128(1), Uuid::from_u128(2)],
             mode: ExtrudeMode::Add,
-            owns_faces: false,
-            centerline: CurveChain::default(),
+            ..Loft::default()
         }),
     );
     assert_all_named(&pd.build());
@@ -318,6 +318,7 @@ fn a_loft_along_three_centerline_curves_names_every_side_face() {
                 sketch: Uuid::from_u128(3),
                 curves: (40..43).map(Uuid::from_u128).collect(),
             },
+            ..Loft::default()
         }),
     );
     let built = pd.build();
@@ -585,6 +586,7 @@ fn polygon_sketch(corners: &[(f64, f64)]) -> Sketch {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        real_size: false,
         from_circles: vec![],
     }
 }
@@ -793,6 +795,7 @@ fn a_hole_in_one_piece_keeps_names_and_bodies_on_their_pieces() {
                 ..modeling_module::operation::hole::Hole::default()
             }),
             part_number: None,
+            joins_touching: true,
             folder: None,
         },
     ));
