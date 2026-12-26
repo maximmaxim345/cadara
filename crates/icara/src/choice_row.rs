@@ -8,8 +8,10 @@ use crate::theme::{
 use iced::widget::{column, container, row, text};
 use iced::{Element, Length};
 
-/// Width of the labels in the menu of a [`menu_row`], which lines up their details.
+/// Least width of the labels in the menu of a [`menu_row`], which lines up their details.
 const LABEL_WIDTH: f32 = 52.0;
+/// Space a longer label keeps from its detail.
+const DETAIL_GAP: f32 = 12.0;
 
 /// One of the values a [`choice_row`] or a [`menu_row`] offers.
 pub struct RowChoice<'a, Message> {
@@ -75,6 +77,18 @@ pub fn menu_row<'a, Message: Clone + 'a>(
     open: bool,
     on_toggle: Message,
 ) -> Element<'a, Message> {
+    menu_row_with(label, choices, None, open, on_toggle)
+}
+
+/// A [`menu_row`] whose list ends in `other`, which asks for a value the list doesn't have, so the
+/// arrow keys never press it.
+pub fn menu_row_with<'a, Message: Clone + 'a>(
+    label: &'a str,
+    choices: Vec<RowChoice<'a, Message>>,
+    other: Option<RowChoice<'a, Message>>,
+    open: bool,
+    on_toggle: Message,
+) -> Element<'a, Message> {
     let at = choices.iter().position(|choice| choice.active);
     let press = |at: usize| choices.get(at)?.on_press.clone();
     let steps = [
@@ -85,9 +99,13 @@ pub fn menu_row<'a, Message: Clone + 'a>(
     let live = choices.iter().any(|choice| choice.on_press.is_some());
     let chip = button(
         row![
-            text(value.map_or("", |choice| choice.label))
-                .size(TEXT_BODY)
-                .width(Length::Fill),
+            container(crate::ellipsized(
+                value.map_or("", |choice| choice.label),
+                TEXT_BODY,
+                f32::INFINITY
+            ))
+            .width(Length::Fill)
+            .clip(true),
             crate::inline_icon(crate::Icon::ChevronDown, 10.0)
         ]
         .align_y(iced::Alignment::Center),
@@ -98,16 +116,30 @@ pub fn menu_row<'a, Message: Clone + 'a>(
     .width(Length::Fill)
     .on_press_maybe(live.then(|| on_toggle.clone()));
     let list = open.then(|| {
-        let rows = choices.into_iter().map(|choice| {
+        let choices = choices.into_iter().chain(other);
+        let choices: Vec<_> = choices.collect();
+        let labels = (choices.iter())
+            .filter(|choice| choice.detail.is_some())
+            .map(|choice| crate::text_width(choice.label, TEXT_BODY).ceil() + DETAIL_GAP)
+            .fold(LABEL_WIDTH, f32::max);
+        let rows = choices.into_iter().map(move |choice| {
             let detail = choice
                 .detail
                 .map(|detail| text(detail).size(TEXT_SMALL).color(DIMMED_INK));
-            let content = row![text(choice.label)
-                .size(TEXT_BODY)
-                .color(INK)
-                .width(LABEL_WIDTH)]
-            .push(detail)
-            .align_y(iced::Alignment::Center);
+            let label: Element<'_, Message> = if detail.is_some() {
+                text(choice.label)
+                    .size(TEXT_BODY)
+                    .color(INK)
+                    .width(labels)
+                    .into()
+            } else {
+                // Alone in its row, so a long name of a program takes all of it.
+                container(crate::ellipsized(choice.label, TEXT_BODY, f32::INFINITY))
+                    .width(Length::Fill)
+                    .clip(true)
+                    .into()
+            };
+            let content = row![label].push(detail).align_y(iced::Alignment::Center);
             button(content)
                 .style(move |_theme, status| button_style(status, choice.active, 0.0, RADIUS_SM))
                 .padding(padding(6.0, 8.0))

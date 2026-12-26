@@ -405,7 +405,7 @@ impl App {
             };
             [
                 entry("Export", history.export, history.export_tip),
-                entry("Print", history.print, history.print_tip),
+                entry("3D print", history.print, history.print_tip),
             ]
         });
         let writes = |item: icara::MenuItem<Message>| match self.read_only() {

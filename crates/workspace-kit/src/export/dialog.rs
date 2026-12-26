@@ -63,10 +63,8 @@ pub struct ExportDialog<Id> {
     picked: Result<Picked, OutlineError>,
     /// The parts picked or dropped since.
     toggled: Vec<(Id, bool)>,
-    /// The list of formats is open.
-    formats: bool,
-    /// The list of sides a view is drawn from is open.
-    sides: bool,
+    /// The list that is open.
+    open: Option<List>,
     /// Files of the last chosen folder waiting for the user to let them go.
     replace: Option<Replace>,
     /// Why the last export made no file, until the next one or a changed choice.
@@ -80,15 +78,24 @@ pub struct ExportDialog<Id> {
     print: Option<Print<Id>>,
 }
 
+/// A list one of its rows opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum List {
+    Formats,
+    /// The sides a view is drawn from.
+    Sides,
+    /// The sizes of printers.
+    Printers,
+    Slicers,
+}
+
 #[derive(Debug, Clone)]
 pub enum DialogMessage<Id> {
     Choose(Choices),
     /// Picks the parts, or drops them.
     Pick(Vec<Id>, bool),
-    /// Opens or closes the list of formats.
-    ToggleFormats,
-    /// Opens or closes the list of sides.
-    ToggleSides,
+    /// Opens the list, or closes it.
+    Toggle(List),
     /// Leaves the files the chosen folder has alone.
     KeepExisting,
     Print(PrintMessage),
@@ -119,6 +126,8 @@ const STL_NOTE: &str = "STL has no unit. The numbers are millimeters.";
 const OBJ_NOTE: &str = "OBJ has no unit. The numbers are millimeters, with Z up.";
 /// How long an export without a dialog, as the debug driver asks for, waits for the lines of a view.
 const LINES_WAIT: Duration = Duration::from_secs(5);
+/// What Print does, over its rows.
+const PRINTS: &str = "Lays parts flat on the plate of your 3D printer.";
 const BUILDING: &str = "The model is still building.";
 /// What Export does with a file.
 const WRITES: &str = if cfg!(target_arch = "wasm32") {
@@ -144,8 +153,7 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
             selected,
             picked,
             toggled: Vec::new(),
-            formats: false,
-            sides: false,
+            open: None,
             replace: None,
             failed: None,
             drawing: DrawingCache::default(),
@@ -225,14 +233,10 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
         if self.job.is_some() {
             return;
         }
-        if !matches!(
-            message,
-            DialogMessage::ToggleFormats | DialogMessage::ToggleSides
-        ) {
+        if !matches!(message, DialogMessage::Toggle(_)) {
             self.failed = None;
         }
-        let formats = std::mem::take(&mut self.formats);
-        let sides = std::mem::take(&mut self.sides);
+        let open = self.open.take();
         match message {
             DialogMessage::Choose(choices) => {
                 // Hidden lines are worked out with the others, so showing them starts nothing over.
@@ -250,8 +254,9 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
                 self.drawing.clear();
                 self.replace = None;
             }
-            DialogMessage::ToggleFormats => self.formats = !formats,
-            DialogMessage::ToggleSides => self.sides = !sides,
+            DialogMessage::Toggle(list) => {
+                self.open = (open != Some(list)).then_some(list);
+            }
             DialogMessage::KeepExisting => self.replace = None,
             DialogMessage::Print(message) => {
                 self.failed = self.print.as_mut().and_then(|print| print.update(message));
@@ -438,9 +443,7 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
         let Some(dialog) = open else {
             return false;
         };
-        let formats = std::mem::take(&mut dialog.formats);
-        let sides = std::mem::take(&mut dialog.sides);
-        if !formats && !sides && dialog.replace.take().is_none() {
+        if dialog.open.take().is_none() && dialog.replace.take().is_none() {
             Self::cancel(open);
         }
         true
@@ -551,17 +554,9 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
         let save = (!runs && busy.is_none()).then_some(save);
         let said = progress.or_else(|| self.failed.clone()).or(busy);
         let choose = move |choices| (!runs).then(|| send(DialogMessage::Choose(choices)));
-        let lacking = lacking.iter().filter(|_| outline.is_none()).cloned();
-        let status: Vec<_> = (lacking.map(icara::StatusLine::warning))
-            .chain(rolled_back.then(|| icara::StatusLine::info(ROLLED_BACK)))
-            .collect();
-        let mut body = iced::widget::Column::new()
-            .spacing(8)
-            .push((!status.is_empty()).then(|| icara::status_block(status)))
-            .push(
-                self.picks_parts(parts)
-                    .then(|| self.part_field(parts, runs, send)),
-            )
+        let lacking = if outline.is_some() { &[] } else { lacking };
+        let mut body = self
+            .first_rows(None, (parts, lacking, rolled_back), runs, send)
             .push(icara::menu_row(
                 "Format",
                 Format::ALL
@@ -572,8 +567,8 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
                         on_press: choose(Choices { format, ..choices }),
                     })
                     .into(),
-                self.formats && !runs,
-                send(DialogMessage::ToggleFormats),
+                self.open == Some(List::Formats) && !runs,
+                send(DialogMessage::Toggle(List::Formats)),
             ));
         // The options of one format come right below it.
         if dxf.is_some() && !parts.is_empty() {
@@ -639,13 +634,6 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
         if let Some(note) = note.as_ref().filter(|_| writes && outline.is_none()) {
             line = format!("{line} {note}");
         }
-        let line = iced::widget::text(said.unwrap_or(line))
-            .size(icara::theme::TEXT_SMALL)
-            .color(if self.failed.is_some() {
-                icara::theme::DANGER
-            } else {
-                icara::theme::DIMMED_INK
-            });
         let footer = if self.replace.is_some() {
             icara::action_footer(
                 ("Back", Some(send(DialogMessage::KeepExisting))),
@@ -659,8 +647,58 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
             };
             icara::action_footer(("Cancel", Some(close)), (action, save.filter(|_| ready)))
         };
+        self.framed("Export", body, said.unwrap_or(line), footer)
+    }
+
+    /// The rows both dialogs start with: what the dialog `does`, what the file will lack and the
+    /// picked parts.
+    fn first_rows<'a, M: Clone + 'a>(
+        &self,
+        does: Option<&'a str>,
+        (parts, lacking, rolled_back): (&[Listed<Id>], &[String], bool),
+        runs: bool,
+        send: impl Fn(DialogMessage<Id>) -> M + 'a,
+    ) -> iced::widget::Column<'a, M>
+    where
+        Id: 'a,
+    {
+        let status: Vec<_> = (lacking.iter().cloned().map(icara::StatusLine::warning))
+            .chain(rolled_back.then(|| icara::StatusLine::info(ROLLED_BACK)))
+            .collect();
+        let does = does.map(|does| {
+            iced::widget::text(does)
+                .size(icara::theme::TEXT_SMALL)
+                .width(iced::Length::Fill)
+        });
+        iced::widget::Column::new()
+            .spacing(8)
+            .push(does)
+            .push((!status.is_empty()).then(|| icara::status_block(status)))
+            .push(
+                self.picks_parts(parts)
+                    .then(|| self.part_field(parts, runs, send)),
+            )
+    }
+
+    /// The dialog `title` around `body`, with what it writes or why it can't in the `line` over the
+    /// `footer`.
+    fn framed<'a, M: Clone + 'a>(
+        &self,
+        title: &'a str,
+        body: iced::widget::Column<'a, M>,
+        line: String,
+        footer: iced::Element<'a, M>,
+    ) -> icara::Dialog<'a, M> {
+        let ink = if self.failed.is_some() {
+            icara::theme::DANGER
+        } else {
+            icara::theme::DIMMED_INK
+        };
+        let line = iced::widget::text(line)
+            .size(icara::theme::TEXT_SMALL)
+            .color(ink);
         let line = iced::widget::container(line).padding(iced::Padding::ZERO.top(8));
-        icara::Dialog::new("Export", icara::short_end(body))
+        icara::Dialog::new(title, icara::short_end(body))
             .hint(Some(line))
             .footer(footer)
     }
@@ -668,7 +706,7 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
     /// The Print dialog over what is `exportable`, laid out at `place`, `None` when it is the Export
     /// dialog.
     pub fn print_view<'a, M: Clone + 'a>(
-        &self,
+        &'a self,
         exportable: &Exportable<'_, Id>,
         place: workspace::DialogPlace,
         send: impl Fn(DialogMessage<Id>) -> M + Copy + 'a,
@@ -677,7 +715,6 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
     where
         Id: 'a,
     {
-        use iced::widget::{column, container, text};
         let print = self.print.as_ref()?;
         let Exportable {
             document,
@@ -691,24 +728,12 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
         let runs = line.is_some();
         let choose = (!runs).then_some(move |message| send(DialogMessage::Print(message)));
         let ready = print.ready(self.checked(parts));
-        let status: Vec<_> = (lacking.iter().cloned().map(icara::StatusLine::warning))
-            .chain(rolled_back.then(|| icara::StatusLine::info(ROLLED_BACK)))
-            .collect();
-        let body = column![]
-            .spacing(8)
-            .push((!status.is_empty()).then(|| icara::status_block(status)))
-            .push(
-                self.picks_parts(parts)
-                    .then(|| self.part_field(parts, runs, send)),
-            )
+        let toggle = move |list| send(DialogMessage::Toggle(list));
+        let body = self
+            .first_rows(Some(PRINTS), (parts, lacking, rolled_back), runs, send)
             .push(print.plate_view(self.checked(parts), place, choose))
-            .push(print.settings_view(choose));
+            .push(print.settings_view(self.open.filter(|_| !runs), toggle, choose));
         let picked = !self.picked_parts(parts).is_empty();
-        let ink = if self.failed.is_some() {
-            icara::theme::DANGER
-        } else {
-            icara::theme::DIMMED_INK
-        };
         let line = line
             .or_else(|| self.failed.clone())
             .or_else(|| self.busy())
@@ -731,8 +756,6 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
                 };
                 (note.as_ref()).map_or_else(|| line.clone(), |note| format!("{line} {note}"))
             });
-        let hint = container(text(line).size(icara::theme::TEXT_SMALL).color(ink))
-            .padding(iced::Padding::ZERO.top(8));
         let go = !runs && self.busy().is_none() && ready.is_ok() && picked;
         let label = if cfg!(target_arch = "wasm32") {
             "Download 3MF"
@@ -740,11 +763,7 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
             "Open in slicer"
         };
         let footer = icara::action_footer(("Cancel", Some(close)), (label, go.then_some(save)));
-        Some(
-            icara::Dialog::new("Print", icara::short_end(body))
-                .hint(Some(hint))
-                .footer(footer),
-        )
+        Some(self.framed("3D print", body, line, footer))
     }
 
     /// Why no export starts while another one runs.
@@ -798,8 +817,8 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
             rows.push(icara::menu_row(
                 "View from",
                 sides.into(),
-                self.sides && !runs,
-                send(DialogMessage::ToggleSides),
+                self.open == Some(List::Sides) && !runs,
+                send(DialogMessage::Toggle(List::Sides)),
             ));
             let hidden = [("Off", false), ("On", true)].map(|(label, hidden)| {
                 let active = drawing.hidden == hidden;
@@ -840,7 +859,6 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
     where
         Id: 'a,
     {
-        use iced::widget::{column, row, text};
         let picked = self.picked_parts(parts);
         let (count, total) = (picked.len(), parts.len());
         let summary = match picked.as_slice() {
@@ -876,19 +894,15 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
         } else {
             ""
         };
-        let hint = text(icara::pointer::tap_word(hint))
-            .size(icara::theme::TEXT_CAPTION)
-            .color(icara::theme::DIMMED_INK)
-            .width(iced::Length::Fill);
         let field = icara::selection_field("Parts", summary, "Pick parts").active(!runs);
         let field = if runs {
             field
         } else {
             field.on_clear(send(DialogMessage::Pick(picked, false)))
         };
-        column![
+        iced::widget::column![
             iced::Element::from(field),
-            row![hint].push(more).align_y(iced::Alignment::Center)
+            hint_row(hint, icara::theme::DIMMED_INK, more)
         ]
         .spacing(2)
         .into()
@@ -999,8 +1013,10 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
                 files: Files::PerPart,
                 ..choices
             }),
-            ("exportformats", _) => DialogMessage::ToggleFormats,
-            ("exportviews", _) => DialogMessage::ToggleSides,
+            ("exportformats", _) => DialogMessage::Toggle(List::Formats),
+            ("exportviews", _) => DialogMessage::Toggle(List::Sides),
+            ("printsizes", _) => DialogMessage::Toggle(List::Printers),
+            ("printslicers", _) => DialogMessage::Toggle(List::Slicers),
             ("exportparts", "all") => DialogMessage::Pick(all(), true),
             ("exportparts", "none") => DialogMessage::Pick(all(), false),
             ("exportpart", n) => {
@@ -1186,6 +1202,22 @@ fn start(
         crate::ui::download::offer_array(&offered, bytes)?;
         Ok(line.map_or(Saved::Made(made), Saved::Handed))
     }))
+}
+
+/// The small line under what clicks go into, saying what they do, with a link at its `end`.
+pub(super) fn hint_row<'a, M: Clone + 'a>(
+    hint: &'a str,
+    ink: iced::Color,
+    end: Option<icara::Button<'a, M>>,
+) -> iced::Element<'a, M> {
+    let hint = iced::widget::text(icara::pointer::tap_word(hint))
+        .size(icara::theme::TEXT_CAPTION)
+        .color(ink)
+        .width(iced::Length::Fill);
+    iced::widget::row![hint]
+        .push(end)
+        .align_y(iced::Alignment::Center)
+        .into()
 }
 
 /// What Export writes of `outline`, its file name ending in `stamp`, or what it needs first.

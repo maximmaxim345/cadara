@@ -5,7 +5,7 @@ face, a sketch or a view as DXF, from the
 document's Export dialog (`crates/workspace-kit/src/export.rs`). Where Export sits
 on each screen size is in `ux-core.md` section 5, the `.cadara` project
 export in `attachments-and-step-import.md`. Laying parts flat for a 3D
-printer and opening them in a slicer is Print, `print.md`.
+printer and opening them in a slicer is `3D print`, `print.md`.
 
 ## The dialog and its notices
 

@@ -620,7 +620,7 @@ Replaces the always-visible text input.
   - `New documents use ▸` with the length unit a new document starts in
     below it, `Millimeters` (Starting unit below)
   - `Show lesson` while the running lesson is hidden (`lessons.md`)
-  - `Export` (`export.md`) and `Print` (`print.md`)
+  - `Export` (`export.md`) and `3D print` (`print.md`)
   - `History` (`history.md`), greyed with "Finish the sketch
     first" while a sketch is open. In History `Back to present` takes its
     place, at `Present` `Close History`, and the title box's small line

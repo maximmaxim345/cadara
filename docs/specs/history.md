@@ -67,7 +67,7 @@ proposal: where the text below depends on one, it names the open point.
 ## 1. Opening and leaving
 
 - The title menu of a Part, an Assembly and an inline part tab gets
-  `History`, after `Export` and `Print` and before the separator above `Show in
+  `History`, after `Export` and `3D print` and before the separator above `Show in
   project`. It is there on every screen size, like the rest of the menu.
   While a sketch is open it is greyed with "Finish the sketch first"
   (open point 17).
@@ -360,7 +360,7 @@ proposal: where the text below depends on one, it names the open point.
   is open point 13. `Export project…` on the project page always writes
   the whole project with its history, whatever a tab shows.
 - Where the toolbar shows (Wide, Medium, Compact), it holds only the tools
-  that work here: Export and Print, then Select, Section and Measure, and in a
+  that work here: Export and 3D print, then Select, Section and Measure, and in a
   document with two parts Interference. Export stays in the toolbar while
   there is nothing to export or the model still builds, greyed with its
   reason. `All tools` has nothing to add and goes, Search stays. On Phone,

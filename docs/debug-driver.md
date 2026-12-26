@@ -1620,17 +1620,18 @@ lines=[]`), with `file` the name the file picker offers. `shot` and `dump`
 wait for the sheet to be laid flat, but not for a K factor typed into the
 field to count.
 
-`msg print` opens the Print dialog and `msg cancel` closes it. In it
+`msg print` opens the 3D print dialog and `msg cancel` closes it. In it
 `msg printface:<body>:<face>` puts a face down like a click in the picture,
 `msg printflat` presses `Lay flat`, `msg printapart:<bodies>` and
 `msg printtogether:<bodies>` lay bodies that hold each other side by side or
 as one again (`printapart:0,1`), `msg printsize:<width|depth|height>:<text>`
-types a size and `msg printtyped` leaves the field, `msg printsizes` and
-`msg printsizes:hide` show and hide the common sizes, `msg exportpart:<n>`
+types a size, which shows the fields of `Other size`, and `msg printtyped`
+leaves the field, `msg printsizes` and `msg printslicers` open or close the
+lists of printers and slicers, `msg exportpart:<n>`
 and `msg exportparts:<all|none>` pick parts, and `msg printopen` presses
 `Open in slicer`. `msg printbreak:<body>` has the kernel make no triangles
 of a body, like a broken one. `msg printslicer:<path>` chooses a slicer
-without the file picker, without a path like `Forget`. Under the driver the
+without the file picker, without a path `System default`. Under the driver the
 system's program is never started: there is none until
 `msg printsystem:<path>` names a program that stands in for it. `dump` logs the printer, how each body lies
 (`debug dump print body: "Part 1" down=Some(4) chosen=false size=60 x 40 x 8
