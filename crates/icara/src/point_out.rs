@@ -105,6 +105,7 @@ enum Is {
 
 /// A label found on the page.
 #[derive(Debug, Clone)]
+#[allow(clippy::struct_excessive_bools)]
 struct Hit {
     /// Which of the wanted labels it is, or of the containers on the way.
     label: usize,
@@ -145,6 +146,7 @@ enum Mark {
     Repeats,
 }
 
+#[allow(clippy::struct_excessive_bools)]
 struct Find<'w> {
     wanted: &'w PointOut,
     scrolls: Vec<Scroll>,
