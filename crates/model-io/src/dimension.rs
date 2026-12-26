@@ -802,6 +802,13 @@ impl Mark {
         lines.fold(self.text.distance(at), f64::min)
     }
 
+    /// Points on all it is drawn with, none of it reaching past the box around them.
+    pub fn points(&self) -> impl Iterator<Item = P> + '_ {
+        let lines = self.lines.iter().flat_map(|line| line.points(0.05));
+        let arrows = self.arrows.iter().flatten().copied();
+        lines.chain(arrows).chain(self.text.corners())
+    }
+
     /// It moved by `by`.
     #[must_use]
     pub fn moved(mut self, by: P) -> Self {

@@ -16,21 +16,21 @@ const MIDDLE: [f64; 2] = [153.5, 116.0];
 
 #[test]
 fn the_first_view_goes_to_the_middle() {
-    assert_eq!(clear_place(&a4(), &[], [80.0, 50.0]), MIDDLE);
+    assert_eq!(clear_place(&a4(), &[], &[], [80.0, 50.0]), MIDDLE);
 }
 
 #[test]
 fn a_view_goes_right_of_the_last_one_when_it_fits() {
     let first = Area::around([60.0, 150.0], [40.0, 30.0]);
     let last = Area::around([80.0, 90.0], [60.0, 20.0]);
-    let at = clear_place(&a4(), &[first, last], [50.0, 40.0]);
+    let at = clear_place(&a4(), &[first, last], &[], [50.0, 40.0]);
     assert_eq!(at, [80.0 + 30.0 + 10.0 + 25.0, 90.0]);
 }
 
 #[test]
 fn a_view_goes_below_the_last_one_without_room_on_its_right() {
     let last = Area::around([200.0, 160.0], [100.0, 40.0]);
-    let at = clear_place(&a4(), &[last], [80.0, 50.0]);
+    let at = clear_place(&a4(), &[last], &[], [80.0, 50.0]);
     assert_eq!(at, [200.0, 160.0 - 20.0 - 10.0 - 25.0]);
 }
 
@@ -39,7 +39,7 @@ fn a_view_takes_other_free_room_over_covering_a_view_or_the_title_block() {
     // Right of the last view is the border, below it the title block.
     let last = Area::around([220.0, 100.0], [100.0, 100.0]);
     let size = [80.0, 60.0];
-    let at = clear_place(&a4(), &[last], size);
+    let at = clear_place(&a4(), &[last], &[], size);
     let new = Area::around(at, size);
     assert!(!last.grown(10.0).overlaps(&new), "{at:?}");
     assert_eq!(over(&a4(), &new.grown(5.0)), None, "{at:?}");
@@ -49,7 +49,7 @@ fn a_view_takes_other_free_room_over_covering_a_view_or_the_title_block() {
 fn a_view_fits_beside_the_title_block() {
     // Only the lower left corner is free.
     let last = Area::around([153.5, 130.0], [260.0, 120.0]);
-    let at = clear_place(&a4(), &[last], [60.0, 30.0]);
+    let at = clear_place(&a4(), &[last], &[], [60.0, 30.0]);
     assert_eq!(
         over(&a4(), &Area::around(at, [60.0, 30.0]).grown(5.0)),
         None
@@ -60,8 +60,8 @@ fn a_view_fits_beside_the_title_block() {
 #[test]
 fn a_view_without_free_room_goes_to_the_middle() {
     let taken = Area::around(MIDDLE, [200.0, 140.0]);
-    assert_eq!(clear_place(&a4(), &[taken], [80.0, 50.0]), MIDDLE);
-    assert_eq!(clear_place(&a4(), &[], [400.0, 300.0]), MIDDLE);
+    assert_eq!(clear_place(&a4(), &[taken], &[], [80.0, 50.0]), MIDDLE);
+    assert_eq!(clear_place(&a4(), &[], &[], [400.0, 300.0]), MIDDLE);
 }
 
 #[test]
@@ -83,7 +83,46 @@ fn a_view_finds_room_on_the_largest_paper() {
     let sheet = Sheet::new("Sheet 1", paper, Scale::FULL);
     let last = Area::around([2500.0, 2600.0], [4700.0, 4500.0]);
     let size = [400.0, 180.0];
-    let new = Area::around(clear_place(&sheet, &[last], size), size);
+    let new = Area::around(clear_place(&sheet, &[last], &[], size), size);
     assert!(!last.grown(10.0).overlaps(&new), "{new:?}");
     assert_eq!(over(&sheet, &new.grown(5.0)), None, "{new:?}");
+}
+
+/// Whether a view of `size` at `at` keeps 5 mm from `mark`.
+fn clear_of(mark: Area, at: [f64; 2], size: [f64; 2]) -> bool {
+    !mark.overlaps(&Area::around(at, size).grown(5.0))
+}
+
+#[test]
+fn a_view_goes_past_a_note_on_its_right_and_stays_in_line() {
+    let last = Area::around([60.0, 116.0], [60.0, 40.0]);
+    let note = Area::around([110.0, 120.0], [20.0, 3.5]);
+    let size = [60.0, 40.0];
+    let at = clear_place(&a4(), &[last], &[note], size);
+    assert!(clear_of(note, at, size) && at[0] > note.high[0], "{at:?}");
+    assert_eq!(at[1], 116.0);
+    // One that is out of the way moves nothing.
+    let above = Area::around([110.0, 180.0], [20.0, 3.5]);
+    let at = clear_place(&a4(), &[last], &[above], size);
+    assert_eq!(at, [130.0, 116.0]);
+}
+
+#[test]
+fn a_view_goes_below_when_a_note_leaves_too_little_room_on_the_right() {
+    let last = Area::around([110.0, 160.0], [100.0, 40.0]);
+    let note = Area::around([215.0, 160.0], [60.0, 3.5]);
+    let size = [80.0, 50.0];
+    let at = clear_place(&a4(), &[last], &[note], size);
+    assert_eq!(at, [110.0, 160.0 - 20.0 - 10.0 - 25.0]);
+}
+
+#[test]
+fn a_view_covers_a_note_rather_than_a_view() {
+    let last = Area::around([80.0, 116.0], [110.0, 150.0]);
+    let note = Area::around([215.0, 120.0], [130.0, 140.0]);
+    let size = [80.0, 60.0];
+    let at = clear_place(&a4(), &[last], &[note], size);
+    let new = Area::around(at, size);
+    assert!(!last.grown(10.0).overlaps(&new), "{at:?}");
+    assert_eq!(over(&a4(), &new.grown(5.0)), None, "{at:?}");
 }

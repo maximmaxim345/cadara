@@ -18,7 +18,7 @@ use drawing_module::{
 use iced::widget::{column, container, text};
 use iced::Element;
 use model_cache::Soon;
-use model_io::sheet::scale_name;
+use model_io::sheet::{scale_below, scale_name};
 use project::DataId;
 use uuid::Uuid;
 use workspace::Read;
@@ -597,7 +597,31 @@ impl DrawingWorkspace {
         let taken: Vec<_> = (drawing.places(sheet.id, size_of).into_iter())
             .filter_map(|(id, at)| Some(Area::around(at, size_of(drawing.view(id)?.1))))
             .collect();
-        clear_place(sheet, &taken, size).map(|at| Finite::try_from(at).unwrap_or_default())
+        let mut marks = self.marks(drawing, sheet);
+        // The scale written below the view keeps clear of them too.
+        if let Some(label) = scale_below(scale, sheet.scale, size) {
+            for mark in &mut marks {
+                mark.high[1] -= label.at[1] + size[1] / 2.0;
+            }
+        }
+        clear_place(sheet, &taken, &marks, size).map(|at| Finite::try_from(at).unwrap_or_default())
+    }
+
+    /// What the notes and the dimensions of `sheet` take of it.
+    fn marks(&self, drawing: &Drawing, sheet: &Sheet) -> Vec<Area> {
+        let notes = (sheet.notes().iter()).flat_map(|note| {
+            model_io::sheet::note(note, note.at.map(Finite::get))
+                .into_iter()
+                .filter_map(|line| Area::of(line.corners()))
+        });
+        let places = drawing.places(sheet.id, |view| self.lines.size_on_paper(drawing, view));
+        let dimensions = (sheet.dimensions().iter()).filter_map(|dimension| {
+            let (_, middle) = *places.iter().find(|(id, _)| *id == dimension.view)?;
+            let measured = self.dimensions.last(dimension.id)?;
+            let mark = measured.mark(dimension.at.map(Finite::get)).moved(middle);
+            Area::of(mark.points())
+        });
+        notes.chain(dimensions).collect()
     }
 
     /// The parts and assemblies of the project by name, which a view can show, each assembly
