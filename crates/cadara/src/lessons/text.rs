@@ -1,5 +1,6 @@
 //! The texts of the lessons, one file per language.
 
+use super::parts::Part;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
@@ -53,8 +54,9 @@ pub struct LessonText {
     pub title: String,
     pub summary: String,
     pub minutes: u32,
-    /// The name of the part it places, made beside its document.
-    pub part: Option<String>,
+    /// The names of the parts it places, made beside its document.
+    #[serde(default)]
+    pub parts: BTreeMap<Part, String>,
     pub steps: BTreeMap<String, StepText>,
     pub end: StepText,
 }

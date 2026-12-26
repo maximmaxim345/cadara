@@ -5,8 +5,8 @@
 
 pub mod around;
 pub mod card;
-mod leaf;
 mod list;
+mod parts;
 mod text;
 
 use crate::workspaces::{ASSEMBLY, PART};
@@ -83,6 +83,8 @@ enum Guide {
     Place,
     /// A joint that lets one part turn on another.
     Join,
+    /// A joint that holds the third part on the two joined before.
+    Hold,
     /// A drag on a part that a joint lets turn.
     Swing,
 }
@@ -253,7 +255,7 @@ const KNOB: Lesson = Lesson {
     ],
 };
 
-/// Two leaves that turn on one axis, in an assembly.
+/// Two leaves that turn on a pin, in an assembly.
 const HINGE: Lesson = Lesson {
     id: "hinge",
     icon: icara::Icon::Hinge,
@@ -275,6 +277,18 @@ const HINGE: Lesson = Lesson {
             id: "joint",
             goal: Goal::Part(|facts| facts.turn.is_some()),
             guide: Guide::Join,
+            dialog: Some("Joint"),
+        },
+        Step {
+            id: "pin",
+            goal: Goal::Part(|facts| facts.instances > 2),
+            guide: Guide::Place,
+            dialog: Some("Insert"),
+        },
+        Step {
+            id: "seat",
+            goal: Goal::Part(|facts| facts.joined > 2),
+            guide: Guide::Hold,
             dialog: Some("Joint"),
         },
         Step {

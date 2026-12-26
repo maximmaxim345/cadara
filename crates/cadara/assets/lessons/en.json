@@ -385,9 +385,12 @@
     },
     "hinge": {
       "title": "Hinge",
-      "summary": "Two parts that move: place them, join them and swing one.",
-      "minutes": 3,
-      "part": "Hinge leaf",
+      "summary": "Parts that move: place two leaves and a pin, join them and swing one.",
+      "minutes": 4,
+      "parts": {
+        "hinge-leaf": "Hinge leaf",
+        "hinge-pin": "Hinge pin"
+      },
       "steps": {
         "insert": {
           "title": "Place the first leaf",
@@ -445,6 +448,31 @@
             }
           }
         },
+        "pin": {
+          "title": "Place the pin",
+          "mouse": "The leaves need a pin to turn on. Click [Insert] in the toolbar, double click [Hinge pin] in the list and press Enter.",
+          "touch": "The leaves need a pin to turn on. Tap [Insert], then tap [Hinge pin] in the list twice. Tap [Accept].",
+          "when": {
+            "dialog": {
+              "mouse": "It stands on its head beside the hinge. Press Enter to place it there.",
+              "touch": "It stands on its head beside the hinge. Tap [Accept] to place it there."
+            }
+          }
+        },
+        "seat": {
+          "title": "Put the pin in",
+          "mouse": "Click [Joint] in the toolbar. Click the pin's head, on the ring around the shaft, then the round top of the hinge. The pin turns over and drops in. Rigid is picked already and holds it there, so press Enter.",
+          "touch": "Tap [Joint]. Tap the pin's head, on the ring around the shaft, then the round top of the hinge. The pin turns over and drops in. Rigid is picked already and holds it there, so tap [Accept].",
+          "when": {
+            "dialog": {
+              "mouse": "Click the pin's head, on the ring around the shaft, then the round top of the hinge. The pin turns over and drops in. Rigid is picked already and holds it there, so press Enter.",
+              "touch": "Tap the pin's head, on the ring around the shaft, then the round top of the hinge. The pin turns over and drops in. Rigid is picked already and holds it there, so tap [Accept]."
+            },
+            "alone": {
+              "mouse": "There is no third part to join yet. Insert one first, or skip this step."
+            }
+          }
+        },
         "swing": {
           "title": "Swing it",
           "mouse": "Drag the front leaf to the left. It turns around the joint and can't go anywhere else.",
@@ -458,7 +486,7 @@
       },
       "end": {
         "title": "It moves",
-        "mouse": "You place parts, and joints say how they move. Both leaves come from the one part Hinge leaf, so a change there shows in both. Limits in the joint can stop it where the leaves would meet."
+        "mouse": "You place parts, and joints say how they move: Revolute lets a leaf turn, Rigid holds the pin. Both leaves come from the one part Hinge leaf, so a change there shows in both. Limits in the joint can stop it where the leaves would meet."
       }
     }
   }
