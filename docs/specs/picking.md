@@ -378,8 +378,10 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   names the newest sketch no step uses ("Sketch 1 has no closed shape to
   extrude. Join the ends marked in the view.") with `Edit Sketch 1`, which
   drops the step and opens the sketch. The loose ends carry the rings of
-  `sketch.md` section 2. A sketch that looks like a path there, such as one
-  line, has no rings here either and reads "Draw a closed shape in it.".
+  `sketch.md` section 2. The hint above the footer ("Pick the regions or
+  faces to extrude.") stays away meanwhile. A sketch that looks like a path
+  there, such as one line, has no rings here either and reads "Draw a closed
+  shape in it.".
   A Sweep's path is open on purpose, so it marks no ends, offers no sketch
   to edit and says "The profile needs a closed shape. Draw one in another
   sketch, or pick Round."

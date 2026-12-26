@@ -42,7 +42,7 @@ use modeling_module::persistent_data::{BuiltModel, RoundSeat, Step};
 use modeling_module::profile::{shown_profile, Profile, RegionLookup, RegionRef};
 use modeling_module::session_data::{Draft, DraftOrigin, SessionChange};
 use modeling_module::step_error::WalkError;
-use modeling_module::tool::sizes::Rounding;
+use modeling_module::tool::sizes::{start_radius, Rounding};
 use modeling_module::tool::{
     contour_flange, convert_to_sheet::size_to_walls, datum, extrude, flange, StepTool,
 };
@@ -5258,9 +5258,13 @@ impl PartWorkspace {
             let confirmed: Vec<BodyId> = was
                 .iter()
                 .filter(|id| !now.contains(id))
-                .filter_map(|id| built.piece_mark(&built.body(id)?.id))
-                .filter(|mark| !marks.contains(mark))
-                .map(|mark| mark.body)
+                .filter_map(|id| Some(&built.body(id)?.id))
+                .filter(|id| {
+                    // A piece whose cut is gone is whole and has none any more.
+                    let mark = built.piece_mark(id);
+                    mark.as_ref() != marks.iter().find(|mark| mark.body == **id)
+                })
+                .cloned()
                 .collect();
             if !confirmed.is_empty() && was.len() == now.len() + confirmed.len() {
                 operation = before;
@@ -5476,14 +5480,14 @@ impl PartWorkspace {
             ModelingOperation::Thicken(t) if last.thicken.is_none() => {
                 t.thickness = within_bends(model, &t.faces, t.thickness);
             }
-            ModelingOperation::Fillet(f) if last.fillet.is_none() => {
+            ModelingOperation::Fillet(f) => {
                 if let FilletTarget::Edges(edges) = &f.target {
-                    f.radius = crate::draft::default_radius(edges, rounding);
+                    f.radius = start_radius(last.fillet, edges, model.fillet_room(edges), rounding);
                 }
             }
-            ModelingOperation::Chamfer(c) if last.chamfer.is_none() => {
+            ModelingOperation::Chamfer(c) => {
                 let ChamferTarget::Edges(edges) = &c.target;
-                c.distance = crate::draft::default_radius(edges, rounding);
+                c.distance = start_radius(last.chamfer, edges, model.chamfer_room(edges), rounding);
             }
             ModelingOperation::Pattern(Pattern::Linear {
                 source: PatternSource::Bodies { bodies, .. },

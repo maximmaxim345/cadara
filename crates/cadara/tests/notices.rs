@@ -28,8 +28,6 @@ fn a_notice_shows_above_the_open_drawer_on_a_phone() {
 
 /// A phone with the drawer open over a part of eight parameters, whose rows fill the drawer.
 fn phone_with_full_drawer() -> ShellHarness {
-    // The words follow the last pointer, which a window opened before in this test leaves behind.
-    icara::pointer::note_kind(icara::pointer::Kind::Mouse);
     let mut shell = ShellHarness::new();
     shell.resize(390.0, 844.0);
     shell.msg("newproject:Personal");

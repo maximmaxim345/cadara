@@ -480,6 +480,68 @@ fn live_length_spot(
     )
 }
 
+/// Pixels the length of a running chain's line keeps off the line, so its value covers neither of
+/// the line's ends, the pointer at one and the check dot on the other.
+const CHAIN_CLEAR_PX: f64 = 16.0;
+
+/// Pixels around a point that closes the chain which no value covers where a spot allows.
+const CLOSING_CLEAR_PX: f64 = 14.0;
+
+/// The boxes around the points `closing` a chain that its values keep clear of.
+#[must_use]
+pub fn closing_boxes(closing: &[Point2D], world_per_px: f64) -> Vec<(Point2D, Point2D)> {
+    let reach = CLOSING_CLEAR_PX * world_per_px;
+    closing
+        .iter()
+        .map(|at| {
+            (
+                Point2D::new(at.x - reach, at.y - reach),
+                Point2D::new(at.x + reach, at.y + reach),
+            )
+        })
+        .collect()
+}
+
+/// Where the value of a running chain's line shows in a pill of `width` by `height` pixels: off
+/// the line on `side`, over none of the points `closing` the chain, and then under the fewest
+/// `covered` boxes.
+#[must_use]
+pub fn chain_spot(
+    ruler: &Ruler,
+    world_per_px: f64,
+    (width, height): (f64, f64),
+    covered: &[(Point2D, Point2D)],
+    (closing, side): (&[Point2D], f64),
+) -> Point2D {
+    let reach_px = across_reach_px(ruler, (2.0f64.mul_add(PILL_MARGIN_PX, width), height));
+    let closing = closing_boxes(closing, world_per_px);
+    let clear = std::iter::once(CHAIN_CLEAR_PX)
+        .chain(CLEAR_PX.into_iter().filter(|px| *px > CHAIN_CLEAR_PX));
+    clear
+        .flat_map(|clear| [side, -side].map(|side| side * (reach_px + clear) * world_per_px))
+        .flat_map(|across| ALONG.map(|along| (across, along * ruler.span())))
+        .map(|(across, along)| {
+            ruler.placed_at(DimensionPlacement {
+                along: Some(along),
+                across,
+            })
+        })
+        .enumerate()
+        .min_by_key(|(order, at)| {
+            let pill = Rect::pill_sized(*at, world_per_px, width, height / 2.0);
+            let under = |boxes: &[(Point2D, Point2D)]| {
+                (boxes.iter())
+                    .filter(|&&(min, max)| Rect { min, max }.overlaps(&pill))
+                    .count()
+            };
+            (under(&closing), under(covered), *order)
+        })
+        .map_or_else(
+            || ruler.layout(None, ruler::OFFSET_PX * world_per_px).1,
+            |(_, at)| at,
+        )
+}
+
 /// The first of `spots` whose pill lies under none of the `covered` boxes, else the one under the fewest.
 fn least_covered(
     spots: impl IntoIterator<Item = Point2D>,
@@ -669,6 +731,8 @@ pub fn shown(
     world_per_px: f64,
     covered: &[(Point2D, Point2D)],
 ) -> Vec<Placed> {
+    let closing = closing_boxes(&state.tools.tool_state.closing, world_per_px);
+    let covered = &[covered, &closing].concat();
     state.tools.layouts.layout(Inputs {
         sketch,
         preview: &state.tools.drag_preview,

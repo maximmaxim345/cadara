@@ -371,6 +371,74 @@ impl PartWorkspace {
                 .then(|| self.parked_row(cx, &sizes))
                 .flatten();
         }
+        let field = self.draw_size.text.as_deref().and_then(|text| {
+            let size = Self::live_sizes(cx)
+                .into_iter()
+                .nth(self.draw_size.target)?;
+            Some(f64::from(Self::size_editor(cx, &size, text).width()))
+        });
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.size_field = field);
+    }
+
+    /// The spots around the points that close the running chain and around its check dot, where a
+    /// click goes to the view whatever shows there.
+    pub(crate) fn chain_spots(cx: &ViewCx<'_>) -> Vec<(iced::Point, f32)> {
+        let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
+            return vec![];
+        };
+        let tool = &state.tools.tool_state;
+        let closing = (tool.closing.iter()).map(|at| (*at, sketch_mode::CLOSING_REACH));
+        let dot = tool
+            .chain_end()
+            .map(|at| (at, sketch_mode::CHECK_DOT_RADIUS));
+        closing
+            .chain(dot)
+            .filter_map(|(at, reach)| Some((Self::sketch_to_screen(cx, at)?, reach)))
+            .collect()
+    }
+
+    /// How wide the value of the running line shows, its field while it is typed into.
+    fn size_width(cx: &ViewCx<'_>) -> f64 {
+        (cx.viewport.state.plugin_state::<ModelingViewportState>())
+            .and_then(|s| s.inbox.size_field)
+            .unwrap_or(dimension_layout::DEFAULT_PILL_PX)
+    }
+
+    /// The spots of [`Self::chain_spots`] and the typed length of a line without a direction, which lies
+    /// where the next line may go: the mouse passes through it as through nothing, a finger types.
+    fn size_spots(cx: &ViewCx<'_>, sizes: &[LiveSize]) -> Vec<(iced::Point, f32)> {
+        let mut spots = Self::chain_spots(cx);
+        let mouse_draws_chain = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .is_some_and(|s| {
+                s.tools.touch_lift.is_none() && s.tools.tool_state.chain_end().is_some()
+            });
+        if let ([size], true) = (sizes, mouse_draws_chain && !spots.is_empty()) {
+            if size.ruler.is_none() {
+                let at = Self::size_anchors(cx, sizes).0.into_iter().flatten();
+                #[allow(clippy::cast_possible_truncation, reason = "a width in pixels")]
+                let reach = Self::size_width(cx) as f32 / 2.0 + 4.0;
+                spots.extend(at.map(|at| (at, reach)));
+            }
+        }
+        spots
+    }
+
+    /// Whether a value of `size` right below its point would lie on a point that closes the chain.
+    fn closes_below(cx: &ViewCx<'_>, size: &LiveSize) -> bool {
+        let height = icara::density::height(icara::VALUE_BOX_HEIGHT);
+        let Some(at) = Self::sketch_to_screen(cx, size.origin) else {
+            return false;
+        };
+        let pill = value_floor::centered(Self::size_width(cx), f64::from(height))
+            + iced::Vector::new(at.x, at.y + height + STACK_GAP_PX);
+        Self::chain_spots(cx).iter().any(|(spot, reach)| {
+            *reach >= sketch_mode::CLOSING_REACH && pill.expand(*reach).contains(*spot)
+        })
     }
 
     /// Where the view shows the sketch point `at`.
@@ -508,6 +576,11 @@ impl PartWorkspace {
             .state
             .plugin_state::<ModelingViewportState>()
             .map(|s| f64::from(s.view.camera.world_per_pixel(bounds.height.max(1.0))))?;
+        let spots = if self.parked(cx, &sizes) {
+            vec![]
+        } else {
+            Self::size_spots(cx, &sizes)
+        };
         let (pills, field) = if self.parked(cx, &sizes) {
             self.parked_size_layers(cx, &sizes)
         } else if dimension_layout::joined(&sizes, world_per_px) {
@@ -523,7 +596,10 @@ impl PartWorkspace {
         };
         // A layer of its own for the field, so it keeps the focus, the caret and the system
         // keyboard when the joined pill splits or typing moves on to the next size.
-        Some(fill(std::iter::once(fill(pills)).chain(field).collect()))
+        Some(icara::let_through(
+            fill(std::iter::once(fill(pills)).chain(field).collect()),
+            spots,
+        ))
     }
 
     /// Whether a finger placed the first point and lifted, so no shape follows it yet and a value
@@ -757,6 +833,11 @@ impl PartWorkspace {
                         iced::Point::new(p.x, placed.top + height / 2.0)
                     }),
                     (None, None, _) => {
+                        let row = if Self::closes_below(cx, size) {
+                            -row
+                        } else {
+                            row
+                        };
                         origin().map(|p| iced::Point::new(p.x, row.mul_add(i as f32 + 1.0, p.y)))
                     }
                 };

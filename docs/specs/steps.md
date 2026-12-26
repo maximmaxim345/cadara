@@ -943,6 +943,13 @@ Chamfer, or of the model's shortest side while no edge is picked. A Move face
 starts with a tenth of that side, a Shell, Thicken or Offset face with a
 twentieth. It is rounded down to 1, 2 or 5 times a power of ten in the unit of
 the document, inches in a document in inches and millimeters in all others.
+A Fillet or Chamfer opened with edges selected starts with a tenth of the room
+the faces beside them leave where that is more, so the corner of a 60 x 30 mm
+plate 4 mm thick starts with 2 mm. It starts no larger than those faces allow: on a wall 2 mm thick with 1 mm, also when the last
+one was accepted with 5 mm. The edges tangent to the selected ones count too,
+up to 12, so a wall with round ends 2 mm thick starts with 0.5 mm, half of it
+for each side. More than 12 selected edges are not measured.
+Opened first, it keeps the size its dialog shows when an edge is picked.
 Where nothing gives a scale it is fixed:
 
 | Size | mm, cm, m | in |

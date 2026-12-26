@@ -550,3 +550,33 @@ fn a_click_after_pick_again_marks_the_half_as_it_was_before_the_scale() {
     part.click_world(SCALED);
     assert_eq!(held_bodies(&part).len(), 0);
 }
+
+#[test]
+fn a_click_after_pick_again_keeps_the_part_whose_split_is_suppressed() {
+    let mut part = ring();
+    part.msg("add:split");
+    part.msg("plane:yz");
+    part.msg("accept");
+    part.msg("part:0");
+    part.msg("add:scale");
+    part.msg("scaleabout:origin");
+    part.msg("value:2");
+    part.msg("accept");
+    assert_eq!(warnings_of(&part, 3), 0);
+    let marks = |part: &WorkspaceHarness| data(part).steps()[3].piece_marks.len();
+    assert_eq!(marks(&part), 1);
+
+    part.msg("suppress:2");
+    assert_eq!(data(&part).build().bodies.len(), 1);
+    assert_eq!(warnings_of(&part, 3), 1);
+
+    part.msg("edit:3");
+    part.msg("view:front");
+    part.msg("fit");
+    part.msg("pickagain:bodies");
+    part.click_world([0.0, -50.0, 30.0]);
+    assert_eq!(held_bodies(&part).len(), 1);
+    part.msg("accept");
+    assert_eq!(marks(&part), 0);
+    assert_eq!(warnings_of(&part, 3), 0);
+}
