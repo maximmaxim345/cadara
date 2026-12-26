@@ -154,7 +154,7 @@ something in the sketch is placed from a polygon or a copy and the edit
 - would leave a copy behind,
 - or is any edit of a sketch with a pattern measured from its own copies.
 
-A sketch without the flag is placed as the builds before version 4 of the Part
+A sketch without the flag is placed as the builds before version 28 of the Part
 module did (saved-format.md section 11): each change places the polygons and
 then each pattern once in the order they were made, and `MovePoint` only the
 patterns that copy or measure from that point, so copies of copies can stay
@@ -230,7 +230,7 @@ corner or side in it apart from the instance. Copy points derive from
 their source point ids the same way, so copies of curves that share a point
 share the copied point, and a copied rectangle stays one closed loop.
 
-Patterns saved before version 4 of the Part module lack `mixed_ids` and turn
+Patterns saved before version 28 of the Part module lack `mixed_ids` and turn
 the source by 64 bits in place of mixing it (`copy_id`). A copy of a copy is
 turned twice, which puts the source's own low bits back where the instance
 goes. So instance `j`
@@ -519,7 +519,7 @@ handles on a selected pattern outside its dialog.
 
 ## 6. Projected edges as sources
 
-A projected line, arc or circle is a source of every pattern, alone, in a
+A projected edge is a source of every pattern, alone, in a
 chain, in a region or in a box, together with drawn curves or without them.
 Its copies stay linked: when the model under the projection changes, the
 projection moves and the copies follow.
@@ -550,9 +550,8 @@ projection moves and the copies follow.
   pattern when it copied nothing else.
 - Edges of other kinds: an edge that becomes an ellipse, an elliptical arc or
   a spline on the sketch plane is copied by Mirror, Linear and Circular as the same curve in
-  its new place. Offset refuses it. A source of an offset whose edge turns
-  into such a curve later has no copy until the edge is a line, arc or circle
-  again. An edge seen end on has no copy either.
+  its new place, and Offset takes it like a drawn one
+  (`sketch-offset.md`). An edge seen end on has no copy.
 - Constraints and dimensions: a copy of a projection stands as fixed as the
   projection. Drawn geometry can be constrained to it and dimensioned from
   it and follows it, a drag of it moves nothing, a dimension between two

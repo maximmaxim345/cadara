@@ -18,7 +18,7 @@ use modeling_module::operation::ModelingOperation;
 use workspace::History;
 
 /// Why the toolbar greys out while a step dialog or a dialog of the sketch is open.
-pub const OPEN_STEP_TIP: &str = "Press Accept or Cancel in the open dialog first";
+pub const OPEN_STEP_TIP: &str = workspace_kit::views::OPEN_DIALOG_TIP;
 /// Why the toolbar greys out while a sketch dialog is open outside sketch mode.
 const OPEN_SKETCH_TIP: &str = "Finish or cancel the open sketch first";
 

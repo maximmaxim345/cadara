@@ -79,8 +79,7 @@ side by side, which is what makes "inserting at the cursor" readable.
   panel body). It is drawn as one widget, not per row, so dot, line, ticks and
   arrow always join.
 - Top: 8 px filled dot at the rail start, 4 px above the first row. The dot is
-  the document origin. Hover tooltip: "Origin". Right-click: `Show origin
-  planes` / `Hide origin planes`.
+  the document origin and takes no hover or click.
 - Each active row gets a 6 px horizontal tick from the rail toward its icon,
   vertically centered on the row (the `├` in the sketch).
 - Cursor: after the last active row the rail turns 90 degrees right into a
@@ -194,6 +193,8 @@ Context menu (NEW `context_menu`), items in this order, disabled items shown
 greyed with no tooltip needed:
 1. `Edit` (Enter)
 2. `Rename` (F2)
+   On the row of an imported file `Replace file…` follows
+   (`attachments-and-step-import.md`)
 3. `Show` / `Hide` (only for eye rows) (H)
    On a sketch's row `Export DXF…` follows (`export.md`), greyed while suppressed
 4. `Roll back to here` (moves the cursor to just after this row) and `Roll to
@@ -608,15 +609,19 @@ Replaces the always-visible text input.
 - Click (anywhere on the box): opens the document menu below the box, left
   aligned, same width:
   - `Rename` (F2 when the title has focus)
-  - `Duplicate` (`duplicate.md`)
-  - `Description...` opens an inline multi-line field under the name
+  - `Duplicate` (`duplicate.md`), not for a part modeled in an Assembly,
+    which has `Move to own document` and `Show assembly` here
+  - `Replace file…` for an Assembly imported from a file
+    (`attachments-and-step-import.md`, Part 4)
   - `Length: Millimeters ▸` and `Angle: Degrees ▸`, submenus with every
     unit and a check on the one in use (Units of a document, below)
+  - `New drawing` (`drawings.md`), greyed with the reason when there is
+    nothing to draw
   - `New documents use ▸` with the length unit a new document starts in
     below it, `Millimeters` (Starting unit below)
-  - `Replace file…` after `Rename` for an Assembly imported from a file
-    (`attachments-and-step-import.md`, Part 4)
-  - `History` after `Export` (`history.md`), greyed with "Finish the sketch
+  - `Show lesson` while the running lesson is hidden (`lessons.md`)
+  - `Export` (`export.md`) and `Print` (`print.md`)
+  - `History` (`history.md`), greyed with "Finish the sketch
     first" while a sketch is open. In History `Back to present` takes its
     place, at `Present` `Close History`, and the title box's small line
     reads "Read only" after the kind or "in Table". Outside History it names
@@ -625,6 +630,7 @@ Replaces the always-visible text input.
   - separator
   - `Show in project` (switches to the Projects tab, reveals and selects the
     document)
+  - `Invite…`, or `Session…` once the project is in one (`sessions.md`)
 - Starting unit: `New documents use` is a setting of the app, for every
   project, kept with the other settings (`saved-format.md` section 9). It
   starts at millimeters.
@@ -706,8 +712,8 @@ Phase 1 (smallest version that feels right):
   positional in phase 1 if per-body identity is not ready (see decision 3).
 
 Phase 2: drag to reorder with dependency check,
-Description, Duplicate, `Hide others`, panel resize handle,
-horizontal timeline option (Notes.md).
+a description of the document, Duplicate, `Hide others` (built as
+`Isolate`), panel resize handle, horizontal timeline option (Notes.md).
 
 Out of scope: folders inside folders.
 
@@ -773,5 +779,5 @@ Every recommendation below was accepted.
    yes, but ship rename only once identity is stable, otherwise renamed parts
    can swap names after an edit.
 4. Should the top dot become a full `Origin` row with an eye (Fusion 360
-   browser)? Recommendation: no, keep the mockup's dot and give it the
-   context menu, it keeps the timeline purely chronological.
+   browser)? Recommendation: no, keep the mockup's dot, it keeps the
+   timeline purely chronological.

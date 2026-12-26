@@ -314,8 +314,8 @@ belong, and nothing in the slicer brings that back.
 ## DXF
 
 A DXF file holds flat lines at full size, for a laser cutter, a router, a
-drawing or another CAD tool. CADara writes these files and does not read
-them. A part
+drawing or another CAD tool. Reading one into a sketch is in
+`dxf-import.md`. A part
 bent from sheet is laid flat first with its own tool (`flat-pattern.md`).
 The PDF and DXF files of a drawing's sheet are in `drawings.md`.
 

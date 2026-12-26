@@ -51,10 +51,7 @@ impl ThreadSize {
     /// The table row of the size, `None` for one this version doesn't list.
     #[must_use]
     pub fn row(&self) -> Option<&'static MetricSize> {
-        ISO_METRIC
-            .iter()
-            .filter(|_| self.standard == HoleStandard::IsoMetric)
-            .find(|row| row.designation == self.designation)
+        self.standard.metric_row(&self.designation)
     }
 }
 
@@ -409,10 +406,9 @@ impl ThreadStep {
                 let row = self.size.as_ref().and_then(ThreadSize::row);
                 let name = row.map_or_else(|| self.label(), |row| row.designation.to_string());
                 if wall.boss {
-                    let hole = row.map_or_else(
-                        || self.diameter - self.pitch,
-                        |row| row.diameter(HoleFit::TapDrill),
-                    );
+                    let hole = row.map_or(self.diameter - self.pitch, |row| {
+                        row.diameter(HoleFit::TapDrill)
+                    });
                     (hole, format!("hole with an inside thread, {name}"))
                 } else {
                     let what = format!("rod with an outside thread, {name}");
