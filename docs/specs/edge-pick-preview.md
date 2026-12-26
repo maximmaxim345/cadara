@@ -10,9 +10,8 @@ picking on the original edges.
 ## What the user does and sees
 
 - Fillet (or Chamfer) opened with nothing selected picks into its Edges
-  field, as today. Each
-  edge click adds the edge and the view shows the result right away: the
-  rounded or cut body, with the removed material in red and added material
+  field. Each edge click adds the edge and the view shows the result right
+  away: the rounded or cut body, with the removed material in red and added material
   (a concave edge) in green, and the knob with its value box on the edge
   under the largest rounded or cut face.
 - This holds on freeform bodies (a loft, a sweep) too. Where the kernel can't
@@ -22,8 +21,7 @@ picking on the original edges.
   again for a lost pick draws as picked too, and a click on it removes it.
   Where the picked edge was cut in two, the click removes only the clicked
   piece. Picking and
-  removing edges is one undo step each in the dialog's own history, as
-  today.
+  removing edges is one undo step each in the dialog's own history.
 - An edge a step before the Fillet has cut is picked and lit on all the pieces
   the Fillet rounds. A click on one of them removes only that piece
   (`naming.md` section 21), and a click on a face means only the pieces around
@@ -35,21 +33,20 @@ picking on the original edges.
 - Hovered and picked edges draw at their place on the body before the
   step, over the preview, and faded where the preview or the body hides
   them (an edge under a concave fillet, a picked edge at the back), for as
-  long as the dialog is open. Today a picked edge at the back stays
-  hidden.
+  long as the dialog is open.
 - Changing the radius or distance, typing it and dragging the knob
   keep the field picking and update the preview.
 - Undo and Redo inside the dialog keep the preview on while the field
-  picks. Today they turn it off.
+  picks.
 - Editing a Fillet or Chamfer from the Design tree opens with its Edges
   field picking its stored edges, the preview on, like Fusion's edit
-  dialog. Today it opens with the field idle so the preview shows.
+  dialog.
 - With edges selected before pressing Fillet or Chamfer, or after a drag
   on the selection knob, the dialog opens with the Edges field picking
-  those edges and the preview on. Today it opens with the field idle.
+  those edges and the preview on.
 - On such a dialog and on an edited one, the first Esc stops picking and a
   second Esc closes the unchanged dialog, as the Esc ladder does for every
-  picking field. Today one Esc closes it, since the field is idle.
+  picking field.
 
 ## Several radii in one Fillet
 
@@ -173,10 +170,11 @@ stored as before, as references to the body before the step.
 
 ## How it works
 
-- `PickField::hides_preview` (was `picks_model`) leaves out `Edges`, so
-  activating the field, typing, undo and redo keep the preview on. It
-  leaves out a Hole's Centers and References fields and a Sweep's Path the
-  same way.
+- `PickField::hides_preview` leaves out `Edges`, so activating the field,
+  typing, undo and redo keep the preview on. It leaves out a Hole's Centers
+  and References fields, a Sweep's Path, a Thread's Faces, the features and
+  bodies of a step and the fields of a Datum the same way. A Split's fields
+  always turn it off.
 - The model cache keeps the body before an open draft
   (`ModelCache::before_draft_tracked`, `PersistentData::build_before_draft`),
   kept while the draft's place, the steps and the hidden parts stay, so a
@@ -198,10 +196,10 @@ stored as before, as references to the body before the step.
   a rollback) are checked against this body while the Edges field picks
   with the preview on, kept until it lands and then checked against it.
 - The viewport meshes that body in the background while a Fillet,
-  Chamfer, Flange, Convert to sheet, Hole or Sweep draft previews (`BeforeDraftNode`, `BeforeDraftMeshingNode`),
-  and hover, clicks, box selection and the pick list of the edge field use
-  its mesh once it was made from the current body. The edge highlights
-  draw from it too.
+  Chamfer, Flange, Convert to sheet, Hole, Sweep or Thread draft previews
+  (`BeforeDraftNode`, `BeforeDraftMeshingNode`), and hover, clicks, box
+  selection and the pick list of the field use its mesh once it was made from
+  the current body. The edge highlights draw from it too.
 
 ## Fusion choices
 
@@ -223,11 +221,13 @@ stored as before, as references to the body before the step.
 
 ## Left out
 
-- Shell's, Draft's, Delete face's, Offset face's, Move face's and Thicken's faces, Lid's rim, Hole's centers, Move's body, Combine's Target and Tools,
-  Datum, Image, the End face of an extrude and an axis pick still turn the
-  preview off while they pick.
-  Their picks would land on faces the preview moved or removed, which needs
-  the same base picking per tool.
+- Shell's, Draft's, Delete face's, Offset face's, Move face's and Thicken's
+  faces, the face of Convert to sheet, Lid's rim, Move's body and its From and
+  To, Combine's Target and Tools, a Split's fields, Scale's vertex, where a
+  Gear sits, the plane of a Mirror, Draft or Image, the End face of an extrude
+  and an axis pick still turn the preview off while they pick. Their picks
+  would land on faces the preview moved or removed, which needs the same base
+  picking per tool.
 - Hover still names only the edge under the cursor, without a preview of
   the result with that edge added (Fusion has none either).
 - On a large part each pick replays the steps, runs the fillet in the
