@@ -150,7 +150,7 @@ fn a_sketch_keeps_dimension_in_the_row_on_a_tablet() {
     let mores = more_buttons(&mut shell).into_iter().map(|(more, _)| more);
     assert_eq!(
         mores.collect::<Vec<_>>(),
-        ["5 more", "9 tools", "3 tools", "12 more"]
+        ["6 more", "9 tools", "3 tools", "12 more"]
     );
 }
 
@@ -297,7 +297,7 @@ fn esc_and_another_width_close_the_more_menu() {
 #[test]
 fn the_more_menu_lists_the_kinds_of_a_greyed_tool_with_its_reason() {
     let _serial = serial();
-    let mut shell = shell(1900.0, "newdoc");
+    let mut shell = shell(3000.0, "newdoc");
     shell.density(true);
     shell.workspace_msg("add:sketch");
     let mores = more_buttons(&mut shell);

@@ -542,8 +542,9 @@ impl Comments {
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 let mesh = s.view.mesh.as_ref().filter(|_| behind);
-                let out =
-                    mesh.and_then(|mesh| modeling_workspace::viewport::pins::outward(&mesh.0, at));
+                let out = mesh
+                    .and_then(modeling_workspace::viewport::state::DrawnMesh::get)
+                    .and_then(|mesh| modeling_workspace::viewport::pins::outward(&mesh, at));
                 s.look_at_point(at, out, bounds);
             });
     }

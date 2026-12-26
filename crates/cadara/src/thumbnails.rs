@@ -326,8 +326,9 @@ impl Loaded {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    fn render(&self, data: project::DataId) -> std::future::Ready<Rendered> {
-        std::future::ready(render(&self.cache, &self.view, data))
+    #[allow(clippy::future_not_send)]
+    async fn render(&self, data: project::DataId) -> Rendered {
+        render_soon(&self.cache, &self.view, data).await
     }
 
     /// Renders once the model cache's worker built the model, which the page waits for without blocking.
@@ -578,16 +579,27 @@ impl std::fmt::Debug for Thumbnails {
     }
 }
 
-/// The thumbnail of `data` of `view`, built in `cache` where asked. A model that leaves out a
-/// step, also of a part it places, fails, so the last thumbnail stays.
-#[cfg(not(target_arch = "wasm32"))]
+/// The thumbnail of `data` of `view`, for the harness.
+#[cfg(all(debug_driver, not(target_arch = "wasm32")))]
 pub fn render(
     cache: &Arc<model_cache::ModelCache>,
     view: &Arc<project::ProjectView>,
     data: project::DataId,
 ) -> Rendered {
+    block_on(render_soon(cache, view, data))
+}
+
+/// The thumbnail of `data` of `view`, built in `cache` where asked. A model that leaves out a
+/// step, also of a part it places, fails, so the last thumbnail stays.
+#[cfg(not(target_arch = "wasm32"))]
+#[allow(clippy::future_not_send)]
+async fn render_soon(
+    cache: &Arc<model_cache::ModelCache>,
+    view: &Arc<project::ProjectView>,
+    data: project::DataId,
+) -> Rendered {
     if let Some(drawn) = drawn(cache, view, data) {
-        return iced::futures::executor::block_on(drawn);
+        return drawn.await;
     }
     unbuilt(cache, view, data).unwrap_or_else(|| {
         let built = cache.built(view, data);
@@ -1293,8 +1305,13 @@ impl App {
                 return;
             };
             let branch = self.branch_showing(&path);
+            // Its render would leave out a step the app closed on, and so give no thumbnail.
+            let left_out = self
+                .project_view_of(&path)
+                .zip(self.model_cache_of(&path))
+                .is_some_and(|(view, cache)| cache.parts_left_out(view).contains(&data));
             let of = self.thumbnails.of(&path);
-            if note_start(&path, data, branch, &content) {
+            if !left_out && note_start(&path, data, branch, &content) {
                 of.asked.insert(data, content);
                 break (path, data, branch);
             }
@@ -1352,8 +1369,20 @@ impl App {
             .filter(|job| job.path == path)
             .map(|job| job.data)
             .collect();
+        let left_out: HashSet<project::DataId> = self
+            .model_cache_of(path)
+            .map_or_default(|cache| cache.parts_left_out(&view))
+            .into_iter()
+            .flat_map(|part| std::iter::once(part).chain(view.users(part)))
+            .collect();
         for data in waiting {
-            self.refresh_thumbnail(path, data);
+            if left_out.contains(&data) {
+                (self.thumbnails.waiting).retain(|job| !job.of(path, data));
+                self.thumbnails.of(path).running.remove(&data);
+                (self.thumbnails.renewing).take_if(|(of, renewed)| of == path && *renewed == data);
+            } else {
+                self.refresh_thumbnail(path, data);
+            }
         }
         let data: Vec<_> = view
             .documents()
@@ -1366,12 +1395,6 @@ impl App {
             })
             .collect();
         let mut contents = Contents::new(&view);
-        let left_out: HashSet<project::DataId> = self
-            .model_cache_of(path)
-            .map_or_default(|cache| cache.parts_left_out(&view))
-            .into_iter()
-            .flat_map(|part| std::iter::once(part).chain(view.users(part)))
-            .collect();
         for data in data {
             self.load_data_thumbnail(path, data);
             let of = self.thumbnails.of(path);

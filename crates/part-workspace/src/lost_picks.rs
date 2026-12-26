@@ -459,6 +459,19 @@ fn unshow(state: &mut ModelingViewportState, gone: impl Fn(&ListPick) -> bool) {
         .retain(|(sketch, _)| !gone(&ListPick::Step(*sketch)));
 }
 
+/// Puts the ids the bodies `operation` of `draft` holds have in `model` in place of older ones, as
+/// clicks give them. A lost body keeps the id its step lost it under.
+pub fn hold_found_ids(operation: &mut ModelingOperation, model: &BuiltModel, draft: &Draft) {
+    let lost = lost_in(model, draft.item.id);
+    operation.replace_bodies(|id| {
+        if found(&lost, &ListPick::Body(id.clone())).is_some() {
+            return None;
+        }
+        let body = model.picked_body(id, &draft.item.piece_marks)?;
+        Some(body.id.clone())
+    });
+}
+
 /// The picks of `step` that `model` lost.
 fn lost_in(model: &BuiltModel, step: Uuid) -> Vec<LostPick> {
     model
@@ -588,10 +601,8 @@ impl PartWorkspace {
         };
         let mut state = (*state).clone();
         let mut operation = draft.item.operation.clone();
-        if field.picks_bodies() {
-            let (built, marks) = (self.model_picked_on(cx, field), &draft.item.piece_marks);
-            operation.replace_bodies(|id| built.marked_body(id, marks).map(|b| b.id.clone()));
-        }
+        let built = self.model_picked_on(cx, field);
+        hold_found_ids(&mut operation, &built, draft);
         let mut held = field.entries(&operation);
         self.read_picks_into(cx, field, draft, &mut operation, &mut state);
         let shown = field.entries(&operation);

@@ -111,13 +111,13 @@ impl Comments {
             return;
         }
         self.sight.sights.clear();
-        if let Some(DrawnMesh(mesh)) = &now.mesh {
+        if let Some(mesh) = now.mesh.as_ref().and_then(DrawnMesh::get) {
             let at: Vec<Vec3> = now.points.iter().map(|(_, at)| *at).collect();
             let sights = modeling_workspace::viewport::pins::sights(
-                mesh,
+                &mesh,
                 &now.camera,
                 now.bounds,
-                state.clip(mesh),
+                state.clip(&mesh),
                 &at,
             );
             let threads = now.points.iter().map(|(thread, _)| *thread);

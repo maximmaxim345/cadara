@@ -138,7 +138,8 @@ impl Player {
             }
             others.push(ring);
         }
-        panic!("no ring is around `{label}`, but at {others:?}");
+        let card = self.shell.lesson_text();
+        panic!("no ring is around `{label}` of {card:?}, but at {others:?}");
     }
 
     /// Presses Skip, on a phone after a tap on the card's line.

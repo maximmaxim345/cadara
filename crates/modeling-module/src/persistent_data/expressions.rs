@@ -36,7 +36,8 @@ impl PersistentData {
     }
 
     /// The names the parameters and `steps` read that no own parameter holds.
-    pub(crate) fn outer_names(&self, steps: &[Step]) -> Vec<String> {
+    #[must_use]
+    pub fn outer_names(&self, steps: &[Step]) -> Vec<String> {
         let texts = self
             .parameters
             .iter()

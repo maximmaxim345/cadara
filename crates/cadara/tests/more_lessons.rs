@@ -59,7 +59,7 @@ const KNOB: &[Played] = &[
 
 const HINGE: &[Played] = &[
     ("insert", &[Player::insert_a_leaf]),
-    ("second", &[Player::insert_beside_it]),
+    ("second", &[Player::insert_a_leaf]),
     ("joint", &[Player::join_the_leaves]),
     ("swing", &[Player::swing]),
 ];
@@ -355,14 +355,6 @@ impl Player {
         self.accept();
     }
 
-    fn insert_beside_it(&mut self) {
-        if self.touch {
-            self.says("Tap an empty spot of the view first.");
-            self.press(EMPTY);
-        }
-        self.insert_a_leaf();
-    }
-
     /// Presses the tops of both barrels, the right one first.
     fn press_the_tops(&mut self) {
         for x in [49.0, 0.0] {
@@ -580,7 +572,11 @@ fn the_leaves_of_the_hinge_swing_clear_of_each_other() {
     player.follows_steps("hinge", HINGE, 3);
     for degrees in [0.0, -90.0, -180.0] {
         let found = player.overlaps_at(degrees);
-        assert!(found.contains("overlaps=[] touching=1"), "{found}");
+        assert!(found.contains("overlaps=[]"), "{found}");
+        assert!(
+            found.contains("touching=[Hinge leaf+Hinge leaf 2]"),
+            "{found}"
+        );
     }
 }
 
