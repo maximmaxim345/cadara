@@ -759,3 +759,147 @@ fn only_copies_that_end_in_the_body_cut_with_the_whole_tool() {
     let of_rim = |name: &&TopoName| matches!(name.parents[0].tag, NameTag::EdgeBetween { .. });
     assert_eq!(rims.filter(of_rim).count(), 2);
 }
+
+/// A grip revolved about Z whose wall is a spline, 18 mm high at a `scale` of 1.
+fn grip(scale: f64) -> PersistentData {
+    let at = [
+        (10.0, 18.0),
+        (0.0, 18.0),
+        (0.0, 0.0),
+        (20.0, 0.0),
+        (20.0, 4.0),
+        (21.0, 9.0),
+        (15.0, 14.0),
+    ];
+    let at = at.map(|(x, z)| (x * scale, z * scale));
+    let mut entities: Vec<(Uuid, SketchEntity)> = (0..4)
+        .map(|i| {
+            (
+                id(150 + i),
+                SketchEntity::Line {
+                    start: id(100 + i),
+                    end: id(101 + i),
+                },
+            )
+        })
+        .collect();
+    entities.push((
+        id(154),
+        SketchEntity::Spline {
+            through: [4, 5, 6, 0].map(|i| SplinePoint::new(id(100 + i))).to_vec(),
+            closed: false,
+        },
+    ));
+    let sketch = Sketch {
+        plane: SketchPlane::World(Plane::XZ),
+        points: points(100, &at).into_iter().collect(),
+        entities: entities.into_iter().collect(),
+        ..Sketch::default()
+    };
+    let mut pd = PersistentData::default();
+    add(&mut pd, OUTLINE, ModelingOperation::Sketch(sketch));
+    add(&mut pd, BODY, revolved(OUTLINE, ExtrudeMode::Add));
+    pd
+}
+
+/// A ring of `count` scoops with rounded rims in the grip has to be as many times the one it copies.
+fn ring_of_rounded_scoops(radius: f64, count: u32) {
+    let mut pd = grip(1.0);
+    let whole = volume(&pd.build());
+    let circle = circles(Plane::XY, 7.0, &[(25.0, 0.0)]);
+    add(&mut pd, CIRCLES, ModelingOperation::Sketch(circle));
+    let depth = ExtrudeExtent::Symmetric { depth: 60.0 };
+    add(&mut pd, CUT, extrude(CIRCLES, depth, ExtrudeMode::Subtract));
+    let built = pd.build();
+    let mut faces = built.shape.faces().map(|face| Shape::from_face(&face));
+    let of_cut = |f: &Shape| built.names.name_of(f).is_some_and(|n| n.step == id(CUT));
+    let wall = faces.find(of_cut).expect("the scoop has a wall");
+    let wall = built.names.reference(&wall, &built.shape).unwrap();
+    let round = Fillet::new(radius, FilletTarget::Face(Box::new(wall)));
+    add(&mut pd, FILLET, ModelingOperation::Fillet(round));
+    let one = volume(&pd.build());
+    let ring = ModelingOperation::Pattern(Pattern::Circular {
+        source: PatternSource::Features(vec![id(CUT), id(FILLET)]),
+        axis: Axis::world(WorldAxis::Z),
+        count,
+        angle: std::f64::consts::TAU,
+    });
+    add(&mut pd, PATTERN, ring);
+    let built = pd.build();
+    assert_eq!(built.errors, []);
+    assert!(built.warnings.is_empty(), "{:?}", built.warnings);
+    assert!(built.shape.is_valid());
+    assert_eq!(built.shape.solids().len(), 1);
+    let (made, wanted) = (volume(&built), f64::from(count).mul_add(one - whole, whole));
+    // The kernel measures a freeform body to about 1e-5 of its volume.
+    assert!((made - wanted).abs() < 0.2, "{made} vs {wanted}");
+}
+
+#[test]
+fn two_scoops_rounded_by_0_1_mm_match() {
+    ring_of_rounded_scoops(0.1, 2);
+}
+
+#[test]
+fn two_scoops_rounded_by_0_3_mm_match() {
+    ring_of_rounded_scoops(0.3, 2);
+}
+
+#[test]
+fn two_scoops_rounded_by_0_8_mm_match() {
+    ring_of_rounded_scoops(0.8, 2);
+}
+
+#[test]
+fn six_scoops_rounded_by_0_8_mm_match() {
+    ring_of_rounded_scoops(0.8, 6);
+}
+
+/// Rounds the rim of one of two scoops in a grip by 0.1 mm and copies that onto the other.
+fn copy_a_tiny_fillet(scale: f64) {
+    let mut pd = grip(scale);
+    for (sketch, x) in [(30, 25.0 * scale), (32, -25.0 * scale)] {
+        let circle = circles(Plane::XY, 7.0 * scale, &[(x, 0.0)]);
+        add(&mut pd, sketch, ModelingOperation::Sketch(circle));
+        let depth = ExtrudeExtent::Symmetric { depth: 400.0 };
+        add(
+            &mut pd,
+            sketch + 1,
+            extrude(sketch, depth, ExtrudeMode::Subtract),
+        );
+    }
+    let built = pd.build();
+    let whole = volume(&built);
+    let mut faces = built.shape.faces().map(|face| Shape::from_face(&face));
+    let of_scoop = |f: &Shape| built.names.name_of(f).is_some_and(|n| n.step == id(31));
+    let wall = faces.find(of_scoop).expect("the scoop has a wall");
+    let wall = built.names.reference(&wall, &built.shape).unwrap();
+    let round = Fillet::new(0.1, FilletTarget::Face(Box::new(wall)));
+    add(&mut pd, FILLET, ModelingOperation::Fillet(round));
+    let one = whole - volume(&pd.build());
+    let onto_other = ModelingOperation::Pattern(Pattern::Circular {
+        source: PatternSource::Features(vec![id(FILLET)]),
+        axis: Axis::world(WorldAxis::Z),
+        count: 2,
+        angle: std::f64::consts::TAU,
+    });
+    add(&mut pd, PATTERN, onto_other);
+    let built = pd.build();
+    assert_eq!(built.errors, []);
+    assert!(built.shape.is_valid());
+    assert_eq!(built.shape.solids().len(), 1);
+    let both = whole - volume(&built);
+    assert!(both > one * 1.5, "both lost {both}, one {one}");
+}
+
+#[test]
+fn a_tiny_fillet_in_a_large_grip_copies() {
+    // The kernel measures a body this large worse than the fillet changes it.
+    copy_a_tiny_fillet(3.0);
+}
+
+#[test]
+fn a_tiny_fillet_in_a_grip_copies() {
+    // The kernel finds more changed there than the fillet did.
+    copy_a_tiny_fillet(1.0);
+}
