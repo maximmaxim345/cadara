@@ -289,7 +289,7 @@ impl App {
         }
     }
 
-    /// The data of the tabs of the project at `path` that have a draft open.
+    /// The data the tabs of the project at `path` show or edit in place that has a draft open.
     fn drafted_tabs(&self, path: &Path) -> Vec<DataId> {
         let kinds = crate::workspaces::kinds();
         let has_draft = |data: &DataId| {
@@ -297,7 +297,11 @@ impl App {
             view.is_some_and(|view| kinds.has_draft(view, *data))
         };
         let tabs = self.tabs.iter().filter(|tab| tab.path == path);
-        tabs.map(|tab| tab.home().1).filter(has_draft).collect()
+        let mut shown: Vec<_> = tabs.flat_map(|tab| [tab.home().1, tab.data]).collect();
+        shown.sort_unstable();
+        shown.dedup();
+        shown.retain(has_draft);
+        shown
     }
 
     /// Says which of what the tabs of the project at `path` had `shown` another person deleted,

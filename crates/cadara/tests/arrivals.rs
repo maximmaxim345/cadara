@@ -486,10 +486,27 @@ fn what_arrived_shows_after_a_look_at_another_project() {
     assert_eq!(other.shown(&shell), 1, "it was replayed meanwhile");
 }
 
+/// A window on a new assembly alone, with its inline part edited in place.
+fn inline_part() -> (ShellHarness, DataId) {
+    let mut shell = ShellHarness::new();
+    shell.resize(1440.0, 900.0);
+    shell.msg("newproject:Personal");
+    shell.msg("newassembly");
+    shell.workspace_msg("newpart");
+    shell.settle();
+    let part = shell.tab_data().expect("the part opens in its own tab");
+    shell.msg("closetab:2");
+    shell.workspace_msg("partinplace:0");
+    shell.settle();
+    assert!(shell.in_place().is_some());
+    assert_eq!(shell.tab_data(), Some(part));
+    (shell, part)
+}
+
 #[test]
 fn a_deleted_document_closes_with_a_word_and_its_dialog_comes_back_with_it() {
-    for dialog in [false, true] {
-        let (mut shell, part) = part();
+    for (dialog, in_place) in [(false, false), (true, false), (true, true)] {
+        let (mut shell, part) = if in_place { inline_part() } else { part() };
         if dialog {
             shell.driver_msg("add:extrude");
             shell.driver_msg("value:77");
@@ -527,6 +544,10 @@ fn a_deleted_document_closes_with_a_word_and_its_dialog_comes_back_with_it() {
         }
         shell.msg("opendoc:0");
         shell.settle_builds();
+        if in_place {
+            shell.workspace_msg("partinplace:0");
+            shell.settle_builds();
+        }
         assert_eq!(shell.shows_text("Accept"), dialog, "{:?}", shell.texts());
     }
 }
