@@ -618,22 +618,66 @@ fn a_switch_of_the_project_closes_the_review_with_a_notice() {
 }
 
 #[test]
-fn a_phone_opens_the_review_as_a_collapsed_sheet() {
+fn a_phone_opens_the_review_down_to_its_only_item() {
     let _serial = serial();
     let mut shell = both_changed();
     shell.resize(390.0, 844.0);
     open_review(&mut shell);
     assert!(shell.comes_to_rest());
     let count = "1 thing to look at, 1 waits for a choice.";
+    assert!(!shell.shows_text(count), "nothing is below it");
+    assert!(!shell.shows_text("All items"), "{:?}", shell.texts());
+    assert!(button_shows(&shell, "30 mm"), "{:?}", shell.texts());
+    shell.click_text("Fewer");
+    assert!(shell.comes_to_rest());
     assert!(shell.shows_text(count), "{:?}", shell.texts());
     assert!(!shell.shows_text("30 mm"));
     shell.click_text("All items");
-    // Draws the dialog as one that came on screen again, like another document does.
     assert!(shell.comes_to_rest());
-    assert!(shell.shows_text("30 mm"), "{:?}", shell.texts());
+    assert!(button_shows(&shell, "30 mm"), "{:?}", shell.texts());
+}
+
+/// The first button reading `text` lies whole above the button that merges.
+fn button_shows(shell: &ShellHarness, text: &str) -> bool {
+    let merge = shell.text_bounds("Merge, 1 left open");
+    let merge = merge.or_else(|| shell.text_bounds("Merge, 2 left open"));
+    let merge = merge.expect("the footer shows");
+    shell
+        .text_bounds(text)
+        .is_some_and(|button| button.y + button.height + 5.0 <= merge.y)
+}
+
+#[test]
+fn a_phone_opens_a_long_review_down_to_its_first_item() {
+    let _serial = serial();
+    let mut shell = two_documents();
+    shell.resize(390.0, 844.0);
+    open_review(&mut shell);
+    assert!(shell.comes_to_rest());
+    let count = "2 things to look at, 2 wait for a choice.";
+    assert!(shell.shows_text(count), "{:?}", shell.texts());
+    assert!(button_shows(&shell, "30 mm"), "{:?}", shell.texts());
+    let short = shell
+        .text_bounds("Merge Tall into Main")
+        .expect("the title")
+        .y;
+    assert!(short > 0.45 * 844.0, "the model shows above it: {short}");
+    shell.click_text("All items");
+    assert!(shell.comes_to_rest());
+    assert!(button_shows(&shell, "32 mm"), "{:?}", shell.texts());
     assert!(!shell.shows_text(count));
+    let whole = shell
+        .text_bounds("Merge Tall into Main")
+        .expect("the title")
+        .y;
+    assert!(whole < short - 40.0, "{whole} {short}");
     shell.click_text("Fewer");
-    assert!(shell.shows_text(count));
+    assert!(shell.comes_to_rest());
+    let again = shell
+        .text_bounds("Merge Tall into Main")
+        .expect("the title")
+        .y;
+    assert!((again - short).abs() < 1.0, "{again} {short}");
 }
 
 #[test]
@@ -798,13 +842,7 @@ fn a_phone_reviews_the_items_left_in_a_sheet() {
     shell.msg("reviewleft");
     shell.settle_review();
     assert!(shell.comes_to_rest());
-    assert!(
-        shell.shows_text("1 item left to review."),
-        "{:?}",
-        shell.texts()
-    );
-    shell.click_text("All items");
-    assert!(shell.comes_to_rest());
+    assert!(!shell.shows_text("All items"), "{:?}", shell.texts());
     shell.click_text("20 mm");
     shell.settle_review();
     assert!(shell.shows_text("Nothing is left to review."));
@@ -825,8 +863,6 @@ fn a_finger_beside_the_words_of_keep_still_presses_it() {
     shell.settle_view();
     shell.msg("reviewleft");
     shell.settle_review();
-    assert!(shell.comes_to_rest());
-    shell.click_text("All items");
     assert!(shell.comes_to_rest());
     let keep = shell.text_bounds("Keep 25 mm").expect("the button shows");
     shell.click_at(keep.center() - iced::Vector::new(0.0, 20.0));

@@ -838,10 +838,10 @@ impl App {
             (&self.sheet, Message::Sheet)
         };
         let mut content = dialog.content;
-        let toggle = if content.is_list() && !sheet.collapsed {
-            SheetMessage::Collapse
-        } else {
-            SheetMessage::Toggle
+        let toggle = match content.is_list() {
+            true if sheet.collapsed => SheetMessage::Set(true),
+            true if !sheet.more(page) => SheetMessage::Collapse,
+            _ => SheetMessage::Toggle,
         };
         let placed = match place {
             workspace::DialogPlace::Float { width, .. } => content.floating(width),

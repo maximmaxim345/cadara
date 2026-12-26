@@ -677,10 +677,12 @@ say what a session is here and where a merge and its choices undo.
   sheet held upright and a side sheet held sideways on Compact and Phone
   (`ux-core.md` section 5), with the timeline collapsed to its top row
   above a bottom sheet (`history.md` section 8), or hidden beside the
-  review. On Phone the review opens collapsed: its title, the `Main`,
-  `Tall` and `Result` buttons, "3 things to look at, 1 waits for a choice."
-  and its footer, and `All items ⌃` opens the items. On Compact it opens
-  with its items. On the web the on-screen keyboard
+  review. On Phone held upright the review opens as tall as its first item
+  with its buttons, under its title and the `Main`, `Tall` and `Result`
+  buttons, so the model stays in view above it. With more items below, a
+  line over the footer reads "3 things to look at, 1 waits for a choice."
+  and `All items ⌃` opens them all, `Fewer ⌄` goes back. On Compact and on
+  Phone held sideways it opens with its items. On the web the on-screen keyboard
   follows `web.md`.
 - Touch: a tap selects a point or a row's mark, a long press shows a
   mark's tip, pinch and two fingers zoom and scroll the rows as one

@@ -580,7 +580,6 @@ impl App {
             let stays = review && self.dialog_shown == Some(key);
             if self.dialog_hidden.take() != Some(key) && !stays {
                 self.sheet.reset();
-                self.sheet.collapsed = review && self.page().class == SizeClass::Phone;
             }
             self.dialog_shown = Some(key);
         }

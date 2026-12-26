@@ -69,6 +69,8 @@ pub struct Dialog<'a, Message> {
     pub hold: Option<u64>,
     /// The body is a list that scrolls where the window has no room for all of it.
     list: bool,
+    /// A bottom sheet shows the list down to its first [`crate::short_end`] until it is opened.
+    opens_short: bool,
 }
 
 impl<'a, Message: 'a> Dialog<'a, Message> {
@@ -82,6 +84,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
             chip: None,
             hold: None,
             list: false,
+            opens_short: false,
         }
     }
 
@@ -90,6 +93,14 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
     #[must_use]
     pub const fn list(mut self) -> Self {
         self.list = true;
+        self
+    }
+
+    /// A bottom sheet opens the list down to the end of what its body marks with
+    /// [`crate::short_end`], so what the list is about stays in view behind it.
+    #[must_use]
+    pub const fn opens_short(mut self) -> Self {
+        self.opens_short = true;
         self
     }
 
@@ -182,6 +193,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
             }),
             hold: self.hold,
             list: self.list,
+            opens_short: self.opens_short,
         }
     }
 
@@ -317,7 +329,8 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
 
     /// The dialog across the bottom of the window, sending `on_measure` of its inputs' whole
     /// height and of their height down to the first number field, else the first input. A list
-    /// has no short height: its toggle collapses it and opens it whole.
+    /// has no short height unless it [`Dialog::opens_short`]: its toggle collapses it and opens
+    /// it whole.
     pub fn bottom_sheet(
         mut self,
         key: u64,
@@ -331,7 +344,9 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
     {
         let accepts = self.accepts();
         let above = self.take_above().map(sheet_pinned);
-        let (label, chevron) = if (height.full || self.list) && !height.collapsed {
+        let short = self.opens_short && height.more && !height.full;
+        let whole = height.full || self.list && !short;
+        let (label, chevron) = if whole && !height.collapsed {
             ("Fewer", Icon::ChevronDown)
         } else if self.list {
             ("All items", Icon::ChevronUp)
@@ -369,11 +384,13 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
         }
         let body = container(self.body).padding([8, 12]).width(Length::Fill);
         // A list or what scrolls under pinned inputs is long, so the sheet opens as tall as it gets.
-        let body = crate::first_input::body(if self.list || self.pinned.is_some() {
-            crate::first_input::short_end(body)
-        } else {
-            body.into()
-        });
+        let body = crate::first_input::body(
+            if (self.list && !self.opens_short) || self.pinned.is_some() {
+                crate::first_input::short_end(body)
+            } else {
+                body.into()
+            },
+        );
         let inputs = column![]
             .push(self.pinned.map(pinned_row))
             .push(sheet_scroll(body));
