@@ -66,8 +66,8 @@ Flange or an imported file.
     Length to ten times the thickness and Corner gap to a quarter of it, both
     rounded down to 1, 2 or 5 times a power of ten, and Inside radius, Relief
     width and Relief depth to the thickness. Inside radius is that of the
-    newest Contour flange or Flange before it instead, if there is one that
-    isn't suppressed. In the same way a new Contour flange takes the inside
+    newest Contour flange, Flange or Convert to sheet before it instead, if there
+    is one that isn't suppressed. In the same way a new Contour flange takes the inside
     radius of a Flange.
 11. The flange at the first picked edge has a drag handle for the length, an
     arrow along it, and one for the angle, an arc around the bend. Both sit at

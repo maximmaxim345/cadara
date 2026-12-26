@@ -56,8 +56,9 @@ other step works on it.
    suppressed, as a part is mostly bent from one sheet. Before means above the
    place the new step goes in, so flanges below the rollback bar don't count.
    It takes the values these have now as plain numbers, never the expression
-   or parameter behind them. A Flange (`flange.md`) counts for the inside radius
-   too, but not for the thickness.
+   or parameter behind them. A Flange (`flange.md`) and a Convert to sheet
+   (`convert-to-sheet.md`) count for the inside radius too, but not for the
+   thickness.
 9. The width and the thickness have a drag handle in the middle of the curve,
    an arrow across the sketch's plane and one across the sheet.
 10. Picking the curve again after its sketch changed keeps the side of the
