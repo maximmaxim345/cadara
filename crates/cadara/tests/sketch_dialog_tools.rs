@@ -313,6 +313,29 @@ fn esc_keeps_a_pattern_whose_curves_are_picked() {
     );
 }
 
+#[test]
+fn esc_keeps_a_changed_polygon_and_says_what_discards_it() {
+    let mut part = new_sketch();
+    part.msg("tool:polygon");
+    part.click_sketch(0.0, 0.0);
+    part.click_sketch(20.0, 0.0);
+    part.msg("tool:select");
+    part.msg("editpoly:0");
+    part.msg("value:sides=8");
+
+    part.msg("escape");
+
+    let view = part.view();
+    let data = view
+        .open_data_by_id::<ModelingModule>(part.data())
+        .expect("the part is open");
+    assert!(data.session_data.sketch_polygon.is_some());
+    assert_eq!(
+        part.notice().as_deref(),
+        Some("Press Cancel to discard the changes")
+    );
+}
+
 /// A saved Part with a sketch holding a good line and one whose end point is gone.
 fn saved_with_a_lost_end() -> WorkspaceHarness {
     let id = Uuid::from_u128;
