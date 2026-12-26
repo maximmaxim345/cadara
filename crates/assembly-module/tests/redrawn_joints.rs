@@ -345,6 +345,7 @@ fn a_joint_on_a_copy_of_a_pattern_stays_on_that_copy() {
             direction: Axis::world(WorldAxis::X),
             count: 3,
             spacing: 100.0,
+            second: None,
         };
         add(&mut part, 3, ModelingOperation::Pattern(copies));
         build(&part)

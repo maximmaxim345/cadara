@@ -301,10 +301,14 @@ pub enum DraftMessage {
     SetRevolveExtent(RevolveExtentKind),
     /// Puts the origin axis into the draft's Axis field.
     SetAxis(WorldAxis),
-    /// Puts the origin axis into the Second line field of a datum point.
+    /// Puts the origin axis into the Second line field of a datum point or the Direction 2 field of a pattern.
     SetSecondAxis(WorldAxis),
     /// Runs the draft's axis the other way.
     FlipAxis,
+    /// Runs the second direction of a linear pattern the other way.
+    FlipSecondAxis,
+    /// The Second direction checkbox of a linear pattern.
+    SetSecondDirection(bool),
     /// Faces or runs the drafted datum the other way, a Tangent one from the cylinder's other side.
     FlipDatum,
     /// Runs the drafted Distance or To next extrude the other way.
@@ -696,6 +700,17 @@ impl PartWorkspace {
                 }
             }),
             DraftMessage::SetPatternObjects(objects) => self.set_pattern_objects(cx, *objects),
+            DraftMessage::SetSecondDirection(on) => self.set_second_direction(cx, *on),
+            DraftMessage::FlipSecondAxis => {
+                self.direction_set = true;
+                self.edit_draft(cx, |op| {
+                    if let ModelingOperation::Pattern(p) = op {
+                        if let Some(second) = p.second_mut() {
+                            second.direction.flip = !second.direction.flip;
+                        }
+                    }
+                });
+            }
             DraftMessage::TogglePatternNewBody => self.edit_draft(cx, |op| {
                 if let ModelingOperation::Pattern(p) = op {
                     if let PatternSource::Bodies { new_body, .. } = p.source_mut() {
@@ -1552,6 +1567,7 @@ impl PartWorkspace {
             direction: Axis::world(WorldAxis::X),
             count: 3,
             spacing,
+            second: None,
         }
     }
 

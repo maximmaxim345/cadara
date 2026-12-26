@@ -3,15 +3,28 @@ use super::sound_cut::{Cut, Proof, Taken};
 use super::touching::{self, Changes};
 use super::{body_is_empty, kernel_point, touches, united, CutError, LastFuse, WalkState};
 use crate::body::{Body, BodyId};
-use crate::operation::pattern::{Pattern, PatternSource, MAX_COUNT};
+use crate::operation::pattern::{Axis, Pattern, PatternSource, SecondDirection, MAX_COUNT};
 use crate::operation::ModelingOperation;
-use crate::step_error::{ListPick, PatternError, StepNote, StepWarning, WalkError};
+use crate::step_error::{AxisError, ListPick, PatternError, StepNote, StepWarning, WalkError};
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use nalgebra::Vector3;
 use occara::geom::{self, Vector};
 use occara::shape::{Compound, Shape, ShapeHistory, ShapeOperation};
 use uuid::Uuid;
+
+/// Rows past the first count their copies from multiples of this, so a name keeps its place when
+/// the count of the first direction changes.
+const ROW_NAMES: u32 = 1 << 16;
+
+/// Where a pattern puts one copy.
+struct Placement {
+    /// The copy's place in names, `(1..)` along the first direction.
+    index: u32,
+    /// The copy's number in messages, where the original is instance 1.
+    number: u32,
+    transformation: geom::Transformation,
+}
 
 /// What a pattern step adds and removes per copy.
 struct PatternDeltas {
@@ -189,14 +202,14 @@ impl WalkState<'_> {
             }
         }
         let sources: Vec<Shape> = picked.iter().map(|body| body.shape.clone()).collect();
-        let Some(transforms) = self.pattern_transforms(step, p) else {
+        let Some(placements) = self.pattern_placements(step, p) else {
             return;
         };
         let mut landed = Vec::new();
-        for (index, transformation) in (1..).zip(&transforms) {
+        for placement in &placements {
             let mut lands = true;
             for source in &sources {
-                let op = source.transform_op(transformation);
+                let op = source.transform_op(&placement.transformation);
                 let Ok(copy) = op.shape() else {
                     self.fail(step, PatternError::Transform);
                     return;
@@ -205,7 +218,7 @@ impl WalkState<'_> {
                     continue;
                 }
                 lands = false;
-                let names = self.instance_names(step, index, source, &op);
+                let names = self.instance_names(step, placement.index, source, &op);
                 let placed = if new_body {
                     self.add_bodies(step, copy, names)
                 } else {
@@ -217,10 +230,10 @@ impl WalkState<'_> {
                 }
             }
             if lands {
-                landed.push((index + 1).to_string());
+                landed.push(placement.number.to_string());
             }
         }
-        self.note_landed(step, p, &landed, transforms.len());
+        self.note_landed(step, p, &landed, placements.len());
     }
 
     /// Names the faces, edges and vertices `op` moved out of `source` as copy `index` of their source names.
@@ -377,7 +390,7 @@ impl WalkState<'_> {
         let Some(changes) = self.feature_deltas(step, &indices) else {
             return;
         };
-        let Some(transforms) = self.pattern_transforms(step, p) else {
+        let Some(placements) = self.pattern_placements(step, p) else {
             return;
         };
         let proven = indices
@@ -387,14 +400,14 @@ impl WalkState<'_> {
         let keeps_names = !self.joins_touching && self.preview_step != Some(step);
         let plain = changes.plain.filter(|_| keeps_names).map(|plain| {
             let mut walk = self.clone();
-            walk.copy_deltas(step, p, &PatternDeltas::new(plain, proven), &transforms);
+            walk.copy_deltas(step, p, &PatternDeltas::new(plain, proven), &placements);
             walk
         });
         self.copy_deltas(
             step,
             p,
             &PatternDeltas::new(changes.sides, proven),
-            &transforms,
+            &placements,
         );
         if let Some(plain) = plain.filter(|plain| plain.holds_up_to(self)) {
             *self = plain;
@@ -419,41 +432,40 @@ impl WalkState<'_> {
             && (!walled(&solids) || walled(&wanted))
     }
 
-    /// Applies the copies of `deltas` the `transforms` give to the body.
+    /// Applies the copies of `deltas` at the `placements` to the body.
     fn copy_deltas(
         &mut self,
         step: Uuid,
         p: &Pattern,
         deltas: &PatternDeltas,
-        transforms: &[geom::Transformation],
+        placements: &[Placement],
     ) {
         let mut short_cuts = ShortCuts::default();
         let (mut loose_joins, mut landed) = (Vec::new(), Vec::new());
         // One boolean slows down sharply with each tool on a spline surface the body shares, as a cut through a fillet has.
         let on_spline = deltas.sub.faces().any(|face| face.is_spline());
         if body_is_empty(&deltas.add) && !on_spline {
-            let Some(short) = self.cut_pattern_copies(step, transforms, deltas, &mut landed) else {
+            let Some(short) = self.cut_pattern_copies(step, placements, deltas, &mut landed) else {
                 return;
             };
             short_cuts = short;
         } else {
             let mut body = BodyMeasure::default();
-            for (index, transformation) in (1..).zip(transforms) {
-                let Some(fit) =
-                    self.apply_pattern_instance(step, index, transformation, deltas, &mut body)
+            for placement in placements {
+                let Some(fit) = self.apply_pattern_instance(step, placement, deltas, &mut body)
                 else {
                     return;
                 };
-                short_cuts.add((index + 1).to_string(), fit.cuts);
+                short_cuts.add(placement.number.to_string(), fit.cuts);
                 if !fit.touches {
-                    loose_joins.push((index + 1).to_string());
+                    loose_joins.push(placement.number.to_string());
                 }
                 if fit.lands {
-                    landed.push((index + 1).to_string());
+                    landed.push(placement.number.to_string());
                 }
             }
         }
-        self.note_landed(step, p, &landed, transforms.len());
+        self.note_landed(step, p, &landed, placements.len());
         let plural = |list: &[String]| list.len() > 1;
         let ShortCuts { less, nothing } = short_cuts;
         for (instances, what) in [
@@ -511,24 +523,24 @@ impl WalkState<'_> {
     fn cut_pattern_copies(
         &mut self,
         step: Uuid,
-        transforms: &[geom::Transformation],
+        placements: &[Placement],
         deltas: &PatternDeltas,
         landed: &mut Vec<String>,
     ) -> Option<ShortCuts> {
-        let (mut indices, mut copies, mut names) =
+        let (mut numbers, mut copies, mut names) =
             (Vec::new(), Vec::new(), NameRegistry::default());
-        for (index, transformation) in (1..).zip(transforms) {
-            let op = deltas.sub.transform_op(transformation);
+        for placement in placements {
+            let op = deltas.sub.transform_op(&placement.transformation);
             let Ok(copy) = op.shape() else {
                 self.fail(step, PatternError::Transform);
                 return None;
             };
             if coincides(&copy, &deltas.sub) {
-                landed.push((index + 1).to_string());
+                landed.push(placement.number.to_string());
                 continue;
             }
-            names.merge(self.instance_names(step, index, &deltas.sub, &op));
-            indices.push(index);
+            names.merge(self.instance_names(step, placement.index, &deltas.sub, &op));
+            numbers.push(placement.number);
             copies.push(copy);
         }
         if copies.is_empty() || body_is_empty(&self.body) {
@@ -547,10 +559,10 @@ impl WalkState<'_> {
             return Some(ShortCuts::default());
         }
         let mut short = ShortCuts::default();
-        for (index, copy) in indices.iter().zip(&copies) {
+        for (number, copy) in numbers.iter().zip(&copies) {
             if let Ok(cut) = before.intersect_op(copy).shape() {
                 let cut = CutFit::of(cut.volume(), deltas.sub_mass);
-                short.add((index + 1).to_string(), cut);
+                short.add(number.to_string(), cut);
             }
         }
         Some(short)
@@ -581,8 +593,7 @@ impl WalkState<'_> {
     fn apply_pattern_instance(
         &mut self,
         step: Uuid,
-        index: u32,
-        transformation: &geom::Transformation,
+        placement: &Placement,
         deltas: &PatternDeltas,
         body: &mut BodyMeasure,
     ) -> Option<InstanceFit> {
@@ -595,7 +606,7 @@ impl WalkState<'_> {
             if body_is_empty(delta) {
                 continue;
             }
-            let op = delta.transform_op(transformation);
+            let op = delta.transform_op(&placement.transformation);
             let Ok(copy) = op.shape() else {
                 self.fail(step, PatternError::Transform);
                 return None;
@@ -604,7 +615,7 @@ impl WalkState<'_> {
                 continue;
             }
             fit.lands = false;
-            let names = self.instance_names(step, index, delta, &op);
+            let names = self.instance_names(step, placement.index, delta, &op);
             if subtract {
                 if body_is_empty(&self.body) {
                     continue;
@@ -653,52 +664,40 @@ impl WalkState<'_> {
         Some(fit)
     }
 
-    /// Instance transforms of a pattern, without the identity instance.
-    fn pattern_transforms(&mut self, step: Uuid, p: &Pattern) -> Option<Vec<geom::Transformation>> {
-        if p.count().is_some_and(|count| count > MAX_COUNT) {
-            self.fail(step, PatternError::TooMany);
+    /// Where a pattern puts its copies, without the original's own place.
+    fn pattern_placements(&mut self, step: Uuid, p: &Pattern) -> Option<Vec<Placement>> {
+        if p.instances() > u64::from(MAX_COUNT) {
+            let grid = p.second().is_some() && p.count().is_some_and(|count| count <= MAX_COUNT);
+            self.fail(
+                step,
+                if grid {
+                    PatternError::TooManyInRows
+                } else {
+                    PatternError::TooMany
+                },
+            );
             return None;
         }
-        match p {
+        let transformations = match p {
             Pattern::Mirror { plane, .. } => match self.resolve_sketch_plane(plane) {
                 Ok(frame) => {
                     let mirror_plane =
                         kernel_point(&frame.origin).plane_axis_with(&frame.normal_dir());
-                    Some(vec![geom::Transformation::plane_mirror(&mirror_plane)])
+                    vec![geom::Transformation::plane_mirror(&mirror_plane)]
                 }
                 Err(e) => {
                     self.fail(step, PatternError::Plane(e));
-                    None
+                    return None;
                 }
             },
             Pattern::Linear {
                 direction,
                 count,
                 spacing,
+                second,
                 ..
             } => {
-                if *count < 2 {
-                    self.fail(step, PatternError::Count);
-                    return None;
-                }
-                let direction = match self.resolve_axis(direction) {
-                    Ok(axis) => {
-                        let (x, y, z) = axis.direction().get_components();
-                        Vector3::new(x, y, z)
-                    }
-                    Err(e) => {
-                        self.fail_axis(step, direction, e, |e| PatternError::Axis(e).into());
-                        return None;
-                    }
-                };
-                Some(
-                    (1..*count)
-                        .map(|i| {
-                            let d = direction * (f64::from(i) * spacing);
-                            geom::Transformation::translation(&Vector::new(d.x, d.y, d.z))
-                        })
-                        .collect(),
-                )
+                return self.linear_placements(step, direction, (*count, *spacing), second.as_ref())
             }
             Pattern::Circular {
                 axis, count, angle, ..
@@ -720,11 +719,83 @@ impl WalkState<'_> {
                     *count
                 };
                 let per_instance = angle / f64::from(gaps);
-                Some(
-                    (1..*count)
-                        .map(|i| geom::Transformation::rotation(&axis, per_instance * f64::from(i)))
-                        .collect(),
-                )
+                (1..*count)
+                    .map(|i| geom::Transformation::rotation(&axis, per_instance * f64::from(i)))
+                    .collect()
+            }
+        };
+        Some(
+            (1..)
+                .zip(transformations)
+                .map(|(index, transformation)| Placement {
+                    index,
+                    number: index + 1,
+                    transformation,
+                })
+                .collect(),
+        )
+    }
+
+    /// The copies of a linear pattern of `count` instances `spacing` apart, and of its further rows.
+    fn linear_placements(
+        &mut self,
+        step: Uuid,
+        direction: &Axis,
+        (count, spacing): (u32, f64),
+        second: Option<&SecondDirection>,
+    ) -> Option<Vec<Placement>> {
+        if count < 2 || second.is_some_and(|second| second.count < 2) {
+            self.fail(step, PatternError::Count);
+            return None;
+        }
+        let along = self.pattern_direction(step, direction, PatternError::Axis)?;
+        let across = match second {
+            Some(second) => {
+                let across =
+                    self.pattern_direction(step, &second.direction, PatternError::SecondAxis)?;
+                if along.cross(&across).norm() < 1e-6 {
+                    self.fail(step, PatternError::SameDirection);
+                    return None;
+                }
+                across * second.spacing
+            }
+            None => Vector3::zeros(),
+        };
+        let along = along * spacing;
+        Some(
+            (0..second.map_or(1, |second| second.count))
+                .flat_map(|row| (0..count).map(move |i| (row, i)))
+                .zip(1..)
+                .skip(1)
+                .map(|((row, i), number)| {
+                    let d = along * f64::from(i) + across * f64::from(row);
+                    Placement {
+                        index: row.wrapping_mul(ROW_NAMES).wrapping_add(i),
+                        number,
+                        transformation: geom::Transformation::translation(&Vector::new(
+                            d.x, d.y, d.z,
+                        )),
+                    }
+                })
+                .collect(),
+        )
+    }
+
+    /// The direction `axis` gives a linear pattern, `None` after failing the step with `error`.
+    fn pattern_direction(
+        &mut self,
+        step: Uuid,
+        axis: &Axis,
+        error: impl FnOnce(AxisError) -> PatternError,
+    ) -> Option<Vector3<f64>> {
+        match self.resolve_axis(axis) {
+            Ok(resolved) => {
+                let (x, y, z) = resolved.direction().get_components();
+                Some(Vector3::new(x, y, z))
+            }
+            Err(e) => {
+                self.fail_axis(step, axis, e, |e| error(e).into());
+                None
             }
         }
     }

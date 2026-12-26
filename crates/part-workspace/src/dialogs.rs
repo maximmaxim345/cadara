@@ -844,7 +844,11 @@ impl PartWorkspace {
                         panel = panel.push(self.axis_field(cx, &step.operation));
                     }
                 }
-                panel = panel.push(self.number_fields(cx, &step.operation));
+                panel = if let Pattern::Linear { second, .. } = pattern {
+                    self.linear_fields(cx, panel, &step.operation, second.is_some())
+                } else {
+                    panel.push(self.number_fields(cx, &step.operation))
+                };
             }
             // A sheet covers the image and scrolls, so it shows only what the calibration asks for.
             ModelingOperation::ReferenceImage(_)
@@ -1130,21 +1134,31 @@ impl PartWorkspace {
         cx: &ViewCx<'_>,
         operation: &ModelingOperation,
     ) -> iced::Element<'a, Message> {
-        let axis = crate::selection::axis_of(operation);
+        self.flip_field(cx, PickField::Axis, operation, DraftMessage::FlipAxis)
+    }
+
+    /// The Axis or Direction 2 `field` with its origin axes and a Flip that sends `flip`.
+    pub(crate) fn flip_field<'a>(
+        &self,
+        cx: &ViewCx<'_>,
+        field: PickField,
+        operation: &ModelingOperation,
+        flip: DraftMessage,
+    ) -> iced::Element<'a, Message> {
+        let axis = crate::selection::axis_in(field, operation);
         let through_line_and_point = matches!(operation, ModelingOperation::Datum(datum)
             if matches!(datum.kind, DatumKind::LineAndPoint { .. }));
         iced::widget::column![
-            self.pick_field(cx, PickField::Axis, operation),
+            self.pick_field(cx, field, operation),
             caption(
                 "Origin axis",
                 iced::widget::row![
-                    Self::origin_axis_buttons(PickField::Axis, operation),
+                    Self::origin_axis_buttons(field, operation),
                     icara::segment_button(
                         "Flip",
                         // The point beside a line may set the flip, so it never reads as pressed.
                         axis.is_some_and(|axis| axis.flip) && !through_line_and_point,
-                        axis.is_some()
-                            .then_some(Message::Draft(DraftMessage::FlipAxis)),
+                        axis.is_some().then_some(Message::Draft(flip)),
                     ),
                 ]
                 .spacing(8),

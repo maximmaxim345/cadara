@@ -339,7 +339,8 @@ fn change_text(data: &PersistentData, change: &ModelingChange) -> Option<String>
         },
         ModelingChange::Pattern(PatternChange::Set(pattern)) => match pattern {
             Pattern::Mirror { .. } => "Mirror",
-            Pattern::Linear { .. } => "Linear",
+            Pattern::Linear { second: None, .. } => "Linear",
+            Pattern::Linear { .. } => "Linear in two directions",
             Pattern::Circular { .. } => "Circular",
         },
         ModelingChange::Move(change) => match change {

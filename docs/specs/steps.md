@@ -1001,6 +1001,13 @@ in whole millimeters or twentieths of an inch.
   Spacing so the copies fit on the body (`size_to_first_pick`). Once the user
   chose or flipped the Direction, or typed a number, a picked feature changes
   neither. Another pattern type starts over.
+- `Second direction` repeats the row of a Linear pattern in more rows. It
+  starts with 2 rows across the Direction, in the plane the first feature was
+  drawn on, spaced to fit the body (Bodies: with a gap of half the body), and
+  has its own `Direction 2`, Flip, `Count 2` and `Spacing 2`. The first row
+  comes first in the numbers of the instances. Two directions along the same
+  line fail with "Both directions run the same way. Pick another line for
+  Direction 2.".
 - A Pattern whose picked feature was deleted fails with "A picked feature
   was deleted. Pick the features again.", one whose feature now comes after
   it with "A picked feature is no longer before the pattern. Pick the
@@ -1010,7 +1017,9 @@ in whole millimeters or twentieths of an inch.
 - A Pattern makes at most 10,000 instances, the original counted
   (`MAX_COUNT`). Count says "Enter a whole number from 2 to 10000, like 3."
   past it, and a Pattern whose expression or saved count is larger fails
-  with "Enter a count of 10000 or less." A Pattern of a Pattern can still
+  with "Enter a count of 10000 or less." Two directions count together:
+  "Both counts make over 10000 instances. Enter a smaller count.", and "Enter
+  counts that make 10000 instances or less together." on the step. A Pattern of a Pattern can still
   ask for more in total, which Stop ends (`pending-nodes.md`).
 - A Pattern whose picked feature failed names it: "Hole 1 failed, so
   Pattern 1 can't build." without Pick again, since the feature is what

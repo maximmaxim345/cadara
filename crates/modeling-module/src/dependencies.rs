@@ -127,6 +127,13 @@ impl ModelingOperation {
         {
             sketches.push(*sketch);
         }
+        if let Self::Pattern(pattern) = self {
+            if let Some(AxisRef::SketchLine { sketch, .. }) =
+                pattern.second().map(|second| &second.direction.reference)
+            {
+                sketches.push(*sketch);
+            }
+        }
         if let Self::Datum(datum) = self {
             if let Some(AxisRef::SketchLine { sketch, .. }) =
                 datum.kind.second_line().map(|line| &line.reference)
@@ -230,6 +237,9 @@ impl ModelingOperation {
                         direction: axis, ..
                     }
                     | Pattern::Circular { axis, .. } => axis_refs(&axis.reference, &mut refs),
+                }
+                if let Some(second) = pattern.second() {
+                    axis_refs(&second.direction.reference, &mut refs);
                 }
             }
             Self::Lid(lid) => {
@@ -484,6 +494,15 @@ impl ModelingOperation {
             Self::Thread(_) => ThreadError::MissingFace.into(),
             Self::Pattern(Pattern::Mirror { .. }) => {
                 PatternError::Plane(PlaneError::MissingFace).into()
+            }
+            Self::Pattern(Pattern::Linear {
+                direction,
+                second: Some(second),
+                ..
+            }) if direction.reference.topology() != Some(reference)
+                && second.direction.reference.topology() == Some(reference) =>
+            {
+                PatternError::SecondAxis(AxisError::MissingEdge).into()
             }
             Self::Pattern(_) => PatternError::Axis(AxisError::MissingEdge).into(),
             Self::Split(_) => SplitError::Tool(PlaneError::MissingFace).into(),
@@ -806,9 +825,14 @@ impl ModelingOperation {
             Self::Pattern(pattern) => match pattern {
                 Pattern::Mirror { plane, .. } => plane_refs_mut(plane, &mut refs),
                 Pattern::Linear {
-                    direction: axis, ..
+                    direction, second, ..
+                } => {
+                    axis_refs_mut(&mut direction.reference, &mut refs);
+                    if let Some(second) = second {
+                        axis_refs_mut(&mut second.direction.reference, &mut refs);
+                    }
                 }
-                | Pattern::Circular { axis, .. } => axis_refs_mut(&mut axis.reference, &mut refs),
+                Pattern::Circular { axis, .. } => axis_refs_mut(&mut axis.reference, &mut refs),
             },
             Self::Move(m) => {
                 if let Some(align) = &mut m.align {

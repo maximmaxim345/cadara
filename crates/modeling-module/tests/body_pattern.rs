@@ -26,6 +26,7 @@ fn linear(bodies: Vec<BodyId>, new_body: bool, spacing: f64, count: u32) -> Patt
         direction: Axis::world(WorldAxis::X),
         count,
         spacing,
+        second: None,
     }
 }
 
@@ -353,6 +354,7 @@ fn repeat(pd: &mut PersistentData, feature: u128) {
             direction: Axis::world(WorldAxis::Y),
             count: 2,
             spacing: 5.0,
+            second: None,
         }),
     );
 }

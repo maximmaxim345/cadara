@@ -41,6 +41,7 @@ mod parameters;
 mod params;
 mod parts_panel;
 mod pattern_boxes;
+mod pattern_directions;
 mod pick_list;
 mod reference_images;
 mod row_selection;

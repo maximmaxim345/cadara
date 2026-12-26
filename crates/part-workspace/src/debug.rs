@@ -1142,6 +1142,12 @@ impl PartWorkspace {
                 "bodies" => crate::params::PatternObjects::Bodies,
                 _ => return None,
             })),
+            "psecond" => Message::Draft(DraftMessage::SetSecondDirection(match arg {
+                "on" => true,
+                "off" => false,
+                _ => return None,
+            })),
+            "flip2" => Message::Draft(DraftMessage::FlipSecondAxis),
             "pnewbody" => Message::Draft(DraftMessage::TogglePatternNewBody),
             "cmode" => Message::Draft(DraftMessage::SetCombineMode(match arg {
                 "join" => modeling_module::operation::combine::CombineMode::Join,

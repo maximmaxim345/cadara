@@ -375,6 +375,7 @@ fn a_real_thread_draws_no_line_between_its_turns_nor_do_its_copies() {
         direction: Axis::world(WorldAxis::X),
         count: 2,
         spacing: 15.0,
+        second: None,
     };
     add(&mut pd, 5, ModelingOperation::Pattern(row));
     let (two, _) = drawn(&pd);
@@ -419,6 +420,7 @@ fn each_copy_of_a_thread_has_its_own_strip() {
         direction: Axis::world(WorldAxis::X),
         count: 2,
         spacing: 15.0,
+        second: None,
     };
     add(&mut pd, 5, ModelingOperation::Pattern(row));
     let mesh = meshed(&pd.build());
@@ -497,6 +499,7 @@ fn the_copies_of_a_pattern_show_the_thread_too() {
             direction: Axis::world(WorldAxis::X),
             count: 2,
             spacing: 15.0,
+            second: None,
         }),
     );
     let mesh = meshed(&pd.build());

@@ -3,7 +3,7 @@
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::WorkspaceHarness;
-use modeling_module::operation::pattern::{Axis, Pattern, PatternSource};
+use modeling_module::operation::pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::ModelingModule;
 
@@ -159,4 +159,35 @@ fn a_typed_spacing_stays_when_a_feature_is_picked() {
     assert_eq!(drafted(&part).source_steps().len(), 1);
     assert_eq!(direction_and_spacing(&part), before);
     assert!((before.1 - 7.0).abs() < 1e-9);
+}
+
+#[test]
+fn a_second_direction_fits_across_the_first_and_goes_away_again() {
+    let mut part = box_with_a_pin();
+    part.msg("row:3");
+    part.msg("suggest:2");
+    part.msg("ptype:linear");
+    let one_way = drafted(&part);
+    part.msg("psecond:on");
+    let grid = drafted(&part);
+    let second = grid.second().expect("a second direction");
+    assert_eq!(second.count, 2);
+    let Pattern::Linear { direction, .. } = &grid else {
+        panic!("a linear pattern, got {grid:?}");
+    };
+    let sides = [&direction.reference, &second.direction.reference];
+    assert!(
+        sides.contains(&&AxisRef::World(WorldAxis::X))
+            && sides.contains(&&AxisRef::World(WorldAxis::Y)),
+        "{grid:?} leaves the plane of the box"
+    );
+    for label in ["Count 2", "Spacing 2"] {
+        assert!(part.ui_text(label).is_some(), "no {label}");
+    }
+
+    part.msg("value:count_2=3");
+    assert_eq!(drafted(&part).second().map(|second| second.count), Some(3));
+
+    part.msg("psecond:off");
+    assert_eq!(drafted(&part), one_way);
 }

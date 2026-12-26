@@ -771,6 +771,7 @@ fn a_pattern_of_a_step_whose_pick_is_lost_fails_too() {
             direction: Axis::world(WorldAxis::Y),
             count: 3,
             spacing: 5.0,
+            second: None,
         }),
     );
     let whole = pd.build();

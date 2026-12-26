@@ -699,6 +699,9 @@ presses their Flip, and `dump` logs the points the dialog holds
 `msg ptype:<mirror|linear|circular>` sets the Pattern type,
 `msg psource:<features|bodies>` what it copies (and picks into that field),
 and `msg pnewbody` toggles New body for copied bodies.
+`msg psecond:<on|off>` ticks Second direction of a Linear one, whose Direction 2
+`msg field:secondaxis` picks into, `msg axis2:<x|y|z>` puts on an origin axis and
+`msg flip2` turns around.
 `msg cmode:<join|cut|intersect>` sets the Combine mode, `msg keeptools`
 toggles its Keep tools, `msg gap:<tight|sliding|loose>` picks one of its
 gaps for a Cut (`msg value:gap=<mm>` types one), and `msg field:target` and `msg field:tools` pick

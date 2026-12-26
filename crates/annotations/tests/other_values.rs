@@ -93,6 +93,7 @@ fn along(source: PatternSource, count: u32, spacing: f64) -> Pattern {
         },
         count,
         spacing,
+        second: None,
     }
 }
 
