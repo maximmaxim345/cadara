@@ -422,7 +422,7 @@ fn the_lines_above_the_text_name_what_is_on_screen() {
 }
 
 #[test]
-fn the_end_names_the_way_to_export() {
+fn the_end_names_the_way_to_print() {
     let _serial = serial();
     for size in [DESKTOP, PHONE] {
         let mut player = Player::started(size);
@@ -432,9 +432,9 @@ fn the_end_names_the_way_to_export() {
             player.shell.settle_page();
             player.press_text("Untitled 1");
         } else {
-            player.shows("Export");
+            player.shows("3D print");
         }
-        player.press_named("Export");
+        player.press_named("3D print");
     }
 }
 
