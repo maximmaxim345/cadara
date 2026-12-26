@@ -3983,6 +3983,12 @@ impl ShellHarness {
         self.frame();
     }
 
+    /// Shows `message` in the banner of a failed file operation, then draws a frame.
+    pub fn fail_file(&mut self, message: &str) {
+        self.app.report_file_error(message.to_owned());
+        self.frame();
+    }
+
     /// Every text the window shows, in the order its layers stack them, bottom first.
     #[must_use]
     pub fn texts(&self) -> Vec<String> {

@@ -150,8 +150,16 @@ impl App {
                     notice
                 }
             });
+        let file_error = self.shows_file_error();
+        // A sheet of all tools fills the bottom of a small window, and a question its middle.
+        let at_the_top = file_error && page.small() && (self.gallery.is_some() || panels.asks);
+        let gallery = if file_error {
+            self.gallery_reach(page)
+        } else {
+            0.0
+        };
         let notice = self
-            .notice_and_file_error(notice, sheet)
+            .notice_and_file_error(notice, if at_the_top { 0.0 } else { sheet + gallery })
             .map(|notice| around(notice, AroundMessage::Notice));
         let room = Room::new(
             page,
@@ -160,7 +168,7 @@ impl App {
             notice_bottom,
             Hints {
                 prompt,
-                notice: notice.is_some(),
+                notice: notice.is_some() && !at_the_top,
                 start,
             },
             &self.around,
@@ -168,10 +176,24 @@ impl App {
         let guide = self
             .goal_layer(page, &room)
             .or_else(|| self.lesson_layer(page, &room));
-        let (notice, sheet_notice) = if sheet_shown {
+        let (notice, sheet_notice) = if sheet_shown && !at_the_top {
             (None, notice)
         } else {
-            (notice.map(|n| at_bottom(n, notice_bottom)), None)
+            (notice, None)
+        };
+        let place_notice = |notice| {
+            if at_the_top {
+                at_top(notice)
+            } else {
+                let free = container(at_bottom(notice, notice_bottom));
+                free.padding(iced::Padding::ZERO.right(gallery)).into()
+            }
+        };
+        // A failure shows over everything that would cover it or take the press on its button.
+        let (notice, failure) = if file_error {
+            (None, notice.map(place_notice))
+        } else {
+            (notice.map(place_notice), None)
         };
         let (notice, drawer_notice) = if above_drawer {
             (None, notice)
@@ -295,10 +317,19 @@ impl App {
                 self.in_safe_area(importing),
             ])
             .chain(above.into_iter().map(|layer| self.in_safe_area(layer)))
-            .chain([container(self.tab_menu()).into(), self.row_drag_layer()])
+            .chain([
+                container(self.tab_menu()).into(),
+                self.in_safe_area(failure),
+                self.row_drag_layer(),
+            ])
             .fold(stack![viewport_shader], iced::widget::Stack::push)
             .into()
     }
+}
+
+/// `notice` centered at the top of the page.
+fn at_top(notice: iced::Element<'_, Message>) -> iced::Element<'_, Message> {
+    container(notice).center_x(Fill).padding(16.0).into()
 }
 
 /// `notice` centered `bottom` above the bottom of the page.

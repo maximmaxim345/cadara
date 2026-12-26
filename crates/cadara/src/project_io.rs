@@ -1513,6 +1513,27 @@ impl App {
         }
     }
 
+    /// Whether the page shows the banner of the last failed file operation.
+    pub(crate) fn shows_file_error(&self) -> bool {
+        self.shown_file_error().is_some()
+    }
+
+    /// The last failed file operation and what it belongs to, until closed, on the page it
+    /// belongs to.
+    fn shown_file_error(&self) -> Option<(&str, &ErrorOn)> {
+        let Some((error, false, on)) = &self.file_error else {
+            return None;
+        };
+        let shown = self
+            .tab()
+            .filter(|_| self.active_tab == crate::home::ActiveTab::Document)
+            .map(crate::tabs::Tab::shown);
+        if matches!(on, ErrorOn::Tab(on) if Some(on) != shown.as_ref()) {
+            return None;
+        }
+        Some((error, on))
+    }
+
     /// `notice` with the banner of the last failed file operation below it, on the page the
     /// failure belongs to, both in the width right of a side sheet `sheet` wide.
     pub(crate) fn notice_and_file_error<'a>(
@@ -1520,23 +1541,16 @@ impl App {
         notice: Option<iced::Element<'a, Message>>,
         sheet: f32,
     ) -> Option<iced::Element<'a, Message>> {
-        let Some((error, false, tab)) = &self.file_error else {
+        let Some((error, on)) = self.shown_file_error() else {
             return notice;
         };
-        let shown = self
-            .tab()
-            .filter(|_| self.active_tab == crate::home::ActiveTab::Document)
-            .map(crate::tabs::Tab::shown);
-        if matches!(tab, ErrorOn::Tab(on) if Some(on) != shown.as_ref()) {
-            return notice;
-        }
         // The message wraps before the close button, which a narrow window would squeeze out.
         let text_width = (self.window.width - sheet - BESIDE_MESSAGE).max(120.0);
         let banner = iced::widget::row![
-            if *tab == ErrorOn::Notice {
-                icara::notice_banner(error.as_str())
+            if *on == ErrorOn::Notice {
+                icara::notice_banner(error)
             } else {
-                icara::error_banner(error.as_str())
+                icara::error_banner(error)
             }
             .max_width(text_width),
             icara::icon_pill_button(

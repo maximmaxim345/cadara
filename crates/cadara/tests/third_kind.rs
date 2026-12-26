@@ -267,6 +267,7 @@ impl Workspace for PostWorkspace {
             view_controls: None,
             dialog: None,
             overlays: Vec::new(),
+            asks: false,
             title_menu: Vec::new(),
             bar: None,
             strip: Vec::new(),

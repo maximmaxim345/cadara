@@ -25,6 +25,16 @@ impl App {
             .map_or_else(Vec::new, |bar| bar.suggestions.clone())
     }
 
+    /// How far the panel of the open gallery reaches from the right end of the window, 0 for a sheet.
+    pub(crate) fn gallery_reach(&self, page: Page) -> f32 {
+        let width = PANEL_WIDTH.min(2.0f32.mul_add(-FLOAT_MARGIN, page.window.width));
+        match self.gallery {
+            Some(Gallery::Toolbar) if !page.small() => width + FLOAT_MARGIN,
+            Some(Gallery::Suggestions) if !page.small() => f32::midpoint(page.window.width, width),
+            _ => 0.0,
+        }
+    }
+
     /// The open tool gallery, a bottom sheet on Compact and Phone, else a
     /// panel under `All tools` or `bar_top` above the bottom, over the
     /// suggestion bar, starting with the bar's `candidates`.

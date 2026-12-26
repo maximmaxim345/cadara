@@ -927,6 +927,7 @@ fn map_panels<'a, M: 'a>(
         view_controls: panels.view_controls.map(map),
         dialog: panels.dialog.map(|dialog| dialog.map(wrap)),
         overlays: panels.overlays.into_iter().map(map).collect(),
+        asks: panels.asks,
         title_menu: panels
             .title_menu
             .into_iter()

@@ -19,6 +19,8 @@ pub struct Panels<'a, M> {
     pub dialog: Option<Dialog<'a, M>>,
     /// Above the panels, each placed by the workspace and kept in its slot while hidden.
     pub overlays: Vec<Element<'a, M>>,
+    /// Whether one of `overlays` asks a question in the middle of the page.
+    pub asks: bool,
     /// Entries the title box menu shows after Rename.
     pub title_menu: Vec<icara::MenuItem<M>>,
     /// The suggestion bar at the bottom of the viewport, none while `None`.

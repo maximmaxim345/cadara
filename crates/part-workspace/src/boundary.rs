@@ -465,6 +465,7 @@ impl PartWorkspace {
                 .into_iter()
                 .map(|layer| container(layer).into())
                 .collect(),
+            asks: self.confirms_delete(),
             title_menu: Self::units_menu_items(cx),
             strip: self.tool_strip(cx),
             controls: None,
