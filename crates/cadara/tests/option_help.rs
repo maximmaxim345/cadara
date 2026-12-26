@@ -8,19 +8,11 @@ use std::collections::{BTreeMap, BTreeSet};
 /// The options whose label says it all, so a card would only repeat it. A new option gets its
 /// words in the `option_help.rs` of its workspace, or a place here.
 const PLAIN: &[&str] = &[
-    "2 edges",
-    "2 planes",
-    "2 points",
-    "3 points",
-    "Add",
     "Angle",
-    "At a point",
     "Axis",
-    "Axis + plane",
     "Bodies",
     "Body center",
     "Chamfer",
-    "Circle",
     "Circular",
     "Count",
     "Counterbore depth",
@@ -32,13 +24,9 @@ const PLAIN: &[&str] = &[
     "Direction",
     "Distance",
     "Distance 2",
-    "Edge + point",
-    "Edge or face",
     "Equal",
     "Fillet",
-    "Flat",
     "Flip",
-    "Free move",
     "Height",
     "Hollow",
     "Inside",
@@ -66,7 +54,6 @@ const PLAIN: &[&str] = &[
     "Other side",
     "Outer diameter",
     "Outside",
-    "Path",
     "Percent",
     "Plane",
     "Point",
@@ -77,31 +64,25 @@ const PLAIN: &[&str] = &[
     "Rotate Z",
     "Round",
     "Scale factor",
-    "Screw",
     "Second angle",
     "Section size",
-    "Simple",
     "Size + angle",
     "Sketch",
     "Sliding 0.2 mm",
     "Snap size",
     "Spacing",
-    "Square",
     "Steps",
-    "Subtract",
     "Symmetric",
     "Teeth",
     "Thickness",
     "Tight 0.1 mm",
     "Tilt",
     "Tip angle",
-    "To face",
     "Turn",
     "Two sides",
     "Two sizes",
     "Vertex",
     "Whole face",
-    "Whole path",
     "Width",
     "X",
     "X offset",
@@ -126,16 +107,134 @@ fn add_box(part: &mut WorkspaceHarness, from: (f64, f64), to: (f64, f64)) {
     part.msg("accept");
 }
 
+/// The steps whose dialogs have options.
+const STEPS: &[&str] = &[
+    "extrude",
+    "revolve",
+    "sweep",
+    "loft",
+    "coil",
+    "rib",
+    "hole",
+    "gear",
+    "fillet",
+    "chamfer",
+    "shell",
+    "draft",
+    "lid",
+    "combine",
+    "pattern",
+    "move",
+    "datum",
+    "deleteface",
+    "offsetface",
+    "thicken",
+    "thread",
+    "split",
+    "scale",
+    "moveface",
+    "contourflange",
+    "flange",
+    "converttosheet",
+];
+
+/// Opens the dialog of a new `step` with all of its rows.
+fn open(step: &str, part: &mut WorkspaceHarness) {
+    part.msg(&format!("add:{step}"));
+    if ["sweep", "coil", "hole"].contains(&step) {
+        part.msg("moreoptions");
+    }
+    if step == "pattern" {
+        part.msg("psecond:on");
+    }
+}
+
 fn is_option(control: &Shows) -> bool {
     // The blank box beside an unchecked limit only holds the place of its number.
     matches!(control.role, Role::Choice | Role::Check | Role::Number) && !control.name.is_empty()
+}
+
+/// Checks that each `?` of the open dialog has free room after its label.
+fn check_room(at: &str, app: &mut WorkspaceHarness) {
+    let controls = app.ui_controls();
+    let texts = app.ui_texts();
+    let ends = controls
+        .iter()
+        .map(|(_, _, bounds)| bounds.x + bounds.width);
+    let right = ends.fold(0.0, f32::max);
+    for mark in app.ui_help_marks() {
+        // The footer's buttons end inside the outline of the dialog.
+        let inside = mark.x + mark.width <= right + 1.0;
+        assert!(inside, "{at}: {mark:?} leaves the dialog");
+        for (name, role, bounds) in &controls {
+            // A check box has its `?` on itself.
+            let own = *role == Role::Check && bounds.contains(mark.center());
+            assert!(
+                own || !bounds.intersects(&mark),
+                "{at}: {mark:?} on {name} at {bounds:?}"
+            );
+        }
+        for (text, bounds) in &texts {
+            // A text may be as wide as its row, its letters end before the `?`.
+            let end = bounds.x + icara::text_width(text, icara::theme::TEXT_SMALL);
+            let apart = !bounds.intersects(&mark) || end <= mark.x || bounds.x > mark.x;
+            assert!(apart, "{at}: a `?` on the text {text}");
+        }
+    }
+}
+
+/// Clicks each `?` of the open dialog twice and checks that its card, where it lists the choices
+/// of the row, leaves none out.
+fn check_cards(at: &str, app: &mut WorkspaceHarness) {
+    let controls = app.ui_controls();
+    let texts = app.ui_texts();
+    let labels: Vec<_> = texts
+        .iter()
+        .map(|(_, bounds)| bounds)
+        .filter(|text| {
+            let mut all = controls.iter();
+            !all.any(|(_, _, control)| control.contains(text.center()))
+        })
+        .collect();
+    for mark in app.ui_help_marks() {
+        let below = labels.iter().map(|label| label.y);
+        let end = below
+            .filter(|y| *y >= mark.y + mark.height - 2.0)
+            .fold(f32::INFINITY, f32::min);
+        let choices = controls.iter().filter(|(_, role, bounds)| {
+            *role == Role::Choice && (mark.y..end).contains(&bounds.center_y())
+        });
+        let choices: Vec<_> = choices.map(|(name, ..)| name).collect();
+        app.ui_click(mark.center());
+        let open = app.ui_texts();
+        let card: Vec<_> = open
+            .iter()
+            .skip(texts.len())
+            .map(|(text, _)| text)
+            .collect();
+        assert!(card.len() > 1, "{at}: the `?` at {mark:?} opens no card");
+        if choices.contains(&card[1]) {
+            for name in choices {
+                assert!(card.contains(&name), "{at}: {} leaves out {name}", card[0]);
+            }
+        }
+        app.ui_click(mark.center());
+        assert_eq!(app.ui_texts().len(), texts.len(), "{at}: the card stays");
+    }
 }
 
 /// Presses every choice of the open dialog once and notes in `plain` the options without a card
 /// on the way, with the dialogs that have them.
 fn walk<'a>(at: &'a str, app: &mut WorkspaceHarness, plain: &mut BTreeMap<String, Vec<&'a str>>) {
     let mut pressed = BTreeSet::new();
+    let mut checked = Vec::new();
     loop {
+        let marks = app.ui_help_marks();
+        if !checked.contains(&marks) {
+            check_room(at, app);
+            check_cards(at, app);
+            checked.push(marks);
+        }
         for control in app.ui_shows_controls().into_iter().filter(is_option) {
             // A greyed one says why or shows it in its field.
             if control.help.is_none() {
@@ -172,42 +271,8 @@ fn every_option_has_a_card_or_a_plain_label() {
     let mut part = WorkspaceHarness::part();
     add_box(&mut part, (-40.0, -25.0), (0.0, 25.0));
     add_box(&mut part, (10.0, -25.0), (40.0, 25.0));
-    for step in [
-        "extrude",
-        "revolve",
-        "sweep",
-        "loft",
-        "coil",
-        "rib",
-        "hole",
-        "gear",
-        "fillet",
-        "chamfer",
-        "shell",
-        "draft",
-        "lid",
-        "combine",
-        "pattern",
-        "move",
-        "datum",
-        "deleteface",
-        "offsetface",
-        "thicken",
-        "thread",
-        "split",
-        "scale",
-        "moveface",
-        "contourflange",
-        "flange",
-        "converttosheet",
-    ] {
-        part.msg(&format!("add:{step}"));
-        if ["sweep", "coil", "hole"].contains(&step) {
-            part.msg("moreoptions");
-        }
-        if step == "pattern" {
-            part.msg("psecond:on");
-        }
+    for step in STEPS {
+        open(step, &mut part);
         walk(step, &mut part, &mut plain);
         part.msg("cancel");
     }
@@ -256,5 +321,58 @@ fn a_card_says_what_an_option_does_and_why_it_is_greyed() {
     part.msg("moreoptions");
     part.msg("hextent:all");
     let bottom = help(&mut part, "Flat").expect("a reason");
-    assert_eq!(bottom, "A hole through everything has no bottom");
+    assert_eq!(
+        bottom,
+        "A hole through everything has no bottom. Ends in a flat floor."
+    );
+}
+
+#[test]
+fn tab_passes_the_question_marks() {
+    let mut part = WorkspaceHarness::part();
+    add_box(&mut part, (-40.0, -25.0), (0.0, 25.0));
+    part.msg("add:extrude");
+    assert_eq!(
+        part.ui_help_marks().len(),
+        3,
+        "Extent, Taper angle, Operation"
+    );
+    let stops: Vec<_> = (0..9)
+        .map(|_| {
+            part.ui_key("Tab");
+            part.ui_ring().expect("Tab puts the ring on a control")
+        })
+        .collect();
+    assert_eq!(
+        stops,
+        [
+            "Flip",
+            "Taper angle",
+            "Add",
+            "Accept",
+            "Cancel",
+            "Profiles",
+            "Distance",
+            "Depth",
+            "Flip"
+        ]
+    );
+}
+
+#[test]
+fn the_question_marks_have_room_on_a_phone() {
+    let mut part = WorkspaceHarness::part();
+    add_box(&mut part, (-40.0, -25.0), (0.0, 25.0));
+    add_box(&mut part, (10.0, -25.0), (40.0, 25.0));
+    let mut found = 0;
+    for (width, touch) in [(390.0, true), (320.0, false)] {
+        part.resize(width, 844.0, touch);
+        for step in STEPS {
+            open(step, &mut part);
+            check_room(step, &mut part);
+            found += part.ui_help_marks().len();
+            part.msg("cancel");
+        }
+    }
+    assert!(found > 80, "{found}");
 }

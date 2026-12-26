@@ -145,7 +145,7 @@ pub use menu::{
 };
 pub use names_button::type_in_place;
 pub use one_line::one_line;
-pub use option_help::{option_help, ChoiceHelp, OptionHelp};
+pub use option_help::{option_help, ChoiceHelp, HelpMark, OptionHelp};
 pub use overflow::{anchored, overflow};
 pub use panel::{
     action_footer, alert_caption, caption, collapsible_panel, controls_panel, dialog_footer,

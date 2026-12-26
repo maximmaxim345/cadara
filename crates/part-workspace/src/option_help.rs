@@ -2,22 +2,37 @@
 
 use crate::Message;
 use icara::{drawings, option_help, ChoiceHelp, OptionHelp};
+use modeling_module::operation::datum::DatumKind;
 use modeling_module::operation::pattern::Pattern;
 use modeling_module::operation::ModelingOperation;
 
+const ALL: ChoiceHelp = ChoiceHelp::new("All", "Goes through every body in its way.");
+const TO_FACE: ChoiceHelp = ChoiceHelp::new("To face", "Ends at a face or plane you pick.");
 const EXTENT: OptionHelp = OptionHelp::of_choices(
     "Extent",
     &[
-        ChoiceHelp::new("All", "Goes through every body in its way."),
+        ChoiceHelp::new("Distance", "Goes one way, as far as the Depth."),
+        ChoiceHelp::new("Symmetric", "Goes both ways, half of the Depth each."),
+        ALL,
+        TO_FACE,
         ChoiceHelp::new("To next", "Ends at the next body in its way."),
     ],
 );
+const ADD: ChoiceHelp = ChoiceHelp::new("Add", "Joins the new shape to every body it touches.");
+const NEW_BODY: ChoiceHelp = ChoiceHelp::new(
+    "New body",
+    "Keeps the new shape as a body of its own, even where it touches another.",
+);
 const OPERATION: OptionHelp = OptionHelp::of_choices(
     "Operation",
-    &[ChoiceHelp::new(
-        "New body",
-        "Keeps the new shape as a body of its own, even where it touches another.",
-    )],
+    &[
+        ADD,
+        ChoiceHelp::new(
+            "Subtract",
+            "Cuts the new shape out of every body it reaches.",
+        ),
+        NEW_BODY,
+    ],
 );
 const CONNECTED: OptionHelp = OptionHelp::new(
     "Connected faces",
@@ -37,18 +52,25 @@ const ONLY_OPERATION: &[OptionHelp] = &[OPERATION];
 const SWEEP: &[OptionHelp] = &[
     OptionHelp::of_choices(
         "Extent",
-        &[ChoiceHelp::new(
-            "Percent",
-            "Goes part of the way. The part grows when the path gets longer.",
-        )],
+        &[
+            ChoiceHelp::new("Whole path", "Follows the path from one end to the other."),
+            ChoiceHelp::new("Distance", "Follows the path for this length, then stops."),
+            ChoiceHelp::new(
+                "Percent",
+                "Goes part of the way. The part grows when the path gets longer.",
+            ),
+        ],
     ),
     OptionHelp::of_choices(
         "Type",
-        &[ChoiceHelp::new(
-            "Path + guide rail",
-            "Adds a second curve beside the path. The shape turns to follow it.",
-        )
-        .frame(drawings::SWEEP_GUIDE_RAIL)],
+        &[
+            ChoiceHelp::new("Path", "The shape follows the path alone."),
+            ChoiceHelp::new(
+                "Path + guide rail",
+                "Adds a second curve beside the path. The shape turns to follow it.",
+            )
+            .frame(drawings::SWEEP_GUIDE_RAIL),
+        ],
     ),
     OptionHelp::new(
         "Chain selection",
@@ -125,10 +147,14 @@ const COIL: &[OptionHelp] = &[
     OptionHelp::new("Pitch", "How far the coil climbs in one turn."),
     OptionHelp::of_choices(
         "Section",
-        &[ChoiceHelp::new(
-            "Sketch",
-            "Winds a shape you drew instead of a circle or a square.",
-        )],
+        &[
+            ChoiceHelp::new("Circle", "Winds a round wire, like a spring."),
+            ChoiceHelp::new("Square", "Winds a wire with four equal sides."),
+            ChoiceHelp::new(
+                "Sketch",
+                "Winds a shape you drew instead of a circle or a square.",
+            ),
+        ],
     ),
     OPERATION,
 ];
@@ -137,6 +163,7 @@ const GEAR: &[OptionHelp] = &[
     OptionHelp::of_choices(
         "Type",
         &[
+            ChoiceHelp::new("Outside", "A round gear with its teeth on the outside."),
             ChoiceHelp::new("Ring", "Teeth on the inside, where a smaller gear runs."),
             ChoiceHelp::new(
                 "Rack",
@@ -156,12 +183,13 @@ const GEAR: &[OptionHelp] = &[
     OptionHelp::new("Teeth of a second gear", PARTNER),
     OptionHelp::new("Teeth of a gear inside", PARTNER),
     OptionHelp::new("Teeth of a gear on it", PARTNER),
-    OPERATION,
+    OptionHelp::of_choices("Operation", &[ADD, NEW_BODY]),
 ];
 const HOLE: &[OptionHelp] = &[
     OptionHelp::of_choices(
         "Type",
         &[
+            ChoiceHelp::new("Simple", "A round hole of one width."),
             ChoiceHelp::new(
                 "Counterbore",
                 "A wide flat step on top. The round head of a screw sinks into it.",
@@ -191,26 +219,33 @@ const HOLE: &[OptionHelp] = &[
     OptionHelp::new("Across flat", "From the flat side to the round one across."),
     OptionHelp::of_choices(
         "Extent",
-        &[ChoiceHelp::new(
-            "All",
-            "Goes through every body in its way.",
-        )],
+        &[
+            ChoiceHelp::new("Distance", "Goes as deep as the Depth."),
+            TO_FACE,
+            ALL,
+        ],
     ),
     OptionHelp::of_choices(
         "Bottom",
-        &[ChoiceHelp::new(
-            "Pointed",
-            "Ends in a cone, the way a drill leaves it. The depth counts to where the cone starts.",
-        )],
+        &[
+            ChoiceHelp::new("Flat", "Ends in a flat floor."),
+            ChoiceHelp::new(
+                "Pointed",
+                "Ends in a cone, the way a drill leaves it. The depth counts to where the cone starts.",
+            ),
+        ],
     ),
 ];
 const THREAD: &[OptionHelp] = &[
     OptionHelp::of_choices(
         "Type",
-        &[ChoiceHelp::new(
-            "Jar lid",
-            "Coarse turns like on a jar, which close in a short twist.",
-        )],
+        &[
+            ChoiceHelp::new("Screw", "Fine turns, like on a screw or in a nut."),
+            ChoiceHelp::new(
+                "Jar lid",
+                "Coarse turns like on a jar, which close in a short twist.",
+            ),
+        ],
     ),
     OptionHelp::new("Pitch", "How far the thread climbs in one turn."),
     OptionHelp::new(
@@ -292,6 +327,8 @@ const COMBINE: &[OptionHelp] = &[
     OptionHelp::of_choices(
         "Operation",
         &[
+            ChoiceHelp::new("Add", "Joins all the bodies into one."),
+            ChoiceHelp::new("Subtract", "Cuts the other bodies out of the one to keep."),
             ChoiceHelp::new("Intersect", "Leaves only what all the bodies share.")
                 .frame(drawings::COMBINE_INTERSECT),
         ],
@@ -303,10 +340,16 @@ const COMBINE: &[OptionHelp] = &[
 ];
 const MOVE: &[OptionHelp] = &[OptionHelp::of_choices(
     "Type",
-    &[ChoiceHelp::new(
-        "Align",
-        "Lays a face or round edge of the body on another one. You pick both, no numbers needed.",
-    )],
+    &[
+        ChoiceHelp::new(
+            "Free move",
+            "Moves and turns the body by numbers, or by dragging its arrows.",
+        ),
+        ChoiceHelp::new(
+            "Align",
+            "Lays a face or round edge of the body on another one. You pick both, no numbers needed.",
+        ),
+    ],
 )];
 const LID: &[OptionHelp] = &[
     OptionHelp::new(
@@ -318,11 +361,37 @@ const LID: &[OptionHelp] = &[
         "Adds a ridge that clicks into a groove in the wall, so the lid holds.",
     ),
 ];
-const DATUM: &[OptionHelp] = &[OptionHelp::of_choices(
+const DATUM_PLANE: &[OptionHelp] = &[OptionHelp::of_choices(
     "Method",
     &[
+        ChoiceHelp::new("Offset", "Lies this far from another plane."),
+        ChoiceHelp::new("Angle", "Leans from another plane, turned around a line."),
         ChoiceHelp::new("Midway", "Lies halfway between two planes."),
+        ChoiceHelp::new("3 points", "Goes through three points."),
+        ChoiceHelp::new("Edge + point", "Goes through a line and a point beside it."),
         ChoiceHelp::new("Tangent", "Touches a round face without cutting it."),
+    ],
+)];
+const DATUM_AXIS: &[OptionHelp] = &[OptionHelp::of_choices(
+    "Method",
+    &[
+        ChoiceHelp::new(
+            "Edge or face",
+            "Runs along a straight edge, or through the middle of a round face.",
+        ),
+        ChoiceHelp::new("2 points", "Runs through two points."),
+        ChoiceHelp::new("2 planes", "Runs where two planes meet."),
+    ],
+)];
+const DATUM_POINT: &[OptionHelp] = &[OptionHelp::of_choices(
+    "Method",
+    &[
+        ChoiceHelp::new(
+            "At a point",
+            "Sits on a corner or in the center of a circle.",
+        ),
+        ChoiceHelp::new("2 edges", "Sits where two lines cross."),
+        ChoiceHelp::new("Axis + plane", "Sits where a line goes through a plane."),
     ],
 )];
 const ONLY_CONNECTED: &[OptionHelp] = &[CONNECTED];
@@ -361,7 +430,11 @@ const fn of_step(operation: &ModelingOperation) -> &'static [OptionHelp] {
         ModelingOperation::Combine(_) => COMBINE,
         ModelingOperation::Move(_) => MOVE,
         ModelingOperation::Lid(_) => LID,
-        ModelingOperation::Datum(_) => DATUM,
+        ModelingOperation::Datum(datum) => match datum.kind {
+            DatumKind::Axis(_) => DATUM_AXIS,
+            DatumKind::Point(_) => DATUM_POINT,
+            _ => DATUM_PLANE,
+        },
         ModelingOperation::DeleteFace(_) | ModelingOperation::MoveFace(_) => ONLY_CONNECTED,
         ModelingOperation::Thread(_) => THREAD,
         ModelingOperation::Flange(_) => FLANGE,
