@@ -28,7 +28,7 @@ pub use guest::{GuestNews, GuestSession, Over, Stage, Trouble};
 pub use host::{
     HostNews, HostSession, HostedElsewhere, NotLetIn, NotStarted, Participant, Request, Service,
 };
-pub use joining::{Caller, Code, Name, Person, Refusal};
+pub use joining::{Caller, Code, Name, Person, Refusal, CODE_SIGNS};
 pub use settings::Settings;
 pub use sync::Waited;
 

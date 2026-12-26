@@ -19,6 +19,11 @@ fn code_of(shell: &ShellHarness) -> session::Code {
     session::Code::parse(&shell.session_code().unwrap()).unwrap()
 }
 
+/// `code` as the Join box holds it, without the space.
+fn signs(code: &session::Code) -> String {
+    code.text().replace(' ', "")
+}
+
 /// Whether a text the window shows holds `part`.
 fn says(shell: &ShellHarness, part: &str) -> bool {
     shell.texts().iter().any(|text| text.contains(part))
@@ -554,7 +559,7 @@ fn a_guest_joins_over_the_service_of_the_host_and_keeps_their_own() {
     both.shell.msg(&own);
     pastes(&mut both);
     assert!(both.shell.shows_text(HOSTS_SERVICE));
-    let code = both.host.code().unwrap().text();
+    let code = signs(both.host.code().unwrap());
     assert_eq!(both.shell.join_fields(), (code, Some(address.to_owned())));
     asks_robin(&mut both);
     both.shell.click_text("Cancel");
@@ -562,6 +567,49 @@ fn a_guest_joins_over_the_service_of_the_host_and_keeps_their_own() {
     both.shell.click_text("Save");
     let kept = Settings::stored(both.shell.projects_dir()).unwrap();
     assert_eq!(kept.service.unwrap().as_str(), format!("{NOBODY}/"));
+}
+
+#[test]
+fn a_guest_types_the_signs_of_a_code_one_by_one() {
+    let mut shell = Hosted::workshop(&Here::start());
+    shell.msg(&format!("signaling:{NOBODY}"));
+    shell.msg("join");
+    shell.msg("boxtype:name:Alex");
+    let types = |shell: &mut ShellHarness, keys: &str| {
+        for key in keys.chars() {
+            shell.key_in_field("session-code", &key.to_string());
+        }
+    };
+    let left_out = "except O, 0, I and 1";
+    let holds = |shell: &ShellHarness, code: &str| shell.join_fields().0 == code;
+    types(&mut shell, "4k7");
+    assert!(holds(&shell, "4K7") && !says(&shell, left_out));
+    for key in ["o", "0", "i", "1"] {
+        types(&mut shell, key);
+        assert!(holds(&shell, "4K7") && says(&shell, left_out), "{key}");
+        shell.key_in_field("session-code", "Space");
+        assert!(says(&shell, left_out), "a space changes nothing");
+        types(&mut shell, "p");
+        assert!(holds(&shell, "4K7P") && !says(&shell, left_out));
+        shell.key_in_field("session-code", "Backspace");
+        assert!(holds(&shell, "4K7"));
+    }
+    types(&mut shell, "pwq2");
+
+    // Only Enter answers before the code is whole.
+    let short = "Session codes have 8 letters";
+    shell.click_text("Request to join");
+    assert!(!says(&shell, short));
+    shell.key_in_field("session-code", "Enter");
+    assert!(says(&shell, short));
+    types(&mut shell, "ma");
+    assert!(holds(&shell, "4K7PWQ2M") && !says(&shell, short));
+    shell.msg("boxtype:name:");
+    shell.click_text("Request to join");
+    assert!(shell.shows_text("Session code"), "asked without a name");
+    shell.msg("boxtype:name:Alex");
+    shell.click_text("Request to join");
+    assert!(!shell.shows_text("Session code"));
 }
 
 const HOSTS_SERVICE: &str = "Host's signaling service";
@@ -583,12 +631,11 @@ fn a_guest_types_the_service_of_a_host_who_reads_it_out() {
     let mut both = Joining::new("boxes-typed-service");
     let address = both.service.address();
     let address = address.as_str().trim_end_matches('/').to_owned();
-    let code = both.host.code().unwrap().text();
+    let code = signs(both.host.code().unwrap());
     both.shell.msg("canceljoin");
     both.shell.msg("signaling:");
     both.shell.msg("join");
-    both.shell
-        .msg(&format!("boxtype:code:{}", code.replace(' ', "_")));
+    both.shell.msg(&format!("boxtype:code:{code}"));
     assert!(!both.shell.shows_text(HOSTS_SERVICE));
     assert!(says(&both.shell, "No signaling service is set"));
     both.shell
@@ -711,9 +758,6 @@ fn a_guest_joins_with_clicks_and_reads_what_they_may_do() {
         let code = both.host.code().unwrap().text().replace(' ', "_");
         both.shell.click_text("Join with a code");
         assert!(says(&both.shell, "The host chooses what you can edit."));
-        both.shell.msg("boxtype:code:4K7P");
-        both.shell.click_text("Request to join");
-        assert!(says(&both.shell, "Session codes have 8 letters"));
         both.shell.msg(&format!("boxtype:code:{code}"));
         both.shell.msg("boxtype:name:Alex");
         both.shell.click_text("Request to join");

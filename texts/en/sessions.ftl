@@ -200,12 +200,13 @@ sessions-join = Join a session
 # accepted yet.
 sessions-join-explained = The host chooses what you can edit. Joining downloads a local copy with all branches, history and attachments. Everyone in the session sees your display name and your open drafts, and your name stays with your changes in the project's history.
 
-# Label over the text field for the code the host tells the user.
+# Label over the field for the code the host tells the user, which has a box for each of its signs.
 sessions-code = Session code
 
-# Placeholder in that field, a grey text that goes once the user types. It shows what a code looks
-# like. The code itself is made up and stays as it is.
-sessions-code-example = Example: 4K7P WQ2M
+# Hint below that field right after the user typed or pasted a sign no code has, which the field left
+# out. "O, 0, I and 1" are the letter O, the digit zero, the letter I and the digit one, and stay as
+# they are.
+sessions-code-left-out = Codes use letters and numbers, except O, 0, I and 1, which are easy to mix up.
 
 # Link below the text field for the code. It shows one more field, for the address of the signaling
 # service of the host. "Service" is the signaling service, a server in the internet through which
@@ -376,8 +377,8 @@ sessions-no-way = This network needs a relay to reach { $host }. Add a relay add
 # server that passes data on between them.
 sessions-no-way-unnamed = This network needs a relay to reach the host. Add a relay address in { sessions-connection }.
 
-# Error after the user typed something that can't be a code. Both sides write a code in two groups of
-# four, as in the example.
+# Error after the user pressed Enter before the code had all its signs. A code is written in two
+# groups of four, as in the example.
 sessions-no-code = Session codes have 8 letters and numbers, such as 4K7P WQ2M.
 
 # Error after the user typed a code.
