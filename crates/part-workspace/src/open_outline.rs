@@ -8,6 +8,7 @@ use modeling_module::persistent_data::Step;
 use modeling_module::session_data::SketchTool;
 use modeling_workspace::viewport::outbox::OpenOutline;
 use modeling_workspace::viewport::state::ModelingViewportState;
+use sketch_solver::{ConstraintState, SolveStatus};
 
 impl PartWorkspace {
     /// The open outline the open dialog tells about: the drafted sketch's once its user stopped
@@ -56,6 +57,18 @@ impl PartWorkspace {
     pub(crate) fn open_sketch_note(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
         self.open_outline(cx)
             .map(|_| "Open outline. Join the marked ends to extrude it.")
+    }
+
+    /// What the bar says of a fully defined sketch with an open outline, as "Fully defined" there
+    /// reads like the sketch is done.
+    pub(crate) fn open_outline_detail(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
+        let (_, sketch) = Self::active_sketch(cx)?;
+        let defined = (
+            SolveStatus::Converged,
+            Some(ConstraintState::FullyConstrained),
+        );
+        (self.open_outline(cx).is_some() && self.definition(&sketch) == defined)
+            .then_some("Open outline, join the marked ends")
     }
 
     /// The line of a dialog that waits for a closed shape while the shown sketches have none.

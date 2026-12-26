@@ -418,6 +418,7 @@ impl WorkspaceHarness {
         load: impl FnOnce(&ModuleRegistry, &CurrentUser) -> (Project, DocumentId, DataId),
     ) -> Self {
         workspace_kit::export::slicer::stand_in(None);
+        icara::pointer::start();
         let root = std::env::temp_dir().join(format!("cadara-harness-{}", uuid::Uuid::new_v4()));
         let path = root.join("Project");
         std::fs::create_dir_all(&path).expect("the temporary folder is writable");

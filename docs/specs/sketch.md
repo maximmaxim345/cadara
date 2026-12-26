@@ -239,6 +239,9 @@ place of the others:
   - It stays away once anything is enclosed, and in a sketch a step already
     builds from.
   - On Phone it shows under the dialog's chip, beside the view cube.
+  - Meanwhile the suggestion bar of a fully defined sketch reads "Open
+    outline, join the marked ends", as "Fully defined" there sounds like the
+    sketch is done.
 - A closed profile (curves joined end to end without a branch) that
   crosses or touches itself warns in the dialog's status block and on its
   Design tree row: "The profile crosses itself, check its dimensions." Its

@@ -2,7 +2,7 @@
 //! do next instead of showing empty places.
 #![cfg(debug_driver)]
 
-use cadara_lib::harness::WorkspaceHarness;
+use cadara_lib::harness::{ShellHarness, WorkspaceHarness};
 
 fn bar(part: &WorkspaceHarness) -> String {
     part.dump()
@@ -156,4 +156,35 @@ fn a_sketch_says_in_plain_words_what_is_still_free() {
         bar(&part)
     );
     assert_eq!(tiles(&part), ["Finish and extrude", "Finish"]);
+}
+
+/// Whether the group `More` starts with is called `Next`, else it is for the selection.
+fn more_says_next(shell: &mut ShellHarness) -> bool {
+    shell.msg("gallery:more");
+    let next = shell.shows_text("Next");
+    assert_ne!(next, shell.shows_text("For this selection"));
+    shell.msg("gallery:close");
+    next
+}
+
+#[test]
+fn more_calls_its_first_group_next_while_nothing_is_selected() {
+    let mut shell = ShellHarness::new();
+    shell.resize(390.0, 844.0);
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    shell.settle_page();
+    assert!(more_says_next(&mut shell), "an empty part");
+
+    for msg in ["add:sketch", "plane:xy", "finish"] {
+        shell.workspace_msg(msg);
+        shell.settle_page();
+    }
+    shell.workspace_msg("row:0");
+    shell.settle_page();
+    assert!(!more_says_next(&mut shell), "the sketch is selected");
+
+    shell.msg("newassembly");
+    shell.settle_page();
+    assert!(more_says_next(&mut shell), "an empty assembly");
 }

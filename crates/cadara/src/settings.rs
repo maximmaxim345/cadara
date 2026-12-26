@@ -229,9 +229,12 @@ impl App {
                     self.new_document_length,
                     SettingsMessage::NewDocumentsUse
                 ),
-                hint("A document you already have keeps its unit, which is in the menu of its title."),
+                hint(
+                    "A document you already have keeps its unit. To change it, open the menu of its title at the top of the side panels and pick Length."
+                ),
             ],
         );
+        let small = icara::density::small_window();
         let input = group(
             "Mouse and touch",
             column![
@@ -242,10 +245,13 @@ impl App {
                     SettingsMessage::ScrollInput
                 ),
                 hint("A mouse wheel zooms, two fingers on a touchpad move the view."),
-                icara::checkbox("Touch-sized controls", icara::density::forced(), |on| send(
-                    SettingsMessage::TouchSized(on)
-                )),
-            ],
+                icara::checkbox_maybe(
+                    "Touch-sized controls",
+                    small || icara::density::forced(),
+                    (!small).then_some(|on| send(SettingsMessage::TouchSized(on))),
+                ),
+            ]
+            .push(small.then(|| hint("Always on at this window size."))),
         );
         let printer = shown.printer.view(
             shown.open,

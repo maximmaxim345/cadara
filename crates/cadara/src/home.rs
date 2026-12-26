@@ -1489,13 +1489,6 @@ impl App {
         if let Some(banner) = banner {
             layers = layers.push(banner);
         }
-        let above_buttons =
-            workspace_kit::view_frame::FLOAT_MARGIN + icara::floating::FLOATING_HEIGHT + 8.0;
-        if let Some(list) =
-            self.switcher_list(workspace_kit::view_frame::FLOAT_MARGIN, above_buttons)
-        {
-            layers = layers.push(self.in_safe_area(list));
-        }
         if let Some(menu) = self.tab_menu() {
             layers = layers.push(menu);
         }
@@ -1618,6 +1611,7 @@ impl App {
             }))
             .push((!upright_drawer).then(|| icara::shield(self.switcher_button(false))))
             .spacing(8);
+        let left = self.with_switcher_list(left);
         let search = (phone && !upright_drawer).then(|| {
             icara::tooltip(
                 icara::shield(
