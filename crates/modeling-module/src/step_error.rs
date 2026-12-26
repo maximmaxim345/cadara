@@ -636,7 +636,7 @@ fn missing_sketch(feature: ProfileFeature) -> String {
             "A sketch of this loft was deleted. Pick the sections again.".into()
         }
         ProfileFeature::Gear => "The sketch of this gear was deleted. Pick another center.".into(),
-        feature => format!("The sketch of this {feature} was deleted. Pick other regions."),
+        feature => format!("The sketch of this {feature} was deleted. Pick other profiles."),
     }
 }
 
