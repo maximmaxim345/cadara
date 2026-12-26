@@ -341,6 +341,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     its copies count each further row from the next multiple of 65536, so a
     copy keeps its name when a count changes. Older args and drafts read
     unchanged.
+  - 76 of the Part module: `Place::whole_circle` (section 11), left out while
+    false. Older args and drafts read unchanged.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.
@@ -410,6 +412,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     module. Older args and drafts read unchanged.
   - 22 of the Assembly module: the same bounds as 74 of the Part module.
     Older args and drafts read unchanged.
+  - 23 of the Assembly module: `Place::whole_circle` in the snaps of joints, as
+    in 76 of the Part module. Older args and drafts read unchanged.
 - Versions of the project info module (section 17):
   - 1: descriptions.
   - 2: tags. Version 1 changes read unchanged.
@@ -984,6 +988,11 @@ promise covers more than the bytes:
   is picked again or accepted with Looks right, one that is only edited
   around keeps its own. The snaps of a joint do the same from assembly
   version 15 on.
+- Whole circles: the pick of a whole circular edge saved without
+  `Place::whole_circle` is lost once one of its two neighbors is, as a circle
+  resized after the pick and then cut into arcs loses it. A new pick sets the
+  flag and is found by the neighbor left (`naming.md` section 10). Picking
+  the edge again sets it, and so does Looks right on a whole circle.
 - Face normals: a face plane, a face extrude, a joint snap and the axis
   of a Revolve, Coil, Pattern or Angle datum saved without
   `PlaneFrame::oriented`, `Extrude::faces_oriented`, `Snap::oriented` or
@@ -1441,6 +1450,8 @@ message:
 - `crates/modeling-module/tests/lost_picks.rs`: a pick saved without its
   place still moves to the edge it was repaired to before places were
   stored.
+- `crates/modeling-module/tests/resized_circles.rs`: the pick of a round rim
+  saved without `Place::whole_circle` stays lost where it was.
 - `crates/modeling-module/tests/trim_names.rs`: a trim of a circle saved
   without `SetFromCircle` gives the pieces of the curves crossing it the
   names it gave them before.

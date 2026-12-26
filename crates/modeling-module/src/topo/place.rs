@@ -20,6 +20,10 @@ pub struct Place {
     /// material at the middle of another curved face. In space, none for all else.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bulge: Option<[f64; 3]>,
+    /// Whether it was a whole circle, which is then found around its axis by one of its two
+    /// neighbors. False for picks saved before it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub whole_circle: bool,
 }
 
 /// How a face lies at a picked edge, along and across the axis of a circle and in space for other curves.
@@ -88,6 +92,8 @@ impl Place {
             max: plain(max),
             sides: sides.collect(),
             bulge: bulge(sub, fingerprint).map(plain),
+            whole_circle: matches!(fingerprint.geometry, GeometryKey::Circle { .. })
+                && is_closed(sub),
         })
     }
 
@@ -124,6 +130,7 @@ impl Place {
                 self.sides.iter().map(side).collect()
             },
             bulge: self.bulge.map(turned),
+            whole_circle: self.whole_circle,
         }
     }
 
@@ -193,6 +200,20 @@ impl Place {
             }
             _ => !is_closed(shape) || self.holds(&sub.centroid, 0.0),
         }
+    }
+
+    /// Whether `shape` is part of a circle around the axis of the whole circle of `old` that lay
+    /// here, unlike a corner rounded somewhere else on the same face.
+    pub(crate) fn rings(&self, old: &Fingerprint, shape: &Shape) -> bool {
+        let (true, GeometryKey::Circle { axis, .. }) = (self.whole_circle, &old.geometry) else {
+            return false;
+        };
+        let around = shape.as_edge().and_then(|e| e.circle_axis());
+        around.is_some_and(|around| {
+            let at = around.location();
+            let apart = Vector3::new(at.x(), at.y(), at.z()) - Vector3::from(old.centroid);
+            across(&apart, axis).norm() <= ON_PLACE * self.size()
+        })
     }
 
     /// Whether `sub` lies deeper in the material than the line or plane of `old` that lay here.
@@ -522,12 +543,13 @@ impl Eq for Place {}
 impl Hash for Place {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.numbers().for_each(|x| x.to_bits().hash(state));
+        self.whole_circle.hash(state);
     }
 }
 
 impl Ord for Place {
     fn cmp(&self, other: &Self) -> Ordering {
-        let shape = |place: &Self| (place.sides.len(), place.bulge.is_some());
+        let shape = |place: &Self| (place.sides.len(), place.bulge.is_some(), place.whole_circle);
         shape(self).cmp(&shape(other)).then_with(|| {
             (self.numbers().zip(other.numbers()))
                 .map(|(a, b)| a.total_cmp(&b))

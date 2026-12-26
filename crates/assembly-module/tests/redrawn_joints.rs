@@ -6,6 +6,7 @@ use assembly_module::joint::{Joint, Snap};
 use modeling_module::operation::extrude::{Extrude, RegionSelection};
 use modeling_module::operation::pattern::{Axis, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::sketch::{Point2D, SketchChange, SketchEntity, SketchPoint};
+use modeling_module::operation::sketch_edit::trim_changes;
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
 use modeling_module::profile::{build_profile, RegionRef};
@@ -400,4 +401,48 @@ fn a_joint_on_a_pin_drawn_again_never_goes_to_the_next_pin() {
         assert_eq!(origin(&picked, &same), Some([0.0, 0.0, height]));
         assert_eq!(origin(&picked, &other), None, "{picked:?}");
     }
+}
+
+#[test]
+fn a_joint_on_a_pin_resized_and_then_cut_flat_stays_on_its_axis() {
+    let mut pd = PersistentData::default();
+    let (center, circle) = (Uuid::from_u128(100), Uuid::from_u128(200));
+    let radius = 5.0;
+    let round = SketchEntity::Circle { center, radius };
+    let drawn = sketch(vec![(100, 0.0, 0.0)], vec![(200, round)]);
+    let region = build_profile(Uuid::from_u128(1), &drawn).regions[0].clone();
+    let ModelingOperation::Extrude(mut pin) = extrude(1, 20.0) else {
+        unreachable!("it makes an extrude")
+    };
+    pin.regions = RegionSelection::Regions(vec![RegionRef::new(region.key, region.probe)]);
+    add(&mut pd, 1, ModelingOperation::Sketch(drawn));
+    add(&mut pd, 2, ModelingOperation::Extrude(pin));
+    let was = build(&pd);
+    let rim = SnapGeometry::CircleCenter(edge_at(&was, [0.0, 0.0, 20.0]));
+    let picked = snap(rim, None).picked_in(&placed(&was));
+
+    let (id, radius) = (circle, 10.0);
+    edit(&mut pd, SketchChange::SetCircleRadius { id, radius });
+    for (n, y) in [(300, -8.0), (301, 8.0)] {
+        let pos = Point2D::new(6.0, y);
+        let point = SketchPoint { pos, fixed: false };
+        let id = Uuid::from_u128(n);
+        edit(&mut pd, SketchChange::AddPoint { id, point });
+    }
+    add_line(&mut pd, 310, line(300, 301));
+    let now = match &pd.steps()[0].operation {
+        ModelingOperation::Sketch(sketch) => sketch.clone(),
+        other => panic!("a sketch, not {other:?}"),
+    };
+    let mut fresh = 400;
+    let cut = trim_changes(&now, circle, Point2D::new(10.0, 0.0), || {
+        fresh += 1;
+        Uuid::from_u128(fresh)
+    });
+    for change in cut.expect("the piece is trimmable") {
+        edit(&mut pd, change);
+    }
+    let now = build(&pd);
+    assert!(now.shape.volume() < 0.95 * std::f64::consts::PI * 100.0 * 20.0);
+    assert_eq!(origin(&picked, &placed(&now)), Some([0.0, 0.0, 20.0]));
 }

@@ -64,9 +64,10 @@ impl module::Module for AssemblyModule {
     }
 
     // Every version from 2 to 21 only added fields with defaults and variants, so older args and drafts read unchanged.
-    // Version 22 bounds the work of a replay and what a change of another peer may hold, and reads them unchanged too.
+    // Version 22 bounds the work of a replay and what a change of another peer may hold, and reads them unchanged too, as
+    // version 23 does, which only added a field with a default.
     fn version() -> u32 {
-        22
+        23
     }
 
     fn object_name(data: &Self::PersistentData, object: &serde_json::Value) -> Option<String> {
