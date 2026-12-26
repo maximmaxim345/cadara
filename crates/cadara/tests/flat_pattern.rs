@@ -909,3 +909,43 @@ fn an_earlier_state_in_history_opens_no_dialog() {
     let refused = "Viewing history. Back to present to edit.";
     assert_eq!(part.take_notices(), [refused]);
 }
+
+#[test]
+fn a_viewer_opens_and_exports_the_flat_pattern_and_writes_nothing() {
+    let mut part = bracket();
+    part.set_access(project::Access::View);
+    let entries = part.project().log_len();
+    part.take_notices();
+    choose(&mut part, "0.4");
+    assert!(dump(&part).contains("base=picked"), "{}", dump(&part));
+    assert_eq!(part.take_notices(), [""; 0]);
+    let says = "You have view only access to this project. The choices here are not saved.";
+    assert!(part.ui_text(says).is_some(), "{:?}", part.ui_texts());
+
+    // Accept has nothing to store them in.
+    let accept = part.ui_text("Accept").unwrap().center();
+    part.ui_click(accept);
+    assert!(part.has_dialog());
+    part.ui_key("Enter");
+    assert!(part.has_dialog());
+
+    let text = export(&mut part).expect("the file is written");
+    assert!(!corners(&text, "CUT").is_empty());
+    assert!(!part.has_dialog());
+    assert_eq!(part.project().log_len(), entries);
+
+    part.msg("flatpattern");
+    assert!(dump(&part).contains("k=\"0.44\""), "{}", dump(&part));
+    let cancel = part.ui_text("Cancel").unwrap().center();
+    part.ui_click(cancel);
+    assert!(!part.has_dialog());
+}
+
+#[test]
+fn history_opens_no_flat_pattern() {
+    let mut part = bracket();
+    part.read_only();
+    assert!(part.tools().iter().all(|(tool, _)| tool != "Flat pattern"));
+    part.msg("flatpattern");
+    assert!(!part.has_dialog());
+}

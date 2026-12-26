@@ -291,9 +291,7 @@ impl PartWorkspace {
             Message::DrawSize(size) => {
                 matches!(size, crate::draw_size::DrawSizeMessage::Cancel)
             }
-            Message::FlatPattern(flat) => {
-                matches!(flat, crate::flat_pattern::FlatMessage::Cancel)
-            }
+            Message::FlatPattern(flat) => flat.reads(),
             Message::Poll
             // Enter refuses itself where it would accept a step or open a row.
             | Message::Confirm

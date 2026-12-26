@@ -492,6 +492,9 @@ impl PartWorkspace {
             ),
             if Self::draft(cx).is_some() {
                 menu_item("Flat pattern", None).detail("Close the open dialog first")
+            } else if Self::history_tip(cx).is_some() {
+                let why = workspace::ReadOnly::HISTORY.short;
+                menu_item("Flat pattern", None).detail(why)
             } else {
                 let PartId::Body(body) = part.clone();
                 menu_item(

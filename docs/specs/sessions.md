@@ -248,6 +248,8 @@ connected, with `Disconnect` and `Connect`.
   was open when the role was lowered keeps its changes, which `Accept` can't
   store, and `Cancel` closes it, also that of a text or a drawing in a sketch
   and that of a comment being edited or deleted.
+- A viewer can open the flat pattern of a part and export it
+  (`flat-pattern.md` section 3).
 - A viewer can still orbit, cut and hide parts for themselves: their
   camera, sections and hidden parts (`saved-format.md` section 6) stay on
   their device. They are no entries of the project's log, not in the
