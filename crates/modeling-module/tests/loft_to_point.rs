@@ -985,7 +985,10 @@ fn a_sketch_without_a_region_makes_no_point_on_its_own() {
             ..loft(&[BASE, TIP])
         },
     );
-    assert_eq!(error(&pd), ProfileError::LoftSection.into());
+    assert_eq!(
+        error(&pd),
+        ProfileError::NoRegions(ProfileFeature::Loft).into()
+    );
 }
 
 #[test]

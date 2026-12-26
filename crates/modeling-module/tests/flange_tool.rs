@@ -105,7 +105,7 @@ fn edge(index: u32) -> TopoRef {
 #[test]
 fn reliefs_and_the_gap_have_numbers_only_where_they_apply() {
     use Number::{
-        BendAngle, BendRadius, EndInset, Gap, Length, ReliefDepth, ReliefWidth, StartInset,
+        BendAngle, BendRadius, CornerGap, EndInset, Length, ReliefDepth, ReliefWidth, StartInset,
     };
     let numbers = |inset, relief, edges| {
         let edges = (0..edges).map(edge).collect();
@@ -120,7 +120,7 @@ fn reliefs_and_the_gap_have_numbers_only_where_they_apply() {
     let with = |more: &[Number]| [&always, more].concat();
     let whole = [0.0; 2];
     assert_eq!(numbers(whole, Relief::Square, 1), always);
-    assert_eq!(numbers(whole, Relief::Square, 2), with(&[Gap]));
+    assert_eq!(numbers(whole, Relief::Square, 2), with(&[CornerGap]));
     assert_eq!(numbers([0.0, 3.0], Relief::None, 1), always);
     assert_eq!(
         numbers([0.0, 3.0], Relief::Round, 1),
@@ -128,7 +128,7 @@ fn reliefs_and_the_gap_have_numbers_only_where_they_apply() {
     );
     assert_eq!(
         numbers([3.0, 0.0], Relief::Square, 2),
-        with(&[ReliefWidth, ReliefDepth, Gap])
+        with(&[ReliefWidth, ReliefDepth, CornerGap])
     );
 }
 

@@ -237,11 +237,12 @@ fn a_ring_a_hair_off_a_wall_builds_right_or_fails() {
                 built_right += 1;
                 volume
             } else {
-                assert_eq!(
-                    built.errors[0].error.to_string(),
+                let error = built.errors[0].error.to_string();
+                let expected = [
                     "The revolve could not be combined with the body. Try a slightly different size or position.",
-                    "{case}"
-                );
+                    "This can't be joined where it touches the body only along a line. Move it into the body or away from it.",
+                ];
+                assert!(expected.contains(&error.as_str()), "{case}: {error}");
                 body
             };
             let found = built.shape.volume();

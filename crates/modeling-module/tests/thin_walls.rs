@@ -5,8 +5,10 @@ use modeling_module::operation::shell::Shell;
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
+use modeling_module::operation::split::{Split, SplitTool};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
+use modeling_module::step_error::{SplitError, WalkError};
 use modeling_module::topo::name::TopoRef;
 use occara::shape::Shape;
 use uuid::Uuid;
@@ -187,4 +189,27 @@ fn a_guard_joins_a_box_that_already_crosses_itself() {
     let volume = |model: &BuiltModel| model.shape.measures().expect("a measured body").volume;
     let added = volume(&built) - volume(&before);
     assert!((added - 48.0 * 40.0).abs() < 0.01, "{added}");
+}
+
+#[test]
+fn a_split_through_a_box_that_crosses_itself_says_so() {
+    for plane in [Plane::YZ, Plane::XZ] {
+        let mut pd = open_box(0.4);
+        let edges = bottom_edges(&pd);
+        add(&mut pd, FEATURE, fillet(edges, 2.0));
+        let before = pd.build();
+        assert!(before.shape.self_intersects());
+        let split = Split {
+            bodies: vec![before.bodies[0].id.clone()],
+            tool: Some(SplitTool::World(plane)),
+        };
+        add(&mut pd, 5, ModelingOperation::Split(split));
+        let built = pd.build();
+        assert_eq!(built.bodies.len(), 1);
+        assert_eq!(built.errors.len(), 1);
+        assert_eq!(
+            built.errors[0].error,
+            WalkError::Split(SplitError::CrossesItself)
+        );
+    }
 }

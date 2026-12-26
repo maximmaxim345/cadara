@@ -748,7 +748,7 @@ fn a_refusal_names_its_sizes_in_the_unit_asked_for() {
         (
             sharp,
             "This edge has no bend. Round it inside by 0.07874 in and outside by 0.15748 in \
-             with Fillet.",
+             with Fillet. Convert to sheet bends the edges of a hollow part at once.",
         ),
         (
             uneven,

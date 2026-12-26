@@ -557,59 +557,6 @@ fn a_housing_with_a_boss_on_its_leaning_wall_splits_through_the_middle() {
     assert_sound(&built, &[whole / 2.0, whole / 2.0]);
 }
 
-/// A handle that starts right on the rim of a neck leaves the neck's wall and rim whole, so they
-/// run through the handle.
-#[test]
-fn a_split_through_a_body_that_crosses_itself_says_so() {
-    let mut pd = PersistentData::default();
-    block(&mut pd, 1, (-30.0, -18.0), (30.0, 18.0), 80.0);
-    datum_as(&mut pd, 3, Plane::XY, 80.0);
-    circle(&mut pd, 4, SketchPlane::Datum(id(3)), (0.0, 0.0), 11.0);
-    add(&mut pd, 5, extrude(4, 15.0, ExtrudeMode::Add));
-    datum_as(&mut pd, 6, Plane::YZ, 11.0);
-    circle(&mut pd, 7, SketchPlane::Datum(id(6)), (0.0, 95.0), 4.0);
-    let (center, start, end) = (id(800), id(801), id(802));
-    let path = Sketch {
-        plane: SketchPlane::World(Plane::XZ),
-        points: [(center, 11.0, 75.0), (start, 31.0, 75.0), (end, 11.0, 95.0)]
-            .map(|(point, x, y)| {
-                let pos = Point2D::new(x, y);
-                (point, SketchPoint { pos, fixed: false })
-            })
-            .into(),
-        entities: vec![(id(810), SketchEntity::Arc { center, start, end })],
-        ..Sketch::default()
-    };
-    add(&mut pd, 8, ModelingOperation::Sketch(path));
-    let handle = Sweep {
-        profile_sketch: id(7),
-        regions: RegionSelection::All,
-        path_sketch: id(8),
-        path: vec![id(810)],
-        mode: ExtrudeMode::Add,
-        start_on_profile: true,
-        ..Sweep::default()
-    };
-    add(&mut pd, 9, ModelingOperation::Sweep(handle));
-    let jug = pd.build();
-    assert!(jug.errors.is_empty(), "{:?}", jug.errors);
-    assert_eq!(jug.bodies.len(), 1);
-    assert!(jug.bodies[0].shape.self_intersects());
-
-    split(
-        &mut pd,
-        vec![jug.bodies[0].id.clone()],
-        SplitTool::World(Plane::YZ),
-    );
-    let built = pd.build();
-    assert_eq!(built.bodies.len(), 1);
-    assert_eq!(built.errors.len(), 1);
-    assert_eq!(
-        built.errors[0].error,
-        WalkError::Split(SplitError::CrossesItself)
-    );
-}
-
 #[test]
 fn a_split_whose_plane_or_body_is_gone_says_so() {
     let error = |step: u128| {
