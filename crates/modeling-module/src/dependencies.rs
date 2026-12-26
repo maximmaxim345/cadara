@@ -7,7 +7,8 @@ use crate::operation::datum::{DatumKind, DatumPlane};
 use crate::operation::datum_axis::DatumAxis;
 use crate::operation::datum_point::DatumPoint;
 use crate::operation::extrude::{ExtrudeExtent, ExtrudeMode};
-use crate::operation::fillet::FilletTarget;
+use crate::operation::fillet::{Fillet, FilletTarget};
+use crate::operation::gear::{Gear, GearCenter};
 use crate::operation::hole::Hole;
 use crate::operation::loft::Loft;
 use crate::operation::move_body::{AlignTo, MoveBody};
@@ -19,11 +20,11 @@ use crate::operation::ModelingOperation;
 use crate::persistent_data::{PersistentData, Step};
 use crate::step_error::{
     AxisError, ChamferError, CoilError, CombineError, DatumError, DeleteFaceError, DraftFacesError,
-    ExtentError, FilletError, HoleError, LidError, MoveError, OffsetFaceError, PatternError,
-    PickedEdge, PlaneError, PointError, ProfileError, ShellError, SketchError, ThickenError,
-    WalkError,
+    ExtentError, FilletError, GearError, HoleError, LidError, MoveError, OffsetFaceError,
+    PatternError, PickedEdge, PlaneError, PointError, ProfileError, ShellError, SketchError,
+    ThickenError, WalkError,
 };
-use crate::topo::name::TopoRef;
+use crate::topo::name::{RefSelector, TopoRef};
 use std::ops::Range;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -55,7 +56,7 @@ impl ModelingOperation {
         }
     }
 
-    /// Sketches this operation reads: the ones it builds from and the sketch of a line it turns about or moves along.
+    /// Sketches this operation reads: the ones it builds from and the sketch of a point it sits on or a line it turns about or moves along.
     #[must_use]
     pub fn read_sketches(&self) -> Vec<Uuid> {
         let axis = match self {
@@ -71,6 +72,14 @@ impl ModelingOperation {
         };
         let mut sketches = self.consumed_sketches();
         if let Some(AxisRef::SketchLine { sketch, .. }) = axis.map(|axis| &axis.reference) {
+            sketches.push(*sketch);
+        }
+        // A gear only sits on its point, so the sketch stays shown for a second gear and the bore.
+        if let Self::Gear(Gear {
+            center: GearCenter::Point { sketch, .. },
+            ..
+        }) = self
+        {
             sketches.push(*sketch);
         }
         if let Self::Datum(datum) = self {
@@ -182,6 +191,13 @@ impl ModelingOperation {
                     axis_refs(&axis.reference, &mut refs);
                 }
             }
+            Self::Gear(gear) => match &gear.center {
+                GearCenter::Origin => {}
+                GearCenter::Face(reference) | GearCenter::Edge(reference) => {
+                    topo_refs(reference, &mut refs);
+                }
+                GearCenter::Point { sketch, .. } => refs.steps.push(*sketch),
+            },
             Self::Draft(draft) => {
                 for face in &draft.faces {
                     topo_refs(face, &mut refs);
@@ -274,6 +290,7 @@ fn loft_sketches(loft: &Loft) -> Vec<Uuid> {
 impl ModelingOperation {
     /// The failure naming the input that holds `reference`, which picking again repairs.
     #[must_use]
+    #[allow(clippy::too_many_lines, reason = "one arm per kind of step")]
     pub fn pick_again(&self, reference: &TopoRef) -> Option<WalkError> {
         let on = |plane: &SketchPlane| {
             let mut refs = Refs::default();
@@ -358,6 +375,11 @@ impl ModelingOperation {
             Self::Revolve(_) => ProfileError::Axis(AxisError::MissingEdge).into(),
             Self::Sweep(_) => ProfileError::MissingPath.into(),
             Self::Coil(_) => CoilError::Axis(AxisError::MissingEdge).into(),
+            Self::Gear(Gear {
+                center: GearCenter::Edge(_),
+                ..
+            }) => GearError::MissingEdge.into(),
+            Self::Gear(_) => GearError::MissingFace.into(),
             Self::Pattern(Pattern::Mirror { .. }) => {
                 PatternError::Plane(PlaneError::MissingFace).into()
             }
@@ -377,11 +399,111 @@ impl ModelingOperation {
         })
     }
 
-    /// Puts `to` in place of every reference equal to `from`.
-    pub(crate) fn replace_reference(&mut self, from: &TopoRef, to: &TopoRef) {
+    /// Puts each second reference in place of every one equal to the first, further ones for the
+    /// same reference behind it in the lists holding it.
+    pub(crate) fn replace_references(&mut self, replacements: &[(TopoRef, TopoRef)]) {
+        for (index, (from, to)) in replacements.iter().enumerate() {
+            if replacements[..index]
+                .iter()
+                .any(|(earlier, _)| earlier == from)
+            {
+                continue;
+            }
+            for list in self.picks_mut() {
+                let Some(at) = list.iter().position(|r| r == from) else {
+                    continue;
+                };
+                let further: Vec<TopoRef> = replacements[index + 1..]
+                    .iter()
+                    .filter(|(f, t)| f == from && t != to && !list.contains(t))
+                    .map(|(_, t)| t.clone())
+                    .collect();
+                let after = list.split_off(at + 1);
+                list.extend(further);
+                list.extend(after);
+            }
+            for reference in self.topo_references_mut() {
+                if reference == from {
+                    reference.clone_from(to);
+                }
+            }
+        }
+    }
+
+    /// Whether this operation takes every piece of the edge or face at `reference` once it was cut.
+    pub(crate) fn takes_every_piece(&self, reference: &TopoRef) -> bool {
+        match self {
+            Self::Extrude(extrude) => extrude.faces.contains(reference),
+            Self::Fillet(_)
+            | Self::Shell(_)
+            | Self::DeleteFace(_)
+            | Self::OffsetFace(_)
+            | Self::Thicken(_) => true,
+            Self::Chamfer(chamfer) => {
+                let ChamferTarget::Edges(edges) = &chamfer.target;
+                edges.contains(reference)
+            }
+            Self::Draft(draft) => draft.faces.contains(reference),
+            _ => false,
+        }
+    }
+
+    /// Whether the circles this operation takes are only read for their axis or center.
+    pub(crate) const fn takes_axis(&self) -> bool {
+        matches!(
+            self,
+            Self::Revolve(_) | Self::Coil(_) | Self::Pattern(_) | Self::Datum(_)
+        )
+    }
+
+    /// The lists of edges or faces this operation takes.
+    fn picks_mut(&mut self) -> Vec<&mut Vec<TopoRef>> {
+        match self {
+            Self::Extrude(extrude) => vec![&mut extrude.faces],
+            Self::Fillet(Fillet {
+                target, more_sets, ..
+            }) => {
+                let first = match target {
+                    FilletTarget::Edges(edges) => Some(edges),
+                    _ => None,
+                };
+                let further = more_sets.iter_mut().map(|set| &mut set.edges);
+                first.into_iter().chain(further).collect()
+            }
+            Self::Chamfer(chamfer) => {
+                let ChamferTarget::Edges(edges) = &mut chamfer.target;
+                vec![edges]
+            }
+            Self::Shell(shell) => vec![&mut shell.faces],
+            Self::Draft(draft) => vec![&mut draft.faces],
+            Self::DeleteFace(delete) => vec![&mut delete.faces],
+            Self::OffsetFace(offset) => vec![&mut offset.faces],
+            Self::Thicken(thicken) => vec![&mut thicken.faces],
+            _ => Vec::new(),
+        }
+    }
+
+    /// Has `place` hold the repair of each pick `before` lacks to where it lies, while every other
+    /// pick keeps the rule it was saved with.
+    pub fn place_new_picks(
+        &mut self,
+        before: Option<&Self>,
+        place: impl Fn(&TopoRef) -> Option<TopoRef>,
+    ) {
+        let held = before.map_or_else(Vec::new, Self::topo_references);
         for reference in self.topo_references_mut() {
-            if reference == from {
-                reference.clone_from(to);
+            if reference.selector != RefSelector::Single {
+                continue;
+            }
+            let same = |held: &&&TopoRef| {
+                held.name == reference.name
+                    && held.fingerprint == reference.fingerprint
+                    && held.adjacency == reference.adjacency
+            };
+            if let Some(held) = held.iter().find(same) {
+                reference.selector.clone_from(&held.selector);
+            } else if let Some(placed) = place(reference) {
+                *reference = placed;
             }
         }
     }
@@ -541,6 +663,11 @@ impl ModelingOperation {
                     axis_refs_mut(&mut axis.reference, &mut refs);
                 }
             }
+            Self::Gear(gear) => {
+                if let GearCenter::Face(center) | GearCenter::Edge(center) = &mut gear.center {
+                    refs.push(center);
+                }
+            }
             Self::Draft(draft) => {
                 refs.extend(&mut draft.faces);
                 if let Some(neutral) = &mut draft.neutral {
@@ -600,6 +727,7 @@ impl ModelingOperation {
             Self::Sweep(sweep) => Some(sweep.mode),
             Self::Loft(loft) => Some(loft.mode),
             Self::Coil(coil) => Some(coil.mode),
+            Self::Gear(gear) => Some(gear.mode()),
             Self::Thicken(thicken) => Some(thicken.mode),
             Self::Lid(_) => Some(ExtrudeMode::NewBody),
             _ => None,

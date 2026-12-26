@@ -42,8 +42,10 @@ impl App {
         bytes: Vec<u8>,
     ) {
         let mut created = None;
+        let length = self.new_document_length;
         let result = self.edit_project(path, None, |view, cb| {
-            created = Some(step_import::add_document(view, cb, folder, file, bytes)?);
+            let id = step_import::add_document(view, cb, folder, file, bytes, length)?;
+            created = Some(id);
             Ok::<(), project::PathCreationError>(())
         });
         if let Err(e) = result {

@@ -194,6 +194,8 @@ the placements' badges stay, as for any committed step.
 
 ### 3.3 The Parameters panel
 
+- Values show in the units of the source part. For an inline part those are
+  the Assembly's (`design-panel.md`, Units of a document).
 - Each row shows the source's expression and its value with the unit, in
   the field that edits it, like any number field ("= 68 mm" for an
   expression).
@@ -305,6 +307,9 @@ takes the draft with it.
   switcher (`ux-core.md` section 5.5), clear of the sketch chip and a
   collapsed side sheet at the top left. An upright phone with the drawer
   open leaves the button out, since the drawer's title box holds Back.
+  The switcher reads the part's name with its kind's glyph, "Leg", as the
+  title box does, so the bottom row says what is edited and where Back
+  goes.
 - A long press on a part's row opens its menu with `Edit in place`, and
   the suggestion bar's tile has the size of a touch target on touch
   (`ux-core.md` section 6.2).

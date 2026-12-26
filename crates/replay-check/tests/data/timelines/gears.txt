@@ -1,0 +1,13 @@
+Gears (Part)
+     1  +  0:00:00  other  ● Create Untitled 1
+     2  +  0:00:00  other  ● Rename to Gears
+     3  +  0:00:00  other  ● Set parameter
+     4  +  0:00:01  other  ● Create
+     5  +  0:00:02  other  ● Create
+     6  +  0:00:02  other  ● Create
+     7  +  0:00:03  other  ● Create
+     8  +  0:00:05  other  ● Create
+     9  +  0:00:12  other  ● Create
+    10  +  0:00:22  other  ● Create
+    11  +  0:00:24  other  ● Create
+    12  +  0:00:34  other  ● Create

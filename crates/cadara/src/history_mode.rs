@@ -426,6 +426,9 @@ fn carry_view(from: &viewport::Viewport, to: &viewport::Viewport) -> bool {
             s.view.orthographic = present.view.orthographic;
             s.view.appearance = present.view.appearance.clone();
             s.view.framed_zoom = present.view.framed_zoom;
+            s.view.framed_camera.clone_from(&present.view.framed_camera);
+            s.view.framed_free = present.view.framed_free;
+            s.view.before_resize.clone_from(&present.view.before_resize);
             s.view.restored = None;
             s.view.had_body = true;
             s.inbox.view_size = present.inbox.view_size;

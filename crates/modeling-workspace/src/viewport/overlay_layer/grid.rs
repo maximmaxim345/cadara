@@ -1,6 +1,7 @@
 use super::colors::{GRID_MAJOR_COLOR, GRID_MINOR_COLOR, X_AXIS_COLOR, Y_AXIS_COLOR};
 use crate::viewport::camera::{Camera, GRID_REACH};
 use iced::wgpu;
+use modeling_module::tool::sizes::Rounding;
 
 /// A line of the ground grid. It fades out toward radius `fade[2]` around `fade[0..2]` on the
 /// XY plane.
@@ -27,11 +28,13 @@ impl GridLine {
 }
 
 /// The lines of the ground grid on the XY plane around the camera target.
-/// Spacing follows powers of ten of [`Camera::saved_distance`], with a major
+/// Spacing follows powers of ten of [`Camera::saved_distance`] in the unit of `rounding`, with a major
 /// line every tenth minor line and the X and Y axes in color.
-pub(super) fn grid_lines(camera: &Camera) -> Vec<GridLine> {
+pub(super) fn grid_lines(camera: &Camera, rounding: Rounding) -> Vec<GridLine> {
     let distance = camera.saved_distance();
-    let major = 10.0_f32.powf(distance.log10().floor());
+    #[allow(clippy::cast_possible_truncation)]
+    let unit = rounding.unit() as f32;
+    let major = 10.0_f32.powf((distance / unit).log10().floor()) * unit;
     let center = glam::Vec2::new(camera.target.x, camera.target.y);
     let mut lines = Vec::new();
     let mut add = |from: glam::Vec2, to: glam::Vec2, color: [f32; 4], radius: f32| {

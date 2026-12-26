@@ -396,6 +396,7 @@ impl PickField {
                 ModelingOperation::Extrude(e) if !e.faces.is_empty() => "a face",
                 _ => "a region",
             },
+            Self::Center => "a face, round edge or sketch point",
             Self::OpenFaces
             | Self::EndFace
             | Self::Plane

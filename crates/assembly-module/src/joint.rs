@@ -1,19 +1,28 @@
 //! Joints: one instance placed against another by matching two snap points.
 
+use crate::build::BuiltAssembly;
 use crate::linkage::JointValue;
-use crate::number::{axis_index, Number};
+use crate::number::{axis_index, Number, Numbered};
 use crate::swing::{nearest, BallTurn, Swing, MOST_TILT};
+use modeling_module::expression::Parameter;
 use modeling_module::occurrence::Occurrence;
 use modeling_module::persistent_data::BuiltModel;
-use modeling_module::snap::{open_cylinder_end, FaceNormal, SnapGeometry};
+use modeling_module::snap::{
+    open_cylinder_end, picked_in, settled, snapped_sphere, FaceNormal, SnapError, SnapGeometry,
+};
 use modeling_module::topo::name::TopoRef;
+use modeling_module::topo::registry::NameRegistry;
 use nalgebra::{Isometry3, Quaternion, UnitQuaternion, Vector3};
+use occara::shape::Shape;
 use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 use uuid::Uuid;
 
 /// The largest change, in degrees, a roll makes to a value it leaves.
 const ROLLED: f64 = 1e-6;
+
+/// The largest difference, in degrees and millimeters, at which a joint stands at a value.
+const STANDS: f64 = 1e-6;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum JointKind {
@@ -188,6 +197,10 @@ impl JointLimits {
     }
 }
 
+/// Names the subshapes of a snap anew on the part it lies on.
+type Rename =
+    fn(&NameRegistry, &Shape, &SnapGeometry, Option<&TopoRef>) -> (SnapGeometry, Option<TopoRef>);
+
 /// A point with a full frame on one instance, named in the instance's source.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Snap {
@@ -199,7 +212,40 @@ pub struct Snap {
     /// from the face's plane axis, into the material on some revolved, mirrored and chamfered faces.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub oriented: bool,
+    /// How its frame is turned against the one its geometry gives, set when its instance becomes
+    /// flexible or rigid, which reads that frame in other axes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turned: Option<Turn>,
 }
+
+/// A turn as a vector along its axis, as long as its angle in degrees.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Turn([f64; 3]);
+
+impl Eq for Turn {}
+
+impl Hash for Turn {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.0.map(f64::to_bits).hash(state);
+    }
+}
+
+impl Turn {
+    /// `None` for a `rotation` that turns nothing.
+    #[must_use]
+    pub fn of(rotation: &UnitQuaternion<f64>) -> Option<Self> {
+        (rotation.angle() > NO_TURN)
+            .then(|| Self(rotation.scaled_axis().map(f64::to_degrees).into()))
+    }
+
+    #[must_use]
+    pub fn rotation(self) -> UnitQuaternion<f64> {
+        UnitQuaternion::from_scaled_axis(Vector3::from(self.0).map(f64::to_radians))
+    }
+}
+
+/// The rounding of a turn and back, in radians.
+const NO_TURN: f64 = 1e-9;
 
 impl Snap {
     #[must_use]
@@ -209,6 +255,7 @@ impl Snap {
             at,
             on,
             oriented: true,
+            turned: None,
         }
     }
 
@@ -224,9 +271,64 @@ impl Snap {
         model
             .occurrences
             .iter()
-            .find(|o| o.id == self.instance)?
-            .frame_at(&self.at, self.on.as_ref(), self.face_normal())
-            .ok()
+            .find(|o| o.id == self.instance)
+            .and_then(|part| self.frame_on(part).ok())
+    }
+
+    /// The snap's frame on `part`, the placed instance it lies on.
+    ///
+    /// # Errors
+    /// Returns the [`SnapError`] of geometry that is gone from the part.
+    pub fn frame_on(&self, part: &Occurrence) -> Result<Isometry3<f64>, SnapError> {
+        let frame = part.frame_at(&self.at, self.on.as_ref(), self.face_normal())?;
+        Ok(self
+            .turned
+            .map_or(frame, |turned| frame * turned.rotation()))
+    }
+
+    /// The snap once `part`, the placed instance it lies on, becomes `flexible` or rigid, its frame
+    /// where it was against the part inside it that it lies on. `None` for one that stays as it is.
+    #[must_use]
+    pub fn switched(&self, part: &Occurrence, flexible: bool) -> Option<Self> {
+        let turn = part.turn_when_flexible(&self.at, self.on.as_ref(), self.face_normal());
+        let turn = turn.ok().filter(|turn| Turn::of(turn).is_some())?;
+        let own = self
+            .turned
+            .map_or_else(UnitQuaternion::identity, Turn::rotation);
+        let turned = Turn::of(&(if flexible { turn.inverse() } else { turn } * own));
+        Some(Self {
+            turned,
+            ..self.clone()
+        })
+    }
+
+    /// The snap naming what it uses in the assembly `model`, also where the model repaired it.
+    #[must_use]
+    pub fn settled(&self, model: &BuiltModel) -> Self {
+        self.renamed(model, settled)
+    }
+
+    /// The snap as picked in the assembly `model`, which stores where it lies on its part.
+    #[must_use]
+    pub fn picked_in(&self, model: &BuiltModel) -> Self {
+        self.renamed(model, picked_in)
+    }
+
+    fn renamed(&self, model: &BuiltModel, rename: Rename) -> Self {
+        let occurrence = model.occurrences.iter().find(|o| o.id == self.instance);
+        occurrence.map_or_else(
+            || self.clone(),
+            |o| {
+                let placed = self.at.map(|r| o.placed_reference(r));
+                let on = self.on.as_ref().map(|r| o.placed_reference(r));
+                let (at, on) = rename(&o.source.names, &o.source.shape, &placed, on.as_ref());
+                Self {
+                    at: at.map(|r| o.stored_reference(r)),
+                    on: on.map(|r| o.stored_reference(&r)),
+                    ..self.clone()
+                }
+            },
+        )
     }
 }
 
@@ -354,8 +456,9 @@ impl Joint {
             return false;
         };
         let end = |snap: &Snap| {
-            let source = &occurrences.iter().find(|o| o.id == snap.instance)?.source;
-            open_cylinder_end(&source.names, &source.shape, &snap.at, snap.face_normal())
+            let part = occurrences.iter().find(|o| o.id == snap.instance)?;
+            let (source, at) = (&part.source, snap.at.map(|r| part.placed_reference(r)));
+            open_cylinder_end(&source.names, &source.shape, &at, snap.face_normal())
         };
         end(first)
             .zip(end(second))
@@ -371,6 +474,22 @@ impl Joint {
             across: self.across(),
             swing: self.swing,
         }
+    }
+
+    /// The `flip` that holds a ball in a socket turned less than a quarter turn against how both
+    /// lie in their parts, `None` unless one snap is the center of a ball and the other one of a
+    /// socket, `occurrences` holding their parts.
+    #[must_use]
+    pub fn flip_as_drawn(&self, occurrences: &[Occurrence]) -> Option<bool> {
+        let sphere = |snap: &Snap| {
+            let part = occurrences.iter().find(|o| o.id == snap.instance)?;
+            let at = snap.at.map(|r| part.placed_reference(r));
+            snapped_sphere(&part.source.names, &part.source.shape, &at)
+        };
+        let (first_boss, first_z) = sphere(self.first.as_deref()?)?;
+        let (second_boss, second_z) = sphere(self.second.as_deref()?)?;
+        // The joint turns the two against each other.
+        (first_boss != second_boss).then(|| first_z.dot(&second_z) > 1e-9)
     }
 
     /// The changes a drag to `angle_deg` and to `offset` mm along the joint axis makes, none for values it keeps.
@@ -479,6 +598,101 @@ impl Joint {
             offset[axis_index(axis)] = to;
         }
         Some(JointChange::SetOffset(offset))
+    }
+
+    /// The changes storing the numbers at which `built` holds the parts of the joint, where a loop
+    /// of joints took them from the stored ones, and whether an expression or a limit keeps a
+    /// number at another value.
+    pub(crate) fn standing(
+        &self,
+        parameters: &[Parameter],
+        built: &BuiltAssembly,
+    ) -> (Vec<JointChange>, bool) {
+        let occurrences = &built.model.occurrences;
+        let frame = |snap: Option<&Snap>| {
+            let snap = snap?;
+            let part = occurrences.iter().find(|o| o.id == snap.instance)?;
+            // An exploded view shows it elsewhere.
+            let part = Occurrence {
+                placement: built.placement(part.id)?,
+                ..part.clone()
+            };
+            let frame = part.frame_at(&snap.at, snap.on.as_ref(), snap.face_normal());
+            frame.ok()
+        };
+        let frames = frame(self.first.as_deref()).zip(frame(self.second.as_deref()));
+        let Some((first, second)) = frames else {
+            return (Vec::new(), false);
+        };
+        let facing = self.facing(self.seats_inside(occurrences));
+        let axis = self.axis_frame();
+        let motion = axis.inverse() * (second.inverse() * first * facing.inverse()) * axis;
+
+        let index = axis_index(self.axis);
+        let (resolved, _) = self.resolved(parameters);
+        if self.kind.swings() {
+            return self.standing_turn(&resolved.ball_turn(), &motion.rotation);
+        }
+        let turn = motion.rotation.scaled_axis().z.to_degrees();
+        let turns = ((resolved.angle_deg - turn) / 360.0).round();
+        let mut kept = false;
+        let mut value = |number, limits: Limits, own: f64, stored: f64, shown: f64| {
+            if (shown - stored).abs() < STANDS {
+                return own;
+            }
+            let limited = limits.clamp(shown);
+            if self.expressions.get(number).is_some() || (limited - shown).abs() > STANDS {
+                kept = true;
+                return own;
+            }
+            limited
+        };
+        let (mut angle, mut offset) = (self.angle_deg, self.offset[index]);
+        if self.kind.turns() {
+            let shown = turns.mul_add(360.0, turn);
+            let limits = self.limits.angle;
+            angle = value(Number::Angle, limits, angle, resolved.angle_deg, shown);
+        }
+        if self.kind.slides() {
+            let (stored, shown) = (resolved.offset[index], motion.translation.z);
+            offset = value(Number::Offset, self.limits.offset, offset, stored, shown);
+        }
+        let mut changes = self.dragged(angle, offset);
+        if self.kind.slides_across() {
+            let shift = axis * motion.translation.vector;
+            let mut across = self.across();
+            for (i, axis) in self.axis.across().map(axis_index).into_iter().enumerate() {
+                let (own, limits) = (across[i], self.limits.across[i]);
+                let stored = resolved.offset[axis];
+                across[i] = value(Number::Across(i), limits, own, stored, shift[axis]);
+            }
+            changes.extend(self.slid_across(across));
+        }
+        (changes, kept)
+    }
+
+    /// [`Self::standing`] of a Ball joint that turns its part by `shown`, `stored` its own turn.
+    fn standing_turn(
+        &self,
+        stored: &BallTurn,
+        shown: &UnitQuaternion<f64>,
+    ) -> (Vec<JointChange>, bool) {
+        if stored.rotation().angle_to(shown).to_degrees() < STANDS {
+            return (Vec::new(), false);
+        }
+        let turn = BallTurn::near(shown, stored);
+        let BallTurn { swing, angle_deg } = turn;
+        let bound = [Number::Angle, Number::Tilt, Number::Direction]
+            .into_iter()
+            .any(|number| self.expressions.get(number).is_some());
+        let beyond = (self.limits.angle.clamp(angle_deg) - angle_deg).abs() > STANDS
+            || (self.held_tilt(swing.tilt_deg) - swing.tilt_deg).abs() > STANDS;
+        if bound || beyond {
+            return (Vec::new(), true);
+        }
+        let mut changes = self.dragged(angle_deg, 0.0);
+        changes.extend(self.swung(swing));
+        (changes, false)
     }
 
     /// The changes storing that it stands `at`, none for numbers it keeps.

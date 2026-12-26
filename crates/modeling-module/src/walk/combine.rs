@@ -156,7 +156,19 @@ impl WalkState<'_> {
             })
         };
         self.body = unify_same_domain(&mut self.names, model, &before, &self.volumes, agrees);
+        self.drop_used_up_gears(c, &target, &tools);
         self.heir = Some(heir(c, target, &tools));
+    }
+
+    /// Drops the gears of `tools` that `c` cut away or intersected with, whose faces keep their
+    /// names around the hole they left.
+    fn drop_used_up_gears(&mut self, c: &Combine, target: &Body, tools: &[Body]) {
+        if c.mode == CombineMode::Join || c.keep_tools {
+            return;
+        }
+        let used_up = |step| tools.iter().any(|tool| tool.has_gear(step));
+        self.gears
+            .retain(|gear| target.has_gear(gear.step) || !used_up(gear.step));
     }
 
     /// The target and the distinct tools of `c` other than it, failing `step` when one is gone.

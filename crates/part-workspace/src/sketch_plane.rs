@@ -131,7 +131,10 @@ impl PartWorkspace {
             PlaneCandidate::Face(face) if Some(face.name.step) == draft => return,
             PlaneCandidate::World(plane) => SketchPlane::World(plane),
             PlaneCandidate::Datum(id) => SketchPlane::Datum(id),
-            PlaneCandidate::Face(face) => face_plane(face.reference()),
+            PlaneCandidate::Face(face) => {
+                let face = face.reference();
+                face_plane(self.place_pick(&cx.read(), &face).unwrap_or(face))
+            }
         };
         if let Some(field) = self.active_field.filter(|f| {
             self.plane_pick.is_none() && (f.mode_is_plane() || *f == PickField::AlignTo)

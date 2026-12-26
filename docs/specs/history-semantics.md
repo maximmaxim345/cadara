@@ -419,8 +419,9 @@ A switch of the type of a pattern of placed parts (`SetKind`,
 the new type, not of its count and axis. So one user's `Circular` and
 another's `Count` or `Axis` both stand in either order, unless the dialog
 wrote its own `SetCount` or `SetAxis` after the switch, which competes like
-any write. A `Spacing` typed apart from a switch to `Circular` leaves
-nothing behind in either order.
+any write. A `Spacing` typed apart from a switch to `Circular`, or a
+`Count` typed apart from a switch to `Holes`, leaves nothing behind in
+either order.
 
 The plan's exceptions to field writes (a deleted step wins over an edit
 to it, constraints and joints whose target is gone, a sketch solved

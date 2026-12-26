@@ -950,10 +950,14 @@ impl App {
             (home::ActiveTab::Document, Some(tab)) => (
                 Kind::placeholder(
                     self.project_view_of(&tab.path)
-                        .and_then(|view| view.module_of(tab.home().1))
+                        .and_then(|view| view.module_of(tab.data))
                         .and_then(crate::workspaces::kind_of),
                 ),
-                self.tab_name(tab),
+                if tab.host.is_some() {
+                    self.document_name()
+                } else {
+                    self.tab_name(tab)
+                },
             ),
             _ => (icara::Icon::Folder, "Projects".to_string()),
         };

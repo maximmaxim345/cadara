@@ -230,6 +230,10 @@ frames (sketch.md).
   on From edges), "A reference edge is not straight. Pick a straight
   edge.", "A reference edge points into the face. Pick an edge along it."
   and "The reference edges are parallel. Pick edges that cross."
+- "The face this step uses is no longer in the model. Pick another plane or
+  face." (Pick again on Plane) when its face is gone, also when a face found
+  near it does not lie under every center, so a hole never starts in the air
+  or inside the material (`naming.md` section 10).
 - "The hole's sketch is gone. Pick a face or other sketch points." and "The
   hole's sketch points are gone. Pick the points again." (Pick again on
   Centers) when none of its points is left.

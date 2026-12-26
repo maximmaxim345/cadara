@@ -21,10 +21,12 @@ fn occurrence(id: u128, source: &Arc<BuiltModel>, [x, y, z]: [f64; 3]) -> Occurr
         id: Uuid::from_u128(id),
         data: common::data_id(),
         source: Arc::clone(source),
+        drawn: None,
         placement: Isometry3::translation(x, y, z),
         grounded: false,
         shown: true,
         copy: None,
+        document: None,
     }
 }
 

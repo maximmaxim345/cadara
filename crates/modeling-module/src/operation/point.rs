@@ -43,7 +43,7 @@ impl PointRef {
     pub fn is_same(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Vertex(a), Self::Vertex(b)) | (Self::CircleCenter(a), Self::CircleCenter(b)) => {
-                a.name == b.name && a.selector == b.selector
+                a.name == b.name && a.selector.chooses_like(&b.selector)
             }
             (a, b) => a == b,
         }

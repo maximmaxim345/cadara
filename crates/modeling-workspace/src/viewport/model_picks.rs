@@ -176,6 +176,33 @@ pub(super) fn model_hit(
                 })
                 .map(ModelHit::Point)
         }
+        PickMode::Center => {
+            if let Some((sketch, point)) = point_hit(sketches, camera, position, bounds) {
+                return Some(ModelHit::Point(PointPick::Sketch { sketch, point }));
+            }
+            let round = near_edges(
+                mesh,
+                camera,
+                position,
+                bounds,
+                clip,
+                state.edge_pick_radius(),
+            )
+            .into_iter()
+            .map(|edge| edge.hit)
+            .find(|hit| {
+                mesh.edges
+                    .iter()
+                    .find(|e| e.name == hit.name && e.fingerprint == hit.fingerprint)
+                    .is_some_and(|e| e.snaps.iter().any(|s| s.kind == SnapKind::CircleCenter))
+            });
+            round
+                .or_else(|| {
+                    face_hit(mesh, &screen_ray(camera, position, bounds), clip)
+                        .filter(|hit| hit.planar)
+                })
+                .map(ModelHit::Pick)
+        }
         PickMode::ExactPoints => point_at(state, sketches, mesh, position, bounds)
             .map(|candidate| ModelHit::Point(candidate.pick)),
         PickMode::PartSnaps { planes: true }
@@ -415,8 +442,8 @@ fn snap_hit(
 
 /// The snap of `snaps` a joint pick takes on `face`: on a flat face the nearest of its snaps within
 /// [`SNAP_MARKER_PX`], else the center of its circular edge within `radius`, else its center,
-/// on a cylinder or cone the center of the rim [`rim_snap`] finds, else its axis, on another
-/// curved face the nearest of its snaps.
+/// on a cylinder or cone the center of the rim [`rim_snap`] finds, else its axis, on a sphere
+/// its center, on another curved face the nearest of its snaps.
 fn snap_at(
     mesh: &RichMesh,
     face: &PickableFace,
@@ -451,6 +478,9 @@ fn snap_at(
             })
             .map(pick)
     };
+    if has_sphere_center(face) {
+        return rim_between_spheres(mesh, face, camera, position, bounds, radius).or_else(own);
+    }
     if !face.planar && face.snap.is_some() {
         return rim_snap(mesh, face, camera, position, bounds).or_else(own);
     }
@@ -488,6 +518,30 @@ fn snap_at(
         .or_else(rim)
         .or_else(own)
         .or_else(|| nearest.map(|(_, snap)| pick(snap)))
+}
+
+/// The center of the rim within `radius` of the cursor where the spherical `face` meets another
+/// sphere, as on a lens. No flat face or cylinder offers that rim.
+fn rim_between_spheres(
+    mesh: &RichMesh,
+    face: &PickableFace,
+    camera: &super::camera::Camera,
+    position: iced::Point,
+    bounds: iced::Rectangle,
+    radius: f32,
+) -> Option<SnapPick> {
+    let center = face.snap?.at;
+    let only_spheres = |rim: &FaceSnap<'_>| {
+        let beside = |f: &&PickableFace| rim.edge.is_some_and(|e| f.edges.contains(&e.name));
+        mesh.faces.iter().filter(beside).all(has_sphere_center)
+    };
+    rims(mesh, face, camera, position, bounds)
+        .into_iter()
+        .take_while(|(distance, _)| *distance <= radius)
+        .map(|(_, rim)| rim)
+        // The seam of a whole ball is an arc about the ball's own center.
+        .find(|rim| rim.point.at.distance(center) > 1e-4 && only_spheres(rim))
+        .map(|rim| rim.pick(face, None))
 }
 
 /// The center of the rim of a curved face whose edge lies nearest the cursor on screen,
@@ -681,14 +735,22 @@ fn edge_face<'m>(
     adjacent().max_by(|a, b| facing(a).total_cmp(&facing(b)))
 }
 
-/// The snaps a joint picks on `face`: those of [`face_snaps`], without the center of a flat face
-/// that lies off its material, so a hole wins over the face around it.
+/// Whether `face` lies on a sphere, whose center is then its snap.
+fn has_sphere_center(face: &PickableFace) -> bool {
+    face.snap.is_some_and(|s| s.kind == SnapKind::SphereCenter)
+}
+
+/// The snaps a joint picks on `face`: those of [`face_snaps`], only the center of a sphere, and
+/// without the center of a flat face that lies off its material, so a hole wins over the face
+/// around it.
 fn joint_snaps<'m>(mesh: &'m RichMesh, face: &'m PickableFace) -> Vec<FaceSnap<'m>> {
     let mut snaps = face_snaps(mesh, face);
     if face.planar {
         snaps.retain(|s| {
             s.point.kind != SnapKind::FaceCenter || on_material(mesh, face, s.point.at)
         });
+    } else if has_sphere_center(face) {
+        snaps.retain(|s| s.point.kind == SnapKind::SphereCenter);
     }
     snaps
 }
@@ -714,7 +776,7 @@ fn face_snaps<'m>(mesh: &'m RichMesh, face: &'m PickableFace) -> Vec<FaceSnap<'m
             edge_snaps_on(face).is_some()
                 || matches!(
                     s.point.kind,
-                    SnapKind::CircleCenter | SnapKind::CylinderAxis
+                    SnapKind::CircleCenter | SnapKind::CylinderAxis | SnapKind::SphereCenter
                 )
         })
         .collect()
@@ -793,9 +855,14 @@ pub(super) fn model_hover(
     let face = snaps.then(|| snap_face(state, mesh, position, bounds));
     #[allow(clippy::option_if_let_else, reason = "both arms borrow the view")]
     let hit = if let Some(face) = face.flatten() {
-        let snaps = joint_snaps(mesh, face.face);
-        candidates = snaps.iter().map(|s| s.point.at).collect();
-        snap_hit(state, mesh, &face, &snaps, position, bounds)
+        let part = &face.face.name;
+        if part.tag == NameTag::Inserted && state.inbox.snaps_refused.contains(&part.step) {
+            None
+        } else {
+            let snaps = joint_snaps(mesh, face.face);
+            candidates = snaps.iter().map(|s| s.point.at).collect();
+            snap_hit(state, mesh, &face, &snaps, position, bounds)
+        }
     } else {
         model_hit(state, sketches, mesh, position, bounds)
     };
@@ -871,6 +938,19 @@ pub(super) fn apply_candidate(
     bounds: iced::Rectangle,
 ) {
     let hit = match candidate {
+        // The list names a placed part beside its face, so the face needs no first pick of the part.
+        PickCandidate::Pick(hit)
+            if state.inbox.pick_mode == PickMode::Normal && hit.name.tag == NameTag::Inserted =>
+        {
+            let elsewhere =
+                |p: &SelectedPick| p.name.tag == NameTag::Inserted && p.name.step != hit.name.step;
+            if state.view.selected.iter().any(elsewhere) {
+                state.view.selected = Shared::default();
+                state.view.selected_datums.clear();
+            }
+            toggle_subshape(state, hit);
+            return;
+        }
         PickCandidate::Pick(hit) => ModelHit::Pick(hit),
         PickCandidate::FaceEdges(face, edges) => ModelHit::FaceEdges(face, edges),
         PickCandidate::Region(sketch, region) => ModelHit::Region(sketch, region),
@@ -898,6 +978,16 @@ pub(super) fn apply_candidate(
             }
             return;
         }
+        PickCandidate::Placed(path) if state.inbox.pick_mode == PickMode::Measure => {
+            state.toggle_measured_placed(path);
+            return;
+        }
+        PickCandidate::Placed(path) => {
+            apply_model_hit(state, None, bounds);
+            state.view.select_placed(path);
+            state.outbox.replace(ViewRequest::PlacedPicked);
+            return;
+        }
         PickCandidate::Body(face) => {
             apply_model_hit(state, None, bounds);
             state.outbox.replace(ViewRequest::BodyPicked(face.name));
@@ -909,26 +999,30 @@ pub(super) fn apply_candidate(
 
 /// Adds the `edges` of a clicked `face`, or drops them when all are picked.
 fn toggle_face_edges(state: &mut ModelingViewportState, face: PickHit, edges: Vec<SelectedPick>) {
-    state.view.selected_parts.clear();
+    state.view.clear_parts();
     state.view.selected_sketch = None;
     let model = state.view.picks_model().cloned();
-    let picked =
-        |p: &SelectedPick, e: &SelectedPick| p.stands_for(&e.name, &e.fingerprint, model.as_ref());
     let missing: Vec<SelectedPick> = edges
         .iter()
-        .filter(|e| state.view.selected.iter().all(|p| !picked(p, e)))
+        .filter(|e| {
+            let mut picks = state.view.selected.iter();
+            picks.all(|p| !state.uses(p, &e.name, &e.fingerprint, model.as_ref()))
+        })
         .cloned()
         .collect();
     if missing.is_empty() {
-        let dropped: Vec<SelectedPick> = state
-            .view
-            .selected
-            .iter()
-            .filter(|p| edges.iter().any(|e| picked(p, e)))
-            .cloned()
-            .collect();
-        for p in &dropped {
-            state.view.selected.shift_remove(p);
+        for edge in edges {
+            if state.unpick_repaired(&edge) {
+                continue;
+            }
+            let picks = state.view.selected.iter();
+            let dropped: Vec<SelectedPick> = picks
+                .filter(|p| p.stands_for(&edge.name, &edge.fingerprint, model.as_ref()))
+                .cloned()
+                .collect();
+            for pick in &dropped {
+                state.view.selected.shift_remove(pick);
+            }
         }
     } else {
         for edge in missing {
@@ -937,6 +1031,31 @@ fn toggle_face_edges(state: &mut ModelingViewportState, face: PickHit, edges: Ve
         state
             .outbox
             .push(ViewRequest::FaceEdgesPicked(selected_pick(face), edges));
+    }
+}
+
+/// Adds a clicked face or edge, or drops it when it is picked.
+fn toggle_subshape(state: &mut ModelingViewportState, hit: PickHit) {
+    if state.inbox.pick_mode != PickMode::Measure {
+        state.view.clear_parts();
+    }
+    state.view.selected_sketch = None;
+    let at = (hit.kind == SubshapeKind::Face).then_some(hit.at);
+    let entry = selected_pick(hit);
+    if state.unpick_repaired(&entry) {
+        return;
+    }
+    let model = state.view.picks_model();
+    if let Some(existing) = state
+        .view
+        .selected
+        .iter()
+        .find(|p| p.stands_for(&entry.name, &entry.fingerprint, model))
+        .cloned()
+    {
+        state.view.selected.shift_remove(&existing);
+    } else {
+        state.view.select(entry, at);
     }
 }
 
@@ -966,34 +1085,14 @@ fn apply_model_hit(
         Some(ModelHit::Pick(hit)) if state.part_click_target(&hit.name).is_some() => {
             state.view.selected = Shared::default();
             state.view.selected_datums.clear();
-            state.view.selected_parts = vec![hit.name.step];
+            state.view.select_placed(vec![hit.name.step]);
             state.view.selected_sketch = None;
         }
-        Some(ModelHit::Pick(hit)) => {
-            if state.inbox.pick_mode != PickMode::Measure {
-                state.view.selected_parts.clear();
-            }
-            state.view.selected_sketch = None;
-            let at =
-                (hit.kind == modeling_module::topo::name::SubshapeKind::Face).then_some(hit.at);
-            let entry = selected_pick(hit);
-            let model = state.view.picks_model();
-            if let Some(existing) = state
-                .view
-                .selected
-                .iter()
-                .find(|p| p.stands_for(&entry.name, &entry.fingerprint, model))
-                .cloned()
-            {
-                state.view.selected.shift_remove(&existing);
-            } else {
-                state.view.select(entry, at);
-            }
-        }
+        Some(ModelHit::Pick(hit)) => toggle_subshape(state, hit),
         Some(ModelHit::FaceEdges(face, edges)) => toggle_face_edges(state, face, edges),
         Some(ModelHit::Datum(id)) => {
             if state.inbox.pick_mode != PickMode::Measure {
-                state.view.selected_parts.clear();
+                state.view.clear_parts();
             }
             state.view.selected_sketch = None;
             toggle(&mut state.view.selected_datums, id);
@@ -1049,7 +1148,7 @@ fn apply_model_hit(
             if state.inbox.pick_mode == PickMode::Normal {
                 state.view.selected = Shared::default();
                 state.view.selected_datums.clear();
-                state.view.selected_parts.clear();
+                state.view.clear_parts();
                 state.view.selected_sketch = None;
                 state.view.picked_regions.clear();
                 state.view.picked_curves.clear();

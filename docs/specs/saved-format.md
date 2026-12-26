@@ -245,6 +245,16 @@ Builds on: the CRDT log of the `project` crate, attachments
     (section 13). Older args and drafts read unchanged.
   - 44 of the Part module: the Align of a Move (`align.md`). Older args and
     drafts read unchanged.
+  - 45 of the Part module: the Gear step and its names. An assembly joint
+    can hold a gear's name too, but the project then holds the part's log,
+    so an older build refuses it by its version of the Part module. Older
+    args and drafts read unchanged.
+  - 46 of the Part module: where a pick lay (`RefSelector::Near`, section
+    11). Older args and drafts read unchanged.
+  - 47 of the Part module: fractions with a unit, whole numbers with a
+    fraction and `"` in the text of an expression (`sketch.md` section 6),
+    which an older build can't read. Every text of an older version that
+    evaluated keeps its value, so older args and drafts read unchanged.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.
@@ -264,6 +274,45 @@ Builds on: the CRDT log of the `project` crate, attachments
   - 9 of the Assembly module: `Joint::together`, left out of the file while
     it is off, and the change `SetTogether`. A joint saved without it keeps
     the loop solve of version 2 for its whole assembly. Older args and
+    drafts read unchanged.
+  - 10 of the Assembly module: `Instance::flexible`, left out of the file
+    for a rigid instance, and the changes `SetFlexible`, on or off, and
+    `SetPosition`, one number of one joint. An instance saved
+    without it is rigid, as before. `Snap::turned`, how the frame of a
+    joint's snap is turned against the one its geometry gives, left out
+    while nothing is. `Make flexible` and `Make rigid` write it
+    (`assembly.md` section 14) with the changes `SetFirst` and `SetSecond`,
+    computed beforehand, so replaying asks the kernel nothing. Older
+    args and drafts read unchanged.
+  - 11 of the Assembly module: `Assembly::motion_links`, left out of the
+    file while there are none, the changes `AddMotionLink`,
+    `EditMotionLink` and `RemoveMotionLink`, and the draft of a motion
+    link. Older args and drafts read unchanged.
+  - 12 of the Assembly module: `Assembly::units`, left out of the file for
+    millimeters and degrees, and the changes `SetLengthUnit` and
+    `SetAngleUnit`. Every size stays stored in millimeters and every angle
+    in degrees. The inline parts show in these units, and their own `units`
+    is no longer read. Moving one to its own document writes them to it.
+    Older args and drafts read unchanged.
+  - 13 of the Assembly module: `LinkedMotion::teeth`, the teeth of the two
+    gears a link's numbers came from, left out where they were typed. A link
+    saved without it warns of no changed teeth. Older args and drafts read
+    unchanged.
+  - 14 of the Assembly module: patterns filling holes (the kind `Holes`,
+    `SetJoint` and the key of a copy in a hole). Older args and drafts
+    read unchanged.
+  - 15 of the Assembly module: where a pick of a joint's snap lay
+    (`RefSelector::Near`, section 11). Older args and drafts read
+    unchanged.
+  - 16 of the Assembly module: joint snaps at the center of a sphere. Older
+    args and drafts read unchanged.
+  - 17 of the Assembly module: fractions with a unit, whole numbers with a
+    fraction and `"` in the text of an expression (`sketch.md` section 6),
+    which an older build can't read. Every text of an older version that
+    evaluated keeps its value, so older args and drafts read unchanged.
+  - 18 of the Assembly module: the parts a user hid inside placed Assemblies
+    (`SetHiddenInside` in the user data, the ids of the instances from the
+    Assembly down to the part, and whether it is hidden). Older args and
     drafts read unchanged.
 - Versions of the project info module (section 17):
   - 1: descriptions.
@@ -527,7 +576,8 @@ step would revert it.
 - With the section rework it also holds the sections (several,
   each with its eye) and the steps and parts the user showed or hid, which
   left `.library/state.json` and now travel with the file and the history.
-  An assembly keeps its sections and hidden instances the same way. Each
+  An assembly keeps its sections, its hidden instances and the parts hidden
+  inside placed Assemblies the same way. Each
   toggle and each saved section is one `UserState` entry, written right
   away, except while the copy of section 3 is due: then user state waits
   for the next real change and is written with it. The session keeps the shown state the build reads, filled from the
@@ -621,9 +671,9 @@ deterministic across native and wasm, which one math library gives
 - `.library/state.json` in the projects folder holds what belongs to the
   user and not to a project: recents, collection icons and descriptions,
   and settings (Show constraints, Draw variants, Scroll input, Touch-sized
-  controls, the Joint intro, the printer's size and the slicer of Print), and
-  the guided lessons (`lessons.md` section 6). It is JSON written whole on
-  each change.
+  controls, the Joint intro, New documents use, the printer's size and the
+  slicer of Print), and the guided lessons (`lessons.md` section 6). It is
+  JSON written whole on each change.
 - A description of Personal is stored like any collection's. Without one,
   or with an empty one, Personal shows its first text ("Your private project
   space.").
@@ -731,6 +781,11 @@ promise covers more than the bytes:
   closes is covered as well, also after a part of it changed. The baseline
   `four-bar-together` holds one that has to be solved and that a limit
   stops.
+- The teeth of a Gear: `gear_tooth.rs` works the outline out from the
+  saved numbers with `libm` and a fixed number of steps, to the same bits
+  on every platform (`gear.md`, The tooth). Another curve is another
+  choice in the file. Its first tooth points along the X
+  `ResolvedFrame::on_plane` gives, the X of a sketch on the same face.
 - Topological names: `TopoName`, `NameTag` and the rule numbering names
   among equal parents. A change to how a name is built is a format change
   even when the JSON still parses, since old names then resolve to another
@@ -740,6 +795,14 @@ promise covers more than the bytes:
   subshape numbered alike that does, warning that it was repaired. A pick of
   a piece of a cut subshape (`SplitPiece`) or of a twin does the same, unless
   its neighbors speak for the named one (`naming.md` section 10).
+- Repair of lost picks: a pick saved with `RefSelector::Single` is repaired
+  to the best candidate however far away it is, with its warning, so a
+  saved project builds as it did. One made from modeling version 46 on
+  holds its place (`RefSelector::Near`) and is only repaired to what lies
+  there (`naming.md` section 10). A saved pick takes the new rule when it
+  is picked again or accepted with Looks right, one that is only edited
+  around keeps its own. The snaps of a joint do the same from assembly
+  version 15 on.
 - Face normals: a face plane, a face extrude, a joint snap and the axis
   of a Revolve, Coil, Pattern or Angle datum saved without
   `PlaneFrame::oriented`, `Extrude::faces_oriented`, `Snap::oriented` or
@@ -866,12 +929,23 @@ promise covers more than the bytes:
   of the pattern, its place and the copied part (`copy_id` in
   `assembly-module`), by which hidden copies are saved. An Assembly that
   places one with a pattern saves the id too, in the names of a joint's
-  snap, a pattern's axis or a section on a copy's face or edge.
+  snap, a pattern's axis or a section on a copy's face or edge. A place in
+  a hole is the saved form of its `HoleKey`: the name of the hole's wall,
+  whose drilled walls all count as the bore's (`section` 0), and, when a
+  Hole step drills it at a sketch point, the id of that point, with the
+  center in the name set to 0. In a name made from several drilled walls
+  the first point counts, and only the walls on that point lose their
+  center. A wall the step left unnamed, as in a counterbore saved before
+  hole tips, has the key of the named wall on its line. The build that names the copies
+  reads the point, `apply` only stores the key. The names of the faces keep
+  the place among the centers.
 - Patterns of placed parts (`InstancePattern::apply_change`): a switched
   type (`SetKind`) sets only the number of the new type. The pattern keeps
   the count, the count's expression and the axis it has then, whatever the
   change holds for them, and always loses its left out places and the
   expressions of `Spacing` and `Angle`, also when the type stays the same.
+  Holes has no count and no axis, so a switch to it drops them and the
+  count's expression, and a switch from it takes those the change holds.
   A dialog that wants another axis or count with the switch writes
   `SetAxis` or `SetCount` after it. A value or an expression for a number
   the type lacks changes nothing.
@@ -925,7 +999,8 @@ message:
   (`tester-a`), the example project a fresh library got before the desk
   lamp (`example`) and the desk lamp it gets now (`example-desk-lamp`), a sweep along curves picked one by one out of order, a
   pin seated in its hole and a bushing on the pin by cylinder end snaps
-  (`pin-in-hole`), drilled holes of every type and extent (`holes`),
+  (`pin-in-hole`), a ball on a stem turning in a tilted socket by sphere center
+  snaps (`ball-in-socket`), drilled holes of every type and extent (`holes`),
   a sketch length bound to a parameter that was changed and then deleted
   with its value (`settled-sketch`), the same for a sketch angle
   (`settled-angle`), a tilted side with a fillet after it (`draft`), a
@@ -946,7 +1021,10 @@ message:
   already holds (`door-on-two-hinges`) and one that can't hold
   (`joint-conflict`), a peg aligned into its hole and a block aligned
   to an origin plane (`align`), a text over an arc on its other side and
-  one along a spline (`text-on-curves`), ribs along a line, along two joined
+  one along a spline (`text-on-curves`), a door assembly placed shut and,
+  flexible, open in a kitchen that is placed flexible itself
+  (`flexible-door`), a part with gears
+  on every kind of center (`gears`), ribs along a line, along two joined
   lines and on one side of the sketch's plane with a thickness from a
   parameter (`rib`), an imported plate with faces deleted
   (`delete-face`), moved (`offset-face`) or thickened (`thicken`), a Part and an Assembly with two
@@ -967,6 +1045,10 @@ message:
   stored as this build writes it (section 13), as does the copy of
   `settled-sketch` that `upgrade.rs` upgraded. Its `solves` module solves
   a sketch for each constraint added after version 2 to the same bits.
+- `crates/replay-check/tests/gear.rs`: the outlines of 40 gears have the
+  bits recorded natively on every platform and on the web, and pairs of
+  every number of teeth turn through a whole pitch without an overlap and
+  with the play asked for.
 - `crates/sketch-solver/tests/recorded_bits.rs`: solves of every
   constraint kind end on their recorded bits, on every platform and on the
   web under `cargo make test-wasm`.
@@ -1047,6 +1129,9 @@ message:
   same shapes, bodies, part numbers and warnings, and their references resolve
   as they did. The picks that led to another piece than the one picked are
   listed with where they lead now, each with the warning.
+- `crates/modeling-module/tests/lost_picks.rs`: a pick saved without its
+  place still moves to the edge it was repaired to before places were
+  stored.
 - `crates/modeling-module/tests/trim_names.rs`: a trim of a circle saved
   without `SetFromCircle` gives the pieces of the curves crossing it the
   names it gave them before.
