@@ -469,12 +469,26 @@ pub struct Tools {
     pub touch_lift: Option<[Point2D; 2]>,
 }
 
-/// What a whole body is to the open step, which sets how it lights.
+/// What a pick or a whole body is to the open step, which sets how it lights.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BodyRole {
+pub enum PickRole {
+    /// The step works on it or moves it.
     Picked,
-    /// Lives on while the step works the picked bodies into it.
+    /// Stays as it is, or is what the step follows.
     Kept,
+}
+
+/// What the fields of a step whose picks differ in role hold, drawn by role whichever of them picks.
+#[derive(Default, Clone, Debug, PartialEq, Eq)]
+pub struct StepPicks {
+    /// Faces and edges, the kept ones first.
+    pub on_model: Vec<(SelectedPick, PickRole)>,
+    /// The sketch regions the step works on.
+    pub regions: Vec<(Uuid, RegionRef)>,
+    /// The sketch curves the step follows.
+    pub curves: Vec<(Uuid, Uuid)>,
+    /// The plane that stays.
+    pub plane: Option<PlaneCandidate>,
 }
 
 /// What the application tells the view, set by the application and read by the view.
@@ -570,13 +584,15 @@ pub struct Inbox {
     pub held_plane: Option<PlaneCandidate>,
     /// The axes of the open step dialog, set by the application.
     pub shown_axes: Vec<ShownAxis>,
-    /// The picked points of the open Datum, marked in the view, set by the application.
+    /// The picked points of the open Datum and Align, marked in the view, set by the application.
     pub held_points: Vec<glam::Vec3>,
-    /// The picked edges of the open Fillet, Chamfer, Flange, Convert to sheet or Sweep while its field is idle and the edges the open Hole follows or refers to, drawn picked, set by the application.
+    /// The picked edges of the open Fillet, Chamfer, Flange or Convert to sheet while its field is idle and the edges the open Hole follows or refers to, drawn picked, set by the application.
     pub held_picks: Vec<SelectedPick>,
     /// The bodies the open step holds while a field takes whole bodies, with what each is to the
     /// step, set by the application.
-    pub step_bodies: Vec<(modeling_module::body::BodyId, BodyRole)>,
+    pub step_bodies: Vec<(modeling_module::body::BodyId, PickRole)>,
+    /// The other picks of a step whose fields differ in role, set by the application.
+    pub step_picks: StepPicks,
     /// Lines from those reference edges to the hole center, set by the application.
     pub guide_lines: Vec<[glam::Vec3; 2]>,
     /// Part of the view not covered by floating panels, in fractions of
@@ -1976,6 +1992,12 @@ impl PickMode {
     #[must_use]
     pub const fn offers_planes(self) -> bool {
         self.picks_planes() || matches!(self, Self::PartSnaps { planes: true })
+    }
+
+    /// Whether faces of a body pick on their own, so they light under the cursor also where the
+    /// whole body is lit.
+    pub(super) const fn picks_on_lit_bodies(self) -> bool {
+        self.offers_planes() || matches!(self, Self::PartSnaps { .. })
     }
 
     /// Whether a click picks a plane or a face standing for one, and nothing else.

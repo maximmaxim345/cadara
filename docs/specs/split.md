@@ -23,7 +23,9 @@ step dialogs (`steps.md`).
    it opens picking what to split with.
 4. "Split with" takes one origin plane, datum plane (in the view or by its
    Design row), flat face or curved face, of another body or of the body
-   itself. One pick fills it and ends picking.
+   itself. One pick fills it and ends picking. While either field picks, the
+   bodies to split are light orange and what cuts them is blue
+   (`picking.md`, "How picks look").
 5. The selection seeds the fields. Selected faces choose the bodies they
    belong to while the part has several bodies. A selected Parts row
    chooses its body, and a face selected beside it, or any face while the
