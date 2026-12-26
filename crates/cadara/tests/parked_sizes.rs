@@ -70,15 +70,17 @@ fn a_tap_on_a_waiting_size_types_it() {
     part.ui_tap(at);
     part.ui_type("40");
     part.ui_key("Enter");
-    let line = part
-        .dump()
-        .into_iter()
-        .find(|line| line.starts_with("debug dump draft:"))
-        .expect("the sketch is open");
-    assert!(
-        line.contains("\"Sketch 1\", 1, 0"),
-        "one line drawn: {line}"
-    );
+    let drawn = |part: &WorkspaceHarness| {
+        let dump = part.dump();
+        let line = dump
+            .into_iter()
+            .find(|line| line.starts_with("debug dump draft:"))
+            .expect("the sketch is open");
+        line.contains("\"Sketch 1\", 1, 0")
+    };
+    assert!(!drawn(&part), "the line has no direction yet");
+    part.click_sketch(20.0, 0.0);
+    assert!(drawn(&part), "a tap gives it one");
 }
 
 #[test]

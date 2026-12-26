@@ -709,6 +709,9 @@ pub enum PreviewLine {
 /// Screen radius of the check dot that ends a line chain.
 pub const CHECK_DOT_RADIUS: f32 = 11.0;
 
+/// How far the pointer moves on screen from its last click before it points anywhere, like a drag's start.
+const REST_PX: f64 = 4.0;
+
 /// Clicks accumulated toward the current shape plus what the next click adds.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ToolState {
@@ -747,6 +750,8 @@ pub struct ToolState {
     pub sizes: Vec<LiveSize>,
     /// Where the last hover or click found the cursor.
     pub cursor: Option<Cursor>,
+    /// Where the pointer was at the last click, which gives the next line no direction yet.
+    clicked: Option<Point2D>,
     /// Radians from a drawn circle's center toward its value, away from where the cursor started.
     pub size_side: Option<f64>,
     side_held: bool,
@@ -784,6 +789,24 @@ impl ToolState {
         self.typed.iter().enumerate().any(|(i, typed)| {
             typed.is_some() && self.sizes.get(i).is_none_or(|size| size.measure.is_some())
         })
+    }
+
+    /// Whether the pointer rests where it placed the last point, so a line from there has no direction yet.
+    #[must_use]
+    pub fn undirected(&self, cursor: Cursor) -> bool {
+        self.clicked
+            .is_some_and(|at| dist2d(at, cursor.pos) * cursor.px_per_world < REST_PX)
+    }
+
+    /// Takes a click at `cursor`. A typed length ends a line away from the pointer, so where it still rests points somewhere once that is off the line's start.
+    fn aim_click(&mut self, tool: SketchTool, cursor: Cursor) {
+        self.cursor = Some(cursor);
+        let beside = |last: &Placed| {
+            dist2d(cursor.pos, last.pos) * cursor.px_per_world > f64::from(CHECK_DOT_RADIUS)
+        };
+        if tool == SketchTool::Line && self.pending.first().is_some_and(beside) {
+            self.clicked = None;
+        }
     }
 
     /// The last point of a line chain that drew a line, where its check dot draws.
@@ -1562,7 +1585,7 @@ pub fn tool_click(
     if matches!(tool, SketchTool::CenterArc | SketchTool::EllipticalArc) {
         variants::track_sweep(state, cursor.pos);
     }
-    state.cursor = Some(cursor);
+    state.aim_click(tool, cursor);
     if !drag_draws(tool) {
         state.preview.clear();
     }
@@ -1588,7 +1611,12 @@ pub fn tool_click(
         sketch,
     );
     state.classified = classified;
-    if draws_chain(tool) && on_check_dot(state, &proposal, cursor.px_per_world) {
+    // A held size of 0 lands on the dot from anywhere, so only a click on the dot itself counts.
+    let aimed = !state.holds_size()
+        || state.chain_end().is_some_and(|end| {
+            dist2d(cursor.pos, end) * cursor.px_per_world <= f64::from(CHECK_DOT_RADIUS)
+        });
+    if draws_chain(tool) && aimed && on_check_dot(state, &proposal, cursor.px_per_world) {
         state.end_chain();
         return ToolOutput {
             finished: true,
@@ -1649,6 +1677,7 @@ pub fn tool_click(
         }
         state.typed = [None; 2];
     }
+    state.clicked = Some(cursor.pos);
     state.size_side = None;
     state.side_held = false;
     let at = state.pending.first().map_or(cursor.pos, |p| p.pos);
@@ -1805,6 +1834,17 @@ pub fn tool_hover(
     cursor: Cursor,
     sketch: &Sketch,
 ) -> Point2D {
+    follow(tool, state, cursor, sketch, false)
+}
+
+/// [`tool_hover`], which keeps the sizes on a chain's check dot while one of them is `typing`.
+fn follow(
+    tool: SketchTool,
+    state: &mut ToolState,
+    cursor: Cursor,
+    sketch: &Sketch,
+    typing: bool,
+) -> Point2D {
     if !drag_draws(tool) {
         state.hints.clear();
         state.preview.clear();
@@ -1831,7 +1871,8 @@ pub fn tool_hover(
     );
     state.classified = classified;
     state.ids = pool;
-    if draws_chain(tool) && on_check_dot(state, &proposal, cursor.px_per_world) {
+    let typing = typing || state.holds_size();
+    if draws_chain(tool) && !typing && on_check_dot(state, &proposal, cursor.px_per_world) {
         state.hints.clear();
         state.preview.clear();
         state.sizes.clear();
@@ -1908,7 +1949,7 @@ pub fn type_size(
 ) -> Option<Point2D> {
     *state.typed.get_mut(index)? = value;
     let cursor = state.cursor?;
-    Some(tool_hover(tool, state, cursor, sketch))
+    Some(follow(tool, state, cursor, sketch, true))
 }
 
 /// Places the shape being drawn as a click at the last cursor would.
