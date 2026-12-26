@@ -173,6 +173,7 @@ impl AssemblyWorkspace {
             origin: None,
             flexible: None,
         };
+        self.placing = at.is_none().then(|| crate::placing::Placing::of(&instance));
         self.open_draft(cx, DraftItem::Instance(instance), true, false);
     }
 

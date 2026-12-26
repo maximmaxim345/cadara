@@ -594,8 +594,9 @@ impl AssemblyWorkspace {
         }
         self.close_dialog_state(cx);
         cx.shared.preview_guards.forget(cx.path, cx.data);
-        Self::commit_writes(cx, writes);
+        Self::commit_writes(cx, writes.clone());
         if matches!(draft.draft.item, DraftItem::Instance(_)) {
+            self.note_accepted(cx, id, writes);
             Self::select_instance(&cx.read(), Some(id));
             self.inserted = matches!(draft.draft.origin, DraftOrigin::New(())).then_some(id);
         }

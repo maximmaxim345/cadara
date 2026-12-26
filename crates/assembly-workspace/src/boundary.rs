@@ -1858,6 +1858,7 @@ impl Workspace for AssemblyWorkspace {
         if renamed {
             self.apply_typed_numbers(cx);
         }
+        self.place_inserted(cx);
         let row = self.follow_edited_parameter(cx);
         iced::Task::batch([row, self.catch_up(cx)])
     }
