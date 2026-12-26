@@ -1,4 +1,5 @@
 //! Which of Views and Parameters folds by itself where the side panels don't fit.
+#![cfg(not(target_arch = "wasm32"))]
 
 use workspace_kit::look_up::{LookUp, LookUps};
 

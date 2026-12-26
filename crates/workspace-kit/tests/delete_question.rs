@@ -1,4 +1,5 @@
 //! What the question before a part goes says goes with it.
+#![cfg(not(target_arch = "wasm32"))]
 
 use assembly_module::assembly::AssemblyTransaction;
 use assembly_module::joint::{Joint, JointKind, Snap};
