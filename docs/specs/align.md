@@ -28,7 +28,10 @@ Builds on: the Move step (`steps.md`), the snaps of joints
    buttons take an origin plane too, also one the model hides, and the
    Design tree row of a datum takes that datum.
 5. With both picked the preview shows the body in its new place at once.
-   While From or To picks, the body shows where it was before the step.
+   While Body, From or To picks, the body shows where it was before the step.
+   The body is light orange then with the picked face or edge of From in
+   strong orange, To is blue, and a dot marks the point of each
+   (`picking.md`, "How picks look").
 6. Offset leaves a gap in mm between the two, away from To. A negative one
    goes into it. Flip turns the body over, so both sides look the same way.
    While a pin seats in a hole, "Seated in the hole" stands beside Flip,

@@ -1,0 +1,20 @@
+[package]
+name = "texts_macros"
+description = "Turns the texts of an area into functions."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+categories.workspace = true
+keywords.workspace = true
+publish = false
+
+[lib]
+proc-macro = true
+
+[dependencies]
+quote = "1.0"
+syn = { version = "3.0", features = ["extra-traits", "full"] }
+proc-macro2 = "1.0"
+text-catalog.workspace = true

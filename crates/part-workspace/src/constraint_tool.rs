@@ -653,6 +653,10 @@ impl PartWorkspace {
         let view = cx.viewport.bounds().size();
         at.x =
             at.x.min(view.width - size.width - TIP_OFFSET.x - TIP_MARGIN);
+        pills.extend(Self::chain_spots(cx).into_iter().map(|(at, reach)| {
+            let corner = at - iced::Vector::new(reach, reach);
+            iced::Rectangle::new(corner, iced::Size::new(2.0 * reach, 2.0 * reach))
+        }));
         while let Some(pill) = pills
             .iter()
             .find(|pill| pill.intersects(&iced::Rectangle::new(at + TIP_OFFSET, size)))

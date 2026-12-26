@@ -5,8 +5,10 @@
 use cadara_lib::harness::WorkspaceHarness;
 use iced::Point;
 use modeling_module::body::{BodyId, PartId};
+use modeling_module::operation::sketch::Plane;
 use modeling_workspace::viewport::pick_list::PickCandidate;
-use modeling_workspace::viewport::state::BodyRole;
+use modeling_workspace::viewport::plane_pick::PlaneCandidate;
+use modeling_workspace::viewport::state::{PickRole, StepPicks};
 
 /// A part with a sketch of each rectangle between the corners of `rectangles`, each extruded
 /// 10 mm, with its side panels laid out.
@@ -251,8 +253,8 @@ fn a_combine_highlights_the_bodies_of_both_fields_while_either_picks() {
     let mut part = extruded(&[([0.0, 0.0], [40.0, 25.0]), ([60.0, 0.0], [80.0, 25.0])]);
     let (first, second) = (part_body(&part, 0), part_body(&part, 1));
     let held = |part: &WorkspaceHarness| part.view_state().inbox.step_bodies.clone();
-    let kept = (first, BodyRole::Kept);
-    let other = (second, BodyRole::Picked);
+    let kept = (first, PickRole::Kept);
+    let other = (second, PickRole::Picked);
     part.msg("add:combine");
     assert!(held(&part).is_empty(), "both fields are empty");
 
@@ -298,8 +300,69 @@ fn move_split_scale_and_pattern_light_the_whole_body_they_pick() {
         part.msg(&format!("field:{field}"));
         assert_eq!(
             part.view_state().inbox.step_bodies,
-            [(body, BodyRole::Picked)],
+            [(body, PickRole::Picked)],
             "{tool}"
+        );
+    }
+}
+
+/// Two plates, 60 by 40 by 10 mm and 25 by 25 by 10 mm, side by side.
+const PAIR: [([f64; 2], [f64; 2]); 2] = [([0.0, 0.0], [60.0, 40.0]), ([80.0, 5.0], [105.0, 30.0])];
+
+/// What each face or edge the open step holds is to it.
+fn roles(part: &WorkspaceHarness) -> Vec<PickRole> {
+    let picks = part.view_state().inbox.step_picks.on_model.clone();
+    picks.into_iter().map(|(_, role)| role).collect()
+}
+
+#[test]
+fn a_split_tells_its_body_from_the_cutter_whichever_field_picks() {
+    let mut part = extruded(&PAIR);
+    part.msg("fit");
+    let body = part_body(&part, 0);
+    part.msg("add:split");
+    part.msg("field:bodies");
+    part.click_world([30.0, 20.0, 10.0]);
+    part.msg("field:splitter");
+    part.click_world([92.0, 17.0, 10.0]);
+    assert!(roles(&part).is_empty(), "the preview shows without a field");
+    for field in ["bodies", "splitter"] {
+        part.msg(&format!("field:{field}"));
+        assert_eq!(roles(&part), [PickRole::Kept], "{field}");
+        assert_eq!(
+            part.view_state().inbox.step_bodies,
+            [(body.clone(), PickRole::Picked)],
+            "{field}"
+        );
+    }
+    part.msg("plane:yz");
+    part.msg("field:bodies");
+    let picks = part.view_state().inbox.step_picks.clone();
+    assert_eq!(picks.plane, Some(PlaneCandidate::World(Plane::YZ)));
+    assert!(picks.on_model.is_empty());
+    part.msg("cancel");
+    assert_eq!(part.view_state().inbox.step_picks, StepPicks::default());
+}
+
+#[test]
+fn an_align_tells_what_moves_from_where_it_goes_whichever_field_picks() {
+    let mut part = extruded(&PAIR);
+    part.msg("fit");
+    let body = part_body(&part, 1);
+    part.msg("add:align");
+    part.msg("field:from");
+    part.click_world([92.5, 17.5, 10.0]);
+    assert_eq!(roles(&part), [PickRole::Picked]);
+    part.click_world([30.0, 20.0, 10.0]);
+    for field in ["body", "from", "to"] {
+        part.msg(&format!("field:{field}"));
+        assert_eq!(roles(&part), [PickRole::Kept, PickRole::Picked], "{field}");
+        let inbox = part.view_state().inbox.clone();
+        assert_eq!(inbox.held_points.len(), 2, "{field}");
+        assert_eq!(
+            inbox.step_bodies,
+            [(body.clone(), PickRole::Picked)],
+            "{field}"
         );
     }
 }

@@ -13,6 +13,7 @@ publish = false
 [features]
 # Keeps the debug driver in builds without debug assertions, such as `--release`.
 debug-driver = [
+  "texts/debug-driver",
   "modeling-workspace/debug-driver",
   "workspace-kit/debug-driver",
   "part-workspace/debug-driver",
@@ -59,6 +60,7 @@ glam.workspace = true
 nalgebra.workspace = true
 zip.workspace = true
 storage.workspace = true
+texts.workspace = true
 session.workspace = true
 sync.workspace = true
 

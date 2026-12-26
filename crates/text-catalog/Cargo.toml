@@ -1,0 +1,15 @@
+[package]
+name = "text-catalog"
+description = "Reads the files with the texts of the app and checks them."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+categories.workspace = true
+keywords.workspace = true
+publish = false
+
+[dependencies]
+fluent-syntax.workspace = true
+thiserror.workspace = true

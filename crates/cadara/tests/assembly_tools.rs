@@ -63,6 +63,21 @@ fn the_toolbar_keeps_its_place_while_a_dialog_is_open() {
 }
 
 #[test]
+fn more_heads_the_tools_of_the_selected_parts() {
+    let _serial = serial();
+    let mut shell = pinned(390.0, 844.0);
+    let mut more = |msg: &str| {
+        shell.workspace_msg(msg);
+        shell.msg("gallery:more");
+        let found = ["Next", "For this selection"].map(|caption| shell.shows_text(caption));
+        shell.msg("gallery:close");
+        found
+    };
+    assert_eq!(more("part:0"), [false, true]);
+    assert_eq!(more("selectjoint:0"), [false, true]);
+}
+
+#[test]
 fn all_tools_deletes_the_selected_part_or_joint() {
     let _serial = serial();
     let mut shell = pinned(820.0, 1180.0);

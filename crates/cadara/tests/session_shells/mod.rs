@@ -214,31 +214,36 @@ impl Joining {
         let project = robin.project.as_ref().unwrap();
         let mut host =
             HostSession::start(&mut robin.device, &folder, robin.me.clone(), project).unwrap();
-        let mut shell = shell(&service);
+        let shell = shell(&service);
         robin.until_found(&mut host);
         let code = host.code().unwrap().text().replace(' ', "_");
-        let join = format!("join:{code}:Alex_B");
-        shell.msg(&join);
         let mut joining = Self {
             service,
             robin,
             host,
             shell,
         };
+        joining.ask(&format!("join:{code}:Alex_B"));
+        joining
+    }
+
+    /// Sends the message `join` until the host has the request, again whenever it fails
+    /// [`UNDER_LOAD`]. The service may not know a new code yet when it is used.
+    pub fn ask(&mut self, join: &str) {
         let failed = |shell: &ShellHarness| {
             let is = |why| dumped(shell, &format!("stage=NotJoined({why:?})")) == 1;
             UNDER_LOAD.into_iter().any(is)
         };
         loop {
-            joining.until("the request", |shell, _, host| {
+            self.shell.msg(join);
+            self.until("the request", |shell, _, host| {
                 let asks = host.requests().len() == 1 && dumped(shell, "stage=waiting") == 1;
                 asks || failed(shell)
             });
-            if !failed(&joining.shell) {
-                return joining;
+            if !failed(&self.shell) {
+                return;
             }
-            joining.shell.close_banner();
-            joining.shell.msg(&join);
+            self.shell.close_banner();
         }
     }
 

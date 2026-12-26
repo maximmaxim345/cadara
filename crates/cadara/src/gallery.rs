@@ -20,9 +20,28 @@ impl App {
     pub(crate) fn gallery_candidates(
         &self,
         bar: Option<&workspace::SuggestionBar<WorkspaceMessage>>,
-    ) -> Vec<workspace::Suggestion<WorkspaceMessage>> {
-        bar.filter(|_| self.gallery == Some(Gallery::Suggestions))
-            .map_or_else(Vec::new, |bar| bar.suggestions.clone())
+    ) -> Option<icara::ToolGroup<Message>> {
+        let bar = bar.filter(|_| self.gallery == Some(Gallery::Suggestions))?;
+        let tools: Vec<_> = bar
+            .suggestions
+            .iter()
+            .cloned()
+            .map(|candidate| {
+                let message = candidate.message.map(Message::Workspace);
+                icara::Tool::new(
+                    candidate.icon,
+                    candidate.label,
+                    false,
+                    message.map(gallery_pick),
+                )
+            })
+            .collect();
+        let caption = if bar.selected {
+            "For this selection"
+        } else {
+            "Next"
+        };
+        (!tools.is_empty()).then(|| icara::ToolGroup::new(caption, tools))
     }
 
     /// How far the panel of the open gallery reaches from the right end of the window, 0 for a sheet.
@@ -42,34 +61,15 @@ impl App {
         &self,
         page: Page,
         bar_top: f32,
-        candidates: Vec<workspace::Suggestion<WorkspaceMessage>>,
+        candidates: Option<icara::ToolGroup<Message>>,
     ) -> Option<iced::Element<'_, Message>> {
         let at = self.gallery?;
-        let pick = |message| Message::GalleryPick(Box::new(message));
-        let selection = (!candidates.is_empty()).then(|| {
-            icara::ToolGroup::new(
-                "For this selection",
-                candidates
-                    .into_iter()
-                    .map(|candidate| {
-                        icara::Tool::new(
-                            candidate.icon,
-                            candidate.label,
-                            false,
-                            candidate
-                                .message
-                                .map(|message| pick(Message::Workspace(message))),
-                        )
-                    })
-                    .collect(),
-            )
-        });
-        let groups: Vec<_> = selection
+        let groups: Vec<_> = candidates
             .into_iter()
             .chain(
                 self.listed_groups()
                     .into_iter()
-                    .map(|group| group.map(pick)),
+                    .map(|group| group.map(gallery_pick)),
             )
             .collect();
         let (field, rows) = self.gallery_search();
@@ -149,6 +149,11 @@ impl App {
                 }
             })
     }
+}
+
+/// `message` sent by a tile of the gallery.
+fn gallery_pick(message: Message) -> Message {
+    Message::GalleryPick(Box::new(message))
 }
 
 /// The gallery as an area the keyboard's ring moves in with the arrow keys.

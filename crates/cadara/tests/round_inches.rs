@@ -94,6 +94,65 @@ fn the_size_accepted_last_is_kept_for_inches_and_for_millimeters() {
     starts(&mut part, back, 3.0, false);
 }
 
+/// Adds a box from `from` to `to` on the ground, `height` tall.
+fn add_box(part: &mut WorkspaceHarness, from: [f64; 2], to: [f64; 2], height: u32) {
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:rect");
+    part.click_sketch(from[0], from[1]);
+    part.click_sketch(to[0], to[1]);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg(&format!("value:{height}"));
+    part.msg("accept");
+}
+
+#[test]
+fn a_fillet_and_a_chamfer_on_a_thin_wall_start_with_a_size_that_builds() {
+    for (tool, number) in [("fillet", Number::Radius), ("chamfer", Number::Distance)] {
+        let mut part = WorkspaceHarness::part();
+        add_box(&mut part, [0.0, 0.0], [60.0, 2.0], 20);
+        add_box(&mut part, [0.0, -60.0], [40.0, -30.0], 10);
+        part.msg("fit");
+        let starts_on_the_wall = |part: &mut WorkspaceHarness| {
+            part.click_world([30.0, 0.0, 20.0]);
+            part.msg(&format!("add:{tool}"));
+            assert_starts(part, number, 1.0, false);
+            let dump = part.dump();
+            let error = dump.iter().find(|line| line.contains(" error: "));
+            assert_eq!(error, None, "{tool}");
+            part.msg("cancel");
+            part.msg("escape");
+        };
+        // The edge is 60 mm long, so a tenth of it is more than the wall is thick.
+        starts_on_the_wall(&mut part);
+
+        // The size accepted last is too large for it as well.
+        part.click_world([20.0, -60.0, 10.0]);
+        part.msg(&format!("add:{tool}"));
+        part.msg("value:5");
+        part.msg("accept");
+        part.msg("escape");
+        starts_on_the_wall(&mut part);
+    }
+}
+
+/// The upright edge is only 4 mm long, a tenth of which nobody would see on the plate.
+#[test]
+fn the_first_fillet_and_chamfer_on_a_corner_of_a_flat_plate_are_large_enough_to_see() {
+    for (tool, number) in [("fillet", Number::Radius), ("chamfer", Number::Distance)] {
+        let mut part = WorkspaceHarness::part();
+        add_box(&mut part, [0.0, 0.0], [60.0, 30.0], 4);
+        part.msg("fit");
+        part.click_world([60.0, 0.0, 2.0]);
+        part.msg(&format!("add:{tool}"));
+        assert_starts(&part, number, 2.0, false);
+        let dump = part.dump();
+        let error = dump.iter().find(|line| line.contains(" error: "));
+        assert_eq!(error, None, "{tool}");
+    }
+}
+
 #[test]
 fn sketch_dialogs_start_at_round_inches_in_a_part_in_inches() {
     let mut part = WorkspaceHarness::part();

@@ -221,6 +221,8 @@ pub struct SuggestionBar<M> {
     pub detail: Option<String>,
     /// Every action that fits, in order. The bar shows the first ones it has room for.
     pub suggestions: Vec<Suggestion<M>>,
+    /// Whether the suggestions act on a selection. Otherwise they say what to do next.
+    pub selected: bool,
     /// Ends the armed tool, shown as the first tile.
     pub done: Option<M>,
     /// The armed tool's picks in pick order.
@@ -242,6 +244,7 @@ impl<M> SuggestionBar<M> {
                 .into_iter()
                 .map(|suggestion| suggestion.map(&f))
                 .collect(),
+            selected: self.selected,
             busy: self.busy,
         }
     }

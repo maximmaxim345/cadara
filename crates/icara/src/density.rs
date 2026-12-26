@@ -48,10 +48,16 @@ pub fn set_small_window(small: bool) {
     SMALL_WINDOW.store(small, Ordering::Relaxed);
 }
 
+/// Whether the window is small enough for touch density.
+#[must_use]
+pub fn small_window() -> bool {
+    SMALL_WINDOW.load(Ordering::Relaxed)
+}
+
 /// Whether widgets are built at touch density.
 #[must_use]
 pub fn touch() -> bool {
-    forced() || touched() || SMALL_WINDOW.load(Ordering::Relaxed)
+    forced() || touched() || small_window()
 }
 
 /// `height`, raised to [`TOUCH_TARGET`] under touch density.

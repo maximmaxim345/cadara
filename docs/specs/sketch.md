@@ -122,7 +122,12 @@ place of the others:
   ended. A click on the chain's first point, or on a free end of curves
   joined to the line (drawn with other tools too), closes the loop
   (`sketch_mode::closes_loop`): the chain ends and the tool hands back to
-  Select.
+  Select. The points that close it, from the first line on
+  (`ToolState::closing`), always win:
+  lengths and signs keep clear of them, and within 14 px of one, and on the
+  chain's check dot, no length or sign takes the mouse or a finger
+  (`icara::let_through`). A click that closes the chain drops a length being
+  typed and adds no dimension, so it never moves what is drawn.
 - `Spline` draws a smooth curve through the clicked points with the rules of
   `Line`, and a click on its first point closes it (`sketch-splines.md`).
 - `Text` places letters on a line starting at the click and opens their
@@ -239,6 +244,9 @@ place of the others:
   - It stays away once anything is enclosed, and in a sketch a step already
     builds from.
   - On Phone it shows under the dialog's chip, beside the view cube.
+  - Meanwhile the suggestion bar of a fully defined sketch reads "Open
+    outline, join the marked ends", as "Fully defined" there sounds like the
+    sketch is done.
 - A closed profile (curves joined end to end without a branch) that
   crosses or touches itself warns in the dialog's status block and on its
   Design tree row: "The profile crosses itself, check its dimensions." Its
@@ -1271,6 +1279,15 @@ show no size yet, and the line shows no angle yet.
 - In a chain the pill also takes typing right after a click, on the chain's
   check dot (section 8), which hides the length only while nothing is typed
   into it.
+- The length of a chain's next line stays at least 16 px off that line, clear
+  of the points that close the chain and of the check dot, and first of all
+  on the side away from the lines before it (`dimension_layout::chain_spot`,
+  as wide as its field while it is typed into). It changes sides only once the
+  line has turned 12 px past the middle of those lines
+  (`ToolState::line_side`), so it never jumps while the pointer rests. While
+  the mouse rests on the last point a typed length shows below it, or above
+  when it would lie on a point that closes the chain, and the mouse passes
+  through it.
 - A finger's tap leaves no cursor to follow, so the next corner may land
   anywhere around the first point. Until a finger draws the shape, the sizes
   sit with their names in a row (`Length 0 mm`, `Width 0 mm` `Height 0 mm`)
@@ -1297,7 +1314,8 @@ show no size yet, and the line shows no angle yet.
   (`draw_size_overlay` draws it on a layer of its own). A tap on a field
   that lost the focus selects its text, as in a dialog, so a new number
   replaces the old one. The shape holds still while the mouse is over a
-  pill or a panel (`pointer_free`). A value reads units and parameters
+  pill or a panel (`pointer_free`), except where a chain closes (section 2).
+  A value reads units and parameters
   like a dimension's field. A formula like `0+thick` stays the formula of the
   dimension it makes, in the same undo step, as when typed into the
   dimension later.
@@ -1309,7 +1327,13 @@ show no size yet, and the line shows no angle yet.
   begun with, like in the other number fields, while the text isn't a value
   yet.
 - A typed value holds that size on the side of the first point the cursor
-  is on, and the cursor sets the rest. While a size is held the second
+  is on, and the cursor sets the rest. Only a click on a point that closes the
+  chain goes before a typed length (section 2), while Enter places the line with
+  its length, also with the pointer there. A typed length that reaches such a
+  point (within 1e-6 mm, the line pointing within 10 px of it) joins it and
+  ends the chain, with Enter or a click. The length then becomes a dimension
+  only when the closed loop doesn't give it already, so a square typed all
+  around keeps three and has no conflict. While a size is held the second
   click snaps nothing but a line's direction (`ToolState::typed`): a
   line with a typed length still snaps Horizontal, Vertical (as far off as
   any drawn line, section 2), parallel or perpendicular and keeps that constraint, the cursor choosing the

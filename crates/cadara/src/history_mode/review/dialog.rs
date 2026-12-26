@@ -3,6 +3,7 @@
 //! and no footer but `Close`.
 
 use super::{MergeReview, Place, ReviewMessage, State, KEY};
+use crate::layout::SizeClass;
 use crate::{App, Message};
 use icara::theme::{
     button_style, ink_style, ACTIVE_FILL, DIMMED_INK, HOVER_FILL, RADIUS_MD, RADIUS_SM, SEPARATOR,
@@ -49,19 +50,30 @@ impl App {
             | workspace::DialogPlace::Side { width, .. } => width,
             _ => page.window.width,
         } - SIDES;
-        let hint = review.hint(page.small() && page.sheet_collapsed);
+        let phone = page.class == SizeClass::Phone;
+        let opens = phone && !page.landscape && !page.sheet_full;
+        let below = page.sheet_collapsed || opens && self.sheet.more(page);
+        let hint = review.hint(page.small() && below);
         let [into, from] = &review.names;
         let merge = review.can_merge().then_some(press(ReviewMessage::Merge));
         let cancel = Some(press(ReviewMessage::Cancel));
         let content = if review.of_left() {
-            icara::Dialog::new(format!("Review {into}"), review.body(width))
+            icara::Dialog::new(format!("Review {into}"), review.body(width, phone))
                 .action(("Close", cancel))
         } else {
-            icara::Dialog::new(format!("Merge {from} into {into}"), review.body(width))
-                .pinned(review.states())
-                .actions(("Cancel", cancel), (&review.action, merge))
+            icara::Dialog::new(
+                format!("Merge {from} into {into}"),
+                review.body(width, phone),
+            )
+            .pinned(review.states())
+            .actions(("Cancel", cancel), (&review.action, merge))
         };
         let content = content.list().hint(hint);
+        let content = if phone {
+            content.opens_short()
+        } else {
+            content
+        };
         Some(workspace::Dialog {
             key: icara::dialog::key_of(&KEY),
             resized: Some(Box::new(|size| press(ReviewMessage::Measured(size.height)))),
@@ -91,8 +103,9 @@ impl MergeReview {
         row(State::ALL.into_iter().zip(labels).map(button)).into()
     }
 
-    /// How much the merge brings and the items under the names of their documents.
-    fn body(&self, width: f32) -> iced::Element<'_, Message> {
+    /// How much the merge brings and the items under the names of their documents. `short` marks
+    /// the first item as the end of the sheet that opens.
+    fn body(&self, width: f32, short: bool) -> iced::Element<'_, Message> {
         let Some(listed) = &self.listed else {
             let retry = icara::pill_button("Try again", Some(press(ReviewMessage::Retry)));
             return column![].push(self.failed.then_some(retry)).into();
@@ -104,20 +117,33 @@ impl MergeReview {
             .then(|| icara::pill_button("Try again", Some(press(ReviewMessage::Retry))));
         let nothing = (listed.review.groups.is_empty() && self.progress.is_none())
             .then(|| text(self.nothing()).size(TEXT_BODY));
-        let groups = listed.review.groups.iter();
+        let groups = listed.review.groups.iter().enumerate();
         column![]
             .push(brings)
             .push(retry)
             .push(nothing)
-            .extend(groups.map(|group| self.group(group, width)))
+            .extend(groups.map(|(at, group)| self.group(group, width, short && at == 0)))
             .spacing(10)
             .width(Fill)
             .into()
     }
 
-    fn group<'a>(&'a self, group: &'a Group, width: f32) -> iced::Element<'a, Message> {
+    /// The items of `group` under its name, the first one marked where the sheet opens to it.
+    fn group<'a>(
+        &'a self,
+        group: &'a Group,
+        width: f32,
+        marked: bool,
+    ) -> iced::Element<'a, Message> {
         let name = icara::heading(heading(group)).size(TEXT_TITLE);
-        let items = group.items.iter().map(|item| self.item(group, item, width));
+        let items = group.items.iter().enumerate().map(|(at, item)| {
+            let item = self.item(group, item, width);
+            if marked && at == 0 {
+                icara::short_end(item)
+            } else {
+                item
+            }
+        });
         column![name, icara::hairline(SEPARATOR)]
             .extend(items)
             .spacing(4)
@@ -260,9 +286,9 @@ impl MergeReview {
         (!said).then_some(side)
     }
 
-    /// The line above the footer: what goes on or is missing, on a collapsed sheet how many items
-    /// there are.
-    fn hint(&self, collapsed: bool) -> Option<iced::Element<'_, Message>> {
+    /// The line above the footer: what goes on or is missing, and how many items there are on a
+    /// sheet with some `below` what it shows.
+    fn hint(&self, below: bool) -> Option<iced::Element<'_, Message>> {
         let quiet = |line: String| {
             text(line)
                 .size(TEXT_SMALL)
@@ -288,7 +314,7 @@ impl MergeReview {
             return slow.then(|| quiet(work.into()));
         }
         let mut lines: Vec<iced::Element<'_, Message>> = Vec::new();
-        if collapsed {
+        if below {
             lines.push(quiet(self.count()));
         }
         lines.extend(self.settled.clone().map(|(_, line)| quiet(line)));

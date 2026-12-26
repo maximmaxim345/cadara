@@ -8,35 +8,23 @@ use iced::widget::{column, row, text};
 use iced::Element;
 use modeling_module::expression::LengthUnit;
 use modeling_workspace::viewport::gesture::ScrollInput;
+use texts::common::common_close;
 use workspace_kit::export::printer::{PrinterChoice, PrinterList, PrinterMessage};
 use workspace_kit::ui::library;
 
-/// The button on the Projects page.
-pub const LABEL: &str = "Settings";
-/// The box, and what opens it where a document has settings of its own.
-pub const APP_LABEL: &str = "App settings";
-/// What somebody looking for a setting types.
-pub const SEARCH_NAMES: &[&str] = &[
-    "settings",
-    "preferences",
-    "options",
-    "default units",
-    "inches",
-    "mouse",
-    "touchpad",
-    "scroll",
-    "slicer",
-    "display name",
-];
+texts::area!(pub(crate) words, "settings");
+
+/// Tells the box from the others over a page.
+pub const BOX_KEY: &str = "app-settings";
 const NAME_ID: &str = "settings-name";
 /// Between what belongs to one heading and between the headings.
 const ROW_GAP: f32 = 6.0;
 const GROUP_GAP: f32 = 18.0;
 
-const SCROLL_INPUTS: [(ScrollInput, &str); 3] = [
-    (ScrollInput::Automatic, "Automatic"),
-    (ScrollInput::MouseWheel, "Mouse wheel"),
-    (ScrollInput::Touchpad, "Touchpad"),
+const SCROLL_INPUTS: [(ScrollInput, texts::Text); 3] = [
+    (ScrollInput::Automatic, words::settings_scroll_automatic),
+    (ScrollInput::MouseWheel, words::settings_scroll_wheel),
+    (ScrollInput::Touchpad, words::settings_scroll_touchpad),
 ];
 
 /// The open box.
@@ -66,6 +54,9 @@ pub enum SettingsMessage {
     Name(Typed),
     /// Enter in the field of the name.
     NameTyped,
+    /// Has the app speak this language until it quits.
+    #[cfg(debug_driver)]
+    Language(texts::Language),
 }
 
 const fn send(message: SettingsMessage) -> Message {
@@ -158,14 +149,18 @@ impl App {
                 Ok(())
             }
             SettingsMessage::NameTyped => self.keep_typed_name(),
+            #[cfg(debug_driver)]
+            SettingsMessage::Language(language) => {
+                texts::set_language(language);
+                Ok(())
+            }
         };
         let error = stored.err().map(|why| {
-            let counts = if printer {
-                ""
+            if printer {
+                words::settings_not_stored_lost(why)
             } else {
-                "It counts until CADara quits. "
-            };
-            format!("The setting could not be stored. {counts}{why}")
+                words::settings_not_stored(why)
+            }
         });
         match &mut self.settings {
             Some(shown) => shown.error = error,
@@ -192,13 +187,14 @@ impl App {
     /// Why the name typed as `typed` is not taken over.
     fn name_problem(&self, typed: &str) -> Option<String> {
         let kept = self.user.user().name.as_deref();
-        let keeps = kept.map(|name| format!("You keep the name {name}."));
         if typed.trim().is_empty() {
-            return keeps;
+            return kept.map(words::settings_name_kept);
         }
         let bad = session::Name::try_from(typed.to_owned()).err()?;
-        let keeps = keeps.unwrap_or_else(|| "This one is not kept.".into());
-        Some(format!("{bad} {keeps}"))
+        Some(kept.map_or_else(
+            || words::settings_name_refused(bad),
+            |name| words::settings_name_refused_kept(bad, name),
+        ))
     }
 
     /// Closes the open list of the printer or the slicer, `false` where none shows.
@@ -212,7 +208,7 @@ impl App {
         let named = self.keep_typed_name();
         let sized = (self.settings.take()).and_then(|mut shown| shown.printer.commit_size());
         if let Some(why) = named.err().or(sized) {
-            self.report_file_error(format!("The setting could not be stored. {why}"));
+            self.report_file_error(words::settings_not_stored_lost(why));
         }
     }
 
@@ -221,38 +217,42 @@ impl App {
         let shown = self.settings.as_ref()?;
         let units = LengthUnit::ALL.map(|unit| (unit, unit.name()));
         let documents = group(
-            "New documents",
+            words::settings_documents(),
             column![
                 choices(
-                    "Length unit",
+                    words::settings_length_unit(),
                     units,
                     self.new_document_length,
                     SettingsMessage::NewDocumentsUse
                 ),
-                hint("A document you already have keeps its unit, which is in the menu of its title."),
+                hint(words::settings_length_unit_hint()),
             ],
         );
+        let small = icara::density::small_window();
         let input = group(
-            "Mouse and touch",
+            words::settings_input(),
             column![
                 choices(
-                    "Scroll input",
-                    SCROLL_INPUTS,
+                    words::settings_scroll_input(),
+                    SCROLL_INPUTS.map(|(input, name)| (input, name())),
                     self.scroll_input,
                     SettingsMessage::ScrollInput
                 ),
-                hint("A mouse wheel zooms, two fingers on a touchpad move the view."),
-                icara::checkbox("Touch-sized controls", icara::density::forced(), |on| send(
-                    SettingsMessage::TouchSized(on)
-                )),
-            ],
+                hint(words::settings_scroll_hint()),
+                icara::checkbox_maybe(
+                    words::settings_touch_sized(),
+                    small || icara::density::forced(),
+                    (!small).then_some(|on| send(SettingsMessage::TouchSized(on))),
+                ),
+            ]
+            .push(small.then(|| hint(words::settings_touch_sized_always()))),
         );
         let printer = shown.printer.view(
             shown.open,
             |list| send(SettingsMessage::Toggle(list)),
             Some(|message| send(SettingsMessage::Printer(message))),
         );
-        let printing = group("3D printing", printer);
+        let printing = group(words::settings_printing(), printer);
         let name = icara::inline_text_hint(
             "",
             session_boxes::MAX_NAME,
@@ -270,18 +270,18 @@ impl App {
             icara::status_block([line])
         });
         let name = icara::caption(
-            "Your display name",
+            words::settings_name(),
             column![icara::system_keyboard(name, &shown.name)]
                 .push(problem)
                 .spacing(ROW_GAP),
         );
         let sessions = group(
-            "Working with others",
+            words::settings_sessions(),
             column![
                 name,
-                hint("People in a session with you see it, and it stays with your changes."),
+                hint(words::settings_name_hint()),
                 icara::link_button(
-                    "Connection settings\u{2026}",
+                    session_boxes::words::sessions_open_connection(),
                     Some(Message::SessionBox(BoxMessage::Settings)),
                 ),
             ],
@@ -295,9 +295,9 @@ impl App {
             .spacing(GROUP_GAP);
         let close = send(SettingsMessage::Close);
         Some(session_boxes::modal(
-            APP_LABEL.to_owned(),
+            words::settings_app().to_owned(),
             groups,
-            icara::lone_footer(icara::pill_button("Close", Some(close.clone()))),
+            icara::lone_footer(icara::pill_button(common_close(), Some(close.clone()))),
             close,
         ))
     }
@@ -318,6 +318,10 @@ impl App {
                 "touchpad" => ScrollInput::Touchpad,
                 _ => return None,
             }),
+            ("language", code) => {
+                let mut known = [texts::ENGLISH, texts::TEST].into_iter();
+                SettingsMessage::Language(known.find(|language| language.code() == code)?)
+            }
             ("settingsname", name) => SettingsMessage::Name(Typed(name.replace('_', " "))),
             ("printsizes", _) if self.settings.is_some() => {
                 SettingsMessage::Toggle(PrinterList::Sizes)

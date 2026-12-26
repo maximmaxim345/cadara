@@ -298,12 +298,19 @@ keeps the source frozen while the review is open (section 5).
   documents, which `Present` holds (`history.md` section 2): Bracket's
   newest mark gives a branch without the Shaft created after it,
   `Present` one with Shaft.
-- Its dialog names what it starts from: "Starts the whole Workshop project
-  from Main at 16 Dec, 10:38. Your drafts stay on Main.", the last
+- Its dialog says what it copies: "Copies the whole project "Workshop" as
+  it was on Main at 16 Dec, 10:38. Your drafts stay on Main.", the last
   sentence only while the open branch has a draft. A `Branch name`
   field holds a free name ("Variant 1"), selected for typing, above
   `Cancel` and `Create and switch`. The dialog follows the timeline: at
-  another point it names that one. At `Present` it names the branch alone.
+  another point it names that one. At `Present` it reads "Copies the whole
+  project "Workshop" as it is here on Main."
+- The new branch looks as the preview did: the steps, parts and sketches
+  its maker has hidden or shown on the branch it starts from and their
+  sections go along as they are now, also from an older point, where the
+  preview shows them too. A Section made inside History stays there
+  (`history.md` section 6). From then on each branch keeps its own (section
+  3).
 - An empty name, or one another branch has (ignoring case), is refused
   under the field with "Enter a name no other branch of this project
   has.", and the dialog and the selected point stay.
@@ -543,8 +550,8 @@ keeps the source frozen while the review is open (section 5).
   in the review only, don't count as left open, and show afterwards where
   the app shows them today (the step's error, the snap's warning mark).
 - After a merge a notice says "Merged Tall into Main." or "Merged Tall
-  into Main. 1 item left to review.", followed by "Undo it on the Projects
-  page.", and the tab leaves History and shows the open branch. Where the
+  into Main. 1 item left to review in History.", followed by "Undo it on
+  the Projects page.", and the tab leaves History and shows the open branch. Where the
   merge deletes the document of the tab, the tab closes and the notice shows
   on the tab beside it, or on the Projects page after the last one. The review's
   choices are written right after the merge, each as
@@ -671,10 +678,12 @@ say what a session is here and where a merge and its choices undo.
   sheet held upright and a side sheet held sideways on Compact and Phone
   (`ux-core.md` section 5), with the timeline collapsed to its top row
   above a bottom sheet (`history.md` section 8), or hidden beside the
-  review. On Phone the review opens collapsed: its title, the `Main`,
-  `Tall` and `Result` buttons, "3 things to look at, 1 waits for a choice."
-  and its footer, and `All items ⌃` opens the items. On Compact it opens
-  with its items. On the web the on-screen keyboard
+  review. On Phone held upright the review opens as tall as its first item
+  with its buttons, under its title and the `Main`, `Tall` and `Result`
+  buttons, so the model stays in view above it. With more items below, a
+  line over the footer reads "3 things to look at, 1 waits for a choice."
+  and `All items ⌃` opens them all, `Fewer ⌄` goes back. On Compact and on
+  Phone held sideways it opens with its items. On the web the on-screen keyboard
   follows `web.md`.
 - Touch: a tap selects a point or a row's mark, a long press shows a
   mark's tip, pinch and two fingers zoom and scroll the rows as one
