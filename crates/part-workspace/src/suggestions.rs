@@ -630,9 +630,10 @@ impl PartWorkspace {
                 } else {
                     Some(Candidate::Tool(StepKind::Shell, "Shell, face open"))
                 },
-                Some(Candidate::Comment),
+                Some(Candidate::Tool(StepKind::Hole, "Hole")),
                 Some(Candidate::Tool(StepKind::DeleteFace, "Delete face")),
                 Some(Candidate::Measure),
+                Some(Candidate::Comment),
                 fillet,
                 Some(Candidate::Tool(StepKind::OffsetFace, "Offset face")),
                 Some(Candidate::Tool(StepKind::MoveFace, "Move face")),

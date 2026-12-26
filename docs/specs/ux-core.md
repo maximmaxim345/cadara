@@ -585,8 +585,8 @@ constraints) have their own checks.
 | An origin plane | Sketch on it, Datum |
 | A datum in the view (`picking.md`) | Sketch on it, Datum, Section at it, Measure, Hide, Edit |
 | A datum and other picks | Mirror (faces and one datum), Measure (one other pick) |
-| One flat face | Extrude, Sketch on face, Shell with this face open, Comment, Delete face, Measure, Fillet its edges, Export DXF |
-| A flat face that is mostly opening | Extrude, Sketch on face, Lid, Comment, Delete face, Measure, Fillet its edges, Export DXF |
+| One flat face | Extrude, Sketch on face, Shell with this face open, Hole where the face was clicked, Delete face, Measure, Comment, Fillet its edges, Export DXF |
+| A flat face that is mostly opening | Extrude, Sketch on face, Lid, Hole where the face was clicked, Delete face, Measure, Comment, Fillet its edges, Export DXF |
 | Several flat faces | Extrude, Shell with these faces open, Delete faces, Measure (two faces), Fillet their edges |
 | A thread (`thread.md`) | Edit thread, Measure |
 | Curved faces, or curved and flat ones | Thread (a round one), Fillet their edges, Offset face, Move face, Thicken, Delete face, Shell with these faces open, Comment (one face), Measure (up to two) |

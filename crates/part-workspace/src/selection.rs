@@ -1635,6 +1635,11 @@ impl PickField {
                 })
                 .collect();
             picks.view.picked_points.extend(sketch_centers);
+            // A face stands for the spot it was clicked at.
+            if picks.view.picked_points.is_empty() {
+                let spot = clicked_face(&picks.view);
+                picks.view.picked_points.extend(spot);
+            }
         }
         // The faces selected for an Align are its From and To.
         if self == Self::MoveBody && align_of(operation).is_some() {
@@ -2412,6 +2417,12 @@ impl Preselection {
                 });
             }
             if field == PickField::Centers {
+                let faces = &picks.view.picked_points;
+                left.view.selected.retain(|p| {
+                    !faces.iter().any(
+                        |point| matches!(point, PointPick::Face { face, .. } if face.name == p.name),
+                    )
+                });
                 left.view.selected.retain(|p| {
                     p.kind != SubshapeKind::Edge
                         || (context.circle_center)(&p.reference(), None).is_none()
@@ -2496,6 +2507,23 @@ pub fn describe(state: &ModelingViewportState, body: bool) -> Option<String> {
         [one] => Some(one.clone()),
         [rest @ .., last] => Some(format!("{} and {last}", rest.join(", "))),
     }
+}
+
+/// The spot the only selected face was clicked at, `None` for one selected without a click on it,
+/// like with a box.
+fn clicked_face(view: &modeling_workspace::viewport::state::ViewState) -> Option<PointPick> {
+    let mut faces = view
+        .in_pick_order()
+        .filter(|(pick, _)| pick.kind == SubshapeKind::Face);
+    let (face, at) = faces.next()?;
+    if faces.next().is_some() {
+        return None;
+    }
+    Some(PointPick::Face {
+        face: Box::new(face.clone()),
+        at: at?.as_dvec3().to_array(),
+        round: None,
+    })
 }
 
 fn no_picks(state: &ModelingViewportState) -> bool {
@@ -3724,6 +3752,16 @@ fn read_centers(hole: &mut Hole, state: &mut ModelingViewportState, context: &Re
             hole.concentric = edge;
         }
     }
+}
+
+/// The field that takes clicks once a hole sits on a face: References while it holds no edge, as
+/// nothing else does then. A hole at the center of a round edge follows that edge instead.
+pub fn edges_next(hole: &Hole) -> Option<PickField> {
+    let free = hole.face_plane().is_some()
+        && !hole.centers.is_empty()
+        && hole.references.is_empty()
+        && hole.concentric.is_none();
+    free.then_some(PickField::References)
 }
 
 /// Fits `thread` to its first face in `model`, but for what was chosen `by_hand`. A thread that becomes
@@ -5205,6 +5243,7 @@ impl PartWorkspace {
                 Some(PickField::Tools)
             }
             (PickField::Face, _) => Some(PickField::Edges),
+            (_, ModelingOperation::Hole(hole)) if face_hole => edges_next(hole),
             _ => None,
         };
         self.place_new_picks(&cx.read(), &mut operation, Some(&draft.item.operation));

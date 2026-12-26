@@ -376,7 +376,11 @@ impl PartWorkspace {
         let Some(edit) = self.number_edit.take() else {
             return false;
         };
-        self.typed_fit_pending |= self.numbers.get(&edit.number) != Some(&edit.original);
+        let changed = self.numbers.get(&edit.number) != Some(&edit.original);
+        self.typed_fit_pending |= changed;
+        if changed && edit.number == Number::Diameter {
+            self.drop_misfit_thread(cx);
+        }
         self.apply_typed_numbers(cx);
         self.show_turned_number(&cx.read(), edit.number);
         true
