@@ -99,9 +99,17 @@ pub fn exit() {
 
 /// Waits until no thread that [`exit`] counts runs, for a process that ends without [`exit`],
 /// like a test.
+///
+/// # Panics
+/// Panics when one still runs after 5 minutes, which waits for something that never comes.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn finish() {
+    let start = std::time::Instant::now();
     while native::LIVE.load(std::sync::atomic::Ordering::SeqCst) > 0 {
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(300),
+            "a thread still runs after 5 minutes"
+        );
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
 }

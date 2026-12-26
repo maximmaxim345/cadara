@@ -147,7 +147,11 @@ fn a_damaged_project_says_so_without_the_words_of_a_parser() {
     let project = shell.projects_dir().join("Workshop/New project");
     let log = std::fs::read(storage::layout::log_path(&project)).unwrap();
     let nonsense = project::format::encode(br#"{"modules":{},"uuid":1,"log":[]}"#);
-    for damaged in [&log[..log.len() / 2], &nonsense] {
+    for (again, damaged) in [&log[..log.len() / 2], &nonsense].into_iter().enumerate() {
+        if again > 0 {
+            shell.close_banner();
+            shell.import_archive(&pipe.0);
+        }
         let archive = storage::files::archive_project(damaged, []).unwrap();
         end_read(&pipe, &archive);
         shell.settle();
@@ -156,8 +160,6 @@ fn a_damaged_project_says_so_without_the_words_of_a_parser() {
             Some("Import failed. The file is damaged, so nothing was imported.")
         );
         assert_eq!(files(&shell), before);
-        shell.close_banner();
-        shell.import_archive(&pipe.0);
     }
 }
 
