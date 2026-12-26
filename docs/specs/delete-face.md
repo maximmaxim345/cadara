@@ -10,7 +10,7 @@ Builds on: STEP import (`attachments-and-step-import.md`), pick fields
 
 ## What the user does
 
-1. Delete face sits in the Create group after Image, in the toolbar and the
+1. Delete face sits in the Create group after Import, in the toolbar and the
    tool gallery. The tool search also finds it by remove face, heal, defeature
    and fill hole. It is greyed with "Make a body first" while the part has
    no body. It has no key.
@@ -98,8 +98,8 @@ A new step kind, so nothing saved before changes, and a higher version of the
 modeling module (`saved-format.md` section 2):
 
 ```rust
-ModelingOperation::DeleteFace(DeleteFace)      // appended after Coil
-ModelingChange::DeleteFace(DeleteFaceChange)   // appended after Coil
+ModelingOperation::DeleteFace(DeleteFace)      // appended after Draft
+ModelingChange::DeleteFace(DeleteFaceChange)   // appended after Draft
 
 #[serde(default)]
 pub struct DeleteFace {

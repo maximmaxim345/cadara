@@ -127,42 +127,6 @@ impl Merge {
     }
 }
 
-/// The merge that brought an item, with the branches as its review showed them.
-#[derive(Debug)]
-pub struct MergeBehind {
-    pub merge: LogKey,
-    pub from: BranchId,
-    pub into: BranchId,
-    /// The branch it went into, before it.
-    pub before: Project,
-    /// The source as it took it.
-    pub source: Project,
-}
-
-impl MergeBehind {
-    /// Which of the two branches held the change at each of `keys`, `None` for one neither did.
-    #[must_use]
-    pub fn sides(&self, reg: &ModuleRegistry, keys: &[LogKey]) -> Vec<Option<MergeSide>> {
-        let into = self.before.applied_changes(reg, self.into);
-        let from = self.source.applied_changes(reg, self.from);
-        sides(&into, &from, keys)
-    }
-}
-
-fn sides(
-    into: &BTreeSet<LogKey>,
-    from: &BTreeSet<LogKey>,
-    keys: &[LogKey],
-) -> Vec<Option<MergeSide>> {
-    let side = |key| match (into.contains(key), from.contains(key)) {
-        (true, true) => Some(MergeSide::Both),
-        (true, false) => Some(MergeSide::Into),
-        (false, true) => Some(MergeSide::From),
-        (false, false) => None,
-    };
-    keys.iter().map(side).collect()
-}
-
 /// The source of the first merge into `branch` that brought each of `keys`, `None` for one no merge
 /// did.
 fn brought_by(rules: &Rules, branch: BranchId, keys: &[LogKey]) -> Vec<Option<BranchId>> {
@@ -239,49 +203,6 @@ impl Project {
         };
         merged.merge_branch_at(from, self.branch, self.heads())?;
         Ok(brought(self, &merged, reg, self.branch))
-    }
-
-    /// The merge that brought `item` to its branch: the first after which the branch held all its
-    /// competing changes. `None` for changes made on the branch itself.
-    ///
-    /// # Errors
-    /// Returns an error if a module the log uses is not registered.
-    pub fn merge_behind(
-        &self,
-        reg: &ModuleRegistry,
-        item: &ReviewItem,
-    ) -> Result<Option<MergeBehind>, ProjectViewError> {
-        let rules = Rules::new(&self.log, reg);
-        let holds = |heads: &[LogKey]| {
-            let applied = rules.effective(item.branch, &rules.reached(heads));
-            item.keys.iter().all(|key| applied.contains(key))
-        };
-        for (merge, entry) in &rules.index.entries {
-            let LogPayload::MergeBranch {
-                from,
-                into,
-                taken: Some(taken),
-            } = &entry.payload
-            else {
-                continue;
-            };
-            let fork = entry.scope == Some(crate::FORKS_SCOPE);
-            if *into != item.branch || fork || !holds(&[*merge]) {
-                continue;
-            }
-            let seen = rules.index.names(entry);
-            if holds(&seen) {
-                return Ok(None);
-            }
-            return Ok(Some(MergeBehind {
-                merge: *merge,
-                from: *from,
-                into: *into,
-                before: self.copy_at_history(reg, *into, &rules.reached(&seen))?,
-                source: self.copy_at_history(reg, *from, &rules.reached(taken))?,
-            }));
-        }
-        Ok(None)
     }
 
     /// The branch each competing change of `item` came from: the source of the merge that brought
@@ -440,7 +361,13 @@ impl MergeProposal {
     pub fn sides(&self, reg: &ModuleRegistry, keys: &[LogKey]) -> Vec<Option<MergeSide>> {
         let into = self.before.applied_changes(reg, self.into);
         let from = self.source.applied_changes(reg, self.from);
-        sides(&into, &from, keys)
+        let side = |key| match (into.contains(key), from.contains(key)) {
+            (true, true) => Some(MergeSide::Both),
+            (true, false) => Some(MergeSide::Into),
+            (false, true) => Some(MergeSide::From),
+            (false, false) => None,
+        };
+        keys.iter().map(side).collect()
     }
 
     /// Chooses `value` for `item`, also the value the merge gave, or takes the choice back while

@@ -260,7 +260,7 @@ fn sub(a: Point2D, b: Point2D) -> Vec2 {
 
 fn unit(v: Vec2) -> Option<Vec2> {
     let length = math::hypot(v.0, v.1);
-    (length > 1e-12).then(|| (v.0 / length, v.1 / length))
+    (length > 1e-12).then_some((v.0 / length, v.1 / length))
 }
 
 /// Both ends of a line or an arc, `None` for curves without ends.

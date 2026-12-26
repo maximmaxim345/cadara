@@ -2,7 +2,7 @@
 
 CADara is an open-source parametric CAD application, designed with a focus on simplicity and user experience. Built on the robust [OpenCASCADE](https://dev.opencascade.org/) B-Rep kernel and modern technologies like [Rust](https://www.rust-lang.org/), [iced](https://iced.rs/), [wgpu](https://wgpu.rs/) and [WebAssembly](https://webassembly.org/), with a [CRDT](https://crdt.tech/)-based project history, CADara aims to be a user-friendly open-source CAD solution while maintaining power and flexibility.
 
-CADara is young, but you can use it today to design parts and simple assemblies and export them for 3D printing (STL, 3MF), to other CAD tools (STEP), to renderers (OBJ) or to laser cutters (DXF). Projects you make now keep opening in later versions. Collaboration, printed drawings and more are still missing (see Status and Roadmap below).
+CADara is young, but you can use it today to design parts and simple assemblies and export them for 3D printing (STL, 3MF), to other CAD tools (STEP), to renderers (OBJ) or to laser cutters (DXF). Projects you make now keep opening in later versions. Bills of materials, scripting and more are still missing (see Status and Roadmap below).
 
 <p align="center">
   <img src="docs/screenshots/desktop.png" alt="An assembly of a drybox base and its lid, cut open by a section, on a desktop" width="57%">
@@ -14,7 +14,7 @@ CADara is young, but you can use it today to design parts and simple assemblies 
 
 The easiest way to try CADara is in your browser at **[maximmaxim345.github.io/cadara](https://maximmaxim345.github.io/cadara/)**. It works on computers, tablets and phones, with a mouse, touchpad or touch, in an up-to-date Chrome, Edge, Firefox or Safari.
 
-Your projects stay private: they are saved in your browser on that device and never uploaded. Export a project as a `.cadara` file to keep a copy or to open it elsewhere.
+Your projects stay private: they are saved in your browser on that device, and only the people you admit to a live session receive a copy. Export a project as a `.cadara` file to keep a copy or to open it elsewhere.
 
 ## 🌟 Key Differentiators
 
@@ -79,7 +79,7 @@ CADara's interface is designed with a focus on simplicity and efficiency while m
 - **Clean and Focused**: Minimalist design that reduces cognitive load
 - **Contextual Tools**: Tools and options appear when and where you need them
 - **Consistent Layout and Behavior**: Familiar patterns across all workflows
-- **Discoverability through Context**: Contextual tooltips, and later interactive tutorials and a context-aware help system, guide users to discover relevant features and tools.
+- **Discoverability through Context**: Contextual tooltips and guided lessons, and later a context-aware help system, guide users to discover relevant features and tools.
 
 [View detailed interface mockups](docs/interface-design.md)
 
@@ -89,7 +89,10 @@ CADara's interface is designed with a focus on simplicity and efficiency while m
 
 - Projects with folders, Part, Assembly and Drawing documents, autosave and undo and redo of every change
 - [History](docs/specs/history.md): a timeline of a document's changes to open any earlier state read only, measure, section and export it
-- Sketches with lines, rectangles, circles, arcs, slots and polygons, constraints and dimensions solved as you draw, trim and extend, fillets and chamfers, offsets and mirror, linear and circular patterns
+- [Branches](docs/specs/branches.md): try a variant of the whole project beside the original and merge it back, with a review of what both changed
+- [Live sessions](docs/specs/sessions.md): invite others into a project with a code, let them view or edit, see each other's open drafts and go on offline. On the desktop this works in the local network, over the internet and in the browser it needs a [signaling service](docs/signaling.md)
+- [Comments](docs/specs/comments.md) on faces, edges and parts, with answers
+- Sketches with lines, rectangles, circles, arcs, ellipses, splines, slots, polygons and text, constraints and dimensions solved as you draw, trim and extend, fillets and chamfers, offsets and mirror, linear and circular patterns
 - Part steps: Extrude, Revolve, Sweep, Loft, Coil (springs and helical cuts), Gear (gears, rings and racks with straight teeth), Rib, Contour flange (bent sheet), Flange (walls bent up from its edges), Convert to sheet (a hollow body bent and ripped open), Fillet, Chamfer, Hole (with ISO metric screw sizes and threads), Thread (real screw and jar lid threads for printing), Shell, Draft (faces tilted for a mold), Lid (a plate with a lip for an open box, which can snap in), Combine (join, cut with a gap for printed fits, intersect), Split, Delete face, Offset face, Move face and Thicken (also on imported bodies), Pattern (mirror, linear, circular), Move, Scale, datum planes, axes and points and reference images, all editable afterwards, with stable references to the faces and edges they use
 - Parameters and expressions in step values and sketch dimensions
 - Assemblies that place parts and other assemblies, join them with rigid, revolute, slider, cylindrical, planar and ball joints, link two joints to move together like gears, ground them, move the joints of a placed assembly for one placement alone and model parts inline
@@ -105,8 +108,7 @@ CADara's interface is designed with a focus on simplicity and efficiency while m
 
 ### Not There Yet
 
-- Collaboration: the project log is built for it, but projects are single user and nothing syncs between devices
-- Branching and merging in the app
+- Syncing between people who are never online at the same time: a session needs its host online
 - Bills of materials and scripting
 
 ## 🔨 Building and Running
@@ -129,7 +131,8 @@ cargo make bundle-web         # build the web app as one HTML file in target/web
 ## 📚 Documentation
 
 - [docs/specs/](docs/specs/): what the app does, one file per area
-- [CLAUDE.md](CLAUDE.md): how the code is organized, build commands and conventions
+- [docs/architecture.md](docs/architecture.md): how the crates fit together
+- [CLAUDE.md](CLAUDE.md): build commands and conventions
 - [docs/debug-driver.md](docs/debug-driver.md): driving the app from scripts to test it
 - [docs/interface-design.md](docs/interface-design.md): the mockups the interface follows
 

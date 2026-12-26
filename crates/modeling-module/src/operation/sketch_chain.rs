@@ -289,7 +289,7 @@ impl Sketch {
         let pos = |id: Uuid| self.point_position(id);
         let unit = |x: f64, y: f64| {
             let length = math::hypot(x, y);
-            (length > 1e-12).then(|| (x / length, y / length))
+            (length > 1e-12).then_some((x / length, y / length))
         };
         match self.entity(id)? {
             SketchEntity::Line { start, end } => {

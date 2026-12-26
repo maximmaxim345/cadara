@@ -43,8 +43,8 @@ card and the ring of `Show me` (`lessons.md` section 4) and framing
   Space, a tool's name and Enter still run the tool.
 - While a tab shows an earlier state in History no goal is listed, since
   nothing can be built there.
-- The web app leaves out a goal that needs a tool it lacks, which is
-  Interference.
+- The web app leaves out a goal marked `desktop` (section 4), which is
+  "Check whether parts collide".
 
 ## 3. The card
 

@@ -32,8 +32,9 @@ How projects were stored and read before, with the names of that time.
 - An attachment is an immutable byte blob identified by its BLAKE3 hash
   (`AttachmentId`, 32 bytes, written as 64 hex digits). The log only ever
   carries the hash. BLAKE3 is fast, pure Rust on wasm, licensed
-  Apache-2.0/CC0, and its verified streaming (Bao, used by iroh blobs) lets a
-  future peer check a blob chunk by chunk while fetching it.
+  Apache-2.0/CC0, and its verified streaming (Bao, used by iroh blobs) could
+  let a peer check a blob chunk by chunk while fetching it. Today a peer
+  checks the hash once it holds the whole file.
 - Blobs are stored once per projects root, content addressed:
   `<projects root>/.library/attachments/<hash>`. Natively a file, in the
   browser one record of a separate `blobs` object store, keyed the
@@ -56,15 +57,15 @@ How projects were stored and read before, with the names of that time.
   reference it, so a document and its file arrive atomically.
 - Replay ignores `AddAttachment`: it changes no view state and copies no
   bytes. The entry exists so the project knows its attachments without
-  asking modules: loading, export and a future peer read the ids from the
-  log (`Project::attachment_ids`, `Project::missing_attachments`).
+  asking modules: loading, export and a peer of a live session read the ids
+  from the log (`Project::attachment_ids`, `Project::missing_attachments`).
 - `Project` keeps `attachments: Arc<HashMap<AttachmentId, Arc<Attachment>>>`
   (not serialized). `create_view` clones the outer `Arc`, so a view costs
   no copy and keeps a consistent snapshot. Adding a blob copies the map of
   pointers only while views share it (`Arc::make_mut`).
 - `Project::insert_attachment(id, bytes) -> Result<(), InsertAttachmentError>`
   puts bytes the log already references back into the store without a log
-  entry (reading them from storage now, receiving them from a peer later).
+  entry, read from storage or received from a peer.
   It rejects bytes that do not hash to `id` and ids the log does not
   reference.
 - `Project::hold_attachment(bytes) -> AttachmentId` puts a file into the store
@@ -233,8 +234,8 @@ pub struct FilePart {
 `ModelingOperation::Import(Import)`. Its only edit is a new file
 (Part 4). `placed_as_written` is set on every new step and says that
 mirrored and scaled parts come in as the file means them (below). The step
-is named after the file (`bracket.step`). Opening it shows a read-only dialog
-with the file name, its size and the part it takes.
+is named after the file (`bracket.step`). Opening it shows a dialog
+with the file name, its size, the part it takes and `Replace file…`.
 
 ### Reading STEP in occara
 
@@ -255,8 +256,8 @@ with the file name, its size and the part it takes.
 - One STEP file is read or written at a time natively, since the kernel's
   translators share unguarded global state. A read waiting for its turn stops
   too. A write during a read doesn't wait for it, since the read may take
-  long and the write runs on the drawing thread: the export says "A STEP file
-  is being read. Try again once it is read, or stop it."
+  long: the export says "A STEP file is being read. Try again once it is
+  read, or stop it."
 - Parts that lie in other files are left out and their files named, also when
   such a file lies on this machine, since a project must build the same
   everywhere. No path of a file is looked up on the disk either. A part with
@@ -289,7 +290,7 @@ with the file name, its size and the part it takes.
   STEP translator …") count as no name, so files without names import
   numbered.
 - `BRepAlgoAPI_Defeaturing` is in `TKBO`, which both builds already link.
-  Direct edits stay out of scope.
+  Delete face is in `delete-face.md`.
 
 ### Walk
 
@@ -637,14 +638,12 @@ Debug driver: `msg replacefile:<path>`, `msg replacefile:drop` and
   Untitled 1.step", as for STL and 3MF. The file is the one the desktop
   writes (`occara::step::write`): the same product names, assembly
   structure and millimeters.
-- The page's thread writes the file from the model the build worker sent,
-  like STL and 3MF, so the page waits until it is written (about 0.1 s for
-  a 900 KB file on the first export, 0.06 s after, in headless Chromium on
-  a Mac). Like STL and 3MF it refuses a model still building.
+- A worker of its own writes the file, like STL and 3MF, so the page stays
+  usable, with the notice and `Stop` of `export.md` ("While an export
+  runs"). Like STL and 3MF it refuses a model still building.
 - Nothing new is stored.
 - The file ends in `.step`, as on the desktop.
-- Left out: writing in a web worker and a progress indicator. STEP
-  options are left out on the desktop too.
+- STEP options are left out, on the desktop too.
 
 ## Part 6: STL files
 
@@ -730,7 +729,6 @@ document:
 
 ## Out of scope
 
-- Fetching missing blobs from a peer.
 - Finding by how much a file with another origin moved.
-- Direct edits (delete face, defeaturing), colors of single faces, IGES and other formats.
+- Colors of single faces, IGES and other formats.
 - Round faces from the triangles of an STL file.

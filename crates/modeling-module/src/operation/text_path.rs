@@ -195,7 +195,7 @@ fn direction(piece: &Cubic, t: f64) -> (f64, f64) {
         .into_iter()
         .find_map(|way| {
             let length = Point2D::default().distance(way);
-            (length > SHORTEST).then(|| (way.x / length, way.y / length))
+            (length > SHORTEST).then_some((way.x / length, way.y / length))
         })
         .unwrap_or((1.0, 0.0))
 }
