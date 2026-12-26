@@ -210,6 +210,11 @@ fn every_name_gets_a_ring(size: (f32, f32)) {
     ring(&mut part, &mut wanted);
     if size == PHONE {
         ring_put_away(&mut part, &mut wanted);
+    } else {
+        // It lists the tools the row has no room for.
+        ask(&mut part, &["gallery"]);
+        ring(&mut part, &mut wanted);
+        ask(&mut part, &["gallery:close"]);
     }
     play(&mut part, &["measure"]);
     ring(&mut part, &mut wanted);

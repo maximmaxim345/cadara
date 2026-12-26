@@ -356,7 +356,8 @@ fn a_solid_without_its_hole_is_drilled() {
             player.press_named("Hole");
             let spot = player.shell.world_point([22.0, 0.0, 4.0]);
             player.press(spot);
-            player.value("Diameter", "6");
+            // The number in the view, as the row of the dialog lies below what the sheet shows.
+            player.value("5", "6");
             player.accept();
         });
         let done = "done start-sketch outline hole solid";
