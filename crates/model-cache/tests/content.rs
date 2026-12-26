@@ -68,11 +68,17 @@ fn an_inline_part_follows_the_parameters_of_its_assembly_but_not_its_placements(
     let before = content(&f, leg);
     f.place(table, 1, leg, 0.0);
     assert_eq!(content(&f, leg), before);
-    f.change(
-        table,
-        AssemblyTransaction::SetParameter(Parameter::new("gap", "10 mm")),
-    );
-    assert_ne!(content(&f, leg), before);
+    let gap = |f: &mut Fixture, value| {
+        let gap = Parameter::new("gap", value);
+        f.change(table, AssemblyTransaction::SetParameter(gap));
+    };
+    gap(&mut f, "10 mm");
+    assert_eq!(content(&f, leg), before, "the part doesn't read it");
+    let own = Parameter::new("own", "gap * 2");
+    f.part_change(leg, ModelingTransaction::SetParameter(own));
+    let reading = content(&f, leg);
+    gap(&mut f, "12 mm");
+    assert_ne!(content(&f, leg), reading);
 }
 
 #[test]
