@@ -40,7 +40,7 @@ pub fn buttons(
             )
             .locked(is_active && locked == Some(active))
             .search_names(names)
-            .title(current.name)
+            .title((current.name)())
             .help(Some(sketch_help(current.tool)));
             let tool = match key {
                 Some(key) => tool.key(key),
@@ -51,7 +51,7 @@ pub fn buttons(
                     .iter()
                     .map(|variant| {
                         icara::menu_item(
-                            variant.name,
+                            (variant.name)(),
                             Some(Message::Sketch(SketchMessage::SetTool(variant.tool))),
                         )
                         .icon(variant.icon)

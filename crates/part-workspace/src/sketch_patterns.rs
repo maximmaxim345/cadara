@@ -4,7 +4,6 @@ use crate::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
 
 use crate::numbers::{Field, Input};
-use crate::toolbar::OPEN_STEP_TIP;
 use modeling_module::operation::sketch::{
     Point2D, Sketch, SketchChange, SketchEntity, ORIGIN, X_AXIS, Y_AXIS,
 };
@@ -20,6 +19,7 @@ use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use std::collections::BTreeMap;
 use uuid::Uuid;
+use workspace_kit::views::open_dialog_tip;
 
 /// A pick input of the pattern dialog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -215,11 +215,11 @@ impl PartWorkspace {
                     && (existing || open == PatternType::Offset || kind == PatternType::Offset)
             });
         let tip = match open {
-            _ if other_dialog => Some(OPEN_STEP_TIP),
+            _ if other_dialog => Some(open_dialog_tip()),
             Some((open, _))
                 if fixed && (open == PatternType::Offset) != (kind == PatternType::Offset) =>
             {
-                Some(OPEN_STEP_TIP)
+                Some(open_dialog_tip())
             }
             _ if fixed => Some("A stored pattern keeps its type."),
             _ => None,

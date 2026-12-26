@@ -1,11 +1,15 @@
 //! The card of a thread: beside its pin, or as a sheet where dialogs are sheets.
 
-use super::{thread, Card, CardHelp, CommentMessage, Comments, SharesComments, FIELD, UNPOSTED};
+use super::{
+    thread, Card, CardHelp, CommentMessage, Comments, Pinned, SharesComments, FIELD, UNPOSTED,
+};
+use crate::words;
 use annotations::{Comment, Pin, PinState, Target, Thread};
 use icara::theme::{DISABLED_INK, INK, TEXT_BODY, TEXT_CAPTION, TEXT_SMALL};
 use iced::widget::{column, container, row, scrollable, space, text};
 use iced::{Element, Length};
 use modeling_workspace::viewport::state::ModelingViewportState;
+use texts::common;
 use workspace::ViewContext;
 
 const WIDTH: f32 = 290.0;
@@ -13,9 +17,6 @@ const WIDTH: f32 = 290.0;
 const GAP: f32 = 12.0;
 /// Most height the comments of a floating card take before they scroll.
 const THREAD_HEIGHT: f32 = 260.0;
-/// Why nothing is known about a pin yet.
-const BUILDING: &str = "The model is still building";
-const DELETE_QUESTION: &str = "Delete this comment? Its text stays in the history of the project.";
 
 impl Comments {
     /// The open card beside its pin, `None` where it shows as a sheet.
@@ -66,27 +67,33 @@ impl Comments {
         }
         let (_, body) = self.card(cx, help, true)?;
         let title = match self.card? {
-            Card::New => "New comment".to_string(),
-            Card::Thread(id) => format!("Comment {}", thread(cx, id)?.0),
+            Card::New => words::kit_comment_new().to_string(),
+            Card::Thread(id) => words::kit_comment_number(thread(cx, id)?.0),
         };
         let dialog = icara::Dialog::new(title, body);
         let post = self.can_post(cx).then_some(CommentMessage::Post);
         Some(if self.deleting.is_some() {
             dialog
-                .hint(Some(text(DELETE_QUESTION).size(TEXT_SMALL)))
+                .hint(Some(text(words::kit_comment_delete()).size(TEXT_SMALL)))
                 .actions(
-                    ("Cancel", Some(CommentMessage::CancelDelete)),
-                    ("Delete", Some(CommentMessage::Delete)),
+                    (common::common_cancel(), Some(CommentMessage::CancelDelete)),
+                    (common::common_delete(), Some(CommentMessage::Delete)),
                 )
         } else if self.editing.is_some() {
-            dialog.actions(("Cancel", Some(CommentMessage::CancelEdit)), ("Save", post))
+            dialog.actions(
+                (common::common_cancel(), Some(CommentMessage::CancelEdit)),
+                (words::kit_comment_save(), post),
+            )
         } else if cx.read_only.is_some() {
             dialog.footer(icara::lone_footer(icara::pill_button(
-                "Close",
+                common::common_close(),
                 Some(CommentMessage::Close),
             )))
         } else {
-            dialog.actions(("Close", Some(CommentMessage::Close)), ("Post", post))
+            dialog.actions(
+                (common::common_close(), Some(CommentMessage::Close)),
+                (words::kit_comment_post(), post),
+            )
         })
     }
 
@@ -149,10 +156,14 @@ impl Comments {
                 let mut body = column![]
                     .push(sheet.then(|| text(named(pin)).size(TEXT_SMALL).color(DISABLED_INK)))
                     .push(self.look_up_line(cx, self.pin_state(UNPOSTED, pin), pin, None))
-                    .push(self.text_field(cx, "Write a comment")?)
+                    .push(self.text_field(cx, words::kit_comment_write())?)
                     .spacing(8);
                 if !sheet {
-                    body = body.push(self.post_row(cx, "Post", CommentMessage::Close));
+                    body = body.push(self.post_row(
+                        cx,
+                        words::kit_comment_post(),
+                        CommentMessage::Close,
+                    ));
                 }
                 Some((title(named(pin)), body.into()))
             }
@@ -204,18 +215,18 @@ impl Comments {
         }
         let look = self
             .place(thread)
-            .map(|_| icara::link_button("Look at", Some(CommentMessage::LookAt)));
+            .map(|_| icara::link_button(words::kit_comment_look(), Some(CommentMessage::LookAt)));
         if let Some(why) = cx.read_only {
             let only = text(why.text.as_ref()).size(TEXT_SMALL).color(DISABLED_INK);
             return Some(body.push(look).push(only).into());
         }
         let settle = if thread.is_resolved() {
-            icara::pill_button("Reopen", Some(CommentMessage::Reopen))
+            icara::pill_button(words::kit_comment_reopen(), Some(CommentMessage::Reopen))
         } else {
             let label = if self.can_post(cx) {
-                "Post and resolve"
+                words::kit_comment_post_resolve()
             } else {
-                "Resolve"
+                words::kit_comment_resolve()
             };
             icara::pill_button(label, Some(CommentMessage::Resolve))
         };
@@ -223,7 +234,7 @@ impl Comments {
             .push(look)
             .spacing(6)
             .align_y(iced::Alignment::Center);
-        let field = self.text_field(cx, "Answer")?;
+        let field = self.text_field(cx, words::kit_comment_answer())?;
         // The sheet shows its inputs down to the field at first, so its buttons go before it.
         body = if sheet {
             body.push(settle).push(field)
@@ -231,7 +242,7 @@ impl Comments {
             body.push(field).push(
                 settle
                     .push(space().width(Length::Fill))
-                    .push(self.post_button(cx, "Post")),
+                    .push(self.post_button(cx, words::kit_comment_post())),
             )
         };
         Some(body.into())
@@ -247,32 +258,56 @@ impl Comments {
         help: Option<CardHelp<'_>>,
     ) -> Option<Element<'a, CommentMessage>> {
         let kind = super::pinned_kind(pin);
-        let line = |message, found| {
+        let line = |message: &'static str, found| {
             let line = icara::StatusLine::warning(message);
             let Some(help) = help.filter(|_| cx.read_only.is_none()) else {
                 return line;
             };
-            let building = (!self.model_ready).then_some(BUILDING);
+            let building = (!self.model_ready).then_some(words::kit_pin_building());
             let line = match (found, building) {
                 (false, _) => line,
-                (true, None) => line.action("Looks right", Some(CommentMessage::LooksRight)),
-                (true, Some(tip)) => line.greyed_action("Looks right", tip),
+                (true, None) => {
+                    line.action(words::kit_pin_right(), Some(CommentMessage::LooksRight))
+                }
+                (true, Some(tip)) => line.greyed_action(words::kit_pin_right(), tip),
             };
             match help.no_pick {
-                None => line.action("Pick again", Some(CommentMessage::PickAgain)),
-                Some(tip) => line.greyed_action("Pick again", tip),
+                None => line.action(words::kit_pin_again(), Some(CommentMessage::PickAgain)),
+                Some(tip) => line.greyed_action(words::kit_pin_again(), tip),
             }
         };
         let line = match state {
             PinState::Found { .. } | PinState::Document => return None,
-            PinState::Unsure { .. } => line(format!("This may be another {kind} now."), true),
-            PinState::Gone => line(format!("Its {kind} is gone."), false),
-            PinState::PartGone => line("Its part is gone.".into(), false),
-            PinState::NotShown => icara::StatusLine::info(format!("Its {kind} is not shown now.")),
-            PinState::NotBuilt if !self.model_ready => icara::StatusLine::info(BUILDING),
-            PinState::NotBuilt => {
-                icara::StatusLine::info(format!("Its {kind} is missing while a step fails."))
+            PinState::Unsure { .. } => line(
+                match kind {
+                    Pinned::Edge => words::kit_pin_unsure_edge(),
+                    // A placed part is there or gone, never unsure.
+                    Pinned::Face | Pinned::Part => words::kit_pin_unsure_face(),
+                },
+                true,
+            ),
+            PinState::Gone => line(
+                match kind {
+                    Pinned::Face => words::kit_pin_gone_face(),
+                    Pinned::Edge => words::kit_pin_gone_edge(),
+                    Pinned::Part => words::kit_pin_gone_part(),
+                },
+                false,
+            ),
+            PinState::PartGone => line(words::kit_pin_gone_part(), false),
+            PinState::NotShown => icara::StatusLine::info(match kind {
+                Pinned::Face => words::kit_pin_hidden_face(),
+                Pinned::Edge => words::kit_pin_hidden_edge(),
+                Pinned::Part => words::kit_pin_hidden_part(),
+            }),
+            PinState::NotBuilt if !self.model_ready => {
+                icara::StatusLine::info(words::kit_pin_building())
             }
+            PinState::NotBuilt => icara::StatusLine::info(match kind {
+                Pinned::Face => words::kit_pin_failed_face(),
+                Pinned::Edge => words::kit_pin_failed_edge(),
+                Pinned::Part => words::kit_pin_failed_part(),
+            }),
         };
         Some(icara::status_block([line]))
     }
@@ -287,7 +322,7 @@ impl Comments {
     ) -> Option<Element<'a, CommentMessage>> {
         if comment.deleted {
             return Some(
-                text("Comment deleted")
+                text(words::kit_comment_deleted())
                     .size(TEXT_SMALL)
                     .color(DISABLED_INK)
                     .into(),
@@ -296,7 +331,7 @@ impl Comments {
         let when =
             crate::local_time::Local::of_millis(comment.at).when(crate::local_time::Local::now());
         let when = if comment.edited {
-            format!("{when}, edited")
+            words::kit_comment_edited(&when)
         } else {
             when
         };
@@ -325,17 +360,17 @@ impl Comments {
             if mine {
                 choices = choices
                     .push(icara::pill_button(
-                        "Edit",
+                        words::kit_comment_edit(),
                         Some(CommentMessage::Edit(comment.id)),
                     ))
                     .push(icara::pill_button(
-                        "Delete",
+                        common::common_delete(),
                         Some(CommentMessage::AskDelete(comment.id)),
                     ));
             }
             if pinned {
                 let again = help.no_pick.is_none().then_some(CommentMessage::PickAgain);
-                let button = icara::pill_button("Pick again", again);
+                let button = icara::pill_button(words::kit_pin_again(), again);
                 choices = choices.push(match help.no_pick {
                     Some(tip) => icara::tooltip(button, tip),
                     None => button.into(),
@@ -346,8 +381,10 @@ impl Comments {
         if self.editing == Some(comment.id) {
             return Some(
                 shown
-                    .push(self.text_field(cx, "Write a comment")?)
-                    .push((!sheet).then(|| self.post_row(cx, "Save", CommentMessage::CancelEdit)))
+                    .push(self.text_field(cx, words::kit_comment_write())?)
+                    .push((!sheet).then(|| {
+                        self.post_row(cx, words::kit_comment_save(), CommentMessage::CancelEdit)
+                    }))
                     .spacing(6)
                     .into(),
             );
@@ -399,7 +436,7 @@ impl Comments {
     ) -> Element<'a, CommentMessage> {
         row![
             space().width(Length::Fill),
-            icara::link_button("Cancel", Some(cancel)),
+            icara::link_button(common::common_cancel(), Some(cancel)),
             self.post_button(cx, label),
         ]
         .spacing(6)
@@ -410,11 +447,11 @@ impl Comments {
 
 fn delete_question<'a>() -> Element<'a, CommentMessage> {
     column![
-        text(DELETE_QUESTION).size(TEXT_SMALL),
+        text(words::kit_comment_delete()).size(TEXT_SMALL),
         row![
             space().width(Length::Fill),
-            icara::link_button("Cancel", Some(CommentMessage::CancelDelete)),
-            icara::alert_pill_button("Delete", Some(CommentMessage::Delete)),
+            icara::link_button(common::common_cancel(), Some(CommentMessage::CancelDelete)),
+            icara::alert_pill_button(common::common_delete(), Some(CommentMessage::Delete)),
         ]
         .spacing(6)
         .align_y(iced::Alignment::Center),

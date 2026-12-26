@@ -380,7 +380,7 @@ impl AssemblyWorkspace {
     /// Why Export and Print can't open: an open dialog, or nothing to export.
     pub(crate) fn export_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
         if Self::draft(cx).is_some() {
-            return Some(workspace_kit::views::OPEN_DIALOG_TIP);
+            return Some(workspace_kit::views::open_dialog_tip());
         }
         self.no_body(cx)
     }

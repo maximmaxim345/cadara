@@ -11,8 +11,9 @@ use std::sync::{Arc, Weak};
 use uuid::Uuid;
 use workspace::Read;
 use workspace_kit::comments::{
-    CardHelp, CommentMessage, CommentSession, Comments, SharesComments, Waiting, ANALYSIS_TIP,
+    analysis_tip, CardHelp, CommentMessage, CommentSession, Comments, SharesComments, Waiting,
 };
+use workspace_kit::pick_list::Label;
 
 /// The pin for a pick, or why the part can't take it.
 type Pick = Result<Pin, String>;
@@ -87,8 +88,10 @@ pub fn named(cx: &ViewCx<'_>, pin: &Pin) -> String {
         return "Whole document".into();
     };
     let kind = workspace_kit::comments::kind_name(on.name.kind);
-    PartWorkspace::step(cx, on.name.step)
-        .map_or_else(|| kind.into(), |step| format!("{kind} of {}", step.name))
+    PartWorkspace::step(cx, on.name.step).map_or_else(
+        || kind.into(),
+        |step| Label::Of(kind, step.name).to_string(),
+    )
 }
 
 /// Why the part takes no comment on `pin`, picked with the values of the placement `there`.
@@ -329,7 +332,7 @@ impl PartWorkspace {
 
     /// Why no pick in the view can go to a comment now.
     fn pick_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
-        Self::open_step_tip(cx).or_else(|| self.analysis.armed().then_some(ANALYSIS_TIP))
+        Self::open_step_tip(cx).or_else(|| self.analysis.armed().then_some(analysis_tip()))
     }
 
     /// Esc for the comment on screen or the one waiting for a pick, `false` when there is none.

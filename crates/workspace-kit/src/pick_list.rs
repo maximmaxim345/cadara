@@ -1,6 +1,7 @@
 //! The pick list a held press opens over the view, to choose one of the things under it, which
 //! each workspace names in its own words.
 
+use crate::words;
 use modeling_workspace::viewport::pick_list::{self, PickCandidate};
 use modeling_workspace::viewport::state::ModelingViewportState;
 
@@ -84,7 +85,7 @@ pub enum Label {
 impl std::fmt::Display for Label {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Of(kind, name) => write!(f, "{kind} of {name}"),
+            Self::Of(kind, name) => f.write_str(&words::kit_of(kind, name)),
             Self::Name(name) => f.write_str(name),
         }
     }
@@ -114,7 +115,7 @@ pub fn numbered(labels: &[Label]) -> Vec<String> {
             }
             let n = labels[..i].iter().filter(|l| *l == label).count() + 1;
             match label {
-                Label::Of(kind, name) => format!("{kind} {n} of {name}"),
+                Label::Of(kind, name) => words::kit_of_numbered(kind, n, name),
                 Label::Name(name) => format!("{name} {n}"),
             }
         })

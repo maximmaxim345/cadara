@@ -10,6 +10,8 @@
 //! Parameters panel, the notes of a part edited in place on its placements, named views, undo
 //! notices and how materials read.
 
+texts::area!(pub(crate) words, "kit");
+
 pub mod analysis;
 pub mod background;
 pub mod box_select;

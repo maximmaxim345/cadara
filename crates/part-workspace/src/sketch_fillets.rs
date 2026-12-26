@@ -6,7 +6,6 @@ use workspace::Read;
 use crate::glyphs::element_name;
 use crate::numbers::{Field, Input, NumberMessage, Unit};
 use crate::sketch_losses::changed;
-use crate::toolbar::OPEN_STEP_TIP;
 use modeling_module::operation::sketch::{Sketch, SketchChange, SketchConstraint, SketchEntity};
 use modeling_module::operation::sketch_fillet::{
     fillet_changes, ChamferKind, Corner, CornerError, CornerShape, FilletError, FilletValue,
@@ -20,6 +19,7 @@ use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use std::collections::BTreeMap;
 use uuid::Uuid;
+use workspace_kit::views::open_dialog_tip;
 
 #[derive(Debug, Clone, Copy)]
 pub enum FilletMessage {
@@ -300,7 +300,7 @@ impl PartWorkspace {
                 crate::sketch_help::CHAMFER
             }))
             .tip(if other_dialog {
-                Some(OPEN_STEP_TIP)
+                Some(open_dialog_tip())
             } else {
                 fixed.then_some("A stored fillet or chamfer keeps its kind.")
             })

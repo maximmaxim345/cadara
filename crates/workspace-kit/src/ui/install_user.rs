@@ -2,6 +2,7 @@
 //! (`docs/specs/saved-format.md` section 14.10).
 
 use super::library::{free_unreadable, relative};
+use crate::words;
 use iced::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use std::io::ErrorKind;
@@ -49,17 +50,17 @@ pub enum InstallUserError {
     Io(#[from] std::io::Error),
     #[error("{0}.")]
     Format(#[from] serde_json::Error),
-    #[error("Another window stored an unreadable user.")]
+    #[error("{}", words::kit_user_unusable())]
     Unusable,
 }
 
 /// The user file held no user, so the install goes on as a new one.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum UserReset {
-    #[error("The user of this install could not be read, so CADara made a new one and the cameras, sections and shown or hidden parts saved before no longer show. The file is kept as {0}.")]
+    #[error("{}", words::kit_user_reset_kept(.0))]
     Kept(String),
     /// Kept where the user can't open it, in the browser's storage.
-    #[error("The user of this install could not be read, so CADara made a new one and the cameras, sections and shown or hidden parts saved before no longer show.")]
+    #[error("{}", words::kit_user_reset())]
     KeptUnseen,
 }
 

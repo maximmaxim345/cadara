@@ -1,5 +1,6 @@
 //! Wall clock times as the local date and time labels of the History timeline and of comments.
 
+use crate::words;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// A moment in the local time zone.
@@ -13,8 +14,19 @@ pub struct Local {
     pub minute: u32,
 }
 
-const MONTHS: [&str; 12] = [
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+const MONTHS: [texts::Text; 12] = [
+    words::kit_month_1,
+    words::kit_month_2,
+    words::kit_month_3,
+    words::kit_month_4,
+    words::kit_month_5,
+    words::kit_month_6,
+    words::kit_month_7,
+    words::kit_month_8,
+    words::kit_month_9,
+    words::kit_month_10,
+    words::kit_month_11,
+    words::kit_month_12,
 ];
 
 impl Local {
@@ -46,7 +58,7 @@ impl Local {
     #[must_use]
     pub fn date(self) -> String {
         let month = MONTHS[(self.month.clamp(1, 12) - 1) as usize];
-        format!("{} {month}", self.day)
+        words::kit_date(self.day, month())
     }
 
     /// The day as a label under the timeline on the day of `today`: "Today", "Yesterday",
@@ -54,10 +66,10 @@ impl Local {
     #[must_use]
     pub fn day(self, today: Self) -> String {
         match today.days() - self.days() {
-            0 => "Today".into(),
-            1 => "Yesterday".into(),
-            _ if self.year == today.year => format!("{} {}", self.weekday(), self.date()),
-            _ => format!("{} {}", self.date(), self.year),
+            0 => words::kit_today().into(),
+            1 => words::kit_yesterday().into(),
+            _ if self.year == today.year => words::kit_date_weekday(self.weekday(), self.date()),
+            _ => words::kit_date_year(self.date(), self.year),
         }
     }
 
@@ -73,8 +85,16 @@ impl Local {
 
     fn weekday(self) -> &'static str {
         // 1970 started on a Thursday.
-        const DAYS: [&str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
-        DAYS[usize::try_from(self.days().rem_euclid(7)).unwrap_or(0)]
+        const DAYS: [texts::Text; 7] = [
+            words::kit_thursday,
+            words::kit_friday,
+            words::kit_saturday,
+            words::kit_sunday,
+            words::kit_monday,
+            words::kit_tuesday,
+            words::kit_wednesday,
+        ];
+        DAYS[usize::try_from(self.days().rem_euclid(7)).unwrap_or(0)]()
     }
 
     /// Like "10:38".
@@ -86,18 +106,18 @@ impl Local {
     /// Like "17 Dec, 10:38".
     #[must_use]
     pub fn label(self) -> String {
-        format!("{}, {}", self.date(), self.clock())
+        words::kit_date_time(self.date(), self.clock())
     }
 
     /// Like "Today 10:38" on the day of `now`, else [`Self::label`] with the year if it differs.
     #[must_use]
     pub fn when(self, now: Self) -> String {
         if self.same_day(now) {
-            format!("Today {}", self.clock())
+            words::kit_today_time(self.clock())
         } else if self.year == now.year {
             self.label()
         } else {
-            format!("{} {}, {}", self.date(), self.year, self.clock())
+            words::kit_date_year_time(self.date(), self.year, self.clock())
         }
     }
 

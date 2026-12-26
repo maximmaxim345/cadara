@@ -10,10 +10,11 @@ use std::sync::{Arc, Weak};
 use uuid::Uuid;
 use workspace::Read;
 use workspace_kit::comments::{
-    CardHelp, CommentMessage, CommentSession, Comments, SharesComments, Waiting, ANALYSIS_TIP,
+    analysis_tip, CardHelp, CommentMessage, CommentSession, Comments, SharesComments, Waiting,
 };
 use workspace_kit::documents::instance_name;
-use workspace_kit::views::OPEN_DIALOG_TIP;
+use workspace_kit::pick_list::Label;
+use workspace_kit::views::open_dialog_tip;
 
 /// Why no pick can go to a comment while the Interference panel shows parts.
 const INTERFERENCE_TIP: &str = "Close Interference first";
@@ -66,7 +67,7 @@ pub fn named(cx: &ViewCx<'_>, pin: &Pin) -> String {
         (Target::Placement(_), part) => part.unwrap_or_else(|| "Part".into()),
         (Target::Item { on, .. }, part) => {
             let kind = workspace_kit::comments::kind_name(on.name.kind);
-            part.map_or_else(|| kind.into(), |part| format!("{kind} of {part}"))
+            part.map_or_else(|| kind.into(), |part| Label::Of(kind, part).to_string())
         }
     }
 }
@@ -304,9 +305,9 @@ impl AssemblyWorkspace {
     /// Why no pick in the view can go to a comment now.
     fn pick_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
         if Self::draft(cx).is_some() {
-            Some(OPEN_DIALOG_TIP)
+            Some(open_dialog_tip())
         } else if self.analysis.armed() {
-            Some(ANALYSIS_TIP)
+            Some(analysis_tip())
         } else {
             self.analysis.interfering().then_some(INTERFERENCE_TIP)
         }

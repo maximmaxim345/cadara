@@ -25,7 +25,7 @@ use project::{ChangeBuilder, DataId, DataView, ProjectView};
 use std::sync::Arc;
 use storage::recovery::KEPT_CHECKPOINTS;
 use workspace::{Embedding, History, Panels, Read, RestoreError, Workspace};
-use workspace_kit::ui::recovery::PREVIEW_HELD;
+use workspace_kit::ui::recovery::preview_held;
 
 /// A draft kept in the recovery file, or by the tab after Cancel.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
@@ -123,8 +123,8 @@ impl KeptDraft {
         let notice = match (fits, held) {
             (true, false) => None,
             (false, false) => Some(gone),
-            (true, true) => Some(PREVIEW_HELD.to_string()),
-            (false, true) => Some(format!("{gone} {PREVIEW_HELD}")),
+            (true, true) => Some(preview_held().to_string()),
+            (false, true) => Some(format!("{gone} {}", preview_held())),
         };
         if notice.is_some() {
             data.apply_session(SessionChange::NoteDraft(notice), cb);

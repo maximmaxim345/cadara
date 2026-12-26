@@ -3,6 +3,7 @@
 
 use crate::analysis::{Analysis, UserSections};
 use crate::look_up::{LookUp, LookUps};
+use crate::words;
 use modeling_workspace::viewport::camera::FOV;
 use modeling_workspace::viewport::state::{ModelingViewportState, ViewPlace};
 use project::{Change, DataId, ProjectView};
@@ -11,6 +12,7 @@ use render_setup::{
     RenderSetupModule, ViewContent, ViewKind,
 };
 use std::collections::HashMap;
+use texts::common;
 use uuid::Uuid;
 
 /// The id of the field a view's name is typed into.
@@ -20,10 +22,16 @@ const VIEW_RENAME_FIELD: &str = "view-rename";
 const VIEWS_SCROLL: &str = "views-scroll";
 
 /// Why views do not save or recall while a sketch is open, which holds its own camera.
-pub const SKETCH_BLOCKS: &str = "Finish the sketch first";
+#[must_use]
+pub fn sketch_blocks() -> &'static str {
+    words::kit_finish_sketch_first()
+}
 
 /// Why the toolbar greys out while a dialog is open.
-pub const OPEN_DIALOG_TIP: &str = "Press Accept or Cancel in the open dialog first";
+#[must_use]
+pub fn open_dialog_tip() -> &'static str {
+    words::kit_end_dialog_first()
+}
 
 #[derive(Debug, Clone)]
 pub enum ViewsMessage {
@@ -146,7 +154,7 @@ pub fn panel<'a, M: Clone + 'a, const LISTS: usize>(
         return None;
     }
     let folded = || -> iced::Element<'a, M> {
-        icara::folded_panel("Views", count, open.clone())
+        icara::folded_panel(words::kit_views(), count, open.clone())
             .style(icara::theme::panel_translucent_style)
             .width(iced::Length::Fill)
             .into()
@@ -161,7 +169,7 @@ pub fn panel<'a, M: Clone + 'a, const LISTS: usize>(
     }))
     .id(VIEWS_SCROLL);
     Some(workspace::SidePanel {
-        panel: icara::collapsible_panel("Views", false, fold, None, body)
+        panel: icara::collapsible_panel(words::kit_views(), false, fold, None, body)
             .style(icara::theme::panel_translucent_style)
             .width(iced::Length::Fill)
             .into(),
@@ -379,7 +387,7 @@ impl Views {
         blocker: Option<&'static str>,
     ) -> Vec<icara::MenuItem<ViewsMessage>> {
         let free = blocker.is_none();
-        let mut save = icara::menu_item("Save view", free.then_some(ViewsMessage::Save))
+        let mut save = icara::menu_item(words::kit_view_save(), free.then_some(ViewsMessage::Save))
             .icon(icara::Icon::LookAt);
         if let Some(blocker) = blocker {
             save = save.detail(blocker);
@@ -446,14 +454,18 @@ impl Views {
         setup?.view(id)?;
         let free = blocker.is_none();
         let items = vec![
-            icara::menu_item("Recall", free.then_some(ViewsMessage::Recall(id))),
             icara::menu_item(
-                "Update to this view",
+                words::kit_view_recall(),
+                free.then_some(ViewsMessage::Recall(id)),
+            ),
+            icara::menu_item(
+                words::kit_view_update(),
                 free.then_some(ViewsMessage::Update(id)),
             ),
             icara::menu_separator(),
-            icara::menu_item("Rename", Some(ViewsMessage::StartRename(id))).shortcut("F2"),
-            icara::menu_item("Delete", Some(ViewsMessage::Delete(id))),
+            icara::menu_item(common::common_rename(), Some(ViewsMessage::StartRename(id)))
+                .shortcut("F2"),
+            icara::menu_item(common::common_delete(), Some(ViewsMessage::Delete(id))),
         ];
         let items = cx.guard_menu(items, ViewsMessage::reads);
         let window = cx.viewport.bounds();
@@ -481,17 +493,25 @@ impl Views {
             setup
                 .and_then(|s| s.shown_name(id))
                 .or_else(|| self.deleted.get(&id).cloned())
-                .unwrap_or_else(|| "a view".into())
         };
         changes
             .iter()
             .filter_map(|c| c.transaction::<RenderSetupModule>())
             .map(|(_, change)| match change {
-                RenderSetupChange::AddView { view, .. } => format!("saving {}", view.name),
-                RenderSetupChange::SetContent { id, .. } => format!("updating {}", name(*id)),
+                RenderSetupChange::AddView { view, .. } => words::kit_undo_saving_view(&view.name),
+                RenderSetupChange::SetContent { id, .. } => name(*id).map_or_else(
+                    || words::kit_undo_updating_a_view().into(),
+                    |name| words::kit_undo_updating_view(&name),
+                ),
                 RenderSetupChange::Rename { name, .. } => crate::history::renaming(name),
-                RenderSetupChange::Delete(id) => crate::history::deleting(&name(*id)),
-                RenderSetupChange::Restore { id, .. } => format!("restoring {}", name(*id)),
+                RenderSetupChange::Delete(id) => name(*id).map_or_else(
+                    || words::kit_undo_deleting_a_view().into(),
+                    |name| crate::history::deleting(&name),
+                ),
+                RenderSetupChange::Restore { id, .. } => name(*id).map_or_else(
+                    || words::kit_undo_restoring_a_view().into(),
+                    |name| words::kit_undo_restoring_view(&name),
+                ),
             })
             .next()
     }

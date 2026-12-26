@@ -10,6 +10,7 @@ mod debug;
 mod panel;
 mod pins;
 
+use crate::words;
 use annotations::{AnnotationsChange, Comment, Pin, PinState, Target, Thread};
 use icara::text_area::{TextAreaChange, TextAreaContent};
 use modeling_module::topo::name::{SubshapeKind, TopoRef};
@@ -23,7 +24,11 @@ pub use panel::count_mark;
 pub use pins::Sight;
 
 /// Why no pick can go to a comment while Section or Measure takes them.
-pub const ANALYSIS_TIP: &str = "Close Section or Measure first";
+#[must_use]
+pub fn analysis_tip() -> &'static str {
+    words::kit_comment_blocked()
+}
+
 /// Stands for the thread of a comment that is not posted yet.
 const UNPOSTED: Uuid = Uuid::nil();
 /// The text field of the open card.
@@ -231,11 +236,11 @@ pub fn picked_item(viewport: &viewport::Viewport) -> Option<(TopoRef, [f64; 3])>
 
 /// What an item of `kind` is called at the start of a title.
 #[must_use]
-pub const fn kind_name(kind: SubshapeKind) -> &'static str {
+pub fn kind_name(kind: SubshapeKind) -> &'static str {
     match kind {
-        SubshapeKind::Face => "Face",
-        SubshapeKind::Edge => "Edge",
-        SubshapeKind::Vertex => "Corner",
+        SubshapeKind::Face => words::kit_face(),
+        SubshapeKind::Edge => words::kit_edge(),
+        SubshapeKind::Vertex => words::kit_corner(),
     }
 }
 
@@ -245,13 +250,13 @@ impl Comments {
     pub fn tool(&self, blocker: Option<&'static str>) -> icara::Tool<CommentMessage> {
         icara::Tool::new(
             icara::Icon::Comment,
-            "Comment",
+            words::kit_comment_tool(),
             self.waiting == Some(Waiting::New),
             blocker.is_none().then_some(CommentMessage::Tool),
         )
         .help(Some(crate::tool_help::COMMENT))
         .tip(blocker)
-        .search_names(&["note", "annotation", "remark", "review"])
+        .search_names(texts::list(words::kit_comment_search()))
         .fit(icara::Fit::Partial)
     }
 
@@ -640,7 +645,11 @@ impl Comments {
 
     /// The name `user` signs with, for the person `me`.
     fn name(&self, user: UserId, me: UserId) -> &str {
-        let unnamed = if user == me { "You" } else { "Someone" };
+        let unnamed = if user == me {
+            words::kit_comment_you()
+        } else {
+            words::kit_comment_someone()
+        };
         self.names.get(&user).map_or(unnamed, String::as_str)
     }
 }
@@ -650,12 +659,19 @@ fn point(at: [f64; 3]) -> glam::Vec3 {
     glam::Vec3::from_array(at.map(|n| n as f32))
 }
 
-/// What `pin` sits on in a sentence.
-fn pinned_kind(pin: &Pin) -> &'static str {
+/// What a pin sits on, which has sentences of its own.
+#[derive(Clone, Copy)]
+enum Pinned {
+    Face,
+    Edge,
+    Part,
+}
+
+fn pinned_kind(pin: &Pin) -> Pinned {
     match &pin.on {
-        Target::Item { on, .. } if on.name.kind == SubshapeKind::Edge => "edge",
-        Target::Placement(_) => "part",
-        _ => "face",
+        Target::Item { on, .. } if on.name.kind == SubshapeKind::Edge => Pinned::Edge,
+        Target::Placement(_) => Pinned::Part,
+        _ => Pinned::Face,
     }
 }
 

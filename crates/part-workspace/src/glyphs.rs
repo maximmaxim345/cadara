@@ -12,7 +12,7 @@ use crate::sketch_fillets::{fillet_name, fillet_picks, FilletMessage};
 use crate::sketch_patterns::{
     pattern_name, pattern_picks, pattern_symbol, type_of, PatternMessage,
 };
-use crate::toolbar::OPEN_STEP_TIP;
+use workspace_kit::views::open_dialog_tip;
 
 use icara::theme::{DANGER, DISABLED_INK, INK, OUTLINE};
 use icara::Icon;
@@ -699,7 +699,7 @@ impl PartWorkspace {
                     if drawing {
                         pill
                     } else if held {
-                        icara::tooltip(pill, OPEN_STEP_TIP)
+                        icara::tooltip(pill, open_dialog_tip())
                     } else {
                         icara::grab(
                             pill,
@@ -710,7 +710,7 @@ impl PartWorkspace {
                 }
                 Pill::Offset(label) if drawing => icara::passive_pill(label, INK, OUTLINE),
                 Pill::Offset(label) if held => {
-                    icara::tooltip(icara::pill_button(label, None), OPEN_STEP_TIP)
+                    icara::tooltip(icara::pill_button(label, None), open_dialog_tip())
                 }
                 Pill::Offset(label) => icara::pill_button(
                     label,

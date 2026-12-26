@@ -7,7 +7,7 @@ use workspace::Read;
 use crate::constraint_tool::ConstraintMessage;
 use crate::sketch_help::sketch_help;
 use crate::sketch_plane;
-use crate::toolbar::OPEN_STEP_TIP;
+use workspace_kit::views::open_dialog_tip;
 
 use modeling_module::operation::sketch::{axis_line, Sketch, SketchChange, SketchEntity};
 use modeling_module::operation::sketch_collapse::Collapse;
@@ -496,7 +496,7 @@ impl PartWorkspace {
         if self.open_drawing().is_some() {
             for tool in groups.iter_mut().flat_map(|group| &mut group.tools) {
                 tool.on_press = None;
-                tool.tip = Some(OPEN_STEP_TIP.into());
+                tool.tip = Some(open_dialog_tip().into());
             }
         }
         // Cancel in the dialog takes back everything done since it opened.
@@ -505,7 +505,7 @@ impl PartWorkspace {
                 if matches!(tool.on_press, Some(Message::Sketch(_))) {
                     tool.on_press = None;
                     tool.fit = icara::Fit::Invalid;
-                    tool.tip = Some(OPEN_STEP_TIP.into());
+                    tool.tip = Some(open_dialog_tip().into());
                     tool.variants = std::mem::take(&mut tool.variants)
                         .into_iter()
                         .map(icara::MenuItem::greyed)

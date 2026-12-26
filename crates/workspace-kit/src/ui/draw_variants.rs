@@ -1,65 +1,83 @@
 //! The variants of the Draw buttons of the sketch toolbar, and the one each button runs, which the library state keeps.
 
+use crate::words;
 use icara::Icon;
 use modeling_module::session_data::SketchTool;
 use serde::{Deserialize, Serialize};
+use texts::Text;
 
 /// A drawing tool's icon and name.
 pub struct DrawTool {
     pub tool: SketchTool,
     pub icon: Icon,
-    pub name: &'static str,
+    pub name: Text,
 }
 
-const fn draw_tool(tool: SketchTool, icon: Icon, name: &'static str) -> DrawTool {
+const fn draw_tool(tool: SketchTool, icon: Icon, name: Text) -> DrawTool {
     DrawTool { tool, icon, name }
 }
 
 /// The variants of the Rect, Circle, Arc and Polygon buttons, the default first.
 pub const FAMILIES: [&[DrawTool]; 4] = [
     &[
-        draw_tool(SketchTool::Rectangle, Icon::Rectangle, "2-point rectangle"),
+        draw_tool(
+            SketchTool::Rectangle,
+            Icon::Rectangle,
+            words::kit_draw_rectangle,
+        ),
         draw_tool(
             SketchTool::CenterRectangle,
             Icon::CenterRectangle,
-            "Center rectangle",
+            words::kit_draw_center_rectangle,
         ),
         draw_tool(
             SketchTool::ThreePointRectangle,
             Icon::ThreePointRectangle,
-            "3-point rectangle",
+            words::kit_draw_three_point_rectangle,
         ),
     ],
     &[
-        draw_tool(SketchTool::Circle, Icon::Circle, "Center circle"),
+        draw_tool(SketchTool::Circle, Icon::Circle, words::kit_draw_circle),
         draw_tool(
             SketchTool::TwoPointCircle,
             Icon::TwoPointCircle,
-            "2-point circle",
+            words::kit_draw_two_point_circle,
         ),
         draw_tool(
             SketchTool::ThreePointCircle,
             Icon::ThreePointCircle,
-            "3-point circle",
+            words::kit_draw_three_point_circle,
         ),
-        draw_tool(SketchTool::Ellipse, Icon::Ellipse, "Ellipse"),
+        draw_tool(SketchTool::Ellipse, Icon::Ellipse, words::kit_draw_ellipse),
         draw_tool(
             SketchTool::EllipticalArc,
             Icon::EllipticalArc,
-            "Elliptical arc",
+            words::kit_draw_elliptical_arc,
         ),
     ],
     &[
-        draw_tool(SketchTool::Arc, Icon::Arc, "3-point arc"),
-        draw_tool(SketchTool::CenterArc, Icon::CenterArc, "Center arc"),
-        draw_tool(SketchTool::TangentArc, Icon::TangentArc, "Tangent arc"),
+        draw_tool(SketchTool::Arc, Icon::Arc, words::kit_draw_arc),
+        draw_tool(
+            SketchTool::CenterArc,
+            Icon::CenterArc,
+            words::kit_draw_center_arc,
+        ),
+        draw_tool(
+            SketchTool::TangentArc,
+            Icon::TangentArc,
+            words::kit_draw_tangent_arc,
+        ),
     ],
     &[
-        draw_tool(SketchTool::Polygon, Icon::Polygon, "Inscribed polygon"),
+        draw_tool(
+            SketchTool::Polygon,
+            Icon::Polygon,
+            words::kit_draw_inscribed_polygon,
+        ),
         draw_tool(
             SketchTool::CircumscribedPolygon,
             Icon::CircumscribedPolygon,
-            "Circumscribed polygon",
+            words::kit_draw_circumscribed_polygon,
         ),
     ],
 ];

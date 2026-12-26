@@ -2,6 +2,7 @@
 
 use crate::analysis::Densities;
 use crate::ui::numbers::format_significant;
+use crate::words;
 use materials::{DensityUnit, Library, Look, Material, Resolved, Unweighed};
 use project::DataId;
 use std::sync::Arc;
@@ -28,7 +29,7 @@ pub fn density_text(density: f64, unit: DensityUnit) -> String {
 pub fn density_label(material: &Material, unit: DensityUnit) -> String {
     material
         .valid_density()
-        .map_or_else(|| "No density".into(), |d| density_text(d, unit))
+        .map_or_else(|| words::kit_no_density().into(), |d| density_text(d, unit))
 }
 
 /// The name `material` shows, telling it from others of its name and when it is deleted.
@@ -43,21 +44,18 @@ pub fn material_name(library: Option<&Library>, material: &Material) -> String {
 #[must_use]
 pub fn material_tip(library: Option<&Library>, body: &Resolved, unit: DensityUnit) -> String {
     let Some(material) = &body.material else {
-        let mut tip = String::from(if body.missing() {
-            "Its material is missing in this project"
-        } else {
-            "No material"
-        });
-        if let Some(from) = body.shown_file_color() {
-            tip.push_str(", color from ");
-            tip.push_str(&from.file);
-        }
-        return tip;
+        return match (body.missing(), body.shown_file_color()) {
+            (true, None) => words::kit_material_missing().into(),
+            (true, Some(from)) => words::kit_material_missing_color(&from.file),
+            (false, None) => words::kit_no_material().into(),
+            (false, Some(from)) => words::kit_no_material_color(&from.file),
+        };
     };
-    let density = material
-        .valid_density()
-        .map_or_else(|| "no density".into(), |d| density_text(d, unit));
-    format!("{}, {density}", material_name(library, material))
+    let name = material_name(library, material);
+    material.valid_density().map_or_else(
+        || words::kit_material_no_density(&name),
+        |d| words::kit_material_density(&name, density_text(d, unit)),
+    )
 }
 
 /// The base color of `look` on screen.
@@ -83,11 +81,12 @@ pub fn glyph_fill(look: &Look) -> iced::Color {
 pub fn mass_text(grams: f64) -> String {
     let text = format_significant(grams, 6);
     // Judged after rounding, so no mass reads "1000 g".
-    if text.parse::<f64>().is_ok_and(|shown| shown >= 1000.0) {
-        format!("{} kg", format_significant(grams / 1000.0, 6))
+    let (text, unit) = if text.parse::<f64>().is_ok_and(|shown| shown >= 1000.0) {
+        (format_significant(grams / 1000.0, 6), "kg")
     } else {
-        format!("{text} g")
-    }
+        (text, "g")
+    };
+    format!("{text} {unit}")
 }
 
 /// What Measure weighs `bodies` with, `set_in` saying where a body of a part gets its material.
@@ -100,12 +99,9 @@ pub fn measured_densities(
     set_in: impl Fn(DataId) -> String,
 ) -> Densities {
     materials::densities(bodies).map_err(|why| match why {
-        Unweighed::NoMaterial(part) => format!("Mass: no material. {}", set_in(part)),
+        Unweighed::NoMaterial(part) => words::kit_mass_no_material(set_in(part)),
         Unweighed::NoDensity(material) => {
-            format!(
-                "Mass: {} has no density.",
-                material_name(library, &material)
-            )
+            words::kit_mass_no_density(material_name(library, &material))
         }
         Unweighed::Unowned => String::new(),
     })

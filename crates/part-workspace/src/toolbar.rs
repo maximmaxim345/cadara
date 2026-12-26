@@ -16,9 +16,8 @@ use crate::tool_help::step_help;
 use icara::{Tool, ToolGroup};
 use modeling_module::operation::ModelingOperation;
 use workspace::History;
+use workspace_kit::views::open_dialog_tip;
 
-/// Why the toolbar greys out while a step dialog or a dialog of the sketch is open.
-pub const OPEN_STEP_TIP: &str = workspace_kit::views::OPEN_DIALOG_TIP;
 /// Why the toolbar greys out while a sketch dialog is open outside sketch mode.
 const OPEN_SKETCH_TIP: &str = "Finish or cancel the open sketch first";
 
@@ -308,7 +307,7 @@ impl PartWorkspace {
             if matches!(draft.item.operation, ModelingOperation::Sketch(_)) {
                 OPEN_SKETCH_TIP
             } else {
-                OPEN_STEP_TIP
+                open_dialog_tip()
             }
         })
     }
@@ -381,7 +380,7 @@ impl PartWorkspace {
             no_draft.then_some(Message::Analysis(AnalysisMessage::BoxSelect)),
             workspace_kit::box_select::waiting(cx.viewport),
         )
-        .tip((!no_draft).then_some(OPEN_STEP_TIP));
+        .tip((!no_draft).then_some(open_dialog_tip()));
         let create = ToolGroup::new(
             "Create",
             std::iter::once(select)

@@ -140,7 +140,7 @@ impl DrawingWorkspace {
     /// Why there is nothing to export.
     pub(crate) fn export_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
         if self.busy() {
-            return Some(workspace_kit::views::OPEN_DIALOG_TIP);
+            return Some(workspace_kit::views::open_dialog_tip());
         }
         let views = self.sheet(cx).map_or(&[][..], Sheet::views);
         views.is_empty().then_some("Add a view first")
