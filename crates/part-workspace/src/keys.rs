@@ -24,7 +24,7 @@ use crate::sketch_transforms::{TransformField, TransformMessage};
 use crate::step_kind::StepKind;
 use crate::suggestions::Suggest;
 use crate::tool_fit::ToolFit;
-use crate::toolbar::{step_key, CREATE_TOOLS};
+use crate::toolbar::{step_key, words, CREATE_TOOLS};
 use crate::{design_panel, parameters};
 use modeling_module::body::PartId;
 use modeling_module::operation::ModelingOperation;
@@ -308,7 +308,7 @@ impl PartWorkspace {
                 | SketchMessage::DeleteLostProjections(_)
                 | SketchMessage::DeleteSelection
                 | SketchMessage::ToggleConstruction,
-            ) => self.notify("Finish the move first.".into()),
+            ) => self.notify(words::tools_finish_move().into()),
             _ => return None,
         }
         Some(iced::Task::none())
@@ -355,11 +355,11 @@ impl PartWorkspace {
             return;
         }
         let hint = if Self::ruler(cx).is_some() {
-            "Press D to dimension the selection"
+            words::tools_dimension_selection()
         } else if Self::armed_constraint(cx) == Some(ConstraintKind::Dimension) {
-            "Pick what to dimension first"
+            words::tools_dimension_pick_first()
         } else {
-            "Press D, then pick what to dimension"
+            words::tools_dimension_press_then_pick()
         };
         self.notify(hint.into());
     }
@@ -719,10 +719,7 @@ impl PartWorkspace {
                 workspace::DialogPlace::Chip { .. }
             );
             self.notify(if chipped {
-                format!(
-                    "Open {} and press Cancel sketch to discard the changes",
-                    self.rename_draft
-                )
+                words::tools_discard_in_dialog(&self.rename_draft)
             } else {
                 KEEPS_CHANGES.into()
             });
@@ -753,9 +750,9 @@ const fn arms_or_edits(message: &Message) -> bool {
 
 /// The step whose tool the key `letter` opens, pressed with `shift` or without.
 fn step_of(letter: &str, shift: bool) -> Option<StepKind> {
-    CREATE_TOOLS.into_iter().map(|(_, kind)| kind).find(|kind| {
+    CREATE_TOOLS.into_iter().find(|kind| {
         step_key(*kind).is_some_and(|key| {
-            let shifted = key.strip_prefix("Shift+");
+            let shifted = key.strip_prefix(texts::untranslated("Shift+"));
             shifted.is_some() == shift && shifted.unwrap_or(key).eq_ignore_ascii_case(letter)
         })
     })

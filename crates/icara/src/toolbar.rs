@@ -364,26 +364,27 @@ pub struct ToolGroup<Message> {
     pub caption: String,
     pub tools: Vec<Tool<Message>>,
     /// The headings of the tools in the gallery and the `more` menu, see `ToolGroup::sections`.
-    pub sections: &'static [Section],
+    pub sections: Vec<(&'static str, Vec<&'static str>)>,
 }
 
 /// A heading and the labels of the tools under it, in order.
-pub type Section = (&'static str, &'static [&'static str]);
+pub type Section<'a> = (&'static str, &'a [&'static str]);
 
 impl<Message: Clone> ToolGroup<Message> {
     pub fn new(caption: impl Into<String>, tools: Vec<Tool<Message>>) -> Self {
         Self {
             caption: caption.into(),
             tools,
-            sections: &[],
+            sections: Vec::new(),
         }
     }
 
     /// Lists the tools under the headings of `sections` in the gallery and the `more` menu. The row
     /// keeps its order.
     #[must_use]
-    pub const fn sections(mut self, sections: &'static [Section]) -> Self {
-        self.sections = sections;
+    pub fn sections(mut self, sections: &[Section]) -> Self {
+        let sections = sections.iter();
+        self.sections = (sections.map(|(heading, labels)| (*heading, labels.to_vec()))).collect();
         self
     }
 

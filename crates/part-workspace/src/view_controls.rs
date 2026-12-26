@@ -1,5 +1,6 @@
 //! The part's free view frame, its saved camera, and the shared analysis tools and view controls.
 
+use crate::toolbar::words;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
 
@@ -340,7 +341,7 @@ impl PartWorkspace {
     pub(crate) fn piece_name(cx: &ViewCx<'_>, piece: &PieceId) -> String {
         match piece {
             PieceId::Body(body) => Self::part_title(cx, &PartId::Body(body.clone())),
-            PieceId::Instance(_) => "Part".into(),
+            PieceId::Instance(_) => texts::untranslated("Part").into(),
         }
     }
 
@@ -481,7 +482,10 @@ impl PartWorkspace {
             SectionPlane::Face(name) => Self::steps(cx)
                 .into_iter()
                 .find(|s| s.id == name.step)
-                .map_or_else(|| "Face".into(), |s| format!("Face of {}", s.name)),
+                .map_or_else(
+                    || words::tools_face().into(),
+                    |step| words::tools_face_of_step(&step.name),
+                ),
         }
     }
 

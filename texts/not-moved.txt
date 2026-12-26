@@ -301,7 +301,6 @@ crates/part-workspace/src/dimension.rs
 crates/part-workspace/src/document.rs
 crates/part-workspace/src/draft.rs
 crates/part-workspace/src/drawing_import.rs
-crates/part-workspace/src/draw_tools.rs
 crates/part-workspace/src/export.rs
 crates/part-workspace/src/failed_step.rs
 crates/part-workspace/src/fillet_sets.rs
@@ -312,7 +311,6 @@ crates/part-workspace/src/folders.rs
 crates/part-workspace/src/glyphs.rs
 crates/part-workspace/src/history.rs
 crates/part-workspace/src/in_place.rs
-crates/part-workspace/src/keys.rs
 crates/part-workspace/src/loft_sections.rs
 crates/part-workspace/src/lost_picks.rs
 crates/part-workspace/src/material_dialog.rs
@@ -343,13 +341,9 @@ crates/part-workspace/src/sketch_polygons.rs
 crates/part-workspace/src/sketch.rs
 crates/part-workspace/src/sketch_texts.rs
 crates/part-workspace/src/sketch_transforms.rs
-crates/part-workspace/src/step_kind.rs
 crates/part-workspace/src/suggestions.rs
 crates/part-workspace/src/thread_dialog.rs
-crates/part-workspace/src/toolbar.rs
-crates/part-workspace/src/tool_fit.rs
 crates/part-workspace/src/tool_help.rs
-crates/part-workspace/src/view_controls.rs
 crates/project-info/src/lib.rs
 crates/project/src/admission.rs
 crates/project/src/attachment.rs

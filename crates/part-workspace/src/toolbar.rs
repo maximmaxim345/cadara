@@ -9,7 +9,7 @@ use crate::export;
 use crate::history::SKETCH_UNDO_TIP;
 use crate::material_dialog::MaterialMessage;
 use crate::params::{DatumType, DraftMessage};
-use crate::step_kind::{step_icon, StepKind};
+use crate::step_kind::{self, step_icon, StepKind};
 use crate::suggestions::{Preset, Suggest};
 use crate::tool_fit::ToolFit;
 use crate::tool_help::step_help;
@@ -17,182 +17,150 @@ use icara::{Tool, ToolGroup};
 use modeling_module::operation::ModelingOperation;
 use workspace::History;
 
+texts::area!(pub(crate) words, "tools");
+
 /// Why the toolbar greys out while a step dialog or a dialog of the sketch is open.
 pub const OPEN_STEP_TIP: &str = workspace_kit::views::OPEN_DIALOG_TIP;
-/// Why the toolbar greys out while a sketch dialog is open outside sketch mode.
-const OPEN_SKETCH_TIP: &str = "Finish or cancel the open sketch first";
 
 /// The tools of the Create group, in order.
-pub const CREATE_TOOLS: [(&str, StepKind); 30] = [
-    ("Sketch", StepKind::Sketch),
-    ("Extrude", StepKind::Extrude),
-    ("Revolve", StepKind::Revolve),
-    ("Sweep", StepKind::Sweep),
-    ("Loft", StepKind::Loft),
-    ("Coil", StepKind::Coil),
-    ("Gear", StepKind::Gear),
-    ("Rib", StepKind::Rib),
-    ("Contour flange", StepKind::ContourFlange),
-    ("Flange", StepKind::Flange),
-    ("Convert to sheet", StepKind::ConvertToSheet),
-    ("Hole", StepKind::Hole),
-    ("Thread", StepKind::Thread),
-    ("Fillet", StepKind::Fillet),
-    ("Chamfer", StepKind::Chamfer),
-    ("Shell", StepKind::Shell),
-    ("Draft", StepKind::Draft),
-    ("Lid", StepKind::Lid),
-    ("Combine", StepKind::Combine),
-    ("Split", StepKind::Split),
-    ("Pattern", StepKind::Pattern),
-    ("Move", StepKind::Move),
-    ("Scale", StepKind::Scale),
-    ("Datum", StepKind::Datum),
-    ("Image", StepKind::Image),
-    ("Import", StepKind::Import),
-    ("Delete face", StepKind::DeleteFace),
-    ("Offset face", StepKind::OffsetFace),
-    ("Move face", StepKind::MoveFace),
-    ("Thicken", StepKind::Thicken),
+pub const CREATE_TOOLS: [StepKind; 30] = [
+    StepKind::Sketch,
+    StepKind::Extrude,
+    StepKind::Revolve,
+    StepKind::Sweep,
+    StepKind::Loft,
+    StepKind::Coil,
+    StepKind::Gear,
+    StepKind::Rib,
+    StepKind::ContourFlange,
+    StepKind::Flange,
+    StepKind::ConvertToSheet,
+    StepKind::Hole,
+    StepKind::Thread,
+    StepKind::Fillet,
+    StepKind::Chamfer,
+    StepKind::Shell,
+    StepKind::Draft,
+    StepKind::Lid,
+    StepKind::Combine,
+    StepKind::Split,
+    StepKind::Pattern,
+    StepKind::Move,
+    StepKind::Scale,
+    StepKind::Datum,
+    StepKind::Image,
+    StepKind::Import,
+    StepKind::DeleteFace,
+    StepKind::OffsetFace,
+    StepKind::MoveFace,
+    StepKind::Thicken,
 ];
 
 /// The headings the tools of the Create group are listed under where they don't stand in a row.
-pub const CREATE_SECTIONS: &[icara::Section] = &[
+const CREATE_SECTIONS: [(texts::Text, &[StepKind]); 6] = [
     (
-        "Shapes",
+        words::tools_heading_shapes,
         &[
-            "Sketch", "Extrude", "Revolve", "Sweep", "Loft", "Rib", "Coil", "Gear",
-        ],
-    ),
-    ("Holes and edges", &["Hole", "Thread", "Fillet", "Chamfer"]),
-    (
-        "Faces",
-        &[
-            "Offset face",
-            "Move face",
-            "Thicken",
-            "Draft",
-            "Delete face",
+            StepKind::Sketch,
+            StepKind::Extrude,
+            StepKind::Revolve,
+            StepKind::Sweep,
+            StepKind::Loft,
+            StepKind::Rib,
+            StepKind::Coil,
+            StepKind::Gear,
         ],
     ),
     (
-        "Bodies",
+        words::tools_heading_holes,
         &[
-            "Shell", "Lid", "Combine", "Split", "Pattern", "Move", "Scale",
+            StepKind::Hole,
+            StepKind::Thread,
+            StepKind::Fillet,
+            StepKind::Chamfer,
         ],
     ),
     (
-        "Sheet metal",
-        &["Contour flange", "Flange", "Convert to sheet"],
+        words::tools_heading_faces,
+        &[
+            StepKind::OffsetFace,
+            StepKind::MoveFace,
+            StepKind::Thicken,
+            StepKind::Draft,
+            StepKind::DeleteFace,
+        ],
     ),
-    ("Helpers", &["Datum", "Image", "Import"]),
+    (
+        words::tools_heading_bodies,
+        &[
+            StepKind::Shell,
+            StepKind::Lid,
+            StepKind::Combine,
+            StepKind::Split,
+            StepKind::Pattern,
+            StepKind::Move,
+            StepKind::Scale,
+        ],
+    ),
+    (
+        words::tools_heading_sheet,
+        &[
+            StepKind::ContourFlange,
+            StepKind::Flange,
+            StepKind::ConvertToSheet,
+        ],
+    ),
+    (
+        words::tools_heading_helpers,
+        &[StepKind::Datum, StepKind::Image, StepKind::Import],
+    ),
 ];
 
 /// The key that opens the tool of `kind` outside a sketch, a letter with or without `Shift+`.
 pub const fn step_key(kind: StepKind) -> Option<&'static str> {
     match kind {
-        StepKind::Sketch => Some("Shift+S"),
+        StepKind::Sketch => Some(texts::untranslated("Shift+S")),
         StepKind::Extrude => Some("E"),
         StepKind::Revolve => Some("R"),
-        StepKind::Fillet => Some("Shift+F"),
+        StepKind::Fillet => Some(texts::untranslated("Shift+F")),
         StepKind::Move => Some("M"),
         _ => None,
     }
 }
 
 /// Other names the tool search finds the tool of `kind` by.
-const fn search_names(kind: StepKind) -> &'static [&'static str] {
-    match kind {
-        StepKind::Extrude => &["extrusion", "pad", "boss"],
-        StepKind::Revolve => &["lathe", "revolution"],
-        StepKind::Sweep => &["swept"],
-        StepKind::Coil => &["spring", "helix", "spiral"],
-        StepKind::Gear => &[
-            "cog",
-            "spur",
-            "pinion",
-            "involute",
-            "cogwheel",
-            "rack",
-            "ring gear",
-            "planetary",
-        ],
-        StepKind::Hole => &[
-            "drill",
-            "counterbore",
-            "countersink",
-            "clearance",
-            "tap",
-            "screw",
-            "thread",
-            "nut",
-            "insert",
-            "heat-set insert",
-            "hexagon",
-            "D shaft",
-            "shaft",
-            "wood screw",
-            "potentiometer",
-        ],
-        StepKind::Thread => &[
-            "screw",
-            "bolt",
-            "nut",
-            "tap",
-            "helix",
-            "modeled thread",
-            "jar",
-            "lid",
-            "bottle",
-        ],
-        StepKind::Fillet => &["round"],
-        StepKind::Chamfer => &["bevel"],
-        StepKind::Shell => &["hollow", "faces to remove"],
-        StepKind::Draft => &["taper", "tilt", "slope"],
-        StepKind::Lid => &["cover", "cap", "box", "enclosure", "snap fit"],
-        StepKind::Combine => &[
-            "boolean",
-            "union",
-            "subtract",
-            "intersect",
-            "join",
-            "cut",
-            "target body",
-            "tool body",
-        ],
-        StepKind::Split => &["split body", "divide", "slice", "cut in two"],
-        StepKind::Pattern => &[
-            "array",
-            "linear pattern",
-            "rectangular pattern",
-            "feature pattern",
-        ],
-        StepKind::Move => &["transform", "translate", "rotate"],
-        StepKind::Scale => &["resize", "enlarge", "shrink"],
-        StepKind::Datum => &[
-            "plane",
-            "work plane",
-            "construction plane",
-            "reference plane",
-            "work axis",
-            "construction axis",
-            "reference axis",
-            "work point",
-            "construction point",
-            "reference point",
-        ],
-        StepKind::Image => &["canvas", "picture", "photo", "reference image"],
-        StepKind::Import => &["step file", "stp", "stl", "insert file"],
-        StepKind::Rib => &["web", "gusset", "stiffener"],
-        StepKind::DeleteFace => &["remove face", "heal", "defeature", "fill hole"],
-        StepKind::OffsetFace => &["press pull", "push pull", "resize hole"],
-        StepKind::MoveFace => &["move hole", "rotate face", "tilt face", "draft angle"],
-        StepKind::Thicken => &["thick", "offset surface", "cover", "liner", "grip"],
-        StepKind::Flange => &["sheet metal", "edge flange", "bend", "tab", "hem"],
-        StepKind::ConvertToSheet => &["sheet metal", "unfold", "rip", "bend", "box"],
-        StepKind::ContourFlange => &["sheet metal", "bent sheet", "bend", "bracket"],
-        StepKind::Sketch | StepKind::Loft => &[],
-    }
+fn search_names(kind: StepKind) -> &'static [&'static str] {
+    texts::list(match kind {
+        StepKind::Extrude => words::tools_extrude_search(),
+        StepKind::Revolve => words::tools_revolve_search(),
+        StepKind::Sweep => words::tools_sweep_search(),
+        StepKind::Coil => words::tools_coil_search(),
+        StepKind::Gear => words::tools_gear_search(),
+        StepKind::Rib => words::tools_rib_search(),
+        StepKind::ContourFlange => words::tools_contour_flange_search(),
+        StepKind::Flange => words::tools_flange_search(),
+        StepKind::ConvertToSheet => words::tools_convert_to_sheet_search(),
+        StepKind::Hole => words::tools_hole_search(),
+        StepKind::Thread => words::tools_thread_search(),
+        StepKind::Fillet => words::tools_fillet_search(),
+        StepKind::Chamfer => words::tools_chamfer_search(),
+        StepKind::Shell => words::tools_shell_search(),
+        StepKind::Draft => words::tools_draft_search(),
+        StepKind::Lid => words::tools_lid_search(),
+        StepKind::Combine => words::tools_combine_search(),
+        StepKind::Split => words::tools_split_search(),
+        StepKind::Pattern => words::tools_pattern_search(),
+        StepKind::Move => words::tools_move_search(),
+        StepKind::Scale => words::tools_scale_search(),
+        StepKind::Datum => words::tools_datum_search(),
+        StepKind::Image => words::tools_image_search(),
+        StepKind::Import => words::tools_import_search(),
+        StepKind::DeleteFace => words::tools_delete_face_search(),
+        StepKind::OffsetFace => words::tools_offset_face_search(),
+        StepKind::MoveFace => words::tools_move_face_search(),
+        StepKind::Thicken => words::tools_thicken_search(),
+        StepKind::Sketch | StepKind::Loft => return &[],
+    })
 }
 
 /// The ways the tool search lists to open the tool of `kind` with a preset.
@@ -203,49 +171,72 @@ fn search_entries(kind: StepKind) -> Vec<icara::SearchEntry<Message>> {
     };
     match kind {
         StepKind::Datum => vec![
-            entry("Offset datum", Preset::Datum(DatumType::Offset))
-                .search_names(&["offset plane", "parallel plane"]),
-            entry("Angle datum", Preset::Datum(DatumType::Angle))
-                .search_names(&["plane at angle", "angle plane"]),
-            entry("Midway datum", Preset::Datum(DatumType::Midway))
-                .search_names(&["midplane", "mid plane"]),
-            entry("Three point datum", Preset::Datum(DatumType::Points))
-                .search_names(&["plane through three points", "3 point plane"]),
             entry(
-                "Edge and point datum",
+                words::tools_datum_offset(),
+                Preset::Datum(DatumType::Offset),
+            )
+            .search_names(texts::list(words::tools_datum_offset_search())),
+            entry(words::tools_datum_angle(), Preset::Datum(DatumType::Angle))
+                .search_names(texts::list(words::tools_datum_angle_search())),
+            entry(
+                words::tools_datum_midway(),
+                Preset::Datum(DatumType::Midway),
+            )
+            .search_names(texts::list(words::tools_datum_midway_search())),
+            entry(
+                words::tools_datum_three_points(),
+                Preset::Datum(DatumType::Points),
+            )
+            .search_names(texts::list(words::tools_datum_three_points_search())),
+            entry(
+                words::tools_datum_edge_and_point(),
                 Preset::Datum(DatumType::EdgeAndPoint),
             )
-            .search_names(&["plane through an edge and a point", "line and point plane"]),
-            entry("Tangent datum", Preset::Datum(DatumType::Tangent))
-                .search_names(&["tangent plane"]),
-            entry("Datum axis", Preset::Datum(DatumType::AxisAlong)).search_names(&[
-                "axis through edge",
-                "axis through cylinder",
-                "axis of a cylinder",
-                "center line",
-            ]),
-            entry("Two point axis", Preset::Datum(DatumType::AxisPoints))
-                .search_names(&["axis through two points", "2 point axis"]),
-            entry("Two plane axis", Preset::Datum(DatumType::AxisPlanes))
-                .search_names(&["axis through two planes", "plane intersection"]),
-            entry("Datum point", Preset::Datum(DatumType::PointAt))
-                .search_names(&["point at vertex", "point at center of circle"]),
-            entry("Two edge point", Preset::Datum(DatumType::PointLines))
-                .search_names(&["point through two edges", "line intersection"]),
+            .search_names(texts::list(words::tools_datum_edge_and_point_search())),
             entry(
-                "Axis and plane point",
+                words::tools_datum_tangent(),
+                Preset::Datum(DatumType::Tangent),
+            )
+            .search_names(texts::list(words::tools_datum_tangent_search())),
+            entry(
+                words::tools_datum_axis(),
+                Preset::Datum(DatumType::AxisAlong),
+            )
+            .search_names(texts::list(words::tools_datum_axis_search())),
+            entry(
+                words::tools_datum_axis_two_points(),
+                Preset::Datum(DatumType::AxisPoints),
+            )
+            .search_names(texts::list(words::tools_datum_axis_two_points_search())),
+            entry(
+                words::tools_datum_axis_two_planes(),
+                Preset::Datum(DatumType::AxisPlanes),
+            )
+            .search_names(texts::list(words::tools_datum_axis_two_planes_search())),
+            entry(
+                words::tools_datum_point(),
+                Preset::Datum(DatumType::PointAt),
+            )
+            .search_names(texts::list(words::tools_datum_point_search())),
+            entry(
+                words::tools_datum_point_two_edges(),
+                Preset::Datum(DatumType::PointLines),
+            )
+            .search_names(texts::list(words::tools_datum_point_two_edges_search())),
+            entry(
+                words::tools_datum_point_axis_and_plane(),
                 Preset::Datum(DatumType::PointLineAndPlane),
             )
-            .search_names(&["point at edge and plane", "line and plane intersection"]),
+            .search_names(texts::list(words::tools_datum_point_axis_and_plane_search())),
         ],
-        StepKind::Pattern => vec![entry("Circular pattern", Preset::Circular)],
+        StepKind::Pattern => vec![entry(words::tools_circular_pattern(), Preset::Circular)],
         StepKind::Sketch => vec![icara::SearchEntry::new(
-            "Import DXF",
+            words::tools_import_dxf(),
             &[],
             Some(Message::Drawing(DrawingMessage::Start)),
         )],
-        StepKind::Move => vec![entry("Align", Preset::Align)],
-        StepKind::Sweep => vec![entry("Pipe or tube", Preset::Round)],
+        StepKind::Move => vec![entry(words::tools_align(), Preset::Align)],
+        StepKind::Sweep => vec![entry(words::tools_pipe(), Preset::Round)],
         _ => Vec::new(),
     }
 }
@@ -261,7 +252,11 @@ impl PartWorkspace {
             .reopenable(cx)
             .map(|d| workspace_kit::history::cancelling(&d.item.name));
         History {
-            label: if sketching { "Sketch" } else { "Document" },
+            label: if sketching {
+                words::tools_group_sketch()
+            } else {
+                words::tools_group_document()
+            },
             can_undo: session.draft.as_ref().map_or_else(
                 || reopens.is_some() || cx.project.can_undo_in(cx.data),
                 // The import dialog takes Undo as its Cancel, also before anything came in.
@@ -306,7 +301,7 @@ impl PartWorkspace {
     pub(crate) fn open_step_tip(cx: &ViewCx<'_>) -> Option<&'static str> {
         Self::draft(cx).map(|draft| {
             if matches!(draft.item.operation, ModelingOperation::Sketch(_)) {
-                OPEN_SKETCH_TIP
+                words::tools_sketch_open()
             } else {
                 OPEN_STEP_TIP
             }
@@ -327,8 +322,8 @@ impl PartWorkspace {
         let blocker = self.body_blocker(cx);
         let open = Message::Material(MaterialMessage::Open(None));
         icara::SearchEntry::new(
-            "Material and color",
-            &["color", "appearance", "density", "mass", "weight"],
+            words::tools_material(),
+            texts::list(words::tools_material_search()),
             blocker.is_none().then_some(open),
         )
         .icon(icara::Icon::Material)
@@ -345,7 +340,8 @@ impl PartWorkspace {
         } else {
             Vec::new()
         };
-        let add = |label, kind| {
+        let add = |kind| {
+            let label = step_kind::label(kind);
             let Some(fit) = fits.iter().find(|(k, _)| *k == kind).map(|(_, fit)| fit) else {
                 return Tool::new(step_icon(kind), label, false, None)
                     .search_names(search_names(kind))
@@ -382,17 +378,21 @@ impl PartWorkspace {
             workspace_kit::box_select::waiting(cx.viewport),
         )
         .tip((!no_draft).then_some(OPEN_STEP_TIP));
+        let sections = CREATE_SECTIONS.map(|(heading, kinds)| {
+            let tools: Vec<_> = kinds.iter().map(|kind| step_kind::label(*kind)).collect();
+            (heading(), tools)
+        });
         let create = ToolGroup::new(
-            "Create",
+            words::tools_group_create(),
             std::iter::once(select)
-                .chain(
-                    CREATE_TOOLS
-                        .into_iter()
-                        .map(|(label, kind)| add(label, kind)),
-                )
+                .chain(CREATE_TOOLS.into_iter().map(add))
                 .collect(),
         )
-        .sections(CREATE_SECTIONS);
+        .sections(
+            &sections
+                .each_ref()
+                .map(|(heading, tools)| (*heading, tools.as_slice())),
+        );
         let mut inspecting: Vec<_> = self
             .analysis
             .tools(open_tip)
@@ -407,13 +407,13 @@ impl PartWorkspace {
             self.analysis
                 .interference_tool(
                     Self::parts(cx).len(),
-                    "Make two parts to check them",
+                    words::tools_needs_two_parts(),
                     open_tip,
                 )
                 .map(Message::Analysis),
         );
         inspecting.push(self.comments.tool(open_tip).map(Message::Comment));
-        let inspect = ToolGroup::new("Inspect", inspecting);
+        let inspect = ToolGroup::new(words::tools_group_inspect(), inspecting);
         [create, inspect]
     }
 }
