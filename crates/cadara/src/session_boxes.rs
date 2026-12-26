@@ -138,8 +138,6 @@ enum Shown {
 struct Form {
     /// The signs of a code typed so far.
     code: String,
-    /// The last edit held something no code has.
-    left_out: bool,
     /// `None` while the Join box has no field for it.
     host_service: Option<String>,
     name: String,
@@ -158,9 +156,7 @@ impl Form {
             let end = address.floor_char_boundary(MAX_SETTING);
             self.host_service = Some(address[..end].into());
         }
-        let code = CODE.read(typed);
-        self.left_out = CODE.leaves_out(typed) || (self.left_out && code == self.code);
-        self.code = code;
+        self.code = CODE.read(typed);
     }
 }
 
@@ -287,7 +283,6 @@ impl Boxes {
         self.changing = None;
         // The next person at this device joins another session.
         self.form.code.clear();
-        self.form.left_out = false;
         self.form.host_service = None;
     }
 
@@ -1244,8 +1239,7 @@ impl App {
             |typed| boxed(BoxMessage::Type(Field::Code, Typed(typed))),
             boxed(BoxMessage::Submit),
         );
-        let left_out = form.left_out.then(|| hint(words::sessions_code_left_out()));
-        let code = column![icara::caption(words::sessions_code(), code)].push(left_out);
+        let code = column![icara::caption(words::sessions_code(), code)];
         let service = form.host_service.as_ref().map(|address| {
             column![
                 field(

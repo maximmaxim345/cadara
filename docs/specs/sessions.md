@@ -121,9 +121,7 @@ word.
   with a small dash between them, which nobody has to type. It is one field
   for the keyboard, the clipboard and Tab (`icara::code_field`):
   - Small letters become capitals, spaces and dashes are left out, and
-    nothing goes past the eighth sign. Any other sign stays out too, and
-    until the code changes the line "Codes use letters and numbers, except
-    O, 0, I and 1, which are easy to mix up." under the boxes says why.
+    nothing goes past the eighth sign. Any other sign stays out without a word.
   - The box the next sign goes into is marked while the field has the focus.
     A press on a box goes to its sign, or behind the last one. A new sign
     pushes the ones behind it on, and in a full code it replaces the marked

@@ -203,11 +203,6 @@ sessions-join-explained = The host chooses what you can edit. Joining downloads 
 # Label over the field for the code the host tells the user, which has a box for each of its signs.
 sessions-code = Session code
 
-# Hint below that field right after the user typed or pasted a sign no code has, which the field left
-# out. "O, 0, I and 1" are the letter O, the digit zero, the letter I and the digit one, and stay as
-# they are.
-sessions-code-left-out = Codes use letters and numbers, except O, 0, I and 1, which are easy to mix up.
-
 # Link below the text field for the code. It shows one more field, for the address of the signaling
 # service of the host. "Service" is the signaling service, a server in the internet through which
 # the devices of a session find each other.

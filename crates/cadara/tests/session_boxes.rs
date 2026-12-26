@@ -584,17 +584,15 @@ fn a_guest_types_the_signs_of_a_code_one_by_one() {
             shell.key_in_field("session-code", &key.to_string());
         }
     };
-    let left_out = "except O, 0, I and 1";
     let holds = |shell: &ShellHarness, code: &str| shell.join_fields().0 == code;
     types(&mut shell, "4k7");
-    assert!(holds(&shell, "4K7") && !says(&shell, left_out));
+    assert!(holds(&shell, "4K7"));
     for key in ["o", "0", "i", "1"] {
         types(&mut shell, key);
-        assert!(holds(&shell, "4K7") && says(&shell, left_out), "{key}");
         shell.key_in_field("session-code", "Space");
-        assert!(says(&shell, left_out), "a space changes nothing");
+        assert!(holds(&shell, "4K7"), "{key}");
         types(&mut shell, "p");
-        assert!(holds(&shell, "4K7P") && !says(&shell, left_out));
+        assert!(holds(&shell, "4K7P"));
         shell.key_in_field("session-code", "Backspace");
         assert!(holds(&shell, "4K7"));
     }

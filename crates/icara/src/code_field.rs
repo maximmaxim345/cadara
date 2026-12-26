@@ -59,14 +59,6 @@ impl CodeSigns {
             .collect()
     }
 
-    /// Whether [`read`](Self::read) leaves something out of `text` besides spaces and dashes.
-    #[must_use]
-    pub fn leaves_out(&self, text: &str) -> bool {
-        let dash = |c| matches!(c, '-' | '\u{2010}'..='\u{2015}' | '\u{2212}');
-        text.chars()
-            .any(|c| !c.is_whitespace() && !dash(c) && self.sign(c).is_none())
-    }
-
     /// What an edit means that turned `old` into `raw` and left the caret at byte `caret`, as a
     /// text to [`read`](Self::read), and how many signs lie before the caret then.
     fn edited(&self, old: &str, raw: &str, caret: usize) -> (String, usize) {

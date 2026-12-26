@@ -214,12 +214,6 @@ fn only_signs_of_a_code_get_in() {
     assert_eq!(field.value, "4K7PWQ2M");
     field.named(key::Named::Enter);
     assert_eq!(field.submitted, 1);
-    for text in ["4K7P WQ2M", "4k7p-wq2m", "4K7P\u{2013}WQ2M", ""] {
-        assert!(!SIGNS.leaves_out(text), "{text}");
-    }
-    for text in ["o", "0", "4K7I", "1", ".", "ß"] {
-        assert!(SIGNS.leaves_out(text), "{text}");
-    }
 }
 
 #[test]
