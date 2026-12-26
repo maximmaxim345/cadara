@@ -129,7 +129,7 @@ adler2 = "2.0"
 blake3 = "1.8"
 unicode-normalization = "0.1.24"
 spake2 = "0.4"
-chacha20poly1305 = "0.10"
+chacha20poly1305 = "0.11"
 data-encoding = "2.9"
 webrtc = { version = "0.21.5", default-features = false, features = ["runtime-tokio", "crypto-ring", "turn-tls"] }
 rtc = { version = "0.21.5", default-features = false }
@@ -142,7 +142,7 @@ mdns-sd = { version = "0.23.1", default-features = false, features = ["async"] }
 zip = { version = "9.0", default-features = false, features = ["deflate-flate2"] }
 rfd = "0.18"
 libc = "0.2"
-windows-sys = { version = "0.61", features = ["Win32_System_Threading"] }
+windows-sys = { version = "0.101", features = ["Win32_System_Threading"] }
 # Pinned: replay of old sketch changes computes with it (`docs/specs/saved-format.md` section 11).
 libm = "=0.2.16"
 trash = "5.2"
