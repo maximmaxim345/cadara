@@ -52,24 +52,25 @@ mod resting;
 pub mod ring_marks;
 mod rows_in_view;
 pub mod scroll_lock;
+pub mod scrollable;
 pub mod search;
 mod select_on_focus;
 pub mod selection_field;
+mod share;
 pub mod share_column;
-pub mod share_row;
 pub mod shield;
 mod show_field;
-pub mod side_scroll;
 pub mod slider;
 pub mod status;
 pub mod suggestion_bar;
 pub mod swipe;
 pub mod system_keyboard;
 pub mod tab;
-pub mod tab_to;
+pub mod tab_between;
 mod tag_pill;
 pub mod tap_area;
 pub mod tap_outside;
+pub mod text_field;
 pub mod theme;
 pub mod tile_grid;
 pub mod timeline;
@@ -79,6 +80,7 @@ pub mod tooltip;
 pub mod touch_hover;
 mod touch_tip;
 pub mod tree_row;
+pub mod two_finger_tap;
 pub mod value_box;
 
 pub use button::{
@@ -104,7 +106,9 @@ pub use explorer::{
     empty_state, empty_state_with, file_row, gutter_chevron, thumbnail, FileRow, Landing, RowKeys,
     RowLead,
 };
-pub use field::{bare_checkbox, checkbox, checkbox_maybe, prompt_line, text_field, value_field};
+pub use field::{
+    bare_checkbox, checkbox, checkbox_maybe, prompt_line, value_field, wide_text_field,
+};
 pub use finger_tap::finger_tap;
 pub use first_input::short_end;
 pub use floating::{
@@ -112,7 +116,7 @@ pub use floating::{
 };
 pub use gallery::{all_tools_button, find_tools, search_tools_button, tool_gallery, FoundTool};
 pub use grab::{grab, under_grabs};
-pub use guide::{guide_marks, guide_pieces, guide_text, GuideMark, GuidePiece};
+pub use guide::{guide_links, guide_marks, guide_pieces, guide_text, GuideMark, GuidePiece};
 pub use held_height::held_height_top;
 pub use hit_area::{hit_area, touch_target};
 pub use icon::{
@@ -130,10 +134,11 @@ pub use panel::{
     title_panel,
 };
 pub use paragraph_field::{paragraph_field, Paragraph, ParagraphEdit};
-pub use point_out::{point_out, PointOut, Pointed, NO_CONTROL, USER_NAMES};
+pub use point_out::{point_out, PointOut, Pointed, CONTROL, NO_CONTROL, TOOLS, USER_NAMES};
 pub use ring_marks::ring_marks;
 pub use rows_in_view::rows_in_view;
 pub use scroll_lock::scroll_lock;
+pub use scrollable::{scrollable, Scrollable};
 pub use search::{
     breadcrumb, breadcrumb_room, results_dropdown, results_list, search_field, SearchField,
     SearchResult,
@@ -149,18 +154,22 @@ pub use suggestion_bar::{suggestion_bar, SuggestionBar, Tile};
 pub use swipe::{swipe, swipe_left};
 pub use system_keyboard::{name_field, system_keyboard};
 pub use tab::{document_tab, tab, tab_strip, DocumentTab};
-pub use tab_to::tab_to;
+pub use tab_between::tab_between;
 pub use tag_pill::{removable_tag, tag_labels, tag_pill, tag_row};
 pub use tap_area::{tap_area, TapArea};
 pub use tap_outside::tap_outside;
+pub use text_field::{text_field, TextField};
 pub use theme::theme;
 pub use timeline::{show_row, timeline, DropLine, Gap, RailMark};
 pub use toolbar::{
-    captioned_group, scrolling_toolbar, tool_strip, toolbar_group, Dropdown, Fit, SearchEntry,
-    Tool, ToolGroup, ToolHelp, TOOL_STRIP_HEIGHT,
+    captioned_group, fitting_toolbar, hidden_tools, more_id, more_menu, tool_strip, toolbar_group,
+    Dropdown, Fit, SearchEntry, Tool, ToolGroup, ToolHelp, STRIP_MORE, TOOL_STRIP_HEIGHT,
 };
-pub use tooltip::{accent_icon_tip, icon_tip, side_tooltip, tip, tip_size, tooltip, TipOf};
+pub use tooltip::{
+    accent_icon_tip, icon_tip, row_tooltip, side_tooltip, tip, tip_size, tooltip, TipOf,
+};
 pub use touch_hover::touch_hover;
 pub(crate) use tree_row::{error_badge, info_badge, warning_badge};
 pub use tree_row::{tree_row, NameCell, RowIcon, RowState, TreeRow};
+pub use two_finger_tap::two_finger_tap;
 pub use value_box::{ValueBox, VALUE_BOX_HEIGHT, VALUE_BOX_WIDTH};

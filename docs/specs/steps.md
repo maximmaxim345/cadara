@@ -125,7 +125,8 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   a long menu scrolls. Space and Enter choose the entry.
 - Right, Space or Enter on an entry with a submenu opens it with the ring on
   its first entry, Left closes it and the ring is back on the entry.
-- Esc closes the menu. Tab closes it too and goes on in the page.
+- Esc closes the menu and changes nothing else. Tab closes it too and goes on
+  in the page.
 - When a menu opened with the ring closes, the ring returns to the button that
   opened it, if that button is still there. A dialog that covers the page, like
   Delete, does the same.

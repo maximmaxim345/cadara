@@ -30,9 +30,13 @@ const LARGE: &[&str] = &[
     "book",
     "collection",
     "drawing",
+    "hinge",
     "key-tag",
+    "knob",
     "part",
     "person",
+    "shelf-bracket",
+    "wall-plate",
 ];
 /// Turns 1.5 unit lines into 2.4 unit lines, 1 px wide at 10 px.
 const SMALL_WEIGHT: f64 = 1.6;

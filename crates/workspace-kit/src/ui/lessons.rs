@@ -42,9 +42,9 @@ pub struct OpenLesson {
     /// The step last on screen, `None` before the first and at the end.
     #[serde(default)]
     pub step: Option<String>,
-    /// The longer side, in micrometers, of the first solid's sketch as the solid was made.
-    #[serde(default)]
-    pub size_um: Option<u64>,
+    /// The number a step asks to change, in thousandths of its unit, as the solid was made.
+    #[serde(default, rename = "size_um")]
+    pub number: Option<i64>,
     /// Closed with its cross, which `Show lesson` undoes.
     #[serde(default)]
     pub hidden: bool,

@@ -111,7 +111,7 @@ impl<'a, Message> ShareColumn<'a, Message> {
             .min((room - floors).max(main_floor));
         let mut heights = natural[..main].to_vec();
         heights.push(main_height);
-        heights.extend(crate::share_row::share(
+        heights.extend(crate::share::share(
             others,
             &minimum,
             (room - main_height).max(floors),

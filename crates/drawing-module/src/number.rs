@@ -13,6 +13,8 @@ pub struct Finite(f64);
 pub struct NotFinite;
 
 impl Finite {
+    pub const ZERO: Self = Self(0.0);
+
     #[must_use]
     pub const fn get(self) -> f64 {
         self.0

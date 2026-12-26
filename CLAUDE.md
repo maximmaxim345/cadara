@@ -132,7 +132,7 @@ The project is organized as a Cargo workspace with the following key crates:
 - **`workspace-kit`**: What the shell and the workspaces share: the kinds of document and what the shell lends a workspace (`src/kinds.rs`), the settings of the projects folder and reopening the drafts of its recovery file (`src/ui/`), background work, Section, Measure and Interference (`src/analysis.rs`), export, the pick list, the free part of the view, value boxes, the Parameters panel and undo notices
 - **`part-workspace`**: The Part workspace, modeling one design with sketches, steps, the Design tree and the Parts and Parameters panels
 - **`assembly-workspace`**: The Assembly workspace, inserting, moving and joining parts, with the Parts, Joints and Parameters panels
-- **`drawing-workspace`**: The Drawing workspace, views of parts and assemblies on a sheet of paper with its own view of the sheet, the Sheets panel and the View dialog
+- **`drawing-workspace`**: The Drawing workspace, views of parts and assemblies on a sheet of paper with its own view of the sheet, the Sheets panel and the dialogs for views, dimensions, notes, paper and the title block
 - **`opencascade-sys`**: Low-level FFI bindings to OpenCASCADE C++ library
 - **`occara`**: High-level safe Rust API wrapping OpenCASCADE for B-Rep operations
   - `geom` module: Points, Vectors, Directions, Surfaces, Curves
@@ -146,7 +146,7 @@ The project is organized as a Cargo workspace with the following key crates:
 - **`assembly-module`**: The module of Assembly documents: placed instances of parts and assemblies held together by joints
 - **`materials`**: The Materials module: one material library per project, a data without a document at an id fixed by the project's root, and the built in materials a project copies on first use, without a UI crate
 - **`render-setup`**: The module of a document's render setup, data beside its primary data at an id fixed by the document: the named views, `SavedView` (the camera convention) and the `ViewKind` trait through which a kind's module writes and recalls what a view shows
-- **`drawing-module`**: The module of Drawing documents: sheets of paper with views of parts and assemblies. Saved data only
+- **`drawing-module`**: The module of Drawing documents: sheets of paper with views of parts and assemblies, dimensions and notes. Saved data only
 - **`model-cache`**: The built parts and assemblies of one project, shared by every tab, instance, thumbnail and export that shows them
 - **`scene`**: What a renderer draws of a shown model, without a UI crate: source meshes, occurrences with stable paths and transforms, a material slot per body, clip planes, the view and a revision, plus the depth convention the overlays draw against. The rasterizer draws from it, and a second renderer reads the same `Scene`
 - **`model-io`**: STL, 3MF and OBJ export of solids, DXF export of flat faces, sketches and views, the reading of DXF drawings, the quantities Measure shows and the document a STEP file imports as (`step_import::add_document`), without a UI crate
@@ -401,7 +401,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `document-kinds.md`: Part, Assembly and Drawing documents, their data, inline parts and the workspace boundary
 - `draft.md`: the Draft step, faces tilted about a neutral plane
 - `drag-constrain.md`: point and curve drags, automatic constraints and driven dimensions
-- `drawings.md`: Drawing documents, sheets with views of parts and assemblies
+- `drawings.md`: Drawing documents, sheets with views of parts and assemblies, their dimensions, notes, title block and export
 - `duplicate.md`: duplicating a Part or Assembly document, what the copy holds and what it leaves behind
 - `dxf-import.md`: importing the lines, arcs and circles of a DXF file into a sketch
 - `edge-pick-preview.md`: the Fillet and Chamfer preview while their edges are picked
@@ -411,13 +411,14 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `flange.md`: the Flange step, walls bent up from the edges of a sheet with their reliefs and corners
 - `framing.md`: when the camera frames the scene on its own, and the free area
 - `gear.md`: the Gear step, a gear, ring or rack with straight teeth, and where a second gear runs with it
+- `goals.md`: the goals the tool search finds beside the tools and the card with their steps
 - `history.md`: the History timeline of a document and opening an earlier state read only
 - `hole.md`: the Hole step
 - `history-semantics.md`: what a new entry records of what its writer had seen, sessions across branch switches, frozen merges, forks, pins and duplicates, conflicts and their review, Undo inside a merge, user state across branches, data with a fixed id created on first use, the branch list and what a peer can do between two packets
 - `interference.md`: the Interference tool, which lists the parts of a Part or an Assembly that overlap, nearly touch or touch
 - `joint-alignment.md`: joint snap frames, aligning by edge or axis and moving jointed parts
 - `joint-snaps.md`: the snaps a joint offers on arcs, holes, cylinders and spheres
-- `lessons.md`: the guided first lesson, who is offered it, its card and when a step is done
+- `lessons.md`: the guided lessons, who is offered the first one, the Learning Center, the card and when a step is done
 - `lid.md`: the Lid step making a plate with a lip for the rim of a hollow body
 - `materials.md`: materials and mass of bodies: the material library, the Material dialog, drawing, mass and the colors of an export
 - `move-face.md`: the Move face step moving or turning faces of any body, with the faces around them following

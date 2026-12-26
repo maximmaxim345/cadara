@@ -5,7 +5,7 @@ use std::any::{Any, TypeId};
 use std::collections::HashMap;
 use std::fmt;
 use std::str::FromStr;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// BLAKE3 hash of an attachment's bytes, written as 64 hex digits.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -63,40 +63,153 @@ impl<'de> Deserialize<'de> for AttachmentId {
 /// The bytes of one attachment, with values computed from them.
 pub struct Attachment {
     bytes: Box<[u8]>,
-    memos: Mutex<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>,
+    id: OnceLock<AttachmentId>,
+    memos: Mutex<HashMap<TypeId, Arc<OnceLock<Memo>>>>,
+}
+
+type Memo = Arc<dyn Any + Send + Sync>;
+
+impl PartialEq for Attachment {
+    fn eq(&self, other: &Self) -> bool {
+        self.id() == other.id()
+    }
+}
+
+impl Eq for Attachment {}
+
+/// The bytes of an attachment as a file of the store holds them.
+struct Deflated(Vec<u8>);
+
+/// What a module made of the bytes of an attachment.
+pub struct KeptRead(Box<[u8]>);
+
+impl std::ops::Deref for KeptRead {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl fmt::Debug for KeptRead {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("KeptRead")
+            .field("len", &self.len())
+            .finish()
+    }
 }
 
 impl Attachment {
-    pub(crate) fn new(bytes: Vec<u8>) -> Self {
+    #[must_use]
+    pub fn new(bytes: Vec<u8>) -> Self {
         Self {
             bytes: bytes.into_boxed_slice(),
+            id: OnceLock::new(),
             memos: Mutex::default(),
         }
     }
 
-    /// The value `compute` makes from the bytes, kept per type `T` as long as the attachment.
+    /// The id of the bytes, hashed on the first call.
+    #[must_use]
+    pub fn id(&self) -> AttachmentId {
+        *self.id.get_or_init(|| AttachmentId::of(&self.bytes))
+    }
+
+    /// The value [`Self::memo`] keeps for `T`, `None` before the first call.
+    ///
+    /// # Panics
+    /// Panics when another thread panicked while holding the memo lock.
+    #[must_use]
+    pub fn memoized<T: Any + Send + Sync>(&self) -> Option<Arc<T>> {
+        let memos = self
+            .memos
+            .lock()
+            .expect("no code panics while holding the memo lock");
+        let memo = memos.get(&TypeId::of::<T>());
+        let memo = memo.and_then(|memo| memo.get().cloned());
+        drop(memos);
+        memo.map(|memo| {
+            memo.downcast()
+                .expect("memos are keyed by the type they hold")
+        })
+    }
+
+    /// Keeps `deflated`, the bytes [`crate::format::deflate`] makes of these, until
+    /// [`Self::take_deflated`] asks for them.
+    ///
+    /// # Panics
+    /// Panics when another thread panicked while holding the memo lock.
+    pub fn keep_deflated(&self, deflated: Vec<u8>) {
+        self.memo(|_| Deflated(deflated));
+    }
+
+    /// The bytes [`crate::format::deflate`] makes of these, which takes a second per 50 MB in a
+    /// browser unless [`Self::keep_deflated`] kept them.
+    ///
+    /// # Panics
+    /// Panics when another thread panicked while holding the memo lock.
+    #[must_use]
+    pub fn take_deflated(&self) -> Vec<u8> {
+        let kept = self
+            .memos
+            .lock()
+            .expect("no code panics while holding the memo lock")
+            .remove(&TypeId::of::<Deflated>());
+        kept.and_then(|kept| Arc::into_inner(kept)?.into_inner())
+            .and_then(|kept| kept.downcast::<Deflated>().ok())
+            .and_then(Arc::into_inner)
+            .map_or_else(|| crate::format::deflate(self), |kept| kept.0)
+    }
+
+    /// Keeps `read`, what a module made of the bytes and stored beside them, so it need not be
+    /// made again, in place of what was kept before. It crosses to a replica with the attachment.
+    ///
+    /// # Panics
+    /// Panics when another thread panicked while holding the memo lock.
+    pub fn keep_read(&self, read: Vec<u8>) {
+        let read: Memo = Arc::new(KeptRead(read.into_boxed_slice()));
+        self.memos
+            .lock()
+            .expect("no code panics while holding the memo lock")
+            .insert(TypeId::of::<KeptRead>(), Arc::new(OnceLock::from(read)));
+    }
+
+    /// The bytes of [`Self::keep_read`].
+    ///
+    /// # Panics
+    /// Panics when another thread panicked while holding the memo lock.
+    #[must_use]
+    pub fn kept_read(&self) -> Option<Arc<KeptRead>> {
+        self.memoized()
+    }
+
+    /// Drops the bytes of [`Self::keep_read`], as when they turn out damaged.
+    ///
+    /// # Panics
+    /// Panics when another thread panicked while holding the memo lock.
+    pub fn forget_read(&self) {
+        self.memos
+            .lock()
+            .expect("no code panics while holding the memo lock")
+            .remove(&TypeId::of::<KeptRead>());
+    }
+
+    /// The value `compute` makes from the bytes, kept per type `T` as long as the attachment. Other
+    /// threads asking for it meanwhile wait for the one computing it.
     ///
     /// # Panics
     /// Panics when another thread panicked while holding the memo lock.
     pub fn memo<T: Any + Send + Sync>(&self, compute: impl FnOnce(&[u8]) -> T) -> Arc<T> {
-        let key = TypeId::of::<T>();
-        let cached = self
-            .memos
-            .lock()
-            .expect("no code panics while holding the memo lock")
-            .get(&key)
-            .cloned();
-        let memo = cached.unwrap_or_else(|| {
-            let computed: Arc<dyn Any + Send + Sync> = Arc::new(compute(&self.bytes));
-            Arc::clone(
-                self.memos
-                    .lock()
-                    .expect("no code panics while holding the memo lock")
-                    .entry(key)
-                    .or_insert(computed),
-            )
-        });
-        memo.downcast()
+        let memo = Arc::clone(
+            self.memos
+                .lock()
+                .expect("no code panics while holding the memo lock")
+                .entry(TypeId::of::<T>())
+                .or_default(),
+        );
+        let memo = memo.get_or_init(|| Arc::new(compute(&self.bytes)));
+        Arc::clone(memo)
+            .downcast()
             .expect("memos are keyed by the type they hold")
     }
 }

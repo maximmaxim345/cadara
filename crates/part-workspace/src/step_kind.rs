@@ -109,3 +109,39 @@ pub const fn step_icon(kind: StepKind) -> Icon {
         StepKind::Scale => Icon::Scale,
     }
 }
+
+/// The title of the dialog that edits `operation`.
+pub const fn title(operation: &ModelingOperation) -> &'static str {
+    match operation {
+        ModelingOperation::Sketch(_) => "Sketch",
+        ModelingOperation::Extrude(_) => "Extrude",
+        ModelingOperation::Fillet(_) => "Fillet",
+        ModelingOperation::Chamfer(_) => "Chamfer",
+        ModelingOperation::Hole(_) => "Hole",
+        ModelingOperation::Thread(_) => "Thread",
+        ModelingOperation::Datum(_) => "Datum",
+        ModelingOperation::Shell(_) => "Shell",
+        ModelingOperation::Lid(_) => "Lid",
+        ModelingOperation::Revolve(_) => "Revolve",
+        ModelingOperation::Sweep(_) => "Sweep",
+        ModelingOperation::Loft(_) => "Loft",
+        ModelingOperation::Pattern(_) => "Pattern",
+        ModelingOperation::Move(_) => "Move",
+        ModelingOperation::ReferenceImage(_) => "Image",
+        ModelingOperation::Import(_) => "Import",
+        ModelingOperation::Combine(_) => "Combine",
+        ModelingOperation::Coil(_) => "Coil",
+        ModelingOperation::Split(_) => "Split",
+        ModelingOperation::Gear(_) => "Gear",
+        ModelingOperation::Rib(_) => "Rib",
+        ModelingOperation::Draft(_) => "Draft",
+        ModelingOperation::DeleteFace(_) => "Delete face",
+        ModelingOperation::OffsetFace(_) => "Offset face",
+        ModelingOperation::MoveFace(_) => "Move face",
+        ModelingOperation::Thicken(_) => "Thicken",
+        ModelingOperation::ContourFlange(_) => "Contour flange",
+        ModelingOperation::Flange(_) => "Flange",
+        ModelingOperation::ConvertToSheet(_) => "Convert to sheet",
+        ModelingOperation::Scale(_) => "Scale",
+    }
+}

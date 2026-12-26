@@ -1,6 +1,6 @@
 //! Building an assembly: its instances placed, its joints solved and its patterns filled.
 
-use crate::assembly::{Assembly, AssemblyTransaction, Instance, InstanceTarget};
+use crate::assembly::{Assembly, AssemblyTransaction, ImportedFile, Instance, InstanceTarget};
 use crate::explosion::{Exploded, Explosion, Extent, Places, Trails};
 use crate::flexible::{Flexible, PlacedWith};
 use crate::freedom::Freedoms;
@@ -19,11 +19,12 @@ use crate::pattern::{
 use crate::session::{splice, AssemblySession, DraftItem, Items, ShownSession};
 use crate::swing::{BallTurn, Swing, MOST_TILT};
 use crate::together;
-use modeling_module::body::BodyId;
+use modeling_module::body::{BodyId, FileColor};
 use modeling_module::holes::ModelHoles;
 use modeling_module::model_names::ModelNames;
 use modeling_module::number::Unit;
 use modeling_module::occurrence::{isometry, placement, CopyOf, Occurrence};
+use modeling_module::operation::import::placement_colors;
 use modeling_module::persistent_data::{BuiltModel, Derived, Lookups, ModelBounds};
 use modeling_module::placement::Placement;
 use modeling_module::snap::{found_on_wall, SnapError, SnapGeometry};
@@ -32,7 +33,8 @@ use modeling_module::transfer::{ModelIndex, Reader, Writer};
 use module::DataSection;
 use nalgebra::{Isometry3, Point3, Translation3, UnitQuaternion, Vector3};
 use occara::shape::{Compound, Shape};
-use project::DataId;
+use occara::step::Srgb;
+use project::{Attachment, AttachmentId, DataId};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
@@ -53,10 +55,41 @@ pub trait Sources {
         None
     }
 
+    /// The file `id` of the project, `None` when it holds none.
+    fn attachment(&self, _id: AttachmentId) -> Option<Arc<Attachment>> {
+        None
+    }
+
     /// What fails inside `data` when it is an assembly, once [`Self::built`] built it.
     fn failures(&self, data: DataId) -> Vec<Failure> {
         let _ = data;
         Vec::new()
+    }
+}
+
+/// The colors the imported files of an assembly give its instances, each file read once.
+struct FileColors<'a> {
+    files: &'a [ImportedFile],
+    read: HashMap<Uuid, HashMap<(String, u32), Srgb>>,
+}
+
+impl FileColors<'_> {
+    fn of(&mut self, instance: &Instance, sources: &dyn Sources) -> Option<FileColor> {
+        let origin = instance.origin.as_ref()?;
+        let file = self.files.iter().find(|file| file.id == origin.file)?;
+        let colors = self.read.entry(file.id).or_insert_with(|| {
+            sources
+                .attachment(file.attachment)
+                .map_or_default(|contents| placement_colors(&contents, file.part.as_ref()))
+        });
+        if colors.is_empty() {
+            return None;
+        }
+        let color = colors.get(&(origin.occurrence.clone(), origin.nth))?;
+        Some(FileColor {
+            color: *color,
+            file: file.file_name.clone(),
+        })
     }
 }
 
@@ -450,6 +483,40 @@ impl BuiltAssembly {
         places
     }
 
+    /// Every placed part where it really stands.
+    #[must_use]
+    pub fn standing_parts(&self) -> Vec<Occurrence> {
+        let mut parts = self.model.occurrences.clone();
+        for part in &mut parts {
+            part.placement = *self.together.get(&part.id).unwrap_or(&part.placement);
+        }
+        parts
+    }
+
+    /// Every placed part where the whole of `explosion` moves it, and the ways they took there,
+    /// each from the middle of its part, without any when `explosion` shows none.
+    #[must_use]
+    pub fn apart(&self, explosion: &Explosion) -> (Vec<Occurrence>, Vec<Vec<[f64; 3]>>) {
+        let mut parts = self.standing_parts();
+        let places = places(&parts);
+        let middle = |part| self.middle(part);
+        let mut ways = explosion.trails(&places, Extent::APART, &middle);
+        ways.retain(|_, _| explosion.trails);
+        let shifts = explosion.shifts(&places, Extent::APART, &middle);
+        let mut trails = Vec::new();
+        for part in &mut parts {
+            let way = ways.get(&part.id).and_then(|way| -> Option<Vec<[f64; 3]>> {
+                let from = self.middle(part.id)?;
+                Some(way.iter().map(|by| (from + by).into()).collect())
+            });
+            trails.extend(way);
+            if let Some(shift) = shifts.get(&part.id) {
+                part.placement.translation.vector += shift;
+            }
+        }
+        (parts, trails)
+    }
+
     /// Whether an exploded view shows `part` away from where it stands.
     #[must_use]
     pub fn is_apart(&self, part: Uuid) -> bool {
@@ -594,6 +661,15 @@ impl Assembly {
             let (resolved, error) = instance.resolved(self.parameters());
             state.input_errors.extend(error.map(|e| (instance.id, e)));
             state.place(&resolved, sources);
+        }
+        // Once every source is built, since the Import steps of the parts read the files.
+        let mut colors = FileColors {
+            files: self.files(),
+            read: HashMap::new(),
+        };
+        let placed: HashMap<Uuid, &Instance> = items.instances.iter().map(|i| (i.id, i)).collect();
+        for occurrence in &mut state.occurrences {
+            occurrence.file_color = colors.of(placed[&occurrence.id], sources);
         }
         state.together = self.solves_together();
         if state.together {
@@ -1103,14 +1179,21 @@ const INSERT_GAP: f64 = 10.0;
 /// A `source` without shape puts its origin there.
 #[must_use]
 pub fn placement_beside(scene: &BuiltModel, source: Option<&BuiltModel>) -> Placement {
+    let corner = source
+        .and_then(BuiltModel::bounds)
+        .map_or([0.0; 3], |(min, _)| min);
+    corner_beside(scene, corner)
+}
+
+/// Where a new instance of a part goes whose box starts at `corner`: the origin, or beside the
+/// parts of `scene` on +X.
+#[must_use]
+pub fn corner_beside(scene: &BuiltModel, corner: [f64; 3]) -> Placement {
     let Some((_, scene_max)) = scene.bounds() else {
         return Placement::default();
     };
-    let source_min = source
-        .and_then(BuiltModel::bounds)
-        .map_or([0.0; 3], |(min, _)| min);
     Placement {
-        translation: [scene_max[0] + INSERT_GAP - source_min[0], 0.0, 0.0],
+        translation: [scene_max[0] + INSERT_GAP - corner[0], 0.0, 0.0],
         rotation_deg: [0.0; 3],
     }
 }
@@ -1503,6 +1586,7 @@ impl BuildState {
                     placement: isometry(&instance.placement),
                     grounded: instance.grounded,
                     shown: false,
+                    file_color: None,
                     copy: None,
                     document,
                 });
@@ -1890,6 +1974,7 @@ impl BuildState {
                     id,
                     data: from.data,
                     source: Arc::clone(&from.source),
+                    file_color: from.file_color.clone(),
                     drawn: None,
                     placement: motion * from.placement,
                     grounded: true,

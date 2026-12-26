@@ -568,6 +568,12 @@ impl SessionData {
             .or_else(|| steps.iter().find(|s| s.id == id))
     }
 
+    /// The step of `steps` a new step goes before, so it lands at the rollback bar.
+    #[must_use]
+    pub fn new_step_position(&self, steps: &[Step]) -> Option<Uuid> {
+        steps.get(self.built_count(steps)).map(|step| step.id)
+    }
+
     /// How many of `steps` the rollback bar leaves built.
     pub(crate) fn built_count(&self, steps: &[Step]) -> usize {
         match self.rollback {

@@ -646,6 +646,10 @@ impl HalvedRod {
         let import = Import {
             attachment,
             file_name,
+            placed_as_written: true,
+            part: None,
+            names: None,
+            format: modeling_module::operation::import::FileFormat::Step,
         };
         add(&mut pd, 200, ModelingOperation::Import(import));
         (Self(file), pd)

@@ -18,8 +18,9 @@ manipulator UX that stays.
 
 Editing a part in place with the rest of the assembly dimmed is in
 `edit-in-place.md`, a Drawing in `drawings.md`. Not in 0.1:
-parameters in assemblies (see question 2), importing STEP
-assemblies as Assembly documents.
+parameters in assemblies (see question 2).
+A STEP file with several parts imports as Assembly documents
+(`attachments-and-step-import.md` Part 3).
 
 ## Before this spec
 
@@ -595,7 +596,7 @@ pub struct Panels<'a, M> {
     pub overlays: Vec<Element<'a, M>>,
     /// The open dialog, placed by the shell by size class. While a modal one
     /// shows, only it and Undo and Redo take presses and keys, and the view and the open
-    /// panels when it picks from them.
+    /// panels when it picks from them. What Enter does then is its `enter`.
     pub dialog: Option<Dialog<'a, M>>,
     /// Entries of the title box menu after Rename.
     pub title_menu: Vec<icara::MenuItem<M>>,

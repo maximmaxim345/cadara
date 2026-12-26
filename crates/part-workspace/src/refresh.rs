@@ -116,6 +116,8 @@ impl PartWorkspace {
         self.follow_units(cx);
         self.cancelled.take_if(|c| !c.holds(cx.project));
         self.turn_landed_cut(cx);
+        self.poll_new_file(cx);
+        self.poll_picked_image(cx);
         self.accept_landed(cx);
         self.land_export(cx);
         self.guard_sketch(cx);

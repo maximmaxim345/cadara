@@ -1,7 +1,7 @@
 //! The Assembly workspace behind the shell's `Workspace` boundary.
 
 use crate::animation::AnimationMessage;
-use crate::dialogs::{edit_placement, evaluate, Batch, Number};
+use crate::dialogs::{edit_placement, Batch, Number};
 use crate::explode::ExplodeMessage;
 use crate::export::ExportMessage;
 use crate::joints::SnapField;
@@ -106,6 +106,8 @@ pub enum PickerMessage {
     InsertAt(DataId, iced::Point),
     Filter(String),
     ToggleFolder(project::Path),
+    /// Asks for a file to import and place instead.
+    FromFile,
     Close,
 }
 
@@ -152,6 +154,8 @@ pub enum DraftMessage {
     Clear(SnapField),
     /// Puts an edge snap on the other face along its edge.
     OtherFace(SnapField),
+    /// Ungrounds the first part of the joint, as an undo step of its own.
+    UngroundFirst,
     SetPatternType(PatternType),
     /// Runs the drafted pattern along or about an axis of the assembly.
     SetPatternAxis(WorldAxis),
@@ -513,7 +517,7 @@ impl AssemblyWorkspace {
             Message::SetUnits(units) => self.set_units(cx, units),
             Message::DialogResized(size, framed) => self.dialog_resized(size, framed),
             Message::SectionOffset(text) => {
-                let offset = evaluate(Self::units(&cx.read()), Number::Offset, &text, &[]).ok();
+                let offset = self.section_offset(Self::units(&cx.read()), &text).ok();
                 self.analysis.set_section_offset(text, offset);
             }
         }
@@ -664,6 +668,11 @@ impl AssemblyWorkspace {
             DraftMessage::Activate(field) => self.activate_field(&cx.read(), field),
             DraftMessage::Clear(field) => self.clear_snap(cx, field),
             DraftMessage::OtherFace(field) => self.use_other_face(cx, field),
+            DraftMessage::UngroundFirst => {
+                if let Some(first) = Self::grounded_first(&cx.read()) {
+                    self.toggle_ground(cx, first);
+                }
+            }
             DraftMessage::Override(id, text) => self.type_override(cx, id, text),
             DraftMessage::OverrideFocused(id) => {
                 self.typed_override = None;
@@ -1289,7 +1298,7 @@ impl AssemblyWorkspace {
                     let text = self.analysis.section_offset_input()?;
                     let field = icara::value_field("Offset", text, units.length.suffix())
                         .on_input(Message::SectionOffset)
-                        .error(evaluate(units, Number::Offset, text, &[]).err());
+                        .error(self.section_offset(units, text).err());
                     self.analysis
                         .section_dialog(plane_label, field.into(), Message::Analysis)
                         .map(|dialog| (dialog, self.analysis.section_edited()))
@@ -1372,6 +1381,7 @@ impl AssemblyWorkspace {
                 .into_iter()
                 .map(|layer| container(layer).into())
                 .collect(),
+            asks: self.confirm_delete.is_some() || self.params.confirm_delete.is_some(),
             title_menu: workspace_kit::units::menu_items(units, Message::SetUnits),
             bar: self.suggestion_bar(cx),
             strip: Vec::new(),
@@ -1778,6 +1788,10 @@ impl Workspace for AssemblyWorkspace {
             Key::Character("m") if plain => Some(Message::Move),
             _ => None,
         }
+    }
+
+    fn facts(&self, cx: &ViewCx<'_>) -> workspace::Facts {
+        self.lesson_facts(cx)
     }
 
     fn subscription(&self, cx: &ViewCx<'_>) -> iced::Subscription<Message> {

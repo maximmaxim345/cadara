@@ -4,8 +4,9 @@
 use crate::remote::{Remote, ServeError};
 use crate::{shown_build, Build, Halt, ModelCache, PartStep, Replica, Shown, Soon};
 use assembly_module::build::BuiltAssembly;
+use assembly_module::AssemblyModule;
 use modeling_module::body::BodyId;
-use modeling_module::occurrence::location;
+use modeling_module::occurrence::{location, Occurrence};
 use modeling_module::persistent_data::BuiltModel;
 use occara::shape::Shape;
 use occara::step::{Location, IDENTITY};
@@ -39,13 +40,25 @@ pub enum ViewParts {
     /// Instances of an assembly where its session places them, also while an exploded view shows
     /// them apart.
     Instances(Vec<Uuid>),
+    /// Everything in an assembly built to its end, its parts apart as its exploded view of this id
+    /// shows them. They stand together once the assembly has none of that id.
+    Apart(Uuid),
+}
+
+/// What a view shows.
+#[derive(Debug, Default)]
+struct Scene {
+    /// The shapes with where each of them stands.
+    parts: Vec<(Shape, Places)>,
+    /// The ways the parts took to stand apart.
+    trails: Vec<Vec<[f64; 3]>>,
 }
 
 impl ViewParts {
     #[must_use]
     pub const fn is_empty(&self) -> bool {
         match self {
-            Self::All => false,
+            Self::All | Self::Apart(_) => false,
             Self::Bodies(ids) => ids.is_empty(),
             Self::Instances(ids) => ids.is_empty(),
         }
@@ -53,43 +66,96 @@ impl ViewParts {
 
     fn build(&self, cache: &ModelCache, view: &Arc<ProjectView>, data: DataId) -> Option<Build> {
         match self {
-            Self::All => Some(Build::Built),
+            Self::All | Self::Apart(_) => Some(Build::Built),
             Self::Bodies(_) => Some(crate::rolled_back_build(view, data)),
             Self::Instances(_) => shown_build(&cache.kinds, view, data),
         }
     }
 
-    /// Their shapes in the model of `shown` and where each of them stands.
-    fn placed(&self, shown: &Shown) -> Vec<(Shape, Vec<Location>)> {
+    /// The body [`view_lines::Source`] calls `solid` in the lines of them in `model`, with the
+    /// instance that places it. `None` for one `model` lacks.
+    #[must_use]
+    pub fn body(&self, model: &BuiltModel, solid: u32) -> Option<(Option<Uuid>, Shape)> {
+        let mut before = usize::try_from(solid).ok()?;
+        for (shape, places) in self.placed(model, &model.occurrences) {
+            for body in bodies_in(shape) {
+                if before < places.len() {
+                    return Some((places[before].0, body));
+                }
+                before -= places.len();
+            }
+        }
+        None
+    }
+
+    /// Them in `shown`, which `data` of `view` built to.
+    fn scene(&self, shown: &Shown, view: &ProjectView, data: DataId) -> Scene {
         let model = shown.model();
+        let apart = || {
+            let Self::Apart(id) = self else {
+                return None;
+            };
+            let assembly = view.open_data_by_id::<AssemblyModule>(data)?;
+            let explosion = assembly.persistent.explosion(*id)?;
+            Some(shown.output::<BuiltAssembly>()?.apart(explosion))
+        };
+        if let Some((occurrences, trails)) = apart() {
+            return Scene {
+                parts: self.placed(model, &occurrences),
+                trails,
+            };
+        }
+        let standing = matches!(self, Self::Instances(_))
+            .then(|| shown.output::<BuiltAssembly>())
+            .flatten()
+            .map(|built| built.standing_parts());
+        let occurrences = standing.as_ref().unwrap_or(&model.occurrences);
+        Scene {
+            parts: self.placed(model, occurrences),
+            ..Scene::default()
+        }
+    }
+
+    /// Their shapes in `model`, each with the instances that place it and where, as `occurrences`
+    /// of `model` stand.
+    fn placed(&self, model: &BuiltModel, occurrences: &[Occurrence]) -> Vec<(Shape, Places)> {
         match self {
-            Self::All if model.occurrences.is_empty() => bodies(model, |_| true),
-            Self::All => instances(shown, |_| true),
+            Self::All | Self::Apart(_) if occurrences.is_empty() => bodies(model, |_| true),
+            Self::All | Self::Apart(_) => instances(occurrences, |_| true),
             Self::Bodies(ids) => bodies(model, |id| ids.contains(id)),
-            Self::Instances(ids) => instances(shown, |id| ids.contains(id)),
+            Self::Instances(ids) => instances(occurrences, |id| ids.contains(id)),
         }
     }
 }
 
-fn bodies(model: &BuiltModel, wanted: impl Fn(&BodyId) -> bool) -> Vec<(Shape, Vec<Location>)> {
+/// Where a shape stands, a body of a part without an instance.
+type Places = Vec<(Option<Uuid>, Location)>;
+
+/// The solids `shape` holds, or it whole without any.
+fn bodies_in(shape: Shape) -> Vec<Shape> {
+    let within = shape.solids();
+    if within.is_empty() {
+        vec![shape]
+    } else {
+        within
+    }
+}
+
+fn bodies(model: &BuiltModel, wanted: impl Fn(&BodyId) -> bool) -> Vec<(Shape, Places)> {
     (model.bodies.iter())
         .filter(|body| wanted(&body.id))
-        .map(|body| (body.shape.clone(), vec![IDENTITY]))
+        .map(|body| (body.shape.clone(), vec![(None, IDENTITY)]))
         .collect()
 }
 
-fn instances(shown: &Shown, wanted: impl Fn(&Uuid) -> bool) -> Vec<(Shape, Vec<Location>)> {
-    let assembly = shown.output::<BuiltAssembly>();
-    let mut sources: Vec<(&Arc<BuiltModel>, Vec<Location>)> = Vec::new();
-    for occurrence in shown.model().occurrences.iter().filter(|o| wanted(&o.id)) {
-        let standing = assembly
-            .as_ref()
-            .and_then(|built| built.placement(occurrence.id));
-        let location = location(&standing.unwrap_or(occurrence.placement));
+fn instances(occurrences: &[Occurrence], wanted: impl Fn(&Uuid) -> bool) -> Vec<(Shape, Places)> {
+    let mut sources: Vec<(&Arc<BuiltModel>, Places)> = Vec::new();
+    for occurrence in occurrences.iter().filter(|o| wanted(&o.id)) {
         let source = &occurrence.source;
+        let place = (Some(occurrence.id), location(&occurrence.placement));
         match sources.iter_mut().find(|(s, _)| Arc::ptr_eq(s, source)) {
-            Some((_, places)) => places.push(location),
-            None => sources.push((source, vec![location])),
+            Some((_, places)) => places.push(place),
+            None => sources.push((source, vec![place])),
         }
     }
     (sources.into_iter())
@@ -232,7 +298,7 @@ impl ModelCache {
         }
         let answer = Arc::clone(&asked.answer);
         let task = LinesTask {
-            parts: Some(parts.placed(&shown)),
+            scene: Some(parts.scene(&shown, view, data)),
             from,
             smooth,
         };
@@ -305,8 +371,8 @@ impl ModelCache {
 /// The lines of a view to be worked out.
 #[derive(Debug)]
 pub struct LinesTask {
-    /// The shapes with where each of them stands, `None` when the model did not build.
-    parts: Option<Vec<(Shape, Vec<Location>)>>,
+    /// `None` when the model did not build.
+    scene: Option<Scene>,
     from: Frame,
     smooth: bool,
 }
@@ -318,29 +384,24 @@ impl LinesTask {
     /// # Panics
     /// Panics when an instance is stretched or mirrored, which no placement does.
     pub async fn run(self, mut go_on: impl AsyncFnMut() -> bool) -> Option<Lines> {
-        let Some(parts) = self.parts else {
+        let Some(Scene { parts, trails }) = self.scene else {
             return Some(Err(LinesError::Model));
         };
         let mut solids = Vec::new();
-        for (shape, places) in &parts {
-            let within = shape.solids();
-            let bodies = if within.is_empty() {
-                std::slice::from_ref(shape)
-            } else {
-                &within
-            };
-            for body in bodies {
+        for (shape, places) in parts {
+            let places = Arc::new(places);
+            for body in bodies_in(shape) {
                 if !go_on().await {
                     return None;
                 }
-                match Solid::read(body) {
-                    Ok(solid) => solids.push((solid, places)),
+                match Solid::read(&body) {
+                    Ok(solid) => solids.push((solid, Arc::clone(&places))),
                     Err(_) => return Some(Err(LinesError::Kernel)),
                 }
             }
         }
         let placed = solids.iter().flat_map(|(solid, places)| {
-            places.iter().map(move |&at| {
+            places.iter().map(move |&(_, at)| {
                 Placed::new(solid, at).expect("an instance is only turned and moved")
             })
         });
@@ -349,7 +410,7 @@ impl LinesTask {
             smooth: self.smooth,
             hidden: true,
         };
-        let mut work = Work::new(placed, self.from, options);
+        let mut work = Work::new(placed, self.from, options).with_trails(&trails);
         loop {
             if !go_on().await {
                 return None;
@@ -391,12 +452,12 @@ impl Replica {
     /// # Errors
     /// Returns [`ServeError`] when the request is not one [`ModelCache::view_lines`] sends.
     pub fn lines(&mut self, request: &[u8], reg: &ModuleRegistry) -> Result<LinesTask, ServeError> {
-        let (view, question) = self.read(request, reg)?;
+        let (view, question) = self.open(request, reg)?;
         let question: Question = serde_json::from_slice(question)?;
         self.leave_out(question.halts);
         let shown = self.build(&view, (question.data, question.build));
         Ok(LinesTask {
-            parts: shown.map(|shown| question.parts.placed(&shown)),
+            scene: shown.map(|shown| question.parts.scene(&shown, &view, question.data)),
             from: question.from,
             smooth: question.smooth,
         })

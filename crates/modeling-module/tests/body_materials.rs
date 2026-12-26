@@ -341,7 +341,7 @@ fn a_model_sent_to_the_worker_keeps_where_its_pieces_came_from() {
     let mut writer = Writer::new();
     let index = writer.model(&built);
     let (reader, index): (Reader, ModelIndex) =
-        Reader::read(&writer.finish(&index).expect("the model writes")).expect("it reads back");
+        Reader::read(&writer.message(&index).expect("the model writes")).expect("it reads back");
     let read = reader.model(index).expect("the message holds the model");
     let came_from = |model: &BuiltModel| -> Vec<_> {
         model

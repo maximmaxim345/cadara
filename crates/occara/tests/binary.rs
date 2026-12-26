@@ -109,3 +109,32 @@ fn a_face_the_mesher_left_out_reads_back_left_out() {
     assert_eq!(counts(&read), counts(&turn));
     assert_eq!(counts(&read)[2], 0, "the sliver is not meshed again");
 }
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_triangulated_shape_reads_back_triangulated_at_its_deflection() {
+    wasm_libc::init();
+    let plane = Point::new(0.0, 0.0, 0.0).plane_axis_with(&Direction::z());
+    let meshed = Shape::cylinder(&plane, 1.0, 1.0).unwrap();
+    meshed.triangulate(0.01).unwrap();
+    let both = Compound::builder().add(&meshed).add(&unit_box()).build();
+
+    let read = Shape::read_binary(&both.write_binary().unwrap()).unwrap();
+
+    let [read, plain] = <[Shape; 2]>::try_from(read.children()).unwrap();
+    assert!(read.triangulated(0.01));
+    assert!(!read.triangulated(0.002));
+    assert!(!plain.triangulated(0.1));
+    let (read, meshed) = (
+        read.mesh_mapped(0.01).unwrap(),
+        meshed.mesh_mapped(0.01).unwrap(),
+    );
+    assert_eq!(read.vertices(), meshed.vertices());
+    assert_eq!(read.indices(), meshed.indices());
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn bytes_of_a_shape_cut_short_fail_to_read() {
+    wasm_libc::init();
+    let bytes = unit_box().write_binary().unwrap();
+    assert!(Shape::read_binary(&bytes[..bytes.len() - 1]).is_err());
+}

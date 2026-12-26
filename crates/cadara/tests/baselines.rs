@@ -269,10 +269,11 @@ fn drawing_record(
                     source,
                     seen,
                     smooth: shown.smooth,
+                    explosion: drawing.explosion(shown.id),
                 };
                 lines.catch_up(&cache, view, &[(shown.id, subject)]);
                 let scale_now = scale.expect("the view is on a sheet");
-                let drawn = lines.drawn(shown.id, subject, scale_now, shown.hidden);
+                let drawn = lines.drawn(shown, subject, scale_now);
                 ViewRecord {
                     shows: shown.shows.clone(),
                     scale,
@@ -515,6 +516,31 @@ fn desk_lamp_example_builds_as_recorded() {
 #[test]
 fn sweep_along_single_curves_builds_as_recorded() {
     check("sweep-chain");
+}
+
+#[test]
+fn imported_step_files_build_as_recorded() {
+    check("step-import");
+}
+
+#[test]
+fn an_import_saved_with_mirrored_and_scaled_parts_builds_as_recorded() {
+    check("step-import-mirrored");
+}
+
+#[test]
+fn step_files_imported_as_assemblies_build_as_recorded() {
+    check("step-assembly");
+}
+
+#[test]
+fn a_part_with_a_replaced_file_builds_as_recorded() {
+    check("step-replaced");
+}
+
+#[test]
+fn an_assembly_with_a_replaced_file_builds_as_recorded() {
+    check("step-assembly-replaced");
 }
 
 #[test]

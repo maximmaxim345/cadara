@@ -135,10 +135,15 @@ fn files_folders_and_blobs_behave_alike() {
 
         let blob = root.join(".library").join("attachments").join("blob");
         store.write_blob(&blob, b"blob").unwrap();
-        store.request_blob(&blob);
+        let beside = root.join(".library").join("reads").join("blob");
+        store.request_blob(&blob, &beside);
+        store.write_cached(&beside, b"read");
+        store.request_blob(&blob, &beside);
         let blobs = store.take_blobs();
-        assert_eq!(blobs.len(), 1);
-        assert_eq!(blobs[0].1.as_ref().unwrap(), b"blob");
+        assert_eq!(blobs.len(), 2);
+        assert_eq!(blobs[0].read.as_ref().unwrap(), b"blob");
+        assert_eq!(blobs[0].beside, None);
+        assert_eq!(blobs[1].beside.as_deref(), Some(&b"read"[..]));
         assert!(store.take_blobs().is_empty());
         assert!(!store.busy());
         assert!(store.poll_writes().is_none());

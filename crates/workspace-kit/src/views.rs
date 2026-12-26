@@ -152,7 +152,7 @@ pub fn panel<'a, M: Clone + 'a, const LISTS: usize>(
         return Some(folded().into());
     }
     let rows = iced::widget::column(lists.into_iter().flatten());
-    let body = iced::widget::scrollable(iced::widget::container(rows).padding(iced::Padding {
+    let body = icara::scrollable(iced::widget::container(rows).padding(iced::Padding {
         left: icara::timeline::GUTTER,
         ..iced::Padding::ZERO
     }))

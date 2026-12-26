@@ -10,6 +10,7 @@ use crate::params::{
     RevolveExtentKind, SweepExtentKind,
 };
 use crate::parts_panel::PanelMessage;
+use crate::replace_file::FileMessage;
 use crate::selection::PickField;
 use crate::sketch::SketchMessage;
 use crate::step_kind::StepKind;
@@ -933,6 +934,7 @@ impl PartWorkspace {
                 ));
                 self.dump_images(cx, &mut lines);
                 self.dump_in_place(cx, &mut lines);
+                lines.extend(self.new_file_dump());
             }
             _ => {}
         }
@@ -947,12 +949,21 @@ impl PartWorkspace {
         arg: &str,
     ) -> Option<iced::Task<Message>> {
         match name {
-            "addparam" | "image" | "dxf" | "openfont" if cx.refuses(false) => {}
+            "addparam" | "image" | "dxf" | "openfont" | "replacefile" | "replacepart"
+                if cx.refuses(false) => {}
             "addparam" => self.debug_add_parameter(cx, arg),
             "picklist" => workspace_kit::pick_list::open_at_cursor(cx.viewport),
-            "image" => self.add_reference_image_file(cx, std::path::Path::new(arg)),
+            "image" => self.read_reference_image(std::path::Path::new(arg)),
             "dxf" => self.import_drawing_file(cx, std::path::Path::new(arg)),
             "openfont" => self.open_font_file(cx, std::path::Path::new(arg)),
+            "replacefile" if arg == "drop" => {
+                return Some(self.handle(cx, Message::File(FileMessage::Drop)));
+            }
+            "replacefile" => self.replace_with(cx, std::path::Path::new(arg)),
+            "replacepart" => {
+                let part = self.nth_new_part(&cx.read(), arg.parse().ok()?)?;
+                return Some(self.handle(cx, Message::File(FileMessage::SetPart(part))));
+            }
             _ => {
                 let message = self.debug_part_message(&cx.read(), name, arg)?;
                 if cx.refuses(Self::reads(&message)) {

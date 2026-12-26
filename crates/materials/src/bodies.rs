@@ -1,8 +1,10 @@
 //! The material of each body of a built model, resolved by the rules of
 //! `docs/specs/materials.md` section 3 from the parts that own the bodies and the library.
 
-use crate::{Library, Material, MaterialsModule};
-use modeling_module::body::BodyId;
+use crate::{Library, Look, Material, MaterialsModule};
+use modeling_module::body::{BodyId, FileColor};
+use modeling_module::occurrence::Occurrence;
+use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BodyMaterial, BuiltModel, PersistentData};
 use modeling_module::ModelingModule;
 use project::{fixed, DataId, ProjectView, TrackedProjectView};
@@ -141,9 +143,28 @@ pub struct Resolved {
     pub from: BodyMaterial,
     /// The material, also a deleted one. `None` for no material and for one the library lacks.
     pub material: Option<Arc<Material>>,
+    /// The color an imported file gives the body, which shows while it has no material.
+    pub file_color: Option<FileColor>,
+    /// Name of the file the body, or the one it came from, was imported from.
+    file: Option<Arc<str>>,
 }
 
 impl Resolved {
+    /// How the body looks: as its material, else in the color of its file. `None` for neither.
+    #[must_use]
+    pub fn look(&self) -> Option<Look> {
+        self.material
+            .as_ref()
+            .map(|material| material.look)
+            .or_else(|| Some(Look::of_file(self.file_color.as_ref()?.color)))
+    }
+
+    /// The color of the file, while the body shows it.
+    #[must_use]
+    pub fn shown_file_color(&self) -> Option<&FileColor> {
+        self.file_color.as_ref().filter(|_| self.material.is_none())
+    }
+
     /// Whether the body names a material the library does not hold.
     #[must_use]
     pub const fn missing(&self) -> bool {
@@ -168,7 +189,12 @@ pub fn of_bodies(
         .iter()
         .flat_map(|leaf| {
             let part = leaf.occurrence();
-            resolver.placed(part.data, &part.source).to_vec()
+            let bodies = resolver.placed(part.data, &part.source);
+            // The outermost placement with a color counts.
+            in_color(
+                &bodies,
+                leaf.path.iter().find_map(|o| o.file_color.as_ref()),
+            )
         })
         .collect()
 }
@@ -184,6 +210,13 @@ pub fn of_solids(
     let bodies = of_bodies(source, data, model);
     let solids = model.solid_bodies().into_iter();
     solids.map(|body| bodies.get(body?)?.clone()).collect()
+}
+
+/// The materials of the solids `occurrence` places, in the color an imported file gives it.
+#[must_use]
+pub fn of_occurrence(source: &impl Source, occurrence: &Occurrence) -> Vec<Option<Arc<Resolved>>> {
+    let bodies = of_solids(source, occurrence.data, occurrence.shown_source());
+    in_color(&bodies, occurrence.file_color.as_ref())
 }
 
 /// The parts of `new` whose bodies may draw in other colors than in `old`, an earlier view of
@@ -208,6 +241,38 @@ pub fn recolored(old: &ProjectView, new: &ProjectView) -> Vec<DataId> {
 
 /// The bodies of a model, `None` for a solid no part of the project owns.
 type Bodies = Vec<Option<Arc<Resolved>>>;
+
+/// `bodies` as a placement shows them that an imported file gives `color`, which bodies modeled
+/// in the placed part don't take.
+fn in_color(bodies: &[Option<Arc<Resolved>>], color: Option<&FileColor>) -> Bodies {
+    let Some(color) = color else {
+        return bodies.to_vec();
+    };
+    bodies
+        .iter()
+        .map(|body| {
+            let body = body.as_ref()?;
+            if body.file.as_deref() != Some(&*color.file) {
+                return Some(Arc::clone(body));
+            }
+            Some(Arc::new(Resolved {
+                file_color: Some(color.clone()),
+                ..(**body).clone()
+            }))
+        })
+        .collect()
+}
+
+/// The steps of a part that import a file, with its name.
+fn imports(part: &PersistentData) -> HashMap<Uuid, Arc<str>> {
+    part.steps()
+        .iter()
+        .filter_map(|step| match &step.operation {
+            ModelingOperation::Import(import) => Some((step.id, import.file_name.as_str().into())),
+            _ => None,
+        })
+        .collect()
+}
 
 struct Resolver<'a, S> {
     source: &'a S,
@@ -234,6 +299,7 @@ impl<'a, S: Source> Resolver<'a, S> {
         let Some(part) = self.source.part(data) else {
             return vec![None; model.shape_bodies().len()];
         };
+        let imports = imports(part);
         model
             .shape_bodies()
             .iter()
@@ -248,6 +314,8 @@ impl<'a, S: Source> Resolver<'a, S> {
                     body: body.id.clone(),
                     from,
                     material,
+                    file_color: body.file_color.clone(),
+                    file: imports.get(&model.first_of(&body.id).step).cloned(),
                 }))
             })
             .collect()

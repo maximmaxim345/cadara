@@ -1,0 +1,19 @@
+Cover (Part)
+     4  +  0:00:00  local  ● Create Screw 3
+Plate (Part)
+     1  +  0:00:00  local  ● Create Plate
+     2  +  0:00:00  local  ● Create
+     4  +  0:00:00  local  ● Create Screw 3
+Rig (Assembly)
+     1  +  0:00:00  local  ● Create Plate
+     2  +  0:00:00  local  ○ Create  [Plate]
+     3  +  0:00:00  local  ● Add joint
+     4  +  0:00:00  local  ● Create Screw 3
+Screw (Part)
+     1  +  0:00:00  local  ● Create Plate
+     4  +  0:00:00  local  ● Create Screw 3
+Screw 2 (Part)
+     1  +  0:00:00  local  ● Create Plate
+     4  +  0:00:00  local  ● Create Screw 3
+Screw 3 (Part)
+     4  +  0:00:00  local  ● Create Screw 3

@@ -1,24 +1,24 @@
 //! The lines of the views on screen: asked for off the drawing thread whenever what a view shows
 //! was built anew, and kept until the new ones land.
 
+use crate::explosion::explosion_of;
 use crate::failure::{Failure, Search};
 use crate::sizes::Sizes;
-use drawing_module::{Scale, Seen};
-use model_cache::{AskedLines, ModelCache, Soon, ViewParts};
+use assembly_module::explosion::{Explosion, Extent};
+use drawing_module::{Scale, Seen, View};
+use model_cache::{AskedLines, Awaited, ModelCache, Soon, ViewParts};
+use model_io::dimension::Looking;
+use model_io::page::{Line, Pen};
+use model_io::sheet::{centers, seen, view};
 use modeling_module::persistent_data::BuiltModel;
 use project::{DataId, ProjectView};
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 use uuid::Uuid;
-use view_lines::{Frame, LineKind, ViewLine};
+use view_lines::{Frame, LineKind, Source, ViewLine};
 
 /// How far, in millimeters of paper, a chord may lie from the curve it stands for.
 const CHORD: f64 = 0.005;
-/// The same in millimeters of the model, for the box around what a view shows.
-const BOX_CHORD: f64 = 0.002;
-/// Millimeters of paper of a dash of a hidden line and of the space after it.
-pub const DASH: f64 = 3.0;
-pub const SPACE: f64 = 1.0;
 
 /// What a view shows, and how.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -27,17 +27,12 @@ pub struct Subject {
     pub seen: Seen,
     /// With the edges between faces that run into each other smoothly.
     pub smooth: bool,
+    /// The exploded view it shows its assembly as.
+    pub explosion: Option<Uuid>,
 }
 
-/// How a line of a view is drawn, first what lies below the others.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Pen {
-    Hidden,
-    Smooth,
-    Visible,
-}
-
-/// The lines of a view in millimeters of paper around its middle, X to the right and Y up.
+/// The lines of a view in millimeters of paper around its middle, or those of the border and the
+/// title block from the corner of the sheet, X to the right and Y up.
 #[derive(Debug, Default, PartialEq)]
 pub struct Picture {
     /// By pen.
@@ -51,9 +46,11 @@ pub struct Picture {
 pub struct Stroke {
     pub pen: Pen,
     pub ends: [[f32; 2]; 2],
-    /// Millimeters of paper from the start of the last dash of the line to this piece, so its
-    /// dashes run on around corners.
+    /// Millimeters of paper from where the dashes of the line last started over to this piece, so
+    /// they run on around corners.
     pub run: f32,
+    /// The edge or face of the model it shows, `None` for what is no line of a view.
+    pub from: Option<Source>,
 }
 
 /// What is wrong with a view, which shows no lines unless [`Self::Part`] left some.
@@ -109,6 +106,10 @@ pub struct Drawn {
 #[derive(Debug, Default)]
 struct Held {
     model: Weak<BuiltModel>,
+    /// What the exploded view was that its lines are made with.
+    explosion: Option<Explosion>,
+    /// The same in [`Lines::of_one_view`], which the cache may drop meanwhile.
+    kept: Option<Arc<BuiltModel>>,
     asked: Option<AskedLines>,
     lines: Option<Arc<Vec<ViewLine>>>,
     /// Why there are no lines.
@@ -120,9 +121,17 @@ struct Held {
     /// Width and height of what it shows in millimeters of the model, those of its box until the
     /// lines land.
     size: Option<[f64; 2]>,
-    /// By scale, and with hidden lines or without.
-    pictures: Vec<((Scale, bool), Arc<Picture>)>,
+    /// What lies in the middle of the lines, in millimeters of the model.
+    middle: [f64; 2],
+    /// By scale, and with hidden lines and center marks or without.
+    pictures: Vec<(Look, Arc<Picture>)>,
 }
+
+/// The scale of a picture and whether it has hidden lines and center marks.
+type Look = (Scale, bool, bool);
+
+/// Lines and what failed in their model.
+type Settled = (Option<Arc<Vec<ViewLine>>>, Option<Failure>);
 
 /// The lines of every view of the sheet on screen.
 #[derive(Debug, Default)]
@@ -133,9 +142,36 @@ pub struct Lines {
     pub(crate) sizes: Sizes,
     /// How often lines were asked for.
     pub asks: usize,
+    /// What [`Self::of_one_view`] waits for.
+    awaited: Option<Awaited>,
+}
+
+/// Where the models of what the views show come from.
+pub struct Models<'a> {
+    cache: &'a Arc<ModelCache>,
+    pub view: &'a Arc<ProjectView>,
+    awaited: Option<&'a mut Awaited>,
+}
+
+impl Models<'_> {
+    pub fn built_now(&mut self, data: DataId) -> Soon {
+        match &mut self.awaited {
+            Some(awaited) => awaited.built_now(self.cache, self.view, data),
+            None => self.cache.built_now(self.view, data),
+        }
+    }
 }
 
 impl Lines {
+    /// The lines of a project that stays as it is, which settle even when the cache drops what
+    /// they show meanwhile.
+    pub(crate) fn of_one_view() -> Self {
+        Self {
+            awaited: Some(Awaited::default()),
+            ..Self::default()
+        }
+    }
+
     /// Catches up with the views `wanted`, dropping the lines of everything else.
     pub fn catch_up(
         &mut self,
@@ -147,31 +183,40 @@ impl Lines {
             .retain(|subject, _| wanted.iter().any(|(_, wanted)| wanted == subject));
         self.last
             .retain(|id, _| wanted.iter().any(|(wanted, _)| wanted == id));
+        let mut models = Models {
+            cache,
+            view,
+            awaited: self.awaited.as_mut(),
+        };
         for &(_, subject) in wanted {
             let held = self.held.entry(subject).or_default();
-            if held.follow(cache, view, &self.sizes, subject) {
+            if held.follow(&mut models, &self.sizes, subject) {
                 self.asks += 1;
             }
         }
     }
 
-    /// The view `id` of `subject` as drawn at `scale`, with its hidden lines when `hidden`.
-    pub fn drawn(&mut self, id: Uuid, subject: Subject, scale: Scale, hidden: bool) -> Drawn {
+    /// Whether nothing [`Self::catch_up`] asked for is worked out any more.
+    #[must_use]
+    pub fn all_settled(&self) -> bool {
+        self.held.values().all(Held::settled)
+    }
+
+    /// `view` of `subject` as drawn at `scale`.
+    pub fn drawn(&mut self, view: &View, subject: Subject, scale: Scale) -> Drawn {
+        let id = view.id;
         let Some(held) = self.held.get_mut(&subject) else {
             return Drawn::default();
         };
         if held.trouble.is_some() {
             self.last.remove(&id);
-        } else if let Some(picture) = held.picture(scale, hidden) {
+        } else if let Some(picture) = held.picture((scale, view.hidden, view.centers)) {
             self.last.insert(id, picture);
         }
         Drawn {
             picture: self.last.get(&id).cloned(),
             waiting: held.waiting,
-            trouble: match (held.trouble, held.failure) {
-                (None | Some(Trouble::Empty), Some(failure)) => Some(Trouble::Part(failure)),
-                (trouble, _) => trouble,
-            },
+            trouble: held.trouble(),
         }
     }
 
@@ -180,6 +225,46 @@ impl Lines {
     pub fn size_of(&self, subject: Subject, scale: Scale) -> Option<[f64; 2]> {
         let size = self.held.get(&subject)?.size?;
         Some(size.map(|side| side * scale.factor()))
+    }
+
+    /// The lines of `subject` with what failed in its model, `None` for the lines while newer ones
+    /// are worked out.
+    ///
+    /// # Errors
+    /// Returns why it shows none.
+    pub(crate) fn settled(&self, subject: Subject) -> Result<Settled, Trouble> {
+        let Some(held) = self.held.get(&subject) else {
+            return Ok((None, None));
+        };
+        if let Some(trouble) = held.trouble.and_then(|_| held.trouble()) {
+            return Err(trouble);
+        }
+        let lines = held.lines.clone().filter(|_| !held.waiting);
+        Ok((lines, held.failure))
+    }
+
+    /// The model the settled lines of `subject` show, and how they show it at `scale`.
+    pub(crate) fn looking(
+        &self,
+        subject: Subject,
+        scale: Scale,
+    ) -> Option<(Arc<BuiltModel>, Looking)> {
+        let held = self.held.get(&subject)?;
+        let model = held.model.upgrade()?;
+        let apart = held.explosion.as_ref().map(|explosion| {
+            let parts = model.occurrences.iter();
+            let places = parts.map(|part| (part.id, part.placement)).collect();
+            let middle = |id| assembly_module::tool::explode::middle_in(&model, id);
+            explosion.shifts(&places, Extent::APART, &middle)
+        });
+        let looking = Looking {
+            frame: frame_of(subject.seen),
+            seen: subject.seen,
+            factor: scale.factor(),
+            middle: held.middle,
+            apart: apart.unwrap_or_default(),
+        };
+        Some((model, looking))
     }
 
     /// Drops the pictures no view shows any more, such as those of the scales tried before.
@@ -202,48 +287,62 @@ impl Lines {
 }
 
 impl Held {
+    /// What is wrong, a failed step rather than the shape it left missing.
+    const fn trouble(&self) -> Option<Trouble> {
+        match (self.trouble, self.failure) {
+            (None | Some(Trouble::Empty), Some(failure)) => Some(Trouble::Part(failure)),
+            (trouble, _) => trouble,
+        }
+    }
+
     /// Takes the lines that landed and asks for new ones once `source` is another model, `true`
     /// when it asked.
-    fn follow(
-        &mut self,
-        cache: &Arc<ModelCache>,
-        view: &Arc<ProjectView>,
-        sizes: &Sizes,
-        subject: Subject,
-    ) -> bool {
+    fn follow(&mut self, models: &mut Models<'_>, sizes: &Sizes, subject: Subject) -> bool {
         let Subject {
             source,
-            seen,
+            seen: from,
             smooth,
+            explosion,
         } = subject;
+        let Models { cache, view, .. } = *models;
         if view.module_of(source).is_none() {
             self.fail(Trouble::Gone);
             return false;
         }
-        let model = match cache.built_now(view, source) {
-            Soon::Building => {
-                self.waiting = true;
-                return false;
-            }
-            Soon::Failed | Soon::Built(Err(_)) => {
-                self.fail(Trouble::Build);
-                return false;
-            }
-            Soon::Built(Ok(model)) => model,
-        };
+        let kept = self.kept.clone();
+        let model =
+            match kept.map_or_else(|| models.built_now(source), |kept| Soon::Built(Ok(kept))) {
+                Soon::Building => {
+                    self.waiting = true;
+                    return false;
+                }
+                Soon::Failed | Soon::Built(Err(_)) => {
+                    self.fail(Trouble::Build);
+                    return false;
+                }
+                Soon::Built(Ok(model)) => model,
+            };
         let mut asked = false;
-        if !std::ptr::eq(self.model.as_ptr(), Arc::as_ptr(&model)) {
+        let explosion = explosion.and_then(|id| explosion_of(view, source, id));
+        if !std::ptr::eq(self.model.as_ptr(), Arc::as_ptr(&model))
+            || self.explosion.as_ref() != explosion
+        {
             // The lines of the old model stop before the new ones start.
             self.asked = None;
-            match cache.view_lines(view, source, ViewParts::All, frame_of(seen), smooth) {
+            let parts = explosion.map_or(ViewParts::All, |shown| ViewParts::Apart(shown.id));
+            match cache.view_lines(view, source, parts, frame_of(from), smooth) {
                 Some(Soon::Built(Ok(lines))) => {
-                    if self.size.is_none() {
+                    if models.awaited.is_some() {
+                        self.kept = Some(Arc::clone(&model));
+                    } else if self.size.is_none() {
+                        // Measuring is slow, so only where it shows until the lines land.
                         self.size = sizes.of(&model).map(|sides| {
-                            let [width, height, _] = crate::start::extent(sides, seen);
+                            let [width, height, _] = crate::start::extent(sides, from);
                             [width, height]
                         });
                     }
                     self.model = Arc::downgrade(&model);
+                    self.explosion = explosion.cloned();
                     self.asked = Some(lines);
                     self.trouble = None;
                     self.searched = false;
@@ -264,7 +363,8 @@ impl Held {
             match lines {
                 Ok(lines) if lines.is_empty() => self.fail(Trouble::Empty),
                 Ok(lines) => {
-                    self.size = Some(sides(bounds(&lines)));
+                    let area = seen(&lines);
+                    (self.size, self.middle) = (Some(area.size()), area.middle());
                     self.lines = Some(lines);
                     self.pictures.clear();
                 }
@@ -274,11 +374,17 @@ impl Held {
         self.waiting = self.asked.is_some();
         // The old lines keep standing for the old model until the new ones land.
         if !self.waiting && !self.searched {
-            let mut search = Search::new(cache, view);
+            let mut search = Search::new(models);
             self.failure = search.first(source, &model);
             self.searched = search.settled;
         }
         asked
+    }
+
+    const fn settled(&self) -> bool {
+        // Nobody looks for what failed in a model that is gone.
+        let known = matches!(self.trouble, Some(Trouble::Gone | Trouble::Build)) || self.searched;
+        !self.waiting && known
     }
 
     fn fail(&mut self, trouble: Trouble) {
@@ -294,13 +400,14 @@ impl Held {
         }
     }
 
-    fn picture(&mut self, scale: Scale, hidden: bool) -> Option<Arc<Picture>> {
-        let key = (scale, hidden);
-        if let Some((_, picture)) = self.pictures.iter().find(|(made, _)| *made == key) {
+    fn picture(&mut self, look: Look) -> Option<Arc<Picture>> {
+        if let Some((_, picture)) = self.pictures.iter().find(|(made, _)| *made == look) {
             return Some(Arc::clone(picture));
         }
-        let picture = Arc::new(Picture::of(self.lines.as_ref()?, scale.factor(), hidden));
-        self.pictures.push((key, Arc::clone(&picture)));
+        let (scale, hidden, centers) = look;
+        let lines = self.lines.as_ref()?;
+        let picture = Arc::new(Picture::of(lines, scale.factor(), hidden, centers));
+        self.pictures.push((look, Arc::clone(&picture)));
         Some(picture)
     }
 }
@@ -308,68 +415,55 @@ impl Held {
 impl Picture {
     /// `lines` with `factor` millimeters of paper for one of the model.
     ///
-    /// Its middle is that of the visible lines, whatever else is drawn, so a view and its side
+    /// It has hidden lines when they are to be `hidden`, and center marks when `marked`. Its middle
+    /// is that of the visible lines, whatever else is drawn, so a view and its side
     /// views stay in line.
     #[must_use]
-    pub fn of(lines: &[ViewLine], factor: f64, hidden: bool) -> Self {
-        let (low, high) = bounds(lines);
-        let middle = [0, 1].map(|axis| f64::midpoint(low[axis], high[axis]));
-        let mut strokes = Vec::new();
-        for line in lines {
-            let pen = match (line.hidden, line.kind) {
-                (false, LineKind::Smooth) => Pen::Smooth,
-                (false, _) => Pen::Visible,
-                // Dashed ones would only clutter the view.
-                (true, LineKind::Smooth) => continue,
-                (true, _) if hidden => Pen::Hidden,
-                (true, _) => continue,
-            };
-            let points: Vec<_> = (line.curve.points(CHORD / factor).into_iter())
-                .map(|point| [0, 1].map(|axis| (point[axis] - middle[axis]) * factor))
-                .collect();
-            let mut run = 0.0;
-            for ends in points.windows(2) {
-                let [from, to] = [ends[0], ends[1]];
-                strokes.push(Stroke {
-                    pen,
-                    ends: [from, to].map(single),
-                    run: single([run, 0.0])[0],
-                });
-                // Reduced here, where the length of a long line still fits the numbers.
-                run = (run + (to[0] - from[0]).hypot(to[1] - from[1])) % (DASH + SPACE);
-            }
-        }
-        strokes.sort_by_key(|stroke| stroke.pen);
+    pub fn of(lines: &[ViewLine], factor: f64, hidden: bool, marked: bool) -> Self {
+        let marks = marked.then(|| centers(lines, factor, [0.0; 2], hidden));
+        let marks = marks.into_iter().flatten().map(|mark| (None, mark));
+        let shown = view(lines, factor, [0.0; 2], hidden);
+        let shown = shown.map(|(line, drawn)| {
+            // Nothing can be measured of a trail.
+            let from = (line.kind != LineKind::Trail).then_some(line.from);
+            (from, drawn)
+        });
         Self {
-            strokes,
-            size: sides((low, high)).map(|side| side * factor),
+            strokes: strokes(shown.chain(marks)),
+            size: seen(lines).size().map(|side| side * factor),
+        }
+    }
+
+    /// What stands on a sheet beside its views.
+    #[must_use]
+    pub fn around(page: &model_io::page::Page) -> Self {
+        Self {
+            strokes: strokes(page.lines.iter().map(|line| (None, line.clone()))),
+            size: page.size,
         }
     }
 }
 
-/// The lower left and the upper right corner of the box around the visible ones of `lines`.
-fn bounds(lines: &[ViewLine]) -> ([f64; 2], [f64; 2]) {
-    let mut low = [f64::INFINITY; 2];
-    let mut high = [f64::NEG_INFINITY; 2];
-    for line in lines {
-        if line.hidden || line.kind == LineKind::Smooth {
-            continue;
-        }
-        for point in line.curve.points(BOX_CHORD) {
-            for axis in 0..2 {
-                low[axis] = low[axis].min(point[axis]);
-                high[axis] = high[axis].max(point[axis]);
-            }
+/// `lines` in straight pieces by pen.
+fn strokes(lines: impl Iterator<Item = (Option<Source>, Line)>) -> Vec<Stroke> {
+    let mut strokes = Vec::new();
+    for (from, Line { pen, curve }) in lines {
+        let period: f64 = pen.dashes().map_or(1.0, |dashes| dashes.iter().sum());
+        let mut run = 0.0;
+        for ends in curve.points(CHORD).windows(2) {
+            let [start, end] = [ends[0], ends[1]];
+            strokes.push(Stroke {
+                pen,
+                ends: [start, end].map(single),
+                run: single([run, 0.0])[0],
+                from,
+            });
+            // Reduced here, where the length of a long line still fits the numbers.
+            run = (run + (end[0] - start[0]).hypot(end[1] - start[1])) % period;
         }
     }
-    if low[0] > high[0] {
-        return ([0.0; 2], [0.0; 2]);
-    }
-    (low, high)
-}
-
-fn sides((low, high): ([f64; 2], [f64; 2])) -> [f64; 2] {
-    [0, 1].map(|axis| high[axis] - low[axis])
+    strokes.sort_by_key(|stroke| stroke.pen);
+    strokes
 }
 
 #[expect(clippy::cast_possible_truncation, reason = "a sheet is small")]

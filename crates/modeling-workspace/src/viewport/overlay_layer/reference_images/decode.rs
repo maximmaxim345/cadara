@@ -48,22 +48,6 @@ impl Awaited {
     }
 }
 
-/// An image file, shared with the project or the draft it was picked for.
-#[derive(Debug, Clone)]
-pub(super) enum File {
-    Stored(Arc<Attachment>),
-    Picked(Arc<[u8]>),
-}
-
-impl File {
-    fn bytes(&self) -> &[u8] {
-        match self {
-            Self::Stored(file) => file,
-            Self::Picked(bytes) => bytes,
-        }
-    }
-}
-
 /// A file that decodes. The view is asked for another frame once it landed.
 #[derive(Debug)]
 pub(super) struct Decode {
@@ -73,7 +57,7 @@ pub(super) struct Decode {
 
 impl Decode {
     /// Starts decoding `file` for textures of at most `max_size` across.
-    pub(super) fn start(file: File, max_size: u32) -> Self {
+    pub(super) fn start(file: Arc<Attachment>, max_size: u32) -> Self {
         let awaited = Awaited::start();
         Self {
             job: Job::start(file, max_size, Arc::clone(&awaited)),

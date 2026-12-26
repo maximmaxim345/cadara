@@ -293,7 +293,8 @@ impl PartWorkspace {
     /// Every part with its solid, for the Print dialog.
     fn solids(&self, cx: &ViewCx<'_>) -> Result<Solids<PartId>, ExportError> {
         let built = workspace_kit::export::landed(Some(self.exported_now(cx)))?;
-        let products = workspace_kit::export::named_bodies(cx.view, cx.data, &built, &built.bodies);
+        let products =
+            workspace_kit::export::named_bodies(cx.view, cx.data, &built, &built.bodies, None);
         let ids = built
             .bodies
             .iter()
@@ -386,7 +387,7 @@ impl PartWorkspace {
             .iter()
             .zip(dialog.checks(&listed))
             .filter_map(|(body, checked)| checked.then_some(body));
-        let parts = workspace_kit::export::named_bodies(cx.view, cx.data, &built, bodies);
+        let parts = workspace_kit::export::named_bodies(cx.view, cx.data, &built, bodies, None);
         let document = Self::document_name(cx);
         if dialog.per_part(&listed) {
             return Ok(Output::PerPart {
@@ -516,11 +517,7 @@ impl PartWorkspace {
         let content = dialog
             .print_view(&exportable, cx.layout.dialog, send, ends.clone())
             .unwrap_or_else(|| dialog.view(&exportable, send, ends));
-        let key = self.dialog_key(cx);
-        Some(
-            workspace::Dialog::measured(content, &key, |size| Message::DialogResized(size, None))
-                .picking(),
-        )
+        Some(workspace::Dialog::unmeasured(content).picking())
     }
 }
 

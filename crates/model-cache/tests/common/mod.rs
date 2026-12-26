@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceTarget};
+use assembly_module::explosion::{Along, ExplodeStep, Explosion};
 use assembly_module::AssemblyModule;
 use model_cache::{PartStep, WalkedStep};
 use modeling_module::expression::{Expression, ParameterOverrides, Units};
@@ -73,6 +74,13 @@ impl Fixture {
 
     pub fn view(&self) -> Arc<ProjectView> {
         Arc::new(self.project.create_view(&self.reg).unwrap())
+    }
+
+    pub fn attach(&mut self, file: Arc<project::Attachment>) -> project::AttachmentId {
+        let mut cb = ChangeBuilder::from(&*self.view());
+        let id = cb.add_shared_attachment(file);
+        self.project.apply_changes(cb, &self.reg).unwrap();
+        id
     }
 
     pub fn document<M: module::Module>(&mut self) -> (DocumentId, DataId) {
@@ -387,6 +395,7 @@ pub fn instance(id: u128, source: DataId, x: f64) -> Instance {
         grounded: false,
         expressions: Default::default(),
         overrides: ParameterOverrides::new(),
+        origin: None,
         flexible: None,
     }
 }
@@ -407,4 +416,20 @@ pub fn max_z(shape: &occara::shape::Shape) -> f64 {
         .vertices()
         .iter()
         .fold(f64::NEG_INFINITY, |hi, v| hi.max(v.z()))
+}
+
+/// An exploded view `id` that moves the instance `part` by `by` with a trail.
+pub fn pulled_apart(id: Uuid, part: u128, by: [f64; 3]) -> AssemblyTransaction {
+    AssemblyTransaction::AddExplosion(Explosion {
+        id,
+        name: "Exploded 1".into(),
+        steps: vec![ExplodeStep {
+            id: Uuid::from_u128(1),
+            instances: [Uuid::from_u128(part)].into(),
+            along: Along::of_assembly(by),
+            distance: nalgebra::Vector3::from(by).norm(),
+            evenly: false,
+        }],
+        trails: true,
+    })
 }

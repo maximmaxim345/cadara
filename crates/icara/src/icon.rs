@@ -51,6 +51,10 @@ pub enum Icon {
     BaseView,
     /// A wide and a narrow outline in line, for a view beside another.
     SideView,
+    /// A wide box in cells, for the title block of a drawing.
+    TitleBlock,
+    /// A letter, for a text on a drawing.
+    Note,
     /// A pencil, for a draft kept for later.
     Draft,
     /// A cross, for closing and clearing.
@@ -196,6 +200,14 @@ pub enum Icon {
     Book,
     /// A tag on a ring, for the first guided lesson.
     KeyTag,
+    /// An L with a brace, for the lesson on rules and parameters.
+    ShelfBracket,
+    /// A plate with a row of holes, for the lesson on patterns.
+    WallPlate,
+    /// A turned part from the side, for the lesson on Revolve.
+    Knob,
+    /// Two leaves on one axis, for the lesson on joints.
+    Hinge,
     ChevronDown,
     ChevronUp,
     ChevronRight,
@@ -232,6 +244,8 @@ impl Icon {
             Self::Drawing => outlines::DRAWING,
             Self::BaseView => outlines::BASE_VIEW,
             Self::SideView => outlines::SIDE_VIEW,
+            Self::TitleBlock => outlines::TITLE_BLOCK,
+            Self::Note => outlines::NOTE,
             Self::Draft => outlines::DRAFT,
             Self::Close => outlines::CLOSE,
             Self::Delete => outlines::DELETE,
@@ -342,6 +356,10 @@ impl Icon {
             Self::Collection => outlines::COLLECTION,
             Self::Book => outlines::BOOK,
             Self::KeyTag => outlines::KEY_TAG,
+            Self::ShelfBracket => outlines::SHELF_BRACKET,
+            Self::WallPlate => outlines::WALL_PLATE,
+            Self::Knob => outlines::KNOB,
+            Self::Hinge => outlines::HINGE,
             Self::ChevronDown | Self::ChevronUp => outlines::CHEVRON_DOWN,
             Self::ChevronRight => outlines::CHEVRON_RIGHT,
             Self::Panels => outlines::PANELS,
