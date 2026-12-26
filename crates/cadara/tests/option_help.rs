@@ -202,6 +202,9 @@ fn every_option_has_a_card_or_a_plain_label() {
         "converttosheet",
     ] {
         part.msg(&format!("add:{step}"));
+        if ["sweep", "coil", "hole"].contains(&step) {
+            part.msg("moreoptions");
+        }
         walk(step, &mut part, &mut plain);
         part.msg("cancel");
     }
@@ -213,6 +216,7 @@ fn every_option_has_a_card_or_a_plain_label() {
         .expect("a data id");
     let mut assembly = WorkspaceHarness::load(std::path::Path::new(folder), data);
     assembly.msg("joint");
+    assembly.msg("limits");
     walk("joint", &mut assembly, &mut plain);
 
     let left: Vec<_> = plain
@@ -246,6 +250,7 @@ fn a_card_says_what_an_option_does_and_why_it_is_greyed() {
     part.msg("add:hole");
     let sink = help(&mut part, "Countersink").expect("a card");
     assert!(sink.starts_with("A cone on top."), "{sink}");
+    part.msg("moreoptions");
     part.msg("hextent:all");
     let bottom = help(&mut part, "Flat").expect("a reason");
     assert_eq!(bottom, "A hole through everything has no bottom");

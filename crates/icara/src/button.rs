@@ -324,6 +324,20 @@ pub fn link_button<'a, Message: Clone + 'a>(
         .on_press_maybe(on_press)
 }
 
+/// The line that folds the rows under it away, a [`link_button`] with a chevron. `None` greys it.
+pub fn fold_line<'a, Message: Clone + 'a>(
+    label: impl text::IntoFragment<'a>,
+    open: bool,
+    on_press: Option<Message>,
+) -> Button<'a, Message> {
+    let chevron = if open {
+        Icon::ChevronDown
+    } else {
+        Icon::ChevronRight
+    };
+    icon_link_button(chevron, label, on_press)
+}
+
 /// A [`link_button`] with `glyph` before its label.
 pub fn icon_link_button<'a, Message: Clone + 'a>(
     glyph: Icon,

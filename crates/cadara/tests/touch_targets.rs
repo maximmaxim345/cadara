@@ -183,6 +183,9 @@ fn a_limit_keeps_its_label_in_place_and_its_box_a_finger_wide_when_checked() {
         let mut shell = pair(width, height, 1);
         shell.density(true);
         shell.workspace_msg("editjoint:0");
+        if shell.text_bounds("Minimum angle").is_none() {
+            shell.workspace_msg("limits");
+        }
         let label = |shell: &ShellHarness| shell.text_bounds("Minimum angle").expect("the limit");
         let unchecked = label(&shell);
 

@@ -35,6 +35,7 @@ mod lost_picks;
 mod manipulator;
 mod material_dialog;
 mod material_view;
+mod more_options;
 mod numbers;
 mod numbers_set;
 mod option_help;
@@ -140,6 +141,8 @@ pub struct PartWorkspace {
     left_draft: Option<modeling_module::persistent_data::Step>,
     /// What the step dialog keeps beside its draft: the running undo batch and a pending End face.
     dialog: modeling_module::tool::StepDialog,
+    /// The step whose rows under More options stay open, since one of them was changed.
+    more_kept: Option<Uuid>,
     /// The rows of the Loft dialog's section list.
     loft_rows: crate::loft_sections::LoftRows,
     /// The extrude whose Accept waits for its build.
@@ -358,6 +361,7 @@ impl PartWorkspace {
             numbers_edited: std::collections::BTreeSet::new(),
             left_draft: None,
             dialog: modeling_module::tool::StepDialog::default(),
+            more_kept: None,
             loft_rows: crate::loft_sections::LoftRows::default(),
             accept_on_land: None,
             calibration: None,
@@ -469,6 +473,8 @@ pub struct PartSession {
     pub snap_off: bool,
     /// The DXF file of a flat pattern has the bend lines, for this session.
     pub bend_lines: bool,
+    /// The steps whose dialogs show the rows under their More options line, for this session.
+    pub(crate) more_open: Vec<step_kind::StepKind>,
     /// Drafts whose preview crashed the app or still waits for its first drawn build.
     pub preview_guards: workspace_kit::ui::recovery::PreviewGuards,
     /// The open or closed Comments panel and the comments not posted yet.
@@ -498,6 +504,7 @@ impl PartSession {
             sketch_slice: true,
             snap_off: false,
             bend_lines: true,
+            more_open: Vec::new(),
             preview_guards,
             comments: workspace_kit::comments::CommentSession::default(),
         }

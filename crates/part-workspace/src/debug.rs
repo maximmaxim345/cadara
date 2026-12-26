@@ -1294,6 +1294,7 @@ impl PartWorkspace {
                 Message::Draft(DraftMessage::Thread(ThreadEdit::Flip))
             }
             "hsize" | "tsize" if arg == "list" => Message::ToggleSizeList,
+            "moreoptions" => Message::ToggleMoreOptions,
             "tsize" => Message::Draft(DraftMessage::Thread(ThreadEdit::Size(match arg {
                 "custom" => None,
                 _ => Some(metric_size(arg)?),

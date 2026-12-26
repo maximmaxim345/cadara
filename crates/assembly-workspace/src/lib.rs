@@ -267,6 +267,8 @@ pub struct Shared {
     pub look_ups: workspace_kit::look_up::LookUps,
     /// The Joint dialog's first-use explanation was dismissed on this machine.
     pub joint_intro_dismissed: bool,
+    /// The Joint dialog shows its limits, for this session.
+    pub limits_open: bool,
     /// Drafts whose preview crashed the app or still waits for its first drawn build, shared with the Part workspace.
     pub preview_guards: workspace_kit::ui::recovery::PreviewGuards,
     /// Names of the parts, joints, patterns, motion links and exploded views this session deleted, by id, for the

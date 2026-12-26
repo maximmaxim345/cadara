@@ -280,6 +280,7 @@ impl AssemblyWorkspace {
                 "z" => JointAxis::Z,
                 _ => return None,
             })),
+            "limits" => Message::ToggleLimits,
             "jlimit" => {
                 Message::Draft(DraftMessage::ToggleLimit(LIMITS.into_iter().find(|n| {
                     n.label(axis).eq_ignore_ascii_case(&arg.replace('_', " "))

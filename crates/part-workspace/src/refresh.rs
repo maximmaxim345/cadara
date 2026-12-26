@@ -115,6 +115,7 @@ impl PartWorkspace {
     pub(crate) fn catch_up(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
         self.follow_units(cx);
         self.cancelled.take_if(|c| !c.holds(cx.project));
+        self.keep_more_open(&cx.read());
         let renamed = self.follow_parameters(cx);
         self.follow_edited_step(cx);
         if renamed {

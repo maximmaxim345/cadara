@@ -761,7 +761,9 @@ Which limits a joint has:
 Each limit is off by default and works on its own, so a joint can have only
 a Maximum.
 
-The Joint dialog, under Offset and Angle, shows a `Limits` caption and one
+The last line of the Joint dialog reads "Limits: how far the joint can go".
+A press opens it, for every joint until the app closes, and it is open while a
+limit is set, greyed with "Stays open while a limit is set". Under it stands one
 row per limit of the motion: a checkbox named after the limit
 (`Minimum angle`), which once checked shows the limit's number with its
 unit (degrees or mm) on the right, like the other numbers. Unchecked, a
@@ -770,10 +772,10 @@ greyed field holds that place, so checking a limit moves no row.
 ```
 │ Offset            [ 0 mm   ] │
 │ Angle             [ 35 °   ] │
-│ Limits                       │
+│ [ Flip ]                     │
+│ v Limits                     │
 │ [x] Minimum angle [ 0 °    ] │
 │ [x] Maximum angle [ 110 °  ] │
-│ [ Flip ]                     │
 ```
 
 - Checking a limit sets it to the joint's current value, so nothing moves,
