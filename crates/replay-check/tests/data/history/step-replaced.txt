@@ -1,0 +1,8 @@
+   0  +  0:00:00  local  Start session
+   1  +  0:00:00  local  Create Slab  [Slab]
+   2  +  0:00:00  local  Create  [Slab]
+   3  +  0:00:00  local  Create  [Slab]
+   4  +  0:00:00  local  Create  [Slab]
+   5  +  0:00:00  local  Replace file  [Slab]
+   6  +  0:00:00  local  Create  [Slab]
+   7  +  0:00:00  local  Replace file  [Slab]

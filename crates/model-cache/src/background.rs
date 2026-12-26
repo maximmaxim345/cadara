@@ -10,6 +10,7 @@ use assembly_module::flexible::PlacedWith;
 use modeling_module::inputs::Halt;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::session_data::Splice;
+use modeling_module::transfer::Held;
 use modeling_module::ModelingModule;
 use project::{CacheValidator, DataId, ProjectSource, ProjectView, TrackedProjectView};
 use std::panic::AssertUnwindSafe;
@@ -97,6 +98,9 @@ pub struct Progress {
     pub since: Instant,
     /// The step it walks, `None` outside a walk.
     pub step: Option<PartStep>,
+    /// How many parts of a replica's answer the page took in, of how many, `None` before the
+    /// first and for an answer of one part.
+    pub taken: Option<(usize, usize)>,
 }
 
 /// A build running in the background.
@@ -110,6 +114,10 @@ pub struct Running {
     /// When the build of `view` started.
     since: Instant,
     walking: Arc<Mutex<Option<PartStep>>>,
+    /// What came of a replica's answer, with the models the request named as held here.
+    pub(crate) taken: crate::remote::Taken,
+    /// Whether the replica sent all of its answer and went on.
+    pub(crate) answered: bool,
     /// Its number among the builds [`ModelCache`] started on threads.
     run: u64,
     /// The replica builds it for a copy no tab shows any more, so nothing takes the result.
@@ -124,13 +132,18 @@ impl Running {
             request,
             since: Instant::now(),
             walking: Arc::default(),
+            taken: crate::remote::Taken::default(),
+            answered: false,
             run,
             released: false,
         }
     }
 
-    pub(crate) fn sent(view: &Arc<ProjectView>, request: u64) -> Self {
-        Self::new(view, Some(request), 0)
+    pub(crate) fn sent(view: &Arc<ProjectView>, request: u64, held: Held) -> Self {
+        Self {
+            taken: crate::remote::Taken::beside(held),
+            ..Self::new(view, Some(request), 0)
+        }
     }
 
     pub(crate) const fn request(&self) -> Option<u64> {
@@ -160,8 +173,10 @@ impl Running {
         true
     }
 
-    pub(crate) fn resend(&mut self, request: u64) {
+    pub(crate) fn resend(&mut self, request: u64, held: Held) {
         self.request = Some(request);
+        self.taken = crate::remote::Taken::beside(held);
+        self.answered = false;
         self.restart();
     }
 
@@ -358,6 +373,7 @@ impl ModelCache {
                 .and_then(|(_, served)| served.walking())
         });
         let walking = run.walking();
+        let taken = run.taken.progress();
         let view = Arc::clone(&run.view);
         drop(running);
         // The threads it started and the builds it waits for walk for it too.
@@ -366,7 +382,7 @@ impl ModelCache {
                 .map(|(step, _)| step)
                 .or(walking)
         });
-        Some(Progress { since, step })
+        Some(Progress { since, step, taken })
     }
 
     /// Stops the background builds of `data`, or for a replica the build it
@@ -458,7 +474,9 @@ impl ModelCache {
             return;
         };
         if run.request().is_some() {
-            self.restart_remote();
+            if !run.answered {
+                self.restart_remote();
+            }
         } else {
             self.let_go(key, &run.view);
         }

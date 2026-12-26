@@ -2,11 +2,24 @@
 
 use crate::boundary::DialogMessage;
 use crate::dialog::List;
-use crate::panels::{scale_name, view_name};
+use crate::dimension_dialog::{DimensionMessage, DECIMALS, KINDS};
+use crate::explosion::{explosion_of, explosions_of};
+use crate::export::{ExportMessage, Format};
+use crate::panels::{misfit_text, view_name};
+use crate::sheet_dialog::{SheetMessage, PAPERS};
+use crate::title_dialog::FIELDS;
 use crate::view_dialog::{ViewMessage, DIRECTIONS, SIDES};
 use crate::{DrawingWorkspace, Message, ViewCx};
-use drawing_module::{ProjectionAngle, Scale};
+use drawing_module::{LengthUnit, ProjectionAngle, Scale, TitleField};
+use model_io::page::{Pen, TextAs};
+use model_io::sheet::scale_name;
 use uuid::Uuid;
+
+fn format_named(extension: &str) -> Option<Format> {
+    [Format::Pdf, Format::Dxf]
+        .into_iter()
+        .find(|format| format.extension() == extension)
+}
 
 impl DrawingWorkspace {
     /// Maps a debug command name to a message of the drawing. Views count from 0 over all sheets.
@@ -18,14 +31,11 @@ impl DrawingWorkspace {
     ) -> Option<Message> {
         let nth = || -> Option<Uuid> {
             let sheets = Self::drawing(cx.view, self.data).sheets().iter();
-            Some(
-                sheets
-                    .flat_map(drawing_module::Sheet::views)
-                    .nth(arg.parse().ok()?)?
-                    .id,
-            )
+            let mut all = sheets.flat_map(drawing_module::Sheet::views);
+            Some(all.nth(arg.parse().ok()?)?.id)
         };
         let view = |message| Message::Dialog(DialogMessage::View(message));
+        let sheet = |message| Message::Dialog(DialogMessage::Sheet(message));
         let on = || match arg {
             "on" => Some(true),
             "off" => Some(false),
@@ -36,17 +46,21 @@ impl DrawingWorkspace {
             "baseview" => Message::AddView,
             "sideview" => Message::AddSide,
             "editsheet" => Message::EditSheet(self.sheet(cx)?.id),
+            "edittitle" => Message::EditTitle,
             "viewlist" => Message::Dialog(DialogMessage::List(match arg {
                 "sources" => List::Sources,
+                "exploded" => List::Explosions,
                 "views" => List::Views,
                 "scales" => List::Scales,
+                "papers" => List::Papers,
                 _ => return None,
             })),
             "viewsource" => {
                 let documents = Self::drawable(cx);
-                let (_, data, _) = documents.get(arg.parse::<usize>().ok()?)?;
-                view(ViewMessage::Show(*data))
+                let listed = documents.get(arg.parse::<usize>().ok()?)?;
+                view(ViewMessage::Show(listed.data))
             }
+            "viewexploded" => view(ViewMessage::Explode(self.debug_explosion(cx, arg)?)),
             "viewfrom" => {
                 let (_, direction) = DIRECTIONS.iter().find(|(name, _)| named(name))?;
                 view(ViewMessage::From(*direction))
@@ -58,6 +72,7 @@ impl DrawingWorkspace {
             "viewof" => view(ViewMessage::Of(nth()?)),
             "hidden" => view(ViewMessage::Hidden(on()?)),
             "tangent" => view(ViewMessage::Smooth(on()?)),
+            "centers" => view(ViewMessage::Centers(on()?)),
             "scale" if arg.is_empty() => Message::Dialog(DialogMessage::Scale(None)),
             "scale" => {
                 let (paper, model) = arg.split_once(':')?;
@@ -66,20 +81,112 @@ impl DrawingWorkspace {
             }
             "typescale" => Message::Dialog(DialogMessage::TypeScale(arg.into())),
             "submitscale" => Message::Dialog(DialogMessage::SubmitScale),
-            "angle" => Message::Dialog(DialogMessage::Angle(match arg {
+            "angle" => sheet(SheetMessage::Angle(match arg {
                 "first" => ProjectionAngle::First,
                 "third" => ProjectionAngle::Third,
                 _ => return None,
             })),
+            "lengths" => sheet(SheetMessage::Length(match arg {
+                "mm" => LengthUnit::Millimeters,
+                "inch" => LengthUnit::Inches,
+                _ => return None,
+            })),
+            "paper" if named("custom") => sheet(SheetMessage::Custom),
+            "paper" => {
+                let paper = PAPERS
+                    .into_iter()
+                    .find(|paper| model_io::sheet::paper_name(*paper).is_some_and(named))?;
+                sheet(SheetMessage::Paper(paper))
+            }
+            "landscape" => sheet(SheetMessage::Landscape(on()?)),
+            "typewidth" => sheet(SheetMessage::TypeSide(0, arg.into())),
+            "typeheight" => sheet(SheetMessage::TypeSide(1, arg.into())),
+            "export" => Message::Export(match arg.split_once(':') {
+                None => ExportMessage::Open,
+                Some((format, path)) => ExportMessage::SaveTo(format_named(format)?, path.into()),
+            }),
+            "exportformat" => Message::Export(ExportMessage::Format(format_named(arg)?)),
+            "exportcontents" if arg == "sheet" => Message::Export(ExportMessage::View(None)),
+            "exportcontents" => Message::Export(ExportMessage::View(Some(nth()?))),
+            "exportto" => Message::Export(ExportMessage::To(arg.into())),
+            "exportlist" => Message::Export(ExportMessage::List),
+            "exporttext" => Message::Export(ExportMessage::Text(match arg {
+                "text" => TextAs::Text,
+                "lines" => TextAs::Lines,
+                _ => return None,
+            })),
+            "cancel" if self.export.is_some() => Message::Export(ExportMessage::Close),
             "accept" => Message::Dialog(DialogMessage::Accept),
             "cancel" => Message::Dialog(DialogMessage::Cancel),
-            "selectview" => Message::SelectView(nth()?),
+            "selectview" => Message::Select(nth()?),
             "editview" => Message::EditView(nth()?),
-            "deleteview" => Message::DeleteView(nth()?),
+            "deleteview" => Message::Delete(nth()?),
             "opensource" => Message::OpenSource(nth()?),
             "fit" => Message::Fit,
+            _ => return self.debug_written_message(cx, name, arg),
+        })
+    }
+
+    /// The messages of the title block and of dimensions and notes, which count from 0 over all
+    /// sheets.
+    fn debug_written_message(&self, cx: &ViewCx<'_>, name: &str, arg: &str) -> Option<Message> {
+        let sheets = || Self::drawing(cx.view, self.data).sheets().iter();
+        let index = || arg.parse::<usize>().ok();
+        let dimension = || {
+            let mut all = sheets().flat_map(drawing_module::Sheet::dimensions);
+            Some(all.nth(index()?)?.id)
+        };
+        let note = || {
+            let mut all = sheets().flat_map(drawing_module::Sheet::notes);
+            Some(all.nth(index()?)?.id)
+        };
+        let measure = |message| Message::Dialog(DialogMessage::Dimension(message));
+        let named = |name: &str| name.eq_ignore_ascii_case(arg);
+        Some(match name {
+            "typetitle" => {
+                let (name, text) = arg.split_once('=')?;
+                let known = |(known, _): &&(&str, TitleField)| known.eq_ignore_ascii_case(name);
+                let (_, field) = FIELDS.iter().find(known)?;
+                Message::Dialog(DialogMessage::Title(*field, text.into()))
+            }
+            "dimension" => Message::AddDimension,
+            "dimkind" => {
+                let (_, kind) = KINDS.iter().find(|(name, _)| named(name))?;
+                measure(DimensionMessage::Kind(*kind))
+            }
+            "decimals" => {
+                let (_, decimals) = DECIMALS.iter().find(|(name, _)| named(name))?;
+                measure(DimensionMessage::Decimals(*decimals))
+            }
+            "looksright" if arg.is_empty() => measure(DimensionMessage::LooksRight),
+            "looksright" => Message::LooksRight(dimension()?),
+            "pickagain" if arg.is_empty() => measure(DimensionMessage::PickAgain),
+            "pickagain" => Message::PickAgain(dimension()?),
+            "selectdimension" => Message::Select(dimension()?),
+            "editdimension" => Message::EditDimension(dimension()?),
+            "deletedimension" => Message::Delete(dimension()?),
+            "note" => Message::AddNote,
+            "typenote" => {
+                let (line, text) = arg.split_once('=')?;
+                let line = line.parse::<usize>().ok()?.checked_sub(1)?;
+                Message::Dialog(DialogMessage::Note(line, text.into()))
+            }
+            "selectnote" => Message::Select(note()?),
+            "editnote" => Message::EditNote(note()?),
+            "deletenote" => Message::Delete(note()?),
             _ => return None,
         })
+    }
+
+    /// The exploded view `arg` names for the view of the open dialog, `None` for a name of none.
+    #[expect(clippy::option_option, reason = "a view can show none")]
+    fn debug_explosion(&self, cx: &ViewCx<'_>, arg: &str) -> Option<Option<Uuid>> {
+        if arg == "off" {
+            return Some(None);
+        }
+        let (source, _) = self.preview(cx).seen(self.dialog.as_ref()?.item()?)?;
+        let shown = explosions_of(cx.view, source).get(arg.parse::<usize>().ok()?)?;
+        Some(Some(shown.id))
     }
 
     pub(crate) fn debug_lines(&self, cx: &ViewCx<'_>) -> Vec<String> {
@@ -96,13 +203,29 @@ impl DrawingWorkspace {
             self.lines.asks,
             self.lines.pictures(),
         )];
+        if state.sheet.id.is_some() {
+            let texts = state.sheet.texts.iter().map(model_io::page::Text::words);
+            out.push(format!("texts={:?}", texts.collect::<Vec<_>>()));
+        }
+        if let Some(refused) = (self.export.as_ref()).and_then(|e| self.export_notes(cx, e).refused)
+        {
+            out.push(format!("export error={:?}", refused.message()));
+        }
         for view in &state.sheet.views {
             let of =
                 (view.rail).and_then(|rail| Some(view_name(&drawing, drawing.view(rail.of)?.1)));
             let middle = state.on_screen(view.at);
             let lines = view.picture.0.as_ref();
+            let trails = lines.map_or(0, |picture| {
+                let trails = picture.strokes.iter().filter(|s| s.pen == Pen::Trail);
+                trails.count()
+            });
+            let apart = drawing.seen(view.id).zip(drawing.explosion(view.id));
+            let apart = apart.map(|((source, _), id)| {
+                explosion_of(cx.view, source, id).map_or("gone", |shown| &shown.name)
+            });
             out.push(format!(
-                "view {} scale={} at=({:.2}, {:.2}) size=({:.2}, {:.2}) strokes={} screen=({:.1}, {:.1}){}{}{}",
+                "view {} scale={} at=({:.2}, {:.2}) size=({:.2}, {:.2}) strokes={} screen=({:.1}, {:.1}){}{}{}{}{}{}",
                 (saved.view(view.id)).map_or("draft", |(_, view)| view_name(saved, view)),
                 drawing.scale_of(view.id).map_or_else(|| "sheet".into(), scale_name),
                 view.at[0],
@@ -112,10 +235,56 @@ impl DrawingWorkspace {
                 lines.map_or(0, |picture| picture.strokes.len()),
                 middle.x,
                 middle.y,
+                (view.label.as_ref())
+                    .map_or_else(String::new, |label| format!(" label={}", label.words())),
                 of.map_or_else(String::new, |of| format!(" side of {of}")),
+                apart.map_or_else(String::new, |name| format!(" exploded={name:?} trails={trails}")),
                 if state.selected == Some(view.id) { " selected" } else { "" },
+                misfit_text(&drawing, view)
+                    .map_or_else(String::new, |text| format!(" misfit={text:?}")),
                 self.status(view.id)
                     .map_or_else(String::new, |trouble| format!(" trouble={trouble:?}")),
+            ));
+        }
+        for (dimension, mark) in state.marks() {
+            let of = drawing.dimension(dimension.id);
+            let view = of.and_then(|of| Some(view_name(&drawing, drawing.view(of.view)?.1)));
+            let kind = of.map(|of| model_io::dimension::kind_of(&of.measures));
+            let ends = mark.text.corners();
+            let middle = [0, 1].map(|axis| ends[0][axis].midpoint(ends[2][axis]));
+            let at = state.on_screen(middle);
+            out.push(format!(
+                "dimension {:?} of {} kind={} trust={:?} at=({:.2}, {:.2}) screen=({:.1}, {:.1}){}",
+                mark.text.words(),
+                view.unwrap_or("no view"),
+                kind.map_or_else(String::new, |kind| format!("{kind:?}")),
+                dimension.measured.trust,
+                middle[0],
+                middle[1],
+                at.x,
+                at.y,
+                if state.selected == Some(dimension.id) {
+                    " selected"
+                } else {
+                    ""
+                },
+            ));
+        }
+        for (note, lines) in state.notes() {
+            let at = state.on_screen(lines.first().map_or(note.at, |line| line.at));
+            out.push(format!(
+                "note {:?} screen=({:.1}, {:.1}){}",
+                lines
+                    .iter()
+                    .map(model_io::page::Text::words)
+                    .collect::<Vec<_>>(),
+                at.x,
+                at.y,
+                if state.selected == Some(note.id) {
+                    " selected"
+                } else {
+                    ""
+                },
             ));
         }
         out

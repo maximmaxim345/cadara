@@ -179,6 +179,10 @@ fn imported(shape: Shape) -> Part {
         ModelingOperation::Import(Import {
             attachment,
             file_name: "board.step".into(),
+            placed_as_written: true,
+            part: None,
+            names: None,
+            format: modeling_module::operation::import::FileFormat::Step,
         }),
     );
     Part {

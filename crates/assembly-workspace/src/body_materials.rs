@@ -43,9 +43,7 @@ impl AssemblyWorkspace {
             return Some(Arc::clone(bodies));
         }
         let placed = model.placed_at(path)?;
-        let occurrence = placed.occurrence();
-        let bodies: Bodies =
-            materials::of_solids(&**cx.view, occurrence.data, occurrence.shown_source()).into();
+        let bodies: Bodies = materials::of_occurrence(&**cx.view, placed.occurrence()).into();
         held.placed.insert(path.to_vec(), Arc::clone(&bodies));
         Some(bodies)
     }

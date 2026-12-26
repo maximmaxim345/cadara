@@ -427,6 +427,7 @@ fn carry_view(from: &viewport::Viewport, to: &viewport::Viewport) -> bool {
             s.view.appearance = present.view.appearance.clone();
             s.view.framed_zoom = present.view.framed_zoom;
             s.view.framed_camera.clone_from(&present.view.framed_camera);
+            s.view.framed_size = present.view.framed_size;
             s.view.framed_free = present.view.framed_free;
             s.view.before_resize.clone_from(&present.view.before_resize);
             s.view.restored = None;
@@ -524,6 +525,15 @@ impl App {
         match history {
             Some(history) => history.panels = shown,
             None => self.panels_shown = shown,
+        }
+    }
+
+    /// Closes the drawer after the view under it became another one, so that one shows.
+    pub(crate) fn close_drawer_over_another(&mut self) {
+        if self.page().small() {
+            self.show_panels(false);
+            // A tab in History has a drawer of its own, the present must not find this one open.
+            self.panels_shown = false;
         }
     }
 

@@ -498,9 +498,14 @@ Rules:
   when a line of its profile is drawn again (`naming.md` section 16).
   Export names the part the same way.
 - The cube glyph is filled with the color of the part's material, a near
-  black one a little lighter so its lines stay readable, and stays an
-  outline on a part without a material. The tip of the row names the
-  material and its density ("PLA, 1.24 g/cm³", "No material").
+  black one a little lighter so its lines stay readable. A part without a
+  material has the color its imported file gives it, else an outline. The tip
+  of the row names the material and its density ("PLA, 1.24 g/cm³", "No
+  material", "No material, color from gearbox.step").
+- The tip of a row here, in Design and in an Assembly's Parts and Joints
+  opens right of the panel at the height of its row, so it covers no row
+  (`icara::row_tooltip`). Where the window has no room there, as on a phone,
+  it opens above its row.
 - Context menu: `Rename` (F2), `Material…`, `Show`/`Hide` (H), `Isolate`,
   `Flat pattern` (`flat-pattern.md`) and `Export…`. A right click or a long press also selects the row, so F2 and H
   act on it. `Material…` opens the Material dialog (`materials.md` section
@@ -517,13 +522,16 @@ Rules:
 
 - A click on a Parameters row's value opens the row with the value
   selected, a double click on the row with the name selected, and Tab from
-  the name selects the value, so typing replaces it.
+  the name selects the value, so typing replaces it. Tab and Shift+Tab in the
+  value go back to the name.
 - F2 opens the selected row with the name selected. Selecting a step or body
   of a Part, or a part or joint of an Assembly, takes the selection from the
   parameter, and the other way around.
 - Enter in the name moves on to the value while the value can't be saved
   yet, as in a new row, and else saves the row. Enter in the value saves it.
-- A new row's fields read Name and Value.
+- A new row's fields read Name and Value. Enter or a press outside closes it
+  while both are empty. A value without a name stays, and the row says "Enter
+  a name."
 - What more typing can mend (no value yet, a name that is a unit or taken
   so far) shows under the row in red only once Enter or a press outside it
   tried to save it, and goes away with the next key. Every other error
@@ -597,6 +605,8 @@ Replaces the always-visible text input.
     unit and a check on the one in use (Units of a document, below)
   - `New documents use ▸` with the length unit a new document starts in
     below it, `Millimeters` (Starting unit below)
+  - `Replace file…` after `Rename` for an Assembly imported from a file
+    (`attachments-and-step-import.md`, Part 4)
   - `History` after `Export` (`history.md`), greyed with "Finish the sketch
     first" while a sketch is open, and `Back to present` in its place while
     the tab is in History, where the title box's small line reads "Read

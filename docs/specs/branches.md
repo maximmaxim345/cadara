@@ -424,8 +424,7 @@ say what a session is here and where a merge and its choices undo.
 - The expanded timeline gives each branch a row of its own. More rows
   than fit in the timeline's height scroll in it, the open branch's row
   first.
-- On Phone the bottom row of buttons scrolls sideways like the tool strip
-  (`ux-core.md` section 5.5), `Back to present` and `Tools` staying in the
+- On Phone the bottom row of buttons scrolls sideways, `Back to present` and `Tools` staying in the
   top row, and row names end in an ellipsis.
 - The confirm of `Switch project` is an opaque box in the middle (section
   3). The `Branch from here` dialog and the merge review are dialogs, so

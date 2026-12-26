@@ -12,6 +12,14 @@ use modeling_module::placement::Placement;
 use modeling_workspace::viewport::calibration::Calibration;
 use modeling_workspace::viewport::manipulator::{Manipulator, PlaneAxes};
 use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+use project::Attachment;
+use std::sync::Arc;
+use workspace_kit::picked_file::{Outcome, PickedFile};
+#[cfg(not(target_arch = "wasm32"))]
+use {
+    iced::time::Instant,
+    workspace_kit::picked_file::{Reading, SHOW_AFTER},
+};
 
 /// The Distance field of a calibration.
 const DISTANCE_FIELD: &str = "calibration-distance";
@@ -20,9 +28,11 @@ const EMPTY_SCENE_WIDTH: f64 = 100.0;
 
 #[derive(Debug, Clone)]
 pub enum ImageMessage {
-    /// Name and bytes of the image file picked in the browser.
+    /// Name and bytes of the image file picked in the browser for the Part.
     #[cfg(target_arch = "wasm32")]
-    Picked(Option<(String, Vec<u8>)>),
+    Picked(project::DataId, Option<(String, Vec<u8>)>),
+    /// Lets go of the picked file before its dialog opens.
+    CancelPicked,
     ToggleFlip,
     /// Starts or stops clicking two points on the image.
     Calibrate,
@@ -39,6 +49,19 @@ pub struct CalibrationInput {
     pub focused: bool,
 }
 
+/// An image file picked for a new reference image, until its dialog opens.
+pub struct PickedImage {
+    name: String,
+    state: PickedState,
+}
+
+enum PickedState {
+    #[cfg(not(target_arch = "wasm32"))]
+    Reading(Reading<PickedFile<[u32; 2]>>, Instant),
+    /// Waits until no other dialog is open.
+    Read(PickedFile<[u32; 2]>),
+}
+
 /// Why a file can't be a reference image.
 #[derive(Debug, thiserror::Error)]
 enum ImageFileError {
@@ -52,11 +75,16 @@ impl PartWorkspace {
     pub(crate) fn update_reference_image(&mut self, cx: &mut Cx<'_>, message: &ImageMessage) {
         match message {
             #[cfg(target_arch = "wasm32")]
-            ImageMessage::Picked(picked) => {
-                if let Some((name, bytes)) = picked {
-                    self.add_reference_image(cx, name, bytes);
+            ImageMessage::Picked(data, picked) => {
+                if let Some((name, bytes)) = picked.as_ref().filter(|_| *data == cx.data) {
+                    let contents = Arc::new(Attachment::new(bytes.clone()));
+                    let read = image_size(&contents)
+                        .map(|found| PickedFile { contents, found })
+                        .map_err(|e| e.to_string());
+                    self.take_image(cx, name.clone(), read);
                 }
             }
+            ImageMessage::CancelPicked => self.picked_image = None,
             ImageMessage::ToggleFlip => self.edit_draft(cx, |op| {
                 if let ModelingOperation::ReferenceImage(image) = op {
                     image.flipped = !image.flipped;
@@ -259,7 +287,7 @@ impl PartWorkspace {
     }
 
     /// Asks for the image file of a new reference image.
-    pub(crate) fn pick_reference_image(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
+    pub(crate) fn pick_reference_image(&mut self, cx: &Cx<'_>) -> iced::Task<Message> {
         if Self::draft(&cx.read()).is_some() {
             return iced::Task::none();
         }
@@ -269,56 +297,121 @@ impl PartWorkspace {
                 .add_filter("Image", &["png", "jpg", "jpeg", "PNG", "JPG", "JPEG"])
                 .pick_file()
             {
-                self.add_reference_image_file(cx, &path);
+                self.read_reference_image(&path);
             }
             iced::Task::none()
         }
         #[cfg(target_arch = "wasm32")]
-        iced::Task::perform(
-            workspace_kit::ui::upload::pick(Some("image/png,image/jpeg")),
-            |picked| Message::ReferenceImage(ImageMessage::Picked(picked)),
-        )
+        {
+            let data = cx.data;
+            iced::Task::perform(
+                workspace_kit::ui::upload::pick(Some("image/png,image/jpeg")),
+                move |picked| Message::ReferenceImage(ImageMessage::Picked(data, picked)),
+            )
+        }
     }
 
+    /// Reads the image file at `path` for a new reference image, in place of one still read.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn add_reference_image_file(&mut self, cx: &mut Cx<'_>, path: &std::path::Path) {
-        match std::fs::read(path) {
-            Ok(bytes) => {
-                let name = path
-                    .file_name()
-                    .map_or_default(|n| n.to_string_lossy().into_owned());
-                self.add_reference_image(cx, &name, &bytes);
+    pub(crate) fn read_reference_image(&mut self, path: &std::path::Path) {
+        let name = path
+            .file_name()
+            .map_or_default(|n| n.to_string_lossy().into_owned());
+        let reading = Reading::start(path.to_path_buf(), |file, _| {
+            Some(image_size(file).map_err(|e| e.to_string()))
+        });
+        self.picked_image = Some(PickedImage {
+            name,
+            state: PickedState::Reading(reading, Instant::now()),
+        });
+    }
+
+    /// Opens the dialog of a picked image once its file is read and no other dialog is open.
+    pub(crate) fn poll_picked_image(&mut self, cx: &mut Cx<'_>) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(PickedImage {
+            name,
+            state: PickedState::Reading(reading, _),
+        }) = &self.picked_image
+        {
+            if let Some(read) = reading.take_outcome() {
+                let name = name.clone();
+                self.take_image(cx, name, read);
+            }
+        }
+        let free = !cx.read_only && Self::draft(&cx.read()).is_none();
+        let ready = self
+            .picked_image
+            .take_if(|picked| free && matches!(picked.state, PickedState::Read(_)));
+        if let Some(PickedImage {
+            name,
+            state: PickedState::Read(file),
+        }) = ready
+        {
+            self.add_reference_image(cx, &name, file);
+        }
+    }
+
+    fn take_image(&mut self, cx: &mut Cx<'_>, name: String, read: Outcome<[u32; 2]>) {
+        self.picked_image = None;
+        match read {
+            Ok(file) => {
+                self.picked_image = Some(PickedImage {
+                    name,
+                    state: PickedState::Read(file),
+                });
             }
             Err(e) => cx.request(workspace::Request::FileError(format!(
-                "Opening the image failed. {}",
-                storage::files::LoadError::from(e)
+                "Adding {name} failed. {e}"
             ))),
         }
     }
 
-    /// Opens an Image draft of the file `name` with `bytes`, asking for its plane.
-    pub(crate) fn add_reference_image(&mut self, cx: &mut Cx<'_>, name: &str, bytes: &[u8]) {
-        let pixels = match image_size(bytes) {
-            Ok(pixels) => pixels,
-            Err(e) => {
-                cx.request(workspace::Request::FileError(format!(
-                    "Adding the image failed. {e}"
-                )));
-                return;
+    /// What the page tells of a picked image before its dialog opens.
+    pub(crate) fn picked_image_notice(
+        &self,
+        cx: &ViewCx<'_>,
+    ) -> Option<workspace::Notice<Message>> {
+        let PickedImage { name, state } = self.picked_image.as_ref()?;
+        let text = match state {
+            #[cfg(not(target_arch = "wasm32"))]
+            PickedState::Reading(_, since) if since.elapsed() < SHOW_AFTER => return None,
+            #[cfg(not(target_arch = "wasm32"))]
+            PickedState::Reading(..) => format!("Reading {name}"),
+            PickedState::Read(_) if cx.read_only => {
+                format!("{name} is ready. It opens once you leave History.")
+            }
+            PickedState::Read(_) => {
+                format!("{name} is ready. It opens once this dialog is closed.")
             }
         };
+        Some(workspace::Notice {
+            text,
+            button: Some((
+                "Cancel",
+                Message::ReferenceImage(ImageMessage::CancelPicked),
+            )),
+        })
+    }
+
+    /// Opens an Image draft of the file `name`, asking for its plane.
+    fn add_reference_image(&mut self, cx: &mut Cx<'_>, name: &str, file: PickedFile<[u32; 2]>) {
+        let PickedFile {
+            contents,
+            found: pixels,
+        } = file;
         cx.request(workspace::Request::FileOpened);
         let stem = std::path::Path::new(name)
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| Self::next_step_name(&cx.read(), "Image"));
-        let image = project::AttachmentId::of(bytes);
+        let image = contents.id();
         let stored = cx.view.attachment(image).is_some();
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.inbox.picked_image = (!stored).then(|| (image, std::sync::Arc::from(bytes)));
+                s.inbox.picked_image = (!stored).then_some(contents);
             });
         let operation = ModelingOperation::ReferenceImage(ReferenceImage {
             image,
@@ -349,13 +442,13 @@ impl PartWorkspace {
     }
 
     /// The picked file of the drafted image, for storing it in the project with the step.
-    pub(crate) fn picked_image_file(cx: &ViewCx<'_>) -> Option<Vec<u8>> {
+    pub(crate) fn picked_image_file(cx: &ViewCx<'_>) -> Option<Arc<Attachment>> {
         let ModelingOperation::ReferenceImage(image) = &Self::draft(cx)?.item.operation else {
             return None;
         };
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
-        let (id, bytes) = state.inbox.picked_image.as_ref()?;
-        (*id == image.image).then(|| bytes.to_vec())
+        let picked = state.inbox.picked_image.as_ref()?;
+        (picked.id() == image.image).then(|| Arc::clone(picked))
     }
 
     /// Forgets the picked file once no draft shows it.
@@ -370,7 +463,7 @@ impl PartWorkspace {
                 if s.inbox
                     .picked_image
                     .as_ref()
-                    .is_some_and(|(id, _)| Some(*id) != drafted)
+                    .is_some_and(|picked| Some(picked.id()) != drafted)
                 {
                     s.inbox.picked_image = None;
                 }

@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::ops::{Deref, Range};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, OnceLock};
 
 use crate::{
     mesh_cache::{SharedModel, Sources},
@@ -102,8 +102,7 @@ pub struct MeshPart {
     pub key: u64,
     /// The [`SourceMesh::id`] of the mesh it places.
     pub source: uuid::Uuid,
-    /// That mesh where it is at hand, `None` for a Part, which is its own source, and for a
-    /// mesh read from bytes.
+    /// That mesh, `None` for a Part, which is its own source.
     #[serde(skip)]
     pub mesh: Option<Arc<SourceMesh>>,
     /// Where it places that mesh, the identity for a Part.
@@ -547,24 +546,15 @@ pub fn triangulate(built: &BuiltModel) {
 
 /// Meshes `built` and keeps the mesh with it, so a page it is sent to reads the mesh back.
 ///
-/// A model holding one already keeps it. A model placing others moves the meshes of their models
-/// into place, each meshed once while its model lives.
-///
-/// # Panics
-/// Panics when another call panicked while moving meshes into place.
+/// A model holding one already keeps it, and one placing others keeps none, since the page moves
+/// the meshes of their models into place.
 pub fn mesh_with(built: &BuiltModel) {
-    static SOURCES: Mutex<Sources> = Mutex::new(Sources::new());
     if !built.derived.is_empty() {
         return;
     }
     if built.occurrences.is_empty() {
         triangulate(built);
         built.derived.set(rich_mesh(built));
-    } else {
-        let mut sources = SOURCES
-            .lock()
-            .expect("no code panics while holding the placed sources");
-        built.derived.set(sources.placed(built, &[]));
     }
 }
 
@@ -1108,6 +1098,16 @@ impl SourceMesh {
         self.id
     }
 
+    /// About how many bytes it takes.
+    #[must_use]
+    pub fn size(&self) -> usize {
+        size_of_val(&self.nodes[..])
+            + size_of_val(&self.normals[..])
+            + size_of_val(&self.bodies[..])
+            + size_of_val(&self.indices[..])
+            + self.placed_size(0)
+    }
+
     /// About how many bytes the faces and edges of a placement of it, `depth` instances down,
     /// take with their names.
     fn placed_size(&self, depth: usize) -> usize {
@@ -1280,7 +1280,7 @@ impl SourceMesh {
     }
 
     /// The mesh of `built`, which this meshes, where it stands.
-    fn alone(self, built: &BuiltModel) -> RichMesh {
+    pub(crate) fn alone(&self, built: &BuiltModel) -> RichMesh {
         let id = uuid::Uuid::new_v4();
         let mut mesh = RichMesh {
             mesh: MeshData {
@@ -1317,7 +1317,7 @@ impl SourceMesh {
         let start = mesh.ends();
         let part = self.add(&mut mesh, None, 0, key(&id), None);
         mesh.end_piece(&start, part.key, vec![part]);
-        mesh.normals = self.normals;
+        mesh.normals.clone_from(&self.normals);
         mesh
     }
 

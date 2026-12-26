@@ -1,6 +1,7 @@
 //! The resolved material of a body, as `docs/specs/materials.md` section 5 promises it.
 
-/// A material of the project's library, resolved for one body.
+/// A material of the project's library, resolved for one body, or the color an imported file gives
+/// a body without one, which has the nil id and no name.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Material {
     pub id: uuid::Uuid,

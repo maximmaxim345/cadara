@@ -270,7 +270,7 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
 }
 
 /// A field for one line of text as wide as its dialog, with its label above it. Esc sends `on_escape` before it lets go of the focus.
-pub fn text_field<'a, Message: Clone + 'a>(
+pub fn wide_text_field<'a, Message: Clone + 'a>(
     label: &'a str,
     id: impl Into<iced::widget::Id>,
     value: &'a str,
@@ -346,21 +346,26 @@ fn named_checkbox<'a, Message: 'a>(
     let press = on_toggle
         .clone()
         .map(|on_toggle| move || on_toggle(!checked));
-    let checkbox = iced::widget::checkbox(checked)
-        .label(label)
-        .on_toggle_maybe(on_toggle.map(|on_toggle| move |checked| on_toggle(checked)))
-        .size(CHECKBOX_SIZE)
-        .text_size(TEXT_SMALL)
-        .style(|_theme, status| {
-            use iced::widget::checkbox::Status;
-            match status {
-                Status::Active { is_checked } => checkbox_style(is_checked, false, false),
-                Status::Hovered { is_checked } => checkbox_style(is_checked, true, false),
-                Status::Disabled { is_checked } => checkbox_style(is_checked, false, true),
-            }
-        });
+    let checkbox = iced::widget::checkbox(checked);
+    // An empty label would still take the space before it, which the ring goes around.
+    let checkbox = if label.is_empty() {
+        checkbox
+    } else {
+        checkbox.label(label)
+    }
+    .on_toggle_maybe(on_toggle.map(|on_toggle| move |checked| on_toggle(checked)))
+    .size(CHECKBOX_SIZE)
+    .text_size(TEXT_SMALL)
+    .style(|_theme, status| {
+        use iced::widget::checkbox::Status;
+        match status {
+            Status::Active { is_checked } => checkbox_style(is_checked, false, false),
+            Status::Hovered { is_checked } => checkbox_style(is_checked, true, false),
+            Status::Disabled { is_checked } => checkbox_style(is_checked, false, true),
+        }
+    });
     crate::hit_area::touch_tall(crate::first_input::input(
-        stop(checkbox, name, Role::Check)
+        stop(crate::finger_tap(checkbox), name, Role::Check)
             .active(checked)
             .on_press_maybe(press)
             .outset(CHECKBOX_OUTSET),

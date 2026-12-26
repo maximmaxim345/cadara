@@ -9,7 +9,7 @@ use modeling_module::step_error::{FilletError, WalkError};
 use modeling_module::topo::name::{
     CurveFragmentKey, FragmentStart, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
 };
-use modeling_module::transfer::{ModelIndex, Reader, Writer};
+use modeling_module::transfer::{Crossed, ModelIndex, Reader, Writer};
 use module::DataSection;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -288,7 +288,7 @@ fn a_kept_model_stands_for_a_sent_one_only_while_both_hold_the_same() {
         let mut writer = Writer::new();
         let index = writer.model(model);
         let (reader, index): (Reader, ModelIndex) =
-            Reader::read(&writer.finish(&index).unwrap()).unwrap();
+            Reader::read(&writer.message(&index).unwrap()).unwrap();
         Arc::clone(reader.model(index).unwrap())
     });
     assert!(!sent[1].errors.is_empty() && !sent[2].warnings.is_empty());
@@ -296,12 +296,14 @@ fn a_kept_model_stands_for_a_sent_one_only_while_both_hold_the_same() {
     for (i, sent) in sent.iter().enumerate() {
         let mut writer = Writer::new();
         let index = writer.model(sent);
-        let message = writer.finish(&index).unwrap();
+        let message = writer.message(&index).unwrap();
         for (j, kept) in kept.iter().enumerate() {
-            let (reader, _) = Reader::read_sharing(&message, |index: &ModelIndex| {
-                [(*index, Arc::clone(kept))].into()
-            })
-            .unwrap();
+            let mut reader = Reader::default();
+            reader
+                .take_sharing(&message, &mut Crossed::default(), |index: &ModelIndex| {
+                    [(*index, Arc::clone(kept))].into()
+                })
+                .unwrap();
             let taken = Arc::ptr_eq(reader.model(index).unwrap(), kept);
             assert_eq!(taken, i == j, "{i} {j}");
         }

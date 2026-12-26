@@ -222,7 +222,7 @@ impl PartWorkspace {
 
     #[allow(clippy::too_many_lines)]
     pub(crate) fn parts_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
-        use iced::widget::{column, container, scrollable, text};
+        use iced::widget::{column, container, text};
 
         let mut rows = column![];
         let parts = Self::parts(cx);
@@ -279,10 +279,10 @@ impl PartWorkspace {
             );
             let PartId::Body(id) = &part;
             let body = self.body_material(cx, id);
-            let glyph = body.as_ref().and_then(|b| b.material.as_ref()).map_or(
+            let glyph = body.as_ref().and_then(|b| b.look()).map_or(
                 icara::RowIcon::Icon(icara::Icon::Part),
-                |material| {
-                    let fill = workspace_kit::materials::glyph_fill(&material.look);
+                |look| {
+                    let fill = workspace_kit::materials::glyph_fill(&look);
                     icara::RowIcon::Filled(icara::Icon::Part, fill)
                 },
             );
@@ -305,7 +305,7 @@ impl PartWorkspace {
                     move |key| part_key(&part, key)
                 });
             let row = match tip {
-                Some(tip) => icara::tooltip(row, tip),
+                Some(tip) => icara::row_tooltip(row, tip),
                 None => row.into(),
             };
             rows = rows.push(
@@ -314,7 +314,7 @@ impl PartWorkspace {
                     .on_exit(Message::Panel(PanelMessage::HoverPart(part, false))),
             );
         }
-        let body = scrollable(container(rows).padding(iced::Padding {
+        let body = icara::scrollable(container(rows).padding(iced::Padding {
             left: icara::timeline::GUTTER,
             ..iced::Padding::ZERO
         }));

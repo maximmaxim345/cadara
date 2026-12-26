@@ -128,6 +128,8 @@ fn a_copy_made_before_the_next_save_has_its_attachments() {
     let picture = root.join("New project").join("picture.png");
     std::fs::write(&picture, PNG).expect("the folder is writable");
     window.driver_msg(&format!("image:{}", picture.display()));
+    workspace_kit::background::finish();
+    window.settle();
     window.driver_msg("accept");
     window.msg("copyproject:0");
     let log = std::fs::read(storage::layout::log_path(&copy_in(&root))).expect("saved");

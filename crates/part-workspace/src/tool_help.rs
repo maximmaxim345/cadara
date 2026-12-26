@@ -9,10 +9,10 @@ pub const SELECT: ToolHelp = ToolHelp {
     text: "Picks what the next tool works on. Pick a face, an edge or a sketch.",
 };
 
-/// What the tool of `kind` does, `None` for a kind no tool makes.
-#[allow(clippy::too_many_lines, reason = "one arm per tool")]
-pub const fn step_help(kind: StepKind) -> Option<ToolHelp> {
-    let help = match kind {
+/// What the tool of `kind` does.
+#[allow(clippy::too_many_lines)]
+pub const fn step_help(kind: StepKind) -> ToolHelp {
+    match kind {
         StepKind::Sketch => ToolHelp {
             frames: &[d::SKETCH_1, d::SKETCH_2],
             text: "Draws flat shapes for the other tools. Pick a plane or a flat face to draw on.",
@@ -152,7 +152,10 @@ pub const fn step_help(kind: StepKind) -> Option<ToolHelp> {
             text: "Moves or turns faces, and the body follows. Pick a face, like the wall of a \
                    hole, then an axis and how far.",
         },
-        StepKind::Import => return None,
-    };
-    Some(help)
+        StepKind::Import => ToolHelp {
+            frames: &[d::IMPORT_1, d::IMPORT_2],
+            text: "Brings a STEP file from another CAD program into this part. Pick the file, and \
+                   its bodies appear where the file has them.",
+        },
+    }
 }

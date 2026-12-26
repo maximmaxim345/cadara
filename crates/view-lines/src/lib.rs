@@ -68,20 +68,27 @@ pub enum LineKind {
     Outline,
     /// An edge between tangent faces.
     Smooth,
+    /// The way a part took from where it stands, which hides nothing.
+    Trail,
 }
 
-/// The edge or face a line shows, by its place in `Shape::edges` or `Shape::faces` of its solid,
-/// not of the shape [`Solid::read_all`] took the solid out of.
+/// What a line shows.
+///
+/// An edge or a face by its place in `Shape::edges` or `Shape::faces` of its solid, not of the
+/// shape [`Solid::read_all`] took the solid out of, or a trail by its place among those of
+/// [`Work::with_trails`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Item {
     Edge(u32),
     Face(u32),
+    Trail(u32),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Source {
     /// The place of the solid among those the view was made of, a shape read with
-    /// [`Solid::read_all`] giving one for each of its solids.
+    /// [`Solid::read_all`] giving one for each of its solids. [`u32::MAX`] for a trail, which
+    /// belongs to none.
     pub solid: u32,
     pub item: Item,
 }

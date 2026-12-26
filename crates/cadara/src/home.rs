@@ -803,10 +803,12 @@ impl App {
             && self.home.menu.take().is_none()
             && !std::mem::take(&mut self.home.recent_open)
             && !self.escape_search()
+            && !self.cancel_shown_step_import()
             && self.home.confirm_delete.take().is_none()
             && self.home.confirm_delete_project.take().is_none()
             && self.home.confirm_delete_collection.take().is_none()
             && self.home.draft.take().is_none()
+            && !self.cancel_last_archive_read()
         {
             self.home.filter.clear();
             self.home.tag_filter.clear();
@@ -843,6 +845,12 @@ impl App {
             }
         }
         if self.home.draft.is_some() || self.home.menu.is_some() {
+            return iced::Task::none();
+        }
+        if self.shown_step_import().is_some() {
+            if matches!(key, Key::Enter) {
+                self.update_step_import(crate::step_dialog::StepImportMessage::Accept);
+            }
             return iced::Task::none();
         }
         let Some(item) = self.home.selected.clone() else {
@@ -1068,6 +1076,7 @@ impl App {
     /// Closes the tabs of the project at `path`, which is gone, and drops it from the recents and
     /// the page history.
     pub(crate) fn forget_project(&mut self, path: &Path) {
+        self.stop_step_reads_into(path);
         self.drop_deleted_project(path);
         self.home.hovered_project = None;
         self.forget_project_pages(path);
@@ -1265,6 +1274,7 @@ impl App {
                 open.autosave.move_to(to.clone());
             }
         }
+        self.move_step_reads(from, &to);
         self.follow_tabs(from, &to);
     }
 
@@ -1287,6 +1297,7 @@ impl App {
                 }
             }
         }
+        self.move_step_reads(from, &to);
         self.follow_tabs(from, &to);
         self.rescan();
     }
@@ -1421,11 +1432,15 @@ impl App {
         {
             layers = layers.push(dialog);
         }
+        if let Some(dialog) = self.step_dialog() {
+            layers = layers.push(self.in_safe_area(dialog));
+        }
         let above_buttons =
             workspace_kit::view_frame::FLOAT_MARGIN + icara::floating::FLOATING_HEIGHT + 8.0;
         let banner_bottom = if page.small() { above_buttons } else { 16.0 };
-        let notice =
-            crate::undo::above_each_other(self.page_notice(), self.export_notice(true, true));
+        let running =
+            crate::undo::above_each_other(self.export_notice(true, true), self.read_notice(true));
+        let notice = crate::undo::above_each_other(self.page_notice(), running);
         if let Some(banner) = self.notice_and_file_error(notice, 0.0) {
             let banner = crate::document_page::at_bottom(banner, banner_bottom);
             layers = layers.push(self.in_safe_area(self.home_part(Part::View, banner)));
@@ -1457,7 +1472,7 @@ impl App {
         page: Page,
         body: iced::Element<'a, Message>,
     ) -> iced::widget::Container<'a, Message> {
-        use iced::widget::{column, container, scrollable};
+        use iced::widget::{column, container};
 
         let phone = page.class == SizeClass::Phone;
         let sides = if page.small() { 16.0 } else { 32.0 };
@@ -1470,20 +1485,25 @@ impl App {
                     ]
                 }))
                 .push(
-                    scrollable(icara::scroll_lock(
-                        container(body)
-                            .padding(iced::Padding {
-                                top: if phone { 12.0 } else { 18.0 },
-                                left: sides,
-                                right: sides,
-                                bottom: if page.small() { 96.0 } else { 24.0 },
-                            })
-                            .width(iced::Length::Fill),
-                        self.home.drag.as_ref().is_some_and(|d| d.touch)
-                            || self.home.project_drag.as_ref().is_some_and(|d| d.touch),
-                    ))
-                    .id(crate::duplicate::PAGE_SCROLL_ID)
-                    .height(iced::Length::Fill),
+                    // Around the list for the room under a short page.
+                    self.page_area(
+                        icara::scrollable(icara::scroll_lock(
+                            self.page_area(
+                                container(body)
+                                    .padding(iced::Padding {
+                                        top: if phone { 12.0 } else { 18.0 },
+                                        left: sides,
+                                        right: sides,
+                                        bottom: if page.small() { 96.0 } else { 24.0 },
+                                    })
+                                    .width(iced::Length::Fill),
+                            ),
+                            self.home.drag.as_ref().is_some_and(|d| d.touch)
+                                || self.home.project_drag.as_ref().is_some_and(|d| d.touch),
+                        ))
+                        .id(crate::duplicate::PAGE_SCROLL_ID)
+                        .height(iced::Length::Fill),
+                    ),
                 ),
         )
         .style(|_theme| container::Style {
@@ -1525,7 +1545,7 @@ impl App {
                     Message::TogglePanels,
                 ))
             }))
-            .push((!upright_drawer).then(|| icara::shield(self.switcher_button(0.0))))
+            .push((!upright_drawer).then(|| icara::shield(self.switcher_button(false))))
             .spacing(8);
         let search = (phone && !upright_drawer).then(|| {
             icara::tooltip(
@@ -1540,12 +1560,8 @@ impl App {
                 "Search",
             )
         });
-        let field = (phone && self.home.search_open && !open).then(|| {
-            icara::shield(icara::system_keyboard(
-                self.search_field(),
-                &self.home.search.text,
-            ))
-        });
+        let field =
+            (phone && self.home.search_open && !open).then(|| icara::shield(self.search_field()));
         let buttons: iced::Element<'a, Message> = container(
             column![]
                 .push(field)
@@ -1559,7 +1575,7 @@ impl App {
         match side.filter(|_| open) {
             Some(side) => {
                 let top = if phone { 0.0 } else { HEADER_HEIGHT + 1.0 };
-                crate::document_page::drawer(page, top, side, buttons)
+                crate::document_page::drawer(page, top, side, buttons, None)
             }
             None => buttons,
         }
@@ -2275,7 +2291,7 @@ impl App {
                 let mut items = new_document_items(&crate::workspaces::kinds(), &here, true);
                 items.extend([
                     menu_item("New folder here", explorer(E::StartNewFolder(here.clone()))),
-                    menu_item("Import STEP here\u{2026}", explorer(E::ImportStep(here))),
+                    import_item(here),
                 ]);
                 items
             }
@@ -2285,7 +2301,7 @@ impl App {
                 let mut items = new_document_items(&crate::workspaces::kinds(), &here, true);
                 items.extend([
                     menu_item("New folder here", explorer(E::StartNewFolder(here.clone()))),
-                    menu_item("Import STEP here\u{2026}", explorer(E::ImportStep(here))),
+                    import_item(here),
                     menu_item("Open folder", explorer(E::OpenFolder(folder.clone()))),
                     menu_item("Rename", explorer(E::StartRename(item.clone()))).shortcut("F2"),
                     menu_item("Delete", explorer(E::AskDelete(item))).shortcut("Del"),
@@ -2381,6 +2397,14 @@ fn new_document_menu(
             }
         })
         .collect()
+}
+
+fn import_item(here: project::FolderPath) -> icara::MenuItem<Message> {
+    let import = crate::explorer::ExplorerMessage::ImportStep(here);
+    icara::menu_item(
+        "Import STEP or STL here\u{2026}",
+        Some(Message::Home(HomeMessage::Explorer(import))),
+    )
 }
 
 /// Entries creating a document of each of `kinds` in `folder`, labelled `New part here` while `here`.

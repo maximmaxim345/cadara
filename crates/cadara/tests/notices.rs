@@ -175,3 +175,78 @@ fn a_failure_and_a_notice_show_together_above_the_open_drawer() {
         "{texts:#?}"
     );
 }
+
+/// Fails a file operation in windows of several sizes and closes its banner in each, which lies
+/// over none of `buttons` and leaves `shown` on screen.
+fn assert_failures_close_beside(shell: &mut ShellHarness, buttons: &[&str], shown: &str) {
+    for (width, height) in [
+        (390.0, 844.0),
+        (844.0, 390.0),
+        (820.0, 1180.0),
+        (1440.0, 900.0),
+    ] {
+        let window = format!("{width} x {height}");
+        shell.resize(width, height);
+        let banner = format!(
+            "Import failed in a window of {window}. Repair the file in the program it comes from."
+        );
+        shell.fail_file(&banner);
+        let message = shell
+            .text_bounds(&banner)
+            .unwrap_or_else(|| panic!("the banner shows at {window}"));
+        for button in buttons {
+            let button = shell
+                .text_bounds(button)
+                .unwrap_or_else(|| panic!("`{button}` shows at {window}"));
+            assert!(
+                !message.expand(12.0).intersects(&button),
+                "{message:?} leaves the button at {button:?} free at {window}"
+            );
+        }
+        close_banner(shell, &banner);
+        assert_eq!(shell.file_banner(), None, "its button works at {window}");
+        assert!(shell.shows_text(shown), "`{shown}` stays at {window}");
+    }
+}
+
+/// The shell with a coil whose pitch is the parameter `rise`.
+fn part_with_a_parameter() -> ShellHarness {
+    let mut shell = ShellHarness::new();
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    for name in [
+        "addparam:rise=12",
+        "add:coil",
+        "axis:z",
+        "value:pitch=rise",
+        "accept",
+    ] {
+        shell.workspace_msg(name);
+    }
+    shell.settle();
+    shell
+}
+
+#[test]
+fn a_failure_closes_over_the_modal_export_dialog() {
+    let mut shell = part_with_a_parameter();
+    shell.workspace_msg("export");
+    assert_failures_close_beside(&mut shell, &["Cancel"], "Cancel");
+}
+
+#[test]
+fn a_failure_closes_over_the_tool_gallery() {
+    let mut shell = part_with_a_parameter();
+    for opened in ["gallery", "gallery:more"] {
+        shell.msg(opened);
+        assert_failures_close_beside(&mut shell, &["All tools"], "All tools");
+        shell.msg("gallery:close");
+    }
+}
+
+#[test]
+fn a_failure_leaves_the_buttons_of_a_question_free() {
+    let mut shell = part_with_a_parameter();
+    shell.workspace_msg("delparam:rise");
+    assert_failures_close_beside(&mut shell, &["Cancel", "Delete"], "Cancel");
+}

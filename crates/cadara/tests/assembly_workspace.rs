@@ -425,3 +425,25 @@ fn a_typed_rotation_leaves_no_expression_in_a_position_it_moved() {
     assert!(instance(&after).expressions.is_empty());
     assert!((instance(&after).placement.translation[0] - 50.0).abs() > 1.0);
 }
+
+#[test]
+fn a_length_past_1_km_is_refused_in_a_placement_and_in_a_part_parameter() {
+    const REFUSED: &str = "Enter a length of at most 1 km.";
+    let mut assembly = assembly_with_a_part_parameter();
+    assembly.ui_msg("partparams:0");
+    let kept = drafted(&assembly).1;
+    assembly.msg("override:knob_h=1e308");
+    assert!(assembly.ui_text(REFUSED).is_some());
+    assert_eq!(drafted(&assembly).1, kept);
+
+    let mut assembly = WorkspaceHarness::assembly();
+    assembly.msg("insertsrc:1");
+    let refused = |assembly: &WorkspaceHarness| {
+        let line = format!("debug dump status: error: X: {REFUSED}");
+        assembly.dump().contains(&line)
+    };
+    assembly.msg("value:x=1000001");
+    assert!(refused(&assembly), "{:?}", assembly.dump());
+    assembly.msg("value:x=1000000");
+    assert!(!refused(&assembly));
+}

@@ -1,7 +1,7 @@
 //! Plates with holes, pockets and bosses, imported from a STEP file like a body without steps to edit.
 use super::{add, rect_sketch};
 use modeling_module::inputs::ProjectInputs;
-use modeling_module::operation::import::Import;
+use modeling_module::operation::import::{FileFormat, Import};
 use modeling_module::operation::sketch::{PlaneFrame, SketchPlane};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
@@ -43,6 +43,10 @@ pub fn imported(solid: &Shape) -> (Files, PersistentData) {
         ModelingOperation::Import(Import {
             attachment,
             file_name: "part.step".into(),
+            placed_as_written: true,
+            part: None,
+            names: None,
+            format: FileFormat::Step,
         }),
     );
     (files, pd)

@@ -17,6 +17,8 @@ pub struct Panels<'a, M> {
     pub dialog: Option<Dialog<'a, M>>,
     /// Above the panels, each placed by the workspace and kept in its slot while hidden.
     pub overlays: Vec<Element<'a, M>>,
+    /// Whether one of `overlays` asks a question in the middle of the page.
+    pub asks: bool,
     /// Entries the title box menu shows after Rename.
     pub title_menu: Vec<icara::MenuItem<M>>,
     /// The suggestion bar at the bottom of the viewport, none while `None`.
@@ -26,7 +28,30 @@ pub struct Panels<'a, M> {
     /// The controls the shell shows on the suggestion bar, as wide as it.
     pub controls: Option<Controls<'a, M>>,
     /// A short notice the shell floats above the suggestion bar.
-    pub notice: Option<String>,
+    pub notice: Option<Notice<M>>,
+}
+
+/// A line of text the shell floats, with a button beside it.
+pub struct Notice<M> {
+    pub text: String,
+    pub button: Option<(&'static str, M)>,
+}
+
+impl<M> From<String> for Notice<M> {
+    fn from(text: String) -> Self {
+        Self { text, button: None }
+    }
+}
+
+impl<M> Notice<M> {
+    /// The notice with `map` over its message.
+    #[must_use]
+    pub fn map<N>(self, map: impl FnOnce(M) -> N) -> Notice<N> {
+        Notice {
+            text: self.text,
+            button: self.button.map(|(label, message)| (label, map(message))),
+        }
+    }
 }
 
 /// A panel of the left column.
@@ -84,6 +109,8 @@ pub struct Dialog<'a, M> {
     /// The view and the workspace's panels take presses beside a modal dialog that picks from
     /// them, the workspace leaving out what it doesn't pick.
     pub picks: bool,
+    /// What Enter does while the dialog is modal. The workspace's shortcuts get no key then.
+    pub enter: Option<M>,
 }
 
 impl<'a, M: 'a> Dialog<'a, M> {
@@ -94,13 +121,7 @@ impl<'a, M: 'a> Dialog<'a, M> {
         key: &impl std::hash::Hash,
         resized: impl Fn(iced::Size) -> M + 'a,
     ) -> Self {
-        Self {
-            content,
-            key: icara::dialog::key_of(key),
-            resized: Some(Box::new(resized)),
-            modal: false,
-            picks: false,
-        }
+        Self::unmeasured(content).measure(key, resized)
     }
 
     #[must_use]
@@ -111,7 +132,20 @@ impl<'a, M: 'a> Dialog<'a, M> {
             resized: None,
             modal: false,
             picks: false,
+            enter: None,
         }
+    }
+
+    /// The dialog measured again whenever `key` changes, sending `resized` of its size.
+    #[must_use]
+    pub fn measure(
+        mut self,
+        key: &impl std::hash::Hash,
+        resized: impl Fn(iced::Size) -> M + 'a,
+    ) -> Self {
+        self.key = icara::dialog::key_of(key);
+        self.resized = Some(Box::new(resized));
+        self
     }
 
     #[must_use]
@@ -128,18 +162,27 @@ impl<'a, M: 'a> Dialog<'a, M> {
         self
     }
 
+    /// Enter sends `message` while the dialog is modal.
+    #[must_use]
+    pub fn on_enter(mut self, message: Option<M>) -> Self {
+        self.enter = message;
+        self
+    }
+
     /// The same dialog sending `f` of its messages.
     pub fn map<B: 'a>(self, f: impl Fn(M) -> B + Clone + 'a) -> Dialog<'a, B> {
         let resized = self.resized.map(|resized| {
             let f = f.clone();
             Box::new(move |size| f(resized(size))) as Box<dyn Fn(iced::Size) -> B + 'a>
         });
+        let enter = self.enter.map(&f);
         Dialog {
             content: self.content.map(f),
             key: self.key,
             resized,
             modal: self.modal,
             picks: self.picks,
+            enter,
         }
     }
 }

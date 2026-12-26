@@ -35,6 +35,9 @@ impl PartWorkspace {
     pub(crate) fn undo_redo(&mut self, cx: &mut Cx<'_>, undo: bool) -> Option<String> {
         Self::hover_named(&cx.read(), None);
         if Self::draft(&cx.read()).is_some() {
+            if undo && self.new_file.take().is_some() {
+                return Some("Undid the new file".into());
+            }
             if undo && Self::sketch_undo_empty(&cx.read()) {
                 self.notify(SKETCH_UNDO_TIP.into());
                 return None;

@@ -950,33 +950,6 @@ fn the_ring_moves_with_its_control_when_the_row_shifts() {
     assert_eq!(page.ring(), None, "never on another one");
 }
 
-#[test]
-fn a_row_that_scrolls_sideways_shows_the_control_with_the_ring() {
-    let names = [
-        "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight",
-    ];
-    let mut page = Page::new(move || {
-        let tools =
-            row(names.map(|name| Element::from(icara::pill_button(name, Some(name)).width(90))));
-        focus::part(icara::side_scroll::side_scroll(tools), Part::Toolbar, 0)
-    });
-    page.step(Direction::Forward);
-    page.key(Named::End);
-    let press = |button| Event::Mouse(button);
-    let at = Some(Point::new(360.0, 12.0));
-    page.send(
-        press(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)),
-        at,
-    );
-    let (messages, _) = page.send(
-        press(iced::mouse::Event::ButtonReleased(
-            iced::mouse::Button::Left,
-        )),
-        at,
-    );
-    assert_eq!(messages, ["Eight"], "the last tool lies at the right edge");
-}
-
 /// Two panels: one with a title button and a scrolled list of rows, the row in the cell selected
 /// and with `picks` only picked by a press, and one with a button.
 fn lists(

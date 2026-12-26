@@ -1,0 +1,7 @@
+   0  +  0:00:00  local  Start session
+   1  +  0:00:00  local  Create frame  [frame]
+   2  +  0:00:00  local  Create  [frame]
+   3  +  0:00:00  local  Create  [frame]
+   4  +  0:00:00  local  Create bracket  [bracket]
+   5  +  0:00:00  local  Create  [bracket]
+   6  +  0:00:00  local  Create  [bracket]

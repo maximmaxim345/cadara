@@ -392,7 +392,7 @@ impl<'a, Message> TreeRow<'a, Message> {
         self
     }
 
-    /// Shows `tip` below the row while the pointer rests on it, after the whole name and note of a
+    /// Shows `tip` beside the panel of the row while the pointer rests on it, after the whole name and note of a
     /// noted row.
     #[must_use]
     pub fn tip(mut self, tip: impl Into<Option<String>>) -> Self {
@@ -837,7 +837,7 @@ impl<'a, Message: Clone + 'a> From<TreeRow<'a, Message>> for Element<'a, Message
             .on_key(move |key| on_key.as_ref().and_then(|on_key| on_key(key)))
             .into();
         match tip {
-            Some(tip) => crate::tooltip(element, tip),
+            Some(tip) => crate::row_tooltip(element, tip),
             None => element,
         }
     }

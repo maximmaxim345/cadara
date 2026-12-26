@@ -54,7 +54,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Overflow<'_, Mess
         let unbounded =
             layout::Limits::new(limits.min(), Size::new(f32::INFINITY, limits.max().height));
         // Measures in a scratch tree, since text shaped against unbounded width keeps its offsets.
-        let scratch = crate::share_row::scratch_tree(
+        let scratch = crate::share::scratch_tree(
             &mut tree.state.downcast_mut::<Scratch>().0,
             &self.children[0],
         );
@@ -173,7 +173,8 @@ fn child(layout: Layout<'_>) -> Layout<'_> {
 }
 
 /// Sends `on_press` with the bottom-left corner of `content` in window
-/// coordinates when it is clicked or touched, so a dropdown can open right below it.
+/// coordinates when it is pressed, also in place of what `content` sends for a key, so a
+/// dropdown can open right below it.
 pub fn anchored<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
     on_press: impl Fn(Point) -> Message + 'a,
@@ -304,16 +305,20 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Anchored<'_, Mess
         viewport: &Rectangle,
     ) {
         let bounds = layout.bounds();
+        let Translation(translation) = *tree.state.downcast_ref::<Translation>();
+        let below = Point::new(bounds.x, bounds.y + bounds.height) + translation;
         let pressed = crate::pointer::Pointer::from_event(event, cursor)
             .is_some_and(|p| p.is_primary_press())
             && cursor.is_over(bounds);
         if pressed || (!shell.is_event_captured() && self.opened_by(event)) {
-            let Translation(translation) = *tree.state.downcast_ref::<Translation>();
-            shell.publish((self.on_press)(
-                Point::new(bounds.x, bounds.y + bounds.height) + translation,
-            ));
+            shell.publish((self.on_press)(below));
             shell.capture_event();
             return;
+        }
+        let mut sent = Vec::new();
+        let mut inner = Shell::new(&mut sent);
+        if shell.is_event_captured() {
+            inner.capture_event();
         }
         self.content.as_widget_mut().update(
             &mut tree.children[0],
@@ -322,9 +327,11 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Anchored<'_, Mess
             cursor,
             renderer,
             clipboard,
-            shell,
+            &mut inner,
             viewport,
         );
+        // The keyboard and a screen reader press the content itself, which can't tell where it lies.
+        shell.merge(inner, |_| (self.on_press)(below));
     }
 
     fn overlay<'b>(

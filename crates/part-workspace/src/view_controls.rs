@@ -34,7 +34,7 @@ pub struct DialogKey {
 
 impl PartWorkspace {
     /// Viewport margins under the floating header, the left column, the
-    /// parameter dialog or the Section panel, the view cube, and the suggestion bar.
+    /// parameter dialog, the Section panel or Export, the view cube, and the suggestion bar.
     pub(crate) fn viewport_insets(&self, cx: &ViewCx<'_>) -> Option<iced::Padding> {
         let bar = self.bar_shown(cx);
         if self.selected_step.is_none()

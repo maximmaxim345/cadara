@@ -4,10 +4,11 @@ use std::sync::Arc;
 
 use image::RgbaImage;
 use js_sys::{Array, Uint8Array};
+use project::Attachment;
 use wasm_bindgen::prelude::{wasm_bindgen, JsError, JsValue};
 use wasm_bindgen::JsCast;
 
-use super::{half, levels, Awaited, File, Levels};
+use super::{half, levels, Awaited, Levels};
 use crate::viewport::appearance::refine;
 use crate::viewport::web_worker::{self, Answering};
 
@@ -35,13 +36,13 @@ struct Worker {
 pub(super) struct Job {
     /// `None` when none starts, so the page decodes the file.
     worker: Option<Worker>,
-    file: File,
+    file: Arc<Attachment>,
     max_size: u32,
 }
 
 impl Job {
-    pub(super) fn start(file: File, max_size: u32, awaited: Arc<Awaited>) -> Self {
-        let worker = Worker::start(file.bytes(), max_size, Arc::clone(&awaited))
+    pub(super) fn start(file: Arc<Attachment>, max_size: u32, awaited: Arc<Awaited>) -> Self {
+        let worker = Worker::start(&file, max_size, Arc::clone(&awaited))
             .inspect_err(|e| log::warn!("starting the worker of a reference image failed: {e:?}"))
             .ok();
         if worker.is_none() {
@@ -69,7 +70,7 @@ impl Job {
                 }
             }
         }
-        Some(levels(self.file.bytes(), self.max_size))
+        Some(levels(&self.file, self.max_size))
     }
 }
 

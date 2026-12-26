@@ -148,3 +148,25 @@ fn the_ring_lights_the_entry_of_the_pick_list_in_the_view() {
     part.ui_ring();
     assert_eq!(hovered(&part), Some(1));
 }
+
+#[test]
+fn esc_closes_a_menu_before_it_deselects_a_parameter() {
+    let _serial = serial();
+    let mut shell = part();
+    shell.workspace_msg("addparam:width=10");
+    let selected = |shell: &ShellHarness| {
+        let dump = shell.dump();
+        dump.contains(&r#"debug dump parameters: selected=Some("width")"#.to_owned())
+    };
+    assert!(selected(&shell));
+    for (menu, entry) in [("viewmenu", "Fit"), ("parammenu:width", "Rename")] {
+        shell.workspace_msg(menu);
+        down_to(&mut shell, entry);
+        shell.ui_key("Escape");
+        shell.ui_key("ArrowDown");
+        assert_eq!(shell.ui_ring(), None, "{menu} is closed");
+        assert!(selected(&shell), "{menu} leaves the selection");
+    }
+    shell.ui_key("Escape");
+    assert!(!selected(&shell));
+}

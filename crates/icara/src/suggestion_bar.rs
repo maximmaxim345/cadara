@@ -116,13 +116,14 @@ pub struct SuggestionBar<Message> {
     pub label: String,
     /// Under the label: the armed tool's prompt or the state of what is shown.
     pub detail: Option<String>,
-    /// The tiles, as many as the shape has slots for.
+    /// The tiles, as many as there is room for.
     pub tiles: Vec<Tile<Message>>,
     /// Ends the armed tool, the first tile.
     pub done: Option<Message>,
     /// The armed tool's picks in pick order, in place of the tiles after `Done`.
     pub picks: Vec<PickChip>,
-    pub more: Message,
+    /// Opens every tool, `None` where the tool strip does, which leaves its tile to the actions.
+    pub more: Option<Message>,
     /// A drag runs: everything greyed and taking no presses.
     pub busy: bool,
 }
@@ -178,8 +179,11 @@ pub fn suggestion_bar<'a, Message: Clone + 'a>(
     let done = bar
         .done
         .map(|message| tile(Icon::Check, "Done".to_owned(), Some(message), None));
-    let used = usize::from(done.is_some());
-    let rest = shape.slots.saturating_sub(used);
+    let more = bar
+        .more
+        .map(|message| tile(Icon::Tools, "More".to_owned(), Some(message), None));
+    let used = usize::from(done.is_some()) + usize::from(more.is_some());
+    let rest = (shape.slots + 1).saturating_sub(used);
     let middle: Vec<Element<'a, Message>> = if bar.picks.is_empty() {
         let empty = std::iter::repeat_with(|| empty_slot(width));
         bar.tiles
@@ -205,8 +209,7 @@ pub fn suggestion_bar<'a, Message: Clone + 'a>(
             .align_y(Alignment::Center)
             .into()]
     };
-    let more = tile(Icon::Tools, "More".to_owned(), Some(bar.more), None);
-    let tiles = row(done.into_iter().chain(middle).chain([more])).spacing(SPACING);
+    let tiles = row(done.into_iter().chain(middle).chain(more)).spacing(SPACING);
     let ink = if busy { DISABLED_INK } else { INK };
     let dim = if busy { DISABLED_INK } else { DIMMED_INK };
     let content: Element<'a, Message> = if shape.label_above {
