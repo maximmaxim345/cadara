@@ -171,6 +171,8 @@ pub enum DraftMessage {
     /// A digit, `.` or `-` typed outside text fields.
     TypeKey(String),
     ToggleGrounded,
+    /// Folds or unfolds the numbers that place a new part.
+    TogglePosition,
     SetKind(JointKind),
     SetAxis(JointAxis),
     ToggleFlip,
@@ -688,6 +690,10 @@ impl AssemblyWorkspace {
             }
             DraftMessage::RingAt(field) => self.ring_at(&cx.read(), field.as_ref()),
             DraftMessage::TypeKey(text) => return self.type_key(cx, text),
+            DraftMessage::TogglePosition => {
+                let new = Self::draft_instance(&cx.read()).map(|instance| instance.id);
+                self.position_open = new.filter(|_| self.position_open != new);
+            }
             DraftMessage::ToggleGrounded => {
                 if let Some(instance) = Self::draft_instance(&cx.read()).cloned() {
                     self.edit_draft(
