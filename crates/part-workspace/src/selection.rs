@@ -1111,6 +1111,7 @@ impl PickField {
     }
 
     /// Empties the field.
+    #[allow(clippy::too_many_lines)]
     pub fn clear(self, operation: &mut ModelingOperation) {
         match (self, operation) {
             (Self::Profiles, ModelingOperation::Extrude(e)) => {

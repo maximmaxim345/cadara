@@ -303,6 +303,7 @@ pub struct PartWorkspace {
 
 impl PartWorkspace {
     /// The workspace of the part `data`, building its models in `cache`.
+    #[allow(clippy::too_many_lines)]
     pub fn new(data: project::DataId, cache: Arc<model_cache::ModelCache>) -> Self {
         Self {
             data,

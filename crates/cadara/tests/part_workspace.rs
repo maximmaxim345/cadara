@@ -1978,6 +1978,7 @@ fn outlined_over_the_preview(part: &WorkspaceHarness) -> Vec<f64> {
         name: item.name,
         operation: item.operation,
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     let content = OverlayContent {
