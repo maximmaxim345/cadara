@@ -311,6 +311,7 @@ impl PartWorkspace {
             | Message::HoverNamed(_)
             | Message::DialogResized(..)
             | Message::Export(_)
+            | Message::ToggleMoreOptions
             | Message::Select => true,
             Message::DimensionKey
             | Message::StepKey(_)
