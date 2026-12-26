@@ -18,7 +18,8 @@ branches and the merge review (planned, steps 24 to 26 of the plan),
 what each change records about what its writer had seen and frozen
 history (`history-semantics.md`, plan step 16a), drafts and the recovery
 file (`saved-format.md` section 7, `steps.md`), what peers send each other
-(`sync.md`),
+(`sync.md`), how people find each other, the code, the connection settings
+and coming back (`joining.md`),
 the per user camera, sections and visibility (`saved-format.md`
 section 6), attachments (`attachments-and-step-import.md`), screen sizes
 and touch (`ux-core.md` section 5), the web app (`web.md`).
@@ -34,7 +35,7 @@ signaling service the owner hosts, the relay as a setting that is empty
 by default, and the server after live sessions.
 
 A sentence ending in "(open point N)" states the proposal of that open
-point, which is not decided yet.
+point. Those from 12 on are not decided yet.
 
 ## Today
 
@@ -154,8 +155,9 @@ point, which is not decided yet.
   typed and grants nothing. Two guests may use the same name, and the
   host tells them apart by their request codes. Neither does the user id
   every change carries grant anything, since every guest receives
-  everyone's user id with the history. How a guest who comes back proves
-  to be the same person is not designed yet (open point 1).
+  everyone's user id with the history. A guest who comes back proves
+  to be the same person with a secret of their own (`joining.md` section
+  5).
 - Versions are checked before any change is sent: the project format, the
   version of every module either side can write and the version of the
   unsaved channel that carries drafts. A guest whose app is older is
@@ -173,11 +175,13 @@ point, which is not decided yet.
   box, read out in the room or on a call.
 - The request code is derived from the connection that carries the
   request: the keys each side proves on that encrypted connection, and a
-  random value from each side, where the guest's side commits to its
-  value before it sees the host's and reveals it after. So nobody passing
-  the traffic (the signaling service, a relay) and no other requester can
-  steer the code to one they want. A request whose revealed value
-  differs from the one committed to never shows on the host.
+  random value from each side, where the host's side commits to its
+  value before it sees the guest's and reveals it once the request is on
+  the host's screen. So nobody passing the traffic (the signaling
+  service, a relay) and no other requester can steer the code to one they
+  want, and nobody can try a code without the host seeing a request. When
+  the revealed value differs from the one committed to, the guest's
+  screen shows no request code and the request ends.
 - A second requester can't get the request code of Alex's request:
   sending a copy of Alex's request on another connection gives other keys
   and other random values, so it arrives as a request of its own with
@@ -191,8 +195,10 @@ point, which is not decided yet.
 
 ### What the network sees
 
-- Finding the host goes through CADara's signaling service, which sees
-  the code and both sides' network addresses and passes no project data.
+- Two desktop apps on one network find each other directly. Otherwise
+  finding the host goes through a signaling service, which sees the first
+  half of the code and both sides' network addresses and passes no project
+  data (`joining.md` section 4).
 - People in a session see each other's network address.
 - A network that needs a relay while none is set says "This network needs
   a relay to reach Robin. Add a relay address in Connection settings.",
@@ -204,8 +210,8 @@ point, which is not decided yet.
   way they came, and who connects from then on uses the new ones. When the
   saved settings can't be read, the box says so and shows the ones CADara
   starts with.
-- A relay, when set, passes all of the session's traffic. What it can
-  read is designed with the transport (plan step 32).
+- A relay, when set, passes all of the session's traffic, encrypted. It
+  sees network addresses, times and sizes (`joining.md` section 4).
 
 ### Receiving the project
 
@@ -538,8 +544,10 @@ each message.
     codes, each equal to the code on the screen of the peer that sent it.
     Admitting the request with the first Alex's code sends project data
     to the first Alex alone. Asking again after `Cancel` gives a new
-    code. A requester whose revealed value differs from the one it
-    committed to shows no request on the host.
+    code. A host whose revealed value differs from the one it
+    committed to shows no request code on the guest. A requester that
+    leaves before the host revealed its value has shown a request on the
+    host.
 12. A connection dropping partway through acceptance. Alex holds three
     waiting changes, the second needing a file. The connection drops,
     in separate runs, after the host stored the first change and before
@@ -597,6 +605,10 @@ document, sharing part of a project, and moving the host role.
 - `docs/debug-driver.md`: the messages of section 10, once built.
 
 ## Open points
+
+Points 1 to 11 are settled as picked or proposed here, and `joining.md` says
+more about 1, 2, 7 and 9. The secret of point 1 lies beside the project
+instead of in the app settings. The rest is open.
 
 Ordered by how much an implementer is blocked without the answer. "Blocks
 step 32" marks those the first implementation step (join with a code,
