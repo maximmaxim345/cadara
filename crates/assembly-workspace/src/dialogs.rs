@@ -1532,7 +1532,7 @@ impl AssemblyWorkspace {
             .into()
     }
 
-    /// Flip and Animate, and beside them whether the joint seats a boss in a hole.
+    /// Flip and Animate, and beside them that the joint seats a boss in a hole.
     fn flip_row<'a>(&'a self, cx: &ViewCx<'a>, joint: &Joint) -> iced::Element<'a, Message> {
         iced::widget::row![icara::segment_button(
             "Flip",

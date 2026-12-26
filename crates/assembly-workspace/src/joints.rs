@@ -445,16 +445,11 @@ impl AssemblyWorkspace {
         ))
     }
 
-    /// Whether the build seated a boss in a hole, said only once both snaps are cylinder ends.
+    /// Says that the build seated a boss in a hole, which Flip turns out of it. It says nothing of
+    /// a joint that seats none, which can be right too, like a bolt whose head lies on the rim.
     pub(crate) fn seat_note(&self, cx: &ViewCx<'_>, joint: &Joint) -> Option<&'static str> {
-        let (Some(first), Some(second)) = (&joint.first, &joint.second) else {
-            return None;
-        };
-        let ends = [first, second]
-            .into_iter()
-            .all(|snap| matches!(snap.at, SnapGeometry::CylinderEnd { .. }));
-        let seated = self.built(cx)?.seated.contains(&joint.id);
-        ends.then_some(modeling_module::snap::seat_note(seated))
+        let seated = self.built(cx)?.seated.contains(&joint.id) && !joint.flip;
+        seated.then_some(modeling_module::snap::seat_note(true))
     }
 
     /// Which pick or fix the joint draft still needs, `None` when it can be accepted.

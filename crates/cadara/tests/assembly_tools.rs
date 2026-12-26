@@ -86,12 +86,17 @@ fn all_tools_deletes_the_selected_part_or_joint() {
 }
 
 #[test]
-fn the_joint_dialog_speaks_of_a_hole_only_for_two_cylinder_ends() {
+fn the_joint_dialog_speaks_of_a_hole_only_for_a_pin_in_it() {
     let _serial = serial();
     let mut shell = pinned(1440.0, 900.0);
     shell.workspace_msg("editjoint:0");
     shell.settle();
     assert!(shell.shows_text("Seated in the hole"));
+    shell.workspace_msg("flip");
+    shell.settle();
+    for note in ["Seated in the hole", "Not seated in a hole"] {
+        assert!(!shell.shows_text(note), "Flip turns the pin out: {note}");
+    }
     shell.workspace_msg("cancel");
 
     let joint = model(&shell).joints()[0].clone();
