@@ -132,6 +132,15 @@ fn held_side(sketch: &Sketch, handle: Uuid, stored: bool) -> Option<f64> {
     })
 }
 
+/// `sketch` without the constraints `broken`.
+pub(super) fn without(sketch: &Sketch, broken: &[Uuid]) -> Sketch {
+    let mut base = sketch.clone();
+    for id in broken {
+        base.apply_change(SketchChange::DeleteConstraint { id: *id });
+    }
+    base
+}
+
 /// The attachments among `detached` that `sketch` moved more than `slack` apart, with the tangents resting on them.
 pub(super) fn moved_apart(sketch: &Sketch, detached: &[Uuid], slack: f64) -> Vec<Uuid> {
     let attached: Vec<(Uuid, SketchConstraint)> = sketch
@@ -518,7 +527,7 @@ impl PointDrag {
 
     /// `sketch` without the constraints this drag broke, its turned attachments turned, and while free without the ones it lets go of.
     fn base(&self, sketch: &Sketch) -> Sketch {
-        let mut base = self.unbroken(sketch);
+        let mut base = without(sketch, &self.broken);
         for (id, on) in self.turn.iter().flat_map(|turn| &turn.snapped) {
             base.apply_change(SketchChange::SetAutomatic {
                 id: *id,
@@ -529,14 +538,6 @@ impl PointDrag {
             for id in detached(&base, self.point) {
                 base.apply_change(SketchChange::DeleteConstraint { id });
             }
-        }
-        base
-    }
-
-    fn unbroken(&self, sketch: &Sketch) -> Sketch {
-        let mut base = sketch.clone();
-        for id in &self.broken {
-            base.apply_change(SketchChange::DeleteConstraint { id: *id });
         }
         base
     }
@@ -662,7 +663,7 @@ impl PointDrag {
         let stored = self.with_arm(sketch).into_owned();
         let sketch = &stored;
         if self.turn.is_none() {
-            self.turn = Some(turned(&self.unbroken(sketch), self.point));
+            self.turn = Some(turned(&without(sketch, &self.broken), self.point));
         }
         self.model = self.model.with(&self.carried);
         let solved = if self.arm.is_some() {
@@ -1108,7 +1109,7 @@ impl PointDrag {
             .collect();
         let moves = drag_release_changes(sketch, preview, radii);
         if self.free {
-            let base = self.unbroken(sketch);
+            let base = without(sketch, &self.broken);
             let mut released = base.clone();
             for change in &moves {
                 released.apply_change(change.clone());

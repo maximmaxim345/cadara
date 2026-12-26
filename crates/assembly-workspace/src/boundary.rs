@@ -36,6 +36,7 @@ use workspace_kit::history::KEEPS_CHANGES;
 use workspace_kit::look_up::LookUp;
 use workspace_kit::pick_list::PickListMessage;
 use workspace_kit::ui::recovery::PREVIEW_HELD;
+use workspace_kit::views::OPEN_DIALOG_TIP;
 
 /// What the draft of `item` does to `assembly`, like "Moving Bracket".
 fn what_it_does(
@@ -69,8 +70,6 @@ fn what_it_does(
     format!("{does} {name}")
 }
 
-/// Why the toolbar greys out while a dialog is open.
-pub const OPEN_DIALOG_TIP: &str = "Press Accept or Cancel in the open dialog first";
 /// Notice in the dialog of a kept draft whose edited item was deleted.
 pub const ITEM_GONE: &str =
     "What this dialog edited was deleted since. Accept adds it again as a new one.";
