@@ -1130,8 +1130,6 @@ impl PartWorkspace {
             .then_some(Message::SketchPattern(PatternMessage::Accept));
         // An always present status slot keeps the fields' widget state when a line comes or goes.
         let body = column![
-            iced::widget::container(icara::prompt_line(prompt, self.prompt_blink.is_some()))
-                .padding(iced::Padding::default().bottom(8)),
             Self::step(cx, step).map(|step| self.step_status(cx, &step)),
             body
         ];
@@ -1151,7 +1149,8 @@ impl PartWorkspace {
         );
         Some(
             icara::Dialog::new(pattern_name(&named, edit.id, &edit.pattern.kind), body)
-                .hint(hints)
+                .hint(Some(self.prompt_above_footer(prompt, hints)))
+                .hold(&edit.id)
                 .actions(
                     (
                         "Cancel",
@@ -1236,10 +1235,10 @@ impl PartWorkspace {
                     .push(self.pattern_number(cx, PatternValue::Count))
                     .push(flipped(PatternValue::Angle))
                     .push(caption(
-                        "Spread",
+                        "Angle is",
                         row![
-                            spread_button("Total", AngleSpread::Total),
-                            spread_button("Step", AngleSpread::Step),
+                            spread_button("In total", AngleSpread::Total),
+                            spread_button("Per copy", AngleSpread::Step),
                         ],
                     ));
             }
@@ -1459,9 +1458,9 @@ fn pick_field<'a>(
             }),
     };
     let placeholder = match field {
-        PatternField::Curves => "nothing picked",
-        PatternField::Center => "pick a point",
-        _ => "pick a line",
+        PatternField::Curves => "Pick curves",
+        PatternField::Center => "Pick a point",
+        _ => "Pick a line",
     };
     icara::selection_field(field.label(), summary, placeholder)
         .active(active == Some(field))

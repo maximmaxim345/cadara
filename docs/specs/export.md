@@ -28,7 +28,7 @@ printer and opening them in a slicer is `3D print`, `print.md`.
   | `Contents` | `Selection`, `View` | with DXF and a body |
   | `Face` or `Sketch` | what DXF writes, with notes | with DXF and `Selection` |
   | `View from` | a list of the six sides | with DXF and `View` |
-  | `Hidden lines` | `Off`, `On` | with DXF and `View` |
+  | `Hidden lines` | a checkbox | with DXF and `View` |
   | `Files` | `One file`, `One per part` | with more than one picked part, not with DXF |
 
   An option of one format has its row right below `Format`, as `Quality`
@@ -439,8 +439,8 @@ behind it say what goes through (`crates/model-io/src/flat.rs`):
 
 - `View from` offers `Top`, `Bottom`, `Front`, `Back`, `Left` and `Right`,
   the sides the view cube names, in a list like `Format`'s, and starts on
-  `Top`. `Hidden lines` is
-  `Off` or `On` and starts on `Off`.
+  `Top`. `Hidden lines` is a
+  checkbox and starts off.
 - The view shows the picked parts, picked as for the other formats
   ("Choosing parts" above), instances where the Assembly places them, also
   while an exploded view shows them apart. All go into one file, so there is

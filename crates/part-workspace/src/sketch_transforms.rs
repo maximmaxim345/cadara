@@ -1019,8 +1019,6 @@ impl PartWorkspace {
             _ => Vec::new(),
         };
         let body = column![
-            iced::widget::container(icara::prompt_line(prompt, self.prompt_blink.is_some()))
-                .padding(iced::Padding::default().bottom(8)),
             Self::step(cx, Self::session(cx).active_sketch?).map(|step| {
                 let mut lines = self.status_lines(cx, &step, |_| false);
                 lines.extend(losses.into_iter().map(icara::StatusLine::warning));
@@ -1031,7 +1029,7 @@ impl PartWorkspace {
                 icara::selection_field(
                     "Curves and points",
                     Self::picks_summary(&sketch, &edit.dialog.picks),
-                    "nothing picked",
+                    "Pick curves or points",
                 )
                 .active(self.transform_field == Some(TransformField::Picks))
                 .on_activate(message(TransformMessage::Activate(TransformField::Picks)))
@@ -1058,15 +1056,18 @@ impl PartWorkspace {
             }),
         );
         Some(
-            icara::Dialog::new("Move", body).hint(hints).actions(
-                ("Cancel", Some(message(TransformMessage::Cancel))),
-                (
-                    "Accept",
-                    blocker
-                        .is_none()
-                        .then_some(message(TransformMessage::Accept)),
+            icara::Dialog::new("Move", body)
+                .hint(Some(self.prompt_above_footer(prompt, hints)))
+                .hold(&"Move")
+                .actions(
+                    ("Cancel", Some(message(TransformMessage::Cancel))),
+                    (
+                        "Accept",
+                        blocker
+                            .is_none()
+                            .then_some(message(TransformMessage::Accept)),
+                    ),
                 ),
-            ),
         )
     }
 

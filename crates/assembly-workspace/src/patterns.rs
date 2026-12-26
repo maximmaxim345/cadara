@@ -2,7 +2,7 @@
 //! copies in the Parts panel.
 
 use crate::boundary::{DraftMessage, Message, RowMessage};
-use crate::dialogs::Number;
+use crate::dialogs::{axis_color, Number};
 use crate::panels::{with_tip, RowTarget};
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
@@ -840,9 +840,13 @@ impl AssemblyWorkspace {
         .spacing(6);
         if let Some((axis, label)) = pattern.kind.axis().zip(current.axis_label()) {
             let mut origin = row![];
-            for world in [WorldAxis::X, WorldAxis::Y, WorldAxis::Z] {
-                origin = origin.push(icara::segment_button(
+            for (at, world) in [WorldAxis::X, WorldAxis::Y, WorldAxis::Z]
+                .into_iter()
+                .enumerate()
+            {
+                origin = origin.push(icara::colored_segment_button(
                     axis_name(world),
+                    axis_color(at),
                     axis.reference == AxisRef::World(world),
                     Some(Message::Draft(DraftMessage::SetPatternAxis(world))),
                 ));

@@ -276,7 +276,7 @@ fn another_kind_fits_its_own_numbers() {
         &mut part,
         "The other half: an 8.5 mm hole with an inside thread, M10."
     ));
-    let lid = part.ui_text("Jar lid").expect("the Kind shows");
+    let lid = part.ui_text("Jar lid").expect("the Type shows");
     part.ui_tap(lid.center());
     assert_eq!(numbers(&part), "Pitch=\"3\" Length=\"6\" Play=\"0.2\"");
     part.msg("tkind:screw");
@@ -619,7 +619,7 @@ fn a_pattern_repeats_a_picked_thread_with_its_wall() {
     let mut part = stud();
     click_rod(&mut part, 9.0, 27.0);
     part.msg("add:pattern");
-    assert!(shows(&mut part, "2 features"), "{:#?}", part.dump());
+    assert!(shows(&mut part, "2 steps"), "{:#?}", part.dump());
 }
 
 #[test]
@@ -629,7 +629,7 @@ fn a_field_of_features_still_takes_the_thread_alone() {
     part.msg("field:features");
     // A flank, whose face the Thread step made.
     click_rod(&mut part, 9.0, 27.3);
-    assert!(shows(&mut part, "1 feature"));
+    assert!(shows(&mut part, "1 step"));
 }
 
 #[test]

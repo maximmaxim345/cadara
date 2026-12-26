@@ -515,7 +515,7 @@ impl DrawingWorkspace {
         let offered = KINDS.into_iter().filter(|(_, kind)| kinds.contains(kind));
         let kinds = (kinds.len() > 1).then(|| {
             segments(
-                "Kind",
+                "Type",
                 kind,
                 offered.map(|(name, k)| (name, Some(k))),
                 |k| Some(DialogMessage::Dimension(DimensionMessage::Kind(k?))),

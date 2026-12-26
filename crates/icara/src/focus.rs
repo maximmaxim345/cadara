@@ -33,7 +33,7 @@ pub use area::{accepting, alert, area, dropdown, field, part, part_with_esc, sai
 pub(crate) use area::{beside, EndOfTip, EndOfUnreachable, Tip, Unreachable};
 pub use root::{root, Root};
 pub use stop::{stop, Stop};
-pub use walk::{Seen, Walk};
+pub use walk::{Seen, Shows, Walk};
 
 use iced::advanced::widget::operation::{
     then, Focusable, Operation, Outcome, Scrollable, TextInput,

@@ -226,7 +226,7 @@ impl RevolveChange {
             Self::SetSketchId(_) => "Set sketch",
             Self::SetAxis(_) => "Set axis",
             Self::SetAngle(_) => "Set angle",
-            Self::SetMode(_) | Self::SetOwnsFaces(_) => "Set mode",
+            Self::SetMode(_) | Self::SetOwnsFaces(_) => "Set operation",
             Self::SetRegions(_) => "Set regions",
             Self::SetExtent(_) => "Set extent",
         }

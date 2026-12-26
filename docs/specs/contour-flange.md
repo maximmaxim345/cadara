@@ -24,7 +24,7 @@ other step works on it.
    - Sheet side, with Flip, which puts the sheet on the other side of the
      curve. Flip never shows as pressed, as the sheet starts on whichever
      side the curve turns to.
-   - Direction, segment buttons One side, Symmetric and Other side.
+   - Width goes, segment buttons One side, Symmetric and Other side.
    - Width, Thickness and Inside radius (mm), the radius of the bends on their
      inside.
    - Operation: Add, Subtract or New body.
@@ -44,7 +44,7 @@ other step works on it.
    thickness everywhere. A line that goes straight on gets no bend. A drawn
    arc that joins its neighbors without a corner is a bend of its own radius,
    which Inside radius doesn't change.
-7. Direction says where the width goes from the sketch's plane: along its
+7. Width goes says where the width goes from the sketch's plane: along its
    normal with One side, against it with Other side, half to each side with
    Symmetric.
 8. The three lengths are above 0. The first curve a new flange takes sets the
@@ -70,7 +70,7 @@ other step works on it.
     and the recovery file work as for every step dialog. Add joins the bodies
     the sheet touches, like an Extrude.
 12. On Compact and Phone the dialog opens as a sheet like every step dialog,
-    with the three Direction buttons on one line at 390 px width.
+    with the three Width goes buttons on one line at 390 px width.
 
 ## What the user sees, in errors
 
@@ -143,7 +143,7 @@ NameTag::ContourFlank { side: CapSide }                     // the rim at the lo
 pub enum SheetFace { Drawn, Offset }  // along the drawn curve, or the other side of the sheet
 ```
 
-They hold through changes of every number, of Direction and of the sketch's
+They hold through changes of every number, of Width goes and of the sketch's
 dimensions, and when lines are added or removed elsewhere in the curve. None
 depends on which curve was clicked: an end is named after the curve it closes
 and which end of that curve it is. When a line is added or removed at an end,

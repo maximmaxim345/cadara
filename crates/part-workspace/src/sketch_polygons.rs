@@ -533,10 +533,10 @@ impl PartWorkspace {
                 Some(iced::widget::Id::new(SIDES_FIELD)),
             ),
             caption(
-                "Fit",
+                "On the circle",
                 row![
-                    fit("Inscribed", PolygonFit::Inscribed),
-                    fit("Circumscribed", PolygonFit::Circumscribed),
+                    fit("Corners", PolygonFit::Inscribed),
+                    fit("Sides", PolygonFit::Circumscribed),
                 ]
             ),
             icara::tooltip(
@@ -550,8 +550,6 @@ impl PartWorkspace {
         ]
         .spacing(8);
         let body = column![
-            iced::widget::container(icara::prompt_line(prompt, self.prompt_blink.is_some()))
-                .padding(iced::Padding::default().bottom(8)),
             Self::step(cx, step).map(|step| {
                 let mut lines = self.status_lines(cx, &step, |_| false);
                 lines.extend(Self::polygon_drops(cx).map(icara::StatusLine::warning));
@@ -566,7 +564,8 @@ impl PartWorkspace {
         );
         Some(
             icara::Dialog::new(polygon_name(&sketch, edit.id), body)
-                .hint(hints)
+                .hint(Some(self.prompt_above_footer(prompt, hints)))
+                .hold(&edit.id)
                 .actions(
                     ("Cancel", Some(message(PolygonMessage::Cancel))),
                     (

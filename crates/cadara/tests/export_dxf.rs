@@ -563,7 +563,7 @@ fn with_nothing_selected_dxf_writes_the_part_from_the_side_chosen() {
     side(&mut part, "Front");
     let line = "Writes Untitled 1 Front.dxf, 60 x 10 mm at full size.";
     assert!(part.ui_text(line).is_some());
-    click(&mut part, "On");
+    click(&mut part, "Hidden lines");
     let front = Drawing {
         size: [60.0, 10.0],
         lines: 6,
@@ -628,9 +628,9 @@ fn a_view_says_it_works_out_its_lines_and_another_side_starts_over() {
 
     side(&mut part, "Front");
     assert!(part.ui_text("Working out the lines…").is_some());
-    click(&mut part, "On");
+    click(&mut part, "Hidden lines");
     assert!(part.ui_text("Working out the lines…").is_some());
-    click(&mut part, "On");
+    click(&mut part, "Hidden lines");
     assert_eq!(waiting(&held), 1, "hidden lines come with the others");
     click(&mut part, "Export 1 file");
     assert!(part.has_dialog(), "Export is greyed until they are there");

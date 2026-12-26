@@ -450,6 +450,19 @@ impl PartWorkspace {
         (!lines.is_empty()).then(|| icara::status_block(lines))
     }
 
+    /// What a sketch dialog asks for next over its number `hints`, which stands above the footer as in
+    /// a step dialog.
+    pub(crate) fn prompt_above_footer<'a>(
+        &self,
+        prompt: impl iced::widget::text::IntoFragment<'a>,
+        hints: Option<iced::Element<'a, Message>>,
+    ) -> iced::Element<'a, Message> {
+        iced::widget::column![icara::prompt_line(prompt, self.prompt_blink.is_some())]
+            .push(hints)
+            .spacing(4)
+            .into()
+    }
+
     /// The labelled input of `field` showing `text`, with completions while a name is typed.
     pub(crate) fn number_field<'a>(
         &'a self,
@@ -501,7 +514,13 @@ impl PartWorkspace {
             Field::Calibration => self.calibration.as_ref().is_some_and(|c| !c.focused),
             _ => false,
         };
-        let mut input = icara::value_field(label, text, Self::units(cx).suffix(unit))
+        // The label of a polygon's sides says what they count.
+        let suffix = if field == Field::PolygonSides {
+            ""
+        } else {
+            Self::units(cx).suffix(unit)
+        };
+        let mut input = icara::value_field(label, text, suffix)
             .on_input(move |text| Message::Number(NumberMessage::NumberText(field, text)))
             .on_focus(Message::Number(NumberMessage::NumberFocused(field)))
             .on_blur(Message::Number(NumberMessage::NumberBlurred(field)))

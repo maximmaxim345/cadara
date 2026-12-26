@@ -214,7 +214,7 @@ fn greyed_rows_say_what_they_are_for() {
     part.msg("hsize:m3nut");
     assert!(part.ui_text("Fit and thread, for metric screws").is_some());
     assert!(part
-        .ui_text("Tip, always flat for a hexagon or D")
+        .ui_text("Bottom, always flat for a hexagon or D")
         .is_some());
 }
 

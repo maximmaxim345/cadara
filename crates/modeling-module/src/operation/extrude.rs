@@ -336,7 +336,7 @@ impl ExtrudeChange {
         match self {
             Self::SetSketchId(_) => "Set sketch",
             Self::SetExtent(_) | Self::SetEndsOnPlane(_) => "Set extent",
-            Self::SetMode(_) | Self::SetOwnsFaces(_) => "Set mode",
+            Self::SetMode(_) | Self::SetOwnsFaces(_) => "Set operation",
             Self::SetRegions(_) => "Set regions",
             Self::SetFaces(_) | Self::SetFacesOriented(_) => "Set faces",
             Self::SetTaper(_) => "Set taper",

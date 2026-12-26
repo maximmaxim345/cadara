@@ -97,6 +97,17 @@ enum Focus {
     Caret,
 }
 
+/// How one control of a dialog shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shows {
+    pub name: String,
+    pub role: Role,
+    /// Drawn as the chosen one, or checked.
+    pub active: bool,
+    /// It takes no press.
+    pub greyed: bool,
+}
+
 /// Where the ring goes when an area opens or closes, and where it goes back to from there.
 #[derive(Default)]
 pub struct Follow {
@@ -225,6 +236,22 @@ impl Walk {
             .iter()
             .filter(|stop| top.is_some() && stop.area == top && stop.enabled)
             .map(|stop| (stop.name.as_str(), stop.role, stop.bounds))
+            .collect()
+    }
+
+    /// How the controls of the topmost area show, the greyed ones too, in order.
+    #[must_use]
+    pub fn shows(&self) -> Vec<Shows> {
+        let top = self.top();
+        self.stops
+            .iter()
+            .filter(|stop| top.is_some() && stop.area == top)
+            .map(|stop| Shows {
+                name: stop.name.clone(),
+                role: stop.role,
+                active: stop.active,
+                greyed: stop.greyed,
+            })
             .collect()
     }
 

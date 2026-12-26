@@ -322,7 +322,7 @@ impl WalkState<'_> {
         if let Some((feature, name)) = named {
             self.warnings.push(StepWarning {
                 step,
-                message: format!("{feature} failed, so {name} copies only the other features."),
+                message: format!("{feature} failed, so {name} copies only the other steps."),
                 accept: vec![],
                 pick_again: None,
             });

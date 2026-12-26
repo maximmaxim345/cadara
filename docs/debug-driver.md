@@ -636,7 +636,7 @@ numbers type by label, such as `msg value:counterbore_depth=3` or
 `msg sweepprofile:<sketch|round>` sets the Sweep's Profile, and `msg hollow`
 toggles Hollow of a round one, whose sizes type as `msg value:diameter=<mm>`
 and `msg value:thickness=<mm>`.
-`msg tkind:<screw|jarlid>` picks a Thread's Kind,
+`msg tkind:<screw|jarlid>` picks a Thread's Type,
 `msg tsize:<m5|...|custom>` its Size and `msg tsize:list` opens or closes
 its list, `msg tlength:<whole|distance>` sets its Extent, `msg tleft`
 presses Left hand and `msg flip` its Flip. `msg field:faces` takes the
@@ -650,7 +650,7 @@ Orientation and `msg scaling:<none|scale>` the Profile scaling of a guide rail
 sweep. `msg value:taper_angle=<deg>` and `msg value:twist_angle=<deg>` type
 into its Taper and Twist angles.
 `msg sweepextent:<whole|distance|share>` sets the Sweep's Extent, `msg flip`
-presses its Flip, and `msg value:distance=<mm>` or `msg value:share=<percent>`
+presses its Flip, and `msg value:distance=<mm>` or `msg value:percent=<percent>`
 types its number.
 `msg axis:<x|y|z>` puts that origin axis into the Axis field of a Revolve,
 Coil, Pattern or Angle datum, and `msg flip` presses the field's Flip.
@@ -708,9 +708,9 @@ presses their Flip, and `dump` logs the points the dialog holds
 `msg psource:<features|bodies>` what it copies (and picks into that field),
 and `msg pnewbody` toggles New body for copied bodies.
 `msg cmode:<join|cut|intersect>` sets the Combine mode, `msg keeptools`
-toggles its Keep tools, `msg gap:<tight|sliding|loose>` picks one of its
-gaps for a Cut (`msg value:gap=<mm>` types one), and `msg field:target` and `msg field:tools` pick
-into its Target and Tools (a face click or `msg part:<n>` picks a body).
+toggles its Keep the other bodies too, `msg gap:<tight|sliding|loose>` picks one of its
+gaps for a Subtract (`msg value:gap=<mm>` types one), and `msg field:target` and `msg field:tools` pick
+into its Body to keep and Other bodies (a face click or `msg part:<n>` picks a body).
 `msg field:splitter` picks into a Split's "Split with", which a click
 on a plane or face or `msg plane:<xy|yz|xz>` fills.
 `msg scaleabout:<bodies|origin|vertex>` sets the point a Scale keeps in
@@ -1030,7 +1030,7 @@ picks the curves bounding it while Curves is active. `msg value:count=5`,
 `msg value:spacing=8`, `msg value:count_2=3`, `msg value:spacing_2=6` and
 `msg value:angle=90` type into its number fields, `msg flip` presses Flip,
 `msg spsecond` / `msg spsecond:off` toggles Second direction and
-`msg spspread:<total|step>` sets Spread. `msg accept` and `msg cancel` close
+`msg spspread:<total|step>` sets Angle is, In total or Per copy. `msg accept` and `msg cancel` close
 the pattern dialog first. `msg selpat:<n>` selects the glyph of the n-th
 pattern of the active sketch (then `msg delcon` deletes the pattern) and
 `msg editpat:<n>` reopens its dialog. `dump` logs every pattern with its

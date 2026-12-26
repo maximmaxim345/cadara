@@ -438,7 +438,6 @@ impl PartWorkspace {
             let sketch = Self::shown_sketch(cx, step.id, sketch);
             return Self::drafting(cx, step.id).then(|| self.sketch_dialog(cx, step.id, &sketch));
         }
-        let title = crate::step_kind::title(&step.operation);
         let drafting = Self::draft(cx).is_some();
         let blocker = drafting
             .then(|| self.accept_blocker(&step.operation))
@@ -464,7 +463,7 @@ impl PartWorkspace {
                     .color(icara::theme::DISABLED_INK)
             }))
         });
-        let dialog = icara::Dialog::new(title, self.param_panel(cx))
+        let dialog = icara::Dialog::new(step.name.clone(), self.param_panel(cx))
             .hint(below)
             .actions(
                 ("Cancel", Some(Message::Step(StepMessage::CancelStep))),
@@ -517,18 +516,20 @@ impl PartWorkspace {
                     )
                 };
                 panel = panel.push(caption(
-                    "Mode",
+                    "Operation",
                     row![
-                        mode("Join", CombineMode::Join),
-                        mode("Cut", CombineMode::Cut),
+                        mode("Add", CombineMode::Join),
+                        mode("Subtract", CombineMode::Cut),
                         mode("Intersect", CombineMode::Intersect),
                     ],
                 ));
                 panel = panel.push(self.pick_field(cx, PickField::Target, &step.operation));
                 panel = panel.push(self.pick_field(cx, PickField::Tools, &step.operation));
-                panel = panel.push(icara::checkbox("Keep tools", combine.keep_tools, |_| {
-                    Message::Draft(DraftMessage::ToggleKeepTools)
-                }));
+                panel = panel.push(icara::checkbox(
+                    "Keep the other bodies too",
+                    combine.keep_tools,
+                    |_| Message::Draft(DraftMessage::ToggleKeepTools),
+                ));
                 panel = panel.push(self.gap_rows(cx, &step.operation, combine));
             }
             ModelingOperation::Split(split) => {
@@ -612,10 +613,10 @@ impl PartWorkspace {
                     centers =
                         centers.push(self.pick_field(cx, PickField::References, &step.operation));
                 }
-                // Sketch points drop References, whose place stays so Type keeps its place.
+                // Sketch points drop From edges, whose place stays so Type keeps its place.
                 panel = panel.push(icara::held_height_top(
                     centers,
-                    icara::dialog::key_of(&(step.id, "Centers and References")),
+                    icara::dialog::key_of(&(step.id, "Centers and From edges")),
                 ));
                 let to_face = self.dialog.end_face_pending || hole.extent.ends_on_face_or_datum();
                 let sizes = column![
@@ -825,9 +826,9 @@ impl PartWorkspace {
                     PatternSource::Features(_) => None,
                 };
                 panel = panel.push(caption(
-                    "Objects",
+                    "Copy",
                     row![
-                        objects("Features", PatternObjects::Features, bodies.is_none()),
+                        objects("Steps", PatternObjects::Features, bodies.is_none()),
                         objects("Bodies", PatternObjects::Bodies, bodies.is_some()),
                     ],
                 ));
@@ -859,9 +860,13 @@ impl PartWorkspace {
                 panel = panel.push(self.plane_field(cx, &step.operation));
                 panel = panel.push(self.number_fields(cx, &step.operation));
                 panel = panel.push(self.calibration_controls(cx));
-                panel = panel.push(icara::checkbox("Flip", image.flipped, |_| {
-                    Message::ReferenceImage(crate::reference_images::ImageMessage::ToggleFlip)
-                }));
+                panel = panel.push(icara::segment_button(
+                    "Flip",
+                    image.flipped,
+                    Some(Message::ReferenceImage(
+                        crate::reference_images::ImageMessage::ToggleFlip,
+                    )),
+                ));
             }
             ModelingOperation::Datum(datum) => {
                 let current = DatumType::of(&datum.kind);
@@ -1183,18 +1188,19 @@ impl PartWorkspace {
         } else {
             DraftMessage::SetAxis
         };
-        let origin = |label, world| {
-            icara::segment_button(
+        let origin = |label, color, world| {
+            icara::colored_segment_button(
                 label,
+                color,
                 crate::selection::axis_in(field, operation)
                     .is_some_and(|axis| axis.reference == AxisRef::World(world)),
                 Some(Message::Draft(set(world))),
             )
         };
         iced::widget::row![
-            origin("X", WorldAxis::X),
-            origin("Y", WorldAxis::Y),
-            origin("Z", WorldAxis::Z),
+            origin("X", axis_color(0), WorldAxis::X),
+            origin("Y", axis_color(1), WorldAxis::Y),
+            origin("Z", axis_color(2), WorldAxis::Z),
         ]
     }
 
@@ -1333,7 +1339,7 @@ impl PartWorkspace {
         fields.into()
     }
 
-    /// The Extent of a sweep with its Distance or Share, whose row the whole path holds greyed.
+    /// The Extent of a sweep with its Distance or Percent, whose row the whole path holds greyed.
     fn sweep_extent_fields<'a>(
         &'a self,
         cx: &ViewCx<'a>,
@@ -1362,7 +1368,7 @@ impl PartWorkspace {
                 row![
                     extent("Whole path", SweepExtentKind::WholePath),
                     extent("Distance", SweepExtentKind::Distance),
-                    extent("Share", SweepExtentKind::Share),
+                    extent("Percent", SweepExtentKind::Share),
                 ],
             ),
             row![
@@ -1645,7 +1651,7 @@ impl PartWorkspace {
         fields.into()
     }
 
-    /// The numbers under the Tip row of a hole through all or to a face, holding the places of the numbers a hole to a depth shows, the End face field in the Depth row's.
+    /// The numbers under the Bottom row of a hole through all or to a face, holding the places of the numbers a hole to a depth shows, the End face field in the Depth row's.
     fn through_hole_fields<'a>(
         &'a self,
         cx: &ViewCx<'a>,
@@ -1703,7 +1709,7 @@ impl PartWorkspace {
         let field = if cuts {
             self.step_number_field(cx, operation, Number::Gap)
         } else {
-            icara::value_field::<Message>(Number::Gap.label(), "Only for Cut", "").into()
+            icara::value_field::<Message>(Number::Gap.label(), "No gap", "").into()
         };
         let unit = Self::units(cx).suffix(Unit::Millimeter);
         let presets = GAPS.map(|(name, _, gap)| {
@@ -1887,6 +1893,12 @@ impl PartWorkspace {
     }
 }
 
+/// The color of the X, Y or Z axis, as its arrow in the view has it.
+const fn axis_color(index: usize) -> iced::Color {
+    let [r, g, b, _] = modeling_workspace::viewport::AXIS_COLORS[index];
+    iced::Color::from_rgb(r, g, b)
+}
+
 /// The One side, Symmetric and Two sides switch of the revolve dialog.
 fn revolve_extent_row<'a>(extent: RevolveExtent) -> iced::Element<'a, Message> {
     let current = match extent {
@@ -1940,7 +1952,7 @@ fn edge_kind_row<'a>(operation: &ModelingOperation) -> iced::Element<'a, Message
     )
 }
 
-/// The Direction and Side rows of the rib dialog.
+/// The Direction and Thickness goes rows of the rib dialog.
 fn rib_rows<'a>(rib: &Rib) -> iced::Element<'a, Message> {
     use iced::widget::{column, row};
     let side = |label, side| {
@@ -1957,10 +1969,10 @@ fn rib_rows<'a>(rib: &Rib) -> iced::Element<'a, Message> {
             icara::segment_button("Flip", false, Some(Message::Draft(DraftMessage::FlipRib))),
         ),
         caption(
-            "Side",
+            "Thickness goes",
             row![
-                side("Both sides", RibSide::Both),
                 side("One side", RibSide::One),
+                side("Symmetric", RibSide::Both),
                 side("Other side", RibSide::Other),
             ],
         ),
@@ -1969,7 +1981,7 @@ fn rib_rows<'a>(rib: &Rib) -> iced::Element<'a, Message> {
     .into()
 }
 
-/// The Sheet side and Direction rows of the contour flange dialog.
+/// The Sheet side and Width goes rows of the contour flange dialog.
 fn sheet_rows<'a>(flange: &ContourFlange) -> iced::Element<'a, Message> {
     use iced::widget::{column, row};
     let side = |label, side| {
@@ -1986,7 +1998,7 @@ fn sheet_rows<'a>(flange: &ContourFlange) -> iced::Element<'a, Message> {
             icara::segment_button("Flip", false, Some(Message::Draft(DraftMessage::FlipSheet))),
         ),
         caption(
-            "Direction",
+            "Width goes",
             row![
                 side("One side", WidthSide::One),
                 side("Symmetric", WidthSide::Symmetric),
@@ -2006,7 +2018,7 @@ const fn width_of(hole: &Hole) -> Number {
     }
 }
 
-/// The Type, Extent and Tip switches of the hole dialog, the pockets greyed on a round face, the tip for a hole through all or to a face and for a pocket,
+/// The Type, Extent and Bottom switches of the hole dialog, the pockets greyed on a round face, the bottom for a hole through all or to a face and for a pocket,
 /// with `sizes` under Type, so a phone shows them without scrolling.
 fn hole_rows<'a>(
     hole: &Hole,
@@ -2078,24 +2090,28 @@ fn hole_rows<'a>(
         ),
     ]
     .spacing(3);
-    let pointed = current == HoleExtentKind::Distance && !hole.is_pocket();
-    // A hole through all or to a face greys the Tip row, so the rows under it stay in place.
-    let tip = |label, active, angle| {
+    let blind = current == HoleExtentKind::Distance;
+    let pointed = blind && !hole.is_pocket();
+    // A hole through all or to a face greys the Bottom row, so the rows under it stay in place.
+    let bottom = |label, active, angle| {
         icara::segment_button(
             label,
-            active,
+            active && blind,
             pointed.then_some(Message::Draft(DraftMessage::SetHoleAngledTip(angle))),
         )
     };
     rows.push(caption(
         if pointed {
-            "Tip"
+            "Bottom"
         } else if hole.is_pocket() {
-            "Tip, always flat for a hexagon or D"
+            "Bottom, always flat for a hexagon or D"
         } else {
-            "Tip, for a hole with a distance"
+            "Bottom, for a hole with a distance"
         },
-        row![tip("Flat", !angled, false), tip("Angle", angled, true)],
+        row![
+            bottom("Flat", !angled, false),
+            bottom("Pointed", angled, true)
+        ],
     ))
     .into()
 }

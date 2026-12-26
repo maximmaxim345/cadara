@@ -84,8 +84,8 @@
     "YZ",
     "Countersink",
     "Counterbore",
-    "Cut",
-    "Keep tools",
+    "Subtract",
+    "Keep the other bodies too",
     "Format",
     "Rigid",
     "Revolute",
@@ -562,9 +562,9 @@
       ],
       "start": "bodies",
       "steps": [
-        "Click [Combine], then [Cut].",
+        "Click [Combine], then [Subtract].",
         "Click the body that stays, then the one to cut out of it.",
-        "Click [Keep tools] to keep both, then [Accept]."
+        "Click [Keep the other bodies too] to keep both, then [Accept]."
       ]
     },
     {

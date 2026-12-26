@@ -242,7 +242,7 @@ impl Number {
             Self::Relief => "Relief",
             Self::StartWeight => "Start weight",
             Self::EndWeight => "End weight",
-            Self::Share => "Share",
+            Self::Share => "Percent",
             Self::Factor => "Scale factor",
             Self::AcrossFlats => "Across flats",
             Self::AcrossFlat => "Across flat",
@@ -1396,7 +1396,7 @@ impl Number {
             }
             Self::ChamferAngle => "Enter an angle from 1 to under 180, like 45 or 30 deg.",
             Self::Opacity => "Enter a share from 0 to 100, like 50.",
-            Self::Share => "Enter a share above 0 and up to 100, like 50.",
+            Self::Share => "Enter a number above 0 and up to 100, like 50.",
             Self::Angle => "Enter an angle up to 360, like 90 or 180 deg.",
             Self::SecondAngle => "Enter an angle up to 360, like 90 deg.",
             Self::DatumAngle | Self::Turn | Self::Around => {

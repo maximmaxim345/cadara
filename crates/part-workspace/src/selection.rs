@@ -593,7 +593,7 @@ impl PickField {
             {
                 "Faces"
             }
-            Self::Faces => "Faces to remove",
+            Self::Faces => "Leave open",
             Self::Axis
                 if matches!(
                     operation,
@@ -615,16 +615,16 @@ impl PickField {
             Self::Point => "Point",
             Self::Cylinder => "Cylinder",
             Self::Centers => "Centers",
-            Self::References => "References",
-            Self::Features => "Features",
+            Self::References => "From edges",
+            Self::Features => "Steps",
             Self::Bodies => "Bodies",
             Self::Path => "Path",
             Self::GuideRail => "Guide rail",
             Self::Sections => "Sections",
             Self::Centerline => "Centerline",
             Self::MoveBody => "Body",
-            Self::Target => "Target",
-            Self::Tools => "Tools",
+            Self::Target => "Body to keep",
+            Self::Tools => "Other bodies",
             Self::Splitter => "Split with",
             Self::AlignFrom => "From",
             Self::AlignTo => "To",
@@ -644,7 +644,7 @@ impl PickField {
             Self::EndFace | Self::Splitter => "Pick a face or plane",
             Self::Vertex => "Pick a vertex",
             Self::Plane | Self::SecondPlane => PLANE_PLACEHOLDER,
-            Self::Features => "Pick faces of features",
+            Self::Features => "Pick faces the steps made",
             Self::Bodies | Self::Tools => "Pick faces or body rows",
             Self::Path => "Pick a sketch curve or edge",
             Self::GuideRail | Self::Curve => "Pick a sketch curve",
@@ -660,7 +660,7 @@ impl PickField {
             Self::Cylinder => "Pick a round face",
             Self::Center => "Pick a face, round edge or point",
             Self::Centers => "Pick a face or sketch points",
-            Self::References => "Pick straight edges",
+            Self::References => "Optional, pick straight edges",
             Self::MoveBody => "Pick a face",
             Self::Target => "Pick a face or body row",
             Self::Rim => "Pick a flat rim",
@@ -719,14 +719,14 @@ impl PickField {
             Self::Sections => {
                 "Pick at least two sections: a region per sketch, or a sketch's Point at either end."
             },
-            Self::Features => "Pick the features to pattern.",
+            Self::Features => "Pick a face of each step to copy.",
             Self::Bodies if matches!(operation, ModelingOperation::Split(_)) => {
                 "Pick the bodies to split."
             }
             Self::Bodies if matches!(operation, ModelingOperation::Scale(_)) => {
                 "Pick the bodies to scale."
             }
-            Self::Bodies => "Pick the bodies to pattern.",
+            Self::Bodies => "Pick the bodies to copy.",
             Self::Axis => match operation {
                 ModelingOperation::Pattern(Pattern::Linear { .. }) => {
                     "Pick the direction to pattern along."
@@ -767,12 +767,10 @@ impl PickField {
             Self::Faces if matches!(operation, ModelingOperation::DeleteFace(_)) => {
                 "Pick the faces to delete."
             }
-            Self::Faces
-                if matches!(
-                    operation,
-                    ModelingOperation::OffsetFace(_) | ModelingOperation::MoveFace(_)
-                ) =>
-            {
+            Self::Faces if matches!(operation, ModelingOperation::OffsetFace(_)) => {
+                "Pick the faces to push in or pull out."
+            }
+            Self::Faces if matches!(operation, ModelingOperation::MoveFace(_)) => {
                 "Pick the faces to move."
             }
             Self::Faces if matches!(operation, ModelingOperation::Thicken(_)) => {
@@ -781,10 +779,10 @@ impl PickField {
             Self::Faces if matches!(operation, ModelingOperation::Thread(_)) => {
                 "Pick the side of a rod or the wall of a hole."
             }
-            Self::Faces => "Pick the faces to remove.",
+            Self::Faces => "Pick the faces to leave open.",
             Self::MoveBody => "Pick a face of the body to move.",
-            Self::Target => "Pick the target body.",
-            Self::Tools => "Pick the tool bodies.",
+            Self::Target => "Pick the body to keep.",
+            Self::Tools => "Pick the other bodies.",
             Self::Curve if matches!(operation, ModelingOperation::ContourFlange(_)) => {
                 "Pick a sketch curve for the sheet."
             }
@@ -986,7 +984,7 @@ impl PickField {
                 }
             }
             (Self::Features, ModelingOperation::Pattern(p)) => {
-                count(p.source_steps().len(), "feature", "features")
+                count(p.source_steps().len(), "step", "steps")
             }
             (Self::Bodies, ModelingOperation::Pattern(p)) => match p.source() {
                 PatternSource::Bodies { bodies, .. } => count(bodies.len(), "body", "bodies"),

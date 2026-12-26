@@ -383,7 +383,7 @@ fn a_pattern_whose_feature_was_deleted_says_so() {
     ));
     assert_eq!(
         pattern_errors(&pd),
-        ["A picked feature was deleted. Pick the features again."]
+        ["A picked step was deleted. Pick the steps again."]
     );
 }
 
@@ -441,7 +441,7 @@ fn a_pattern_with_one_failed_feature_copies_the_others_and_warns() {
         warnings,
         [(
             Uuid::from_u128(PATTERN),
-            "Step 550 failed, so Step 700 copies only the other features."
+            "Step 550 failed, so Step 700 copies only the other steps."
         )]
     );
     let expected = 3.0f64.mul_add(0.2, -(3.0 * hole_volume()));
@@ -460,7 +460,7 @@ fn a_pattern_whose_feature_moved_after_it_names_the_order() {
     ));
     assert_eq!(
         pattern_errors(&pd),
-        ["A picked feature is no longer before the pattern. Pick the features again."]
+        ["A picked step is no longer before the pattern. Pick the steps again."]
     );
 }
 

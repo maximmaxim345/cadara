@@ -22,7 +22,7 @@ selection rules (sketch.md), the pattern dialog and its live preview
    be picked, a rectangle's four corners in one go.
 3. The dialog's number fields set the size, shared by every picked corner:
    - Fillet: `Radius` (default 2 mm).
-   - Chamfer: a `Type` segment `Equal | Two | Angle` like Fusion's Equal
+   - Chamfer: a `Type` segment `Equal | Two sizes | Size + angle` like Fusion's Equal
      distance, Two distances and Distance and angle, with `Distance`
      (default 2 mm), `Distance 2` (default 2 mm) or `Angle` (default 45°).
      `Distance` runs along the side nearer the sketch's X axis
@@ -362,7 +362,7 @@ releasefillet:<n>` and `msg delfillet:<n>` act on the sketch's n-th fillet.
 10. A linear pattern and an offset of a filleted rectangle's lines and arcs
     keep their sources through Edit with a new radius, and their copies
     follow the new arcs.
-11. A chamfer of type Two on a rectangle's four corners puts `Distance`
+11. A chamfer of type Two sizes on a rectangle's four corners puts `Distance`
     along the horizontal sides at every corner.
 
 ## Decisions (Fusion 360 unless noted)

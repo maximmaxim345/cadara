@@ -618,7 +618,7 @@ fn a_step_picked_in_the_drawer_goes_into_the_tool_of_the_next_line() {
     part.page_tap(row.center());
     ask(&mut part, &["drawer"]);
     play(&mut part, &["add:pattern"]);
-    assert!(part.shows_text("1 feature"));
+    assert!(part.shows_text("1 step"));
 }
 
 #[test]
