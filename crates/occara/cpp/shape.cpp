@@ -368,6 +368,10 @@ void ShellBuilder::set_sharp_joins(bool sharp_joins) {
 }
 
 Shape ShellBuilder::build() {
+  // The squares of such a thickness overflow, and the kernel reads a curve it never made.
+  if (!std::isfinite(offset) || Precision::IsInfinite(offset)) {
+    throw Standard_ConstructionError("The thickness is infinite");
+  }
   maker = std::make_shared<BRepOffsetAPI_MakeThickSolid>();
   maker->MakeThickSolidByJoin(shape, faces_to_remove, offset, tolerance,
                               BRepOffset_Skin, intersect_all, false,
