@@ -424,7 +424,7 @@ follows the part, and moving the part in its assembly changes nothing.
 ## The data
 
 - A Drawing is a document whose primary data is of the Drawing module
-  (`65d8d4bf-c362-4518-a7c9-44698e272c99`), at version 2. It holds sheets,
+  (`65d8d4bf-c362-4518-a7c9-44698e272c99`), at version 3 (`saved-format.md`). It holds sheets,
   the projection angle and the unit its lengths are written in, all shared
   by everyone and undone like any change. It has no user, session or shared
   data.

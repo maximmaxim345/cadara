@@ -15,7 +15,7 @@ and drag handles (`ux-core.md` section 2.4), the step dialogs
 
 ## What the user does
 
-1. Rib sits in the Create group after Coil, before Hole, in the toolbar
+1. Rib sits in the Create group after Gear, before Contour flange, in the toolbar
    and the tool gallery, and the tool search finds it by its name and by
    "web", "gusset" and "stiffener". It has no key. While the part has no
    body or no sketch it is greyed with the reason, like Sweep and Hole.
@@ -104,8 +104,8 @@ raises the modeling module's version (`saved-format.md` section 2), so an
 older build refuses a project saved since.
 
 ```rust
-ModelingOperation::Rib(Rib)        // appended after Coil
-ModelingChange::Rib(RibChange)     // appended after Coil
+ModelingOperation::Rib(Rib)        // appended after Gear
+ModelingChange::Rib(RibChange)     // appended after Import
 
 pub struct Rib {
     pub curve: CurveChain,   // as Sweep's guide rail, empty until picked

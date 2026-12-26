@@ -12,16 +12,17 @@ and edge names (`naming.md`), the step dialogs (`steps.md`).
 
 ## What the user does
 
-1. Combine sits in the Create group after Shell, in the toolbar and the
-   tool gallery, and the tool search finds it by its name. It is greyed
-   with "Make two bodies first" while the part has fewer than two bodies.
-   It has no key.
+1. Combine sits in the Create group after Lid, in the toolbar and the
+   tool gallery, and the tool search finds it by its name and by "boolean",
+   "union", "subtract", "intersect", "join", "cut", "target body" and "tool
+   body". It is greyed with "Make two bodies first" while the part has fewer
+   than two bodies. It has no key.
 2. The dialog shows, top to bottom: Operation as segment buttons Add,
    Subtract and Intersect, a Body to keep field, an Other bodies field,
    a Keep the other bodies too checkbox, and the Gap field with its three
-   buttons. A new Combine starts as Add with the checkbox off and a Gap of 0. The words are those of Extrude and the other steps.
-   Fusion calls them Join, Cut, Target, Tools and Keep tools, and the tool
-   search finds Combine by those.
+   buttons. A new Combine starts as Add with the checkbox off and a Gap of 0.
+   The words are those of Extrude and the other steps. Fusion calls them Join,
+   Cut, Target, Tools and Keep tools.
 3. Body to keep takes one body, picked by any of its faces or its row in
    the Parts panel, and ends picking once it holds one, moving picking on
    to Other bodies when that is empty. A pick on another body replaces it.
@@ -215,7 +216,7 @@ pub enum CombineChange {
     SetTools(Vec<BodyId>),
     SetMode(CombineMode),
     SetKeepTools(bool),
-    SetGap(f64),                  // appended, Part module version 31
+    SetGap(f64),                  // appended, Part module version 63
 }
 ```
 

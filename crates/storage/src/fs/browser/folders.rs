@@ -12,7 +12,7 @@ use super::{
     read_aside, release_held, retry_succeeded, schedule_retry, start_guarded,
     start_waiting_guarded, when_over, GuardedWrite, State, BLOBS, STATE, STORE,
 };
-use crate::fs::{another_project, Change, Changed, FolderChange, Node, Revision, VIEW_ONLY};
+use crate::fs::{another_project, Changed, FolderChange, Node, Revision, VIEW_ONLY};
 use crate::layout::{free_folder, log_path, next_folder, PROJECT_LOG};
 use project::format::{project_id, DecodeError};
 use std::cell::RefCell;

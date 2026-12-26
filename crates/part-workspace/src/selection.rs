@@ -5059,7 +5059,7 @@ impl PartWorkspace {
         if field.picks_snaps() {
             read.view
                 .picked_snaps
-                .retain(|s| made_before(&s.pick) && s.on.as_ref().is_none_or(&made_before));
+                .retain(|s| made_before(&s.pick) && s.on.as_ref().is_none_or(made_before));
         }
         if read.view.selected.len() + read.view.picked_snaps.len() < picked {
             cx.request(workspace::Request::Notice(format!(

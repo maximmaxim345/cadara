@@ -16,10 +16,10 @@ frames (sketch.md).
 
 ## What the user does
 
-1. Hole sits in the Create group after Loft, in the toolbar and the tool
-   gallery. It is greyed with "Make a body first" while the part has no
-   body. It has no key: H already shows and hides the selected Design tree
-   row.
+1. Hole sits in the Create group after Convert to sheet, in the toolbar and the
+   tool gallery. It is greyed with "Make a body first" while the part has
+   no body. It has no key: H already shows and hides the selected Design
+   tree row.
 2. The dialog opens with its Centers field picking. Clicking a flat face
    places the hole where the click lands and ends picking, so the handle
    shows. A click on a cylinder does the same ("On a round face" below).
@@ -123,8 +123,9 @@ frames (sketch.md).
    Flip drills the other way, along the face normal (`Hole::drill`).
 8. Size, between Type and Diameter, sizes the hole for something bought. The
    rows run Type, Size, Fit, Threaded, Diameter, Extent, Bottom and the other
-   numbers, so a phone shows Size and Diameter without scrolling, held
-   sideways Size. A hexagon has Across flats in the place of Diameter. The
+   numbers, with Threaded beside Fit on an upright phone, so it shows Size and
+   Diameter without scrolling, held sideways the upper half of Size. A hexagon
+   has Across flats in the place of Diameter. The
    list of Size opens under the field at the size the hole has, with Custom
    first and then the sizes of one group, each with the diameter it gives.
    The tabs over the
@@ -214,7 +215,7 @@ frames (sketch.md).
    The pocket has no hole for the screw. Drill that first, then place a
    second Hole on its round edge and pick the nut: it stays centered on the
    screw hole and follows it.
-11. Threaded, a checkbox under Fit, gives the hole the coarse thread of its
+11. Threaded, a checkbox under Fit or beside it, gives the hole the coarse thread of its
    screw and switches Fit to Tap drill (`Hole::set_threaded`). It is greyed
    without a metric size, unless the hole has a thread. The line under Size then names the
    thread, like "M5 x 0.8 thread", and so does the suggestion bar for a

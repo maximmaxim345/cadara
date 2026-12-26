@@ -200,7 +200,7 @@ pub fn sync_free_frame(
             bounds.width - insets.left - insets.right,
             bounds.height - insets.top - insets.bottom,
         );
-        (free_width > 0.0 && free_height > 0.0).then(|| iced::Rectangle {
+        (free_width > 0.0 && free_height > 0.0).then_some(iced::Rectangle {
             x: insets.left / bounds.width,
             y: insets.top / bounds.height,
             width: free_width / bounds.width,

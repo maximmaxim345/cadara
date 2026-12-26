@@ -1178,7 +1178,7 @@ fn toggle_face_edges(state: &mut ModelingViewportState, face: PickHit, edges: Ve
                 continue;
             }
             while let Some(pick) = (state.view.selected.iter())
-                .find(|p| state.pick_is(p, &edge.name, &edge.fingerprint, model.as_ref()))
+                .find(|p| state.clicks(p, &edge.name, &edge.fingerprint, model.as_ref()))
                 .cloned()
             {
                 state.unpick(&pick, edge);
@@ -1210,7 +1210,7 @@ fn toggle_subshape(state: &mut ModelingViewportState, hit: PickHit) {
         .view
         .selected
         .iter()
-        .find(|p| state.pick_is(p, &entry.name, &entry.fingerprint, model))
+        .find(|p| state.clicks(p, &entry.name, &entry.fingerprint, model))
         .cloned()
     {
         state.unpick(&existing, &entry);

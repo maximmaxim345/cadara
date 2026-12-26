@@ -36,8 +36,9 @@ under "Departures".
 
 ## 1. Entering
 
-- The instance row menu of the Parts panel gets `Edit in place` after
-  `Open`, and so does the suggestion bar for one selected part (7.1A).
+- The instance row menu of the Parts panel has `Edit in place` after
+  `Open`, and the suggestion bar for one selected part has it last (7.1A,
+  Departures).
 - `Open` and a double click on the row still open the part's own tab.
 - It works for a placed Part document and for an inline part alike.
 - `Edit in place` is greyed with its reason:
@@ -47,8 +48,7 @@ under "Departures".
     shows,
   - where the project shows read only (an earlier state in History,
     `history.md`, or a guest with `View only` access in a live session):
-    the reason that greys every writing tool there. Live sessions do not
-    exist yet.
+    the reason that greys every writing tool there.
 - On the suggestion bar the greyed tile gives the same reason as its tip.
 - A placement hidden in the assembly is offered too. It shows while it
   is edited and is hidden again on Back.
@@ -284,8 +284,8 @@ takes the draft with it.
     what goes with it: "Delete Leg? Leg 1, Leg 2, Leg 3, Leg 4 and
     Revolute 1 go with it. Its unfinished edit goes too."
   - A tab editing it in place goes back to the assembly with "Leg was
-    deleted, so editing in place ended. Its unfinished edit comes back
-    if the deletion is undone."
+    deleted, so editing in place ended.", and with an open draft also "Its
+    unfinished edit comes back if the deletion is undone."
   - Undo of the deletion by whoever made it (Ctrl/Cmd+Z on the project
     page, where deleting is undone) brings back Leg with its placements
     and joints, and its open draft with them while the project has
@@ -412,8 +412,7 @@ overrides.
 ## Changes to other specs
 
 - `document-kinds.md` section 4 points here and keeps only the
-  interfaces (changed with this spec). Once built, section 5's instance
-  row menu gains `Edit in place`.
+  interfaces.
 - `ux-core.md` section 3.2: the One part row of an Assembly gains `Edit
   in place`, last (Departures).
 - `assembly.md` section 11: what the part's own tab shows stays, editing
@@ -428,7 +427,7 @@ overrides.
   the cube's faces turn to. On a copy its placement flips, the cube's
   labels can read upside down.
 - `Edit in place` comes last in the suggestion bar's One part row, after
-  `Hide`, so it is the tile a short row moves behind `More` and the
+  `Ground`, so it is the tile a short row moves behind `More` and the
   other tiles keep their places.
 - Measure picks only on the edited part, not on the dimmed parts around
   it, and Interference checks only the edited part's own bodies. To
