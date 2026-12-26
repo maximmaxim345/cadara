@@ -31,11 +31,11 @@ Builds on: the Move step (`steps.md`), the snaps of joints
    While From or To picks, the body shows where it was before the step.
 6. Offset leaves a gap in mm between the two, away from To. A negative one
    goes into it. Flip turns the body over, so both sides look the same way.
-   When a pick is the end of a cylinder and To is no plane, "Seated in the
-   hole" or "Not seated in a hole" stands beside Flip, also in the tip of
-   the step's row when it has no error or warning. With Flip a pin points
-   out of its hole, so it is not seated. There is no warning when that
-   changes.
+   While a pin seats in a hole, "Seated in the hole" stands beside Flip,
+   also in the tip of the step's row when it has no error or warning. With
+   Flip the pin points out of its hole. Then, or when nothing seats, nothing
+   is said of a hole, like for a joint (`joint-snaps.md`). There is no warning
+   when that changes.
 7. Accept waits with the prompt of the first empty field ("Pick a face or
    round edge of the body to move.", "Pick where it goes: a face, a round
    edge or a plane.").
@@ -111,8 +111,8 @@ pick says which one.
   joint seats it (`joint-snaps.md`), so both look the same way there. Flip
   turns that round too.
 - The closed end of a blind hole seats nothing. A pin whose end is laid on a
-  flat floor stands on it inside the hole, and the dialog still says "Not
-  seated in a hole", like a joint does.
+  flat floor stands on it inside the hole, and the dialog says nothing of a
+  hole, like a joint does.
 
 ## How it differs from a joint
 

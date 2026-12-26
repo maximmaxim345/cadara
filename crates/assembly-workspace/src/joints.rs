@@ -449,7 +449,7 @@ impl AssemblyWorkspace {
     /// a joint that seats none, which can be right too, like a bolt whose head lies on the rim.
     pub(crate) fn seat_note(&self, cx: &ViewCx<'_>, joint: &Joint) -> Option<&'static str> {
         let seated = self.built(cx)?.seated.contains(&joint.id) && !joint.flip;
-        seated.then_some(modeling_module::snap::seat_note(true))
+        seated.then_some(modeling_module::snap::SEATED)
     }
 
     /// Which pick or fix the joint draft still needs, `None` when it can be accepted.
