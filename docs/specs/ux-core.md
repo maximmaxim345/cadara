@@ -388,6 +388,12 @@ suggestion bar can never disagree with the toolbar.
   10. Letters
   stay shortcuts. A click on the box or the field still opens it with its
   text selected, for an expression.
+- Every field for a length refuses one over 1 km either way from 0 with
+  "Enter a length of at most 1 km.": the numbers of steps, dimensions,
+  sizes typed while drawing, sketch patterns and fillets, Section, a
+  placement or joint, a parameter read as a length and its overrides. A
+  longer length a saved project has, or one a changed parameter leads to,
+  stays and builds, and its field takes it unchanged.
 - Enter keeps what was typed and ends the typing. Enter with nothing
   typed finishes the dialog like Accept, so Enter twice types and
   finishes. The sketch is the exception: Enter with nothing typed stays in it.

@@ -244,12 +244,14 @@ fn edited(own: &[Parameter], edit: &ParamEdit, units: Units) -> Vec<Parameter> {
     parameters
 }
 
-/// Why `edit` can't be saved into `own`, which also reads `outer`, `None` when it can.
+/// Why `edit` can't be saved into `own`, which also reads `outer`, `None` when it can. The numbers
+/// in `uses` read the edited parameter.
 #[must_use]
 pub fn edit_error(
     own: &[Parameter],
     outer: &[Parameter],
     edit: &ParamEdit,
+    uses: &[Unit],
     units: Units,
 ) -> Option<EditError> {
     let error = |field, unfinished, message: String| {
@@ -285,9 +287,29 @@ pub fn edit_error(
         .cloned()
         .collect();
     candidate.extend(shown);
-    expression::parameter_value(name, &candidate)
-        .err()
-        .and_then(|e| error(EditField::Value, false, e.to_string()))
+    if let Err(e) = expression::parameter_value(name, &candidate) {
+        return error(EditField::Value, false, e.to_string());
+    }
+    let kept = own.iter().any(|p| {
+        Some(&p.name) == edit.original.as_ref() && p.expression.text == edit.expression.trim()
+    });
+    let saved = candidate.iter().find(|p| p.name == name)?;
+    (!kept)
+        .then(|| size_refusal(saved, &candidate, uses))
+        .flatten()
+        .and_then(|refusal| error(EditField::Value, false, refusal.into()))
+}
+
+/// Why `parameter`, which the numbers in `uses` read, takes no value as long as it has in `scope`,
+/// `None` when it does.
+#[must_use]
+pub fn size_refusal(
+    parameter: &Parameter,
+    scope: &[Parameter],
+    uses: &[Unit],
+) -> Option<&'static str> {
+    let unit = shown_unit(parameter, scope, uses)?;
+    unit.size_refusal(parameter.expression.evaluate(unit, scope).ok()?)
 }
 
 /// What saving a valid edit of a row of `own` changes.

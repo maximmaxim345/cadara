@@ -140,6 +140,21 @@ impl AssemblyWorkspace {
         let expression = Expression::new(text, part.units());
         part.check_override(id, &expression, &instance.overrides, outer)
             .map_err(|e| e.to_string())?;
+        if instance.overrides.get(&id) != Some(&expression) {
+            let set = ParameterOverrides::from([(id, expression.clone())]);
+            let mut scope = overridden(part, &instance.overrides);
+            scope.apply_overrides(&set);
+            let refusal = scope.iter().find(|p| p.id == id).and_then(|parameter| {
+                workspace_kit::parameters::size_refusal(
+                    parameter,
+                    &scope.scoped(outer),
+                    &part.parameter_units(&parameter.name, None),
+                )
+            });
+            if let Some(refusal) = refusal {
+                return Err(refusal.into());
+            }
+        }
         overrides.insert(id, expression);
         Ok(overrides)
     }

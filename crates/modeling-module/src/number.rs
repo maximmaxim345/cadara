@@ -115,6 +115,19 @@ pub enum Unit {
     Factor,
 }
 
+/// The longest length a field takes, 1 km in mm, either way from 0.
+pub const LENGTH_LIMIT: f64 = 1e6;
+
+impl Unit {
+    /// Why no field of this unit takes a typed `value`, `None` when its size is fine. Saved values
+    /// past the limit still build.
+    #[must_use]
+    pub fn size_refusal(self, value: f64) -> Option<&'static str> {
+        let fits = self != Self::Millimeter || value.abs() <= LENGTH_LIMIT;
+        (!fits).then_some("Enter a length of at most 1 km.")
+    }
+}
+
 impl Number {
     #[must_use]
     pub const fn label(self) -> &'static str {

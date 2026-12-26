@@ -266,6 +266,12 @@ impl Analysis {
         self.section.as_ref().map(|s| s.offset_input.as_str())
     }
 
+    /// The offset in mm the section cuts at.
+    #[must_use]
+    pub fn section_offset(&self) -> Option<f64> {
+        self.section.as_ref().map(|s| s.offset)
+    }
+
     /// Shows `text` in the offset field, cutting at `offset` mm unless it is `None` for a typo.
     pub fn set_section_offset(&mut self, text: String, offset: Option<f64>) {
         if let Some(panel) = &mut self.section {

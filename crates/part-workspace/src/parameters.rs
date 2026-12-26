@@ -189,10 +189,14 @@ impl PartWorkspace {
 
     /// Why the typed row cannot be saved, `None` when it can.
     fn edit_error(cx: &ViewCx<'_>, edit: &ParamEdit) -> Option<EditError> {
+        let uses = edit.original.as_ref().map_or_else(Vec::new, |name| {
+            Self::persistent(cx).parameter_units(name, Self::draft(cx).map(|d| &d.item))
+        });
         workspace_kit::parameters::edit_error(
             Self::persistent(cx).parameters(),
             &Self::outer_parameters(cx),
             edit,
+            &uses,
             Self::units(cx),
         )
     }

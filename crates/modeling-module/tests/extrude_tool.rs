@@ -270,6 +270,27 @@ fn a_typed_value_the_depth_cannot_take_is_refused_with_its_reason() {
 }
 
 #[test]
+fn a_typed_length_past_1_km_is_refused_while_a_saved_one_stays_and_builds() {
+    let mut part = Part::new();
+    part.open_extrude();
+    let refused = Err("Enter a length of at most 1 km.".into());
+    part.read(|tool, _| {
+        assert_eq!(tool.evaluate(Number::Depth, "1000 m", &[]), Ok(1e6));
+        for text in ["1000001", "-1000001", "1e308"] {
+            assert_eq!(tool.evaluate(Number::Depth, text, &[]), refused, "{text}");
+        }
+    });
+
+    part.set(Number::Depth, 2e6);
+    part.read(|tool, _| {
+        assert_eq!(tool.evaluate(Number::Depth, "2000 m", &[]), Ok(2e6));
+        assert_eq!(tool.evaluate(Number::Depth, "3000 m", &[]), refused);
+    });
+    let volume = 40.0 * 25.0 * 2e6;
+    assert!((part.preview_volume() - volume).abs() < 1e-6 * volume);
+}
+
+#[test]
 fn a_plain_number_reads_in_the_parts_length_unit() {
     let mut part = Part::new();
     let mut writes = Writes::new();
