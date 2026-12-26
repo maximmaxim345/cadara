@@ -275,9 +275,9 @@ pub(super) fn is_fixed(sketch: &Sketch, point: Uuid) -> bool {
 }
 
 /// Unit direction of `a` to `b`, `None` for coincident points.
-fn unit(a: Point2D, b: Point2D) -> Option<(f64, f64)> {
+pub(super) fn unit(a: Point2D, b: Point2D) -> Option<(f64, f64)> {
     let length = dist2d(a, b);
-    (length > 1e-12).then(|| ((b.x - a.x) / length, (b.y - a.y) / length))
+    (length > 1e-12).then_some(((b.x - a.x) / length, (b.y - a.y) / length))
 }
 
 /// Sine of the angle by which the unit direction `d` misses running along `along`, or square to it.

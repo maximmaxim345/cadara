@@ -152,8 +152,8 @@ step dialogs (`steps.md`).
 A new step kind, so nothing saved before changes (`saved-format.md`):
 
 ```rust
-ModelingOperation::Split(Split)        // appended at the end
-ModelingChange::Split(SplitChange)     // appended at the end
+ModelingOperation::Split(Split)        // appended after Coil
+ModelingChange::Split(SplitChange)     // appended after Coil
 
 #[serde(default)]
 pub struct Split {

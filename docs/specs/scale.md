@@ -80,8 +80,8 @@ better changed in the sketch or the step that made it.
 A new step kind, so nothing saved before changes (`saved-format.md`):
 
 ```rust
-ModelingOperation::Scale(Scale)        // appended at the end
-ModelingChange::Scale(ScaleChange)     // appended at the end
+ModelingOperation::Scale(Scale)        // appended after ConvertToSheet
+ModelingChange::Scale(ScaleChange)     // appended after ConvertToSheet
 Number::Factor                         // the factor's expression
 
 #[serde(default)]

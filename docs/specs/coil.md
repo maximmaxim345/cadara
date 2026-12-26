@@ -18,7 +18,7 @@ seeds the tool).
 
 ## What the user does
 
-1. Coil sits in the Create group after Loft, before Hole, in the toolbar
+1. Coil sits in the Create group after Loft, before Gear, in the toolbar
    and the tool gallery, and the tool search finds it by its name and by
    "spring", "helix" and "spiral". It is never greyed: on an empty part it
    makes the first body. It has no key.
@@ -58,7 +58,7 @@ seeds the tool).
    keeps its numbers whatever the Axis takes.
 7. A new Coil starts with Diameter 20 mm, Size by Pitch, Revolutions 5
    turns, Pitch 5 mm, Section Circle, Section size 2 mm and Add: a spring 25 mm
-   high of 2 mm wire.
+   high of 2 mm wire. In inches it starts with 1, 0.25 and 0.1 in.
 8. Size by says which two of Revolutions, Pitch and Height the user gives:
    - Pitch: Revolutions and Pitch are typed, Height reads Revolutions
      times Pitch.
@@ -455,11 +455,11 @@ names its caps.
   `CoilSection` variants.
 - Left handed coils, taper (a conical coil), flat spirals, ground or
   closed spring ends and Fusion's section positions.
-- Modeled threads: whether they come from Hole or from Coil stays open.
-- A plain Helix curve to sweep along: Sweep takes flat sketch paths only.
+- A plain Helix curve to sweep along. A metric thread is a step of its own
+  (`thread.md`).
 - Coil on the suggestion bar.
 - A profile on a body face, or a sketch whose plane only runs parallel to
   the axis.
 - Picking the sketch's centerline into Axis on its own.
-- Profiles on both sides of the axis, a Thread step and thread presets.
+- Profiles on both sides of the axis.
 - A Start angle.

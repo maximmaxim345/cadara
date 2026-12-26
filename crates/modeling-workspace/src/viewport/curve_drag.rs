@@ -9,7 +9,7 @@ use modeling_module::oval::{Oval, OvalPart};
 use uuid::Uuid;
 
 use super::inference::{hold_px, rests_on};
-use super::point_drag::{judged_frozen, moved_apart, BREAK_CANDIDATES, TETHER_PX};
+use super::point_drag::{judged_frozen, moved_apart, without, BREAK_CANDIDATES, TETHER_PX};
 use super::sketch_mode::{drag_release_changes, Cursor};
 
 /// A live drag of one sketch curve by the Select tool. It snaps nothing.
@@ -184,17 +184,9 @@ impl CurveDrag {
         rigged
     }
 
-    fn unbroken(&self, sketch: &Sketch) -> Sketch {
-        let mut base = sketch.clone();
-        for id in &self.broken {
-            base.apply_change(SketchChange::DeleteConstraint { id: *id });
-        }
-        base
-    }
-
     /// `sketch` without the constraints this drag broke, its turned attachments turned, and while free without the ones it lets go of.
     fn base(&self, sketch: &Sketch) -> Sketch {
-        let mut base = self.unbroken(sketch);
+        let mut base = without(sketch, &self.broken);
         for (id, on) in self.turn.iter().flat_map(|turn| &turn.snapped) {
             base.apply_change(SketchChange::SetAutomatic {
                 id: *id,
@@ -324,7 +316,7 @@ impl CurveDrag {
         let rigged = self.rigged(sketch);
         if self.turn.is_none() {
             self.turn = Some(if self.resizes() {
-                rim_turned(&self.unbroken(sketch), self.curve)
+                rim_turned(&without(sketch, &self.broken), self.curve)
             } else {
                 Turn::default()
             });
@@ -532,7 +524,7 @@ impl CurveDrag {
             .collect();
         let moves = drag_release_changes(sketch, preview, radii);
         if self.free {
-            let base = self.unbroken(sketch);
+            let base = without(sketch, &self.broken);
             let mut released = base.clone();
             for change in &moves {
                 released.apply_change(change.clone());

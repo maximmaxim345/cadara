@@ -892,7 +892,7 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Timeline<'
             let y = self.gap_y(layout, gap.rows_above, drop.indent > 0.0) + translation.y;
             let line = (viewport.y..=viewport.y + viewport.height)
                 .contains(&y)
-                .then(|| Rectangle {
+                .then_some(Rectangle {
                     x: row.x + translation.x + drop.indent,
                     y: y - LINE / 2.0,
                     width: row.width - drop.indent,

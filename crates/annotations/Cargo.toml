@@ -6,7 +6,6 @@ edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-homepage.workspace = true
 categories.workspace = true
 keywords.workspace = true
 publish = false
@@ -21,6 +20,3 @@ modeling-module.workspace = true
 assembly-module.workspace = true
 occara.workspace = true
 nalgebra.workspace = true
-
-[dev-dependencies]
-serde_json.workspace = true

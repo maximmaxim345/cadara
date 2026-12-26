@@ -12,8 +12,8 @@ Builds on: Offset face (`offset-face.md`), the connected faces of Delete face
 
 ## What the user does
 
-1. Move face sits last in the Create group, in the toolbar and the tool
-   gallery. The tool search also finds it by move hole, rotate face, tilt
+1. Move face sits in the Create group after Offset face, in the toolbar and
+   the tool gallery. The tool search also finds it by move hole, rotate face, tilt
    face and draft angle. It is greyed with "Make a body first" while the
    part has no body. It has no key.
 2. The dialog shows a Faces field, a `Connected faces` checkbox under it,

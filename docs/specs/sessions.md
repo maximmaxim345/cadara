@@ -1,10 +1,8 @@
 # Live sessions: inviting, joining with a code, roles and going offline
 
-Status: draft for the owner's review (step 31 of the foundations plan).
-Built: inviting, joining, the request box, roles, the list of people and
-the connection settings (sections 1 to 3), coming back after a lost
-connection, the sync status (section 5), the offline copy of refused
-work (section 6) and other people's drafts (section 4).
+Status: built (steps 31 and on of the foundations plan), but for a draft
+rebased as a change arrives under it (section 4) and the server between
+sessions (section 8).
 
 Scope: a host inviting people into a project with a session code, guests
 joining with it, the three roles, what every guest receives and shares,
@@ -14,9 +12,9 @@ server that passes work between people who are never online together
 comes later (section 8).
 
 Builds on: the project log and its merge rule (`saved-format.md`),
-branches and the merge review (planned, steps 24 to 26 of the plan),
+branches and the merge review (`branches.md`),
 what each change records about what its writer had seen and frozen
-history (`history-semantics.md`, plan step 16a), drafts and the recovery
+history (`history-semantics.md`), drafts and the recovery
 file (`saved-format.md` section 7, `steps.md`), what peers send each other
 (`sync.md`), how people find each other, the code, the connection settings
 and coming back (`joining.md`),
@@ -35,19 +33,18 @@ signaling service the owner hosts, the relay as a setting that is empty
 by default, and the server after live sessions.
 
 A sentence ending in "(open point N)" states the proposal of that open
-point. Those from 12 on are not decided yet.
+point. Those from 12 on are built as proposed and wait for the owner's
+word.
 
-## Today
+## Without a session
 
 - A project lives on one device: a folder on disk, or the browser's
-  storage on the web. Nothing syncs.
+  storage on the web. Nothing leaves it.
 - Every change in the log names the user and the session that wrote it.
   Each install has one random user id and a display name, kept outside
   every project, and its sessions record both (`saved-format.md` section
   14.10). Builds before it wrote every change as `local`, which every
-  user inherits as a baseline of their own user state. Branches exist in
-  the log with a branch list and a fork per branch (`saved-format.md`
-  section 14), with no UI.
+  user inherits as a baseline of their own user state.
 
 ## 1. Inviting
 
@@ -556,9 +553,8 @@ each message.
     the host stored all three and before any acknowledgement. Between
     the drop and the reconnect Robin lowers Alex from `Edit shared
     branches` to `View only`. On reconnect every change the host stored
-    counts as accepted, is not sent or checked again and shows "Robin
-    accepted your change.", every other one is checked against `View
-    only` and refused into the offline copy, the host and both guests
+    counts as accepted and is not sent or checked again, every other one
+    is checked against `View only` and refused into the offline copy, the host and both guests
     hold the same entries, no entry is held twice and a second sync adds
     nothing.
 13. A refused change with an allowed one built on it. Offline, Alex sets
@@ -583,11 +579,6 @@ draft's label. `dump` logs the waiting requests and the session list
 with their request codes, roles and connection, the sync status, the
 first waiting changes and the drafts shown.
 
-## Left to the implementation
-
-The rate at which a draft preview updates, how the session list sorts, and the wording of progress for very
-large files.
-
 ## Left out
 
 Accounts, signed changes by each author, one code per guest, a server,
@@ -603,13 +594,14 @@ document, sharing part of a project, and moving the host role.
   that guest's, from their user id, with `local` entries a baseline every
   viewer inherits (plan decision 19). Done with format version 2.
 - `ux-core.md` section 5.6: `Join with a code` with `Import` on Phone.
-- `docs/debug-driver.md`: the messages of section 10, once built.
+- `docs/debug-driver.md`: the messages of section 10.
 
 ## Open points
 
 Points 1 to 11 are settled as picked or proposed here, and `joining.md` says
 more about 1, 2, 7 and 9. The secret of point 1 lies beside the project
-instead of in the app settings. The rest is open.
+instead of in the app settings. The rest is built as proposed, 18 and 20
+are settled.
 
 Ordered by how much an implementer is blocked without the answer. "Blocks
 step 32" marks those the first implementation step (join with a code,
@@ -650,8 +642,9 @@ plan step 32) needs.
    the code again.
 8. A host on an older version. Blocks step 32. Proposal: the guest sees
    "Robin's CADara is older than yours. Robin needs to update before you
-   can join." and the host's request box says "Update CADara to admit
-   Alex.". Alternative: only the guest is told.
+   can join." and the host's request box says "Alex can't open Workshop yet,
+   since their CADara is newer than yours. Update CADara to let them in.".
+   Alternative: only the guest is told.
 9. The relay setting. Blocks step 32. Proposal: `Connection settings…` in
    the Join and Invite boxes. Alternative: a settings page, which the app
    doesn't have yet.
