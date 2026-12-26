@@ -1048,12 +1048,13 @@ switcher next to the panel button, on the Projects page too (5.6).
     tap, screw, thread, nut, insert, heat-set insert, hexagon, D shaft,
     shaft, wood screw, potentiometer. Thread by screw, bolt, nut, tap,
     helix, modeled thread, jar, lid, bottle. Fillet by round. Chamfer by bevel.
-    Shell by hollow. Draft by taper, tilt, slope. Lid by cover, cap, box, enclosure,
+    Shell by hollow, faces to remove. Draft by taper, tilt, slope. Lid by cover, cap, box, enclosure,
     snap fit. Coil by spring, helix, spiral. Gear by cog, spur, pinion,
     involute, cogwheel, rack, ring gear, planetary. Rib by web, gusset,
-    stiffener. Combine by boolean, union, subtract, intersect. Split by split body,
+    stiffener. Combine by boolean, union, subtract, intersect,
+    join, cut, target body, tool body. Split by split body,
     divide, slice, cut in two. Pattern by array, linear pattern, rectangular
-    pattern. Move by transform, translate, rotate, and Align opens it as an
+    pattern, feature pattern. Move by transform, translate, rotate, and Align opens it as an
     Align (`align.md`). Scale by resize,
     enlarge, shrink. Datum by plane, work plane, construction plane,
     reference plane, and by axis and point with the same three words. Image by canvas, picture, photo, reference

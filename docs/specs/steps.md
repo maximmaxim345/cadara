@@ -987,8 +987,8 @@ in whole millimeters or twentieths of an inch.
 - The Parts panel lists the parts the previewed step makes, also while
   editing a step, unless it adds more than once like a pattern's copies.
 - Fillet, Chamfer, Flange and Convert to sheet keep their preview on while their
-  Edges field picks, and so do a Hole's Centers and References, a Sweep's Path,
-  a Thread's Faces, a Pattern's Features and Bodies and all fields of a Datum
+  Edges field picks, and so do a Hole's Centers and From edges, a Sweep's Path,
+  a Thread's Faces, a Pattern's Steps and Bodies and all fields of a Datum
   (`edge-pick-preview.md`).
 
 ## Pattern and Fillet specifics
