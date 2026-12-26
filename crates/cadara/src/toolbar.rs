@@ -15,6 +15,19 @@ const TOOLBAR_SPACING: f32 = 10.0;
 const LEAST_MENU: f32 = 220.0;
 pub const SEARCH_BUTTON_ID: &str = "tool-search-button";
 
+/// What Export does, for its tip.
+const EXPORT: icara::ToolHelp = icara::ToolHelp {
+    frames: &[],
+    text: "Saves a file to use outside of CADara, like a PDF of a drawing, or a model \
+           for a 3D printer or another CAD program.",
+};
+/// What Print does, for its tip.
+const PRINT: icara::ToolHelp = icara::ToolHelp {
+    frames: &[],
+    text: "Lays the parts flat on the plate of a 3D printer, then hands them to the slicer, the \
+           program that gets them ready to print.",
+};
+
 impl App {
     /// The tab bar over the toolbar groups along the top edge, the groups alone without tabs.
     /// Only Undo and Redo take presses while `history_only`.
@@ -157,6 +170,7 @@ impl App {
                         .then_some(Message::Workspace(export)),
                 )
                 .search_names(&["step", "stl", "3mf", "obj", "save as", "download"])
+                .help(Some(EXPORT))
                 .tip(history.export_tip),
             );
         }
@@ -172,6 +186,7 @@ impl App {
                         .then_some(Message::Workspace(print)),
                 )
                 .search_names(&["3d print", "printer", "slicer", "3mf", "plate"])
+                .help(Some(PRINT))
                 .tip(history.print_tip),
             );
         }

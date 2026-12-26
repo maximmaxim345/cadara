@@ -335,8 +335,7 @@ impl PartWorkspace {
             no_draft.then_some(Message::Analysis(AnalysisMessage::BoxSelect)),
             workspace_kit::box_select::waiting(cx.viewport),
         )
-        .tip((!no_draft).then_some(OPEN_STEP_TIP))
-        .help(Some(crate::tool_help::SELECT));
+        .tip((!no_draft).then_some(OPEN_STEP_TIP));
         let create = ToolGroup::new(
             "Create",
             std::iter::once(select)

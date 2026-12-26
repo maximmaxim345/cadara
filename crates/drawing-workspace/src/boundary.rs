@@ -9,6 +9,7 @@ use crate::lines::Trouble;
 use crate::place::fine;
 use crate::sheet_dialog::SheetMessage;
 use crate::sheet_view::{Place, Sheet, SheetPlugin, SheetRequest, SheetState, Tool};
+use crate::tool_help;
 use crate::view_dialog::ViewMessage;
 use crate::{Cx, DrawingWorkspace, Shared, ViewCx};
 use drawing_module::{
@@ -524,38 +525,44 @@ impl Workspace for DrawingWorkspace {
             "Base view",
             open("Base view"),
             free.then_some(Message::AddView),
-        );
+        )
+        .help(Some(tool_help::BASE_VIEW));
         let side = icara::Tool::new(
             icara::Icon::SideView,
             "Side view",
             open("Side view"),
             (free && no_parent.is_none()).then_some(Message::AddSide),
-        );
+        )
+        .help(Some(tool_help::SIDE_VIEW));
         let paper = icara::Tool::new(
             icara::Icon::Drawing,
             "Sheet",
             matches!(self.dialog, Some(Dialog::Sheet(_))),
             sheet.clone().filter(|_| free),
-        );
+        )
+        .help(Some(tool_help::SHEET));
         let title = icara::Tool::new(
             icara::Icon::TitleBlock,
             "Title block",
             matches!(self.dialog, Some(Dialog::Title(_))),
             (free && sheet.is_some()).then_some(Message::EditTitle),
-        );
+        )
+        .help(Some(tool_help::TITLE_BLOCK));
         let no_view = self.no_view_tip(cx);
         let dimension = icara::Tool::new(
             icara::Icon::Dimension,
             "Dimension",
             matches!(&self.dialog, Some(Dialog::Dimension(dialog)) if dialog.new),
             (free && no_view.is_none()).then_some(Message::AddDimension),
-        );
+        )
+        .help(Some(tool_help::DIMENSION));
         let note = icara::Tool::new(
             icara::Icon::Note,
             "Note",
             matches!(&self.dialog, Some(Dialog::Note(dialog)) if dialog.new),
             (free && sheet.is_some()).then_some(Message::AddNote),
-        );
+        )
+        .help(Some(tool_help::NOTE));
         let no_sheet = busy.or_else(|| sheet.is_none().then_some(NO_SHEET_TIP));
         vec![
             icara::ToolGroup::new(

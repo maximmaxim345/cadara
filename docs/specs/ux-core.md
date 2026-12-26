@@ -689,15 +689,25 @@ One `tool_fits` answer drives four things, so they never disagree:
   tip, so one tip shows at a time, the same text the tool gallery writes under
   it (today the press does nothing and only hover shows the tip). On touch
   a long press shows the same callout for an enabled tool.
-- The tip of Select and every other Create tool of a Part first names the
-  tool with its key, or says why it is greyed. Once the pointer rested on
-  the button for 0.8 s the tip grows: the reason, the tool's name, drawings of what it takes and
-  what it makes, and two sentences on what it does and what to pick first
-  (`Tool::help`). A press closes it until the pointer comes back.
+- The tip of every tool, in a Part, a sketch, an Assembly and a Drawing,
+  first names the tool with its key, or says why it is greyed. Once the
+  pointer rested on the button for 0.8 s the tip grows: the reason, the
+  tool's name, drawings of what it takes and what it makes, and two or
+  three short sentences on what it does and what to pick first
+  (`Tool::help`), in words that fit a mouse and a finger: pick or press, not click. A press closes it until the pointer comes back. Undo and
+  Redo only name what they change.
+- A drawing tool shows one drawing with its clicks as numbered dots, a
+  constraint the curves before and after it. Tools that make the same body
+  from a flat face each name the case only they are for: Offset face a hole
+  that grows, Move face a hole that shifts, Thicken a layer of even
+  thickness, Extrude a shape pulled straight.
+- A tool without that text fails the test
+  `every_tool_of_every_workspace_explains_itself`.
 - In the tool gallery a tile shows no name while hovered, since the tile
-  has it, and grows the same tip. A long press opens the grown tip at once,
-  in the toolbar, on the strip and in the gallery, also right after a tap
-  on a greyed tool. Once the finger lifts a greyed tool shows its reason
+  has it, and grows the same tip. In a menu of the toolbar the grown tip
+  opens beside the menu, so the entries below stay in sight. A long press
+  opens the grown tip at once, in the toolbar, on the strip, in the gallery
+  and in these menus, also right after a tap on a greyed tool. Once the finger lifts a greyed tool shows its reason
   for 3 seconds as after a tap. Without room below, a tip opens above.
 - `ToolFit` stays as it is. The suggestion bar adds a `Suggestion` list to
   the workspace boundary: `Panels::bar: Option<SuggestionBar<M>>`, whose
@@ -1364,6 +1374,7 @@ Keyboard.
   end that tool like a press does.
 - A greyed tool gets the ring too, so its tip can say why. The tip of a button
   shows under it while it has the ring, above it at the bottom of the window.
+  The one of a tool shows grown.
 - In the title box Space opens the document menu and F2 renames. On a document
   tab Space and Enter show the document, Delete and Backspace close the tab.
 - In the tool gallery Down or Tab goes from the empty field into the tiles,

@@ -4028,6 +4028,17 @@ impl ShellHarness {
             .collect()
     }
 
+    /// What the tip of each tool and variant the gallery shows explains, by its name, without Undo
+    /// and Redo, whose tips name the change.
+    #[must_use]
+    pub fn tool_explanations(&self) -> Vec<(String, Option<icara::ToolHelp>)> {
+        let groups = self.app.toolbar_groups(true);
+        let tools = groups.iter().flat_map(icara::ToolGroup::explanations);
+        tools
+            .filter(|(name, _)| !["Undo", "Redo"].contains(&name.as_str()))
+            .collect()
+    }
+
     /// The tools the tool search lists for `text`, each with whether it takes a press.
     #[must_use]
     pub fn found_tools(&self, text: &str) -> Vec<(String, bool)> {

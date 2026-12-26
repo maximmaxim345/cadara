@@ -303,6 +303,7 @@ impl PartWorkspace {
                 .then_some(Message::FlatPattern(FlatMessage::Toggle)),
         )
         .tip(blocker)
+        .help(Some(crate::tool_help::FLAT_PATTERN))
         .search_names(&["sheet metal", "unfold", "unbend", "k factor", "development"])
         .fit(icara::Fit::Partial)
     }
