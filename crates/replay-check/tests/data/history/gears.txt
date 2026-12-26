@@ -1,0 +1,13 @@
+   0  +  0:00:00  other  Start session
+   1  +  0:00:00  other  Create Untitled 1  [Gears]
+   2  +  0:00:00  other  Rename to Gears  [Gears]
+   3  +  0:00:00  other  Set parameter  [Gears]
+   4  +  0:00:01  other  Create  [Gears]
+   5  +  0:00:02  other  Create  [Gears]
+   6  +  0:00:02  other  Create  [Gears]
+   7  +  0:00:03  other  Create  [Gears]
+   8  +  0:00:05  other  Create  [Gears]
+   9  +  0:00:12  other  Create  [Gears]
+  10  +  0:00:22  other  Create  [Gears]
+  11  +  0:00:24  other  Create  [Gears]
+  12  +  0:00:34  other  Create  [Gears]

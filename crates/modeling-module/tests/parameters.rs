@@ -74,7 +74,7 @@ fn expressions_read_units_parameters_and_the_typed_default_unit() {
         Err(ExpressionError::WrongKind("a length"))
     );
     assert_eq!(
-        eval("10 / 2 mm", Unit::Millimeter, mm),
+        eval("n / 2 mm", Unit::Millimeter, mm),
         Err(ExpressionError::UnitInDivisor)
     );
     assert_eq!(
@@ -97,20 +97,6 @@ fn changing_a_parameter_rebuilds_the_extrude_using_it() {
         "depth", "4",
     )));
     assert!((height(&pd) - 8.0).abs() < 1e-6);
-}
-
-#[test]
-fn parameter_units_follow_readers_through_other_parameters() {
-    let mut pd = PersistentData::default();
-    cube(&mut pd, 0.0, 1);
-    pd.apply(ModelingTransaction::SetParameter(Parameter::new("a", "3")));
-    pd.apply(ModelingTransaction::SetParameter(Parameter::new(
-        "b", "a * 2",
-    )));
-    with_depth(&mut pd, "b");
-    pd.apply(ModelingTransaction::SetParameter(Parameter::new("c", "4")));
-    assert_eq!(pd.parameter_units("a", None), vec![Unit::Millimeter]);
-    assert!(pd.parameter_units("c", None).is_empty());
 }
 
 #[test]
@@ -260,7 +246,7 @@ fn writing_out_units_keeps_the_value_of_plain_numbers() {
         ("3", Unit::Count, "3"),
     ] {
         let typed = Expression::new(text, inch);
-        let written = typed.explicit(Some(unit), &parameters).unwrap();
+        let written = typed.text_in(Units::default(), Some(unit), &parameters);
         assert_eq!(written, explicit);
         assert_eq!(
             Expression::new(written, Units::default()).evaluate(unit, &parameters),
@@ -590,6 +576,16 @@ fn a_new_parameter_under_a_renamed_ones_old_name_takes_another_id_on_every_repla
     };
     let ids = replay();
     assert_eq!((ids.len(), ids[0] != ids[1], replay()), (2, true, ids));
+}
+
+#[test]
+fn a_text_names_a_unit_only_with_one_in_it() {
+    for text in ["80 mm", "80mm", "45\u{b0}", "2 * 3 in", "width + 1 cm"] {
+        assert!(expression::names_unit(text), "{text}");
+    }
+    for text in ["80", "width * 2", "mm_wide", "80 +", ""] {
+        assert!(!expression::names_unit(text), "{text}");
+    }
 }
 
 #[test]

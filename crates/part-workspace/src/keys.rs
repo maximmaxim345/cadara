@@ -426,7 +426,7 @@ impl PartWorkspace {
 
     /// Esc: the pick list, a box selection and the Export dialog take it, then the Delete parameter question, typing, a point or curve drag, the pattern dialog and the delete confirm, then it ends a parameter edit, Section, a menu or a rename, else [`Self::back_out`]. `false` when nothing took it.
     pub(crate) fn escape_key(&mut self, cx: &mut Cx<'_>) -> bool {
-        if Self::close_pick_list(cx.viewport) || self.size_list.take().is_some() {
+        if workspace_kit::pick_list::close(cx.viewport) || self.size_list.take().is_some() {
             return true;
         }
         if workspace_kit::box_select::cancel_box(cx.viewport)

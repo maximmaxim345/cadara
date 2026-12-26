@@ -1217,8 +1217,11 @@ impl PartWorkspace {
             .iter()
             .find(|e| e.step == step.id)
             .map(|e| {
-                self.builds_with_own_values(cx, step.id)
-                    .map_or_else(|| e.to_string(), |note| format!("{e} {note}"))
+                let text = e.text(Self::units(cx));
+                match self.builds_with_own_values(cx, step.id) {
+                    Some(note) => format!("{text} {note}"),
+                    None => text,
+                }
             });
         let warning = state
             .outbox

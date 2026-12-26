@@ -6,6 +6,7 @@ use crate::{App, Message};
 use icara::theme;
 use iced::widget::{column, row, space, text};
 use iced::{Element, Length};
+use modeling_module::expression::LengthUnit;
 use std::path::PathBuf;
 use workspace_kit::ui::lessons::OpenLesson;
 use workspace_kit::ui::library;
@@ -103,7 +104,10 @@ impl App {
             n => format!("{title} {n}"),
         };
         let folder = project::FolderPath::Root;
-        let document = self.create_document(&path, &folder, crate::workspaces::PART, name);
+        // The texts of the lessons say their sizes in millimeters.
+        let length = LengthUnit::Millimeter;
+        let kind = crate::workspaces::PART;
+        let document = self.create_document(&path, &folder, kind, length, name);
         if let Some(document) = document {
             self.open_tab(&path, document);
             self.start_lesson(lesson);

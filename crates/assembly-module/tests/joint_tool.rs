@@ -12,12 +12,17 @@ use assembly_module::swing::Swing;
 use assembly_module::tool::joint::{edit_joint, JointBlocker, JointDialog, SnapField, SnapRefusal};
 use assembly_module::tool::{self, ItemTool, Writes};
 use assembly_module::AssemblyModule;
-use common::{edge_at, face_at, instance, source_cube, Fixed};
+use common::{ball, cube, edge_at, face_at, instance, reference, source_cube, Fixed};
 use modeling_module::expression::{Expression, Units};
+use modeling_module::operation::extrude::ExtrudeMode;
 use modeling_module::operation::pattern::WorldAxis;
+use modeling_module::operation::sketch::Plane;
+use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::snap::SnapGeometry;
 use modeling_module::ModelingModule;
 use module::tool::Batches;
+use nalgebra::Vector3;
+use occara::shape::Shape;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -39,7 +44,7 @@ struct Assy {
     project: project::Project,
     data: project::DataId,
     sources: Fixed,
-    source: Arc<modeling_module::persistent_data::BuiltModel>,
+    source: Arc<BuiltModel>,
     batches: Batches<Batch>,
     dialog: JointDialog,
 }
@@ -47,6 +52,11 @@ struct Assy {
 impl Assy {
     /// The cube grounded at the origin and a free one at x 5, unless `both_grounded`.
     fn new(both_grounded: bool) -> Self {
+        Self::of(source_cube(), both_grounded)
+    }
+
+    /// The same with `source` in place of the cube.
+    fn of(source: Arc<BuiltModel>, both_grounded: bool) -> Self {
         let mut reg = project::ModuleRegistry::new();
         reg.register::<ModelingModule>();
         reg.register::<AssemblyModule>();
@@ -60,7 +70,6 @@ impl Assy {
             .create_document::<AssemblyModule>(&mut cb, "/Assembly".try_into().unwrap())
             .primary;
         project.apply_changes(cb, &reg).unwrap();
-        let source = source_cube();
         let mut assy = Self {
             reg,
             project,
@@ -110,7 +119,7 @@ impl Assy {
     ) {
         self.act(|tool, me| {
             let edits = edits(tool);
-            tool.edit(&mut me.batches, batch, edits)
+            tool.edit(&mut me.batches, batch, edits, None)
         });
     }
 
@@ -158,10 +167,20 @@ impl Assy {
     }
 
     fn pick(&mut self, field: SnapField, snap: Snap) -> Result<(), SnapRefusal> {
-        let dialog = self.dialog;
-        let edits = self.read(|tool| tool.pick_snap(&dialog, field, snap))?;
+        let model = self.build().model;
+        let mut dialog = self.dialog;
+        let edits = self.read(|tool| tool.pick_snap(&mut dialog, Some(&model), field, snap))?;
+        self.dialog = dialog;
         self.edit(None, |_| edits);
         Ok(())
+    }
+
+    /// Presses Flip.
+    fn flip(&mut self) {
+        let mut dialog = self.dialog;
+        let edits = self.read(|tool| tool.flipped(&mut dialog));
+        self.dialog = dialog;
+        self.edit(None, |_| edits);
     }
 
     /// Stacks the free cube's bottom onto the grounded cube's top.
@@ -270,6 +289,108 @@ fn the_axis_follows_the_second_snap_until_the_user_chooses_one() {
     assert!(assy.dialog.axis_chosen);
     assy.pick(SnapField::Second, edge).unwrap();
     assert_eq!(assy.joint().axis, JointAxis::Z, "a chosen axis stays");
+}
+
+/// Where the balls and sockets of [`knobbed`] lie along X.
+const BALL: f64 = 0.15;
+const SOCKET: f64 = 0.5;
+const SOCKET_DRAWN_LEFT: f64 = 0.85;
+
+/// The unit cube with a ball and two sockets on its front, the half disk of the last one drawn on
+/// the other side of its line.
+fn knobbed() -> Arc<BuiltModel> {
+    let mut pd = PersistentData::default();
+    cube(&mut pd, 0.0, 1);
+    for (step, x, radius, mode) in [
+        (3, BALL, 0.1, ExtrudeMode::Add),
+        (5, SOCKET, 0.1, ExtrudeMode::Subtract),
+        (7, SOCKET_DRAWN_LEFT, -0.1, ExtrudeMode::Subtract),
+    ] {
+        ball(&mut pd, step, Plane::XZ, (x, 0.5), radius, mode);
+    }
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    Arc::new(built)
+}
+
+impl Assy {
+    fn sphere_snap(&self, instance: Uuid, x: f64) -> Snap {
+        let center = |axes: occara::shape::SphereAxes| (axes.center[0] - x).abs() < 1e-9;
+        let mut faces = self.source.shape.faces();
+        let face = faces
+            .find(|f| f.sphere_axes().is_some_and(center))
+            .expect("the source has a sphere there");
+        let face = reference(&self.source, &Shape::from_face(&face));
+        Snap::new(instance, SnapGeometry::SphereCenter(face), None)
+    }
+
+    /// How far up the free part's own Z points.
+    fn upright(&self) -> f64 {
+        let built = self.build();
+        assert!(built.joint_errors.is_empty(), "{:?}", built.joint_errors);
+        let mut parts = built.model.occurrences.iter();
+        let free = parts.find(|o| o.id == FREE).expect("the part is placed");
+        (free.placement * Vector3::z()).z
+    }
+}
+
+#[test]
+fn a_ball_in_a_socket_is_flipped_to_stand_as_both_were_drawn() {
+    for (first, second, flip) in [
+        (BALL, SOCKET, false),
+        (BALL, SOCKET_DRAWN_LEFT, true),
+        (SOCKET, BALL, false),
+        (SOCKET_DRAWN_LEFT, BALL, true),
+    ] {
+        let mut assy = Assy::of(knobbed(), false);
+        assy.open_joint(&[]);
+        assy.pick(SnapField::First, assy.sphere_snap(FREE, first))
+            .unwrap();
+        assert!(!assy.joint().flip, "one snap decides nothing");
+        assy.pick(SnapField::Second, assy.sphere_snap(GROUNDED, second))
+            .unwrap();
+        assert_eq!(assy.joint().flip, flip, "{first} on {second}");
+        assert!((assy.upright() - 1.0).abs() < 1e-9, "{first} on {second}");
+    }
+}
+
+#[test]
+fn picks_decide_the_flip_of_a_ball_in_a_socket_only_until_the_user_does() {
+    let mut assy = Assy::of(knobbed(), false);
+    assy.open_joint(&[]);
+    assy.pick(SnapField::First, assy.sphere_snap(FREE, BALL))
+        .unwrap();
+    let socket = |assy: &Assy, x| assy.sphere_snap(GROUNDED, x);
+    for (x, flip) in [
+        (SOCKET_DRAWN_LEFT, true),
+        (SOCKET, false),
+        (SOCKET_DRAWN_LEFT, true),
+        (BALL, false),
+        (SOCKET_DRAWN_LEFT, true),
+    ] {
+        assy.pick(SnapField::Second, socket(&assy, x)).unwrap();
+        assert_eq!(assy.joint().flip, flip, "socket at {x}");
+    }
+    assy.pick(SnapField::Second, assy.face_snap(GROUNDED, TOP))
+        .unwrap();
+    assert!(!assy.joint().flip, "a face takes the flip back");
+
+    assy.pick(SnapField::Second, socket(&assy, SOCKET_DRAWN_LEFT))
+        .unwrap();
+    assy.flip();
+    assert!(!assy.joint().flip);
+    assy.pick(SnapField::Second, socket(&assy, SOCKET)).unwrap();
+    assy.pick(SnapField::Second, socket(&assy, SOCKET_DRAWN_LEFT))
+        .unwrap();
+    assert!(!assy.joint().flip, "the user's own press stays");
+}
+
+#[test]
+fn the_flip_of_two_selected_parts_stays_with_other_snaps() {
+    let mut assy = Assy::new(false);
+    assy.open_joint(&[GROUNDED, FREE]);
+    assy.stack();
+    assert!(assy.joint().flip);
 }
 
 #[test]
@@ -434,7 +555,7 @@ fn accept_writes_the_joint_as_one_undo_step_and_closes_the_dialog() {
     let mut assy = Assy::new(false);
     assy.open_joint(&[]);
     assy.stack();
-    assy.edit(None, |tool| tool.flipped());
+    assy.flip();
 
     let entries = assy.act(|tool, _| tool.accept(None));
 

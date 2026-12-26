@@ -145,6 +145,18 @@ fn undo_restores_the_item_and_the_recorded_edits_of_the_checkpoint() {
 }
 
 #[test]
+fn a_dropped_batch_leaves_no_redo() {
+    let mut draft = two_batches();
+    draft.drop_batch();
+    let mut undone = two_batches();
+    undone.undo();
+    assert_eq!(draft.item, undone.item);
+    assert_eq!(draft.origin, undone.origin);
+    assert_eq!(draft.history, undone.history);
+    assert!(draft.redo.is_empty());
+}
+
+#[test]
 fn redo_reapplies_the_undone_batch() {
     let mut draft = two_batches();
     draft.undo();

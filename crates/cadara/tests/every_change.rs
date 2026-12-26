@@ -915,6 +915,9 @@ fn aim(log: &[Value], found: &mut [(Target, Value)]) {
     let explosion = named(Target::Assembly, "AddExplosion", Some("id"))
         .first()
         .cloned();
+    let link = named(Target::Assembly, "AddMotionLink", Some("id"))
+        .first()
+        .cloned();
     let inline = named(Target::Assembly, "AddInlinePart", Some("data"))
         .first()
         .cloned();
@@ -963,6 +966,8 @@ fn aim(log: &[Value], found: &mut [(Target, Value)]) {
             (Target::Assembly, "RemoveJoint") => set(inner, joint.as_ref()),
             (Target::Assembly, "EditExplosion") => set(&mut inner["id"], explosion.as_ref()),
             (Target::Assembly, "RemoveExplosion") => set(inner, explosion.as_ref()),
+            (Target::Assembly, "EditMotionLink") => set(&mut inner["id"], link.as_ref()),
+            (Target::Assembly, "RemoveMotionLink") => set(inner, link.as_ref()),
             (Target::Assembly, "RenameInlinePart") => set(&mut inner["data"], inline.as_ref()),
             (Target::Assembly, "RemoveInlinePart") => set(inner, inline.as_ref()),
             (Target::Drawing, "AddView") => set(&mut inner["sheet"], sheet.as_ref()),
@@ -1094,6 +1099,7 @@ fn lines(log: &[Value], mut found: Vec<(Target, Value)>) -> Vec<String> {
                 | "DeleteParameter"
                 | "RemoveInstance"
                 | "RemoveJoint"
+                | "RemoveMotionLink"
                 | "RemoveInlinePart"
                 | "RemoveExplosion"
         )
@@ -1344,4 +1350,43 @@ fn the_lines_of_a_second_branch_are_numbered_on_from_the_first() {
         "a line of format version 1 becomes a current one"
     );
     assert_eq!(renumbered(&now), now, "numbered lines stay");
+}
+
+#[test]
+fn the_part_hidden_inside_a_placed_assembly_is_left_out_of_what_the_log_shows() {
+    let reg = modules::registry();
+    let log = read_log();
+    let hides = (log.iter())
+        .position(|line| line.contains("SetHiddenInside"))
+        .expect("a line hides a part");
+    let outer = project::DataId::from_uuid(uuid::uuid!("da7a0000-0000-4000-8000-000000000007"));
+    let path = [
+        uuid::uuid!("0ccc0000-0000-4000-8000-000000000003"),
+        uuid::uuid!("0ccc0000-0000-4000-8000-000000000002"),
+    ];
+    let shows = |lines: &[String]| {
+        let mut project =
+            project::Project::from_bytes(&saved(lines), &reg).expect("the lines load");
+        let view = project.create_view(&reg).expect("the log replays");
+        // The workspace hides what the user hid when it opens the assembly.
+        let mut cb = project::ChangeBuilder::from(&view);
+        let data = view.open_data_by_id::<AssemblyModule>(outer);
+        let data = data.expect("the lines create the outer assembly");
+        for path in data.persistent_user.hidden_inside.iter().cloned() {
+            let hide = assembly_module::session::SessionChange::ToggleHiddenInside(path);
+            data.apply_session(hide, &mut cb);
+        }
+        project.apply_changes(cb, &reg).expect("the parts hide");
+        let view = std::sync::Arc::new(project.create_view(&reg).expect("the log replays"));
+        let built = model_cache::ModelCache::new(modules::kinds())
+            .shown(&view, outer)
+            .and_then(|shown| shown.output::<assembly_module::build::BuiltAssembly>())
+            .expect("the outer assembly builds");
+        let leaves = built.model.leaves();
+        let part = leaves.iter().find(|leaf| leaf.ids() == path);
+        let shown = part.expect("the path leads to a part").shown;
+        (shown, built.model.shape.solids().len())
+    };
+    assert_eq!(shows(&log[..hides]), (true, 2));
+    assert_eq!(shows(&log[..=hides]), (false, 1));
 }

@@ -70,8 +70,8 @@ impl PickIndexSlot {
 
 /// The triangles and edge segments of a mesh by where they lie.
 ///
-/// Each piece of the mesh has boxes in the frame of the model it places. They are made once per
-/// [`SourceMesh`](crate::rich_mesh::SourceMesh), so moving an instance makes only the boxes around the pieces anew.
+/// Each part a piece of the mesh places has boxes in its own frame. They are made once per
+/// [`SourceMesh`](crate::rich_mesh::SourceMesh), so moving an instance makes only the boxes around the parts anew.
 #[derive(Debug)]
 pub struct PickIndex {
     pieces: Vec<Piece>,
@@ -81,7 +81,7 @@ pub struct PickIndex {
     edged: Boxes,
 }
 
-/// The boxes of a [`MeshPiece`](crate::rich_mesh::MeshPiece) and what brings them into the mesh.
+/// The boxes of a [`MeshPart`](crate::rich_mesh::MeshPart) and what brings them into the mesh.
 #[derive(Debug)]
 struct Piece {
     boxes: Arc<PieceBoxes>,
@@ -161,6 +161,7 @@ impl PickIndex {
         let pieces: Vec<Piece> = mesh
             .pieces
             .iter()
+            .flat_map(|piece| &piece.parts)
             .map(|piece| {
                 let (indices, edges) = (piece.indices.start, piece.edges.start);
                 let (boxes, placement) = piece.mesh.as_ref().map_or_else(

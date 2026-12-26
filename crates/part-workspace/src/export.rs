@@ -97,7 +97,7 @@ impl PartWorkspace {
         self.menu = None;
         self.close_flat_pattern(&cx.read());
         self.analysis.close_view_menu();
-        Self::close_pick_list(cx.viewport);
+        let _ = workspace_kit::pick_list::close(cx.viewport);
         self.export = Some(dialog);
         cx.request(workspace::Request::ShowView);
     }

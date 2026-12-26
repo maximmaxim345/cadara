@@ -258,9 +258,9 @@ pub fn built_instances(
     let assembly = view
         .open_data_by_id::<assembly_module::AssemblyModule>(data)
         .ok_or(ExportError::Empty)?;
-    let mut instances = assembly.persistent.instances().to_vec();
+    let mut items = assembly_module::session::Items::of(assembly.persistent);
     if let Some(draft) = &assembly.session_data.draft {
-        draft.splice_into(&mut instances, &mut Vec::new(), &mut Vec::new());
+        draft.splice_into(&mut items);
     }
     Ok(built
         .model
@@ -270,7 +270,7 @@ pub fn built_instances(
             // Where it really stands, also while an exploded view shows it apart.
             let standing = built.placement(occurrence.id);
             let standing = standing.unwrap_or(occurrence.placement);
-            let (location, product) = placed(view, &instances, occurrence, standing)?;
+            let (location, product) = placed(view, &items.instances, occurrence, standing)?;
             Some(PlacedInstance {
                 listed: Listed {
                     id: occurrence.id,
@@ -321,7 +321,8 @@ pub fn assembled(name: String, parts: Vec<(Location, Product)>) -> Result<Produc
     })
 }
 
-/// The product `occurrence` places, named as `instances` name it, `None` without a solid.
+/// The product `occurrence` places, named as `instances` name it, without what is hidden inside
+/// it, `None` without a solid.
 fn placed(
     view: &project::ProjectView,
     instances: &[assembly_module::assembly::Instance],
@@ -331,7 +332,7 @@ fn placed(
     let id = occurrence.copy.map_or(occurrence.id, |copy| copy.instance);
     let source = instances.iter().find(|i| i.id == id)?.source;
     let name = crate::documents::occurrence_name(view, instances, occurrence);
-    let product = source_product(view, name, source, &occurrence.source)?;
+    let product = source_product(view, name, source, occurrence.shown_source())?;
     Some((location(&placement), product))
 }
 
@@ -345,9 +346,8 @@ fn source_product(
 ) -> Option<Product> {
     if let Some(assembly) = view.open_data_by_id::<assembly_module::AssemblyModule>(data) {
         let instances = assembly.persistent.instances();
-        let placed: Vec<_> = built
-            .occurrences
-            .iter()
+        let placed: Vec<_> = (built.occurrences.iter())
+            .filter(|occurrence| occurrence.shown)
             .filter_map(|occurrence| placed(view, instances, occurrence, occurrence.placement))
             .collect();
         return (!placed.is_empty()).then_some(Product {

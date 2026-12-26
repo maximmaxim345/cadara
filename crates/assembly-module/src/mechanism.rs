@@ -55,11 +55,19 @@ const LEAST_DAMPING: f64 = 1e-9;
 const TRY_STEP: f64 = 1e-3;
 /// The same at a dead point, where a bar moves only by the square of how far the others go.
 const DEAD_STEP: f64 = 0.03;
+/// The part of a motion above which it is one and not rounding.
+const SEEN: f64 = 1e-10;
+/// How far from in step two motions may be, squared, and still count as one.
+const ALIKE: f64 = 1e-9;
 /// The part of a distance only rounding changes, and how far past a limit a value counts as on
 /// it, in radians and in the size of the loops.
 const ROUNDING: f64 = 1e-9;
 /// How far a start beside another sets a turn off at most, in radians.
 const BESIDE: f64 = std::f64::consts::FRAC_PI_4;
+/// The least cosine between two directions, 20 degrees apart, that count as the same to the eye.
+const ALONG: f64 = 0.94;
+/// The most the grabbed point moves by what can't take it anywhere, relative to the turn.
+const STILL: f64 = 1e-6;
 /// The part of the golden ratio past 1.
 const GOLDEN: f64 = 0.618_033_988_749_894_9;
 /// How far closing the loops takes a ball held at a limit past it, in radians.
@@ -289,17 +297,37 @@ impl Free {
     }
 }
 
+/// Two unknowns moving together: their values, each times its factor, add up to `rest`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Tie {
+    pub unknowns: [usize; 2],
+    pub factors: [f64; 2],
+    pub rest: f64,
+}
+
+impl Tie {
+    /// How far `values` are off, in the units of `rest`.
+    #[must_use]
+    pub fn off(&self, values: &[f64]) -> f64 {
+        let [first, second] = self.unknowns.map(|unknown| values[unknown]);
+        self.factors[0] * first + self.factors[1] * second - self.rest
+    }
+}
+
 /// Body 0, which stays at the identity, and one body per link, held together by closing joints.
 #[derive(Debug, Clone)]
 pub struct Mechanism {
     links: Vec<Link>,
     unknowns: Vec<Unknown>,
     closings: Vec<Closing>,
+    ties: Vec<Tie>,
     /// The size of the loops in millimeters, which weighs lengths against angles.
     size: f64,
     balls: Vec<Ball>,
     /// Per body, whether each unknown carries it.
     carried: Vec<Vec<bool>>,
+    /// Per unknown, whether only ties read it, so it goes any way in one step.
+    coasting: Vec<bool>,
     /// Whether loops close as soon as the build accepts them, see [`Mechanism::accepting`].
     loose: bool,
 }
@@ -320,6 +348,7 @@ pub struct Pull {
 pub struct Memory {
     heading: Vec<f64>,
     ways: usize,
+    spins: bool,
 }
 
 /// Where the bodies and both sides of the closing joints are.
@@ -330,15 +359,19 @@ struct Placed {
     rolls: Vec<[Vector3<f64>; 3]>,
     /// The values that place them so.
     values: Vec<f64>,
+    /// How far off each tie is.
+    ties: Vec<f64>,
 }
 
 /// A move of the values, one per column, lengths relative to the size of the loops.
 struct Step {
     by: Vec<f64>,
-    /// The largest component of `by`.
+    /// The largest component of `by` but for those coasting.
     longest: f64,
     /// How many ways the loops leave open where it starts, those a limit holds too.
     ways: usize,
+    /// Whether bars may spin, see [`Mechanism::looks_along`].
+    spins: bool,
 }
 
 /// How far the loops followed on the way to being closed.
@@ -364,6 +397,8 @@ struct Path<'a> {
     balls: Vec<[f64; 2]>,
     /// The angles of the balls so far on the way.
     angles: Vec<f64>,
+    /// How far off each tie is where it starts.
+    untied: Vec<f64>,
     loose: bool,
 }
 
@@ -429,6 +464,7 @@ impl<'a> Path<'a> {
             apart,
             angles: balls.iter().map(|[_, angle]| *angle).collect(),
             balls,
+            untied: placed.ties,
             loose: whole.loose,
         }
     }
@@ -439,7 +475,12 @@ impl<'a> Path<'a> {
             let shift = apart.shift.dot(&apart.shift).sqrt() / self.whole.size;
             (shift / SLIDE_STEP).max(apart.turn / TURN_STEP)
         });
-        let values = self.whole.unknowns.iter().enumerate().map(|(index, of)| {
+        let untied = (self.whole.ties.iter().zip(&self.untied))
+            .filter(|(tie, _)| tie.unknowns.iter().all(|u| !self.whole.coasting[*u]))
+            .map(|(tie, off)| off / self.whole.weight(tie) / TURN_STEP);
+        let values = self.whole.unknowns.iter().enumerate();
+        let values = values.filter(|(index, _)| !self.whole.coasting[*index]);
+        let values = values.map(|(index, of)| {
             let by = if of.held {
                 self.to[index] - self.start[index]
             } else {
@@ -451,7 +492,7 @@ impl<'a> Path<'a> {
             let by = past(*tilt, ball.tilts).max(past(*angle, ball.angles));
             by.max(0.0) / TURN_STEP
         });
-        largest(apart.chain(values).chain(balls))
+        largest(apart.chain(untied).chain(values).chain(balls))
     }
 
     /// The mechanism closed at the part `at` of the way.
@@ -470,6 +511,9 @@ impl<'a> Path<'a> {
         }
         for (closing, apart) in there.closings.iter_mut().zip(&self.apart) {
             closing.frames[0] *= apart.part(1.0 - at).inverse();
+        }
+        for (tie, off) in there.ties.iter_mut().zip(&self.untied) {
+            tie.rest += off * (1.0 - at);
         }
         for (index, unknown) in there.unknowns.iter_mut().enumerate() {
             unknown.range = self.range(index, at);
@@ -827,13 +871,30 @@ impl Mechanism {
         }
         Self {
             links,
+            coasting: vec![false; unknowns.len()],
             unknowns,
             closings,
+            ties: Vec::new(),
             size,
             balls: Vec::new(),
             carried,
             loose: false,
         }
+    }
+
+    /// The same bodies and joints with `ties` between their values.
+    #[must_use]
+    pub fn tied(mut self, ties: Vec<Tie>) -> Self {
+        for unknown in ties.iter().flat_map(|tie| tie.unknowns) {
+            let read = |closing: &Closing| {
+                let [first, second] = closing.bodies.map(|body| self.carried[body][unknown]);
+                first != second
+            };
+            self.coasting[unknown] =
+                matches!(self.unknowns[unknown].on, On::Link(_)) && !self.closings.iter().any(read);
+        }
+        self.ties = ties;
+        self
     }
 
     /// The same bodies and joints with other limits or held values.
@@ -842,7 +903,7 @@ impl Mechanism {
         Self {
             loose: self.loose,
             balls: self.balls,
-            ..Self::new(self.links, unknowns, self.closings, self.size)
+            ..Self::new(self.links, unknowns, self.closings, self.size).tied(self.ties)
         }
     }
 
@@ -951,7 +1012,22 @@ impl Mechanism {
             closings,
             rolls,
             values: values.to_vec(),
+            ties: self.ties.iter().map(|tie| tie.off(values)).collect(),
         }
+    }
+
+    /// How much of a tie's units one count of its values is, see [`Self::scale`]. A held one
+    /// doesn't count, as beside it the other could move too little to show.
+    fn weight(&self, tie: &Tie) -> f64 {
+        let held = tie.unknowns.map(|unknown| self.unknowns[unknown].held);
+        let parts = [0, 1].map(|i| {
+            if held[i] && !held[1 - i] {
+                0.0
+            } else {
+                tie.factors[i] * self.scale(tie.unknowns[i])
+            }
+        });
+        parts.iter().map(|part| part * part).sum::<f64>().sqrt()
     }
 
     /// What a value counts in: radians, or slides relative to the size of the loops.
@@ -1094,9 +1170,9 @@ impl Mechanism {
         }
     }
 
-    /// Six numbers per closing joint that vanish where it holds.
+    /// Six numbers per closing joint that vanish where it holds, then one per tie.
     fn residuals(&self, placed: &Placed) -> Vec<f64> {
-        let mut out = Vec::with_capacity(placed.closings.len() * 6);
+        let mut out = Vec::with_capacity(placed.closings.len() * 6 + placed.ties.len());
         for [first, second] in &placed.closings {
             let error = second.inverse() * first;
             let shift = error.translation.vector / self.size;
@@ -1105,6 +1181,8 @@ impl Mechanism {
             out.extend([shift.x, shift.y, shift.z]);
             out.extend([q.i * twice, q.j * twice, q.k * twice]);
         }
+        let ties = self.ties.iter().zip(&placed.ties);
+        out.extend(ties.map(|(tie, off)| off / self.weight(tie)));
         out
     }
 
@@ -1156,6 +1234,8 @@ impl Mechanism {
                 largest(error.translation.vector.iter().copied()) < JOINT_TOLERANCE
                     && largest([q.i, q.j, q.k]) * 2.0 < JOINT_TOLERANCE
             })
+            && (self.ties.iter().zip(&placed.ties))
+                .all(|(tie, off)| off.abs() < JOINT_TOLERANCE * self.weight(tie))
     }
 
     /// The derivatives of the residuals, one row each, by the `columns`.
@@ -1187,6 +1267,16 @@ impl Mechanism {
                 }
             }
         }
+        rows.extend(self.ties.iter().map(|tie| {
+            let by = |unknown: &usize| {
+                let sides = tie.unknowns.iter().zip(tie.factors);
+                sides
+                    .filter(|(side, _)| *side == unknown)
+                    .map(|(_, factor)| factor * self.scale(*unknown) / self.weight(tie))
+                    .sum()
+            };
+            columns.iter().map(by).collect()
+        }));
         rows
     }
 
@@ -1453,8 +1543,12 @@ impl Mechanism {
         self.apart(values) < JOINT_TOLERANCE
     }
 
-    /// How far the held `values` are from `to`, whole turns apart being the same, or the balls
-    /// past their limits.
+    fn is_tied(&self, unknown: usize) -> bool {
+        self.ties.iter().any(|tie| tie.unknowns.contains(&unknown))
+    }
+
+    /// How far the held `values` are from `to`, whole turns apart being the same but for a tied
+    /// turn, or the balls past their limits.
     fn left(&self, values: &[f64], to: &[f64]) -> f64 {
         let turned = self.balls.iter().map(|ball| {
             if self.unknowns[ball.unknowns[0]].held {
@@ -1468,6 +1562,7 @@ impl Mechanism {
             let Unknown { held, turns, .. } = self.unknowns[unknown];
             match (held, turns) {
                 (false, _) => 0.0,
+                (true, true) if self.is_tied(unknown) => values[unknown] - to[unknown],
                 (true, true) => nearest_turn(values[unknown], to[unknown]) - to[unknown],
                 (true, false) => (values[unknown] - to[unknown]) / self.size,
             }
@@ -1736,7 +1831,8 @@ impl Mechanism {
                 (last, gained) = (left, last - left);
             }
             let step = there.step(&placed, &free, pull, damping, memory);
-            let ways = step.as_ref().map_or(0, |step| step.ways);
+            let step_ways = step.as_ref().map(|step| (step.ways, step.spins));
+            let (ways, spins) = step_ways.unwrap_or_default();
             let advance = step.map_or(Advance::Stuck, |step| {
                 there.advance(&values, &free, &step, pull)
             });
@@ -1746,7 +1842,7 @@ impl Mechanism {
                     whole,
                     limit,
                 } => {
-                    memory.note(&values, &next, ways);
+                    memory.note(&values, &next, (ways, spins));
                     values = self.unwound(next);
                     there.count_turns(&values);
                     if let Some(limit) = limit {
@@ -1763,7 +1859,7 @@ impl Mechanism {
                     let Some(next) = there.leave_dead_point(&values, &free, pull) else {
                         break;
                     };
-                    memory.note(&values, &next, 1);
+                    memory.note(&values, &next, (1, spins));
                     values = self.unwound(next);
                     there.count_turns(&values);
                 }
@@ -1771,17 +1867,6 @@ impl Mechanism {
             }
         }
         values
-    }
-
-    /// The motions of `n` unknowns that leave what has the derivatives `growth` in place at first
-    /// sight.
-    fn open_ways(growth: &[Vec<f64>], n: usize) -> Vec<Vec<f64>> {
-        Square::of_columns(growth, n)
-            .eigen()
-            .into_iter()
-            .filter(|(value, _)| *value <= FREE)
-            .map(|(_, way)| way)
-            .collect()
     }
 
     /// The closed values a small `step` along `way` from `values`, `None` where the loops only
@@ -1800,7 +1885,7 @@ impl Mechanism {
         let mut nearest = off(values) * (1.0 - ROUNDING);
         let mut best = None;
         let placed = self.place(values);
-        for way in Self::open_ways(&self.growth(&placed, free), free.columns.len()) {
+        for way in open_ways(&self.growth(&placed, free), free.columns.len()) {
             for step in [DEAD_STEP, -DEAD_STEP] {
                 let within = |there: &Vec<f64>| {
                     self.passed(there, free).next().is_none() && !self.flips(values, there)
@@ -1828,20 +1913,40 @@ impl Mechanism {
         let columns = &all.columns;
         let n = columns.len();
         let growth = self.growth(placed, all);
-        let free = Self::open_ways(&growth, n);
-        let ways = free.len();
+        let mut free = open_ways(&growth, n);
         // A limit that holds takes a way, which is no dead point left when it lets go.
-        let held = self.columns(&[]).len() - n + growth.len() - self.closings.len() * 6;
-        let open = ways + held;
+        let held =
+            self.columns(&[]).len() - n + growth.len() - self.closings.len() * 6 - self.ties.len();
+        let open = free.len() + held;
         let point = self.point_moves(pull, placed, columns);
-        // How each free way moves the point, one row per direction across the line of sight.
-        let mut rows = vec![vec![0.0; ways]; 2];
-        for (way, free) in free.iter().enumerate() {
-            for (part, moves) in free.iter().zip(&point) {
-                rows[0][way] += part * moves[0];
-                rows[1][way] += part * moves[1];
+        // How each way moves the point, one row per direction across the line of sight.
+        let across = |ways: &[Vec<f64>]| {
+            let mut rows = vec![vec![0.0; ways.len()]; 2];
+            for (index, way) in ways.iter().enumerate() {
+                for (part, moves) in way.iter().zip(&point) {
+                    rows[0][index] += part * moves[0];
+                    rows[1][index] += part * moves[1];
+                }
+            }
+            rows
+        };
+        let mut rows = across(&free);
+        let mut spins = true;
+        if !self.balls.is_empty() {
+            let (swings, spinning) = self.swings(placed, columns, &free);
+            // Decided once, so a bar doesn't start to spin on the way.
+            spins = if memory.ways == 0 {
+                self.looks_along(pull, placed, columns, &spinning)
+            } else {
+                memory.spins
+            };
+            let swing_rows = across(&swings);
+            // What can't do anything else spins too, which a limit in the way doesn't make so.
+            if !spins && (held > 0 || largest(swing_rows.iter().flatten().copied()) > STILL) {
+                (free, rows) = (swings, swing_rows);
             }
         }
+        let ways = free.len();
         let off = self.off(pull, placed);
         let toward = |along: [f64; 2]| along[0] * off[0] + along[1] * off[1];
         let mut along_ways = vec![0.0; ways];
@@ -1881,20 +1986,141 @@ impl Mechanism {
                 *sum += part * along;
             }
         }
-        let over = by
-            .iter()
-            .zip(columns)
+        // The grabbed point follows straight steps only a short way, also of a value that coasts.
+        let over = (by.iter().zip(columns))
+            .filter(|(_, u)| !self.coasting[**u] || self.carried[pull.body][**u])
             .map(|(part, unknown)| part / self.longest_step(*unknown));
         let over = largest(over).max(1.0);
         for part in &mut by {
             *part /= over;
         }
-        let longest = largest(by.iter().copied());
-        (longest > 1e-12).then_some(Step {
+        let moves = largest(by.iter().copied()) > 1e-12;
+        let steered = by.iter().zip(columns).filter(|(_, u)| !self.coasting[**u]);
+        let longest = largest(steered.map(|(part, _)| *part));
+        moves.then_some(Step {
             by,
             longest,
             ways: open,
+            spins,
         })
+    }
+
+    /// How a point at `at` on `body` moves and how the body turns with each of the `ways`, one
+    /// row per direction.
+    fn motions(
+        &self,
+        body: usize,
+        at: &Point3<f64>,
+        placed: &Placed,
+        columns: &[usize],
+        ways: &[Vec<f64>],
+    ) -> (Vec<Vec<f64>>, Vec<Vec<f64>>) {
+        let mut motions = (
+            vec![vec![0.0; ways.len()]; 3],
+            vec![vec![0.0; ways.len()]; 3],
+        );
+        for (column, unknown) in columns.iter().enumerate() {
+            if !self.carried[body][*unknown] {
+                continue;
+            }
+            let (shift, turn) = self.velocity(*unknown, at, placed);
+            for (rows, by) in [(&mut motions.0, shift), (&mut motions.1, turn)] {
+                for (row, by) in rows.iter_mut().zip(by.iter()) {
+                    for (sum, way) in row.iter_mut().zip(ways) {
+                        *sum += way[column] * by;
+                    }
+                }
+            }
+        }
+        motions
+    }
+
+    /// The free `ways` split into those that move joints and those that only spin bodies between
+    /// their joints, like a bar about the line through the balls at its ends. The bodies turn as
+    /// little as they can along the first.
+    fn swings(
+        &self,
+        placed: &Placed,
+        columns: &[usize],
+        ways: &[Vec<f64>],
+    ) -> (Vec<Vec<f64>>, Vec<Vec<f64>>) {
+        let links = self.links.iter().map(|link| (link.parent, &link.before));
+        let closings = (self.closings.iter())
+            .flat_map(|closing| closing.bodies.into_iter().zip(&closing.frames));
+        // A spin leaves every joint in its place and every number but those of the balls.
+        let mut rows = Vec::new();
+        for (body, frame) in links.chain(closings) {
+            let at = placed.bodies[body] * Point3::from(frame.translation.vector);
+            let (shifts, _) = self.motions(body, &at, placed, columns, ways);
+            rows.extend(shifts);
+        }
+        for (column, unknown) in columns.iter().enumerate() {
+            if self.roll(*unknown).is_none() {
+                rows.push(ways.iter().map(|way| way[column]).collect());
+            }
+        }
+        let (mut spins, mut swings) = (Vec::new(), Vec::new());
+        for (value, parts) in Square::of_columns(&rows, ways.len()).eigen() {
+            let mut sum = vec![0.0; columns.len()];
+            for (way, part) in ways.iter().zip(parts) {
+                for (sum, along) in sum.iter_mut().zip(way) {
+                    *sum += part * along;
+                }
+            }
+            if value > FREE {
+                swings.push(sum);
+            } else {
+                spins.push(sum);
+            }
+        }
+        let turns = |ways: &[Vec<f64>]| -> Vec<Vec<f64>> {
+            (1..placed.bodies.len())
+                .flat_map(|body| {
+                    let (_, turns) = self.motions(body, &Point3::origin(), placed, columns, ways);
+                    turns
+                })
+                .collect()
+        };
+        let (spinning, swinging) = (turns(&spins), turns(&swings));
+        let products = Square::of_columns(&spinning, spins.len());
+        for (index, swing) in swings.iter_mut().enumerate() {
+            let shared: Vec<f64> = (0..spins.len())
+                .map(|spin| {
+                    let rows = spinning.iter().zip(&swinging);
+                    rows.map(|(a, b)| a[spin] * b[index]).sum()
+                })
+                .collect();
+            for (spin, part) in spins.iter().zip(products.solve_damped(FREE, &shared)) {
+                for (sum, along) in swing.iter_mut().zip(spin) {
+                    *sum -= part * along;
+                }
+            }
+        }
+        (swings, spins)
+    }
+
+    /// Whether the eye looks along the line the grabbed body spins about, where a drag around that
+    /// line is one that spins it.
+    fn looks_along(
+        &self,
+        pull: &Pull,
+        placed: &Placed,
+        columns: &[usize],
+        spins: &[Vec<f64>],
+    ) -> bool {
+        let (_, turns) = self.motions(pull.body, &Point3::origin(), placed, columns, spins);
+        let along: f64 = (0..spins.len())
+            .map(|spin| {
+                let part: f64 = turns
+                    .iter()
+                    .zip(&pull.along)
+                    .map(|(t, a)| t[spin] * a)
+                    .sum();
+                part * part
+            })
+            .sum();
+        let all: f64 = turns.iter().flatten().map(|turn| turn * turn).sum();
+        along > ALONG * ALONG * all
     }
 
     /// Goes from `values` along `step`, or the largest part of it after which the loops close on
@@ -1937,9 +2163,10 @@ impl Mechanism {
         held.map_or(Advance::Stuck, Advance::Held)
     }
 
-    /// The most a value of `a` and `b` differs.
+    /// The most a value of `a` and `b` differs, but for those coasting.
     fn farthest(&self, a: &[f64], b: &[f64]) -> f64 {
-        largest((0..a.len()).map(|u| (a[u] - b[u]) / self.scale(u)))
+        let steered = (0..a.len()).filter(|u| !self.coasting[*u]);
+        largest(steered.map(|u| (a[u] - b[u]) / self.scale(u)))
     }
 
     /// Whether no value of `a` and `b` differs by more than `most`.
@@ -1998,7 +2225,10 @@ impl Mechanism {
             speed
         };
         let (before, after) = (speed(from), speed(to));
-        let length = moved.iter().map(|m| m * m).sum::<f64>();
+        let length = (moved.iter().zip(columns))
+            .filter(|(_, u)| !self.coasting[**u] || self.carried[pull.body][**u])
+            .map(|(m, _)| m * m)
+            .sum::<f64>();
         // Right at the dead point only rounding would say which way leads back.
         before[0] * after[0] + before[1] * after[1] < 0.0
             || (squared(after) < DEAD * DEAD * length && squared(after) < squared(before))
@@ -2013,7 +2243,11 @@ impl Mechanism {
         free.columns.retain(|column| *column != unknown);
         let mut there = self.clone();
         there.count_turns(start);
-        let longest = self.longest_step(unknown) * self.scale(unknown);
+        let longest = if self.coasting[unknown] {
+            f64::INFINITY
+        } else {
+            self.longest_step(unknown) * self.scale(unknown)
+        };
         let mut values = start.to_vec();
         if !self.in_range(unknown, to) {
             return None;
@@ -2049,7 +2283,7 @@ impl Mechanism {
         let free = self.free();
         let columns = &free.columns;
         let start = self.place(values);
-        let ways = Self::open_ways(&self.derivatives(&start, columns), columns.len());
+        let ways = open_ways(&self.derivatives(&start, columns), columns.len());
         let off_start = |there: &[f64], least: f64| -> Vec<bool> {
             (start.bodies.iter().zip(&self.place(there).bodies))
                 .map(|(from, to)| {
@@ -2062,9 +2296,21 @@ impl Mechanism {
         };
         // Where bars line up more ways look free than a small step can close again.
         let moved_by = |way: &[f64]| {
-            let step = TRY_STEP / largest(way.iter().copied()).max(f64::MIN_POSITIVE);
-            let there = self.close(self.moved(values, columns, way, step), &free)?;
-            let mut moved = off_start(&there, TRY_STEP * 1e-3);
+            let step = self.try_step(way, columns);
+            let closed = self.close(self.moved(values, columns, way, step), &free)?;
+            // The ratio of a tie can make a motion too small to see beside the other one.
+            let coasts = |body: usize| {
+                (columns.iter().zip(way)).any(|(unknown, part)| {
+                    self.coasting[*unknown]
+                        && self.carried[body][*unknown]
+                        && part.abs() > SEEN
+                        && self.went(values, &closed, *unknown, part * step)
+                })
+            };
+            let mut moved = off_start(&closed, TRY_STEP * 1e-3);
+            for (body, moved) in moved.iter_mut().enumerate() {
+                *moved |= coasts(body);
+            }
             if !moved.contains(&true) {
                 return None;
             }
@@ -2085,10 +2331,77 @@ impl Mechanism {
             .or_else(|| ways.iter().find_map(|way| moved_by(way)))
             .unwrap_or_else(|| vec![false; start.bodies.len()])
     }
+
+    /// How far along `way` to try whether it exists, as far as needed for the values that coast.
+    fn try_step(&self, way: &[f64], columns: &[usize]) -> f64 {
+        let steered = way.iter().zip(columns).filter(|(_, u)| !self.coasting[**u]);
+        let steered = largest(steered.map(|(part, _)| *part));
+        let most = if steered > SEEN {
+            steered
+        } else {
+            largest(way.iter().copied())
+        };
+        TRY_STEP / most.max(f64::MIN_POSITIVE)
+    }
+
+    /// Whether `unknown` went at least half the way `by`, relative to its scale, `from` one
+    /// position `to` the next.
+    fn went(&self, from: &[f64], to: &[f64], unknown: usize, by: f64) -> bool {
+        (to[unknown] - from[unknown]) / self.scale(unknown) / by >= 0.5
+    }
+
+    /// Whether the `tie` stops two values the loops already move together: without it both move
+    /// from `values`, where it holds, and never one alone, and with it neither does.
+    #[must_use]
+    pub fn jams(&self, values: &[f64], tie: usize) -> bool {
+        let everything = self.free();
+        let columns = &everything.columns;
+        let place = |unknown| columns.iter().position(|column| *column == unknown);
+        let [first, second] = self.ties[tie].unknowns.map(place);
+        let Some((first, second)) = first.zip(second) else {
+            return false;
+        };
+        let mut rows = self.derivatives(&self.place(values), columns);
+        let with = open_ways(&rows, columns.len());
+        rows.remove(self.closings.len() * 6 + tie);
+        let without = open_ways(&rows, columns.len());
+        let product = |a: usize, b: usize| without.iter().map(|way| way[a] * way[b]).sum::<f64>();
+        let [a, b] = [first, second].map(|side| product(side, side));
+        let both = product(first, second);
+        let shared = both * both;
+        let apart = a * b - shared;
+        if a.min(b) <= SEEN * SEEN || apart > ALIKE * a * b {
+            return false;
+        }
+        let side = if a > b { first } else { second };
+        let mut way = vec![0.0; columns.len()];
+        for free in &with {
+            for (sum, part) in way.iter_mut().zip(free) {
+                *sum += part * free[side];
+            }
+        }
+        if way[side].abs() <= SEEN {
+            return true;
+        }
+        let step = self.try_step(&way, columns);
+        let there = self.close(self.moved(values, columns, &way, step), &everything);
+        !there.is_some_and(|there| self.went(values, &there, columns[side], way[side] * step))
+    }
+}
+
+/// The directions the `n` columns of `rows` leave open at first sight.
+fn open_ways(rows: &[Vec<f64>], n: usize) -> Vec<Vec<f64>> {
+    Square::of_columns(rows, n)
+        .eigen()
+        .into_iter()
+        .filter(|(value, _)| *value <= FREE)
+        .map(|(_, way)| way)
+        .collect()
 }
 
 impl Memory {
-    fn note(&mut self, from: &[f64], to: &[f64], ways: usize) {
+    fn note(&mut self, from: &[f64], to: &[f64], (ways, spins): (usize, bool)) {
+        self.spins = spins;
         self.ways = if self.ways == 0 {
             ways
         } else {

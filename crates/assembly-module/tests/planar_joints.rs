@@ -399,7 +399,12 @@ fn a_block_on_a_floor_and_against_a_wall_slides_along_both() {
             assert!((from.x - floor.x - 2.0).abs() < 1e-6, "{from:?}");
             assert!((from.z - floor.z - 0.5).abs() < 1e-6, "{from:?}");
             let freedom = start.freedom(moved);
-            assert_eq!(freedom, Freedom::Linkage { joint: JOINT });
+            // It slides too, so a finger near the axis holds nothing back.
+            let linkage = Freedom::Linkage {
+                joint: JOINT,
+                turns_about: None,
+            };
+            assert_eq!(freedom, linkage);
 
             let mut drag = LinkageDrag::new(&start, moved, from.into()).expect("a loop holds it");
             for step in 1..=20 {
