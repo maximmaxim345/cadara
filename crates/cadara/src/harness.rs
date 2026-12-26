@@ -1148,6 +1148,34 @@ impl WorkspaceHarness {
             .collect()
     }
 
+    /// Where the `?` of the rows of the open dialog lie.
+    pub fn ui_help_marks(&mut self) -> Vec<iced::Rectangle> {
+        #[derive(Default)]
+        struct Marks(Vec<iced::Rectangle>);
+        impl iced::advanced::widget::Operation for Marks {
+            fn traverse(
+                &mut self,
+                operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
+            ) {
+                operate(self);
+            }
+
+            fn custom(
+                &mut self,
+                _id: Option<&iced::widget::Id>,
+                bounds: iced::Rectangle,
+                state: &mut dyn std::any::Any,
+            ) {
+                if state.is::<icara::HelpMark>() {
+                    self.0.push(bounds);
+                }
+            }
+        }
+        let mut marks = Marks::default();
+        self.operate(&mut marks);
+        marks.0
+    }
+
     /// How the controls of the open dialog show, the greyed ones too, in order.
     pub fn ui_shows_controls(&mut self) -> Vec<icara::focus::Shows> {
         let mut walk = icara::focus::Walk::default();

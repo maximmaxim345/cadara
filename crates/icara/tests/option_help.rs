@@ -129,6 +129,52 @@ impl Dialog {
         self.frame(after + 1000, cursor);
     }
 
+    /// Presses and lets go of the left button at `at`.
+    fn click(&mut self, at: Point) {
+        for event in [
+            mouse::Event::CursorMoved { position: at },
+            mouse::Event::ButtonPressed(mouse::Button::Left),
+            mouse::Event::ButtonReleased(mouse::Button::Left),
+        ] {
+            self.event(&Event::Mouse(event), mouse::Cursor::Available(at));
+        }
+    }
+
+    /// The middle of the `?` of the row `name`.
+    fn mark(&mut self, name: &str) -> Point {
+        #[derive(Default)]
+        struct Marks(Vec<Rectangle>);
+        impl Operation for Marks {
+            fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+                operate(self);
+            }
+
+            fn custom(
+                &mut self,
+                _id: Option<&iced::widget::Id>,
+                bounds: Rectangle,
+                state: &mut dyn std::any::Any,
+            ) {
+                if state.is::<icara::HelpMark>() {
+                    self.0.push(bounds);
+                }
+            }
+        }
+        let mut marks = Marks::default();
+        self.element.as_widget_mut().operate(
+            &mut self.tree,
+            Layout::new(&self.node),
+            &self.renderer,
+            &mut marks,
+        );
+        let row = self.place(name).center_y();
+        let mark = marks
+            .0
+            .into_iter()
+            .find(|m| (m.center_y() - row).abs() < 1.0);
+        mark.expect("the row has a `?`").center()
+    }
+
     /// Where the open card lies.
     fn card_place(&mut self) -> Rectangle {
         let all = Rectangle::with_size(self.window);
@@ -365,6 +411,79 @@ fn a_press_opens_no_card_of_the_option_it_put_under_the_mouse() {
     dialog.stay(away, 6000);
     dialog.stay(at, 8000);
     assert_eq!(dialog.card(), ["Sink", "A cone on top."]);
+}
+
+#[test]
+fn a_click_on_the_question_mark_keeps_the_card_until_the_next_click() {
+    let mut dialog = Dialog::new(false);
+    let mark = dialog.mark("Type");
+    let card = [
+        "Type",
+        "Bore",
+        "A flat step on top.",
+        "Sink",
+        "A cone on top.",
+    ];
+    dialog.click(mark);
+    assert_eq!(dialog.card(), card, "at once");
+    let threaded = dialog.place("Threaded").center();
+    dialog.stay(threaded, 1000);
+    dialog.stay(Point::new(650.0, 380.0), 3000);
+    assert_eq!(dialog.card(), card, "wherever the mouse goes");
+    dialog.click(mark);
+    assert!(dialog.card().is_empty());
+    dialog.stay(mark, 5000);
+    assert!(dialog.card().is_empty(), "until the mouse comes back");
+    dialog.click(mark);
+    assert_eq!(dialog.card(), card);
+    dialog.click(Point::new(650.0, 380.0));
+    assert!(dialog.card().is_empty(), "a click elsewhere closes it");
+    dialog.click(mark);
+    let bore = dialog.place("Bore").center();
+    dialog.click(bore);
+    assert!(dialog.card().is_empty());
+    assert_eq!(dialog.pressed, ["bore"], "and still picks what it hits");
+}
+
+#[test]
+fn resting_on_the_question_mark_opens_the_card_like_the_label() {
+    let mut dialog = Dialog::new(false);
+    let mark = dialog.mark("Threaded");
+    dialog.frame(100, mouse::Cursor::Available(mark));
+    assert!(dialog.card().is_empty(), "not while the pointer passes");
+    dialog.stay(mark, 200);
+    let card = ["Threaded", "Marks the hole for a thread."];
+    assert_eq!(dialog.card(), card);
+    dialog.stay(Point::new(650.0, 380.0), 3000);
+    assert!(dialog.card().is_empty(), "it closes when the mouse leaves");
+}
+
+#[test]
+fn a_click_on_the_question_mark_of_a_check_box_leaves_its_check() {
+    for touched in [false, true] {
+        let mut dialog = Dialog::new(false);
+        icara::density::set_forced(touched);
+        let mark = dialog.mark("Threaded");
+        dialog.click(mark);
+        assert!(!dialog.card().is_empty());
+        assert!(dialog.pressed.is_empty());
+        let label = dialog.place("Threaded").center();
+        dialog.click(label);
+        assert_eq!(dialog.pressed, ["threaded"]);
+    }
+}
+
+#[test]
+fn a_click_on_the_card_a_click_opened_only_closes_it() {
+    let mut dialog = Dialog::in_window(PHONE, false);
+    let mark = dialog.mark("Type");
+    let bounds = dialog.place("Bore");
+    let bore = Point::new(bounds.center_x(), bounds.y + 1.0);
+    dialog.click(mark);
+    assert!(dialog.card_place().contains(bore), "the card covers it");
+    dialog.click(bore);
+    assert!(dialog.card().is_empty());
+    assert!(dialog.pressed.is_empty(), "what lies under it stays");
 }
 
 #[test]

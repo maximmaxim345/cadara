@@ -364,21 +364,32 @@ An option whose label can't say what it does has a card: its name, a small
 drawing where words are not enough, and at most two short sentences. The
 step dialogs, the Polygon, Flat pattern, Material, Joint and Export dialogs
 and the views of a drawing have them. An option like Depth, Count or Flip has
-none, since a card would only repeat its label.
+none, since a card would only repeat its label. Where the card of a row lists
+its choices, it has words for every one of them, also for a plain one like
+Distance or Add.
 
-- Mouse: the card opens once the pointer rested on the label, on one choice or
-  on a checkbox for 0.8 s. On a label it lists every choice that has words of
-  its own. An open card goes on to the next option at once. A press closes it
-  until the pointer rests on something else, and opens none for an option it
-  put under the resting pointer. The box of a number and a pick field open
-  none, only their labels, so nothing covers the view while the user types or
-  picks.
-- Finger: under touch density a small `?` stands after such a label. The
-  whole label takes the tap, and the choices above and below it keep their
-  44 px. A tap on it opens the card and the next tap anywhere closes it. A long
-  press on a choice opens the card of that choice.
+A small grey `?` stands after the label of each row that has a card, so one
+sees without trying where help is. It lies in the free room of the row and
+moves nothing.
+
+- Mouse: a click on the `?` opens the card at once, and it stays wherever the
+  mouse goes. The next click closes it: on the same `?` or on the card it does
+  only that, elsewhere it also does what it does without a card. A key closes
+  it too.
+- Mouse at rest: the card also opens once the pointer rested on the label, on
+  its `?`, on one choice or on a checkbox for 0.8 s, and closes when the
+  pointer leaves. On a label it lists every choice. An open card goes on to
+  the next option at once. A press closes it until the pointer rests on
+  something else, and opens none for an option it put under the resting
+  pointer. The box of a number and a pick field open none, only their labels,
+  so nothing covers the view while the user types or picks.
+- Finger: under touch density the whole label takes the tap with its `?`, and
+  the choices above and below it keep their 44 px. A tap on it opens the card
+  and the next tap anywhere closes it. A long press on a choice opens the card
+  of that choice.
 - Keyboard: resting the ring on an option for 0.8 s opens its card, a key
-  closes it. A screen reader is told the words after the name of the control.
+  closes it. Tab doesn't stop at a `?`. A screen reader is told the words after
+  the name of the control.
 - The card opens right of the dialog, or above what it explains where the
   window has no room there, as on a phone. A tap on it only closes it.
 - A greyed option says at once why it is greyed, like "Pick an axis first" on
