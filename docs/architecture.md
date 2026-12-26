@@ -2775,7 +2775,7 @@ build read. A model the page listed and the worker still knows is only its
 id there, and an assembly only its placements. Both
 directions post a `Uint8Array` whose buffer is transferred, not copied, and
 each side copies it into or out of its own wasm memory. The page decodes the
-messages over several frames (`take_replies` in `worker.rs`,
+messages over several frames (`take_parts` in `worker.rs`,
 `ModelCache::land`), keeps the entries once the last one came and checks the
 reads against its own views like a build of its own. On the desktop none of this happens: build threads
 share the page's memory and take the `Arc<ProjectView>` and the built
@@ -3100,7 +3100,7 @@ through the recovery file's `KeptDraft::reopen` while
 Undo and Redo are log entries of the session that made them
 (`LogPayload::Undo`, `Redo`), so a reopened project shows the undone state.
 A loaded project has no session (`Project::from_bytes`), and undo looks only
-at the current session's entries (`Project::session_history`), so undo
+at the current session's entries (`SessionHistory` in `lib.rs`), so undo
 history starts empty after a reopen.
 
 **Determinism of `apply`.** The file stores changes, not results, so
@@ -3534,7 +3534,7 @@ sketch commit rules (`sketch_commit.rs`, section 3.3).
 - Builds, stand-ins and Stop: `crates/model-cache/tests/` (`remote.rs` for
   the web worker's path, `held_models.rs` for what it leaves out). The start after a crash: `notes.rs` there and
   `crates/cadara/tests/after_a_crash.rs`, which kills one building process and
-  has the kernel crash another.
+  has another abort in the middle of a build.
 - The view and picking: `crates/modeling-workspace/tests/`, gestures:
   `crates/viewport/tests/gesture.rs`.
 - The mesh, its names, the bytes the worker sends and the mesh cache:
@@ -3580,7 +3580,11 @@ and compile without the new kind, doing nothing for it:
 and `ModelingOperation::mode` in `operation.rs`, `consumed_sketches`,
 `read_sketches`, `pick_again`, `material_mode` and `creates_body` in
 `dependencies.rs`, and `judge_with` and `missing` in
-`crates/part-workspace/src/tool_fit.rs`. The Coil step
+`crates/part-workspace/src/tool_fit.rs`. So do `body_fields` and
+`replace_bodies` in `dependencies.rs` for a step that holds bodies, which
+keep it on its piece of a cut body, `picks_mut` there and
+`PickField::bodies` in `crates/part-workspace/src/selection.rs`, and
+`WalkError::lost_reference` in `step_error.rs` for a pick that is gone. The Coil step
 (`operation/coil.rs`, `walk/coil.rs`) is the latest complete example.
 
 **Files in `crates/modeling-module/src`:**
