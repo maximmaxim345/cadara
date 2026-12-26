@@ -84,7 +84,7 @@ fn a_sketch_point_as_the_hole_center_keeps_the_rows_and_accept_in_place() {
     part.msg("field:centers");
     assert!(
         part.ui_text("Optional, pick straight edges").is_some(),
-        "a hole on a face shows References"
+        "a hole on a face shows From edges"
     );
     let before = rows(&mut part);
 

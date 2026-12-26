@@ -1175,13 +1175,13 @@ pub enum HoleError {
     MissingSketch,
     #[error("The hole's sketch points are gone. Pick the points again.")]
     MissingPoint,
-    #[error("A reference edge is no longer in the model. Pick it again.")]
+    #[error("An edge the hole is placed from is no longer in the model. Pick it again.")]
     MissingEdge,
-    #[error("A reference edge is not straight. Pick a straight edge.")]
+    #[error("An edge the hole is placed from is not straight. Pick a straight edge.")]
     CurvedEdge,
-    #[error("A reference edge points into the face. Pick an edge along it.")]
+    #[error("An edge the hole is placed from points into the face. Pick an edge along it.")]
     EdgeIntoFace,
-    #[error("The reference edges are parallel. Pick edges that cross.")]
+    #[error("The edges the hole is placed from are parallel. Pick edges that cross.")]
     ParallelEdges,
     #[error("The hole depth must be above 0.")]
     Depth,

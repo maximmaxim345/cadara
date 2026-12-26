@@ -173,7 +173,7 @@ impl ContourFlangeChange {
             Self::SetCurve(_) => "Set curve",
             Self::SetRightOf(_) => "Flip sheet",
             Self::SetWidth(_) => "Set width",
-            Self::SetSide(_) => "Set direction",
+            Self::SetSide(_) => "Set width side",
             Self::SetThickness(_) => "Set thickness",
             Self::SetBendRadius(_) => "Set inside radius",
             Self::SetMode(_) => "Set operation",

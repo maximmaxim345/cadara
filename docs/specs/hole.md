@@ -405,10 +405,11 @@ Centers field reads "1 point on a round face".
   into end only part of a hole, and "The
   hole never meets the end face. Pick a face it drills toward, or pick
   Distance." when a hole misses it both ways (Pick again on End face).
-- "A reference edge is no longer in the model. Pick it again." (Pick again
-  on From edges), "A reference edge is not straight. Pick a straight
-  edge.", "A reference edge points into the face. Pick an edge along it."
-  and "The reference edges are parallel. Pick edges that cross."
+- "An edge the hole is placed from is no longer in the model. Pick it
+  again.", "An edge the hole is placed from is not straight. Pick a straight
+  edge.", "An edge the hole is placed from points into the face. Pick an edge
+  along it." and "The edges the hole is placed from are parallel. Pick edges
+  that cross." (each with Pick again on From edges).
 - "The face this step uses is no longer in the model. Pick another plane or
   face." (Pick again on Plane) when its face is gone, also when a face found
   near it does not lie under every center, so a hole never starts in the air
