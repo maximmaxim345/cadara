@@ -1181,6 +1181,7 @@ impl ModelingViewportState {
         self.tools.manipulator_hover = None;
         self.tools.value_handle_hover = false;
         self.tools.pattern_handle_hover = None;
+        self.tools.joint_handle_hover = None;
         self.view.view_cube_hover = None;
     }
 
