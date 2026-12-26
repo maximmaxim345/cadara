@@ -135,8 +135,6 @@ pub enum Icon {
     LookAt,
     /// A box with parallel edges, for the orthographic projection.
     Orthographic,
-    /// A box narrowing into the distance, for the perspective projection.
-    Perspective,
     Line,
     Rectangle,
     CenterRectangle,
@@ -299,7 +297,6 @@ impl Icon {
             Self::Fit => outlines::FIT,
             Self::LookAt => outlines::LOOK_AT,
             Self::Orthographic => outlines::ORTHOGRAPHIC,
-            Self::Perspective => outlines::PERSPECTIVE,
             Self::Line => outlines::LINE,
             Self::Rectangle => outlines::RECTANGLE,
             Self::CenterRectangle => outlines::CENTER_RECTANGLE,
