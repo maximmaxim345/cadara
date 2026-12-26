@@ -1259,7 +1259,9 @@ switcher next to the panel button, on the Projects page too (5.6).
   buttons, a checkbox or the document title. Once the finger moves past 10 px the list scrolls
   and what it pressed lets go, so only a tap presses. Until then the list
   holds still. A control that takes the finger's moves itself, like a value
-  being dragged or a row picked up by a long press, keeps the finger.
+  being dragged or a row picked up by a long press, keeps the finger. A row
+  of buttons that scrolls sideways (`icara::side_scroll`) does the same, also
+  at its end.
 - A list with nothing more to show the way the finger moves leaves it to the
   list around it, so a short list in a sheet scrolls the sheet.
 - A tap on the error or warning badge of a row (Design, Parts of an Assembly,
