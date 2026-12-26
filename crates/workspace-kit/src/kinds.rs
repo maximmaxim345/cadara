@@ -474,6 +474,10 @@ impl<'a> Show<'a> {
 }
 
 /// The calls of [`Workspace`] with the messages and shared state of every kind alike.
+#[expect(
+    clippy::large_types_passed_by_value,
+    reason = "lending a workspace what it shows copies it a few times a frame"
+)]
 trait Dispatch {
     fn viewport_plugins(&self, embedding: &Embedding) -> Vec<viewport::DynamicViewportPlugin>;
     fn toolbar(&self, show: Show<'_>) -> Vec<icara::ToolGroup<WorkspaceMessage>>;

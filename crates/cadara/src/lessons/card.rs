@@ -544,6 +544,7 @@ impl App {
                     .into_iter()
                     .collect(),
                 turn: 0,
+                behind: Vec::new(),
                 ring: looked_for.is_some_and(|(_, ring)| ring),
                 tools: looked_for.is_some_and(|(name, _)| crate::goals::is_tool(name)),
                 way: looked_for.map_or_else(Vec::new, |(name, _)| crate::goals::way(name)),

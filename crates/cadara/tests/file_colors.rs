@@ -6,13 +6,13 @@ use cadara_lib::harness::WorkspaceHarness;
 use materials::{library, library_id};
 use model_cache::ModelCache;
 use model_io::step_import::{add_assembly, add_document};
-use modeling_module::operation::import::read_ahead;
+use modeling_module::operation::import::{read_ahead, FileFormat};
 use occara::step::{ReadWatch, Srgb};
 use project::{Attachment, ChangeBuilder, DataId, FolderPath, Project, ProjectView};
 use std::path::Path;
 use std::sync::Arc;
 use storage::files::{archive_project, serialize_project};
-use workspace_kit::export::{assembly_product, write, Choices, Format};
+use workspace_kit::export::{assembly_product, write, Choices, Format, Progress};
 
 #[path = "../../occara/tests/common/styled.rs"]
 mod styled;
@@ -48,11 +48,17 @@ fn imported(as_assembly: bool) -> (Project, DataId) {
         let outline = read_ahead(&contents, &ReadWatch::new()).unwrap().unwrap();
         add_assembly(&view_before, &mut cb, &root, file, contents, &outline)
     } else {
-        add_document(&view_before, &mut cb, &root, file, contents)
+        add_document(
+            &view_before,
+            &mut cb,
+            &root,
+            file,
+            contents,
+            FileFormat::Step,
+        )
     };
     project.apply_changes(cb, &modules::registry()).unwrap();
-    let data = view(&project).open_document(id.unwrap()).unwrap().primary();
-    (project, data)
+    (project, id.unwrap().1)
 }
 
 /// The Part of the whole file, open in the app.
@@ -117,7 +123,7 @@ fn export(project: &Project, assembly: DataId, format: Format) -> Vec<u8> {
         format,
         ..Choices::default()
     };
-    write(&product, choices, &path).unwrap();
+    write(&product, choices, &path, &Progress::default()).unwrap();
     let file = std::fs::read(&path).unwrap();
     std::fs::remove_file(&path).unwrap();
     file

@@ -6,7 +6,7 @@ use crate::step_error::{ImportError, StepWarning};
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use occara::shape::{Compound, Shape};
-use occara::step::{StepSolid, StepTree, TreeContent};
+use occara::step::{StepTree, TreeContent};
 use uuid::Uuid;
 
 impl WalkState<'_> {

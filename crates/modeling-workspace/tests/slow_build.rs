@@ -7,7 +7,7 @@ use materials::{Choice, MaterialDraft, Previewed};
 use model_cache::{Background, ModelCache};
 use model_mesh::mesh_cache::SharedModel;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
-use modeling_module::operation::import::Import;
+use modeling_module::operation::import::{FileFormat, Import};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
@@ -430,6 +430,8 @@ fn the_slots_of_imported_bodies_hold_the_color_of_their_file() {
             file_name: "bracket.step".into(),
             placed_as_written: true,
             part: None,
+            format: FileFormat::Step,
+            names: None,
         };
         let step = Create {
             id: Uuid::from_u128(1),

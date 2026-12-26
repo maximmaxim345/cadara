@@ -7,6 +7,7 @@
 mod player;
 
 use cadara_lib::harness::ShellHarness;
+use iced::Point;
 use player::{at_step, serial, Player, DESKTOP, PHONE};
 
 #[test]

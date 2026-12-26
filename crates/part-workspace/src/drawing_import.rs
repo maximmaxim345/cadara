@@ -537,7 +537,7 @@ impl PartWorkspace {
         }));
         // A sheet scrolls as a whole.
         let layers: iced::Element<'a, Message> = match cx.layout.dialog {
-            workspace::DialogPlace::Float { .. } => container(icara::scrollable(rows).spacing(4))
+            workspace::DialogPlace::Float { .. } => container(icara::scrollable(rows).spacing(4.0))
                 .max_height(LIST_HEIGHT)
                 .into(),
             _ => rows.into(),

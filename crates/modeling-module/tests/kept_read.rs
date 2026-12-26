@@ -30,7 +30,8 @@ fn described(tree: &StepTree) -> String {
     let products = tree.products.iter().map(|product| {
         let content = match &product.content {
             TreeContent::Part { solids, skipped } => {
-                let solids: Vec<_> = solids.iter().map(measured).collect();
+                let solids = solids.iter().map(|s| (measured(&s.shape), s.color));
+                let solids: Vec<_> = solids.collect();
                 format!("{solids:?} {skipped}")
             }
             TreeContent::Assembly(occurrences) => format!("{occurrences:?}"),
@@ -39,7 +40,9 @@ fn described(tree: &StepTree) -> String {
     });
     let products: Vec<_> = products.collect();
     let solids = tree.flat.solids.iter();
-    let solids: Vec<_> = solids.map(|s| (&s.name, measured(&s.shape))).collect();
+    let solids: Vec<_> = solids
+        .map(|s| (&s.name, measured(&s.shape), s.color))
+        .collect();
     format!(
         "{products:#?} {:?} {solids:#?} {} {:?} {}",
         tree.roots, tree.flat.skipped, tree.missing_files, tree.distorts

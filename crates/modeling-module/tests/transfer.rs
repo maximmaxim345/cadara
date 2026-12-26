@@ -322,6 +322,7 @@ fn placing(source: &Arc<BuiltModel>, x: f64) -> Arc<BuiltModel> {
         grounded: false,
         shown: true,
         copy: None,
+        file_color: None,
     };
     let shape = occurrence.placed_shape().unwrap();
     Arc::new(BuiltModel {
@@ -450,6 +451,7 @@ fn an_assembly_places_the_parts_of_the_messages_before_its_own() {
         grounded: false,
         shown: true,
         copy: None,
+        file_color: None,
     };
     let assembly = Arc::new(BuiltModel {
         occurrences: vec![place(0, 0.0), place(1, 10.0), place(0, 20.0)],

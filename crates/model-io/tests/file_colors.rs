@@ -13,7 +13,7 @@ use modeling_module::expression::ParameterOverrides;
 use modeling_module::inputs::{Halt, ProjectInputs, WalkedStep};
 use modeling_module::operation::combine::Combine;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode};
-use modeling_module::operation::import::{read_ahead, FileContents};
+use modeling_module::operation::import::{read_ahead, FileContents, FileFormat};
 use modeling_module::operation::pattern::{Axis, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
@@ -64,10 +64,17 @@ fn import_part(project: &mut Project) -> DataId {
     let mut id = None;
     change(project, |view, cb| {
         let file = Path::new("bracket.step");
-        id = add_document(view, cb, &FolderPath::Root, file, bracket()).ok();
+        id = add_document(
+            view,
+            cb,
+            &FolderPath::Root,
+            file,
+            bracket(),
+            FileFormat::Step,
+        )
+        .ok();
     });
-    let view = view(project);
-    view.open_document(id.unwrap()).unwrap().primary()
+    id.unwrap().1
 }
 
 /// The file as an Assembly, unread like in a project opened again.
@@ -79,8 +86,7 @@ fn import_assembly(project: &mut Project) -> DataId {
         let file = Path::new("bracket.step");
         id = add_assembly(view, cb, &FolderPath::Root, file, contents, &outline).ok();
     });
-    let view = view(project);
-    view.open_document(id.unwrap()).unwrap().primary()
+    id.unwrap().1
 }
 
 fn built(project: &Project, data: DataId) -> Arc<BuiltModel> {
@@ -350,7 +356,13 @@ impl Remote for Silent {
         *self.0.lock().unwrap() = id;
     }
 
-    fn read(&self, _id: u64, _file: &[u8]) {}
+    fn draw(&self, _id: u64, _request: Vec<u8>) {}
+
+    fn forget(&self, _id: u64) {}
+
+    fn read(&self, _id: u64, _file: &[u8], _to_store: bool) {}
+
+    fn compare(&self, _id: u64, _request: Vec<u8>) {}
 
     fn drop_read(&self, _id: u64) {}
 

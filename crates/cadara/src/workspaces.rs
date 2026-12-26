@@ -174,7 +174,7 @@ impl App {
             loading: !self.loading_attachments.is_empty(),
             shown: self.active_doc == Some(index) && self.active_tab == home::ActiveTab::Document,
             layout: self.shown_page().layout(),
-            in_place: tab.in_place(),
+            in_place: tab.host.as_ref().map(|host| &host.at),
             read_only: tab.workspace.read_only(),
         };
         Some((&tab.workspace, show))

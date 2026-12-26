@@ -1,5 +1,3 @@
-use icara::icon::Icon;
-use icara::toolbar::{scrolling_toolbar, Tool, ToolGroup};
 use iced::advanced::renderer::Headless;
 use iced::advanced::widget::Tree;
 use iced::advanced::{clipboard, layout, mouse, Layout, Shell};
