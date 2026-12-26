@@ -1,10 +1,14 @@
-use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceTarget};
+use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange, InstanceTarget};
+use assembly_module::flexible::Position;
+use assembly_module::joint::{Joint, JointKind, Snap};
+use assembly_module::number::Number;
 use assembly_module::pattern::{InstancePattern, InstancePatternKind, PatternAxis};
 use assembly_module::AssemblyModule;
 use materials::{built_in_named, library_id, plan_use, srgb8, srgb_hex};
 use model_cache::ModelCache;
-use modeling_module::expression::ParameterOverrides;
+use modeling_module::expression::{LengthUnit, ParameterOverrides};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::import::FileFormat;
 use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
@@ -12,8 +16,9 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction, SetBodyMaterial};
 use modeling_module::placement::Placement;
+use modeling_module::snap::SnapGeometry;
 use modeling_module::ModelingModule;
-use project::{ChangeBuilder, DataId, ModuleRegistry, Project, ProjectView};
+use project::{Attachment, ChangeBuilder, DataId, ModuleRegistry, Project, ProjectView};
 use std::sync::Arc;
 use uuid::Uuid;
 use workspace_kit::export::files::{archive, stems, write_each, Written};
@@ -52,6 +57,7 @@ impl Fixture {
                 name: format!("Step {id}"),
                 operation,
                 part_number: None,
+                joins_touching: true,
                 folder: None,
             }),
             &mut cb,
@@ -140,8 +146,8 @@ impl Fixture {
     ) {
         let view = self.view();
         let data = view.open_data_by_id::<AssemblyModule>(assembly).unwrap();
-        let mut cb = ChangeBuilder::from(&data);
-        data.apply_persistent(
+        self.change(
+            assembly,
             AssemblyTransaction::AddInstance(Instance {
                 id: Uuid::from_u128(id),
                 source,
@@ -152,20 +158,31 @@ impl Fixture {
                 grounded: false,
                 expressions: Default::default(),
                 overrides: ParameterOverrides::new(),
+                origin: None,
+                flexible: None,
             }),
-            &mut cb,
         );
+    }
+
+    fn change(&mut self, assembly: DataId, change: AssemblyTransaction) {
+        let view = self.view();
+        let data = view.open_data_by_id::<AssemblyModule>(assembly).unwrap();
+        let mut cb = ChangeBuilder::from(&data);
+        data.apply_persistent(change, &mut cb);
         self.project.apply_changes(cb, &self.reg).unwrap();
+    }
+}
+
+fn fixture() -> Fixture {
+    Fixture {
+        reg: modules::registry(),
+        project: Project::new(),
     }
 }
 
 /// Two unnamed cubes, and a sub-assembly placing a cube named Lid, at their placements.
 fn table() -> (Fixture, DataId) {
-    let reg = modules::registry();
-    let mut f = Fixture {
-        reg,
-        project: Project::new(),
-    };
+    let mut f = fixture();
     let cube = f.cube("/cube");
     let assembly = f.document::<AssemblyModule>("/table");
     f.place(assembly, 1, cube, "", Placement::default());
@@ -225,9 +242,12 @@ fn painted() -> (Fixture, DataId) {
 /// The material of each solid of [`painted`] from left to right.
 const PAINTED: [Option<&str>; 5] = [Some("PLA"), None, Some("Steel"), Some("Steel"), Some("PLA")];
 
-/// Writes `assembly` as `format` and reads it back.
 fn export((f, assembly): &(Fixture, DataId), format: Format) -> Vec<u8> {
-    let assembly = *assembly;
+    export_of(f, *assembly, format)
+}
+
+/// Writes `assembly` as `format` and reads it back.
+fn export_of(f: &Fixture, assembly: DataId, format: Format) -> Vec<u8> {
     let product = assembly_product(
         &std::sync::Arc::new(ModelCache::new(modules::kinds())),
         &f.view(),
@@ -280,6 +300,104 @@ fn a_step_export_names_each_instance_where_it_is_placed() {
     assert_placed(step_solids(&file));
     let text = String::from_utf8_lossy(&file);
     assert!(text.contains("'table'") && text.contains("'sub'"), "{text}");
+}
+
+#[test]
+fn parts_of_an_assembly_that_touch_come_back_from_an_stl_file() {
+    let mut f = fixture();
+    let cube = f.cube("/cube");
+    let sub = f.document::<AssemblyModule>("/sub");
+    // Face on face, along an edge and at a corner.
+    let places = [[0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 1.0], [1.0, 1.0, 2.0]];
+    for (id, translation) in (1..).zip(places) {
+        let rotation_deg = [0.0; 3];
+        let placement = Placement {
+            translation,
+            rotation_deg,
+        };
+        f.place(sub, id, cube, "", placement);
+    }
+    let tilted = f.document::<AssemblyModule>("/tilted");
+    let tilt = Placement {
+        translation: [3.0, -2.0, 5.0],
+        rotation_deg: [20.0, 35.0, 50.0],
+    };
+    f.place(tilted, 5, sub, "", tilt);
+    for assembly in [sub, tilted] {
+        let file = Attachment::new(export_of(&f, assembly, Format::Stl));
+        let contents = FileFormat::Stl(LengthUnit::Millimeter).contents(&file);
+        let solids = &contents.as_ref().as_ref().unwrap().flat.solids;
+        assert_eq!(solids.len(), places.len());
+        for solid in solids {
+            assert!(solid.shape.is_valid());
+            assert_eq!(solid.shape.faces().count(), 6);
+            assert!((solid.shape.volume() - 1.0).abs() < 1e-5);
+        }
+    }
+}
+
+#[test]
+fn a_step_export_shows_each_flexible_instance_as_it_stands() {
+    let mut f = Fixture {
+        reg: modules::registry(),
+        project: Project::new(),
+    };
+    let cube = f.cube("/cube");
+    let door = f.document::<AssemblyModule>("/door");
+    f.place(door, 1, cube, "Post", Placement::default());
+    f.place(door, 2, cube, "Leaf", Placement::default());
+    let hinge = Uuid::from_u128(10);
+    let origin = |instance| {
+        let axis = SnapGeometry::Origin { axis: WorldAxis::Z };
+        Some(Box::new(Snap::new(Uuid::from_u128(instance), axis, None)))
+    };
+    f.change(
+        door,
+        AssemblyTransaction::AddJoint(Joint {
+            id: hinge,
+            kind: JointKind::Revolute,
+            first: origin(2),
+            second: origin(1),
+            flip: true,
+            together: true,
+            ..Joint::default()
+        }),
+    );
+    let cabinet = f.document::<AssemblyModule>("/cabinet");
+    for (id, x, angle) in [(3, 0.0, 90.0), (4, 10.0, 180.0)] {
+        let placement = Placement {
+            translation: [x, 0.0, 0.0],
+            rotation_deg: [0.0; 3],
+        };
+        f.place(cabinet, id, door, "", placement);
+        let open = Position {
+            path: Vec::new(),
+            joint: hinge,
+            number: Number::Angle,
+            value: Some(angle),
+        };
+        for change in [
+            InstanceChange::SetFlexible(true),
+            InstanceChange::SetPosition(open),
+        ] {
+            let id = Uuid::from_u128(id);
+            f.change(cabinet, AssemblyTransaction::EditInstance { id, change });
+        }
+    }
+
+    let file = export_of(&f, cabinet, Format::Step);
+    let mut leaves: Vec<[f64; 3]> = (occara::step::read(&file).unwrap().solids.iter())
+        .filter(|solid| solid.name.as_deref() == Some("Leaf"))
+        .map(|solid| solid.shape.bounding_box().unwrap().0)
+        .collect();
+    leaves.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    let expected = [[-1.0, 0.0, 0.0], [9.0, -1.0, 0.0]];
+    assert_eq!(leaves.len(), 2, "{leaves:?}");
+    for (at, expected) in leaves.iter().zip(expected) {
+        for axis in 0..3 {
+            assert!((at[axis] - expected[axis]).abs() < 1e-3, "{leaves:?}");
+        }
+    }
 }
 
 #[test]
@@ -946,16 +1064,11 @@ fn a_three_mf_export_holds_the_materials_the_view_shows() {
 #[test]
 fn a_step_export_holds_the_colors_the_view_shows() {
     let file = export(&painted(), Format::Step);
-    let mut solids: Vec<_> = occara::step::read_colored(&file)
+    let mut solids: Vec<_> = occara::step::read(&file)
         .unwrap()
         .solids
         .iter()
-        .map(|solid| {
-            (
-                solid.shape.bounding_box().unwrap().0[0],
-                solid.color.map(srgb8),
-            )
-        })
+        .map(|solid| (solid.shape.bounding_box().unwrap().0[0], solid.color))
         .collect();
     solids.sort_by(|a, b| a.0.total_cmp(&b.0));
     let found: Vec<_> = solids.into_iter().map(|(_, color)| color).collect();

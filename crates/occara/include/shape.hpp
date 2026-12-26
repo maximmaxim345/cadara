@@ -25,6 +25,7 @@
 #include "TopExp_Explorer.hxx"
 #include "NCollection_DataMap.hxx"
 #include "NCollection_Map.hxx"
+#include "NCollection_Sequence.hxx"
 #include "TopTools_ShapeMapHasher.hxx"
 #include "NCollection_IndexedMap.hxx"
 #include "NCollection_List.hxx"
@@ -36,6 +37,7 @@
 #include "make_fillet.hpp"
 #include <atomic>
 #include <string>
+#include <vector>
 
 namespace occara::shape {
 
@@ -44,6 +46,8 @@ struct Vertex;
 struct FilletBuilder;
 struct ChamferBuilder;
 struct ShellBuilder;
+struct Growth;    // how a solid grows, defined by the bridge
+struct StopCheck; // from Rust
 struct Shape;
 struct Edge;
 struct EdgeIterator;
@@ -140,6 +144,12 @@ struct Shape {
 
   Shape clone() const;
   Shape deep_copy() const;
+  // The distance between the shells of two solids, also when one lies inside the other.
+  double shell_distance(const Shape &other) const;
+  // Whether growing by `distance` closes round holes or inner roundings.
+  bool closes_by(double distance) const;
+  // A solid as its outer shell alone, any other shape as it is.
+  Shape without_hollows() const;
 
   // The bytes read_binary of this build reads, with the triangulations of the
   // faces when `triangles`.
@@ -157,6 +167,16 @@ struct Shape {
                         double radius, double height);
   static Shape cone(const occara::geom::PlaneAxis &axis, double radius1,
                     double radius2, double height);
+  // The solid of flat faces with straight edges between shared corners.
+  // `planes` holds a point and the outward normal of each face, `loops` for
+  // each face the number of its loops and for each loop the number of its
+  // corners and their indices, and `shells` the number of faces of each shell,
+  // the outer one first.
+  static Shape planar_solid(const std::vector<gp_Pnt> &corners,
+                            const std::vector<double> &tolerances,
+                            const std::vector<gp_Pln> &planes,
+                            const std::vector<std::uint32_t> &loops,
+                            const std::vector<std::uint32_t> &shells);
   Mesh mesh() const;
   MappedMesh mesh_mapped(double deflection, bool with_normals) const;
   void triangulate(double deflection) const;
@@ -174,14 +194,24 @@ struct Shape {
   // `false` without a solution, also once `stop`, when given, ended the search.
   bool distance(const Shape &other, double *out,
                 const StopSignal *stop = nullptr) const;
+  bool exact_box(double *out) const;
+  bool has_freeform_face() const;
+  // As distance, but finds the closest spot of freeform faces too and writes last what they are at
+  // least apart. Meshes both shapes.
+  bool closest(const Shape &other, double *out) const;
   ShapeList solids() const;
   ShapeList children() const;
 
   bool is_same(const Shape &other) const;
   bool is_equal(const Shape &other) const;
   // This shape without `other`, then `other` without this shape, cut from one
-  // intersection. Empty when either cut fails.
+  // intersection. Empty when either cut fails. Solids holding material both
+  // shapes have are left out: the kernel can keep the whole of a freeform body.
   ShapeList differences(const Shape &other) const;
+  // Whether `cuts` hold each face of this shape that lies on no surface of
+  // `before`, its area within the share `tolerance`. False without such a face.
+  bool new_faces_bound(const Shape &before, const ShapeList &cuts,
+                       double tolerance) const;
   bool is_smooth_edge(const Edge &edge) const;
   ShapeList smooth_edges() const;
 
@@ -204,6 +234,9 @@ struct Edge {
   // Cubic Bezier pieces joined end to end, 3 * `count` + 1 control points as x, y, z and the
   // parameter length of each piece.
   static Edge from_cubics(const double *controls, const double *spans, size_t count);
+  // The ellipse around a center through the ends of two axes at right angles, nine numbers in `places`,
+  // between two angles before it is squeezed from a circle, 0 at the first end.
+  static Edge from_ellipse(const double *places, double from, double to);
   Edge clone() const;
   static Edge from_2d_curve(const occara::geom::Curve2D &curve,
                             const occara::geom::Surface &surface);
@@ -220,10 +253,20 @@ struct Edge {
   bool is_line() const;
   bool circle_axis(geom::Axis &axis) const;
   bool circle_radius(double &radius) const;
+  // The center and the ends of two axes of a circle or an ellipse in `places`, `false` for other curves.
+  bool ellipse_axes(double *places) const;
   // Curve kind (0 other, 1 line, 2 circle) with its direction or axis and radius in `out`.
   int32_t curve_type(double *out) const;
   // `count` points evenly spaced in the curve's parameter, as x, y, z in `out`.
   bool sample(double *out, size_t count) const;
+  // The stretch of the edge between two lengths from the curve's first end. Past either end it
+  // runs on around a periodic curve. False where the curve has no such stretch.
+  bool part(double from, double to, Edge &out) const;
+  // The lengths from the curve's first end at which it crosses the plane.
+  std::vector<double> crossings(const geom::Point &origin, const geom::Direction &normal) const;
+  // Cubic Bezier pieces within `gap` of the edge from its curve's first parameter to its last, each as
+  // four control points and the parameter it takes. Empty for an edge without a curve.
+  std::vector<double> cubics(double gap) const;
 };
 
 // Iterators deduplicate with a seen-set: TopExp_Explorer visits shared
@@ -261,6 +304,12 @@ struct Face {
   bool revolution_axis(geom::Axis &axis) const;
   // The axis points at the face's ends along the axis, then 1 when its outward normal points away from the axis.
   bool cylinder_span(double *out) const;
+  // The surface of this face as far as it can pass through `around`, false
+  // for an empty `around`.
+  bool whole_surface(const Shape &around, Face &whole) const;
+  // The center of a spherical face, the directions of its surface's own Z and X axes, then 1 when its outward normal
+  // points away from the center.
+  bool sphere_axes(double *out) const;
   bool outer_wire(Wire &wire) const;
   // The centroid of the area inside the outer loop, read without writing into the face.
   bool outer_centroid(geom::Point &centroid) const;
@@ -326,14 +375,23 @@ struct WireBuilder {
 
 struct Loft {
   BRepOffsetAPI_ThruSections loft;
-  int sections = 0;
+  NCollection_Sequence<TopoDS_Shape> sections{};
+  bool compatible = true;
+  // Matches sections that face far apart along the way through them.
+  bool along_turns = false;
+  // The edges of each wire with what they were cut into, empty when the kernel matched them itself.
+  NCollection_DataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> matched{};
 
   static Loft create_solid();
   Loft clone() const;
 
   void add_wire(const Wire &wire);
+  void add_vertex(const Vertex &vertex);
   void ensure_wire_compatibility(bool check);
+  void follow_turns(bool follow);
+  void match_wires();
   Shape build();
+  ShapeList generated(const Shape &sub) const;
   Shape first_shape() const;
   Shape last_shape() const;
 };
@@ -371,11 +429,16 @@ struct ShapeOperation {
   // A positive `fuzzy` treats gaps and overlaps up to that size as touching.
   static ShapeOperation fuse_all(const Shape &a, const ShapeList &tools,
                                  double fuzzy = 0.0);
+  // The other booleans may raise tolerances in the shapes they are given.
+  static ShapeOperation fuse_all_intact(const Shape &a, const ShapeList &tools,
+                                        double fuzzy);
   static ShapeOperation subtract_all(const Shape &a, const ShapeList &tools,
                                      double fuzzy = 0.0);
   static ShapeOperation intersect_all(const Shape &a, const ShapeList &tools,
                                       double fuzzy = 0.0);
   static ShapeOperation split(const Shape &a, const ShapeList &tools);
+  // `solid` with all its faces moved out by `distance`, sharp edges staying sharp.
+  static ShapeOperation grow(const Shape &solid, double distance, const Growth &how, const StopCheck &stop);
   // `solid` without `faces`, the faces around them grown back together.
   static ShapeOperation remove_faces(const Shape &solid, const ShapeList &faces);
   // The faces `remove_faces` left in the solid. Empty for other makers.
@@ -397,6 +460,10 @@ struct ShapeOperation {
   static ShapeOperation ridges(const Shape &solid, const ShapeList &edges,
                                const occara::geom::Vector &down,
                                const std::vector<double> &numbers);
+  // `solid` with `faces` moved along `axis` by `amount`, or turned about it by that angle, the faces around them
+  // following on the surface they have.
+  static ShapeOperation move_faces(const Shape &solid, const ShapeList &faces, const occara::geom::Axis &axis,
+                                   double amount, bool turns);
   static ShapeOperation extrude(const Face &face,
                                 const occara::geom::Vector &vector);
   static ShapeOperation revolve(const Face &face, const occara::geom::Axis &axis,
@@ -546,6 +613,10 @@ struct ShapeState {
 // Throws StdFail_NotDone naming the algorithm and the errors it reported.
 [[noreturn]] void throw_not_done(const BRepBuilderAPI_MakeShape &maker);
 
+// Whether every corner of `shape` lies nearer than what OCCT takes for infinite. A boolean of shapes
+// farther out squares lengths past what a number holds and can crash.
+bool is_within_reach(const TopoDS_Shape &shape);
+
 // The edge `maker` built, throwing why when it built none.
 Edge edge_of(BRepBuilderAPI_MakeEdge &maker);
 
@@ -583,5 +654,12 @@ struct MappedMesh {
   std::vector<size_t> edge_starts; // per edge: first point in edge_points
   std::vector<size_t> edge_counts; // per edge: number of points
 };
+
+// Whether `edge`, where a moved face meets a still one, keeps its curve when `moved` goes along `axis` by `amount` or
+// turns about it: the curve slides along the still face, or the moved face slides along the curve.
+bool edge_follows(const Edge &edge, const Face &moved, const Face &still, const geom::Axis &axis, double amount,
+                  bool turns);
+// Whether `face` stays on its own surface when moved so.
+bool face_slides(const Face &face, const geom::Axis &axis, double amount, bool turns);
 
 } // namespace occara::shape

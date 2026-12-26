@@ -9,6 +9,9 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{Delete, ModelingTransaction, PersistentData};
+use modeling_module::session_data::{
+    Draft, DraftOrigin, Rollback, SessionChange, SessionData, StepDraft,
+};
 use modeling_module::step_error::{PlaneError, SketchError, WalkError};
 use modeling_module::topo::name::GeometryKey;
 use modeling_module::topo::name::{
@@ -69,6 +72,8 @@ fn square(plane: SketchPlane, x0: f64, y0: f64, side: f64, base: u128) -> Sketch
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        real_size: false,
+        from_circles: vec![],
     }
 }
 
@@ -396,6 +401,8 @@ fn empty_sketch_still_resolves_its_frame() {
             polygons: vec![],
             fillets: vec![],
             settles: false,
+            real_size: false,
+            from_circles: vec![],
         }),
     );
     let built = pd.build();
@@ -565,4 +572,59 @@ fn a_sketch_on_a_mirrored_body_copy_extrudes_out_of_the_copy() {
     assert!(built.warnings.is_empty(), "{:?}", built.warnings);
     let added = built.shape.volume() - before;
     assert!((added - 1.0).abs() < 1e-6, "{added}");
+}
+
+/// What an edit draft of `step` with `changes` writes.
+fn written(pd: &PersistentData, id: u128, changes: &[ModelingChange]) -> Vec<ModelingChange> {
+    let step_id = Uuid::from_u128(id);
+    let steps = pd.steps();
+    let committed = steps.iter().find(|step| step.id == step_id).unwrap();
+    let mut session = SessionData::default();
+    session.apply(SessionChange::OpenDraft(Draft {
+        item: committed.clone(),
+        origin: DraftOrigin::Edit { edits: vec![] },
+        preview: true,
+        history: vec![],
+        redo: vec![],
+    }));
+    for change in changes {
+        let change = change.clone();
+        let edit = ModelingTransaction::Edit { step_id, change };
+        session.apply(SessionChange::EditDraft(edit));
+    }
+    let draft = session.draft.expect("the draft is open");
+    let (transactions, _) = draft.accept(Some(committed), None, Rollback::End);
+    let changes = transactions.into_iter().map(|edit| match edit {
+        ModelingTransaction::Edit { change, .. } => change,
+        other => panic!("only edits are written, not {other:?}"),
+    });
+    changes.collect()
+}
+
+#[test]
+fn a_sketch_writes_its_plane_and_its_offset_apart() {
+    const DRAWN: u128 = 700;
+    let mut pd = PersistentData::default();
+    let sketch = Sketch {
+        plane: SketchPlane::World(Plane::XY).with_offset(5.0),
+        ..Sketch::default()
+    };
+    common::add(&mut pd, DRAWN, ModelingOperation::Sketch(sketch));
+    let base = |plane| ModelingChange::Sketch(SketchChange::SetBase(SketchPlane::World(plane)));
+    let offset = |distance| ModelingChange::Sketch(SketchChange::SetOffset(distance));
+
+    let edits = [offset(7.0), base(Plane::XZ), offset(9.0)];
+    let kept = written(&pd, DRAWN, &edits);
+    assert_eq!(kept, [base(Plane::XZ), offset(9.0)]);
+    let back = [offset(7.0), base(Plane::XZ), offset(5.0)];
+    assert_eq!(written(&pd, DRAWN, &back), [base(Plane::XZ)]);
+
+    let step_id = Uuid::from_u128(DRAWN);
+    for change in kept {
+        pd.apply(ModelingTransaction::Edit { step_id, change });
+    }
+    let ModelingOperation::Sketch(sketch) = &pd.steps()[0].operation else {
+        panic!("a sketch stays one");
+    };
+    assert_eq!(sketch.plane, SketchPlane::World(Plane::XZ).with_offset(9.0));
 }

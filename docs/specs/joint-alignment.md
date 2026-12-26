@@ -58,16 +58,20 @@ can choose and see.
 A snap is an origin with X, Y and Z, all derived from named geometry of the
 instance's source, in the source's frame (`modeling-module/src/snap.rs`,
 `frame_at`). The part's X axis only fills in where the geometry leaves the
-turn open.
+turn open. On a placed assembly it is the X axis of that assembly, unless
+the instance is flexible: then it is that of the part inside that the snap
+lies on, however deep, so the frame moves with that part (`assembly.md`
+section 14).
 
 | Snap | Origin | Z | X |
 |---|---|---|---|
 | `FaceCenter(face)` | centroid of the area inside the face's outer loop | outward normal | part X laid onto the face |
 | `CircleCenter(edge)` | circle center | outward normal of `on`, else of the planar face it bounds, else the circle axis | part X laid onto the circle plane |
-| `CylinderAxis(face)` | the axis point at the middle of the face's extent along it | the cylinder's or cone's axis | part X laid across the axis |
+| `CylinderAxis(face)` | the axis point at the middle of the face's extent along it, on a threaded wall of all its strips (`thread.md`, Names) | the cylinder's or cone's axis | part X laid across the axis |
 | `EdgeMidpoint(edge)` | edge midpoint | outward normal of `on` at the origin | across the edge into `on` |
 | `Vertex { vertex, edge }` | the vertex | outward normal of `on` at the origin | across `edge` into `on` |
 | `CylinderEnd { face, rim }` | the center of the cylinder's rim, `joint-snaps.md` | out of the material | part X laid across the axis |
+| `SphereCenter(face)` | the center of the sphere, `joint-snaps.md` | the sphere's own axis, reversed in a hollow one | the sphere's own X axis |
 | `Origin { axis }` | part origin | that axis | part X laid across it (as today) |
 
 Y is always Z x X, so on edge and vertex snaps Y runs along the edge.
@@ -114,8 +118,31 @@ pub enum SnapGeometry {
 ```
 
 `Snap { instance, at, on }` keeps its shape (`assembly-module/src/joint.rs`).
-Every reference is a `TopoRef` (name, fingerprint, adjacency), so snaps
-repair like every other pick.
+Every reference is a `TopoRef` (name, fingerprint, adjacency), and a snap
+picked from assembly version 15 on also holds where each of them lay on its
+part (`RefSelector::Near`), so snaps repair like every other pick
+(`naming.md` section 10):
+- When the picked side is drawn again, the joint only goes to what lies where
+  the snap was picked. Of an edge or face cut into pieces it takes the
+  nearest one, or the first ones that meet when it needs two, a corner and
+  the edge that ends at it or an edge and the face beside it. The dialog and
+  the Joints row say "Snap 1 was found by its position, check it."
+- When nothing lies there, or nothing that meets, as when the corner was cut
+  off, the joint fails with "The edge this joint used is no
+  longer in the part. Pick the snap again." (or face, vertex) and never moves
+  its part to another side. Rounding or chamfering a picked straight edge
+  counts as that too, its two new edges are other edges.
+- Rounding or chamfering a picked circle leaves a snap on its center or on
+  the end of its cylinder where it was, with nothing to check. When no circle
+  is left on the flat face, only a cylinder end whose wall is still there goes
+  to where that wall ends now, with the warning (`joint-snaps.md`, What is
+  stored).
+- A click on the snap's own marker while its field is active picks it again
+  where it is now, which ends the warning.
+- Use the other face stores only the face anew, so an edge found by its
+  position keeps its warning and its way of being repaired.
+- A snap saved before that is repaired as it was, to the best candidate
+  however far away, until it is picked again.
 
 ## 2. Face centers that don't drift
 
@@ -239,11 +266,11 @@ impl Joint {
   hang parts on them. Parts of a loop that leaves motion are `Linkage` and
   move together (`assembly.md` section 7).
 - A drag edits in place, as decided: a free part commits one
-  `EditInstance { SetPlacement }` on release, a jointed part the `EditJoint`
+  `EditInstance { MoveNumbers }` on release, a jointed part the `EditJoint`
   changes `dragged` returns (`SetAngle`, `SetOffset`). One undo entry per drag,
   no draft, no new row. While dragging, the session previews the value and
   nothing reaches the log. `supersedes` already merges repeated
-  `SetPlacement`, `SetAngle` and `SetOffset` of one item inside an edit
+  `MoveNumbers`, `SetAngle` and `SetOffset` of one item inside an edit
   draft.
 - This replaces `assembly.md` decision 3 (session only joint motion): the
   dragged angle is the joint's stored rest angle, the same number its
@@ -280,7 +307,9 @@ Candidates (`modeling-workspace`, `model_picks.rs`):
   16 px of it or in the third of the face next to it, else the axis. On
   another curved face the nearest wins. While Snap 2 picks, the faces of
   Snap 1's instance take no hover (`Inbox::snaps_skip`)
-  when the assembly shows another instance.
+  when the assembly shows another instance. While the other snap is on a
+  copy of a pattern, the other copies light up nothing either, but a click
+  on one still says why it is refused (`Inbox::snaps_refused`).
 - The frame of a candidate comes from `snap::frame_at` on the candidate
   snap, the same code the build uses.
 

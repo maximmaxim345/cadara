@@ -98,6 +98,8 @@ fn constrained_square() -> Sketch {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        real_size: false,
+        from_circles: vec![],
     }
 }
 
@@ -178,6 +180,8 @@ fn equal_radius_copies_the_dimensioned_circle() {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        real_size: false,
+        from_circles: vec![],
     };
     let solved = solve_sketch(&sketch, None);
     assert_eq!(solved.status, SolveStatus::Converged);
@@ -342,6 +346,8 @@ fn a_refused_constraint_names_no_repeat_of_unrelated_geometry() {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        real_size: false,
+        from_circles: vec![],
     };
     let vertical = SketchChange::AddConstraint {
         id: Uuid::from_u128(30),
@@ -1102,4 +1108,21 @@ fn a_point_between_two_points_holds_their_middle() {
         (a.x + b.x).abs() < 1e-9 && (a.y + b.y).abs() < 1e-9,
         "{a:?} {b:?}"
     );
+}
+
+/// Another device may name two lines, or a curve that is gone.
+#[test]
+fn a_tangent_no_curve_can_keep_solves_as_if_it_were_not_there() {
+    let square = constrained_square();
+    let solved = solve_sketch(&square, None);
+    for b in [Uuid::from_u128(12), Uuid::from_u128(99)] {
+        let mut sketch = square.clone();
+        let tangent = SketchConstraint::Tangent {
+            a: Uuid::from_u128(11),
+            b,
+            internal: false,
+        };
+        sketch.constraints.push((Uuid::from_u128(98), tangent));
+        assert_eq!(solve_sketch(&sketch, None).status, solved.status);
+    }
 }

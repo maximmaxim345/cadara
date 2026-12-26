@@ -11,6 +11,7 @@ use modeling_module::persistent_data::{
     ModelingTransaction, PersistentData, Settled, SettledPoint, SettledRadius, SettledStep,
 };
 use modeling_module::session_data::{Draft, DraftOrigin, SessionChange, SessionData};
+use modeling_module::step_error::{SketchError, WalkError};
 use modeling_module::tool::StepTool;
 use modeling_module::ModelingModule;
 use module::tool::Write;
@@ -27,6 +28,7 @@ const FREE: u128 = 2;
 const CIRCLE: u128 = 20;
 const LENGTH: u128 = 100;
 const RADIUS: u128 = 101;
+const AGAIN: u128 = 102;
 
 fn id(n: u128) -> Uuid {
     Uuid::from_u128(n)
@@ -313,6 +315,7 @@ fn a_deleted_parameter_stores_each_sketch_it_solved() {
             step: id(SKETCH),
             points: vec![SettledPoint(id(FREE), 5.5, 0.0)],
             radii: vec![],
+            unsolved: false,
         }]),
     };
     let pd = applied(before, vec![only_first]);
@@ -450,6 +453,7 @@ fn project_of(
                 name: "Sketch 1".into(),
                 operation: ModelingOperation::Sketch(sketch()),
                 part_number: None,
+                joins_touching: true,
                 folder: None,
             },
         )],
@@ -522,8 +526,8 @@ fn undo_redo_and_a_saved_copy_keep_the_stored_solve() {
 
 #[test]
 fn undoing_an_earlier_change_of_another_session_keeps_the_stored_solve() {
-    // Today's behavior until plan step 27 (`docs/specs/saved-format.md` section 13, open
-    // points): replay applies a stored solve as it is, also when a change below it is gone.
+    // Replay applies a stored solve as it is, also when a change below it is gone. The walk solves
+    // such a sketch again (`docs/specs/saved-format.md` section 8).
     let (mut a, reg, data) = project_of(vec![typed(SKETCH, RADIUS, "3")]);
     let mut b = a.fork_replica(project::UserId::new());
     let ModelingTransaction::SetExpression {
@@ -560,4 +564,83 @@ fn undoing_an_earlier_change_of_another_session_keeps_the_stored_solve() {
     assert_eq!(part_in(&reopened, &reg, data), done);
     let again = project::Project::from_bytes(&reopened.to_bytes(&reg).unwrap(), &reg).unwrap();
     assert_eq!(part_in(&again, &reg, data), done);
+}
+
+/// A sketch whose free point is held 10 away by one distance and `w` away by another.
+fn held_twice() -> PersistentData {
+    let mut held = sketch();
+    held.constraints.push((
+        id(AGAIN),
+        SketchConstraint::Distance {
+            a: id(1),
+            b: id(FREE),
+            value: 10.0,
+            axis: DistanceAxis::Aligned,
+        },
+    ));
+    let mut pd = PersistentData::default();
+    pd.apply(ModelingTransaction::SetParameter(Parameter::new("w", "30")));
+    add(&mut pd, SKETCH, ModelingOperation::Sketch(held));
+    add(&mut pd, SECOND, ModelingOperation::Sketch(sketch()));
+    pd.apply(typed(SKETCH, AGAIN, "w"));
+    pd.apply(typed(SECOND, LENGTH, "w"));
+    pd
+}
+
+fn errors(pd: &PersistentData) -> Vec<(Uuid, WalkError)> {
+    let built = pd.build();
+    built
+        .errors
+        .iter()
+        .map(|e| (e.step, e.error.clone()))
+        .collect()
+}
+
+fn expressions(pd: &PersistentData, step: u128) -> Vec<&str> {
+    let step = pd.steps().iter().find(|s| s.id == id(step)).unwrap();
+    step.live_expressions()
+        .map(|(_, e)| e.text.as_str())
+        .collect()
+}
+
+#[test]
+fn a_sketch_the_deleted_value_does_not_solve_keeps_it_as_expression() {
+    let pd = held_twice();
+    let before = errors(&pd);
+    assert_eq!(before, [(id(SKETCH), SketchError::Unsolved.into())]);
+    let delete = ModelingTransaction::DeleteParameter {
+        name: "w".into(),
+        value: Some("(30)".into()),
+        settled: None,
+    };
+
+    let txs = pd.settled(vec![delete.clone()]);
+    let stored = serde_json::to_value(&txs[0]).unwrap();
+    assert_eq!(
+        stored["DeleteParameter"]["settled"][0],
+        serde_json::json!({ "step": id(SKETCH), "unsolved": true })
+    );
+    assert_eq!(
+        stored["DeleteParameter"]["settled"][1].get("unsolved"),
+        None,
+        "a sketch that solves is stored as before"
+    );
+
+    let after = applied(pd.clone(), txs);
+    assert_eq!(expressions(&after, SKETCH), ["(30)"]);
+    assert!(expressions(&after, SECOND).is_empty());
+    assert_eq!(errors(&after), before, "the sketch still says it");
+
+    let sound = applied(
+        after.clone(),
+        after.settled(vec![typed(SKETCH, LENGTH, "30")]),
+    );
+    assert!(expressions(&sound, SKETCH).is_empty());
+    assert!(errors(&sound).is_empty());
+
+    let old = applied(pd, vec![delete]);
+    assert!(
+        expressions(&old, SKETCH).is_empty(),
+        "an entry that does not list the sketch as unsolved replays as before"
+    );
 }

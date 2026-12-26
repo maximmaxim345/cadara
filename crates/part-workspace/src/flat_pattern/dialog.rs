@@ -6,9 +6,8 @@ use crate::{Message, PartWorkspace, ViewCx};
 use model_io::flat::unfold::{Bend, DoubtKind, Unfolded};
 use model_io::path2;
 use modeling_module::body::PartId;
-use modeling_module::expression::LengthUnit;
 use workspace_kit::export::{counted, ExportError};
-use workspace_kit::ui::numbers::{format_significant, format_value};
+use workspace_kit::ui::numbers::{format_significant, format_value, size_text};
 
 /// Why a K factor is no number the sheet can be laid flat with.
 const K_HINT: &str = "Enter a K factor from 0 to 1, like 0.44.";
@@ -98,7 +97,7 @@ impl PartWorkspace {
     /// `value` millimeters in the document's unit, with it.
     fn length_text(cx: &ViewCx<'_>, value: f64) -> String {
         let unit = Self::units(cx).length;
-        format!("{} {}", length_number(cx, value), unit.suffix())
+        format!("{} {}", size_text(unit, value), unit.suffix())
     }
 
     /// The size of the flat sheet, like `96.52 x 30 mm`.
@@ -106,7 +105,7 @@ impl PartWorkspace {
         let [low, high] = path2::bounds(&sheet.flat.cut).unwrap_or_default();
         format!(
             "{} x {}",
-            length_number(cx, high[0] - low[0]),
+            size_text(Self::units(cx).length, high[0] - low[0]),
             Self::length_text(cx, high[1] - low[1])
         )
     }
@@ -214,6 +213,7 @@ impl PartWorkspace {
         tool: &FlatTool,
     ) -> Vec<icara::StatusLine<'a, Message>> {
         use icara::StatusLine;
+        let unit = Self::units(cx).length;
         let mut lines = Vec::new();
         lines.extend(tool.failed.clone().map(StatusLine::error));
         let Some(part) = &tool.body else {
@@ -250,7 +250,7 @@ impl PartWorkspace {
             let again = again.then_some(Message::FlatPattern(FlatMessage::PickBase));
             let line = match &problem.about {
                 About::Refused(error) => {
-                    StatusLine::error(error.to_string()).action("Pick again", again)
+                    StatusLine::error(error.text(unit)).action("Pick again", again)
                 }
                 About::Repaired(by) => {
                     let check = format!("The base face was repaired from its {by}, check it.");
@@ -269,7 +269,7 @@ impl PartWorkspace {
             });
         }
         if let Ok(sheet) = &laid.sheet {
-            lines.extend(workspace_kit::export::flat_notes(&sheet.flat));
+            lines.extend(workspace_kit::export::flat_notes(&sheet.flat, unit));
             if k_factor(&tool.k_text).is_some_and(|k| k.get() > 0.5) {
                 lines.push(StatusLine::info(
                     "Tables that follow DIN 6935 give twice the K factor. Halve a value taken \
@@ -379,14 +379,6 @@ impl PartWorkspace {
     }
 }
 
-/// `value` millimeters in the document's unit.
-fn length_number(cx: &ViewCx<'_>, value: f64) -> String {
-    match PartWorkspace::units(cx).length {
-        LengthUnit::Millimeter => format_value(value),
-        unit => format_significant(value / unit.millimeters(), 5),
-    }
-}
-
 /// Like `90° up`, towards the viewer of the flat sheet.
 fn bend_name(bend: &Bend) -> String {
     format!(
@@ -403,7 +395,7 @@ fn bend_rows<'a>(
     bends: &[Option<&Bend>],
     selected: Option<usize>,
 ) -> iced::Element<'a, Message> {
-    use iced::widget::{column, container, mouse_area, scrollable, text};
+    use iced::widget::{column, container, mouse_area, text};
     let send = Message::FlatPattern;
     let rows = column(bends.iter().enumerate().map(|(n, bend)| {
         let icon = icara::RowIcon::Icon(icara::Icon::FlatPattern);
@@ -425,6 +417,6 @@ fn bend_rows<'a>(
             .on_exit(send(FlatMessage::Hover(None)))
             .into()
     }));
-    let list = container(scrollable(rows)).max_height(icara::density::height(ROWS_SHOWN));
+    let list = container(icara::scrollable(rows)).max_height(icara::density::height(ROWS_SHOWN));
     icara::caption("Bends", list)
 }

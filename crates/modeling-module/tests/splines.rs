@@ -1,6 +1,7 @@
 //! Splines: their curve, the regions they bound, the steps built on them and how two writers' edits join.
 
 use modeling_module::free_curve::{Chain, Cubic, FitPoint};
+use modeling_module::inputs::NoProject;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::shell::Shell;
@@ -99,15 +100,20 @@ fn area_by_steps(chain: &Chain) -> f64 {
 }
 
 fn region_areas(sketch: &Sketch) -> Vec<f64> {
-    compute_regions(id(1000), sketch, &ResolvedFrame::world(Plane::XY))
-        .expect("the regions build")
-        .iter()
-        .map(|r| {
-            Shape::from_face(&r.face)
-                .area()
-                .expect("a flat face has an area")
-        })
-        .collect()
+    compute_regions(
+        id(1000),
+        sketch,
+        &ResolvedFrame::world(Plane::XY),
+        &NoProject,
+    )
+    .expect("the regions build")
+    .iter()
+    .map(|r| {
+        Shape::from_face(&r.face)
+            .area()
+            .expect("a flat face has an area")
+    })
+    .collect()
 }
 
 const WAVE: [(f64, f64); 5] = [
@@ -358,9 +364,19 @@ fn a_closed_spline_makes_a_body_that_takes_a_fillet_and_a_shell() {
     assert!(hollow.shape.volume() < 0.5 * rounded.shape.volume());
 }
 
-#[test]
-fn a_fillet_beside_a_spline_side_holds_after_a_point_moved() {
-    let mut pd = body(wave_on_its_chord());
+/// Rounds the edges around the top of the wave, then edits its spline three times. `by` moves every point a little, by
+/// another part of it each.
+fn edit_a_rounded_wave(by: f64) {
+    let mut wave = wave_on_its_chord();
+    let mut off = [1.0, -0.6, 0.3, -0.9, 0.7].into_iter().cycle();
+    let mut near = |x: f64, y: f64| {
+        let mut next = || off.next().expect("it goes round") * by;
+        Point2D::new(x + next(), y + next())
+    };
+    for (_, point) in &mut wave.points {
+        point.pos = near(point.pos.x, point.pos.y);
+    }
+    let mut pd = body(wave);
     let edges = top_edges(&pd);
     assert_eq!(edges.len(), 2);
     add(
@@ -377,11 +393,14 @@ fn a_fillet_beside_a_spline_side_holds_after_a_point_moved() {
     for change in [
         SketchChange::MovePoint {
             id: id(3),
-            pos: Point2D::new(21.0, 9.0),
+            pos: near(21.0, 9.0),
         },
         SketchChange::AddPoint {
             id: id(40),
-            point: at(15.0, 9.5),
+            point: SketchPoint {
+                pos: near(15.0, 9.5),
+                fixed: false,
+            },
         },
         SketchChange::AddSplinePoint {
             entity: SPLINE,
@@ -394,8 +413,22 @@ fn a_fillet_beside_a_spline_side_holds_after_a_point_moved() {
             change: ModelingChange::Sketch(change),
         });
         let after = built(&pd);
-        assert!(after.warnings.is_empty(), "no pick was lost");
+        assert_eq!(after.warnings, vec![], "moved by {by:e}");
         assert!((after.shape.volume() - before).abs() > 1.0);
+    }
+}
+
+#[test]
+fn a_fillet_beside_a_spline_side_holds_after_a_point_moved() {
+    edit_a_rounded_wave(0.0);
+}
+
+/// Rounding decides whether the kernel closes the corners where the two fillets meet, so some of these come out broken at
+/// the radius itself.
+#[test]
+fn a_fillet_beside_a_spline_side_holds_wherever_its_points_lie() {
+    for step in 1..=12 {
+        edit_a_rounded_wave(1e-9 * f64::from(step));
     }
 }
 
@@ -1126,6 +1159,7 @@ fn shared_part() -> (Project, ModuleRegistry, DataId) {
         operation: ModelingOperation::Sketch(edited([])),
         part_number: None,
         folder: None,
+        joins_touching: true,
     });
     commit(&mut project, &reg, data, vec![create]);
     (project, reg, data)

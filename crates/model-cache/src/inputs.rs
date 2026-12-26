@@ -4,10 +4,12 @@ use crate::reads::Read;
 use crate::PartStep;
 use crate::{Build, Built, ModelCache};
 use assembly_module::build::{BuiltAssembly, Failure, SourceError, Sources};
+use assembly_module::flexible::PlacedWith;
 use assembly_module::references::insertable;
-use modeling_module::expression::{Parameter, ParameterOverrides};
+use modeling_module::expression::Parameter;
 use modeling_module::inputs::{Halt, ProjectInputs, WalkedStep};
 use modeling_module::persistent_data::BuiltModel;
+use modeling_module::ModelingModule;
 use project::{Attachment, AttachmentId, DataId, ProjectView, TrackedProjectView};
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -89,6 +91,8 @@ pub struct Inputs<'a> {
     view: &'a Arc<ProjectView>,
     tracked: &'a TrackedProjectView,
     chain: &'a Chain,
+    /// Whether a build let go of leaves out the steps it has not walked, since it keeps none.
+    ends_early: bool,
     /// The source placed with its open draft, with the overrides of each instance.
     showing: Option<DataId>,
     sources: RefCell<Vec<Source>>,
@@ -114,6 +118,7 @@ impl<'a> Inputs<'a> {
             view,
             tracked,
             chain,
+            ends_early: false,
             showing: None,
             sources: RefCell::new(Vec::new()),
             reads: RefCell::new(Vec::new()),
@@ -124,6 +129,12 @@ impl<'a> Inputs<'a> {
     /// These inputs placing `showing` with its open draft at every instance.
     pub const fn showing(mut self, showing: Option<DataId>) -> Self {
         self.showing = showing;
+        self
+    }
+
+    /// These inputs ending the walk at its next step once the build was let go of, if `ends`.
+    pub const fn ending_early(mut self, ends: bool) -> Self {
+        self.ends_early = ends;
         self
     }
 
@@ -158,15 +169,13 @@ impl<'a> Inputs<'a> {
         }
     }
 
-    fn source(&self, data: DataId, overrides: &ParameterOverrides) -> Built {
+    fn source(&self, data: DataId, with: PlacedWith<'_>) -> Built {
         if self.showing == Some(data) {
             // Whether a draft is open decides the build, so a draft opening or closing is a change.
             self.note(Read::Session(data));
         }
-        let build = crate::shown_source_build(self.view, data, overrides, self.showing);
-        let found = self
-            .cache
-            .entry(self.view, data, build, overrides, self.chain);
+        let build = crate::shown_source_build(self.view, data, with, self.showing);
+        let found = self.cache.entry(self.view, data, build, with, self.chain);
         for read in found.reads.iter() {
             self.note(*read);
         }
@@ -187,18 +196,18 @@ impl<'a> Inputs<'a> {
 }
 
 impl Sources for Inputs<'_> {
-    fn built(
-        &self,
-        data: DataId,
-        overrides: &ParameterOverrides,
-    ) -> Result<Arc<BuiltModel>, SourceError> {
+    fn built(&self, data: DataId, with: PlacedWith<'_>) -> Result<Arc<BuiltModel>, SourceError> {
         self.note(Read::Placeable {
             host: self.host,
             source: data,
         });
         insertable(self.tracked, self.host, data)?;
-        self.source(data, overrides)
+        self.source(data, with)
             .map(|shown| Arc::clone(shown.model()))
+    }
+
+    fn attachment(&self, id: AttachmentId) -> Option<Arc<Attachment>> {
+        ProjectInputs::attachment(self, id)
     }
 
     fn failures(&self, data: DataId) -> Vec<Failure> {
@@ -208,6 +217,10 @@ impl Sources for Inputs<'_> {
             .filter(|((source, _), _)| *source == data)
             .find_map(|(_, built)| built.as_ref().ok()?.output::<BuiltAssembly>())
             .map_or_default(|assembly| assembly.failures.clone())
+    }
+
+    fn assembly(&self, data: DataId, with: PlacedWith<'_>) -> Option<Arc<BuiltAssembly>> {
+        self.source(data, with).ok()?.output()
     }
 }
 
@@ -236,6 +249,9 @@ impl ProjectInputs for Inputs<'_> {
     }
 
     fn halted(&self, step: WalkedStep) -> Option<Halt> {
+        if self.ends_early && self.cache.building.stopped() {
+            return Some(Halt::Stopped);
+        }
         let step = PartStep {
             part: self.host,
             step,
@@ -273,6 +289,14 @@ impl OuterRead {
     pub fn holds(&self, view: &ProjectView, part: DataId) -> bool {
         Self::new(view, part, self.names.clone()) == *self
     }
+}
+
+/// The parameters the steps and parameters of `part` read of the assembly it sits inline in.
+pub fn outer_read(view: &ProjectView, part: DataId) -> Vec<Parameter> {
+    let names = view
+        .open_data_by_id::<ModelingModule>(part)
+        .map_or_default(|part| part.persistent.outer_names(part.persistent.steps()));
+    OuterRead::new(view, part, names).values
 }
 
 /// The parameters of the assembly `part` sits inline in, as the part reads them.

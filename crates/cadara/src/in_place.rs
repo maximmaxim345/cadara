@@ -52,8 +52,10 @@ impl App {
             .unwrap_or_else(|| (stored, shown_camera(&tab.viewport)));
         let names = instance_names(&view, host, instance);
         let drafted = crate::workspaces::kinds().has_draft(&view, source);
+        self.close_drawer();
         self.with_workspace(WorkspaceState::leave);
         self.keep_export(index, true);
+        self.refresh_shown_thumbnail();
         let tab = &mut self.tabs[index];
         let in_place = workspace::InPlace { host, instance };
         let mut viewport = viewport::Viewport::new(std::sync::Arc::clone(&view));
@@ -72,8 +74,7 @@ impl App {
         let host_viewport = std::mem::replace(&mut tab.viewport, viewport);
         tab.host = Some(Box::new(Host {
             document: tab.document,
-            data: host,
-            instance,
+            at: in_place,
             workspace,
             viewport: host_viewport,
             placement,
@@ -93,6 +94,7 @@ impl App {
     /// Ends editing in place in the tab on screen, showing the Assembly as it was left.
     pub(crate) fn back_to_host(&mut self) {
         if let Some(index) = self.active_doc {
+            self.close_drawer();
             self.end_in_place(index, None);
         }
     }
@@ -115,11 +117,14 @@ impl App {
             }
         }
         self.keep_export(index, true);
+        if shown {
+            self.refresh_shown_thumbnail();
+        }
         let tab = &mut self.tabs[index];
         let host = *tab.host.take().expect("checked above");
         let part = tab.data;
         tab.document = host.document;
-        tab.data = host.data;
+        tab.data = host.at.host;
         tab.workspace = host.workspace;
         host.viewport.set_bounds(tab.viewport.bounds());
         tab.viewport = host.viewport;
@@ -127,7 +132,7 @@ impl App {
         tab.doc_rename = None;
         let path = tab.path.clone();
         if let Some(cache) = self.model_cache_of(&path) {
-            cache.release_hosting(host.data, host.instance);
+            cache.release_hosting(host.at.host, host.at.instance);
         }
         if shown {
             self.with_workspace(WorkspaceState::enter);
@@ -151,7 +156,7 @@ impl App {
             };
             let data = self.tabs[index].data;
             if let Some(host) = self.tabs[index].host.as_deref_mut() {
-                host.names = instance_names(&view, host.data, host.instance);
+                host.names = instance_names(&view, host.at.host, host.at.instance);
                 host.drafted = crate::workspaces::kinds().has_draft(&view, data);
             }
         }
@@ -176,8 +181,8 @@ impl App {
                 host.camera = None;
             }
         }
-        let placed =
-            cache.and_then(|cache| cache.hosted_placement(host.data, host.instance, tab.data));
+        let placed = cache
+            .and_then(|cache| cache.hosted_placement(host.at.host, host.at.instance, tab.data));
         if let Some(placement) = placed.filter(|placed| moved(&host.placement, placed)) {
             // The part's view moves with the instance, so the Assembly around it stays put.
             let (rotation, translation) = glam_of(&(placement.inverse() * host.placement));
@@ -190,12 +195,12 @@ impl App {
             tab.viewport.pipeline = tab.workspace.embedded_pipeline(
                 &host.workspace,
                 workspace::Hosting {
-                    instance: host.instance,
+                    instance: host.at.instance,
                     source: tab.data,
                 },
                 workspace::InPlace {
-                    host: host.data,
-                    instance: host.instance,
+                    host: host.at.host,
+                    instance: host.at.instance,
                 },
                 placement,
             );
@@ -217,7 +222,7 @@ impl App {
         let tab = self.tabs.get(index)?;
         let host = tab.host.as_ref()?;
         let view = self.project_view_of(&tab.path)?;
-        let assembly = view.open_data_by_id::<assembly_module::AssemblyModule>(host.data)?;
+        let assembly = view.open_data_by_id::<assembly_module::AssemblyModule>(host.at.host)?;
         let (instance, part) = &host.names;
         if view.module_of(tab.data).is_none() {
             return Some(if host.drafted {
@@ -228,7 +233,7 @@ impl App {
                 format!("{part} was deleted, so editing in place ended.")
             });
         }
-        (assembly.persistent.instance(host.instance).is_none())
+        (assembly.persistent.instance(host.at.instance).is_none())
             .then(|| format!("{instance} was removed, so editing in place ended."))
     }
 }

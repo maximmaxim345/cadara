@@ -9,7 +9,6 @@ use modeling_module::operation::shell::Shell;
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
-use modeling_module::operation::sweep::CurveChain;
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{
     BuiltModel, Create, ModelingTransaction, PersistentData, Step,
@@ -70,6 +69,8 @@ fn box_model() -> PersistentData {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        real_size: false,
+        from_circles: vec![],
     };
     let mut pd = PersistentData::default();
     add(&mut pd, SKETCH, ModelingOperation::Sketch(sketch));
@@ -370,6 +371,7 @@ fn shell_opening_a_face_with_a_hole_says_so() {
             name: format!("Step {id}"),
             operation,
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }
@@ -602,8 +604,7 @@ fn lofted(bottom: Sketch, top: Sketch, height: f64, opened: f64) -> (PersistentD
     let loft = Loft {
         sections: vec![Uuid::from_u128(1), Uuid::from_u128(2)],
         mode: ExtrudeMode::Add,
-        owns_faces: false,
-        centerline: CurveChain::default(),
+        ..Loft::default()
     };
     add(&mut pd, 3, ModelingOperation::Loft(loft));
     let built = pd.build();
@@ -713,6 +714,8 @@ fn drafted_shell(
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                merged: false,
+                joins_touching: true,
                 piece_marks: vec![],
             },
             origin: DraftOrigin::New(None),

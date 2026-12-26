@@ -15,6 +15,7 @@ use assembly_module::pattern::{
     PatternError,
 };
 use assembly_module::session::AssemblySession;
+use assembly_module::swing::Swing;
 use common::{assembly_of, at, data_id, edge_at, face_at, source_cube, source_cylinder, Fixed};
 use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::operation::extrude::ExtrudeExtent;
@@ -26,7 +27,7 @@ use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::placement::Placement;
 use modeling_module::snap::SnapGeometry;
 use module::DataSection;
-use nalgebra::{Isometry3, Point3};
+use nalgebra::{Isometry3, Point3, Translation3, UnitQuaternion};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -220,13 +221,187 @@ fn turning_the_joint_of_the_first_leg_turns_all_of_them() {
     }
 }
 
+/// An axis along the lower edge of the leg at its y 0, which runs along X.
+fn along_the_leg() -> PatternAxis {
+    PatternAxis {
+        on: Some(leg()),
+        reference: AxisRef::Edge(Box::new(edge_at(&source_cube(), [0.5, 0.0, 0.0]))),
+        flip: false,
+    }
+}
+
+/// The copies a drag can take, each with how it moves.
+fn draggable(built: &BuiltAssembly) -> Vec<(Uuid, Freedom)> {
+    let copies = built.copies.iter().map(|c| (c.id, built.freedom(c.id)));
+    copies.filter(|(_, by)| *by != Freedom::Held).collect()
+}
+
+/// Checks that turning the leg's joint by 25 degrees moves every copy the way its freedom says,
+/// and returns how many copies a drag can take.
+fn assert_pulled_copies_follow(assembly: &Assembly, sources: &Fixed) -> usize {
+    let before = assembly.build(None, sources);
+    let mut turned = assembly.clone();
+    let angle = assembly.joint(JOINT).unwrap().angle_deg;
+    turned.apply(AssemblyTransaction::EditJoint {
+        id: JOINT,
+        change: JointChange::SetAngle(angle + 25.0),
+    });
+    let after = turned.build(None, sources);
+    assert_eq!(before.joint_errors, []);
+    let freedoms = draggable(&before);
+    for (id, freedom) in &freedoms {
+        let Freedom::Joint {
+            joint: JOINT,
+            axis,
+            turns: true,
+            slides: false,
+            across: None,
+            ball: None,
+        } = *freedom
+        else {
+            panic!("{freedom:?}");
+        };
+        let expected = axis * turn(0.0, 0.0, 25.0) * axis.inverse() * placement(&before, *id);
+        assert_same_place(&placement(&after, *id), &expected);
+    }
+    freedoms.len()
+}
+
 #[test]
-fn copies_hold_still() {
-    let (assembly, sources) = legs(linear(3, 2.0));
+fn pulling_any_copy_turns_the_joint_of_the_first_leg() {
+    let (mut assembly, sources) = jointed_legs();
+    assert_eq!(assert_pulled_copies_follow(&assembly, &sources), 5);
+    // The joint placed the other way round turns the same way seen from the copies.
+    let joint = assembly.joint(JOINT).unwrap().clone();
+    assembly.apply(AssemblyTransaction::RemoveJoint(JOINT));
+    assembly.apply(AssemblyTransaction::AddJoint(Joint {
+        first: joint.second.clone(),
+        second: joint.first.clone(),
+        ..joint
+    }));
+    assert_eq!(assert_pulled_copies_follow(&assembly, &sources), 5);
+}
+
+/// A Ball and a Planar joint move the copies about the center and along the plane where they lie.
+#[test]
+fn pulling_a_copy_of_a_leg_on_a_ball_or_a_plane_moves_as_the_leg_seen_from_it() {
+    for kind in [JointKind::Ball, JointKind::Planar] {
+        let (mut assembly, sources) = jointed_legs();
+        for change in [JointChange::SetKind(kind), JointChange::SetAngle(0.0)] {
+            assembly.apply(AssemblyTransaction::EditJoint { id: JOINT, change });
+        }
+        let before = assembly.build(None, &sources);
+        assert_eq!(before.joint_errors, []);
+        let joint = assembly.joint(JOINT).unwrap();
+        let swing = Swing {
+            tilt_deg: 20.0,
+            direction_deg: 30.0,
+        };
+        let change = match kind {
+            JointKind::Ball => joint.swung(swing),
+            _ => joint.slid_across(joint.across().map(|offset| offset + 3.0)),
+        };
+        assembly.apply(AssemblyTransaction::EditJoint {
+            id: JOINT,
+            change: change.unwrap(),
+        });
+        let after = assembly.build(None, &sources);
+        let freedoms = draggable(&before);
+        assert_eq!(freedoms.len(), 5);
+        for (id, freedom) in freedoms {
+            let step = match freedom {
+                Freedom::Joint {
+                    ball: Some(ball), ..
+                } => ball.frame * swing.rotation() * ball.frame.inverse(),
+                Freedom::Joint {
+                    across: Some([first, second]),
+                    ..
+                } => Translation3::from((first + second) * 3.0) * UnitQuaternion::identity(),
+                _ => panic!("{freedom:?}"),
+            };
+            assert_same_place(&placement(&after, id), &(step * placement(&before, id)));
+        }
+    }
+}
+
+#[test]
+fn copies_along_an_edge_of_the_moving_leg_go_with_it() {
+    let (mut assembly, sources) = jointed_legs();
+    for change in [
+        InstancePatternChange::SetKind(linear(3, 2.0)),
+        InstancePatternChange::SetAxis(along_the_leg()),
+        InstancePatternChange::SetCount(3),
+    ] {
+        edit(&mut assembly, change);
+    }
+    assert_eq!(assert_pulled_copies_follow(&assembly, &sources), 2);
+}
+
+#[test]
+fn copies_of_copies_follow_through_both_patterns() {
+    let (mut assembly, sources) = jointed_legs();
+    assembly.apply(AssemblyTransaction::AddPattern(pattern(
+        OUTER,
+        &[PATTERN],
+        linear(3, 40.0),
+    )));
+    assert_eq!(assert_pulled_copies_follow(&assembly, &sources), 17);
+
+    // Along the leg's own edge the copies of its copies move neither like it nor like them.
+    edit_outer(
+        &mut assembly,
+        InstancePatternChange::SetAxis(along_the_leg()),
+    );
+    assert_eq!(assert_pulled_copies_follow(&assembly, &sources), 7);
     let built = assembly.build(None, &sources);
-    assert_eq!(built.freedom(leg()), Freedom::Free { root: leg() });
+    let left: Vec<_> = (built.copies.iter())
+        .filter(|c| built.freedom(c.id) == Freedom::Held)
+        .collect();
+    assert_eq!(left.len(), 10);
+    assert!(left.iter().all(|c| c.pattern == OUTER));
+}
+
+fn edit_outer(assembly: &mut Assembly, change: InstancePatternChange) {
+    assembly.apply(AssemblyTransaction::EditPattern { id: OUTER, change });
+}
+
+#[test]
+fn copies_of_a_held_part_hold_still() {
+    let (mut assembly, sources) = legs(linear(3, 2.0));
+    assembly.apply(AssemblyTransaction::EditInstance {
+        id: leg(),
+        change: InstanceChange::SetGrounded(true),
+    });
+    let built = assembly.build(None, &sources);
+    assert_eq!(draggable(&built), []);
     assert_eq!(built.freedom(copy(1)), Freedom::Held);
-    assert_eq!(built.freedom(copy(2)), Freedom::Held);
+}
+
+#[test]
+fn pulling_a_copy_of_a_free_part_moves_the_part_so_the_copy_follows() {
+    let (mut assembly, sources, _) = around_a_table();
+    let before = assembly.build(None, &sources);
+    let shift = [2.0, 1.0, 0.5];
+    for index in 1..4 {
+        assert_eq!(before.freedom(copy(index)), Freedom::Free { root: leg() });
+        let (part, to_part) = before.pulled(copy(index));
+        assert_eq!(part, leg());
+        let by = to_part * nalgebra::Vector3::from(shift);
+        let mut moved = at(13.0);
+        for (to, by) in moved.translation.iter_mut().zip(by.iter()) {
+            *to += by;
+        }
+        assembly.apply(AssemblyTransaction::EditInstance {
+            id: leg(),
+            change: InstanceChange::SetPlacement(moved),
+        });
+        let after = assembly.build(None, &sources);
+        let mut expected = placement(&before, copy(index));
+        expected.translation.vector += nalgebra::Vector3::from(shift);
+        assert_same_place(&placement(&after, copy(index)), &expected);
+    }
+    let own = (leg(), nalgebra::Isometry3::identity());
+    assert_eq!(before.pulled(leg()), own);
 }
 
 /// Legs around the edge of a round table top standing at x 10, and the table's source.
@@ -281,7 +456,7 @@ fn an_axis_on_a_part_follows_the_part() {
 #[test]
 fn a_lost_axis_places_no_copies_and_says_why() {
     let (mut assembly, sources, _) = around_a_table();
-    let mut axis = assembly.patterns()[0].kind.axis().clone();
+    let mut axis = assembly.patterns()[0].kind.axis().unwrap().clone();
     let AxisRef::Edge(edge) = &mut axis.reference else {
         panic!("the axis is an edge");
     };
@@ -316,6 +491,8 @@ fn plate(step: u128, x: f64) -> Arc<BuiltModel> {
         concentric: None,
         size: None,
         thread: None,
+        along: None,
+        cylinder: None,
     };
     common::add(&mut plate, step, ModelingOperation::Hole(hole));
     let plate = plate.build();
@@ -337,7 +514,7 @@ fn a_hole_made_again_a_little_aside_turns_the_copies_about_it_and_warns() {
         flip: false,
     };
     let mut around = circular(4, 360.0);
-    *around.axis_mut() = axis;
+    *around.axis_mut().unwrap() = axis;
     assembly.apply(AssemblyTransaction::AddPattern(pattern(
         PATTERN,
         &[leg()],
@@ -569,6 +746,42 @@ fn a_place_left_out_keeps_the_ids_and_numbers_of_the_others() {
         InstancePatternChange::SetSkipped(CopyKey::Index(1), false),
     );
     assert_eq!(assembly.build(None, &sources).copies.len(), 3);
+}
+
+#[test]
+fn the_copies_of_a_pattern_are_known_without_a_build() {
+    let (mut assembly, sources) = legs(linear(4, 5.0));
+    let skipped = InstancePatternChange::SetSkipped(CopyKey::Index(2), true);
+    edit(&mut assembly, skipped);
+    let rows = pattern(OUTER, &[PATTERN, leg()], linear(3, 10.0));
+    assembly.apply(AssemblyTransaction::AddPattern(rows));
+    let built = assembly.build(None, &sources);
+    for id in [PATTERN, OUTER] {
+        let copies = built.copies.iter().filter(|copy| copy.pattern == id);
+        let copies: Vec<Uuid> = copies.map(|copy| copy.id).collect();
+        assert_eq!(assembly.copies_of(id), Some(copies));
+    }
+    assert_eq!(assembly.copies_of(leg()), None);
+}
+
+#[test]
+fn a_pattern_fails_when_its_part_is_gone_but_not_while_it_copies_none_yet() {
+    let data = data_id();
+    let mut assembly = assembly_of(data, &[(LEG, 0.0, true)]);
+    let sources = Fixed::of(&[(data, source_cube())]);
+    let new = pattern(PATTERN, &[], linear(3, 2.0));
+    assembly.apply(AssemblyTransaction::AddPattern(new));
+    let built = assembly.build(None, &sources);
+    assert_eq!(
+        (&built.copies[..], &built.pattern_errors[..]),
+        (&[][..], &[][..])
+    );
+
+    let gone = InstancePatternChange::SetParts(vec![Uuid::from_u128(999)]);
+    edit(&mut assembly, gone);
+    let built = assembly.build(None, &sources);
+    assert!(built.copies.is_empty());
+    assert_eq!(built.pattern_errors, [(PATTERN, PatternError::NoParts)]);
 }
 
 #[test]

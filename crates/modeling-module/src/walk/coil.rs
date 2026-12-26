@@ -4,7 +4,7 @@ use super::revolve::{range_along, SIDE_TOLERANCE};
 use super::{kernel_direction, kernel_point, point3, WalkState};
 use crate::built_model::HandleAnchor;
 use crate::number::Number;
-use crate::operation::coil::{Coil, CoilSection, CoilSize};
+use crate::operation::coil::{Coil, CoilSection, CoilSize, MAX_TURNS};
 use crate::operation::pattern::{Axis, AxisRef};
 use crate::operation::sketch::SketchRegion;
 use crate::step_error::{AxisError, CoilError, ProfileError, ProfileFeature, WalkError};
@@ -37,6 +37,10 @@ impl WalkState<'_> {
                 return;
             }
         };
+        if coil.revolutions > MAX_TURNS {
+            self.fail(step, CoilError::TooManyTurns);
+            return;
+        }
         if coil.section == CoilSection::Sketch {
             self.apply_profile_coil(step, coil, &line);
             return;
@@ -222,27 +226,22 @@ impl WalkState<'_> {
         let along = Vector3::new(x, y, z);
         let extent = match &axis.reference {
             AxisRef::Face(reference) => {
-                let face = self
-                    .names
-                    .resolve_single(reference)
-                    .and_then(Shape::as_face)
-                    .ok_or(AxisError::MissingFace)?;
-                face.surface()
-                    .as_plane()
-                    .is_none()
-                    .then(|| Shape::from_face(&face))
+                let faces = self.names.faces_around_axis(reference);
+                let first = faces.first().ok_or(AxisError::MissingFace)?;
+                let round = first.surface().as_plane().is_none();
+                round.then(|| faces.iter().map(Shape::from_face).collect())
             }
-            AxisRef::Edge(reference) => Some(
-                self.names
-                    .resolve_single(reference)
-                    .ok_or(AxisError::MissingEdge)?
-                    .clone(),
-            ),
+            AxisRef::Edge(reference) => Some(vec![self
+                .names
+                .resolve_axis_edge(reference)
+                .ok_or(AxisError::MissingEdge)?
+                .clone()]),
             _ => None,
         };
-        let nearest = extent.and_then(|extent| {
+        let nearest = extent.and_then(|extent: Vec<Shape>| {
             extent
-                .vertices()
+                .iter()
+                .flat_map(Shape::vertices)
                 .map(|v| (point3(&v.point()) - origin).dot(&along))
                 .reduce(f64::min)
         });

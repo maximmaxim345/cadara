@@ -10,8 +10,8 @@ Builds on: STEP import (`attachments-and-step-import.md`), pick fields
 
 ## What the user does
 
-1. Delete face sits last in the Create group, in the toolbar and the tool
-   gallery. The tool search also finds it by remove face, heal, defeature
+1. Delete face sits in the Create group after Image, in the toolbar and the
+   tool gallery. The tool search also finds it by remove face, heal, defeature
    and fill hole. It is greyed with "Make a body first" while the part has
    no body. It has no key.
 2. The dialog shows a Faces field and under it a `Connected faces`

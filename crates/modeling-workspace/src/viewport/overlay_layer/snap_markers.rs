@@ -90,7 +90,11 @@ pub(super) fn snap_markers(
     use crate::viewport::state::PickMode;
     let snaps = matches!(
         state.inbox.pick_mode,
-        PickMode::Snaps | PickMode::Measure | PickMode::ExactPoints
+        PickMode::Snaps
+            | PickMode::PartSnaps { .. }
+            | PickMode::Measure
+            | PickMode::ExactPoints
+            | PickMode::Corners
     );
     let hovered_point = state.view.point_hover.as_ref().map(|point| point.at);
     let markers: Vec<(glam::Vec3, bool)> = state

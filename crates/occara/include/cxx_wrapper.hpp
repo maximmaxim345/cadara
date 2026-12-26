@@ -1,11 +1,15 @@
 #pragma once
+#include "closed_loft.hpp"
 #include "draft.hpp"
 #include "failure.hpp"
+#include "flat_sides.hpp"
 #include "geom.hpp"
 #include "hidden_lines.hpp"
+#include "matching.hpp"
 #include "pipe_shell.hpp"
 #include "shape.hpp"
 #include "step.hpp"
+#include "tangent_loft.hpp"
 #include <BOPAlgo_ArgumentAnalyzer.hxx>
 #include <BRepAlgoAPI_Section.hxx>
 #include <BRepBndLib.hxx>
@@ -161,6 +165,10 @@ inline std::unique_ptr<PlaneAxis> PlaneAxis_create(const Point& origin, const Di
     return std::make_unique<PlaneAxis>(PlaneAxis::create(origin, direction));
 }
 
+inline std::unique_ptr<PlaneAxis> PlaneAxis_create_with_x(const Point& origin, const Direction& direction, const Direction& x) {
+    return std::make_unique<PlaneAxis>(PlaneAxis::create_with_x(origin, direction, x));
+}
+
 inline std::unique_ptr<PlaneAxis> PlaneAxis_clone(const PlaneAxis& a) {
     return std::make_unique<PlaneAxis>(a.clone());
 }
@@ -297,6 +305,10 @@ inline void Transformation_rotate(Transformation& t, const Axis& axis, double an
     t.rotate(axis, angle);
 }
 
+inline void Transformation_scale(Transformation& t, const Point& center, double factor) {
+    t.scale(center, factor);
+}
+
 inline void Transformation_mirror(Transformation& t, const Axis& axis) {
     t.mirror(axis);
 }
@@ -351,6 +363,26 @@ inline std::unique_ptr<std::string> Shape_write_binary(const Shape& s, bool tria
 inline std::unique_ptr<Shape> Shape_read_binary(rust::Slice<const std::uint8_t> bytes) {
     return std::make_unique<Shape>(
         Shape::read_binary(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
+}
+
+inline std::unique_ptr<Shape> Shape_planar_solid(
+    rust::Slice<const double> corners, rust::Slice<const double> tolerances,
+    rust::Slice<const double> planes, rust::Slice<const std::uint32_t> loops,
+    rust::Slice<const std::uint32_t> shells) {
+    const auto point = [](const rust::Slice<const double>& from, std::size_t at) {
+        return gp_Pnt(from[at], from[at + 1], from[at + 2]);
+    };
+    std::vector<gp_Pnt> points;
+    for (std::size_t i = 0; i + 2 < corners.size(); i += 3) {
+        points.push_back(point(corners, i));
+    }
+    std::vector<gp_Pln> flat;
+    for (std::size_t i = 0; i + 5 < planes.size(); i += 6) {
+        flat.emplace_back(point(planes, i), gp_Dir(point(planes, i + 3).XYZ()));
+    }
+    return std::make_unique<Shape>(Shape::planar_solid(
+        points, {tolerances.begin(), tolerances.end()}, flat, {loops.begin(), loops.end()},
+        {shells.begin(), shells.end()}));
 }
 
 inline std::unique_ptr<FilletBuilder> Shape_fillet(const Shape& s) {
@@ -487,6 +519,31 @@ inline bool Shape_classify_points(const Shape& s, rust::Slice<const double> poin
     return true;
 }
 
+// Where each of `lines`, six numbers for a point and a direction, crosses a face. `ends` says how many
+// crossings `out` holds after each line and `clean` whether none of them grazes a face or an edge.
+inline bool Shape_line_crossings(const Shape& s, rust::Slice<const double> lines, double tolerance, rust::Vec<double>& out, rust::Vec<uint32_t>& ends, rust::Vec<uint8_t>& clean) {
+    if (lines.size() % 6 != 0) {
+        throw std::invalid_argument("Shape_line_crossings takes points and directions");
+    }
+    IntCurvesFace_ShapeIntersector faces;
+    faces.Load(s.shape, tolerance);
+    for (size_t at = 0; at < lines.size(); at += 6) {
+        const double* line = lines.data() + at;
+        faces.Perform(gp_Lin(gp_Pnt(line[0], line[1], line[2]), gp_Dir(line[3], line[4], line[5])), RealFirst(), RealLast());
+        if (!faces.IsDone()) {
+            return false;
+        }
+        bool sharp = true;
+        for (int i = 1; i <= faces.NbPnt(); ++i) {
+            out.push_back(faces.WParameter(i));
+            sharp = sharp && faces.State(i) == TopAbs_IN && faces.Transition(i) != IntCurveSurface_Tangent;
+        }
+        ends.push_back(static_cast<uint32_t>(out.size()));
+        clean.push_back(sharp ? 1 : 0);
+    }
+    return true;
+}
+
 inline bool Shape_has_two_sided_face(const Shape& s, double step) {
     return s.has_two_sided_face(step, nullptr);
 }
@@ -518,12 +575,27 @@ inline bool Face_is_spline(const Face& f) {
 }
 
 inline bool Shape_meets(const Shape& a, const Shape& b) {
+    if (!is_within_reach(a.shape) || !is_within_reach(b.shape)) {
+        return false;
+    }
     BRepAlgoAPI_Section section(a.shape, b.shape, false);
     section.Approximation(false);
     section.ComputePCurveOn1(false);
     section.ComputePCurveOn2(false);
     section.Build();
     return section.IsDone() && TopExp_Explorer(section.Shape(), TopAbs_VERTEX).More();
+}
+
+inline double Shape_shell_distance(const Shape& s, const Shape& other) {
+    return s.shell_distance(other);
+}
+
+inline bool Shape_closes_by(const Shape& s, double distance) {
+    return s.closes_by(distance);
+}
+
+inline std::unique_ptr<Shape> Shape_without_hollows(const Shape& s) {
+    return std::make_unique<Shape>(s.without_hollows());
 }
 
 inline bool Shape_self_intersects(const Shape& s) {
@@ -537,6 +609,9 @@ inline bool Shape_self_intersects(const Shape& s) {
             return true;
         }
     }
+    if (analyzer.HasFaulty()) {
+        throw StdFail_NotDone("BOPAlgo_ArgumentAnalyzer stopped before it could tell");
+    }
     return false;
 }
 
@@ -548,8 +623,20 @@ inline bool Shape_enclosing_box(const Shape& s, rust::Slice<double> out) {
     return out.size() == 6 && s.enclosing_box(out.data());
 }
 
+inline bool Shape_exact_box(const Shape& s, rust::Slice<double> out) {
+    return out.size() == 6 && s.exact_box(out.data());
+}
+
 inline bool Shape_distance(const Shape& s, const Shape& other, rust::Slice<double> out) {
     return out.size() == 7 && s.distance(other, out.data());
+}
+
+inline bool Shape_has_freeform_face(const Shape& s) {
+    return s.has_freeform_face();
+}
+
+inline bool Shape_closest(const Shape& s, const Shape& other, rust::Slice<double> out) {
+    return out.size() == 8 && s.closest(other, out.data());
 }
 
 inline std::unique_ptr<StopSignal> StopSignal_create() {
@@ -582,6 +669,10 @@ inline bool Shape_is_equal(const Shape& s, const Shape& other) {
 
 inline std::unique_ptr<ShapeList> Shape_differences(const Shape& s, const Shape& other) {
     return std::make_unique<ShapeList>(s.differences(other));
+}
+
+inline bool Shape_new_faces_bound(const Shape& s, const Shape& before, const ShapeList& cuts, double tolerance) {
+    return s.new_faces_bound(before, cuts, tolerance);
 }
 
 inline bool Shape_is_smooth_edge(const Shape& s, const Edge& edge) {
@@ -800,6 +891,9 @@ inline std::unique_ptr<ShapeOperation> Shape_subtract_all_op(const Shape& a, con
 inline std::unique_ptr<ShapeOperation> Shape_fuse_all_fuzzy_op(const Shape& a, const ShapeList& tools, double fuzzy) {
     return std::make_unique<ShapeOperation>(ShapeOperation::fuse_all(a, tools, fuzzy));
 }
+inline std::unique_ptr<ShapeOperation> Shape_fuse_all_intact_op(const Shape& a, const ShapeList& tools, double fuzzy) {
+    return std::make_unique<ShapeOperation>(ShapeOperation::fuse_all_intact(a, tools, fuzzy));
+}
 
 inline std::unique_ptr<ShapeOperation> Shape_subtract_all_fuzzy_op(const Shape& a, const ShapeList& tools, double fuzzy) {
     return std::make_unique<ShapeOperation>(ShapeOperation::subtract_all(a, tools, fuzzy));
@@ -815,6 +909,10 @@ inline std::unique_ptr<ShapeOperation> Shape_intersect_all_fuzzy_op(const Shape&
 
 inline std::unique_ptr<ShapeOperation> Shape_split_op(const Shape& a, const ShapeList& tools) {
     return std::make_unique<ShapeOperation>(ShapeOperation::split(a, tools));
+}
+
+inline std::unique_ptr<ShapeOperation> Shape_grow_op(const Shape& solid, double distance, const Growth& how, const StopCheck& stop) {
+    return std::make_unique<ShapeOperation>(ShapeOperation::grow(solid, distance, how, stop));
 }
 
 inline std::unique_ptr<ShapeOperation> Shape_remove_faces_op(const Shape& solid, const ShapeList& faces) {
@@ -835,6 +933,10 @@ inline std::unique_ptr<ShapeOperation> Shape_offset_patch_op(const Shape& solid,
 
 inline std::unique_ptr<ShapeOperation> thicken_op(const ShapeList& faces, double thickness) {
     return std::make_unique<ShapeOperation>(ShapeOperation::thicken(faces, thickness));
+}
+
+inline std::unique_ptr<ShapeOperation> Shape_move_faces_op(const Shape& solid, const ShapeList& faces, const geom::Axis& axis, double amount, bool turns) {
+    return std::make_unique<ShapeOperation>(ShapeOperation::move_faces(solid, faces, axis, amount, turns));
 }
 
 inline std::unique_ptr<ShapeOperation> Shape_transform_op(const Shape& s, const geom::Transformation& t) {
@@ -865,6 +967,72 @@ inline std::unique_ptr<PipeShell> PipeShell_loft(const ShapeList& sections, cons
     return std::make_unique<PipeShell>(PipeShell::loft(sections, spine));
 }
 
+inline std::unique_ptr<TangentLoft> TangentLoft_through(const ShapeList& sections, const Shape& body,
+                                                        double start_weight, double end_weight, bool cuts) {
+    return std::make_unique<TangentLoft>(
+        TangentLoft::through(sections, body, start_weight, end_weight, cuts));
+}
+
+inline uint8_t TangentLoft_problem(const TangentLoft& l, bool end) {
+    return l.problem(end);
+}
+
+inline bool TangentLoft_is_unclear(const TangentLoft& l, bool end) {
+    return l.is_unclear(end);
+}
+
+inline bool TangentLoft_is_folded(const TangentLoft& l) {
+    return l.is_folded();
+}
+
+inline double TangentLoft_lighter_weight(const TangentLoft& l, bool end) {
+    return l.lighter_weight(end);
+}
+
+inline std::unique_ptr<Shape> TangentLoft_shape(const TangentLoft& l) {
+    return std::make_unique<Shape>(l.shape());
+}
+
+inline std::unique_ptr<Shape> TangentLoft_cap(const TangentLoft& l, bool end) {
+    return std::make_unique<Shape>(l.cap(end));
+}
+
+inline std::unique_ptr<ShapeList> TangentLoft_generated(const TangentLoft& l, const Shape& sub) {
+    return std::make_unique<ShapeList>(l.generated(sub));
+}
+
+inline std::unique_ptr<FlatSides> FlatSides_of(const Shape& solid) {
+    return std::make_unique<FlatSides>(FlatSides::of(solid));
+}
+
+inline std::unique_ptr<Shape> FlatSides_shape(const FlatSides& s) {
+    return std::make_unique<Shape>(s.shape());
+}
+
+inline bool FlatSides_any(const FlatSides& s) {
+    return !s.swaps.IsEmpty();
+}
+
+inline std::unique_ptr<ShapeList> FlatSides_modified(const FlatSides& s, const Shape& sub) {
+    return std::make_unique<ShapeList>(s.modified(sub));
+}
+
+inline bool FlatSides_is_deleted(const FlatSides& s, const Shape& sub) {
+    return s.is_deleted(sub);
+}
+
+inline std::unique_ptr<ClosedLoft> ClosedLoft_through(const ShapeList& sections) {
+    return std::make_unique<ClosedLoft>(ClosedLoft::through(sections));
+}
+
+inline std::unique_ptr<Shape> ClosedLoft_shape(const ClosedLoft& l) {
+    return std::make_unique<Shape>(l.shape());
+}
+
+inline std::unique_ptr<ShapeList> ClosedLoft_generated(const ClosedLoft& l, const Shape& sub) {
+    return std::make_unique<ShapeList>(l.generated(sub));
+}
+
 inline uint8_t PipeShell_status(const PipeShell& p) {
     return static_cast<uint8_t>(p.status);
 }
@@ -883,6 +1051,22 @@ inline std::unique_ptr<Shape> PipeShell_first_shape(const PipeShell& p) {
 
 inline std::unique_ptr<Shape> PipeShell_last_shape(const PipeShell& p) {
     return std::make_unique<Shape>(p.last_shape());
+}
+
+inline std::unique_ptr<Matches> Matches_between(const Shape& before, const Shape& after, double tolerance) {
+    return std::make_unique<Matches>(Matches::between(before, after, tolerance));
+}
+
+inline const std::vector<size_t>& Matches_faces(const Matches& m) {
+    return m.faces;
+}
+
+inline const std::vector<size_t>& Matches_edges(const Matches& m) {
+    return m.edges;
+}
+
+inline const std::vector<size_t>& Matches_vertices(const Matches& m) {
+    return m.vertices;
 }
 
 inline std::unique_ptr<FaceDraft> FaceDraft_create(const Shape& solid, const ShapeList& faces, const geom::Direction& pull, double angle, const geom::Point& neutral) {
@@ -1053,6 +1237,24 @@ inline std::unique_ptr<Edge> Edge_from_cubics(rust::Slice<const double> controls
     return std::make_unique<Edge>(Edge::from_cubics(controls.data(), spans.data(), spans.size()));
 }
 
+inline std::unique_ptr<Edge> Edge_from_ellipse(rust::Slice<const double> places, double from, double to) {
+    if (places.size() != 9 || !(to > from)) {
+        throw std::invalid_argument("Edge_from_ellipse takes a center, the ends of two axes and a range");
+    }
+    return std::make_unique<Edge>(Edge::from_ellipse(places.data(), from, to));
+}
+
+inline rust::Vec<double> Edge_ellipse_axes(const Edge& e) {
+    rust::Vec<double> out;
+    double places[9];
+    if (e.ellipse_axes(places)) {
+        for (const double value : places) {
+            out.push_back(value);
+        }
+    }
+    return out;
+}
+
 inline std::unique_ptr<Edge> Edge_clone(const Edge& e) {
     return std::make_unique<Edge>(e.clone());
 }
@@ -1074,6 +1276,10 @@ inline void Edge_centroid_and_length(const Edge& e, rust::Slice<double> out) {
         throw std::invalid_argument("Edge_centroid_and_length takes four numbers");
     }
     e.centroid_and_length(out.data());
+}
+
+inline double Edge_looseness(const Edge& e) {
+    return std::max(BRep_Tool::Tolerance(e.edge), BRep_Tool::MaxTolerance(e.edge, TopAbs_VERTEX));
 }
 
 inline bool Edge_is_line(const Edge& e) {
@@ -1106,6 +1312,17 @@ inline bool Edge_ends(const Edge& e, rust::Slice<double> out) {
     return out.size() == 6 && e.ends(out.data());
 }
 
+inline rust::Vec<double> Edge_cubics(const Edge& e, double gap) {
+    if (!(gap > 0.0)) {
+        throw std::invalid_argument("Edge_cubics takes a gap above zero");
+    }
+    rust::Vec<double> out;
+    for (const double value : e.cubics(gap)) {
+        out.push_back(value);
+    }
+    return out;
+}
+
 inline bool Edge_circle_radius(const Edge& e, double& radius) {
     return e.circle_radius(radius);
 }
@@ -1115,6 +1332,25 @@ inline bool Edge_curve_ends(const Edge& e, rust::Slice<double> out) {
         throw std::invalid_argument("Edge_curve_ends takes fourteen numbers");
     }
     return e.curve_ends(out.data());
+}
+
+inline std::unique_ptr<Edge> Edge_part(const Edge& e, double from, double to) {
+    Edge part;
+    if (!e.part(from, to, part)) {
+        return nullptr;
+    }
+    return std::make_unique<Edge>(part);
+}
+
+inline rust::Vec<double> Edge_crossings(
+    const Edge& e,
+    const geom::Point& origin,
+    const geom::Direction& normal) {
+    rust::Vec<double> lengths;
+    for (double length : e.crossings(origin, normal)) {
+        lengths.push_back(length);
+    }
+    return lengths;
 }
 
 inline std::unique_ptr<Vertex> Edge_first_vertex(const Edge& e) {
@@ -1153,6 +1389,21 @@ inline std::unique_ptr<Edge> Edge_circle_from(
     gp_Ax2 ax(center.point, normal.direction, gp_Dir(x));
     gp_Circ circ(ax, x.Magnitude());
     BRepBuilderAPI_MakeEdge builder(circ);
+    return std::make_unique<Edge>(edge_of(builder));
+}
+
+inline std::unique_ptr<Edge> Edge_arc_around(
+    const geom::Point& center,
+    const geom::Direction& normal,
+    const geom::Point& start,
+    const geom::Point& end) {
+    gp_Vec x(center.point, start.point);
+    if (x.CrossMagnitude(gp_Vec(normal.direction)) <= Precision::Confusion()) {
+        return nullptr;
+    }
+    gp_Ax2 ax(center.point, normal.direction, gp_Dir(x));
+    gp_Circ circ(ax, x.Magnitude());
+    BRepBuilderAPI_MakeEdge builder(circ, start.point, end.point);
     return std::make_unique<Edge>(edge_of(builder));
 }
 
@@ -1278,6 +1529,18 @@ inline bool Face_cylinder_span(const Face& f, rust::Slice<double> out) {
     return out.size() == 7 && f.cylinder_span(out.data());
 }
 
+inline std::unique_ptr<Face> Face_whole_surface(const Face& f, const Shape& around) {
+    Face whole;
+    if (!f.whole_surface(around, whole)) {
+        return nullptr;
+    }
+    return std::make_unique<Face>(whole);
+}
+
+inline bool Face_sphere_axes(const Face& f, rust::Slice<double> out) {
+    return out.size() == 10 && f.sphere_axes(out.data());
+}
+
 inline bool Face_edge_tangent(const Face& f, const Edge& edge, const Vertex& vertex, rust::Slice<double> out) {
     return out.size() == 3 && f.edge_tangent(edge, vertex, out.data());
 }
@@ -1369,6 +1632,13 @@ inline std::unique_ptr<Wire> Wire_transform(const Wire& w, const geom::Transform
     return std::make_unique<Wire>(w.transform(transformation));
 }
 
+// `out` takes how far the wire runs on past the point, then the point level with its end.
+inline void Wire_end_by(const Wire& w, const geom::Point& point, rust::Slice<double> out) {
+    const SpineEnd end = SpineEnd::by(w.wire, point.point);
+    const std::array<double, 4> values{end.past, end.level.X(), end.level.Y(), end.level.Z()};
+    std::copy_n(values.begin(), std::min(out.size(), values.size()), out.begin());
+}
+
 inline void Wire_build_curves_3d(Wire& w) {
     w.build_curves_3d();
 }
@@ -1403,8 +1673,16 @@ inline void Loft_add_wire(Loft& l, const Wire& wire) {
     l.add_wire(wire);
 }
 
+inline void Loft_add_vertex(Loft& l, const Vertex& vertex) {
+    l.add_vertex(vertex);
+}
+
 inline void Loft_ensure_wire_compatibility(Loft& l, bool check) {
     l.ensure_wire_compatibility(check);
+}
+
+inline void Loft_follow_turns(Loft& l, bool follow) {
+    l.follow_turns(follow);
 }
 
 inline std::unique_ptr<Shape> Loft_build(Loft& l) {
@@ -1416,7 +1694,7 @@ inline std::unique_ptr<ShapeList> Loft_modified(const Loft& l, const Shape& sub)
 }
 
 inline std::unique_ptr<ShapeList> Loft_generated(const Loft& l, const Shape& sub) {
-    return std::make_unique<ShapeList>(generated(&l.loft, sub));
+    return std::make_unique<ShapeList>(l.generated(sub));
 }
 
 inline bool Loft_is_deleted(const Loft& l, const Shape& sub) {
@@ -1526,8 +1804,105 @@ inline const std::vector<std::uint8_t>& HiddenLines_hidden(const HiddenLines& l)
 
 namespace step {
 
-inline std::unique_ptr<StepModel> StepModel_read(rust::Slice<const std::uint8_t> bytes, bool colors) {
-    return read(bytes.data(), bytes.size(), colors);
+inline std::unique_ptr<StepWatch> StepWatch_new(rust::Fn<void(std::uint8_t)> report) {
+    return std::make_unique<StepWatch>(report);
+}
+
+inline std::uint8_t StepWatch_percent(const StepWatch& watch) { return watch.percent; }
+
+inline void StepWatch_stop(const StepWatch& watch) { watch.stopped = true; }
+
+inline bool StepWatch_stopped(const StepWatch& watch) { return watch.stopped; }
+
+// Its three codes, nothing for no color.
+inline rust::Vec<std::uint8_t> StepColor_codes(const StepColor& color) {
+    rust::Vec<std::uint8_t> codes;
+    if (color) {
+        std::copy(color->begin(), color->end(), std::back_inserter(codes));
+    }
+    return codes;
+}
+
+inline std::unique_ptr<StepTree> StepTree_read(rust::Slice<const std::uint8_t> bytes,
+                                               const StepWatch& watch, bool as_kernel) {
+    return read_tree(bytes.data(), bytes.size(), watch, as_kernel);
+}
+
+inline bool StepTree_distorts(const StepTree& tree) { return tree.distorts; }
+
+inline std::unique_ptr<StepModel> StepTree_flat(const StepTree& tree) { return flat(tree); }
+
+inline std::size_t StepTree_products(const StepTree& tree) { return tree.products.size(); }
+
+inline rust::String StepTree_product_name(const StepTree& tree, std::size_t product) {
+    return rust::String::lossy(tree.products.at(product).name);
+}
+
+inline bool StepTree_is_assembly(const StepTree& tree, std::size_t product) {
+    return tree.products.at(product).assembly;
+}
+
+inline const std::vector<occara::shape::Shape>& StepTree_solids(const StepTree& tree,
+                                                                std::size_t product) {
+    return tree.products.at(product).solids;
+}
+
+inline rust::Vec<std::uint8_t> StepTree_solid_color(const StepTree& tree, std::size_t product,
+                                                    std::size_t index) {
+    return StepColor_codes(tree.products.at(product).colors.at(index));
+}
+
+inline std::size_t StepTree_skipped(const StepTree& tree, std::size_t product) {
+    return tree.products.at(product).skipped;
+}
+
+// What the product at `parent` places, or the file itself for the number of products.
+inline const std::vector<StepOccurrence>& StepTree_placed(const StepTree& tree,
+                                                          std::size_t parent) {
+    return parent == tree.products.size() ? tree.roots : tree.products.at(parent).occurrences;
+}
+
+inline std::size_t StepTree_occurrences(const StepTree& tree, std::size_t parent) {
+    return StepTree_placed(tree, parent).size();
+}
+
+inline rust::String StepTree_occurrence_name(const StepTree& tree, std::size_t parent,
+                                             std::size_t index) {
+    return rust::String::lossy(StepTree_placed(tree, parent).at(index).name);
+}
+
+inline std::size_t StepTree_occurrence_product(const StepTree& tree, std::size_t parent,
+                                               std::size_t index) {
+    return StepTree_placed(tree, parent).at(index).product;
+}
+
+inline rust::Vec<std::uint8_t> StepTree_occurrence_color(const StepTree& tree, std::size_t parent,
+                                                         std::size_t index) {
+    return StepColor_codes(StepTree_placed(tree, parent).at(index).color);
+}
+
+// The rows of the rigid part of the placement, its last column the translation, then its scale.
+inline rust::Vec<double> StepTree_occurrence_placement(const StepTree& tree, std::size_t parent,
+                                                       std::size_t index) {
+    const gp_Trsf trsf = StepTree_placed(tree, parent).at(index).placement.Transformation();
+    const gp_Mat& turned = trsf.HVectorialPart();
+    rust::Vec<double> values;
+    for (int row = 1; row <= 3; ++row) {
+        for (int column = 1; column <= 3; ++column) {
+            values.push_back(turned.Value(row, column));
+        }
+        values.push_back(trsf.TranslationPart().Coord(row));
+    }
+    values.push_back(trsf.ScaleFactor());
+    return values;
+}
+
+inline rust::Vec<rust::String> StepTree_missing_files(const StepTree& tree) {
+    rust::Vec<rust::String> files;
+    for (const std::string& file : tree.missing_files) {
+        files.push_back(rust::String::lossy(file));
+    }
+    return files;
 }
 
 inline const std::vector<occara::shape::Shape>& StepModel_solids(const StepModel& model) {
@@ -1538,8 +1913,8 @@ inline rust::String StepModel_name(const StepModel& model, std::size_t index) {
     return rust::String(model.names.at(index));
 }
 
-inline const std::vector<double>& StepModel_color(const StepModel& model, std::size_t index) {
-    return model.colors.at(index);
+inline rust::Vec<std::uint8_t> StepModel_color(const StepModel& model, std::size_t index) {
+    return StepColor_codes(model.colors.at(index));
 }
 
 inline std::size_t StepModel_skipped(const StepModel& model) {

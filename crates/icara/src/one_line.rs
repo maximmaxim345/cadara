@@ -1,5 +1,5 @@
-//! Keeps the text of one line fields free of the characters that end a paragraph, on which the
-//! text layout panics between texts of different directions.
+//! Keeps texts free of the characters that end a paragraph within a line, on which the text layout
+//! panics between texts of different directions.
 
 use iced::advanced::clipboard::{Clipboard, Kind};
 use iced::advanced::input_method;
@@ -9,7 +9,7 @@ use iced::Event;
 use std::borrow::Cow;
 use std::ops::Range;
 
-const fn ends_paragraph(c: char) -> bool {
+pub(crate) const fn ends_paragraph(c: char) -> bool {
     matches!(c, '\n' | '\r' | '\u{1c}'..='\u{1e}' | '\u{85}' | '\u{2029}')
 }
 
@@ -21,6 +21,23 @@ pub fn one_line(text: &str) -> Cow<'_, str> {
     } else {
         Cow::Borrowed(text)
     }
+}
+
+/// `text` with each end of a paragraph as the `\n` that ends a line.
+#[must_use]
+pub fn lines(text: &str) -> Cow<'_, str> {
+    let ends_line = |c| c != '\n' && ends_paragraph(c);
+    if text.contains(ends_line) {
+        Cow::Owned(text.replace("\r\n", "\n").replace(ends_line, "\n"))
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+
+/// Where the byte offsets `range` into `text` lie in its [`lines`].
+pub(crate) fn lines_range(text: &str, range: &Range<usize>) -> Range<usize> {
+    let at = |offset: usize| lines(&text[..text.floor_char_boundary(offset)]).len();
+    at(range.start)..at(range.end)
 }
 
 /// Where the byte offsets `range` into `text` lie in its [`one_line`].

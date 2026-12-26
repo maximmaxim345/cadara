@@ -215,6 +215,8 @@ fn square_sketch(x0: f64, y0: f64, side: f64, point_base: u128, line_base: u128)
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        real_size: false,
+        from_circles: vec![],
     }
 }
 
@@ -231,6 +233,7 @@ fn add_step(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
         name: "x".into(),
         operation,
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
 }

@@ -1,16 +1,17 @@
 //! Joints between instances: picking their snaps in the view, the face an
-//! edge snap sits on, and what the Joint dialog says about them.
+//! edge snap sits on, and what the Joint dialog says about them. The joint fields of the Motion
+//! link dialog pick by the same field state.
 
 use crate::dialogs::{edit_joint, Number, LIMITS};
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 
 use assembly_module::build::{BuiltAssembly, JointError};
+use assembly_module::interference::PieceId;
 use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, Snap};
 use assembly_module::session::{DraftItem, SessionChange};
 use assembly_module::tool::joint::{JointBlocker, SnapRefusal};
 use model_mesh::rich_mesh::GhostMesh;
-use model_mesh::snap::SnapKind;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::snap::SnapGeometry;
 use modeling_module::topo::name::TopoRef;
@@ -22,31 +23,6 @@ use uuid::Uuid;
 
 pub use assembly_module::tool::joint::SnapField;
 
-/// Where on its part a snap sits, as its chip names it.
-pub const fn at_label(at: &SnapGeometry) -> &'static str {
-    match at {
-        SnapGeometry::FaceCenter(_) => "face center",
-        SnapGeometry::CircleCenter(_) => "circle center",
-        SnapGeometry::EdgeMidpoint(_) => "edge midpoint",
-        SnapGeometry::CylinderAxis(_) => "cylinder axis",
-        SnapGeometry::CylinderEnd { .. } => "cylinder end",
-        SnapGeometry::Vertex { .. } => "corner",
-        SnapGeometry::Origin { .. } => "origin",
-    }
-}
-
-/// What a snap candidate is, as its label in the view names it.
-pub const fn kind_label(kind: SnapKind) -> &'static str {
-    match kind {
-        SnapKind::FaceCenter => "Face center",
-        SnapKind::CircleCenter => "Circle center",
-        SnapKind::CylinderAxis => "Cylinder axis",
-        SnapKind::CylinderEnd => "Cylinder end",
-        SnapKind::EdgeMidpoint => "Edge midpoint",
-        SnapKind::EdgeEnd(_) => "Corner",
-    }
-}
-
 /// The edge an edge or vertex snap runs along.
 const fn snap_edge(snap: &Snap) -> Option<&TopoRef> {
     match &snap.at {
@@ -55,17 +31,13 @@ const fn snap_edge(snap: &Snap) -> Option<&TopoRef> {
     }
 }
 
-/// The faces of `instance`'s source that touch `edge`, as references in the source's names.
+/// The faces of `instance`'s source that touch the stored `edge`, as an instance stores them.
 fn faces_along(model: &BuiltModel, instance: Uuid, edge: &TopoRef) -> Vec<TopoRef> {
-    let Some(source) = model
-        .occurrences
-        .iter()
-        .find(|o| o.id == instance)
-        .map(|o| &o.source)
-    else {
+    let Some(part) = model.occurrences.iter().find(|o| o.id == instance) else {
         return Vec::new();
     };
-    let Some(edge) = source.names.resolve_single(edge) else {
+    let source = &part.source;
+    let Some(edge) = source.names.resolve_single(&part.placed_reference(edge)) else {
         return Vec::new();
     };
     source
@@ -73,6 +45,7 @@ fn faces_along(model: &BuiltModel, instance: Uuid, edge: &TopoRef) -> Vec<TopoRe
         .faces()
         .filter(|f| f.edges().any(|e| Shape::from_edge(&e).is_same(edge)))
         .filter_map(|f| source.names.reference(&Shape::from_face(&f), &source.shape))
+        .map(|face| part.stored_reference(&face))
         .collect()
 }
 
@@ -116,10 +89,16 @@ impl AssemblyWorkspace {
         self.close_analysis(&cx.read());
         self.open_dialog(cx, true, writes);
         self.joint_dialog.axis_chosen = true;
+        self.joint_dialog.flip_chosen = true;
     }
 
-    /// Sends snap picks in the view to `field`, the draft's own snaps showing as markers.
+    /// Sends snap picks in the view to `field`, the draft's own snaps showing as markers. A joint
+    /// field of a motion link takes the parts the view selects.
     pub(crate) fn activate_field(&mut self, cx: &ViewCx<'_>, field: SnapField) {
+        if Self::draft_link(cx).is_some() {
+            self.field = Some(field);
+            return;
+        }
         let Some(joint) = Self::draft_joint(cx) else {
             return;
         };
@@ -132,14 +111,16 @@ impl AssemblyWorkspace {
             .collect();
         self.shown_picks.clone_from(&picks);
         let skip = Self::snaps_skip(cx, joint, field);
+        let refused = self.snaps_refused(cx, field);
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.inbox.pick_mode = PickMode::Snaps;
                 s.view.selected = Shared::default();
-                s.view.selected_parts.clear();
+                s.view.clear_parts();
                 s.view.picked_snaps = picks;
                 s.inbox.snaps_skip = skip;
+                s.inbox.snaps_refused = refused;
             });
     }
 
@@ -154,6 +135,19 @@ impl AssemblyWorkspace {
         })
     }
 
+    /// The copies whose snaps `field` refuses, which offer none.
+    fn snaps_refused(&self, cx: &ViewCx<'_>, field: SnapField) -> Vec<Uuid> {
+        let tool = Self::tool(cx);
+        let refused = |id: &Uuid| {
+            let refusal = tool.snap_refusal(field, *id);
+            matches!(refusal, Some(SnapRefusal::BothCopies { .. }))
+        };
+        self.built(cx).map_or_default(|built| {
+            let copies = built.copies.iter().map(|c| c.id);
+            copies.filter(refused).collect()
+        })
+    }
+
     pub(crate) fn deactivate_field(&mut self, cx: &ViewCx<'_>) {
         if self.field.take().is_none() {
             return;
@@ -165,6 +159,7 @@ impl AssemblyWorkspace {
                 s.inbox.pick_mode = PickMode::Normal;
                 s.view.picked_snaps.clear();
                 s.inbox.snaps_skip = None;
+                s.inbox.snaps_refused.clear();
                 s.view.hovered_snap = None;
                 s.view.hovered_snap_pick = None;
                 s.view.snap_candidates.clear();
@@ -173,7 +168,10 @@ impl AssemblyWorkspace {
 
     /// Takes a snap clicked in the view into the active field, then moves on to the empty one.
     pub(crate) fn sync_field(&mut self, cx: &mut Cx<'_>) {
-        let Some(field) = self.field else {
+        let Some(field) = self
+            .field
+            .filter(|_| Self::draft_link(&cx.read()).is_none())
+        else {
             return;
         };
         let Some(joint) = Self::draft_joint(&cx.read()).cloned() else {
@@ -189,10 +187,14 @@ impl AssemblyWorkspace {
             return;
         }
         let skip = Self::snaps_skip(&cx.read(), &joint, field);
-        if state.inbox.snaps_skip != skip {
+        let refused = self.snaps_refused(&cx.read(), field);
+        if state.inbox.snaps_skip != skip || state.inbox.snaps_refused != refused {
             cx.viewport
                 .state
-                .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.snaps_skip = skip);
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                    s.inbox.snaps_skip = skip;
+                    s.inbox.snaps_refused = refused;
+                });
         }
         if state.view.picked_snaps == self.shown_picks {
             return;
@@ -208,11 +210,14 @@ impl AssemblyWorkspace {
             .as_ref()
             .and_then(|pick| pick.snap(model.as_deref()?));
         let edits = if let Some(snap) = snap {
-            match Self::tool(&cx.read()).pick_snap(&self.joint_dialog, field, snap) {
+            let read = cx.read();
+            let picked =
+                Self::tool(&read).pick_snap(&mut self.joint_dialog, model.as_deref(), field, snap);
+            match picked {
                 Ok(edits) => edits,
                 Err(refusal) => {
-                    let (SnapRefusal::SamePart { instance } | SnapRefusal::Copy { copy: instance }) =
-                        refusal;
+                    let (SnapRefusal::SamePart { instance }
+                    | SnapRefusal::BothCopies { copy: instance }) = refusal;
                     let name = Self::instance_name(&cx.read(), instance);
                     cx.request(workspace::Request::Notice(refusal.message(&name)));
                     self.activate_field(&cx.read(), field);
@@ -237,19 +242,23 @@ impl AssemblyWorkspace {
                 self.activate_field(&cx.read(), field);
                 return;
             }
-            // A click on the field's own marker picks its snap again, so a snap saved before
-            // `Snap::oriented` reads the face normal from then on. Other markers unpick nothing.
-            let picked_again = field
-                .snap(&joint)
-                .filter(|stored| !stored.oriented && unpicked(stored));
-            let Some(stored) = picked_again else {
+            // A click on the field's own marker picks its snap again, which settles a repaired
+            // snap, gives one saved by an older build what it lacks and a turned one the frame of
+            // its geometry. Others unpick nothing.
+            let picked_again = field.snap(&joint).filter(|stored| unpicked(stored));
+            let picked_again = picked_again.and_then(|stored| {
+                let fresh = Snap {
+                    oriented: true,
+                    turned: None,
+                    ..stored.picked_in(model.as_deref()?)
+                };
+                (fresh != *stored).then_some(fresh)
+            });
+            let Some(fresh) = picked_again else {
                 self.activate_field(&cx.read(), field);
                 return;
             };
-            let change = field.change(Some(Snap {
-                oriented: true,
-                ..stored.clone()
-            }));
+            let change = field.change(Some(fresh));
             vec![edit_joint(&joint, change)]
         };
         self.edit_draft(cx, None, edits);
@@ -264,10 +273,14 @@ impl AssemblyWorkspace {
 
     /// Empties `field` and picks into it.
     pub(crate) fn clear_snap(&mut self, cx: &mut Cx<'_>, field: SnapField) {
-        if Self::draft_joint(&cx.read()).is_none() {
+        let read = cx.read();
+        let edits = if Self::draft_link(&read).is_some() {
+            Self::tool(&read).clear_linked(field.index())
+        } else if Self::draft_joint(&read).is_some() {
+            Self::tool(&read).clear_snap(field)
+        } else {
             return;
-        }
-        let edits = Self::tool(&cx.read()).clear_snap(field);
+        };
         self.edit_draft(cx, None, edits);
         self.activate_field(&cx.read(), field);
     }
@@ -277,22 +290,33 @@ impl AssemblyWorkspace {
         let Some(joint) = Self::draft_joint(&cx.read()).cloned() else {
             return;
         };
-        let Some(snap) = field.snap(&joint).cloned() else {
+        let Some(stored) = field.snap(&joint).cloned() else {
             return;
         };
-        let (Some(edge), Some(model)) = (snap_edge(&snap), Self::shown_model(&cx.read())) else {
+        let Some(model) = Self::shown_model(&cx.read()) else {
             return;
         };
-        let current = snap.on.as_ref().map(|on| on.name.clone());
+        let snap = stored.settled(&model);
+        let (Some(edge), current) = (snap_edge(&snap), snap.on.as_ref().map(|on| &on.name)) else {
+            return;
+        };
         let Some(other) = faces_along(&model, snap.instance, edge)
             .into_iter()
-            .find(|face| Some(&face.name) != current.as_ref())
+            .find(|face| Some(&face.name) != current)
         else {
             return;
         };
-        let snap = Snap {
+        let turned = Snap {
             on: Some(other),
+            turned: None,
             ..snap
+        }
+        .picked_in(&model);
+        // Only the face is new, an edge that was repaired still has to be checked.
+        let snap = Snap {
+            on: turned.on,
+            turned: None,
+            ..stored
         };
         self.edit_draft(cx, None, vec![edit_joint(&joint, field.change(Some(snap)))]);
         if let Some(active) = self.field {
@@ -317,7 +341,7 @@ impl AssemblyWorkspace {
     }
 
     pub(crate) fn toggle_joint_flip(&mut self, cx: &mut Cx<'_>) {
-        let edits = Self::tool(&cx.read()).flipped();
+        let edits = Self::tool(&cx.read()).flipped(&mut self.joint_dialog);
         self.edit_draft(cx, None, edits);
     }
 
@@ -385,7 +409,7 @@ impl AssemblyWorkspace {
         field: SnapField,
     ) -> Option<(String, usize)> {
         let snap = field.snap(joint)?;
-        let at = at_label(&snap.at);
+        let at = snap.at.label();
         let name = Self::instance_name(cx, snap.instance);
         let moves = self.moved_by(cx, joint.id) == Some(snap.instance)
             && field.other().snap(joint).is_some();
@@ -404,47 +428,33 @@ impl AssemblyWorkspace {
         joint: &Joint,
         field: SnapField,
     ) -> Option<String> {
-        let snap = field.snap(joint)?;
-        snap_edge(snap)?;
-        let on = snap.on.as_ref()?;
         let model = Self::shown_model(cx)?;
-        let index = faces_along(&model, snap.instance, snap_edge(snap)?)
+        let snap = field.snap(joint)?.settled(&model);
+        let on = snap.on.as_ref()?;
+        let index = faces_along(&model, snap.instance, snap_edge(&snap)?)
             .iter()
             .position(|face| face.name == on.name)?;
-        let source = &model
-            .occurrences
-            .iter()
-            .find(|o| o.id == snap.instance)?
-            .source;
-        let normal = modeling_module::snap::frame_at(
-            &source.names,
-            &source.shape,
-            &snap.at,
-            snap.on.as_ref(),
-            snap.face_normal(),
-        )
-        .ok()
-        .map(|frame| frame * nalgebra::Vector3::z());
+        let part = (model.occurrences.iter()).find(|o| o.id == snap.instance)?;
+        let normal = snap
+            .frame_on(part)
+            .ok()
+            .map(|frame| part.placement.inverse() * frame * nalgebra::Vector3::z());
         Some(normal.map_or_else(
             || format!("face {}", index + 1),
             |n| format!("the {} face", facing(n)),
         ))
     }
 
-    /// Whether the build seated a boss in a hole, said only once both snaps are picked and one is a cylinder end.
+    /// Whether the build seated a boss in a hole, said only once both snaps are cylinder ends.
     pub(crate) fn seat_note(&self, cx: &ViewCx<'_>, joint: &Joint) -> Option<&'static str> {
         let (Some(first), Some(second)) = (&joint.first, &joint.second) else {
             return None;
         };
         let ends = [first, second]
             .into_iter()
-            .any(|snap| matches!(snap.at, SnapGeometry::CylinderEnd { .. }));
+            .all(|snap| matches!(snap.at, SnapGeometry::CylinderEnd { .. }));
         let seated = self.built(cx)?.seated.contains(&joint.id);
-        ends.then_some(if seated {
-            "Seated in the hole"
-        } else {
-            "Not seated in a hole"
-        })
+        ends.then_some(modeling_module::snap::seat_note(seated))
     }
 
     /// Which pick or fix the joint draft still needs, `None` when it can be accepted.
@@ -499,6 +509,13 @@ impl AssemblyWorkspace {
         }
     }
 
+    /// The part of the drafted joint's first snap while it is grounded itself.
+    pub(crate) fn grounded_first(cx: &ViewCx<'_>) -> Option<Uuid> {
+        let first = Self::draft_joint(cx)?.first.as_ref()?.instance;
+        let assembly = Self::assembly(cx);
+        assembly.instance(first)?.grounded.then_some(first)
+    }
+
     /// Joint snaps, preview and markers follow the open draft after every message.
     pub(crate) fn sync_joint_draft(&mut self, cx: &mut Cx<'_>) {
         self.note_checked_joint(&cx.read());
@@ -511,9 +528,14 @@ impl AssemblyWorkspace {
             }
         }
         let pattern = self.pattern_outlined(&cx.read());
+        let link = Self::draft_link(&cx.read()).cloned().or_else(|| {
+            let hovered = self.hovered_joint?;
+            Self::assembly(&cx.read()).motion_link(hovered).cloned()
+        });
         let outlined: Vec<Uuid> = match (Self::draft_joint(&cx.read()), self.hovered_joint) {
             _ if pattern.is_some() => pattern.unwrap_or_default(),
             (Some(joint), _) => self.moved_by(&cx.read(), joint.id).into_iter().collect(),
+            _ if link.is_some() => link.map_or_default(|link| self.linked_parts(&cx.read(), &link)),
             (None, Some(hovered)) => {
                 Self::assembly(&cx.read())
                     .joint(hovered)
@@ -528,7 +550,13 @@ impl AssemblyWorkspace {
             (None, None) => self
                 .analysis
                 .interference_outlined()
-                .map_or_default(Vec::from),
+                .into_iter()
+                .flatten()
+                .filter_map(|piece| match piece {
+                    PieceId::Instance(id) => Some(*id),
+                    PieceId::Body(_) => None,
+                })
+                .collect(),
         };
         cx.viewport
             .state
@@ -625,12 +653,12 @@ fn facing(n: nalgebra::Vector3<f64>) -> &'static str {
     }
 }
 
-/// The corners of the box `around` the part `occurrence` places, where the view shows them.
+/// The corners of the box `around` what the view shows of the part `occurrence` places.
 pub fn box_corners(
     occurrence: &modeling_module::occurrence::Occurrence,
     around: BoxOf,
 ) -> Vec<glam::Vec3> {
-    let Some((min, max)) = around(&occurrence.source) else {
+    let Some((min, max)) = around(occurrence.shown_source()) else {
         return Vec::new();
     };
     (0..8)

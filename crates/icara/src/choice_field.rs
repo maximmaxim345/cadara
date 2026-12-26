@@ -2,8 +2,8 @@
 
 use crate::button::{button, Style};
 use crate::theme::{
-    ghost_button_style, panel_style, ACCENT, DIMMED_INK, DISABLED_INK, HOVER_FILL, INK, OUTLINE,
-    PANEL, RADIUS_MD, TEXT_BODY, TEXT_CAPTION, TEXT_SMALL,
+    button_style, ghost_button_style, panel_style, ACCENT, DIMMED_INK, DISABLED_INK, HOVER_FILL,
+    INK, OUTLINE, PANEL, RADIUS_MD, TEXT_BODY, TEXT_CAPTION, TEXT_SMALL,
 };
 use iced::widget::{column, container, row, scrollable, space, text};
 use iced::{Background, Border, Element, Length};
@@ -20,11 +20,21 @@ pub struct Choice<Message> {
     pub on_pick: Message,
 }
 
+/// A group of a [`choice_field`]'s list, shown as a tab over it.
+#[derive(Debug, Clone)]
+pub struct ChoiceTab<Message> {
+    pub label: &'static str,
+    pub active: bool,
+    pub on_pick: Message,
+}
+
 /// A labelled chip showing the chosen entry of a list that opens under it.
 pub struct ChoiceField<'a, Message> {
     label: &'a str,
     choices: Vec<Choice<Message>>,
-    chosen: usize,
+    tabs: Vec<ChoiceTab<Message>>,
+    chosen: Option<usize>,
+    shown: Option<String>,
     marked: Option<usize>,
     open: bool,
     on_toggle: Message,
@@ -32,13 +42,13 @@ pub struct ChoiceField<'a, Message> {
     list: iced::widget::Id,
 }
 
-/// A field showing the entry `chosen` of `choices`, listing them in the scrollable `list` while
+/// A field showing the entry `chosen` of `choices`, none for one they don't hold, listing them in the scrollable `list` while
 /// `open`. The chip and a press outside the open list send `on_toggle`.
 #[must_use]
 pub const fn choice_field<Message>(
     label: &str,
     choices: Vec<Choice<Message>>,
-    chosen: usize,
+    chosen: Option<usize>,
     open: bool,
     on_toggle: Message,
     list: iced::widget::Id,
@@ -46,7 +56,9 @@ pub const fn choice_field<Message>(
     ChoiceField {
         label,
         choices,
+        tabs: Vec::new(),
         chosen,
+        shown: None,
         marked: None,
         open,
         on_toggle,
@@ -72,6 +84,20 @@ impl<Message> ChoiceField<'_, Message> {
         self
     }
 
+    /// Shows `shown` in the chip instead of the chosen entry.
+    #[must_use]
+    pub fn shown(mut self, shown: Option<String>) -> Self {
+        self.shown = shown;
+        self
+    }
+
+    /// Shows `tabs` over the open list, whose entries are those of the active one.
+    #[must_use]
+    pub fn tabs(mut self, tabs: Vec<ChoiceTab<Message>>) -> Self {
+        self.tabs = tabs;
+        self
+    }
+
     /// Shows `hint` in muted ink under the chip.
     #[must_use]
     pub fn hint(mut self, hint: impl Into<String>) -> Self {
@@ -85,16 +111,18 @@ impl<'a, Message: Clone + 'a> From<ChoiceField<'a, Message>> for Element<'a, Mes
         let ChoiceField {
             label,
             choices,
+            tabs,
             chosen,
+            shown,
             marked,
             open,
             on_toggle,
             hint,
             list,
         } = field;
-        let shown = choices
-            .get(chosen)
-            .map_or_else(String::new, |choice| choice.label.clone());
+        let shown = shown
+            .or_else(|| Some(choices.get(chosen?)?.label.clone()))
+            .unwrap_or_default();
         let chip = button(
             row![
                 text(shown).size(TEXT_BODY).color(INK).width(Length::Fill),
@@ -129,7 +157,7 @@ impl<'a, Message: Clone + 'a> From<ChoiceField<'a, Message>> for Element<'a, Mes
             .width(crate::selection_field::CHIP_WIDTH);
         let chip = crate::drop_below(
             chip,
-            open.then(|| rows(choices, marked.unwrap_or(chosen), list)),
+            open.then(|| rows(choices, tabs, marked.or(chosen), list)),
         );
         let line = row![text(label).size(TEXT_SMALL).width(Length::Fill), chip]
             .spacing(4)
@@ -146,7 +174,8 @@ impl<'a, Message: Clone + 'a> From<ChoiceField<'a, Message>> for Element<'a, Mes
 
 fn rows<'a, Message: Clone + 'a>(
     choices: Vec<Choice<Message>>,
-    marked: usize,
+    tabs: Vec<ChoiceTab<Message>>,
+    marked: Option<usize>,
     list: iced::widget::Id,
 ) -> Element<'a, Message> {
     let height = crate::density::height(crate::menu::ROW_HEIGHT);
@@ -166,7 +195,7 @@ fn rows<'a, Message: Clone + 'a>(
             Style {
                 background: style
                     .background
-                    .or_else(|| (i == marked).then_some(Background::Color(HOVER_FILL))),
+                    .or_else(|| (Some(i) == marked).then_some(Background::Color(HOVER_FILL))),
                 ..style
             }
         })
@@ -177,12 +206,32 @@ fn rows<'a, Message: Clone + 'a>(
         .on_press(choice.on_pick)
         .into()
     });
-    let entries = scrollable(crate::finger_tap(column(entries)))
+    let entries = crate::scrollable(crate::finger_tap(column(entries)))
         .id(list)
         .direction(scrollable::Direction::Vertical(
             scrollable::Scrollbar::new().width(4).scroller_width(4),
         ));
-    container(container(entries).max_height(SHOWN_ROWS * height))
+    let entries = container(entries).max_height(SHOWN_ROWS * height);
+    let tabs = (!tabs.is_empty()).then(|| {
+        let tabs = tabs.into_iter().map(|tab| {
+            button(
+                text(tab.label)
+                    .size(TEXT_SMALL)
+                    .center()
+                    .width(Length::Fill),
+            )
+            .style(move |_theme, status| button_style(status, tab.active, 1.2, 0.0))
+            .padding([
+                crate::density::padding(4.0, crate::density::line(TEXT_SMALL)),
+                0.0,
+            ])
+            .width(Length::Fill)
+            .on_press(tab.on_pick)
+            .into()
+        });
+        container(row(tabs)).padding(4)
+    });
+    container(column![].push(tabs).push(entries).spacing(2))
         .style(panel_style)
         .padding(2)
         .into()

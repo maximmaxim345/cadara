@@ -12,8 +12,10 @@
 //! what it used.
 
 mod assembly;
+mod awaited;
 mod background;
 mod building;
+mod content;
 mod copies;
 mod drawing;
 mod inputs;
@@ -26,7 +28,9 @@ mod remote;
 
 pub use assembly::AssemblyKind;
 pub use assembly_module::build::SourceError;
+pub use awaited::Awaited;
 pub use background::{Background, Progress};
+pub use content::{Content, Contents};
 pub use copies::{Copies, Held};
 pub use drawing::DrawingKind;
 pub use kind::{Kind, KindBuild, Kinds};
@@ -34,8 +38,9 @@ pub use lines::{AskedLines, Lines, LinesError, LinesTask, ViewParts};
 pub use modeling_module::inputs::{Halt, WalkedStep};
 pub use notes::Notes;
 pub use part::PartKind;
-pub use remote::{Remote, Replica, ServeError, Soon};
+pub use remote::{ReadState, Remote, Replica, ServeError, Soon};
 
+use assembly_module::flexible::PlacedWith;
 use building::Building;
 use copies::Size;
 pub use inputs::outer_parameters;
@@ -152,7 +157,8 @@ enum Build {
     BeforeDraft,
     /// As its session shows it, leaving out its open draft.
     RolledBack,
-    /// To its end with overrides of its parameters, by the id [`source_build`] gives them.
+    /// To its end with values an instance sets, overrides of the parameters of a part or the
+    /// joints of an assembly, by the id [`source_build`] gives them.
     Overridden(Uuid),
     /// A part to its end with the open draft of its session spliced in, as if accepted.
     Drafted,
@@ -162,6 +168,8 @@ enum Build {
     /// that instance left out, and `edited` placed with its open draft as [`Build::Drafted`]
     /// and [`Build::DraftedOverridden`] build it.
     Hosting { instance: Uuid, edited: DataId },
+    /// A part up to the draft somebody else has open in it, by its id in the shared data.
+    Others(Uuid),
     /// A part edited in place at `instance` of `host`, with the overrides of that instance read
     /// from `host`: as its session shows it, or up to its open draft for `before_draft`.
     InPlace {
@@ -209,6 +217,16 @@ impl Build {
                     ..
                 }
         )
+    }
+
+    /// Whether it draws what somebody else in a live session has open.
+    const fn is_others(self) -> bool {
+        matches!(self, Self::Others(_))
+    }
+
+    /// Whether it builds beside what its data shows, so no Stop, build notice or first model is about it.
+    const fn beside(self) -> bool {
+        matches!(self, Self::BeforeDraft | Self::Others(_))
     }
 
     /// Whether the build is of a part with its open draft spliced in.
@@ -274,10 +292,6 @@ struct Found {
 /// How many builds besides the one used last of each data the cache keeps, so undo and redo find theirs.
 const OLDER: usize = 8;
 
-/// How many bytes of meshes kept or sent with older models placing others the cache keeps, since
-/// such a mesh grows with every instance.
-const OLDER_BYTES: usize = 256 << 20;
-
 /// The shown model a view asked for last, with every read it depends on.
 type ShownReads = Option<(Shown, Option<Arc<[Read]>>)>;
 
@@ -304,10 +318,8 @@ pub struct ModelCache {
     background: Option<Arc<dyn Background>>,
     /// Sends builds to a replica of the project instead.
     remote: Option<remote::Link>,
-    /// How many bytes of meshes older models placing others keep.
-    older_bytes: usize,
-    /// Builds in a replica for a page, so it keeps the mesh of each model it builds with the model,
-    /// and keeps no more builds for read only copies than for the project, since the page does.
+    /// Builds in a replica for a page, so it keeps no more builds for read only copies than for the
+    /// project, since the page does.
     for_page: bool,
     running: Mutex<HashMap<(DataId, Build), background::Running>>,
     /// The lines of views asked of the replica, by request.
@@ -315,7 +327,7 @@ pub struct ModelCache {
     /// Signalled whenever a background build lands.
     landed: Condvar,
     /// The builds that panicked, by what they built.
-    failed: Mutex<HashMap<(DataId, Build), background::Failed>>,
+    failed: Mutex<HashMap<(DataId, Build), Vec<background::Failed>>>,
     /// A drafted model without its preview, by the model it copies, which stands in once the draft closed.
     closed: Mutex<HashMap<DataId, (Shown, Shown)>>,
     /// The steps walks leave out, since building them was stopped or crashed.
@@ -356,7 +368,6 @@ impl ModelCache {
             background: None,
             remote: None,
             for_page: false,
-            older_bytes: OLDER_BYTES,
             running: Mutex::default(),
             asked_lines: Mutex::default(),
             landed: Condvar::default(),
@@ -374,13 +385,6 @@ impl ModelCache {
             #[cfg(not(target_arch = "wasm32"))]
             sources_started: AtomicUsize::default(),
         }
-    }
-
-    /// Keeps at most `bytes` of the meshes kept or sent with older models placing others.
-    #[must_use]
-    pub const fn keeping(mut self, bytes: usize) -> Self {
-        self.older_bytes = bytes;
-        self
     }
 
     /// This cache, still empty, with the builds read only copies use bounded by `copies`.
@@ -422,7 +426,7 @@ impl ModelCache {
             view,
             data,
             Build::Built,
-            &ParameterOverrides::new(),
+            PlacedWith::NOTHING,
             &Chain::default(),
         )
         .value
@@ -434,15 +438,9 @@ impl ModelCache {
     #[must_use]
     pub fn shown(&self, view: &Arc<ProjectView>, data: DataId) -> Option<Shown> {
         let build = shown_build(&self.kinds, view, data)?;
-        self.entry(
-            view,
-            data,
-            build,
-            &ParameterOverrides::new(),
-            &Chain::default(),
-        )
-        .value
-        .ok()
+        self.entry(view, data, build, PlacedWith::NOTHING, &Chain::default())
+            .value
+            .ok()
     }
 
     /// Like [`Self::shown_ready`], also making every read the result depends
@@ -632,12 +630,25 @@ impl ModelCache {
             .expect("attached values are keyed by their type")
     }
 
+    /// Whether the build of `data` used last places other models. Builds nothing.
+    #[must_use]
+    pub fn places_others(&self, data: DataId) -> bool {
+        self.lock()
+            .iter()
+            .filter(|(key, _)| key.0 == data)
+            .filter_map(|(_, kept)| kept.first())
+            .max_by_key(|entry| entry.used)
+            .and_then(|entry| entry.value.as_ref().ok())
+            .is_some_and(|shown| !shown.model().occurrences.is_empty())
+    }
+
     /// Drops the entries of data `view` no longer holds, those of the
     /// session views `view` shows as built, those of drafts it closed and
     /// overridden builds no entry places.
     ///
     /// Drops nothing for a read only copy, which may lack data the project holds.
     pub fn retain(&self, view: &ProjectView) {
+        self.end_others(view);
         if view.is_read_only_copy() {
             return;
         }
@@ -651,6 +662,7 @@ impl ModelCache {
             Build::Built => plain_session(&self.kinds, view, key.0).is_some(),
             Build::Shown => plain_session(&self.kinds, view, key.0) == Some(false),
             Build::BeforeDraft | Build::RolledBack => before_draft(view, key.0).is_some(),
+            Build::Others(id) => OthersDraft::of(view, key.0, id).is_some(),
             Build::Overridden(_) => {
                 plain_session(&self.kinds, view, key.0).is_some() && placed.contains(key)
             }
@@ -695,8 +707,10 @@ impl ModelCache {
         drop(entries);
         self.walks()
             .retain(|data, _| view.open_data_by_id::<ModelingModule>(*data).is_some());
-        self.failed()
-            .retain(|(data, _), _| plain_session(&self.kinds, view, *data).is_some());
+        self.failed().retain(|(data, build), _| match build {
+            Build::Others(id) => OthersDraft::of(view, *data, *id).is_some(),
+            _ => plain_session(&self.kinds, view, *data).is_some(),
+        });
         self.closed()
             .retain(|data, _| plain_session(&self.kinds, view, *data).is_some());
         if dropped {
@@ -705,13 +719,13 @@ impl ModelCache {
     }
 
     /// The valid entry of `data`, else a new build, which the background readies before it is kept.
-    /// An [`Build::Overridden`] build reads `overrides`.
+    /// An [`Build::Overridden`] build reads `with`.
     fn entry(
         &self,
         view: &Arc<ProjectView>,
         data: DataId,
         build: Build,
-        overrides: &ParameterOverrides,
+        with: PlacedWith<'_>,
         chain: &Chain,
     ) -> Found {
         let Some(depth) = chain.enter(data) else {
@@ -740,7 +754,7 @@ impl ModelCache {
         );
         let Some(claim) = self.building.claim(key, view) else {
             chain.leave();
-            return self.entry(view, data, build, overrides, chain);
+            return self.entry(view, data, build, with, chain);
         };
         // A build of another thread may have landed between the lookup above and the claim.
         if let Some(found) = self.cached(view, key) {
@@ -748,15 +762,16 @@ impl ModelCache {
             return found;
         }
         let (tracked, recorder) = TrackedProjectView::new(Arc::clone(view));
-        let named = !build.before_draft();
+        let named = !build.before_draft() && !build.is_others();
         let edited = match build {
             Build::Hosting { edited, .. } => Some(edited),
             _ => None,
         };
-        let inputs =
-            Inputs::new(self, data, claim.number(), named, view, &tracked, chain).showing(edited);
+        let inputs = Inputs::new(self, data, claim.number(), named, view, &tracked, chain)
+            .showing(edited)
+            .ending_early(build.is_others());
         let value = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            self.build_data(&tracked, data, build, overrides, &inputs)
+            self.build_data(&tracked, data, build, with, &inputs)
         }));
         self.note(claim.number(), None);
         let value = match value {
@@ -765,8 +780,7 @@ impl ModelCache {
                 if named && claim.number().is_none_or(|n| self.building.holds(n)) {
                     self.walking_now().remove(&data);
                 }
-                self.failed()
-                    .insert(key, background::Failed::new(view, recorder.freeze()));
+                self.note_failed(key, background::Failed::new(view, recorder.freeze()));
                 std::panic::resume_unwind(panic);
             }
         };
@@ -781,7 +795,7 @@ impl ModelCache {
             reads: Arc::clone(&reads),
             spent: looped.is_some() || self.builds_again(&value),
             outer,
-            size: Arc::new(Size::of(&value)),
+            size: Arc::new(Size::of(&value, self.remote.is_some())),
             value: value.clone(),
             used: 0,
             own_used: None,
@@ -836,7 +850,6 @@ impl ModelCache {
     fn stored(&self) {
         let mut entries = self.lock();
         let mut dropped = drop_oldest(&mut entries);
-        drop_older_meshes(&entries, self.older_bytes);
         let copied = entries.values().flatten().any(|e| e.copy_used.is_some());
         drop(entries);
         if copied {
@@ -862,7 +875,10 @@ impl ModelCache {
         self.answers()
             .retain(|key, answer| entries.contains_key(key) && !answer.view.is_read_only_copy());
         drop(entries);
-        self.failed().retain(|_, failed| !failed.on_copy());
+        self.failed().retain(|_, noted| {
+            noted.retain(|failed| !failed.on_copy());
+            !noted.is_empty()
+        });
         self.changed();
         match &self.background {
             Some(background) => background.discard(Box::new(dropped)),
@@ -876,7 +892,7 @@ impl ModelCache {
         tracked: &TrackedProjectView,
         data: DataId,
         build: Build,
-        overrides: &ParameterOverrides,
+        with: PlacedWith<'_>,
         inputs: &Inputs,
     ) -> Built {
         inputs.note(Read::Data(data));
@@ -892,7 +908,7 @@ impl ModelCache {
             view: tracked,
             data,
             build,
-            overrides,
+            with,
             inputs,
             prepared: std::cell::Cell::new(false),
         };
@@ -903,13 +919,9 @@ impl ModelCache {
         Ok(shown)
     }
 
-    /// Triangulates `model` before anyone can take it, and keeps its mesh with it for a page.
+    /// Triangulates `model` before anyone can take it.
     fn prepare(&self, model: &BuiltModel) {
-        if self.for_page {
-            model_mesh::rich_mesh::mesh_with(model);
-        } else {
-            model_mesh::rich_mesh::triangulate(model);
-        }
+        model_mesh::rich_mesh::triangulate(model);
         if let Some(background) = &self.background {
             background.prepare(model);
         }
@@ -935,35 +947,34 @@ impl ModelCache {
             .as_ref()
             .filter(|_| !self.building.stopped())
         {
-            let mut sources: Vec<((DataId, Build), &ParameterOverrides)> = Vec::new();
+            let mut sources: Vec<((DataId, Build), PlacedWith<'_>)> = Vec::new();
             for instance in assembly.instances() {
                 let key = (
                     instance.source,
-                    shown_source_build(view, instance.source, &instance.overrides, showing),
+                    shown_source_build(view, instance.source, instance.placed_with(), showing),
                 );
                 if assembly_module::references::insertable(&**view, host, instance.source).is_ok()
                     && sources.iter().all(|(started, _)| *started != key)
                     && valid(&self.kinds, &self.lock(), key, view, &mut HashMap::new()).is_none()
                 {
-                    sources.push((key, &instance.overrides));
+                    sources.push((key, instance.placed_with()));
                 }
             }
             // The part edited in place also builds with its own values, the check of its draft.
-            let own = ParameterOverrides::new();
             if let Some(edited) = showing {
                 let key = (edited, drafted_build(view, edited));
                 if key.1 == Build::Drafted
                     && sources.iter().all(|(started, _)| *started != key)
                     && valid(&self.kinds, &self.lock(), key, view, &mut HashMap::new()).is_none()
                 {
-                    sources.push((key, &own));
+                    sources.push((key, PlacedWith::NOTHING));
                 }
             }
             if sources.len() > 1 {
                 let cores = std::thread::available_parallelism().map_or(1, usize::from);
                 let parent = Building::outermost();
                 return std::thread::scope(|scope| {
-                    for (key, overrides) in sources.into_iter().skip(1) {
+                    for (key, with) in sources.into_iter().skip(1) {
                         if self.sources_started.fetch_add(1, Ordering::Relaxed) >= cores {
                             self.sources_started.fetch_sub(1, Ordering::Relaxed);
                             break;
@@ -973,7 +984,7 @@ impl ModelCache {
                             // A build that panics notes its failure, and placing it panics again as before.
                             let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                                 Building::started_by(parent, || {
-                                    self.entry(view, key.0, key.1, overrides, &Chain::default())
+                                    self.entry(view, key.0, key.1, with, &Chain::default())
                                 })
                             }));
                             self.sources_started.fetch_sub(1, Ordering::Relaxed);
@@ -1092,9 +1103,16 @@ fn older_since(entries: &Entries) -> u64 {
 /// Takes out every build that is neither [`in_use`], nor among the [`OLDER`] the project used last
 /// besides those, nor used by a read only copy.
 fn drop_oldest(entries: &mut Entries) -> Vec<Entry> {
-    let since = older_since(entries);
     let mut dropped = Vec::new();
-    entries.retain(|_, kept| {
+    // Nobody goes back to an earlier state of what somebody else has open.
+    for (_, kept) in entries.iter_mut().filter(|(key, _)| key.1.is_others()) {
+        dropped.extend(kept.drain(1.min(kept.len())..));
+    }
+    let since = older_since(entries);
+    entries.retain(|key, kept| {
+        if key.1.is_others() {
+            return !kept.is_empty();
+        }
         let last = own_last(kept);
         let mut indices = 0..;
         dropped.extend(kept.extract_if(.., |entry| {
@@ -1106,32 +1124,6 @@ fn drop_oldest(entries: &mut Entries) -> Vec<Entry> {
         !kept.is_empty()
     });
     dropped
-}
-
-/// The models placing others that are not the one used last of their data, each with when it was.
-fn older_placing(
-    entries: &HashMap<(DataId, Build), Vec<Entry>>,
-) -> impl Iterator<Item = (u64, &Arc<BuiltModel>)> {
-    entries
-        .values()
-        .flat_map(|kept| kept.iter().skip(1))
-        .filter_map(|entry| Some((entry.used, entry.value.as_ref().ok()?.model())))
-        .filter(|(_, model)| !model.occurrences.is_empty())
-}
-
-/// Lets the older models placing others go of the meshes kept or sent with them, those used
-/// longest ago first, until at most `bytes` are left. Their sources' meshes make them again.
-fn drop_older_meshes(entries: &HashMap<(DataId, Build), Vec<Entry>>, mut bytes: usize) {
-    let mut older: Vec<(u64, &Arc<BuiltModel>)> = older_placing(entries).collect();
-    older.sort_unstable_by_key(|(used, _)| std::cmp::Reverse(*used));
-    for (_, model) in older {
-        if let Some(left) = bytes.checked_sub(model.derived.size()) {
-            bytes = left;
-        } else {
-            bytes = 0;
-            model.derived.clear();
-        }
-    }
 }
 
 /// The index and value of the first entry at `key` that holds on `view`
@@ -1196,6 +1188,9 @@ fn holds_alone(
             | Build::InPlace {
                 before_draft: true, ..
             } => before_draft(built, key.0) == before_draft(view, key.0),
+            Build::Others(id) => {
+                OthersDraft::of(built, key.0, id) == OthersDraft::of(view, key.0, id)
+            }
             Build::Shown
             | Build::RolledBack
             | Build::Hosting { .. }
@@ -1221,6 +1216,30 @@ fn before_draft(view: &ProjectView, data: DataId) -> Option<BeforeDraft<'_>> {
         .session_data
         .shown()
         .before_draft()
+}
+
+/// A draft of somebody else in a data.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum OthersDraft<'a> {
+    Part(&'a modeling_module::shared_data::OthersDraft),
+    Assembly(&'a assembly_module::shared_data::OthersDraft),
+}
+
+impl<'a> OthersDraft<'a> {
+    /// The draft `id` in `data`, `None` while that lacks what it goes to.
+    pub(crate) fn of(view: &'a ProjectView, data: DataId, id: Uuid) -> Option<Self> {
+        if let Some(part) = view.open_data_by_id::<ModelingModule>(data) {
+            let draft = part.shared_data.drafts.get(&id)?;
+            return draft
+                .fits(part.persistent.steps())
+                .then_some(Self::Part(draft));
+        }
+        let assembly = view.open_data_by_id::<assembly_module::AssemblyModule>(data)?;
+        let draft = assembly.shared_data.drafts.get(&id)?;
+        draft
+            .fits(assembly.persistent)
+            .then_some(Self::Assembly(draft))
+    }
 }
 
 fn shown_build(kinds: &Kinds, view: &ProjectView, data: DataId) -> Option<Build> {
@@ -1258,15 +1277,15 @@ fn drafted_build(view: &ProjectView, data: DataId) -> Build {
     }
 }
 
-/// How `data` builds as a source with `overrides` in an assembly placing `showing` with its
+/// How `data` builds as a source in an assembly placing `showing` with its
 /// open draft at every instance: [`source_build`], with the draft spliced in for `showing`.
 fn shown_source_build(
     view: &ProjectView,
     data: DataId,
-    overrides: &ParameterOverrides,
+    with: PlacedWith<'_>,
     showing: Option<DataId>,
 ) -> Build {
-    let build = source_build(view, data, overrides);
+    let build = source_build(view, data, with);
     if showing != Some(data) {
         return build;
     }
@@ -1285,7 +1304,11 @@ pub fn override_id(
     data: DataId,
     overrides: &ParameterOverrides,
 ) -> Option<Uuid> {
-    match source_build(view, data, overrides) {
+    let with = PlacedWith {
+        overrides,
+        flexible: None,
+    };
+    match source_build(view, data, with) {
         Build::Overridden(id) => Some(id),
         _ => None,
     }
@@ -1324,15 +1347,23 @@ fn plain_session(kinds: &Kinds, view: &ProjectView, data: DataId) -> Option<bool
     kinds.of_data(view, data)?.plain_session(view, data)
 }
 
-/// How `data` builds as a source with `overrides`: by an id of those that change it, so equal ones share a build.
-fn source_build(view: &ProjectView, data: DataId, overrides: &ParameterOverrides) -> Build {
-    let effective = view
+/// How `data` builds as a source placed `with` values: by an id of those that change it, so
+/// equal ones share a build.
+fn source_build(view: &ProjectView, data: DataId, with: PlacedWith<'_>) -> Build {
+    let overrides = view
         .open_data_by_id::<ModelingModule>(data)
-        .map_or_default(|part| part.persistent.effective_overrides(overrides));
-    if effective.is_empty() {
+        .map(|part| part.persistent.effective_overrides(with.overrides))
+        .filter(|effective| !effective.is_empty())
+        .map(|effective| serde_json::to_vec(&effective));
+    let flexible = with.flexible.and_then(|flexible| {
+        let placed = view.open_data_by_id::<assembly_module::AssemblyModule>(data)?;
+        let effective = flexible.effective(placed.persistent);
+        (!effective.is_empty()).then(|| serde_json::to_vec(&effective))
+    });
+    let Some(json) = overrides.or(flexible) else {
         return Build::Built;
-    }
-    let json = serde_json::to_vec(&effective).expect("ids and expressions serialize to JSON");
+    };
+    let json = json.expect("ids, numbers and expressions serialize to JSON");
     let mut id = [0; 16];
     id.copy_from_slice(&blake3::hash(&json).as_bytes()[..16]);
     Build::Overridden(Uuid::from_bytes(id))

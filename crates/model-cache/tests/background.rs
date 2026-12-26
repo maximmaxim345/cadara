@@ -401,6 +401,39 @@ fn a_build_stopped_in_a_copy_still_runs_in_the_project_and_another_copy() {
 }
 
 #[test]
+fn one_stop_holds_for_every_copy_that_asked() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (queue, cache) = queued();
+    let _ = cache.shown_ready(&f.view(), part);
+    f.cube(part, 3.0, 3);
+    let earlier = f.project().log_len() - 1;
+    f.cube(part, 6.0, 5);
+    let tip = f.project().log_len() - 1;
+    let [checked, shown, before] = [tip, tip, earlier].map(|at| f.copy_at(at));
+    for view in [&checked, &shown, &checked] {
+        let _ = cache.shown_ready(view, part);
+    }
+    cache.stop(part);
+    for view in [&checked, &shown] {
+        let _ = cache.shown_ready(view, part);
+        assert!(!cache.building(part));
+    }
+
+    let _ = cache.shown_ready(&before, part);
+    assert!(cache.building(part), "another state was not stopped");
+    cache.stop(part);
+    for view in [&checked, &shown, &before] {
+        let _ = cache.shown_ready(view, part);
+        assert!(!cache.building(part));
+    }
+    cache.release_copies();
+    let _ = cache.shown_ready(&checked, part);
+    assert!(cache.building(part), "until no tab shows a copy");
+    queue.run();
+}
+
+#[test]
 fn a_build_a_copy_made_stands_in_once_the_project_used_it() {
     let mut f = Fixture::new();
     let part = f.part(0.0).1;
@@ -752,6 +785,8 @@ fn a_closed_draft_stands_in_without_its_preview() {
             part_number: None,
             expressions: Vec::new(),
             suppressed: false,
+            merged: false,
+            joins_touching: true,
             piece_marks: vec![],
         },
         origin: DraftOrigin::New(None),

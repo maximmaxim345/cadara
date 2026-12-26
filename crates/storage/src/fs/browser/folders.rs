@@ -12,7 +12,7 @@ use super::{
     read_aside, release_held, retry_succeeded, schedule_retry, start_guarded,
     start_waiting_guarded, when_over, GuardedWrite, State, BLOBS, STATE, STORE,
 };
-use crate::fs::{another_project, Change, Changed, FolderChange, Node, Revision, VIEW_ONLY};
+use crate::fs::{another_project, Changed, FolderChange, Node, Revision, VIEW_ONLY};
 use crate::layout::{free_folder, log_path, next_folder, PROJECT_LOG};
 use project::format::{project_id, DecodeError};
 use std::cell::RefCell;
@@ -319,6 +319,7 @@ pub(super) fn look(state: &mut State, path: &Path, write: Option<GuardedWrite>) 
             Err(e) => return missed(state, &path, write, &e),
         };
         if listed_again {
+            state.missing.insert(path.clone());
             state.folders.push(FolderChange::Restored {
                 from: project.clone(),
                 to: project.clone(),

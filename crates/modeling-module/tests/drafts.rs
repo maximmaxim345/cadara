@@ -12,8 +12,9 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData, Step};
-use modeling_module::session_data::StepDraft;
-use modeling_module::session_data::{Draft, DraftOrigin, Rollback, SessionChange, SessionData};
+use modeling_module::session_data::{
+    DeletedStep, Draft, DraftOrigin, Rollback, SessionChange, SessionData, StepDraft,
+};
 use modeling_module::topo::name::{
     Fingerprint, GeometryKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
 };
@@ -48,6 +49,7 @@ impl Fixture {
                     name: "Sketch 1".into(),
                     operation: ModelingOperation::Sketch(Sketch::default()),
                     part_number: None,
+                    joins_touching: true,
                     folder: None,
                 }),
                 cb,
@@ -93,7 +95,7 @@ impl Fixture {
     fn accept(&mut self) {
         let draft = self.draft().unwrap();
         let committed = self.steps().into_iter().find(|s| s.id == draft.item.id);
-        let (transactions, session) = draft.accept(committed.as_ref(), Rollback::End);
+        let (transactions, session) = draft.accept(committed.as_ref(), None, Rollback::End);
         self.commit(|data, cb| {
             for tx in transactions {
                 data.apply_persistent(tx, cb);
@@ -114,6 +116,8 @@ fn new_fillet_draft(id: Uuid) -> Draft {
             part_number: None,
             expressions: vec![],
             suppressed: false,
+            merged: false,
+            joins_touching: true,
             piece_marks: vec![],
         },
         origin: DraftOrigin::New(None),
@@ -217,6 +221,8 @@ fn unit_square() -> Sketch {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        real_size: false,
+        from_circles: vec![],
     }
 }
 
@@ -242,6 +248,7 @@ fn session_build_walks_up_to_the_draft() {
             name: String::new(),
             operation,
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }
@@ -254,6 +261,8 @@ fn session_build_walks_up_to_the_draft() {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                merged: false,
+                joins_touching: true,
                 piece_marks: vec![],
             },
             origin: DraftOrigin::Edit { edits: vec![] },
@@ -301,6 +310,7 @@ fn a_previewed_cut_shows_the_material_it_removes() {
             name: String::new(),
             operation,
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }
@@ -318,6 +328,8 @@ fn a_previewed_cut_shows_the_material_it_removes() {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                merged: false,
+                joins_touching: true,
                 piece_marks: vec![],
             },
             origin: DraftOrigin::New(None),
@@ -350,7 +362,8 @@ fn changes_to_reproduce_every_changed_field() {
     use modeling_module::operation::move_body::MoveBody;
     use modeling_module::operation::revolve::{Revolve, RevolveExtent};
     use modeling_module::operation::sweep::{
-        CurveChain, PathCurve, RoundProfile, Sweep, SweepGuide, SweepOrientation,
+        CurveChain, PartLength, PathCurve, PathEnd, RoundProfile, Sweep, SweepGuide,
+        SweepOrientation, SweepPart,
     };
     use modeling_module::placement::Placement;
     let pairs = [
@@ -437,6 +450,14 @@ fn changes_to_reproduce_every_changed_field() {
                     diameter: 6.0,
                     wall: Some(1.5),
                 }),
+                part: Some(SweepPart {
+                    length: PartLength::Share(40.0),
+                    flipped: true,
+                    start: Some(PathEnd {
+                        curve: Uuid::from_u128(11),
+                        last: true,
+                    }),
+                }),
             }),
         ),
         (
@@ -449,6 +470,10 @@ fn changes_to_reproduce_every_changed_field() {
                     sketch: Uuid::from_u128(9),
                     curves: vec![Uuid::from_u128(10)],
                 },
+                points: Vec::new(),
+                closed: true,
+                follows_turns: true,
+                ..Loft::default()
             }),
         ),
         (
@@ -464,6 +489,7 @@ fn changes_to_reproduce_every_changed_field() {
                     translation: [4.0, 0.0, 0.0],
                     rotation_deg: [0.0, 0.0, 45.0],
                 },
+                align: None,
             }),
         ),
     ];
@@ -700,6 +726,7 @@ fn flipped_old_hole(depth: f64, text: &str) -> (Step, Step) {
                 }),
                 part_number: None,
                 folder: None,
+                joins_touching: true,
             }),
             ModelingTransaction::SetExpression {
                 step_id: id,
@@ -1036,6 +1063,8 @@ fn a_draft_reads_only_the_steps_before_where_it_goes() {
         part_number: None,
         expressions: vec![],
         suppressed: false,
+        merged: false,
+        joins_touching: true,
         piece_marks: vec![],
     };
     let steps = [step(1), step(2), step(3)];
@@ -1081,6 +1110,223 @@ fn cancel_keeps_a_draft_only_with_an_undo_step_changed_since_it_was_reopened() {
     assert!(!draft(&session).kept_on_cancel(None));
 }
 
+/// A part session with an edit draft of the committed fillet `id` open, its radius set to 5.
+fn radius_draft(f: &mut Fixture, id: Uuid) {
+    let kept = kept_radius_draft(f, id);
+    f.session(SessionChange::OpenDraft(kept));
+}
+
+/// Accepts the open draft through the tool, like a dialog.
+fn accept_with_tool(f: &mut Fixture) {
+    use modeling_module::tool::{record, StepTool};
+    f.commit(|data, cb| record(StepTool::of(data).accept(), data, cb));
+}
+
+fn rename(id: Uuid, name: &str) -> ModelingTransaction {
+    ModelingTransaction::Rename(modeling_module::persistent_data::Rename {
+        id,
+        new_name: name.into(),
+    })
+}
+
+#[test]
+fn accept_writes_a_name_only_when_the_dialog_changed_it() {
+    let id = Uuid::from_u128(2);
+    for (typed, expected) in [(None, "Elsewhere"), (Some("Typed"), "Typed")] {
+        let mut f = Fixture::new();
+        radius_draft(&mut f, id);
+        if let Some(name) = typed {
+            f.session(SessionChange::RenameDraft(name.into()));
+        }
+        f.commit(|data, cb| data.apply_persistent(rename(id, "Elsewhere"), cb));
+
+        accept_with_tool(&mut f);
+
+        let step = f.steps().into_iter().find(|s| s.id == id).unwrap();
+        assert_eq!(step.name, expected);
+        assert_eq!(fillet_radius(&step), Some(5.0));
+    }
+}
+
+#[test]
+fn a_name_from_outside_reaches_the_undo_steps_the_dialog_did_not_name() {
+    let mut f = Fixture::new();
+    let id = Uuid::from_u128(2);
+    radius_draft(&mut f, id);
+    f.session(SessionChange::CheckpointDraft);
+    f.session(SessionChange::RenameDraft("Typed".into()));
+
+    f.session(SessionChange::TakeName("Elsewhere".into()));
+
+    assert_eq!(f.draft().unwrap().item.name, "Typed");
+    f.session(SessionChange::UndoDraft);
+    assert_eq!(f.draft().unwrap().item.name, "Elsewhere");
+}
+
+/// Deletes step `id` under the open dialog, which keeps it as the part last held it.
+fn delete_under_dialog(f: &mut Fixture, id: Uuid) {
+    let last = DeletedStep::of(&f.steps(), id).unwrap();
+    f.commit(|data, cb| {
+        data.apply_persistent(
+            ModelingTransaction::Delete(modeling_module::persistent_data::Delete {
+                id,
+                name: String::new(),
+            }),
+            cb,
+        );
+    });
+    let placed = last.placed(&f.steps());
+    f.session(SessionChange::SetDraftDeleted(Some(placed)));
+}
+
+/// What Accept of the open draft writes into the part.
+fn accepted(f: &Fixture) -> Vec<ModelingTransaction> {
+    use modeling_module::tool::StepTool;
+    let view = f.project.create_view(&f.reg).unwrap();
+    let data = view.open_data_by_id::<ModelingModule>(f.data).unwrap();
+    StepTool::of(&data)
+        .accept()
+        .into_iter()
+        .filter_map(|write| match write {
+            module::tool::Write::Persistent(tx) => Some(tx),
+            module::tool::Write::Session(_) => None,
+        })
+        .collect()
+}
+
+#[test]
+fn accept_adds_a_deleted_step_as_it_was_last_and_edits_it() {
+    let mut f = Fixture::new();
+    let id = Uuid::from_u128(2);
+    radius_draft(&mut f, id);
+    f.commit(|data, cb| {
+        data.apply_persistent(rename(id, "Elsewhere"), cb);
+        data.apply_persistent(
+            ModelingTransaction::Suppress {
+                step_id: id,
+                suppressed: true,
+            },
+            cb,
+        );
+    });
+    delete_under_dialog(&mut f, id);
+
+    accept_with_tool(&mut f);
+
+    let step = f.steps().into_iter().find(|s| s.id == id).unwrap();
+    assert_eq!(fillet_radius(&step), Some(5.0));
+    assert_eq!(step.name, "Elsewhere");
+    assert!(step.suppressed);
+}
+
+#[test]
+fn accepted_edits_stay_where_the_deletion_is_undone_or_another_accept_came_first() {
+    let mut f = Fixture::new();
+    let id = Uuid::from_u128(2);
+    radius_draft(&mut f, id);
+    let before = f.steps();
+    delete_under_dialog(&mut f, id);
+    let accepted = accepted(&f);
+    let other = rename(id, "Other dialog");
+
+    // The part of each log both windows end with, the deletion cancelled or still there.
+    let with_step = before.iter().find(|s| s.id == id).unwrap().clone();
+    let other_accept = [
+        ModelingTransaction::Create(Create {
+            id,
+            before: None,
+            name: with_step.name,
+            operation: with_step.operation,
+            part_number: None,
+            joins_touching: true,
+            folder: None,
+        }),
+        other,
+    ];
+    for first in [&other_accept[..1], &other_accept[..]] {
+        let mut merged = PersistentData::default();
+        for tx in first.iter().chain(&accepted) {
+            merged.apply(tx.clone());
+        }
+        let [step] = merged.steps() else {
+            panic!("one step stands for both");
+        };
+        assert_eq!(fillet_radius(step), Some(5.0));
+        assert_eq!(step.name == "Other dialog", first.len() == 2);
+    }
+}
+
+#[test]
+fn accept_of_a_deleted_step_leaves_the_rollback_bar() {
+    let mut f = Fixture::new();
+    let (id, last) = (Uuid::from_u128(2), Uuid::from_u128(3));
+    radius_draft(&mut f, id);
+    f.commit(|data, cb| {
+        data.apply_persistent(
+            ModelingTransaction::Create(Create {
+                id: last,
+                before: None,
+                name: "Fillet 2".into(),
+                operation: ModelingOperation::Fillet(Fillet::default()),
+                part_number: None,
+                joins_touching: true,
+                folder: None,
+            }),
+            cb,
+        );
+    });
+    f.session(SessionChange::SetRollback(Rollback::After(last)));
+    delete_under_dialog(&mut f, id);
+
+    accept_with_tool(&mut f);
+
+    let view = f.project.create_view(&f.reg).unwrap();
+    let data = view.open_data_by_id::<ModelingModule>(f.data).unwrap();
+    assert_eq!(data.session_data.rollback, Rollback::After(last));
+    assert_eq!(f.steps()[1].id, id);
+}
+
+#[test]
+fn a_deleted_step_goes_back_behind_the_step_it_followed() {
+    let step = |n: u128| {
+        let mut step = new_fillet_draft(Uuid::from_u128(n)).item;
+        step.name = n.to_string();
+        step
+    };
+    let part = [step(1), step(2), step(3), step(4)];
+    // The steps left in their order now, and the step the deleted third one goes before.
+    for (left, before) in [
+        (vec![1, 2, 4], Some(4)),
+        (vec![1, 2], None),
+        (vec![4, 1, 2], None),
+        (vec![2, 4, 1], Some(4)),
+        (vec![4], Some(4)),
+        (vec![2, 5, 4], Some(4)),
+        (vec![4, 2, 5], Some(5)),
+    ] {
+        let now: Vec<Step> = left.iter().copied().map(step).collect();
+        let mut f = Fixture::new();
+        let deleted = DeletedStep::of(&part, Uuid::from_u128(3))
+            .unwrap()
+            .placed(&now);
+        f.session(SessionChange::OpenDraft(Draft {
+            item: step(3),
+            origin: DraftOrigin::Edit { edits: vec![] },
+            ..new_fillet_draft(Uuid::from_u128(3))
+        }));
+        f.session(SessionChange::SetDraftDeleted(Some(deleted)));
+
+        let view = f.project.create_view(&f.reg).unwrap();
+        let data = view.open_data_by_id::<ModelingModule>(f.data).unwrap();
+        let origin = data.session_data.placed_draft().unwrap().origin;
+        assert_eq!(
+            origin,
+            DraftOrigin::New(before.map(Uuid::from_u128)),
+            "{left:?}"
+        );
+    }
+}
+
 /// Accepts `changes` drafted on a committed `operation` with an expression typed into `number`.
 /// The step is as the draft showed it, `number` holding a plain value.
 fn assert_accepts_as_shown(
@@ -1100,6 +1346,7 @@ fn assert_accepts_as_shown(
                 operation,
                 part_number: None,
                 folder: None,
+                joins_touching: true,
             }),
             ModelingTransaction::SetExpression {
                 step_id,

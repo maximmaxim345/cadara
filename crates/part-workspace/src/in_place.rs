@@ -4,8 +4,7 @@ use crate::boundary::Message;
 use crate::{PartWorkspace, ViewCx};
 use assembly_module::build::BuiltAssembly;
 use assembly_module::AssemblyModule;
-use modeling_module::expression::Parameter;
-use modeling_module::persistent_data::{BuiltModel, Step};
+use modeling_module::persistent_data::{BuiltModel, ParameterReads, Step};
 use modeling_module::step_error::{StepError, StepWarning};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -57,27 +56,20 @@ impl PartWorkspace {
             Self::persistent(cx).parameters(),
             &Self::outer_parameters(cx),
             &edited,
+            || Self::placed_reads(cx, &edited),
             Self::units(cx),
         )
     }
 
-    /// The notes under the Parameters row of `parameter` naming its value at each placement.
-    pub(crate) fn parameter_notes(cx: &ViewCx<'_>, parameter: &Parameter) -> Vec<String> {
-        let Some(placements) = Self::placements(cx) else {
-            return Vec::new();
-        };
-        let part = Self::persistent(cx);
-        let uses = part.parameter_units(&parameter.name, Self::draft(cx).map(|d| &d.item));
-        let unit =
-            workspace_kit::parameters::shown_unit(parameter, &Self::scope_parameters(cx), &uses);
-        placements::row_notes(
-            parameter,
-            part.parameters(),
-            &Self::outer_parameters(cx),
-            &placements,
-            unit,
-            Self::units(cx),
-        )
+    /// How the part reads its parameters with the overrides of `placement`.
+    pub(crate) fn placed_reads(cx: &ViewCx<'_>, placement: &Placement) -> ParameterReads {
+        Self::persistent(cx)
+            .overridden(&placement.overrides)
+            .parameter_reads(
+                &Self::outer_parameters(cx),
+                Self::draft(cx).map(|d| &d.item),
+            )
+            .shown_in(Self::units(cx))
     }
 
     /// The part to its end with its own values, as Accept would leave it with the open draft,
@@ -134,7 +126,8 @@ impl PartWorkspace {
         if let Some(own) = self.own_values(cx) {
             let status = Self::tool(cx).status(step, &self.dialog, &own.errors, &own.warnings, &[]);
             for error in status.errors.into_iter().filter(|e| !errors.contains(e)) {
-                let line = icara::StatusLine::error(format!("With {name}'s own values: {error}"));
+                let text = error.text(Self::units(cx));
+                let line = icara::StatusLine::error(format!("With {name}'s own values: {text}"));
                 lines.push(match self.failed_input(cx, &error.error, step) {
                     Some((_, repair)) => line.action("Pick again", repair),
                     None => line,
@@ -199,7 +192,7 @@ impl PartWorkspace {
                     .iter()
                     .find(|o| o.id == *instance)
                     .and_then(|o| o.source.errors.iter().find(|e| e.step == *step))
-                    .map_or_default(|e| format!(" {e}"));
+                    .map_or_default(|e| format!(" {}", e.text(Self::units(cx))));
                 icara::StatusLine::error(format!(
                     "With {placement}'s values: {name} fails.{reason}"
                 ))

@@ -51,6 +51,10 @@ pub enum Icon {
     BaseView,
     /// A wide and a narrow outline in line, for a view beside another.
     SideView,
+    /// A wide box in cells, for the title block of a drawing.
+    TitleBlock,
+    /// A letter, for a text on a drawing.
+    Note,
     /// A pencil, for a draft kept for later.
     Draft,
     /// A cross, for closing and clearing.
@@ -71,11 +75,23 @@ pub enum Icon {
     Combine,
     /// A spring seen from the side, its section at the start.
     Coil,
+    /// A box in two halves beside a dashed line, for splitting a body.
+    Split,
+    /// A small square growing into a large one, for scaling a body.
+    Scale,
+    Gear,
     /// A bracket seen from the side, a wall across its corner.
     Rib,
     /// A block with one side leaning away from the upright it had.
     DraftFaces,
+    /// A bent sheet seen from its end, the curve it follows on its outside.
+    ContourFlange,
+    /// A sheet seen from its end with a wall bent up at its edge.
+    Flange,
+    /// A box cut across, one corner bent and the other ripped open.
+    ConvertToSheet,
     Hole,
+    Thread,
     Pattern,
     Mirror,
     Move,
@@ -88,10 +104,14 @@ pub enum Icon {
     Rigid,
     Revolute,
     Slider,
+    /// A cylinder beside a double arrow, for turning about an axis and sliding along it.
+    Cylindrical,
     /// A plate seen from the side with arrows on it, for a part sliding on a plane.
     Planar,
     /// A ball in its socket with a rod on it, for a part turning every way about a point.
     Ball,
+    /// Two meshing gears, for joints that move together.
+    MotionLink,
     /// A pushpin, for grounding and grounded parts.
     Ground,
     /// A padlock, for parts that can't move.
@@ -101,6 +121,8 @@ pub enum Icon {
     Interference,
     /// A sheet with four flanges laid flat, its bends dashed.
     FlatPattern,
+    /// A speech bubble, for comments.
+    Comment,
     /// Two plates with an arrow between them, for showing parts apart.
     Explode,
     Play,
@@ -122,10 +144,13 @@ pub enum Icon {
     Circle,
     TwoPointCircle,
     ThreePointCircle,
+    Ellipse,
+    EllipticalArc,
     Arc,
     CenterArc,
     TangentArc,
     Spline,
+    Text,
     Slot,
     Polygon,
     CircumscribedPolygon,
@@ -177,6 +202,14 @@ pub enum Icon {
     Book,
     /// A tag on a ring, for the first guided lesson.
     KeyTag,
+    /// An L with a brace, for the lesson on rules and parameters.
+    ShelfBracket,
+    /// A plate with a row of holes, for the lesson on patterns.
+    WallPlate,
+    /// A turned part from the side, for the lesson on Revolve.
+    Knob,
+    /// Two leaves on one axis, for the lesson on joints.
+    Hinge,
     ChevronDown,
     ChevronUp,
     ChevronRight,
@@ -194,6 +227,8 @@ pub enum Icon {
     OffsetFace,
     /// An arc with a second one inside it, closed at both ends, for thickening faces.
     Thicken,
+    /// A block with an arrow to its dashed side, moved and leaning, for moving faces.
+    MoveFace,
 }
 
 impl Icon {
@@ -211,6 +246,8 @@ impl Icon {
             Self::Drawing => outlines::DRAWING,
             Self::BaseView => outlines::BASE_VIEW,
             Self::SideView => outlines::SIDE_VIEW,
+            Self::TitleBlock => outlines::TITLE_BLOCK,
+            Self::Note => outlines::NOTE,
             Self::Draft => outlines::DRAFT,
             Self::Close => outlines::CLOSE,
             Self::Delete => outlines::DELETE,
@@ -225,9 +262,16 @@ impl Icon {
             Self::Lid => outlines::LID,
             Self::Combine => outlines::COMBINE,
             Self::Coil => outlines::COIL,
+            Self::Split => outlines::SPLIT,
+            Self::Scale => outlines::SCALE,
+            Self::Gear => outlines::GEAR,
             Self::Rib => outlines::RIB,
             Self::DraftFaces => outlines::DRAFT_FACES,
+            Self::ContourFlange => outlines::CONTOUR_FLANGE,
+            Self::Flange => outlines::FLANGE,
+            Self::ConvertToSheet => outlines::CONVERT_TO_SHEET,
             Self::Hole => outlines::HOLE,
+            Self::Thread => outlines::THREAD,
             Self::Pattern => outlines::PATTERN,
             Self::Mirror => outlines::MIRROR,
             Self::Move => outlines::MOVE,
@@ -239,14 +283,17 @@ impl Icon {
             Self::Rigid => outlines::RIGID,
             Self::Revolute => outlines::REVOLUTE,
             Self::Slider => outlines::SLIDER,
+            Self::Cylindrical => outlines::CYLINDRICAL,
             Self::Planar => outlines::PLANAR,
             Self::Ball => outlines::BALL,
+            Self::MotionLink => outlines::MOTION_LINK,
             Self::Ground => outlines::GROUND,
             Self::Lock => outlines::LOCK,
             Self::Section => outlines::SECTION,
             Self::Measure => outlines::MEASURE,
             Self::Interference => outlines::INTERFERENCE,
             Self::FlatPattern => outlines::FLAT_PATTERN,
+            Self::Comment => outlines::COMMENT,
             Self::Explode => outlines::EXPLODE,
             Self::Play => outlines::PLAY,
             Self::Stop => outlines::STOP,
@@ -262,10 +309,13 @@ impl Icon {
             Self::Circle => outlines::CIRCLE,
             Self::TwoPointCircle => outlines::TWO_POINT_CIRCLE,
             Self::ThreePointCircle => outlines::THREE_POINT_CIRCLE,
+            Self::Ellipse => outlines::ELLIPSE,
+            Self::EllipticalArc => outlines::ELLIPTICAL_ARC,
             Self::Arc => outlines::ARC,
             Self::CenterArc => outlines::CENTER_ARC,
             Self::TangentArc => outlines::TANGENT_ARC,
             Self::Spline => outlines::SPLINE,
+            Self::Text => outlines::TEXT,
             Self::Slot => outlines::SLOT,
             Self::Polygon => outlines::POLYGON,
             Self::CircumscribedPolygon => outlines::CIRCUMSCRIBED_POLYGON,
@@ -309,6 +359,10 @@ impl Icon {
             Self::Collection => outlines::COLLECTION,
             Self::Book => outlines::BOOK,
             Self::KeyTag => outlines::KEY_TAG,
+            Self::ShelfBracket => outlines::SHELF_BRACKET,
+            Self::WallPlate => outlines::WALL_PLATE,
+            Self::Knob => outlines::KNOB,
+            Self::Hinge => outlines::HINGE,
             Self::ChevronDown | Self::ChevronUp => outlines::CHEVRON_DOWN,
             Self::ChevronRight => outlines::CHEVRON_RIGHT,
             Self::Panels => outlines::PANELS,
@@ -318,6 +372,7 @@ impl Icon {
             Self::DeleteFace => outlines::DELETE_FACE,
             Self::OffsetFace => outlines::OFFSET_FACE,
             Self::Thicken => outlines::THICKEN,
+            Self::MoveFace => outlines::MOVE_FACE,
         };
         (outline, matches!(self, Self::ChevronUp))
     }
@@ -575,6 +630,28 @@ pub fn eye_toggle<'a, Message: Clone + 'a>(
     } else {
         eye
     }
+}
+
+/// Borderless button in a row showing `count` beside a small line icon.
+pub fn count_button<'a, Message: Clone + 'a>(
+    glyph: Icon,
+    count: usize,
+    on_press: Option<Message>,
+) -> Element<'a, Message> {
+    let ink = crate::theme::INK;
+    let count = iced::widget::text(count.to_string())
+        .size(crate::theme::TEXT_SMALL)
+        .color(ink);
+    crate::hit_area(
+        crate::button(
+            iced::widget::row![icon(glyph, 14.0, ink), count]
+                .spacing(2)
+                .align_y(iced::Alignment::Center),
+        )
+        .style(|_theme, _status| crate::button::Style::default())
+        .padding(0)
+        .on_press_maybe(on_press),
+    )
 }
 
 /// Borderless button showing a line icon, pressed in while `active`.

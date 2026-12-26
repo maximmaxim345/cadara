@@ -44,8 +44,12 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-/// Variants the app never writes, which the log leaves out.
-const NEVER_WRITTEN: &[(&str, &str)] = &[("LogPayload", "Checkpoint")];
+/// Variants the app never writes, or leaves out as the default, which the log leaves out.
+const NEVER_WRITTEN: &[(&str, &str)] = &[
+    ("LogPayload", "Checkpoint"),
+    ("SketchEntity", "Curve"),
+    ("FileFormat", "Step"),
+];
 
 /// The part, the assembly and the drawing the log's own lines create, which added lines change.
 const PART: &str = "da7a0000-0000-4000-8000-000000000001";
@@ -99,6 +103,10 @@ fn render_setup() -> String {
     <render_setup::RenderSetupModule as module::Module>::uuid().to_string()
 }
 
+fn annotations() -> String {
+    <annotations::AnnotationsModule as module::Module>::uuid().to_string()
+}
+
 fn info() -> String {
     <project_info::ProjectInfoModule as module::Module>::uuid().to_string()
 }
@@ -109,7 +117,16 @@ const SESSION: &str = "5e55107e-0000-4000-8000-000000000002";
 /// The log as a saved project, every module at the version 1 it had when the log was written.
 fn saved(log: &[String]) -> Vec<u8> {
     let head = json!({
-        "modules": { modeling(): 1, assembly(): 1, branches(): 1, drawing(): 1, info(): 1, materials(): 1, render_setup(): 1 },
+        "modules": {
+            modeling(): 1,
+            assembly(): 1,
+            branches(): 1,
+            drawing(): 1,
+            info(): 1,
+            materials(): 1,
+            render_setup(): 1,
+            annotations(): 1,
+        },
         "uuid": "7e57da7a-0000-4000-8000-000000000001",
     })
     .to_string();
@@ -158,6 +175,8 @@ fn state(view: &project::ProjectView) -> Value {
             json!({ "id": id, "materials": library.persistent, "user": library.persistent_user })
         } else if let Some(setup) = view.open_data_by_id::<render_setup::RenderSetupModule>(id) {
             json!({ "id": id, "render_setup": setup.persistent })
+        } else if let Some(comments) = view.open_data_by_id::<annotations::AnnotationsModule>(id) {
+            json!({ "id": id, "annotations": comments.persistent })
         } else if let Some(info) = view.open_data_by_id::<project_info::ProjectInfoModule>(id) {
             json!({ "id": id, "info": info.persistent })
         } else {
@@ -490,6 +509,9 @@ fn trace_entry(seen: &Seen, entry: &Value) -> Result<(), String> {
             ("Transaction", m) if m == render_setup() => seen
                 .trace::<render_setup::RenderSetupChange>(data)
                 .map(drop),
+            ("Transaction", m) if m == annotations() => {
+                seen.trace::<annotations::AnnotationsChange>(data).map(drop)
+            }
             ("Transaction", m) if m == info() => {
                 seen.trace::<project_info::InfoChange>(data).map(drop)
             }
@@ -915,6 +937,9 @@ fn aim(log: &[Value], found: &mut [(Target, Value)]) {
     let explosion = named(Target::Assembly, "AddExplosion", Some("id"))
         .first()
         .cloned();
+    let link = named(Target::Assembly, "AddMotionLink", Some("id"))
+        .first()
+        .cloned();
     let inline = named(Target::Assembly, "AddInlinePart", Some("data"))
         .first()
         .cloned();
@@ -924,6 +949,12 @@ fn aim(log: &[Value], found: &mut [(Target, Value)]) {
     let shown = named(Target::Drawing, "AddView", Some("view"))
         .first()
         .map(|view| view["id"].clone());
+    let dimension = named(Target::Drawing, "AddDimension", Some("id"))
+        .first()
+        .cloned();
+    let note = named(Target::Drawing, "AddNote", Some("note"))
+        .first()
+        .map(|note| note["id"].clone());
     for (target, value) in found.iter_mut() {
         let variant = kind(value).to_owned();
         let inner = &mut value[&variant];
@@ -963,11 +994,17 @@ fn aim(log: &[Value], found: &mut [(Target, Value)]) {
             (Target::Assembly, "RemoveJoint") => set(inner, joint.as_ref()),
             (Target::Assembly, "EditExplosion") => set(&mut inner["id"], explosion.as_ref()),
             (Target::Assembly, "RemoveExplosion") => set(inner, explosion.as_ref()),
+            (Target::Assembly, "EditMotionLink") => set(&mut inner["id"], link.as_ref()),
+            (Target::Assembly, "RemoveMotionLink") => set(inner, link.as_ref()),
             (Target::Assembly, "RenameInlinePart") => set(&mut inner["data"], inline.as_ref()),
             (Target::Assembly, "RemoveInlinePart") => set(inner, inline.as_ref()),
             (Target::Drawing, "AddView") => set(&mut inner["sheet"], sheet.as_ref()),
             (Target::Drawing, "EditSheet") => set(&mut inner["id"], sheet.as_ref()),
             (Target::Drawing, "EditView") => set(&mut inner["id"], shown.as_ref()),
+            (Target::Drawing, "AddDimension") => set(&mut inner["view"], shown.as_ref()),
+            (Target::Drawing, "EditDimension") => set(&mut inner["id"], dimension.as_ref()),
+            (Target::Drawing, "AddNote") => set(&mut inner["sheet"], sheet.as_ref()),
+            (Target::Drawing, "EditNote") => set(&mut inner["id"], note.as_ref()),
             _ => {}
         }
     }
@@ -1094,6 +1131,7 @@ fn lines(log: &[Value], mut found: Vec<(Target, Value)>) -> Vec<String> {
                 | "DeleteParameter"
                 | "RemoveInstance"
                 | "RemoveJoint"
+                | "RemoveMotionLink"
                 | "RemoveInlinePart"
                 | "RemoveExplosion"
         )
@@ -1189,7 +1227,7 @@ fn the_log_holds_every_variant_and_replays_as_recorded() {
 
 /// The fields an old line gains when it is written again, by the type that holds them, with the
 /// default they read as. Each came after the line and is always written.
-fn gained() -> [(&'static str, &'static str, Value); 9] {
+fn gained() -> [(&'static str, &'static str, Value); 10] {
     let open = json!({ "min": null, "max": null });
     [
         ("Hole", "drill", Value::Null),
@@ -1201,6 +1239,7 @@ fn gained() -> [(&'static str, &'static str, Value); 9] {
         ("Sketch", "fillets", json!([])),
         ("Sketch", "polygons", json!([])),
         ("Sweep", "chain", json!(true)),
+        ("View", "centers", json!(false)),
     ]
 }
 
@@ -1208,6 +1247,7 @@ fn gained() -> [(&'static str, &'static str, Value); 9] {
 fn type_under(key: &str) -> &str {
     match key {
         "AddJoint" => "Joint",
+        "view" | "views" => "View",
         key => key,
     }
 }
@@ -1344,4 +1384,43 @@ fn the_lines_of_a_second_branch_are_numbered_on_from_the_first() {
         "a line of format version 1 becomes a current one"
     );
     assert_eq!(renumbered(&now), now, "numbered lines stay");
+}
+
+#[test]
+fn the_part_hidden_inside_a_placed_assembly_is_left_out_of_what_the_log_shows() {
+    let reg = modules::registry();
+    let log = read_log();
+    let hides = (log.iter())
+        .position(|line| line.contains("SetHiddenInside"))
+        .expect("a line hides a part");
+    let outer = project::DataId::from_uuid(uuid::uuid!("da7a0000-0000-4000-8000-000000000007"));
+    let path = [
+        uuid::uuid!("0ccc0000-0000-4000-8000-000000000003"),
+        uuid::uuid!("0ccc0000-0000-4000-8000-000000000002"),
+    ];
+    let shows = |lines: &[String]| {
+        let mut project =
+            project::Project::from_bytes(&saved(lines), &reg).expect("the lines load");
+        let view = project.create_view(&reg).expect("the log replays");
+        // The workspace hides what the user hid when it opens the assembly.
+        let mut cb = project::ChangeBuilder::from(&view);
+        let data = view.open_data_by_id::<AssemblyModule>(outer);
+        let data = data.expect("the lines create the outer assembly");
+        for path in data.persistent_user.hidden_inside.iter().cloned() {
+            let hide = assembly_module::session::SessionChange::ToggleHiddenInside(path);
+            data.apply_session(hide, &mut cb);
+        }
+        project.apply_changes(cb, &reg).expect("the parts hide");
+        let view = std::sync::Arc::new(project.create_view(&reg).expect("the log replays"));
+        let built = model_cache::ModelCache::new(modules::kinds())
+            .shown(&view, outer)
+            .and_then(|shown| shown.output::<assembly_module::build::BuiltAssembly>())
+            .expect("the outer assembly builds");
+        let leaves = built.model.leaves();
+        let part = leaves.iter().find(|leaf| leaf.ids() == path);
+        let shown = part.expect("the path leads to a part").shown;
+        (shown, built.model.shape.solids().len())
+    };
+    assert_eq!(shows(&log[..hides]), (true, 2));
+    assert_eq!(shows(&log[..=hides]), (false, 1));
 }

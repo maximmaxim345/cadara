@@ -23,6 +23,7 @@ use std::sync::Arc;
 use model_mesh::rich_mesh::{PickableFace, RichMesh};
 use modeling_module::topo::name::{Fingerprint, NameTag, TopoName};
 
+pub use super::others_drafts::OthersGhost;
 use super::reference_images::ImageDrawData;
 use super::sketch_overlay::SketchDrawData;
 use super::state::ModelingViewportState;
@@ -38,6 +39,8 @@ pub struct OverlayContent {
     pub before_draft: Option<Arc<RichMesh>>,
     pub sketch: Arc<SketchDrawData>,
     pub images: ImageDrawData,
+    /// The drafts other people have open in the model.
+    pub others: OthersGhost,
 }
 
 /// Everything the overlay layer draws from, besides the depth of the surface.
@@ -169,21 +172,43 @@ impl Highlights {
             .view
             .hovered
             .as_ref()
+            // The open pick list names the part beside its face.
+            .filter(|_| state.tools.pick_list.is_none())
             .and_then(|name| state.part_click_target(name));
-        let is_selected =
-            |name: &TopoName, fingerprint: &Fingerprint| state.is_selected(name, fingerprint);
+        let inside = |name: &TopoName, paths: &[Vec<uuid::Uuid>]| {
+            paths.iter().any(|path| name.placed_by(path))
+        };
         let (selected_body, hovered_body) = (
             body_index(mesh, state.inbox.selected_body.as_ref()),
             body_index(mesh, state.inbox.hovered_body.as_ref()),
         );
+        // A thread lights as a whole, except while a preview shows what a draft makes of it.
+        let drafting = content.before_draft.is_some();
         let held_bodies: Vec<u32> = (state.inbox.held_bodies.iter())
             .filter_map(|body| body_index(mesh, Some(body)))
             .collect();
         let face_selected = |face: &PickableFace| {
-            is_selected(&face.name, &face.fingerprint)
+            let of = lit_as(content, face);
+            state.is_selected(&of.name, &of.fingerprint, mesh.model.as_ref())
+                // The preview may have cut the picked wall into several strips.
+                || drafting
+                    && state.view.selected.iter().any(|p| p.name == face.name)
                 || face_body(mesh, face)
                     .is_some_and(|body| selected_body == Some(body) || held_bodies.contains(&body))
         };
+        let outlined_bodies: Vec<u32> = state
+            .inbox
+            .outlined_bodies
+            .iter()
+            .filter_map(|body| body_index(mesh, Some(body)))
+            .collect();
+        let outlined_faces: HashSet<&TopoName> = mesh
+            .faces
+            .iter()
+            .filter(|_| !outlined_bodies.is_empty())
+            .filter(|face| face_body(mesh, face).is_some_and(|b| outlined_bodies.contains(&b)))
+            .map(|face| &face.name)
+            .collect();
         let boxed = state.tools.box_drag.as_ref().map(|b| &b.picks);
         let is_hovered = |name: &TopoName, fingerprint: &Fingerprint| {
             (state.hover_is(name, fingerprint) && hovered_part.is_none())
@@ -209,26 +234,33 @@ impl Highlights {
                     )
                 });
         let edge_mesh = content.before_draft.as_ref().unwrap_or(mesh);
+        let edge_model = edge_mesh.model.as_ref();
         let edges = (edge_mesh.edges.iter().enumerate())
             .filter_map(|(index, edge)| {
                 // A whole part shows as its outline so its shading stays readable.
                 let look = if state.inbox.named.as_ref() == Some(&edge.name) {
                     EdgeLook::Hovered
-                } else if is_selected(&edge.name, &edge.fingerprint)
+                } else if state.is_selected(&edge.name, &edge.fingerprint, edge_model)
                     || placed_part(&edge.name).is_some_and(|part| selected_parts.contains(&part))
+                    || inside(&edge.name, &state.view.selected_inside)
                     || edge
                         .adjacency
                         .iter()
                         .any(|face| state.inbox.picked_body_faces.contains(face))
-                    || state.holds(&edge.name, &edge.fingerprint)
+                    || state.holds(&edge.name, &edge.fingerprint, edge_model)
                 {
                     EdgeLook::Selected
-                } else if edge.name.tag == NameTag::Inserted
-                    && state.inbox.outlined_parts.contains(&edge.name.step)
+                } else if (edge.name.tag == NameTag::Inserted
+                    && state.inbox.outlined_parts.contains(&edge.name.step))
+                    || edge
+                        .adjacency
+                        .iter()
+                        .any(|face| outlined_faces.contains(face))
                 {
                     EdgeLook::Outline
                 } else if is_hovered(&edge.name, &edge.fingerprint)
                     || (hovered_part.is_some() && placed_part(&edge.name) == hovered_part)
+                    || inside(&edge.name, state.view.hovered_inside.as_slice())
                     || edge
                         .adjacency
                         .iter()
@@ -245,7 +277,8 @@ impl Highlights {
         Self {
             selected_faces: spans(&face_selected),
             hovered_faces: spans(&|face| {
-                (is_hovered(&face.name, &face.fingerprint)
+                let of = lit_as(content, face);
+                (is_hovered(&of.name, &of.fingerprint)
                     || state.inbox.step_highlight.contains(&face.name.step)
                     || hovered_body.is_some_and(|body| face_body(mesh, face) == Some(body)))
                     && !face_selected(face)
@@ -266,6 +299,15 @@ impl Highlights {
             .as_deref()
             .filter(|_| self.before_draft)
             .unwrap_or(&content.mesh)
+    }
+}
+
+/// The face whose hover and selection light `face`, the strip that stands for it on a thread picked as a whole.
+fn lit_as<'a>(content: &'a OverlayContent, face: &'a PickableFace) -> &'a PickableFace {
+    if content.before_draft.is_some() || !content.state.picks_whole_threads() {
+        face
+    } else {
+        content.mesh.whole(face)
     }
 }
 

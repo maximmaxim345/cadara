@@ -1,9 +1,12 @@
 //! The notes a part edited in place shows about its placements, in the words of
 //! `docs/specs/edit-in-place.md` section 3.3.
+#![cfg(not(target_arch = "wasm32"))]
 
 use modeling_module::expression::{Expression, Parameter, ParameterOverrides, Units};
 use modeling_module::number::Unit;
 use modeling_module::parameters::Parameters;
+use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
+use module::DataSection;
 use workspace_kit::placements::{field_note, row_notes, Placement};
 
 /// Leg's `length` of 680 mm and `width` reading `length / 10`.
@@ -14,6 +17,14 @@ fn leg() -> (Parameters, Parameter, Parameter) {
     table.set(length.clone());
     table.set(width.clone());
     (table, length, width)
+}
+
+fn part(table: &Parameters) -> PersistentData {
+    let mut part = PersistentData::default();
+    for parameter in table.iter() {
+        part.apply(ModelingTransaction::SetParameter(parameter.clone()));
+    }
+    part
 }
 
 /// Leg 1 to Leg 4, Leg 2 overriding `length` with `override_text`, `edited` the one edited.
@@ -35,14 +46,16 @@ fn placements(length: &Parameter, override_text: &str, edited: usize) -> Vec<Pla
 }
 
 fn notes(parameter: &Parameter, table: &Parameters, placements: &[Placement]) -> Vec<String> {
-    row_notes(
-        parameter,
-        table,
-        &[],
-        placements,
-        Some(Unit::Millimeter),
-        Units::default(),
-    )
+    let part = part(table);
+    let placed: Vec<_> = placements
+        .iter()
+        .map(|p| {
+            let reads = part.overridden(&p.overrides).parameter_reads(&[], None);
+            (p.clone(), reads)
+        })
+        .collect();
+    let reads = part.parameter_reads(&[], None);
+    row_notes(parameter, table, &reads, &placed, Units::default())
 }
 
 #[test]
@@ -104,6 +117,27 @@ fn an_overriding_expression_shows_with_its_value() {
 }
 
 #[test]
+fn a_plain_formula_takes_the_unit_of_an_override() {
+    let mut table = Parameters::default();
+    let width = Parameter::new("width", "30");
+    let half = Parameter::new("half", "width / 2");
+    table.set(width.clone());
+    table.set(half.clone());
+    // Gives `half` its millimeters.
+    table.set(Parameter::new("total", "half + 3 mm"));
+    let at = |text: &str| notes(&half, &table, &placements(&width, text, 1))[1].clone();
+    assert_eq!(at("60 mm"), "Leg 2: 30 mm, from its width");
+    assert_eq!(at("60"), "Leg 2: 30 mm, from its width");
+    assert_eq!(
+        notes(&width, &table, &placements(&width, "60", 1)),
+        [
+            "Leg 1 (this one), Leg 3 and Leg 4: 30 mm",
+            "Leg 2 uses 60 mm"
+        ]
+    );
+}
+
+#[test]
 fn every_placement_taking_the_source_s_value_is_counted() {
     let (table, length, _) = leg();
     let mut placements = placements(&length, "820 mm", 3);
@@ -130,6 +164,11 @@ fn a_dialog_field_names_the_edited_placement_s_value_where_it_differs() {
             &table,
             &[],
             at,
+            || {
+                part(&table)
+                    .overridden(&at.overrides)
+                    .parameter_reads(&[], None)
+            },
             Units::default(),
         )
     };

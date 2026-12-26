@@ -2,12 +2,14 @@
 
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
+use workspace_kit::look_up::LookUp;
 
 use crate::design_panel::{MenuTarget, RenameTarget, StepMessage, RENAME_FIELD};
 use crate::flat_pattern::FlatMessage;
 use crate::material_dialog::MaterialMessage;
 use crate::selection::PickField;
 
+use assembly_module::interference::PieceId;
 use icara::menu_item;
 use iced::keyboard::{key::Named, Key};
 use modeling_module::body::{BodyId, PartId};
@@ -24,7 +26,6 @@ use uuid::Uuid;
 pub enum PanelMessage {
     ToggleStepVisibility(Uuid),
     ToggleDesignPanel,
-    ToggleSectionsPanel,
     TogglePartsPanel,
     TogglePartVisibility(modeling_module::body::PartId),
     /// Shows only this part, or every part again when it already is the only one shown.
@@ -32,8 +33,9 @@ pub enum PanelMessage {
     SelectPart(modeling_module::body::PartId),
     /// The pointer entered or left the row of a part.
     HoverPart(modeling_module::body::PartId, bool),
-    ToggleParamsPanel,
-    OpenParamsPanel,
+    /// Folds the Views or the Parameters panel to its title.
+    Fold(LookUp),
+    Open(LookUp),
 }
 
 impl PartWorkspace {
@@ -220,7 +222,7 @@ impl PartWorkspace {
 
     #[allow(clippy::too_many_lines)]
     pub(crate) fn parts_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
-        use iced::widget::{column, container, scrollable, text};
+        use iced::widget::{column, container, text};
 
         let mut rows = column![];
         let parts = Self::parts(cx);
@@ -277,10 +279,10 @@ impl PartWorkspace {
             );
             let PartId::Body(id) = &part;
             let body = self.body_material(cx, id);
-            let glyph = body.as_ref().and_then(|b| b.material.as_ref()).map_or(
+            let glyph = body.as_ref().and_then(|b| b.look()).map_or(
                 icara::RowIcon::Icon(icara::Icon::Part),
-                |material| {
-                    let fill = workspace_kit::materials::glyph_fill(&material.look);
+                |look| {
+                    let fill = workspace_kit::materials::glyph_fill(&look);
                     icara::RowIcon::Filled(icara::Icon::Part, fill)
                 },
             );
@@ -303,7 +305,7 @@ impl PartWorkspace {
                     move |key| part_key(&part, key)
                 });
             let row = match tip {
-                Some(tip) => icara::tooltip(row, tip),
+                Some(tip) => icara::row_tooltip(row, tip),
                 None => row.into(),
             };
             rows = rows.push(
@@ -312,7 +314,7 @@ impl PartWorkspace {
                     .on_exit(Message::Panel(PanelMessage::HoverPart(part, false))),
             );
         }
-        let body = scrollable(container(rows).padding(iced::Padding {
+        let body = icara::scrollable(container(rows).padding(iced::Padding {
             left: icara::timeline::GUTTER,
             ..iced::Padding::ZERO
         }));
@@ -390,6 +392,17 @@ impl PartWorkspace {
             .as_ref()
             .map(|(body, _)| body)
             .filter(|_| shown || self.export.is_some());
+        let outlined: Vec<BodyId> = self
+            .analysis
+            .interference_outlined()
+            .filter(|_| self.interfering(cx))
+            .into_iter()
+            .flatten()
+            .filter_map(|piece| match piece {
+                PieceId::Body(body) => Some(body.clone()),
+                PieceId::Instance(_) => None,
+            })
+            .collect();
         if cx
             .viewport
             .state
@@ -397,6 +410,7 @@ impl PartWorkspace {
             .is_some_and(|s| {
                 s.inbox.selected_body.as_ref() != selected
                     || s.inbox.hovered_body.as_ref() != hovered
+                    || s.inbox.outlined_bodies != outlined
             })
         {
             let (selected, hovered) = (selected.cloned(), hovered.cloned());
@@ -405,6 +419,7 @@ impl PartWorkspace {
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                     s.inbox.selected_body = selected;
                     s.inbox.hovered_body = hovered;
+                    s.inbox.outlined_bodies = outlined;
                 });
         }
     }
@@ -431,6 +446,8 @@ impl PartWorkspace {
                         Some(PickField::Target) => c.target.as_ref() == Some(body),
                         _ => c.tools.contains(body),
                     },
+                    ModelingOperation::Split(s) => s.bodies.contains(body),
+                    ModelingOperation::Scale(s) => s.bodies.contains(body),
                     _ => false,
                 })
             }
@@ -498,20 +515,12 @@ impl PartWorkspace {
                 cx.shared.design_collapsed = !cx.shared.design_collapsed;
                 self.forget_hovered_rows();
             }
-            PanelMessage::ToggleSectionsPanel => {
-                cx.shared.sections_collapsed = !cx.shared.sections_collapsed;
-            }
             PanelMessage::TogglePartsPanel => {
                 cx.shared.parts_collapsed = !cx.shared.parts_collapsed;
                 self.forget_hovered_rows();
             }
-            PanelMessage::ToggleParamsPanel if !cx.shared.params_collapsed => {
-                cx.shared.params_collapsed = true;
-            }
-            PanelMessage::ToggleParamsPanel | PanelMessage::OpenParamsPanel => {
-                cx.shared.params_collapsed = false;
-                cx.shared.params_opened = true;
-            }
+            PanelMessage::Fold(panel) => cx.shared.look_ups.fold(panel),
+            PanelMessage::Open(panel) => cx.shared.look_ups.open(panel),
             PanelMessage::TogglePartVisibility(part) => {
                 self.menu = None;
                 let hide = !Self::part_hidden(&cx.read(), &part);

@@ -12,7 +12,8 @@
 //! record says in its message why the recorded result was wrong, since a
 //! saved project that builds differently breaks the promise of
 //! `docs/specs/saved-format.md`. `data/baselines/build` holds the debug driver
-//! scripts that built the four projects with joint loops and `drawing`.
+//! scripts that built `thread`, the four projects with joint loops, `drawing` and
+//! `ball-in-socket`, and the ones that built `flat-loft` and the gears.
 
 mod common;
 use common::{baseline_path, open_baseline};
@@ -268,10 +269,11 @@ fn drawing_record(
                     source,
                     seen,
                     smooth: shown.smooth,
+                    explosion: drawing.explosion(shown.id),
                 };
                 lines.catch_up(&cache, view, &[(shown.id, subject)]);
                 let scale_now = scale.expect("the view is on a sheet");
-                let drawn = lines.drawn(shown.id, subject, scale_now, shown.hidden);
+                let drawn = lines.drawn(shown, subject, scale_now);
                 ViewRecord {
                     shows: shown.shows.clone(),
                     scale,
@@ -312,10 +314,13 @@ fn record_of(file: &str) -> Record {
             } else if view.open_data_by_id::<DrawingModule>(*data).is_some() {
                 record.drawings.push(drawing_record(&view, *data, name));
             } else {
-                assert_eq!(
-                    view.module_of(*data),
-                    Some(project::fixed::RENDER_SETUP_MODULE),
-                    "{name} is a part, an assembly, a drawing or the render setup, which builds nothing"
+                let beside = [
+                    project::fixed::RENDER_SETUP_MODULE,
+                    project::fixed::ANNOTATIONS_MODULE,
+                ];
+                assert!(
+                    view.module_of(*data).is_some_and(|m| beside.contains(&m)),
+                    "{name} is a part, an assembly, a drawing or data beside them, which builds nothing"
                 );
             }
         }
@@ -465,6 +470,16 @@ fn drilled_holes_build_as_recorded() {
 }
 
 #[test]
+fn parts_and_an_assembly_with_comments_build_as_recorded() {
+    check("comments");
+}
+
+#[test]
+fn inserts_wood_screws_nuts_and_a_shaft_build_as_recorded() {
+    check("hole-pockets");
+}
+
+#[test]
 fn part_beside_a_material_library_builds_as_recorded() {
     check("materials");
 }
@@ -482,6 +497,11 @@ fn split_bars_with_assigned_materials_build_as_recorded() {
 #[test]
 fn an_assembly_with_exploded_views_builds_as_recorded() {
     check("exploded-views");
+}
+
+#[test]
+fn threads_build_as_recorded() {
+    check("thread");
 }
 
 #[test]
@@ -507,8 +527,38 @@ fn sweep_along_single_curves_builds_as_recorded() {
 }
 
 #[test]
+fn imported_step_files_build_as_recorded() {
+    check("step-import");
+}
+
+#[test]
+fn an_import_saved_with_mirrored_and_scaled_parts_builds_as_recorded() {
+    check("step-import-mirrored");
+}
+
+#[test]
+fn step_files_imported_as_assemblies_build_as_recorded() {
+    check("step-assembly");
+}
+
+#[test]
+fn a_part_with_a_replaced_file_builds_as_recorded() {
+    check("step-replaced");
+}
+
+#[test]
+fn an_assembly_with_a_replaced_file_builds_as_recorded() {
+    check("step-assembly-replaced");
+}
+
+#[test]
 fn pin_seated_by_cylinder_ends_builds_as_recorded() {
     check("pin-in-hole");
+}
+
+#[test]
+fn ball_held_in_a_socket_by_sphere_centers_builds_as_recorded() {
+    check("ball-in-socket");
 }
 
 #[test]
@@ -517,13 +567,29 @@ fn four_bar_closed_by_its_last_joint_builds_as_recorded() {
 }
 
 #[test]
+fn gears_on_every_kind_of_center_build_as_recorded() {
+    check("gears");
+}
+
+#[test]
 fn four_bar_solved_together_closes_within_a_limit_as_recorded() {
     check("four-bar-together");
+}
+
+/// One door assembly placed twice, shut as in its document and open for a flexible placement.
+#[test]
+fn a_flexible_door_stands_open_beside_a_shut_one_as_recorded() {
+    check("flexible-door");
 }
 
 #[test]
 fn slider_crank_closed_by_its_slider_builds_as_recorded() {
     check("slider-crank");
+}
+
+#[test]
+fn bodies_aligned_by_a_wall_and_by_a_face_build_as_recorded() {
+    check("align");
 }
 
 #[test]
@@ -572,6 +638,16 @@ fn sketch_offsets_build_as_recorded() {
 }
 
 #[test]
+fn sketch_offset_curves_build_as_recorded() {
+    check("sketch-offset-curves");
+}
+
+#[test]
+fn text_on_an_arc_and_a_spline_builds_as_recorded() {
+    check("text-on-curves");
+}
+
+#[test]
 fn sketch_fillet_project_builds_as_recorded() {
     check("sketch-fillets");
 }
@@ -616,8 +692,33 @@ fn baselines_read_alike_through_the_migration_pass() {
 }
 
 #[test]
+fn closed_lofts_build_as_recorded() {
+    check("closed-loft");
+}
+
+#[test]
+fn tangent_lofts_build_as_recorded() {
+    check("tangent-loft");
+}
+
+#[test]
+fn a_loft_on_planes_builds_as_recorded() {
+    check("flat-loft");
+}
+
+#[test]
 fn coil_project_builds_as_recorded() {
     check("coil");
+}
+
+#[test]
+fn holes_on_round_faces_build_as_recorded() {
+    check("round-holes");
+}
+
+#[test]
+fn a_cut_with_a_gap_builds_as_recorded() {
+    check("combine-gap");
 }
 
 #[test]
@@ -636,8 +737,13 @@ fn imported_plate_with_deleted_faces_builds_as_recorded() {
 }
 
 #[test]
-fn imported_plate_with_moved_faces_builds_as_recorded() {
+fn imported_plate_with_offset_faces_builds_as_recorded() {
     check("offset-face");
+}
+
+#[test]
+fn imported_plate_with_moved_and_turned_faces_builds_as_recorded() {
+    check("move-face");
 }
 
 #[test]
@@ -801,4 +907,19 @@ fn copies_of_copies_sharing_an_id_build_as_recorded() {
 #[test]
 fn copies_of_copies_that_follow_build_as_recorded() {
     check("settled-copies");
+}
+
+#[test]
+fn contour_flange_project_builds_as_recorded() {
+    check("contour-flange");
+}
+
+#[test]
+fn flange_project_builds_as_recorded() {
+    check("flange");
+}
+
+#[test]
+fn convert_to_sheet_project_builds_as_recorded() {
+    check("convert-to-sheet");
 }

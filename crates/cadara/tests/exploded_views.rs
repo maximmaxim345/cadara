@@ -1385,7 +1385,7 @@ fn an_eye_shows_the_parts_apart_in_history_and_nothing_there_edits() {
         shell.workspace_msg(change);
         assert_eq!(
             shell.notice().as_deref(),
-            Some(workspace::READ_ONLY),
+            Some(&*workspace::ReadOnly::HISTORY.text),
             "{change}"
         );
     }
@@ -1612,7 +1612,7 @@ fn the_keys_of_a_row_hide_rename_and_delete_its_view() {
         let mut seen = Vec::new();
         while shell.ui_ring().as_deref() != Some(name) {
             assert!(seen.len() < 60, "no key reaches {name}: {seen:?}");
-            let in_panel = shell.ui_ring().as_deref() == Some("Exploded views");
+            let in_panel = shell.ui_ring().as_deref() == Some("Views");
             shell.ui_key(if in_panel { "ArrowDown" } else { "Tab" });
             seen.push(shell.ui_ring());
         }
@@ -1627,6 +1627,59 @@ fn the_keys_of_a_row_hide_rename_and_delete_its_view() {
     shell.ui_key("Enter");
     to_row(&mut shell, "x");
     shell.ui_key("Delete");
-    assert!(!shell.shows_text("Exploded views"), "{:?}", shell.texts());
+    assert!(!shell.shows_text("Views"), "{:?}", shell.texts());
     assert!(!shell.shows_text("Put together"));
+}
+
+/// Where the window shows the text `label` among its texts.
+fn place(shell: &ShellHarness, label: &str) -> usize {
+    let texts = shell.texts();
+    let at = texts.iter().position(|text| text == label);
+    at.unwrap_or_else(|| panic!("no {label} in {texts:?}"))
+}
+
+#[test]
+fn the_views_panel_lists_exploded_views_then_sections_then_named_views() {
+    let mut shell = shell();
+    lift(&mut shell);
+    assert!(shell.shows_text("Views"), "one exploded view shows it");
+    for name in ["section:xz", "section:ok", "saveview"] {
+        shell.workspace_msg(name);
+    }
+    shell.key("Escape");
+
+    let places = [
+        "Joints",
+        "Views",
+        "Lid off",
+        "Section 1",
+        "View 1",
+        "Parameters",
+    ]
+    .map(|t| place(&shell, t));
+    assert!(places.is_sorted(), "{places:?}");
+    assert!(!shell.shows_text("Exploded views"));
+}
+
+#[test]
+fn an_exploded_view_accepted_or_renamed_opens_a_folded_views_panel() {
+    let mut shell = shell();
+    lift(&mut shell);
+    // The bar of a view shown apart names it too.
+    shell.workspace_msg("puttogether");
+    shell.resize(1440.0, 600.0);
+    for number in 0..12 {
+        shell.workspace_msg(&format!("addparam:width_{number}=80 mm"));
+    }
+    shell.workspace_msg("openparams");
+    assert!(!shell.shows_text("Lid off"), "Parameters is open");
+    shell.workspace_msg("explode:0");
+    shell.workspace_msg("accept");
+    shell.workspace_msg("puttogether");
+    assert!(shell.shows_text("Lid off"), "Accept opens Views");
+
+    shell.workspace_msg("openparams");
+    assert!(!shell.shows_text("Lid off"));
+    shell.workspace_msg("explosionrename:0");
+    assert_eq!(shell.field_count(), 1, "the name is typed");
 }

@@ -1,4 +1,5 @@
-use modeling_module::topo::name::{NameTag, SubshapeKind, TopoName};
+use modeling_module::topo::name::{Fingerprint, NameTag, SubshapeKind, TopoName};
+use occara::shape::Shape;
 use std::collections::HashSet;
 use uuid::Uuid;
 
@@ -7,9 +8,10 @@ use super::{
     outbox::ViewRequest,
     pick_list::PickCandidate,
     picking::{
-        edge_beside, face_hit, near_edges, pick_within, point_segment_distance, screen_ray,
-        PickHit, OVERLAP_PX,
+        edge_beside, face_hit, near_edges, pick_within, point_segment_distance, point_visible,
+        screen_ray, PickHit, OVERLAP_PX,
     },
+    plane_pick::PlaneCandidate,
     point_pick::{point_at, points_of_face},
     round_edges,
     sketch_picks::{
@@ -38,6 +40,8 @@ pub(super) enum ModelHit {
     Snap(Box<SnapPick>, Option<TopoName>),
     /// A shown datum plane where nothing of the model or a sketch lies under the cursor.
     Datum(Uuid),
+    /// An origin or shown datum plane beside the model, taken in place of a snap.
+    Plane(PlaneCandidate),
 }
 
 #[allow(clippy::too_many_lines)]
@@ -60,8 +64,13 @@ pub(super) fn model_hit(
             state.edge_pick_radius(),
         )
     };
+    let whole = |hit| state.whole_thread(mesh, hit);
     let hit = match state.inbox.pick_mode {
-        PickMode::Off | PickMode::Plane | PickMode::Axis | PickMode::Calibrate => None,
+        PickMode::Off
+        | PickMode::Plane
+        | PickMode::PlanesOrFaces
+        | PickMode::Axis
+        | PickMode::Calibrate => None,
         // An arrow in front of a part takes the press.
         PickMode::Parts => {
             let grab = state.grab_px(state.view.pointer_touch);
@@ -121,13 +130,17 @@ pub(super) fn model_hit(
                             fingerprint: face.fingerprint,
                             planar: false,
                             adjacency: face.adjacency.clone(),
+                            thread: None,
                             t: edge.t,
+                            at: edge.at,
                         })
+                        // Off the model an edge of a thread stands for all of it.
+                        .or_else(|| Some(whole(edge)).filter(|hit| hit.kind == SubshapeKind::Face))
                 })
             }
             hit => hit,
         }
-        .map(ModelHit::Pick)
+        .map(|hit| ModelHit::Pick(whole(hit)))
         .or_else(|| {
             (state.inbox.pick_mode == PickMode::FacesOrDatums)
                 .then(|| datum_hit(state, mesh, position, bounds))
@@ -135,6 +148,14 @@ pub(super) fn model_hit(
         }),
         PickMode::Regions => region_hit(sketches, camera, position, bounds)
             .map(|(_, sketch, region)| ModelHit::Region(sketch, region)),
+        PickMode::Sections => point_hit(sketches, camera, position, bounds, |sketch, point| {
+            sketch.takes_section(state, point)
+        })
+        .map(|(sketch, point)| ModelHit::Point(PointPick::Sketch { sketch, point }))
+        .or_else(|| {
+            region_hit(sketches, camera, position, bounds)
+                .map(|(_, sketch, region)| ModelHit::Region(sketch, region))
+        }),
         PickMode::Curves => curve_hit(sketches, camera, position, bounds, CURVE_PICK_PX)
             .map(|(_, sketch, entity)| ModelHit::Curve(sketch, entity)),
         // The nearer of the two on screen, the curve where it is drawn over an edge.
@@ -151,18 +172,20 @@ pub(super) fn model_hit(
                 .or_else(|| edge.map(|edge| ModelHit::Pick(edge.hit)))
         }
         PickMode::Points => {
-            if let Some((sketch, point)) = point_hit(sketches, camera, position, bounds) {
+            if let Some((sketch, point)) =
+                point_hit(sketches, camera, position, bounds, |_, _| true)
+            {
                 return Some(ModelHit::Point(PointPick::Sketch { sketch, point }));
             }
             let ray = screen_ray(camera, position, bounds);
             let under = face_hit(mesh, &ray, clip);
             let radius = state.edge_pick_radius();
-            // A curved face takes no hole, so an edge beside it keeps its whole zone.
-            let flat = under.as_ref().filter(|hit| hit.planar);
-            edge_beside(mesh, camera, position, bounds, clip, radius, flat)
-                .and_then(|edge| round_edges::center_of(mesh, edge, flat, radius))
+            // A face that takes no hole leaves an edge beside it its whole zone.
+            let seat = under.as_ref().filter(|hit| takes_hole(mesh, hit));
+            edge_beside(mesh, camera, position, bounds, clip, radius, seat)
+                .and_then(|edge| round_edges::center_of(mesh, edge, seat, radius))
                 .or_else(|| {
-                    let hit = under.filter(|h| h.planar)?;
+                    let hit = under?;
                     let at = ray.origin + ray.dir * hit.t;
                     Some(PointPick::Face {
                         at: at.as_dvec3().to_array(),
@@ -172,10 +195,47 @@ pub(super) fn model_hit(
                 })
                 .map(ModelHit::Point)
         }
+        PickMode::Center => {
+            if let Some((sketch, point)) =
+                point_hit(sketches, camera, position, bounds, |_, _| true)
+            {
+                return Some(ModelHit::Point(PointPick::Sketch { sketch, point }));
+            }
+            let round = near_edges(
+                mesh,
+                camera,
+                position,
+                bounds,
+                clip,
+                state.edge_pick_radius(),
+            )
+            .into_iter()
+            .map(|edge| edge.hit)
+            .find(|hit| {
+                mesh.edges
+                    .iter()
+                    .find(|e| e.name == hit.name && e.fingerprint == hit.fingerprint)
+                    .is_some_and(|e| e.snaps.iter().any(|s| s.kind == SnapKind::CircleCenter))
+            });
+            round
+                .or_else(|| {
+                    face_hit(mesh, &screen_ray(camera, position, bounds), clip)
+                        .filter(|hit| hit.planar)
+                })
+                .map(ModelHit::Pick)
+        }
         PickMode::ExactPoints => point_at(state, sketches, mesh, position, bounds)
             .map(|candidate| ModelHit::Point(candidate.pick)),
+        PickMode::PartSnaps { planes: true }
+            if face_hit(mesh, &screen_ray(camera, position, bounds), clip).is_none()
+                && snap_face(state, mesh, position, bounds).is_none() =>
+        {
+            super::plane_pick::plane_at(state, mesh, position, bounds).map(ModelHit::Plane)
+        }
         // Joints place instances, so snaps skip the filter below.
-        PickMode::Snaps => {
+        PickMode::Corners => corner_at(state, mesh, position, bounds)
+            .map(|corner| ModelHit::Snap(Box::new(corner), None)),
+        PickMode::Snaps | PickMode::PartSnaps { .. } => {
             let face = snap_face(state, mesh, position, bounds)?;
             return snap_hit(
                 state,
@@ -187,7 +247,7 @@ pub(super) fn model_hit(
             );
         }
         PickMode::Measure => {
-            let Some(hit) = topo() else {
+            let Some(hit) = topo().map(whole) else {
                 return datum_hit(state, mesh, position, bounds);
             };
             let near = |at: glam::Vec3| {
@@ -220,7 +280,7 @@ pub(super) fn model_hit(
                 hit.filter(|h| h.kind == SubshapeKind::Face)
                     .or_else(|| face_hit(mesh, &screen_ray(camera, position, bounds), clip))
             } else {
-                hit
+                hit.map(whole)
             };
             // The nearest curve or region wins unless a face is in front of
             // it, which only sketches drawn through the model ignore.
@@ -289,6 +349,8 @@ fn datum_hit(
 /// The face a joint pick takes its snaps from, and whether the hover lights it.
 struct SnapFace<'m> {
     face: &'m PickableFace,
+    /// The face under the cursor when `face` stands for the thread it belongs to, whose own rim goes first.
+    on_thread: Option<&'m PickableFace>,
     lit: bool,
 }
 
@@ -298,7 +360,8 @@ const ACROSS_PX: f32 = 3.0;
 
 /// The face under the cursor, else, off the model, the face the view shows just across the
 /// nearest edge, else, unlit, the edge's face facing the camera most. Faces of
-/// [`Inbox::snaps_skip`](crate::viewport::state::Inbox::snaps_skip) take no pick.
+/// [`Inbox::snaps_skip`](crate::viewport::state::Inbox::snaps_skip), and of every instance while
+/// [`PickMode::PartSnaps`] picks, take no pick.
 fn snap_face<'m>(
     state: &ModelingViewportState,
     mesh: &'m RichMesh,
@@ -313,10 +376,16 @@ fn snap_face<'m>(
             .find(|f| f.name == hit.name && f.fingerprint == hit.fingerprint)
     };
     let skipped = |face: &PickableFace| {
-        face.name.tag == NameTag::Inserted && state.inbox.snaps_skip == Some(face.name.step)
+        face.name.tag == NameTag::Inserted
+            && (matches!(state.inbox.pick_mode, PickMode::PartSnaps { .. })
+                || state.inbox.snaps_skip == Some(face.name.step))
     };
     let found = if let Some(face) = face_at(position) {
-        SnapFace { face, lit: true }
+        SnapFace {
+            face,
+            on_thread: None,
+            lit: true,
+        }
     } else {
         let near = near_edges(
             mesh,
@@ -338,12 +407,22 @@ fn snap_face<'m>(
             .flatten()
             .filter(|face| face.edges.contains(&edge.name));
         match shown {
-            Some(face) => SnapFace { face, lit: true },
+            Some(face) => SnapFace {
+                face,
+                on_thread: None,
+                lit: true,
+            },
             None => SnapFace {
                 face: edge_face(mesh, edge, None, screen_ray(camera, position, bounds).dir)?,
+                on_thread: None,
                 lit: false,
             },
         }
+    };
+    let found = SnapFace {
+        face: mesh.whole(found.face),
+        on_thread: found.face.thread.map(|_| found.face),
+        ..found
     };
     (!skipped(found.face)).then_some(found)
 }
@@ -389,7 +468,7 @@ fn snap_hit(
     let radius = state.edge_pick_radius();
     let snap = snap_at(
         mesh,
-        face.face,
+        face,
         snaps,
         &state.view.camera,
         position,
@@ -402,17 +481,24 @@ fn snap_hit(
 
 /// The snap of `snaps` a joint pick takes on `face`: on a flat face the nearest of its snaps within
 /// [`SNAP_MARKER_PX`], else the center of its circular edge within `radius`, else its center,
-/// on a cylinder or cone the center of the rim [`rim_snap`] finds, else its axis, on another
-/// curved face the nearest of its snaps.
+/// on a cylinder or cone the center of the rim [`rim_snap`] finds, else its axis, on a sphere
+/// its center, on another curved face the nearest of its snaps. On a thread the rim of its face
+/// under the cursor goes first.
 fn snap_at(
     mesh: &RichMesh,
-    face: &PickableFace,
+    face: &SnapFace<'_>,
     snaps: &[FaceSnap<'_>],
     camera: &super::camera::Camera,
     position: iced::Point,
     bounds: iced::Rectangle,
     radius: f32,
 ) -> Option<SnapPick> {
+    let rim = |face| rim_snap(mesh, face, camera, position, bounds);
+    let of_part = face.on_thread.filter(|part| part.axial);
+    if let Some(snap) = of_part.and_then(rim) {
+        return Some(snap);
+    }
+    let face = face.face;
     let near = |snap: &FaceSnap<'_>| {
         to_screen(camera, bounds, snap.point.at).map_or(f32::INFINITY, |p| {
             p.distance(glam::Vec2::new(position.x, position.y))
@@ -438,8 +524,11 @@ fn snap_at(
             })
             .map(pick)
     };
+    if has_sphere_center(face) {
+        return rim_between_spheres(mesh, face, camera, position, bounds, radius).or_else(own);
+    }
     if !face.planar && face.snap.is_some() {
-        return rim_snap(mesh, face, camera, position, bounds).or_else(own);
+        return rim(face).or_else(own);
     }
     let nearest = snaps
         .iter()
@@ -475,6 +564,30 @@ fn snap_at(
         .or_else(rim)
         .or_else(own)
         .or_else(|| nearest.map(|(_, snap)| pick(snap)))
+}
+
+/// The center of the rim within `radius` of the cursor where the spherical `face` meets another
+/// sphere, as on a lens. No flat face or cylinder offers that rim.
+fn rim_between_spheres(
+    mesh: &RichMesh,
+    face: &PickableFace,
+    camera: &super::camera::Camera,
+    position: iced::Point,
+    bounds: iced::Rectangle,
+    radius: f32,
+) -> Option<SnapPick> {
+    let center = face.snap?.at;
+    let only_spheres = |rim: &FaceSnap<'_>| {
+        let beside = |f: &&PickableFace| rim.edge.is_some_and(|e| f.edges.contains(&e.name));
+        mesh.faces.iter().filter(beside).all(has_sphere_center)
+    };
+    rims(mesh, face, camera, position, bounds)
+        .into_iter()
+        .take_while(|(distance, _)| *distance <= radius)
+        .map(|(_, rim)| rim)
+        // The seam of a whole ball is an arc about the ball's own center.
+        .find(|rim| rim.point.at.distance(center) > 1e-4 && only_spheres(rim))
+        .map(|rim| rim.pick(face, None))
 }
 
 /// The center of the rim of a curved face whose edge lies nearest the cursor on screen,
@@ -625,6 +738,7 @@ pub(super) fn face_pick(face: &PickableFace) -> SelectedPick {
         fingerprint: face.fingerprint,
         planar: face.planar,
         adjacency: face.adjacency.clone(),
+        thread: None,
     }
 }
 
@@ -668,14 +782,22 @@ fn edge_face<'m>(
     adjacent().max_by(|a, b| facing(a).total_cmp(&facing(b)))
 }
 
-/// The snaps a joint picks on `face`: those of [`face_snaps`], without the center of a flat face
-/// that lies off its material, so a hole wins over the face around it.
+/// Whether `face` lies on a sphere, whose center is then its snap.
+fn has_sphere_center(face: &PickableFace) -> bool {
+    face.snap.is_some_and(|s| s.kind == SnapKind::SphereCenter)
+}
+
+/// The snaps a joint picks on `face`: those of [`face_snaps`], only the center of a sphere, and
+/// without the center of a flat face that lies off its material, so a hole wins over the face
+/// around it.
 fn joint_snaps<'m>(mesh: &'m RichMesh, face: &'m PickableFace) -> Vec<FaceSnap<'m>> {
     let mut snaps = face_snaps(mesh, face);
     if face.planar {
         snaps.retain(|s| {
             s.point.kind != SnapKind::FaceCenter || on_material(mesh, face, s.point.at)
         });
+    } else if has_sphere_center(face) {
+        snaps.retain(|s| s.point.kind == SnapKind::SphereCenter);
     }
     snaps
 }
@@ -701,7 +823,7 @@ fn face_snaps<'m>(mesh: &'m RichMesh, face: &'m PickableFace) -> Vec<FaceSnap<'m
             edge_snaps_on(face).is_some()
                 || matches!(
                     s.point.kind,
-                    SnapKind::CircleCenter | SnapKind::CylinderAxis
+                    SnapKind::CircleCenter | SnapKind::CylinderAxis | SnapKind::SphereCenter
                 )
         })
         .collect()
@@ -719,6 +841,80 @@ fn edge_snaps(edge: &PickableEdge) -> impl Iterator<Item = FaceSnap<'_>> {
     })
 }
 
+/// The corners `edge` of the own model ends at.
+fn corners(edge: &PickableEdge) -> impl Iterator<Item = SnapPoint> + '_ {
+    let own = edge.name.tag != NameTag::Inserted;
+    edge.snaps
+        .iter()
+        .copied()
+        .filter(move |point| own && matches!(point.kind, SnapKind::EdgeEnd(_)))
+}
+
+/// The corner of the own model nearest the cursor that nothing hides, within [`SNAP_MARKER_PX`].
+fn corner_at(
+    state: &ModelingViewportState,
+    mesh: &RichMesh,
+    position: iced::Point,
+    bounds: iced::Rectangle,
+) -> Option<SnapPick> {
+    let camera = &state.view.camera;
+    let radius = SNAP_MARKER_PX.max(state.edge_pick_radius());
+    let cursor = glam::Vec2::new(position.x, position.y);
+    let mut near: Vec<(f32, &PickableEdge, SnapPoint)> = mesh
+        .edges
+        .iter()
+        .flat_map(|edge| corners(edge).map(move |corner| (edge, corner)))
+        .filter_map(|(edge, corner)| {
+            let distance = to_screen(camera, bounds, corner.at)?.distance(cursor);
+            (distance <= radius).then_some((distance, edge, corner))
+        })
+        .collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // Every edge that ends at a corner offers it, and what hides it takes a look at every triangle.
+    near.dedup_by(|a, b| a.2.at == b.2.at);
+    let clip = state.clip(mesh);
+    let mut visible = near
+        .into_iter()
+        .filter(|(_, _, corner)| point_visible(mesh, camera, bounds, corner.at, clip));
+    let first = visible.next()?;
+    // Looking along an edge puts both its corners under the cursor.
+    let reach = first.0 + 1.0;
+    let depth = |corner: &SnapPoint| camera.front().dot(corner.at);
+    std::iter::once(first)
+        .chain(visible.take_while(|(distance, ..)| *distance <= reach))
+        .min_by(|(_, _, a), (_, _, b)| depth(a).total_cmp(&depth(b)))
+        .map(|(_, edge, point)| SnapPick {
+            pick: edge_pick(edge),
+            point,
+            on: None,
+        })
+}
+
+/// The corners of the own face under the cursor, which show where to click.
+fn corners_of_face(
+    state: &ModelingViewportState,
+    mesh: &RichMesh,
+    position: iced::Point,
+    bounds: iced::Rectangle,
+) -> Vec<glam::Vec3> {
+    let ray = screen_ray(&state.view.camera, position, bounds);
+    let Some(hit) = face_hit(mesh, &ray, state.clip(mesh)) else {
+        return Vec::new();
+    };
+    mesh.faces
+        .iter()
+        .filter(|f| f.name == hit.name && f.fingerprint == hit.fingerprint)
+        .flat_map(|face| {
+            let around: HashSet<&TopoName> = face.edges.iter().collect();
+            mesh.edges
+                .iter()
+                .filter(move |e| around.contains(&e.name))
+                .flat_map(corners)
+        })
+        .map(|corner| corner.at)
+        .collect()
+}
+
 pub(super) fn edge_pick(edge: &PickableEdge) -> SelectedPick {
     SelectedPick {
         name: edge.name.clone(),
@@ -726,6 +922,7 @@ pub(super) fn edge_pick(edge: &PickableEdge) -> SelectedPick {
         fingerprint: edge.fingerprint,
         planar: true,
         adjacency: edge.adjacency.clone(),
+        thread: None,
     }
 }
 
@@ -748,6 +945,7 @@ pub(super) fn selected_pick(hit: super::picking::PickHit) -> SelectedPick {
         fingerprint: hit.fingerprint,
         planar: hit.planar,
         adjacency: hit.adjacency,
+        thread: hit.thread,
     }
 }
 
@@ -773,13 +971,25 @@ pub(super) fn model_hover(
         return;
     }
     let mut candidates = Vec::new();
-    let hit = if state.inbox.pick_mode == PickMode::Snaps {
-        snap_face(state, mesh, position, bounds).and_then(|face| {
+    let snaps = matches!(
+        state.inbox.pick_mode,
+        PickMode::Snaps | PickMode::PartSnaps { .. }
+    );
+    let face = snaps.then(|| snap_face(state, mesh, position, bounds));
+    #[allow(clippy::option_if_let_else, reason = "both arms borrow the view")]
+    let hit = if let Some(face) = face.flatten() {
+        let part = &face.face.name;
+        if part.tag == NameTag::Inserted && state.inbox.snaps_refused.contains(&part.step) {
+            None
+        } else {
             let snaps = joint_snaps(mesh, face.face);
             candidates = snaps.iter().map(|s| s.point.at).collect();
             snap_hit(state, mesh, &face, &snaps, position, bounds)
-        })
+        }
     } else {
+        if state.inbox.pick_mode == PickMode::Corners {
+            candidates = corners_of_face(state, mesh, position, bounds);
+        }
         model_hit(state, sketches, mesh, position, bounds)
     };
     state.view.snap_candidates = candidates;
@@ -795,6 +1005,13 @@ pub(super) fn model_hover(
         Some(ModelHit::Curve(sketch, entity)) => state.view.hovered_curve = Some((sketch, entity)),
         Some(ModelHit::Point(PointPick::Face { face, round, .. })) => {
             let lit = round.unwrap_or(face);
+            // A click there only says which faces take a hole.
+            if !lit.planar
+                && lit.kind == SubshapeKind::Face
+                && !on_cylinder(mesh, &lit.name, lit.fingerprint)
+            {
+                return;
+            }
             state.view.hovered_piece = Some((lit.name.clone(), lit.fingerprint));
             state.view.hovered = Some(lit.name);
         }
@@ -808,10 +1025,22 @@ pub(super) fn model_hover(
             state.view.hovered_snap = Some((point, near));
         }
         Some(ModelHit::Datum(id)) => {
-            state.view.plane_hover = Some(super::plane_pick::PlaneCandidate::Datum(id));
+            state.view.plane_hover = Some(PlaneCandidate::Datum(id));
         }
+        Some(ModelHit::Plane(plane)) => state.view.plane_hover = Some(plane),
         Some(ModelHit::Point(PointPick::Sketch { .. } | PointPick::Model { .. })) | None => {}
     }
+}
+
+/// Whether a hole can sit on the face `hit`, flat or a cylinder.
+fn takes_hole(mesh: &RichMesh, hit: &PickHit) -> bool {
+    hit.planar || on_cylinder(mesh, &hit.name, hit.fingerprint)
+}
+
+fn on_cylinder(mesh: &RichMesh, name: &TopoName, fingerprint: Fingerprint) -> bool {
+    mesh.faces
+        .iter()
+        .any(|f| f.name == *name && f.fingerprint == fingerprint && f.cylinder.is_some())
 }
 
 /// A stationary model-mode click toggles the pick under the cursor, and a
@@ -827,6 +1056,10 @@ pub(super) fn toggle_model_pick(
     if state.inbox.pick_mode == PickMode::Normal && !adding {
         state.outbox.replace(ViewRequest::SelectionReplaced);
     }
+    if let Some(ModelHit::Pick(hit)) = &hit {
+        let ray = screen_ray(&state.view.camera, state.view.cursor_position, bounds);
+        state.view.clicked = Some((hit.name.clone(), ray.origin + ray.dir * hit.t));
+    }
     apply_model_hit(state, hit, bounds);
 }
 
@@ -836,7 +1069,19 @@ pub(super) fn face_edges(mesh: &RichMesh, hit: &PickHit) -> Option<Vec<SelectedP
         .faces
         .iter()
         .find(|f| f.name == hit.name && f.fingerprint == hit.fingerprint)?;
-    let around: Vec<&PickableEdge> = edges_around(mesh, face).collect();
+    // The pieces of an edge a cut divided share a name, only some of them bound the face.
+    let own: Vec<Fingerprint> = mesh.model.as_ref().map_or_default(|model| {
+        let names = &model.0.names;
+        (names.resolve(&hit.name).iter())
+            .filter(|live| live.fingerprint == hit.fingerprint)
+            .filter_map(|live| live.shape.as_face())
+            .flat_map(|face| face.edges())
+            .filter_map(|edge| Some(names.live_of(&Shape::from_edge(&edge))?.1))
+            .collect()
+    });
+    let around: Vec<&PickableEdge> = edges_around(mesh, face)
+        .filter(|e| own.is_empty() || own.contains(&e.fingerprint))
+        .collect();
     let sharp = around.iter().any(|e| !e.smooth);
     let edges: Vec<SelectedPick> = around
         .into_iter()
@@ -853,11 +1098,25 @@ pub(super) fn apply_candidate(
     bounds: iced::Rectangle,
 ) {
     let hit = match candidate {
+        // The list names a placed part beside its face, so the face needs no first pick of the part.
+        PickCandidate::Pick(hit)
+            if state.inbox.pick_mode == PickMode::Normal && hit.name.tag == NameTag::Inserted =>
+        {
+            let elsewhere =
+                |p: &SelectedPick| p.name.tag == NameTag::Inserted && p.name.step != hit.name.step;
+            if state.view.selected.iter().any(elsewhere) {
+                state.view.selected = Shared::default();
+                state.view.selected_datums.clear();
+            }
+            toggle_subshape(state, hit);
+            return;
+        }
         PickCandidate::Pick(hit) => ModelHit::Pick(hit),
         PickCandidate::FaceEdges(face, edges) => ModelHit::FaceEdges(face, edges),
         PickCandidate::Region(sketch, region) => ModelHit::Region(sketch, region),
         PickCandidate::Curve(sketch, entity) => ModelHit::Curve(sketch, entity),
-        PickCandidate::Plane(super::plane_pick::PlaneCandidate::Datum(id))
+        PickCandidate::Point(sketch, point) => ModelHit::Point(PointPick::Sketch { sketch, point }),
+        PickCandidate::Plane(PlaneCandidate::Datum(id))
             if matches!(
                 state.inbox.pick_mode,
                 PickMode::Normal | PickMode::Measure | PickMode::FacesOrDatums
@@ -880,6 +1139,16 @@ pub(super) fn apply_candidate(
             }
             return;
         }
+        PickCandidate::Placed(path) if state.inbox.pick_mode == PickMode::Measure => {
+            state.toggle_measured_placed(path);
+            return;
+        }
+        PickCandidate::Placed(path) => {
+            apply_model_hit(state, None, bounds);
+            state.view.select_placed(path);
+            state.outbox.replace(ViewRequest::PlacedPicked);
+            return;
+        }
         PickCandidate::Body(face) => {
             apply_model_hit(state, None, bounds);
             state.outbox.replace(ViewRequest::BodyPicked(face.name));
@@ -889,33 +1158,64 @@ pub(super) fn apply_candidate(
     apply_model_hit(state, Some(hit), bounds);
 }
 
-/// Adds the `edges` of a clicked `face`, or drops them when all are picked.
+/// Adds the `edges` of a clicked `face`, or drops them when all are picked, each like a click on it.
 fn toggle_face_edges(state: &mut ModelingViewportState, face: PickHit, edges: Vec<SelectedPick>) {
-    state.view.selected_parts.clear();
+    state.view.clear_parts();
     state.view.selected_sketch = None;
-    let picked = |p: &SelectedPick, e: &SelectedPick| state.pick_is(p, &e.name, &e.fingerprint);
+    let model = state.view.picks_model().cloned();
+
     let missing: Vec<SelectedPick> = edges
         .iter()
-        .filter(|e| state.view.selected.iter().all(|p| !picked(p, e)))
+        .filter(|e| {
+            let mut picks = state.view.selected.iter();
+            picks.all(|p| !state.pick_is(p, &e.name, &e.fingerprint, model.as_ref()))
+        })
         .cloned()
         .collect();
     if missing.is_empty() {
-        let dropped: Vec<SelectedPick> = state
-            .view
-            .selected
-            .iter()
-            .filter(|p| edges.iter().any(|e| picked(p, e)))
-            .cloned()
-            .collect();
-        for p in &dropped {
-            state.view.selected.shift_remove(p);
+        for edge in &edges {
+            if state.unpick_repaired(edge) {
+                continue;
+            }
+            while let Some(pick) = (state.view.selected.iter())
+                .find(|p| state.clicks(p, &edge.name, &edge.fingerprint, model.as_ref()))
+                .cloned()
+            {
+                state.unpick(&pick, edge);
+            }
         }
     } else {
-        state.view.last_pick = missing.last().map(|e| e.name.clone());
-        state.view.selected.extend(missing);
+        for edge in missing {
+            state.view.select(edge, None);
+        }
         state
             .outbox
             .push(ViewRequest::FaceEdgesPicked(selected_pick(face), edges));
+    }
+}
+
+/// Adds a clicked face or edge, or drops it when it is picked.
+fn toggle_subshape(state: &mut ModelingViewportState, hit: PickHit) {
+    if state.inbox.pick_mode != PickMode::Measure {
+        state.view.clear_parts();
+    }
+    state.view.selected_sketch = None;
+    let at = (hit.kind == SubshapeKind::Face).then_some(hit.at);
+    let entry = selected_pick(hit);
+    if state.unpick_repaired(&entry) {
+        return;
+    }
+    let model = state.view.picks_model();
+    if let Some(existing) = state
+        .view
+        .selected
+        .iter()
+        .find(|p| state.clicks(p, &entry.name, &entry.fingerprint, model))
+        .cloned()
+    {
+        state.unpick(&existing, &entry);
+    } else {
+        state.view.select(entry, at);
     }
 }
 
@@ -929,6 +1229,7 @@ fn toggle<T: PartialEq>(list: &mut Vec<T>, item: T) {
 }
 
 /// Toggles `hit` in the picks, a miss clears the selection outside a pick mode.
+#[allow(clippy::too_many_lines)]
 fn apply_model_hit(
     state: &mut ModelingViewportState,
     hit: Option<ModelHit>,
@@ -944,36 +1245,19 @@ fn apply_model_hit(
         Some(ModelHit::Pick(hit)) if state.part_click_target(&hit.name).is_some() => {
             state.view.selected = Shared::default();
             state.view.selected_datums.clear();
-            state.view.selected_parts = vec![hit.name.step];
+            state.view.select_placed(vec![hit.name.step]);
             state.view.selected_sketch = None;
         }
-        Some(ModelHit::Pick(hit)) => {
-            if state.inbox.pick_mode != PickMode::Measure {
-                state.view.selected_parts.clear();
-            }
-            state.view.selected_sketch = None;
-            let entry = selected_pick(hit);
-            if let Some(existing) = state
-                .view
-                .selected
-                .iter()
-                .find(|p| state.pick_is(p, &entry.name, &entry.fingerprint))
-                .cloned()
-            {
-                state.view.selected.shift_remove(&existing);
-            } else {
-                state.view.last_pick = Some(entry.name.clone());
-                state.view.selected.insert(entry);
-            }
-        }
+        Some(ModelHit::Pick(hit)) => toggle_subshape(state, hit),
         Some(ModelHit::FaceEdges(face, edges)) => toggle_face_edges(state, face, edges),
         Some(ModelHit::Datum(id)) => {
             if state.inbox.pick_mode != PickMode::Measure {
-                state.view.selected_parts.clear();
+                state.view.clear_parts();
             }
             state.view.selected_sketch = None;
             toggle(&mut state.view.selected_datums, id);
         }
+        Some(ModelHit::Plane(plane)) => state.outbox.replace(ViewRequest::PlanePicked(plane)),
         Some(ModelHit::Region(sketch, region)) => {
             if let Some(index) = state
                 .view
@@ -1024,7 +1308,7 @@ fn apply_model_hit(
             if state.inbox.pick_mode == PickMode::Normal {
                 state.view.selected = Shared::default();
                 state.view.selected_datums.clear();
-                state.view.selected_parts.clear();
+                state.view.clear_parts();
                 state.view.selected_sketch = None;
                 state.view.picked_regions.clear();
                 state.view.picked_curves.clear();

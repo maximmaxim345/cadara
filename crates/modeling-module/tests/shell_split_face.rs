@@ -12,7 +12,7 @@ use modeling_module::persistent_data::{
     BuiltModel, ModelingTransaction, PersistentData, RenameBody, WalkCache,
 };
 use modeling_module::step_error::{ShellError, StepWarning};
-use modeling_module::topo::name::TopoRef;
+use modeling_module::topo::name::{RefSelector, TopoRef};
 use module::DataSection;
 use occara::shape::Shape;
 
@@ -40,6 +40,14 @@ fn shelled(mut pd: PersistentData) -> PersistentData {
     assert_eq!(top.len(), 1);
     shell(&mut pd, top);
     pd
+}
+
+/// Whether a later repair of every opened face stays where the face lies.
+fn all_placed(pd: &PersistentData) -> bool {
+    let faces = shell_faces(pd);
+    faces
+        .iter()
+        .all(|face| matches!(face.selector, RefSelector::Near(_)))
 }
 
 fn shell_faces(pd: &PersistentData) -> Vec<TopoRef> {
@@ -73,6 +81,7 @@ fn a_cut_through_the_open_face_warns_of_the_half_left_out() {
     let built = pd.build();
     assert_silent(&built);
     assert_volumes(&built, &[7608.0, 41250.0]);
+    assert!(all_placed(&pd));
     // The accepted half stays the picked one when its size changes.
     for to in [30.0, 90.0] {
         widen(&mut pd, to);
@@ -119,6 +128,7 @@ fn a_slot_through_the_open_face_opens_both_pieces() {
     assert!(!warning.accept.is_empty(), "Looks right keeps both pieces");
     warning.accept.into_iter().for_each(|tx| pd.apply(tx));
     assert_eq!(shell_faces(&pd).len(), 2);
+    assert!(all_placed(&pd));
     let built = pd.build();
     assert_silent(&built);
     assert_volumes(&built, &[hollow]);
@@ -340,6 +350,7 @@ fn combine_cut(pd: &mut PersistentData, depth: f64) {
         target: Some(made_by(BOX + 1)),
         tools: vec![made_by(SLOT + 1)],
         keep_tools: false,
+        gap: 0.0,
     };
     create(pd, SLOT + 2, before, ModelingOperation::Combine(combine));
 }

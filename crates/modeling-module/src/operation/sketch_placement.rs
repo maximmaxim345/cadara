@@ -79,18 +79,19 @@ enum Cause<'a> {
 /// low 32 bits only.
 struct Makers<'a> {
     sketch: &'a Sketch,
+    patterns: &'a [(Uuid, SketchPattern)],
     by_prefix: HashMap<u128, Vec<(usize, Option<u128>)>>,
 }
 
 impl<'a> Makers<'a> {
-    fn new(sketch: &'a Sketch) -> Self {
+    fn new(sketch: &'a Sketch, patterns: &'a [(Uuid, SketchPattern)]) -> Self {
         let mut by_prefix: HashMap<u128, Vec<(usize, Option<u128>)>> = HashMap::new();
         for (at, (id, _)) in sketch.polygons.iter().enumerate() {
             let base = polygon_part(*id, PolygonPart::Corner(0)).as_u128();
             by_prefix.entry(base >> 32).or_default().push((at, None));
         }
         let first = sketch.polygons.len();
-        for (at, (id, pattern)) in sketch.patterns.iter().enumerate() {
+        for (at, (id, pattern)) in patterns.iter().enumerate() {
             // The copies of a projected edge derive from ids of its own points.
             let keys = pattern
                 .copied_points(sketch)
@@ -105,7 +106,11 @@ impl<'a> Makers<'a> {
                     .push((first + at, Some(base)));
             }
         }
-        Self { sketch, by_prefix }
+        Self {
+            sketch,
+            patterns,
+            by_prefix,
+        }
     }
 
     /// The items that place `id`, more than one when copies share an id.
@@ -117,7 +122,7 @@ impl<'a> Makers<'a> {
             })
         };
         let pattern_makes = move |at: usize, base: u128| {
-            let (_, pattern) = &self.sketch.patterns[at - self.sketch.polygons.len()];
+            let (_, pattern) = &self.patterns[at - self.sketch.polygons.len()];
             u32::try_from(id.as_u128() ^ base).is_ok_and(|index| pattern.kind.has_instance(index))
         };
         self.by_prefix
@@ -156,7 +161,7 @@ fn next_circle(needs: &[Vec<usize>], placed: &[bool]) -> Vec<usize> {
 }
 
 impl Sketch {
-    /// The polygons and patterns in the order they are placed, those of a group in sketch order.
+    /// The polygons and the patterns that make copies in the order they are placed, those of a group in sketch order.
     pub(crate) fn placement_order(&self) -> PlacementOrder {
         self.order_from(None)
     }
@@ -176,7 +181,8 @@ impl Sketch {
             .polygons
             .iter()
             .map(|(id, polygon)| vec![polygon.center, polygon_part(*id, PolygonPart::Corner(0))]);
-        let sources = self.patterns.iter().map(|(_, pattern)| {
+        let patterns = self.copying_patterns();
+        let sources = patterns.iter().map(|(_, pattern)| {
             let mut ids = vec![];
             for source in &pattern.sources {
                 with_points(&mut ids, *source);
@@ -186,8 +192,8 @@ impl Sketch {
             ids
         });
         let mut reads: Vec<Vec<Uuid>> = polygons.chain(sources).collect();
-        let makers = Makers::new(self);
-        for ((_, pattern), ids) in self.patterns.iter().zip(&mut reads[self.polygons.len()..]) {
+        let makers = Makers::new(self, patterns);
+        for ((_, pattern), ids) in patterns.iter().zip(&mut reads[self.polygons.len()..]) {
             ids.extend(self.measured_from(pattern));
         }
         let needs: Vec<Vec<usize>> = reads
@@ -201,7 +207,7 @@ impl Sketch {
             .collect();
         let moving: HashSet<usize> = moved.into_iter().flat_map(|id| makers.of(id)).collect();
         let derived: Vec<Derived> = (self.polygons.iter().map(|(id, _)| Derived::Polygon(*id)))
-            .chain(self.patterns.iter().map(|(id, _)| Derived::Pattern(*id)))
+            .chain(patterns.iter().map(|(id, _)| Derived::Pattern(*id)))
             .collect();
 
         let mut follows = vec![false; reads.len()];
@@ -462,13 +468,14 @@ impl Sketch {
                 (now, then) => now != then,
             };
             let changed = match (self.entity(*id), before.entity(*id)) {
-                (
-                    Some(SketchEntity::Circle { center, radius }),
-                    Some(SketchEntity::Circle {
-                        center: before,
-                        radius: then,
-                    }),
-                ) => center != before || (radius - then).abs() > tolerance,
+                (Some(now), Some(then))
+                    if now.saved_radius().is_some() && then.saved_radius().is_some() =>
+                {
+                    let apart = now.saved_radius().zip(then.saved_radius());
+                    now.center() != then.center()
+                        || now.points() != then.points()
+                        || apart.is_some_and(|(now, then)| (now - then).abs() > tolerance)
+                }
                 // The walk draws a projected edge as the curve it projects to, on points of its own.
                 (now, Some(SketchEntity::Projected { .. })) => now.is_none(),
                 (now, then) => now != then,

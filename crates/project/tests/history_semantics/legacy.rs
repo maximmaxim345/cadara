@@ -321,9 +321,9 @@ macro_rules! recorder {
                 uuid::Uuid::parse_str($uuid).expect("a module id")
             }
 
-            // At least the newest version a baseline was saved at, or loading refuses it as newer.
+            // Above every version a baseline was saved at, or loading refuses it as newer.
             fn version() -> u32 {
-                5
+                100
             }
         }
     };
@@ -386,10 +386,11 @@ baselines!(
     "Drybox-1",
     "Drybox",
     "coil",
+    "combine-gap",
+    "copies-of-copies",
     "datum-axes",
     "datum-planes",
     "delete-face",
-    "copies-of-copies",
     "door-on-two-hinges",
     "draft",
     "example-desk-lamp",
@@ -407,12 +408,20 @@ baselines!(
     "sketch-fillets",
     "sketch-offset",
     "slider-crank",
+    "step-assembly-replaced",
+    "step-assembly",
+    "step-import",
+    "step-import-mirrored",
+    "step-replaced",
     "sweep-chain",
     "taper",
     "tester-a",
     "tester-b-limits",
     "tester-b",
     "rib",
+    "contour-flange",
+    "flange",
+    "convert-to-sheet",
 );
 
 /// Every baseline of format version 1 is read. Those of version 2 replay in `crates/replay-check`,

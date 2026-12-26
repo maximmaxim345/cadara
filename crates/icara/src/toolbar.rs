@@ -1,20 +1,26 @@
 //! Toolbar strips holding groups of buttons.
 
-use crate::button::{sized_tool_button, tool_label, Look, STRIP_TOOL, TOUCH_TOOL};
+use crate::button::{sized_tool_button, tool_label, tool_width, Look, STRIP_TOOL, TOUCH_TOOL};
 use crate::help_tip::HelpTip;
 use crate::icon::{inline_icon, Drawing, Icon};
-use crate::menu::MenuItem;
+use crate::menu::{menu_item, MenuItem};
 use crate::overflow::anchored;
-use crate::share_row::{share_row, Cell};
-use crate::side_scroll::{side_scroll, side_scroll_fill};
 use crate::theme::{
     button_style, toolbar_group_style, INVERSE_INK, RADIUS_MD, TEXT_CAPTION, TOOL_ICON,
 };
 use iced::widget::{container, row, text};
 use iced::{Element, Point};
 
-/// Fewest tools a group that scrolls keeps in view.
-const MIN_TOOLS: usize = 3;
+/// Space between the buttons of a group.
+const TOOL_SPACING: f32 = 3.0;
+/// Space around the buttons inside a [`toolbar_group`].
+const GROUP_PADDING: f32 = 4.0;
+/// Space between a [`toolbar_group`] and a menu opened from it.
+const MENU_GAP: f32 = 2.0;
+/// Space between a tool's button and its chevron.
+const CHEVRON_SPACING: f32 = 1.0;
+const CHEVRON_ICON: f32 = 10.0;
+const CHEVRON_PADDING: f32 = 1.0;
 
 /// An outlined toolbar strip holding a row of buttons.
 pub fn toolbar_group<'a, Message: 'a>(
@@ -22,7 +28,7 @@ pub fn toolbar_group<'a, Message: 'a>(
 ) -> container::Container<'a, Message> {
     container::Container::new(content)
         .style(toolbar_group_style)
-        .padding(4)
+        .padding(GROUP_PADDING)
 }
 
 /// Toolbar group with a small caption above it.
@@ -88,6 +94,10 @@ pub struct Tool<Message> {
     pub search_entries: Vec<SearchEntry<Message>>,
     /// Drawn as it is but taking no press or hover, like a tool under a dialog.
     pub inert: bool,
+    /// Its place among the tools of its toolbar when they don't all fit: the highest leaves the row first.
+    pub place: usize,
+    /// Listed by the tool gallery and the tool search only, with no toolbar button.
+    pub gallery_only: bool,
 }
 
 /// A row only the tool search lists, right after its tool and only running while that can.
@@ -192,6 +202,8 @@ impl<Message> Tool<Message> {
             search_names: &[],
             search_entries: Vec::new(),
             inert: false,
+            place: usize::MAX,
+            gallery_only: false,
         }
     }
 
@@ -276,6 +288,12 @@ impl<Message> Tool<Message> {
     }
 
     #[must_use]
+    pub const fn gallery_only(mut self) -> Self {
+        self.gallery_only = true;
+        self
+    }
+
+    #[must_use]
     pub const fn search_names(mut self, names: &'static [&'static str]) -> Self {
         self.search_names = names;
         self
@@ -308,6 +326,8 @@ impl<Message> Tool<Message> {
                 .map(|item| item.map(&f))
                 .collect(),
             inert: self.inert,
+            place: self.place,
+            gallery_only: self.gallery_only,
         }
     }
 }
@@ -317,15 +337,15 @@ impl<Message> Tool<Message> {
 pub enum Dropdown {
     /// The variants of the tool at index `tool` of the group at index `group`.
     Variants { group: usize, tool: usize },
+    /// The tools of the group at index `group` that left its row, while `kept` tools stay in the toolbar.
+    More { group: usize, kept: usize },
 }
 
-/// A captioned group of toolbar buttons that scrolls its tools sideways when space is short.
+/// A captioned group of toolbar buttons, whose tools move into a menu when space is short.
 #[derive(Debug, Clone)]
 pub struct ToolGroup<Message> {
     pub caption: String,
     pub tools: Vec<Tool<Message>>,
-    /// Gives up width only once every other group is down to its fewest tools.
-    pub narrows_last: bool,
 }
 
 impl<Message: Clone> ToolGroup<Message> {
@@ -333,14 +353,7 @@ impl<Message: Clone> ToolGroup<Message> {
         Self {
             caption: caption.into(),
             tools,
-            narrows_last: false,
         }
-    }
-
-    #[must_use]
-    pub const fn narrows_last(mut self) -> Self {
-        self.narrows_last = true;
-        self
     }
 
     /// The same group sending `f` of its tools' messages.
@@ -348,143 +361,338 @@ impl<Message: Clone> ToolGroup<Message> {
         ToolGroup {
             caption: self.caption,
             tools: self.tools.into_iter().map(|tool| tool.map(&f)).collect(),
-            narrows_last: self.narrows_last,
         }
     }
 
-    /// A button per tool, in toolbar order, at least `touch_size` under touch density, with a
-    /// chevron sending `on_open` of its index where the tool has variants.
-    fn buttons<'a>(
-        &self,
-        on_open: impl Fn(usize, Point) -> Message + Clone + 'a,
-        touch_size: iced::Size,
-    ) -> Vec<Element<'a, Message>>
-    where
-        Message: 'a,
-    {
-        self.tools
+    /// Whether the group's menu lists the variants of its tools, whose chevrons are too wide for a row under touch density.
+    fn lists_variants(&self) -> bool {
+        crate::density::touch() && self.tools.iter().any(|tool| !tool.variants.is_empty())
+    }
+
+    /// The button opening the tools at `hidden`, `None` for a group with nothing to open. While
+    /// one of them is armed it shows that tool and a press does what a press on the tool does.
+    fn more(&self, hidden: &[usize]) -> Option<Tool<Message>> {
+        if hidden.is_empty() && !self.lists_variants() {
+            return None;
+        }
+        let label = match hidden.len() {
+            0 => "More".into(),
+            count if count == self.tools.len() => format!("{count} tools"),
+            count => format!("{count} more"),
+        };
+        let tools = || hidden.iter().map(|&index| &self.tools[index]);
+        let more = Tool {
+            pressed: tools().any(|tool| tool.pressed),
+            inert: self.tools.iter().all(|tool| tool.inert),
+            ..Tool::new(Icon::ChevronDown, label.clone(), false, None)
+        };
+        Some(match tools().find(|tool| tool.active) {
+            Some(armed) => more.standing_for(armed),
+            None => more.tip(Some(format!("{label} in {}", self.caption))),
+        })
+    }
+
+    /// The entries of the menu listing the tools at `hidden`, with their key, or why they are
+    /// greyed, and under touch density the variants of the tools still in the row.
+    fn more_items(&self, hidden: &[usize]) -> Vec<MenuItem<Message>> {
+        let touch = crate::density::touch();
+        let marks = hidden
+            .iter()
+            .any(|&index| self.tools[index].active || self.tools[index].pressed);
+        let tools = hidden.iter().map(|&index| {
+            let tool = &self.tools[index];
+            let greyed = tool.on_press.is_none();
+            // A finger can't hover a submenu open, so its press opens it.
+            let on_press = tool
+                .on_press
+                .clone()
+                .filter(|_| tool.variants.is_empty() || !touch);
+            let mut item = menu_item(tool.label.clone(), on_press).icon(tool.icon);
+            if let Some(key) = tool.key {
+                item = item.shortcut(key);
+            }
+            if marks {
+                item = item.checked(tool.active || tool.pressed);
+            }
+            match &tool.tip {
+                Some(reason) if greyed => item.detail(reason.clone()),
+                _ if greyed => item,
+                _ => item.submenu(tool.variants.clone()),
+            }
+        });
+        let shown = self
+            .tools
             .iter()
             .enumerate()
-            .map(|(index, tool)| {
-                let button: Element<'a, Message> = sized_tool_button(
-                    inline_icon(tool.icon, TOOL_ICON),
-                    tool_label(tool.label.clone()).into(),
-                    Look::from_flags(tool.active, tool.pressed),
-                    tool.on_press.clone(),
-                    touch_size,
-                )
-                .name(tool.label.clone())
-                .active(tool.active || tool.pressed)
-                .explains()
-                .into();
-                let button = if tool.locked {
-                    let mark = container(crate::icon(Icon::Lock, 8.0, INVERSE_INK))
-                        .align_right(iced::Length::Fill)
-                        .padding([2, 2]);
-                    iced::widget::stack![button, mark].into()
-                } else {
-                    button
-                };
-                let button = tool.hinted(button);
-                let mark = |button| {
-                    let button = if tool.inert {
-                        crate::inert(button)
-                    } else {
-                        button
-                    };
-                    if tool.active {
-                        crate::side_scroll::armed(button)
-                    } else {
-                        button
-                    }
-                };
-                if tool.variants.is_empty() {
-                    return mark(crate::hit_area(button));
-                }
-                let on_open = on_open.clone();
-                let chevron = crate::button(
-                    container(inline_icon(Icon::ChevronDown, 10.0)).center_y(iced::Length::Fill),
-                )
-                .style(|_theme, status| button_style(status, false, 1.2, RADIUS_MD))
-                .padding([3.0, crate::density::padding(1.0, 10.0)])
-                .height(iced::Length::Fill)
-                .on_press(on_open(index, Point::ORIGIN));
-                mark(crate::hit_area(
-                    row![
-                        button,
-                        anchored(chevron, move |at| on_open(index, at)).below(tool.label.clone())
-                    ]
-                    .spacing(1)
-                    .height(iced::Length::Shrink),
-                ))
+            .filter(|(index, _)| touch && !hidden.contains(index));
+        let variants = shown.filter_map(|(_, tool)| {
+            let kinds = |submenu| {
+                menu_item(format!("Kinds of {}", tool.label), None)
+                    .icon(tool.icon)
+                    .submenu(submenu)
+            };
+            let other = match &tool.variants[..] {
+                [] => return None,
+                [first, second] if first.checked == Some(true) => second.clone(),
+                [first, _] => first.clone(),
+                variants if tool.on_press.is_some() => kinds(variants.to_vec()),
+                _ => kinds(Vec::new()),
+            };
+            Some(match &tool.tip {
+                Some(reason) if tool.on_press.is_none() => other.detail(reason.clone()),
+                _ => other,
             })
-            .collect()
+        });
+        tools.chain(variants).collect()
     }
 
-    /// The group scrolling its tools sideways when it gets less than their width.
-    fn scrolling<'a>(
+    /// The width of the group in its row with the tools at `hidden` in its menu.
+    fn width(&self, hidden: &[usize]) -> f32 {
+        let touch = crate::density::touch();
+        let tools = self
+            .tools
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| !hidden.contains(index))
+            .map(|(_, tool)| {
+                let chevron = if touch || tool.variants.is_empty() {
+                    0.0
+                } else {
+                    2.0f32.mul_add(CHEVRON_PADDING, CHEVRON_SPACING + CHEVRON_ICON)
+                };
+                tool_width(&tool.label, TOUCH_TOOL) + chevron
+            })
+            .chain(
+                self.more(hidden)
+                    .map(|more| tool_width(&more.label, TOUCH_TOOL)),
+            );
+        let (count, width) =
+            tools.fold((0.0, 0.0), |(count, sum), width| (count + 1.0, sum + width));
+        let row = TOOL_SPACING.mul_add(count - 1.0, width);
+        2.0f32
+            .mul_add(GROUP_PADDING, row)
+            .max(crate::text_width(&self.caption, TEXT_CAPTION))
+    }
+
+    /// The group at index `group` of its toolbar with the tools at `hidden` behind its `more` button.
+    fn row<'a>(
         &self,
-        on_open: impl Fn(usize, Point) -> Message + Clone + 'a,
-    ) -> Cell<'a, Message>
+        group: usize,
+        kept: usize,
+        hidden: &[usize],
+        on_open: &(impl Fn(Dropdown, Point) -> Message + Clone + 'a),
+    ) -> Element<'a, Message>
     where
         Message: 'a,
     {
-        let tools = row(self
-            .buttons(on_open.clone(), TOUCH_TOOL)
-            .into_iter()
-            .map(crate::finger_tap))
-        .spacing(3);
-        let minimum = (self.tools.len() > MIN_TOOLS).then(|| {
-            captioned_group(
-                self.caption.clone(),
-                row(self
-                    .buttons(on_open, TOUCH_TOOL)
-                    .into_iter()
-                    .take(MIN_TOOLS))
-                .spacing(3),
-            )
+        let on_open = {
+            let on_open = on_open.clone();
+            move |menu, at| on_open(menu, at + iced::Vector::new(0.0, GROUP_PADDING + MENU_GAP))
+        };
+        let lists_variants = self.lists_variants();
+        let tools = self.tools.iter().enumerate();
+        let shown = tools
+            .filter(|(index, _)| !hidden.contains(index))
+            .map(|(tool, button)| {
+                let on_open = on_open.clone();
+                button.button(
+                    &button.label,
+                    (!lists_variants && !button.variants.is_empty())
+                        .then_some(move |at| on_open(Dropdown::Variants { group, tool }, at)),
+                    TOUCH_TOOL,
+                )
+            });
+        let more = self.more(hidden).map(|mut more| {
+            let on_open = on_open.clone();
+            let open = move |at| on_open(Dropdown::More { group, kept }, at);
+            // Two groups may hide as many tools, so the keyboard needs more than the label.
+            let name = more.tip.clone().unwrap_or_else(|| more.label.clone());
+            let opens = more.on_press.is_none();
+            if opens {
+                more.on_press = Some(open(Point::ORIGIN));
+            }
+            let button = more.button(&name, None::<fn(Point) -> Message>, TOUCH_TOOL);
+            let button = if opens && !more.inert {
+                anchored(button, open).below(name).into()
+            } else {
+                button
+            };
+            container(button).id(more_id(&self.caption)).into()
         });
-        Cell {
-            content: captioned_group(self.caption.clone(), side_scroll(tools)),
-            minimum,
-            last: self.narrows_last,
-        }
+        captioned_group(
+            self.caption.clone(),
+            row(shown.chain(more).map(crate::finger_tap)).spacing(TOOL_SPACING),
+        )
     }
 }
 
-/// Lays out `groups` in a row whose groups scroll their tools sideways
-/// when it runs out of room, those that narrow last once the others show their fewest tools,
-/// followed by `end` at its right end.
+impl<Message: Clone> Tool<Message> {
+    /// This button of a menu while `armed`, a tool of that menu, runs.
+    fn standing_for(self, armed: &Self) -> Self {
+        Self {
+            icon: armed.icon,
+            active: true,
+            pressed: false,
+            locked: armed.locked,
+            on_press: armed.on_press.clone(),
+            tip: Some(armed.label.clone()),
+            key: armed.key,
+            ..self
+        }
+    }
+
+    /// The tool's button called `name` by the keyboard, at least `touch_size` under touch density, with a chevron sending
+    /// `on_open` where its variants open.
+    fn button<'a>(
+        &self,
+        name: &str,
+        on_open: Option<impl Fn(Point) -> Message + 'a>,
+        touch_size: iced::Size,
+    ) -> Element<'a, Message>
+    where
+        Message: 'a,
+    {
+        let button: Element<'a, Message> = sized_tool_button(
+            inline_icon(self.icon, TOOL_ICON),
+            tool_label(self.label.clone()).into(),
+            Look::from_flags(self.active, self.pressed),
+            self.on_press.clone(),
+            touch_size,
+        )
+        .name(name.to_owned())
+        .active(self.active || self.pressed)
+        .explains()
+        .into();
+        let button = if self.locked {
+            let mark = container(crate::icon(Icon::Lock, 8.0, INVERSE_INK))
+                .align_right(iced::Length::Fill)
+                .padding([2, 2]);
+            iced::widget::stack![button, mark].into()
+        } else {
+            button
+        };
+        let button = self.hinted(button);
+        let mark = |button| {
+            if self.inert {
+                crate::inert(button)
+            } else {
+                button
+            }
+        };
+        let Some(on_open) = on_open else {
+            return mark(crate::hit_area(button));
+        };
+        let chevron = crate::button(
+            container(inline_icon(Icon::ChevronDown, CHEVRON_ICON)).center_y(iced::Length::Fill),
+        )
+        .style(|_theme, status| button_style(status, false, 1.2, RADIUS_MD))
+        .padding([3.0, crate::density::padding(CHEVRON_PADDING, 10.0)])
+        .height(iced::Length::Fill)
+        .on_press(on_open(Point::ORIGIN));
+        mark(crate::hit_area(
+            row![button, anchored(chevron, on_open).below(name.to_owned())]
+                .spacing(CHEVRON_SPACING)
+                .height(iced::Length::Shrink),
+        ))
+    }
+}
+
+/// Names the `more` button of the group captioned `caption`, for pointing at a tool that left the row.
+#[must_use]
+pub fn more_id(caption: &str) -> iced::widget::Id {
+    iced::widget::Id::from(format!("icara-more-{caption}"))
+}
+
+/// The tools of each of `groups` that leave its row while `kept` tools stay, by their index.
 ///
-/// Once every group is down to its fewest tools the groups after the first
-/// scroll sideways as a whole, while the first group and `end` stay in view.
-/// `on_open` receives the variants dropdown and where it opens.
-pub fn scrolling_toolbar<'a, Message: Clone + 'a>(
+/// The first group keeps its tools, and so does a group that would hide a single one, which
+/// needs no more room than the button in its place, unless that button shows anyway for the
+/// variants of its tools.
+#[must_use]
+pub fn hidden_tools<Message: Clone>(groups: &[ToolGroup<Message>], kept: usize) -> Vec<Vec<usize>> {
+    let mut order: Vec<(usize, usize, usize)> = groups
+        .iter()
+        .enumerate()
+        .skip(1)
+        .flat_map(|(at, group)| {
+            let tools = group.tools.iter().enumerate();
+            tools.map(move |(index, tool)| (tool.place, at, index))
+        })
+        .collect();
+    order.sort_unstable();
+    let mut hidden = vec![Vec::new(); groups.len()];
+    for (_, group, tool) in order.into_iter().skip(kept) {
+        hidden[group].push(tool);
+    }
+    for (group, hidden) in groups.iter().zip(&mut hidden) {
+        if hidden.len() == 1 && !group.lists_variants() {
+            hidden.clear();
+        }
+        hidden.sort_unstable();
+    }
+    hidden
+}
+
+/// The most tools of `groups` after the first that fit a row `room` wide.
+fn kept_tools<Message: Clone>(groups: &[ToolGroup<Message>], room: f32) -> usize {
+    let tools = groups.iter().skip(1).map(|group| group.tools.len()).sum();
+    (0..=tools)
+        .rev()
+        .find(|&kept| {
+            let hidden = hidden_tools(groups, kept);
+            let cells = groups.iter().zip(&hidden).skip(1);
+            let width: f32 = cells
+                .map(|(group, hidden)| group.width(hidden) + GROUP_SPACING)
+                .sum();
+            // The widths are rounded up by less than a pixel when laid out.
+            width - GROUP_SPACING + 1.0 <= room
+        })
+        .unwrap_or(0)
+}
+
+/// The menu of the group at index `group` of `groups` while `kept` tools stay in the toolbar.
+#[must_use]
+pub fn more_menu<Message: Clone>(
     groups: &[ToolGroup<Message>],
+    group: usize,
+    kept: usize,
+) -> Vec<MenuItem<Message>> {
+    groups
+        .get(group)
+        .zip(hidden_tools(groups, kept).get(group))
+        .map_or_else(Vec::new, |(group, hidden)| group.more_items(hidden))
+}
+
+/// Lays out `groups` in a row followed by `end` at its right end.
+///
+/// The first group stays whole. When the tools of the others don't all fit, those with the
+/// highest [`Tool::place`] leave the row, and each group that lost some ends in a button opening
+/// a menu of them. `on_open` receives the menu to open and where it opens.
+pub fn fitting_toolbar<'a, Message: Clone + 'a>(
+    groups: Vec<ToolGroup<Message>>,
     end: Element<'a, Message>,
     on_open: impl Fn(Dropdown, Point) -> Message + Clone + 'a,
 ) -> Element<'a, Message> {
-    let mut cells: Vec<Cell<'a, Message>> = groups
-        .iter()
-        .enumerate()
-        .map(|(index, group)| {
-            let on_open = on_open.clone();
-            group.scrolling(move |tool, at| on_open(Dropdown::Variants { group: index, tool }, at))
-        })
-        .collect();
-    let mut toolbar = iced::widget::Row::new();
-    if !cells.is_empty() {
-        toolbar = toolbar.push(cells.remove(0).content);
-    }
-    toolbar
-        .push(side_scroll_fill(share_row(cells, GROUP_SPACING)))
+    let first = groups.first().map(|group| group.row(0, 0, &[], &on_open));
+    let rest = iced::widget::responsive(move |room| {
+        let kept = kept_tools(&groups, room.width);
+        let hidden = hidden_tools(&groups, kept);
+        let cells = groups.iter().zip(&hidden).enumerate().skip(1);
+        row(cells.map(|(index, (group, hidden))| group.row(index, kept, hidden, &on_open)))
+            .spacing(GROUP_SPACING)
+            .into()
+    })
+    .height(iced::Length::Shrink);
+    iced::widget::Row::new()
+        .push(first)
+        .push(rest)
         .push(end)
         .spacing(GROUP_SPACING)
         .align_y(iced::Alignment::End)
         .into()
 }
 
-/// Gap between the groups of a [`scrolling_toolbar`].
+/// Gap between the groups of a [`fitting_toolbar`].
 const GROUP_SPACING: f32 = 10.0;
 
 /// Space around the buttons inside a [`tool_strip`].
@@ -492,28 +700,45 @@ const STRIP_PADDING: f32 = 5.0;
 /// Height of a [`tool_strip`] at touch density.
 pub const TOOL_STRIP_HEIGHT: f32 = 2.0f32.mul_add(STRIP_PADDING, STRIP_TOOL.height);
 
-/// `tools` as one floating row `width` wide that scrolls sideways, like the suggestion bar it sits on.
+/// Names the `More` button of a [`tool_strip`], for pointing at a tool outside the strip.
+pub const STRIP_MORE: iced::widget::Id = iced::widget::Id::new("icara-strip-more");
+
+/// `tools` and a `More` button as one floating row `width` wide that never moves, on the suggestion bar.
 ///
-/// `on_open` receives the index of the tool whose variants open and the point on the strip's
-/// top edge above the tool's `▾`, for a menu opening upward.
+/// `more` opens the other tools, `open` while they show. While `running`, a tool outside the row,
+/// is armed, the button shows it and a press does what a press on the tool does.
 pub fn tool_strip<'a, Message: Clone + 'a>(
     tools: Vec<Tool<Message>>,
+    running: Option<&Tool<Message>>,
+    more: Message,
+    open: bool,
     width: f32,
-    on_open: impl Fn(usize, Point) -> Message + Clone + 'a,
 ) -> Element<'a, Message> {
-    let group = ToolGroup::new("", tools);
-    let above = move |tool, at: Point| {
-        on_open(
-            tool,
-            Point::new(at.x, at.y + STRIP_PADDING - TOOL_STRIP_HEIGHT),
-        )
+    let more = Tool::new(Icon::Tools, "More", false, Some(more)).pressed(open);
+    let more = match running {
+        Some(running) => more.standing_for(running),
+        None => more,
     };
-    let buttons = row(group
-        .buttons(above, STRIP_TOOL)
-        .into_iter()
-        .map(crate::finger_tap))
-    .spacing(3);
-    container(side_scroll(buttons))
+    let tools: Vec<_> = tools.into_iter().chain([more]).collect();
+    let natural = |tool: &Tool<Message>| tool_width(&tool.label, STRIP_TOOL);
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "a strip holds a handful of tools"
+    )]
+    let count = tools.len() as f32;
+    let used = TOOL_SPACING.mul_add(count - 1.0, tools.iter().map(natural).sum());
+    let spare = (2.0f32.mul_add(-STRIP_PADDING, width) - used).max(0.0) / count;
+    let buttons = tools.iter().enumerate().map(|(index, tool)| {
+        let size = iced::Size::new(natural(tool) + spare, STRIP_TOOL.height);
+        let button = |name| tool.button(name, None::<fn(Point) -> Message>, size);
+        crate::finger_tap(if index + 1 == tools.len() {
+            let name = running.map_or(&tool.label, |running| &running.label);
+            container(button(name)).id(STRIP_MORE).into()
+        } else {
+            button(&tool.label)
+        })
+    });
+    container(row(buttons).spacing(TOOL_SPACING))
         .style(crate::theme::panel_style)
         .padding(STRIP_PADDING)
         .width(width)

@@ -1,7 +1,9 @@
 //! The arms of splines in the edited sketch: which ones show and what lies at the cursor.
 
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchEntity};
-use modeling_module::session_data::SketchTool;
+use modeling_module::operation::sketch_freedom::{SketchFreedom, Slide};
+use modeling_module::operation::sketch_spline::back_end;
+use modeling_module::session_data::{ConstraintKind, SketchTool};
 use uuid::Uuid;
 
 use super::inference::POINT_SNAP_PX;
@@ -27,6 +29,24 @@ impl ArmEnd {
     #[must_use]
     pub fn is(&self, other: &Self) -> bool {
         (self.spline, self.index, self.ahead) == (other.spline, other.index, other.ahead)
+    }
+
+    /// The id of this end of a used arm alone. At a free end of the curve both sides are the one the stored end sets.
+    #[must_use]
+    pub fn own_id(&self, sketch: &Sketch) -> Option<Uuid> {
+        let handle = self.handle?;
+        let stored = self.ahead || sketch.other_side(handle).is_none();
+        Some(if stored { handle } else { back_end(handle) })
+    }
+
+    /// The id a pick of this end with `tool` names. A Dimension takes each side of an arm on its own, every other tool the arm as a whole.
+    #[must_use]
+    pub fn picked_id(&self, sketch: &Sketch, tool: SketchTool) -> Option<Uuid> {
+        if tool == SketchTool::Constrain(ConstraintKind::Dimension) {
+            self.own_id(sketch)
+        } else {
+            self.handle
+        }
     }
 }
 
@@ -103,12 +123,22 @@ fn ends(
     out
 }
 
-/// The arms the edited sketch shows: those of the selection, or while a constraint picks every used one.
+/// The arms the edited sketch shows: those of the selection, or every used one while a constraint picks or the free geometry shows.
 #[must_use]
 pub fn shown_arms(state: &ModelingViewportState, sketch: &Sketch) -> Vec<ArmEnd> {
     let tools = &state.tools;
     let overrides = &tools.drag_preview;
     match tools.last_tool {
+        SketchTool::Select if tools.show_free => {
+            let mut arms = used_arms(sketch, overrides);
+            let small = state.inbox.small_view_cube;
+            for end in arms_of(sketch, &tools.sketch_selection, small, overrides) {
+                if end.handle.is_none() {
+                    arms.push(end);
+                }
+            }
+            arms
+        }
         SketchTool::Select if tools.sketch_selection.is_empty() => Vec::new(),
         SketchTool::Select => arms_of(
             sketch,
@@ -119,6 +149,27 @@ pub fn shown_arms(state: &ModelingViewportState, sketch: &Sketch) -> Vec<ArmEnd>
         SketchTool::Constrain(_) => used_arms(sketch, overrides),
         _ => Vec::new(),
     }
+}
+
+/// The shown arm ends that are still free and marked on their own, with where they slide.
+#[must_use]
+pub fn free_ends(
+    state: &ModelingViewportState,
+    sketch: &Sketch,
+    freedom: &SketchFreedom,
+) -> Vec<(ArmEnd, Slide)> {
+    let grouped = |id: Uuid| freedom.groups.iter().any(|g| g.points.contains(&id));
+    let mut ends = shown_arms(state, sketch);
+    ends.retain(|_| state.tools.show_free);
+    ends.into_iter()
+        .filter_map(|end| {
+            let id = end.own_id(sketch)?;
+            // Both sides at a free end of the curve are one, which its stored end marks.
+            let marked = end.ahead || Some(id) != end.handle;
+            let (_, slide) = freedom.slides.iter().find(|(i, _)| *i == id)?;
+            (marked && !grouped(id)).then_some((end, *slide))
+        })
+        .collect()
 }
 
 /// The shown arm end nearest to `cursor` within its grab zone, unless a point of the sketch lies nearer.

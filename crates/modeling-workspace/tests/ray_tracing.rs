@@ -70,6 +70,7 @@ fn top_view(mesh: Arc<RichMesh>, eye_height: f32) -> RenderPrimitive {
             before_draft: None,
             sketch: Default::default(),
             images: Default::default(),
+            others: Default::default(),
         },
     }
 }
@@ -357,6 +358,7 @@ fn l_body() -> PersistentData {
                 name: format!("Step {id}"),
                 operation,
                 part_number: None,
+                joins_touching: true,
                 folder: None,
             }));
         }
@@ -494,7 +496,7 @@ fn a_reference_image_shows_its_outline_while_it_decodes() {
     gpu.prepare_once(&view);
     let without_file = gpu.pixels(&view);
 
-    view.overlays.state.inbox.picked_image = Some((AttachmentId::of(&file), file));
+    view.overlays.state.inbox.picked_image = Some(Arc::new(Attachment::new(file.to_vec())));
     gpu.prepare_once(&view);
     assert!(
         gpu.pixels(&view) == without_file,
@@ -516,7 +518,7 @@ fn an_image_that_decoded_is_done_before_a_frame_takes_it() {
     };
     let file = red_png([3000, 1800]);
     let mut view = view_of_images(std::slice::from_ref(&file));
-    view.overlays.state.inbox.picked_image = Some((AttachmentId::of(&file), file));
+    view.overlays.state.inbox.picked_image = Some(Arc::new(Attachment::new(file.to_vec())));
     gpu.prepare_once(&view);
     assert!(image_decoding());
     let start = Instant::now();
@@ -536,11 +538,11 @@ fn an_image_dropped_while_it_decodes_keeps_no_later_one_from_showing() {
     let (dropped, file) = (red_png([3000, 1800]), red_png([40, 24]));
     for file in [dropped, file.clone()] {
         let mut view = view_of_images(std::slice::from_ref(&file));
-        view.overlays.state.inbox.picked_image = Some((AttachmentId::of(&file), file));
+        view.overlays.state.inbox.picked_image = Some(Arc::new(Attachment::new(file.to_vec())));
         gpu.prepare_once(&view);
     }
     let mut view = view_of_images(std::slice::from_ref(&file));
-    view.overlays.state.inbox.picked_image = Some((AttachmentId::of(&file), file));
+    view.overlays.state.inbox.picked_image = Some(Arc::new(Attachment::new(file.to_vec())));
     assert_eq!(middle_once_red(&mut gpu, &view), RED);
 }
 
@@ -564,7 +566,7 @@ fn a_damaged_reference_image_keeps_no_later_one_from_showing() {
     let file = red_png([40, 24]);
     let mut view = view_of_images(&[damaged.clone(), file.clone()]);
     view.overlays.images.images[0].file = Some(ImageFile(stored(&damaged)));
-    view.overlays.state.inbox.picked_image = Some((AttachmentId::of(&file), file));
+    view.overlays.state.inbox.picked_image = Some(Arc::new(Attachment::new(file.to_vec())));
     assert_eq!(middle_once_red(&mut gpu, &view), RED);
 }
 
@@ -883,6 +885,80 @@ fn the_modeling_view_shades_faces_with_their_vertex_normals() {
         "the face shades by the normal it was given: {tilted:?} against {:?}",
         modeling_shade(normal)
     );
+}
+
+/// A plate with a post standing on it, or one of them alone, cut where they touch.
+fn cut_at_contact(plate: bool, post: bool, keep_plate: bool, ray_traced: bool) -> RenderPrimitive {
+    let instances = [
+        (1, 0, [0.0; 3], [0.0; 3]),
+        (2, 1, [7.0, 3.0, 2.0], [0.0; 3]),
+    ];
+    let hidden: Vec<u128> = [(1, plate), (2, post)]
+        .into_iter()
+        .filter_map(|(id, shown)| (!shown).then_some(id))
+        .collect();
+    let both = fixture::assembled(&fixture::sources(), &instances, &hidden);
+    let mut view = top_view(fixture::shown(&both), 20.0);
+    view.appearance.ray_traced = ray_traced;
+    let up = if keep_plate { 1.0 } else { -1.0 };
+    view.scene.clip = Clip::of([ClipPlane {
+        normal: Vec3::Z * up,
+        distance: 2.0 * up,
+    }]);
+    view
+}
+
+/// Looks at the contact from `yaw` and `pitch`, upward from below with a positive pitch.
+fn look_at_contact(view: &mut RenderPrimitive, (yaw, pitch): (f32, f32)) {
+    let camera = &mut view.overlays.state.view.camera;
+    (camera.yaw, camera.pitch) = (yaw, pitch);
+    camera.target = Vec3::new(6.0, 3.0, 2.0);
+    camera.pos = camera.target - camera.front() * 20.0;
+    view.scene.view = camera.view();
+}
+
+fn check_contact(gpu: &mut Gpu, ray_traced: bool) {
+    let views = [
+        StandardView::Top.yaw_pitch(),
+        StandardView::Bottom.yaw_pitch(),
+        (2.3, -0.6),
+        (0.7, 0.5),
+    ];
+    for keep_plate in [true, false] {
+        for at in views {
+            let mut drawn = |plate, post| {
+                let mut view = cut_at_contact(plate, post, keep_plate, ray_traced);
+                look_at_contact(&mut view, at);
+                gpu.prepare(&view);
+                gpu.pixels(&view)
+            };
+            let both = drawn(true, true);
+            let alone = drawn(keep_plate, !keep_plate);
+            let differing = both.pixels().zip(alone.pixels()).filter(|(a, b)| {
+                let apart = |i: usize| a[i].abs_diff(b[i]);
+                (0..4).any(|i| apart(i) > 2)
+            });
+            assert_eq!(
+                differing.count(),
+                0,
+                "the removed body shows from {at:?} with the plate kept {keep_plate}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_body_cut_away_where_it_touches_another_leaves_nothing() {
+    let Some(mut gpu) = Gpu::rasterizer() else {
+        return;
+    };
+    check_contact(&mut gpu, false);
+}
+
+#[test]
+fn a_body_cut_away_where_it_touches_another_leaves_nothing_in_the_traced_view() {
+    let Some(mut gpu) = Gpu::new() else { return };
+    check_contact(&mut gpu, true);
 }
 
 /// The plate seen from above with a second plate as its backdrop, moved by `x` and `z` mm.

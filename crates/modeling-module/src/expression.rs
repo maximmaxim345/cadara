@@ -9,12 +9,36 @@
 //! assert_eq!(depth.evaluate(Unit::Millimeter, &parameters), Ok(30.0));
 //! ```
 
+mod values;
+
+pub use values::Values;
+
 use crate::number::Unit;
+use project::MAX_TEXT;
 use serde::{Deserialize, Serialize};
 use sketch_solver::math;
 use std::borrow::Cow;
+use std::collections::HashSet;
 use std::ops::Range;
 use uuid::Uuid;
+
+/// How many parentheses may lie inside each other, as reading them takes the call stack.
+pub const MAX_NESTING: usize = 256;
+
+/// The most bytes the expressions of a document may grow to together when a parameter is renamed
+/// or replaced by its value.
+pub const MAX_REPLACED_TEXT: usize = 4 << 20;
+
+/// The most bytes the name of a parameter, or the value put where a deleted one was used, takes
+/// in a change of another peer, since every use of it grows by as much.
+pub const MAX_NAME: usize = 1 << 10;
+
+/// The bytes past [`MAX_NAME`] a peer still takes, for the number [`next_name`] puts behind a
+/// name that is taken.
+const COUNTED: usize = 32;
+mod taken;
+
+pub(crate) use taken::{add_places, add_taken, with_suffix, Places, Taken};
 
 /// The length unit a document shows and reads plain numbers in.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -116,6 +140,11 @@ impl Units {
             (Unit::Percent, _) => "%",
             (Unit::Factor, _) => "x",
         }
+    }
+
+    /// Whether lengths or angles in these units show `suffix`.
+    pub(crate) fn has_suffix(self, suffix: &str) -> bool {
+        suffix == self.suffix(Unit::Millimeter) || suffix == self.suffix(Unit::Degree)
     }
 
     /// How many of the stored unit (mm or degrees) one shown unit is.
@@ -236,6 +265,8 @@ pub enum ExpressionError {
     DivisionByZero,
     #[error("Put the unit on the whole value, like (10 / 2) mm.")]
     UnitInDivisor,
+    #[error("This has more than {MAX_NESTING} parentheses inside each other.")]
+    TooNested,
 }
 
 /// A value with the powers of length and angle it carries, in mm and degrees.
@@ -354,6 +385,9 @@ fn tokens(text: &str) -> Result<Vec<(Token, Range<usize>)>, ExpressionError> {
             } else {
                 out.push((Token::Name(name), start..i));
             }
+        } else if matches!(c, '"' | '\u{201d}' | '\u{2033}') {
+            i += c.len_utf8();
+            out.push((Token::Symbol('"'), start..i));
         } else if "+-*/()\u{b0}".contains(c) {
             i += c.len_utf8();
             out.push((Token::Symbol(c), start..i));
@@ -370,7 +404,7 @@ fn unit_quantity(name: &str) -> Option<Quantity> {
         "mm" => (1.0, 1, 0),
         "cm" => (10.0, 1, 0),
         "m" => (1000.0, 1, 0),
-        "in" => (25.4, 1, 0),
+        "in" | "\"" => (25.4, 1, 0),
         "deg" | "\u{b0}" => (1.0, 0, 1),
         "rad" => (180.0 / std::f64::consts::PI, 0, 1),
         _ => return None,
@@ -380,6 +414,32 @@ fn unit_quantity(name: &str) -> Option<Quantity> {
         length,
         angle,
     })
+}
+
+/// The suffix [`Units::suffix`] writes for the unit `token` names, `None` when it names none.
+fn unit_suffix(token: &Token) -> Option<&'static str> {
+    match token {
+        Token::Symbol('\u{b0}') => Some("deg"),
+        Token::Symbol('"') => Some("in"),
+        Token::Name(name) => ["mm", "cm", "m", "in", "deg", "rad"]
+            .into_iter()
+            .find(|suffix| suffix == name),
+        _ => None,
+    }
+}
+
+/// The kind of value the unit with `suffix` measures.
+pub(crate) fn unit_of(suffix: &str) -> Unit {
+    if matches!(suffix, "deg" | "rad") {
+        Unit::Degree
+    } else {
+        Unit::Millimeter
+    }
+}
+
+/// How many mm or degrees one of the unit with `suffix` is.
+pub(crate) fn unit_factor(suffix: &str) -> f64 {
+    unit_quantity(suffix).map_or(1.0, |one| one.value)
 }
 
 #[must_use]
@@ -408,7 +468,7 @@ pub fn next_name(name: &str) -> String {
     counted.unwrap_or_else(|| format!("{name}_2"))
 }
 
-/// Whether `text` is one number with or without a unit, like `10` or `2.5 in`.
+/// Whether `text` is one number with or without a sign and a unit, like `10` or `-2.5 in`.
 #[must_use]
 pub fn is_literal(text: &str) -> bool {
     let tokens: Vec<Token> = tokens(text)
@@ -416,11 +476,23 @@ pub fn is_literal(text: &str) -> bool {
         .into_iter()
         .map(|(token, _)| token)
         .collect();
-    match tokens.as_slice() {
-        [Token::Number(_)] | [Token::Number(_), Token::Symbol('\u{b0}')] => true,
-        [Token::Number(_), Token::Name(unit)] => unit_quantity(unit).is_some(),
+    let unsigned = match tokens.as_slice() {
+        [Token::Symbol('-'), unsigned @ ..] | unsigned => unsigned,
+    };
+    match unsigned {
+        [Token::Number(_)] => true,
+        [Token::Number(_), unit] => unit_suffix(unit).is_some(),
         _ => false,
     }
+}
+
+/// Whether `text` names a unit itself, like `80 mm`, `2 * 3 in` or `1/2"`.
+#[must_use]
+pub fn names_unit(text: &str) -> bool {
+    tokens(text)
+        .unwrap_or_default()
+        .iter()
+        .any(|(token, _)| unit_suffix(token).is_some())
 }
 
 /// `text` with a space between each number and the unit written right after it, like `18 mm`.
@@ -448,15 +520,19 @@ pub fn spaced_units(text: &str) -> String {
 /// The parameter names `text` uses, in order of appearance.
 #[must_use]
 pub fn names(text: &str) -> Vec<String> {
-    let mut out: Vec<String> = vec![];
-    for (token, _) in tokens(text).unwrap_or_default() {
-        if let Token::Name(name) = token {
-            if unit_quantity(&name).is_none() && !out.contains(&name) {
-                out.push(name);
-            }
+    let tokens = tokens(text).unwrap_or_default();
+    names_in(&tokens).map(str::to_string).collect()
+}
+
+/// The parameter names among `tokens`, each once, in order of appearance.
+fn names_in(tokens: &[(Token, Range<usize>)]) -> impl Iterator<Item = &str> {
+    let mut seen = HashSet::new();
+    tokens.iter().filter_map(move |(token, _)| match token {
+        Token::Name(name) if unit_quantity(name).is_none() && seen.insert(name.as_str()) => {
+            Some(name.as_str())
         }
-    }
-    out
+        _ => None,
+    })
 }
 
 /// `text` with every use of parameter `from` replaced by `to`.
@@ -487,20 +563,65 @@ pub fn replace_names<'a>(text: &str, now: impl Fn(&str) -> Option<Cow<'a, str>>)
     out
 }
 
-struct Parser<'a> {
-    tokens: Vec<(Token, Range<usize>)>,
-    at: usize,
-    units: Units,
-    parameters: &'a [Parameter],
-    /// Parameters being evaluated, to find cycles.
-    visiting: &'a mut Vec<String>,
-    /// Token ranges of plain values read in `units`, with the unit they took.
-    adopted: Vec<(Range<usize>, Unit)>,
+/// Refuses `text`, which stands wherever a parameter is used, past [`MAX_NAME`] and the number a
+/// merge may add.
+///
+/// # Errors
+/// Returns why it is refused.
+pub const fn check_name(text: &str) -> Result<(), module::CheckError> {
+    if text.len() > MAX_NAME + COUNTED {
+        return Err(module::CheckError(
+            "The name or value of a parameter is too long.",
+        ));
+    }
+    Ok(())
 }
 
-impl Parser<'_> {
+/// Whether `texts` keep within [`MAX_REPLACED_TEXT`] together and [`MAX_TEXT`] each with `to` in
+/// place of parameter `from`, or at least don't grow.
+#[must_use]
+pub fn may_replace<'a>(texts: impl IntoIterator<Item = &'a str>, from: &str, to: &str) -> bool {
+    let (mut before, mut after) = (0_usize, 0_usize);
+    for text in texts {
+        let uses = tokens(text)
+            .unwrap_or_default()
+            .iter()
+            .filter(|(token, _)| matches!(token, Token::Name(name) if name == from))
+            .count();
+        let replaced =
+            (text.len() - uses * from.len()).saturating_add(uses.saturating_mul(to.len()));
+        if replaced > MAX_TEXT.max(text.len()) {
+            return false;
+        }
+        before = before.saturating_add(text.len());
+        after = after.saturating_add(replaced);
+    }
+    after <= MAX_REPLACED_TEXT.max(before)
+}
+
+struct Parser<'v, 'p> {
+    tokens: Vec<(Token, Range<usize>)>,
+    at: usize,
+    /// Open parentheses around `at`.
+    depth: usize,
+    units: Units,
+    values: &'v Values<'p>,
+    /// The first value of the product being read, where `1/2 in` is half an inch.
+    lead: usize,
+    /// Token ranges of plain values read in `units`, with the unit they took.
+    adopted: Vec<(Range<usize>, Unit)>,
+    /// Token ranges of plain values a unit is written after, with its suffix.
+    written: Vec<(Range<usize>, &'static str)>,
+    products: Vec<taken::Product>,
+}
+
+impl Parser<'_, '_> {
     fn peek(&self) -> Option<&Token> {
         self.tokens.get(self.at).map(|(token, _)| token)
+    }
+
+    fn peek_back(&self) -> Option<&Token> {
+        self.tokens.get(self.at.checked_sub(1)?).map(|(t, _)| t)
     }
 
     fn eat(&mut self, symbol: char) -> bool {
@@ -565,21 +686,40 @@ impl Parser<'_> {
     }
 
     fn product(&mut self) -> Result<Quantity, ExpressionError> {
+        let start = self.at;
+        let signs = self.tokens[self.at..]
+            .iter()
+            .take_while(|(t, _)| matches!(t, Token::Symbol('+' | '-')))
+            .count();
+        self.lead = self.at + signs;
+        let fraction = self.is_unit_fraction(self.lead);
         let mut total = self.unary()?;
+        let mut factors = vec![(start..self.at, false)];
         loop {
             let divide = if self.eat('*') {
                 false
             } else if self.eat('/') {
                 true
             } else {
+                if factors.len() > 1 {
+                    self.products.push(taken::Product {
+                        value: total,
+                        factors,
+                    });
+                }
                 return Ok(total);
             };
+            let start = self.at;
+            // `1/2 in / 3/4 in` would divide by 3 and then by 4 in.
+            if fraction && self.is_unit_fraction(self.at) {
+                return Err(ExpressionError::UnitInDivisor);
+            }
             let next = self.unary()?;
+            factors.push((start..self.at, divide));
             if divide && next.value == 0.0 {
                 return Err(ExpressionError::DivisionByZero);
             }
-            let unit_written = self.tokens[self.at - 1].0 == Token::Symbol('\u{b0}')
-                || matches!(&self.tokens[self.at - 1].0, Token::Name(name) if is_unit(name));
+            let unit_written = unit_suffix(&self.tokens[self.at - 1].0).is_some();
             // A unit binds to the number before it, so `10 / 2 mm` divides by a length.
             if divide && total.is_plain() && unit_written {
                 return Err(ExpressionError::UnitInDivisor);
@@ -605,28 +745,32 @@ impl Parser<'_> {
     }
 
     fn unary(&mut self) -> Result<Quantity, ExpressionError> {
-        if self.eat('-') {
-            let q = self.unary()?;
-            return Ok(Quantity {
-                value: -q.value,
-                ..q
-            });
+        let mut negative = false;
+        loop {
+            if self.eat('-') {
+                negative = !negative;
+            } else if !self.eat('+') {
+                break;
+            }
         }
-        if self.eat('+') {
-            return self.unary();
-        }
+        let start = self.at;
         let value = self.primary()?;
-        self.with_unit(value)
+        let span = start..self.at;
+        let value = self.with_unit(value)?;
+        if self.at > span.end {
+            if let Some(suffix) = self.peek_back().and_then(unit_suffix) {
+                self.written.push((span, suffix));
+            }
+        }
+        Ok(Quantity {
+            value: if negative { -value.value } else { value.value },
+            ..value
+        })
     }
 
     /// Applies a unit written right after a value, like `5 mm` or `(a + 2) in`.
     fn with_unit(&mut self, value: Quantity) -> Result<Quantity, ExpressionError> {
-        let unit = match self.peek() {
-            Some(Token::Name(name)) => unit_quantity(name),
-            Some(Token::Symbol('\u{b0}')) => unit_quantity("\u{b0}"),
-            _ => None,
-        };
-        let Some(unit) = unit else {
+        let Some(unit) = self.peek().and_then(unit_suffix).and_then(unit_quantity) else {
             return Ok(value);
         };
         if !value.is_plain() {
@@ -639,13 +783,51 @@ impl Parser<'_> {
         })
     }
 
+    /// Whether the tokens from `at` on are a fraction and its unit, like `1/2 in`.
+    fn is_unit_fraction(&self, at: usize) -> bool {
+        matches!(
+            self.tokens.get(at..at + 4),
+            Some([(Token::Number(_), _), (Token::Symbol('/'), _), (Token::Number(_), _), (unit, _)])
+                if unit_suffix(unit).is_some()
+        )
+    }
+
+    /// The number starting with `first`, just read: `1 1/2`, `1/2` before a unit, or `first` alone.
+    fn number(&mut self, first: f64) -> Result<f64, ExpressionError> {
+        let start = self.at - 1;
+        let mixed = self.tokens.get(start..start + 4).is_some_and(one_number);
+        let (whole, over) = if mixed {
+            (first, self.at)
+        } else if start == self.lead && self.is_unit_fraction(start) {
+            (0.0, start)
+        } else {
+            return Ok(first);
+        };
+        let (Token::Number(top), Token::Number(bottom)) =
+            (&self.tokens[over].0, &self.tokens[over + 2].0)
+        else {
+            return Err(ExpressionError::Invalid);
+        };
+        if *bottom == 0.0 {
+            return Err(ExpressionError::DivisionByZero);
+        }
+        let value = whole + top / bottom;
+        self.at = over + 3;
+        Ok(value)
+    }
+
     fn primary(&mut self) -> Result<Quantity, ExpressionError> {
         let token = self.peek().cloned().ok_or(ExpressionError::Invalid)?;
         self.at += 1;
         match token {
-            Token::Number(n) => Ok(Quantity::plain(n)),
+            Token::Number(n) => self.number(n).map(Quantity::plain),
             Token::Symbol('(') => {
+                if self.depth == MAX_NESTING {
+                    return Err(ExpressionError::TooNested);
+                }
+                self.depth += 1;
                 let inner = self.sum()?;
+                self.depth -= 1;
                 if self.eat(')') {
                     Ok(inner)
                 } else {
@@ -653,27 +835,29 @@ impl Parser<'_> {
                 }
             }
             Token::Name(name) if unit_quantity(&name).is_some() => Err(ExpressionError::Invalid),
-            Token::Name(name) => evaluate_parameter(&name, self.parameters, self.visiting),
+            Token::Name(name) => self.values.known_value(&name),
             Token::Gone(name) => Err(ExpressionError::Gone(name)),
             Token::Symbol(_) => Err(ExpressionError::Invalid),
         }
     }
 }
 
-/// Evaluates all of `text`, with the parser that read it.
-fn parse_text<'a>(
-    text: &str,
+/// Evaluates all of `tokens` with the parser that read them, once `values` knows what they read.
+fn parse<'v, 'p>(
+    tokens: Vec<(Token, Range<usize>)>,
     units: Units,
-    parameters: &'a [Parameter],
-    visiting: &'a mut Vec<String>,
-) -> Result<(Quantity, Parser<'a>), ExpressionError> {
+    values: &'v Values<'p>,
+) -> Result<(Quantity, Parser<'v, 'p>), ExpressionError> {
     let mut parser = Parser {
-        tokens: tokens(text)?,
+        tokens,
         at: 0,
+        depth: 0,
         units,
-        parameters,
-        visiting,
+        values,
+        lead: 0,
         adopted: vec![],
+        written: vec![],
+        products: vec![],
     };
     let value = parser.sum()?;
     if parser.at != parser.tokens.len() || !value.value.is_finite() {
@@ -682,36 +866,15 @@ fn parse_text<'a>(
     Ok((value, parser))
 }
 
-fn evaluate_text(
+/// Evaluates `text` with what it reads.
+fn parse_text<'v, 'p>(
     text: &str,
     units: Units,
-    parameters: &[Parameter],
-    visiting: &mut Vec<String>,
-) -> Result<Quantity, ExpressionError> {
-    parse_text(text, units, parameters, visiting).map(|(value, _)| value)
-}
-
-fn evaluate_parameter(
-    name: &str,
-    parameters: &[Parameter],
-    visiting: &mut Vec<String>,
-) -> Result<Quantity, ExpressionError> {
-    if visiting.iter().any(|v| v == name) {
-        return Err(ExpressionError::Cycle(name.to_string()));
-    }
-    let parameter = parameters
-        .iter()
-        .find(|p| p.name == name)
-        .ok_or_else(|| ExpressionError::UnknownName(name.to_string()))?;
-    visiting.push(name.to_string());
-    let value = evaluate_text(
-        &parameter.expression.text,
-        parameter.expression.units,
-        parameters,
-        visiting,
-    );
-    visiting.pop();
-    value
+    values: &'v Values<'p>,
+) -> Result<(Quantity, Parser<'v, 'p>), ExpressionError> {
+    let tokens = tokens(text)?;
+    values.settle_reads(&tokens);
+    parse(tokens, units, values)
 }
 
 /// Whether every parenthesis of `text` closes after it opens.
@@ -733,13 +896,13 @@ fn balanced(text: &str) -> bool {
 ///
 /// When the parameter or one it uses is missing, depends on itself, or does not parse.
 pub fn parameter_value(name: &str, parameters: &[Parameter]) -> Result<Quantity, ExpressionError> {
-    evaluate_parameter(name, parameters, &mut vec![])
+    Values::new(parameters).value(name)
 }
 
 /// Text standing for the current value of parameter `name`, to inline it where it is used.
 #[must_use]
 pub fn parameter_literal(name: &str, parameters: &[Parameter]) -> Option<String> {
-    parameter_value(name, parameters).ok()?.literal()
+    Values::new(parameters).literal(name)
 }
 
 impl Expression {
@@ -758,7 +921,16 @@ impl Expression {
     /// When the text does not parse, uses a missing or cyclic parameter, or is
     /// not the quantity the field takes.
     pub fn evaluate(&self, unit: Unit, parameters: &[Parameter]) -> Result<f64, ExpressionError> {
-        let value = evaluate_text(&self.text, self.units, parameters, &mut vec![])?;
+        self.evaluate_with(unit, &Values::new(parameters))
+    }
+
+    /// [`Self::evaluate`] for several expressions reading the same parameters.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::evaluate`].
+    pub fn evaluate_with(&self, unit: Unit, values: &Values<'_>) -> Result<f64, ExpressionError> {
+        let (value, _) = parse_text(&self.text, self.units, values)?;
         match (unit, value.length, value.angle) {
             (Unit::Millimeter, 1, 0)
             | (Unit::Degree, 0, 1)
@@ -827,19 +999,44 @@ impl Expression {
         Self::new(text, self.units)
     }
 
-    /// The text with units written after its plain numbers, `None` when it does not evaluate.
+    /// Whether this is one number with a unit other than those of `units`.
     #[must_use]
-    pub fn explicit(&self, unit: Option<Unit>, parameters: &[Parameter]) -> Option<String> {
-        let mut visiting = vec![];
-        let (value, parser) = parse_text(&self.text, self.units, parameters, &mut visiting).ok()?;
-        let Parser {
-            tokens,
-            mut adopted,
-            ..
-        } = parser;
+    pub fn is_foreign_in(&self, units: Units) -> bool {
+        tokens(&self.text).is_ok_and(|tokens| {
+            is_literal(&self.text)
+                && tokens
+                    .last()
+                    .and_then(|(token, _)| unit_suffix(token))
+                    .is_some_and(|suffix| !units.has_suffix(suffix))
+        })
+    }
+
+    /// The text meaning the same in a document in `units`, for a field of `unit` or a parameter without one.
+    ///
+    /// Plain numbers read in another unit get it written out, a text that does not read stays.
+    #[must_use]
+    pub fn text_in(&self, units: Units, unit: Option<Unit>, parameters: &[Parameter]) -> String {
+        if self.units == units {
+            return self.text.clone();
+        }
+        self.written_out(units, unit, parameters)
+            .unwrap_or_else(|| self.text.clone())
+    }
+
+    fn written_out(
+        &self,
+        units: Units,
+        unit: Option<Unit>,
+        parameters: &[Parameter],
+    ) -> Option<String> {
+        let (value, tokens, mut adopted) =
+            taken::read_anyway(self, parameters, |value, parser| {
+                (value, parser.tokens.clone(), parser.adopted.clone())
+            })?;
         if let Some(unit @ (Unit::Millimeter | Unit::Degree)) = unit.filter(|_| value.is_plain()) {
             adopted.push((0..tokens.len(), unit));
         }
+        adopted.retain(|(_, unit)| self.units.suffix(*unit) != units.suffix(*unit));
         let mut inserts = vec![];
         for (k, (span, unit)) in adopted.into_iter().enumerate() {
             let suffix = self.units.suffix(unit);
@@ -865,9 +1062,33 @@ impl Expression {
     }
 }
 
+/// `text` without the unit of `suffix` written after its whole value, `None` when it ends otherwise.
+pub(crate) fn without_suffix(text: &str, suffix: &str) -> Option<String> {
+    let tokens = tokens(text).ok()?;
+    let ((last, at), rest) = tokens.split_last()?;
+    if unit_suffix(last) != Some(suffix) || !one_primary(rest) {
+        return None;
+    }
+    let rest = text[..at.start].trim();
+    let inner = rest.strip_prefix('(').and_then(|r| r.strip_suffix(')'));
+    Some(inner.unwrap_or(rest).to_string())
+}
+
+/// Whether `tokens` are one number: `2`, a fraction `1/2` or a whole number and a fraction below 1, `1 1/2`.
+fn one_number(tokens: &[(Token, Range<usize>)]) -> bool {
+    match tokens {
+        [(Token::Number(_), _)]
+        | [(Token::Number(_), _), (Token::Symbol('/'), _), (Token::Number(_), _)] => true,
+        [(Token::Number(whole), _), (Token::Number(top), _), (Token::Symbol('/'), _), (Token::Number(bottom), _)] => {
+            [whole, top, bottom].iter().all(|n| n.fract() == 0.0) && top < bottom
+        }
+        _ => false,
+    }
+}
+
 /// Whether `tokens` are one number, name or parenthesized group, which a unit can follow.
 fn one_primary(tokens: &[(Token, Range<usize>)]) -> bool {
-    if tokens.len() == 1 {
+    if tokens.len() == 1 || one_number(tokens) {
         return true;
     }
     if tokens.first().map(|(t, _)| t) != Some(&Token::Symbol('(')) {

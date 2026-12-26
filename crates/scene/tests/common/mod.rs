@@ -4,11 +4,11 @@
 
 use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceTarget};
 use assembly_module::build::{SourceError, Sources};
+use assembly_module::flexible::PlacedWith;
 use assembly_module::session::AssemblySession;
 use glam::{Vec2, Vec3};
 use model_mesh::mesh_cache::{MeshCache, SharedModel};
 use model_mesh::rich_mesh::RichMesh;
-use modeling_module::expression::ParameterOverrides;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
@@ -80,6 +80,7 @@ pub fn steps(points: &[(f64, f64)], entities: &[SketchEntity], depth: f64) -> Pe
             name: format!("Step {step}"),
             operation,
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }
@@ -120,11 +121,7 @@ pub fn post() -> PersistentData {
 pub struct Table(pub Vec<(DataId, Arc<BuiltModel>)>);
 
 impl Sources for Table {
-    fn built(
-        &self,
-        data: DataId,
-        _overrides: &ParameterOverrides,
-    ) -> Result<Arc<BuiltModel>, SourceError> {
+    fn built(&self, data: DataId, _with: PlacedWith<'_>) -> Result<Arc<BuiltModel>, SourceError> {
         self.0
             .iter()
             .find(|(d, _)| *d == data)
@@ -188,6 +185,8 @@ pub fn assembled(
             grounded: id == 1,
             expressions: Default::default(),
             overrides: Default::default(),
+            origin: None,
+            flexible: None,
         }));
     }
     let session = AssemblySession {

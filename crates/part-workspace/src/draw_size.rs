@@ -71,10 +71,15 @@ struct ParkedRow {
     at: iced::Point,
 }
 
+/// The layers of the sizes of a shape being drawn: their pills and, while one is typed into, its field.
+type SizeLayers<'a> = (
+    Vec<iced::Element<'a, Message>>,
+    Option<iced::Element<'a, Message>>,
+);
+
 fn focus_field() -> iced::Task<Message> {
     let id = iced::widget::Id::new(DRAW_SIZE_FIELD);
-    iced::widget::operation::focus(id.clone())
-        .chain(iced::widget::operation::move_cursor_to_end(id))
+    icara::system_keyboard::focus(id.clone()).chain(iced::widget::operation::move_cursor_to_end(id))
 }
 
 impl PartWorkspace {
@@ -108,7 +113,7 @@ impl PartWorkspace {
                 let text = Self::value_text(cx, unit, size.value);
                 self.set_draw_size_text(cx, text);
                 let id = iced::widget::Id::new(DRAW_SIZE_FIELD);
-                return iced::widget::operation::focus(id.clone())
+                return icara::system_keyboard::focus(id.clone())
                     .chain(iced::widget::operation::select_all(id));
             }
             DrawSizeMessage::Text(text) => self.set_draw_size_text(cx, text),
@@ -307,19 +312,19 @@ impl PartWorkspace {
             .world_to_screen([world.x(), world.y(), world.z()], cx.viewport.bounds())
     }
 
-    /// The field typing into `size` with `text`, where it sits beside its anchor and its width.
+    /// The box typing `text` into `size`.
     fn size_editor<'a>(
         cx: &ViewCx<'a>,
         size: &LiveSize,
         text: &'a str,
-    ) -> (iced::Element<'a, Message>, iced::Vector, f32) {
+    ) -> icara::ValueBox<'a, Message> {
         let unit = size.measure.map_or("", |_| Self::units(cx).length.suffix());
         let name = if size.measure == Some(Measure::Diameter) {
             "\u{2300}"
         } else {
             size.name
         };
-        let editor = icara::ValueBox::typing(
+        icara::ValueBox::typing(
             name,
             DRAW_SIZE_FIELD,
             text,
@@ -329,13 +334,7 @@ impl PartWorkspace {
             Message::DrawSize(DrawSizeMessage::Cancel),
         )
         .on_outside(Message::DrawSize(DrawSizeMessage::Keep))
-        .keyboard_on_box();
-        let width = editor.width();
-        (
-            editor.into(),
-            iced::Vector::new(-width / 2.0, -icara::VALUE_BOX_HEIGHT / 2.0),
-            width,
-        )
+        .keyboard_on_box()
     }
 
     /// The text of the pill showing `size`.
@@ -438,21 +437,22 @@ impl PartWorkspace {
             .state
             .plugin_state::<ModelingViewportState>()
             .map(|s| f64::from(s.view.camera.world_per_pixel(bounds.height.max(1.0))))?;
-        let layers = if self.parked(cx, &sizes) {
+        let (pills, field) = if self.parked(cx, &sizes) {
             self.parked_size_layers(cx, &sizes)
         } else if dimension_layout::joined(&sizes, world_per_px) {
-            self.joined_size_layer(cx, &sizes, world_per_px)
-                .into_iter()
-                .collect()
+            self.joined_size_layer(cx, &sizes, world_per_px)?
         } else {
             self.size_layers(cx, &sizes)
         };
-        Some(
+        let fill = |layers: Vec<iced::Element<'a, Message>>| -> iced::Element<'a, Message> {
             iced::widget::stack(layers)
                 .width(iced::Length::Fill)
                 .height(iced::Length::Fill)
-                .into(),
-        )
+                .into()
+        };
+        // A layer of its own for the field, so it keeps the focus, the caret and the system
+        // keyboard when the joined pill splits or typing moves on to the next size.
+        Some(fill(std::iter::once(fill(pills)).chain(field).collect()))
     }
 
     /// Whether a finger placed the first point and lifted, so no shape follows it yet and a value
@@ -478,7 +478,7 @@ impl PartWorkspace {
     fn parked_widths(cx: &ViewCx<'_>, sizes: &[LiveSize]) -> Vec<f32> {
         sizes
             .iter()
-            .map(|size| Self::size_editor(cx, size, "00").2)
+            .map(|size| Self::size_editor(cx, size, "00").width())
             .collect()
     }
 
@@ -579,19 +579,14 @@ impl PartWorkspace {
         })
     }
 
-    /// The sizes in a row where they keep clear of the first point, the one typed into last so it
-    /// draws over the next one when its text grows.
-    fn parked_size_layers<'a>(
-        &'a self,
-        cx: &ViewCx<'a>,
-        sizes: &[LiveSize],
-    ) -> Vec<iced::Element<'a, Message>> {
+    /// The sizes in a row where they keep clear of the first point.
+    fn parked_size_layers<'a>(&'a self, cx: &ViewCx<'a>, sizes: &[LiveSize]) -> SizeLayers<'a> {
         let held = self
             .draw_size
             .row
             .filter(|row| icara::pointer::touching() && row.first == sizes[0].origin);
         let Some(row) = held.or_else(|| self.parked_row(cx, sizes)) else {
-            return vec![];
+            return (vec![], None);
         };
         let height = icara::density::height(icara::VALUE_BOX_HEIGHT);
         let bar_shown = row.place != ParkedPlace::UnderChip && self.bar_shown(cx);
@@ -602,7 +597,8 @@ impl PartWorkspace {
             let target = i == self.draw_size.target;
             let at = |y: f32| row.at + iced::Vector::new(x, y);
             if let Some(text) = self.draw_size.text.as_deref().filter(|_| target) {
-                let (editor, _, width) = Self::size_editor(cx, size, text);
+                let editor = Self::size_editor(cx, size, text);
+                let width = editor.width();
                 let y = (height - icara::VALUE_BOX_HEIGHT) / 2.0;
                 field = Some(crate::dimension::inside_view(
                     cx,
@@ -635,8 +631,7 @@ impl PartWorkspace {
             }
             x += slot + STACK_GAP_PX;
         }
-        pills.extend(field);
-        pills
+        (pills, field)
     }
 
     /// Where the pill of each of `sizes` is anchored in the window: beside its ruler, else in a
@@ -698,11 +693,7 @@ impl PartWorkspace {
     }
 
     /// One pill per size, each beside its ruler.
-    fn size_layers<'a>(
-        &'a self,
-        cx: &ViewCx<'a>,
-        sizes: &[LiveSize],
-    ) -> Vec<iced::Element<'a, Message>> {
+    fn size_layers<'a>(&'a self, cx: &ViewCx<'a>, sizes: &[LiveSize]) -> SizeLayers<'a> {
         let pill_height = icara::density::height(icara::VALUE_BOX_HEIGHT);
         let row = pill_height + STACK_GAP_PX;
         let view_width = cx.viewport.bounds().width;
@@ -715,14 +706,23 @@ impl PartWorkspace {
         let bar_shown = self.bar_shown(cx) && !(finger && Self::stacked_sizes(sizes) > 0);
         let (anchors, beside) = Self::size_anchors(cx, sizes);
         let mut last: Option<(f32, f32)> = None;
-        let mut layers = vec![];
+        let mut pills = vec![];
+        let mut field = None;
         for (i, (size, at)) in sizes.iter().zip(anchors).enumerate() {
             let Some(at) = at else { continue };
             let target = i == self.draw_size.target;
             let typing = self.draw_size.text.as_deref().filter(|_| target);
             let (content, offset, width) = typing.map_or_else(
                 || self.size_pill(cx, i, size, target),
-                |text| Self::size_editor(cx, size, text),
+                |text| {
+                    let editor = Self::size_editor(cx, size, text);
+                    let width = editor.width();
+                    (
+                        editor.into(),
+                        iced::Vector::new(-width / 2.0, -icara::VALUE_BOX_HEIGHT / 2.0),
+                        width,
+                    )
+                },
             );
             let mut top_left = at + offset;
             if let (true, Some((left, right))) = (beside, last) {
@@ -741,16 +741,23 @@ impl PartWorkspace {
             } else {
                 0.0
             };
-            layers.push(crate::dimension::inside_view(
+            let layer = crate::dimension::inside_view(
                 cx,
                 icara::shield(content),
                 top_left,
                 width,
                 pill_height + below,
                 bar_shown,
-            ));
+            );
+            if typing.is_some() {
+                field = Some(layer);
+                // Keeps the place of the other pill, so a press on it survives the end of typing.
+                pills.push(iced::widget::Space::new().into());
+            } else {
+                pills.push(layer);
+            }
         }
-        layers
+        (pills, field)
     }
 
     /// Where the value pills of the shape following the cursor lie in the window.
@@ -829,74 +836,63 @@ impl PartWorkspace {
         Some((Self::sketch_to_screen(cx, spot)?, width, numbers))
     }
 
-    /// Both sizes of a rectangle too small for its own pills in one pill beside its first point.
+    /// Both sizes of a rectangle or ellipse too small for its own pills in one pill beside its first point.
     fn joined_size_layer<'a>(
         &'a self,
         cx: &ViewCx<'a>,
         sizes: &[LiveSize],
         world_per_px: f64,
-    ) -> Option<iced::Element<'a, Message>> {
+    ) -> Option<SizeLayers<'a>> {
         let (center, width, numbers) = self.joined_place(cx, sizes, world_per_px)?;
         let unit = Self::units(cx).length.suffix();
         let typing = self.draw_size.text.as_deref();
-        let part = |i: usize| -> iced::Element<'a, Message> {
-            let target = i == self.draw_size.target;
-            typing.filter(|_| target).map_or_else(
-                || {
-                    icara::joined_value(
-                        numbers[i].clone(),
-                        target && typing.is_none(),
-                        Message::DrawSize(DrawSizeMessage::Edit(i)),
-                    )
-                },
-                |text| {
-                    icara::focus::field(
-                        ["Width", "Height"][i],
-                        text,
-                        icara::system_keyboard(
-                            icara::inline_text(
-                                DRAW_SIZE_FIELD,
-                                text,
-                                |text| Message::DrawSize(DrawSizeMessage::Text(text)),
-                                Message::DrawSize(DrawSizeMessage::Submit),
-                            )
-                            .width(JOINED_FIELD_WIDTH),
-                            text,
-                        ),
-                    )
-                },
+        let target = self.draw_size.target;
+        let value = |i: usize| -> iced::Element<'a, Message> {
+            icara::joined_value(
+                numbers[i].clone(),
+                i == target && typing.is_none(),
+                Message::DrawSize(DrawSizeMessage::Edit(i)),
             )
         };
-        let pill = icara::joined_pill([
-            part(0),
-            iced::widget::text("x")
-                .size(icara::theme::TEXT_SMALL)
-                .into(),
-            part(1),
-            iced::widget::text(unit)
-                .size(icara::theme::TEXT_SMALL)
-                .into(),
-        ]);
-        let pill = icara::tooltip(pill, "Width x Height");
-        let content = if typing.is_some() {
-            icara::commit_outside(
-                pill,
-                Message::DrawSize(DrawSizeMessage::Keep),
-                Message::DrawSize(DrawSizeMessage::Cancel),
-            )
-        } else {
-            pill
-        };
+        let small = |text: &'static str| iced::widget::text(text).size(icara::theme::TEXT_SMALL);
+        let content = typing.map_or_else(
+            || {
+                let pill =
+                    icara::joined_pill([value(0), small("x").into(), value(1), small(unit).into()]);
+                icara::tooltip(pill, format!("{} x {}", sizes[0].name, sizes[1].name))
+            },
+            |text| {
+                let other = |parts: [iced::Element<'a, Message>; 2]| {
+                    iced::widget::Row::with_children(parts)
+                        .spacing(2)
+                        .align_y(iced::Alignment::Center)
+                };
+                let none = iced::widget::Row::new;
+                let (before, after) = if target == 0 {
+                    (none(), other([small("x").into(), value(1)]))
+                } else {
+                    (other([value(0), small("x").into()]), none())
+                };
+                Self::size_editor(cx, &sizes[target], text)
+                    .around(before, after, width)
+                    .into()
+            },
+        );
         let pill_height = icara::density::height(icara::VALUE_BOX_HEIGHT);
         let top_left = center - iced::Vector::new(width / 2.0, pill_height / 2.0);
-        Some(crate::dimension::inside_view(
+        let layer = crate::dimension::inside_view(
             cx,
             icara::shield(content),
             top_left,
             width,
             pill_height,
             self.bar_shown(cx),
-        ))
+        );
+        Some(if typing.is_some() {
+            (vec![], Some(layer))
+        } else {
+            (vec![layer], None)
+        })
     }
 
     /// The sizes of the shape following the cursor and what is typed, for the debug driver.

@@ -34,14 +34,15 @@ impl SelectionDrag {
 impl PartWorkspace {
     /// Offers the handle of the tool the selection fills completely, while no dialog is open.
     pub(crate) fn sync_handle_offer(&self, cx: &ViewCx<'_>) {
-        let open = cx.read_only
+        let open = cx.read_only.is_some()
             || Self::draft(cx).is_some()
             || self.selected_step.is_some()
             || self.export.is_some()
             || Self::session(cx).active_sketch.is_some()
             || self.analysis.measuring()
             || self.side_dialog_open()
-            || self.flat_pattern.is_some();
+            || self.flat_pattern.is_some()
+            || self.comments.open();
         let offer = if open {
             None
         } else {
@@ -242,7 +243,8 @@ impl PartWorkspace {
             .is_some_and(|s| {
                 s.tools
                     .knob_draft
-                    .is_some_and(|(step, _)| Some(step) == drafted)
+                    .as_ref()
+                    .is_some_and(|(step, _)| Some(step) == drafted.as_ref())
             })
     }
 

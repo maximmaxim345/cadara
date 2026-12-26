@@ -39,6 +39,7 @@ fn add_step(pd: &mut PersistentData, step: u128, operation: ModelingOperation) {
         name: "x".into(),
         operation,
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
 }
@@ -82,6 +83,8 @@ fn sketch(points: Vec<(u128, f64, f64)>, entities: Vec<(u128, SketchEntity)>) ->
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        real_size: false,
+        from_circles: vec![],
     }
 }
 
@@ -1185,94 +1188,6 @@ fn a_circle_seen_side_on_projects_as_its_diameter() {
 }
 
 #[test]
-fn an_edge_projecting_to_an_ellipse_is_refused() {
-    use modeling_module::operation::pattern::{Axis, AxisRef};
-    use modeling_module::operation::revolve::Revolve;
-    use modeling_module::step_error::ProjectionError;
-    let mut profile = sketch(
-        vec![
-            (1, 1.0, 1.0),
-            (2, 2.0, 1.0),
-            (3, 2.0, 2.0),
-            (4, 1.0, 2.0),
-            (5, 0.0, 0.0),
-            (6, 1.0, -1.0),
-        ],
-        vec![
-            (
-                10,
-                SketchEntity::Line {
-                    start: id(1),
-                    end: id(2),
-                },
-            ),
-            (
-                11,
-                SketchEntity::Line {
-                    start: id(2),
-                    end: id(3),
-                },
-            ),
-            (
-                12,
-                SketchEntity::Line {
-                    start: id(3),
-                    end: id(4),
-                },
-            ),
-            (
-                13,
-                SketchEntity::Line {
-                    start: id(4),
-                    end: id(1),
-                },
-            ),
-            (
-                14,
-                SketchEntity::Line {
-                    start: id(5),
-                    end: id(6),
-                },
-            ),
-        ],
-    );
-    profile.construction.push(id(14));
-    let mut pd = PersistentData::default();
-    add_step(&mut pd, BASE_SKETCH, ModelingOperation::Sketch(profile));
-    add_step(
-        &mut pd,
-        BASE_EXTRUDE,
-        ModelingOperation::Revolve(Revolve {
-            sketch_id: id(BASE_SKETCH),
-            axis: Some(Axis::picked(AxisRef::SketchLine {
-                sketch: id(BASE_SKETCH),
-                entity: id(14),
-            })),
-            angle: PI / 2.0,
-            mode: ExtrudeMode::Add,
-            owns_faces: false,
-            regions: RegionSelection::All,
-            extent: RevolveExtent::OneSide,
-        }),
-    );
-    add_step(&mut pd, SKETCH, empty_sketch_on(Plane::XZ));
-    let built = pd.build();
-    assert!(built.errors.is_empty(), "{:?}", built.errors);
-    let tilted = built
-        .shape
-        .edges()
-        .find(|e| {
-            e.circle_axis()
-                .is_some_and(|a| a.direction().get_components().1.abs() > 0.5)
-        })
-        .expect("the revolve sweeps arcs about its tilted axis");
-    assert_eq!(
-        built.projection_error(&edge_ref(&built, &tilted), id(SKETCH)),
-        Some(ProjectionError::Unsupported)
-    );
-}
-
-#[test]
 fn a_hole_through_a_cylinder_wall_projects_where_its_rim_is_a_circle() {
     let wall = sketch(
         vec![(1, 0.0, 0.0)],
@@ -1326,11 +1241,6 @@ fn a_hole_through_a_cylinder_wall_projects_where_its_rim_is_a_circle() {
     assert!(!rims.is_empty(), "the hole meets the wall in curves");
     for rim in &rims {
         let rim = edge_ref(&built, rim);
-        assert_eq!(
-            built.projection_error(&rim, id(SKETCH)),
-            Some(modeling_module::step_error::ProjectionError::Unsupported),
-            "seen from the side the rim runs there and back along a curve"
-        );
         assert_eq!(built.projection_error(&rim, id(700)), None);
     }
     assert!(

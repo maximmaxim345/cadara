@@ -117,6 +117,9 @@ separately.
 - Its own render setup with copies of the original's named views
   (`named-views.md` section 3), once named views exist, under the id
   section 6.3 gives it.
+- Its own comments, a copy of each thread pinned to the copy's own part and
+  inline parts (`comments.md` section 3), under the id section 6.3 gives
+  them. A thread about a part that moved to its own document is left out.
 - Faces and edges keep their names inside the copy (`naming.md`), so
   every pick of a step, a sketch or a joint finds the same face in the
   copy as in the original.
@@ -142,7 +145,7 @@ separately.
 - The person who duplicates gets their own view of the original in the
   copy (10.3A): the camera and its projection, the saved sections with
   their eyes, the steps and parts shown and hidden (in an Assembly, the
-  hidden parts).
+  hidden parts, also those inside placed Assemblies).
 - From an open tab that is the view the tab shows when Duplicate is
   chosen, as switching tabs would save it, in sketch mode the view from
   before the sketch (`saved-format.md` section 6). Without a saved view
@@ -197,10 +200,9 @@ page and opening as "Leg (in Table (2))".
   in a tab never takes the copy back, since the copy starts with a fresh
   history and the original's history doesn't hold it.
 - Undo takes the copy back only while nothing the copy owns has changed:
-  its primary data, each of its inline parts and its render setup. A
-  change still in effect, by anyone, that this device holds counts, and
-  so does a draft
-  open on any of them that this device knows: in a tab, kept in the
+  its primary data, each of its inline parts, its render setup and its
+  comments. A change still in effect, by anyone, that this device holds
+  counts, and so does a draft open on any of them that this device knows: in a tab, kept in the
   recovery file, or another person's draft it shows (`sessions.md`
   section 4). The view seeded with the copy (section 4) and later camera,
   section and eye changes are user state and don't count.
@@ -247,8 +249,8 @@ change, takes the copy back with Undo.
   with it in the change's `data` (`history-semantics.md` section 9). Receiving the copy twice
   makes one copy, and Redo brings back these same ids.
 - Data whose id is fixed by its purpose and owner gets no fresh random
-  id: the copy's render setup takes the id fixed for the copy as its
-  owner, the same id every peer derives when the copy's first view is
+  id: the copy's render setup, and its comments alike, takes the id fixed
+  for the copy as its owner, the same id every peer derives when the copy's first view is
   saved (`named-views.md`, `history-semantics.md` section 8). A view
   saved in the copy later, also offline by someone else, lands in that
   one render setup and never makes a second.

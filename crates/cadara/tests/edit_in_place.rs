@@ -138,6 +138,49 @@ fn the_one_part_row_edits_the_part_where_its_instance_sits() {
 }
 
 #[test]
+fn the_drawer_closes_when_another_view_comes_under_it() {
+    let _serial = serial();
+    for (width, height) in [(390.0, 844.0), (844.0, 390.0), (820.0, 1180.0)] {
+        let mut shell = sized(width, height);
+        let mut closes = |what: &str, change: &dyn Fn(&mut ShellHarness)| {
+            shell.msg("drawer");
+            assert!(shell.panels_shown());
+            change(&mut shell);
+            assert!(!shell.panels_shown(), "{what} at {width} x {height}");
+        };
+        // A phone on its side cuts the row off.
+        if height > 400.0 {
+            closes("editing in place", &|shell| {
+                shell.right_click_text("Untitled 1 (2)");
+                shell.click_text("Edit in place");
+            });
+            closes("going back", &|shell| {
+                shell.click_text("‹ Back to Untitled 2")
+            });
+        }
+        closes("opening another document", &|shell| shell.msg("opendoc:0"));
+        closes("showing another tab", &|shell| shell.msg("tab:1"));
+        closes("a new document", &|shell| shell.msg("newdoc"));
+        closes("the Projects page", &|shell| shell.msg("home"));
+    }
+    let mut shell = assembly();
+    enter(&mut shell);
+    assert!(shell.panels_shown(), "a column stays beside the view");
+}
+
+#[test]
+fn a_tap_beside_the_view_ends_what_a_mouse_lit_in_it() {
+    let _serial = serial();
+    let mut shell = assembly();
+    let at = on_screen(&shell, SECOND_CENTER);
+    shell.click_view(at);
+    assert!(shell.view_lights());
+    shell.tap_at(shell.text_bounds("Untitled 2").expect("the title").center());
+    shell.settle();
+    assert!(!shell.view_lights());
+}
+
+#[test]
 fn the_debug_driver_edits_in_place_and_goes_back() {
     let _serial = serial();
     let mut shell = assembly();
@@ -418,6 +461,77 @@ fn a_phone_goes_back_with_the_floating_button() {
     shell.click_text("‹ Untitled 2");
     shell.settle();
     assert_eq!(shell.tab_kind(), Some("Assembly"));
+}
+
+/// The points of the sketch being edited, as `dump` lists them.
+fn sketch_points(shell: &ShellHarness) -> String {
+    shell
+        .dump()
+        .into_iter()
+        .find(|line| line.starts_with("debug dump points: "))
+        .expect("a sketch is being edited")
+}
+
+#[test]
+fn undo_and_redo_keep_their_place_on_a_phone() {
+    let _serial = serial();
+    for width in [390.0, 360.0] {
+        let mut shell = sized(width, 844.0);
+        let ids = pair(&shell);
+        let redo = iced::Point::new(width - 34.0, 844.0 - 34.0);
+        let undo = iced::Point::new(redo.x - 52.0, redo.y);
+        // The outer pixels of Redo take the press too, so it has its whole size.
+        let redo_edge = iced::Point::new(redo.x + 20.0, redo.y);
+        enter(&mut shell);
+
+        shell.driver_msg("edit:0");
+        shell.settle_builds();
+        assert!(shell.shows_text("Finish"));
+        let before = sketch_points(&shell);
+        shell.driver_msg("tool:circle");
+        shell.click_view(iced::Point::new(60.0, 300.0));
+        shell.click_view(iced::Point::new(90.0, 300.0));
+        let drawn = sketch_points(&shell);
+        assert_ne!(drawn, before);
+        shell.click_at(undo);
+        assert_eq!(sketch_points(&shell), before, "Undo at {width} px");
+        shell.click_at(redo_edge);
+        assert_eq!(sketch_points(&shell), drawn, "Redo at {width} px");
+
+        shell.click_text("Finish");
+        shell.settle();
+        assert_eq!(steps_and_draft(&shell, ids.part), (2, false));
+        let steps = |shell: &ShellHarness| {
+            let view = shell.project_view().expect("a tab is on screen");
+            let part = view.open_data_by_id::<ModelingModule>(ids.part);
+            format!("{:?}", part.expect("the part is there").persistent.steps())
+        };
+        let finished = steps(&shell);
+        shell.click_at(undo);
+        assert_ne!(steps(&shell), finished, "Undo at {width} px");
+        shell.click_at(redo_edge);
+        assert_eq!(steps(&shell), finished, "Redo at {width} px");
+        shell.settle();
+        shell.click_text("‹ Untitled 2");
+        shell.settle();
+        assert_eq!(shell.tab_kind(), Some("Assembly"));
+    }
+}
+
+#[test]
+fn a_tablet_names_the_part_edited_in_place_beside_the_way_back() {
+    let _serial = serial();
+    let mut shell = sized(820.0, 1180.0);
+    assert!(shell.shows_text("Untitled 2"));
+
+    shell.workspace_msg("partinplace:1");
+    shell.settle();
+
+    assert!(shell.shows_text("Untitled 1"), "{:?}", shell.texts());
+    assert!(!shell.shows_text("Untitled 2"));
+    shell.click_text("\u{2039} Untitled 2");
+    shell.settle();
+    assert!(shell.shows_text("Untitled 2"));
 }
 
 #[test]

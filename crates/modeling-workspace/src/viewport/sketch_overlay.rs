@@ -1,7 +1,6 @@
 use computegraph::node;
-use modeling_module::operation::sketch::{
-    projected_point_ids, ResolvedFrame, Sketch, SketchEntity,
-};
+use modeling_module::inputs::{HeldFiles, ProjectInputs};
+use modeling_module::operation::sketch::{projection_points, ResolvedFrame, Sketch, SketchEntity};
 use modeling_module::operation::sketch_freedom::SketchFreedom;
 use modeling_module::operation::sketch_solve::{
     sketch_definition, sketch_freedom, SketchDefinition,
@@ -15,8 +14,8 @@ use viewport::ProjectState;
 use super::{
     inference::ModelSnaps,
     plane_pick,
-    sketch_mode::tessellate_entity,
-    sketch_regions::{RegionMesh, ShownRegions},
+    sketch_mode::entity_strokes,
+    sketch_regions::{RegionMesh, ShownRegions, SketchRegions},
 };
 use model_mesh::mesh_cache::SharedModel;
 use model_mesh::rich_mesh::RichMesh;
@@ -76,6 +75,8 @@ pub struct SketchDrawData {
     pub idle_points: Vec<(Uuid, Uuid, glam::Vec3)>,
     /// The idle sketch points no curve shows, by sketch step and point.
     pub idle_lone: Vec<(Uuid, Uuid)>,
+    /// The idle sketch points a loft can take as a section, by sketch step and point.
+    pub idle_sections: Vec<(Uuid, Uuid)>,
     /// Corner quads of visible datum planes.
     pub datum_planes: Vec<[glam::Vec3; 4]>,
     /// Both ends of every visible datum axis, by its step.
@@ -103,6 +104,8 @@ pub struct ActiveSketchDraw {
     pub definition: SketchDefinition,
     /// How the free points move, worked out once per sketch on the first [`ActiveSketchDraw::freedom`].
     freedom: Arc<OnceLock<SketchFreedom>>,
+    /// The files `sketch` reads.
+    pub files: HeldFiles,
     /// Projected entities and their points.
     pub projected: Vec<Uuid>,
 }
@@ -148,11 +151,16 @@ fn run(
     let mut idle_regions: Vec<(Uuid, RegionMesh)> = Vec::new();
     let mut idle_points: Vec<(Uuid, Uuid, glam::Vec3)> = Vec::new();
     let mut idle_lone: Vec<(Uuid, Uuid)> = Vec::new();
+    let mut idle_sections: Vec<(Uuid, Uuid)> = Vec::new();
     let mut regions_hidden: Vec<Uuid> = Vec::new();
     for (step_id, sk, frame) in idle_sketches(session, persistent.steps(), &model.0) {
         let sk = &sk;
+        let files = HeldFiles::of(sk, &**project);
         if active_id.is_none() {
-            match regions.of(step_id).map(|regions| regions.drawn(sk, frame)) {
+            match regions
+                .of(step_id)
+                .map(|regions| regions.drawn(sk, &files, frame))
+            {
                 Some(Some(meshes)) => {
                     idle_regions.extend(meshes.into_iter().map(|mesh| (step_id, mesh)));
                 }
@@ -160,12 +168,15 @@ fn run(
                 None => {}
             }
         }
+        let closed = regions.of(step_id).is_some_and(SketchRegions::closed);
+        let section = sk.section_point(closed.into());
+        idle_sections.extend(section.map(|point| (step_id, point)));
         for (point_id, point) in sk.drawn_points() {
             idle_points.push((step_id, *point_id, lifted(frame, point.pos)));
         }
         idle_lone.extend(sk.lone_points().into_iter().map(|point| (step_id, point)));
         for (entity_id, _) in &sk.entities {
-            if let Some(polyline) = tessellate_entity(sk, *entity_id, &[], &[]) {
+            for polyline in entity_strokes(sk, *entity_id, &[], &[], &files) {
                 idle_curve_ids.push((step_id, *entity_id));
                 idle_construction.push(sk.construction.contains(entity_id));
                 idle_curves.push(polyline.iter().map(|p| lifted(frame, *p)).collect());
@@ -183,6 +194,7 @@ fn run(
         idle_regions,
         idle_points,
         idle_lone,
+        idle_sections,
         regions_hidden,
         regions: regions.clone(),
         ..datums_for_idle
@@ -208,7 +220,9 @@ fn run(
     else {
         return idle(idle_curves);
     };
-    let active = ActiveSketchDraw::new(step, frame, sketch, &model.0, definition, regions);
+    let active = ActiveSketchDraw::new(
+        step, frame, sketch, &model.0, definition, regions, &**project,
+    );
     SketchDrawData {
         regions_hidden: active
             .region_meshes
@@ -251,27 +265,30 @@ impl ActiveSketchDraw {
         model: &BuiltModel,
         definition: &SketchDefinition,
         regions: &ShownRegions,
+        inputs: &dyn ProjectInputs,
     ) -> Self {
         let step_id = step.id;
         let projected = stored
             .entities
             .iter()
             .filter(|(_, e)| matches!(e, SketchEntity::Projected { .. }))
-            .flat_map(|(id, _)| std::iter::once(*id).chain(projected_point_ids(*id)))
+            .flat_map(|(id, _)| std::iter::once(*id).chain(projection_points(*id)))
             .collect();
         let sketch = resolved_sketch(model, step, stored);
+        let files = HeldFiles::of(&sketch, inputs);
         let regions = regions.of(step_id);
         Self {
             step_id,
             region_meshes: regions.map_or_else(
                 || Some(Vec::new()),
-                |regions| regions.drawn(&sketch, &frame),
+                |regions| regions.drawn(&sketch, &files, &frame),
             ),
             region_time: regions.map_or_default(|regions| regions.took),
             definition: definition.clone(),
             freedom: Arc::default(),
             frame,
             sketch,
+            files,
             projected,
         }
     }

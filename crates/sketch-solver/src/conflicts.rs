@@ -8,7 +8,8 @@ use crate::jacobian::Metric;
 use crate::math;
 use crate::rank::Triangular;
 use crate::solve::{identity, Kept, SolveStatus, TOLERANCE};
-use crate::system::{OffsetCurve, PointDef, PointHandle, ScalarDef, ScalarHandle, System};
+use crate::system::{PointDef, PointHandle, ScalarDef, ScalarHandle, System};
+use crate::work::Work;
 use crate::Constraint;
 
 /// Singular values below this count as lost rank, above the slope a solve leaves at a converged double root.
@@ -124,6 +125,7 @@ impl System {
         for (i, c) in reading {
             for slot in self.reads(c) {
                 match owner[slot] {
+                    Some(other) if ties.last() == Some(&(other, i)) => {}
                     Some(other) => ties.push((other, i)),
                     None => owner[slot] = Some(i),
                 }
@@ -131,7 +133,7 @@ impl System {
         }
         for (a, b) in ties {
             let (a, b) = (root(&parent, a), root(&parent, b));
-            parent[a] = b;
+            parent[b] = a;
         }
         let mut parts: Vec<(usize, Vec<usize>)> = Vec::new();
         for (i, c) in self.constraints.iter().enumerate() {
@@ -165,55 +167,31 @@ impl System {
 
     /// The free variable slots the residuals of `c` read.
     pub(crate) fn reads(&self, c: &Constraint) -> Vec<usize> {
-        let (points, scalars) = c.operands();
+        let (points, scalars, _) = c.operands();
+        self.slots(&points, &scalars)
+    }
+
+    /// The free variable slots `points` and `scalars` depend on, ascending.
+    pub(crate) fn slots(&self, points: &[PointHandle], scalars: &[ScalarHandle]) -> Vec<usize> {
         let mut slots: Vec<usize> = scalars.iter().map(|&s| self.scalar_slot(s)).collect();
-        for p in points {
+        for &p in points {
             self.point_slots(p, &mut slots);
         }
         slots.retain(|&slot| !self.frozen[slot]);
+        slots.sort_unstable();
+        slots.dedup();
         slots
     }
 
     pub(crate) fn point_slots(&self, p: PointHandle, out: &mut Vec<usize>) {
         match self.point_defs()[p.0] {
             PointDef::Var(slot) => out.extend([slot, slot + 1]),
-            PointDef::Translated { base, along, .. } => {
-                for p in [base, along.0, along.1] {
+            def => {
+                let (points, scalars) = self.operands_of(def);
+                for p in points {
                     self.point_slots(p, out);
                 }
-            }
-            PointDef::Rotated { base, center, .. }
-            | PointDef::RadialOffset { base, center, .. } => {
-                for p in [base, center] {
-                    self.point_slots(p, out);
-                }
-            }
-            PointDef::Mirrored { base, axis } => {
-                for p in [base, axis.0, axis.1] {
-                    self.point_slots(p, out);
-                }
-            }
-            PointDef::LineOffset { base, line, .. } => {
-                for p in [base, line.0, line.1] {
-                    self.point_slots(p, out);
-                }
-            }
-            PointDef::Corner {
-                near,
-                first,
-                second,
-            } => {
-                self.point_slots(near, out);
-                for curve in [first, second] {
-                    let (a, b) = match curve {
-                        OffsetCurve::Line { a, b, .. } => (a, b),
-                        OffsetCurve::Circle {
-                            center, through, ..
-                        } => (center, through),
-                    };
-                    self.point_slots(a, out);
-                    self.point_slots(b, out);
-                }
+                out.extend(scalars.into_iter().map(|s| self.scalar_slot(s)));
             }
         }
     }
@@ -350,13 +328,19 @@ impl Part<'_> {
                     .flat_map(Constraint::directions)
                     .map(|(a, b)| Kept::Offset(a, b))
                     .collect();
-                let metric = sys.kept_metric(&free, &directions);
-                self.descend(&mut sys, &free, &metric) && !self.collapses(&sys)
+                sys.kept_metric(&free, &directions, &Work::new())
+                    .is_some_and(|metric| {
+                        self.descend(&mut sys, &free, &metric) && !self.collapses(&sys)
+                    })
             } else {
                 met
             }
         } else {
-            sys.solve().status == SolveStatus::Converged
+            let status = sys.solve().status;
+            if status == SolveStatus::TooLarge {
+                self.work_left.set(0);
+            }
+            status == SolveStatus::Converged
         };
         (sys, converged, kept)
     }
@@ -364,7 +348,9 @@ impl Part<'_> {
     /// Takes the steps of one trial from where `sys` lies, `true` when they meet its constraints.
     fn descend(&self, sys: &mut System, free: &[usize], metric: &Metric) -> bool {
         let rows = sys.residual_vector().len();
-        let (gap, steps) = sys.descend(free, &DVector::zeros(rows), metric, TRIAL_ITERATIONS);
+        let target = DVector::zeros(rows);
+        let trial = sys.descend(free, &target, metric, TRIAL_ITERATIONS, &Work::new());
+        let (gap, steps) = trial.unwrap_or((f64::INFINITY, TRIAL_ITERATIONS));
         // The rank check after a converged trial costs about one more step.
         let work = (steps + 1) * free.len() * rows;
         self.work_left
@@ -385,8 +371,7 @@ impl Part<'_> {
         if free.is_empty() || sys.constraints.is_empty() {
             return Some(false);
         }
-        let rows = sys.jacobian_rows(&free);
-        let rows = sys.binding_rows(rows);
+        let rows = sys.binding_rows(sys.holding_rows(&free, &sys.places_read()));
         Some(Triangular::new(free.len(), &rows, RANK_TOLERANCE).rank() < rows.len())
     }
 
@@ -406,6 +391,9 @@ impl Part<'_> {
     /// The constraints the over definition shows in and where the solve ended, `None` while the system without the `dropped` ones isn't over defined.
     fn suspects(&self, dropped: &[bool], start: &[f64]) -> Option<(Vec<usize>, Vec<f64>)> {
         let (sys, converged, kept) = self.solved_without(dropped, start, false);
+        if self.work_left.get() == 0 {
+            return None;
+        }
         let mut owners = Vec::new();
         let mut residuals = Vec::new();
         for (i, c) in sys.constraints.iter().enumerate() {
@@ -417,11 +405,15 @@ impl Part<'_> {
             if free.is_empty() || sys.constraints.is_empty() {
                 return None;
             }
-            owners.retain(|&i| !sys.constraints[i].may_repeat());
+            let holding = sys.holding();
+            let mut held = holding.iter();
+            owners.retain(|&i| {
+                held.next().copied().unwrap_or(true) && !sys.constraints[i].may_repeat()
+            });
             let m = owners.len();
-            let rows = sys.jacobian_rows(&free);
             let mut columns = vec![Vec::new(); free.len()];
-            for (row, entries) in sys.binding_rows(rows).into_iter().enumerate() {
+            let rows = sys.binding_rows(sys.holding_rows(&free, &sys.places_read()));
+            for (row, entries) in rows.into_iter().enumerate() {
                 for (col, value) in entries {
                     columns[col].push((row, value));
                 }

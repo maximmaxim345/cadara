@@ -1,17 +1,26 @@
 //! The Sheets panel, the menu of a view and what the sheet says in place of missing lines.
 
+use crate::explosion::{explosion_of, gone_text};
 use crate::lines::Trouble;
-use crate::sheet_view::SheetState;
+use crate::place::Misfit;
+use crate::sheet_view::{PlacedView, SheetState};
 use crate::view_dialog::direction_name;
+use crate::words::words;
 use crate::{DrawingWorkspace, Message, ViewCx};
-use drawing_module::{Drawing, Paper, Scale, Seen, Sheet, Shows, Side, View};
-use iced::widget::{column, container, pin, scrollable, text};
+use drawing_module::{Drawing, Paper, Seen, Sheet, Shows, Side, View};
+use iced::widget::{column, container, pin, text};
 use iced::{Element, Length};
+use model_io::dimension::{Trust, Unmeasured};
+use model_io::sheet::scale_name;
 use uuid::Uuid;
 use workspace::{Panels, Read, Suggestion, SuggestionBar, Workspace};
 
 /// Side of the square around what the sheet says in place of missing lines.
 const NOTE_SIDE: f32 = 110.0;
+/// Width of what the sheet warns of about a view, and the height kept for it.
+const WARNING_SIZE: [f32; 2] = [270.0, 64.0];
+/// Pixels between such a view and what the sheet says about it.
+const WARNING_GAP: f32 = 12.0;
 
 /// A small grey line.
 pub fn note<'a, Message: 'a>(words: impl text::IntoFragment<'a>) -> Element<'a, Message> {
@@ -21,24 +30,27 @@ pub fn note<'a, Message: 'a>(words: impl text::IntoFragment<'a>) -> Element<'a, 
         .into()
 }
 
-const fn paper_name(paper: Paper) -> &'static str {
-    match paper {
-        Paper::A4 => "A4",
-        Paper::A3 => "A3",
-        Paper::A2 => "A2",
-        Paper::A1 => "A1",
-        Paper::A0 => "A0",
-        Paper::AnsiA => "ANSI A",
-        Paper::AnsiB => "ANSI B",
-        Paper::AnsiC => "ANSI C",
-        Paper::AnsiD => "ANSI D",
-        Paper::AnsiE => "ANSI E",
-        Paper::Custom { .. } => "Custom",
+/// Why a number can't be trusted, in the few words the bar has room for.
+const fn short(trust: Trust) -> Option<&'static str> {
+    match trust {
+        Trust::Sure => None,
+        Trust::Repaired => Some("May be of another edge now."),
+        Trust::Lost(Unmeasured::Gone) => Some("What it measured is gone."),
+        Trust::Lost(Unmeasured::Turned) => Some("What it measures turned."),
+        Trust::Lost(Unmeasured::Apart) => Some("Its parts stand apart here."),
+        Trust::Lost(Unmeasured::Shortened) => Some("Iso views shorten it."),
     }
 }
 
-pub fn scale_name(scale: Scale) -> String {
-    format!("{}:{}", scale.paper, scale.model)
+/// What `paper` is called, a size of its own by it.
+pub fn paper_name(paper: Paper) -> String {
+    model_io::sheet::paper_name(paper).map_or_else(
+        || {
+            let [width, height] = paper.size().map(workspace_kit::ui::numbers::format_value);
+            format!("{width} x {height} mm")
+        },
+        str::to_owned,
+    )
 }
 
 /// What `view` of `drawing` is called: the direction it shows, or the side when that turns the
@@ -59,6 +71,45 @@ pub fn view_name(drawing: &Drawing, view: &View) -> &'static str {
     }
 }
 
+/// What the view `id` of `drawing` is called.
+pub fn name_of(drawing: &Drawing, id: Uuid) -> &'static str {
+    (drawing.view(id)).map_or("View", |(_, view)| view_name(drawing, view))
+}
+
+/// Why `view` of `drawing` does not fit on its sheet, and what helps.
+pub fn misfit_text(drawing: &Drawing, view: &PlacedView) -> Option<String> {
+    let name = name_of(drawing, view.id);
+    Some(match view.misfit? {
+        Misfit::TooLarge => {
+            format!("{name} is too large for the sheet. Choose a smaller scale or a larger sheet.")
+        }
+        Misfit::OffSheet { root } => {
+            let moved = if root == view.id {
+                "it"
+            } else {
+                name_of(drawing, root)
+            };
+            format!("Part of {name} lies off the sheet. Move {moved}, or choose a smaller scale.")
+        }
+        Misfit::NoRoom { of, root } => {
+            let moved = root.map_or_else(String::new, |root| {
+                format!(", or move {}", name_of(drawing, root))
+            });
+            let of = name_of(drawing, of);
+            format!("There is no room for {name} next to {of}. Choose a smaller scale or a larger sheet{moved}.")
+        }
+    })
+}
+
+/// What the sheet warns of about `view` of `drawing`, and what helps.
+fn warning_text(drawing: &Drawing, view: &PlacedView) -> Option<String> {
+    let gone = view.gone.then(|| gone_text(drawing, view.id));
+    let texts: Vec<_> = (gone.into_iter())
+        .chain(misfit_text(drawing, view))
+        .collect();
+    (!texts.is_empty()).then(|| texts.join(" "))
+}
+
 /// The views of `sheet` with each side view after the one it belongs to, and how deep it lies.
 fn tree(sheet: &Sheet) -> Vec<(&View, u8)> {
     fn below<'a>(sheet: &'a Sheet, of: Option<Uuid>, depth: u8, rows: &mut Vec<(&'a View, u8)>) {
@@ -77,18 +128,25 @@ impl DrawingWorkspace {
         let state = Self::state(cx);
         let blank = Self::drawing(cx.view, self.data).sheets().is_empty() && self.dialog.is_none();
         Panels {
-            annotations: state.map_or_default(|state| self.notes(&state)),
+            annotations: state.map_or_default(|state| {
+                let mut layers = vec![words(&state)];
+                layers.extend(self.notes(&state));
+                layers.extend(self.warning_note(cx, &state));
+                layers
+            }),
             empty_state: blank.then(|| {
                 icara::empty_state(
                     "Add a view of a part or an assembly.",
-                    (!cx.read_only).then_some(("Base view", Message::AddView)),
+                    cx.read_only
+                        .is_none()
+                        .then_some(("Base view", Message::AddView)),
                 )
             }),
-            side: vec![self.sheets_panel(cx)],
-            side_folded: None,
+            side: vec![self.sheets_panel(cx).into()],
             view_controls: None,
-            dialog: self.dialog_panel(cx),
+            dialog: self.export_dialog(cx).or_else(|| self.dialog_panel(cx)),
             overlays: self.menu_layer(cx).into_iter().collect(),
+            asks: false,
             title_menu: Vec::new(),
             bar: self.dialog.is_none().then(|| self.bar(cx)),
             strip: Vec::new(),
@@ -114,6 +172,44 @@ impl DrawingWorkspace {
                     .into()
             })
             .collect()
+    }
+
+    /// What the sheet says below a view it warns about: the selected one, else the first. An open
+    /// dialog says it itself.
+    fn warning_note<'a>(
+        &self,
+        cx: &ViewCx<'_>,
+        state: &SheetState,
+    ) -> Option<Element<'a, Message>> {
+        if self.dialog.is_some() || state.drag.is_some() {
+            return None;
+        }
+        let warned = || state.sheet.views.iter().filter(|view| view.warns());
+        let view =
+            (warned().find(|view| state.selected == Some(view.id))).or_else(|| warned().next())?;
+        let words = warning_text(Self::drawing(cx.view, self.data), view)?;
+        let note = container(icara::status_block([icara::StatusLine::warning(words)]))
+            .style(icara::theme::panel_style)
+            .padding(iced::Padding::from([8, 10]).bottom(0))
+            .width(WARNING_SIZE[0]);
+        let below = state.on_screen([view.at[0], view.at[1] - view.size[1] / 2.0]);
+        let free = state.free;
+        // Beside a view that leaves the window it stays in sight.
+        let within = |at: f32, low: f32, room: f32| at.min(low + room).max(low);
+        Some(
+            pin(note)
+                .x(within(
+                    below.x - WARNING_SIZE[0] / 2.0,
+                    free.x,
+                    free.width - WARNING_SIZE[0],
+                ))
+                .y(within(
+                    below.y + WARNING_GAP,
+                    free.y,
+                    free.height - WARNING_SIZE[1],
+                ))
+                .into(),
+        )
     }
 
     fn sheets_panel<'a>(&'a self, cx: &ViewCx<'a>) -> Element<'a, Message> {
@@ -150,14 +246,14 @@ impl DrawingWorkspace {
         }
         rows = rows.push(icara::link_button(
             "+ Base view",
-            (self.dialog.is_none() && !cx.read_only).then_some(Message::AddView),
+            (!self.busy() && cx.read_only.is_none()).then_some(Message::AddView),
         ));
         icara::collapsible_panel(
             "Sheets",
             cx.shared.sheets_collapsed,
             Message::ToggleSheets,
             None,
-            scrollable(rows),
+            icara::scrollable(rows),
         )
         .style(icara::theme::panel_translucent_style)
         .width(Length::Fill)
@@ -172,10 +268,24 @@ impl DrawingWorkspace {
     ) -> Element<'a, Message> {
         let id = view.id;
         let drawing = Self::drawing(cx.view, self.data);
-        let shown = (drawing.seen(id)).map_or_else(String::new, |(source, _)| {
+        let source = drawing.seen(id).map(|(source, _)| source);
+        let mut shown = source.map_or_else(String::new, |source| {
             workspace_kit::documents::source_name(cx.view, source)
         });
         let trouble = self.status(id).map(|trouble| trouble.text(&shown, cx.view));
+        let explosion = source.zip(drawing.explosion(id));
+        if let Some(explosion) = explosion.and_then(|(of, id)| explosion_of(cx.view, of, id)) {
+            shown = format!("{shown}, {}", explosion.name);
+        }
+        let sheet = drawing.view(id).map(|(sheet, _)| sheet);
+        let dimensions = sheet.into_iter().flat_map(Sheet::dimensions);
+        let doubts = (self.dimensions).doubts(dimensions.filter(|d| d.view == id));
+        let doubtful = doubts.text([". Look for the red ones.", ". Look for the amber ones."]);
+        let state = Self::state(cx);
+        let warning = (state.iter().flat_map(|state| &state.sheet.views))
+            .find(|placed| placed.id == id)
+            .and_then(|placed| warning_text(drawing, placed));
+        let warnings: Vec<_> = warning.into_iter().chain(doubtful).collect();
         let name = icara::NameCell::Noted(view_name(drawing, view).into(), shown);
         let icon = match view.shows {
             Shows::Model { .. } => icara::Icon::BaseView,
@@ -183,24 +293,27 @@ impl DrawingWorkspace {
         };
         let row = icara::tree_row(icara::RowIcon::Icon(icon), name)
             .error(trouble.is_some())
+            .warning(!warnings.is_empty())
             .selected(selected == Some(id))
-            .on_press(Message::SelectView(id))
+            .on_press(Message::Select(id))
             .on_double_click(Message::EditView(id))
             .on_right_press(move |at| Message::OpenMenu(id, at));
-        match trouble {
-            Some(trouble) => icara::tooltip(row, trouble),
-            None => row.into(),
+        let tip: Vec<_> = trouble.into_iter().chain(warnings).collect();
+        if tip.is_empty() {
+            row.into()
+        } else {
+            icara::tooltip(row, tip.join(" "))
         }
     }
 
     fn menu_layer<'a>(&'a self, cx: &ViewCx<'a>) -> Option<Element<'a, Message>> {
         let (id, at) = self.menu?;
-        let when = |message| self.dialog.is_none().then_some(message);
+        let when = |message| (!self.busy()).then_some(message);
         let items = vec![
             icara::menu_item("Edit", when(Message::EditView(id))),
             icara::menu_item("Open what it shows", Some(Message::OpenSource(id))),
             icara::menu_separator(),
-            icara::menu_item("Delete", when(Message::DeleteView(id))),
+            icara::menu_item("Delete", when(Message::Delete(id))),
         ];
         let items = cx
             .read()
@@ -223,29 +336,63 @@ impl DrawingWorkspace {
     fn bar(&self, cx: &ViewCx<'_>) -> SuggestionBar<Message> {
         let state = Self::state(cx);
         let drawing = Self::drawing(cx.view, self.data);
-        let selected =
-            (state.as_ref().and_then(|s| s.selected)).and_then(|id| Some(drawing.view(id)?.1));
+        let id = state.as_ref().and_then(|state| state.selected);
+        let selected = id.and_then(|id| Some(drawing.view(id)?.1));
         let has_sides = self.side_parent(cx).is_some();
         let tile = |label: &str, icon, message| {
-            let refused = cx.read_only && !self.reads_only(&message);
+            let refused = cx.read_only.filter(|_| !self.reads_only(&message));
             Suggestion {
                 label: label.into(),
                 icon,
-                message: (!refused).then_some(message),
-                reason: refused.then(|| workspace::READ_ONLY_SHORT.into()),
+                message: refused.is_none().then_some(message),
+                reason: refused.map(|why| why.short.into()),
             }
         };
+        let edit = |icon, message, id| {
+            let delete = tile("Delete", icara::Icon::Delete, Message::Delete(id));
+            vec![tile("Edit", icon, message), delete]
+        };
+        let mut detail = None;
+        let written = id.and_then(|id| {
+            if drawing.note(id).is_some() {
+                return Some((
+                    "Note".to_owned(),
+                    edit(icara::Icon::Note, Message::EditNote(id), id),
+                ));
+            }
+            drawing.dimension(id)?;
+            let mut tiles = edit(icara::Icon::Dimension, Message::EditDimension(id), id);
+            let trust = self.dimensions.last(id).map(|measured| measured.trust);
+            if let Some((trust, says)) = trust.and_then(|trust| Some((trust, short(trust)?))) {
+                let again = tile("Pick again", icara::Icon::Select, Message::PickAgain(id));
+                tiles.insert(0, again);
+                if trust == Trust::Repaired {
+                    let keep = tile("Looks right", icara::Icon::Linked, Message::LooksRight(id));
+                    tiles.insert(0, keep);
+                }
+                detail = Some(says.to_owned());
+            }
+            let words = self.dimensions.words(id).unwrap_or_default();
+            Some((format!("Dimension {words}"), tiles))
+        });
         let (label, suggestions) = selected.map_or_else(
             || {
-                let add = tile("Base view", icara::Icon::BaseView, Message::AddView);
-                ("Nothing selected".to_owned(), vec![add])
+                if let Some((label, tiles)) = written {
+                    return (label, tiles);
+                }
+                let mut tiles = vec![tile("Base view", icara::Icon::BaseView, Message::AddView)];
+                if self.no_view_tip(cx).is_none() {
+                    let icon = icara::Icon::Dimension;
+                    tiles.push(tile("Dimension", icon, Message::AddDimension));
+                }
+                ("Nothing selected".to_owned(), tiles)
             },
             |view| {
                 let side = tile("Side view", icara::Icon::SideView, Message::AddSide);
                 let mut tiles = vec![
                     tile("Edit", icara::Icon::BaseView, Message::EditView(view.id)),
                     tile("Open", icara::Icon::Part, Message::OpenSource(view.id)),
-                    tile("Delete", icara::Icon::Delete, Message::DeleteView(view.id)),
+                    tile("Delete", icara::Icon::Delete, Message::Delete(view.id)),
                 ];
                 if has_sides {
                     tiles.insert(1, side);
@@ -255,7 +402,7 @@ impl DrawingWorkspace {
         );
         SuggestionBar {
             label,
-            detail: None,
+            detail,
             suggestions,
             done: None,
             picks: Vec::new(),

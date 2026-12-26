@@ -6,7 +6,9 @@
 //! The Part workspace: models one part step by step, with dialogs, drafts,
 //! sketch tools, the Design tree and its panels.
 
+mod align;
 mod chamfer_sizes;
+mod comments;
 mod constraint_tool;
 #[cfg(debug_driver)]
 mod debug;
@@ -28,10 +30,13 @@ mod glyphs;
 mod history;
 mod in_place;
 mod keys;
+mod loft_sections;
+mod lost_picks;
 mod manipulator;
 mod material_dialog;
 mod material_view;
 mod numbers;
+mod numbers_set;
 mod parameters;
 mod params;
 mod parts_panel;
@@ -39,6 +44,7 @@ mod pattern_boxes;
 mod pick_list;
 mod reference_images;
 mod row_selection;
+mod section_numbers;
 mod selection;
 mod selection_handle;
 mod size_field;
@@ -49,9 +55,11 @@ mod sketch_losses;
 mod sketch_patterns;
 mod sketch_plane;
 mod sketch_polygons;
+mod sketch_texts;
 mod sketch_transforms;
 mod step_kind;
 mod suggestions;
+mod thread_dialog;
 mod tool_fit;
 mod tool_help;
 mod toolbar;
@@ -62,6 +70,7 @@ mod views;
 
 mod boundary;
 mod refresh;
+mod replace_file;
 
 #[cfg(debug_driver)]
 pub use boundary::event;
@@ -111,27 +120,48 @@ pub struct PartWorkspace {
     picks_again: bool,
     /// Viewport picks the active field last read.
     read_picks: Option<crate::selection::PickSnapshot>,
+    /// The picks of the active field the view doesn't show, most since the model lost them.
+    unshown_picks: Vec<modeling_module::step_error::ListPick>,
+    /// The model the picks of the active field were last shown in.
+    picks_shown_in: Option<std::sync::Arc<modeling_module::persistent_data::BuiltModel>>,
     /// The clicks on faces for their edges since the draft opened, in the order of its undo steps.
     face_clicks: Vec<crate::chamfer_sizes::FaceClick>,
     /// Text typed into the draft dialog's number fields.
     numbers: std::collections::BTreeMap<crate::numbers::Number, String>,
-    /// A number field was typed into since the dialog opened.
-    numbers_edited: bool,
+    /// How the assembly around an inline part reads its parameters.
+    host_reads: workspace_kit::documents::HostReads,
+    /// The units the texts being typed are in, `None` before the first update.
+    typed_in: Option<modeling_module::expression::Units>,
+    /// The number fields typed into since the dialog opened.
+    numbers_edited: std::collections::BTreeSet<crate::numbers::Number>,
     /// The draft's step when the view left, which tells a view coming back that another view of
     /// the same draft changed it.
     left_draft: Option<modeling_module::persistent_data::Step>,
     /// What the step dialog keeps beside its draft: the running undo batch and a pending End face.
     dialog: modeling_module::tool::StepDialog,
+    /// The rows of the Loft dialog's section list.
+    loft_rows: crate::loft_sections::LoftRows,
     /// The extrude whose Accept waits for its build.
+    /// The new Thread step and the Hole step whose walls it takes once the model holds them.
+    printable: Option<(Uuid, Uuid)>,
+    /// The To next extrude whose Accept waits for its build.
     accept_on_land: Option<modeling_module::operation::ModelingOperation>,
-    /// The open list of the Hole dialog's Size field.
+    /// The open list of the Hole or Thread dialog's Size field.
     size_list: Option<size_field::SizeList>,
     /// Typed distance of the drafted image's calibration, `None` while it is not calibrating.
     calibration: Option<crate::reference_images::CalibrationInput>,
+    /// The file picked to replace that of the open Import dialog.
+    new_file: Option<crate::replace_file::NewFile>,
+    /// Typed teeth of the other gear in the Gear dialog's calculator, which no step holds.
+    partner_teeth: String,
+    /// What `partner_teeth` held before the typing into it began.
+    partner_before: String,
     /// Rows selected in the Design panel.
     rows: crate::row_selection::RowSelection,
     /// Folders the rollback marker held open when its drag started, which stay open until it ends.
     kept_open: Option<Vec<Uuid>>,
+    /// The image file picked for a new reference image, until its dialog opens.
+    picked_image: Option<crate::reference_images::PickedImage>,
     /// Body row selected in the Parts panel.
     body_selected: Option<modeling_module::body::BodyId>,
     /// The view offers the origin planes of an empty part without a tool.
@@ -205,6 +235,14 @@ pub struct PartWorkspace {
     >,
     /// The draft as Undo last opened it again, which Cancel keeps again only once it changed.
     reopened: Option<modeling_module::session_data::Draft>,
+    /// The step the open dialog edits, as this window last saw it, and the heads of the history
+    /// it had then.
+    edited: Option<(
+        modeling_module::session_data::DeletedStep,
+        Vec<project::LogKey>,
+    )>,
+    /// The step of the open dialog whose deletion was looked up in the history.
+    looked_up: Option<Uuid>,
     /// Picks were last checked against a model standing in for one still building.
     recheck_picks: bool,
     /// The new step whose sketch was not read as walked yet, with the region it picked by itself.
@@ -224,8 +262,12 @@ pub struct PartWorkspace {
     lesson_shapes: std::cell::RefCell<Vec<(Uuid, crate::facts::Shapes)>>,
     /// The last sketch the sketch dialog showed and how its solve ended.
     solved_sketch: std::cell::RefCell<crate::sketch_dialog::SolvedState>,
+    /// The rows the Parameters panel last showed.
+    parameter_rows: std::cell::RefCell<Option<crate::parameters::ShownRows>>,
     /// The sketch and fillet dialog the fillet blocker last judged, with its answer.
     fillet_blocked: std::cell::RefCell<crate::sketch_fillets::BlockedState>,
+    /// The walls the end model leaves without the real thread of a Hole step.
+    unthreaded: std::cell::RefCell<crate::thread_dialog::Unthreaded>,
     /// The sketch and pattern the pattern dialog last judged, with its answers.
     judged_pattern: std::cell::RefCell<Option<crate::sketch_patterns::JudgedPattern>>,
     transform_built: std::cell::RefCell<crate::sketch_transforms::TransformState>,
@@ -261,6 +303,10 @@ pub struct PartWorkspace {
     drawing: Option<crate::drawing_import::DrawingImport>,
     /// What the polygon dialog's Sides held when typing into it started.
     polygon_typing: Option<(u32, Option<String>)>,
+    /// What the text dialog's Height held when typing into it started.
+    text_typing: Option<(f64, Option<String>)>,
+    /// The font files opened since the tab opened, which the Text dialog keeps offering.
+    opened_fonts: Vec<modeling_module::operation::sketch_text::SketchFont>,
     /// The drag on the selection's handle in progress.
     selection_drag: Option<crate::selection_handle::SelectionDrag>,
     /// How many undo steps the open draft had when the handle drag in progress first moved.
@@ -274,10 +320,14 @@ pub struct PartWorkspace {
     /// The preview of a drawing changed, which frames it into the free view, also when it shows small.
     drawing_fit_pending: bool,
     draw_size: crate::draw_size::DrawSize,
+    comments: workspace_kit::comments::Comments,
+    /// What the pins of the comments were last looked up in.
+    pins_looked_up: Option<crate::comments::LookedUp>,
 }
 
 impl PartWorkspace {
     /// The workspace of the part `data`, building its models in `cache`.
+    #[allow(clippy::too_many_lines, reason = "one line per field")]
     pub fn new(data: project::DataId, cache: Arc<model_cache::ModelCache>) -> Self {
         Self {
             data,
@@ -292,19 +342,30 @@ impl PartWorkspace {
             selected_constraint: None,
             selected_step: None,
             rename_draft: String::new(),
+            edited: None,
+            looked_up: None,
             value_input: String::new(),
             active_field: None,
             picks_again: false,
             read_picks: None,
+            unshown_picks: Vec::new(),
+            picks_shown_in: None,
             face_clicks: Vec::new(),
             numbers: std::collections::BTreeMap::new(),
-            numbers_edited: false,
+            host_reads: workspace_kit::documents::HostReads::default(),
+            typed_in: None,
+            numbers_edited: std::collections::BTreeSet::new(),
             left_draft: None,
             dialog: modeling_module::tool::StepDialog::default(),
+            loft_rows: crate::loft_sections::LoftRows::default(),
             accept_on_land: None,
             calibration: None,
+            new_file: None,
+            partner_teeth: crate::dialogs::PARTNER_TEETH.into(),
+            partner_before: String::new(),
             rows: crate::row_selection::RowSelection::default(),
             kept_open: None,
+            picked_image: None,
             body_selected: None,
             origin_planes: false,
             tree_focused: false,
@@ -345,11 +406,14 @@ impl PartWorkspace {
             glyph_rows: std::cell::RefCell::default(),
             lesson_shapes: std::cell::RefCell::default(),
             solved_sketch: std::cell::RefCell::default(),
+            parameter_rows: std::cell::RefCell::default(),
             fillet_blocked: std::cell::RefCell::default(),
+            unthreaded: std::cell::RefCell::default(),
             judged_pattern: std::cell::RefCell::default(),
             transform_built: std::cell::RefCell::default(),
             number_edit: None,
             size_list: None,
+            printable: None,
             number_target: None,
             timeline_hovered: false,
             shown_rows: crate::design_panel::ShownRows::default(),
@@ -364,6 +428,8 @@ impl PartWorkspace {
             polygon_focused: false,
             drawing: None,
             polygon_typing: None,
+            text_typing: None,
+            opened_fonts: Vec::new(),
             selection_drag: None,
             zero_rest: None,
             typed_fit_pending: false,
@@ -371,6 +437,8 @@ impl PartWorkspace {
             drawing_fit_pending: false,
             draw_size: crate::draw_size::DrawSize::default(),
             value_drag_history: None,
+            comments: workspace_kit::comments::Comments::default(),
+            pins_looked_up: None,
         }
     }
 }
@@ -381,14 +449,10 @@ impl PartWorkspace {
 pub struct PartSession {
     /// Design tree collapsed to its heading.
     pub design_collapsed: bool,
-    /// Sections panel collapsed to its heading.
-    pub sections_collapsed: bool,
     /// Parts panel collapsed to its heading.
     pub parts_collapsed: bool,
-    /// Parameters panel collapsed to its heading.
-    pub params_collapsed: bool,
-    /// Parameters panel opened or worked in, so it stays open while the panels don't fit.
-    pub params_opened: bool,
+    /// The Views and Parameters panels folded or opened.
+    pub look_ups: workspace_kit::look_up::LookUps,
     /// Height of the open parameter dialog, for the free part of the view.
     pub dialog_height: f32,
     pub last_sizes: crate::draft::LastSizes,
@@ -406,6 +470,8 @@ pub struct PartSession {
     pub bend_lines: bool,
     /// Drafts whose preview crashed the app or still waits for its first drawn build.
     pub preview_guards: workspace_kit::ui::recovery::PreviewGuards,
+    /// The open or closed Comments panel and the comments not posted yet.
+    pub comments: workspace_kit::comments::CommentSession,
 }
 
 impl PartSession {
@@ -417,10 +483,8 @@ impl PartSession {
     ) -> Self {
         Self {
             design_collapsed: false,
-            sections_collapsed: false,
             parts_collapsed: false,
-            params_collapsed: false,
-            params_opened: false,
+            look_ups: workspace_kit::look_up::LookUps::default(),
             dialog_height: 0.0,
             last_sizes: draft::LastSizes::default(),
             show_constraints: library.show_constraints,
@@ -434,6 +498,7 @@ impl PartSession {
             snap_off: false,
             bend_lines: true,
             preview_guards,
+            comments: workspace_kit::comments::CommentSession::default(),
         }
     }
 }

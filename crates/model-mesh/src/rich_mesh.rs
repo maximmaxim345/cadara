@@ -1,21 +1,23 @@
 use modeling_module::body::PartId;
 use modeling_module::number::Number;
-use modeling_module::occurrence::Occurrence;
+use modeling_module::occurrence::Leaf;
 use modeling_module::operation::datum_axis::WorldLine;
 use modeling_module::operation::sketch::ResolvedFrame;
+use modeling_module::operation::sweep::PathEnd;
 use modeling_module::persistent_data::{
     BuiltModel, Derive, HandleAnchor, StepError, StepNote, StepWarning, WallThread,
 };
+use modeling_module::topo::cut_thread::CutThread;
 use modeling_module::topo::name::{Fingerprint, NameTag, TopoName};
-use modeling_module::topo::registry::NameRegistry;
+use modeling_module::topo::registry::{NameRegistry, WallRun};
 use modeling_module::VIEW_DEFLECTION;
 use nalgebra::Isometry3;
-use occara::shape::{FaceSpan, MappedMesh, Shape};
+use occara::shape::{Face, FaceSpan, MappedMesh, Shape};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::ops::{Deref, Range};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, OnceLock};
 
 use crate::{
     mesh_cache::{SharedModel, Sources},
@@ -81,17 +83,32 @@ pub struct RichMesh {
 }
 
 /// The run of a mesh one model makes where it is placed, the same key while it neither changes nor moves.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MeshPiece {
+    pub key: u64,
+    pub vertices: Range<usize>,
+    pub indices: Range<usize>,
+    pub edges: Range<usize>,
+    pub unnamed_edges: Range<usize>,
+    pub thread_lines: Range<usize>,
+    /// The runs of the shown parts the model places at any depth, in the order of
+    /// [`BuiltModel::leaves`], one for a part.
+    pub parts: Vec<MeshPart>,
+}
+
+/// The run of a [`MeshPiece`] one part makes, the same key while it neither changes nor moves.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MeshPart {
     pub key: u64,
     /// The [`SourceMesh::id`] of the mesh it places.
     pub source: uuid::Uuid,
-    /// That mesh where it is at hand, `None` for a Part, which is its own source, and for a
-    /// mesh read from bytes.
+    /// That mesh, `None` for a Part, which is its own source.
     #[serde(skip)]
     pub mesh: Option<Arc<SourceMesh>>,
     /// Where it places that mesh, the identity for a Part.
     pub placement: Isometry3<f64>,
+    /// How many instances lead to it, 0 for a Part.
+    pub depth: usize,
     pub vertices: Range<usize>,
     pub indices: Range<usize>,
     pub faces: Range<usize>,
@@ -100,9 +117,9 @@ pub struct MeshPiece {
     pub thread_lines: Range<usize>,
 }
 
-/// Two pieces are equal whether or not they carry their source mesh, which `source` names. The
+/// Two runs are equal whether or not they carry their source mesh, which `source` names. The
 /// key tells their placements apart.
-impl PartialEq for MeshPiece {
+impl PartialEq for MeshPart {
     fn eq(&self, other: &Self) -> bool {
         self.key == other.key
             && self.source == other.source
@@ -115,7 +132,7 @@ impl PartialEq for MeshPiece {
     }
 }
 
-impl Eq for MeshPiece {}
+impl Eq for MeshPart {}
 
 /// The previewed draft's material, drawn translucent over the model.
 #[derive(Debug, Clone, PartialEq)]
@@ -124,6 +141,7 @@ pub struct PreviewMesh {
     pub removed: GhostMesh,
     pub handle: Option<HandleAnchor>,
     pub number_handles: Vec<(Number, HandleAnchor)>,
+    pub path_start: Option<PathEnd>,
 }
 
 /// Triangles and edge polylines of preview solids, never pickable.
@@ -209,6 +227,8 @@ pub struct PickableFace {
     /// A cylinder, whose closed circular rims joints take as its ends.
     pub cylinder: Option<Cylinder>,
     pub snap: Option<SnapPoint>,
+    /// The thread it is a flank, an end or a strip of the wall of.
+    pub thread: Option<OfThread>,
     /// Range into `mesh.indices`, length is a multiple of 3.
     pub start: usize,
     pub count: usize,
@@ -230,6 +250,8 @@ pub struct EdgeData {
     pub axial: bool,
     /// Its faces join tangentially, so a fillet or chamfer leaves it as it is.
     pub smooth: bool,
+    /// The thread all its faces belong to.
+    pub thread: Option<OfThread>,
 }
 
 impl Deref for PickableFace {
@@ -323,6 +345,120 @@ fn edge_anchor(edge: &occara::shape::Edge) -> Option<Anchor> {
     })
 }
 
+/// The walls of `built` with a thread cut into them.
+fn threaded_walls(built: &BuiltModel) -> Vec<WallRun> {
+    let names = built.shape.faces().filter_map(|face| {
+        let name = built.names.name_of(&Shape::from_face(&face))?;
+        name.thread_face().is_some().then_some(name)
+    });
+    let threads: HashSet<&TopoName> = names.collect();
+    let mut walls: HashSet<&TopoName> = HashSet::new();
+    let mut threaded = Vec::new();
+    for face in built.shape.faces().filter(|_| !threads.is_empty()) {
+        let Some(name) = built.names.name_of(&Shape::from_face(&face)) else {
+            continue;
+        };
+        if face.cylinder_span().is_none() || threads.contains(name) || !walls.insert(name) {
+            continue;
+        }
+        let runs = built.names.wall_runs(name).into_iter();
+        threaded.extend(runs.filter(|run| !run.thread.is_empty()));
+    }
+    threaded
+}
+
+/// The middle of the axis of the strips each thread left of its wall, by the identity of the strip.
+fn thread_anchors(walls: &[WallRun]) -> HashMap<u64, Anchor> {
+    let mut anchors = HashMap::new();
+    for run in walls {
+        if let Some((at, _)) = modeling_module::snap::axis_around(&run.strips) {
+            let anchor = Anchor::Face(SnapKind::CylinderAxis, at.into());
+            anchors.extend(run.strips.iter().map(|strip| (identity(strip), anchor)));
+        }
+    }
+    anchors
+}
+
+/// The thread a face or an edge belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OfThread {
+    /// The face that stands for all of it, its index among the faces of the mesh: the largest strip of the
+    /// wall, else the largest face of the thread.
+    pub stands: usize,
+    /// The Thread step that cut it.
+    pub step: uuid::Uuid,
+}
+
+/// Which of `threads` each face belongs to, and whether as a strip of the wall, by the identity of the face.
+fn thread_members(threads: &[CutThread]) -> HashMap<u64, (usize, bool)> {
+    let of = |(index, thread): (usize, &CutThread)| {
+        let made = thread.faces.iter().map(|face| (face, false));
+        let strips = thread.strips.iter().map(|face| (face, true));
+        let all = strips.chain(made);
+        all.map(|(face, strip)| (identity(face), (index, strip)))
+            .collect::<Vec<_>>()
+    };
+    threads.iter().enumerate().flat_map(of).collect()
+}
+
+/// Notes on each of `faces` the thread it belongs to, `members` telling which for each, and returns
+/// what each of `threads` became.
+fn note_threads(
+    faces: &mut [(PickableFace, Option<Anchor>)],
+    members: &[Option<(usize, bool)>],
+    threads: &[CutThread],
+) -> Vec<Option<OfThread>> {
+    let mut largest: Vec<Option<((bool, usize), usize)>> = vec![None; threads.len()];
+    for (index, ((face, _), member)) in faces.iter().zip(members).enumerate() {
+        if let Some((of, strip)) = *member {
+            let size = (strip, face.count);
+            if largest[of].is_none_or(|(most, _)| most < size) {
+                largest[of] = Some((size, index));
+            }
+        }
+    }
+    let threads: Vec<Option<OfThread>> = (threads.iter().zip(largest))
+        .map(|(thread, largest)| {
+            let (_, stands) = largest?;
+            let step = thread.step;
+            Some(OfThread { stands, step })
+        })
+        .collect();
+    for ((face, _), member) in faces.iter_mut().zip(members) {
+        face.thread = member.and_then(|(of, _)| threads[of]);
+    }
+    threads
+}
+
+fn identity(face: &Face) -> u64 {
+    Shape::from_face(face).identity_hash()
+}
+
+/// The edges of `face`, by identity.
+fn rim(face: &Face) -> Vec<u64> {
+    face.edges()
+        .map(|edge| Shape::from_edge(&edge).identity_hash())
+        .collect()
+}
+
+/// The thread every face at each edge of it belongs to, by the identity of the edge.
+fn thread_edges(built: &BuiltModel, members: &HashMap<u64, (usize, bool)>) -> HashMap<u64, usize> {
+    let mut around: HashMap<u64, Option<usize>> = HashMap::new();
+    for face in built.shape.faces().filter(|_| !members.is_empty()) {
+        let of = members.get(&identity(&face)).map(|(of, _)| *of);
+        for edge in rim(&face) {
+            let shared = around.entry(edge).or_insert(of);
+            if *shared != of {
+                *shared = None;
+            }
+        }
+    }
+    let of_one = around
+        .into_iter()
+        .filter_map(|(edge, of)| Some((edge, of?)));
+    of_one.collect()
+}
+
 fn cylinder(face: &occara::shape::Face) -> Option<Cylinder> {
     let span = face.cylinder_span()?;
     Some(if span.boss {
@@ -332,8 +468,8 @@ fn cylinder(face: &occara::shape::Face) -> Option<Cylinder> {
     })
 }
 
-/// A planar face's center, or the middle of a cylindrical or conical face's axis.
-fn face_anchor(face: &occara::shape::Face, planar: bool) -> Option<Anchor> {
+/// The center of a planar or spherical face, or the middle of a cylindrical or conical face's axis.
+fn face_anchor(face: &Face, planar: bool) -> Option<Anchor> {
     if planar {
         let center = modeling_module::snap::face_center(face)?;
         return Some(Anchor::Face(
@@ -341,12 +477,56 @@ fn face_anchor(face: &occara::shape::Face, planar: bool) -> Option<Anchor> {
             [center.x, center.y, center.z],
         ));
     }
+    if let Some(axes) = face.sphere_axes() {
+        return Some(Anchor::Face(SnapKind::SphereCenter, axes.center));
+    }
     face.revolution_axis()
         .map(|axis| Anchor::Face(SnapKind::CylinderAxis, exact(&axis.location())))
 }
 
 fn semantic_name(names: &NameRegistry, sub: &Shape) -> Option<TopoName> {
     names.name_of(sub).cloned()
+}
+
+/// The edges where the surface of a face closes, by identity.
+fn seams(built: &BuiltModel) -> HashSet<u64> {
+    built
+        .shape
+        .faces()
+        .flat_map(|face| {
+            face.edges()
+                .filter(|edge| face.is_seam(edge))
+                .map(|edge| Shape::from_edge(&edge).identity_hash())
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// The edges whose faces join tangentially, by identity.
+fn smooth_edges(built: &BuiltModel) -> HashSet<u64> {
+    let edges = built.shape.smooth_edges();
+    edges.iter().map(Shape::identity_hash).collect()
+}
+
+/// The edges where one turn of a thread goes on as the next, by identity.
+fn between_turns(built: &BuiltModel) -> HashSet<u64> {
+    let mut strips: HashMap<u64, TopoName> = HashMap::new();
+    let mut between = HashSet::new();
+    for face in built.shape.faces() {
+        let name = built.names.name_of(&Shape::from_face(&face));
+        let Some(name) = name.filter(|name| name.thread_face().is_some()) else {
+            continue;
+        };
+        for edge in face.edges() {
+            let edge = Shape::from_edge(&edge).identity_hash();
+            if let Some(other) = strips.insert(edge, name.clone()) {
+                if other.same_strip(name) {
+                    between.insert(edge);
+                }
+            }
+        }
+    }
+    between
 }
 
 /// Triangulates `built` and its preview until meshing them only reads, keeping the triangles in
@@ -366,24 +546,15 @@ pub fn triangulate(built: &BuiltModel) {
 
 /// Meshes `built` and keeps the mesh with it, so a page it is sent to reads the mesh back.
 ///
-/// A model holding one already keeps it. A model placing others moves the meshes of their models
-/// into place, each meshed once while its model lives.
-///
-/// # Panics
-/// Panics when another call panicked while moving meshes into place.
+/// A model holding one already keeps it, and one placing others keeps none, since the page moves
+/// the meshes of their models into place.
 pub fn mesh_with(built: &BuiltModel) {
-    static SOURCES: Mutex<Sources> = Mutex::new(Sources::new());
     if !built.derived.is_empty() {
         return;
     }
     if built.occurrences.is_empty() {
         triangulate(built);
         built.derived.set(rich_mesh(built));
-    } else {
-        let mut sources = SOURCES
-            .lock()
-            .expect("no code panics while holding the placed sources");
-        built.derived.set(sources.placed(built, &[]));
     }
 }
 
@@ -425,6 +596,7 @@ struct SentPreview {
     removed: Vec<Vec<glam::Vec3>>,
     handle: Option<HandleAnchor>,
     number_handles: Vec<(Number, HandleAnchor)>,
+    path_start: Option<PathEnd>,
 }
 
 impl Derive for RichMesh {
@@ -451,8 +623,9 @@ impl Derive for RichMesh {
             preview: self.preview.as_ref().map(|preview| SentPreview {
                 added: preview.added.edges.clone(),
                 removed: preview.removed.edges.clone(),
-                handle: preview.handle,
+                handle: preview.handle.clone(),
                 number_handles: preview.number_handles.clone(),
+                path_start: preview.path_start,
             }),
             buffers: meshes
                 .iter()
@@ -477,20 +650,18 @@ impl Derive for RichMesh {
             size_of_val(&mesh.vertices[..]) + size_of_val(&mesh.indices[..])
         }
         let named = || {
-            let faces = self.faces.iter().map(|f| face_size(f, TopoName::heap_size));
+            let faces = self.faces.iter().map(face_size);
             let edges = self.edges.iter().map(|edge| {
                 let (points, snaps) = (edge.polyline.len(), edge.snaps.len());
-                edge_size(edge, points, snaps, TopoName::heap_size)
+                edge_size(edge, points, snaps)
             });
             faces.chain(edges).sum::<usize>()
                 + lines_size(&self.unnamed_edges)
                 + lines_size(&self.thread_lines)
         };
         // Walking every name of an assembly takes longer than moving one of its parts.
-        let placed = self.pieces.iter().map(|piece| {
-            let source = piece.mesh.as_ref()?;
-            Some(source.placed_size())
-        });
+        let parts = self.pieces.iter().flat_map(|piece| &piece.parts);
+        let placed = parts.map(|part| Some(part.mesh.as_ref()?.placed_size(part.depth)));
         let ghosts = self.preview.iter().flat_map(|p| [&p.added, &p.removed]);
         mesh(&self.mesh)
             + size_of_val(&self.normals[..])
@@ -502,40 +673,45 @@ impl Derive for RichMesh {
     }
 }
 
+/// A copy of `list`, whose items hold no room to grow in their own lists as those read from JSON do.
+fn without_room<T: Clone>(list: &[T]) -> Vec<T> {
+    list.to_vec()
+}
+
 /// The bytes of `lines` with a [`glam::Vec3`] for each point.
 fn lines_size<P>(lines: &[Vec<P>]) -> usize {
     let points: usize = lines.iter().map(Vec::len).sum();
     size_of_val(lines) + points * size_of::<glam::Vec3>()
 }
 
-/// The bytes of `names`, each holding `heap` of it besides its own struct.
-fn names_size(names: &[TopoName], heap: impl Fn(&TopoName) -> usize) -> usize {
-    size_of_val(names) + names.iter().map(heap).sum::<usize>()
+fn names_size(names: &[TopoName]) -> usize {
+    size_of_val(names) + names.iter().map(TopoName::heap_size).sum::<usize>()
 }
 
-/// The bytes of `face` with names holding `heap` of theirs.
-fn face_size(face: &PickableFace, heap: impl Fn(&TopoName) -> usize) -> usize {
+fn face_size(face: &PickableFace) -> usize {
     size_of_val(face)
-        + heap(&face.name)
-        + names_size(&face.adjacency, &heap)
-        + names_size(&face.edges, &heap)
+        + face.name.heap_size()
+        + names_size(&face.adjacency)
+        + names_size(&face.edges)
 }
 
-/// The bytes of `edge` with so many `points` and `snaps` and names holding `heap` of theirs.
-fn edge_size(
-    edge: &PickableEdge,
-    points: usize,
-    snaps: usize,
-    heap: impl Fn(&TopoName) -> usize,
-) -> usize {
+/// The bytes of `edge` with so many `points` and `snaps`.
+fn edge_size(edge: &PickableEdge, points: usize, snaps: usize) -> usize {
     size_of_val(edge)
-        + heap(&edge.name)
-        + names_size(&edge.adjacency, &heap)
+        + edge.name.heap_size()
+        + names_size(&edge.adjacency)
         + points * size_of::<glam::Vec3>()
         + snaps * size_of::<SnapPoint>()
 }
 
 impl RichMesh {
+    /// The face that stands for the thread `face` belongs to, else `face` itself.
+    #[must_use]
+    pub fn whole<'a>(&'a self, face: &'a PickableFace) -> &'a PickableFace {
+        let stands = face.thread.and_then(|of| self.faces.get(of.stands));
+        stands.unwrap_or(face)
+    }
+
     /// Reads what [`Derive::to_bytes`] wrote, `None` when the bytes are not such a mesh.
     #[must_use]
     pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
@@ -574,6 +750,7 @@ impl RichMesh {
                 },
                 handle: preview.handle,
                 number_handles: preview.number_handles,
+                path_start: preview.path_start,
             }),
             None => None,
         };
@@ -581,9 +758,16 @@ impl RichMesh {
             mesh,
             bodies: bytemuck::pod_collect_to_vec(bodies),
             normals: bytemuck::pod_collect_to_vec(normals),
-            faces: sent.faces,
-            edges: sent.edges,
-            unnamed_edges: sent.unnamed_edges,
+            faces: (sent.faces.iter())
+                .map(|face| PickableFace {
+                    names: Arc::new(FaceNames::clone(&face.names)),
+                    ..*face
+                })
+                .collect(),
+            edges: (sent.edges.iter())
+                .map(|edge| PickableEdge(Arc::new(EdgeData::clone(edge))))
+                .collect(),
+            unnamed_edges: without_room(&sent.unnamed_edges),
             thread_lines: sent.thread_lines,
             unnamed: sent.unnamed,
             errors: sent.errors,
@@ -642,34 +826,50 @@ impl RichMesh {
         }
     }
 
-    /// Notes what was added since `start` as one piece.
-    fn end_piece(
-        &mut self,
+    /// Notes what was added since `start` as one piece of `parts`.
+    fn end_piece(&mut self, start: &Ends, key: u64, parts: Vec<MeshPart>) {
+        let end = self.ends();
+        self.pieces.push(MeshPiece {
+            key,
+            vertices: start.vertices..end.vertices,
+            indices: start.indices..end.indices,
+            edges: start.edges..end.edges,
+            unnamed_edges: start.unnamed_edges..end.unnamed_edges,
+            thread_lines: start.thread_lines..end.thread_lines,
+            parts,
+        });
+    }
+
+    /// What was added since `start` as the run of one part.
+    const fn part_since(
+        &self,
         start: &Ends,
         key: u64,
         source: uuid::Uuid,
         mesh: Option<Arc<SourceMesh>>,
         placement: Isometry3<f64>,
-    ) {
+        depth: usize,
+    ) -> MeshPart {
         let end = self.ends();
-        self.pieces.push(MeshPiece {
+        MeshPart {
             key,
             source,
             mesh,
             placement,
+            depth,
             vertices: start.vertices..end.vertices,
             indices: start.indices..end.indices,
             faces: start.faces..end.faces,
             edges: start.edges..end.edges,
             unnamed_edges: start.unnamed_edges..end.unnamed_edges,
             thread_lines: start.thread_lines..end.thread_lines,
-        });
+        }
     }
 
-    /// Adds the run `piece` makes in `from` by placing `source` after what this holds.
-    fn copy(&mut self, from: &Self, piece: &MeshPiece, source: &Arc<SourceMesh>) {
+    /// Adds the run `part` makes in `from` by placing `source` after what this holds.
+    fn copy(&mut self, from: &Self, part: &MeshPart, source: &Arc<SourceMesh>) -> MeshPart {
         let start = self.ends();
-        let (vertices, indices) = (piece.vertices.clone(), piece.indices.clone());
+        let (vertices, indices) = (part.vertices.clone(), part.indices.clone());
         let (old, new) = (vertex_index(vertices.start), vertex_index(start.vertices));
         self.mesh
             .vertices
@@ -682,23 +882,42 @@ impl RichMesh {
                 .iter()
                 .map(|index| index - old + new),
         );
+        let later = |of: OfThread| OfThread {
+            stands: of.stands - part.faces.start + start.faces,
+            ..of
+        };
         self.faces.extend(
-            from.faces[piece.faces.clone()]
+            from.faces[part.faces.clone()]
                 .iter()
                 .map(|face| PickableFace {
                     start: face.start - indices.start + start.indices,
+                    thread: face.thread.map(later),
                     ..face.clone()
                 }),
         );
-        self.edges
-            .extend_from_slice(&from.edges[piece.edges.clone()]);
+        let edges = from.edges[part.edges.clone()].iter();
+        self.edges.extend(edges.map(|edge| match edge.thread {
+            // Its thread stands elsewhere among the faces of this mesh.
+            Some(of) if later(of) != of => PickableEdge(Arc::new(EdgeData {
+                thread: Some(later(of)),
+                ..(*edge.0).clone()
+            })),
+            _ => edge.clone(),
+        }));
         self.unnamed_edges
-            .extend_from_slice(&from.unnamed_edges[piece.unnamed_edges.clone()]);
+            .extend_from_slice(&from.unnamed_edges[part.unnamed_edges.clone()]);
         self.thread_lines
-            .extend_from_slice(&from.thread_lines[piece.thread_lines.clone()]);
+            .extend_from_slice(&from.thread_lines[part.thread_lines.clone()]);
         self.unnamed += source.unnamed;
         let source_mesh = Some(Arc::clone(source));
-        self.end_piece(&start, piece.key, source.id, source_mesh, piece.placement);
+        self.part_since(
+            &start,
+            part.key,
+            source.id,
+            source_mesh,
+            part.placement,
+            part.depth,
+        )
     }
 }
 
@@ -716,26 +935,42 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
     Sources::new().placed(built, &[])
 }
 
-/// The mesh of a model placing others, each shown one the mesh `source` gives for its model
-/// moved into place. One that lies the same in a mesh of `before` is copied from there.
+/// The mesh of a model placing others, each shown part they hold at any depth the mesh `source`
+/// gives for its model moved into place. One that lies the same in a mesh of `before` is copied
+/// from there.
 pub(crate) fn placed_mesh(
     built: &BuiltModel,
     before: &[&RichMesh],
     mut source: impl FnMut(&Arc<BuiltModel>) -> Arc<SourceMesh>,
 ) -> RichMesh {
-    let before: HashMap<u64, (&RichMesh, &MeshPiece)> = before
+    let before: HashMap<u64, (&RichMesh, &MeshPart)> = before
         .iter()
-        .flat_map(|mesh| mesh.pieces.iter().map(|piece| (piece.key, (*mesh, piece))))
+        .flat_map(|mesh| {
+            let parts = mesh.pieces.iter().flat_map(|piece| &piece.parts);
+            parts.map(|part| (part.key, (*mesh, part)))
+        })
         .collect();
     let mut first = 0;
     let mut placed = Vec::new();
     for occurrence in &built.occurrences {
-        if occurrence.shown {
-            placed.push((occurrence, first, source(&occurrence.source)));
+        let mut leaves = Vec::new();
+        for leaf in occurrence.leaves() {
+            let part = &leaf.occurrence().source;
+            let bodies = body_count(part);
+            if leaf.shown {
+                let source = source(part);
+                leaves.push((leaf, first, source));
+            }
+            first += bodies;
         }
-        first += body_count(&occurrence.source);
+        if occurrence.shown {
+            placed.push((occurrence.id, leaves));
+        }
     }
-    let count = |of: fn(&SourceMesh) -> usize| placed.iter().map(|(_, _, m)| of(m)).sum();
+    let count = |of: fn(&SourceMesh) -> usize| {
+        let leaves = placed.iter().flat_map(|(_, leaves)| leaves);
+        leaves.map(|(_, _, source)| of(source)).sum()
+    };
     let nodes = count(|m| m.nodes.len());
     let mut mesh = RichMesh {
         mesh: MeshData {
@@ -763,8 +998,17 @@ pub(crate) fn placed_mesh(
         pieces: Vec::new(),
         index: PickIndexSlot::default(),
     };
-    for (occurrence, first, source) in placed {
-        source.place(occurrence, &mut mesh, first, &before);
+    for (id, leaves) in placed {
+        let start = mesh.ends();
+        let mut hasher = std::hash::DefaultHasher::new();
+        id.hash(&mut hasher);
+        let mut parts = Vec::with_capacity(leaves.len());
+        for (leaf, first, source) in leaves {
+            let part = source.place(&leaf, &mut mesh, first, &before);
+            part.key.hash(&mut hasher);
+            parts.push(part);
+        }
+        mesh.end_piece(&start, hasher.finish(), parts);
     }
     mesh
 }
@@ -772,33 +1016,18 @@ pub(crate) fn placed_mesh(
 /// The body id of faces outside every solid.
 pub const LOOSE_FACE: u32 = u32::MAX;
 
-/// The solids a mesh of `built` tells apart, each with the number of its body: a part's bodies,
-/// hidden ones included, else the solids it places.
-fn numbered_solids(built: &BuiltModel) -> Vec<(Shape, u32)> {
-    if built.occurrences.is_empty() {
-        let bodies = built.shape_bodies().iter().enumerate();
-        return bodies
-            .map(|(number, body)| (body.shape.clone(), body_id(number)))
-            .collect();
-    }
-    let solids = built.shape.solids().into_iter();
-    solids
-        .zip(built.solid_bodies())
-        .filter_map(|(solid, body)| Some((solid, body_id(body?))))
-        .collect()
-}
-
 /// How many body ids a mesh of `built` counts, see [`BuiltModel::body_count`].
 #[must_use]
 pub fn body_count(built: &BuiltModel) -> u32 {
     body_id(built.body_count())
 }
 
-/// The number of the body holding each node, [`LOOSE_FACE`] outside every body.
+/// The index of the body holding each node, hidden ones counted, [`LOOSE_FACE`] outside every body.
 fn node_bodies(built: &BuiltModel, spans: &[FaceSpan], indices: &[u32], nodes: usize) -> Vec<u32> {
     let mut body_of = HashMap::new();
-    for (solid, body) in numbered_solids(built) {
-        for face in solid.faces() {
+    for (index, solid) in built.shape_bodies().iter().enumerate() {
+        let body = body_id(index);
+        for face in solid.shape.faces() {
             body_of
                 .entry(Shape::from_face(&face).identity_hash())
                 .or_insert(body);
@@ -837,7 +1066,7 @@ pub struct SourceMesh {
     id: uuid::Uuid,
     nodes: Vec<Exact>,
     normals: Vec<glam::Vec3>,
-    /// The body of each node, numbered as [`BuiltModel::body_count`] counts, or [`LOOSE_FACE`].
+    /// The body of each node, its index among the model's bodies, or [`LOOSE_FACE`].
     bodies: Vec<u32>,
     indices: Vec<u32>,
     /// Each face without its snap, which its anchor gives where the face is placed.
@@ -849,8 +1078,8 @@ pub struct SourceMesh {
     unnamed: usize,
     /// Shared by the pick index of every mesh placing this one, made on first use.
     boxes: OnceLock<Arc<PieceBoxes>>,
-    /// [`Self::placed_size`], counted on first use.
-    placed_size: OnceLock<usize>,
+    /// The bytes of its faces and edges and how many names those hold, counted on first use.
+    size: OnceLock<(usize, usize)>,
 }
 
 /// Two source meshes are equal when they are one meshing of a model.
@@ -869,20 +1098,35 @@ impl SourceMesh {
         self.id
     }
 
-    /// About how many bytes the faces and edges of each placement of it take with their names.
-    fn placed_size(&self) -> usize {
-        // A placed name has the source's as its parent.
-        let heap = |name: &TopoName| size_of::<TopoName>() + name.heap_size();
-        *self.placed_size.get_or_init(|| {
-            let faces = self.faces.iter().map(|(face, _)| face_size(face, heap));
+    /// About how many bytes it takes.
+    #[must_use]
+    pub fn size(&self) -> usize {
+        size_of_val(&self.nodes[..])
+            + size_of_val(&self.normals[..])
+            + size_of_val(&self.bodies[..])
+            + size_of_val(&self.indices[..])
+            + self.placed_size(0)
+    }
+
+    /// About how many bytes the faces and edges of a placement of it, `depth` instances down,
+    /// take with their names.
+    fn placed_size(&self, depth: usize) -> usize {
+        let (size, names) = *self.size.get_or_init(|| {
+            let faces = self.faces.iter().map(|(face, _)| face_size(face));
             let edges = self.edges.iter().map(|(edge, polyline, anchor)| {
                 let snaps = anchor.map_or(0, |a| a.snaps(&point).len());
-                edge_size(edge, polyline.len(), snaps, heap)
+                edge_size(edge, polyline.len(), snaps)
             });
-            faces.chain(edges).sum::<usize>()
+            let size = faces.chain(edges).sum::<usize>()
                 + lines_size(&self.unnamed_edges)
-                + lines_size(&self.thread_lines)
-        })
+                + lines_size(&self.thread_lines);
+            let faces = self.faces.iter().map(|(face, _)| face);
+            let of_faces = faces.map(|face| 1 + face.adjacency.len() + face.edges.len());
+            let of_edges = self.edges.iter().map(|(e, ..)| 1 + e.adjacency.len());
+            (size, of_faces.chain(of_edges).sum::<usize>())
+        });
+        // Each instance on the way wraps every name in one of its own.
+        size + names * depth * size_of::<TopoName>()
     }
 
     /// The vertices in the model's own frame, as the kernel made them.
@@ -903,7 +1147,7 @@ impl SourceMesh {
         &self.indices
     }
 
-    /// The body of each node, numbered as [`BuiltModel::body_count`] counts, or [`LOOSE_FACE`].
+    /// The body of each node, its index among the model's bodies, or [`LOOSE_FACE`].
     #[must_use]
     pub fn bodies(&self) -> &[u32] {
         &self.bodies
@@ -914,7 +1158,7 @@ impl SourceMesh {
         self.faces.iter().map(|(face, _)| face)
     }
 
-    /// Meshes `built` and names its faces and edges.
+    /// Meshes `built`, which places no others, and names its faces and edges.
     #[must_use]
     #[allow(clippy::too_many_lines)]
     pub(crate) fn of(built: &BuiltModel) -> Self {
@@ -929,6 +1173,10 @@ impl SourceMesh {
             .collect();
         let around = built.neighbors();
         let mut unnamed = 0;
+        let anchors = thread_anchors(&threaded_walls(built));
+        let threads = CutThread::all(&built.names, &built.shape);
+        let members = thread_members(&threads);
+        let mut of_threads = Vec::new();
         let mut faces = Vec::new();
         let spans = mapped.map_or_else(Vec::new, MappedMesh::face_spans);
         let bodies = node_bodies(built, &spans, &indices, nodes.len());
@@ -936,6 +1184,7 @@ impl SourceMesh {
             let sub = Shape::from_face(&face);
             if let Some((name, fingerprint)) = built.names.live_of(&sub) {
                 let planar = face.surface().as_plane().is_some();
+                of_threads.push(members.get(&sub.identity_hash()).copied());
                 faces.push((
                     PickableFace {
                         names: Arc::new(FaceNames {
@@ -951,37 +1200,30 @@ impl SourceMesh {
                         axial: planar || face.revolution_axis().is_some(),
                         cylinder: cylinder(&face),
                         snap: None,
+                        thread: None,
                         start: span.start,
                         count: span.count,
                     },
-                    face_anchor(&face, planar),
+                    anchors
+                        .get(&sub.identity_hash())
+                        .copied()
+                        .or_else(|| face_anchor(&face, planar)),
                 ));
             } else {
                 unnamed += 1;
             }
         }
-        let seams: std::collections::HashSet<u64> = built
-            .shape
-            .faces()
-            .flat_map(|face| {
-                face.edges()
-                    .filter(|edge| face.is_seam(edge))
-                    .map(|edge| Shape::from_edge(&edge).identity_hash())
-                    .collect::<Vec<_>>()
-            })
-            .collect();
-        let smooth: std::collections::HashSet<u64> = built
-            .shape
-            .smooth_edges()
-            .iter()
-            .map(Shape::identity_hash)
-            .collect();
+        let threads = note_threads(&mut faces, &of_threads, &threads);
+        let threaded = thread_edges(built, &members);
+        let mut seams = seams(built);
+        seams.extend(between_turns(built));
+        let smooth = smooth_edges(built);
         let mut edges = Vec::new();
         let mut unnamed_edges = Vec::new();
         let polylines = mapped.map_or_else(Vec::new, MappedMesh::edge_polylines);
         for (polyline, edge) in polylines.into_iter().zip(built.shape.edges()) {
             let sub = Shape::from_edge(&edge);
-            // Degenerate edges have no geometry, and seams only split a face where its surface closes.
+            // Degenerate edges have no geometry, and seams only split a face where its surface closes, like the turns of a thread.
             if polyline.len() < 2 || seams.contains(&sub.identity_hash()) {
                 continue;
             }
@@ -995,6 +1237,9 @@ impl SourceMesh {
                         snaps: Vec::new(),
                         axial: edge.is_line() || edge.circle_axis().is_some(),
                         smooth: smooth.contains(&sub.identity_hash()),
+                        thread: threaded
+                            .get(&sub.identity_hash())
+                            .and_then(|&of| threads[of]),
                     })),
                     polyline.to_vec(),
                     edge_anchor(&edge),
@@ -1016,7 +1261,7 @@ impl SourceMesh {
             unnamed_edges,
             unnamed,
             boxes: OnceLock::new(),
-            placed_size: OnceLock::new(),
+            size: OnceLock::new(),
         }
     }
 
@@ -1035,7 +1280,7 @@ impl SourceMesh {
     }
 
     /// The mesh of `built`, which this meshes, where it stands.
-    fn alone(self, built: &BuiltModel) -> RichMesh {
+    pub(crate) fn alone(&self, built: &BuiltModel) -> RichMesh {
         let id = uuid::Uuid::new_v4();
         let mut mesh = RichMesh {
             mesh: MeshData {
@@ -1062,84 +1307,88 @@ impl SourceMesh {
             preview: built.preview.as_ref().map(|preview| PreviewMesh {
                 added: GhostMesh::of(&preview.added),
                 removed: GhostMesh::cut(&preview.removed, preview.thread.as_ref()),
-                handle: preview.handle,
+                handle: preview.handle.clone(),
                 number_handles: preview.number_handles.clone(),
+                path_start: preview.path_start,
             }),
             pieces: Vec::new(),
             index: PickIndexSlot::default(),
         };
-        self.add(&mut mesh, None, 0, key(&id), None);
-        mesh.normals = self.normals;
+        let start = mesh.ends();
+        let part = self.add(&mut mesh, None, 0, key(&id), None);
+        mesh.end_piece(&start, part.key, vec![part]);
+        mesh.normals.clone_from(&self.normals);
         mesh
     }
 
-    /// Adds this mesh where `occurrence` places it to `into`, its names those of the instance,
-    /// its body ids from `first`. Copied from the mesh of `before` holding the same piece, if any.
+    /// Adds this mesh where `leaf` places it to `into`, its names those of the instances leading
+    /// to it, its body ids from `first`. Copied from the mesh of `before` holding the same run, if
+    /// any.
     fn place(
         self: &Arc<Self>,
-        occurrence: &Occurrence,
+        leaf: &Leaf<'_>,
         into: &mut RichMesh,
         first: u32,
-        before: &HashMap<u64, (&RichMesh, &MeshPiece)>,
-    ) {
+        before: &HashMap<u64, (&RichMesh, &MeshPart)>,
+    ) -> MeshPart {
         let mut hasher = std::hash::DefaultHasher::new();
-        (self.id, occurrence.id, first).hash(&mut hasher);
-        for value in occurrence
+        (self.id, leaf.ids(), first).hash(&mut hasher);
+        for value in leaf
             .placement
             .translation
             .vector
             .iter()
-            .chain(occurrence.placement.rotation.coords.iter())
+            .chain(leaf.placement.rotation.coords.iter())
         {
             value.to_bits().hash(&mut hasher);
         }
         let key = hasher.finish();
-        if let Some((from, piece)) = before.get(&key) {
-            into.copy(from, piece, self);
-            return;
+        if let Some((from, part)) = before.get(&key) {
+            return into.copy(from, part, self);
         }
-        self.add(
-            into,
-            Some((occurrence.id, &occurrence.placement)),
-            first,
-            key,
-            Some(Arc::clone(self)),
-        );
+        self.add(into, Some(leaf), first, key, Some(Arc::clone(self)))
     }
 
     fn add(
         &self,
         into: &mut RichMesh,
-        at: Option<(uuid::Uuid, &Isometry3<f64>)>,
+        at: Option<&Leaf<'_>>,
         first: u32,
         key: u64,
         mesh: Option<Arc<Self>>,
-    ) {
-        let moved = |p: &Exact| match at {
-            Some((_, placement)) => point(
-                &placement
-                    .transform_point(&nalgebra::Point3::from(*p))
-                    .coords
-                    .into(),
-            ),
-            None => point(p),
+    ) -> MeshPart {
+        let moved = |p: &Exact| {
+            at.map_or_else(
+                || point(p),
+                |leaf| {
+                    let p = nalgebra::Point3::from(*p);
+                    point(&leaf.placement.transform_point(&p).coords.into())
+                },
+            )
         };
-        let name = |n: &TopoName| match at {
-            Some((instance, _)) => TopoName {
-                step: instance,
+        // Each assembly on the way names what its instance shows, the innermost one first.
+        let path = at.map_or(&[][..], |leaf| &leaf.path);
+        let name = |n: &TopoName| {
+            path.iter().rev().fold(n.clone(), |n, placing| TopoName {
+                step: placing.id,
                 kind: n.kind,
                 tag: NameTag::Inserted,
-                parents: vec![n.clone()],
-            },
-            None => n.clone(),
+                parents: vec![n],
+            })
         };
-        let fingerprint = |f: Fingerprint| at.map_or(f, |(_, placement)| f.transformed(placement));
+        // Placed step by step, so it equals the one the model's names hold to the last bit.
+        let fingerprint = |f: Fingerprint| {
+            path.iter()
+                .rev()
+                .fold(f, |f, placing| f.transformed(&placing.placement))
+        };
         let snaps = |anchor: Option<Anchor>| anchor.map_or_else(Vec::new, |a| a.snaps(&moved));
         let start = into.ends();
         let offset = vertex_index(start.vertices);
         into.mesh.vertices.extend(self.nodes.iter().map(moved));
-        if let Some((_, placement)) = at {
-            let rotation = glam::Quat::from_array(placement.rotation.coords.cast::<f32>().into());
+        if let Some(leaf) = at {
+            let rotation =
+                glam::Quat::from_array(leaf.placement.rotation.coords.cast::<f32>().into());
             into.normals
                 .extend(self.normals.iter().map(|&n| rotation * n));
         }
@@ -1151,6 +1400,11 @@ impl SourceMesh {
         into.mesh
             .indices
             .extend(self.indices.iter().map(|i| offset + i));
+        let earlier = into.faces.len();
+        let later = |of: OfThread| OfThread {
+            stands: earlier + of.stands,
+            ..of
+        };
         into.faces
             .extend(self.faces.iter().map(|(face, anchor)| PickableFace {
                 names: Arc::new(FaceNames {
@@ -1163,6 +1417,7 @@ impl SourceMesh {
                 axial: face.axial,
                 cylinder: face.cylinder,
                 snap: snaps(*anchor).into_iter().next(),
+                thread: face.thread.map(later),
                 start: start.indices + face.start,
                 count: face.count,
             }));
@@ -1176,6 +1431,7 @@ impl SourceMesh {
                     snaps: snaps(*anchor),
                     axial: edge.axial,
                     smooth: edge.smooth,
+                    thread: edge.thread.map(later),
                 }))
             }));
         into.unnamed_edges.extend(
@@ -1189,8 +1445,8 @@ impl SourceMesh {
                 .map(|polyline| polyline.iter().map(moved).collect()),
         );
         into.unnamed += self.unnamed;
-        let placement = at.map_or_else(Isometry3::identity, |(_, placement)| *placement);
-        into.end_piece(&start, key, self.id, mesh, placement);
+        let placement = at.map_or_else(Isometry3::identity, |leaf| leaf.placement);
+        into.part_since(&start, key, self.id, mesh, placement, path.len())
     }
 }
 

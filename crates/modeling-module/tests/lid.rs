@@ -6,7 +6,7 @@ use common::{add, rect_sketch, square_sketch};
 use modeling_module::inputs::ProjectInputs;
 use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode};
-use modeling_module::operation::import::Import;
+use modeling_module::operation::import::{FileFormat, Import};
 use modeling_module::operation::lid::Lid;
 use modeling_module::operation::shell::Shell;
 use modeling_module::operation::sketch::{Plane, Sketch, SketchEntity, SketchPlane};
@@ -50,6 +50,10 @@ fn imported(solid: &Shape) -> (Files, PersistentData) {
     let import = Import {
         attachment,
         file_name: "box.step".into(),
+        placed_as_written: true,
+        part: None,
+        names: None,
+        format: FileFormat::Step,
     };
     add(&mut pd, 1, ModelingOperation::Import(import));
     (files, pd)
@@ -788,7 +792,9 @@ fn drafted(lid: Lid, handle_drag: bool) -> BuiltModel {
         part_number: None,
         expressions: Vec::new(),
         suppressed: false,
+        merged: false,
         piece_marks: vec![],
+        joins_touching: true,
     };
     let session = SessionData {
         draft: Some(Draft {

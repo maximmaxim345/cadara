@@ -1,11 +1,11 @@
-//! Exploded views: the Explode dialog with its arrows and part picks, the Exploded views panel
-//! with its eyes, and putting the assembly together again for the tools that place parts.
+//! Exploded views: the Explode dialog with its arrows and part picks, the rows of the
+//! Views panel with their eyes, and putting the assembly together again for the tools that place parts.
 //!
 //! An exploded view only changes where parts show. What a tool stores reads
 //! `BuiltAssembly::placement`, never the place of an occurrence (`docs/specs/assembly.md`).
 
 use crate::boundary::{DraftMessage, Message, RowMessage};
-use crate::dialogs::{axis_color, Batch, Number, UNITS};
+use crate::dialogs::{axis_color, Batch, Number};
 use crate::panels::RowTarget;
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use assembly_module::assembly::AssemblyTransaction;
@@ -32,6 +32,8 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use uuid::Uuid;
 use workspace::Read;
+use workspace_kit::look_up::LookUp;
+use workspace_kit::units::with_unit;
 
 /// The tallest the dialog's step list grows before it scrolls.
 const STEPS_HEIGHT: f32 = 150.0;
@@ -157,12 +159,6 @@ fn handle(arrow: &StepArrow) -> ValueHandle {
     }
 }
 
-/// `value` in millimeters as the dialog and its step list show it.
-fn millimeters(value: f64) -> String {
-    let text = workspace_kit::ui::numbers::value_text(UNITS, Unit::Millimeter, value);
-    format!("{text} {}", UNITS.suffix(Unit::Millimeter))
-}
-
 /// The axis of the assembly `along` runs along, `None` for one that follows a part.
 fn assembly_axis(along: &Along) -> Option<usize> {
     along.of.is_none().then_some(())?;
@@ -283,7 +279,7 @@ impl AssemblyWorkspace {
                     || (s.inbox.pick_mode == PickMode::Axis && s.inbox.axis_on_parts);
                 if picks {
                     s.inbox.pick_mode = PickMode::Normal;
-                    s.view.selected_parts.clear();
+                    s.view.clear_parts();
                 }
                 s.inbox.axis_on_parts = false;
                 s.inbox.arrows.clear();
@@ -294,7 +290,7 @@ impl AssemblyWorkspace {
     fn open_step(&mut self, cx: &mut Cx<'_>, id: Uuid) {
         self.numbers.clear();
         self.typed_number = None;
-        self.offset_box = None;
+        self.typed_box = None;
         self.batch.end();
         self.explode.along_picks = false;
         self.explode.chosen = false;
@@ -494,7 +490,7 @@ impl AssemblyWorkspace {
             let (edits, step) = tool.pull(arrow.along, &built);
             self.batch.end();
             self.numbers.clear();
-            self.offset_box = None;
+            self.typed_box = None;
             self.explode.chosen = true;
             self.edit_draft(cx, Some(Batch::Drag), edits);
             let writes = Self::tool(&cx.read()).show_step(step);
@@ -612,6 +608,7 @@ impl AssemblyWorkspace {
                     s.view.selected = Shared::default();
                 }
                 if let Some(parts) = parts {
+                    s.view.clear_parts();
                     s.view.selected_parts = parts;
                 }
                 if let Some(arrows) = arrows {
@@ -673,7 +670,7 @@ impl AssemblyWorkspace {
         Self::commit_session(cx, SessionChange::Explode(exploded));
     }
 
-    /// Actions of a row of the Exploded views panel.
+    /// Actions of the row of an exploded view.
     pub(crate) fn update_explosion_row(&mut self, cx: &mut Cx<'_>, id: Uuid, message: &RowMessage) {
         let read = cx.read();
         let Some(explosion) = Self::assembly(&read).explosion(id) else {
@@ -690,6 +687,7 @@ impl AssemblyWorkspace {
                     assembly_module::tool::explode::next_explosion_name(Self::assembly(&cx.read()));
                 let copy = explosion.duplicate(name);
                 Self::commit_tx(cx, AssemblyTransaction::AddExplosion(copy));
+                cx.shared.look_ups.open(LookUp::Views);
             }
             RowMessage::DeleteExplosion(_) => {
                 let shown = Self::session(&read)
@@ -778,6 +776,7 @@ impl AssemblyWorkspace {
         explosion: &'a Explosion,
         open: &ExplodeStep,
     ) -> iced::Element<'a, Message> {
+        let units = Self::units(cx);
         let send = |message| Message::Draft(DraftMessage::Explode(message));
         let at = explosion.steps.iter().position(|s| s.id == open.id);
         let at = at.unwrap_or(usize::MAX);
@@ -802,7 +801,7 @@ impl AssemblyWorkspace {
                 .selected(id == open.id)
                 .warning(problem.is_some())
                 .trailing(iced::Element::from(
-                    iced::widget::text(millimeters(step.distance))
+                    iced::widget::text(with_unit(units, Unit::Millimeter, step.distance))
                         .size(icara::theme::TEXT_SMALL)
                         .color(icara::theme::DIMMED_INK),
                 ))
@@ -841,7 +840,7 @@ impl AssemblyWorkspace {
         cx: &ViewCx<'a>,
         explosion: &'a Explosion,
     ) -> iced::Element<'a, Message> {
-        use iced::widget::{column, container, row, scrollable};
+        use iced::widget::{column, container, row};
         let send = |message| Message::Draft(DraftMessage::Explode(message));
         let Some(open) = Self::tool(cx).open_step() else {
             return column![].into();
@@ -874,7 +873,7 @@ impl AssemblyWorkspace {
             )
         };
         column![
-            container(scrollable(self.step_list(cx, explosion, open)).width(iced::Length::Fill))
+            container(icara::scrollable(self.step_list(cx, explosion, open)).width(iced::Length::Fill))
                 .max_height(STEPS_HEIGHT),
             next,
             icara::selection_field(
@@ -940,12 +939,11 @@ impl AssemblyWorkspace {
         Some(icara::StatusLine::warning(problem.to_string()).action("Pick again", pick))
     }
 
-    /// The Exploded views panel, once the assembly has one.
-    pub(crate) fn explosions_panel<'a>(
+    /// One row per exploded view in the Views panel, `None` while the assembly has none.
+    pub(crate) fn explosion_rows<'a>(
         &'a self,
         cx: &ViewCx<'a>,
     ) -> Option<iced::Element<'a, Message>> {
-        use iced::widget::{column, container, scrollable};
         let explosions = Self::assembly(cx).explosions();
         if explosions.is_empty() {
             return None;
@@ -956,6 +954,7 @@ impl AssemblyWorkspace {
         let rows = explosions.iter().map(|explosion| {
             let id = explosion.id;
             let target = RowTarget::Explosion(id);
+            let keyed = target.clone();
             let problems: Vec<String> = explosion
                 .steps
                 .iter()
@@ -964,7 +963,7 @@ impl AssemblyWorkspace {
                 .collect();
             let row = icara::tree_row(
                 icara::RowIcon::Icon(icara::Icon::Explode),
-                self.name_cell(target, explosion.name.clone(), None),
+                self.name_cell(&target, explosion.name.clone(), None),
             )
             .state(if drafted == Some(id) {
                 icara::RowState::Draft
@@ -978,26 +977,11 @@ impl AssemblyWorkspace {
             ))
             .on_press(Message::CloseMenu)
             .on_double_click(Message::Row(RowMessage::EditExplosion(id)))
-            .on_key(move |key| crate::panels::row_key(target, key))
-            .on_right_press(move |at| Message::OpenMenu(target, at));
+            .on_key(move |key| crate::panels::row_key(&keyed, key))
+            .on_right_press(move |at| Message::OpenMenu(target.clone(), at));
             crate::panels::with_tip(row, (!problems.is_empty()).then(|| problems.join("\n")))
         });
-        let body = scrollable(container(column(rows)).padding(iced::Padding {
-            left: icara::timeline::GUTTER,
-            ..iced::Padding::ZERO
-        }));
-        Some(
-            icara::collapsible_panel(
-                "Exploded views",
-                cx.shared.explosions_collapsed,
-                Message::ToggleExplosionsPanel,
-                None,
-                body,
-            )
-            .style(icara::theme::panel_translucent_style)
-            .width(iced::Length::Fill)
-            .into(),
-        )
+        Some(iced::widget::column(rows).into())
     }
 
     /// The menu of a step's row, in the open dialog.

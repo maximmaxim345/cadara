@@ -1,0 +1,45 @@
+{
+  "assemblies": [],
+  "parts": [
+    {
+      "data": "d943d19a-4b8a-4278-9bcf-53c2b82eda7f",
+      "name": "Untitled 1 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 14,
+          "bounds": [
+            -19.702324689136415,
+            -33.95153584527649,
+            -1e-7,
+            21.131584660382106,
+            48.37908884752892,
+            4.0000001
+          ],
+          "edges": 531,
+          "error": null,
+          "faces": 205,
+          "name": "Extrude 1",
+          "notes": [
+            "This makes 14 separate parts, since its pieces don't touch."
+          ],
+          "solids": 14,
+          "vertices": 354,
+          "volume": 888.5526511136595,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}

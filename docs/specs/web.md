@@ -1,11 +1,12 @@
 # The web app
 
 Scope: what is particular to CADara running in a browser: the page and its
-canvas, the safe area, the on-screen keyboard, tools the web lacks, leaving
-the page, browsers that can't run it, the loading line, the notice when
-the app stopped and the one file build. Builds in the browser run in a Web Worker (`background-rebuild.md`),
-the keyboard bridge is in `ux-core.md` section 6.3 and what leaving the
-page writes in `saved-format.md` section 10.
+canvas, the safe area, the on-screen keyboard, leaving the page, browsers
+that can't run it, the loading line, the notice when the app stopped and
+the one file build. Builds in the browser run in a Web Worker
+(`background-rebuild.md`), an Interference check runs in one of its own
+(`interference.md`), the keyboard bridge is in `ux-core.md` section 6.3 and
+what leaving the page writes in `saved-format.md` section 10.
 
 ## Page and canvas
 
@@ -29,6 +30,11 @@ page writes in `saved-format.md` section 10.
   focus a field (`icara::system_keyboard::focus`, used for every
   programmatic focus of such a field, such as Rename or a dimension value).
 - Text typed while no field has the keyboard is dropped.
+- On a Mac, Cmd does in every text field what Ctrl does elsewhere, such as
+  select all, copy, paste and undo.
+- The text of a comment gets a `<textarea>` instead, so Enter starts a new
+  line. Ctrl+Enter and Cmd+Enter reach the app, which posts it, and so do Up
+  and Down, since the app wraps its lines elsewhere than the browser.
 
 ## Tab and F6
 
@@ -36,10 +42,11 @@ page writes in `saved-format.md` section 10.
   app and never reaches the browser's own buttons (`ux-core.md` 6.5).
 - While a text field has the hidden `<input>`, F6 goes to the browser.
 
-## Tools the web lacks
+## Reading files
 
-The Interference tool of an Assembly is greyed with the tip "Interference
-runs only in the desktop app" (`interference.md`).
+The project's Web Worker reads STEP files. The page itself reads images and
+`.cadara` files, so it stands still for a moment on a large one and shows no
+`Cancel`.
 
 ## Leaving the page
 
@@ -78,6 +85,10 @@ without asking. `export.md` describes the notice.
   (`saved-format.md` section 12).
 - Two tabs with drafts open in one project keep both
   (`saved-format.md` section 12).
+- Two tabs keep each other's recents, collection details and settings, and a
+  tab lists the recents of the others when its Projects page shows
+  (`saved-format.md` section 9). A project another tab created since this one
+  started is not listed until a reload.
 
 ## Keys the browser keeps
 
@@ -89,7 +100,7 @@ there. The menu and the document switcher reopen a closed document
 ## Ray traced view
 
 [Ray traced](ray-traced-view.md) requires WebGPU with compute support.
-On WebGL 2 the View menu keeps Modeling and disables Ray traced.
+On WebGL 2 the View menu disables Ray traced.
 On WebGPU a separate worker builds the acceleration structures. The
 page transfers each new source's triangles once while that source
 remains in the scene. Modeling stays available while a build runs.
@@ -110,7 +121,7 @@ remains in the scene. Modeling stays available while a build runs.
 
 `cargo make bundle-web` writes the release web app as one HTML file,
 `target/web-bundle/cadara-<commit>.html`, holding the program, its
-JavaScript and the page's scripts. It runs opened from disk or served,
+JavaScript, the page's scripts and the licenses of the fonts. It runs opened from disk or served,
 with the build workers, the ray traced view's worker and the build id of
 the served app.
 

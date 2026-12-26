@@ -15,6 +15,7 @@
 //! its record file to exist before it compiles, `{}` will do. The copy of a baseline
 //! that `tests/upgrade.rs` upgraded is checked the same way.
 
+use annotations::AnnotationsModule;
 use assembly_module::AssemblyModule;
 use drawing_module::DrawingModule;
 use materials::MaterialsModule;
@@ -291,8 +292,15 @@ fn replay(log: &[u8]) -> Replay {
                         replay.fields(&persistent, setup.persistent),
                         replay.part(&user, Value::Null),
                     )
+                } else if let Some(comments) = view.open_data_by_id::<AnnotationsModule>(*data) {
+                    (
+                        replay.fields(&persistent, comments.persistent),
+                        replay.part(&user, Value::Null),
+                    )
                 } else {
-                    panic!("{name} is neither a part, an assembly, a drawing nor a render setup");
+                    panic!(
+                    "{name} is neither a part, an assembly, a drawing, a render setup nor comments"
+                );
                 };
             let entry = serde_json::json!({
                 "data": data.uuid(),
@@ -466,9 +474,13 @@ macro_rules! baselines {
 }
 
 baselines! {
+    align: "align",
     ball_arms: "ball-arms",
     body_materials: "body-materials",
+    closed_loft: "closed-loft",
     coil: "coil",
+    comments: "comments",
+    combine_gap: "combine-gap",
     datum_axes: "datum-axes",
     draft: "draft",
     taper: "taper",
@@ -482,11 +494,16 @@ baselines! {
     example: "example",
     example_desk_lamp: "example-desk-lamp",
     exploded_views: "exploded-views",
+    flat_loft: "flat-loft",
     four_bar: "four-bar",
+    hole_pockets: "hole-pockets",
+    gears: "gears",
     four_bar_together: "four-bar-together",
+    flexible_door: "flexible-door",
     holes: "holes",
     joint_conflict: "joint-conflict",
     lid: "lid",
+    move_face: "move-face",
     materials: "materials",
     named_views: "named-views",
     offset_face: "offset-face",
@@ -494,19 +511,33 @@ baselines! {
     merged_peers: "merged-peers",
     lid_snap: "lid-snap",
     pin_in_hole: "pin-in-hole",
+    ball_in_socket: "ball-in-socket",
     polygons: "polygons",
+    round_holes: "round-holes",
     settled_angle: "settled-angle",
     settled_copies: "settled-copies",
     settled_sketch: "settled-sketch",
     shared_copy_ids: "shared-copy-ids",
     sketch_fillets: "sketch-fillets",
     sketch_offset: "sketch-offset",
+    sketch_offset_curves: "sketch-offset-curves",
     slider_crank: "slider-crank",
+    step_assembly: "step-assembly",
+    step_assembly_replaced: "step-assembly-replaced",
+    step_import: "step-import",
+    step_import_mirrored: "step-import-mirrored",
+    step_replaced: "step-replaced",
     sweep_chain: "sweep-chain",
+    tangent_loft: "tangent-loft",
     tester_a: "tester-a",
     tester_b: "tester-b",
     tester_b_limits: "tester-b-limits",
     rib: "rib",
+    contour_flange: "contour-flange",
+    flange: "flange",
+    convert_to_sheet: "convert-to-sheet",
+    thread: "thread",
+    text_on_curves: "text-on-curves",
 }
 
 /// The copy of `settled-sketch` that `tests/upgrade.rs` upgraded natively, whose new changes

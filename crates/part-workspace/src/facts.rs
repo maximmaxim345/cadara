@@ -1,22 +1,32 @@
-//! What the shell's lessons ask about a part: its sketches, holes, solids and rounded edges.
+//! What the shell's lessons and goals ask about a part: its sketches, holes, solids and rounded edges.
 
 use crate::sketch_plane::PlanePick;
 use crate::{PartWorkspace, ViewCx};
+use modeling_module::expression::{names, Expression};
+use modeling_module::free_curve::Chain;
+use modeling_module::inputs::{HeldFiles, ProjectInputs};
 use modeling_module::number::Unit;
 use modeling_module::operation::extrude::{ExtrudeMode, RegionSelection};
-use modeling_module::operation::sketch::{Point2D, Sketch, SketchConstraint, SketchEntity};
+use modeling_module::operation::pattern::Pattern;
+use modeling_module::operation::sketch::{
+    Point2D, Sketch, SketchConstraint, SketchEntity, SketchPlane,
+};
+use modeling_module::operation::sketch_pattern::PatternKind;
 use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::Step;
-use modeling_module::profile::{shown_profile, Profile, ProfileRegion};
+use modeling_module::oval::OvalPart;
+use modeling_module::persistent_data::{PersistentData, Step};
+use modeling_module::profile::{shown_profile, Profile, ProfileRegion, RegionLookup};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
-use workspace::Facts;
+use workspace::{Facts, NamedNumber};
 
 /// The closed shapes of one sketch, counted for the regions the solids made from it fill.
 #[derive(Debug)]
 pub struct Shapes {
     sketch: Sketch,
+    /// The font files of the texts of `sketch`.
+    fonts: HeldFiles,
     /// What each solid made from the sketch fills of it.
     fills: Vec<RegionSelection>,
     closed: usize,
@@ -24,30 +34,41 @@ pub struct Shapes {
 }
 
 impl Shapes {
-    fn of(id: Uuid, sketch: Sketch, fills: Vec<RegionSelection>) -> Self {
-        let profile = shown_profile(id, &sketch).unwrap_or_default();
+    fn of(id: Uuid, sketch: Sketch, fonts: HeldFiles, fills: Vec<RegionSelection>) -> Self {
+        let profile = shown_profile(id, &sketch, &fonts).unwrap_or_default();
         let openings = if fills.is_empty() {
             open_holes(&profile.drawn_filled_regions(&sketch))
         } else {
             fills
                 .iter()
-                .map(|selection| open_holes(&filled(&profile, selection)))
+                .map(|selection| open_holes(&filled(&sketch, &profile, selection)))
                 .sum()
         };
         Self {
             closed: profile.regions.len(),
             openings,
             sketch,
+            fonts,
             fills,
         }
     }
 }
 
-/// The regions of `profile` a solid made from `selection` fills.
-fn filled<'a>(profile: &'a Profile, selection: &RegionSelection) -> Vec<&'a ProfileRegion> {
+/// The regions of `profile`, made from `sketch`, a solid made from `selection` fills.
+fn filled<'a>(
+    sketch: &Sketch,
+    profile: &'a Profile,
+    selection: &RegionSelection,
+) -> Vec<&'a ProfileRegion> {
     match selection {
         RegionSelection::All => profile.regions.iter().collect(),
-        RegionSelection::Regions(refs) => refs.iter().flat_map(|r| profile.covered_by(r)).collect(),
+        RegionSelection::Regions(refs) => {
+            let mut lookup = RegionLookup::new(profile, sketch);
+            refs.iter()
+                .filter_map(|r| lookup.pick(r))
+                .flat_map(|picked| picked.regions)
+                .collect()
+        }
     }
 }
 
@@ -78,8 +99,61 @@ fn solid(operation: &ModelingOperation) -> Option<(ExtrudeMode, RegionSelection)
     }
 }
 
+/// Whether `pattern` adds at least one copy.
+const fn repeats(pattern: &Pattern) -> bool {
+    match pattern {
+        Pattern::Mirror { .. } => true,
+        Pattern::Linear { count, .. } | Pattern::Circular { count, .. } => *count > 1,
+    }
+}
+
+/// The parameter the most sizes of `counted` and the sketch being `drawn` read, the first one
+/// when none is read.
+fn driver(
+    cx: &ViewCx<'_>,
+    data: &PersistentData,
+    counted: &[&Step],
+    drawn: Option<&Step>,
+) -> Option<NamedNumber> {
+    let units = PartWorkspace::units(cx);
+    let steps = || {
+        counted
+            .iter()
+            .copied()
+            .filter(|step| drawn.is_none_or(|d| d.id != step.id))
+            .chain(drawn)
+    };
+    let mut most: Option<NamedNumber> = None;
+    for parameter in data.parameters().iter() {
+        let readers = data.parameters().readers(&parameter.name);
+        let read: Vec<Unit> = steps()
+            .flat_map(|step| {
+                step.live_expressions()
+                    .filter(|(_, e)| names(&e.text).iter().any(|name| readers.contains(name)))
+                    .map(|(input, _)| input.unit(&step.operation))
+            })
+            .collect();
+        if most.as_ref().is_some_and(|most| most.sizes >= read.len()) {
+            continue;
+        }
+        let unit = read.first().copied().unwrap_or(Unit::Millimeter);
+        let value = Expression::new(parameter.name.clone(), units)
+            .evaluate(unit, data.parameters())
+            .ok();
+        #[allow(clippy::cast_possible_truncation)]
+        let shown = value.map(|value| NamedNumber {
+            name: parameter.name.clone(),
+            number: PartWorkspace::value_text(cx, unit, value),
+            thousandths: (value * 1000.0).round() as i64,
+            sizes: read.len(),
+        });
+        most = shown.or(most);
+    }
+    most
+}
+
 /// The longer side of the box around the curves of `sketch`, in micrometers.
-fn longer_side(sketch: &Sketch) -> Option<u64> {
+fn longer_side(sketch: &Sketch, inputs: &dyn ProjectInputs) -> Option<i64> {
     let around = |center, radius: f64| {
         sketch.point_position(center).map(|c| {
             [
@@ -102,6 +176,14 @@ fn longer_side(sketch: &Sketch) -> Option<u64> {
                 .iter()
                 .map(|through| sketch.point_position(through.point))
                 .collect(),
+            curve @ SketchEntity::Curve(_) => {
+                let [left, low, right, high] = Chain::of(sketch, &curve)?.bounds();
+                Some(vec![Point2D::new(left, low), Point2D::new(right, high)])
+            }
+            curve @ (SketchEntity::Ellipse { .. } | SketchEntity::EllipticalArc { .. }) => {
+                Some(OvalPart::of(sketch, &curve)?.points(64))
+            }
+            SketchEntity::Text(_) => Some(sketch.placed_text(*id, inputs)?.corners),
             SketchEntity::Projected { .. } => None,
         })
         .flatten()
@@ -116,12 +198,12 @@ fn longer_side(sketch: &Sketch) -> Option<u64> {
         high - low
     };
     let side = extent(|p| p.x).max(extent(|p| p.y));
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    (side.is_finite() && side > 0.0).then(|| (side * 1000.0).round() as u64)
+    #[allow(clippy::cast_possible_truncation)]
+    (side.is_finite() && side > 0.0).then(|| (side * 1000.0).round() as i64)
 }
 
 /// The driving dimension that sets the longer side of `sketch`, `um` micrometers long, in millimeters.
-fn sizing(sketch: &Sketch, um: u64) -> Option<f64> {
+fn sizing(sketch: &Sketch, um: i64) -> Option<f64> {
     sketch
         .constraints
         .iter()
@@ -149,10 +231,8 @@ impl PartWorkspace {
         let failed: Vec<Uuid> = state
             .as_ref()
             .map_or_default(|s| s.outbox.step_errors.iter().map(|e| e.step).collect());
-        let drawn = session
-            .draft
-            .as_ref()
-            .map(|draft| &draft.item)
+        let draft = session.draft.as_ref().map(|draft| &draft.item);
+        let drawn = draft
             .filter(|step| session.active_sketch == Some(step.id))
             .filter(|_| self.plane_pick != Some(PlanePick::First));
         let counted: Vec<&Step> = steps
@@ -160,10 +240,15 @@ impl PartWorkspace {
             .filter(|step| !step.suppressed && !failed.contains(&step.id))
             .collect();
         let mut facts = Facts {
-            started: !steps.is_empty() || session.draft.is_some(),
+            started: !steps.is_empty() || draft.is_some(),
             sketching: drawn.is_some(),
-            drafting: session.draft.is_some() && session.active_sketch.is_none(),
+            bodies: Self::model_in_view(cx).bodies.len(),
+            dialog: draft
+                .filter(|_| session.active_sketch.is_none())
+                .map(|step| crate::step_kind::title(&step.operation)),
+            placing_sketch: self.plane_pick == Some(PlanePick::First),
             deselected: self.deselected_actions(cx),
+            parameter: driver(cx, data.persistent, &counted, drawn),
             front: state
                 .as_ref()
                 .filter(|s| s.view.view_animation.is_none() && s.view.last_active_sketch.is_none())
@@ -176,12 +261,26 @@ impl PartWorkspace {
                 Some(_) => facts.solids += 1,
                 None => {}
             }
-            match step.operation {
-                ModelingOperation::Hole(_) => facts.openings += 1,
+            match &step.operation {
+                ModelingOperation::Hole(hole) => {
+                    facts.openings += 1;
+                    let drilled = hole.points.as_ref().map(|at| at.points.len());
+                    facts.rows += usize::from(drilled.unwrap_or(hole.centers.len()) > 1);
+                }
                 ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) => facts.rounded += 1,
+                ModelingOperation::Shell(_) => facts.shells += 1,
+                ModelingOperation::Pattern(pattern) => facts.rows += usize::from(repeats(pattern)),
+                ModelingOperation::Revolve(_) => facts.turned += 1,
                 _ => {}
             }
         }
+        facts.cut = counted
+            .iter()
+            .find(|step| {
+                matches!(step.operation, ModelingOperation::Hole(_))
+                    || matches!(solid(&step.operation), Some((ExtrudeMode::Subtract, _)))
+            })
+            .map(|step| step.name.clone());
         let current = |step: &Step| -> Option<Sketch> {
             let ModelingOperation::Sketch(sketch) = &step.operation else {
                 return None;
@@ -206,13 +305,13 @@ impl PartWorkspace {
             })
             .map(|step| step.name.clone());
         if let Some(sketch) = source.and_then(current) {
-            facts.size_um = longer_side(&sketch);
+            facts.size_um = longer_side(&sketch, &**cx.view);
             facts.size_number = facts
                 .size_um
                 .and_then(|um| sizing(&sketch, um))
                 .map(|value| Self::value_text(cx, Unit::Millimeter, value));
         }
-        self.count_shapes(&mut facts, &counted, drawn, current);
+        self.count_shapes(&mut facts, &**cx.view, &counted, drawn, current);
         facts
     }
 
@@ -220,6 +319,7 @@ impl PartWorkspace {
     fn count_shapes(
         &self,
         facts: &mut Facts,
+        inputs: &dyn ProjectInputs,
         counted: &[&Step],
         drawn: Option<&Step>,
         current: impl Fn(&Step) -> Option<Sketch>,
@@ -240,17 +340,49 @@ impl PartWorkspace {
                 .filter(|(mode, _)| *mode != ExtrudeMode::Subtract)
                 .map(|(_, regions)| regions)
                 .collect();
+            let fonts = HeldFiles::of(&sketch, inputs);
             let shapes = known
                 .iter()
-                .position(|(of, s)| *of == id && s.sketch == sketch && s.fills == fills)
+                .position(|(of, s)| {
+                    *of == id && s.sketch == sketch && s.fonts == fonts && s.fills == fills
+                })
                 .map_or_else(
-                    || Shapes::of(id, sketch, fills),
+                    || Shapes::of(id, sketch, fonts, fills),
                     |at| known.swap_remove(at).1,
                 );
             facts.sketches += 1;
             facts.closed_shapes += shapes.closed;
             facts.openings += shapes.openings;
             facts.rounded += shapes.sketch.fillets.len();
+            facts.rows += shapes
+                .sketch
+                .patterns
+                .iter()
+                .filter(|(_, pattern)| !matches!(pattern.kind, PatternKind::Offset { .. }))
+                .count();
+            for (constraint, rule) in &shapes.sketch.constraints {
+                match rule {
+                    SketchConstraint::EqualLength { .. } => facts.equal_lengths += 1,
+                    SketchConstraint::Distance { .. }
+                    | SketchConstraint::PointLineDistance { .. }
+                    | SketchConstraint::Radius { .. }
+                        if !shapes.sketch.is_driven(*constraint) =>
+                    {
+                        facts.dimensions += 1;
+                    }
+                    _ => {}
+                }
+            }
+            if matches!(shapes.sketch.plane.base(), SketchPlane::Face { .. }) {
+                let uses = counted
+                    .iter()
+                    .filter(|step| step.operation.consumed_sketches().contains(&id))
+                    .filter(|step| solid(&step.operation).is_some())
+                    .count();
+                facts.on_faces += uses;
+                let open = drawn.is_some_and(|d| d.id == id);
+                facts.unused_on_face |= uses == 0 && !open && shapes.closed > 0;
+            }
             facts.loose_curves |= shapes
                 .sketch
                 .entities

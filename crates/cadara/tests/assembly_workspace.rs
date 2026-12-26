@@ -1,11 +1,17 @@
 //! The Assembly workspace driven without a window, through the debug driver's messages.
 #![cfg(debug_driver)]
 
-use assembly_module::assembly::Instance;
+mod common;
+
+use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange};
+use assembly_module::number::Number;
 use assembly_module::session::{AssemblyDraft, DraftItem};
 use assembly_module::AssemblyModule;
 use cadara_lib::harness::WorkspaceHarness;
+use common::logged_transactions;
 use iced::Point;
+use modeling_module::expression::{Expression, Units};
+use modeling_module::placement::MovedNumbers;
 
 fn draft(assembly: &WorkspaceHarness) -> Option<AssemblyDraft> {
     let view = assembly.view();
@@ -84,9 +90,7 @@ fn instances(assembly: &WorkspaceHarness) -> Vec<Instance> {
 fn instance(draft: &AssemblyDraft) -> &Instance {
     match &draft.draft.item {
         DraftItem::Instance(instance) => instance,
-        DraftItem::Joint(_) | DraftItem::Pattern(_) | DraftItem::Explosion(_) => {
-            panic!("expected an instance draft")
-        }
+        _ => panic!("expected an instance draft"),
     }
 }
 
@@ -155,6 +159,119 @@ fn a_move_draft_accepted_after_an_undo_commits_what_it_shows() {
     assert_eq!(instances(&assembly)[1], *instance(&shown));
 }
 
+#[test]
+fn a_move_stores_only_the_numbers_it_changed() {
+    let mut assembly = assembly_with_a_free_box();
+    let before = instances(&assembly)[1].placement;
+    assembly.msg("move:1");
+    assembly.msg("value:x=25");
+    assembly.msg("value:y=7");
+    assembly.msg(&format!("value:x={}", before.translation[0]));
+    let moved = MovedNumbers {
+        translation: [None, Some(7.0), None],
+        rotation_deg: None,
+    };
+    let y = Number::Position(1);
+    let typed = InstanceChange::SetExpression(y, None);
+    assert_eq!(
+        changes(&assembly),
+        [InstanceChange::MoveNumbers(moved), typed]
+    );
+}
+
+/// The changes Accept would write for the open draft of `assembly`.
+fn changes(assembly: &WorkspaceHarness) -> Vec<InstanceChange> {
+    let shown = draft(assembly).expect("the dialog opens a draft");
+    let view = assembly.view();
+    let data = view
+        .open_data_by_id::<AssemblyModule>(assembly.data())
+        .expect("the assembly is open");
+    let edits = shown.accept(data.persistent, None).into_iter();
+    let changes = edits.map(|edit| match edit {
+        AssemblyTransaction::EditInstance { change, .. } => change,
+        other => panic!("only the part is edited, not {other:?}"),
+    });
+    changes.collect()
+}
+
+#[test]
+fn an_expression_of_the_value_a_part_has_is_stored() {
+    let mut assembly = assembly_with_a_free_box();
+    let x = instances(&assembly)[1].placement.translation[0];
+    assembly.msg(&format!("addparam:side={x}"));
+    assembly.msg("addparam:tilt=0");
+    let typed = |text: &str| Expression::new(text, Units::default());
+    for (field, number, text) in [
+        ("x", Number::Position(0), "side"),
+        ("rotate_z", Number::Rotation(2), "tilt"),
+    ] {
+        assembly.msg("move:1");
+        assembly.msg(&format!("value:{field}={text}"));
+        let stored = InstanceChange::SetExpression(number, Some(typed(text)));
+        assert_eq!(changes(&assembly), [stored]);
+        assembly.msg("accept");
+        assert!(instances(&assembly)[1].expressions.get(number).is_some());
+    }
+
+    // The value typed over it fixes the number again.
+    for (field, number, value) in [
+        ("x", Number::Position(0), x),
+        ("rotate_z", Number::Rotation(2), 0.0),
+    ] {
+        assembly.msg("move:1");
+        assembly.msg(&format!("value:{field}={value}"));
+        let stored = InstanceChange::SetExpression(number, None);
+        assert_eq!(changes(&assembly), [stored]);
+        assembly.msg("accept");
+        assert!(instances(&assembly)[1].expressions.get(number).is_none());
+    }
+}
+
+#[test]
+fn an_expression_of_the_value_a_new_part_has_is_stored() {
+    let mut assembly = assembly_with_a_free_box();
+    assembly.msg("insertsrc:0");
+    let shown = draft(&assembly).expect("Insert opens a draft");
+    let x = instance(&shown).placement.translation[0];
+    assembly.msg(&format!("addparam:side={x}"));
+    assembly.msg("value:x=side");
+    assembly.msg("accept");
+    let added = instances(&assembly).pop().expect("the part was added");
+    let x = added.expressions.get(Number::Position(0));
+    assert_eq!(x.map(|e| e.text.as_str()), Some("side"));
+}
+
+#[test]
+fn a_part_dragged_by_its_body_in_the_top_view_stores_no_height() {
+    let mut assembly = assembly_with_a_free_box();
+    assembly.msg("move:1");
+    assembly.msg("value:y=143.7");
+    assembly.msg("value:z=93.3");
+    assembly.msg("accept");
+    assembly.msg("view:top");
+    assembly.msg("fit");
+    let before = instances(&assembly)[1].placement;
+    let [x, y, _] = before.translation;
+    let top = assembly.on_screen([x + 3.0, y + 2.0, 93.3]);
+    assembly.move_to(top);
+    assembly.press();
+    for step in 1..=6u8 {
+        assembly.wait(30);
+        let t = f32::from(step) * 7.0;
+        assembly.move_to(top + iced::Vector::new(t, t * 0.7));
+    }
+    assembly.release();
+    let after = instances(&assembly)[1].placement;
+    assert_ne!(after.translation[0], before.translation[0]);
+    assert_ne!(after.translation[1], before.translation[1]);
+    let logged = logged_transactions(&assembly);
+    let mut moves = logged
+        .iter()
+        .filter_map(|t| t.pointer("/EditInstance/change/MoveNumbers"));
+    let moved = moves.next_back().expect("the drag is stored");
+    assert_eq!(moved["translation"][2], serde_json::Value::Null, "{moved}");
+}
+
 /// An assembly placing once a 20 mm block whose height is the part parameter `knob_h` = 12 mm.
 fn assembly_with_a_part_parameter() -> WorkspaceHarness {
     let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/part-parameter");
@@ -181,6 +298,20 @@ fn drafted(assembly: &WorkspaceHarness) -> (modeling_module::placement::Placemen
 fn click_last_field(assembly: &mut WorkspaceHarness) {
     let field = *assembly.ui_fields().last().expect("the page shows a field");
     assembly.ui_click(field.center());
+}
+
+#[test]
+fn fractions_place_a_part_and_set_its_parameters() {
+    let mut assembly = assembly_with_a_part_parameter();
+    assembly.ui_msg("partparams:0");
+    assembly.msg("override:knob_h=1/2 in");
+    assert_eq!(drafted(&assembly).1, ["1/2 in"]);
+
+    let mut assembly = assembly_with_a_free_box();
+    assembly.msg("move:1");
+    assembly.msg("value:x=1 1/2\"");
+    let (placed, _) = drafted(&assembly);
+    assert!((placed.translation[0] - 38.1).abs() < 1e-9, "{placed:?}");
 }
 
 #[test]
@@ -237,6 +368,22 @@ fn enter_in_a_part_parameter_field_keeps_the_typed_value_and_then_accepts() {
             .collect::<Vec<_>>(),
         ["20"]
     );
+}
+
+#[test]
+fn a_parameter_that_names_its_unit_shows_no_second_one() {
+    let mut assembly = assembly_with_a_part_parameter();
+    assembly.ui_msg("partparams:0");
+    assert!(
+        assembly.ui_text("mm").is_some(),
+        "a plain number has a unit"
+    );
+    click_last_field(&mut assembly);
+
+    assembly.ui_type("80 mm");
+
+    assert!(assembly.ui_text("mm").is_none());
+    assert_eq!(drafted(&assembly).1, ["80 mm"]);
 }
 
 #[test]
@@ -306,6 +453,39 @@ fn a_joint_picked_with_a_finger_is_dark_again_after_the_next_dialog() {
     assert_eq!(lit(&assembly), 0);
 }
 
+#[test]
+fn a_drag_that_pans_on_a_held_part_shows_its_lock_mark() {
+    for held in [true, false] {
+        let mut assembly = assembly_with_a_free_box();
+        if held {
+            assembly.msg("ground:1");
+        }
+        assembly.msg("fit");
+        // The middle of the second box, 40 x 25 x 10 mm at X 60.
+        let at = assembly.on_screen([80.0, 12.5, 5.0]);
+        let id = instances(&assembly)[1].id.to_string();
+        let locked = |assembly: &WorkspaceHarness| {
+            let dump = assembly.dump();
+            let handles = dump.iter().find(|line| line.contains("dump handles:"));
+            handles.is_some_and(|line| line.contains(&format!("lock=Some(({id}")))
+        };
+        let hovers = |assembly: &WorkspaceHarness| assembly.view_state().view.hovered.is_some();
+
+        assembly.move_to(at);
+        assert!(hovers(&assembly) && !locked(&assembly), "held={held}");
+        let camera = assembly.view_state().view.camera.clone();
+
+        assembly.press();
+        assembly.move_to(iced::Point::new(at.x + 40.0, at.y + 10.0));
+        let panned = assembly.view_state().view.camera != camera;
+        assert_eq!((panned, locked(&assembly)), (held, held), "held={held}");
+        assert!(!held || !hovers(&assembly), "the held part draws hovered");
+
+        assembly.release();
+        assert!(!locked(&assembly), "held={held}");
+    }
+}
+
 /// Types `text` into the dialog's text field `index`, then presses Enter, which keeps it.
 fn type_into(assembly: &mut WorkspaceHarness, index: usize, text: &str) {
     let field = assembly.ui_fields()[index];
@@ -363,4 +543,26 @@ fn a_typed_rotation_leaves_no_expression_in_a_position_it_moved() {
     let after = draft(&assembly).expect("Enter keeps the dialog open");
     assert!(instance(&after).expressions.is_empty());
     assert!((instance(&after).placement.translation[0] - 50.0).abs() > 1.0);
+}
+
+#[test]
+fn a_length_past_1_km_is_refused_in_a_placement_and_in_a_part_parameter() {
+    const REFUSED: &str = "Enter a length of at most 1 km.";
+    let mut assembly = assembly_with_a_part_parameter();
+    assembly.ui_msg("partparams:0");
+    let kept = drafted(&assembly).1;
+    assembly.msg("override:knob_h=1e308");
+    assert!(assembly.ui_text(REFUSED).is_some());
+    assert_eq!(drafted(&assembly).1, kept);
+
+    let mut assembly = WorkspaceHarness::assembly();
+    assembly.msg("insertsrc:1");
+    let refused = |assembly: &WorkspaceHarness| {
+        let line = format!("debug dump status: error: X: {REFUSED}");
+        assembly.dump().contains(&line)
+    };
+    assembly.msg("value:x=1000001");
+    assert!(refused(&assembly), "{:?}", assembly.dump());
+    assembly.msg("value:x=1000000");
+    assert!(!refused(&assembly));
 }

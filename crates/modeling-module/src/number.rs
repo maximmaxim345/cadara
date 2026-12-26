@@ -1,19 +1,27 @@
 //! Labelled numeric inputs of the steps, with their units.
 
+use crate::gear_ring::RingTooth;
+use crate::operation::pattern::MAX_COUNT;
 use crate::operation::sketch::SketchConstraint;
 use crate::operation::sketch_pattern::PatternValue;
 use crate::operation::{
     chamfer::{ChamferChange, SecondSize},
     coil::{Coil, CoilSection, CoilSize},
+    combine::{Combine, CombineMode},
     datum::DatumKind,
     extrude::ExtrudeExtent,
     fillet::Fillet,
+    flange::{Flange, Relief},
+    gear::{Gear, GearType},
     hole::{Drill, Hole, HoleKind, HoleTip},
     lid::Lid,
+    loft::LoftEnd,
     move_body::MoveBody,
+    move_face::MoveFaceKind,
     pattern::Pattern,
     revolve::{Revolve, RevolveExtent},
-    sweep::{RoundProfile, Sweep, SweepOrientation},
+    sweep::{PartLength, RoundProfile, Sweep, SweepOrientation, SweepPart},
+    thread_step::{ThreadKind, ThreadLength, ThreadStep},
     ModelingOperation, Operation,
 };
 use serde::{Deserialize, Serialize};
@@ -28,6 +36,9 @@ pub const LOOSE_GAP: f64 = 0.4;
 /// How far a new lid's snap sticks out in mm. A first guess, to be set by the test print of
 /// 0.4, 0.5 and 0.6 mm. A side has to give the size less the gap to let go.
 pub const SNAP_SIZE: f64 = 0.5;
+
+/// The most play a thread takes, in mm.
+const MAX_PLAY: f64 = 1.0;
 
 /// One numeric input of a step dialog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -47,7 +58,7 @@ pub enum Number {
     RotateX,
     RotateY,
     RotateZ,
-    /// A reference image's size across.
+    /// A reference image's size across, or how wide a contour flange is.
     Width,
     /// A reference image's turn in its plane.
     Rotation,
@@ -69,7 +80,7 @@ pub enum Number {
     Taper,
     /// A sweep's twist angle.
     Twist,
-    /// An Angle datum's turn from its base plane.
+    /// An Angle datum's turn from its base plane, or the turn of moved faces.
     DatumAngle,
     /// A coil's turns, fractions allowed.
     Revolutions,
@@ -79,6 +90,16 @@ pub enum Number {
     Height,
     /// A coil section's diameter or side.
     SectionSize,
+    /// How much of its path a sweep runs along.
+    Share,
+    /// A hexagon's width from one flat to the one across.
+    AcrossFlats,
+    /// How far a D reaches from its flat to the round side across.
+    AcrossFlat,
+    /// How far a hexagon or D is turned, or a gear about its center.
+    Turn,
+    /// How far faces move along an axis, against it below 0.
+    Travel,
     /// The slope of a Draft's faces from the pull direction.
     DraftAngle,
     /// The radius of a fillet's further set of edges with this id.
@@ -95,10 +116,46 @@ pub enum Number {
     LipHeight,
     /// How thick a lid's lip is.
     LipThickness,
-    /// How far a lid's lip stays from the edge of the opening.
+    /// How far a lid's lip stays from the edge of the opening, or how far a Combine grows its tools
+    /// before it cuts with them.
     Gap,
     /// How far a lid's snap sticks out of its lip.
     SnapSize,
+    /// The inside radius of a sheet's bends.
+    BendRadius,
+    /// How long a flange is.
+    Length,
+    /// How far a flange turns out of its sheet.
+    BendAngle,
+    /// What a flange leaves free at the start of its edge.
+    StartInset,
+    EndInset,
+    ReliefWidth,
+    ReliefDepth,
+    /// What two flanges or ripped walls leave open at their corner.
+    CornerGap,
+    /// How wide and deep the reliefs of a converted sheet are.
+    Relief,
+    /// How far a loft goes on from the faces beside its first section.
+    StartWeight,
+    /// How far a loft comes in along the faces beside its last section.
+    EndWeight,
+    /// How many times larger a scale makes its bodies.
+    Factor,
+    /// A hole's distance along the cylinder it sits on, from one of its ends.
+    FromEnd,
+    /// A hole's turn around the cylinder it sits on.
+    Around,
+    /// A gear's number of teeth.
+    Teeth,
+    /// The size of a gear's teeth.
+    Module,
+    /// How thick a ring or rack is behind its teeth.
+    Back,
+    /// The play between two gears, or how far a thread moves away from its partner on each side.
+    Play,
+    /// How far a thread runs from the end it starts at.
+    ThreadLength,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -115,6 +172,19 @@ pub enum Unit {
     Factor,
 }
 
+/// The longest length a field takes, 1 km in mm, either way from 0.
+pub const LENGTH_LIMIT: f64 = 1e6;
+
+impl Unit {
+    /// Why no field of this unit takes a typed `value`, `None` when its size is fine. Saved values
+    /// past the limit still build.
+    #[must_use]
+    pub fn size_refusal(self, value: f64) -> Option<&'static str> {
+        let fits = self != Self::Millimeter || value.abs() <= LENGTH_LIMIT;
+        (!fits).then_some("Enter a length of at most 1 km.")
+    }
+}
+
 impl Number {
     #[must_use]
     pub const fn label(self) -> &'static str {
@@ -122,11 +192,16 @@ impl Number {
             Self::Depth | Self::HoleDepth => "Depth",
             Self::Radius | Self::RadiusOf(_) => "Radius",
             Self::EndRadius | Self::EndRadiusOf(_) => "End radius",
-            Self::Distance => "Distance",
+            Self::Distance | Self::Travel => "Distance",
             Self::SecondDistance => "Distance 2",
             Self::Thickness => "Thickness",
             Self::Diameter => "Diameter",
-            Self::Angle | Self::DatumAngle | Self::DraftAngle | Self::ChamferAngle => "Angle",
+            Self::Angle
+            | Self::DatumAngle
+            | Self::Turn
+            | Self::DraftAngle
+            | Self::ChamferAngle
+            | Self::BendAngle => "Angle",
             Self::Offset => "Offset",
             Self::Count => "Count",
             Self::Spacing => "Spacing",
@@ -157,6 +232,26 @@ impl Number {
             Self::LipThickness => "Lip thickness",
             Self::Gap => "Gap",
             Self::SnapSize => "Snap size",
+            Self::BendRadius => "Inside radius",
+            Self::Length | Self::ThreadLength => "Length",
+            Self::StartInset => "Start inset",
+            Self::EndInset => "End inset",
+            Self::ReliefWidth => "Relief width",
+            Self::ReliefDepth => "Relief depth",
+            Self::CornerGap => "Corner gap",
+            Self::Relief => "Relief",
+            Self::StartWeight => "Start weight",
+            Self::EndWeight => "End weight",
+            Self::Share => "Share",
+            Self::Factor => "Scale factor",
+            Self::AcrossFlats => "Across flats",
+            Self::AcrossFlat => "Across flat",
+            Self::FromEnd => "From end",
+            Self::Around => "Angle around",
+            Self::Teeth => "Teeth",
+            Self::Module => "Module",
+            Self::Back => "Back",
+            Self::Play => "Play",
         }
     }
 
@@ -184,6 +279,9 @@ impl Number {
     /// The label of the field in the dialog of `operation`, telling the two radii of a fillet that changes along its edge apart.
     #[must_use]
     pub fn field_label(self, operation: &ModelingOperation) -> &'static str {
+        if let (Self::Turn, ModelingOperation::Gear(_)) = (self, operation) {
+            return "Turn";
+        }
         let ModelingOperation::Fillet(fillet) = operation else {
             return self.label();
         };
@@ -237,6 +335,7 @@ impl Number {
             Self::CounterboreDiameter => "Bore",
             Self::CounterboreDepth => "Bore depth",
             Self::CountersinkDiameter => "Sink",
+            Self::Around => "Angle",
             _ => self.label(),
         }
     }
@@ -255,11 +354,15 @@ impl Number {
             | Self::Taper
             | Self::Twist
             | Self::DatumAngle
+            | Self::Turn
             | Self::DraftAngle
-            | Self::ChamferAngle => Unit::Degree,
-            Self::Count => Unit::Count,
+            | Self::ChamferAngle
+            | Self::BendAngle
+            | Self::Around => Unit::Degree,
+            Self::Count | Self::Teeth => Unit::Count,
             Self::Revolutions => Unit::Turns,
-            Self::Opacity => Unit::Percent,
+            Self::Opacity | Self::Share => Unit::Percent,
+            Self::StartWeight | Self::EndWeight | Self::Factor => Unit::Factor,
             Self::Spacing
             | Self::Depth
             | Self::Radius
@@ -275,6 +378,7 @@ impl Number {
             | Self::Y
             | Self::Z
             | Self::Width
+            | Self::Back
             | Self::HoleDepth
             | Self::CounterboreDiameter
             | Self::CounterboreDepth
@@ -287,7 +391,31 @@ impl Number {
             | Self::LipHeight
             | Self::LipThickness
             | Self::Gap
-            | Self::SnapSize => Unit::Millimeter,
+            | Self::SnapSize
+            | Self::BendRadius
+            | Self::Length
+            | Self::StartInset
+            | Self::EndInset
+            | Self::ReliefWidth
+            | Self::ReliefDepth
+            | Self::CornerGap
+            | Self::Relief
+            | Self::AcrossFlats
+            | Self::AcrossFlat
+            | Self::FromEnd
+            | Self::Module
+            | Self::ThreadLength
+            | Self::Play
+            | Self::Travel => Unit::Millimeter,
+        }
+    }
+
+    /// The input a previewed step's own drag handle sets: a gear's Width, since its Teeth are counted, else the first.
+    #[must_use]
+    pub fn main_handle(operation: &ModelingOperation) -> Option<Self> {
+        match operation {
+            ModelingOperation::Gear(_) => Some(Self::Width),
+            _ => Self::of(operation).first().copied(),
         }
     }
 
@@ -304,6 +432,7 @@ impl Number {
     }
 
     /// The inputs every operation of this kind and extent has.
+    #[allow(clippy::too_many_lines, reason = "one arm per kind of step")]
     fn fixed(operation: &ModelingOperation) -> &'static [Self] {
         match operation {
             ModelingOperation::Extrude(e) => match e.extent {
@@ -338,17 +467,14 @@ impl Number {
                 ..
             }) => &[Self::Angle, Self::SecondAngle],
             ModelingOperation::Revolve(_) => &[Self::Angle],
-            ModelingOperation::Sweep(Sweep {
-                round: Some(RoundProfile { wall, .. }),
-                ..
-            }) => match wall {
-                Some(_) => &[Self::Diameter, Self::Thickness],
-                None => &[Self::Diameter],
-            },
-            ModelingOperation::Sweep(s) => match (&s.guide, s.orientation) {
-                (Some(_), _) => &[],
-                (None, SweepOrientation::Perpendicular) => &[Self::Taper, Self::Twist],
-                (None, SweepOrientation::Parallel) => &[Self::Taper],
+            ModelingOperation::Sweep(s) => Self::of_sweep(s),
+            ModelingOperation::Loft(l) if l.has_ends() => match (l.start, l.end) {
+                (LoftEnd::Free, LoftEnd::Free) => &[],
+                (LoftEnd::Tangent { .. }, LoftEnd::Free) => &[Self::StartWeight],
+                (LoftEnd::Free, LoftEnd::Tangent { .. }) => &[Self::EndWeight],
+                (LoftEnd::Tangent { .. }, LoftEnd::Tangent { .. }) => {
+                    &[Self::StartWeight, Self::EndWeight]
+                }
             },
             ModelingOperation::Datum(d) => match d.kind {
                 DatumKind::Offset => &[Self::Offset],
@@ -359,9 +485,14 @@ impl Number {
                 | DatumKind::Axis(_)
                 | DatumKind::Point(_) => &[],
             },
-            ModelingOperation::OffsetFace(_) => &[Self::Offset],
+            ModelingOperation::MoveFace(m) => match m.kind {
+                MoveFaceKind::Along => &[Self::Travel],
+                MoveFaceKind::Turn => &[Self::DatumAngle],
+            },
             ModelingOperation::Pattern(Pattern::Linear { .. }) => &[Self::Count, Self::Spacing],
             ModelingOperation::Pattern(Pattern::Circular { .. }) => &[Self::Count, Self::Angle],
+            ModelingOperation::OffsetFace(_)
+            | ModelingOperation::Move(MoveBody { align: Some(_), .. }) => &[Self::Offset],
             ModelingOperation::Move(_) => &[
                 Self::X,
                 Self::Y,
@@ -373,6 +504,10 @@ impl Number {
             ModelingOperation::ReferenceImage(_) => {
                 &[Self::X, Self::Y, Self::Rotation, Self::Width, Self::Opacity]
             }
+            ModelingOperation::Combine(Combine {
+                mode: CombineMode::Cut,
+                ..
+            }) => &[Self::Gap],
             ModelingOperation::Coil(Coil {
                 section: CoilSection::Sketch,
                 size: CoilSize::Pitch { .. },
@@ -397,13 +532,41 @@ impl Number {
                 Self::Height,
                 Self::SectionSize,
             ],
+            ModelingOperation::Scale(_) => &[Self::Factor],
+            ModelingOperation::Gear(Gear {
+                kind: GearType::Outside,
+                ..
+            }) => &[
+                Self::Teeth,
+                Self::Module,
+                Self::Width,
+                Self::Play,
+                Self::Turn,
+            ],
+            ModelingOperation::Gear(_) => &[
+                Self::Teeth,
+                Self::Module,
+                Self::Width,
+                Self::Back,
+                Self::Play,
+                Self::Turn,
+            ],
             ModelingOperation::Draft(_) => &[Self::DraftAngle],
+            ModelingOperation::ContourFlange(_) => {
+                &[Self::Width, Self::Thickness, Self::BendRadius]
+            }
+            ModelingOperation::Flange(f) => Self::of_flange(f),
+            ModelingOperation::ConvertToSheet(_) => {
+                &[Self::BendRadius, Self::CornerGap, Self::Relief]
+            }
+            ModelingOperation::Thread(t) => Self::of_thread(t),
             _ => &[],
         }
     }
 
     /// The value this input shows for the operation.
     #[must_use]
+    #[allow(clippy::too_many_lines)]
     pub fn get(self, operation: &ModelingOperation) -> Option<f64> {
         match (self, operation) {
             (Self::Depth, ModelingOperation::Extrude(e)) => match e.extent {
@@ -446,11 +609,22 @@ impl Number {
                     round: Some(round), ..
                 }),
             ) => round.wall,
+            (Self::StartWeight, ModelingOperation::Loft(l)) => l.start.weight(),
+            (Self::EndWeight, ModelingOperation::Loft(l)) => l.end.weight(),
+            (
+                Self::Distance | Self::Share,
+                ModelingOperation::Sweep(Sweep {
+                    part: Some(SweepPart { length, .. }),
+                    ..
+                }),
+            ) => self.of_part(*length),
             (Self::Offset, ModelingOperation::Datum(d)) => match d.kind {
                 DatumKind::Offset => Some(d.offset),
                 _ => None,
             },
             (Self::Offset, ModelingOperation::OffsetFace(o)) => Some(o.offset),
+            (Self::Travel, ModelingOperation::MoveFace(m)) => Some(m.distance),
+            (Self::DatumAngle, ModelingOperation::MoveFace(m)) => Some(m.angle.to_degrees()),
             (Self::DatumAngle, ModelingOperation::Datum(d)) => match d.kind {
                 DatumKind::Angle { angle, .. } | DatumKind::Tangent { angle, .. } => {
                     Some(angle.to_degrees())
@@ -482,6 +656,14 @@ impl Number {
             (Self::LipThickness, ModelingOperation::Lid(l)) => Some(l.lip_thickness),
             (Self::Gap, ModelingOperation::Lid(l)) => Some(l.gap),
             (Self::SnapSize, ModelingOperation::Lid(l)) => Some(l.snap_size),
+            (Self::Width, ModelingOperation::ContourFlange(f)) => Some(f.width),
+            (Self::Thickness, ModelingOperation::ContourFlange(f)) => Some(f.thickness),
+            (Self::BendRadius, ModelingOperation::ContourFlange(f)) => Some(f.bend_radius),
+            (_, ModelingOperation::Flange(f)) => self.get_flange(f),
+            (Self::BendRadius, ModelingOperation::ConvertToSheet(c)) => Some(c.bend_radius),
+            (Self::CornerGap, ModelingOperation::ConvertToSheet(c)) => Some(c.gap),
+            (Self::Relief, ModelingOperation::ConvertToSheet(c)) => Some(c.relief),
+            (Self::Gap, ModelingOperation::Combine(c)) => Some(c.gap),
             (Self::Pitch, ModelingOperation::Coil(c)) => match c.size {
                 CoilSize::Pitch { pitch } => Some(pitch),
                 CoilSize::Height { .. } => None,
@@ -491,6 +673,26 @@ impl Number {
                 CoilSize::Height { height } => Some(height),
                 CoilSize::Pitch { .. } => None,
             },
+            (Self::Factor, ModelingOperation::Scale(s)) => Some(s.factor),
+            (Self::Teeth, ModelingOperation::Gear(g)) => Some(f64::from(g.teeth)),
+            (Self::Module, ModelingOperation::Gear(g)) => Some(g.module),
+            (Self::Width, ModelingOperation::Gear(g)) => Some(g.width),
+            (Self::Back, ModelingOperation::Gear(g)) => Some(g.back),
+            (Self::Play, ModelingOperation::Gear(g)) => Some(g.play),
+            (Self::Turn, ModelingOperation::Gear(g)) => Some(g.turn.to_degrees()),
+            (Self::Diameter, ModelingOperation::Thread(t)) => Some(t.diameter),
+            (Self::Pitch, ModelingOperation::Thread(t)) => Some(t.pitch),
+            (Self::Play, ModelingOperation::Thread(t)) => Some(t.play),
+            (Self::ThreadLength, ModelingOperation::Thread(t)) => match t.length {
+                ThreadLength::Distance { length } => Some(length),
+                ThreadLength::WholeFace => None,
+            },
+            (
+                Self::Offset,
+                ModelingOperation::Move(MoveBody {
+                    align: Some(align), ..
+                }),
+            ) => Some(align.offset),
             (_, ModelingOperation::Move(MoveBody { placement, .. })) => {
                 match self.placement_index() {
                     Some(i) if i < 3 => Some(placement.translation[i]),
@@ -571,8 +773,23 @@ impl Number {
                     ..
                 }),
             ) => *wall = value,
+            (Self::StartWeight, ModelingOperation::Loft(l)) => {
+                l.start = LoftEnd::Tangent { weight: value };
+            }
+            (Self::EndWeight, ModelingOperation::Loft(l)) => {
+                l.end = LoftEnd::Tangent { weight: value };
+            }
+            (
+                Self::Distance | Self::Share,
+                ModelingOperation::Sweep(Sweep {
+                    part: Some(SweepPart { length, .. }),
+                    ..
+                }),
+            ) => self.set_part(length, value),
             (Self::Offset, ModelingOperation::Datum(d)) => d.offset = value,
             (Self::Offset, ModelingOperation::OffsetFace(o)) => o.offset = value,
+            (Self::Travel, ModelingOperation::MoveFace(m)) => m.distance = value,
+            (Self::DatumAngle, ModelingOperation::MoveFace(m)) => m.angle = value.to_radians(),
             (Self::DatumAngle, ModelingOperation::Datum(d)) => {
                 if let DatumKind::Angle { angle, .. } | DatumKind::Tangent { angle, .. } =
                     &mut d.kind
@@ -607,6 +824,14 @@ impl Number {
             (Self::LipThickness, ModelingOperation::Lid(l)) => l.lip_thickness = value,
             (Self::Gap, ModelingOperation::Lid(l)) => l.gap = value,
             (Self::SnapSize, ModelingOperation::Lid(l)) => l.snap_size = value,
+            (Self::Width, ModelingOperation::ContourFlange(f)) => f.width = value,
+            (Self::Thickness, ModelingOperation::ContourFlange(f)) => f.thickness = value,
+            (Self::BendRadius, ModelingOperation::ContourFlange(f)) => f.bend_radius = value,
+            (_, ModelingOperation::Flange(f)) => self.set_flange(f, value),
+            (Self::BendRadius, ModelingOperation::ConvertToSheet(c)) => c.bend_radius = value,
+            (Self::CornerGap, ModelingOperation::ConvertToSheet(c)) => c.gap = value,
+            (Self::Relief, ModelingOperation::ConvertToSheet(c)) => c.relief = value,
+            (Self::Gap, ModelingOperation::Combine(c)) => c.gap = value,
             (Self::Pitch, ModelingOperation::Coil(c)) => {
                 if let CoilSize::Pitch { pitch } = &mut c.size {
                     *pitch = value;
@@ -618,6 +843,29 @@ impl Number {
                     *height = value;
                 }
             }
+            (Self::Factor, ModelingOperation::Scale(s)) => s.factor = value,
+            // Parsing only accepts whole numbers of teeth from 8 to 200.
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            (Self::Teeth, ModelingOperation::Gear(g)) => g.teeth = value as u32,
+            (Self::Module, ModelingOperation::Gear(g)) => g.module = value,
+            (Self::Width, ModelingOperation::Gear(g)) => g.width = value,
+            (Self::Back, ModelingOperation::Gear(g)) => g.back = value,
+            (Self::Play, ModelingOperation::Gear(g)) => g.play = value,
+            (Self::Turn, ModelingOperation::Gear(g)) => g.turn = value.to_radians(),
+            (Self::Diameter, ModelingOperation::Thread(t)) => t.diameter = value,
+            (Self::Pitch, ModelingOperation::Thread(t)) => t.pitch = value,
+            (Self::Play, ModelingOperation::Thread(t)) => t.play = value,
+            (Self::ThreadLength, ModelingOperation::Thread(t)) => {
+                if let ThreadLength::Distance { length } = &mut t.length {
+                    *length = value;
+                }
+            }
+            (
+                Self::Offset,
+                ModelingOperation::Move(MoveBody {
+                    align: Some(align), ..
+                }),
+            ) => align.offset = value,
             (_, ModelingOperation::Move(MoveBody { placement, .. })) => {
                 match self.placement_index() {
                     Some(i) if i < 3 => placement.translation[i] = value,
@@ -629,9 +877,122 @@ impl Number {
         }
     }
 
+    /// The numbers of a flange: its reliefs only where it leaves some of an edge free, the gap only between two edges.
+    const fn of_flange(flange: &Flange) -> &'static [Self] {
+        let has_reliefs = flange.is_set_in() && !matches!(flange.relief, Relief::None);
+        macro_rules! with_reliefs {
+            ($($n:expr),*) => {
+                match (has_reliefs, flange.edges.len()) {
+                    (false, 0 | 1) => &[$($n),*],
+                    (false, _) => &[$($n,)* Self::CornerGap],
+                    (true, 0 | 1) => &[$($n,)* Self::ReliefWidth, Self::ReliefDepth],
+                    (true, _) => &[$($n,)* Self::ReliefWidth, Self::ReliefDepth, Self::CornerGap],
+                }
+            };
+        }
+        with_reliefs!(
+            Self::Length,
+            Self::BendAngle,
+            Self::BendRadius,
+            Self::StartInset,
+            Self::EndInset
+        )
+    }
+
+    const fn get_flange(self, flange: &Flange) -> Option<f64> {
+        Some(match self {
+            Self::Length => flange.length,
+            Self::BendAngle => flange.angle.to_degrees(),
+            Self::BendRadius => flange.bend_radius,
+            Self::StartInset => flange.inset[0],
+            Self::EndInset => flange.inset[1],
+            Self::ReliefWidth => flange.relief_width,
+            Self::ReliefDepth => flange.relief_depth,
+            Self::CornerGap => flange.gap,
+            _ => return None,
+        })
+    }
+
+    const fn set_flange(self, flange: &mut Flange, value: f64) {
+        match self {
+            Self::Length => flange.length = value,
+            Self::BendAngle => flange.angle = value.to_radians(),
+            Self::BendRadius => flange.bend_radius = value,
+            Self::StartInset => flange.inset[0] = value,
+            Self::EndInset => flange.inset[1] = value,
+            Self::ReliefWidth => flange.relief_width = value,
+            Self::ReliefDepth => flange.relief_depth = value,
+            Self::CornerGap => flange.gap = value,
+            _ => {}
+        }
+    }
+
+    const fn of_part(self, length: PartLength) -> Option<f64> {
+        match (self, length) {
+            (Self::Distance, PartLength::Distance(value))
+            | (Self::Share, PartLength::Share(value)) => Some(value),
+            _ => None,
+        }
+    }
+
+    const fn set_part(self, length: &mut PartLength, value: f64) {
+        match (self, length) {
+            (Self::Distance, PartLength::Distance(part))
+            | (Self::Share, PartLength::Share(part)) => *part = value,
+            _ => {}
+        }
+    }
+
+    const fn of_sweep(sweep: &Sweep) -> &'static [Self] {
+        macro_rules! with_part {
+            ([$($before:expr),*], [$($after:expr),*]) => {
+                match sweep.part {
+                    None => &[$($before,)* $($after),*],
+                    Some(SweepPart {
+                        length: PartLength::Distance(_),
+                        ..
+                    }) => &[$($before,)* Self::Distance, $($after),*],
+                    Some(SweepPart {
+                        length: PartLength::Share(_),
+                        ..
+                    }) => &[$($before,)* Self::Share, $($after),*],
+                }
+            };
+        }
+        match (&sweep.round, &sweep.guide, sweep.orientation) {
+            (Some(RoundProfile { wall: Some(_), .. }), ..) => {
+                with_part!([Self::Diameter, Self::Thickness], [])
+            }
+            (Some(_), ..) => with_part!([Self::Diameter], []),
+            (None, Some(_), _) => with_part!([], []),
+            (None, None, SweepOrientation::Perpendicular) => {
+                with_part!([], [Self::Taper, Self::Twist])
+            }
+            (None, None, SweepOrientation::Parallel) => with_part!([], [Self::Taper]),
+        }
+    }
+
+    /// The diameter and the pitch come from the size, so only a thread without one types them. A jar lid has no diameter.
+    const fn of_thread(thread: &ThreadStep) -> &'static [Self] {
+        if matches!(thread.kind, ThreadKind::JarLid) {
+            return match thread.length {
+                ThreadLength::Distance { .. } => &[Self::Pitch, Self::ThreadLength, Self::Play],
+                ThreadLength::WholeFace => &[Self::Pitch, Self::Play],
+            };
+        }
+        match (&thread.size, thread.length) {
+            (None, ThreadLength::Distance { .. }) => {
+                &[Self::Diameter, Self::Pitch, Self::ThreadLength, Self::Play]
+            }
+            (None, ThreadLength::WholeFace) => &[Self::Diameter, Self::Pitch, Self::Play],
+            (Some(_), ThreadLength::Distance { .. }) => &[Self::ThreadLength, Self::Play],
+            (Some(_), ThreadLength::WholeFace) => &[Self::Play],
+        }
+    }
+
     const fn of_hole(hole: &Hole) -> &'static [Self] {
         use ExtrudeExtent::Blind;
-        use HoleKind::{Counterbore, Countersink, Simple};
+        use HoleKind::{Counterbore, Countersink, DShaft, Hexagon, Simple};
         use HoleTip::{Angle, Flat};
         let Some(drill) = hole.drill else {
             return match hole.extent {
@@ -639,13 +1000,15 @@ impl Number {
                 _ => &[Self::Diameter],
             };
         };
-        let edges = match hole.points {
-            None => hole.references.len(),
-            Some(_) => 0,
+        let (edges, on_cylinder) = match (&hole.points, &hole.cylinder) {
+            (None, None) => (hole.references.len(), false),
+            (None, Some(_)) => (0, true),
+            (Some(_), _) => (0, false),
         };
         macro_rules! with_edges {
             ($($n:expr),*) => {
                 match edges {
+                    _ if on_cylinder => &[$($n,)* Self::FromEnd, Self::Around],
                     0 => &[$($n),*],
                     1 => &[$($n,)* Self::FromEdge1],
                     _ => &[$($n,)* Self::FromEdge1, Self::FromEdge2],
@@ -694,12 +1057,32 @@ impl Number {
                 Self::CountersinkDiameter,
                 Self::CountersinkAngle
             ),
+            (Hexagon { .. }, Blind { .. }, _) => {
+                with_edges!(Self::AcrossFlats, Self::HoleDepth, Self::Turn)
+            }
+            (Hexagon { .. }, _, _) => with_edges!(Self::AcrossFlats, Self::Turn),
+            (DShaft { .. }, Blind { .. }, _) => with_edges!(
+                Self::Diameter,
+                Self::AcrossFlat,
+                Self::HoleDepth,
+                Self::Turn
+            ),
+            (DShaft { .. }, _, _) => {
+                with_edges!(Self::Diameter, Self::AcrossFlat, Self::Turn)
+            }
         }
     }
 
     const fn get_hole(self, hole: &Hole) -> Option<f64> {
         let drilled = hole.drill.is_some();
         match (self, &hole.extent, hole.kind) {
+            (Self::AcrossFlats, _, HoleKind::Hexagon { width, .. }) => Some(width),
+            (Self::AcrossFlat, _, HoleKind::DShaft { flat, .. }) => Some(flat),
+            (Self::Turn, ..) => match hole.turn() {
+                Some(turn) => Some(turn.to_degrees()),
+                None => None,
+            },
+            (Self::Diameter, _, HoleKind::Hexagon { .. }) => None,
             (Self::Diameter, ..) => Some(hole.diameter()),
             (Self::Depth, &ExtrudeExtent::Blind { depth }, _) if !drilled => Some(depth),
             (Self::HoleDepth, &ExtrudeExtent::Blind { depth }, _) if drilled => Some(depth),
@@ -734,12 +1117,17 @@ impl Number {
             }
             (Self::FromEdge1, ..) => Self::edge_distance(hole, 0),
             (Self::FromEdge2, ..) => Self::edge_distance(hole, 1),
+            (Self::FromEnd | Self::Around, ..) if hole.points.is_none() => match &hole.cylinder {
+                Some(placed) if matches!(self, Self::FromEnd) => Some(placed.distance),
+                Some(placed) => Some(placed.angle.to_degrees()),
+                None => None,
+            },
             _ => None,
         }
     }
 
     const fn edge_distance(hole: &Hole, index: usize) -> Option<f64> {
-        if hole.drill.is_none() || hole.points.is_some() {
+        if hole.drill.is_none() || hole.points.is_some() || hole.cylinder.is_some() {
             return None;
         }
         match (index, hole.references.as_slice()) {
@@ -754,7 +1142,11 @@ impl Number {
             return;
         }
         match (self, &mut hole.extent, &mut hole.kind, &mut hole.drill) {
-            (Self::Diameter, ..) => hole.set_diameter(value),
+            (Self::Diameter | Self::AcrossFlats, ..) => hole.set_diameter(value),
+            (Self::AcrossFlat, ..) => hole.set_flat(value),
+            (Self::Turn, _, HoleKind::Hexagon { turn, .. } | HoleKind::DShaft { turn, .. }, _) => {
+                *turn = value.to_radians();
+            }
             (Self::Depth | Self::HoleDepth, ExtrudeExtent::Blind { depth: length }, ..)
             | (
                 Self::CounterboreDepth,
@@ -806,6 +1198,16 @@ impl Number {
                     second.distance = value;
                 }
             }
+            (Self::FromEnd, ..) => {
+                if let Some(placed) = &mut hole.cylinder {
+                    placed.distance = value;
+                }
+            }
+            (Self::Around, ..) => {
+                if let Some(placed) = &mut hole.cylinder {
+                    placed.angle = value.to_radians();
+                }
+            }
             _ => {}
         }
     }
@@ -837,6 +1239,7 @@ impl Number {
             | Self::Thickness
             | Self::Diameter
             | Self::Width
+            | Self::Back
             | Self::HoleDepth
             | Self::CounterboreDiameter
             | Self::CounterboreDepth
@@ -848,20 +1251,40 @@ impl Number {
             | Self::SectionSize
             | Self::LipHeight
             | Self::LipThickness
-            | Self::SnapSize => value > 1e-12,
+            | Self::SnapSize
+            | Self::BendRadius
+            | Self::Length
+            | Self::ReliefWidth
+            | Self::ReliefDepth
+            | Self::CornerGap
+            | Self::Relief
+            | Self::AcrossFlats
+            | Self::AcrossFlat
+            | Self::FromEnd
+            | Self::ThreadLength => value > 1e-12,
             // The kernel takes a gap of less than 1e-4 for none.
             Self::Gap => value == 0.0 || value >= 1e-3,
-            Self::Revolutions => value > 1e-12 && value <= 100.0,
+            Self::StartInset | Self::EndInset | Self::Play => value >= 0.0,
+            Self::BendAngle => {
+                let [least, most] = Flange::ANGLES;
+                (least - 1e-9..=most + 1e-9).contains(&value)
+            }
+            Self::Revolutions | Self::Share => value > 1e-12 && value <= 100.0,
+            Self::Factor => (0.001..=1000.0).contains(&value),
             Self::CountersinkAngle | Self::TipAngle => (30.0..=170.0).contains(&value),
             Self::ChamferAngle => (1.0..180.0).contains(&value),
             Self::Opacity => (0.0..=100.0).contains(&value),
             Self::Angle => value.abs() > 1e-12 && value.abs() <= 360.0,
-            Self::SecondAngle | Self::DatumAngle => value.abs() <= 360.0,
+            Self::SecondAngle | Self::DatumAngle | Self::Turn | Self::Around => {
+                value.abs() <= 360.0
+            }
             Self::Taper => value.abs() < 89.0 + 1e-9,
             // The kernel leaves a face alone below about 0.006 degrees.
             Self::DraftAngle => value.abs() >= 0.01 && value.abs() < 89.0 + 1e-9,
             Self::Twist => value.abs() <= 36000.0,
+            Self::StartWeight | Self::EndWeight => (0.01..=20.0).contains(&value),
             Self::Offset
+            | Self::Travel
             | Self::X
             | Self::Y
             | Self::Z
@@ -869,6 +1292,11 @@ impl Number {
             | Self::RotateY
             | Self::RotateZ
             | Self::Rotation => true,
+            Self::Teeth => {
+                (f64::from(Gear::FEWEST_TEETH)..=f64::from(Gear::MOST_TEETH)).contains(&value)
+                    && value.fract() == 0.0
+            }
+            Self::Module => Gear::MODULE.contains(&value),
             Self::Count => value >= 2.0 && value.fract() == 0.0,
         }
     }
@@ -876,8 +1304,14 @@ impl Number {
     /// Why the number of `operation` does not take `value`, `None` when it does.
     #[must_use]
     pub fn refusal(self, operation: &ModelingOperation, value: f64) -> Option<&'static str> {
-        if !self.accepts(value) {
-            return Some(self.hint());
+        let too_few = self.is_teeth_of_a_ring(operation) && value < f64::from(RingTooth::FEWEST);
+        let too_loose = self.is_play_of_a_thread(operation) && value > MAX_PLAY;
+        if too_few || too_loose || !self.accepts(value) {
+            return Some(self.hint_in(operation));
+        }
+        // `accepts` has no upper end, since it decides what a saved expression stores.
+        if self == Self::Count && value > f64::from(MAX_COUNT) {
+            return Some("Enter a whole number from 2 to 10000, like 3.");
         }
         let ModelingOperation::Revolve(revolve) = operation else {
             return None;
@@ -888,6 +1322,31 @@ impl Number {
             ModelingOperation::Revolve(r) => r.refusal(),
             _ => None,
         }
+    }
+
+    const fn is_teeth_of_a_ring(self, operation: &ModelingOperation) -> bool {
+        let ring =
+            matches!(operation, ModelingOperation::Gear(g) if matches!(g.kind, GearType::Ring));
+        ring && matches!(self, Self::Teeth)
+    }
+
+    /// One line telling what the field of `operation` accepts.
+    #[must_use]
+    pub const fn hint_in(self, operation: &ModelingOperation) -> &'static str {
+        if self.is_teeth_of_a_ring(operation) {
+            return "A ring takes a whole number from 20 to 200, like 40.";
+        }
+        if self.is_play_of_a_thread(operation) {
+            return "Enter a length from 0 to 1, like 0.15 mm.";
+        }
+        self.hint()
+    }
+
+    const fn is_play_of_a_thread(self, operation: &ModelingOperation) -> bool {
+        matches!(
+            (self, operation),
+            (Self::Play, ModelingOperation::Thread(_))
+        )
     }
 
     /// One line telling what the field accepts.
@@ -904,6 +1363,7 @@ impl Number {
             | Self::Thickness
             | Self::Diameter
             | Self::Width
+            | Self::Back
             | Self::HoleDepth
             | Self::CounterboreDiameter
             | Self::CounterboreDepth
@@ -915,25 +1375,47 @@ impl Number {
             | Self::SectionSize
             | Self::LipHeight
             | Self::LipThickness
-            | Self::SnapSize => "Enter a length above 0, like 2 or 0.5 mm.",
+            | Self::SnapSize
+            | Self::BendRadius
+            | Self::Length
+            | Self::ReliefWidth
+            | Self::ReliefDepth
+            | Self::CornerGap
+            | Self::Relief
+            | Self::AcrossFlats
+            | Self::AcrossFlat
+            | Self::FromEnd
+            | Self::ThreadLength => "Enter a length above 0, like 2 or 0.5 mm.",
             Self::Gap => "Enter 0 for no gap, or a length from 0.001 mm up, like 0.2 mm.",
+            Self::StartInset | Self::EndInset => "Enter 0 or a length above it, like 5 mm.",
+            Self::BendAngle => "Enter an angle from 2 to 170, like 90 or 45 deg.",
             Self::Revolutions => "Enter a number of turns above 0 and up to 100, like 5 or 2.5.",
+            Self::Factor => "Enter a factor from 0.001 to 1000, like 2 or 25.4.",
             Self::CountersinkAngle | Self::TipAngle => {
                 "Enter an angle from 30 to 170, like 90 or 118 deg."
             }
             Self::ChamferAngle => "Enter an angle from 1 to under 180, like 45 or 30 deg.",
             Self::Opacity => "Enter a share from 0 to 100, like 50.",
+            Self::Share => "Enter a share above 0 and up to 100, like 50.",
             Self::Angle => "Enter an angle up to 360, like 90 or 180 deg.",
             Self::SecondAngle => "Enter an angle up to 360, like 90 deg.",
-            Self::DatumAngle => "Enter an angle from -360 to 360, like 45 or -30 deg.",
+            Self::DatumAngle | Self::Turn | Self::Around => {
+                "Enter an angle from -360 to 360, like 45 or -30 deg."
+            }
             Self::Taper => "Enter an angle from -89 to 89, like 5 or -10 deg.",
             Self::DraftAngle => "Enter an angle from -89 to 89 other than 0, like 3 or -5 deg.",
-            Self::Offset | Self::X | Self::Y | Self::Z => "Enter a length, like 10 or -5 mm.",
+            Self::Offset | Self::Travel | Self::X | Self::Y | Self::Z => {
+                "Enter a length, like 10 or -5 mm."
+            }
             Self::RotateX | Self::RotateY | Self::RotateZ | Self::Rotation => {
                 "Enter an angle, like 90 or -45 deg."
             }
             Self::Twist => "Enter an angle from -36000 to 36000, like 90 or -360 deg.",
+            Self::StartWeight | Self::EndWeight => "Enter a weight from 0.01 to 20, like 1 or 2.5.",
             Self::Count => "Enter a whole number from 2 up, like 3.",
+            Self::Teeth => "Enter a whole number from 8 to 200, like 20.",
+            Self::Module => "Enter a length from 0.5 to 20, like 2 mm.",
+            Self::Play => "Enter a length from 0 up, like 0.4 or 0.2 mm.",
         }
     }
 }
@@ -951,6 +1433,8 @@ pub enum Input {
         pattern: Uuid,
         value: PatternValue,
     },
+    /// The height of a text in a sketch.
+    TextHeight(Uuid),
 }
 
 impl Input {
@@ -968,7 +1452,7 @@ impl Input {
                 Unit::Degree
             }
             (Self::SketchPattern { value, .. }, _) => value.number().unit(),
-            (Self::Dimension(_) | Self::SketchOffset, _) => Unit::Millimeter,
+            (Self::Dimension(_) | Self::SketchOffset | Self::TextHeight(_), _) => Unit::Millimeter,
         }
     }
 
@@ -988,6 +1472,7 @@ impl Input {
             Self::Dimension(_) => "Dimension",
             Self::SketchOffset => "Offset",
             Self::SketchPattern { value, .. } => value.label(),
+            Self::TextHeight(_) => "Height",
         }
     }
 
@@ -1004,6 +1489,7 @@ impl Input {
                             SketchConstraint::Distance { .. }
                                 | SketchConstraint::PointLineDistance { .. }
                                 | SketchConstraint::Radius { .. }
+                                | SketchConstraint::ArmLength { .. }
                                 | SketchConstraint::Angle { .. }
                         )
                 })
@@ -1012,6 +1498,9 @@ impl Input {
             (Self::SketchPattern { pattern, value }, ModelingOperation::Sketch(sketch)) => sketch
                 .pattern(pattern)
                 .is_some_and(|p| PatternValue::of(&p.kind).contains(&value)),
+            (Self::TextHeight(text), ModelingOperation::Sketch(sketch)) => {
+                sketch.text(text).is_some()
+            }
             _ => false,
         }
     }

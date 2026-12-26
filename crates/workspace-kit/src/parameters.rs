@@ -1,10 +1,14 @@
 //! The Parameters panel and the parameter completions of number fields, shared by both workspaces.
 
+use crate::look_up::{LookUp, LookUps};
 use icara::menu_item;
 use iced::keyboard::{key::Named, Key};
 use modeling_module::expression::{self, AngleUnit, Expression, Parameter, Units};
 use modeling_module::number::Unit;
+use modeling_module::persistent_data::{ParameterReads, TypedNote};
 use uuid::Uuid;
+
+pub use modeling_module::number_text::value_in;
 
 pub const NAME_FIELD: &str = "parameter-name";
 pub const EXPRESSION_FIELD: &str = "parameter-expression";
@@ -21,11 +25,28 @@ pub struct ParamEdit {
     pub original: Option<String>,
     pub name: String,
     pub expression: String,
+    /// The value's text when the row opened, which saves nothing while it stays.
+    pub opened: String,
     /// Saving what the fields hold now was refused.
     pub refused: bool,
+    /// The parameter as the fields last took it, `None` for a new row.
+    taken: Option<Parameter>,
 }
 
 impl ParamEdit {
+    /// The row of `parameter`, opened for typing with `text` as its value.
+    #[must_use]
+    pub fn of(parameter: &Parameter, text: String) -> Self {
+        Self {
+            original: Some(parameter.name.clone()),
+            name: parameter.name.clone(),
+            expression: text.clone(),
+            opened: text,
+            refused: false,
+            taken: Some(parameter.clone()),
+        }
+    }
+
     pub fn set_name(&mut self, text: String) {
         self.name = text;
         self.refused = false;
@@ -51,6 +72,44 @@ pub struct EditError {
     pub message: String,
     /// More typing can mend it, so it shows only once saving was refused.
     pub unfinished: bool,
+}
+
+/// Gives the row `edit` types into what changed of its parameter in `own` meanwhile, keeping
+/// what was typed. `text` is what the value of a parameter opens as.
+///
+/// Once the parameter was deleted, a row without anything typed closes, any other becomes a new
+/// row, with the notice that says so.
+pub fn follow(
+    edit: &mut Option<ParamEdit>,
+    own: &[Parameter],
+    text: impl FnOnce(&Parameter) -> String,
+) -> Option<String> {
+    let open = edit.as_mut()?;
+    let taken = open.taken.as_ref()?;
+    let typed_name = open.name != taken.name;
+    let typed_expression = open.expression != open.opened;
+    if let Some(now) = own.iter().find(|p| p.id == taken.id) {
+        if now != taken {
+            let mut row = ParamEdit::of(now, text(now));
+            row.refused = open.refused;
+            if typed_name {
+                row.name = std::mem::take(&mut open.name);
+            }
+            if typed_expression {
+                row.expression = std::mem::take(&mut open.expression);
+            }
+            *open = row;
+        }
+        return None;
+    }
+    let notice = format!("{} was deleted since. Enter adds it again.", taken.name);
+    if !typed_name && !typed_expression {
+        *edit = None;
+        return None;
+    }
+    open.original = None;
+    open.taken = None;
+    Some(notice)
 }
 
 /// What stands in for each parameter of `was` that `now` holds under another name or no more:
@@ -108,6 +167,14 @@ pub fn kept_with<'a>(
     }
 }
 
+impl ParamEdit {
+    /// A new row with nothing typed, which closes without a word.
+    #[must_use]
+    pub fn is_blank(&self) -> bool {
+        self.original.is_none() && self.name.trim().is_empty() && self.expression.trim().is_empty()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum ParamMessage {
     Add,
@@ -149,7 +216,8 @@ pub fn typed_name(text: &str) -> &str {
     }
 }
 
-/// Completions of `scope` for the name typed at the end of `text`, with Create when `create` allows it.
+/// Completions of `scope` for the name typed at the end of `text`, with Create when `create` allows
+/// it and the name is no longer than a parameter's may be.
 #[must_use]
 pub fn suggestions(scope: &[Parameter], text: &str, create: bool) -> Vec<Suggestion> {
     let word = typed_name(text);
@@ -162,7 +230,8 @@ pub fn suggestions(scope: &[Parameter], text: &str, create: bool) -> Vec<Suggest
         .filter(|p| p.name != word && p.name.to_lowercase().starts_with(&lower))
         .map(|p| Suggestion::Use(p.name.clone()))
         .collect();
-    if create && expression::valid_name(word) && !scope.iter().any(|p| p.name == word) {
+    let new = word.len() <= expression::MAX_NAME && scope.iter().all(|p| p.name != word);
+    if create && new && expression::valid_name(word) {
         out.push(Suggestion::Create(word.to_string()));
     }
     out
@@ -236,12 +305,14 @@ fn edited(own: &[Parameter], edit: &ParamEdit, units: Units) -> Vec<Parameter> {
     parameters
 }
 
-/// Why `edit` can't be saved into `own`, which also reads `outer`, `None` when it can.
+/// Why `edit` can't be saved into `own`, which also reads `outer`, `None` when it can. The formulas
+/// read the parameters as `reads` says.
 #[must_use]
 pub fn edit_error(
     own: &[Parameter],
     outer: &[Parameter],
     edit: &ParamEdit,
+    reads: &ParameterReads,
     units: Units,
 ) -> Option<EditError> {
     let error = |field, unfinished, message: String| {
@@ -277,9 +348,55 @@ pub fn edit_error(
         .cloned()
         .collect();
     candidate.extend(shown);
-    expression::parameter_value(name, &candidate)
-        .err()
-        .and_then(|e| error(EditField::Value, false, e.to_string()))
+    if let Err(e) = expression::parameter_value(name, &candidate) {
+        return error(EditField::Value, false, e.to_string());
+    }
+    let kept = own.iter().any(|p| {
+        Some(&p.name) == edit.original.as_ref() && p.expression.text == edit.expression.trim()
+    });
+    let saved = candidate.iter().find(|p| p.name == name)?;
+    (!kept)
+        .then(|| {
+            let unit = reads.unit_in_place(edit.original.as_deref(), saved, &candidate);
+            size_refusal(saved, &candidate, unit)
+        })
+        .flatten()
+        .and_then(|refusal| error(EditField::Value, false, refusal.into()))
+}
+
+/// Why `parameter`, which reads as a `unit`, takes no value as long as it has in `scope`, `None`
+/// when it does.
+#[must_use]
+pub fn size_refusal(
+    parameter: &Parameter,
+    scope: &[Parameter],
+    unit: Option<Unit>,
+) -> Option<&'static str> {
+    let unit = unit?;
+    unit.size_refusal(parameter.expression.evaluate(unit, scope).ok()?)
+}
+
+/// Why renaming the row of `edit` does nothing, asking `may_replace` whether the expressions reading it may take the new name.
+#[must_use]
+pub fn rename_too_long(
+    edit: &ParamEdit,
+    may_replace: impl FnOnce(&str, &str) -> bool,
+) -> Option<EditError> {
+    let from = edit.original.as_deref()?;
+    let to = edit.name.trim();
+    (from != to && !may_replace(from, to)).then(|| EditError {
+        field: EditField::Name,
+        message: format!(
+            "Too many values use \u{201c}{from}\u{201d} for a name this long. Enter a shorter one."
+        ),
+        unfinished: false,
+    })
+}
+
+/// The notice when parameter `name` stays, since putting its value where it is used makes the expressions too long.
+#[must_use]
+pub fn kept_notice(name: &str) -> String {
+    format!("\u{201c}{name}\u{201d} stays, too many values use it to write its value into each.")
 }
 
 /// What saving a valid edit of a row of `own` changes.
@@ -300,7 +417,7 @@ pub fn saved(own: &[Parameter], edit: ParamEdit, units: Units) -> Saved {
         .and_then(|original| own.iter().find(|p| &p.name == original));
     // Setting the value under the old name leaves a `name` created meanwhile alone.
     let set = match old {
-        Some(old) if old.expression.text == text => None,
+        Some(_) if edit.opened == text => None,
         _ => Some(Parameter {
             id: old.map_or_else(Uuid::new_v4, |p| p.id),
             name: edit.original.clone().unwrap_or_else(|| name.clone()),
@@ -311,10 +428,11 @@ pub fn saved(own: &[Parameter], edit: ParamEdit, units: Units) -> Saved {
     Saved { set, renamed, name }
 }
 
-/// The value of `parameter` in `scope` as a row shows it, unless the expression is a plain number.
+/// The value of `parameter` in `scope` as a row shows it, unless the expression is a number in `units`.
 #[must_use]
 pub fn value_text(parameter: &Parameter, scope: &[Parameter], units: Units) -> Option<String> {
-    if expression::is_literal(&parameter.expression.text) {
+    let expression = &parameter.expression;
+    if expression::is_literal(&expression.text) && !expression.is_foreign_in(units) {
         return None;
     }
     let value = expression::parameter_value(&parameter.name, scope);
@@ -328,6 +446,62 @@ pub fn value_text(parameter: &Parameter, scope: &[Parameter], units: Units) -> O
         ),
         Err(e) => e.to_string(),
     })
+}
+
+/// The line under a value being typed that `note` tells about, in a document in `units`.
+#[must_use]
+pub fn typed_note(note: &TypedNote, units: Units) -> String {
+    let angle = |unit: &str| matches!(unit, "deg" | "rad");
+    let kind = |unit| if angle(unit) { "an angle" } else { "a length" };
+    match note {
+        TypedNote::Stored { text, unit, count } => {
+            let stored = format!("Stored as {text}, as older steps take {} here.", kind(unit));
+            match count {
+                Some(count) => format!("{stored} For a count type {count}."),
+                None => stored,
+            }
+        }
+        TypedNote::Converted { text, unit } => {
+            format!("Stored as {text}, as older steps read this number in {unit}.")
+        }
+        TypedNote::ReadAs {
+            value,
+            units: read_in,
+            perhaps,
+            instead,
+        } => {
+            let value = crate::ui::numbers::format_value(*value);
+            let sizes: Vec<String> = read_in.iter().map(|s| format!("{value} {s}")).collect();
+            let is_angle = read_in.iter().all(|unit| angle(unit));
+            let when = if *perhaps {
+                format!("As {},", if is_angle { "an angle" } else { "a length" })
+            } else {
+                "Without a unit".to_owned()
+            };
+            let note = format!("{when} older steps read this as {}.", sizes.join(" or "));
+            let Some(text) = instead else {
+                return note;
+            };
+            let unit = if is_angle {
+                units.angle.name()
+            } else {
+                units.length.name()
+            };
+            if text.parse::<f64>().is_ok() {
+                let unit = if is_angle {
+                    units.suffix(Unit::Degree)
+                } else {
+                    units.suffix(Unit::Millimeter)
+                };
+                return format!("{note} Type {text} for {value} {unit}.");
+            }
+            format!("{note} Type {text} for {}.", unit.to_lowercase())
+        }
+        TypedNote::Size { value, unit } => {
+            format!("Older steps read this number in {unit}. Type {value} for this size.")
+        }
+        TypedNote::PlainOnly => "Some formulas take only a number without a unit here.".into(),
+    }
 }
 
 pub fn menu_items<M>(name: &str, wrap: fn(ParamMessage) -> M) -> Vec<icara::MenuItem<M>> {
@@ -375,7 +549,7 @@ pub fn delete_dialog<'a, M: Clone + 'a>(
 }
 
 /// The Parameters panel folded to its title row with the number of parameters.
-pub fn folded_panel<'a, M: Clone + 'a>(count: usize, open: M) -> iced::Element<'a, M> {
+fn folded_panel<'a, M: Clone + 'a>(count: usize, open: M) -> iced::Element<'a, M> {
     icara::folded_panel("Parameters", count, open)
         .style(icara::theme::panel_translucent_style)
         .width(iced::Length::Fill)
@@ -383,6 +557,7 @@ pub fn folded_panel<'a, M: Clone + 'a>(count: usize, open: M) -> iced::Element<'
 }
 
 /// One row of a Parameters panel.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
     pub name: String,
     /// The expression as the row shows it.
@@ -394,73 +569,49 @@ pub struct Row {
 }
 
 impl Row {
-    /// The row of `parameter` in `scope`, a plain number shown in the unit the numbers in `uses` read it in.
+    /// The row of `parameter` in a document whose formulas are `reads`, in its units.
     #[must_use]
-    pub fn new(parameter: &Parameter, scope: &[Parameter], uses: &[Unit], units: Units) -> Self {
-        let text = &parameter.expression.text;
-        let unit = shown_unit(parameter, scope, uses);
-        let plain = parameter.expression.evaluate(Unit::Count, scope).is_ok();
-        let literal = expression::is_literal(text);
-        let expression = match unit {
-            Some(unit) if literal && plain => {
-                format!("{text} {}", parameter.expression.units.suffix(unit))
-            }
-            _ => expression::spaced_units(text),
-        };
-        let value = if literal {
-            None
-        } else {
-            value_in(parameter, scope, unit, units)
-                .map(|v| format!("= {v}"))
-                .or_else(|| value_text(parameter, scope, units))
-        };
+    pub fn new(parameter: &Parameter, reads: &ParameterReads) -> Self {
         Self {
             name: parameter.name.clone(),
-            expression,
-            value,
+            expression: shown_expression(reads, parameter),
+            value: shown_value(reads, parameter),
             notes: Vec::new(),
         }
     }
 }
 
-/// The unit `parameter`'s value shows in: its own, or for a plain number the one the numbers
-/// in `uses` read it in, a length while nothing reads it.
+/// The expression `parameter` shows, with the unit it is read in after a value without one.
 #[must_use]
-pub fn shown_unit(parameter: &Parameter, scope: &[Parameter], uses: &[Unit]) -> Option<Unit> {
-    if parameter.expression.evaluate(Unit::Count, scope).is_ok() {
-        return match uses {
-            [] => Some(Unit::Millimeter),
-            [unit @ (Unit::Millimeter | Unit::Degree)] => Some(*unit),
-            _ => None,
-        };
-    }
-    [Unit::Millimeter, Unit::Degree]
-        .into_iter()
-        .find(|unit| parameter.expression.evaluate(*unit, scope).is_ok())
+pub fn shown_expression(reads: &ParameterReads, parameter: &Parameter) -> String {
+    let text = if expression::is_literal(&parameter.expression.text) {
+        reads.with_unit(parameter).expression.text
+    } else {
+        reads.text(parameter)
+    };
+    expression::spaced_units(&text)
 }
 
-/// `parameter`'s value in `scope` with the suffix of `unit`, a plain number without one.
-#[must_use]
-pub fn value_in(
-    parameter: &Parameter,
-    scope: &[Parameter],
-    unit: Option<Unit>,
-    units: Units,
-) -> Option<String> {
-    let value = parameter
-        .expression
-        .evaluate(unit.unwrap_or(Unit::Count), scope)
-        .ok()?;
-    Some(unit.map_or_else(
-        || crate::ui::numbers::format_value(value),
-        |unit| {
-            format!(
-                "{} {}",
-                crate::ui::numbers::value_text(units, unit, value),
-                units.suffix(unit)
-            )
-        },
-    ))
+/// The value next to a row, unless the expression is a number in the document's units.
+fn shown_value(reads: &ParameterReads, parameter: &Parameter) -> Option<String> {
+    let units = reads.units();
+    let taken = reads.with_unit(parameter);
+    if let Some(suffix) = reads.read_as(parameter) {
+        let value = parameter
+            .expression
+            .evaluate(Unit::Count, reads.scope())
+            .ok()?;
+        let value = crate::ui::numbers::format_value(value);
+        return Some(format!("read as {value} {suffix}"));
+    }
+    if expression::is_literal(&parameter.expression.text) && !taken.expression.is_foreign_in(units)
+    {
+        return None;
+    }
+    if taken == *parameter {
+        return value_text(parameter, reads.scope(), units);
+    }
+    value_in(&taken, reads.scope(), reads.unit(parameter), units).map(|value| format!("= {value}"))
 }
 
 /// Rows a Parameters panel shows from outside its own table, read only.
@@ -477,50 +628,57 @@ pub struct Panel<'a, M> {
     pub edit: Option<&'a ParamEdit>,
     /// Why `edit` can't be saved, `None` when it can.
     pub error: Option<EditError>,
+    /// What becomes of the typed value of `edit`, where that is not what it says.
+    pub note: Option<String>,
     pub selected: Option<&'a str>,
     pub wrap: fn(ParamMessage) -> M,
     pub on_menu: fn(String, iced::Point) -> M,
     pub toggle: M,
     pub escape: M,
-    /// The tab shows an earlier state in History, so `+ Parameter` greys.
-    pub read_only: bool,
+    /// Why the tab only reads, which greys `+ Parameter`.
+    pub read_only: Option<&'a workspace::ReadOnly>,
 }
 
 impl<'a, M: Clone + 'a> Panel<'a, M> {
     /// The name and value fields of the row being typed, with why it cannot be saved.
     fn editor(&self, edit: &'a ParamEdit) -> iced::Element<'a, M> {
-        use icara::theme::{DANGER, TEXT_CAPTION};
+        use icara::theme::{DANGER, DISABLED_INK, TEXT_CAPTION};
         use iced::widget::{column, row, text};
 
         let wrap = self.wrap;
-        let field =
-            |id, hint, value: &'a str, on_input: fn(String) -> ParamMessage, on_enter, portion| {
-                let input = icara::inline_text_hint(
-                    hint,
-                    id,
-                    value,
-                    move |t| wrap(on_input(t)),
-                    wrap(on_enter),
-                );
-                icara::focus::field(
-                    hint,
-                    value,
-                    icara::system_keyboard(
-                        icara::select_on_focus(
-                            input.width(iced::Length::FillPortion(portion)),
-                            None,
-                            None,
-                            None,
-                        ),
-                        value,
+        let field = |id,
+                     (hint, max),
+                     value: &'a str,
+                     on_input: fn(String) -> ParamMessage,
+                     on_enter,
+                     portion| {
+            let input = icara::inline_text_hint(
+                hint,
+                max,
+                id,
+                value,
+                move |t| wrap(on_input(t)),
+                wrap(on_enter),
+            );
+            icara::focus::field(
+                hint,
+                value,
+                icara::system_keyboard(
+                    icara::select_on_focus(
+                        input.width(iced::Length::FillPortion(portion)),
+                        None,
+                        None,
+                        None,
                     ),
-                )
-            };
-        let fields = icara::tab_to(
+                    value,
+                ),
+            )
+        };
+        let fields = icara::tab_between(
             row![
                 field(
                     NAME_FIELD,
-                    "Name",
+                    ("Name", icara::MAX_NAME),
                     &edit.name,
                     ParamMessage::NameInput,
                     ParamMessage::NameEntered,
@@ -528,7 +686,7 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
                 ),
                 field(
                     EXPRESSION_FIELD,
-                    "Value",
+                    ("Value", icara::MAX_INPUT),
                     &edit.expression,
                     ParamMessage::ExpressionInput,
                     ParamMessage::Commit,
@@ -536,17 +694,24 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
                 ),
             ]
             .spacing(4),
-            NAME_FIELD,
-            EXPRESSION_FIELD,
+            [NAME_FIELD.into(), EXPRESSION_FIELD.into()],
         );
         let error = self
             .error
             .clone()
             .filter(|_| !edit.name.trim().is_empty() || !edit.expression.trim().is_empty())
             .filter(|error| edit.refused || !error.unfinished);
+        let color = if error.is_some() {
+            DANGER
+        } else {
+            DISABLED_INK
+        };
+        let line = error
+            .map(|error| error.message)
+            .or_else(|| self.note.clone());
         icara::commit_outside(
             column![fields]
-                .push(error.map(|e| text(e.message).size(TEXT_CAPTION).color(DANGER)))
+                .push(line.map(|line| text(line).size(TEXT_CAPTION).color(color)))
                 .spacing(2),
             wrap(ParamMessage::Commit),
             self.escape.clone(),
@@ -614,8 +779,48 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
         .into()
     }
 
-    pub fn view(self) -> iced::Element<'a, M> {
-        use iced::widget::{column, container, scrollable, text};
+    /// The panel in the side column: only its title with `+ Parameter` while it has no row, only
+    /// its title row where `look_ups` has it folded, which `open` opens. It folds by itself unless
+    /// a parameter is being typed.
+    pub fn side(self, look_ups: LookUps, open: M) -> workspace::SidePanel<'a, M> {
+        let typing = self.edit.is_some();
+        let read = self
+            .outer
+            .as_ref()
+            .is_some_and(|outer| !outer.rows.is_empty());
+        if self.rows.is_empty() && !typing && !read {
+            let title: iced::Element<'a, M> = icara::title_panel("Parameters", self.add())
+                .style(icara::theme::panel_translucent_style)
+                .width(iced::Length::Fill)
+                .into();
+            return title.into();
+        }
+        let count = self.rows.len();
+        let folded = || folded_panel(count, open.clone());
+        if look_ups.folded(LookUp::Parameters) {
+            return folded().into();
+        }
+        workspace::SidePanel {
+            panel: self.view(),
+            folded: (look_ups.folds(LookUp::Parameters) && !typing).then(folded),
+        }
+    }
+
+    /// The action in the panel's title.
+    fn add(&self) -> (&'a str, Option<M>, &'a str) {
+        (
+            "+ Parameter",
+            self.read_only
+                .is_none()
+                .then(|| (self.wrap)(ParamMessage::Add)),
+            self.read_only.map_or("", |why| &why.text),
+        )
+    }
+
+    fn view(self) -> iced::Element<'a, M> {
+        use iced::widget::{column, container, text};
+
+        let add = self.add();
 
         let wrap = self.wrap;
         let on_menu = self.on_menu;
@@ -633,11 +838,8 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
                 continue;
             }
             let name = row.name.clone();
-            let line = Self::line(
-                row,
-                name_column,
-                Some(wrap(ParamMessage::EditValue(name.clone()))),
-            );
+            let edit = || wrap(ParamMessage::EditValue(name.clone()));
+            let line = Self::line(row, name_column, self.read_only.is_none().then(edit));
             rows = rows.push(
                 icara::tree_row(
                     icara::RowIcon::Icon(icara::Icon::Parameter),
@@ -666,16 +868,6 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
         if let Some(edit) = self.edit.filter(|e| e.original.is_none()) {
             rows = rows.push(self.editor(edit));
         }
-        if self.rows.is_empty() && self.edit.is_none() {
-            rows = rows.push(
-                container(
-                    text("No parameters yet")
-                        .size(icara::theme::TEXT_ROW)
-                        .color(icara::theme::DISABLED_INK),
-                )
-                .padding([6, 6]),
-            );
-        }
         if let Some(outer) = &self.outer {
             rows = rows.push(
                 container(
@@ -699,12 +891,8 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
             "Parameters",
             false,
             self.toggle.clone(),
-            Some((
-                "+ Parameter",
-                (!self.read_only).then(|| wrap(ParamMessage::Add)),
-                workspace::READ_ONLY,
-            )),
-            scrollable(container(rows).padding(iced::Padding {
+            Some(add),
+            icara::scrollable(container(rows).padding(iced::Padding {
                 left: icara::timeline::GUTTER,
                 ..iced::Padding::ZERO
             }))

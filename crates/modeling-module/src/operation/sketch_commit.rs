@@ -9,7 +9,7 @@ use super::sketch_scale::{first_dimension_scale, scaled};
 use super::sketch_solve::{
     classify_addition, classify_typed, converged_moves, defining_driven, driving_changes, implied,
     implying_automatic, polygon_moves, solve_sketch, solve_typed, taking_freedom, typed_moves,
-    Addition,
+    Addition, TOO_LARGE_TO_SOLVE,
 };
 use super::sketch_spline::held_by_arms;
 use super::Operation;
@@ -33,6 +33,8 @@ pub enum EditError {
 pub enum ValueError {
     #[error("The other constraints cannot reach this value.")]
     Unreachable,
+    #[error("{TOO_LARGE_TO_SOLVE}")]
+    TooLarge,
 }
 
 /// Why a driven dimension does not turn driving.
@@ -53,6 +55,8 @@ pub enum AddError {
     Inconsistent,
     #[error("These constraints contradict others of the sketch.")]
     Conflicts(Vec<Uuid>),
+    #[error("{TOO_LARGE_TO_SOLVE}")]
+    TooLarge,
 }
 
 /// What adding constraints writes.
@@ -75,7 +79,8 @@ pub const fn constraint_value(constraint: &SketchConstraint) -> Option<f64> {
     match constraint {
         SketchConstraint::Distance { value, .. }
         | SketchConstraint::PointLineDistance { value, .. }
-        | SketchConstraint::Radius { value, .. } => Some(*value),
+        | SketchConstraint::Radius { value, .. }
+        | SketchConstraint::ArmLength { value, .. } => Some(*value),
         SketchConstraint::Angle { radians, .. } => Some(*radians),
         _ => None,
     }
@@ -208,33 +213,17 @@ pub fn followed_changes(stored: &Sketch, walked: &Sketch) -> Vec<SketchChange> {
             .then_some(SketchChange::MovePoint { id: *id, pos: *w })
     });
     let radii = stored.entities.iter().filter_map(|(id, e)| {
-        let (
-            SketchEntity::Circle { radius: r, .. },
-            Some((_, SketchEntity::Circle { radius, .. })),
-        ) = (
-            e,
-            walked
-                .entities
-                .iter()
-                .find(|(i, _)| i == id && !copies.contains(id)),
-        )
-        else {
-            return None;
-        };
-        ((r - radius).abs() > 1e-12).then_some(SketchChange::SetCircleRadius {
-            id: *id,
-            radius: *radius,
-        })
+        let r = e.saved_radius()?;
+        let (_, walked) = walked
+            .entities
+            .iter()
+            .find(|(i, _)| i == id && !copies.contains(id))?;
+        let radius = walked.saved_radius()?;
+        ((r - radius).abs() > 1e-12).then_some(SketchChange::SetCircleRadius { id: *id, radius })
     });
     let values = stored.constraints.iter().filter_map(|(id, c)| {
         let (_, w) = walked.constraints.iter().find(|(i, _)| i == id)?;
-        let value = match w {
-            SketchConstraint::Distance { value, .. }
-            | SketchConstraint::PointLineDistance { value, .. }
-            | SketchConstraint::Radius { value, .. } => *value,
-            SketchConstraint::Angle { radians, .. } => *radians,
-            _ => return None,
-        };
+        let value = constraint_value(w)?;
         (c != w).then_some(SketchChange::SetConstraintValue { id: *id, value })
     });
     let patterns = stored.patterns.iter().filter_map(|(id, p)| {
@@ -250,7 +239,7 @@ pub fn followed_changes(stored: &Sketch, walked: &Sketch) -> Vec<SketchChange> {
 /// The changes giving dimension `id` the typed `value`.
 ///
 /// # Errors
-/// [`ValueError::Unreachable`] when the sketch does not solve with the value.
+/// A [`ValueError`] when the sketch does not solve with the value.
 pub fn set_dimension_value(
     sketch: &Sketch,
     id: Uuid,
@@ -259,10 +248,18 @@ pub fn set_dimension_value(
     let change = SketchChange::SetConstraintValue { id, value };
     let mut valued = sketch.clone();
     valued.apply_change(change.clone());
-    if solve_typed(&valued).status == SolveStatus::Converged {
-        Ok(vec![change])
-    } else {
-        Err(ValueError::Unreachable)
+    // The change itself sets the side of an arm, so the solve would not find it moved.
+    let moves_fixed = sketch.constraints.iter().any(|(i, c)| {
+        matches!(c, SketchConstraint::ArmLength { arm, .. } if *i == id
+            && sketch.fixed_side(*arm).is_some_and(|side| (side - value).abs() > 1e-9))
+    });
+    if moves_fixed {
+        return Err(ValueError::Unreachable);
+    }
+    match solve_typed(&valued).status {
+        SolveStatus::Converged => Ok(vec![change]),
+        SolveStatus::Inconsistent => Err(ValueError::Unreachable),
+        SolveStatus::TooLarge => Err(ValueError::TooLarge),
     }
 }
 
@@ -409,6 +406,7 @@ pub fn add_constraints(
         Addition::Implied => implying(),
         Addition::Inconsistent => Err(AddError::Inconsistent),
         Addition::Conflicts(conflicts) => Err(AddError::Conflicts(conflicts)),
+        Addition::TooLarge => Err(AddError::TooLarge),
     }
 }
 
@@ -447,7 +445,10 @@ fn add_fixes(sketch: &Sketch, fixes: Vec<SketchConstraint>) -> Result<Adding, Ad
 
 /// Whether the Fixes of other geometry already hold all of `geometry`.
 fn held(sketch: &Sketch, geometry: Uuid) -> bool {
-    !matches!(sketch.entity(geometry), Some(SketchEntity::Circle { .. }))
+    sketch
+        .entity(geometry)
+        .is_none_or(|entity| entity.saved_radius().is_none())
+        && sketch.sides_of(geometry).is_empty()
         && sketch
             .fixed_points(geometry)
             .iter()

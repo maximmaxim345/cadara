@@ -290,3 +290,30 @@ fn a_new_round_profile_suits_the_body_and_takes_the_selected_edge() {
     part.msg("sweepprofile:round");
     assert_eq!(sweep(&part).round, Some(rod));
 }
+
+/// Lines picked one by one past a corner make one path, with a mitre at the corner.
+#[test]
+fn a_path_picked_past_a_corner_sweeps_around_it() {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:line");
+    part.click_sketch(0.0, 0.0);
+    part.click_sketch(40.0, 0.0);
+    part.click_sketch(40.0, 30.0);
+    part.msg("escape");
+    part.msg("finish");
+    part.msg("view:iso");
+    part.msg("fit");
+    part.msg("add:pipe");
+    part.msg("value:diameter=6");
+    part.click_world([20.0, 0.0, 0.0]);
+    assert_eq!(sweep(&part).path_len(), 1, "a chain stops at the corner");
+    part.msg("chain");
+    part.click_world([40.0, 15.0, 0.0]);
+    assert_eq!(sweep(&part).path_len(), 2);
+    let (volume, errors) = shown(&mut part);
+    assert!(errors.is_empty(), "{errors:?}");
+    let expected = 9.0 * std::f64::consts::PI * 70.0;
+    assert!((volume - expected).abs() < 1e-2, "{volume}, not {expected}");
+}

@@ -66,7 +66,9 @@ impl Dialog {
     }
 
     fn edit(&mut self, edits: Vec<AssemblyTransaction>) {
-        let writes = self.tool().edit(&mut Batches::<()>::default(), None, edits);
+        let writes = self
+            .tool()
+            .edit(&mut Batches::<()>::default(), None, edits, None);
         self.write(writes);
     }
 
@@ -228,7 +230,7 @@ fn an_edited_view_accepts_as_the_edits_it_made() {
         change: ExplosionChange::Rename("Lid off".into()),
     });
     let draft = dialog.session.draft.take().unwrap();
-    let (draft, fits) = draft.rebased(&dialog.assembly);
+    let (draft, fits) = draft.rebased(&dialog.assembly, None);
     assert!(fits);
     assert_eq!(draft.draft.item.explosion().unwrap().name, "Lid off");
     dialog.session.apply(SessionChange::OpenDraft(draft));

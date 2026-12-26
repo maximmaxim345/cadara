@@ -69,16 +69,56 @@ pub(crate) fn footed_panel_edge_to_edge<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
     footer: impl Into<Element<'a, Message>>,
 ) -> container::Container<'a, Message> {
-    let head = column![
-        container::Container::new(heading(title)).padding(Padding {
-            top: 4.0 - PANEL_OUTLINE + 2.0,
+    footed(footed_title(title), content, footer)
+}
+
+/// A [`footed_panel`] that a press on its title line folds to that line and opens again.
+pub fn folding_footed_panel<'a, Message: Clone + 'a>(
+    title: impl text::IntoFragment<'a>,
+    folded: bool,
+    on_toggle: Message,
+    content: impl Into<Element<'a, Message>>,
+    footer: impl Into<Element<'a, Message>>,
+) -> container::Container<'a, Message> {
+    let title = title.into_fragment();
+    let chevron = crate::button::fold_button(folded, on_toggle.clone()).name(title.clone());
+    let title = footed_title(title).width(iced::Length::Fill);
+    // Its own background stays clear of the rounded corner.
+    let chevron = container::Container::new(chevron).padding(4.0 - PANEL_OUTLINE);
+    let line = iced::widget::row![title, chevron].align_y(iced::Alignment::Center);
+    let line = crate::tap_area(line).on_press(on_toggle);
+    if folded {
+        container::Container::new(line)
+            .style(panel_style)
+            .padding(PANEL_OUTLINE)
+    } else {
+        let content = container::Container::new(content).padding(Padding {
+            top: CONTENT_TOP,
             right: CONTENT_INSET,
-            bottom: 2.0,
+            bottom: CONTENT_BOTTOM,
             left: CONTENT_INSET,
-        }),
-        rule::horizontal(1).style(heading_rule),
-    ]
-    .spacing(2);
+        });
+        footed(line, content, footer)
+    }
+}
+
+fn footed_title<'a, Message: 'a>(
+    title: impl text::IntoFragment<'a>,
+) -> container::Container<'a, Message> {
+    container::Container::new(heading(title)).padding(Padding {
+        top: 4.0 - PANEL_OUTLINE + 2.0,
+        right: CONTENT_INSET,
+        bottom: 2.0,
+        left: CONTENT_INSET,
+    })
+}
+
+fn footed<'a, Message: 'a>(
+    title: impl Into<Element<'a, Message>>,
+    content: impl Into<Element<'a, Message>>,
+    footer: impl Into<Element<'a, Message>>,
+) -> container::Container<'a, Message> {
+    let head = column![title.into(), rule::horizontal(1).style(heading_rule)].spacing(2);
     container::Container::new(crate::share_column(
         vec![head.into(), content.into(), footer.into()],
         1,
@@ -88,6 +128,51 @@ pub(crate) fn footed_panel_edge_to_edge<'a, Message: 'a>(
     ))
     .style(panel_style)
     .padding(PANEL_OUTLINE)
+}
+
+/// A panel's title with room for what follows at the right.
+fn title_row<'a, Message: 'a>(
+    title: impl text::IntoFragment<'a>,
+) -> iced::widget::Row<'a, Message> {
+    iced::widget::row![
+        container::Container::new(heading(title)).padding([2, 8]),
+        iced::widget::space().width(iced::Length::Fill),
+    ]
+    .align_y(iced::Alignment::Center)
+}
+
+/// The action of a panel's title: its label, its message, and its tip while greyed without one.
+fn title_action<'a, Message: Clone + 'a>(
+    (label, message, tip): (&'a str, Option<Message>, &'a str),
+) -> Element<'a, Message> {
+    let greyed = message.is_none();
+    let button =
+        container::Container::new(crate::button::link_button(label, message)).id(crate::CONTROL);
+    if greyed {
+        crate::tooltip(button, tip)
+    } else {
+        button.into()
+    }
+}
+
+/// A panel with nothing in it yet: its title and the `action` that adds to it, as in
+/// [`collapsible_panel`].
+pub fn title_panel<'a, Message: Clone + 'a>(
+    title: impl text::IntoFragment<'a>,
+    action: (&'a str, Option<Message>, &'a str),
+) -> container::Container<'a, Message> {
+    container::Container::new(
+        title_row(title)
+            .push(title_action(action))
+            .height(title_height()),
+    )
+    .style(panel_style)
+    .padding(4)
+}
+
+/// Height of a panel's title row.
+fn title_height() -> f32 {
+    crate::density::height(crate::density::line(TEXT_HEADING) + 4.0)
 }
 
 /// A titled panel whose body collapses behind a chevron, with an optional heading `action`:
@@ -101,21 +186,9 @@ pub fn collapsible_panel<'a, Message: Clone + 'a>(
 ) -> container::Container<'a, Message> {
     let title = title.into_fragment();
     let name = title.clone();
-    let header = iced::widget::row![
-        container::Container::new(heading(title)).padding([2, 8]),
-        iced::widget::space().width(iced::Length::Fill),
-    ]
-    .push(action.map(|(label, message, tip)| {
-        let greyed = message.is_none();
-        let button = crate::button::link_button(label, message);
-        if greyed {
-            crate::tooltip(button, tip)
-        } else {
-            button.into()
-        }
-    }))
-    .push(crate::button::fold_button(collapsed, on_toggle).name(name))
-    .align_y(iced::Alignment::Center);
+    let header = title_row(title)
+        .push(action.map(title_action))
+        .push(crate::button::fold_button(collapsed, on_toggle).name(name));
     let mut body = column![header];
     if !collapsed {
         body = body
@@ -125,6 +198,15 @@ pub fn collapsible_panel<'a, Message: Clone + 'a>(
     container::Container::new(body.spacing(2))
         .style(crate::theme::panel_style)
         .padding(4)
+}
+
+/// Height of a [`collapsible_panel`] that shows `rows` tree rows.
+#[must_use]
+pub fn height_of_rows(rows: u8) -> f32 {
+    let title = title_height();
+    let row = crate::density::height(crate::tree_row::ROW_HEIGHT);
+    // The outline's padding, the line under the title with the space around it, the body's padding.
+    f32::from(rows).mul_add(row, 8.0 + title + 5.0 + 16.0)
 }
 
 /// An open panel whose title row ends in `controls`, like a list its rows are being picked in.
@@ -265,6 +347,21 @@ pub(crate) fn accept_bar<'a, Message: Clone + 'a>(
     action_first(cancel, accept)
 }
 
+/// The [`dialog_footer`] of a dialog with one `action`, its bottom corners rounded by `left` and
+/// `right`.
+pub(crate) fn action_bar<'a, Message: Clone + 'a>(
+    action: (&'a str, Option<Message>),
+    left: f32,
+    right: f32,
+) -> Element<'a, Message> {
+    let radius = Radius::new(0).bottom_left(left).bottom_right(right);
+    column![
+        rule::horizontal(1).style(heading_rule),
+        container(footer_action(action, radius)).height(crate::density::height(32.0)),
+    ]
+    .into()
+}
+
 /// A [`dialog_footer`] whose `action`, like Export, the keyboard reaches before `cancel`, also
 /// while it is greyed, for a dialog Enter doesn't accept.
 pub fn action_footer<'a, Message: Clone + 'a>(
@@ -335,6 +432,7 @@ pub fn heading<'a>(label: impl text::IntoFragment<'a>) -> text::Text<'a> {
         .font(crate::fonts::SERIF_SEMIBOLD)
         .size(TEXT_HEADING)
         .color(INK)
+        .wrapping(text::Wrapping::WordOrGlyph)
 }
 
 /// Non-blocking error notice shown over a page.

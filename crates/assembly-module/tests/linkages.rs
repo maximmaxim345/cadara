@@ -6,8 +6,10 @@ use assembly_module::freedom::Freedom;
 use assembly_module::joint::{Joint, JointChange, JointKind, JointLimits, Limits, Snap};
 use assembly_module::linkage::LinkageDrag;
 use assembly_module::number::Number;
+use assembly_module::pattern::{InstancePattern, InstancePatternKind, PatternAxis};
 use assembly_module::session::{AssemblySession, DraftItem};
 use modeling_module::expression::{Expression, Parameter, Units};
+use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::snap::SnapGeometry;
 use modeling_module::transfer::{Reader, Writer};
@@ -273,8 +275,17 @@ fn around(at: [f64; 3], degrees: f64) -> [f64; 2] {
     [0.5 + x * cos - y * sin, 0.5 + x * sin + y * cos]
 }
 
-fn linkage(joint: u128) -> Freedom {
-    Freedom::Linkage { joint: id(joint) }
+/// The joint that places a part its loops let move.
+fn linkage(freedom: Freedom) -> Option<Uuid> {
+    match freedom {
+        Freedom::Linkage { joint, .. } => Some(joint),
+        _ => None,
+    }
+}
+
+/// Whether a drag turns a part of a loop about an axis that stays where it is.
+fn turns_in_place(freedom: Freedom) -> bool {
+    matches!(freedom, Freedom::Linkage { turns_about, .. } if turns_about.is_some())
 }
 
 #[test]
@@ -284,18 +295,20 @@ fn every_bar_of_a_four_bar_moves_and_the_ground_is_held() {
     let freedom = |part| built.freedom(id(part));
 
     assert_eq!(freedom(GROUND), Freedom::Held);
-    assert_eq!(freedom(CRANK), linkage(CRANK_JOINT));
-    assert_eq!(freedom(COUPLER), linkage(COUPLER_JOINT));
-    assert_eq!(freedom(ROCKER), linkage(ROCKER_JOINT));
-    assert_eq!(freedom(PIN), linkage(ROCKER_JOINT));
+    assert_eq!(linkage(freedom(CRANK)), Some(id(CRANK_JOINT)));
+    assert_eq!(linkage(freedom(COUPLER)), Some(id(COUPLER_JOINT)));
+    assert_eq!(linkage(freedom(ROCKER)), Some(id(ROCKER_JOINT)));
+    assert_eq!(linkage(freedom(PIN)), Some(id(ROCKER_JOINT)));
+    let in_place = [CRANK, COUPLER, ROCKER, PIN].map(|part| turns_in_place(freedom(part)));
+    assert_eq!(in_place, [true, false, true, true]);
 
     let mut writer = Writer::new();
     let written = built.write(&mut writer);
-    let bytes = writer.finish(&written).unwrap();
+    let bytes = writer.message(&written).unwrap();
     let (reader, written) = Reader::read(&bytes).unwrap();
     let written: assembly_module::build::WrittenAssembly = written;
     let read = written.read(&reader).unwrap();
-    assert_eq!(read.freedom(id(PIN)), linkage(ROCKER_JOINT));
+    assert_eq!(linkage(read.freedom(id(PIN))), Some(id(ROCKER_JOINT)));
 }
 
 #[test]
@@ -468,7 +481,11 @@ fn a_door_turns_on_hinges_as_far_out_of_line_as_the_build_accepts() {
         f.join(CLOSING, hinge, [PIN, FLAG], [0.0, 0.0], 0.0);
         let built = f.build();
         assert_built(&built);
-        assert_eq!(built.freedom(id(CRANK)), linkage(CRANK_JOINT), "{off}");
+        assert_eq!(
+            linkage(built.freedom(id(CRANK))),
+            Some(id(CRANK_JOINT)),
+            "{off}"
+        );
 
         let grab = arm(&built, CRANK);
         let mut drag = LinkageDrag::new(&built, id(CRANK), grab).unwrap();
@@ -503,7 +520,7 @@ fn a_joint_with_an_expression_stands_still_unless_its_own_part_is_dragged() {
 
     assert_eq!(built.freedom(id(ROCKER)), Freedom::Held);
     assert_eq!(built.freedom(id(COUPLER)), Freedom::Held);
-    assert_eq!(built.freedom(id(CRANK)), linkage(CRANK_JOINT));
+    assert_eq!(linkage(built.freedom(id(CRANK))), Some(id(CRANK_JOINT)));
 
     let grab = center(&built, CRANK);
     let grab = [grab[0] + 10.0, grab[1], grab[2]];
@@ -532,7 +549,7 @@ fn an_expression_of_the_closing_joint_holds_nothing_and_stays() {
     );
     let built = f.build();
     assert_built(&built);
-    assert_eq!(built.freedom(id(ROCKER)), linkage(ROCKER_JOINT));
+    assert_eq!(linkage(built.freedom(id(ROCKER))), Some(id(ROCKER_JOINT)));
 
     let grab = arm(&built, CRANK);
     let mut drag = LinkageDrag::new(&built, id(CRANK), grab).unwrap();
@@ -585,7 +602,7 @@ fn a_part_hanging_on_a_loop_turns_on_its_own_joint() {
         panic!("the flag turns on its hinge alone");
     };
     assert_eq!(joint, id(FLAG_JOINT));
-    assert_eq!(built.freedom(id(ROCKER)), linkage(ROCKER_JOINT));
+    assert_eq!(linkage(built.freedom(id(ROCKER))), Some(id(ROCKER_JOINT)));
 }
 
 #[test]
@@ -593,7 +610,7 @@ fn a_part_the_loop_turned_on_its_own_joint_drags_from_where_it_stands() {
     let mut f = four_bar_closed_by_the_build(true);
     let start = f.build();
     assert_built(&start);
-    assert_eq!(start.freedom(id(FLAG)), linkage(FLAG_JOINT));
+    assert_eq!(linkage(start.freedom(id(FLAG))), Some(id(FLAG_JOINT)));
 
     let grab = arm(&start, FLAG);
     let mut drag = LinkageDrag::new(&start, id(FLAG), grab).unwrap();
@@ -705,4 +722,80 @@ fn a_loose_four_bar_moves_its_bars_about_the_part_it_hangs_on() {
     assert_built(&moved);
     assert_eq!(center(&moved, GROUND), center(&built, GROUND));
     assert!(apart(center(&moved, COUPLER), center(&built, COUPLER)) > 1.0);
+}
+
+/// Copies `part` as `kind` says.
+fn copied(f: &mut Fixture, part: u128, kind: InstancePatternKind) {
+    let pattern = InstancePattern {
+        id: id(970),
+        name: "Pattern 1".into(),
+        parts: vec![id(part)],
+        kind,
+        skipped: Vec::new(),
+        expressions: Default::default(),
+    };
+    (f.assembly).apply(AssemblyTransaction::AddPattern(pattern));
+}
+
+#[test]
+fn a_copy_of_a_bar_pulls_the_whole_four_bar_with_it() {
+    let mut f = closed_four_bar();
+    let half_turn = InstancePatternKind::Circular {
+        axis: PatternAxis::world(WorldAxis::Z),
+        count: 2,
+        angle_deg: 360.0,
+    };
+    copied(&mut f, COUPLER, half_turn);
+    let start = f.build();
+    assert_built(&start);
+    let copy = start.copies[0].id;
+    assert_eq!(linkage(start.freedom(copy)), Some(id(COUPLER_JOINT)));
+
+    let (part, to_part) = start.pulled(copy);
+    assert_eq!(part, id(COUPLER));
+    let grab = centers(&start)[&copy];
+    let on_part: [f64; 3] = (to_part * Point3::from(grab)).into();
+    assert!(apart(on_part, center(&start, COUPLER)) < 1e-9);
+    let mut drag = LinkageDrag::new(&start, part, on_part).unwrap();
+    // The hand turns the copy's hinge 20 degrees about where it lies, the world's Z.
+    let (sin, cos) = 20f64.to_radians().sin_cos();
+    let around_hinge = |[x, y, _]: [f64; 3]| {
+        let [x, y] = [x + 0.5, y + 0.5];
+        [x * cos - y * sin - 0.5, x * sin + y * cos - 0.5]
+    };
+    let hand = around_hinge(grab);
+    let eye = to_part * Point3::new(hand[0], hand[1], 300.0);
+    let down = to_part * nalgebra::Vector3::new(0.0, 0.0, -1.0);
+    drag.pull(eye.into(), down.into());
+
+    let (_, built) = f.shown(&drag);
+    assert_closed_at(&built, 80.0);
+    let [x, y, _] = centers(&built)[&copy];
+    assert!((x - hand[0]).hypot(y - hand[1]) < 1e-6);
+}
+
+#[test]
+fn a_loop_held_by_a_copy_of_its_own_bar_does_not_drag() {
+    let mut f = Fixture::new(&[
+        (GROUND, 0.0, true),
+        (CRANK, 5.0, false),
+        (FLAG, 10.0, false),
+    ]);
+    let hinge = JointKind::Revolute;
+    f.join(CRANK_JOINT, hinge, [CRANK, GROUND], [0.0, 0.0], 0.0);
+    f.join(FLAG_JOINT, hinge, [FLAG, CRANK], [0.0, 0.0], 0.0);
+    let row = InstancePatternKind::Linear {
+        direction: PatternAxis::world(WorldAxis::X),
+        count: 2,
+        spacing: 30.0,
+    };
+    copied(&mut f, CRANK, row);
+    let copy = f.build().copies[0].id;
+    // The copy turns with the crank and would take the closing joint off the flag.
+    f.join(CLOSING, hinge, [FLAG, copy.as_u128()], [-30.0, 0.0], 0.0);
+    let built = f.build();
+    assert_built(&built);
+    assert_eq!(built.freedom(id(CRANK)), Freedom::Held);
+    assert_eq!(built.freedom(id(FLAG)), Freedom::Held);
+    assert_eq!(built.freedom(copy), Freedom::Held);
 }

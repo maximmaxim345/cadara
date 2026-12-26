@@ -36,25 +36,37 @@ impl App {
         }
         let step = progress
             .step
+            .filter(|_| progress.taken.is_none())
             .and_then(|step| step_name(view, data, step.part, step.step.step));
-        let stops = if self.shown_history().is_some() {
+        let shown = self.shown_history();
+        let stops = if shown.is_some_and(|history| history.review().is_some()) {
+            "Stop keeps the model on screen."
+        } else if shown.is_some() {
             "Stop keeps the point on screen."
         } else if step.is_some() {
             "Stop leaves this step out until it or a step before it changes."
         } else {
             "Stop shows the model from before this change."
         };
-        let name = step.unwrap_or_else(|| "the model".to_owned());
+        let line = match (progress.taken, step) {
+            (Some((taken, parts)), _) => [
+                String::new(),
+                format!("Loading part {taken} of {parts}"),
+                String::new(),
+            ],
+            (None, step) => [
+                "Building ".into(),
+                step.unwrap_or_else(|| "the model".to_owned()),
+                String::new(),
+            ],
+        };
         let content: iced::Element<'_, Message> = if running < STOP_AFTER {
-            body(format!("Building {name}")).into()
+            body(line.concat()).into()
         } else {
+            let [before, name, _] = line;
             iced::widget::column![
                 crate::export_notice::line_with_stop(
-                    [
-                        "Building ".into(),
-                        name,
-                        format!(", {} s", running.as_secs())
-                    ],
+                    [before, name, format!(", {} s", running.as_secs())],
                     Some(Message::StopBuild),
                 ),
                 iced::widget::text(stops)

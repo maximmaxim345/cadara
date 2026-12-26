@@ -33,6 +33,10 @@ printer and opening them in a slicer is `3D print`, `print.md`.
 
   An option of one format has its row right below `Format`, as `Quality`
   has, so a format added later brings a line in the list and at most a row.
+- An STL file can't say its unit, so the dialog does while STL is chosen:
+  "STL has no unit. The numbers are millimeters." Every format is written in
+  millimeters, whatever unit the document shows, and STEP and 3MF files say
+  so themselves.
 - With the keyboard's ring on `Format` Up and Down take the format before or
   after it, without opening the list.
 - The line over the footer says what Export writes with the current choices
@@ -313,6 +317,7 @@ A DXF file holds flat lines at full size, for a laser cutter, a router, a
 drawing or another CAD tool. CADara writes these files and does not read
 them. A part
 bent from sheet is laid flat first with its own tool (`flat-pattern.md`).
+The PDF and DXF files of a drawing's sheet are in `drawings.md`.
 
 With DXF chosen `Contents` says what the file holds: `Selection`, what was
 selected before the dialog opened, or `View`, parts seen from a side. It
@@ -326,8 +331,9 @@ starts on `Selection` when a flat face or a sketch was selected, else on
   placed part.
 - The dialog has no `Parts`, `Quality` and `Files`. Below `Contents` it
   shows the face with its size and holes ("120 x 80 mm, 4
-  holes") or the sketch with its name and size, then its notes, and the line
-  over the footer says "Writes Plate.dxf in millimeters at full size."
+  holes") or the sketch with its name and size, in the unit of the document,
+  then its notes, and the line over the footer says "Writes Plate.dxf in
+  millimeters at full size."
 - What was selected stays outlined in the view, and a click there or in the
   Parts panel changes nothing. The picked parts are back with `View` and the
   next other format.
@@ -356,7 +362,8 @@ What the file of a face or sketch holds:
 - Lines, circles and arcs as such, one after another around each closed
   outline. Any other curve, like an ellipse or a spline, becomes short lines
   at most 0.01 mm off, and a note counts them ("1 curve is written as short
-  lines, at most 0.01 mm off."). There is no choice for it.
+  lines, at most 0.01 mm off.", in inches "0.0004 in"). There is no choice
+  for it.
 - DXF R2000, the oldest version that says its unit, which is always
   millimeters.
 - A face as seen from outside the part, with up where the part has it. The
@@ -367,6 +374,7 @@ What the file of a face or sketch holds:
 - A sketch in its own coordinates, without construction geometry. A curve
   drawn twice is written once. Two lines that lie on each other only in part
   are both written, so a machine runs along that stretch twice.
+- A text of a sketch is written as the outlines of its letters.
 - Open curves of a sketch are written too, with a warning ("1 line or outline
   is open. It is cut as drawn.").
 - Projected model edges of a sketch are written like drawn curves, since they
@@ -468,8 +476,9 @@ behind it say what goes through (`crates/model-io/src/flat.rs`):
 
 - STEP and 3MF files carry the color of each body's material
   (`materials.md`, "Exports"). 3MF also names the material of each body.
-- A body without a material has no color in the file, and the program
-  opening it picks one. Metalness, roughness and density are in no file.
+- A body without a material carries the color of the file it was imported
+  from, which 3MF names by its code. Without that it has no color, and the
+  program opening the file picks one. Metalness, roughness and density are in no file.
 - STL, OBJ and DXF have no color.
 
 ## Assemblies
@@ -486,9 +495,10 @@ behind it say what goes through (`crates/model-io/src/flat.rs`):
   Export is greyed.
 - Parts shown apart in an exploded view export where they are placed
   (`assembly.md` section 12), without closing the view.
-- A placed sub-assembly exports as it shows, with every instance, since
-  what its own tab hides stays in that tab.
-- The copies of a pattern (`assembly.md`, section 12) export like
+- A placed sub-assembly exports as it shows, without the parts hidden inside
+  it here (`assembly.md`, section 16). What its own tab hides stays in that
+  tab.
+- The copies of a pattern (`assembly.md`, section 13) export like
   instances, named "Leg #2" after the part they copy.
 - Exports carry the names the Parts panel shows
   (`export::assembly_product`): in STEP every body and instance is a

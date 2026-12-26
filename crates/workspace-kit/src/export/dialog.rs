@@ -11,6 +11,7 @@ use super::{
 use model_cache::{ModelCache, ViewParts};
 use model_io::mesh_export::Refinement;
 use model_io::view::ViewDrawing;
+use modeling_module::expression::LengthUnit;
 use occara::step::Product;
 use project::{DataId, ProjectView};
 use std::sync::Arc;
@@ -37,6 +38,8 @@ pub struct Exportable<'a, Id> {
     pub rolled_back: bool,
     /// What a DXF file holds, read while DXF is chosen.
     pub dxf: Option<Dxf>,
+    /// The unit the size of the outline reads in.
+    pub unit: LengthUnit,
 }
 
 /// What a DXF file of the open dialog holds.
@@ -115,6 +118,8 @@ pub enum Output {
 
 /// What the dialog says while [`Exportable::rolled_back`].
 const ROLLED_BACK: &str = "The model is rolled back. Steps below the marker are not in the file.";
+/// What a program opening an STL file has to be told, since the file cannot say it.
+const STL_NOTE: &str = "STL has no unit. The numbers are millimeters.";
 /// What a program opening an OBJ file has to be told, since the file cannot say it.
 const OBJ_NOTE: &str = "OBJ has no unit. The numbers are millimeters, with Z up.";
 /// How long an export without a dialog, as the debug driver asks for, waits for the lines of a view.
@@ -528,6 +533,7 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
             ref note,
             ref dxf,
             rolled_back,
+            unit,
         } = *exportable;
         let (outline, drawing) = match dxf {
             Some(Dxf::Outline(outline)) => (Some(outline), None),
@@ -567,7 +573,7 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
             body = body.extend(self.drawing_rows(drawing.is_some(), runs, send));
         }
         if let Some(Ok(outline)) = outline {
-            body = body.push(outline_rows(outline));
+            body = body.push(outline_rows(outline, unit));
         }
         if !matches!(choices.format, Format::Step | Format::Dxf) {
             let quality = |label, refinement| icara::RowChoice {
@@ -588,9 +594,14 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
                 ],
             ));
         }
-        if choices.format == Format::Obj {
+        let units_note = match choices.format {
+            Format::Stl => Some(STL_NOTE),
+            Format::Obj => Some(OBJ_NOTE),
+            _ => None,
+        };
+        if let Some(note) = units_note {
             body = body.push(
-                iced::widget::text(OBJ_NOTE)
+                iced::widget::text(note)
                     .size(icara::theme::TEXT_SMALL)
                     .width(iced::Length::Fill),
             );
@@ -613,7 +624,9 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
         let writes = ready && self.replace.is_none();
         let mut line = match (outline, drawing) {
             (Some(outline), _) => outline_line(outline.as_ref(), self.stamp.as_deref()),
-            (_, Some(drawing)) if picked > 0 => self.view_line(drawing.as_ref(), document, parts),
+            (_, Some(drawing)) if picked > 0 => {
+                self.view_line(drawing.as_ref(), document, parts, unit)
+            }
             _ => self.summary(document, parts),
         };
         if let Some(note) = note.as_ref().filter(|_| writes && outline.is_none()) {
@@ -820,6 +833,7 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
         drawing: Result<&Option<Arc<ViewDrawing>>, &ExportError>,
         document: &str,
         parts: &[Listed<Id>],
+        unit: LengthUnit,
     ) -> String {
         match drawing {
             Err(ExportError::Building) => BUILDING.into(),
@@ -828,7 +842,7 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
             Ok(Some(drawing)) => format!(
                 "{WRITES} {}.dxf, {} at full size.",
                 files::stamped(&self.view_name(document, parts), self.stamp.as_deref()),
-                size_line(drawing.size())
+                size_line(drawing.size(), unit)
             ),
         }
     }
@@ -1216,18 +1230,18 @@ fn outline_line(outline: Result<&Outline, &ExportError>, stamp: Option<&str>) ->
 }
 
 /// The face or sketch a DXF file holds, with what its lines don't show.
-fn outline_rows<'a, M: Clone + 'a>(outline: &Outline) -> iced::Element<'a, M> {
+fn outline_rows<'a, M: Clone + 'a>(outline: &Outline, unit: LengthUnit) -> iced::Element<'a, M> {
     let label = if outline.sketch.is_some() {
         "Sketch"
     } else {
         "Face"
     };
-    let summary = iced::widget::text(outline.summary())
+    let summary = iced::widget::text(outline.summary(unit))
         .size(icara::theme::TEXT_BODY)
         .width(iced::Length::Fill);
     iced::widget::column![
         icara::caption(label, summary),
-        icara::status_block(outline.notes())
+        icara::status_block(outline.notes(unit))
     ]
     .spacing(6)
     .into()

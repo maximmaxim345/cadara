@@ -1,4 +1,5 @@
 use iced::time::{Duration, Instant};
+use modeling_module::inputs::NoProject;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPlane, SketchPoint,
@@ -97,6 +98,7 @@ fn cube() -> PersistentData {
             name: "x".into(),
             operation,
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }
@@ -326,7 +328,7 @@ fn constraint_pick(
 ) -> Option<SketchPick> {
     let pick = pick_at(
         sketch,
-        &snap(sketch, cursor.pos, cursor.px_per_world, false),
+        &snap(sketch, cursor.pos, cursor.px_per_world, false, &NoProject),
         cursor.pos,
         cursor.px_per_world,
     );

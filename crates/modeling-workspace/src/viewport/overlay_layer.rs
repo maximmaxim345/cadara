@@ -2,6 +2,7 @@
 //! ghosts, the grid and the rest (`crate::viewport::overlays`). It draws in the pass the surface
 //! renderer drew in, testing against the depth it left there, and reads nothing else of it.
 
+use std::collections::HashSet;
 use std::ops::Range;
 
 use iced::wgpu::{self, util::DeviceExt};
@@ -45,15 +46,15 @@ mod value_handle_mesh;
 mod view_cube;
 
 use axes::axis_strokes;
-use colors::Colors;
-pub use colors::AXIS_COLORS;
+use colors::{ColorBinding, Colors};
+pub use colors::{AXIS_COLORS, OTHERS_EDGE_COLOR};
 use flat_pattern::FlatStrokes;
 use ghosts::GhostBuffers;
 use grid::{grid_lines, GridLine};
 use idle_sketches::Fill;
 use joint_handle_mesh::joint_handle_triangles;
 use manipulator_mesh::manipulator_triangles;
-use model_edges::ModelEdges;
+use model_edges::{side_key, ModelEdges, SideKey};
 use model_faces::ModelFaces;
 use pipelines::{
     color_buffer, create_color_layout, create_color_pipeline, create_flat_pipeline,
@@ -140,6 +141,8 @@ pub(super) struct OverlayLayer {
     /// What overlapping parts share, as the Interference tool found it.
     interference_ghost: Option<GhostBuffers>,
     conflict_ghost: Option<GhostBuffers>,
+    /// The drafts other people have open.
+    others_ghost: Option<GhostBuffers>,
     sketch: SketchMemo<SketchBuffers>,
     /// Joint snap markers, drawn over the model.
     snap_markers: Option<StrokeBuffer>,
@@ -181,6 +184,8 @@ pub(super) struct OverlayLayer {
     guides: bool,
     /// The model's edges while a plane cuts, without those hidden behind its caps.
     cut_edges: Option<StrokeBuffer>,
+    /// The segments `Self::cut_traced`'s planes touch without keeping the body they bound.
+    cut_away: HashSet<SideKey>,
     /// The mesh, planes and camera eye `cut_edges` was culled for.
     cut_edges_for: Option<(uuid::Uuid, Clip, glam::Vec4)>,
 }
@@ -333,6 +338,7 @@ impl OverlayLayer {
             removed_ghost: None,
             interference_ghost: None,
             conflict_ghost: None,
+            others_ghost: None,
             edges: None,
             kept_edges: Vec::new(),
             faces: None,
@@ -359,6 +365,7 @@ impl OverlayLayer {
             guides: true,
             cut_edges: None,
             cut_edges_for: None,
+            cut_away: HashSet::new(),
         }
     }
 
@@ -409,7 +416,8 @@ impl OverlayLayer {
             bytemuck::cast_slice(&no_section_uniform(frame.viewport())),
         );
         let traced = (!clip.planes().is_empty()).then_some((mesh_data.id, clip));
-        if traced != self.cut_traced {
+        let newly_cut = traced != self.cut_traced;
+        if newly_cut {
             let stroke = if clip.slice {
                 Stroke::Slice
             } else {
@@ -463,7 +471,7 @@ impl OverlayLayer {
             &joint_handle_triangles(&camera, bounds, &content.state),
             "joint handles",
         );
-        let offset_handle = content.state.tools.value_handle.is_some_and(|h| {
+        let offset_handle = content.state.tools.value_handle.as_ref().is_some_and(|h| {
             matches!(
                 h.target,
                 crate::viewport::value_handle::HandleTarget::SketchOffset(_)
@@ -491,7 +499,11 @@ impl OverlayLayer {
         self.guides =
             content.state.view.appearance.show_guides() || content.sketch.sketch.is_some();
         self.grid = if self.guides && content.sketch.sketch.is_none() {
-            color_buffer(device, &grid_lines(&camera), "ground grid")
+            color_buffer(
+                device,
+                &grid_lines(&camera, content.state.inbox.rounding),
+                "ground grid",
+            )
         } else {
             None
         };
@@ -535,12 +547,19 @@ impl OverlayLayer {
                 &mut self.conflict_ghost,
                 content.state.inbox.conflict.as_deref(),
             ),
+            (&mut self.others_ghost, content.others.0.as_deref()),
         ] {
             if buffers.as_ref().map(|b| b.id) != ghost.map(|g| g.mesh.id) {
                 *buffers = ghost.and_then(|g| GhostBuffers::build(device, g));
             }
         }
 
+        if newly_cut {
+            self.cut_away = match &self.edges {
+                Some(edges) if traced.is_some() => edges.cut_away(&content.mesh, &clip),
+                _ => HashSet::new(),
+            };
+        }
         // A cut shows the inner sides of the model as caps, which hide every
         // edge whose faces all turn away from the camera.
         let cutting = self.guides && !clip.planes().is_empty();
@@ -560,9 +579,10 @@ impl OverlayLayer {
                     Projection::Perspective { .. } => at - input.view.eye,
                     Projection::Orthographic { .. } => input.view.front,
                 };
-                let shown = edges.segments(&content.mesh).filter(|(segment, normals)| {
+                let shown = edges.segments(&content.mesh).filter(|(segment, beside)| {
                     let view = toward(segment.a.midpoint(segment.b));
-                    normals.is_empty() || normals.iter().any(|n| n.dot(view) < 0.0)
+                    (beside.is_empty() || beside.iter().any(|t| t.normal.dot(view) < 0.0))
+                        && !self.is_cut_away(segment)
                 });
                 StrokeBuffer::build(
                     device,
@@ -605,7 +625,9 @@ impl OverlayLayer {
                 };
                 (
                     stroke,
-                    Segment::polyline(&edges[index].polyline, stroke.width()).collect(),
+                    Segment::polyline(&edges[index].polyline, stroke.width())
+                        .filter(|segment| !self.is_cut_away(segment))
+                        .collect(),
                 )
             }),
         );
@@ -617,6 +639,11 @@ impl OverlayLayer {
         self.preview_subtracts = highlights.preview_subtracts;
         self.dimmed_faces = highlights.dimmed_faces;
         self.highlights_through = highlights.before_draft;
+    }
+
+    /// Whether a section plane `segment` lies on removes the body it bounds.
+    fn is_cut_away(&self, segment: &Segment) -> bool {
+        !self.cut_away.is_empty() && self.cut_away.contains(&side_key(segment.a, segment.b))
     }
 
     /// Draws the faces of `spans` from the overlay's copy of the shown mesh.
@@ -728,6 +755,7 @@ impl OverlayLayer {
             self.draw_images(render_pass);
             self.draw_ghosts(render_pass);
         }
+        self.draw_others(render_pass);
 
         // Finished sketches and datum planes stay visible while modeling.
         if sketch.overlay.is_none() {
@@ -920,28 +948,26 @@ impl OverlayLayer {
                 &[shown][..],
             ),
         ] {
-            let Some(ghost) = ghost else {
-                continue;
-            };
-            for (fill_pipelines, edge_pipeline) in passes {
-                render_pass.set_vertex_buffer(0, ghost.vertex.slice(..));
-                render_pass.set_index_buffer(ghost.index.slice(..), wgpu::IndexFormat::Uint32);
-                render_pass.set_bind_group(1, &fill.bind_group, &[]);
-                for pipeline in *fill_pipelines {
-                    render_pass.set_pipeline(pipeline);
-                    render_pass.draw_indexed(0..ghost.index_count, 0, 0..1);
-                }
-                if let Some((buffer, count)) = &ghost.edge_vertex {
-                    draw_lines(
-                        render_pass,
-                        edge_pipeline,
-                        &edge.bind_group,
-                        buffer,
-                        0..*count,
-                    );
-                }
+            if let Some(ghost) = ghost {
+                draw_ghost(render_pass, ghost, fill, edge, passes);
             }
         }
+        render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
+    }
+
+    /// Draws the drafts other people have open, also over a sketch being edited, faded where the
+    /// model hides them.
+    fn draw_others(&self, render_pass: &mut wgpu::RenderPass<'_>) {
+        let Some(ghost) = &self.others_ghost else {
+            return;
+        };
+        render_pass.set_bind_group(0, &self.sectioned_camera_bind_group, &[]);
+        let passes = [
+            (&self.hidden_ghost_pipelines, &self.hidden_line_pipeline),
+            (&self.ghost_pipelines, &self.edge_pipeline),
+        ];
+        let (fill, edge) = (&self.colors.others, &self.colors.others_edge);
+        draw_ghost(render_pass, ghost, fill, edge, &passes);
         render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
     }
 
@@ -1012,5 +1038,35 @@ impl OverlayLayer {
             render_pass,
             overlay.axis_vertex_count..overlay.line_vertex_count,
         );
+    }
+}
+
+/// Draws the faces and lines of `ghost` once with each of the fill and line pipelines in `passes`.
+fn draw_ghost(
+    render_pass: &mut wgpu::RenderPass<'_>,
+    ghost: &GhostBuffers,
+    fill: &ColorBinding,
+    edge: &ColorBinding,
+    passes: &[(&[wgpu::RenderPipeline; 2], &wgpu::RenderPipeline)],
+) {
+    for (fill_pipelines, edge_pipeline) in passes {
+        if let Some(faces) = &ghost.faces {
+            render_pass.set_vertex_buffer(0, faces.vertex.slice(..));
+            render_pass.set_index_buffer(faces.index.slice(..), wgpu::IndexFormat::Uint32);
+            render_pass.set_bind_group(1, &fill.bind_group, &[]);
+            for pipeline in *fill_pipelines {
+                render_pass.set_pipeline(pipeline);
+                render_pass.draw_indexed(0..faces.index_count, 0, 0..1);
+            }
+        }
+        if let Some((buffer, count)) = &ghost.edge_vertex {
+            draw_lines(
+                render_pass,
+                edge_pipeline,
+                &edge.bind_group,
+                buffer,
+                0..*count,
+            );
+        }
     }
 }

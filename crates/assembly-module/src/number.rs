@@ -3,9 +3,9 @@
 use crate::assembly::{Instance, InstanceChange};
 use crate::joint::{Joint, JointAxis, JointChange};
 use crate::pattern::{InstancePattern, InstancePatternKind, MAX_COPIES};
-use modeling_module::expression::{self, Expression, Parameter};
+use modeling_module::expression::{self, Expression, Values};
 use modeling_module::number::Unit;
-use modeling_module::placement::Placement;
+use modeling_module::placement::{differs, MovedNumbers, Placement};
 use modeling_module::step_error::InputError;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -187,7 +187,7 @@ pub trait Numbered: Clone {
     }
 
     /// Stores the values its expressions have in `parameters`, keeping the value of each that does not evaluate.
-    fn sync(&mut self, parameters: &[Parameter]) {
+    fn sync(&mut self, parameters: &Values<'_>) {
         let (resolved, _) = self.resolved(parameters);
         if let Cow::Owned(resolved) = resolved {
             *self = resolved;
@@ -195,7 +195,7 @@ pub trait Numbered: Clone {
     }
 
     /// The item with the values of its expressions in `parameters`, and the first that does not evaluate.
-    fn resolved(&self, parameters: &[Parameter]) -> (Cow<'_, Self>, Option<InputError>) {
+    fn resolved(&self, parameters: &Values<'_>) -> (Cow<'_, Self>, Option<InputError>) {
         if self.expressions().0.is_empty() {
             return (Cow::Borrowed(self), None);
         }
@@ -203,7 +203,7 @@ pub trait Numbered: Clone {
         let mut error = None;
         for (number, expression) in &self.expressions().0 {
             let label = self.label(*number);
-            let refused = match expression.evaluate(number.unit(), parameters) {
+            let refused = match expression.evaluate_with(number.unit(), parameters) {
                 Ok(value) => {
                     let Some(hint) = self.refusal(*number, value) else {
                         resolved.set_value(*number, value);
@@ -222,17 +222,20 @@ pub trait Numbered: Clone {
 impl Numbered for Instance {
     fn value(&self, number: Number) -> Option<f64> {
         match number {
-            Number::Position(i) => Some(self.placement.translation[i]),
-            Number::Rotation(i) => Some(self.placement.rotation_deg[i]),
+            Number::Position(i) => self.placement.translation.get(i).copied(),
+            Number::Rotation(i) => self.placement.rotation_deg.get(i).copied(),
             _ => None,
         }
     }
 
     fn set_value(&mut self, number: Number, value: f64) {
-        match number {
-            Number::Position(i) => self.placement.translation[i] = value,
-            Number::Rotation(i) => self.placement.rotation_deg[i] = value,
-            _ => {}
+        let place = match number {
+            Number::Position(i) => self.placement.translation.get_mut(i),
+            Number::Rotation(i) => self.placement.rotation_deg.get_mut(i),
+            _ => None,
+        };
+        if let Some(place) = place {
+            *place = value;
         }
     }
 
@@ -293,7 +296,7 @@ impl Numbered for Joint {
 impl Numbered for InstancePattern {
     fn value(&self, number: Number) -> Option<f64> {
         match (number, &self.kind) {
-            (Number::Count, kind) => Some(f64::from(kind.count())),
+            (Number::Count, kind) => kind.count().map(f64::from),
             (Number::Spacing, InstancePatternKind::Linear { spacing, .. }) => Some(*spacing),
             (Number::Angle, InstancePatternKind::Circular { angle_deg, .. }) => Some(*angle_deg),
             _ => None,
@@ -357,14 +360,29 @@ impl Instance {
     /// The changes moving the instance to `placement`, each number with an expression it moves storing its new value in place of the expression.
     #[must_use]
     pub fn moved_to(&self, placement: Placement) -> Vec<InstanceChange> {
-        let mut moved = self.clone();
-        moved.placement = placement;
-        Number::PLACEMENT
-            .into_iter()
-            .filter(|n| self.expressions.get(*n).is_some() && self.value(*n) != moved.value(*n))
-            .map(|n| InstanceChange::SetExpression(n, None))
+        let moved = MovedNumbers::between(&self.placement, &placement);
+        self.unbound_at(placement)
+            .chain((!moved.is_empty()).then_some(InstanceChange::MoveNumbers(moved)))
+            .collect()
+    }
+
+    /// Like [`Self::moved_to`], storing the whole placement, for a part fixed where it shows.
+    #[must_use]
+    pub fn placed_at(&self, placement: Placement) -> Vec<InstanceChange> {
+        self.unbound_at(placement)
             .chain([InstanceChange::SetPlacement(placement)])
             .collect()
+    }
+
+    /// The changes dropping the expression of each number that differs in `placement`.
+    fn unbound_at(&self, placement: Placement) -> impl Iterator<Item = InstanceChange> + '_ {
+        let mut moved = self.clone();
+        moved.placement = placement;
+        Number::PLACEMENT.into_iter().filter_map(move |n| {
+            self.expressions.get(n)?;
+            differs(self.value(n)?, moved.value(n)?)
+                .then_some(InstanceChange::SetExpression(n, None))
+        })
     }
 }
 

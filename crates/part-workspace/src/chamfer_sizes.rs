@@ -77,11 +77,16 @@ pub struct FaceClick {
 impl FaceClick {
     /// The faces a new step with `operation` was opened with.
     pub fn at_first(operation: &ModelingOperation, faces: Vec<ChamferSide>) -> Self {
-        Self {
-            at: 0,
-            held: edges_of(operation).to_vec(),
-            faces,
-        }
+        let held = edges_of(operation).to_vec();
+        // The step's own edges hold where they were picked, `faces` were found before that.
+        let own = |side: ChamferSide| {
+            let is_same =
+                |e: &&TopoRef| e.name == side.edge.name && e.fingerprint == side.edge.fingerprint;
+            let edge = held.iter().find(is_same)?.clone();
+            Some(ChamferSide { edge, ..side })
+        };
+        let faces = faces.into_iter().filter_map(own).collect();
+        Self { at: 0, held, faces }
     }
 }
 

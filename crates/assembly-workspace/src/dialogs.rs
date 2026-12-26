@@ -1,12 +1,16 @@
 //! The dialogs of an open draft: Insert and Move with the placement fields,
-//! Joint with its snaps, motion and axis, and the frame and numbers of Pattern.
+//! Joint with its snaps, motion and axis, the frame and numbers of Pattern, and the numbers of a
+//! Motion link.
 
 use crate::boundary::{turned_about, DraftMessage, Message};
 use crate::joints::SnapField;
+use crate::links::link_prompt;
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
+use workspace_kit::ui::numbers::value_text;
+use workspace_kit::units::with_unit;
 
-use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange};
+use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
 use assembly_module::build::SourceError;
 use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, JointLimits};
 use assembly_module::number::Numbered;
@@ -50,6 +54,10 @@ pub enum Number {
     MaxAcross(usize),
     /// How far a step of an exploded view, by its id, moves its parts.
     Distance(uuid::Uuid),
+    /// How far a joint of a motion link turns while the other one moves its own.
+    PerAngle(SnapField),
+    /// How far a joint of a motion link slides while the other one moves its own.
+    PerOffset(SnapField),
 }
 
 /// What one draft undo step groups.
@@ -58,12 +66,14 @@ pub enum Batch {
     Typing(Number),
     /// Typing into the field of a parameter, by its id.
     Override(uuid::Uuid),
+    /// Typing a number of a flexible instance's joint, by the joint's place in the dialog.
+    Position(usize, Number),
     /// One drag of the manipulator or of an arrow.
     Drag,
 }
 
 /// How far off, in degrees and millimeters, a joint still counts as standing at its value.
-const FOLLOWED: f64 = 1e-6;
+pub const FOLLOWED: f64 = 1e-6;
 
 /// The joint limits in dialog order.
 pub const LIMITS: [Number; 9] = [
@@ -78,6 +88,9 @@ pub const LIMITS: [Number; 9] = [
     Number::MaxAcross(1),
 ];
 
+/// Space between the box of a checked limit and the label of its number.
+const CHECKBOX_GAP: f32 = 8.0;
+
 const PLACEMENT: [Number; 6] = [
     Number::Position(0),
     Number::Position(1),
@@ -86,12 +99,6 @@ const PLACEMENT: [Number; 6] = [
     Number::Rotation(1),
     Number::Rotation(2),
 ];
-
-/// Assembly values are plain millimeters and degrees.
-pub const UNITS: Units = Units {
-    length: modeling_module::expression::LengthUnit::Millimeter,
-    angle: modeling_module::expression::AngleUnit::Degree,
-};
 
 impl From<assembly_module::number::Number> for Number {
     fn from(number: assembly_module::number::Number) -> Self {
@@ -111,6 +118,14 @@ impl From<assembly_module::number::Number> for Number {
 }
 
 impl Number {
+    /// How far the joint in `field` of a motion link moves by its angle or offset, `number`.
+    pub const fn per(field: SnapField, number: assembly_module::number::Number) -> Self {
+        match number {
+            assembly_module::number::Number::Offset => Self::PerOffset(field),
+            _ => Self::PerAngle(field),
+        }
+    }
+
     /// What the number is called in the dialog of a joint about `axis`, which names the shifts across it.
     pub const fn label(self, axis: JointAxis) -> &'static str {
         match self {
@@ -143,6 +158,10 @@ impl Number {
                 JointAxis::Z => "Maximum Z offset",
             },
             Self::Distance(_) => "Distance",
+            Self::PerAngle(SnapField::First) => "Joint 1 turns",
+            Self::PerAngle(SnapField::Second) => "Joint 2 turns",
+            Self::PerOffset(SnapField::First) => "Joint 1 slides",
+            Self::PerOffset(SnapField::Second) => "Joint 2 slides",
         }
     }
 
@@ -156,6 +175,7 @@ impl Number {
             | Self::Across(_)
             | Self::MinAcross(_)
             | Self::MaxAcross(_)
+            | Self::PerOffset(_)
             | Self::Distance(_) => Unit::Millimeter,
             Self::Count => Unit::Count,
             Self::Rotation(_)
@@ -164,7 +184,8 @@ impl Number {
             | Self::MaxAngle
             | Self::Tilt
             | Self::Direction
-            | Self::MaxTilt => Unit::Degree,
+            | Self::MaxTilt
+            | Self::PerAngle(_) => Unit::Degree,
         }
     }
 
@@ -172,7 +193,13 @@ impl Number {
     pub fn of(item: &DraftItem) -> Vec<Self> {
         match item {
             DraftItem::Instance(_) => PLACEMENT.to_vec(),
-            DraftItem::Pattern(pattern) => pattern.kind.numbers().map(Self::from).to_vec(),
+            DraftItem::Pattern(pattern) => pattern
+                .kind
+                .numbers()
+                .iter()
+                .copied()
+                .map(Self::from)
+                .collect(),
             DraftItem::Explosion(explosion) => explosion
                 .steps
                 .iter()
@@ -186,6 +213,13 @@ impl Number {
                         .into_iter()
                         .filter(|n| n.limits(joint.kind) && n.get(item).is_some()),
                 )
+                .collect(),
+            DraftItem::MotionLink(link) => [SnapField::First, SnapField::Second]
+                .into_iter()
+                .filter_map(|field| {
+                    let side = link.motion.sides[field.index()]?;
+                    Some(Self::per(field, side.number))
+                })
                 .collect(),
         }
     }
@@ -226,7 +260,8 @@ impl Number {
         })
     }
 
-    /// The number of the stored item this field types, which takes an expression, `None` for a limit or a distance.
+    /// The number of the stored item this field types, which takes an expression, `None` for a limit,
+    /// a distance or a number of a motion link.
     pub const fn bound(self) -> Option<assembly_module::number::Number> {
         use assembly_module::number::Number as Bound;
         Some(match self {
@@ -246,6 +281,8 @@ impl Number {
             | Self::MinAcross(_)
             | Self::MaxAcross(_)
             | Self::MaxTilt
+            | Self::PerAngle(_)
+            | Self::PerOffset(_)
             | Self::Distance(_) => return None,
         })
     }
@@ -257,7 +294,7 @@ impl Number {
             DraftItem::Instance(instance) => instance.expressions.get(bound),
             DraftItem::Joint(joint) => joint.expressions.get(bound),
             DraftItem::Pattern(pattern) => pattern.expressions.get(bound),
-            DraftItem::Explosion(_) => None,
+            DraftItem::MotionLink(_) | DraftItem::Explosion(_) => None,
         }
     }
 
@@ -272,10 +309,10 @@ impl Number {
     }
 
     /// Why `value` can't be this number of `joint`: it would pass the opposite limit or is no tilt.
-    fn order_error(self, joint: &Joint, value: f64) -> Option<String> {
+    fn order_error(self, joint: &Joint, value: f64, units: Units) -> Option<String> {
         if matches!(self, Self::Tilt | Self::MaxTilt) && !(0.0..=MOST_TILT).contains(&value) {
-            let most = value_with_unit(self.unit(), MOST_TILT);
-            return Some(format!("Enter an angle from 0\u{b0} to {most}."));
+            let [least, most] = [0.0, MOST_TILT].map(|tilt| with_unit(units, self.unit(), tilt));
+            return Some(format!("Enter an angle from {least} to {most}."));
         }
         let limits = joint.limits;
         let (opposite, minimum) = match self {
@@ -288,7 +325,7 @@ impl Number {
             _ => return None,
         };
         let opposite = opposite?;
-        let shown = value_with_unit(self.unit(), opposite);
+        let shown = with_unit(units, self.unit(), opposite);
         if minimum && value > opposite {
             Some(format!("Enter at most the maximum, {shown}."))
         } else if !minimum && value < opposite {
@@ -326,6 +363,11 @@ impl Number {
                 .iter()
                 .find(|step| step.id == id)
                 .map(|step| step.distance),
+            (Self::PerAngle(field) | Self::PerOffset(field), DraftItem::MotionLink(link)) => {
+                link.motion.sides[field.index()]
+                    .as_ref()
+                    .map(|side| side.per)
+            }
             _ => None,
         }
     }
@@ -401,7 +443,9 @@ impl Number {
                 edit_joint(joint, JointChange::SetExpression(bound, expression))
             }
             // Typed through the tool, which stores the value of a plain expression.
-            DraftItem::Pattern(_) | DraftItem::Explosion(_) => return None,
+            DraftItem::Pattern(_) | DraftItem::MotionLink(_) | DraftItem::Explosion(_) => {
+                return None
+            }
         })
     }
 }
@@ -435,9 +479,21 @@ pub fn edit_joint_unbinding(joint: &Joint, changes: Vec<JointChange>) -> Vec<Ass
         .collect()
 }
 
-/// The value `text` stands for in `number`, in mm or degrees, reading `parameters`.
-pub fn evaluate(number: Number, text: &str, parameters: &[Parameter]) -> Result<f64, String> {
-    Expression::new(text, UNITS)
+/// The value `text` typed in `units` stands for in `number`, in mm or degrees, reading `parameters`.
+pub fn evaluate(
+    units: Units,
+    number: Number,
+    text: &str,
+    parameters: &[Parameter],
+) -> Result<f64, String> {
+    let value = read(units, number, text, parameters)?;
+    let refusal = number.unit().size_refusal(value);
+    refusal.map_or(Ok(value), |hint| Err(hint.to_string()))
+}
+
+/// The value `text` stands for in `number`, however long.
+fn read(units: Units, number: Number, text: &str, parameters: &[Parameter]) -> Result<f64, String> {
+    Expression::new(text, units)
         .evaluate(number.unit(), parameters)
         .map_err(|e| match e {
             ExpressionError::Invalid if number.unit() == Unit::Degree => {
@@ -451,54 +507,112 @@ pub fn evaluate(number: Number, text: &str, parameters: &[Parameter]) -> Result<
         })
 }
 
-/// `value` in `unit` as the dialog shows it, with its unit: "110°", "5 mm".
-pub fn value_with_unit(unit: Unit, value: f64) -> String {
-    let text = workspace_kit::ui::numbers::value_text(UNITS, unit, value);
-    match unit {
-        Unit::Degree => format!("{text}\u{b0}"),
-        Unit::Count => text,
-        _ => format!("{text} {}", UNITS.suffix(unit)),
-    }
-}
-
-/// The value `text` stands for in `number` of `item`, refused when it would pass the opposite limit, is
+/// The value `text` stands for in `number` of `item` in `assembly`, refused when it would pass the opposite limit, is
 /// no tilt or a pattern can't take it.
-/// Only numbers that take an expression read `parameters`.
+/// Only numbers that take an expression read the parameters.
 pub fn value(
+    assembly: &Assembly,
     item: &DraftItem,
     number: Number,
     text: &str,
-    parameters: &[Parameter],
 ) -> Result<f64, String> {
-    let parameters = if number.bound().is_some() {
-        parameters
+    // A field shows its value rounded, so the shown text stands for the value itself.
+    let value = if let Some(shown) = shown_value(assembly, item, number, text) {
+        shown
     } else {
-        &[]
+        let bound = number.bound().is_some();
+        let parameters: &[Parameter] = if bound { assembly.parameters() } else { &[] };
+        let value = read(assembly.units(), number, text, parameters)?;
+        if number.get(item) != Some(value) {
+            evaluate(assembly.units(), number, text, parameters)?;
+        }
+        value
     };
-    let value = evaluate(number, text, parameters)?;
+    accepted(assembly.units(), item, number, value)
+}
+
+/// The value of `number` in `item` without a formula, when its field shows it as `text`.
+fn shown_value(assembly: &Assembly, item: &DraftItem, number: Number, text: &str) -> Option<f64> {
+    let held = Held::of(item, number)?;
+    held.value()
+        .filter(|_| held.text(assembly, number) == text.trim())
+}
+
+/// `value` for `number` of `item`, refused when it would pass the opposite limit or is no tilt.
+fn accepted(units: Units, item: &DraftItem, number: Number, value: f64) -> Result<f64, String> {
     match item {
-        DraftItem::Joint(joint) => number.order_error(joint, value).map_or(Ok(value), Err),
+        DraftItem::Joint(joint) => number
+            .order_error(joint, value, units)
+            .map_or(Ok(value), Err),
         DraftItem::Pattern(_) => number
             .bound()
             .and_then(|n| n.pattern_refusal(value))
             .map_or(Ok(value), |refusal| Err(refusal.into())),
-        DraftItem::Instance(_) | DraftItem::Explosion(_) => Ok(value),
+        DraftItem::MotionLink(_) if value <= 0.0 => Err("Enter a value above 0.".into()),
+        DraftItem::Instance(_) | DraftItem::MotionLink(_) | DraftItem::Explosion(_) => Ok(value),
+    }
+}
+
+/// What an item holds for a number.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Held {
+    Value(f64),
+    Formula(Expression),
+}
+
+impl Held {
+    fn of(item: &DraftItem, number: Number) -> Option<Self> {
+        let formula = number.expression(item).cloned().map(Self::Formula);
+        formula.or_else(|| number.get(item).map(Self::Value))
+    }
+
+    const fn value(&self) -> Option<f64> {
+        match self {
+            Self::Value(value) => Some(*value),
+            Self::Formula(_) => None,
+        }
+    }
+
+    /// The text its field shows for it, a value rounded.
+    fn text(&self, assembly: &Assembly, number: Number) -> String {
+        let units = assembly.units();
+        match self {
+            Self::Value(value) => value_text(units, number.unit(), *value),
+            Self::Formula(formula) => formula_text(assembly, units, number, formula),
+        }
+    }
+}
+
+/// The text of the stored `expression` of `number` in a field in `units`, meaning the same typed there.
+fn formula_text(
+    assembly: &Assembly,
+    units: Units,
+    number: Number,
+    expression: &Expression,
+) -> String {
+    expression.text_in(units, Some(number.unit()), assembly.parameters())
+}
+
+/// Whether `number` of `item` holds the value `typed`, or the formula `expression` as its field shows it.
+fn holds(
+    assembly: &Assembly,
+    item: &DraftItem,
+    number: Number,
+    typed: f64,
+    expression: Option<&Expression>,
+) -> bool {
+    match (number.expression(item), expression) {
+        (Some(stored), Some(typed)) => {
+            stored == typed || formula_text(assembly, typed.units, number, stored) == typed.text
+        }
+        (None, None) => number.get(item) == Some(typed),
+        _ => false,
     }
 }
 
 /// The expression `text` stores, `None` for a plain number.
-fn typed_expression(text: &str) -> Option<Expression> {
-    Some(Expression::new(text.trim(), UNITS)).filter(|e| !e.is_plain())
-}
-
-/// Whether `number` of `item` holds `expression`, or the value `typed` without one.
-fn holds(item: &DraftItem, number: Number, typed: f64, expression: Option<&Expression>) -> bool {
-    number.expression(item) == expression
-        && (expression.is_some() || number.get(item) == Some(typed))
-}
-
-fn is_expression(text: &str) -> bool {
-    !Expression::new(text.trim(), UNITS).is_plain()
+fn typed_expression(units: Units, text: &str) -> Option<Expression> {
+    Some(Expression::new(text.trim(), units)).filter(|e| !e.is_plain())
 }
 
 /// The color of axis `index` of a triad, as the viewport draws the axes.
@@ -508,6 +622,18 @@ pub const fn axis_color(index: usize) -> iced::Color {
 }
 
 impl AssemblyWorkspace {
+    /// The offset in mm `text` typed for the section stands for.
+    pub(crate) fn section_offset(&self, units: Units, text: &str) -> Result<f64, String> {
+        let shown =
+            |offset| workspace_kit::ui::numbers::value_text(units, Number::Offset.unit(), offset);
+        let value = read(units, Number::Offset, text, &[])?;
+        // A section across a longer model starts past the limit.
+        if self.analysis.section_offset().map(shown) == Some(shown(value)) {
+            return Ok(value);
+        }
+        evaluate(units, Number::Offset, text, &[])
+    }
+
     /// The text a number field shows: what was typed, else the draft's expression or value.
     pub(crate) fn number_text(&self, cx: &ViewCx<'_>, number: Number) -> String {
         self.numbers
@@ -518,27 +644,71 @@ impl AssemblyWorkspace {
 
     /// The text of what the draft holds for `number`, its expression or its value.
     fn held_text(cx: &ViewCx<'_>, number: Number) -> String {
-        Self::draft(cx).map_or_default(|d| {
-            number.expression(&d.draft.item).map_or_else(
-                || {
-                    number.get(&d.draft.item).map_or_default(|v| {
-                        workspace_kit::ui::numbers::value_text(UNITS, number.unit(), v)
-                    })
-                },
-                |e| e.text.clone(),
+        Self::held(cx, number).map_or_default(|held| held.text(Self::assembly(cx), number))
+    }
+
+    /// What the draft holds for `number`.
+    pub(crate) fn held(cx: &ViewCx<'_>, number: Number) -> Option<Held> {
+        Held::of(&Self::draft(cx)?.draft.item, number)
+    }
+
+    /// Writes the old units out in the texts being typed once the assembly's changed, here, in another tab or by Undo.
+    pub(crate) fn follow_units(&mut self, cx: &ViewCx<'_>) {
+        let assembly = Self::assembly(cx);
+        let units = assembly.units();
+        let Some(before) = self.typed_in.replace(units).filter(|b| *b != units) else {
+            return;
+        };
+        // A field still showing what is stored keeps following it.
+        if let Some(item) = Self::draft(cx).map(|d| &d.draft.item) {
+            self.numbers.retain(|number, text| {
+                let shown = match Held::of(item, *number) {
+                    Some(Held::Value(value)) => value_text(before, number.unit(), value),
+                    Some(Held::Formula(formula)) => {
+                        formula_text(assembly, before, *number, &formula)
+                    }
+                    None => return true,
+                };
+                shown != text.trim()
+            });
+        }
+        let retyped = |number: Number, text: &str| {
+            formula_text(
+                assembly,
+                units,
+                number,
+                &Expression::new(text.trim(), before),
             )
-        })
+        };
+        for (number, text) in &mut self.numbers {
+            *text = retyped(*number, text);
+        }
+        if let Some((number, _)) = self.typed_box {
+            let shown = Self::held_text(cx, number);
+            self.numbers.entry(number).or_insert(shown);
+        }
+        for (position, text) in &mut self.typed_positions {
+            *text = retyped(crate::positions::field(position.number), text);
+        }
+        self.follow_override_units(cx, before);
+        self.analysis.sync_section_offset(units);
+        if self.params.edit.is_some() {
+            let reads = self.parameter_reads(cx);
+            if let Some(edit) = &mut self.params.edit {
+                workspace_kit::units::follow_edit(edit, before, &reads);
+            }
+        }
     }
 
     pub(crate) fn has_invalid_number(&self, cx: &ViewCx<'_>) -> bool {
         let Some(draft) = Self::draft(cx) else {
             return false;
         };
-        let parameters = Self::assembly(cx).parameters();
+        let assembly = Self::assembly(cx);
         Number::of(&draft.draft.item).iter().any(|n| {
             self.numbers
                 .get(n)
-                .is_some_and(|text| value(&draft.draft.item, *n, text, parameters).is_err())
+                .is_some_and(|text| value(assembly, &draft.draft.item, *n, text).is_err())
         })
     }
 
@@ -553,14 +723,18 @@ impl AssemblyWorkspace {
         let Some(item) = Self::draft(&cx.read()).map(|d| d.draft.item.clone()) else {
             return;
         };
-        let typed = value(
-            &item,
-            number,
-            &text,
-            Self::assembly(&cx.read()).parameters(),
-        )
-        .ok();
-        let expression = typed_expression(&text);
+        let original = self.typed_from.clone().filter(|held| {
+            self.typed_number == Some(number)
+                && held.value().is_some()
+                && held.text(Self::assembly(&cx.read()), number) == text.trim()
+        });
+        if let Some(original) = original {
+            self.put_back(cx, batch, number, &original);
+            self.numbers.insert(number, text);
+            return;
+        }
+        let typed = value(Self::assembly(&cx.read()), &item, number, &text).ok();
+        let expression = typed_expression(Self::units(&cx.read()), &text);
         if LIMITS.contains(&number) {
             self.numbers.remove(&number.limited());
         }
@@ -569,12 +743,31 @@ impl AssemblyWorkspace {
             self.put_back_typed(cx, batch, number);
             return;
         };
-        if holds(&item, number, typed, expression.as_ref()) {
+        if holds(
+            Self::assembly(&cx.read()),
+            &item,
+            number,
+            typed,
+            expression.as_ref(),
+        ) {
             return;
         }
-        if let (DraftItem::Pattern(_), Some(bound)) = (&item, number.bound()) {
-            let typed = self.numbers.get(&number).map_or("", |text| text.trim());
-            let expression = Expression::new(typed, UNITS);
+        self.set_number(cx, batch, number, &item, typed, expression);
+    }
+
+    /// Sets `number` of the drafted `item` to `typed`, or to the formula `expression` giving it.
+    fn set_number(
+        &mut self,
+        cx: &mut Cx<'_>,
+        batch: Batch,
+        number: Number,
+        item: &DraftItem,
+        typed: f64,
+        expression: Option<Expression>,
+    ) {
+        if let (DraftItem::Pattern(_), Some(bound)) = (item, number.bound()) {
+            let expression =
+                expression.unwrap_or_else(|| Expression::new(typed.to_string(), Units::default()));
             let edits = Self::tool(&cx.read()).with_pattern_number(
                 &mut self.pattern_dialog,
                 bound,
@@ -583,18 +776,25 @@ impl AssemblyWorkspace {
             self.edit_draft(cx, Some(batch), edits);
             return;
         }
-        let middle = match &item {
+        let middle = match item {
             DraftItem::Instance(instance) => self.part_middle(&cx.read(), instance.id),
-            DraftItem::Joint(_) | DraftItem::Pattern(_) | DraftItem::Explosion(_) => {
-                Vector3::zeros()
-            }
+            DraftItem::Joint(_)
+            | DraftItem::Pattern(_)
+            | DraftItem::MotionLink(_)
+            | DraftItem::Explosion(_) => Vector3::zeros(),
         };
-        let mut edits = number.edit(&item, typed, middle);
-        if edits.is_empty() {
+        let mut edits = if let Number::PerAngle(field) | Number::PerOffset(field) = number {
+            let read = cx.read();
+            Self::tool(&read).with_per(field.index(), typed, self.built(&read).as_deref())
+        } else {
+            number.edit(item, typed, middle)
+        };
+        // An expression of the value the number has moves nothing, yet is typed all the same.
+        if edits.is_empty() && number.get(item).is_none() {
             return;
         }
-        edits.extend(number.set_expression(&item, expression));
-        if let DraftItem::Joint(joint) = &item {
+        edits.extend(number.set_expression(item, expression));
+        if let DraftItem::Joint(joint) = item {
             if LIMITS.contains(&number) {
                 if self.batch.current() != Some(batch) {
                     self.limit_start = Some((joint.angle_deg, joint.offset, joint.swing));
@@ -621,22 +821,23 @@ impl AssemblyWorkspace {
         let Some(item) = Self::draft(cx).map(|d| &d.draft.item) else {
             return Vec::new();
         };
-        let parameters = Self::assembly(cx).parameters();
+        let assembly = Self::assembly(cx);
         self.numbers
             .iter()
             .filter(|(number, text)| {
-                value(item, **number, text, parameters).is_ok_and(|typed| {
-                    holds(item, **number, typed, typed_expression(text).as_ref())
+                value(assembly, item, **number, text).is_ok_and(|typed| {
+                    let expression = typed_expression(assembly.units(), text);
+                    holds(assembly, item, **number, typed, expression.as_ref())
                 })
             })
             .map(|(number, _)| *number)
             .collect()
     }
 
-    /// Notes typing into `number`, keeping the text of what the draft holds when typing into it starts.
+    /// Notes typing into `number`, keeping what the draft holds when typing into it starts.
     pub(crate) fn note_typing(&mut self, cx: &ViewCx<'_>, number: Number) {
         if self.typed_number != Some(number) {
-            self.typed_from = Some(Self::held_text(cx, number));
+            self.typed_from = Self::held(cx, number);
         }
         self.typed_number = Some(number);
     }
@@ -650,22 +851,27 @@ impl AssemblyWorkspace {
         else {
             return;
         };
-        let takes = Self::draft(&cx.read()).is_some_and(|d| {
-            value(
-                &d.draft.item,
-                number,
-                &original,
-                Self::assembly(&cx.read()).parameters(),
-            )
-            .is_ok()
-        });
-        if !takes {
+        self.put_back(cx, batch, number, &original);
+    }
+
+    /// Gives `number` of the draft back what it `held`, a value itself and not its rounded text.
+    pub(crate) fn put_back(&mut self, cx: &mut Cx<'_>, batch: Batch, number: Number, held: &Held) {
+        let read = cx.read();
+        let assembly = Self::assembly(&read);
+        let Some(item) = Self::draft(&read).map(|d| d.draft.item.clone()) else {
             return;
-        }
-        let refused = self.numbers.get(&number).cloned();
-        self.type_number_in(cx, batch, number, original);
-        if let Some(refused) = refused {
-            self.numbers.insert(number, refused);
+        };
+        let (taken, formula) = match held {
+            Held::Value(value) => (accepted(assembly.units(), &item, number, *value), None),
+            Held::Formula(formula) => {
+                let text = held.text(assembly, number);
+                (value(assembly, &item, number, &text), Some(formula.clone()))
+            }
+        };
+        if let Ok(value) = taken {
+            if Held::of(&item, number).as_ref() != Some(held) {
+                self.set_number(cx, batch, number, &item, value, formula);
+            }
         }
     }
 
@@ -675,8 +881,9 @@ impl AssemblyWorkspace {
             return;
         }
         if let Some(original) = self.typed_from.take() {
-            self.type_number(cx, number, original);
+            self.put_back(cx, Batch::Typing(number), number, &original);
         }
+        self.numbers.remove(&number);
         self.typed_number = None;
         self.params.typing = None;
     }
@@ -690,14 +897,16 @@ impl AssemblyWorkspace {
             let Some(item) = Self::draft(&read).map(|d| &d.draft.item) else {
                 break;
             };
-            let parameters = Self::assembly(&read).parameters();
+            let assembly = Self::assembly(&read);
+            let typed_expression = |text| typed_expression(assembly.units(), text);
             let Some((number, text)) = self
                 .numbers
                 .iter()
                 .find(|(number, text)| {
                     Number::of(item).contains(number)
-                        && value(item, **number, text, parameters).is_ok_and(|typed| {
-                            !holds(item, **number, typed, typed_expression(text).as_ref())
+                        && value(assembly, item, **number, text).is_ok_and(|typed| {
+                            let expression = typed_expression(text);
+                            !holds(assembly, item, **number, typed, expression.as_ref())
                         })
                 })
                 .map(|(number, text)| (*number, text.clone()))
@@ -720,40 +929,39 @@ impl AssemblyWorkspace {
         cx: &ViewCx<'a>,
         number: Number,
     ) -> iced::Element<'a, Message> {
+        let assembly = Self::assembly(cx);
+        let units = assembly.units();
         let typed = self.number_text(cx, number);
         let (error, held) = self.number_hints(cx, number, &typed);
         // A kept value a limit holds shows as held, while the typed text keeps its note.
         let text = if held.is_some() && self.typed_number != Some(number) {
             Self::draft(cx)
                 .and_then(|d| number.get(&d.draft.item))
-                .map_or(typed, |v| {
-                    workspace_kit::ui::numbers::value_text(UNITS, number.unit(), v)
-                })
+                .map_or(typed, |v| value_text(units, number.unit(), v))
         } else {
             typed
         };
         let text = (number == Number::Offset)
             .then(|| Self::dragged_offset(cx))
             .flatten()
-            .map_or(text, |offset| {
-                workspace_kit::ui::numbers::value_text(UNITS, number.unit(), offset)
-            });
-        let note = (error.is_none() && number.bound().is_some() && is_expression(&text))
-            .then(|| evaluate(number, &text, Self::assembly(cx).parameters()).ok())
+            .map_or(text, |offset| value_text(units, number.unit(), offset));
+        let expression = typed_expression(units, &text);
+        let note = (error.is_none() && number.bound().is_some() && expression.is_some())
+            .then(|| read(units, number, &text, assembly.parameters()).ok())
             .flatten()
-            .map(|v| format!("= {}", value_with_unit(number.unit(), v)));
+            .map(|v| format!("= {}", with_unit(units, number.unit(), v)));
         let suggestions = if self.params.typing == Some(number) && number.bound().is_some() {
-            workspace_kit::parameters::suggestions(Self::assembly(cx).parameters(), &text, true)
+            workspace_kit::parameters::suggestions(assembly.parameters(), &text, true)
         } else {
             Vec::new()
         };
         let axis = Self::draft_joint(cx).map_or_default(|j| j.axis);
         let field =
-            |text| icara::value_field(number.label(axis), text, UNITS.suffix(number.unit()));
+            |text| icara::value_field(number.label(axis), text, units.suffix(number.unit()));
         if let Some(reason) = self.idle_reason(cx, number) {
-            let text = self.closing_value(cx, number).map_or(text, |value| {
-                workspace_kit::ui::numbers::value_text(UNITS, number.unit(), value)
-            });
+            let text = self
+                .closing_value(cx, number)
+                .map_or(text, |value| value_text(units, number.unit(), value));
             return icara::side_tooltip(field(text), reason);
         }
         let field = field(text);
@@ -767,7 +975,7 @@ impl AssemblyWorkspace {
             .ready(
                 self.focused_number.is_none()
                     && self.typing_target(cx) == Some(number)
-                    && (Self::box_number(cx) != Some(number) || self.offset_box_at(cx).is_none()),
+                    && !self.has_box(cx, number),
             )
             .invalid(error.is_some())
             .note(note)
@@ -780,7 +988,8 @@ impl AssemblyWorkspace {
         );
         if number == Number::Direction {
             let [zero, quarter] = axis.leans();
-            let tip = format!("0° leans toward {zero:?}, 90° toward {quarter:?}");
+            let [start, right] = [0.0, 90.0].map(|turn| with_unit(units, number.unit(), turn));
+            let tip = format!("{start} leans toward {zero:?}, {right} toward {quarter:?}");
             return icara::side_tooltip(field, tip);
         }
         field
@@ -809,9 +1018,10 @@ impl AssemblyWorkspace {
         number: Number,
         text: &str,
     ) -> (Option<String>, Option<String>) {
-        let parameters = Self::assembly(cx).parameters();
-        let typed = (self.numbers.contains_key(&number) || is_expression(text))
-            .then(|| Self::draft(cx).map(|d| value(&d.draft.item, number, text, parameters)))
+        let assembly = Self::assembly(cx);
+        let units = assembly.units();
+        let typed = (self.numbers.contains_key(&number) || typed_expression(units, text).is_some())
+            .then(|| Self::draft(cx).map(|d| value(assembly, &d.draft.item, number, text)))
             .flatten();
         let error = typed.clone().and_then(Result::err);
         let held = typed
@@ -829,11 +1039,11 @@ impl AssemblyWorkspace {
                 let side = if typed > held { "maximum" } else { "minimum" };
                 format!(
                     "Held at the {side}, {}.",
-                    value_with_unit(number.unit(), held)
+                    with_unit(units, number.unit(), held)
                 )
             });
         let held = held.or_else(|| {
-            let at = value_with_unit(number.unit(), self.held_by_others(cx, number)?);
+            let at = with_unit(units, number.unit(), self.held_by_others(cx, number)?);
             Some(format!("Held at {at} by the other joints."))
         });
         (error, held)
@@ -924,7 +1134,7 @@ impl AssemblyWorkspace {
         cx: &ViewCx<'_>,
         direction: Direction,
     ) -> iced::Task<Message> {
-        let in_box = self.offset_box.take().map(|_| Number::Offset);
+        let in_box = self.typed_box.take().map(|(number, _)| number);
         if in_box.is_some() {
             self.typed_number = None;
         }
@@ -1004,13 +1214,12 @@ impl AssemblyWorkspace {
         let Some(number) = self.typing_target(&cx.read()) else {
             return iced::Task::none();
         };
-        if Self::box_number(&cx.read()) == Some(number) && self.offset_box_at(&cx.read()).is_some()
-        {
-            let text = match (&self.offset_box, self.numbers.get(&number)) {
-                (Some(_), Some(typed)) => format!("{typed}{text}"),
+        if self.has_box(&cx.read(), number) {
+            let text = match (self.typing_in_box(number), self.numbers.get(&number)) {
+                (true, Some(typed)) => format!("{typed}{text}"),
                 _ => text,
             };
-            return self.edit_offset_box(cx, Some(text));
+            return self.edit_box(cx, number, Some(text));
         }
         let text = match self.numbers.get(&number) {
             Some(typed) if self.focused_number == Some(number) => format!("{typed}{text}"),
@@ -1034,6 +1243,15 @@ impl AssemblyWorkspace {
         let draft = Self::draft(cx)?;
         let new = matches!(draft.draft.origin, DraftOrigin::New(()));
         let (title, body) = match &draft.draft.item {
+            DraftItem::Instance(instance)
+                if draft.parameters_only && instance.flexible.is_some() =>
+            {
+                let name = Self::instance_name(cx, instance.id);
+                (
+                    format!("Positions of {name}"),
+                    self.position_fields(cx, instance),
+                )
+            }
             DraftItem::Instance(instance) if draft.parameters_only => {
                 let name = Self::instance_name(cx, instance.id);
                 let fields = self
@@ -1059,17 +1277,19 @@ impl AssemblyWorkspace {
             DraftItem::Explosion(explosion) => {
                 (explosion.name.clone(), self.explode_fields(cx, explosion))
             }
+            DraftItem::MotionLink(link) => (link.name.clone(), self.motion_link_fields(cx, link)),
         };
         let blocker = self.accept_blocker(cx);
         // Above the footer, so the inputs stay in place when a status line or the reason comes or goes.
         let lines = self.status_lines(cx);
         // The kept failure takes the prompt's place, so the footer stays where it was.
         let kept_failure = !self.drafted_joint_errors(cx).is_empty();
-        let prompt = matches!(draft.draft.item, DraftItem::Joint(_))
-            .then_some(self.field)
-            .flatten()
-            .filter(|_| !kept_failure)
-            .map(SnapField::prompt)
+        let prompt = (self.field.filter(|_| !kept_failure))
+            .and_then(|field| match draft.draft.item {
+                DraftItem::Joint(_) => Some(field.prompt()),
+                DraftItem::MotionLink(_) => Some(link_prompt(field)),
+                DraftItem::Instance(_) | DraftItem::Pattern(_) | DraftItem::Explosion(_) => None,
+            })
             .or_else(|| self.pattern_prompt(cx))
             .or_else(|| self.explode_prompt())
             .map(|prompt| icara::prompt_line(icara::pointer::tap_word(prompt), false));
@@ -1099,7 +1319,8 @@ impl AssemblyWorkspace {
         )
     }
 
-    /// The errors of the drafted item, the hints of its typed numbers and the draft's notice.
+    /// The errors of the drafted item, the hints of its typed numbers, the draft's notice and what a
+    /// pattern leaves out.
     pub(crate) fn status_lines(&self, cx: &ViewCx<'_>) -> Vec<icara::StatusLine<'static, Message>> {
         let mut lines = Vec::new();
         if let (Some(draft), Some(built)) = (Self::draft(cx), self.built(cx)) {
@@ -1107,7 +1328,10 @@ impl AssemblyWorkspace {
             // Why the overrides fail the part, in place of the bare "builds nothing".
             let failure = match &draft.draft.item {
                 DraftItem::Instance(instance) => self.override_failure(cx, instance),
-                DraftItem::Joint(_) | DraftItem::Pattern(_) | DraftItem::Explosion(_) => None,
+                DraftItem::Joint(_)
+                | DraftItem::Pattern(_)
+                | DraftItem::MotionLink(_)
+                | DraftItem::Explosion(_) => None,
             };
             lines.extend(failure.map(icara::StatusLine::error));
             let empty = status.instance_errors.into_iter();
@@ -1122,9 +1346,16 @@ impl AssemblyWorkspace {
                     || error.to_string(),
                     |j| self.joint_error_text(cx, j, error),
                 );
-                lines.push(icara::StatusLine::error(text));
+                let unground = (*error == assembly_module::build::JointError::BothGrounded)
+                    .then(|| Self::grounded_first(cx))
+                    .flatten()
+                    .map(|_| Message::Draft(DraftMessage::UngroundFirst));
+                lines.push(icara::StatusLine::error(text).action("Unground", unground));
             }
             for error in status.pattern_errors {
+                lines.push(self.pattern_status(cx, *error));
+            }
+            for error in status.link_errors {
                 lines.push(icara::StatusLine::error(error.to_string()));
             }
             for error in status.input_errors {
@@ -1146,6 +1377,7 @@ impl AssemblyWorkspace {
                 lines.push(icara::StatusLine::warning(found).action("Pick again", pick));
             }
         }
+        lines.extend(self.gear_lines(cx));
         lines.extend(self.explode_status(cx));
         let axis = Self::draft_joint(cx).map_or_default(|j| j.axis);
         for number in self.live_numbers(cx) {
@@ -1154,6 +1386,9 @@ impl AssemblyWorkspace {
             lines.extend(error.map(|e| icara::StatusLine::error(format!("{label}: {e}"))));
             lines.extend(held.map(|h| icara::StatusLine::warning(format!("{label}: {h}"))));
         }
+        if Self::tool(cx).deleted() {
+            lines.push(icara::StatusLine::warning(crate::boundary::ITEM_GONE));
+        }
         if let Some(notice) = Self::session(cx)
             .draft_notice
             .clone()
@@ -1161,6 +1396,7 @@ impl AssemblyWorkspace {
         {
             lines.push(icara::StatusLine::warning(notice));
         }
+        lines.extend(Self::draft_pattern(cx).and_then(|pattern| self.left_out_line(pattern)));
         lines
     }
 
@@ -1321,6 +1557,7 @@ impl AssemblyWorkspace {
         joint: &Joint,
     ) -> Option<iced::Element<'a, Message>> {
         use iced::widget::{column, row};
+        let units = Self::units(cx);
         let unlimited = !Self::assembly(cx).solves_together()
             && self
                 .built(cx)
@@ -1337,12 +1574,13 @@ impl AssemblyWorkspace {
                     icara::bare_checkbox(number.label(joint.axis), true, toggle),
                     self.number_field(cx, number)
                 ]
+                .spacing(CHECKBOX_GAP)
                 .align_y(iced::Alignment::Center)
             } else {
                 // A greyed field holds the place of the number checking it adds.
                 row![
                     icara::checkbox(number.label(joint.axis), false, toggle),
-                    icara::value_field::<Message>("", "", UNITS.suffix(number.unit()))
+                    icara::value_field::<Message>("", "", units.suffix(number.unit()))
                 ]
                 .align_y(iced::Alignment::Center)
             });

@@ -1,13 +1,15 @@
 //! What a DXF export writes: the outline of a selected flat face, or a sketch.
 
 use super::ExportError;
-use crate::ui::numbers::format_value;
+use crate::ui::numbers::{format_significant, size_text};
 use icara::StatusLine;
 use model_io::flat::{self, Flat, FlatError, FlatNote};
 use model_io::path2;
 use modeling_module::body::Body;
+use modeling_module::expression::LengthUnit;
+use modeling_module::inputs::ProjectInputs;
 use modeling_module::persistent_data::BuiltModel;
-use modeling_module::topo::name::{NameTag, TopoRef};
+use modeling_module::topo::name::{NameTag, RefSelector, TopoRef};
 use occara::shape::{Face, Shape};
 use std::cell::RefCell;
 use std::sync::{Arc, Weak};
@@ -71,6 +73,7 @@ impl OutlineCache {
         &self,
         model: &Arc<BuiltModel>,
         picked: &Picked,
+        inputs: &dyn ProjectInputs,
     ) -> Result<Arc<Flat>, OutlineError> {
         let mut cached = self.0.borrow_mut();
         if let Some(read) = cached.as_ref() {
@@ -78,7 +81,7 @@ impl OutlineCache {
                 return read.flat.clone();
             }
         }
-        let flat = read(model, picked).map(Arc::new);
+        let flat = read(model, picked, inputs).map(Arc::new);
         *cached = Some(Read {
             model: Arc::downgrade(model),
             picked: picked.clone(),
@@ -88,7 +91,11 @@ impl OutlineCache {
     }
 }
 
-fn read(model: &BuiltModel, picked: &Picked) -> Result<Flat, OutlineError> {
+fn read(
+    model: &BuiltModel,
+    picked: &Picked,
+    inputs: &dyn ProjectInputs,
+) -> Result<Flat, OutlineError> {
     match picked {
         Picked::Face(reference) => {
             let (body, face) = part_face(model, reference).ok_or(OutlineError::FaceGone)?;
@@ -101,7 +108,7 @@ fn read(model: &BuiltModel, picked: &Picked) -> Result<Flat, OutlineError> {
                 .iter()
                 .find(|(sketch, _)| sketch == id)
                 .ok_or(OutlineError::SketchGone)?;
-            let flat = Flat::of_sketch(sketch);
+            let flat = Flat::of_sketch(sketch, inputs);
             if flat.cut.is_empty() {
                 return Err(OutlineError::NoCurves);
             }
@@ -120,7 +127,7 @@ fn part_face<'a>(model: &'a BuiltModel, reference: &TopoRef) -> Option<(&'a Shap
             .find(|o| o.id == reference.name.step)?;
         let own = TopoRef {
             name: reference.name.parents.first()?.clone(),
-            selector: reference.selector,
+            selector: RefSelector::Single,
             fingerprint: reference
                 .fingerprint
                 .transformed(&placed.placement.inverse()),
@@ -154,16 +161,17 @@ impl TryFrom<Outline> for super::Output {
 }
 
 /// `120 x 80 mm`.
-pub(super) fn size_line(size: [f64; 2]) -> String {
-    let [width, height] = size.map(format_value);
-    format!("{width} x {height} mm")
+pub(super) fn size_line(size: [f64; 2], unit: LengthUnit) -> String {
+    let [width, height] = size.map(|size| size_text(unit, size));
+    format!("{width} x {height} {}", unit.suffix())
 }
 
 impl Outline {
-    /// The size of what the file holds and how many holes a face has, like `120 x 80 mm, 4 holes`.
-    pub(super) fn summary(&self) -> String {
+    /// The size of what the file holds in `unit` and how many holes a face has, like
+    /// `120 x 80 mm, 4 holes`.
+    pub(super) fn summary(&self, unit: LengthUnit) -> String {
         let [low, high] = path2::bounds(self.flat.paths()).unwrap_or_default();
-        let size = size_line([0, 1].map(|axis| high[axis] - low[axis]));
+        let size = size_line([0, 1].map(|axis| high[axis] - low[axis]), unit);
         if let Some(sketch) = &self.sketch {
             return format!("{sketch}, {size}");
         }
@@ -174,8 +182,8 @@ impl Outline {
     }
 
     /// What the lines of the file don't show about the part.
-    pub(super) fn notes<'a, M>(&self) -> Vec<StatusLine<'a, M>> {
-        let mut lines = flat_notes(&self.flat);
+    pub(super) fn notes<'a, M>(&self, unit: LengthUnit) -> Vec<StatusLine<'a, M>> {
+        let mut lines = flat_notes(&self.flat, unit);
         if self.projected > 0 {
             lines.push(StatusLine::info(format!(
                 "{} in the file.",
@@ -186,16 +194,17 @@ impl Outline {
     }
 }
 
-/// What a file of `flat` leaves out or shows differently than the part.
+/// What a file of `flat` leaves out or shows differently than the part, with lengths in `unit`.
 #[must_use]
-pub fn flat_notes<'a, M>(flat: &Flat) -> Vec<StatusLine<'a, M>> {
+pub fn flat_notes<'a, M>(flat: &Flat, unit: LengthUnit) -> Vec<StatusLine<'a, M>> {
     let mut lines: Vec<_> = flat.notes.iter().map(|note| line(*note)).collect();
     let sampled = flat.sampled();
     if sampled > 0 {
         lines.push(StatusLine::info(format!(
-            "{} written as short lines, at most {} mm off.",
+            "{} written as short lines, at most {} {} off.",
             counted(sampled, "curve is", "curves are"),
-            path2::CURVE_TOLERANCE
+            format_significant(path2::CURVE_TOLERANCE / unit.millimeters(), 1),
+            unit.suffix()
         )));
     }
     lines

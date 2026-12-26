@@ -125,6 +125,8 @@ In sketch mode the header replaces the Document and Create groups with:
   Select.
 - `Spline` draws a smooth curve through the clicked points with the rules of
   `Line`, and a click on its first point closes it (`sketch-splines.md`).
+- `Text` places letters on a line starting at the click and opens their
+  dialog (`sketch-text.md`).
 - The last point of a running Line chain or spline draws a check dot
   (`ToolState::chain_end`, a widget that lets clicks through). A click or tap that would snap onto that point (or lands on the dot with snapping off), so also a double click, or Enter ends the chain and hands back to Select, while a nearer point or a click closing the loop draws (`on_check_dot`). Its hover shows no line. Enter with only the start point placed drops it and leaves Line armed, like Esc. Done ends a running chain and the tool at once. Esc ends a running chain first and leaves Line armed, and the tool on the next press. A locked Line (section "Locking a tool") stays armed after a chain ends, also on the first Esc, and disarms on Done or the next Esc.
 - A line being drawn snaps Horizontal or Vertical within 3 degrees with the
@@ -175,6 +177,15 @@ In sketch mode the header replaces the Document and Create groups with:
   defined` in `DANGER` with the conflicting constraints highlighted
   (section 3, "Over defined sketches"). The suggestion bar reads the same
   line while nothing is selected.
+- A sketch whose constraints take more than about a minute to solve
+  (`saved-format.md` section 11) keeps its curves where they are, and the
+  line reads `Too large to solve` in `DANGER` (tooltip "The curves stay
+  where they are. Split the sketch into several."). Adding a constraint or
+  typing a value then writes nothing and the prompt says "This sketch is too
+  large to solve. Split it into several sketches.", as do the pattern,
+  polygon and fillet dialogs in place of accepting. A sketch the walk solves
+  again (parameters, projected edges) fails with the same line. One that
+  solves but is too large to tell what is still free reads `Solved`.
 - Show free: an under defined sketch offers to show what can still move,
   as a `Show what is still free` checkbox, first in the dialog's list of
   checkboxes under the degrees of freedom line (ticked while it shows,
@@ -217,11 +228,12 @@ In sketch mode the header replaces the Document and Create groups with:
   crosses or touches itself warns in the dialog's status block and on its
   Design tree row: "The profile crosses itself, check its dimensions." Its
   regions still build.
-- A dimension takes any length. When the kernel can't make a region of the
-  sketch at that size, or its area is too large for a number, the dialog's
-  status block and the Design tree row say "The sketch is too large or too
-  far from its origin to build. Undo the last change or enter smaller
-  dimensions."
+- A typed dimension is at most 1 km long (`ux-core.md` section 2.4.1), one a
+  saved project or a changed parameter has may be longer. When the kernel can't
+  make a region of the sketch at that size, or its area is too large for a
+  number, the dialog's status block and the Design tree row say "The sketch is
+  too large or too far from its origin to build. Undo the last change or enter
+  smaller dimensions."
   Curves around no region are never too large.
 - The sketch shades its closed regions while it is edited
   (`pending-nodes.md` says what shows while they are found). A sketch whose
@@ -238,6 +250,11 @@ In sketch mode the header replaces the Document and Create groups with:
   step changes, its warning says "A picked region changed, so the shape
   may be wrong. Its regions can't be shown or picked while its sketch has
   this many crossing curves." with Looks right and without Pick again.
+- A sketch whose curves cross at more than 20,000 points (`MAX_CROSSINGS`,
+  counted the same way, about ten seconds of finding regions) builds none.
+  Its row fails with "The curves of this sketch cross too often to find its
+  regions. Split it into several sketches.", its curves stay visible, and a
+  step built from its regions fails because they are gone.
 
 ## 3. Constraint model: both directions, one state machine
 
@@ -250,16 +267,16 @@ point and origin axes), an armed constraint A (at most one), and its pick list P
 
 | Constraint | Valid complete inputs | Valid partial (prefix) inputs |
 |---|---|---|
-| Coincident | 2 points, point + curve (becomes point on curve), or 2 circles/arcs (becomes Concentric) | 1 point, 1 curve |
-| Concentric | 2 circles/arcs | 1 circle/arc |
+| Coincident | 2 points, point + curve (becomes point on curve), or 2 circles/arcs/ellipses (becomes Concentric) | 1 point, 1 curve |
+| Concentric | 2 circles/arcs/ellipses | 1 circle/arc/ellipse |
 | Horizontal / Vertical | 1..n lines (applied to each), or 2 points (the line when they are its ends) | 1 point |
 | Parallel / Collinear / Perpendicular | 2 lines | 1 line |
-| Tangent | line + circle/arc, or 2 circles/arcs | 1 line, 1 circle/arc |
+| Tangent | line + curve, or 2 curves (circles, arcs, ellipses, splines, projected curves) | 1 line, 1 curve |
 | Equal | 2..n lines, or 2..n circles/arcs (one type per use) | 1 line, 1 circle/arc |
 | Midpoint | point + line, or 2 points + the point between them | 1 point, 1 line, 2 points |
 | Symmetric | 2 points + 1 line (mirror), or 3 lines (2 mirrored about the third) | 1 point, 2 points, 1 line, point + line, 2 lines |
-| Fix | 1..n points, lines, circles and arcs drawn in the sketch, mixed | |
-| Dimension | 1 line, 1 circle/arc, 2 points, point + line, 2 lines, 2 circles/arcs, line + circle/arc (to its center) (section 4) | 1 point |
+| Fix | 1..n points, lines, circles, arcs and ellipses drawn in the sketch, mixed | |
+| Dimension | 1 line, 1 circle/arc/ellipse, 2 points, point + line, 2 lines, 2 circles/arcs, line + circle/arc (to its center) (section 4) | 1 point |
 
 Tangent between two circles or arcs of different size touches from inside
 when one lies inside the other, or, when they share a point, when both
@@ -311,6 +328,8 @@ grow along itself either, unlike in SolidWorks. Only an edit of what makes
 the curve still changes it: a sketch fillet's radius, a pattern's spacing, a
 polygon's number of sides.
 
+- A fixed spline holds its points and both sides of its arms, so nothing of it
+  counts as free, and a dimension on an arm takes no other length.
 - One Fix per pick, named by it: a fixed line has one glyph, not one per
   end. Points of a picked curve get none of their own. The origin, the
   axes and projected geometry already hold still and are no valid pick.
@@ -458,8 +477,14 @@ the constraints that cause it, so nobody searches the whole sketch.
     highlights its geometry like hovering its glyph. Clicking a constraint
     selects it like a click on its glyph, with its Remove beside the glyph,
     clicking a dimension opens its value like a click on its pill. The line
-    replaces the walk's "do not solve with these dimension values" error
-    and its error for projected geometry, which say the same.
+    replaces the walk's "do not solve with these dimension values" error,
+    its error for projected geometry and its error for constraints that
+    contradict each other after a merge, which say the same. When an edit
+    that arrived while the sketch was open leaves it like that, the first
+    Finish shows this and keeps the sketch open (`saved-format.md`
+    section 8). Deleting a parameter one of the dimensions reads puts the
+    parameter's value in its place and keeps the walk's error on the step
+    until the sketch solves again (`saved-format.md` section 13).
 21. Rule 16 names the constraints a refused one conflicts with by the same
     rule 18 and the same names: "This would over define the sketch
     (conflicts with Distance 20 mm, Vertical 2)". Only the geometry the
@@ -598,11 +623,11 @@ and then the distance values of the sketch's offsets:
   length's dimension line between its extension lines, and never one under a
   floating panel, the suggestion bar or outside the view when another spot
   is clear of them. Without a clear spot its dimension line is crossed
-  before its pill lies on a curve, and its pill lies on a curve before it
-  covers another value, so a value beside a line through the middle of
-  what it measures never sits on that line while a spot beside it is
-  free. Values left on another value take their spots first in a second
-  try.
+  before its pill lies on a curve, its pill lies on a curve before a letter
+  of a text and on a letter before it covers another value, so a value beside
+  a line through the middle of what it measures never sits on that line
+  while a spot beside it is free. Values left on another value take their
+  spots first in a second try.
 - Of values left lying on each other a press takes the one drawn on top, a
   finger's like the mouse's.
 - The value of a length's ruler or of a new length being typed takes the
@@ -663,7 +688,8 @@ What they see: every curve of the sketch grows or shrinks by the same
 factor about the sketch origin, so the new dimension holds its value and
 the shape stays as drawn. Points on the origin or the X and Y axes stay on
 them, and the value of the new dimension sits where it was placed, scaled
-with the sketch. No notice shows.
+with the sketch. The height of a text grows along, unless a formula holds it.
+No notice shows.
 
 When it scales, all of these hold:
 - The new dimension is a length: a distance, a point to line distance, a
@@ -675,20 +701,25 @@ When it scales, all of these hold:
 - Nothing else fixes the sketch's size: no projected model vertex or edge
   (also not one the new dimension itself picks), no Fix, no linear
   pattern and no offset, whose spacing and distance are lengths.
+- No DXF drawing was imported into the sketch. A drawing has its real size
+  (`dxf-import.md`), so a dimension beside it moves only what it measures,
+  also on curves drawn before the import.
 - The part has no body yet: no earlier step built geometry, and the sketch
   does not lie on a face or a plane offset from one.
 - No reference image lies on the sketch's plane. The image never scales
   along.
 - The geometry measures more than zero along the new dimension.
 - The value was typed: accepting the prefilled measured value unchanged
-  (Enter, a click away, a new selection) keeps the sketch as drawn, since
-  that value is rounded to the shown decimals.
+  (Enter, a click away, a new selection) keeps the sketch as drawn. The
+  dimension then holds the measured value itself, which the field shows
+  rounded.
 
 Otherwise the typed value solves as above, keeping the nearest shape.
 
-What is stored: nothing new. The scale is the moved points and changed
-circle radii, in the same undo step as the dimension, so one Undo takes
-both back.
+What is stored: nothing new for the scale. It is the moved points and
+changed circle radii and text heights, in the same undo step as the
+dimension, so one Undo takes both back. An import stores that the sketch
+keeps its size (`Sketch::real_size`, set by `SketchChange::KeepSize`).
 
 Camera: like after every typed value (above), the view zooms out when the
 scaled curves leave the free part of the view, holding the point that
@@ -793,10 +824,28 @@ editing.
 - After commit the field keeps showing the value with its unit. No
   "Extent: Blind { depth: 30.0 }" style text anywhere.
 - Accepted input: a number, a number with a unit (`10`, `10mm`, `1 in`,
-  `45deg`), later expressions. Invalid input gives the field a `DANGER`
+  `45deg`), a fraction (below) and expressions. Invalid input gives the field a `DANGER`
   outline and a one-line hint below it. Accept is disabled while invalid.
 - Document length unit is millimeters in phase 1, angles in degrees. Values
   show 2 decimals, trailing zeros trimmed ("10 mm", "12.5 mm").
+- Fractions, in every number field and Parameters row:
+  - `1/2 in`, `3/8 in` or `10/2 mm` is that part of the unit: half an inch.
+    A whole number may stand before it: `1 1/2 in` is 1.5 in. Without a unit
+    `1 1/2` is 1.5 of the document's unit.
+  - `"` means inches: `2"`, `1/2"`, `1 1/2"`. The curly quote a phone types
+    and the double prime count too.
+  - The unit belongs to the fraction only where a term starts, so
+    `width + 1/2 in` adds half an inch. After a `*` or `/` it belongs to the
+    last number, as it always did: `width/1/2 in` divides by 2 in. Where
+    that gives no length, like `2 * 1/2 in` or `n / 2 in`, the field says
+    "Put the unit on the whole value, like (10 / 2) mm.".
+  - The fraction after a whole number is below 1 and has whole numbers:
+    `1 3/2 in` is refused as a typing error.
+  - A step number keeps its size and not the text, so 1/16 in reads
+    "0.0625 in" afterwards. A row and a formula keep the text.
+- Lengths in inches show 4 decimals, so 1/16 in reads "0.0625" and 1/32 in
+  "0.0313". Centimeters show 3, meters 5 and millimeters 2. No fractions are
+  shown: 10 mm is none, and a rounded one would hide that.
 - Viewport: when a feature has a drag handle (extrude arrow), the value label
   rides next to the handle with its unit (Fusion).
 - A sketch dimension's value field reads what it measures while it is typed
@@ -835,7 +884,8 @@ Extrude flow B, tool first:
    regions or flat faces"). No preview, Accept disabled. There is no "all
    regions" default.
 2. Each click on a region or planar face toggles it in the field. Preview
-   updates live.
+   updates live. Taking the only face of a part without a sketch away says
+   "Pick a sketch region or a face to extrude."
 3. Clicking another field (for example `Up to face` for that extent) makes it
    the active field. Picks go to the active field only, and a field that
    holds several picks adds to them when it becomes active again. A field
@@ -1010,13 +1060,24 @@ Extrude flow B, tool first:
   `Faces to remove` field, all with the same rules.
 - In sketch mode, model faces and edges are pickable for Project and as
   dimension references, shown with the same hover tint.
-- A model edge projects as the line, circle or arc its projection onto the
-  sketch plane is, whatever curve the kernel stores: a fillet's spline rim
-  as an arc, a circle seen side on as its diameter, like Fusion. An edge
-  that projects to another curve (a circle seen at a slant, a free-form
-  spline) neither projects nor snaps, and the Project tool says why in a
-  notice. The curve is recognized from points sampled along the edge
-  (`walk::sketch::recognize`).
+- A model edge projects as the line, circle, arc, ellipse or elliptical arc
+  its projection onto the sketch plane is, whatever curve the kernel stores: a
+  fillet's spline rim as an arc, a circle seen side on as its diameter and one
+  seen at a slant as an ellipse, like Fusion. The curve
+  is recognized from points sampled along the edge (`walk::sketch::recognize`).
+- An edge that projects to any other curve (a spline, the rim of a hole
+  through a round wall) becomes a fixed curve
+  that follows the model like the rest. It is the edge's own curve in cubic
+  pieces, exact for a spline and within 1e-6 mm for others
+  (`walk/projected_curve.rs`). A closed one and a part of a circle or ellipse
+  run counterclockwise in the sketch whichever way the model's edge runs, so
+  the pieces a line cuts them into keep their names when the plane faces the
+  other way. Where it runs back along itself, as that rim
+  does seen from the side, it is drawn once and is open there. It bounds
+  regions, carries a Sweep path, cuts in Trim and is copied by Mirror and
+  the patterns, and its ends take what a projected line's ends take. Offset,
+  a dimension of its size, Tangent and a point held on it don't take it yet
+  and say so. Drawing doesn't snap to such an edge before it is projected.
 - Drawing and point drags snap onto model vertices and edges as projected
   onto the sketch plane (Fusion's auto project on reference). A click or
   release that commits Coincident onto a model vertex or Point on curve
@@ -1054,7 +1115,7 @@ and the Draw group gains Slot after Arc:
 | Button | Variants, the first one the default |
 |---|---|
 | Rect (R) | 2-point rectangle, Center rectangle, 3-point rectangle |
-| Circle (C) | Center circle, 2-point circle, 3-point circle |
+| Circle (C) | Center circle, 2-point circle, 3-point circle, Ellipse, Elliptical arc |
 | Arc (A) | 3-point arc, Center arc, Tangent arc |
 | Slot | Center-to-center slot (no key) |
 | Polygon | Inscribed polygon, Circumscribed polygon (no key, after Slot) |
@@ -1067,11 +1128,11 @@ the button's variant: the button shows its icon and its tip names it
 ("Center rectangle (R)"). A press on the button, or its key, arms that
 variant. The choice is remembered per user in the library state, like
 `Show all constraints`, so it survives a relaunch and holds in every
-document. The Draw group gives up width last: it keeps all its tools until
-every other group is down to three, then scrolls on its own like them
-(`ToolGroup::narrows_last`), and on Compact and Phone
-windows the `▾` sits in the scrolling toolbar too, acting on a tap while a
-finger drag along the toolbar scrolls it. The tool gallery (`All tools`)
+document. A tool that left a narrow toolbar opens its variants as a submenu
+of its group's menu, and under touch density the variants of every tool are
+in that menu, as the `▾` is too narrow for a finger (`ux-core.md` 5.3). A
+Phone's tool strip has no `▾` either, its `More` opens the tool gallery. The
+gallery (`All tools`)
 shows a tile per variant in place of the button, whose label wraps onto
 the line a greyed tile keeps for its reason.
 
@@ -1110,6 +1171,8 @@ ones stay automatic.
   on a line, circle or arc where the circle touches it adds Tangent with
   it, like the Center circle's rim click and the 3-point arc's third
   click (`drag-constrain.md` section 1).
+- Ellipse and Elliptical arc: the center, the end of an axis, how wide, and
+  for the arc its start and end (`sketch-ellipses.md`).
 - 3-point arc: start, end, then a point on the arc, as before. A start or
   end on another arc's end, leaving along that arc, adds Tangent with it,
   as does a center arc's start.
@@ -1134,19 +1197,21 @@ ones stay automatic.
   middle of a side. The sketch stores an editable polygon that owns its
   lines (`sketch-polygons.md`).
 
-Debug driver: `msg tool:<rect|rect-center|rect-3pt|circle|circle-2pt|circle-3pt|arc|arc-center|arc-tangent|spline|slot|polygon|polygon-out>`
+Debug driver: `msg tool:<rect|rect-center|rect-3pt|circle|circle-2pt|circle-3pt|ellipse|ellipse-arc|arc|arc-center|arc-tangent|spline|text|slot|polygon|polygon-out>`
 arms a variant and remembers it like the menu, `msg toolmenu:<label>` opens
 the `▾` menu of the toolbar button with that label (`rect`, `circle`,
 `arc`, `polygon`).
 
 ## 9. Live size while drawing
 
-The line, the 2-point rectangle, the center rectangle, the center circle
-and both polygons show their size while the shape follows the cursor
+The line, the 2-point rectangle, the center rectangle, the center circle,
+the ellipse, the elliptical arc and both polygons show their size while the
+shape follows the cursor
 (`ToolState::sizes`), and take a typed size, like Fusion 360. Other tools
 show no size yet, and the line shows no angle yet.
 
 - Values: a line shows its length, a rectangle its width and height, a circle its diameter,
+  an ellipse its length and width, an elliptical arc both radii (`sketch-ellipses.md`),
   a polygon its circle's diameter and its side count (`Sides 6`, below the
   center, without a unit or ruler, `sketch-polygons.md`), as grey rulers with value pills placed like a new dimension's (section
   4), clear of each other and of the panels where a side allows. A
@@ -1193,8 +1258,12 @@ show no size yet, and the line shows no angle yet.
   (height, then back to width), Shift+Tab to the one before, staying on the
   first. A click or tap on a pill types into it,
   with the on-screen keyboard on touch (`icara::system_keyboard`). The
-  shape holds still while the mouse is over a pill or a panel
-  (`pointer_free`). A value reads units and parameters
+  field keeps its text, its caret and that keyboard when the joined pill
+  splits, the pills join again or Enter moves typing to the next size
+  (`draw_size_overlay` draws it on a layer of its own). A tap on a field
+  that lost the focus selects its text, as in a dialog, so a new number
+  replaces the old one. The shape holds still while the mouse is over a
+  pill or a panel (`pointer_free`). A value reads units and parameters
   like a dimension's field and keeps the number they give.
 - A typed value holds that size on the side of the first point the cursor
   is on, and the cursor sets the rest. While a size is held the second
@@ -1225,7 +1294,7 @@ diameter, 1 for the height or a polygon's sides) like a click on its pill.
 
 ## 10. Points
 
-`Point` (N) is the last button of the Draw group, after Polygon, with a dot
+`Point` (N) comes after Polygon in the Draw group, before Text, with a dot
 in a crosshair as its glyph. It places lone points: sketch points no curve
 uses, for dimensions and constraints to refer to and for holes to drill at,
 like Fusion's Point.
@@ -1268,7 +1337,8 @@ like Fusion's Point.
   the saved project, the recovery file of an open sketch and the `.cadara`
   export hold it with no new data. Exports to STEP, STL, 3MF and OBJ write
   bodies, and DXF the curves of a sketch, never its points.
-- Loft to a point is not part of the Point tool yet.
+- A Loft starts or ends at the Point of a sketch that holds nothing else to
+  loft (`sweep-loft.md`).
 
 Debug driver: `msg tool:point` arms Point.
 

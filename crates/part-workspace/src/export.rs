@@ -97,7 +97,7 @@ impl PartWorkspace {
         self.menu = None;
         self.close_flat_pattern(&cx.read());
         self.analysis.close_view_menu();
-        Self::close_pick_list(cx.viewport);
+        let _ = workspace_kit::pick_list::close(cx.viewport);
         self.export = Some(dialog);
         cx.request(workspace::Request::ShowView);
     }
@@ -162,7 +162,7 @@ impl PartWorkspace {
             return Err(OutlineError::SketchSuppressed.into());
         }
         let built = workspace_kit::export::landed(Some(built))?;
-        let flat = self.outlines.flat(&built, picked)?;
+        let flat = self.outlines.flat(&built, picked, &**cx.view)?;
         let document = Self::document_name(cx);
         let projected = step
             .as_ref()
@@ -293,7 +293,8 @@ impl PartWorkspace {
     /// Every part with its solid, for the Print dialog.
     fn solids(&self, cx: &ViewCx<'_>) -> Result<Solids<PartId>, ExportError> {
         let built = workspace_kit::export::landed(Some(self.exported_now(cx)))?;
-        let products = workspace_kit::export::named_bodies(cx.view, cx.data, &built, &built.bodies);
+        let products =
+            workspace_kit::export::named_bodies(cx.view, cx.data, &built, &built.bodies, None);
         let ids = built
             .bodies
             .iter()
@@ -386,7 +387,7 @@ impl PartWorkspace {
             .iter()
             .zip(dialog.checks(&listed))
             .filter_map(|(body, checked)| checked.then_some(body));
-        let parts = workspace_kit::export::named_bodies(cx.view, cx.data, &built, bodies);
+        let parts = workspace_kit::export::named_bodies(cx.view, cx.data, &built, bodies, None);
         let document = Self::document_name(cx);
         if dialog.per_part(&listed) {
             return Ok(Output::PerPart {
@@ -506,6 +507,7 @@ impl PartWorkspace {
                     Dxf::Outline(self.outline(cx, dialog, self.exported_now(cx)))
                 }
             }),
+            unit: Self::units(cx).length,
         };
         let send = |message| Message::Export(ExportMessage::Dialog(message));
         let ends = (
@@ -515,8 +517,7 @@ impl PartWorkspace {
         let content = dialog
             .print_view(&exportable, cx.layout.dialog, send, ends.clone())
             .unwrap_or_else(|| dialog.view(&exportable, send, ends));
-        let key = self.dialog_key(cx);
-        Some(workspace::Dialog::measured(content, &key, Message::DialogResized).picking())
+        Some(workspace::Dialog::unmeasured(content).picking())
     }
 }
 

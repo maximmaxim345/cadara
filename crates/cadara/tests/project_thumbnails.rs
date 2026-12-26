@@ -91,6 +91,7 @@ impl Fixture {
                     operation,
                     part_number: None,
                     folder: None,
+                    joins_touching: false,
                 });
                 view.open_data_by_id::<ModelingModule>(part)
                     .unwrap()
@@ -120,6 +121,8 @@ impl Fixture {
                     grounded: true,
                     expressions: Default::default(),
                     overrides: ParameterOverrides::new(),
+                    origin: None,
+                    flexible: None,
                 };
                 view.open_data_by_id::<AssemblyModule>(assembly)
                     .unwrap()

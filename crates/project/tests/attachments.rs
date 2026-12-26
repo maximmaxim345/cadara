@@ -84,6 +84,56 @@ fn merging_a_replica_brings_its_attachments() {
 }
 
 #[test]
+fn the_deflated_bytes_are_kept_until_they_are_taken() {
+    let attachment = project::Attachment::new(b"abcabcabc".to_vec());
+    let deflated = project::format::deflate(b"abcabcabc");
+    assert_eq!(attachment.take_deflated(), deflated);
+    attachment.keep_deflated(b"kept".to_vec());
+    assert_eq!(attachment.take_deflated(), b"kept");
+    assert_eq!(attachment.take_deflated(), deflated);
+}
+
+/// `len` bytes no compression shortens, like those of a photo.
+fn noise(len: usize) -> Vec<u8> {
+    let mut state = 88_172_645_463_325_252_u64;
+    let next = |_| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state.to_le_bytes()[4]
+    };
+    (0..len).map(next).collect()
+}
+
+#[test]
+fn a_file_that_does_not_shrink_is_stored_as_it_is() {
+    let photo = noise(1_000_000);
+    let stored = project::format::deflate(&photo);
+    assert_eq!(stored[2] >> 1 & 3, 0, "the first block is a stored one");
+    assert!((1_000_000..1_001_000).contains(&stored.len()));
+    assert_eq!(project::format::inflate(&stored).unwrap(), photo);
+
+    let mut read = Vec::new();
+    std::io::Read::read_to_end(&mut flate2::read::ZlibDecoder::new(&stored[..]), &mut read)
+        .expect("the decoder every version reads files with takes it");
+    assert_eq!(read, photo);
+}
+
+#[test]
+fn a_file_that_shrinks_in_one_place_is_deflated() {
+    let text = b"#10=CARTESIAN_POINT('',(0.,0.,0.));\n".repeat(20_000);
+    for file in [
+        [noise(300_000), text.clone()].concat(),
+        [text.clone(), noise(300_000)].concat(),
+        [noise(300_000), text, noise(300_000)].concat(),
+    ] {
+        let stored = project::format::deflate(&file);
+        assert!(stored.len() < 650_000, "{}", stored.len());
+        assert_eq!(project::format::inflate(&stored).unwrap(), file);
+    }
+}
+
+#[test]
 fn memo_computes_once_per_type() {
     let reg = registry();
     let (project, id) = with_attachment(b"abc", &reg);
@@ -97,6 +147,80 @@ fn memo_computes_once_per_type() {
     };
     assert_eq!(*attachment.memo(len), 3);
     assert_eq!(*attachment.memo(len), 3);
+    assert_eq!(attachment.memoized::<usize>().as_deref(), Some(&3));
+    assert_eq!(attachment.memoized::<Option<u8>>(), None);
     assert_eq!(*attachment.memo(|bytes| bytes.first().copied()), Some(b'a'));
     assert_eq!(runs.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn threads_asking_for_a_memo_at_once_wait_for_one_to_compute_it() {
+    let attachment = Attachment::new(b"abc".to_vec());
+    let computed = AtomicUsize::new(0);
+    let length = || {
+        *attachment.memo(|bytes| {
+            computed.fetch_add(1, Ordering::SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            bytes.len()
+        })
+    };
+    std::thread::scope(|threads| {
+        let asked = [(); 4].map(|()| threads.spawn(length));
+        assert_eq!(asked.map(|thread| thread.join().unwrap()), [3; 4]);
+    });
+    assert_eq!(computed.into_inner(), 1);
+}
+
+#[test]
+fn a_shared_attachment_keeps_what_was_computed_from_it() {
+    let reg = registry();
+    let read = Arc::new(Attachment::new(b"file".to_vec()));
+    let length = read.memo(<[u8]>::len);
+    let mut project = Project::new();
+    let mut cb = ChangeBuilder::from(&project);
+    let id = cb.add_shared_attachment(Arc::clone(&read));
+    assert_eq!(id, AttachmentId::of(b"file"));
+    project.apply_changes(cb, &reg).unwrap();
+
+    let view = project.create_view(&reg).unwrap();
+    let held = view.attachment(id).unwrap();
+    assert!(Arc::ptr_eq(held, &read));
+    let kept = held.memo::<usize>(|_| panic!("the length is known"));
+    assert!(Arc::ptr_eq(&kept, &length));
+}
+
+#[test]
+fn a_held_file_is_read_but_neither_saved_nor_shared_until_a_change_adds_it() {
+    let reg = registry();
+    let (mut project, first) = with_attachment(b"first", &reg);
+    let id = project.hold_attachment(b"font".to_vec());
+    let listed = |project: &Project| project.attachments().map(|(id, _)| id).collect::<Vec<_>>();
+
+    assert!(project.is_unlogged(id));
+    assert!(project.create_view(&reg).unwrap().attachment(id).is_some());
+    assert_eq!(listed(&project), [first]);
+    assert_eq!(project.attachment_ids(), [first].into());
+    let mut other = project.fork_replica(UserId::new());
+    other.merge_remote(&project, &reg).unwrap();
+    assert_eq!(listed(&other), [first]);
+
+    let mut cb = ChangeBuilder::from(&project);
+    assert_eq!(cb.add_attachment(b"font".to_vec()), id);
+    project.apply_changes(cb, &reg).unwrap();
+    assert!(!project.is_unlogged(id));
+    assert_eq!(listed(&project).len(), 2);
+    assert_eq!(project.attachment_ids(), [first, id].into());
+}
+
+#[test]
+fn a_file_of_the_log_stays_one_when_held_again() {
+    let reg = registry();
+    let (mut project, id) = with_attachment(b"font", &reg);
+    assert_eq!(project.hold_attachment(b"font".to_vec()), id);
+    assert!(!project.is_unlogged(id));
+
+    // Held again before storage gave its bytes back.
+    let mut reloaded = reload(&project, &reg);
+    assert_eq!(reloaded.hold_attachment(b"font".to_vec()), id);
+    assert!(!reloaded.is_unlogged(id) && reloaded.missing_attachments().is_empty());
 }

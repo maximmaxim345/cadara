@@ -2,6 +2,7 @@
 //! workspace of the tab on screen.
 
 use crate::project_io::ErrorOn;
+use crate::step_import::Place;
 use crate::tabs::Tab;
 use crate::{home, App, Message};
 use assembly_workspace::AssemblyWorkspace;
@@ -102,7 +103,7 @@ impl App {
                 layout,
                 in_place,
                 requests: &mut requests,
-                read_only: tab.workspace.read_only(),
+                read_only: tab.workspace.read_only().cloned(),
                 export_stamp: stamp.as_deref(),
             };
             call(&mut tab.workspace, lend)
@@ -173,7 +174,7 @@ impl App {
             loading: !self.loading_attachments.is_empty(),
             shown: self.active_doc == Some(index) && self.active_tab == home::ActiveTab::Document,
             layout: self.shown_page().layout(),
-            in_place: tab.in_place(),
+            in_place: tab.host.as_ref().map(|host| &host.at),
             read_only: tab.workspace.read_only(),
         };
         Some((&tab.workspace, show))
@@ -181,8 +182,21 @@ impl App {
 
     /// Routes a workspace message to the workspace of the tab on screen.
     pub(crate) fn update_workspace(&mut self, message: WorkspaceMessage) -> iced::Task<Message> {
-        self.with_workspace(|workspace, lend| workspace.update(lend, message))
-            .map_or_else(iced::Task::none, |task| task.map(Message::Workspace))
+        let task = self
+            .with_workspace(|workspace, lend| workspace.update(lend, message))
+            .map_or_else(iced::Task::none, |task| task.map(Message::Workspace));
+        let Some((path, data)) = self.file_wanted.take() else {
+            return task;
+        };
+        iced::Task::batch([task, self.pick_step(&path, Place::Document(data))])
+    }
+
+    /// Ends the file error of the tab on screen.
+    fn end_tab_error(&mut self) {
+        let tab = self.tab().map(Tab::shown);
+        if matches!(&self.file_error, Some((_, _, ErrorOn::Tab(on))) if Some(on) == tab.as_ref()) {
+            self.file_error = None;
+        }
     }
 
     fn handle_request(&mut self, request: Request) {
@@ -190,6 +204,11 @@ impl App {
             Request::OpenTab { document, data } => {
                 if let Some(path) = self.project_path().map(Path::to_path_buf) {
                     self.open_data(&path, document, data);
+                }
+            }
+            Request::OpenComments(data) => {
+                if let Some(path) = self.project_path().map(Path::to_path_buf) {
+                    self.open_comments(&path, data);
                 }
             }
             Request::FileError(error) => {
@@ -204,12 +223,9 @@ impl App {
                 }
             }
             Request::ForceTouchDensity(forced) => self.force_touch_density(forced),
+            Request::FileOpened => self.end_tab_error(),
             Request::Notice(text) => {
-                let tab = self.tab().map(Tab::shown);
-                if matches!(&self.file_error, Some((_, _, ErrorOn::Tab(on))) if Some(on) == tab.as_ref())
-                {
-                    self.file_error = None;
-                }
+                self.end_tab_error();
                 self.show_notice(text);
             }
             Request::ShowDialogInputs if !self.sheet.collapsed => {}
@@ -221,6 +237,9 @@ impl App {
             Request::ShowPanels => self.show_panels(true),
             Request::ShowView => {}
             Request::HideDialogPopover => self.sheet.chip_open = false,
+            Request::ImportFile { data } => {
+                self.file_wanted = self.project_path().map(|path| (path.to_path_buf(), data));
+            }
             Request::EditInPlace { instance } => self.edit_in_place(instance),
         }
     }

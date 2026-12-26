@@ -1,15 +1,68 @@
 use super::extrude::ExtentSpan;
 use super::{body_is_empty, kernel_direction, kernel_point, point3, WalkState};
 use crate::operation::hole::{Hole, HoleKind};
-use crate::operation::sketch::{Point2D, ResolvedFrame};
-use crate::step_error::HoleError;
-use crate::topo::name::{NameTag, SubshapeKind, TopoName};
+use crate::operation::sketch::{Point2D, ResolvedFrame, SketchPlane};
+use crate::persistent_data::ModelingTransaction;
+use crate::step_error::{HoleError, PlaneError};
+use crate::topo::name::{NameTag, RefSelector, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use occara::geom;
-use occara::shape::{OperationError, Shape};
+use occara::shape::{Face, OperationError, Shape};
 use uuid::Uuid;
 
 impl WalkState<'_> {
+    /// Refuses the face `hole` sits on when it was found again without `centers` on it.
+    pub(super) fn check_found_face(
+        &self,
+        hole: &Hole,
+        frame: &ResolvedFrame,
+        centers: &[Point2D],
+    ) -> Result<(), PlaneError> {
+        let SketchPlane::Face { reference, .. } = &hole.plane else {
+            return Ok(());
+        };
+        if !matches!(reference.selector, RefSelector::Near(_)) || !self.names.is_gone(reference) {
+            return Ok(());
+        }
+        let faces: Vec<Face> = self
+            .names
+            .resolve_all(reference)
+            .into_iter()
+            .filter_map(Shape::as_face)
+            .collect();
+        let on_a_face = |center: &Point2D| {
+            let at = kernel_point(&point3(&frame.lift(*center)));
+            faces.iter().any(|face| face.contains_point(&at))
+        };
+        if centers.iter().all(on_a_face) {
+            Ok(())
+        } else {
+            Err(PlaneError::MissingFace)
+        }
+    }
+
+    /// Fails `step` for its `hole`, without the offer to keep a face found again that `error` refuses.
+    pub(super) fn fail_hole(&mut self, step: Uuid, hole: &Hole, error: HoleError) {
+        if let (SketchPlane::Face { reference, .. }, HoleError::Plane(PlaneError::MissingFace)) =
+            (&hole.plane, &error)
+        {
+            self.warnings.retain_mut(|warning| {
+                if warning.step != step || warning.accept.is_empty() {
+                    return true;
+                }
+                warning.accept.retain_mut(|accept| {
+                    let ModelingTransaction::ReplaceReferences { replacements, .. } = accept else {
+                        return true;
+                    };
+                    replacements.retain(|(from, _)| from != reference.as_ref());
+                    !replacements.is_empty()
+                });
+                !warning.accept.is_empty()
+            });
+        }
+        self.fail(step, error);
+    }
+
     pub(super) fn apply_hole(&mut self, step: Uuid, hole: &Hole) {
         match hole.drill {
             Some(drill) => self.drill_hole(step, hole, drill),
@@ -33,6 +86,10 @@ impl WalkState<'_> {
                 return;
             }
         };
+        if let Err(e) = self.check_found_face(hole, &frame, &hole.centers) {
+            self.fail_hole(step, hole, HoleError::Plane(e));
+            return;
+        }
         let span = match self.resolve_extent(&hole.extent, &frame, &[]) {
             Ok(span) => span,
             Err(e) => {
@@ -121,6 +178,8 @@ fn hole_tool_sections(
         HoleKind::Simple { diameter }
         | HoleKind::Counterbore { diameter, .. }
         | HoleKind::Countersink { diameter, .. } => diameter / 2.0,
+        // Only a drill cuts pockets.
+        HoleKind::Hexagon { .. } | HoleKind::DShaft { .. } => return Err(OperationError::Invalid),
     };
     let mut sections = vec![Shape::cylinder(
         &axis_at(-behind, false),
@@ -131,7 +190,7 @@ fn hole_tool_sections(
     // direction the hole is drilled.
     let flip = ahead <= 1e-12;
     match kind {
-        HoleKind::Simple { .. } => {}
+        HoleKind::Simple { .. } | HoleKind::Hexagon { .. } | HoleKind::DShaft { .. } => {}
         HoleKind::Counterbore {
             bore_diameter,
             bore_depth,

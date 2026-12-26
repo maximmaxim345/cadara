@@ -11,14 +11,28 @@ impl App {
     /// Polls background work, then lets the workspace on screen catch up.
     pub(crate) fn refresh(&mut self) -> iced::Task<Message> {
         self.poll_autosave();
+        self.poll_library();
+        self.pump_sessions();
+        let arrived = self.take_arrivals();
+        // After the changes that accept them.
+        self.show_others_drafts();
+        self.sync_read_only();
+        self.sync_requests();
+        self.close_lost_session_box();
+        self.poll_step_reads();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.poll_archive_reads();
+        self.poll_file_replaces();
         self.poll_thumbnails();
+        self.renew_thumbnails();
         self.close_stale_submenu();
         self.expand_hovered_folder();
         self.show_held_tab();
         self.sync_in_place();
         self.close_vanished_tabs();
+        self.let_hidden_scenes_go(iced::time::Instant::now());
         self.sync_scroll_input();
-        self.sync_touch_density();
+        self.sync_touch();
         self.drop_expired_notice();
         self.notice_failed_build();
         self.undo_for_tap();
@@ -26,14 +40,19 @@ impl App {
         let refreshed = self.with_workspace(WorkspaceState::refresh);
         self.poll_export();
         self.sync_lesson();
+        self.sync_goal();
         let Some(task) = refreshed else {
             self.model_cache.retain(&self.project_view);
-            return iced::Task::none();
+            self.start_waiting_thumbnails();
+            return arrived;
         };
         self.poll_history();
         self.show_kept_view();
+        self.frame_import();
         self.sync_retained_images();
-        task.map(Message::Workspace)
+        self.start_waiting_thumbnails();
+        let workspace = arrived.chain(task.map(Message::Workspace));
+        iced::Task::batch([workspace, self.reveal_branch_row()])
     }
 
     /// Says once when the build of the tab on screen failed, so the view keeps the model from before.
@@ -48,9 +67,11 @@ impl App {
         }
     }
 
-    /// Tells the view on screen whether the controls are at touch density.
-    fn sync_touch_density(&self) {
+    /// Tells the view on screen whether the controls are at touch density and whether a finger was
+    /// the last pointer, also one a button over the view took.
+    fn sync_touch(&self) {
         let touch = icara::density::touch();
+        let finger = icara::pointer::last_kind() == icara::pointer::Kind::Touch;
         let Some(tab) = self.tab() else {
             return;
         };
@@ -58,12 +79,13 @@ impl App {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .is_some_and(|s| s.inbox.touch_density != touch);
+            .is_some_and(|s| s.inbox.touch_density != touch || (finger && !s.view.pointer_touch));
         if stale {
             tab.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                     s.inbox.touch_density = touch;
+                    s.view.pointer_touch |= finger;
                 });
         }
     }
@@ -135,7 +157,7 @@ impl App {
     }
 
     /// Something waits for time to pass: an autosave, storing the user of the install, a menu or
-    /// folder delay, or browser storage.
+    /// folder delay, what others wrote, or browser storage.
     pub(crate) fn waits_on_time(&self) -> bool {
         self.autosave
             .as_ref()
@@ -146,7 +168,11 @@ impl App {
                 .any(|open| open.autosave.pending())
             || !self.user.stored()
             || !self.loading_attachments.is_empty()
+            || self.arrivals_wait()
+            || self.others_drafts.waits()
             || self.passes_point()
+            || self.lacks_words()
+            || self.reviews_on_time()
             || storage::fs::store().busy()
             || self
                 .home

@@ -171,35 +171,42 @@ pub fn write_screenshot(shot: &iced::window::Screenshot, path: &str, info: shots
     }
 }
 
+/// The key `name` names: a named key like `Enter`, else the character itself.
+pub fn key_named(name: &str) -> iced::keyboard::Key {
+    use iced::keyboard::{key::Named, Key};
+    match name {
+        "Escape" => Key::Named(Named::Escape),
+        "Delete" => Key::Named(Named::Delete),
+        "Backspace" => Key::Named(Named::Backspace),
+        "Enter" => Key::Named(Named::Enter),
+        "Tab" => Key::Named(Named::Tab),
+        "ArrowUp" => Key::Named(Named::ArrowUp),
+        "ArrowDown" => Key::Named(Named::ArrowDown),
+        "ArrowLeft" => Key::Named(Named::ArrowLeft),
+        "ArrowRight" => Key::Named(Named::ArrowRight),
+        "Home" => Key::Named(Named::Home),
+        "End" => Key::Named(Named::End),
+        "Space" => Key::Named(Named::Space),
+        "F2" => Key::Named(Named::F2),
+        "F6" => Key::Named(Named::F6),
+        "F10" => Key::Named(Named::F10),
+        "Menu" => Key::Named(Named::ContextMenu),
+        c => Key::Character(c.into()),
+    }
+}
+
 /// A key press wrapped in modifier changes, since widgets track modifiers from those.
 pub fn key_press<'a>(
     name: &str,
     modifier_names: impl Iterator<Item = &'a str>,
 ) -> [iced::Event; 3] {
     use iced::keyboard::{key, Key, Modifiers};
-    let key: Key = match name {
-        "Escape" => Key::Named(key::Named::Escape),
-        "Delete" => Key::Named(key::Named::Delete),
-        "Backspace" => Key::Named(key::Named::Backspace),
-        "Enter" => Key::Named(key::Named::Enter),
-        "Tab" => Key::Named(key::Named::Tab),
-        "ArrowUp" => Key::Named(key::Named::ArrowUp),
-        "ArrowDown" => Key::Named(key::Named::ArrowDown),
-        "ArrowLeft" => Key::Named(key::Named::ArrowLeft),
-        "ArrowRight" => Key::Named(key::Named::ArrowRight),
-        "Home" => Key::Named(key::Named::Home),
-        "End" => Key::Named(key::Named::End),
-        "Space" => Key::Named(key::Named::Space),
-        "F2" => Key::Named(key::Named::F2),
-        "F6" => Key::Named(key::Named::F6),
-        "F10" => Key::Named(key::Named::F10),
-        "Menu" => Key::Named(key::Named::ContextMenu),
-        c => Key::Character(c.into()),
-    };
+    let key = key_named(name);
     let modifiers = modifier_names.fold(Modifiers::empty(), |m, part| match part {
         "cmd" => m | Modifiers::LOGO,
         "ctrl" => m | Modifiers::CTRL,
         "shift" => m | Modifiers::SHIFT,
+        "alt" => m | Modifiers::ALT,
         _ => m,
     });
     let text = match &key {

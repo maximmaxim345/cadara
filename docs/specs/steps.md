@@ -125,7 +125,8 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   a long menu scrolls. Space and Enter choose the entry.
 - Right, Space or Enter on an entry with a submenu opens it with the ring on
   its first entry, Left closes it and the ring is back on the entry.
-- Esc closes the menu. Tab closes it too and goes on in the page.
+- Esc closes the menu and changes nothing else. Tab closes it too and goes on
+  in the page.
 - When a menu opened with the ring closes, the ring returns to the button that
   opened it, if that button is still there. A dialog that covers the page, like
   Delete, does the same.
@@ -173,11 +174,13 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 - A Move of a part with several bodies opens with an empty Body field, and
   Accept waits with "Pick a face of the body to move." until one is
   picked. A Move saved without a body still builds and moves nothing.
+  Its Type `Align` places the body by two picks instead of numbers
+  (`align.md`).
 - A Shell opens with an empty Faces to remove field unless faces were
   selected, and Accept waits with "Pick the faces to remove." until one is
   picked. A Shell saved without a face still builds and hollows nothing.
 - The sketch dialog (in a Phone chip's popover too), the sketch pattern,
-  sketch Fillet and Chamfer and Polygon dialogs show the hints of their
+  sketch Fillet and Chamfer, Polygon and Text dialogs show the hints of their
   numbers above the footer too, the sketch dialog also its pick and tool
   prompts (a bottom sheet grows by that line), and its freedom line holds
   its place once it has a plane. The floating sketch dialog keeps the
@@ -191,7 +194,7 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   box where its label and the value fit beside it, else under the box on a
   line the field keeps while empty.
 - Text a number field of a step dialog, of the sketch pattern, sketch
-  Fillet and Chamfer or Polygon dialog or of an Assembly's Insert, Move or
+  Fillet and Chamfer, Polygon or Text dialog or of an Assembly's Insert, Move or
   Joint dialog refuses (a value past its limits, or a parameter not made yet)
   applies once another number entered in the dialog (Enter, Tab, leaving
   its field or leaving the tab) or a change in the Parameters panel gives
@@ -213,9 +216,11 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   smooth edges (`Shape::is_smooth_edge`), which stay as they are while the
   sharp ones build.
 - Looks right accepts a pick repaired from its neighbors, its position or
-  its profile, and that warning stays while a pick field turns the preview
+  its profile, or the piece used of a cut edge or face, and that warning stays while a pick field turns the preview
   off. Each Looks right keeps the picks of its own warning, and further
-  picks into the field leave them as confirmed. On an Extrude that turned to the other side of its profile it stores that side
+  picks into the field leave them as confirmed. A new pick is only repaired
+  to something near it that faces alike, else it is lost (`naming.md`
+  section 10). On an Extrude that turned to the other side of its profile it stores that side
   (`sketch.md` section 7).
 - A step that picked one piece of a cut body keeps to it when a line of the
   body or of the cut is drawn again, and warns when it had to find it under
@@ -239,6 +244,20 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   drawn on a projected edge), or bounded by every piece of
   a circle it held whole (a touching line deleted, a chord drawn inside a
   hole), builds without the warning (`docs/specs/naming.md` section 12).
+- A picked region is found again while at least half of its outline is still in
+  the sketch around it, also where it was moved to, with a corner rounded or a
+  part trimmed off, and with all pieces that new curves cut it into, such as a
+  rectangle cut in four or a circle cut in two. It then builds with the
+  warning, without what lies around it. Copies that a sketch pattern no longer
+  makes after its count dropped don't count against a pick around them, such as
+  a plate around slots or with notches in its edge. Otherwise it is lost and
+  fails its step with Pick again, as when two circles no longer overlap where
+  their overlap was picked, or when what is left fits the region around it as
+  well. The lost pick stays counted in the field, also when the sketch changes
+  under the open dialog, until a region picked anew takes its place, one for
+  each lost pick. A pick saved before this rule builds the region at its point
+  with the warning, until it is picked again. Editing its step or adding a pick
+  to it keeps it as it is.
 - The sketch dialog folds its lost projections into one error whose Delete
   removes them and their constraints as one draft step, and those of a
   suppressed step into one line naming it, without Delete.
@@ -247,13 +266,93 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   warns, naming the sketch ("Sketch 3 has errors, so Extrude 4 may be
   wrong."), and one whose sketch failed names it in its error ("Sketch 3
   failed, so Extrude 4 can't build.").
-- A Fillet or Chamfer that lost some of its edges rounds the rest and warns
+- A Fillet, Chamfer, Flange or Convert to sheet that lost some of its edges builds the rest and warns
   how many it lost, with Pick again, and fails only with none left. Edges
   on a suppressed step count as lost, and the warning names the step: "1 of
-  3 picked edges is on Extrude 2, which is suppressed."
+  3 picked edges is on Extrude 2, which is suppressed.", or "2 of 3 picked
+  edges were lost, 1 of them on Extrude 2, which is suppressed."
+- A Fillet or Chamfer rounds every piece of a picked edge an earlier step cut,
+  and warns with Pick again, and Looks right where it can keep what it took,
+  when it leaves some out (`naming.md` section 21).
+- A field holding a list of picks (edges, faces, bodies, features, path
+  curves, loft sections) keeps a pick the model lost (`BuiltModel::lost_picks`)
+  until a new one takes its place: each pick added takes the place of one
+  lost pick, also in the order of the list, and further ones are added
+  behind. The warning or error ends once nothing is lost
+  (`crates/part-workspace/src/lost_picks.rs`).
+  - A pick on a suppressed step keeps its place, since unsuppressing the
+    step brings it back, and a new pick is added beside it.
+  - With chain selection on, a click replaces the whole chain, and the next
+    pick into the Centers or References of a Hole drops all its lost ones.
+  - The line about lost picks offers Pick again also while its field picks,
+    and pressing it says what to click: "Click an edge in the view to use
+    it instead."
+  - Beside it stands Remove while the field holds other picks too. It drops
+    every lost pick of the field, those on a suppressed step included, as
+    one undo step.
+  - A lost region offers only Remove, since a new one is added beside it.
+    With no other region left its field takes new picks as usual.
+  - Undo brings a replaced or removed pick back with its warning, inside
+    the dialog and after Accept.
+  - A change of the model under the open dialog, such as a new parameter
+    value, drops no pick from a list: one it takes away stays as lost, one
+    it brings back shows as picked again, and one repaired from its position
+    stays. A feature or body whose picked face is gone stays picked by the
+    faces it has now, and a chain keeps the curves it had. Only a Rib's
+    Curve drops a curve that is gone.
 - A sketch whose closed profile (curves joined end to end without a branch)
   crosses or touches itself warns "The profile crosses itself, check its
   dimensions." (`profile::chain_crosses_itself`).
+
+## A step someone else changes under its dialog
+
+Another tab, another window or another person can change a step, a joint, a
+placed part or a parameter while its dialog or row is open. The dialog stays
+open with its values, and Accept writes only what was changed in it.
+
+- A step that got another name keeps it, and the dialog, the Design row and
+  the undo steps of the draft take that name at once. Only a name the dialog
+  itself gave (a fillet dragged into a chamfer) is written. An Assembly's
+  dialogs show the old name of a joint or part until they close, and Accept
+  keeps the new one.
+- A step that was deleted leaves its dialog open and previewing, with the
+  warning "The step this dialog edited was deleted since. Accept adds it again
+  as a new step." (Finish in a sketch). Accept puts it back with its name and
+  its id, so steps that read it work again. It goes before the next step of
+  those that followed it, or at the end when none is left, and in any case
+  after the nearest step left of those before it. The rollback bar stays where
+  it is. Cancel leaves the step deleted.
+- Accept adds the deleted step as it was right before its deletion and then
+  makes the edits of the dialog to it, as one entry. So what others changed
+  before they deleted it stays, also when the change and the deletion arrive
+  together, as after working offline. The step is read from the project's
+  history once, when the dialog finds it gone. The edits stay when the
+  deletion turns out undone, or when two people both accept their dialog of
+  the step. One case is lost: a number typed as an expression goes back to
+  that text when the other person, unseen, typed something else for it after
+  undoing the deletion or in their own Accept.
+- A joint or placed part that was deleted does the same with "What this
+  dialog edited was deleted since. Accept adds it again as a new one." It goes
+  to the end of its list. The joints that went with a placed part stay gone.
+  A joint whose part is gone too can't be accepted, nor can a placement whose
+  inline part was deleted with it.
+- When the deleted item comes back before Accept (its deletion is undone),
+  the warning goes, and Accept changes that item. This also holds for a dialog
+  that was cancelled and opened again with Undo. Only a dialog opened from the
+  recovery file adds the step as a new one at the end.
+- The row of a parameter being typed takes the name and value the parameter
+  got elsewhere, except where something was typed, so a typed value goes to
+  the renamed parameter. A field typed back to what it was counts as not
+  typed. When the parameter was deleted, a row with something typed becomes a
+  new row at the end, with the notice "width was deleted since. Enter adds it
+  again.", and any other row closes.
+- An open dialog reads a parameter renamed elsewhere by its new name, and
+  takes the value of one deleted elsewhere, like when it is renamed or deleted
+  in the same window.
+  This also holds for a dialog left open in a tab that was closed meanwhile,
+  once its document opens again, while the project stayed open.
+- Values of a step that change elsewhere show in its open dialog only after
+  it closes. Accept keeps them unless the dialog changed the same input.
 
 ## Why a step fails
 
@@ -266,7 +365,14 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   alone fails too, and names a face under 0.1 mm wide by its width. When
   that edge builds alone and the room is half the way to another picked
   edge across the face, it names both edges as meeting there. Else the
-  text says what to try.
+  text says what to try. When smaller sizes were tried and failed too and an
+  edge ends in a corner more than 0.01 mm off its faces (`combine.md`), it
+  names that edge and says to leave it out
+- The size in such a text reads in the unit of the document that shows it,
+  rounded down to two digits there as well ("Try a radius of 0.031 in or
+  less." for 0.8 mm), so typing it builds. The build keeps the size in
+  millimeters whatever the unit is, so the text follows a switch of the
+  unit. An Assembly shows millimeters.
 - A fillet or chamfer on an edge that another edge of the same face touches
   in one point, like the rim of a plate and a round boss that just reaches
   it, is refused before the kernel gets it, which built none of those tried
@@ -282,6 +388,12 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   thin wall behind its edge does, builds and warns "The chamfer cuts through a face behind its
   edges, so the body crosses itself. Try a smaller distance." (a fillet
   says radius). A handle drag checks it on release.
+- Where fillets meet in a corner, rounding decides whether the kernel
+  closes it. When such a fillet comes out broken, the release builds it
+  again with its radius changed by at most 0.0000001 mm, up and down, up to
+  five times, and takes the first sound one (`with_nudged_radii` in
+  `walk/edge_feature.rs`). A fillet that crosses another face is not tried
+  again, and a chamfer neither.
 - A fillet or chamfer that makes a solid the kernel's checks refuse out of
   one they pass also builds, and warns on release "The fillet left faces
   that don't fit together, so later steps and exports can go wrong. Try a
@@ -403,11 +515,68 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   such as 7 mm with a radius of 5 mm, until Stop or Cancel ends the build. A
   slightly different thickness builds.
 
-## Bodies that overlap each other
+## Adds that touch the body only along a line
 
-- Extrude, Revolve, Sweep, Loft, Coil, Rib, Hole and Pattern take bodies that
+- The flat end of a handle that lies against a round neck touches it only
+  along a line, as do two round posts side by side. Such an Extrude,
+  Revolve, Sweep, Loft or Pattern isn't joined along that line.
+- When the kernel's own result there is wrong, as it is for most handles
+  that reach past the rim of the neck, the added solid is moved about
+  0.000001 mm off the line and joined where else it reaches the body. The
+  step warns "This touches the body only along a line, so it isn't joined
+  there. Move it into the body." What reaches the body nowhere else stays
+  a part of its own.
+- The move never opens or shifts a face lying flat on a face of the body.
+  Where it would, or where the moved solid gives a wrong result as well,
+  the step fails with "This can't be joined where it touches the body only
+  along a line. Move it into the body or away from it." and the model
+  stays as it was before the step. A Pattern fails with its usual message
+  for a copy that can't be combined.
+- A result counts as wrong when the kernel finds it invalid, its volume
+  isn't that of the body and the added solid together, or it crosses
+  itself near the added solid and the body didn't before. When that volume
+  can't be computed, a valid result stays. While a handle of the step is
+  dragged, this check waits for the release, and the step says nothing
+  about what it adds.
+- A saved step whose result was right builds as before. One whose result
+  was wrong builds the new one or fails.
+- An Add that reaches two bodies touching each other, and a Coil, have
+  their own checks and don't move. A Combine that joins bodies moves its
+  tools the same way (`combine.md`).
+
+## Bodies that overlap or touch each other
+
+- Extrude, Revolve, Sweep, Loft, Coil, Gear, Rib, Contour flange, Hole and Pattern take bodies that
   overlap each other like bodies that touch: an Add fuses every body it
   touches into one, and a cut cuts each body it reaches.
+- An Add over bodies that touch each other fuses every body as its own
+  shape, which leaves no wall between them inside the solid. A step saved
+  before version 31 of the Part data (`saved-format.md`) fuses them as one
+  shape and can keep that wall, as two faces lying on each other, with a
+  line across the faces outside where the bodies meet. The wall shows in
+  Section. It stays when the step is edited and goes when the step is made
+  again.
+  A New body that keeps its faces (`naming.md`) stays a body of its own
+  where the tool meets it only along a line.
+- Either way the solids it made are checked: the kernel has to find them
+  valid if it found every body valid before, and their volume has to be
+  that of the bodies and the tool together. When a way fails, the other one
+  is taken. When both fail, the bodies fused as one shape stay, with the
+  warning "The result isn't a sound solid, so later steps and exports may
+  fail." While a handle of the Add is dragged, the bodies are fused as one
+  shape and the check waits for the release. A Coil has its own check and
+  fails in place of that (`coil.md`).
+- A cut over bodies that touch each other checks what it left the same way,
+  against the volume of the bodies without the tool. When that fails, or a
+  small cut through large bodies misses one, every body is cut on its own, and
+  when that fails too, the first result stays with the same warning. A cutting
+  Coil only has its own check, and fails when that refuses the bodies cut as
+  one shape. A cut that leaves nothing of the model fails, also when the
+  bodies touch.
+- A Pattern of a feature that added to or cut touching bodies copies what
+  the feature changed, without the wall between the bodies. What it added
+  and removed has to explain how the volume of the bodies changed.
+- A copied cut that runs through touching bodies cuts every body it reaches.
 
 ## Revolve extent
 
@@ -698,6 +867,30 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   the view before a tool opens, Project of one into a sketch and a Hole on
   a datum point.
 
+## Start sizes
+
+A new step starts with a size that fits what it was opened on: half the
+sketch or face for an Extrude, a tenth of the shortest edge for a Fillet or
+Chamfer. It is rounded down to 1, 2 or 5 times a power of ten in the unit of
+the document, inches in a document in inches and millimeters in all others.
+Where nothing gives a scale it is fixed:
+
+| Size | mm, cm, m | in |
+|---|---|---|
+| Extrude depth | 10 mm | 0.5 in |
+| Fillet radius, Chamfer distance | 1 mm | 0.05 in |
+| Shell thickness | 0.1 mm | 0.005 in |
+| Hole diameter, half its depth | 5 mm | 0.25 in |
+| Coil diameter, pitch, section | 20, 5 and 2 mm | 1, 0.25 and 0.1 in |
+| Distance of a sketch Offset | 5 mm | 0.25 in |
+| Spacing of a sketch pattern | 10 mm | 0.5 in |
+| Sketch fillet and chamfer | 2 mm | 0.1 in |
+
+Fillet, Chamfer, Shell and Hole start with the size last accepted since the
+app started. Documents in inches and all others remember their own, as a
+round size of one is none in the other. A linear pattern spreads its copies
+in whole millimeters or twentieths of an inch.
+
 ## Undo
 
 - Undo inside a draft steps the draft's own history, Accept (Finish for a
@@ -729,7 +922,7 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   move in an Assembly, and a selection handle drag released at zero in a
   Part, close their draft without keeping it.
 - The history group is labeled `Document` in model mode and in an
-  Assembly, with Export (in an Assembly only while no dialog is open), and
+  Assembly, with Export (in an Assembly greyed while a dialog is open), and
   `Sketch` with the sketch's own history in sketch mode.
   `History::undo_name` and `redo_name` name what the tips of Undo and Redo
   reach, and the tips read plain while a draft is open.
@@ -766,10 +959,18 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 
 - A previewed draft draws what it adds green and what it removes red, both
   translucent.
-- Extrude, Revolve, Sweep, Loft, Coil, Rib, Lid, Thicken, Pattern, Hole and Combine record
-  their tool, every other step (Fillet, Chamfer, Shell, Draft, Move, Delete
-  face, Offset face) records the difference of the body before and after it,
-  and when those volumes don't add up its faces are tinted instead.
+- Extrude, Revolve, Sweep, Loft, Coil, Gear, Rib, Lid, Contour flange, Thicken, Pattern, Hole and Combine record
+  their tool, every other step (Fillet, Chamfer, Flange, Convert to sheet, Shell, Draft, Move, Delete
+  face, Offset face, Split, Scale, Move face) records the difference of the body before and after it.
+  When those volumes don't add up its faces are tinted instead. The volume of
+  a freeform body (a loft, a sweep) is only known to about 1 in 10,000, more
+  than a small rounding on it holds, so there the difference counts when it
+  holds every face the step made, to within 1 % of its area.
+  The faces of a Thread are always tinted, since what it removes would cover
+  it (`thread.md`).
+- The difference leaves out a solid that takes a face the step only trimmed or
+  left as it was, so a cut that goes wrong in the kernel doesn't tint the
+  whole body.
 - The removed volume and its edges also draw faded where the model hides
   them, so a pocket's depth shows from outside.
 - While a handle drags, the faces are tinted and the difference shows on
@@ -778,8 +979,8 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   sits (`ToolPreview::handle`).
 - The Parts panel lists the parts the previewed step makes, also while
   editing a step, unless it adds more than once like a pattern's copies.
-- Fillet and Chamfer keep their preview on while their Edges field picks
-  (`edge-pick-preview.md`).
+- Fillet, Chamfer, Flange and Convert to sheet keep their preview on while their Edges field picks
+  (`edge-pick-preview.md`), and Thread while its Faces field does.
 
 ## Pattern and Fillet specifics
 
@@ -795,6 +996,11 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   features again.", both with Pick again on Features. The walk only sees
   the part, which no longer holds a deleted step, so the deleted message
   can't name it.
+- A Pattern makes at most 10,000 instances, the original counted
+  (`MAX_COUNT`). Count says "Enter a whole number from 2 to 10000, like 3."
+  past it, and a Pattern whose expression or saved count is larger fails
+  with "Enter a count of 10000 or less." A Pattern of a Pattern can still
+  ask for more in total, which Stop ends (`pending-nodes.md`).
 - A Pattern whose picked feature failed names it: "Hole 1 failed, so
   Pattern 1 can't build." without Pick again, since the feature is what
   needs the repair. When another picked feature still gives something to
@@ -802,6 +1008,8 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   the other features.".
 - New fillets and chamfers start with an empty edge list and stay inert
   until edges are picked.
+- A Pattern copy that lies wholly inside the body adds nothing, without a
+  line, since the body already fills its place.
 - A Pattern copy that lands on its original adds nothing and shows an info
   line: "The mirrored copy lands on the original, so this adds nothing.",
   "Every copy lands on the original, so this adds nothing." when all copies

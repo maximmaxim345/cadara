@@ -9,10 +9,10 @@ pub const SELECT: ToolHelp = ToolHelp {
     text: "Picks what the next tool works on. Pick a face, an edge or a sketch.",
 };
 
-/// What the tool of `kind` does, `None` for a kind no tool makes.
-#[allow(clippy::too_many_lines, reason = "one arm per tool")]
-pub const fn step_help(kind: StepKind) -> Option<ToolHelp> {
-    let help = match kind {
+/// What the tool of `kind` does.
+#[allow(clippy::too_many_lines)]
+pub const fn step_help(kind: StepKind) -> ToolHelp {
+    match kind {
         StepKind::Sketch => ToolHelp {
             frames: &[d::SKETCH_1, d::SKETCH_2],
             text: "Draws flat shapes for the other tools. Pick a plane or a flat face to draw on.",
@@ -42,10 +42,20 @@ pub const fn step_help(kind: StepKind) -> Option<ToolHelp> {
             text: "Winds a spring, or cuts a groove, around an axis. Pick a line, an edge or a \
                    face as the axis.",
         },
+        StepKind::Gear => ToolHelp {
+            frames: &[d::GEAR_1, d::GEAR_2],
+            text: "Makes a gear with straight teeth. Pick a flat face, a round edge or a sketch \
+                   point as its center.",
+        },
         StepKind::Hole => ToolHelp {
             frames: &[d::HOLE_1, d::HOLE_2],
             text: "Drills a hole of an exact size. Pick the spot on a face, or points of a \
                    sketch.",
+        },
+        StepKind::Thread => ToolHelp {
+            frames: &[d::THREAD_1, d::THREAD_2],
+            text: "Cuts a real screw thread that can be printed. Pick the side of a rod or the \
+                   wall of a hole.",
         },
         StepKind::Fillet => ToolHelp {
             frames: &[d::FILLET_1, d::FILLET_2],
@@ -112,7 +122,40 @@ pub const fn step_help(kind: StepKind) -> Option<ToolHelp> {
             text: "Grows a cover or a liner of one thickness on faces. Pick the faces, then drag \
                    the arrow or type the thickness.",
         },
-        StepKind::Import => return None,
-    };
-    Some(help)
+        StepKind::ContourFlange => ToolHelp {
+            frames: &[d::CONTOUR_FLANGE_1, d::CONTOUR_FLANGE_2],
+            text: "Bends a sheet along an open sketch line and rounds its corners. Pick a line, \
+                   then set the width and the thickness.",
+        },
+        StepKind::Flange => ToolHelp {
+            frames: &[d::FLANGE_1, d::FLANGE_2],
+            text: "Bends a wall up from a sheet. Pick the edges it starts at, then set its \
+                   height and angle.",
+        },
+        StepKind::ConvertToSheet => ToolHelp {
+            frames: &[d::CONVERT_TO_SHEET_1, d::CONVERT_TO_SHEET_2],
+            text: "Turns a body of flat walls into bent sheet metal. Pick the face that stays \
+                   in place, then the edges to bend.",
+        },
+        StepKind::Split => ToolHelp {
+            frames: &[d::SPLIT_1, d::SPLIT_2],
+            text: "Cuts a body into separate parts. Pick the body, then the plane or face to cut \
+                   along.",
+        },
+        StepKind::Scale => ToolHelp {
+            frames: &[d::SCALE_1, d::SCALE_2],
+            text: "Makes a body larger or smaller as a whole. Pick a face of the body, then type \
+                   how many times as large.",
+        },
+        StepKind::MoveFace => ToolHelp {
+            frames: &[d::MOVE_FACE_1, d::MOVE_FACE_2],
+            text: "Moves or turns faces, and the body follows. Pick a face, like the wall of a \
+                   hole, then an axis and how far.",
+        },
+        StepKind::Import => ToolHelp {
+            frames: &[d::IMPORT_1, d::IMPORT_2],
+            text: "Brings a STEP file from another CAD program into this part. Pick the file, and \
+                   its bodies appear where the file has them.",
+        },
+    }
 }

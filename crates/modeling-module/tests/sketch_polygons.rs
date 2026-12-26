@@ -1,6 +1,7 @@
 // Expected values come from the platform's math library, independent of `sketch_solver::math`.
 #![allow(clippy::disallowed_methods)]
 
+use modeling_module::inputs::NoProject;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::sketch::{
@@ -339,7 +340,13 @@ fn taking_control_keeps_the_shape_and_its_freedom() {
 }
 
 fn model(sketch: Sketch) -> PersistentData {
-    let regions = compute_regions(SKETCH, &sketch, &ResolvedFrame::world(Plane::XY)).unwrap();
+    let regions = compute_regions(
+        SKETCH,
+        &sketch,
+        &ResolvedFrame::world(Plane::XY),
+        &NoProject,
+    )
+    .unwrap();
     let probe = Point2D::new(1.0, 1.0);
     let key = build_profile(SKETCH, &sketch)
         .region_containing(probe)
@@ -347,13 +354,7 @@ fn model(sketch: Sketch) -> PersistentData {
         .key
         .clone();
     let hit = regions.iter().find(|r| r.key == key).unwrap();
-    let refs = vec![RegionRef {
-        key: hit.key.clone(),
-        probe,
-        boundary: hit.key.boundary.clone(),
-        pattern: None,
-        accepted: Vec::new(),
-    }];
+    let refs = vec![RegionRef::new(hit.key.clone(), probe)];
     let mut pd = PersistentData::default();
     for (step, operation) in [
         (SKETCH, ModelingOperation::Sketch(sketch)),
@@ -378,6 +379,7 @@ fn model(sketch: Sketch) -> PersistentData {
             name: "x".into(),
             operation,
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }
@@ -409,6 +411,40 @@ fn an_extrude_follows_the_side_count() {
         assert!(built.warnings.is_empty(), "{sides}: {:?}", built.warnings);
         assert!((built.shape.volume() - area(sides)).abs() < 1e-6, "{sides}");
     }
+}
+
+#[test]
+fn a_pick_following_a_polygon_that_lost_most_sides_shows_the_region_it_builds() {
+    let mut pd = model(sketch_with(
+        20,
+        PolygonFit::Inscribed,
+        None,
+        Point2D::new(20.0, 0.0),
+    ));
+    pd.apply(ModelingTransaction::Edit {
+        step_id: SKETCH,
+        change: ModelingChange::Sketch(SketchChange::SetPolygon {
+            id: POLYGON,
+            polygon: polygon(ORIGIN, 4, PolygonFit::Inscribed),
+        }),
+    });
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!((built.shape.volume() - area(4)).abs() < 1e-6);
+    let [ModelingOperation::Sketch(sketch), ModelingOperation::Extrude(extrude)] =
+        [0, 1].map(|step| &pd.steps()[step].operation)
+    else {
+        panic!("a sketch and its Extrude");
+    };
+    let RegionSelection::Regions(picks) = &extrude.regions else {
+        panic!("the Extrude picks regions");
+    };
+    let profile = build_profile(SKETCH, sketch);
+    assert!(profile.covered_by(&picks[0]).is_empty());
+    assert_eq!(
+        profile.picked_by(sketch, &picks[0]).map(|r| r.len()),
+        Some(1)
+    );
 }
 
 fn spine(k: u32, sides: u32) -> TopoName {
@@ -446,6 +482,7 @@ fn a_fillet_keeps_its_corner_or_names_the_one_it_lost() {
                     .unwrap()]),
             )),
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }

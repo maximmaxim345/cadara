@@ -89,6 +89,7 @@ impl AssemblyWorkspace {
         self.close_analysis(&cx.read());
         Self::put_together(cx, "place parts");
         workspace_kit::box_select::end_box_next(cx.viewport);
+        cx.request(workspace::Request::ShowView);
         self.picker = Some(InsertPicker {
             selected: selected.filter(|d| Self::insertable(&cx.read(), *d).is_ok()),
             ..InsertPicker::default()
@@ -108,7 +109,10 @@ impl AssemblyWorkspace {
 
     /// Opens the Insert draft of `source` with its origin on the ground plane under the window point `at`, else beside the parts.
     pub(crate) fn insert_at(&mut self, cx: &mut Cx<'_>, source: DataId, at: Option<iced::Point>) {
-        if Self::draft(&cx.read()).is_some() || Self::insertable(&cx.read(), source).is_err() {
+        if Self::draft(&cx.read()).is_some()
+            || Self::insertable(&cx.read(), source).is_err()
+            || cx.refuses(false)
+        {
             return;
         }
         self.picker = None;
@@ -146,6 +150,8 @@ impl AssemblyWorkspace {
             grounded: Self::assembly(&cx.read()).instances().is_empty(),
             expressions: assembly_module::number::Expressions::default(),
             overrides: modeling_module::expression::ParameterOverrides::new(),
+            origin: None,
+            flexible: None,
         };
         self.open_draft(cx, DraftItem::Instance(instance), true, false);
     }
@@ -177,6 +183,10 @@ impl AssemblyWorkspace {
                     }
                 }
             }
+            PickerMessage::FromFile => {
+                self.picker = None;
+                cx.request(workspace::Request::ImportFile { data: cx.data });
+            }
             PickerMessage::Close => self.picker = None,
         }
         iced::Task::none()
@@ -203,11 +213,12 @@ impl AssemblyWorkspace {
     }
 
     /// Wide dialog showing the project's tree of documents to insert, with a preview.
+    #[expect(clippy::too_many_lines, reason = "one block per part of the dialog")]
     pub(crate) fn insert_picker<'a>(
         &'a self,
         cx: &ViewCx<'a>,
     ) -> Option<iced::Element<'a, Message>> {
-        use iced::widget::{column, container, row, scrollable, text};
+        use iced::widget::{column, container, row, text};
         let picker = self.picker.as_ref()?;
         // Windows that show dialogs as sheets drop the preview.
         let narrow = !matches!(cx.layout.dialog, workspace::DialogPlace::Float { .. });
@@ -265,7 +276,7 @@ impl AssemblyWorkspace {
         } else {
             iced::Length::Fixed(220.0)
         });
-        let mut list = row![scrollable(column(rows).spacing(2))
+        let mut list = row![icara::scrollable(column(rows).spacing(2))
             .height(320)
             .width(iced::Length::Fill)]
         .spacing(12);
@@ -296,7 +307,17 @@ impl AssemblyWorkspace {
             ),
         );
         // The list gives up height down to 48 px.
-        let body = icara::share_column(vec![head.into(), list.into()], 1, 0.0, 48.0, 10.0);
+        let from_file = icara::pill_button(
+            "From file\u{2026}",
+            Some(Message::Picker(PickerMessage::FromFile)),
+        );
+        let body = icara::share_column(
+            vec![head.into(), list.into(), from_file.into()],
+            1,
+            0.0,
+            48.0,
+            10.0,
+        );
         Some(
             container(icara::shield(icara::focus::area(
                 icara::footed_panel("Insert", body, footer)

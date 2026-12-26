@@ -13,10 +13,11 @@ use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::{BuiltModel, PersistentData};
+use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, PersistentData};
 use modeling_module::session_data::Rollback;
 use modeling_module::topo::name::{GeometryKey, TopoName, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
+use module::DataSection;
 use occara::shape::Shape;
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -96,7 +97,16 @@ fn saved_cases() -> Vec<SavedCase> {
 fn part(case: &SavedCase) -> PersistentData {
     let mut pd = PersistentData::default();
     for step in &case.steps {
-        add(&mut pd, step.id.as_u128(), step.operation.clone());
+        // Saved without the mark of a step that joins the bodies it only touches.
+        pd.apply(ModelingTransaction::Create(Create {
+            id: step.id,
+            before: None,
+            name: step.name.clone(),
+            operation: step.operation.clone(),
+            part_number: None,
+            joins_touching: false,
+            folder: None,
+        }));
     }
     pd
 }

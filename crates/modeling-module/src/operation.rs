@@ -4,6 +4,8 @@ use std::{fmt::Debug, hash::Hash};
 pub mod chamfer;
 pub mod coil;
 pub mod combine;
+pub mod contour_flange;
+pub mod convert_to_sheet;
 pub mod datum;
 pub mod datum_axis;
 pub mod datum_point;
@@ -11,24 +13,31 @@ pub mod delete_face;
 pub mod draft;
 pub mod extrude;
 pub mod fillet;
+pub mod flange;
+pub mod gear;
 pub mod hole;
 pub mod hole_size;
 pub mod import;
 pub mod lid;
 pub mod loft;
 pub mod move_body;
+pub mod move_face;
+mod numbered;
 pub mod offset_face;
+pub mod on_cylinder;
 pub mod open_chain;
 pub mod pattern;
 pub mod point;
 pub mod reference_image;
 pub mod revolve;
 pub mod rib;
+pub mod scale;
 pub mod shell;
 pub mod sketch;
 pub(crate) mod sketch_chain;
 pub mod sketch_collapse;
 pub mod sketch_commit;
+mod sketch_curves;
 pub mod sketch_edit;
 pub mod sketch_fillet;
 pub mod sketch_freedom;
@@ -40,10 +49,14 @@ mod sketch_projection;
 pub mod sketch_scale;
 pub mod sketch_solve;
 pub mod sketch_spline;
+pub mod sketch_text;
 pub mod sketch_transform;
+pub mod split;
 pub mod sweep;
+pub mod text_path;
 pub mod thicken;
 pub mod thread;
+pub mod thread_step;
 
 pub trait Operation:
     Clone + Debug + Eq + Hash + Serialize + for<'de> Deserialize<'de> + Send + Sync
@@ -72,12 +85,20 @@ pub enum ModelingOperation {
     Import(import::Import),
     Combine(combine::Combine),
     Coil(coil::Coil),
+    Split(split::Split),
+    Gear(gear::Gear),
     Rib(rib::Rib),
     Draft(draft::DraftFaces),
     DeleteFace(delete_face::DeleteFace),
     OffsetFace(offset_face::OffsetFace),
+    MoveFace(move_face::MoveFace),
     Thicken(thicken::Thicken),
     Lid(lid::Lid),
+    ContourFlange(contour_flange::ContourFlange),
+    Flange(flange::Flange),
+    ConvertToSheet(convert_to_sheet::ConvertToSheet),
+    Scale(scale::Scale),
+    Thread(thread_step::ThreadStep),
 }
 
 /// A change to the operation of one step.
@@ -102,12 +123,21 @@ pub enum ModelingChange {
     ToFillet,
     Combine(combine::CombineChange),
     Coil(coil::CoilChange),
+    Split(split::SplitChange),
+    Gear(gear::GearChange),
+    Import(import::ImportChange),
     Rib(rib::RibChange),
     Draft(draft::DraftFacesChange),
     DeleteFace(delete_face::DeleteFaceChange),
     OffsetFace(offset_face::OffsetFaceChange),
+    MoveFace(move_face::MoveFaceChange),
     Thicken(thicken::ThickenChange),
     Lid(lid::LidChange),
+    ContourFlange(contour_flange::ContourFlangeChange),
+    Flange(flange::FlangeChange),
+    ConvertToSheet(convert_to_sheet::ConvertToSheetChange),
+    Scale(scale::ScaleChange),
+    Thread(thread_step::ThreadChange),
 }
 
 impl ModelingChange {
@@ -131,19 +161,29 @@ impl ModelingChange {
             Self::ToFillet => "Make fillet",
             Self::Combine(c) => c.undo_name(),
             Self::Coil(c) => c.undo_name(),
+            Self::Split(c) => c.undo_name(),
+            Self::Gear(c) => c.undo_name(),
+            Self::Import(c) => c.undo_name(),
             Self::Rib(c) => c.undo_name(),
             Self::Draft(c) => c.undo_name(),
             Self::DeleteFace(c) => c.undo_name(),
             Self::OffsetFace(c) => c.undo_name(),
+            Self::MoveFace(c) => c.undo_name(),
             Self::Thicken(c) => c.undo_name(),
             Self::Lid(c) => c.undo_name(),
+            Self::ContourFlange(c) => c.undo_name(),
+            Self::Flange(c) => c.undo_name(),
+            Self::ConvertToSheet(c) => c.undo_name(),
+            Self::Scale(c) => c.undo_name(),
+            Self::Thread(c) => c.undo_name(),
         }
     }
 
     /// Whether this change sets the same whole field as `earlier`, so applying both equals applying this one.
     ///
     /// Every variant of every change enum sets one whole field, except sketch
-    /// changes, which edit parts of the sketch and can read earlier positions.
+    /// changes, which edit parts of the sketch and can read earlier positions, and moves, which
+    /// set some numbers of where a body or an image lies.
     #[must_use]
     pub fn sets_same_field(&self, earlier: &Self) -> bool {
         use std::mem::discriminant as kind;
@@ -158,16 +198,25 @@ impl ModelingChange {
             (Self::Sweep(a), Self::Sweep(b)) => kind(a) == kind(b),
             (Self::Loft(a), Self::Loft(b)) => kind(a) == kind(b),
             (Self::Pattern(a), Self::Pattern(b)) => kind(a) == kind(b),
-            (Self::Move(a), Self::Move(b)) => kind(a) == kind(b),
-            (Self::ReferenceImage(a), Self::ReferenceImage(b)) => kind(a) == kind(b),
+            (Self::Move(a), Self::Move(b)) => a.covers(b),
+            (Self::ReferenceImage(a), Self::ReferenceImage(b)) => a.covers(b),
             (Self::Combine(a), Self::Combine(b)) => kind(a) == kind(b),
+            (Self::Import(a), Self::Import(b)) => kind(a) == kind(b),
             (Self::Coil(a), Self::Coil(b)) => a.sets_same_field(b),
             (Self::Rib(a), Self::Rib(b)) => kind(a) == kind(b),
             (Self::Draft(a), Self::Draft(b)) => kind(a) == kind(b),
             (Self::DeleteFace(a), Self::DeleteFace(b)) => kind(a) == kind(b),
             (Self::OffsetFace(a), Self::OffsetFace(b)) => kind(a) == kind(b),
+            (Self::MoveFace(a), Self::MoveFace(b)) => kind(a) == kind(b),
             (Self::Thicken(a), Self::Thicken(b)) => kind(a) == kind(b),
             (Self::Lid(a), Self::Lid(b)) => kind(a) == kind(b),
+            (Self::ContourFlange(a), Self::ContourFlange(b)) => kind(a) == kind(b),
+            (Self::Flange(a), Self::Flange(b)) => kind(a) == kind(b),
+            (Self::ConvertToSheet(a), Self::ConvertToSheet(b)) => kind(a) == kind(b),
+            (Self::Split(a), Self::Split(b)) => kind(a) == kind(b),
+            (Self::Scale(a), Self::Scale(b)) => kind(a) == kind(b),
+            (Self::Gear(a), Self::Gear(b)) => kind(a) == kind(b),
+            (Self::Thread(a), Self::Thread(b)) => kind(a) == kind(b),
             _ => false,
         }
     }
@@ -207,12 +256,21 @@ impl Operation for ModelingOperation {
             (Self::ReferenceImage(op), ModelingChange::ReferenceImage(c)) => op.apply_change(c),
             (Self::Combine(op), ModelingChange::Combine(c)) => op.apply_change(c),
             (Self::Coil(op), ModelingChange::Coil(c)) => op.apply_change(c),
+            (Self::Split(op), ModelingChange::Split(c)) => op.apply_change(c),
+            (Self::Gear(op), ModelingChange::Gear(c)) => op.apply_change(c),
+            (Self::Import(op), ModelingChange::Import(c)) => op.apply_change(c),
             (Self::Rib(op), ModelingChange::Rib(c)) => op.apply_change(c),
             (Self::Draft(op), ModelingChange::Draft(c)) => op.apply_change(c),
             (Self::DeleteFace(op), ModelingChange::DeleteFace(c)) => op.apply_change(c),
             (Self::OffsetFace(op), ModelingChange::OffsetFace(c)) => op.apply_change(c),
+            (Self::MoveFace(op), ModelingChange::MoveFace(c)) => op.apply_change(c),
             (Self::Thicken(op), ModelingChange::Thicken(c)) => op.apply_change(c),
             (Self::Lid(op), ModelingChange::Lid(c)) => op.apply_change(c),
+            (Self::ContourFlange(op), ModelingChange::ContourFlange(c)) => op.apply_change(c),
+            (Self::Flange(op), ModelingChange::Flange(c)) => op.apply_change(c),
+            (Self::ConvertToSheet(op), ModelingChange::ConvertToSheet(c)) => op.apply_change(c),
+            (Self::Scale(op), ModelingChange::Scale(c)) => op.apply_change(c),
+            (Self::Thread(op), ModelingChange::Thread(c)) => op.apply_change(c),
             (operation @ Self::Fillet(_), ModelingChange::ToChamfer) => {
                 if let Self::Fillet(fillet) = &*operation {
                     if let Some(chamfer) = fillet.to_chamfer() {
@@ -252,6 +310,9 @@ impl Operation for ModelingOperation {
             }
             (Self::Combine(a), Self::Combine(b)) => wrap(a.changes_to(b), ModelingChange::Combine),
             (Self::Coil(a), Self::Coil(b)) => wrap(a.changes_to(b), ModelingChange::Coil),
+            (Self::Split(a), Self::Split(b)) => wrap(a.changes_to(b), ModelingChange::Split),
+            (Self::Gear(a), Self::Gear(b)) => wrap(a.changes_to(b), ModelingChange::Gear),
+            (Self::Import(a), Self::Import(b)) => wrap(a.changes_to(b), ModelingChange::Import),
             (Self::Rib(a), Self::Rib(b)) => wrap(a.changes_to(b), ModelingChange::Rib),
             (Self::Draft(a), Self::Draft(b)) => wrap(a.changes_to(b), ModelingChange::Draft),
             (Self::DeleteFace(a), Self::DeleteFace(b)) => {
@@ -260,8 +321,20 @@ impl Operation for ModelingOperation {
             (Self::OffsetFace(a), Self::OffsetFace(b)) => {
                 wrap(a.changes_to(b), ModelingChange::OffsetFace)
             }
+            (Self::MoveFace(a), Self::MoveFace(b)) => {
+                wrap(a.changes_to(b), ModelingChange::MoveFace)
+            }
             (Self::Thicken(a), Self::Thicken(b)) => wrap(a.changes_to(b), ModelingChange::Thicken),
             (Self::Lid(a), Self::Lid(b)) => wrap(a.changes_to(b), ModelingChange::Lid),
+            (Self::ContourFlange(a), Self::ContourFlange(b)) => {
+                wrap(a.changes_to(b), ModelingChange::ContourFlange)
+            }
+            (Self::Flange(a), Self::Flange(b)) => wrap(a.changes_to(b), ModelingChange::Flange),
+            (Self::ConvertToSheet(a), Self::ConvertToSheet(b)) => {
+                wrap(a.changes_to(b), ModelingChange::ConvertToSheet)
+            }
+            (Self::Scale(a), Self::Scale(b)) => wrap(a.changes_to(b), ModelingChange::Scale),
+            (Self::Thread(a), Self::Thread(b)) => wrap(a.changes_to(b), ModelingChange::Thread),
             (Self::Fillet(a), Self::Chamfer(b)) => a.to_chamfer().map_or_else(Vec::new, |a| {
                 std::iter::once(ModelingChange::ToChamfer)
                     .chain(wrap(a.changes_to(b), ModelingChange::Chamfer))
@@ -285,7 +358,9 @@ impl ModelingOperation {
             Self::Sweep(s) => Some(s.mode),
             Self::Loft(l) => Some(l.mode),
             Self::Coil(c) => Some(c.mode),
+            Self::Gear(g) => Some(g.mode()),
             Self::Thicken(t) => Some(t.mode),
+            Self::ContourFlange(f) => Some(f.mode),
             _ => None,
         }
     }

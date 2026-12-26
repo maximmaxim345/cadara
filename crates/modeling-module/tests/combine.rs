@@ -8,7 +8,7 @@ use modeling_module::operation::extrude::{
     Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
 };
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
-use modeling_module::operation::import::Import;
+use modeling_module::operation::import::{FileFormat, Import};
 use modeling_module::operation::move_body::MoveBody;
 use modeling_module::operation::pattern::{Axis, WorldAxis};
 use modeling_module::operation::sketch::{Plane, SketchPlane};
@@ -90,6 +90,7 @@ fn combine(pd: &mut PersistentData, mode: CombineMode, keep_tools: bool) -> (Bod
             tools: vec![tool.clone()],
             mode,
             keep_tools,
+            gap: 0.0,
         }),
     );
     (target, tool)
@@ -155,6 +156,7 @@ fn combine_overlapping(
             tools: order.iter().map(|&i| tools[i].clone()).collect(),
             mode,
             keep_tools,
+            gap: 0.0,
         }),
     );
 }
@@ -317,6 +319,7 @@ fn an_intersect_inside_the_target_keeps_the_target_identity() {
                 translation: [0.0, 0.0, 1.0],
                 rotation_deg: [0.0; 3],
             },
+            align: None,
         }),
     );
     add(
@@ -327,6 +330,7 @@ fn an_intersect_inside_the_target_keeps_the_target_identity() {
             tools: vec![tool],
             mode: CombineMode::Intersect,
             keep_tools: false,
+            gap: 0.0,
         }),
     );
     let built = pd.build();
@@ -351,6 +355,7 @@ fn steps_after_the_combine_find_the_target_and_lose_the_tool() {
                     translation: [0.0, 0.0, 10.0],
                     rotation_deg: [0.0; 3],
                 },
+                align: None,
             }),
         );
         pd.build()
@@ -411,6 +416,7 @@ fn a_cut_that_removes_nothing_warns_and_an_empty_intersect_fails() {
                 tools: vec![body_at(&built, 5.0, 5.0)],
                 mode,
                 keep_tools: false,
+                gap: 0.0,
             }),
         );
         pd.build()
@@ -455,6 +461,7 @@ fn combined(
             tools: vec![ids.1.clone()],
             mode,
             keep_tools: false,
+            gap: 0.0,
         }),
     );
     (pd.build(), ids.0, ids.1)
@@ -478,6 +485,7 @@ fn a_cut_splitting_the_target_keeps_its_id_on_the_same_piece_when_sizes_swap() {
                     translation: [gap, 0.0, 0.0],
                     rotation_deg: [0.0; 3],
                 },
+                align: None,
             }),
         );
         add(
@@ -488,6 +496,7 @@ fn a_cut_splitting_the_target_keeps_its_id_on_the_same_piece_when_sizes_swap() {
                 tools: vec![tool],
                 mode: CombineMode::Cut,
                 keep_tools: false,
+                gap: 0.0,
             }),
         );
         let built = pd.build();
@@ -594,6 +603,7 @@ fn joined_to_a_cut_spring(pitch: f64, min: (f64, f64), max: (f64, f64)) -> (Buil
                 tools: vec![bodies[1].id.clone()],
                 mode,
                 keep_tools: false,
+                gap: 0.0,
             }),
         );
     };
@@ -639,6 +649,7 @@ fn an_intersect_of_tools_apart_inside_the_target_says_so() {
             tools: vec![body_at(&built, 0.0, -1.0), body_at(&built, 3.0, -1.0)],
             mode: CombineMode::Intersect,
             keep_tools: false,
+            gap: 0.0,
         }),
     );
     let built = pd.build();
@@ -673,6 +684,10 @@ fn imported_bodies_combine_as_target_and_as_tool() {
         ModelingOperation::Import(Import {
             attachment,
             file_name: "bracket.step".into(),
+            placed_as_written: true,
+            part: None,
+            names: None,
+            format: FileFormat::Step,
         }),
     );
     let imported = pd.build_with(&files);
@@ -703,6 +718,7 @@ fn imported_bodies_combine_as_target_and_as_tool() {
             tools: vec![native.clone()],
             mode: CombineMode::Cut,
             keep_tools: true,
+            gap: 0.0,
         }),
     );
     let pins: Vec<BodyId> = imported
@@ -719,6 +735,7 @@ fn imported_bodies_combine_as_target_and_as_tool() {
             tools: pins.clone(),
             mode: CombineMode::Join,
             keep_tools: false,
+            gap: 0.0,
         }),
     );
     let built = pd.build_with(&files);
@@ -748,6 +765,7 @@ fn every_piece_a_combine_cut_makes_came_from_the_target() {
             tools: vec![body_at(&whole, 1.0, -1.0), body_at(&whole, 3.0, -1.0)],
             mode: CombineMode::Cut,
             keep_tools: true,
+            gap: 0.0,
         }),
     );
     let built = pd.build();

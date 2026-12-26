@@ -242,13 +242,7 @@ fn region_at(pd: &PersistentData, at: (f64, f64)) -> RegionSelection {
     let region = profile
         .region_containing(probe)
         .expect("a region is picked there");
-    RegionSelection::Regions(vec![RegionRef {
-        key: region.key.clone(),
-        probe,
-        boundary: region.key.boundary.clone(),
-        pattern: None,
-        accepted: Vec::new(),
-    }])
+    RegionSelection::Regions(vec![RegionRef::new(region.key.clone(), probe)])
 }
 
 /// Adds a circle of `radius` around (5, 3).

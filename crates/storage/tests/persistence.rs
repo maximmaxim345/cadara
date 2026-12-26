@@ -50,6 +50,8 @@ fn square_sketch() -> Sketch {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        real_size: false,
+        from_circles: vec![],
     }
 }
 
@@ -69,6 +71,7 @@ fn project_round_trips_through_saving() {
         name: "sketch".into(),
         operation: ModelingOperation::Sketch(square_sketch()),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     data.apply_persistent(ModelingTransaction::Create(Create {
@@ -87,6 +90,7 @@ fn project_round_trips_through_saving() {
             taper: 0.0,
         }),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     data.apply_persistent(ModelingTransaction::Create(Create {
@@ -95,6 +99,7 @@ fn project_round_trips_through_saving() {
         name: "fillet".into(),
         operation: ModelingOperation::Fillet(Fillet::new(0.05, FilletTarget::WholeBody)),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     project.apply_changes(cb, &reg).unwrap();
@@ -135,6 +140,7 @@ fn small_part_round_trips_through_cadara_format() {
         name: "plate".into(),
         operation: ModelingOperation::Sketch(square_sketch()),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     data.apply_persistent(ModelingTransaction::Create(Create {
@@ -153,6 +159,7 @@ fn small_part_round_trips_through_cadara_format() {
             taper: 0.0,
         }),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     data.apply_persistent(ModelingTransaction::Create(Create {
@@ -174,6 +181,7 @@ fn small_part_round_trips_through_cadara_format() {
             ..Hole::default()
         }),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     data.apply_persistent(ModelingTransaction::Create(Create {
@@ -187,6 +195,7 @@ fn small_part_round_trips_through_cadara_format() {
             spacing: 0.5,
         }),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     project.apply_changes(cb, &reg).unwrap();
@@ -308,6 +317,7 @@ fn square_to_a_datum() -> (project::Project, project::ModuleRegistry) {
             ..Default::default()
         }),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     data.apply_persistent(ModelingTransaction::Create(Create {
@@ -316,6 +326,7 @@ fn square_to_a_datum() -> (project::Project, project::ModuleRegistry) {
         name: "sketch".into(),
         operation: ModelingOperation::Sketch(square_sketch()),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     data.apply_persistent(ModelingTransaction::Create(Create {
@@ -334,6 +345,7 @@ fn square_to_a_datum() -> (project::Project, project::ModuleRegistry) {
             taper: 0.0,
         }),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     project.apply_changes(cb, &reg).unwrap();

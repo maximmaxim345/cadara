@@ -294,7 +294,7 @@ fn removing_the_named_constraints_leaves_a_sketch_that_solves_without_repeats() 
         );
         assert_ne!(
             rest.analyze(),
-            ConstraintState::Redundant,
+            Some(ConstraintState::Redundant),
             "case {case} named {named:?}"
         );
     }

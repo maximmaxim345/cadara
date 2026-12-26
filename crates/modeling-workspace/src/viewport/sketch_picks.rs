@@ -4,9 +4,11 @@
 use super::camera::Camera;
 use super::picking::{screen_ray, Ray};
 use super::shared::Shared;
-use super::sketch_mode::{cursor_on_plane, tessellate_entity};
+use super::sketch_mode::{cursor_on_plane, entity_strokes};
 use super::sketch_overlay::resolved_sketch;
 use super::sketch_regions::ShownRegions;
+use super::state::{ModelingViewportState, PointPick};
+use modeling_module::inputs::{HeldFiles, ProjectInputs};
 use modeling_module::operation::sketch::{ResolvedFrame, Sketch, SketchEntity};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::profile::{shown_profile, Profile, RegionRef};
@@ -25,8 +27,30 @@ pub(super) const POINT_PICK_PX: f32 = 10.0;
 pub struct VisibleSketch {
     pub step_id: Uuid,
     pub sketch: Sketch,
+    pub files: HeldFiles,
     pub frame: ResolvedFrame,
     /// Its regions, none while they are still being found.
+    pub profile: Arc<Profile>,
+}
+
+impl VisibleSketch {
+    /// Whether a loft takes `point` as its section of this sketch, or took it before more was drawn.
+    pub(super) fn takes_section(&self, state: &ModelingViewportState, point: Uuid) -> bool {
+        let picked = PointPick::Sketch {
+            sketch: self.step_id,
+            point,
+        };
+        state.view.picked_points.contains(&picked)
+            || self.sketch.section_point(self.profile.regions.len()) == Some(point)
+    }
+}
+
+/// The regions of a shown sketch with what they were made from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShownProfile {
+    pub step_id: Uuid,
+    pub sketch: Sketch,
+    pub files: HeldFiles,
     pub profile: Arc<Profile>,
 }
 
@@ -40,7 +64,8 @@ pub(super) fn visible_sketches(
     model: &BuiltModel,
     regions: &ShownRegions,
     now: bool,
-    profiles: &mut Shared<Vec<(Uuid, Sketch, Arc<Profile>)>>,
+    profiles: &mut Shared<Vec<ShownProfile>>,
+    inputs: &dyn ProjectInputs,
 ) -> Vec<VisibleSketch> {
     if session.active_sketch.is_some() {
         return Vec::new();
@@ -56,19 +81,32 @@ pub(super) fn visible_sketches(
             continue;
         };
         let sketch = resolved_sketch(model, step, sketch);
-        let last = profiles.iter().find(|(id, ..)| *id == step.id);
+        let files = HeldFiles::of(&sketch, inputs);
+        let last = profiles.iter().find(|shown| shown.step_id == step.id);
         let profile = last
-            .filter(|(_, cached, _)| *cached == sketch)
-            .map(|(.., profile)| Arc::clone(profile))
-            .or_else(|| regions.of(step.id)?.profile(&sketch))
-            .or_else(|| now.then(|| shown_profile(step.id, &sketch).unwrap_or_default().into()));
+            .filter(|shown| shown.sketch == sketch && shown.files == files)
+            .map(|shown| Arc::clone(&shown.profile))
+            .or_else(|| regions.of(step.id)?.profile(&sketch, &files))
+            .or_else(|| {
+                now.then(|| {
+                    shown_profile(step.id, &sketch, &files)
+                        .unwrap_or_default()
+                        .into()
+                })
+            });
         match &profile {
-            Some(profile) => found.push((step.id, sketch.clone(), Arc::clone(profile))),
+            Some(profile) => found.push(ShownProfile {
+                step_id: step.id,
+                sketch: sketch.clone(),
+                files: files.clone(),
+                profile: Arc::clone(profile),
+            }),
             None => found.extend(last.cloned()),
         }
         sketches.push(VisibleSketch {
             step_id: step.id,
             sketch,
+            files,
             frame: frame.clone(),
             profile: profile.unwrap_or_default(),
         });
@@ -128,17 +166,7 @@ pub fn regions_under<'a>(
             let t = plane_distance(&ray, &visible.frame)?;
             let point = cursor_on_plane(&ray, &visible.frame)?;
             let region = visible.profile.region_containing(point)?;
-            Some((
-                t,
-                visible.step_id,
-                RegionRef {
-                    key: region.key.clone(),
-                    probe: point,
-                    boundary: region.key.boundary.clone(),
-                    pattern: None,
-                    accepted: Vec::new(),
-                },
-            ))
+            Some((t, visible.step_id, visible.profile.pick(region, point)))
         })
         .collect();
     regions.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -221,30 +249,29 @@ pub fn curves_near<'a>(
     let mut near: Vec<(f32, f32, (Uuid, Uuid))> = Vec::new();
     for visible in sketches {
         for (entity, _) in visible.sketch.entities.iter().filter(|(_, e)| keep(e)) {
-            let Some(polyline) = tessellate_entity(&visible.sketch, *entity, &[], &[]) else {
-                continue;
-            };
-            let points: Vec<glam::Vec3> =
-                polyline.iter().map(|p| world(&visible.frame, *p)).collect();
-            let screen: Vec<Option<glam::Vec2>> = points
-                .iter()
-                .map(|p| to_screen(camera, bounds, *p))
-                .collect();
             let mut best: Option<(f32, f32, (Uuid, Uuid))> = None;
-            for (pair, ends) in screen.windows(2).zip(points.windows(2)) {
-                let (Some(a), Some(b)) = (pair[0], pair[1]) else {
-                    continue;
-                };
-                let ab = b - a;
-                let along = if ab.length_squared() < 1e-12 {
-                    0.0
-                } else {
-                    ((cursor - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0)
-                };
-                let distance = (cursor - (a + ab * along)).length();
-                if distance <= radius && best.is_none_or(|(d, _, _)| distance < d) {
-                    let t = (ends[0].lerp(ends[1], along) - ray.origin).dot(ray.dir);
-                    best = Some((distance, t, (visible.step_id, *entity)));
+            for polyline in entity_strokes(&visible.sketch, *entity, &[], &[], &visible.files) {
+                let points: Vec<glam::Vec3> =
+                    polyline.iter().map(|p| world(&visible.frame, *p)).collect();
+                let screen: Vec<Option<glam::Vec2>> = points
+                    .iter()
+                    .map(|p| to_screen(camera, bounds, *p))
+                    .collect();
+                for (pair, ends) in screen.windows(2).zip(points.windows(2)) {
+                    let (Some(a), Some(b)) = (pair[0], pair[1]) else {
+                        continue;
+                    };
+                    let ab = b - a;
+                    let along = if ab.length_squared() < 1e-12 {
+                        0.0
+                    } else {
+                        ((cursor - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0)
+                    };
+                    let distance = (cursor - (a + ab * along)).length();
+                    if distance <= radius && best.is_none_or(|(d, _, _)| distance < d) {
+                        let t = (ends[0].lerp(ends[1], along) - ray.origin).dot(ray.dir);
+                        best = Some((distance, t, (visible.step_id, *entity)));
+                    }
                 }
             }
             near.extend(best);
@@ -273,15 +300,16 @@ pub fn near_cursor(
     .is_some_and(|p| p.distance(glam::Vec2::new(cursor.x, cursor.y)) <= POINT_PICK_PX)
 }
 
-/// The sketch point nearest to the cursor within the pick radius.
+/// The sketch point nearest to the cursor within the pick radius, of those `takes` keeps.
 #[must_use]
 pub fn point_hit(
     sketches: &[VisibleSketch],
     camera: &Camera,
     cursor: iced::Point,
     bounds: iced::Rectangle,
+    takes: impl Fn(&VisibleSketch, Uuid) -> bool,
 ) -> Option<(Uuid, Uuid)> {
-    point_hit_within(sketches, camera, cursor, bounds, POINT_PICK_PX)
+    point_hit_within(sketches, camera, cursor, bounds, POINT_PICK_PX, takes)
         .map(|(_, sketch, point, _)| (sketch, point))
 }
 
@@ -292,6 +320,7 @@ pub(super) fn point_hit_within(
     cursor: iced::Point,
     bounds: iced::Rectangle,
     radius: f32,
+    takes: impl Fn(&VisibleSketch, Uuid) -> bool,
 ) -> Option<(f32, Uuid, Uuid, glam::Vec3)> {
     let cursor = glam::Vec2::new(cursor.x, cursor.y);
     let mut best: Option<(f32, Uuid, Uuid, glam::Vec3)> = None;
@@ -302,7 +331,8 @@ pub(super) fn point_hit_within(
                 continue;
             };
             let distance = (screen - cursor).length();
-            if distance <= radius && best.is_none_or(|(d, ..)| distance < d) {
+            if distance <= radius && best.is_none_or(|(d, ..)| distance < d) && takes(visible, *id)
+            {
                 best = Some((distance, visible.step_id, *id, at));
             }
         }

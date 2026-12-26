@@ -28,7 +28,7 @@ pub struct FreeGroup {
 /// How the points of a sketch that can still move do so.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SketchFreedom {
-    /// Every point that can still move, with where it slides.
+    /// Every point that can still move, and the end of every arm whose other side no dimension holds, with where it slides.
     pub slides: Vec<(Uuid, Slide)>,
     /// The free points that only move together.
     pub groups: Vec<FreeGroup>,
@@ -123,6 +123,20 @@ pub(crate) fn slide(motions: impl IntoIterator<Item = (f64, f64)>) -> Option<Sli
     )))
 }
 
+type Velocity = (f64, f64);
+
+/// The velocities of `a` and `b` along each direction that moves either.
+pub(crate) fn together(a: &Motions, b: &Motions) -> impl Iterator<Item = (Velocity, Velocity)> {
+    let mut velocities: BTreeMap<usize, (Velocity, Velocity)> = BTreeMap::new();
+    for &(k, velocity) in a {
+        velocities.entry(k).or_default().0 = velocity;
+    }
+    for &(k, velocity) in b {
+        velocities.entry(k).or_default().1 = velocity;
+    }
+    velocities.into_values()
+}
+
 /// The velocity of `a` as seen from `b` along each direction that moves either.
 fn relative(a: &Motions, b: &Motions) -> impl Iterator<Item = (f64, f64)> {
     let mut velocities: BTreeMap<usize, (f64, f64)> = a.iter().copied().collect();
@@ -132,6 +146,30 @@ fn relative(a: &Motions, b: &Motions) -> impl Iterator<Item = (f64, f64)> {
         velocity.1 -= y;
     }
     velocities.into_values()
+}
+
+/// The velocities of the end of an arm behind its point at `from`, `length` away and opposite the end at `to`, where both move by each of `motions` and that length changes on its own. `None` for an arm of no length.
+pub(crate) fn behind_motions(
+    from: Point2D,
+    to: Point2D,
+    length: f64,
+    motions: impl Iterator<Item = ((f64, f64), (f64, f64))>,
+) -> Option<Vec<(f64, f64)>> {
+    let ahead = from.distance(to);
+    if ahead <= NOISE {
+        return None;
+    }
+    let (x, y) = ((to.x - from.x) / ahead, (to.y - from.y) / ahead);
+    let turned = motions.map(|(point, end)| {
+        let (dx, dy) = (end.0 - point.0, end.1 - point.1);
+        // Only the part square to the arm turns it.
+        let across = math::mul_add(dy, x, -(dx * y)) * length / ahead;
+        (
+            math::mul_add(across, y, point.0),
+            math::mul_add(-across, x, point.1),
+        )
+    });
+    Some(turned.chain(std::iter::once((x, y))).collect())
 }
 
 /// Whether no motion of the sketch changes the distance between `a` and `b`, in a sketch of `size`.

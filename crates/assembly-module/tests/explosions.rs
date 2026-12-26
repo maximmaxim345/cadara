@@ -7,6 +7,7 @@ use assembly_module::explosion::{
 };
 use assembly_module::joint::{JointChange, JointKind};
 use assembly_module::session::AssemblySession;
+use modeling_module::occurrence::Occurrence;
 use modeling_module::transfer::{Reader, Writer};
 use module::DataSection;
 use nalgebra::Vector3;
@@ -302,7 +303,7 @@ fn a_build_apart_survives_the_way_to_the_web_worker() {
     let built = assembly.build(Some(&apart(None)), &sources);
     let mut writer = Writer::new();
     let written = built.write(&mut writer);
-    let bytes = writer.finish(&written).unwrap();
+    let bytes = writer.message(&written).unwrap();
     let (reader, written): (Reader, WrittenAssembly) = Reader::read(&bytes).unwrap();
     let read = written.read(&reader).unwrap();
     assert_eq!(shown(&read), shown(&built));
@@ -348,4 +349,59 @@ fn an_assembly_without_exploded_views_is_written_as_before() {
     assert!(written.get("explosions").is_none());
     let read: Assembly = serde_json::from_value(written).unwrap();
     assert_eq!(read, assembly);
+}
+
+/// Where the origins of `parts` lie.
+fn origins(parts: &[Occurrence]) -> Vec<[f64; 3]> {
+    (parts.iter())
+        .map(|part| part.placement.translation.vector.into())
+        .collect()
+}
+
+#[test]
+fn a_trail_has_a_corner_only_where_a_part_turns() {
+    let steps = vec![
+        step(1, &[2, 3], Y, 10.0),
+        step(2, &[2], Y, 5.0),
+        step(3, &[2], X, 3.0),
+        step(4, &[2, 99], Z, 0.0),
+    ];
+    let (assembly, sources) = row(steps);
+    let built = assembly.build(None, &sources);
+    let explosion = assembly.explosion(VIEW).unwrap();
+    let (parts, trails) = built.apart(explosion);
+
+    assert_eq!(
+        origins(&parts),
+        [[0.0; 3], [5.0, 15.0, 0.0], [4.0, 10.0, 0.0]]
+    );
+    // Each starts in the middle of its cube of 1 mm.
+    assert_eq!(
+        trails,
+        [
+            vec![[2.5, 0.5, 0.5], [2.5, 15.5, 0.5], [5.5, 15.5, 0.5]],
+            vec![[4.5, 0.5, 0.5], [4.5, 10.5, 0.5]],
+        ]
+    );
+
+    let mut bare = explosion.clone();
+    bare.trails = false;
+    let (same, none) = built.apart(&bare);
+    assert_eq!(origins(&same), origins(&parts));
+    assert!(none.is_empty(), "its trails are off");
+}
+
+#[test]
+fn parts_shown_apart_come_apart_from_where_they_stand() {
+    let (assembly, sources) = row(vec![step(1, &[2], Y, 10.0)]);
+    let explosion = assembly.explosion(VIEW).unwrap();
+    let shown = assembly.build(Some(&apart(None)), &sources);
+    let together = assembly.build(None, &sources);
+    let [from_apart, from_together] = [&shown, &together].map(|built| built.apart(explosion));
+    assert_eq!(origins(&from_apart.0), origins(&from_together.0));
+    assert_eq!(from_apart.1, from_together.1);
+    assert_eq!(
+        origins(&shown.standing_parts()),
+        origins(&together.standing_parts())
+    );
 }

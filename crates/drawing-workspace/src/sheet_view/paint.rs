@@ -1,22 +1,23 @@
 //! Draws the sheet: every line is one quad on the graphics card, and moving a view, the sheet or
 //! the eye only writes where its strokes start.
 
-use super::{Place, SheetState, BINDING, BORDER};
-use crate::lines::{Pen, Picture, DASH, SPACE};
+mod raster;
+
+use super::{Place, SheetState};
+use crate::lines::Picture;
 use iced::wgpu::{self, util::DeviceExt};
 use iced::widget::shader;
+use model_io::page::{Pen, CHAIN, DASHES};
 use std::sync::Arc;
+use uuid::Uuid;
 use viewport::ErasedPrimitive;
 
-/// Pen widths in millimeters of paper: visible lines and everything else on A4 and A3, and on
-/// larger paper.
-const PENS: [f32; 2] = [0.5, 0.25];
-const LARGE_PENS: [f32; 2] = [0.7, 0.35];
-/// The long side above which the large pens draw, in millimeters: A3 (420) and ANSI B (431.8)
-/// lie below it.
-const LARGE_ABOVE: f64 = 440.0;
 /// Pixels between a view and its frame.
 const FRAME_GAP: f32 = 6.0;
+/// Pixels of the lines pointed out for a dimension.
+const MARKED: f32 = 3.0;
+/// How far, in millimeters of paper, a chord may lie from the curve it stands for.
+const CHORD: f64 = 0.02;
 
 const INK: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 const PAPER: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
@@ -35,18 +36,22 @@ struct Stroke {
     width: f32,
     /// 1 ends square, 0 round.
     square: f32,
-    /// Millimeters of paper from the start of a dash to `a`, below zero for a solid line.
+    /// Millimeters of paper from where the dashes last started over to `a`, below zero for a solid
+    /// line.
     run: f32,
+    /// 1 for a chain line, 0 for a dashed one.
+    chain: f32,
 }
 
 impl Stroke {
-    const ATTRIBS: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![
+    const ATTRIBS: [wgpu::VertexAttribute; 7] = wgpu::vertex_attr_array![
         0 => Float32x2,
         1 => Float32x2,
         2 => Float32x4,
         3 => Float32,
         4 => Float32,
         5 => Float32,
+        6 => Float32,
     ];
 
     const fn line([a, b]: [[f32; 2]; 2], width: f32, color: [f32; 4]) -> Self {
@@ -57,6 +62,7 @@ impl Stroke {
             width,
             square: 0.0,
             run: -1.0,
+            chain: 0.0,
         }
     }
 
@@ -70,6 +76,7 @@ impl Stroke {
             width: high[1] - low[1],
             square: 1.0,
             run: -1.0,
+            chain: 0.0,
         }
     }
 
@@ -87,16 +94,24 @@ struct Layer {
     viewport: [f32; 2],
     paper: f32,
     screen: f32,
-    /// Millimeters of paper of a dash and of the space after it.
-    dash: [f32; 2],
+    /// What the shader leaves out before its four numbers in a row.
+    gap: [f32; 2],
+    /// Millimeters of paper of two dashes of a hidden line, each with the space after it.
+    dashes: [f32; 4],
+    /// Those of a chain line.
+    chain: [f32; 4],
 }
+
+/// Bytes of what the shader reads of a layer.
+pub const LAYER_SIZE: usize = size_of::<Layer>();
 
 /// The strokes of one layer.
 #[derive(Debug)]
 enum Strokes {
-    /// The paper and the frames around views, made for one frame.
+    /// The empty paper, the frames around views and the dimensions, made for one frame.
     Made(Vec<Stroke>),
-    /// The lines of a view, kept on the graphics card while they show.
+    /// The lines of a view, or the border and the title block, kept on the graphics card while
+    /// they show.
     Kept(Arc<Picture>),
 }
 
@@ -107,8 +122,8 @@ pub(super) struct SheetPrimitive {
     layers: Vec<(iced::Point, Strokes)>,
     /// Logical pixels of a millimeter of paper.
     zoom: f32,
-    /// The widths of the thick and the thin pen.
-    pens: [f32; 2],
+    /// Width and height of the paper, which its pens go by.
+    paper: [f64; 2],
 }
 
 #[expect(clippy::cast_possible_truncation, reason = "a sheet is small")]
@@ -120,11 +135,6 @@ impl SheetPrimitive {
     pub(super) fn of(state: &SheetState) -> Self {
         let sheet = &state.sheet;
         let size = single(sheet.size);
-        let pens = if sheet.size[0].max(sheet.size[1]) > LARGE_ABOVE {
-            LARGE_PENS
-        } else {
-            PENS
-        };
         #[expect(clippy::cast_possible_truncation, reason = "pixels")]
         let zoom = state.looking().zoom as f32;
         let mut layers = Vec::new();
@@ -132,14 +142,11 @@ impl SheetPrimitive {
             let edge = color(icara::theme::OUTLINE);
             let mut paper = vec![Stroke::filled([0.0; 2], size, PAPER)];
             paper.extend(Stroke::outline([0.0; 2], size, -1.0, edge));
-            let inside = sheet.size.map(|side| side - BORDER);
-            paper.extend(Stroke::outline(
-                single([BINDING, BORDER]),
-                single(inside),
-                pens[0],
-                INK,
-            ));
-            layers.push((state.on_screen([0.0; 2]), Strokes::Made(paper)));
+            let corner = state.on_screen([0.0; 2]);
+            layers.push((corner, Strokes::Made(paper)));
+            if let Some(frame) = &sheet.frame.0 {
+                layers.push((corner, Strokes::Kept(Arc::clone(frame))));
+            }
         }
         for view in &sheet.views {
             let origin = state.on_screen(state.place_of(view));
@@ -149,6 +156,8 @@ impl SheetPrimitive {
             let selected = state.selected == Some(view.id);
             let frame = if view.failed {
                 Some((if selected { -3.0 } else { -1.5 }, icara::theme::DANGER))
+            } else if view.warns() && state.drag.is_none() {
+                Some((if selected { -3.0 } else { -1.5 }, icara::theme::WARNING))
             } else if selected {
                 Some((-2.0, icara::theme::ACCENT))
             } else if state.hovered == Some(view.id) || view.picture.0.is_none() {
@@ -157,13 +166,67 @@ impl SheetPrimitive {
                 None
             };
             if let Some((width, ink)) = frame {
-                let half = single(view.size).map(|side| side / 2.0 + FRAME_GAP / zoom);
-                let frame = Stroke::outline(half.map(|h| -h), half, width, color(ink));
+                let area = view.area();
+                let [low, high] =
+                    [(area.low, -FRAME_GAP), (area.high, FRAME_GAP)].map(|(at, gap)| {
+                        single([at[0] - view.at[0], at[1] - view.at[1]]).map(|at| at + gap / zoom)
+                    });
+                let frame = Stroke::outline(low, high, width, color(ink));
                 layers.push((origin, Strokes::Made(frame.to_vec())));
             }
+            let marked = marked(state, view.id);
+            if !marked.is_empty() {
+                layers.push((origin, Strokes::Made(marked)));
+            }
         }
-        Self { layers, zoom, pens }
+        let dimensions = dimensions(state);
+        if !dimensions.is_empty() {
+            layers.push((state.on_screen([0.0; 2]), Strokes::Made(dimensions)));
+        }
+        Self {
+            layers,
+            zoom,
+            paper: sheet.size,
+        }
     }
+}
+
+/// The lines of the view `id` that are pointed out for a dimension.
+fn marked(state: &SheetState, id: Uuid) -> Vec<Stroke> {
+    let ink = color(icara::theme::ACCENT);
+    let line = |ends| Stroke::line(ends, -MARKED, ink);
+    let picked = state.marked.iter().filter(|(view, _)| *view == id);
+    let picked = picked.flat_map(|(_, lines)| lines);
+    let picked = picked.flat_map(|line| line.windows(2).map(|ends| [ends[0], ends[1]]));
+    let mut strokes: Vec<_> = picked.map(|ends| line(ends.map(single))).collect();
+    // A second line is picked in the view of the first.
+    let own = (state.marked.as_ref()).is_none_or(|(view, _)| *view == id);
+    if let Some((_, hovered)) = state.hovered_line.filter(|(view, _)| own && *view == id) {
+        let views = state.sheet.views.iter().filter(|view| view.id == id);
+        let shown = views.filter_map(|view| view.picture.0.as_ref());
+        let shown = shown.flat_map(|picture| &picture.strokes);
+        let hovered = shown.filter(|stroke| stroke.from == Some(hovered));
+        strokes.extend(hovered.map(|stroke| line(stroke.ends)));
+    }
+    strokes
+}
+
+/// The lines of the dimensions, whose numbers and arrows [`crate::words`] draws.
+fn dimensions(state: &SheetState) -> Vec<Stroke> {
+    let [width, _] = single([Pen::Dimension.width(state.sheet.size), 0.0]);
+    let strokes = state.marks().flat_map(|(dimension, mark)| {
+        let ink = color(state.ink(dimension.id, dimension.measured.trust));
+        let selected = state.selected == Some(dimension.id);
+        let width = if selected { -2.0 } else { width };
+        let points = mark.lines.into_iter().map(|line| line.points(CHORD));
+        let ends = points.flat_map(|points| {
+            let ends = points.windows(2).map(|ends| [ends[0], ends[1]]);
+            ends.collect::<Vec<_>>()
+        });
+        let strokes = ends.map(move |ends| Stroke::line(ends.map(single), width, ink));
+        strokes.collect::<Vec<_>>()
+    });
+    strokes.collect()
 }
 
 /// `color` as the overlays of the other views hand it to their shaders.
@@ -228,7 +291,7 @@ type Uploaded = Vec<(wgpu::Buffer, u32)>;
 #[derive(Debug)]
 struct KeptPicture {
     picture: Arc<Picture>,
-    pens: [f32; 2],
+    paper: [f64; 2],
     strokes: Uploaded,
 }
 
@@ -318,13 +381,15 @@ impl SheetPainter {
         scale_factor: f32,
     ) {
         let shows = |kept: &KeptPicture| {
-            kept.pens.map(f32::to_bits) == sheet.pens.map(f32::to_bits)
+            kept.paper.map(f64::to_bits) == sheet.paper.map(f64::to_bits)
                 && (sheet.layers.iter()).any(|(_, strokes)| {
                     matches!(strokes, Strokes::Kept(picture) if Arc::ptr_eq(picture, &kept.picture))
                 })
         };
         self.kept.retain(shows);
         self.draws.clear();
+        let [dash, space] = single(DASHES);
+        let [[long, gap], [short, end]] = [[CHAIN[0], CHAIN[1]], [CHAIN[2], CHAIN[3]]].map(single);
         let mut layers = vec![0; self.stride as usize * sheet.layers.len()];
         for ((origin, strokes), layer) in
             (sheet.layers.iter()).zip(layers.chunks_exact_mut(self.stride as usize))
@@ -337,12 +402,14 @@ impl SheetPainter {
                 ],
                 paper: sheet.zoom * scale_factor,
                 screen: scale_factor,
-                dash: single([DASH, SPACE]),
+                gap: [0.0; 2],
+                dashes: [dash, space, dash, space],
+                chain: [long, gap, short, end],
             };
             layer[..size_of::<Layer>()].copy_from_slice(bytemuck::bytes_of(&placed));
             let draw = match strokes {
                 Strokes::Made(strokes) => uploaded(device, strokes),
-                Strokes::Kept(picture) => self.kept(device, picture, sheet.pens),
+                Strokes::Kept(picture) => self.kept(device, picture, sheet.paper),
             };
             self.draws.push(draw);
         }
@@ -376,24 +443,15 @@ impl SheetPainter {
     }
 
     /// The lines of `picture` on the graphics card, sent there the first time.
-    fn kept(&mut self, device: &wgpu::Device, picture: &Arc<Picture>, pens: [f32; 2]) -> Uploaded {
+    fn kept(&mut self, device: &wgpu::Device, picture: &Arc<Picture>, paper: [f64; 2]) -> Uploaded {
         if let Some(kept) = (self.kept.iter()).find(|k| Arc::ptr_eq(&k.picture, picture)) {
             return kept.strokes.clone();
         }
-        let strokes: Vec<_> = (picture.strokes.iter())
-            .map(|line| match line.pen {
-                Pen::Visible => Stroke::line(line.ends, pens[0], INK),
-                Pen::Smooth => Stroke::line(line.ends, pens[1], INK),
-                Pen::Hidden => Stroke {
-                    run: line.run,
-                    ..Stroke::line(line.ends, pens[1], HIDDEN_INK)
-                },
-            })
-            .collect();
+        let strokes: Vec<_> = strokes_of(picture, paper).collect();
         let strokes = uploaded(device, &strokes);
         self.kept.push(KeptPicture {
             picture: Arc::clone(picture),
-            pens,
+            paper,
             strokes: strokes.clone(),
         });
         strokes
@@ -442,6 +500,25 @@ impl SheetPainter {
             }
         }
     }
+}
+
+/// The lines of `picture` as the pens draw them on a sheet of `paper`.
+fn strokes_of(picture: &Picture, paper: [f64; 2]) -> impl Iterator<Item = Stroke> + '_ {
+    picture.strokes.iter().map(move |line| {
+        let [width, _] = single([line.pen.width(paper), 0.0]);
+        match line.pen {
+            Pen::Hidden => Stroke {
+                run: line.run,
+                ..Stroke::line(line.ends, width, HIDDEN_INK)
+            },
+            Pen::Trail => Stroke {
+                run: line.run,
+                chain: 1.0,
+                ..Stroke::line(line.ends, width, INK)
+            },
+            _ => Stroke::line(line.ends, width, INK),
+        }
+    })
 }
 
 /// `strokes` on the graphics card, in as many buffers as its limit asks for.

@@ -5,6 +5,7 @@
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepLib.hxx>
 #include <BRep_Builder.hxx>
+#include <Extrema_ExtPC.hxx>
 #include <Geom2dAdaptor_Curve.hxx>
 #include <Geom2d_Line.hxx>
 #include <GeomAdaptor_Surface.hxx>
@@ -37,6 +38,8 @@
 #include <NCollection_List.hxx>
 #include <algorithm>
 #include <cmath>
+#include <optional>
+#include <utility>
 
 namespace occara::shape {
 
@@ -379,6 +382,16 @@ void finish(PipeShell &shell) {
     for (size_t i = 1; i < shell.pipes.size(); ++i) {
       tools.Append(shell.pipes[i]->Shape());
     }
+    for (const TopoDS_Shape &tool : tools) {
+      if (!is_within_reach(tool)) {
+        shell.status = PipeShellStatus::Failed;
+        return;
+      }
+    }
+    if (!is_within_reach(shell.result)) {
+      shell.status = PipeShellStatus::Failed;
+      return;
+    }
     shell.cut = std::make_shared<BRepAlgoAPI_Cut>();
     shell.cut->SetArguments(objects);
     shell.cut->SetTools(tools);
@@ -608,5 +621,52 @@ ShapeList PipeShell::generated(const Shape &profile_sub) const {
 Shape PipeShell::first_shape() const { return cap(*this, reversed); }
 
 Shape PipeShell::last_shape() const { return cap(*this, !reversed); }
+
+SpineEnd SpineEnd::by(const TopoDS_Wire &spine, const gp_Pnt &point) {
+  // An end is only the nearest place where no other one is, however little further that lies by rounding.
+  constexpr double END_LAST = 1e-9;
+  double nearest = HUGE_VAL;
+  double along = 0.0;
+  double length = 0.0;
+  std::optional<std::pair<gp_Pnt, gp_Vec>> first;
+  std::pair<gp_Pnt, gp_Vec> last;
+  for (BRepTools_WireExplorer explorer(spine); explorer.More(); explorer.Next()) {
+    const BRepAdaptor_Curve curve(explorer.Current());
+    const bool reversed = explorer.Current().Orientation() == TopAbs_REVERSED;
+    const double from = reversed ? curve.LastParameter() : curve.FirstParameter();
+    const double to = reversed ? curve.FirstParameter() : curve.LastParameter();
+    const auto end_at = [&](double at) {
+      std::pair<gp_Pnt, gp_Vec> end;
+      curve.D1(at, end.first, end.second);
+      if (end.second.Magnitude() > gp::Resolution()) {
+        end.second.Normalize();
+      }
+      return end;
+    };
+    const auto place = [&](double at, double off) {
+      if (off < nearest) {
+        nearest = off;
+        along = length + GCPnts_AbscissaPoint::Length(curve, std::min(from, at), std::max(from, at));
+      }
+    };
+    const Extrema_ExtPC extrema(point, curve);
+    for (int i = 1; extrema.IsDone() && i <= extrema.NbExt(); ++i) {
+      place(extrema.Point(i).Parameter(), std::sqrt(extrema.SquareDistance(i)));
+    }
+    place(from, curve.Value(from).Distance(point) + END_LAST);
+    place(to, curve.Value(to).Distance(point) + END_LAST);
+    if (!first) {
+      first = end_at(from);
+    }
+    last = end_at(to);
+    length += GCPnts_AbscissaPoint::Length(curve);
+  }
+  if (!first) {
+    return {0.0, point};
+  }
+  const auto &[end, direction] = along < length - along ? *first : last;
+  const double rest = gp_Vec(point, end).Dot(direction);
+  return {std::max(0.0, std::min(along, length - along)), point.Translated(direction * rest)};
+}
 
 } // namespace occara::shape

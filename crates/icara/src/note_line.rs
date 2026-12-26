@@ -92,11 +92,12 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for NoteLine<'_, Mess
             .as_widget_mut()
             .layout(box_tree, renderer, &fit(box_room));
         let slot = (width - boxed.size().width - SPACING).max(0.0);
-        let beside = self.label_width + SPACING + self.note_room <= slot;
+        let room = slot - self.label_width - SPACING;
+        let beside = self.note_room <= room;
         let note = note.as_widget_mut().layout(
             note_tree,
             renderer,
-            &fit(if beside { slot } else { boxed.size().width }),
+            &fit(if beside { room } else { boxed.size().width }),
         );
         let note_width = if note.size().width > 0.0 {
             note.size().width + SPACING

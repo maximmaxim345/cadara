@@ -23,7 +23,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       # As in test.yml, whose cache of the dependencies this shares the format of.
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_DEV_STRIP: debuginfo
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7

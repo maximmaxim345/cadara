@@ -1,0 +1,907 @@
+{
+  "heading": "How do I",
+  "field": "Find a tool, or what to make",
+  "search_tip": "Find a tool or a how-to (Space)",
+  "nothing": "No tool or goal like this",
+  "missing": "{name} isn't on the screen now. It comes up as you follow the steps.",
+  "first": {
+    "part": {
+      "text": "This works in a Part. Open one, or make one on the [Projects] page.",
+      "small": "This works in a Part. Click the name at the bottom to open one, or to go to the Projects page and make one."
+    },
+    "assembly": {
+      "text": "This works in an Assembly, where parts are put together. Open one, or make one on the [Projects] page.",
+      "small": "This works in an Assembly, where parts are put together. Click the name at the bottom to open one, or to go to the Projects page and make one."
+    },
+    "dialog": "Click [Accept] or [Cancel] in the open dialog first.",
+    "end_sketch": "Click [Done] first to end the new sketch.",
+    "plane": "First click a blue square or a flat face for the sketch to lie on.",
+    "leave_sketch": "Click [Finish] first to leave the sketch.",
+    "sketch": {
+      "text": "This works in a sketch. Double click one in the [Design] list, or click [Sketch] to start one.",
+      "small": "This works in a sketch. Click [Sketch] to start one. Or click the round button at the bottom left and double click one in the [Design] list."
+    },
+    "solid": "This needs a solid. The goal “Turn a drawing into a solid” says how to make one.",
+    "bodies": "This needs two bodies. Make the second one like the first, and click [New body] before [Accept].",
+    "parts": "This needs two parts. Click [Insert], choose one and confirm with Insert and [Accept], once for each."
+  },
+  "small_words": [
+    "how",
+    "do",
+    "does",
+    "can",
+    "i",
+    "we",
+    "you",
+    "my",
+    "it",
+    "a",
+    "an",
+    "the",
+    "to",
+    "of",
+    "in",
+    "on",
+    "with",
+    "and",
+    "or",
+    "for",
+    "from",
+    "is",
+    "are",
+    "want",
+    "need",
+    "make",
+    "making",
+    "create",
+    "add",
+    "get",
+    "put",
+    "two"
+  ],
+  "buttons": [
+    "Accept",
+    "Cancel",
+    "Done",
+    "Close",
+    "Finish",
+    "Finish and extrude",
+    "Projects",
+    "History",
+    "Flip",
+    "All",
+    "New body",
+    "Bodies",
+    "Mirror",
+    "Circular",
+    "Angle",
+    "X",
+    "Y",
+    "Z",
+    "XY",
+    "XZ",
+    "YZ",
+    "Countersink",
+    "Counterbore",
+    "Cut",
+    "Keep tools",
+    "Format",
+    "Rigid",
+    "Revolute",
+    "Slider",
+    "Edit in place"
+  ],
+  "panels": [
+    "Design",
+    "Parts",
+    "Parameters",
+    "+ Parameter"
+  ],
+  "goals": [
+    {
+      "title": "Turn a drawing into a solid",
+      "words": [
+        "start",
+        "begin",
+        "first part",
+        "block",
+        "plate",
+        "cube",
+        "box",
+        "3d",
+        "thickness",
+        "height",
+        "extrude",
+        "pull up"
+      ],
+      "start": "part",
+      "steps": [
+        "Click [Sketch], then the blue square it should lie on.",
+        "Draw a closed shape with [Rect], [Circle] or [Line].",
+        "Click [Finish and extrude] and set the Depth.",
+        "Click [Accept]."
+      ]
+    },
+    {
+      "title": "Make a hollow box",
+      "words": [
+        "container",
+        "case",
+        "enclosure",
+        "housing",
+        "tray",
+        "bin",
+        "cup",
+        "pot",
+        "shell",
+        "empty",
+        "inside",
+        "wall",
+        "thin"
+      ],
+      "start": "solid",
+      "steps": [
+        "Click the face that should be open, such as the top.",
+        "Click [Shell] and set the Thickness of the walls.",
+        "Click [Accept]."
+      ]
+    },
+    {
+      "title": "Make a lid for a box",
+      "words": [
+        "cover",
+        "cap",
+        "top",
+        "close",
+        "closing",
+        "snap",
+        "box lid"
+      ],
+      "start": "solid",
+      "steps": [
+        "Click [Sketch], then the rim of the open box.",
+        "Click [Project], the outer edges of the rim, then [Done].",
+        "Click [Finish and extrude] and set the Depth.",
+        "Click [New body], then [Accept]."
+      ]
+    },
+    {
+      "title": "Round an edge or a corner",
+      "words": [
+        "rounded",
+        "fillet",
+        "smooth",
+        "soft",
+        "radius",
+        "curve"
+      ],
+      "start": "solid",
+      "steps": [
+        "Click the edge. A click on a face takes all edges around it.",
+        "Click [Fillet] and set the Radius.",
+        "Click [Accept]."
+      ]
+    },
+    {
+      "title": "Cut a slanted edge",
+      "words": [
+        "chamfer",
+        "bevel",
+        "slope",
+        "angle",
+        "45",
+        "sharp",
+        "break"
+      ],
+      "start": "solid",
+      "steps": [
+        "Click the edge.",
+        "Click [Chamfer] and set the Distance.",
+        "Click [Accept]."
+      ]
+    },
+    {
+      "title": "Drill a hole for a screw",
+      "words": [
+        "bolt",
+        "drill",
+        "bore",
+        "counterbore",
+        "countersink",
+        "m2",
+        "m3",
+        "m4",
+        "m5",
+        "m6",
+        "thread",
+        "mount"
+      ],
+      "start": "solid",
+      "steps": [
+        "Click [Hole], then the flat face where the screw goes in.",
+        "Set the Diameter a little larger than the screw, such as 3.4 mm for M3.",
+        "Click [Countersink] or [Counterbore] to sink its head in, or [All] to drill right through.",
+        "Click [Accept]."
+      ]
+    },
+    {
+      "title": "Sink a nut into a part",
+      "words": [
+        "hexagon",
+        "hex",
+        "pocket",
+        "trap",
+        "insert",
+        "bolt",
+        "m3",
+        "m4",
+        "m5"
+      ],
+      "start": "solid",
+      "steps": [
+        "Click [Sketch], then the face the nut goes into.",
+        "Click [Circumscribed polygon], a kind of Polygon, then the middle of the nut.",
+        "Type the width of the nut and 0.4 mm more into the ⌀ number, such as 5.9 mm for M3. Press Enter.",
+        "Click [Finish and extrude] and set the Depth a little over the height of the nut, such as 2.6 mm for M3.",
+        "Click [Flip], so it cuts into the part, then [Accept]."
+      ]
+    },
+    {
+      "title": "Cut an opening or a pocket",
+      "words": [
+        "window",
+        "slot",
+        "notch",
+        "groove",
+        "remove",
+        "recess",
+        "subtract",
+        "cutout",
+        "hole"
+      ],
+      "start": "solid",
+      "steps": [
+        "Click [Sketch], then the flat face to cut into.",
+        "Draw the opening with [Rect], [Circle] or [Line].",
+        "Click [Finish and extrude] and set the Depth.",
+        "Click [Flip], so it cuts into the part. [All] cuts right through it.",
+        "Click [Accept]."
+      ]
+    },
+    {
+      "title": "Repeat a hole in a row",
+      "words": [
+        "copy",
+        "many",
+        "several",
+        "array",
+        "pattern",
+        "grid",
+        "linear",
+        "repeat",
+        "steps",
+        "same",
+        "duplicate"
+      ],
+      "start": "solid",
+      "steps": [
+        {
+          "text": "Click the hole in the [Design] list.",
+          "small": "Click the round button at the bottom left, then the hole in the [Design] list. The same button closes the list."
+        },
+        "Click [Pattern] and set the Count and the Spacing.",
+        "Click [X], [Y] or [Z] for the direction, then [Accept]."
+      ]
+    },
+    {
+      "title": "Repeat a hole around a circle",
+      "words": [
+        "copy",
+        "many",
+        "several",
+        "array",
+        "pattern",
+        "circular",
+        "round",
+        "ring",
+        "polar",
+        "flange",
+        "spokes",
+        "duplicate"
+      ],
+      "start": "solid",
+      "steps": [
+        {
+          "text": "Click the hole in the [Design] list.",
+          "small": "Click the round button at the bottom left, then the hole in the [Design] list. The same button closes the list."
+        },
+        "Click [Pattern], then [Circular].",
+        "Click the field Axis, then the round edge it goes around, or [X], [Y] or [Z]. Set the Count.",
+        "Click [Accept]."
+      ]
+    },
+    {
+      "title": "Make the other half as a mirror image",
+      "words": [
+        "mirror",
+        "symmetric",
+        "symmetry",
+        "same",
+        "both sides",
+        "left",
+        "right",
+        "flip",
+        "reflect"
+      ],
+      "start": "solid",
+      "steps": [
+        "Click [Pattern], then [Mirror].",
+        "Click [Bodies], then the part.",
+        "Click the field Mirror plane, then a flat face, or click [XY], [XZ] or [YZ].",
+        "Click [Accept]."
+      ]
+    },
+    {
+      "title": "Make a round part, such as a knob",
+      "words": [
+        "wheel",
+        "vase",
+        "cup",
+        "turned",
+        "lathe",
+        "revolve",
+        "cone",
+        "ball",
+        "sphere",
+        "bottle",
+        "ring",
+        "handle",
+        "cylinder"
+      ],
+      "start": "part",
+      "steps": [
+        "Click [Sketch], then one of the upright blue squares.",
+        "Draw half of it from the side with [Line], as a closed shape beside the middle.",
+        "Click [Finish], then [Revolve].",
+        "Click the straight side in the middle, then [Accept]."
+      ]
+    },
+    {
+      "title": "Make a tube or a bent rod",
+      "words": [
+        "pipe",
+        "hose",
+        "wire",
+        "cable",
+        "handle",
+        "hook",
+        "sweep",
+        "along",
+        "path",
+        "channel"
+      ],
+      "start": "part",
+      "steps": [
+        "Click [Sketch], then an upright blue square. Draw the path with [Line], from where the lines cross.",
+        "For each bend click [Fillet], then the corner. Set a Radius larger than the rod is thick and click [Accept]. Then click [Finish].",
+        "Click [Sketch], then the flat blue square. Draw a [Circle] around the same spot. Click [Finish].",
+        "Click [Sweep], then the path, then [Accept]."
+      ]
+    },
+    {
+      "title": "Make a spring",
+      "words": [
+        "coil",
+        "helix",
+        "spiral",
+        "thread",
+        "screw",
+        "wound",
+        "worm"
+      ],
+      "start": "part",
+      "steps": [
+        "Click [Coil], then [Z] for a spring that stands upright.",
+        "Set the Diameter, the Revolutions and the Pitch.",
+        "Section size is the thickness of the wire. Click [Accept]."
+      ]
+    },
+    {
+      "title": "Go from one shape into another",
+      "words": [
+        "funnel",
+        "adapter",
+        "transition",
+        "blend",
+        "loft",
+        "pyramid",
+        "cone",
+        "taper",
+        "square to round",
+        "hopper"
+      ],
+      "start": "part",
+      "steps": [
+        "Click [Sketch], then a blue square. Draw the first shape and click [Finish].",
+        "Click [Datum], then the same square. Set the Offset and click [Accept].",
+        "Click [Sketch], then the new square. Draw the second shape and click [Finish].",
+        "Click [Loft], then both shapes, then [Accept]."
+      ]
+    },
+    {
+      "title": "Change a size later",
+      "words": [
+        "edit",
+        "dimension",
+        "resize",
+        "bigger",
+        "smaller",
+        "larger",
+        "longer",
+        "wrong",
+        "fix",
+        "modify",
+        "adjust",
+        "thicker",
+        "thinner",
+        "taller"
+      ],
+      "start": "solid",
+      "steps": [
+        {
+          "text": "Double click the step in the [Design] list. A sketch holds the outline, an extrude the height.",
+          "small": "Click the round button at the bottom left, then double click the step in the [Design] list. A sketch holds the outline, an extrude the height."
+        },
+        "Click the number and type the new one. A line without a number gets one with [Dimension].",
+        "Click [Finish] in a sketch, else [Accept]. The steps after it follow."
+      ]
+    },
+    {
+      "title": "Use one size in many places",
+      "words": [
+        "parameter",
+        "variable",
+        "formula",
+        "expression",
+        "name",
+        "table",
+        "equation",
+        "link"
+      ],
+      "start": "part",
+      "steps": [
+        {
+          "text": "Click [+ Parameter] and type a name and a value, such as wall and 2 mm.",
+          "small": "Click the round button at the bottom left, then [+ Parameter]. Type a name and a value, such as wall and 2 mm."
+        },
+        "Type the name in place of a number, in any size or dialog.",
+        {
+          "text": "Change the value in the [Parameters] list, and all of them follow.",
+          "small": "Change the value in the [Parameters] list behind the same round button, and all of them follow."
+        }
+      ]
+    },
+    {
+      "title": "Move or turn a body",
+      "words": [
+        "rotate",
+        "shift",
+        "position",
+        "place",
+        "translate",
+        "align",
+        "turn around"
+      ],
+      "start": "solid",
+      "steps": [
+        {
+          "text": "Click the body in the [Parts] list.",
+          "small": "Click the round button at the bottom left, then the body in the [Parts] list. The same button closes the list."
+        },
+        "Click [Move] and drag an arrow or a ring, or type the numbers.",
+        "Click [Accept]."
+      ]
+    },
+    {
+      "title": "Join two bodies into one",
+      "words": [
+        "merge",
+        "glue",
+        "unite",
+        "union",
+        "combine",
+        "fuse",
+        "weld",
+        "connect",
+        "add together"
+      ],
+      "start": "bodies",
+      "steps": [
+        "Click [Combine], then the first body.",
+        "Click the second body.",
+        "Click [Accept]."
+      ]
+    },
+    {
+      "title": "Cut one body out of another",
+      "words": [
+        "subtract",
+        "mold",
+        "mould",
+        "imprint",
+        "fit",
+        "remove",
+        "combine",
+        "difference"
+      ],
+      "start": "bodies",
+      "steps": [
+        "Click [Combine], then [Cut].",
+        "Click the body that stays, then the one to cut out of it.",
+        "Click [Keep tools] to keep both, then [Accept]."
+      ]
+    },
+    {
+      "title": "Make two parts fit into each other",
+      "words": [
+        "gap",
+        "play",
+        "clearance",
+        "tolerance",
+        "loose",
+        "tight",
+        "too tight",
+        "slide in",
+        "plug",
+        "socket",
+        "peg",
+        "lid"
+      ],
+      "start": "bodies",
+      "steps": [
+        {
+          "text": "Click [Measure], then an edge, or the round face, of the part that goes in. Click [Measure] again.",
+          "small": "Click [Measure], then an edge, or the round face, of the part that goes in. Click [Close]."
+        },
+        "Click [Sketch], then the face of the other part. Draw the hole with [Circle] or [Rect].",
+        "Click [Dimension] and make each width 0.4 mm larger, so a printed part has 0.2 mm on each side. Click [Done].",
+        "Click [Finish and extrude], set the Depth, then click [Flip] and [Accept]."
+      ]
+    },
+    {
+      "title": "Draw at another height or on a slope",
+      "words": [
+        "datum",
+        "plane",
+        "tilted",
+        "angled",
+        "offset",
+        "above",
+        "level",
+        "work plane",
+        "slanted",
+        "construction"
+      ],
+      "start": "part",
+      "steps": [
+        "Click [Datum], then a blue square or a flat face.",
+        "Set the Offset. To tilt it instead, click [Angle], then [X] or [Y] or an edge.",
+        "Click [Accept].",
+        "Click [Sketch], then the new square."
+      ]
+    },
+    {
+      "title": "Trace a photo or a drawing",
+      "words": [
+        "image",
+        "picture",
+        "scan",
+        "reference",
+        "canvas",
+        "copy",
+        "logo",
+        "blueprint",
+        "background"
+      ],
+      "start": "part",
+      "steps": [
+        "Click [Image] and choose the picture.",
+        "Click the blue square it should lie on, then [Accept].",
+        "Click [Sketch], then the same square, and draw over it."
+      ]
+    },
+    {
+      "title": "Set an exact length in a sketch",
+      "words": [
+        "dimension",
+        "size",
+        "measure",
+        "millimeter",
+        "mm",
+        "inch",
+        "number",
+        "distance",
+        "angle",
+        "width",
+        "precise"
+      ],
+      "start": "sketch",
+      "steps": [
+        "Click [Dimension], then the line or the circle.",
+        "For a distance click two points or two lines instead.",
+        "Click an empty spot away from other lines, type the number and press Enter."
+      ]
+    },
+    {
+      "title": "Remove lines that stick out",
+      "words": [
+        "trim",
+        "cut",
+        "delete",
+        "erase",
+        "shorten",
+        "overlap",
+        "cross",
+        "leftover",
+        "gap",
+        "extend"
+      ],
+      "start": "sketch",
+      "steps": [
+        "Click [Trim], then the piece of the line that should go.",
+        "To close a gap, click [Extend], then the line that is too short."
+      ]
+    },
+    {
+      "title": "Center something or keep lines equal",
+      "words": [
+        "middle",
+        "centre",
+        "symmetric",
+        "align",
+        "parallel",
+        "straight",
+        "level",
+        "same length",
+        "constraint",
+        "rule"
+      ],
+      "start": "sketch",
+      "steps": [
+        "To center a point on a line, click [Midpoint], then the point and the line.",
+        "To make two lines the same length, click [Equal], then both.",
+        "To straighten a line, click [Horizontal] or [Vertical], then the line."
+      ]
+    },
+    {
+      "title": "Print a part",
+      "words": [
+        "3d print",
+        "printer",
+        "printing",
+        "slicer",
+        "stl",
+        "3mf",
+        "export",
+        "save",
+        "file",
+        "download",
+        "bambu",
+        "prusa",
+        "cura"
+      ],
+      "start": "any",
+      "steps": [
+        "Click [Export].",
+        "Pick 3MF in [Format], or STL for an older slicer.",
+        "Click the right button at the bottom to save the file, then open it in your slicer."
+      ]
+    },
+    {
+      "title": "Measure a distance",
+      "words": [
+        "length",
+        "size",
+        "how big",
+        "how long",
+        "ruler",
+        "angle",
+        "area",
+        "volume",
+        "weight",
+        "check"
+      ],
+      "start": "any",
+      "steps": [
+        "Click [Measure].",
+        "Click a face, an edge or a point to read its size.",
+        "Click a second one to read the distance between them."
+      ]
+    },
+    {
+      "title": "Look inside a part",
+      "words": [
+        "section",
+        "cut open",
+        "cross section",
+        "see through",
+        "inside",
+        "hidden",
+        "wall thickness",
+        "slice",
+        "half"
+      ],
+      "start": "any",
+      "steps": [
+        "Click [Section].",
+        "Click a flat face, or [XY], [XZ] or [YZ], and drag the arrow through the part.",
+        {
+          "text": "[Cancel] shows the part whole again. [Accept] keeps the cut in the Sections list.",
+          "small": "[Cancel] shows the part whole again. [Accept] keeps the cut in the Sections list, behind the round button at the bottom left."
+        }
+      ]
+    },
+    {
+      "title": "Undo a mistake or see an older version",
+      "words": [
+        "go back",
+        "history",
+        "earlier",
+        "version",
+        "revert",
+        "restore",
+        "old",
+        "yesterday",
+        "wrong",
+        "broke",
+        "recover",
+        "lost"
+      ],
+      "start": "any",
+      "steps": [
+        "Click [Undo] for the last few changes.",
+        {
+          "text": "For older ones click the name of the document, not its tab, and pick [History]. There, click a mark at the bottom to see the model as it was.",
+          "small": "For older ones click the round button at the bottom left, then the name of the document at the top, and pick [History]. There, click a mark at the bottom to see the model as it was."
+        }
+      ]
+    },
+    {
+      "title": "Put two parts together",
+      "words": [
+        "assemble",
+        "assembly",
+        "insert",
+        "joint",
+        "connect",
+        "attach",
+        "mate",
+        "fasten",
+        "screw together",
+        "combine",
+        "fit"
+      ],
+      "start": "assembly",
+      "steps": [
+        "Click [Insert], choose a part and confirm with Insert and [Accept]. Do the same with the second.",
+        "Click [Joint], then a face or an edge of the part that moves.",
+        "Click the place on the other part where it goes.",
+        "Click [Rigid], then [Accept]."
+      ]
+    },
+    {
+      "title": "Make a hinge that turns",
+      "words": [
+        "rotate",
+        "revolute",
+        "axle",
+        "pivot",
+        "door",
+        "wheel",
+        "joint",
+        "swing",
+        "spin",
+        "motion",
+        "move"
+      ],
+      "start": "parts",
+      "steps": [
+        "Click [Joint], then the round edge of the hole or pin on the part that turns.",
+        "Click the round edge it sits on.",
+        "Click [Revolute], then [Accept].",
+        "Drag the part to turn it."
+      ]
+    },
+    {
+      "title": "Make a drawer that slides",
+      "words": [
+        "slider",
+        "slide",
+        "rail",
+        "linear",
+        "joint",
+        "push",
+        "pull",
+        "motion",
+        "move",
+        "telescope"
+      ],
+      "start": "parts",
+      "steps": [
+        "Click [Joint], then a face of the part that slides.",
+        "Click the face it slides on.",
+        "Click [Slider], then [X], [Y] or [Z] until the line points the way it should slide.",
+        "Click [Accept].",
+        "Drag the part to slide it."
+      ]
+    },
+    {
+      "title": "Keep a part from moving",
+      "words": [
+        "ground",
+        "fix",
+        "anchor",
+        "lock",
+        "hold",
+        "still",
+        "stuck",
+        "base"
+      ],
+      "start": "assembly",
+      "steps": [
+        "The first part you insert is held already. Click another one that should stay.",
+        {
+          "text": "Click [Ground], unless it is pressed. The parts joined to it now move around it.",
+          "small": "Click [Ground]. Where it says Unground, the part is held already. The parts joined to it now move around it."
+        }
+      ]
+    },
+    {
+      "title": "Check whether parts collide",
+      "words": [
+        "interference",
+        "overlap",
+        "clash",
+        "collision",
+        "touch",
+        "intersect",
+        "fit",
+        "too big"
+      ],
+      "start": "parts",
+      "desktop": true,
+      "steps": [
+        "Click [Interference].",
+        "The list names the parts that overlap. Click a row to see where."
+      ]
+    },
+    {
+      "title": "Make a new part among the others",
+      "words": [
+        "in place",
+        "inline",
+        "inside the assembly",
+        "design",
+        "around",
+        "between",
+        "fits",
+        "bracket",
+        "spacer"
+      ],
+      "start": "assembly",
+      "steps": [
+        {
+          "text": "Click [New part]. It opens in a tab of its own, so switch back to the assembly.",
+          "small": "Click [New part]. It opens on its own, so click its name at the bottom and pick the assembly again."
+        },
+        {
+          "text": "Click the new part in the [Parts] list, then [Edit in place].",
+          "small": "Click the round button at the bottom left, then the new part in the [Parts] list. Close the list with the same button, then click [Edit in place]."
+        },
+        "Click [Sketch], then a blue square. The other parts show faintly to draw beside.",
+        "Draw a closed shape. Click [Finish and extrude], set the Depth and click [Accept].",
+        "Click the ‹ with the name of the assembly to go back to it."
+      ]
+    }
+  ]
+}

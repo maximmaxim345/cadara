@@ -3,385 +3,12 @@
 //! Touch density is process wide, so each test holds [`serial`] while it runs.
 #![cfg(debug_driver)]
 
+#[path = "common/player.rs"]
+mod player;
+
 use cadara_lib::harness::ShellHarness;
 use iced::Point;
-use std::sync::{Mutex, MutexGuard, PoisonError};
-
-/// Keeps the tests of this file from running at the same time in one process.
-fn serial() -> MutexGuard<'static, ()> {
-    static SERIAL: Mutex<()> = Mutex::new(());
-    SERIAL.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-const DESKTOP: (f32, f32) = (1280.0, 800.0);
-const PHONE: (f32, f32) = (390.0, 844.0);
-
-enum FingerIs {
-    Down,
-    Moving,
-    Up,
-}
-
-/// A user who follows the card, with a mouse or with a finger.
-struct Player {
-    shell: ShellHarness,
-    touch: bool,
-    /// The controls of the card's text pressed since [`Player::follows`].
-    pressed: Vec<String>,
-    /// Where the long sides of the outline lie, in millimeters.
-    sides: [f64; 2],
-}
-
-impl Player {
-    /// A new user in the empty part of a new project.
-    fn new((width, height): (f32, f32)) -> Self {
-        let mut shell = ShellHarness::first_launch();
-        shell.resize(width, height);
-        shell.msg("newproject:Personal");
-        shell.msg("newdoc");
-        shell.settle_page();
-        Self {
-            shell,
-            touch: width < 600.0,
-            pressed: Vec::new(),
-            sides: [-15.0, 15.0],
-        }
-    }
-
-    /// A user who took the offer.
-    fn started(size: (f32, f32)) -> Self {
-        let mut player = Self::new(size);
-        assert_eq!(player.shell.lesson(), "offer");
-        player.press_text("Show me");
-        player
-    }
-
-    fn press(&mut self, at: Point) {
-        if self.touch {
-            self.shell.page_tap(at);
-        } else {
-            self.shell.page_click(at);
-        }
-    }
-
-    /// Settles only after both presses, so a slow machine doesn't make them two single ones.
-    fn press_twice(&mut self, at: Point) {
-        use iced::mouse::{Button::Left, Event as Mouse};
-        let mouse = |event| iced::Event::Mouse(event);
-        if !self.touch {
-            self.shell
-                .page_event(&mouse(Mouse::CursorMoved { position: at }));
-        }
-        for _ in 0..2 {
-            if self.touch {
-                self.finger(1, at, FingerIs::Down);
-                self.finger(1, at, FingerIs::Up);
-            } else {
-                self.shell.page_event(&mouse(Mouse::ButtonPressed(Left)));
-                self.shell.page_event(&mouse(Mouse::ButtonReleased(Left)));
-            }
-        }
-        self.shell.settle_page();
-    }
-
-    fn text_at(&self, label: &str) -> Point {
-        let window = if self.touch { PHONE } else { DESKTOP };
-        let at = self
-            .shell
-            .text_bounds(label)
-            .unwrap_or_else(|| panic!("no `{label}` in {:?}", self.shell.texts()))
-            .center();
-        assert!(
-            at.x > 0.0 && at.y > 0.0 && at.x < window.0 && at.y < window.1,
-            "`{label}` lies outside the window at {at:?}"
-        );
-        at
-    }
-
-    fn press_text(&mut self, label: &str) {
-        let at = self.text_at(label);
-        self.press(at);
-    }
-
-    /// Presses the control `label` where `Show me` points, which the card must name.
-    fn press_named(&mut self, label: &str) {
-        let text = self.shell.lesson_text().expect("a card shows");
-        assert!(
-            text.contains(&format!("[{label}]")),
-            "`{label}` isn't in the card: {text}"
-        );
-        let ring = self.ring_around(label, text.matches('[').count());
-        self.press(ring.center());
-        self.pressed.push(label.to_owned());
-    }
-
-    /// The ring once it lies around `label`, one of the `named` controls it goes through.
-    fn ring_around(&mut self, label: &str, named: usize) -> iced::Rectangle {
-        let mut others = Vec::new();
-        for _ in 0..named {
-            self.shell.msg("lesson:showme");
-            self.shell.settle_page();
-            let ring = self.shell.lesson_ring().expect("a ring");
-            let texts = self.shell.texts_beside_card();
-            let mut inside = texts.iter().filter(|(_, at)| ring.contains(at.center()));
-            if inside.any(|(text, _)| text == label) {
-                assert_one_control(ring);
-                return ring;
-            }
-            others.push(ring);
-        }
-        panic!("no ring is around `{label}`, but at {others:?}");
-    }
-
-    /// Presses Skip, on a phone after a tap on the card's line.
-    fn skip(&mut self) {
-        if self.shell.text_bounds("Skip").is_none() {
-            self.shell.msg("lesson:unfold");
-            self.shell.settle_page();
-        }
-        self.press_text("Skip");
-    }
-
-    /// Runs `step` and checks that it used every control the card named before it.
-    fn follows(&mut self, step: impl FnOnce(&mut Self)) {
-        let text = self.shell.lesson_text().expect("a card shows");
-        self.pressed.clear();
-        step(self);
-        let named = icara::guide_pieces(&text)
-            .into_iter()
-            .filter_map(|piece| match piece {
-                icara::GuidePiece::Control(label) => Some(label.to_owned()),
-                icara::GuidePiece::Words(_) => None,
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(self.pressed, named, "the controls of: {text}");
-    }
-
-    fn enter(&mut self) {
-        self.shell.page_key("Enter");
-    }
-
-    /// Types `value` into the number field that waits for it, or into the one `field` names on
-    /// a phone, and confirms it.
-    fn value(&mut self, field: &str, value: &str) {
-        if self.touch {
-            self.press_text(field);
-        }
-        self.shell.page_type(value);
-        self.enter();
-    }
-
-    fn accept(&mut self) {
-        if self.touch {
-            self.press_named("Accept");
-        } else {
-            self.enter();
-        }
-    }
-
-    fn start_sketch(&mut self) {
-        let crossing = self.shell.world_point([0.0; 3]);
-        self.press(crossing + iced::Vector::new(0.0, 25.0));
-        self.press_named("Sketch on it");
-    }
-
-    /// Draws the outline from the lower left, 60 by 30 mm.
-    fn outline(&mut self) {
-        self.press_named("Rect");
-        let corner = self.shell.sketch_point(-30.0, -15.0);
-        self.press(corner);
-        if self.touch {
-            self.value("Width 0 mm", "60");
-            self.shell.page_type("30");
-        } else {
-            let to = corner + iced::Vector::new(80.0, -40.0);
-            self.shell
-                .page_event(&iced::Event::Mouse(iced::mouse::Event::CursorMoved {
-                    position: to,
-                }));
-            self.shell.settle_page();
-            self.shell.page_type("60");
-            self.shell.page_key("Tab");
-            self.shell.page_type("30");
-        }
-        self.enter();
-    }
-
-    /// Draws the outline by clicks alone, which gives it no dimensions.
-    fn outline_without_numbers(&mut self) {
-        self.press_text("Rect");
-        // Lower than the usual one, clear of the card on a desktop.
-        self.sides = [-20.0, 10.0];
-        for (x, y) in [(-30.0, self.sides[0]), (30.0, self.sides[1])] {
-            let corner = self.shell.sketch_point(x, y);
-            self.press(corner);
-        }
-    }
-
-    fn hole(&mut self) {
-        self.press_named("Circle");
-        let at = self.shell.sketch_point(22.0, 0.0);
-        self.press(at);
-        self.value("⌀ 0 mm", "6");
-    }
-
-    fn solid(&mut self) {
-        self.press_named("Finish and extrude");
-        self.value("Depth", "4");
-        self.accept();
-    }
-
-    /// Turns the part as the card says, with Shift and a drag or with two fingers.
-    fn look_around(&mut self) {
-        use iced::keyboard::{Event::ModifiersChanged, Modifiers};
-        use iced::mouse::{Button, Event as Mouse};
-        let part = self.shell.world_point([-30.0, -15.0, 0.0]);
-        if self.touch {
-            let fingers = [iced::Vector::ZERO, iced::Vector::new(80.0, 0.0)];
-            for (id, apart) in fingers.into_iter().enumerate() {
-                self.finger(id as u64, part + apart, FingerIs::Down);
-            }
-            for step in 1..=12u8 {
-                let moved = iced::Vector::new(f32::from(step) * 6.0, 0.0);
-                for (id, apart) in fingers.into_iter().enumerate() {
-                    self.finger(id as u64, part + apart + moved, FingerIs::Moving);
-                }
-            }
-            for (id, apart) in fingers.into_iter().enumerate() {
-                let at = part + apart + iced::Vector::new(72.0, 0.0);
-                self.finger(id as u64, at, FingerIs::Up);
-            }
-        } else {
-            let beside = part + iced::Vector::new(-20.0, 60.0);
-            let shift = |held| iced::Event::Keyboard(ModifiersChanged(held));
-            let mouse = |event| iced::Event::Mouse(event);
-            self.shell.page_event(&shift(Modifiers::SHIFT));
-            self.shell
-                .page_event(&mouse(Mouse::CursorMoved { position: beside }));
-            self.shell
-                .page_event(&mouse(Mouse::ButtonPressed(Button::Left)));
-            for step in 1..=12u8 {
-                let position = beside + iced::Vector::new(f32::from(step) * 15.0, 0.0);
-                self.shell
-                    .page_event(&mouse(Mouse::CursorMoved { position }));
-            }
-            self.shell
-                .page_event(&mouse(Mouse::ButtonReleased(Button::Left)));
-            self.shell.page_event(&shift(Modifiers::empty()));
-        }
-        self.shell.settle_page();
-    }
-
-    fn finger(&mut self, id: u64, position: Point, is: FingerIs) {
-        use iced::touch::{Event, Finger};
-        let id = Finger(id);
-        self.shell.page_event(&iced::Event::Touch(match is {
-            FingerIs::Down => Event::FingerPressed { id, position },
-            FingerIs::Moving => Event::FingerMoved { id, position },
-            FingerIs::Up => Event::FingerLifted { id, position },
-        }));
-    }
-
-    /// Drags from `from` to `to` with the left button or one finger.
-    fn drag(&mut self, from: Point, to: Point) {
-        use iced::mouse::{Button, Event as Mouse};
-        let steps = (0..=10u8).map(|step| from + (to - from) * (f32::from(step) / 10.0));
-        let mouse = |event| iced::Event::Mouse(event);
-        if self.touch {
-            self.finger(1, from, FingerIs::Down);
-            for at in steps {
-                self.finger(1, at, FingerIs::Moving);
-            }
-            self.finger(1, to, FingerIs::Up);
-        } else {
-            let moved = |position| mouse(Mouse::CursorMoved { position });
-            self.shell.page_event(&moved(from));
-            self.shell
-                .page_event(&mouse(Mouse::ButtonPressed(Button::Left)));
-            for at in steps {
-                self.shell.page_event(&moved(at));
-            }
-            self.shell
-                .page_event(&mouse(Mouse::ButtonReleased(Button::Left)));
-        }
-        self.shell.settle_page();
-    }
-
-    fn pick_corners(&mut self) {
-        self.press_named("View");
-        self.press_named("Home view");
-        for y in self.sides {
-            let edge = self.shell.world_point([30.0, y, 2.0]);
-            self.press(edge);
-        }
-    }
-
-    fn round(&mut self) {
-        self.pick_corners();
-        self.press_named("Fillet");
-        self.value("Radius", "8");
-        self.accept();
-    }
-
-    fn open_sketch(&mut self) {
-        if self.touch {
-            self.shell.msg("drawer");
-            self.shell.settle_page();
-        }
-        let row = self.text_at("Sketch 1");
-        self.press_twice(row);
-        self.pressed.push("Sketch 1".to_owned());
-    }
-
-    fn resize(&mut self) {
-        self.open_sketch();
-        self.press_text("60 mm");
-        self.shell.page_type("80");
-        self.enter();
-        self.press_named("Finish");
-    }
-
-    /// Plays the lesson up to the step after `steps` ones.
-    fn plays(&mut self, steps: usize) {
-        let all: [fn(&mut Self); 7] = [
-            Self::start_sketch,
-            Self::outline,
-            Self::hole,
-            Self::solid,
-            Self::look_around,
-            Self::round,
-            Self::resize,
-        ];
-        for (at, step) in all[..steps].iter().enumerate() {
-            let before = self.shell.lesson();
-            assert_eq!(before, at_step(at), "step {at} is on screen");
-            self.follows(step);
-        }
-    }
-}
-
-fn assert_one_control(ring: iced::Rectangle) {
-    assert!(ring.width < 280.0 && ring.height < 90.0, "{ring:?}");
-}
-
-const STEPS: [&str; 7] = [
-    "start-sketch",
-    "outline",
-    "hole",
-    "solid",
-    "look-around",
-    "round",
-    "resize",
-];
-
-/// What the harness reads while the first `done` steps are done and the next one shows.
-fn at_step(done: usize) -> String {
-    let ticked = STEPS[..done].join(" ");
-    STEPS.get(done).map_or_else(
-        || format!("key-tag at its end, done {ticked}"),
-        |step| format!("key-tag at {step}, done {ticked}"),
-    )
-}
+use player::{at_step, serial, Player, DESKTOP, PHONE};
 
 #[test]
 fn the_card_leads_through_the_lesson_with_the_mouse() {
@@ -401,47 +28,6 @@ fn the_card_leads_through_the_lesson_with_taps_on_a_phone() {
     let mut player = Player::started(PHONE);
     player.plays(7);
     assert_eq!(player.shell.lesson(), at_step(7));
-}
-
-impl Player {
-    /// Asks the card to show where its controls are and checks that the ring is around `label`.
-    fn shows(&mut self, label: &str) {
-        let ring = self.ring();
-        let at = self.text_at(label);
-        assert!(ring.contains(at), "`{label}` at {at:?} is not in {ring:?}");
-    }
-
-    /// The ring after a press on `Show me`, which is no larger than a control.
-    fn ring(&mut self) -> iced::Rectangle {
-        self.press_text("Show me");
-        let ring = self.shell.lesson_ring().expect("a ring");
-        assert_one_control(ring);
-        ring
-    }
-
-    fn shows_nothing(&self) {
-        assert_eq!(self.shell.text_bounds("Show me"), None);
-        assert_eq!(self.shell.lesson_ring(), None);
-    }
-
-    /// Turns the wheel over `at` until a row there is back at its start.
-    fn wheel_back(&mut self, at: Point) {
-        use iced::mouse::{Event as Mouse, ScrollDelta};
-        let delta = ScrollDelta::Lines { x: 0.0, y: 5.0 };
-        let moved = Mouse::CursorMoved { position: at };
-        let turns = [Mouse::WheelScrolled { delta }; 10];
-        for event in std::iter::once(moved).chain(turns) {
-            self.shell.page_event(&iced::Event::Mouse(event));
-        }
-        self.shell.settle_page();
-    }
-
-    fn rename_document(&mut self, name: &str) {
-        for message in ["docrename", &format!("docname:{name}"), "doccommit"] {
-            self.shell.msg(message);
-        }
-        self.shell.settle_page();
-    }
 }
 
 #[test]
@@ -479,33 +65,30 @@ fn show_me_rings_the_controls_of_each_step_in_turn() {
 }
 
 #[test]
-fn show_me_scrolls_to_a_tool_outside_the_window() {
+fn show_me_rings_the_button_of_the_menu_with_a_tool_that_left_the_row() {
     let _serial = serial();
     let mut player = Player::started(DESKTOP);
-    player.plays(5);
+    player.plays(2);
+    player.skip();
+    player.solid();
+    for _ in 0..3 {
+        player.skip();
+    }
     player.shell.resize(600.0, 900.0);
     player.shell.settle_page();
-    let tool = player.shell.text_bounds("Fillet").expect("a tool");
-    // The row of tools ends before this button, wherever the font puts the tool.
-    let end = player.shell.text_bounds("All tools").expect("a button").x;
-    assert!(
-        tool.x + tool.width > end,
-        "the tool shows: {tool:?} before {end}"
-    );
-    player.shows("View");
+    let text = player.shell.lesson_text().expect("a card shows");
+    assert!(text.contains("[Hole]"), "{text}");
+    assert_eq!(player.shell.text_bounds("Hole"), None, "it left the row");
     let ring = player.ring();
-    let holds = |ring: iced::Rectangle| ring.x >= 0.0 && ring.x + ring.width <= end;
-    let beside = |ring: iced::Rectangle| ring.y <= tool.y && ring.y + ring.height >= tool.y;
-    assert!(holds(ring) && beside(ring), "{ring:?} with {tool:?}");
-    player.wheel_back(ring.center());
-    let away = player.shell.lesson_ring().expect("the ring follows");
-    assert!(away.x > ring.x + 10.0, "{away:?} jumped back to {ring:?}");
-    player.shows("View");
-    assert_eq!(player.ring(), ring, "another press scrolls to it again");
+    player.press(ring.center());
+    player.shell.settle_page();
+    assert!(player.shell.text_bounds("Hole").is_some(), "{ring:?}");
+    player.shell.key("Escape");
     player.shell.resize(DESKTOP.0, DESKTOP.1);
+    player.shell.settle_page();
+    player.shows("Hole");
     player.shell.driver_msg("lesson:skip");
     player.shell.settle_page();
-    assert!(player.shell.text_bounds("Show me").is_some());
     assert_eq!(
         player.shell.lesson_ring(),
         None,
@@ -773,7 +356,8 @@ fn a_solid_without_its_hole_is_drilled() {
             player.press_named("Hole");
             let spot = player.shell.world_point([22.0, 0.0, 4.0]);
             player.press(spot);
-            player.value("Diameter", "6");
+            // The number in the view, as the row of the dialog lies below what the sheet shows.
+            player.value("5", "6");
             player.accept();
         });
         let done = "done start-sketch outline hole solid";
@@ -1127,6 +711,150 @@ fn the_card_keeps_clear_of_the_dialog_the_bar_and_the_sheet() {
     }
 }
 
+/// A phone upright and on its side, and a small one on its side.
+const PHONES: [(f32, f32); 3] = [PHONE, (844.0, 390.0), (667.0, 375.0)];
+
+/// A large phone held sideways, which gets the layout with a toolbar.
+const LOW: (f32, f32) = (932.0, 430.0);
+
+const PICK_PLANE: &str = "Pick a plane or a flat face in the view.";
+
+#[test]
+fn the_prompt_of_a_sketch_shows_beside_the_card_on_a_phone() {
+    let _serial = serial();
+    for size in PHONES {
+        let mut player = Player::started(size);
+        player.shell.driver_msg("add:sketch");
+        player.shell.settle_page();
+        for form in ["fold", "unfold"] {
+            player.shell.msg(&format!("lesson:{form}"));
+            player.shell.settle_page();
+            assert!(player.shell.shows_text(PICK_PLANE), "{form} at {size:?}");
+            player.clear(size, form);
+        }
+        let below_prompt = player.shell.lesson_card().expect("the card shows").y;
+        player.shell.driver_msg("plane:xy");
+        player.shell.settle_page();
+        assert!(!player.shell.shows_text(PICK_PLANE));
+        player.shell.msg("lesson:unfold");
+        player.shell.settle_page();
+        let card = player.shell.lesson_card().expect("the card shows");
+        assert!(
+            card.y < below_prompt,
+            "the card moves up once the plane is picked"
+        );
+    }
+}
+
+#[test]
+fn the_card_keeps_off_the_suggestion_bar_of_a_low_window() {
+    let _serial = serial();
+    for size in [LOW, (900.0, 500.0), (1280.0, 520.0)] {
+        let mut player = Player::started(size);
+        player.clear(size, "at the start");
+        for message in ["add:sketch", "plane:xy"] {
+            player.shell.driver_msg(message);
+            player.shell.settle_page();
+            for form in ["fold", "unfold"] {
+                player.shell.msg(&format!("lesson:{form}"));
+                player.shell.settle_page();
+                player.clear(size, message);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_card_ends_above_a_notice() {
+    let _serial = serial();
+    for size in PHONES.into_iter().chain([LOW]) {
+        let mut player = Player::started(size);
+        player.shell.driver_msg("add:sketch");
+        player.shell.settle_page();
+        player.shell.msg("lesson:unfold");
+        player.shell.show_notice(LONG_NOTICE);
+        player.shell.settle_page();
+        assert!(player.shell.shows_text(LONG_NOTICE), "{size:?}");
+        player.clear(size, "over a notice");
+    }
+}
+
+/// As long as the longest notices of the app.
+const LONG_NOTICE: &str = "The file could not be read as a STEP file, so nothing was \
+                           imported. Check that it opens in the app that wrote it.";
+
+/// Where the value box of the open step lies, as the driver's `dump` says.
+fn value_box(shell: &ShellHarness) -> iced::Rectangle {
+    let lines = shell.dump();
+    let at = lines
+        .iter()
+        .find_map(|line| line.strip_prefix("debug dump value box: at=("))
+        .and_then(|rest| rest.split_once(')'))
+        .unwrap_or_else(|| panic!("no value box in {lines:#?}"))
+        .0;
+    let (x, y) = at.split_once(", ").expect("two numbers");
+    let center = Point::new(x.parse().expect("a number"), y.parse().expect("a number"));
+    // Narrower and lower than any value box.
+    iced::Rectangle::new(center - iced::Vector::new(40.0, 12.0), (80.0, 24.0).into())
+}
+
+/// Drags the view with the middle button.
+fn pan(shell: &mut ShellHarness, from: Point, by: iced::Vector) {
+    use iced::mouse::{Button::Middle, Event as Mouse};
+    for event in [
+        Mouse::CursorMoved { position: from },
+        Mouse::ButtonPressed(Middle),
+        Mouse::CursorMoved {
+            position: from + by * 0.5,
+        },
+        Mouse::CursorMoved {
+            position: from + by,
+        },
+        Mouse::ButtonReleased(Middle),
+    ] {
+        shell.page_event(&iced::Event::Mouse(event));
+    }
+    shell.settle_page();
+}
+
+#[test]
+fn the_value_box_of_a_handle_keeps_clear_of_the_card() {
+    let _serial = serial();
+    for size in PHONES {
+        let mut player = Player::started(size);
+        player.shell.driver_msg("add:sketch");
+        player.shell.driver_msg("plane:xy");
+        player.shell.settle_page();
+        // The open card would take the first corner.
+        player.shell.msg("lesson:fold");
+        player.shell.settle_page();
+        player.outline();
+        player.press_text("Finish and extrude");
+        let shell = &mut player.shell;
+        shell.settle_page();
+        let mut hidden = 0;
+        // Moves the arrow through the card, up and to the left.
+        for _ in 0..16 {
+            shell.msg("lesson:hide");
+            shell.settle_page();
+            let free = value_box(shell);
+            shell.msg("lesson:show");
+            shell.msg("lesson:unfold");
+            shell.settle_page();
+            let card = shell.lesson_card().expect("the card shows");
+            hidden += usize::from(card.intersects(&free));
+            let shown = value_box(shell);
+            assert!(
+                !card.intersects(&shown),
+                "at {size:?} the card at {card:?} covers the value box at {shown:?}"
+            );
+            let from = Point::new(size.0 * 0.7, size.1 * 0.4);
+            pan(shell, from, iced::Vector::new(-size.0 / 40.0, -10.0));
+        }
+        assert!(hidden > 0, "at {size:?} the box never came near the card");
+    }
+}
+
 #[test]
 fn a_part_is_framed_beside_the_card() {
     let _serial = serial();
@@ -1162,9 +890,32 @@ fn a_part_is_framed_beside_the_card() {
 }
 
 impl Player {
+    /// Makes a plate of these sizes around the origin, 4 mm thick, through the Extrude dialog.
+    fn make_plate(&mut self, [width, height]: [f64; 2]) {
+        let shell = &mut self.shell;
+        shell.driver_msg("add:sketch");
+        shell.driver_msg("plane:xy");
+        shell.driver_msg("tool:rect");
+        shell.settle_page();
+        for side in [-0.5, 0.5] {
+            shell.click_view(shell.sketch_point(side * width, side * height));
+        }
+        shell.driver_msg("finish");
+        shell.driver_msg("add:extrude");
+        shell.driver_msg("value:4");
+        shell.settle_page();
+        shell.driver_msg("accept");
+        shell.settle_page();
+        let text = shell.lesson_text().expect("a card shows");
+        assert!(!text.contains("[Cancel]"), "the dialog closed: {text}");
+        let made = shell.drawn_height().expect("the plate is made");
+        assert!((made - 4.0).abs() < 1e-3, "it is {made} mm thick");
+    }
+
     /// Asserts that the card covers nothing the user may need, `when`.
     fn clear(&mut self, size: (f32, f32), when: &str) {
-        let card = self.shell.lesson_card().expect("the card shows");
+        let card =
+            (self.shell.lesson_card()).unwrap_or_else(|| panic!("no card {when} at {size:?}"));
         for (name, bounds) in self.shell.texts_beside_card() {
             assert!(
                 card.intersection(&bounds).is_none(),
@@ -1348,6 +1099,84 @@ fn a_selected_plane_hides_only_what_the_bar_offers_without_it() {
     let crossing = player.shell.world_point([0.0; 3]);
     player.press(crossing + iced::Vector::new(0.0, 25.0));
     assert_eq!(player.shell.deselected_actions(), ["Sketch"]);
+}
+
+/// The part of the lesson's plate, `width` by `height` mm around the origin, is clear of the card.
+fn assert_part_beside_card(player: &Player, [width, height]: [f64; 2], when: &str) {
+    let card = player.shell.lesson_card().expect("the card shows");
+    for step in 0..=20 {
+        let along = f64::from(step) / 20.0 - 0.5;
+        for side in [-0.5, 0.5] {
+            for [x, y] in [[along, side], [side, along]] {
+                for z in [0.0, 4.0] {
+                    let shown = player.shell.world_point([x * width, y * height, z]);
+                    assert!(
+                        !card.contains(shown),
+                        "{when} the card at {card:?} covers the part at {shown:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_card_of_a_phone_opens_beside_the_part_once_a_sheet_closed() {
+    let _serial = serial();
+    for size in [PHONE, (360.0, 640.0), (844.0, 390.0)] {
+        for [width, height] in [[60.0, 30.0], [30.0, 60.0], [80.0, 80.0]] {
+            let mut player = Player::started(size);
+            player.make_plate([width, height]);
+            player.shell.msg("lesson:fold");
+            player.shell.settle_page();
+            let before = player.shell.camera().expect("a part is open");
+            player.shell.msg("lesson:unfold");
+            player.shell.settle_page();
+
+            let when = format!("at {size:?} after a {width} x {height} mm plate");
+            assert_part_beside_card(&player, [width, height], &when);
+            let after = player.shell.camera().expect("a part is open");
+            assert_eq!(before, after, "opening the card moves nothing");
+
+            player.shell.driver_msg("fit");
+            player.shell.settle_page();
+            assert_part_beside_card(&player, [width, height], &format!("{when} and Fit"));
+        }
+    }
+}
+
+#[test]
+fn the_card_stays_in_sight_over_the_open_drawer_of_a_phone() {
+    let _serial = serial();
+    for size in [PHONE, (360.0, 640.0), (844.0, 390.0)] {
+        let mut player = Player::started(size);
+        player.make_plate([60.0, 30.0]);
+        player.shell.msg("lesson:fold");
+        player.shell.settle_page();
+        let step = player.shell.lesson_text().expect("a card shows");
+        player.shell.msg("drawer");
+        player.shell.settle_page();
+        assert!(player.shell.panels_shown(), "the drawer is open");
+        let card = player.shell.lesson_card().expect("the card shows");
+        let window = iced::Rectangle::with_size(iced::Size::new(size.0, size.1));
+        assert!(card.is_within(&window), "{card:?} is in sight at {size:?}");
+        let row = player.shell.text_bounds("Sketch 1").expect("a row");
+        assert!(card.intersection(&row).is_none(), "{card:?} {row:?}");
+        assert!(player.shell.text_bounds("Skip").is_some(), "it is open");
+        let within = player.shell.lesson_text().expect("a card shows");
+        assert!(
+            step.ends_with(&within),
+            "{within} is the step's text of {step}"
+        );
+
+        player.shell.page_tap(row.center());
+        player.shell.settle_page();
+        assert!(player.shell.lesson_card().is_some(), "a tap keeps it");
+        player.shell.msg("drawer");
+        player.shell.settle_page();
+        let folded = player.shell.lesson_card().expect("the line shows");
+        assert!(folded.height < 60.0, "it is as it was before: {folded:?}");
+    }
 }
 
 #[test]

@@ -291,6 +291,7 @@ fn later_steps(
                     translation: [0.0, 100.0, 0.0],
                     rotation_deg: [0.0; 3],
                 },
+                align: None,
             }),
         ),
         (
@@ -300,6 +301,7 @@ fn later_steps(
                 tools: other.map(|b| b.id.clone()).into_iter().collect(),
                 mode: CombineMode::Join,
                 keep_tools: true,
+                gap: 0.0,
             }),
         ),
     ]
@@ -523,7 +525,9 @@ fn owns_after(operation: &ModelingOperation, accepted: bool, modes: &[ExtrudeMod
                     part_number: None,
                     expressions: vec![],
                     suppressed: false,
+                    merged: false,
                     piece_marks: vec![],
+                    joins_touching: true,
                 },
                 origin: DraftOrigin::New(None),
                 preview: true,

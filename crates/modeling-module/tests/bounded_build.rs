@@ -1,0 +1,133 @@
+//! What a build does not work out, its step failing with a reason instead.
+
+use modeling_module::operation::coil::{Coil, MAX_TURNS};
+use modeling_module::operation::hole::Hole;
+use modeling_module::operation::pattern::{Axis, Pattern, PatternSource, WorldAxis, MAX_COUNT};
+use modeling_module::operation::sketch::{
+    ComputeRegionsError, Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
+};
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::PersistentData;
+use modeling_module::profile::{build_profile, MAX_CROSSINGS};
+use modeling_module::step_error::{
+    CoilError, HoleError, PatternError, SketchError, StepError, WalkError,
+};
+use sketch_solver::math;
+use std::f64::consts::TAU;
+use uuid::Uuid;
+
+mod common;
+use common::{add, cube};
+
+const STEP: Uuid = Uuid::from_u128(500);
+
+/// The error of `operation` after a unit cube of steps 1 and 2.
+fn failure(operation: ModelingOperation) -> WalkError {
+    let mut pd = PersistentData::default();
+    cube(&mut pd, 0.0, 1);
+    add(&mut pd, STEP.as_u128(), operation);
+    let errors = pd.build().errors;
+    let [StepError { step, error, .. }] = errors.as_slice() else {
+        panic!("one step fails: {errors:?}");
+    };
+    assert_eq!(*step, STEP);
+    error.clone()
+}
+
+/// `count` triangles about one center, each crossing every other at six points.
+fn star(count: u32) -> Sketch {
+    let mut sketch = Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        ..Sketch::default()
+    };
+    for i in 0..count {
+        let turn = TAU / 3.0 * f64::from(i) / f64::from(count);
+        let corners: Vec<Uuid> = (0..3)
+            .map(|corner| {
+                let angle = TAU / 3.0 * f64::from(corner) + turn;
+                let id = Uuid::from_u128(1000 + sketch.points.len() as u128);
+                let pos = Point2D::new(10.0 * math::cos(angle), 10.0 * math::sin(angle));
+                let fixed = false;
+                sketch.points.push((id, SketchPoint { pos, fixed }));
+                id
+            })
+            .collect();
+        for corner in 0..3 {
+            sketch.entities.push((
+                Uuid::from_u128(100_000 + sketch.entities.len() as u128),
+                SketchEntity::Line {
+                    start: corners[corner],
+                    end: corners[(corner + 1) % 3],
+                },
+            ));
+        }
+    }
+    sketch
+}
+
+#[test]
+fn a_sketch_with_too_many_crossings_fails_without_regions() {
+    let count = 100;
+    assert!(6 * count * (count - 1) / 2 > u32::try_from(MAX_CROSSINGS).unwrap());
+    let sketch = star(count);
+    assert!(build_profile(STEP, &sketch).regions.is_empty());
+    assert_eq!(
+        failure(ModelingOperation::Sketch(sketch)),
+        SketchError::Regions(ComputeRegionsError::TooManyCrossings).into()
+    );
+}
+
+#[test]
+fn a_pattern_of_too_many_copies_fails() {
+    let linear = |count| {
+        failure(ModelingOperation::Pattern(Pattern::Linear {
+            source: PatternSource::Features(vec![Uuid::from_u128(2)]),
+            direction: Axis::world(WorldAxis::X),
+            count,
+            spacing: 1.0,
+        }))
+    };
+    assert_eq!(linear(u32::MAX), PatternError::TooMany.into());
+    assert_eq!(linear(MAX_COUNT + 1), PatternError::TooMany.into());
+    assert_eq!(
+        PatternError::TooMany.to_string(),
+        "Enter a count of 10000 or less."
+    );
+}
+
+#[test]
+fn a_coil_of_too_many_turns_fails() {
+    let turns = |revolutions| {
+        failure(ModelingOperation::Coil(Coil {
+            axis: Some(Axis::world(WorldAxis::Z)),
+            revolutions,
+            ..Coil::default()
+        }))
+    };
+    assert_eq!(turns(MAX_TURNS + 1.0), CoilError::TooManyTurns.into());
+    assert_eq!(turns(1e9), CoilError::TooManyTurns.into());
+}
+
+/// The cells coincident curves are found by end far below what a number holds.
+#[test]
+fn a_triangle_larger_than_any_part_has_no_region() {
+    let mut sketch = star(1);
+    for (_, point) in &mut sketch.points {
+        point.pos = Point2D::new(point.pos.x * 1e18, point.pos.y * 1e18);
+    }
+    assert!(build_profile(STEP, &sketch).regions.is_empty());
+}
+
+/// The kernel crashes on a bore and its tip where the square of their distance is no number.
+#[test]
+fn a_hole_as_far_out_as_a_number_goes_fails() {
+    let hole = Hole {
+        centers: vec![Point2D::new(f64::MAX, 0.0)],
+        ..Hole::default()
+    };
+    assert!(hole.drill.is_some());
+    assert_eq!(
+        failure(ModelingOperation::Hole(hole)),
+        HoleError::Kernel.into()
+    );
+}

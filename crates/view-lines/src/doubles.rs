@@ -4,12 +4,15 @@ use crate::candidates::Candidate;
 use crate::cut::{runs, union, Piece, Span};
 use crate::grid::Cells;
 use crate::vector::{cross2, dot2, length2, sub2, V2};
+use crate::LineKind;
 
 #[derive(Debug, Clone, Copy)]
 struct Kept {
     ends: [V2; 2],
     candidate: u32,
     off: f64,
+    /// Takes the place of nothing but other trails.
+    trail: bool,
 }
 
 /// The segments kept so far, in a grid of chained lists.
@@ -63,6 +66,7 @@ impl Doubles {
                     ends: [candidate.place(from), candidate.place(to)],
                     candidate: piece.candidate,
                     off: candidate.off,
+                    trail: candidate.kind == LineKind::Trail,
                 });
             }
             out.push(rest);
@@ -71,6 +75,7 @@ impl Doubles {
 
     fn uncovered(&mut self, piece: Piece, candidate: &Candidate) -> Vec<Piece> {
         let mut covered: Vec<(f64, f64)> = Vec::new();
+        let trail = candidate.kind == LineKind::Trail;
         for (from, to) in candidate.stretch(piece.from, piece.to) {
             let ends = [candidate.place(from), candidate.place(to)];
             self.round += 1;
@@ -85,7 +90,8 @@ impl Doubles {
                     self.looks += 1;
                     let looked = std::mem::replace(&mut self.seen[item as usize], self.round);
                     let over = self.kept[item as usize];
-                    if looked == self.round || over.candidate == piece.candidate {
+                    let passes = over.candidate == piece.candidate || over.trail && !trail;
+                    if looked == self.round || passes {
                         continue;
                     }
                     let near = 1.25 * (over.off + candidate.off) + SAME;

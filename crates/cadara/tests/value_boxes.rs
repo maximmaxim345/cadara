@@ -116,6 +116,18 @@ fn a_refused_value_in_the_step_box_names_its_error_and_keeps_the_number() {
 }
 
 #[test]
+fn a_length_past_1_km_in_the_step_box_names_the_limit_and_keeps_the_number() {
+    let mut part = extrude();
+    type_into_step_box(&mut part, "1e308");
+
+    assert_eq!(depth(&part), "20");
+    assert_eq!(
+        dump_line(&part, "debug dump status:"),
+        "debug dump status: error: Depth: Enter a length of at most 1 km."
+    );
+}
+
+#[test]
 fn a_refused_value_in_the_step_box_previews_the_number_from_before_typing() {
     let mut part = extrude();
     type_into_step_box(&mut part, "1x");
@@ -456,6 +468,23 @@ fn a_refused_count_in_a_pattern_box_previews_the_count_from_before_typing() {
     part.ui_type("x");
 
     assert!(patterns(&part).contains("copies=2]"), "{}", patterns(&part));
+}
+
+#[test]
+fn a_parameter_typed_into_a_pattern_box_keeps_the_box_until_enter() {
+    let mut part = linear_pattern();
+    part.msg("addparam:p=2");
+    part.msg("addparam:pitch=3");
+    let (at, _) = pattern_box(&part, "Count");
+    part.ui_click(at);
+
+    part.ui_type("pitch*2");
+
+    assert!(pattern_box(&part, "Count").1, "the box takes every letter");
+    assert!(patterns(&part).contains("copies=5]"), "{}", patterns(&part));
+    part.ui_key("Enter");
+    assert!(patterns(&part).contains("copies=5]"), "{}", patterns(&part));
+    assert!(!pattern_box(&part, "Count").1, "Enter closes the box");
 }
 
 /// A circle following the cursor after its center was placed at the origin.

@@ -46,7 +46,7 @@ impl Toolbar {
         .expect("tiny-skia renders headless");
         let group = ToolGroup::new("Create", vec![tool]);
         let end = iced::widget::space().into();
-        let mut element = icara::scrolling_toolbar(&[group], end, |_, _| ());
+        let mut element = icara::fitting_toolbar(vec![group], end, |_, _| ());
         let mut tree = Tree::new(&element);
         let limits = layout::Limits::new(Size::ZERO, WINDOW);
         let node = element

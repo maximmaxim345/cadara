@@ -24,7 +24,7 @@ use std::f64::consts::PI;
 use uuid::Uuid;
 
 mod common;
-use common::{add, rect_sketch};
+use common::{add, rect_sketch, saved_before_joining};
 
 const COIL: u128 = 300;
 const FILLET: u128 = 400;
@@ -357,6 +357,7 @@ fn turn_body(pd: &mut PersistentData, rotation_deg: [f64; 3]) {
                 translation: [0.0; 3],
                 rotation_deg,
             },
+            align: None,
         }),
     );
 }
@@ -930,7 +931,7 @@ fn coils_the_plain_boolean_builds_right_keep_their_faces_names_volume_and_notes(
     for (i, (mut pd, coil, (faces, edges, names, change, notes))) in cases.into_iter().enumerate() {
         let before = pd.build().shape.volume();
         add(&mut pd, COIL, ModelingOperation::Coil(coil));
-        let built = pd.build();
+        let built = saved_before_joining(&pd).build();
         assert!(built.errors.is_empty(), "{i}: {:?}", built.errors);
         let mut all: Vec<String> = built
             .shape
@@ -962,6 +963,20 @@ fn coils_the_plain_boolean_builds_right_keep_their_faces_names_volume_and_notes(
         );
         assert!((changed - change).abs() < 1e-5, "{i}: {changed}");
     }
+}
+
+#[test]
+fn a_new_coil_joining_two_touching_bars_leaves_no_wall_between_them() {
+    let mut pd = touching_bars();
+    let before = pd.build().shape.volume();
+    let coil = square_coil(8.0, 1.5, 5.0, ExtrudeMode::Add);
+    add(&mut pd, COIL, ModelingOperation::Coil(coil));
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert_eq!(built.shape.solids().len(), 1);
+    assert!(!built.shape.has_two_sided_face(2.5e-5));
+    let changed = built.shape.volume() - before;
+    assert!((changed - 41.544_584).abs() < 1e-5, "{changed}");
 }
 
 #[test]

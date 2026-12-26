@@ -26,6 +26,7 @@ fn add(pd: &mut PersistentData, id: Uuid, operation: ModelingOperation) {
         name: String::new(),
         operation,
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
 }
@@ -513,6 +514,7 @@ fn add_box(pd: &mut PersistentData, x: f64, part_number: u32) -> Uuid {
             ExtrudeMode::NewBody,
         ),
         part_number: Some(part_number),
+        joins_touching: true,
         folder: None,
     }));
     boss
@@ -626,4 +628,14 @@ fn a_cut_that_only_touches_a_second_body_leaves_no_extra_body() {
         "mass: {} vs {expected}",
         built.shape.volume()
     );
+}
+
+#[test]
+fn parts_asking_for_the_highest_number_get_free_ones_from_1_on() {
+    let mut pd = PersistentData::default();
+    for x in [0.0, 5.0, 10.0] {
+        add_box(&mut pd, x, u32::MAX);
+    }
+    let numbers: Vec<u32> = pd.build().bodies.iter().map(|b| b.number).collect();
+    assert_eq!(numbers, [u32::MAX, 1, 2]);
 }

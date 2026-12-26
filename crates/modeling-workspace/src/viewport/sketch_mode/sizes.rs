@@ -6,7 +6,7 @@ use modeling_module::operation::sketch::{
 use modeling_module::session_data::SketchTool;
 use uuid::Uuid;
 
-use super::{Cursor, ToolState};
+use super::{ellipse, Cursor, ToolState};
 use crate::viewport::ruler::{Measure, Ruler};
 
 /// A size of the shape the next click completes.
@@ -30,9 +30,16 @@ pub const fn size_names(tool: SketchTool) -> &'static [&'static str] {
         SketchTool::Line => &["Length"],
         SketchTool::Rectangle | SketchTool::CenterRectangle => &["Width", "Height"],
         SketchTool::Circle => &["Diameter"],
+        SketchTool::Ellipse => &["Length", "Width"],
+        SketchTool::EllipticalArc => &["Radius 1", "Radius 2"],
         SketchTool::Polygon | SketchTool::CircumscribedPolygon => &["Diameter", "Sides"],
         _ => &[],
     }
+}
+
+/// Whether `tool` shows its sizes with `clicks` points placed.
+pub(super) const fn shown(tool: SketchTool, clicks: usize) -> bool {
+    clicks == 1 || clicks == 2 && ellipse::draws(tool)
 }
 
 /// The cursor moved so the shape takes the typed sizes, on the side of the first point the cursor is on.
@@ -54,6 +61,8 @@ pub(super) fn sized(tool: SketchTool, state: &ToolState, cursor: Cursor) -> Curs
         (
             SketchTool::Line
             | SketchTool::Circle
+            | SketchTool::Ellipse
+            | SketchTool::EllipticalArc
             | SketchTool::Polygon
             | SketchTool::CircumscribedPolygon,
             Some(size),
@@ -64,7 +73,7 @@ pub(super) fn sized(tool: SketchTool, state: &ToolState, cursor: Cursor) -> Curs
             } else {
                 (1.0, 0.0)
             };
-            let reach = if tool == SketchTool::Line {
+            let reach = if matches!(tool, SketchTool::Line | SketchTool::EllipticalArc) {
                 size
             } else {
                 size / 2.0
@@ -165,7 +174,11 @@ pub(super) fn live(
     measured: &[SketchConstraint],
     drawn: Option<&Sketch>,
 ) -> Vec<LiveSize> {
-    let [first] = state.pending.as_slice() else {
+    let Some(first) = state
+        .pending
+        .first()
+        .filter(|_| shown(tool, state.pending.len()))
+    else {
         return vec![];
     };
     let (dx, dy) = ((at.x - first.pos.x).abs(), (at.y - first.pos.y).abs());
@@ -176,6 +189,12 @@ pub(super) fn live(
         SketchTool::Rectangle => vec![(dx, length), (dy, length)],
         SketchTool::CenterRectangle => vec![(2.0 * dx, length), (2.0 * dy, length)],
         SketchTool::Circle => vec![diameter],
+        SketchTool::Ellipse | SketchTool::EllipticalArc => {
+            let radii = ellipse::radii(tool, state, at).unwrap_or_default();
+            radii
+                .map(|r| (r * ellipse::shown_per_radius(tool), length))
+                .to_vec()
+        }
         SketchTool::Polygon | SketchTool::CircumscribedPolygon => {
             vec![diameter, (f64::from(state.sides()), None)]
         }
@@ -200,21 +219,29 @@ pub(super) fn live(
 
 /// Driving dimensions holding the typed sizes on what `measured` measures.
 pub(super) fn typed_dimensions(
+    tool: SketchTool,
     state: &ToolState,
     measured: &[SketchConstraint],
 ) -> Vec<SketchChange> {
     measured
         .iter()
         .zip(state.typed)
-        .filter_map(|(constraint, typed)| {
-            let value = typed?;
+        .zip(state.settled)
+        .filter_map(|((constraint, typed), settled)| {
+            let shown = typed.or(settled)?;
+            let radius = if ellipse::draws(tool) {
+                shown / ellipse::shown_per_radius(tool)
+            } else {
+                shown / 2.0
+            };
+            let value = if ellipse::draws(tool) { radius } else { shown };
             let constraint = match constraint.clone() {
                 SketchConstraint::Distance { a, b, axis, .. } => {
                     SketchConstraint::Distance { a, b, value, axis }
                 }
                 SketchConstraint::Radius { entity, .. } => SketchConstraint::Radius {
                     entity,
-                    value: value / 2.0,
+                    value: radius,
                 },
                 _ => return None,
             };

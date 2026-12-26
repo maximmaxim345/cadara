@@ -462,6 +462,8 @@ fn an_edge_without_a_stored_side_takes_the_one_the_app_would_give_it_and_warns()
         sides.iter().map(|side| side.face.name.clone()).collect()
     };
     assert_eq!(names(chamfer.sides()), names(&sides));
+    let chosen = &chamfer.sides()[1].face;
+    assert!(matches!(chosen.selector, RefSelector::Near(_)));
     let after = pd.build();
     assert_eq!(after.warnings, []);
     assert_near(&[after.shape.volume()], &[built.shape.volume()]);
@@ -1065,7 +1067,10 @@ fn handles(pd: &PersistentData, chamfer: Chamfer) -> (HandleAnchor, HandleAnchor
     let [(_, second)] = preview.number_handles.as_slice() else {
         panic!("{:?}", preview.number_handles);
     };
-    (preview.handle.expect("the distance has a handle"), *second)
+    (
+        preview.handle.clone().expect("the distance has a handle"),
+        second.clone(),
+    )
 }
 
 /// Where a length of `value` ends.

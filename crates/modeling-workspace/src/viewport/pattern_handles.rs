@@ -1,5 +1,6 @@
-//! The drag handles of the open sketch pattern dialog: an arrow on each
-//! spacing, a knob on the angle and a knob on each count.
+//! The drag handles of the open pattern dialog, of a sketch or of placed
+//! parts: an arrow on each spacing, a knob on the angle and a knob on each
+//! count.
 
 use super::camera::Camera;
 use super::manipulator::{ARROW_HEAD_PX, ARROW_PX};
@@ -14,6 +15,141 @@ use uuid::Uuid;
 
 /// How far past the first copy a linear count knob sits at least: past the spacing arrow's head with a gap.
 const COUNT_CLEAR_PX: f32 = ARROW_PX + ARROW_HEAD_PX + KNOB_PX + 6.0;
+
+/// Where the open pattern of placed parts puts its copies.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PartPattern {
+    /// Copies of parts around `at`, `count` places `spacing` millimeters apart along `direction`.
+    Linear {
+        at: Vec3,
+        direction: Vec3,
+        spacing: f64,
+        count: u32,
+    },
+    /// Copies of parts around `at`, `count` places `step` degrees apart about `axis` through
+    /// `center`, over `angle` degrees.
+    Circular {
+        center: Vec3,
+        axis: Vec3,
+        at: Vec3,
+        angle: f64,
+        step: f32,
+        count: u32,
+    },
+}
+
+/// The handles of a pattern of placed parts seen by `camera` in a view `height` pixels tall, the
+/// spacing or angle first. None while the parts lie on the axis they turn about.
+#[must_use]
+pub fn part_pattern_handles(
+    pattern: &PartPattern,
+    camera: &Camera,
+    height: f32,
+) -> Vec<ValueHandle> {
+    let (values, shapes, count) = match *pattern {
+        PartPattern::Linear {
+            at,
+            direction,
+            spacing,
+            count,
+        } => {
+            #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
+            let per_count = direction.normalize_or_zero() * spacing as f32;
+            if per_count.length_squared() < 1e-12 {
+                return Vec::new();
+            }
+            let shapes = linear_shapes(at, per_count, spacing, count, camera, height);
+            ((PatternValue::Spacing, spacing), shapes, count)
+        }
+        PartPattern::Circular {
+            center,
+            axis,
+            at,
+            angle,
+            step,
+            count,
+        } => {
+            let Some(axis) = axis.try_normalize() else {
+                return Vec::new();
+            };
+            let from_center = at - center;
+            let reach = from_center - axis * from_center.dot(axis);
+            if reach.length_squared() < 1e-6 {
+                return Vec::new();
+            }
+            let shapes = circular_shapes(center, axis, at, step);
+            ((PatternValue::Angle, angle), shapes, count)
+        }
+    };
+    [values, (PatternValue::Count, f64::from(count))]
+        .into_iter()
+        .zip(shapes)
+        .map(|((value, shown), shape)| handle_of(value, shown, shape))
+        .collect()
+}
+
+const fn handle_of(value: PatternValue, shown: f64, shape: HandleShape) -> ValueHandle {
+    ValueHandle {
+        target: HandleTarget::Pattern(value),
+        number: value.number(),
+        value: shown,
+        shape,
+    }
+}
+
+/// The spacing arrow on the first copy, `per_count` from the source at `zero`, and the count knob
+/// half a spacing past the last of `count` places, on screen past the arrow.
+fn linear_shapes(
+    zero: Vec3,
+    per_count: Vec3,
+    spacing: f64,
+    count: u32,
+    camera: &Camera,
+    height: f32,
+) -> [HandleShape; 2] {
+    #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
+    let per_mm = per_count / spacing as f32;
+    let along = per_count.length();
+    let clear = COUNT_CLEAR_PX.mul_add(camera.world_per_pixel_at(zero, height), along);
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "counts stay far below f32 precision"
+    )]
+    let count_at = count as f32;
+    let past = (along * (count_at - 0.5)).max(clear);
+    [
+        HandleShape::Arrow {
+            zero,
+            direction: per_mm,
+        },
+        HandleShape::Knob {
+            zero: zero + per_count.normalize_or_zero() * along.mul_add(-count_at, past),
+            direction: per_count,
+        },
+    ]
+}
+
+/// The angle knob on the circle of `from` about `axis` through `center`, and the count knob half a
+/// `step` of degrees past the last copy.
+fn circular_shapes(center: Vec3, axis: Vec3, from: Vec3, step: f32) -> [HandleShape; 2] {
+    // Turned back half a step, so the count knob sits half a step past the last copy.
+    let back = glam::Quat::from_axis_angle(axis.normalize(), (-step / 2.0).to_radians());
+    [
+        HandleShape::Arc {
+            center,
+            axis,
+            from,
+            both_ways: false,
+            range: [-360.0, 360.0],
+        },
+        HandleShape::Steps {
+            center,
+            axis,
+            from: center + back * (from - center),
+            step,
+        },
+    ]
+}
 
 /// Where the handles of a pattern lie and how the view sees them.
 struct Placing<'a> {
@@ -85,12 +221,8 @@ impl Placing<'_> {
     }
 
     fn handle(&self, value: PatternValue, shape: HandleShape) -> Option<ValueHandle> {
-        Some(ValueHandle {
-            target: HandleTarget::Pattern(value),
-            number: value.number(),
-            value: value.get(&self.pattern.kind)?,
-            shape,
-        })
+        let shown = value.get(&self.pattern.kind)?;
+        Some(handle_of(value, shown, shape))
     }
 
     /// The spacing arrow and the count knob of one direction of a linear pattern.
@@ -107,34 +239,15 @@ impl Placing<'_> {
             .pattern_place(&self.pattern.kind, index, anchor)?;
         let zero = self.world(anchor);
         let per_count = self.world(copy) - zero;
-        #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
-        let per_mm = per_count / row.spacing as f32;
-        // The knob sits half a spacing past the last copy, and on screen past the spacing arrow.
-        let along = per_count.length();
-        let clear =
-            COUNT_CLEAR_PX.mul_add(self.camera.world_per_pixel_at(zero, self.height), along);
-        #[allow(
-            clippy::cast_precision_loss,
-            reason = "counts stay far below f32 precision"
-        )]
-        let count_at = row.count as f32;
-        let past = (along * (count_at - 0.5)).max(clear);
-        Some([
-            self.handle(
-                spacing,
-                HandleShape::Arrow {
-                    zero,
-                    direction: per_mm,
-                },
-            )?,
-            self.handle(
-                count,
-                HandleShape::Knob {
-                    zero: zero + per_count.normalize_or_zero() * along.mul_add(-count_at, past),
-                    direction: per_count,
-                },
-            )?,
-        ])
+        let [arrow, knob] = linear_shapes(
+            zero,
+            per_count,
+            row.spacing,
+            row.count,
+            self.camera,
+            self.height,
+        );
+        Some([self.handle(spacing, arrow)?, self.handle(count, knob)?])
     }
 
     /// The angle knob and the count knob of a circular pattern about `center`.
@@ -159,29 +272,11 @@ impl Placing<'_> {
         let (center, from) = (self.world(c), self.world(anchor));
         #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
         let step = PatternKind::circular_step(count, angle, spread).to_degrees() as f32;
-        // Turned back half a step, so the count knob sits half a step past the last copy.
-        let back = glam::Quat::from_axis_angle(axis.normalize(), (-step / 2.0).to_radians());
+        let [turn, knob] = circular_shapes(center, axis, from, step);
         Some(
             [
-                self.handle(
-                    PatternValue::Angle,
-                    HandleShape::Arc {
-                        center,
-                        axis,
-                        from,
-                        both_ways: false,
-                        range: [-360.0, 360.0],
-                    },
-                ),
-                self.handle(
-                    PatternValue::Count,
-                    HandleShape::Steps {
-                        center,
-                        axis,
-                        from: center + back * (from - center),
-                        step,
-                    },
-                ),
+                self.handle(PatternValue::Angle, turn),
+                self.handle(PatternValue::Count, knob),
             ]
             .into_iter()
             .flatten()
@@ -193,7 +288,7 @@ impl Placing<'_> {
 /// The pattern handles at the dialog's values, a dragged one in the shape it was grabbed in so it follows the cursor.
 #[must_use]
 pub fn drawn(state: &ModelingViewportState) -> Vec<ValueHandle> {
-    let grabbed = state.tools.value_drag.as_ref().map(|d| d.handle);
+    let grabbed = state.tools.value_drag.as_ref().map(|d| &d.handle);
     state
         .tools
         .pattern_handles
@@ -201,9 +296,9 @@ pub fn drawn(state: &ModelingViewportState) -> Vec<ValueHandle> {
         .map(|handle| match grabbed {
             Some(grabbed) if grabbed.target == handle.target => ValueHandle {
                 value: handle.value,
-                ..grabbed
+                ..grabbed.clone()
             },
-            _ => *handle,
+            _ => handle.clone(),
         })
         .collect()
 }

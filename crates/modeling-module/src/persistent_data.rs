@@ -1,33 +1,41 @@
 use crate::body::{BodyId, PieceMark};
-use crate::expression::{Expression, Units};
+use crate::expression::{check_name, Expression, Units};
 use crate::flat_pattern::FlatPattern;
 use crate::number::{Input, Number};
 use crate::operation::{
     chamfer::{ChamferChange, ChamferTarget},
     coil::CoilChange,
+    combine::CombineChange,
     fillet::FilletChange,
     hole::HoleChange,
+    loft::{LoftChange, LoftEnd},
+    move_body::MoveBodyChange,
+    on_cylinder::AxisEnd,
     sketch::SketchChange,
+    thread_step::ThreadChange,
     ModelingChange, ModelingOperation, Operation,
 };
 use crate::parameters::Parameters;
 use crate::topo::name::TopoName;
-use module::DataSection;
+use module::{CheckError, DataSection};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 mod expressions;
 mod folders;
+mod plain_parameters;
 mod settled;
 mod transaction;
 
 pub use crate::built_model::{
-    BuiltModel, Derive, Derived, HandleAnchor, Lookups, ModelProjection, NextSide, PlacedImage,
-    RoundSeat, Snapped, ToolPreview, Turned, WallThread,
+    BuiltModel, Derive, Derived, HandleAnchor, Lookups, ModelBounds, ModelProjection, NextSide,
+    PlacedImage, RoundSeat, Snapped, ToolPreview, Turned, WallThread,
 };
-pub use crate::step_error::{StepError, StepNote, StepWarning};
+pub use crate::step_error::{LostPick, StepError, StepNote, StepWarning};
+pub use crate::walk::CylinderSeat;
 pub use crate::walk::{WalkCache, Walking};
 pub use folders::Folder;
+pub use plain_parameters::{Fitted, Formulas, InnerFormulas, ParameterReads, TypedNote};
 pub use settled::{Settled, SettledPoint, SettledRadius, SettledStep};
 pub use transaction::{
     Create, Delete, ModelingTransaction, Rename, RenameBody, Reorder, SetBodyMaterial,
@@ -44,6 +52,14 @@ pub struct Step {
     pub expressions: Vec<(Input, Expression)>,
     /// Whether the walk skips this step.
     pub suppressed: bool,
+    /// Whether edits made apart met in this sketch, so the walk solves it. Replay sets it, no
+    /// transaction or project file holds it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub merged: bool,
+    /// Leaves no wall between bodies that touch each other where this step adds to them, which steps
+    /// saved before it can keep inside the solid.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub joins_touching: bool,
     /// What tells the picked pieces of cut bodies from the pieces beside them, none for a body
     /// picked before version 26 stored it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -127,6 +143,8 @@ impl Step {
                 let ChamferTarget::Edges(edges) = &c.target;
                 edges.as_slice()
             }
+            ModelingOperation::Flange(f) => &f.edges,
+            ModelingOperation::ConvertToSheet(c) => &c.bends,
             _ => return None,
         };
         Some(&edges.get(error.named_edge()?)?.name)
@@ -171,6 +189,7 @@ impl Step {
 
     /// Applies an edit or expression transaction, ignoring every other transaction. What the
     /// sketch solve of an expression settled on, when it solved or took the stored one.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn apply_edit(&mut self, edit: ModelingTransaction) -> Option<Settled> {
         match edit {
             ModelingTransaction::Edit { change, .. } => {
@@ -200,12 +219,38 @@ impl Step {
                         CoilChange::SetSize(_) | CoilChange::SetSection(_)
                     ) | crate::operation::ModelingChange::Fillet(
                         FilletChange::RemoveSet(_) | FilletChange::SetEnd { end: None, .. }
+                    ) | crate::operation::ModelingChange::Thread(
+                        ThreadChange::SetKind(_)
+                            | ThreadChange::SetSize(_)
+                            | ThreadChange::SetLength(_)
                     ) | crate::operation::ModelingChange::Chamfer(ChamferChange::SetUneven(_))
                         | crate::operation::ModelingChange::ToFillet
+                        | crate::operation::ModelingChange::Combine(CombineChange::SetMode(_))
                 );
+                let freed = freed_weight(&change);
                 let edges = self.hole_edges();
+                let end = self.hole_end();
+                // Leaving Align drops its Offset, typed or as an expression.
+                if matches!(
+                    change,
+                    crate::operation::ModelingChange::Move(MoveBodyChange::SetAlign(None))
+                ) {
+                    self.expressions
+                        .retain(|(input, _)| *input != Input::Number(Number::Offset));
+                }
                 self.operation.apply_change(change);
                 self.follow_hole_edges(&edges);
+                // A free end has no weight, so a tangent one starts over however the old weight was typed.
+                if let Some(weight) = freed {
+                    self.expressions
+                        .retain(|(input, _)| *input != Input::Number(weight));
+                }
+                // Another cylinder or end leaves nothing of what its numbers were typed for.
+                if end.is_some() && self.hole_end() != end {
+                    self.expressions.retain(|(input, _)| {
+                        !matches!(input, Input::Number(Number::FromEnd | Number::Around))
+                    });
+                }
                 // The converted size keeps the expression it was typed as.
                 if let Some((from, to)) =
                     renamed.filter(|(_, to)| to.get(&self.operation).is_some())
@@ -219,16 +264,14 @@ impl Step {
                         }
                     }
                 }
-                // Switching what sizes a coil, its section or a chamfer or taking a radius from a fillet drops the expressions of the numbers that stop being typed.
+                // Switching what sizes a coil, its section, a chamfer or a Combine's mode or taking a radius from a fillet drops the expressions of the numbers that stop being typed.
                 if drops_numbers {
                     let operation = &self.operation;
                     self.expressions.retain(|(input, _)| input.is_in(operation));
                 }
             }
             ModelingTransaction::ReplaceReferences { replacements, .. } => {
-                for (from, to) in &replacements {
-                    self.operation.replace_reference(from, to);
-                }
+                self.operation.replace_references(&replacements);
             }
             ModelingTransaction::MarkPieces { marks, .. } => self.piece_marks = marks,
             ModelingTransaction::SetExpression {
@@ -283,6 +326,17 @@ impl Step {
         }
     }
 
+    /// The cylinder a hole sits on, with the end its distance counts from.
+    fn hole_end(&self) -> Option<(TopoName, AxisEnd)> {
+        match &self.operation {
+            ModelingOperation::Hole(hole) => hole
+                .cylinder
+                .as_ref()
+                .map(|on| (on.face.name.clone(), on.end)),
+            _ => None,
+        }
+    }
+
     /// Moves the From edge expressions with the edges they were typed for, dropping those of edges gone.
     fn follow_hole_edges(&mut self, before: &[TopoName]) {
         let after = self.hole_edges();
@@ -317,6 +371,12 @@ impl PersistentData {
             .map(|(_, name)| name.as_str())
     }
 
+    /// Whether the user named any body.
+    #[must_use]
+    pub const fn names_bodies(&self) -> bool {
+        !self.body_names.is_empty()
+    }
+
     /// The name of the body `id` of `model`, also when it was named under an id a reorder changed.
     #[must_use]
     pub fn body_name_in(&self, model: &BuiltModel, id: &BodyId) -> Option<&str> {
@@ -337,6 +397,12 @@ impl PersistentData {
         id: &BodyId,
     ) -> Option<(&BodyId, &FlatPattern)> {
         entry_of(&self.flat_patterns, model, id).map(|(body, pattern)| (body, pattern))
+    }
+
+    /// The flat pattern stored under exactly `id`.
+    pub(crate) fn stored_flat_pattern(&self, id: &BodyId) -> Option<&FlatPattern> {
+        let stored = self.flat_patterns.iter().find(|(body, _)| body == id);
+        stored.map(|(_, pattern)| pattern)
     }
 
     /// The id the body `id` of `model` has its material entry under, with that entry, also when
@@ -555,7 +621,8 @@ impl PersistentData {
                 value,
                 settled: None,
             } => {
-                let settled = self.delete_parameter(&name, value.as_deref(), None);
+                let settled =
+                    self.delete_parameter(&name, value.as_deref(), Step::settle_plain_expressions);
                 ModelingTransaction::DeleteParameter {
                     name,
                     value,
@@ -569,32 +636,23 @@ impl PersistentData {
         }
     }
 
-    /// Removes parameter `name`, putting `value` where it was used, and moves each sketch to
-    /// what `stored` lists for it instead of solving it when given. What the solved sketches
-    /// settled on, when any solved.
+    /// Removes parameter `name`, putting `value` where it was used, and stores the plain numbers
+    /// of each step with `settle`. What the sketches settled on, when any did.
     fn delete_parameter(
         &mut self,
         name: &str,
         value: Option<&str>,
-        stored: Option<&[SettledStep]>,
+        settle: impl FnMut(&mut Step) -> Option<SettledStep>,
     ) -> Option<Vec<SettledStep>> {
+        if value.is_some_and(|value| !self.may_replace_parameter(name, value)) {
+            return None;
+        }
         self.parameters.delete(name);
         let value = value?;
         for expression in self.expressions_mut() {
             expression.text = crate::expression::replace_name(&expression.text, name, value);
         }
-        let mut settled = Vec::new();
-        for step in &mut self.steps {
-            let stored = stored.map(|stored| {
-                stored
-                    .iter()
-                    .find(|s| s.step == step.id)
-                    .map_or_else(Settled::default, SettledStep::settled)
-            });
-            if let Some(moved) = step.settle_plain_expressions_to(stored.as_ref()) {
-                settled.push(SettledStep::new(step.id, moved));
-            }
-        }
+        let settled: Vec<SettledStep> = self.steps.iter_mut().filter_map(settle).collect();
         (!settled.is_empty()).then_some(settled)
     }
 }
@@ -602,20 +660,29 @@ impl PersistentData {
 impl DataSection for PersistentData {
     type Args = ModelingTransaction;
 
+    #[allow(clippy::too_many_lines)]
     fn apply(&mut self, args: Self::Args) {
         match args {
             ModelingTransaction::Create(c) => {
                 if self.steps.iter().any(|s| s.id == c.id) {
                     return;
                 }
+                let mut operation = c.operation;
+                match &mut operation {
+                    ModelingOperation::Flange(flange) => flange.number_edges(),
+                    ModelingOperation::ConvertToSheet(convert) => convert.number_edges(),
+                    _ => {}
+                }
                 let step = Step {
                     id: c.id,
                     name: c.name,
-                    operation: c.operation,
+                    operation,
                     part_number: c.part_number,
                     expressions: vec![],
                     suppressed: false,
+                    merged: false,
                     piece_marks: vec![],
+                    joins_touching: c.joins_touching,
                 };
                 self.place(step, c.before, c.folder);
             }
@@ -666,7 +733,7 @@ impl DataSection for PersistentData {
             }
             ModelingTransaction::SetParameter(parameter) => self.parameters.set(parameter),
             ModelingTransaction::RenameParameter { from, to } => {
-                if !self.parameters.rename(&from, &to) {
+                if !self.may_replace_parameter(&from, &to) || !self.parameters.rename(&from, &to) {
                     return;
                 }
                 for step in &mut self.steps {
@@ -681,7 +748,18 @@ impl DataSection for PersistentData {
                 value,
                 settled,
             } => {
-                self.delete_parameter(&name, value.as_deref(), settled.as_deref());
+                self.delete_parameter(&name, value.as_deref(), |step| {
+                    let stored = settled
+                        .as_ref()
+                        .map(|s| s.iter().find(|s| s.step == step.id));
+                    if stored.flatten().is_some_and(|s| s.unsolved) {
+                        return None;
+                    }
+                    let stored =
+                        stored.map(|s| s.map_or_else(Settled::default, SettledStep::settled));
+                    step.settle_plain_expressions_to(stored.as_ref());
+                    None
+                });
             }
             ModelingTransaction::SetUnits(units) => self.units = units,
             ModelingTransaction::SetFlatPattern { body, pattern } => {
@@ -694,6 +772,17 @@ impl DataSection for PersistentData {
                     step.apply_edit(edit);
                 }
             }
+        }
+    }
+
+    fn check(args: &Self::Args) -> Result<(), CheckError> {
+        match args {
+            ModelingTransaction::SetParameter(parameter) => check_name(&parameter.name),
+            ModelingTransaction::RenameParameter { to, .. } => check_name(to),
+            ModelingTransaction::DeleteParameter { value, .. } => {
+                value.as_deref().map_or(Ok(()), check_name)
+            }
+            _ => Ok(()),
         }
     }
 
@@ -715,5 +804,14 @@ impl DataSection for PersistentData {
             folders: _,
         } = self;
         *steps == other.steps && *parameters == other.parameters && *units == other.units
+    }
+}
+
+/// The weight a loft loses by `change`, which frees one of its ends.
+const fn freed_weight(change: &ModelingChange) -> Option<Number> {
+    match change {
+        ModelingChange::Loft(LoftChange::SetStart(LoftEnd::Free)) => Some(Number::StartWeight),
+        ModelingChange::Loft(LoftChange::SetEnd(LoftEnd::Free)) => Some(Number::EndWeight),
+        _ => None,
     }
 }

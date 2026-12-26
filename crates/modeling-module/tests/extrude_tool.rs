@@ -4,6 +4,7 @@
 mod common;
 use common::rect_sketch;
 use modeling_module::expression::{AngleUnit, Expression, LengthUnit, Parameter, Units};
+use modeling_module::inputs::NoProject;
 use modeling_module::number::{Input, Number};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{Plane, SketchPlane};
@@ -11,6 +12,7 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction, NextSide, Step, Turned};
 use modeling_module::session_data::Draft;
 use modeling_module::tool::extrude::{self, ExtentChoice, ExtentKind};
+use modeling_module::tool::sizes::Rounding;
 use modeling_module::tool::{self, StepDialog, StepTool, Writes};
 use modeling_module::ModelingModule;
 use uuid::Uuid;
@@ -65,6 +67,7 @@ impl Part {
             name: name.into(),
             operation,
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
         self.apply(writes);
@@ -115,9 +118,15 @@ impl Part {
         self.act(|tool, dialog| {
             *dialog = StepDialog::default();
             let mut extrude = Extrude::default();
-            extrude::start(&mut extrude, tool.built_steps());
+            extrude::start(
+                &mut extrude,
+                tool.built_steps(),
+                &NoProject,
+                Rounding::Millimeters,
+            );
             let mut operation = ModelingOperation::Extrude(extrude);
-            let unsettled = tool.seed_only_region(&mut operation, |_, stored| stored.clone());
+            let unsettled =
+                tool.seed_only_region(&mut operation, &NoProject, |_, stored| stored.clone());
             assert_eq!(unsettled, None, "no projection cuts the region later");
             let part = tool.part_number(&operation, None, []);
             StepTool::open(StepTool::new_draft(
@@ -270,6 +279,27 @@ fn a_typed_value_the_depth_cannot_take_is_refused_with_its_reason() {
 }
 
 #[test]
+fn a_typed_length_past_1_km_is_refused_while_a_saved_one_stays_and_builds() {
+    let mut part = Part::new();
+    part.open_extrude();
+    let refused = Err("Enter a length of at most 1 km.".into());
+    part.read(|tool, _| {
+        assert_eq!(tool.evaluate(Number::Depth, "1000 m", &[]), Ok(1e6));
+        for text in ["1000001", "-1000001", "1e308"] {
+            assert_eq!(tool.evaluate(Number::Depth, text, &[]), refused, "{text}");
+        }
+    });
+
+    part.set(Number::Depth, 2e6);
+    part.read(|tool, _| {
+        assert_eq!(tool.evaluate(Number::Depth, "2000 m", &[]), Ok(2e6));
+        assert_eq!(tool.evaluate(Number::Depth, "3000 m", &[]), refused);
+    });
+    let volume = 40.0 * 25.0 * 2e6;
+    assert!((part.preview_volume() - volume).abs() < 1e-6 * volume);
+}
+
+#[test]
 fn a_plain_number_reads_in_the_parts_length_unit() {
     let mut part = Part::new();
     let mut writes = Writes::new();
@@ -309,10 +339,20 @@ fn the_first_profiles_size_the_depth() {
         extent: ExtrudeExtent::Blind { depth: 7.0 },
         ..Extrude::default()
     };
-    extrude::size_to_profiles(&mut extrude, Some(&sketch));
+    extrude::size_to_profiles(
+        &mut extrude,
+        Some(&sketch),
+        &NoProject,
+        Rounding::Millimeters,
+    );
     assert_eq!(depth(&extrude), 20.0, "half the sketch");
     extrude::take_faces(&mut extrude, vec![cube_face()]);
-    extrude::size_to_profiles(&mut extrude, Some(&sketch));
+    extrude::size_to_profiles(
+        &mut extrude,
+        Some(&sketch),
+        &NoProject,
+        Rounding::Millimeters,
+    );
     assert_eq!(depth(&extrude), 0.5, "half the face");
 }
 
@@ -347,7 +387,7 @@ fn to_face_refuses_accept_until_its_end_face_is_picked() {
     let mut part = Part::new();
     part.open_extrude();
 
-    let choice = part.read(|tool, _| tool.extent(ExtentKind::UpToFace));
+    let choice = part.read(|tool, _| tool.extent(ExtentKind::UpToFace, &NoProject));
     assert_eq!(choice, Some(ExtentChoice::AwaitsEndFace(true)));
     part.dialog.end_face_pending = true;
     assert_eq!(
@@ -513,7 +553,7 @@ fn flip_turns_to_next_around_and_pressing_to_next_again_keeps_it() {
     assert_eq!(negated, None);
     assert_eq!(ExtentKind::of(&flipped.extent), Some(ExtentKind::UpToNext));
     part.edit(|extrude| *extrude = flipped.clone());
-    let pressed = part.read(|tool, _| tool.extent(ExtentKind::UpToNext));
+    let pressed = part.read(|tool, _| tool.extent(ExtentKind::UpToNext, &NoProject));
     assert_eq!(pressed, Some(ExtentChoice::Set(flipped)));
     let (back, _) = part.read(|tool, _| tool.flipped(None)).unwrap();
     assert_eq!(back.extent, ExtrudeExtent::UpToNext);
@@ -628,7 +668,8 @@ fn flip_shows_the_way_a_depth_read_from_a_parameter_runs() {
         read_depth(part, negated.expect("the depth reads the parameter"));
     };
     let choose = |part: &mut Part, kind: ExtentKind| {
-        let Some(ExtentChoice::Set(chosen)) = part.read(|tool, _| tool.extent(kind)) else {
+        let Some(ExtentChoice::Set(chosen)) = part.read(|tool, _| tool.extent(kind, &NoProject))
+        else {
             panic!("{kind:?} needs no pick");
         };
         part.edit(|extrude| *extrude = chosen);

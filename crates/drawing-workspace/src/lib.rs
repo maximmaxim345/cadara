@@ -14,18 +14,30 @@ mod boundary;
 #[cfg(debug_driver)]
 mod debug;
 mod dialog;
+mod dimension_dialog;
+mod explosion;
+mod export;
 mod failure;
+mod layout;
 pub mod lines;
+mod measured;
+mod note_dialog;
 mod panels;
 pub mod place;
 mod sheet_dialog;
 pub mod sheet_view;
 mod sizes;
 mod start;
+mod thumbnail;
+mod title_dialog;
 mod view_dialog;
+mod words;
 
 pub use boundary::{DialogMessage, Message};
 pub use dialog::List;
+pub use dimension_dialog::DimensionMessage;
+pub use export::ExportMessage;
+pub use sheet_dialog::SheetMessage;
 pub use start::{start, NoShape};
 pub use view_dialog::ViewMessage;
 
@@ -44,12 +56,18 @@ pub struct DrawingWorkspace {
     data: DataId,
     cache: Arc<model_cache::ModelCache>,
     lines: lines::Lines,
+    dimensions: measured::Dimensions,
+    /// The border and the title block of the sheet on screen.
+    frame: layout::Framed,
     /// What is wrong with the views of the sheet on screen, `None` for those that are fine.
-    troubles: Vec<(Uuid, Option<lines::Trouble>)>,
+    troubles: layout::Troubles,
     /// The sheet on screen, the first one while it is `None` or gone.
     sheet: Option<Uuid>,
     dialog: Option<dialog::Dialog>,
+    export: Option<export::ExportDialog>,
     dialog_height: f32,
+    /// Where the view of the open dialog was last placed.
+    view_place: Option<boundary::ViewPlace>,
     /// The open menu of a view's row and where it opens.
     menu: Option<(Uuid, iced::Point)>,
 }
@@ -68,10 +86,14 @@ impl DrawingWorkspace {
             data,
             cache,
             lines: lines::Lines::default(),
+            dimensions: measured::Dimensions::default(),
+            frame: layout::Framed::default(),
             troubles: Vec::new(),
             sheet: None,
             dialog: None,
+            export: None,
             dialog_height: 0.0,
+            view_place: None,
             menu: None,
         }
     }
@@ -84,6 +106,10 @@ impl DrawingWorkspace {
 
     pub(crate) fn sheet<'a>(&self, cx: &ViewCx<'a>) -> Option<&'a drawing_module::Sheet> {
         self.sheet_of(Self::drawing(cx.view, self.data))
+    }
+
+    pub(crate) fn document_name(&self, cx: &ViewCx<'_>) -> String {
+        workspace_kit::documents::source_name(cx.view, self.data)
     }
 
     /// The sheet of `drawing` that is on screen.

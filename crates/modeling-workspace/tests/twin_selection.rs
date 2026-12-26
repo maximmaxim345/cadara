@@ -32,6 +32,7 @@ fn add(pd: &mut PersistentData, n: u128, operation: ModelingOperation) {
         name: format!("Step {n}"),
         operation,
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
 }
@@ -95,6 +96,7 @@ fn extrude(sketch: u128, depth: f64, mode: ExtrudeMode) -> ModelingOperation {
 
 fn pick(name: &TopoName, fingerprint: Fingerprint) -> SelectedPick {
     SelectedPick {
+        thread: None,
         name: name.clone(),
         kind: name.kind,
         fingerprint,
@@ -161,8 +163,9 @@ fn a_pick_on_a_split_face_shows_on_its_own_piece() {
     assert_eq!(left, right);
 
     let state = state_on(built, pick(left, *left_print));
-    assert!(state.is_selected(left, left_print));
-    assert!(!state.is_selected(right, right_print));
+    let model = state.view.model.as_ref();
+    assert!(state.is_selected(left, left_print, model));
+    assert!(!state.is_selected(right, right_print, model));
 }
 
 /// A plate 4 by 1 by 1 with its line at X 4 drawn first or last, cut into a left and a right half.
@@ -203,8 +206,9 @@ fn a_pick_on_a_half_shows_on_that_half_after_the_halves_traded_names() {
         let (place, place_print) = there.expect("nothing moved");
         traded += 1;
         let state = state_on(halved_plate(true), pick(&name, print));
-        assert!(state.is_selected(place, place_print), "{name:?}");
-        assert!(!state.is_selected(&other.0, &other.1), "{name:?}");
+        let model = state.view.picks_model();
+        assert!(state.is_selected(place, place_print, model), "{name:?}");
+        assert!(!state.is_selected(&other.0, &other.1, model), "{name:?}");
     }
     assert!(traded >= 4, "the tops and bottoms trade names");
 }
@@ -235,8 +239,9 @@ fn an_edge_pick_shows_on_its_half_while_its_fillet_previews() {
 
     let mut state = state_on(filleted, picked);
     state.view.before_draft = Some(SharedModel(Arc::new(halved_plate(true)), true));
-    assert!(state.is_selected(place, place_print));
-    assert!(!state.is_selected(other, other_print));
+    let model = state.view.picks_model();
+    assert!(state.is_selected(place, place_print, model));
+    assert!(!state.is_selected(other, other_print, model));
 }
 
 #[test]
@@ -273,8 +278,9 @@ fn a_pick_on_the_cap_of_one_extruded_half_shows_on_that_cap_only() {
         };
         for (picked, other) in [(first, second), (second, first)] {
             let state = state_on(pd.build(), pick(&picked.name, picked.fingerprint));
-            assert!(state.is_selected(&picked.name, &picked.fingerprint));
-            assert!(!state.is_selected(&other.name, &other.fingerprint));
+            let model = state.view.model.as_ref();
+            assert!(state.is_selected(&picked.name, &picked.fingerprint, model));
+            assert!(!state.is_selected(&other.name, &other.fingerprint, model));
         }
     }
 }
@@ -319,26 +325,20 @@ fn every_pick_taken_before_twins_shows_on_its_own_subshape() {
                     Some((at(&sub), name.clone(), fingerprint))
                 })
                 .collect();
-            let state = ModelingViewportState {
-                view: modeling_workspace::viewport::state::ViewState {
-                    model: Some(SharedModel(Arc::new(built), true)),
-                    ..Default::default()
-                }
-                .into(),
-                ..ModelingViewportState::default()
-            };
+            let model = SharedModel(Arc::new(built), true);
             for t in taken
                 .iter()
                 .filter(|t| t.case == case && t.step == step.name)
             {
                 checked += 1;
                 let picked = SelectedPick {
+                    thread: None,
                     adjacency: t.reference.adjacency.clone(),
                     ..pick(&t.reference.name, t.reference.fingerprint)
                 };
                 let shown: Vec<&String> = subshapes
                     .iter()
-                    .filter(|(_, name, print)| state.pick_is(&picked, name, print))
+                    .filter(|(_, name, print)| picked.stands_for(name, print, Some(&model)))
                     .map(|(at, _, _)| at)
                     .collect();
                 if shown.len() != 1 || !twin_cases::same_place(shown[0], &t.at) {

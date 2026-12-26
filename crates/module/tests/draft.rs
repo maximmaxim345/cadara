@@ -54,6 +54,19 @@ impl Drafted for Note {
     fn rebase(snapshot: &mut Self, replayed: Self) {
         *snapshot = replayed;
     }
+
+    /// A note is no smaller than its text.
+    fn settle(&self) -> Vec<Edit> {
+        let least = u32::try_from(self.text.len()).unwrap();
+        let edit = |size| Edit::Size {
+            note: self.id,
+            size,
+        };
+        (self.size < least)
+            .then(|| edit(least))
+            .into_iter()
+            .collect()
+    }
 }
 
 fn note(text: &str, size: u32) -> Note {
@@ -145,6 +158,18 @@ fn undo_restores_the_item_and_the_recorded_edits_of_the_checkpoint() {
 }
 
 #[test]
+fn a_dropped_batch_leaves_no_redo() {
+    let mut draft = two_batches();
+    draft.drop_batch();
+    let mut undone = two_batches();
+    undone.undo();
+    assert_eq!(draft.item, undone.item);
+    assert_eq!(draft.origin, undone.origin);
+    assert_eq!(draft.history, undone.history);
+    assert!(draft.redo.is_empty());
+}
+
+#[test]
 fn redo_reapplies_the_undone_batch() {
     let mut draft = two_batches();
     draft.undo();
@@ -196,6 +221,37 @@ fn rebasing_replays_the_edits_of_the_item_and_each_checkpoint_onto_the_committed
         }]
     );
     assert_eq!(draft.redo[0].snapshot, note("b", 2));
+}
+
+#[test]
+fn rebasing_settles_what_the_edits_give_on_another_item_and_records_it() {
+    let mut draft = editing(&note("a", 9));
+    draft.edit(text("four"));
+    let (same, _) = draft.clone().rebased_onto(Some(&note("a", 9)));
+    assert_eq!(same, draft);
+
+    draft.checkpoint();
+    draft.edit(text("eleven"));
+    let (draft, _) = draft.rebased_onto(Some(&note("a", 2)));
+    assert_eq!(draft.item, note("eleven", 6));
+    assert_eq!(
+        draft.origin,
+        Origin::Edit {
+            edits: vec![text("eleven"), size(6)]
+        }
+    );
+    assert_eq!(draft.history[0].snapshot, note("four", 4));
+    assert_eq!(draft.history[0].edits, vec![text("four"), size(4)]);
+    let again = draft.clone().rebased_onto(Some(&note("a", 2)));
+    assert_eq!(again, (draft, true));
+}
+
+#[test]
+fn rebasing_onto_an_item_without_edits_of_its_own_settles_nothing() {
+    let draft = editing(&note("a", 9));
+    let (draft, _) = draft.rebased_onto(Some(&note("four", 2)));
+    assert_eq!(draft.item, note("four", 2));
+    assert_eq!(draft.origin, Origin::Edit { edits: vec![] });
 }
 
 #[test]

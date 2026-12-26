@@ -23,27 +23,36 @@ pub const OPEN_STEP_TIP: &str = "Press Accept or Cancel in the open dialog first
 const OPEN_SKETCH_TIP: &str = "Finish or cancel the open sketch first";
 
 /// The tools of the Create group, in order.
-pub const CREATE_TOOLS: [(&str, StepKind); 21] = [
+pub const CREATE_TOOLS: [(&str, StepKind); 30] = [
     ("Sketch", StepKind::Sketch),
     ("Extrude", StepKind::Extrude),
     ("Revolve", StepKind::Revolve),
     ("Sweep", StepKind::Sweep),
     ("Loft", StepKind::Loft),
     ("Coil", StepKind::Coil),
+    ("Gear", StepKind::Gear),
     ("Rib", StepKind::Rib),
+    ("Contour flange", StepKind::ContourFlange),
+    ("Flange", StepKind::Flange),
+    ("Convert to sheet", StepKind::ConvertToSheet),
     ("Hole", StepKind::Hole),
+    ("Thread", StepKind::Thread),
     ("Fillet", StepKind::Fillet),
     ("Chamfer", StepKind::Chamfer),
     ("Shell", StepKind::Shell),
     ("Draft", StepKind::Draft),
     ("Lid", StepKind::Lid),
     ("Combine", StepKind::Combine),
+    ("Split", StepKind::Split),
     ("Pattern", StepKind::Pattern),
     ("Move", StepKind::Move),
+    ("Scale", StepKind::Scale),
     ("Datum", StepKind::Datum),
     ("Image", StepKind::Image),
+    ("Import", StepKind::Import),
     ("Delete face", StepKind::DeleteFace),
     ("Offset face", StepKind::OffsetFace),
+    ("Move face", StepKind::MoveFace),
     ("Thicken", StepKind::Thicken),
 ];
 
@@ -66,6 +75,16 @@ const fn search_names(kind: StepKind) -> &'static [&'static str] {
         StepKind::Revolve => &["lathe", "revolution"],
         StepKind::Sweep => &["swept"],
         StepKind::Coil => &["spring", "helix", "spiral"],
+        StepKind::Gear => &[
+            "cog",
+            "spur",
+            "pinion",
+            "involute",
+            "cogwheel",
+            "rack",
+            "ring gear",
+            "planetary",
+        ],
         StepKind::Hole => &[
             "drill",
             "counterbore",
@@ -74,6 +93,25 @@ const fn search_names(kind: StepKind) -> &'static [&'static str] {
             "tap",
             "screw",
             "thread",
+            "nut",
+            "insert",
+            "heat-set insert",
+            "hexagon",
+            "D shaft",
+            "shaft",
+            "wood screw",
+            "potentiometer",
+        ],
+        StepKind::Thread => &[
+            "screw",
+            "bolt",
+            "nut",
+            "tap",
+            "helix",
+            "modeled thread",
+            "jar",
+            "lid",
+            "bottle",
         ],
         StepKind::Fillet => &["round"],
         StepKind::Chamfer => &["bevel"],
@@ -81,8 +119,10 @@ const fn search_names(kind: StepKind) -> &'static [&'static str] {
         StepKind::Draft => &["taper", "tilt", "slope"],
         StepKind::Lid => &["cover", "cap", "box", "enclosure", "snap fit"],
         StepKind::Combine => &["boolean", "union", "subtract", "intersect"],
+        StepKind::Split => &["split body", "divide", "slice", "cut in two"],
         StepKind::Pattern => &["array", "linear pattern", "rectangular pattern"],
         StepKind::Move => &["transform", "translate", "rotate"],
+        StepKind::Scale => &["resize", "enlarge", "shrink"],
         StepKind::Datum => &[
             "plane",
             "work plane",
@@ -96,11 +136,16 @@ const fn search_names(kind: StepKind) -> &'static [&'static str] {
             "reference point",
         ],
         StepKind::Image => &["canvas", "picture", "photo", "reference image"],
+        StepKind::Import => &["step file", "stp", "stl", "insert file"],
         StepKind::Rib => &["web", "gusset", "stiffener"],
         StepKind::DeleteFace => &["remove face", "heal", "defeature", "fill hole"],
-        StepKind::OffsetFace => &["press pull", "push pull", "move face", "resize hole"],
+        StepKind::OffsetFace => &["press pull", "push pull", "resize hole"],
+        StepKind::MoveFace => &["move hole", "rotate face", "tilt face", "draft angle"],
         StepKind::Thicken => &["thick", "offset surface", "cover", "liner", "grip"],
-        StepKind::Sketch | StepKind::Loft | StepKind::Import => &[],
+        StepKind::Flange => &["sheet metal", "edge flange", "bend", "tab", "hem"],
+        StepKind::ConvertToSheet => &["sheet metal", "unfold", "rip", "bend", "box"],
+        StepKind::ContourFlange => &["sheet metal", "bent sheet", "bend", "bracket"],
+        StepKind::Sketch | StepKind::Loft => &[],
     }
 }
 
@@ -153,6 +198,7 @@ fn search_entries(kind: StepKind) -> Vec<icara::SearchEntry<Message>> {
             &[],
             Some(Message::Drawing(DrawingMessage::Start)),
         )],
+        StepKind::Move => vec![entry("Align", Preset::Align)],
         StepKind::Sweep => vec![entry("Pipe or tube", Preset::Round)],
         _ => Vec::new(),
     }
@@ -183,8 +229,11 @@ impl PartWorkspace {
                 Some(SKETCH_UNDO_TIP)
             } else {
                 open_tip
-            },
-            redo_tip: open_tip.filter(|_| !sketching && cx.project.can_redo_in(cx.data)),
+            }
+            .map(Into::into),
+            redo_tip: open_tip
+                .filter(|_| !sketching && cx.project.can_redo_in(cx.data))
+                .map(Into::into),
             undo_name: reopens.or_else(|| {
                 session
                     .draft
@@ -208,7 +257,7 @@ impl PartWorkspace {
     }
 
     /// Why the toolbar greys out while a draft is open, naming the open dialog's accept button.
-    fn open_step_tip(cx: &ViewCx<'_>) -> Option<&'static str> {
+    pub(crate) fn open_step_tip(cx: &ViewCx<'_>) -> Option<&'static str> {
         Self::draft(cx).map(|draft| {
             if matches!(draft.item.operation, ModelingOperation::Sketch(_)) {
                 OPEN_SKETCH_TIP
@@ -254,7 +303,7 @@ impl PartWorkspace {
             let Some(fit) = fits.iter().find(|(k, _)| *k == kind).map(|(_, fit)| fit) else {
                 return Tool::new(step_icon(kind), label, false, None)
                     .search_names(search_names(kind))
-                    .help(step_help(kind))
+                    .help(Some(step_help(kind)))
                     .search_entries(search_entries(kind))
                     .tip(open_tip)
                     .fit(icara::Fit::Partial);
@@ -267,7 +316,7 @@ impl PartWorkspace {
                     .then_some(Message::Draft(DraftMessage::AddStep(kind))),
             )
             .search_names(search_names(kind))
-            .help(step_help(kind))
+            .help(Some(step_help(kind)))
             .search_entries(search_entries(kind))
             .tip(fit.tip(kind))
             .fit(match fit {
@@ -308,6 +357,16 @@ impl PartWorkspace {
             measure.search_entries.push(self.material_entry(cx));
         }
         inspecting.push(self.flat_pattern_tool(cx, open_tip));
+        inspecting.push(
+            self.analysis
+                .interference_tool(
+                    Self::parts(cx).len(),
+                    "Make two parts to check them",
+                    open_tip,
+                )
+                .map(Message::Analysis),
+        );
+        inspecting.push(self.comments.tool(open_tip).map(Message::Comment));
         let inspect = ToolGroup::new("Inspect", inspecting);
         [create, inspect]
     }

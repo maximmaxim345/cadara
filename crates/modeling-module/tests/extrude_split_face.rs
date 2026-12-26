@@ -6,7 +6,7 @@ use modeling_module::operation::sketch::{Plane, Point2D, SketchPlane};
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
 use modeling_module::step_error::{ExtentError, ProfileError, StepWarning};
-use modeling_module::topo::name::TopoRef;
+use modeling_module::topo::name::{RefSelector, TopoRef};
 use module::DataSection;
 use occara::shape::{Shape, SurfaceType};
 
@@ -235,6 +235,14 @@ fn a_rod_that_passes_the_near_half_of_a_round_end_face_warns() {
     );
     let mut nearer = pd.clone();
     accept(&mut pd, warning);
+    let rod = pd.steps().iter().find(|step| step.id == id(PICKING));
+    let Some(ModelingOperation::Extrude(rod)) = rod.map(|step| &step.operation) else {
+        panic!("the step is an extrude");
+    };
+    let ExtrudeExtent::UpToFace(end) = &rod.extent else {
+        panic!("it ends on a face, not {:?}", rod.extent);
+    };
+    assert!(matches!(end.selector, RefSelector::Near(_)));
     let built = pd.build();
     assert_silent(&built);
     assert!((volume(&built) - through).abs() < 1e-6);

@@ -3,7 +3,7 @@
 //! and how dragging it changes the number.
 //!
 //! A selection handle drags the first number of a step the drag opens, a
-//! pattern handle a value of the open sketch pattern dialog.
+//! pattern handle a value of the open pattern dialog.
 
 use super::camera::Camera;
 use super::manipulator::{
@@ -13,12 +13,15 @@ use super::outbox::ViewRequest;
 use super::picking::{screen_ray, Ray};
 use super::sketch_picks::to_screen;
 use super::state::ModelingViewportState;
+use super::turn_start::finger_on_axis;
 use glam::{Quat, Vec3};
 use model_mesh::rich_mesh::{point, RichMesh};
 use modeling_module::number::{Number, Unit};
 use modeling_module::operation::sketch_pattern::PatternValue;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::HandleAnchor;
+use modeling_module::tool::sizes::Rounding;
+use std::sync::Arc;
 use uuid::Uuid;
 
 /// Half the side of the knob on an arc handle and the radius of an edge knob, in logical pixels.
@@ -31,12 +34,14 @@ const SHORTEST_SHOWN: f32 = 0.5;
 const LENGTH_STEPS_MM: [f64; 13] = [
     0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0,
 ];
+/// The round length steps a drag snaps to where inches are round, in inches.
+const LENGTH_STEPS_IN: [f64; 13] = [
+    0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0,
+];
 /// The shortest a length step spans along a handle dragged with a mouse, in logical pixels.
 const MOUSE_STEP_PX: f64 = 4.0;
 /// The shortest a length step spans along a handle dragged with a finger, in logical pixels.
 const TOUCH_STEP_PX: f64 = 8.0;
-/// The finest step a finger drags a length by slower than the view's scale, in millimeters.
-const FINGER_STEP_MM: f64 = 1.0;
 /// A length step is at most this share of the distance dragged from the start value.
 const STEP_PER_TRAVEL: f64 = 0.2;
 /// A length step is at most this share of the value it snaps.
@@ -46,11 +51,19 @@ const COUNT_RISE_PER_MOVE: f64 = 10.0;
 /// The longest region build of the active sketch after which a count drag still adds instances.
 pub(super) const RESPONSIVE_REGIONS: web_time::Duration = web_time::Duration::from_millis(100);
 
+/// The length steps of `rounding` from the finest on, in millimeters.
+fn length_steps(rounding: Rounding) -> impl DoubleEndedIterator<Item = f64> {
+    let steps = match rounding {
+        Rounding::Millimeters => LENGTH_STEPS_MM,
+        Rounding::Inches => LENGTH_STEPS_IN,
+    };
+    steps.into_iter().map(move |step| step * rounding.unit())
+}
+
 /// The snap step of a length dragged from `start` to `value` millimeters, coarser the farther it went and finer toward zero, never finer than `floor`.
 #[must_use]
-pub fn length_step(start: f64, value: f64, floor: f64) -> f64 {
-    LENGTH_STEPS_MM
-        .into_iter()
+pub fn length_step(start: f64, value: f64, floor: f64, rounding: Rounding) -> f64 {
+    length_steps(rounding)
         .rev()
         .filter(|step| *step >= floor)
         .find(|step| {
@@ -62,12 +75,16 @@ pub fn length_step(start: f64, value: f64, floor: f64) -> f64 {
 
 /// The finest length step that spans at least the hand's reach on screen, at `px_per_mm` along the handle.
 #[must_use]
-pub fn length_floor(px_per_mm: f64, touch: bool) -> f64 {
+pub fn length_floor(px_per_mm: f64, touch: bool, rounding: Rounding) -> f64 {
     let reach = if touch { TOUCH_STEP_PX } else { MOUSE_STEP_PX };
-    LENGTH_STEPS_MM
-        .into_iter()
+    length_steps(rounding)
         .find(|step| step * px_per_mm >= reach)
-        .unwrap_or(100.0)
+        .unwrap_or_else(|| rounding.size(100.0, 10.0))
+}
+
+/// The finest step a finger drags a length by slower than the view's scale, in millimeters.
+const fn finger_step(rounding: Rounding) -> f64 {
+    rounding.size(1.0, 0.05)
 }
 
 /// The snap step of an angle whose knob turns on a circle of `radius_px` on screen.
@@ -91,7 +108,7 @@ pub enum HandleTarget {
     Selection(SelectionTool),
     /// The distance of the sketch offset its dialog edits.
     SketchOffset(Uuid),
-    /// A value of the open sketch pattern dialog.
+    /// A value of the open pattern dialog, of a sketch or of placed parts.
     Pattern(PatternValue),
     /// How far a step of an exploded view moves its parts along a line: X, Y and Z of the
     /// assembly for 0 to 2, else a line of the parts.
@@ -108,7 +125,7 @@ pub enum SelectionTool {
 }
 
 /// A number of the drafted step, or of a step the selection fills, that the view lets the user drag.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ValueHandle {
     pub target: HandleTarget,
     pub number: Number,
@@ -117,7 +134,7 @@ pub struct ValueHandle {
     pub shape: HandleShape,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum HandleShape {
     /// An arrow from `zero + direction * value`, pointing away from `zero`.
     Arrow { zero: Vec3, direction: Vec3 },
@@ -140,6 +157,8 @@ pub enum HandleShape {
         from: Vec3,
         step: f32,
     },
+    /// A knob on the path through these points, each with the value there, with a short arrow along the path.
+    Path(Arc<[(f64, Vec3)]>),
 }
 
 /// A value produced by a drag, drained by the application.
@@ -154,7 +173,8 @@ pub struct ValueDragged {
     pub signed: bool,
 }
 
-/// The handle of the drafted `step` on `wanted` where the walk placed one, else on its first number.
+/// The handle of the drafted `step` on `wanted` where the walk placed one, else on its [`Number::main_handle`].
+///
 /// The radii of a fillet and the sizes of a chamfer beyond the first have no other to stand in for them.
 #[must_use]
 pub fn value_handle(
@@ -167,16 +187,16 @@ pub fn value_handle(
     let wanted = wanted.filter(|number| Number::of(operation).contains(number));
     let placed = wanted.and_then(|number| {
         let (_, anchor) = preview.number_handles.iter().find(|(n, _)| *n == number)?;
-        Some((number, *anchor))
+        Some((number, anchor.clone()))
     });
     let (number, anchor) = match placed {
         Some(placed) => placed,
         None if wanted
-            .is_some_and(|n| n.has_own_handle() && Number::of(operation).first() != Some(&n)) =>
+            .is_some_and(|n| n.has_own_handle() && Number::main_handle(operation) != Some(n)) =>
         {
             return None;
         }
-        None => (Number::of(operation).first().copied()?, preview.handle?),
+        None => (Number::main_handle(operation)?, preview.handle.clone()?),
     };
     let value = number.get(operation)?;
     let shape = match anchor {
@@ -197,6 +217,9 @@ pub fn value_handle(
             both_ways,
             range,
         },
+        HandleAnchor::Path(points) => {
+            HandleShape::Path(points.iter().map(|(at, p)| (*at, point(p))).collect())
+        }
     };
     Some(ValueHandle {
         target: HandleTarget::Step(step),
@@ -211,6 +234,7 @@ impl ValueHandle {
     #[must_use]
     pub fn at(&self, value: f64) -> Vec3 {
         match self.shape {
+            HandleShape::Path(ref points) => on_path(points, value).0,
             HandleShape::Arrow { zero, direction } | HandleShape::Knob { zero, direction } => {
                 zero + direction * value as f32
             }
@@ -233,6 +257,17 @@ impl ValueHandle {
         }
     }
 
+    /// The way an arrow, a knob or a path runs at `value`, as long as one unit of the value, `None` for an arc.
+    fn direction(&self, value: f64) -> Option<Vec3> {
+        match &self.shape {
+            HandleShape::Arrow { direction, .. } | HandleShape::Knob { direction, .. } => {
+                Some(*direction)
+            }
+            HandleShape::Path(points) => Some(on_path(points, value).1),
+            HandleShape::Arc { .. } | HandleShape::Steps { .. } => None,
+        }
+    }
+
     /// World polyline of the handle at `value`, `None` where the view gives it no length to drag.
     #[must_use]
     pub fn outline(
@@ -249,13 +284,13 @@ impl ValueHandle {
             0.97
         };
         match self.shape {
-            HandleShape::Arrow { direction, .. } | HandleShape::Knob { direction, .. } => {
-                let unit = direction.try_normalize()?;
+            HandleShape::Arrow { .. } | HandleShape::Knob { .. } | HandleShape::Path(_) => {
+                let unit = self.direction(value)?.try_normalize()?;
                 if unit.dot(view).abs() >= edge_on {
                     return None;
                 }
                 let (pointing, length) = match self.shape {
-                    HandleShape::Knob { .. } => (unit, KNOB_ARROW_PX),
+                    HandleShape::Knob { .. } | HandleShape::Path(_) => (unit, KNOB_ARROW_PX),
                     _ if value < 0.0 => (-unit, ARROW_PX),
                     _ => (unit, ARROW_PX),
                 };
@@ -307,23 +342,36 @@ impl ValueHandle {
     /// The finest step the zoom allows along an arrow, or the angle step of an arc's size on screen.
     /// The angle of a Draft is a few degrees, so its knob always steps by one.
     #[must_use]
-    pub fn floor(&self, camera: &Camera, bounds: iced::Rectangle, touch: bool) -> f64 {
+    pub fn floor(
+        &self,
+        camera: &Camera,
+        bounds: iced::Rectangle,
+        touch: bool,
+        rounding: Rounding,
+    ) -> f64 {
         let at = self.at(self.value);
         let px = camera.world_per_pixel_at(at, bounds.height);
-        match (self.shape, self.number.unit()) {
+        match (&self.shape, self.number.unit()) {
             (HandleShape::Arrow { .. } | HandleShape::Knob { .. }, Unit::Millimeter) => {
-                self.travel(camera, bounds).map_or(1.0, |travel| {
-                    let rate = if self.slowed(touch) {
-                        travel.finger_rate(self.value)
-                    } else {
-                        travel.along
-                    };
-                    length_floor(rate, touch)
-                })
+                self.travel(camera, bounds).map_or_else(
+                    || finger_step(rounding),
+                    |travel| {
+                        let rate = if self.slowed(touch) {
+                            travel.finger_rate(self.value, rounding)
+                        } else {
+                            travel.along
+                        };
+                        length_floor(rate, touch, rounding)
+                    },
+                )
             }
+            (HandleShape::Path(_), Unit::Millimeter) => self.travel(camera, bounds).map_or_else(
+                || finger_step(rounding),
+                |travel| length_floor(travel.along, touch, rounding),
+            ),
             (HandleShape::Arc { center, axis, .. }, _) if self.number != Number::DraftAngle => {
                 let axis = axis.normalize_or_zero();
-                let hub = center + axis * axis.dot(at - center);
+                let hub = *center + axis * axis.dot(at - *center);
                 angle_step(at.distance(hub) / px)
             }
             _ => 1.0,
@@ -336,18 +384,29 @@ impl ValueHandle {
         touch && !matches!(self.target, HandleTarget::Explode(_))
     }
 
-    /// How an arrow or knob runs on screen at its value, `None` for an arc or where the view gives it no length.
-    fn travel(&self, camera: &Camera, bounds: iced::Rectangle) -> Option<Travel> {
-        let (HandleShape::Arrow { direction, .. } | HandleShape::Knob { direction, .. }) =
-            self.shape
+    /// The point of the axis an arc or count knob turns about beside the knob, `None` for a length.
+    fn hub(&self) -> Option<Vec3> {
+        let (HandleShape::Arc {
+            center, axis, from, ..
+        }
+        | HandleShape::Steps {
+            center, axis, from, ..
+        }) = self.shape
         else {
             return None;
         };
+        let axis = axis.try_normalize()?;
+        Some(center + axis * axis.dot(from - center))
+    }
+
+    /// How an arrow, a knob or a path runs on screen at its value, `None` for an arc or where the view gives it no length.
+    fn travel(&self, camera: &Camera, bounds: iced::Rectangle) -> Option<Travel> {
+        let direction = self.direction(self.value)?;
         let at = self.at(self.value);
         let px = camera.world_per_pixel_at(at, bounds.height);
         let delta = f64::from(ARROW_PX * px / direction.length().max(f32::EPSILON));
         let a = to_screen(camera, bounds, at)?;
-        let b = to_screen(camera, bounds, self.at(self.value + delta))?;
+        let b = to_screen(camera, bounds, at + direction * delta as f32)?;
         Some(Travel {
             along: f64::from(a.distance(b)) / delta,
             across: f64::from(direction.length() / px),
@@ -357,9 +416,9 @@ impl ValueHandle {
 
     /// The step `value` snaps to when dragged from the handle's value with `floor`, see [`ValueHandle::floor`].
     #[must_use]
-    pub fn step_at(&self, value: f64, floor: f64) -> f64 {
+    pub fn step_at(&self, value: f64, floor: f64, rounding: Rounding) -> f64 {
         match self.number.unit() {
-            Unit::Millimeter => length_step(self.value, value, floor),
+            Unit::Millimeter => length_step(self.value, value, floor, rounding),
             _ => floor,
         }
     }
@@ -371,7 +430,7 @@ impl ValueHandle {
             self.target,
             HandleTarget::Selection(_) | HandleTarget::Explode(_)
         ) || matches!(
-            (self.target, self.shape),
+            (&self.target, &self.shape),
             (HandleTarget::Step(_), HandleShape::Knob { .. })
         )
     }
@@ -401,7 +460,14 @@ impl ValueHandle {
             .map(|p| to_screen(camera, bounds, *p))
             .collect::<Option<Vec<_>>>()?;
         let tip = *screen.last()?;
-        let direction = (tip - screen[screen.len().saturating_sub(2)]).normalize_or_zero();
+        let direction = (tip - screen[screen.len().saturating_sub(2)])
+            .try_normalize()
+            // An arc turned by 0 has no length, so it points where a turn goes.
+            .or_else(|| {
+                let ahead = to_screen(camera, bounds, self.at(value + 1.0))?;
+                (ahead - tip).try_normalize()
+            })
+            .unwrap_or_default();
         Some((tip, direction))
     }
 
@@ -442,7 +508,9 @@ impl ValueHandle {
         match self.shape {
             HandleShape::Arrow { .. } => on_arrow(),
             HandleShape::Arc { .. } => on_knob(),
-            HandleShape::Knob { .. } | HandleShape::Steps { .. } => on_knob() || on_arrow(),
+            HandleShape::Knob { .. } | HandleShape::Steps { .. } | HandleShape::Path(_) => {
+                on_knob() || on_arrow()
+            }
         }
     }
 }
@@ -459,19 +527,18 @@ struct Travel {
 
 impl Travel {
     /// Screen pixels per millimeter a finger drags at `value`: at least the view's scale, and a
-    /// step of a tenth of the value, at least [`FINGER_STEP_MM`], spans [`TOUCH_STEP_PX`].
-    fn finger_rate(self, value: f64) -> f64 {
-        let step = LENGTH_STEPS_MM
-            .into_iter()
+    /// step of a tenth of the value, at least [`finger_step`], spans [`TOUCH_STEP_PX`].
+    fn finger_rate(self, value: f64, rounding: Rounding) -> f64 {
+        let step = length_steps(rounding)
             .rev()
             .find(|step| *step <= value.abs() * STEP_PER_VALUE)
             .unwrap_or_default()
-            .max(FINGER_STEP_MM);
+            .max(finger_step(rounding));
         self.along.max(self.across).max(TOUCH_STEP_PX / step)
     }
 
     /// The value a finger reaches dragging `px` along the handle from `start`.
-    fn finger_value(self, start: f64, px: f64) -> f64 {
+    fn finger_value(self, start: f64, px: f64, rounding: Rounding) -> f64 {
         let pixels = px.abs().ceil().max(1.0);
         let each = px / pixels;
         #[allow(
@@ -479,7 +546,9 @@ impl Travel {
             clippy::cast_sign_loss,
             reason = "a positive count of pixels"
         )]
-        (0..pixels as u32).fold(start, |value, _| value + each / self.finger_rate(value))
+        (0..pixels as u32).fold(start, |value, _| {
+            value + each / self.finger_rate(value, rounding)
+        })
     }
 }
 
@@ -493,14 +562,19 @@ pub struct ValueDrag {
     moved: bool,
     /// Degrees turned since the press, unsnapped and without wrapping.
     turned: f64,
+    /// A finger that pressed near the axis of an arc or count knob has not left it yet.
+    on_axis: bool,
     /// The step the zoom allowed when the drag started, see [`ValueHandle::floor`].
     floor: f64,
+    rounding: Rounding,
     /// The step the value snapped to last, `None` while it moves without snapping.
     pub step: Option<f64>,
     /// A finger drags the handle.
     pub touch: bool,
     /// Where a finger pressed a length's arrow or knob that lags it and how the handle runs on screen.
     finger: Option<(iced::Point, Travel)>,
+    /// How far from the knob on a path the press landed on screen.
+    off_knob: Option<glam::Vec2>,
 }
 
 impl ValueDrag {
@@ -511,22 +585,34 @@ impl ValueDrag {
         bounds: iced::Rectangle,
         cursor: iced::Point,
         touch: bool,
+        rounding: Rounding,
     ) -> Self {
-        let floor = handle.floor(camera, bounds, touch);
+        let floor = handle.floor(camera, bounds, touch, rounding);
+        let on_path = matches!(handle.shape, HandleShape::Path(_));
         let finger = handle
             .travel(camera, bounds)
-            .filter(|_| handle.slowed(touch) && handle.number.unit() == Unit::Millimeter)
+            .filter(|_| {
+                handle.slowed(touch) && !on_path && handle.number.unit() == Unit::Millimeter
+            })
             .map(|travel| (cursor, travel));
+        let off_knob = to_screen(camera, bounds, handle.at(handle.value))
+            .filter(|_| on_path)
+            .map(|knob| glam::Vec2::new(cursor.x, cursor.y) - knob);
+        let on_axis =
+            touch && (handle.hub()).is_some_and(|hub| finger_on_axis(camera, bounds, hub, cursor));
         Self {
-            handle,
             press: screen_ray(camera, cursor, bounds),
             value: handle.value,
             moved: false,
             turned: 0.0,
+            on_axis,
             floor,
-            step: Some(handle.step_at(handle.value, floor)),
+            rounding,
+            step: Some(handle.step_at(handle.value, floor, rounding)),
             touch,
             finger,
+            off_knob,
+            handle,
         }
     }
 
@@ -541,12 +627,24 @@ impl ValueDrag {
         previous: Option<ValueDragged>,
     ) -> Option<ValueDragged> {
         let ray = screen_ray(camera, cursor, bounds);
+        if self.on_axis {
+            let hub = self.handle.hub()?;
+            if finger_on_axis(camera, bounds, hub, cursor) {
+                return None;
+            }
+            // The turn counts from where the finger leaves the axis.
+            (self.on_axis, self.press) = (false, ray);
+        }
         let start = self.handle.value;
         let raw = match self.handle.shape {
+            HandleShape::Path(ref points) => {
+                let knob = glam::Vec2::new(cursor.x, cursor.y) - self.off_knob?;
+                nearest_on_path(points, camera, bounds, knob, self.value)?
+            }
             HandleShape::Arrow { .. } | HandleShape::Knob { .. } if self.finger.is_some() => {
                 let (press, travel) = self.finger?;
                 let moved = glam::Vec2::new(cursor.x - press.x, cursor.y - press.y);
-                travel.finger_value(start, f64::from(moved.dot(travel.way)))
+                travel.finger_value(start, f64::from(moved.dot(travel.way)), self.rounding)
             }
             HandleShape::Arrow { direction, .. } | HandleShape::Knob { direction, .. } => {
                 let at = self.handle.at(start);
@@ -572,17 +670,26 @@ impl ValueDrag {
             } => start + self.turn(&ray, center, axis, from)? / f64::from(step),
         };
         let floor = self.finger.map_or(self.floor, |(_, travel)| {
-            length_floor(travel.finger_rate(raw), true)
+            length_floor(travel.finger_rate(raw, self.rounding), true, self.rounding)
         });
         // A count drags in whole instances only.
         let whole = self.handle.number.unit() == Unit::Count;
-        let step = (!fine || whole).then(|| self.handle.step_at(raw, floor));
+        let step = (!fine || whole).then(|| self.handle.step_at(raw, floor, self.rounding));
         let value = step.map_or(raw, |step| (raw / step).round() * step);
         let value = match self.handle.shape {
             HandleShape::Arc {
                 range: [least, most],
                 ..
             } => value.clamp(least, most),
+            HandleShape::Path(ref points) => {
+                let end = points.last()?.0;
+                // The path rarely ends on a round step.
+                if value > end || end - raw < step.unwrap_or(0.0) / 2.0 {
+                    end
+                } else {
+                    value
+                }
+            }
             _ if whole => value.max(2.0),
             _ => value,
         };
@@ -612,6 +719,61 @@ impl ValueDrag {
         self.turned += (wrapped - self.turned + 180.0).rem_euclid(360.0) - 180.0;
         Some(self.turned)
     }
+}
+
+/// The point of a path at `value` and how it runs there, as long as one unit of the value. Past an end it stays there.
+fn on_path(points: &[(f64, Vec3)], value: f64) -> (Vec3, Vec3) {
+    let Some(pairs) = points.len().checked_sub(2) else {
+        return (points.first().map_or(Vec3::ZERO, |(_, p)| *p), Vec3::ZERO);
+    };
+    let next = points.partition_point(|(at, _)| *at < value);
+    let [(a, from), (b, to)] = [0, 1].map(|i| points[next.saturating_sub(1).min(pairs) + i]);
+    let span = (b - a).max(f64::EPSILON);
+    let share = ((value - a) / span).clamp(0.0, 1.0);
+    (from.lerp(to, share as f32), (to - from) / span as f32)
+}
+
+/// The value where a path comes nearest to `at` on screen. Of the places about as near, where the path crosses or closes on itself in the view, the one nearest to `value`.
+fn nearest_on_path(
+    points: &[(f64, Vec3)],
+    camera: &Camera,
+    bounds: iced::Rectangle,
+    at: glam::Vec2,
+    value: f64,
+) -> Option<f64> {
+    let ray = screen_ray(camera, iced::Point::new(at.x, at.y), bounds);
+    let on_screen: Vec<Option<glam::Vec2>> = points
+        .iter()
+        .map(|(_, p)| to_screen(camera, bounds, *p))
+        .collect();
+    // Per stretch its distance on screen and the value there, `None` behind the camera.
+    let stretches: Vec<Option<(f32, f64)>> = points
+        .windows(2)
+        .zip(on_screen.windows(2))
+        .map(|(pair, screen)| {
+            let [(a, from), (b, to)] = [pair[0], pair[1]];
+            let distance = segment_distance(at, screen[0]?, screen[1]?);
+            let along = (to - from)
+                .try_normalize()
+                .and_then(|unit| along_axis(&ray, from, unit))
+                .unwrap_or(0.0);
+            let share = f64::from(along / from.distance(to).max(f32::EPSILON)).clamp(0.0, 1.0);
+            Some((distance, (b - a).mul_add(share, a)))
+        })
+        .collect();
+    let distance = |i: usize| stretches[i].map_or(f32::INFINITY, |(distance, _)| distance);
+    let near: Vec<(f32, f64)> = (0..stretches.len())
+        .filter(|&i| {
+            (i == 0 || distance(i) <= distance(i - 1))
+                && (i + 1 == stretches.len() || distance(i) <= distance(i + 1))
+        })
+        .filter_map(|i| stretches[i])
+        .collect();
+    let least = near.iter().map(|(d, _)| *d).reduce(f32::min)?;
+    near.into_iter()
+        .filter(|(distance, _)| *distance <= least + KNOB_PX)
+        .map(|(_, at)| at)
+        .min_by(|a, b| (a - value).abs().total_cmp(&(b - value).abs()))
 }
 
 /// `from` turned `degrees` about `axis` through `center`.
@@ -656,7 +818,7 @@ pub(super) fn grab_value_handle(
     grab_px: f32,
     touch: bool,
 ) -> bool {
-    let Some(handle) = state.tools.value_handle else {
+    let Some(handle) = state.tools.value_handle.clone() else {
         return false;
     };
     let cursor = state.view.cursor_position;
@@ -669,6 +831,7 @@ pub(super) fn grab_value_handle(
         bounds,
         cursor,
         touch,
+        state.inbox.rounding,
     ));
     // The press belongs to the handle, so its release neither picks nor pans.
     state.view.press_position = None;
@@ -693,7 +856,10 @@ pub(super) fn grab_pattern_handle(
         bounds,
         cursor,
         touch,
+        state.inbox.rounding,
     ));
+    // A finger grabs from farther away than it hovers.
+    state.clear_model_hover();
     state.view.press_position = None;
     state.view.dragging = false;
     true
@@ -723,7 +889,7 @@ pub(super) fn pattern_handle_at(
             };
             distance(a).total_cmp(&distance(b))
         })
-        .copied()
+        .cloned()
 }
 
 /// A dragged pattern count raised at most [`COUNT_RISE_PER_MOVE`] past the dialog's count, and not at all once the regions build slowly.
@@ -775,6 +941,7 @@ pub(super) fn drag_value_handle(
     state.tools.value_handle_hover = state
         .tools
         .value_handle
+        .as_ref()
         .is_some_and(|h| h.grabs(&state.view.camera, bounds, position, state.grab_px(false)));
     state.tools.pattern_handle_hover =
         pattern_handle_at(state, bounds, position, state.grab_px(false)).map(|h| h.target);

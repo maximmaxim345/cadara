@@ -6,8 +6,9 @@ mod random;
 
 use module::{DataSection, Module};
 use project::{
-    BranchId, Change, ChangeBuilder, DataId, FieldWrite, FieldWrites, LogEntry, LogKey, LogPayload,
-    ModuleRegistry, Project, ProjectView, ProjectViewError, SessionId, UserId, UserStateAt,
+    BranchId, Change, ChangeBuilder, DataId, DataReferences, FieldWrite, FieldWrites, LogEntry,
+    LogKey, LogPayload, ModuleRegistry, Project, ProjectView, ProjectViewError, SessionId, UserId,
+    UserStateAt,
 };
 use random::Random;
 use serde::{Deserialize, Serialize};
@@ -78,6 +79,12 @@ impl Module for RecordModule {
 
     fn version() -> u32 {
         1
+    }
+}
+
+impl DataReferences for RecordModule {
+    fn references(_: &Record) -> Vec<DataId> {
+        Vec::new()
     }
 }
 
@@ -481,13 +488,12 @@ fn check_sequences(seeds: std::ops::Range<u64>) {
     for seed in seeds {
         run(seed, 120, &mut counts);
     }
-    // Those of version 2 replay the whole log, since they change what the entries after the one
-    // they reach were written apart from. Those with nothing to reach write nothing and count in
-    // neither.
-    let (all, followed) = (counts.all[0], counts.followed[0]);
+    // Those with nothing to reach write nothing and count in neither.
+    let (all, followed) = (counts.all, counts.followed);
     assert!(
-        all > 50 && followed > all * 2 / 3,
-        "{followed} of {all} steps of version 1 went on from the view before"
+        all.iter().all(|all| *all > 50)
+            && (0..2).all(|version| followed[version] > all[version] * 2 / 3),
+        "{followed:?} of {all:?} steps of versions 1 and 2 went on from the view before"
     );
 }
 
@@ -641,6 +647,48 @@ fn stepping_read_only_copies_replays_few_entries() {
             previous <= 2 * 16,
             "the copy before {position} applied {previous} records"
         );
+    }
+}
+
+#[test]
+fn many_branches_replay_few_entries() {
+    let _counting = COUNTING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut reg = ModuleRegistry::new();
+    reg.register_references::<RecordModule>();
+    let (mut project, data) = long_history(&reg, 1000);
+    let main = BranchId::main();
+    let mut branches = Vec::new();
+    for number in 0..20 {
+        project.switch_branch(main);
+        let past = project.log()[40 * (number + 1)].key();
+        let taken = if number % 2 == 0 {
+            project.heads()
+        } else {
+            project.heads_at(past)
+        };
+        let branch = BranchId::new();
+        let name = format!("Branch {number}");
+        project
+            .create_branch_at(branch, &name, main, taken, &reg)
+            .expect("a new branch");
+        record(&mut project, &reg, data, 2000, true, false);
+        branches.push((branch, project.log().last().expect("an edit").key()));
+    }
+
+    let entries = project.log().len();
+    let history = applied_by(|| drop(project.history(&reg).expect("registered")));
+    assert!(
+        history <= 2 * entries,
+        "the history of {entries} entries on 20 branches applied {history} records"
+    );
+    for (branch, newest) in branches {
+        let copy = project
+            .read_only_on(&reg, branch, Some(newest), UserStateAt::Present)
+            .expect("registered");
+        let view = applied_by(|| drop(copy.create_view(&reg).expect("registered")));
+        assert!(view <= 16, "the view of a copy applied {view} records");
     }
 }
 

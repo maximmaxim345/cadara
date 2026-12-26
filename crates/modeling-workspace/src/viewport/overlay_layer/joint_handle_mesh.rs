@@ -18,7 +18,7 @@ pub(super) fn joint_handle_triangles(
         .tools
         .part_drag
         .as_ref()
-        .filter(|d| d.instance == handles.instance && d.handle.is_some());
+        .filter(|d| d.path == [handles.instance] && d.handle.is_some());
     let active = drag
         .and_then(|d| d.handle)
         .or(state.tools.joint_handle_hover);

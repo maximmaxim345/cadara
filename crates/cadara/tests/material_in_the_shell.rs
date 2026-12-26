@@ -122,7 +122,10 @@ fn history_neither_lists_nor_opens_the_dialog() {
     shell.workspace_msg("part:0");
     shell.workspace_msg("material");
     assert!(!has(&shell.dump(), "debug dump material dialog:"));
-    assert_eq!(shell.notice().as_deref(), Some(workspace::READ_ONLY));
+    assert_eq!(
+        shell.notice().as_deref(),
+        Some(&*workspace::ReadOnly::HISTORY.text)
+    );
 }
 
 #[test]

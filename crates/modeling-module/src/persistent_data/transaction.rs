@@ -1,5 +1,5 @@
 use crate::body::{BodyId, PieceMark};
-use crate::expression::{Expression, Parameter, Units};
+use crate::expression::{Expression, LengthUnit, Parameter, Units};
 use crate::flat_pattern::FlatPattern;
 use crate::number::Input;
 use crate::operation::{ModelingChange, ModelingOperation};
@@ -48,12 +48,14 @@ pub enum ModelingTransaction {
         /// Text of the parameter's value when deleted, `None` leaves its uses unresolved.
         value: Option<String>,
         /// What the solve of each sketch it solved moved, as for `SetExpression`, empty for one that
-        /// moved nothing. A sketch left out was not solved and moves nothing.
+        /// moved nothing. A sketch left out was not solved and moves nothing, one marked `unsolved`
+        /// keeps its expressions.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         settled: Option<Vec<SettledStep>>,
     },
     SetUnits(Units),
-    /// Puts each second reference in place of the first wherever the step holds it.
+    /// Puts each second reference in place of the first wherever the step holds it. Of several for
+    /// one, a list of picks takes all and any other field the first.
     ReplaceReferences {
         step_id: Uuid,
         replacements: Vec<(TopoRef, TopoRef)>,
@@ -112,6 +114,9 @@ pub struct Create {
     pub name: String,
     pub operation: ModelingOperation,
     pub part_number: Option<u32>,
+    /// [`Step::joins_touching`](crate::persistent_data::Step::joins_touching).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub joins_touching: bool,
     /// The folder the step goes into.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<Uuid>,
@@ -146,6 +151,16 @@ pub struct Reorder {
 }
 
 impl ModelingTransaction {
+    /// What a new part records to show lengths in `length`, `None` for the unit it has anyway.
+    #[must_use]
+    pub fn start_in(length: LengthUnit) -> Option<Self> {
+        let units = Units {
+            length,
+            ..Units::default()
+        };
+        (units != Units::default()).then_some(Self::SetUnits(units))
+    }
+
     /// The step an edit or expression transaction targets.
     #[must_use]
     pub(crate) const fn step_id(&self) -> Option<Uuid> {
@@ -215,6 +230,7 @@ impl ModelingTransaction {
                     ..
                 },
             ) => step_id == earlier_step,
+            (Self::Rename(rename), Self::Rename(earlier)) => rename.id == earlier.id,
             _ => false,
         }
     }

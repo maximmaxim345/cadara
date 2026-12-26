@@ -1,6 +1,7 @@
 #include "shape.hpp"
 #include "failure.hpp"
 #include "fillet_corner.hpp"
+#include "section_match.hpp"
 #include "BRepAlgoAPI_Common.hxx"
 #include "BRepBuilderAPI_Copy.hxx"
 #include "BRepAlgoAPI_Cut.hxx"
@@ -42,9 +43,12 @@
 #include <BRepOffsetAPI_MakeOffset.hxx>
 #include <ShapeFix_Shell.hxx>
 #include <BRepClass_FaceClassifier.hxx>
-#include <BRepOffset_MakeOffset.hxx>
 #include <ChFi3d.hxx>
+#include <GCPnts_AbscissaPoint.hxx>
+#include <ElSLib.hxx>
 #include <GCPnts_TangentialDeflection.hxx>
+#include <GeomAPI_IntCS.hxx>
+#include <Geom_Plane.hxx>
 #include <GProp_GProps.hxx>
 #include <Extrema_ExtCC.hxx>
 #include <Extrema_POnCurv.hxx>
@@ -54,10 +58,14 @@
 #include <Geom_ConicalSurface.hxx>
 #include <Geom_Curve.hxx>
 #include <Geom_CylindricalSurface.hxx>
+#include <Geom_Ellipse.hxx>
 #include <Geom_Line.hxx>
 #include <Geom_OffsetSurface.hxx>
 #include <Geom_RectangularTrimmedSurface.hxx>
 #include <Geom_OffsetCurve.hxx>
+#include <cstdint>
+#include <gp_Pln.hxx>
+#include <unordered_map>
 #include <Geom_Plane.hxx>
 #include <Geom_Surface.hxx>
 #include <Geom_SweptSurface.hxx>
@@ -76,6 +84,7 @@
 #include <Poly_Triangulation.hxx>
 #include <Poly_TriangulationParameters.hxx>
 #include <TopExp.hxx>
+#include <TopLoc_Location.hxx>
 #include <Standard_ConstructionError.hxx>
 #include <Standard_Failure.hxx>
 #include <Standard_NullObject.hxx>
@@ -86,6 +95,7 @@
 #include <TopoDS_Iterator.hxx>
 #include <NCollection_DataMap.hxx>
 #include <NCollection_IndexedDataMap.hxx>
+#include <NCollection_IndexedMap.hxx>
 #include <NCollection_List.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
 #include <math.hxx>
@@ -246,6 +256,18 @@ void throw_not_done(const BRepBuilderAPI_MakeShape &maker) {
     message += ": " + dumped;
   }
   throw StdFail_NotDone(message.c_str());
+}
+
+bool is_within_reach(const TopoDS_Shape &shape) {
+  for (TopExp_Explorer it(shape, TopAbs_VERTEX); it.More(); it.Next()) {
+    const gp_Pnt at = BRep_Tool::Pnt(TopoDS::Vertex(it.Current()));
+    for (const double along : {at.X(), at.Y(), at.Z()}) {
+      if (!std::isfinite(along) || Precision::IsInfinite(along)) {
+        return false;
+      }
+    }
+  }
+  return true;
 }
 
 Edge edge_of(BRepBuilderAPI_MakeEdge &maker) {
@@ -450,6 +472,9 @@ Shape Shape::common(const Shape &other) const {
     tools.Append(explorer.Current());
   }
   BRepAlgoAPI_Common common;
+  if (!is_within_reach(shape) || !is_within_reach(other.shape)) {
+    throw_not_done(common);
+  }
   common.SetArguments(arguments);
   common.SetTools(tools);
   return built_shape(common);
@@ -1020,6 +1045,42 @@ bool Shape::enclosing_box(double *out) const {
   return true;
 }
 
+bool Shape::exact_box(double *out) const {
+  Bnd_Box box;
+  for (TopExp_Explorer it(shape, TopAbs_VERTEX); it.More(); it.Next()) {
+    box.Add(BRep_Tool::Pnt(TopoDS::Vertex(it.Current())));
+  }
+  const auto widen = [&box](const TopoDS_Shape &part) {
+    // The exact box is costly on curved faces, so one whose loose box adds nothing is skipped.
+    Bnd_Box loose;
+    BRepBndLib::Add(part, loose, false);
+    if (loose.IsVoid()) {
+      return;
+    }
+    if (!box.IsVoid()) {
+      double b[6], l[6];
+      box.Get(b[0], b[1], b[2], b[3], b[4], b[5]);
+      loose.Get(l[0], l[1], l[2], l[3], l[4], l[5]);
+      if (l[0] >= b[0] && l[1] >= b[1] && l[2] >= b[2] && l[3] <= b[3] && l[4] <= b[4] &&
+          l[5] <= b[5]) {
+        return;
+      }
+    }
+    BRepBndLib::AddOptimal(part, box, false, false);
+  };
+  for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
+    widen(it.Current());
+  }
+  for (TopExp_Explorer it(shape, TopAbs_EDGE, TopAbs_FACE); it.More(); it.Next()) {
+    widen(it.Current());
+  }
+  if (box.IsVoid()) {
+    return false;
+  }
+  box.Get(out[0], out[1], out[2], out[3], out[4], out[5]);
+  return true;
+}
+
 namespace {
 class StopIndicator : public Message_ProgressIndicator {
   const StopSignal &signal;
@@ -1057,8 +1118,130 @@ bool Shape::distance(const Shape &other, double *out,
   return true;
 }
 
+namespace {
+
+using FaceMap = NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>;
+
+FaceMap faces_of(const TopoDS_Shape &shape) {
+  FaceMap faces;
+  TopExp::MapShapes(shape, TopAbs_FACE, faces);
+  return faces;
+}
+
+bool on_same_surface(const TopoDS_Shape &a, const TopoDS_Shape &b) {
+  TopLoc_Location at_a, at_b;
+  const Handle(Geom_Surface) surface_a = BRep_Tool::Surface(TopoDS::Face(a), at_a);
+  const Handle(Geom_Surface) surface_b = BRep_Tool::Surface(TopoDS::Face(b), at_b);
+  return surface_a == surface_b && at_a == at_b;
+}
+
+bool on_same_side(const TopoDS_Shape &a, const TopoDS_Shape &b) {
+  return a.Orientation() == b.Orientation() && on_same_surface(a, b);
+}
+
+// The area of those of `faces` that lie `where` `face` does.
+double area_beside(const FaceMap &faces, const TopoDS_Shape &face,
+                   bool (*where)(const TopoDS_Shape &, const TopoDS_Shape &)) {
+  double area = 0.0;
+  for (const TopoDS_Shape &other : faces) {
+    if (where(other, face)) {
+      GProp_GProps props;
+      BRepGProp::SurfaceProperties(other, props);
+      area += props.Mass();
+    }
+  }
+  return area;
+}
+
+bool holds(const FaceMap &faces, const TopoDS_Shape &face) {
+  const int index = faces.FindIndex(face);
+  return index > 0 && faces(index).IsEqual(face);
+}
+
+// Whether a solid with the faces `cut`, which the kernel cut `other` from `body` as, holds material both have.
+bool holds_shared(const FaceMap &cut, const TopoDS_Shape &body, const FaceMap &here,
+                  const FaceMap &there) {
+  for (const TopoDS_Shape &face : cut) {
+    if (holds(here, face) && holds(there, face)) {
+      return true;
+    }
+  }
+  // The solid it was cut from would have left such a face in it.
+  for (TopExp_Explorer solids(body, TopAbs_SOLID); solids.More(); solids.Next()) {
+    const FaceMap own = faces_of(solids.Current());
+    if (std::any_of(own.begin(), own.end(), [&](const TopoDS_Shape &f) { return holds(there, f); })
+        && std::any_of(own.begin(), own.end(), [&](const TopoDS_Shape &f) {
+             return std::any_of(cut.begin(), cut.end(),
+                                [&](const TopoDS_Shape &c) { return on_same_side(c, f); });
+           })) {
+      return false;
+    }
+  }
+  // Every face was trimmed: what a cut takes of one is what the trimming took, not what it left.
+  for (const TopoDS_Shape &face : cut) {
+    const double left = area_beside(there, face, on_same_side);
+    if (left <= 0.0) {
+      continue;
+    }
+    const double whole = area_beside(here, face, on_same_side);
+    const double taken = area_beside(cut, face, on_same_side);
+    if (taken > std::max(2.0 * std::abs(whole - left), std::min(whole, left) / 2.0)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// `cut`, what the kernel cut `other` from `body` as, without the solids that hold material both have.
+TopoDS_Shape without_shared(const TopoDS_Shape &cut, const TopoDS_Shape &body,
+                            const TopoDS_Shape &other) {
+  const FaceMap here = faces_of(body);
+  const FaceMap there = faces_of(other);
+  TopoDS_Compound kept;
+  BRep_Builder builder;
+  builder.MakeCompound(kept);
+  bool dropped = false;
+  for (TopExp_Explorer solids(cut, TopAbs_SOLID); solids.More(); solids.Next()) {
+    if (holds_shared(faces_of(solids.Current()), body, here, there)) {
+      dropped = true;
+    } else {
+      builder.Add(kept, solids.Current());
+    }
+  }
+  return dropped ? TopoDS_Shape(kept) : cut;
+}
+
+} // namespace
+
+bool Shape::new_faces_bound(const Shape &before, const ShapeList &cuts, double tolerance) const {
+  const FaceMap old = faces_of(before.shape);
+  const FaceMap now = faces_of(shape);
+  bool any = false;
+  for (const TopoDS_Shape &face : now) {
+    if (std::any_of(old.begin(), old.end(),
+                    [&](const TopoDS_Shape &o) { return on_same_surface(o, face); })) {
+      continue;
+    }
+    any = true;
+    const double wanted = area_beside(now, face, on_same_surface);
+    double found = 0.0;
+    for (const Shape &cut : cuts.shapes) {
+      for (TopExp_Explorer solids(cut.shape, TopAbs_SOLID); solids.More(); solids.Next()) {
+        found += area_beside(faces_of(solids.Current()), face, on_same_surface);
+      }
+    }
+    if (std::abs(found - wanted) > tolerance * wanted) {
+      return false;
+    }
+  }
+  return any;
+}
+
 ShapeList Shape::differences(const Shape &other) const {
   ShapeList list;
+  if (!is_within_reach(shape) || !is_within_reach(other.shape)) {
+    return list;
+  }
   NCollection_List<TopoDS_Shape> arguments;
   arguments.Append(shape);
   arguments.Append(other.shape);
@@ -1071,8 +1254,8 @@ ShapeList Shape::differences(const Shape &other) const {
   BRepAlgoAPI_Cut forward(shape, other.shape, intersection, true);
   BRepAlgoAPI_Cut backward(shape, other.shape, intersection, false);
   if (forward.IsDone() && backward.IsDone()) {
-    list.shapes.push_back(Shape{forward.Shape()});
-    list.shapes.push_back(Shape{backward.Shape()});
+    list.shapes.push_back(Shape{without_shared(forward.Shape(), shape, other.shape)});
+    list.shapes.push_back(Shape{without_shared(backward.Shape(), other.shape, shape)});
   }
   return list;
 }
@@ -1168,39 +1351,51 @@ Vertex Shape::as_vertex() const { return Vertex{TopoDS::Vertex(shape)}; }
 
 // ShapeOperation
 
-ShapeOperation ShapeOperation::fuse(const Shape &a, const Shape &b) {
+// The boolean of two shapes, left unfinished when one of them is out of reach.
+template <typename Algo>
+static ShapeOperation with_tool(const Shape &a, const Shape &b) {
   ShapeOperation op;
-  op.maker = std::make_unique<BRepAlgoAPI_Fuse>(a.shape, b.shape);
+  op.maker = is_within_reach(a.shape) && is_within_reach(b.shape)
+                 ? std::make_unique<Algo>(a.shape, b.shape)
+                 : std::make_unique<Algo>();
   return op;
+}
+
+ShapeOperation ShapeOperation::fuse(const Shape &a, const Shape &b) {
+  return with_tool<BRepAlgoAPI_Fuse>(a, b);
 }
 
 ShapeOperation ShapeOperation::subtract(const Shape &a, const Shape &b) {
-  ShapeOperation op;
-  op.maker = std::make_unique<BRepAlgoAPI_Cut>(a.shape, b.shape);
-  return op;
+  return with_tool<BRepAlgoAPI_Cut>(a, b);
 }
 
 ShapeOperation ShapeOperation::intersect(const Shape &a, const Shape &b) {
-  ShapeOperation op;
-  op.maker = std::make_unique<BRepAlgoAPI_Common>(a.shape, b.shape);
-  return op;
+  return with_tool<BRepAlgoAPI_Common>(a, b);
 }
 
 template <typename Algo>
 static ShapeOperation with_tools(const Shape &a, const ShapeList &tools,
-                                 double fuzzy = 0.0) {
+                                 double fuzzy = 0.0, bool intact = false) {
   NCollection_List<TopoDS_Shape> arguments;
   arguments.Append(a.shape);
   NCollection_List<TopoDS_Shape> list;
+  bool within_reach = is_within_reach(a.shape);
   for (const Shape &tool : tools.shapes) {
     list.Append(tool.shape);
+    within_reach = within_reach && is_within_reach(tool.shape);
   }
   auto algo = std::make_unique<Algo>();
+  if (!within_reach) {
+    ShapeOperation unfinished;
+    unfinished.maker = std::move(algo);
+    return unfinished;
+  }
   algo->SetArguments(arguments);
   algo->SetTools(list);
   if (fuzzy > 0.0) {
     algo->SetFuzzyValue(fuzzy);
   }
+  algo->SetNonDestructive(intact);
   algo->Build();
   ShapeOperation op;
   op.maker = std::move(algo);
@@ -1210,6 +1405,12 @@ static ShapeOperation with_tools(const Shape &a, const ShapeList &tools,
 ShapeOperation ShapeOperation::fuse_all(const Shape &a, const ShapeList &tools,
                                         double fuzzy) {
   return with_tools<BRepAlgoAPI_Fuse>(a, tools, fuzzy);
+}
+
+ShapeOperation ShapeOperation::fuse_all_intact(const Shape &a,
+                                               const ShapeList &tools,
+                                               double fuzzy) {
+  return with_tools<BRepAlgoAPI_Fuse>(a, tools, fuzzy, true);
 }
 
 ShapeOperation ShapeOperation::subtract_all(const Shape &a,
@@ -2160,6 +2361,27 @@ Edge Edge::from_cubics(const double *controls, const double *spans, size_t count
   return edge_of(maker);
 }
 
+Edge Edge::from_ellipse(const double *places, double from, double to) {
+  const auto place = [&](int i) { return gp_Pnt(places[3 * i], places[3 * i + 1], places[3 * i + 2]); };
+  const gp_Pnt center = place(0);
+  gp_Vec x(center, place(1)), y(center, place(2));
+  // The kernel takes the longer axis first.
+  if (y.Magnitude() > x.Magnitude()) {
+    const gp_Vec first = x;
+    x = y;
+    y = first.Reversed();
+    from -= M_PI_2;
+    to -= M_PI_2;
+  }
+  if (y.Magnitude() <= gp::Resolution()) {
+    throw Standard_ConstructionError("Geom_Ellipse got an axis without length");
+  }
+  const gp_Ax2 axes(center, gp_Dir(x.Crossed(y)), gp_Dir(x));
+  Handle(Geom_Ellipse) curve = new Geom_Ellipse(axes, x.Magnitude(), y.Magnitude());
+  BRepBuilderAPI_MakeEdge maker(curve, from, to);
+  return edge_of(maker);
+}
+
 Edge Edge::from_2d_curve(const occara::geom::Curve2D &curve,
                          const occara::geom::Surface &surface) {
   if (curve.curve.IsNull() || surface.surface.IsNull()) {
@@ -2227,6 +2449,36 @@ bool Edge::circle_radius(double &radius) const {
   return true;
 }
 
+bool Edge::ellipse_axes(double *places) const {
+  double first, last;
+  if (BRep_Tool::Curve(edge, first, last).IsNull()) {
+    return false;
+  }
+  const BRepAdaptor_Curve curve(edge);
+  gp_Pnt center;
+  gp_Vec x, y;
+  if (curve.GetType() == GeomAbs_Circle) {
+    const gp_Circ circle = curve.Circle();
+    center = circle.Location();
+    x = gp_Vec(circle.XAxis().Direction()) * circle.Radius();
+    y = gp_Vec(circle.YAxis().Direction()) * circle.Radius();
+  } else if (curve.GetType() == GeomAbs_Ellipse) {
+    const gp_Elips ellipse = curve.Ellipse();
+    center = ellipse.Location();
+    x = gp_Vec(ellipse.XAxis().Direction()) * ellipse.MajorRadius();
+    y = gp_Vec(ellipse.YAxis().Direction()) * ellipse.MinorRadius();
+  } else {
+    return false;
+  }
+  const gp_Pnt at[] = {center, center.Translated(x), center.Translated(y)};
+  for (int i = 0; i < 3; ++i) {
+    places[3 * i] = at[i].X();
+    places[3 * i + 1] = at[i].Y();
+    places[3 * i + 2] = at[i].Z();
+  }
+  return true;
+}
+
 bool Edge::sample(double *out, size_t count) const {
   if (count < 2 || BRep_Tool::Degenerated(edge)) {
     return false;
@@ -2256,6 +2508,79 @@ bool Edge::ends(double *out) const {
     out[3 * i + 2] = points[i].Z();
   }
   return true;
+}
+
+namespace {
+// Splits a curve into cubic pieces that share its points and directions at their ends.
+struct CubicPieces {
+  const BRepAdaptor_Curve &curve;
+  double gap;
+  // Where the curve turns a corner, its direction is read just beside.
+  std::vector<double> corners;
+  std::vector<double> out;
+
+  gp_Vec direction(double at, double toward) const {
+    for (const double corner : corners) {
+      if (std::abs(corner - at) < 1e-12 * (1.0 + std::abs(at))) {
+        at += 1e-9 * (toward - at);
+        break;
+      }
+    }
+    gp_Pnt point;
+    gp_Vec speed;
+    curve.D1(at, point, speed);
+    return speed;
+  }
+
+  void add(double from, double to, int halvings) {
+    const double span = to - from;
+    const gp_XYZ a = curve.Value(from).XYZ(), d = curve.Value(to).XYZ();
+    const gp_XYZ b = a + direction(from, to).XYZ() * (span / 3.0);
+    const gp_XYZ c = d - direction(to, from).XYZ() * (span / 3.0);
+    bool close = true;
+    // Uneven places, so a curve that repeats itself can't agree at all of them by chance.
+    for (const double t : {0.17, 0.39, 0.58, 0.83}) {
+      const double s = 1.0 - t;
+      const gp_XYZ at = a * (s * s * s) + b * (3.0 * s * s * t) + c * (3.0 * s * t * t) + d * (t * t * t);
+      close = close && (at - curve.Value(from + span * t).XYZ()).Modulus() <= gap;
+    }
+    if (!close && halvings > 0) {
+      const double middle = from + 0.5 * span;
+      add(from, middle, halvings - 1);
+      add(middle, to, halvings - 1);
+      return;
+    }
+    for (const gp_XYZ &control : {a, b, c, d}) {
+      out.insert(out.end(), {control.X(), control.Y(), control.Z()});
+    }
+    out.push_back(span);
+  }
+};
+} // namespace
+
+std::vector<double> Edge::cubics(double gap) const {
+  if (BRep_Tool::Degenerated(edge)) {
+    return {};
+  }
+  const BRepAdaptor_Curve curve(edge);
+  if (Precision::IsInfinite(curve.FirstParameter()) || Precision::IsInfinite(curve.LastParameter())) {
+    return {};
+  }
+  const auto breaks = [&](GeomAbs_Shape smooth) {
+    NCollection_Array1<double> at(1, curve.NbIntervals(smooth) + 1);
+    curve.Intervals(at, smooth);
+    return std::vector<double>(at.begin(), at.end());
+  };
+  std::vector<double> corners = breaks(GeomAbs_C1);
+  corners.erase(corners.begin());
+  corners.pop_back();
+  CubicPieces pieces{curve, gap, corners, {}};
+  // Between two breaks the curve is one polynomial, which a cubic one meets exactly.
+  const std::vector<double> smooth = breaks(GeomAbs_CN);
+  for (std::size_t i = 0; i + 1 < smooth.size(); ++i) {
+    pieces.add(smooth[i], smooth[i + 1], 14);
+  }
+  return pieces.out;
 }
 
 void Edge::endpoints(Vertex &first, Vertex &last) const {
@@ -2293,6 +2618,89 @@ bool Edge::curve_ends(double *out) const {
     std::copy(values, values + 7, out);
   }
   return true;
+}
+
+bool Edge::part(double from, double to, Edge &out) const {
+  if (edge.IsNull() || BRep_Tool::Degenerated(edge)) {
+    return false;
+  }
+  double first, last;
+  Handle(Geom_Curve) curve = BRep_Tool::Curve(edge, first, last);
+  if (curve.IsNull()) {
+    return false;
+  }
+  if (const auto trimmed = Handle(Geom_TrimmedCurve)::DownCast(curve)) {
+    curve = trimmed->BasisCurve();
+  }
+  const GeomAdaptor_Curve adaptor(curve);
+  const double length = GCPnts_AbscissaPoint::Length(adaptor, first, last);
+  const double tolerance = Precision::Confusion();
+  if (to - from <= tolerance || to - from > length + tolerance ||
+      ((from < -tolerance || to > length + tolerance) && !curve->IsPeriodic())) {
+    return false;
+  }
+  TopoDS_Vertex ends[2];
+  TopExp::Vertices(edge, ends[0], ends[1]);
+  TopoDS_Vertex vertices[2];
+  double parameters[2];
+  const double at[2] = {from, to};
+  for (int i = 0; i < 2; ++i) {
+    if (std::abs(at[i]) <= tolerance) {
+      parameters[i] = first;
+      vertices[i] = ends[0];
+    } else if (std::abs(at[i] - length) <= tolerance) {
+      parameters[i] = last;
+      vertices[i] = ends[1];
+    } else {
+      const GCPnts_AbscissaPoint point(adaptor, at[i], first);
+      if (!point.IsDone()) {
+        return false;
+      }
+      parameters[i] = point.Parameter();
+    }
+    if (vertices[i].IsNull()) {
+      vertices[i] = BRepBuilderAPI_MakeVertex(curve->Value(parameters[i]));
+    }
+  }
+  // Each vertex once per edge, or the stretch counts as closed.
+  BRepBuilderAPI_MakeEdge maker(curve, TopoDS::Vertex(vertices[0].Oriented(TopAbs_FORWARD)),
+                                TopoDS::Vertex(vertices[1].Oriented(TopAbs_REVERSED)),
+                                parameters[0], parameters[1]);
+  if (!maker.IsDone()) {
+    return false;
+  }
+  out.edge = TopoDS::Edge(maker.Edge().Oriented(edge.Orientation()));
+  return true;
+}
+
+std::vector<double> Edge::crossings(const geom::Point &origin,
+                                    const geom::Direction &normal) const {
+  std::vector<double> lengths;
+  double first, last;
+  if (edge.IsNull() || BRep_Tool::Degenerated(edge)) {
+    return lengths;
+  }
+  const Handle(Geom_Curve) curve = BRep_Tool::Curve(edge, first, last);
+  if (curve.IsNull()) {
+    return lengths;
+  }
+  const Handle(Geom_TrimmedCurve) trimmed = new Geom_TrimmedCurve(curve, first, last);
+  GeomAPI_IntCS crossing(trimmed, new Geom_Plane(origin.point, normal.direction));
+  if (!crossing.IsDone()) {
+    return lengths;
+  }
+  const GeomAdaptor_Curve adaptor(curve, first, last);
+  for (int i = 1; i <= crossing.NbPoints(); ++i) {
+    double u, v, w;
+    crossing.Parameters(i, u, v, w);
+    if (w > first && w < last) {
+      lengths.push_back(GCPnts_AbscissaPoint::Length(adaptor, first, w));
+    } else {
+      lengths.push_back(w <= first ? 0.0 : GCPnts_AbscissaPoint::Length(adaptor, first, last));
+    }
+  }
+  std::sort(lengths.begin(), lengths.end());
+  return lengths;
 }
 
 // EdgeIterator
@@ -2473,6 +2881,21 @@ bool Face::revolution_axis(geom::Axis &axis) const {
   return true;
 }
 
+namespace {
+// The point of `face` in the middle of its parameters and the outward normal there.
+void middle_normal(const TopoDS_Face &face, const BRepAdaptor_Surface &surface,
+                   gp_Pnt &point, gp_Vec &normal) {
+  gp_Vec du, dv;
+  surface.D1((surface.FirstUParameter() + surface.LastUParameter()) / 2.0,
+             (surface.FirstVParameter() + surface.LastVParameter()) / 2.0,
+             point, du, dv);
+  normal = du.Crossed(dv);
+  if (face.Orientation() == TopAbs_REVERSED) {
+    normal.Reverse();
+  }
+}
+} // namespace
+
 bool Face::cylinder_span(double *out) const {
   const BRepAdaptor_Surface surface(face);
   if (surface.GetType() != GeomAbs_Cylinder) {
@@ -2489,17 +2912,117 @@ bool Face::cylinder_span(double *out) const {
     out[3 * i + 2] = ends[i].Z();
   }
   gp_Pnt point;
-  gp_Vec du, dv;
-  surface.D1((surface.FirstUParameter() + surface.LastUParameter()) / 2.0,
-             (surface.FirstVParameter() + surface.LastVParameter()) / 2.0,
-             point, du, dv);
-  gp_Vec normal = du.Crossed(dv);
-  if (face.Orientation() == TopAbs_REVERSED) {
-    normal.Reverse();
-  }
+  gp_Vec normal;
+  middle_normal(face, surface, point, normal);
   const gp_Vec offset(axis.Location(), point);
   const gp_Vec radial = offset - along * offset.Dot(along);
   out[6] = normal.Dot(radial) > 0.0 ? 1.0 : 0.0;
+  return true;
+}
+
+bool Face::whole_surface(const Shape &around, Face &whole) const {
+  Bnd_Box box;
+  BRepBndLib::Add(around.shape, box, true);
+  if (box.IsVoid()) {
+    return false;
+  }
+  const double margin = 0.1 * std::sqrt(box.SquareExtent()) + 1.0;
+  double low[3], high[3];
+  box.Get(low[0], low[1], low[2], high[0], high[1], high[2]);
+  const BRepAdaptor_Surface surface(face);
+  double first[2] = {surface.FirstUParameter(), surface.FirstVParameter()};
+  double last[2] = {surface.LastUParameter(), surface.LastVParameter()};
+  // Widens the bounds past every corner of the box, `along` giving a corner's
+  // parameters.
+  const auto reach = [&](auto along, int from) {
+    for (int corner = 0; corner < 8; ++corner) {
+      const gp_Pnt point((corner & 1) ? high[0] : low[0],
+                         (corner & 2) ? high[1] : low[1],
+                         (corner & 4) ? high[2] : low[2]);
+      double at[2] = {0.0, 0.0};
+      along(point, at);
+      for (int i = from; i < 2; ++i) {
+        first[i] = std::min(first[i], at[i] - margin);
+        last[i] = std::max(last[i], at[i] + margin);
+      }
+    }
+  };
+  BRepBuilderAPI_MakeFace make;
+  switch (surface.GetType()) {
+  case GeomAbs_Plane: {
+    const gp_Pln plane = surface.Plane();
+    reach(
+        [&](const gp_Pnt &p, double *at) {
+          ElSLib::Parameters(plane, p, at[0], at[1]);
+        },
+        0);
+    make = BRepBuilderAPI_MakeFace(plane, first[0], last[0], first[1], last[1]);
+    break;
+  }
+  case GeomAbs_Cylinder: {
+    const gp_Cylinder cylinder = surface.Cylinder();
+    reach(
+        [&](const gp_Pnt &p, double *at) {
+          ElSLib::Parameters(cylinder, p, at[0], at[1]);
+        },
+        1);
+    make =
+        BRepBuilderAPI_MakeFace(cylinder, 0.0, 2.0 * M_PI, first[1], last[1]);
+    break;
+  }
+  case GeomAbs_Cone: {
+    const gp_Cone cone = surface.Cone();
+    const double apex = -cone.RefRadius() / std::sin(cone.SemiAngle());
+    const bool above = (first[1] + last[1]) / 2.0 > apex;
+    const gp_Ax3 position = cone.Position();
+    const double slant = 1.0 / std::cos(cone.SemiAngle());
+    const gp_Vec up(position.Direction());
+    reach(
+        [&](const gp_Pnt &p, double *at) {
+          at[1] = gp_Vec(position.Location(), p).Dot(up) * slant;
+        },
+        1);
+    // Past its apex a cone turns inside out, so the face's own side ends there.
+    make = BRepBuilderAPI_MakeFace(cone, 0.0, 2.0 * M_PI,
+                                   above ? apex : first[1],
+                                   above ? last[1] : apex);
+    break;
+  }
+  case GeomAbs_Sphere:
+    make = BRepBuilderAPI_MakeFace(surface.Sphere(), 0.0, 2.0 * M_PI, -M_PI_2,
+                                   M_PI_2);
+    break;
+  case GeomAbs_Torus:
+    make = BRepBuilderAPI_MakeFace(surface.Torus(), 0.0, 2.0 * M_PI, 0.0,
+                                   2.0 * M_PI);
+    break;
+  default:
+    whole = *this;
+    return true;
+  }
+  if (!make.IsDone()) {
+    throw StdFail_NotDone("The surface makes no face");
+  }
+  whole = Face{TopoDS::Face(make.Face().Oriented(face.Orientation()))};
+  return true;
+}
+
+bool Face::sphere_axes(double *out) const {
+  const BRepAdaptor_Surface surface(face);
+  if (surface.GetType() != GeomAbs_Sphere) {
+    return false;
+  }
+  const gp_Ax3 position = surface.Sphere().Position();
+  const gp_Pnt center = position.Location();
+  out[0] = center.X();
+  out[1] = center.Y();
+  out[2] = center.Z();
+  put_direction(out + 3, position.Direction());
+  put_direction(out + 6, position.XDirection());
+  gp_Pnt point;
+  gp_Vec normal;
+  middle_normal(face, surface, point, normal);
+  out[9] = normal.Dot(gp_Vec(center, point)) > 0.0 ? 1.0 : 0.0;
   return true;
 }
 
@@ -2782,19 +3305,98 @@ Loft Loft::clone() const { return *this; }
 
 void Loft::add_wire(const Wire &wire) {
   loft.AddWire(wire.wire);
-  sections++;
+  sections.Append(wire.wire);
+}
+
+void Loft::add_vertex(const Vertex &vertex) {
+  loft.AddVertex(vertex.vertex);
+  sections.Append(vertex.vertex);
 }
 
 void Loft::ensure_wire_compatibility(bool check) {
   loft.CheckCompatibility(check);
+  compatible = check;
+}
+
+void Loft::follow_turns(bool follow) { along_turns = follow; }
+
+// Matches the wires here where the kernel would get it wrong: past sections that face far apart, and
+// beside a point, which it counts as a section of one edge, so it would cut the wires by angle.
+void Loft::match_wires() {
+  std::vector<TopoDS_Wire> wires;
+  for (const TopoDS_Shape &section : sections) {
+    if (section.ShapeType() == TopAbs_WIRE) {
+      wires.push_back(TopoDS::Wire(section));
+    }
+  }
+  const bool beside_point = static_cast<int>(wires.size()) < sections.Length();
+  if (!compatible || wires.size() < 2 || (!beside_point && !along_turns)) {
+    return;
+  }
+  // The kernel checks this too, but only after the match.
+  for (const TopoDS_Wire &wire : wires) {
+    for (TopExp_Explorer edges(wire, TopAbs_EDGE); edges.More(); edges.Next()) {
+      const TopoDS_Edge &edge = TopoDS::Edge(edges.Current());
+      double from = 0.0;
+      double to = 0.0;
+      BRep_Tool::Range(edge, from, to);
+      TopoDS_Vertex start, end;
+      TopExp::Vertices(edge, start, end);
+      if (start.IsNull() || end.IsNull() || !std::isfinite(from) || !std::isfinite(to) ||
+          Precision::IsInfinite(from) || Precision::IsInfinite(to)) {
+        throw StdFail_NotDone("a section of the loft has an edge without two ends");
+      }
+    }
+  }
+  const bool unroll = along_turns && SectionMatch::needs_unrolling(wires);
+  if (!unroll && !beside_point) {
+    return;
+  }
+  const SectionMatch match =
+      unroll ? SectionMatch::along_the_turn(wires, false) : SectionMatch::where_they_lie(wires);
+  BRepOffsetAPI_ThruSections joined(true);
+  joined.CheckCompatibility(false);
+  size_t next = 0;
+  for (const TopoDS_Shape &section : sections) {
+    if (section.ShapeType() == TopAbs_VERTEX) {
+      joined.AddVertex(TopoDS::Vertex(section));
+      continue;
+    }
+    // Generated counts the edges as they are stored, the faces follow them around the wire.
+    BRep_Builder builder;
+    TopoDS_Wire ordered;
+    builder.MakeWire(ordered);
+    for (const TopoDS_Edge &edge : match.edges[next++]) {
+      builder.Add(ordered, edge);
+    }
+    ordered.Closed(true);
+    joined.AddWire(ordered);
+  }
+  loft = joined;
+  matched = match.pieces;
 }
 
 Shape Loft::build() {
   // BRepOffsetAPI_ThruSections reads past its sections for fewer than two.
-  if (sections < 2) {
+  if (sections.Length() < 2) {
     throw StdFail_NotDone("BRepOffsetAPI_ThruSections needs at least two sections");
   }
+  match_wires();
   return built_shape(loft);
+}
+
+ShapeList Loft::generated(const Shape &sub) const {
+  const NCollection_List<TopoDS_Shape> *edges = matched.Seek(sub.shape);
+  if (!edges) {
+    return shape::generated(&loft, sub);
+  }
+  ShapeList list;
+  for (const TopoDS_Shape &edge : *edges) {
+    for (Shape &face : shape::generated(&loft, Shape{edge}).shapes) {
+      list.shapes.push_back(std::move(face));
+    }
+  }
+  return list;
 }
 
 Shape Loft::first_shape() const {
@@ -2803,6 +3405,89 @@ Shape Loft::first_shape() const {
 
 Shape Loft::last_shape() const {
   return Shape{const_cast<BRepOffsetAPI_ThruSections &>(loft).LastShape()};
+}
+
+// Planar solids
+
+namespace {
+
+// The straight edges between the corners of a planar solid, each made once.
+class CornerEdges {
+public:
+  CornerEdges(const std::vector<gp_Pnt> &corners,
+              const std::vector<double> &tolerances)
+      : corners(corners), tolerances(tolerances) {
+    for (std::size_t i = 0; i < corners.size(); ++i) {
+      TopoDS_Vertex vertex;
+      builder.MakeVertex(vertex, corners[i], tolerances.at(i));
+      vertices.push_back(vertex);
+    }
+  }
+
+  // The edge from corner `a` to `b`, reversed when it was made from `b` to `a`.
+  TopoDS_Shape between(std::uint32_t a, std::uint32_t b) {
+    const auto low = std::min(a, b);
+    const auto high = std::max(a, b);
+    auto [found, added] = edges.try_emplace((std::uint64_t{low} << 32) | high);
+    TopoDS_Edge &edge = found->second;
+    if (added) {
+      const gp_Vec along(corners.at(low), corners.at(high));
+      builder.MakeEdge(edge, new Geom_Line(corners[low], gp_Dir(along)),
+                       std::max(tolerances[low], tolerances[high]));
+      builder.Add(edge, vertices[low].Oriented(TopAbs_FORWARD));
+      builder.Add(edge, vertices[high].Oriented(TopAbs_REVERSED));
+      builder.Range(edge, 0.0, along.Magnitude());
+    }
+    return edge.Oriented(a == low ? TopAbs_FORWARD : TopAbs_REVERSED);
+  }
+
+private:
+  const std::vector<gp_Pnt> &corners;
+  const std::vector<double> &tolerances;
+  std::vector<TopoDS_Vertex> vertices;
+  std::unordered_map<std::uint64_t, TopoDS_Edge> edges;
+  BRep_Builder builder;
+};
+
+} // namespace
+
+Shape Shape::planar_solid(const std::vector<gp_Pnt> &corners,
+                          const std::vector<double> &tolerances,
+                          const std::vector<gp_Pln> &planes,
+                          const std::vector<std::uint32_t> &loops,
+                          const std::vector<std::uint32_t> &shells) {
+  CornerEdges edges(corners, tolerances);
+  BRep_Builder builder;
+  TopoDS_Solid solid;
+  builder.MakeSolid(solid);
+  std::size_t at = 0;
+  std::size_t face_index = 0;
+  for (const auto face_count : shells) {
+    TopoDS_Shell shell;
+    builder.MakeShell(shell);
+    for (std::uint32_t f = 0; f < face_count; ++f) {
+      TopoDS_Face face;
+      builder.MakeFace(face, new Geom_Plane(planes.at(face_index++)),
+                       Precision::Confusion());
+      const auto loop_count = loops.at(at++);
+      for (std::uint32_t l = 0; l < loop_count; ++l) {
+        TopoDS_Wire wire;
+        builder.MakeWire(wire);
+        const auto count = loops.at(at++);
+        for (std::uint32_t i = 0; i < count; ++i) {
+          builder.Add(wire, edges.between(loops.at(at + i),
+                                          loops.at(at + (i + 1) % count)));
+        }
+        at += count;
+        wire.Closed(true);
+        builder.Add(face, wire);
+      }
+      builder.Add(shell, face);
+    }
+    shell.Closed(true);
+    builder.Add(solid, shell);
+  }
+  return Shape{solid};
 }
 
 // SameDomainUnion

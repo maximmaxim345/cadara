@@ -1,6 +1,6 @@
 //! Creating and deleting the inline parts of an assembly.
 
-use crate::assembly::{AssemblyTransaction, InlinePart, Instance, InstanceTarget};
+use crate::assembly::{Assembly, AssemblyTransaction, InlinePart, Instance, InstanceTarget};
 use crate::build::BuiltAssembly;
 use crate::AssemblyModule;
 use modeling_module::expression::ParameterOverrides;
@@ -86,6 +86,8 @@ pub fn new_inline_part(
             grounded: host.persistent.instances().is_empty(),
             expressions: crate::number::Expressions::default(),
             overrides: ParameterOverrides::new(),
+            origin: None,
+            flexible: None,
         }),
     ] {
         host.apply_persistent(tx, cb);
@@ -118,13 +120,9 @@ pub fn delete_inline_part(
     let data = view
         .open_data_by_id::<ModelingModule>(part)
         .ok_or(DeletePartError::NotInlinePart)?;
-    let removed: Vec<AssemblyTransaction> = host
-        .persistent
-        .instances()
-        .iter()
-        .filter(|i| i.source == part)
-        .map(|i| AssemblyTransaction::RemoveInstance(i.id))
-        .collect();
+    let instances = host.persistent.placements_of(part);
+    let removal = host.persistent.removal(&instances, built);
+    let removed = host.persistent.remove(&removal);
     let kept = built.map_or_default(|built| host.persistent.kept_without(&removed, built));
     for tx in removed.into_iter().chain(kept) {
         host.apply_persistent(tx, cb);
@@ -134,14 +132,20 @@ pub fn delete_inline_part(
     Ok(())
 }
 
-/// The assembly holding `part` as one of its own parts, and that assembly's parameters.
+/// The assembly holding `part` as one of its own parts.
 #[must_use]
-pub fn host_parameters(view: &ProjectView, part: DataId) -> Option<(DataId, Parameters)> {
+pub fn host_of(view: &ProjectView, part: DataId) -> Option<(DataId, &Assembly)> {
     let primary = view.open_document(view.owner_of(part)?)?.primary();
     let host = view.open_data_by_id::<AssemblyModule>(primary)?;
     host.persistent
         .parts()
         .iter()
         .any(|p| p.data == part)
-        .then(|| (primary, host.persistent.parameters().clone()))
+        .then_some((primary, host.persistent))
+}
+
+/// The assembly holding `part` as one of its own parts, and that assembly's parameters.
+#[must_use]
+pub fn host_parameters(view: &ProjectView, part: DataId) -> Option<(DataId, Parameters)> {
+    host_of(view, part).map(|(data, host)| (data, host.parameters().clone()))
 }

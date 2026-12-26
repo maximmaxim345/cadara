@@ -1,25 +1,35 @@
 use crate::body::Marked;
+use crate::holes::ModelHoles;
+use crate::inputs::ProjectInputs;
 use crate::model_names::ModelNames;
 use crate::occurrence::{Leaf, Occurrence};
 use crate::operation::coil::Coil;
 use crate::operation::datum_axis::WorldLine;
 use crate::operation::draft::DraftFaces;
 use crate::operation::extrude::RegionSelection;
-use crate::operation::hole::{held_center, Hole, SketchPoints};
+use crate::operation::hole::{held_center, Along, Hole, SketchPoints};
+use crate::operation::move_body::AlignPick;
+use crate::operation::on_cylinder::OnCylinder;
 use crate::operation::open_chain::OpenChain;
-use crate::operation::pattern::{Axis, AxisRef};
+use crate::operation::pattern::{Axis, AxisRef, WorldAxis};
 use crate::operation::point::PointRef;
 use crate::operation::sketch::{
-    PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPlane,
+    oval_start_id, projected_axis_id, PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchEntity,
+    SketchPlane,
 };
 use crate::operation::sweep::CurveChain;
+use crate::operation::thread_step::{RoundWall, MIN_COVER};
 use crate::persistent_data::Step;
-use crate::profile::ProfileRegion;
-use crate::step_error::{AxisError, PointError, ProjectionError, StepError, StepNote, StepWarning};
+use crate::profile::{ProfileRegion, RegionLookup};
+use crate::snap::{FaceNormal, SnapGeometry};
+use crate::step_error::{
+    AxisError, LostPick, PointError, ProjectionError, StepError, StepNote, StepWarning,
+};
 use crate::topo::name::{GeometryKey, LidPart, TopoName, TopoRef};
-use crate::topo::registry::{Neighbors, Surroundings};
+use crate::topo::registry::{LiveSubshape, Neighbors, Surroundings};
 use crate::walk::{
     axis_line, face_frame, face_normal_line, point_at, project_edge, project_vertex, ChainEdges,
+    CylinderSeat,
 };
 use nalgebra::{Point3, Vector3};
 use occara::geom::Point;
@@ -51,6 +61,8 @@ pub struct BuiltModel {
     pub warnings: Vec<StepWarning>,
     /// What steps did that needs nothing done, shown as info lines in their dialogs.
     pub notes: Vec<StepNote>,
+    /// The picks steps found nothing for, which a new pick takes the place of.
+    pub lost_picks: Vec<LostPick>,
     /// The side each To next extrude landed on, for its dialog.
     pub next_sides: Vec<NextSide>,
     /// Resolved world frame of every sketch step, for viewport display.
@@ -59,6 +71,8 @@ pub struct BuiltModel {
     pub sketches: Vec<(Uuid, Sketch)>,
     /// Resolved world frame of every datum plane step.
     pub datum_frames: Vec<(Uuid, ResolvedFrame)>,
+    /// Every gear with teeth outside a body still has, in step order.
+    pub gears: Vec<crate::operation::gear::BuiltGear>,
     /// Points on the datum planes made through some or along a cylinder and on the datum axes,
     /// which a view draws them out to.
     pub datum_reach: Vec<(Uuid, Vec<Point3<f64>>)>,
@@ -79,6 +93,10 @@ pub struct BuiltModel {
     pub origins: crate::body::Origins,
     /// What the draft step the session previews would change.
     pub preview: Option<ToolPreview>,
+    /// Its holes, for copies of a part to fill.
+    pub holes: ModelHoles,
+    /// The box around it.
+    pub bounds: ModelBounds,
     /// What a viewer derived from this model, such as its mesh.
     pub derived: Derived,
     /// What picks look up in `shape`, made on first use.
@@ -117,6 +135,18 @@ pub enum RoundSeat {
     SketchPoint { sketch: Uuid, point: Uuid },
     /// Where the edge is now. Its name counts the sketch points of a hole, so it can't be followed.
     Place,
+}
+
+/// The box around the shape of a model, measured once and kept with it.
+///
+/// A clone measures anew, since a model copied to change it may have another one.
+#[derive(Debug, Default)]
+pub struct ModelBounds(OnceLock<Option<([f64; 3], [f64; 3])>>);
+
+impl Clone for ModelBounds {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
 }
 
 /// Data a viewer derives from a model, which a [`crate::transfer::Writer`] sends along as bytes.
@@ -174,16 +204,6 @@ impl Derived {
         self.lock().is_none()
     }
 
-    /// About how many bytes the value or its bytes take in memory.
-    #[must_use]
-    pub fn size(&self) -> usize {
-        match self.kept() {
-            None => 0,
-            Some(Kept::Made(value)) => value.size(),
-            Some(Kept::Read(bytes)) => bytes.len(),
-        }
-    }
-
     /// The value kept, or the one `read` makes of the bytes it arrived as, `None` without one of type `T`.
     pub fn get<T: Derive + Clone>(&self, read: impl FnOnce(&[u8]) -> Option<T>) -> Option<T> {
         match self.kept()? {
@@ -201,11 +221,6 @@ impl Derived {
             Kept::Made(_) => None,
             Kept::Read(bytes) => Some(bytes),
         }
-    }
-
-    /// Lets the value or its bytes go, which the model's viewers derive again when they need it.
-    pub fn clear(&self) {
-        *self.lock() = None;
     }
 
     pub(crate) fn to_bytes(&self) -> Option<Vec<u8>> {
@@ -281,15 +296,20 @@ impl ModelProjection {
     /// Whether `other` resolves to the same geometry, up to rounding.
     fn overlaps(&self, other: &Self) -> bool {
         const TOLERANCE: f64 = 1e-6;
-        let at = |p: &Self| p.points.iter().map(|(_, at)| *at).collect::<Vec<_>>();
+        // Where along the same ellipse an edge starts makes no other geometry.
+        let at = |p: &Self| -> Vec<Point2D> {
+            let start = oval_start_id(projected_axis_id(p.id));
+            let points = p.points.iter().filter(|(id, _)| *id != start);
+            points.map(|(_, at)| *at).collect()
+        };
         let (a, b) = (at(self), at(other));
         let same = |a: &[Point2D], b: &[Point2D]| {
             a.len() == b.len() && a.iter().zip(b).all(|(p, q)| p.distance(*q) <= TOLERANCE)
         };
         let reversed: Vec<Point2D> = b.iter().rev().copied().collect();
-        let radius = |p: &Self| match p.curve {
-            Some(SketchEntity::Circle { radius, .. }) => radius,
-            _ => 0.0,
+        let radius = |p: &Self| {
+            let curve = p.curve.as_ref();
+            curve.and_then(SketchEntity::saved_radius).unwrap_or(0.0)
         };
         self.curve.as_ref().map(std::mem::discriminant)
             == other.curve.as_ref().map(std::mem::discriminant)
@@ -321,8 +341,13 @@ pub struct ToolPreview {
     pub handle: Option<HandleAnchor>,
     /// Where the handles on the step's other numbers sit, for the steps that place them.
     pub number_handles: Vec<(crate::number::Number, HandleAnchor)>,
+    /// The way the From of an Align looked before the step moved its body.
+    pub align_from: Option<[f64; 3]>,
     /// The thread of the holes the step cuts out of the shape.
     pub thread: Option<WallThread>,
+    /// The end of its path a sweep's part runs from unless flipped, `None` on a closed path
+    /// that starts at a drawn profile.
+    pub path_start: Option<crate::operation::sweep::PathEnd>,
 }
 
 /// The thread a viewer draws on the walls of a hole step, in mm.
@@ -335,8 +360,24 @@ pub struct WallThread {
     pub pitch: f64,
 }
 
+impl WallThread {
+    /// The thread on a wall `width` wide, larger or smaller with it when a Scale changed the wall.
+    #[must_use]
+    pub fn on_wall(&self, width: f64) -> Self {
+        let size = width / self.bore;
+        if (size - 1.0).abs() < 1e-6 {
+            return *self;
+        }
+        Self {
+            bore: width,
+            diameter: self.diameter * size,
+            pitch: self.pitch * size,
+        }
+    }
+}
+
 /// Where a previewed step's first number ends in the world, for its drag handle.
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum HandleAnchor {
     /// A length ends at `origin + direction * length`.
     Arrow {
@@ -353,6 +394,8 @@ pub enum HandleAnchor {
         /// The least and the most degrees the angle takes.
         range: [f64; 2],
     },
+    /// The number ends on a path through these points, each with the value there, least first.
+    Path(Vec<(f64, [f64; 3])>),
 }
 
 /// What `list` holds for the step `id`.
@@ -380,6 +423,12 @@ impl BuiltModel {
             .get_or_init(|| self.shape.enclosing_box())
     }
 
+    /// The minimum and maximum corner of the box around `shape`, `None` for an empty shape.
+    #[must_use]
+    pub fn bounding_box(&self) -> Option<([f64; 3], [f64; 3])> {
+        *(self.bounds.0).get_or_init(|| self.shape.bounding_box())
+    }
+
     /// The bodies `shape` holds, oldest first, hidden ones included.
     #[must_use]
     pub fn shape_bodies(&self) -> &[crate::body::Body] {
@@ -393,6 +442,33 @@ impl BuiltModel {
             .iter()
             .flat_map(Occurrence::leaves)
             .collect()
+    }
+
+    /// What the instances of `path` place, each inside the one before it: a part or an assembly,
+    /// hidden or not, `None` for an empty path and once one of them is gone.
+    #[must_use]
+    pub fn placed_at(&self, path: &[Uuid]) -> Option<Leaf<'_>> {
+        let mut placed: Option<Leaf<'_>> = None;
+        for id in path {
+            let occurrences = placed.as_ref().map_or(&self.occurrences, |p| {
+                &p.occurrence().shown_source().occurrences
+            });
+            let occurrence = occurrences.iter().find(|o| o.id == *id)?;
+            placed = Some(match placed {
+                None => Leaf {
+                    path: vec![occurrence],
+                    placement: occurrence.placement,
+                    shown: occurrence.shown,
+                },
+                Some(mut within) => {
+                    within.path.push(occurrence);
+                    within.placement *= occurrence.placement;
+                    within.shown &= occurrence.shown;
+                    within
+                }
+            });
+        }
+        placed
     }
 
     /// How many bodies its mesh and materials number: those of [`Self::shape_bodies`], or those
@@ -428,7 +504,7 @@ impl BuiltModel {
         for placed in &self.occurrences {
             // The shape holds what it shows one after another, moving a shape keeps its solids.
             if placed.shown {
-                let bodies = placed.source.solid_bodies();
+                let bodies = placed.shown_source().solid_bodies();
                 solids.extend(bodies.into_iter().map(|body| Some(first + body?)));
             }
             first += placed.source.body_count();
@@ -454,6 +530,19 @@ impl BuiltModel {
     #[must_use]
     pub fn came_from(&self, id: &crate::body::BodyId) -> Option<&crate::body::BodyId> {
         self.origins.came_from(id)
+    }
+
+    /// The body `id` descends from by [`Self::came_from`], itself when no step made it of another.
+    #[must_use]
+    pub fn first_of<'a>(&'a self, id: &'a crate::body::BodyId) -> &'a crate::body::BodyId {
+        let mut seen = vec![id];
+        while let Some(from) = self.came_from(seen[seen.len() - 1]) {
+            if seen.contains(&from) {
+                break;
+            }
+            seen.push(from);
+        }
+        seen[seen.len() - 1]
     }
 
     /// The body a step holding `marks` picked as `id`.
@@ -559,6 +648,52 @@ impl BuiltModel {
             body.shape
                 .faces()
                 .any(|f| self.names.name_of(&Shape::from_face(&f)) == Some(face))
+        })
+    }
+
+    /// The body `pick` of an Align lies on.
+    #[must_use]
+    pub fn body_of_align_pick(&self, pick: &AlignPick) -> Option<&crate::body::Body> {
+        self.bodies
+            .iter()
+            .find(|body| pick.lies_on(&self.names, &body.shape))
+    }
+
+    /// The end of the cylinder `face` nearest to `at` on its wall, `None` where the wall doesn't
+    /// end on a whole circle of its own.
+    #[must_use]
+    pub fn cylinder_end_near(&self, face: &TopoRef, at: [f64; 3]) -> Option<SnapGeometry> {
+        let wall = self.names.resolve_single(face)?.as_face()?;
+        let span = wall.cylinder_span()?;
+        let (start, end) = (Point3::from(span.start), Point3::from(span.end));
+        let along = end - start;
+        let half = along.norm_squared() / 2.0;
+        let near = if along.dot(&(Point3::from(at) - start)) < half {
+            start
+        } else {
+            end
+        };
+        let rim = wall.edges().map(|e| Shape::from_edge(&e)).find(|edge| {
+            let own = || {
+                !self.shape.faces().any(|f| {
+                    f.cylinder_radius().is_some()
+                        && !Shape::from_face(&f).is_same(&Shape::from_face(&wall))
+                        && f.edges().any(|e| Shape::from_edge(&e).is_same(edge))
+                })
+            };
+            edge.as_edge().is_some_and(|e| {
+                e.circle_axis().is_some_and(|axis| {
+                    let center = axis.location();
+                    let center = Point3::new(center.x(), center.y(), center.z());
+                    (center - near).norm() < 1e-3 * along.norm()
+                }) && e
+                    .endpoints()
+                    .is_some_and(|(a, b)| Shape::from_vertex(&a).is_same(&Shape::from_vertex(&b)))
+            }) && own()
+        })?;
+        Some(SnapGeometry::CylinderEnd {
+            face: Box::new(face.clone()),
+            rim: self.names.reference(&rim, &self.shape)?,
         })
     }
 
@@ -695,7 +830,7 @@ impl BuiltModel {
 
     /// How far the picked regions of a coil's profile reach along its axis, `None` before both are picked.
     #[must_use]
-    pub fn coil_profile_length(&self, coil: &Coil) -> Option<f64> {
+    pub fn coil_profile_length(&self, coil: &Coil, inputs: &dyn ProjectInputs) -> Option<f64> {
         let profile = coil.profile.as_ref()?;
         let (_, direction) = self.axis_line(coil.axis.as_ref()?)?;
         let direction = Vector3::from(direction);
@@ -707,17 +842,21 @@ impl BuiltModel {
             .sketch_frames
             .iter()
             .find(|(id, _)| *id == profile.sketch_id)?;
-        let shown = crate::profile::shown_profile(profile.sketch_id, sketch)?;
+        let shown = crate::profile::shown_profile(profile.sketch_id, sketch, inputs)?;
         let regions: Vec<&ProfileRegion> = match &profile.regions {
+            RegionSelection::All if shown.regions.is_empty() => shown.all_regions().collect(),
             RegionSelection::All => shown.regions.iter().collect(),
             RegionSelection::Regions(list) => {
-                list.iter().flat_map(|r| shown.covered_by(r)).collect()
+                let mut lookup = RegionLookup::new(&shown, sketch);
+                (list.iter().filter_map(|r| lookup.pick(r)))
+                    .flat_map(|picked| picked.regions)
+                    .collect()
             }
         };
         let (low, high) = regions
             .iter()
             .flat_map(|region| &region.outer.fragments)
-            .filter_map(|(key, _)| shown.fragments.iter().find(|f| f.key == *key))
+            .filter_map(|(key, _)| shown.fragment(key))
             .flat_map(|fragment| fragment.curve.points(64))
             .map(|p| {
                 let lifted = frame.origin + frame.x_axis * p.x + frame.y_axis * p.y;
@@ -779,6 +918,19 @@ impl BuiltModel {
         })
     }
 
+    /// How thick the sheet is at its rim along `edge` in mm, `None` where no flange can be bent.
+    #[must_use]
+    pub fn sheet_thickness(&self, edge: &TopoRef) -> Option<f64> {
+        let edge = self.names.resolve_single(edge)?.as_edge()?;
+        crate::walk::sheet_thickness(&self.shape, &edge)
+    }
+
+    /// The walls of the hollow body `face` bounds, `None` where they make no sheet.
+    #[must_use]
+    pub fn hollow_sheet(&self, face: &TopoRef) -> Option<crate::walk::HollowSheet<'_>> {
+        crate::walk::HollowSheet::of(self, face)
+    }
+
     /// References to the named faces of the body `id`.
     #[must_use]
     pub fn body_faces(&self, id: &crate::body::BodyId) -> Vec<TopoRef> {
@@ -838,6 +990,49 @@ impl BuiltModel {
         self.faces_with(face, crate::connected_faces::smooth_faces)
     }
 
+    /// `face` with the other pieces of the round surface it is part of, like the second half of a hole's wall,
+    /// empty when the model does not hold it.
+    #[must_use]
+    pub fn round_pieces(&self, face: &TopoRef) -> Vec<TopoRef> {
+        self.faces_with(face, crate::connected_faces::round_pieces)
+    }
+
+    /// The axis `face` starts to move along: its own normal out of the body when it is flat, else the origin axis
+    /// most across the axis it goes around.
+    #[must_use]
+    pub fn start_direction(&self, face: &TopoRef) -> Axis {
+        let of_face = Axis {
+            reference: AxisRef::Face(Box::new(face.clone())),
+            flip: false,
+            oriented: false,
+        };
+        let Some((_, direction)) = self.axis_line(&of_face) else {
+            return Axis::world(WorldAxis::Z);
+        };
+        let normal = |normal: FaceNormal| {
+            let face = self.names.resolve_single(face)?.as_face()?;
+            normal.of(&face)
+        };
+        if let (Some(axis), Some(outward)) = (normal(FaceNormal::Axis), normal(FaceNormal::Outward))
+        {
+            return Axis {
+                flip: axis.dot(&outward) < 0.0,
+                ..of_face
+            };
+        }
+        let along = |axis: WorldAxis| axis.direction().dot(&Vector3::from(direction)).abs();
+        let across = [WorldAxis::X, WorldAxis::Y, WorldAxis::Z]
+            .into_iter()
+            .reduce(|best, axis| {
+                if along(axis) < along(best) - 1e-6 {
+                    axis
+                } else {
+                    best
+                }
+            });
+        Axis::world(across.unwrap_or(WorldAxis::X))
+    }
+
     fn faces_with(&self, face: &TopoRef, find: fn(&Shape, &Face) -> Vec<Face>) -> Vec<TopoRef> {
         let picked = self.names.resolve_all(face);
         let Some(face) = picked.first().and_then(|s| s.as_face()) else {
@@ -852,7 +1047,7 @@ impl BuiltModel {
         else {
             return Vec::new();
         };
-        let around = self.names.neighbors(&self.shape);
+        let around = self.neighbors();
         find(&solid, &face)
             .iter()
             .filter_map(|f| around.reference(&Shape::from_face(f)))
@@ -934,7 +1129,7 @@ impl BuiltModel {
     /// The named vertices and edges of the model projected into sketch
     /// `sketch`, nearest its plane first. Where several project onto the same
     /// geometry only the one nearest the plane is kept. Seams and edges that
-    /// project to a point or can't be projected are left out.
+    /// project to a point or to no line, circle or arc are left out.
     #[must_use]
     pub fn projectable(&self, sketch: Uuid) -> Vec<ModelProjection> {
         let Some((_, frame)) = self.sketch_frames.iter().find(|(id, _)| *id == sketch) else {
@@ -989,6 +1184,10 @@ impl BuiltModel {
             let Ok(Some((points, curve))) = project_edge(&edge, frame, id) else {
                 continue;
             };
+            // Drawing holds nothing on such a curve, so it would only cost time.
+            if matches!(curve, SketchEntity::Curve(_)) {
+                continue;
+            }
             let Some(middle) = edge.centroid() else {
                 continue;
             };
@@ -1066,6 +1265,46 @@ impl BuiltModel {
         held_center(at, &hole.references, &lines?).ok()
     }
 
+    /// What a pocket of `hole` lines its first flat up with, in the plane it lies in: the longest
+    /// straight edge of its face. `None` off a face and for a face without
+    /// one. `steps` are the steps of the model.
+    pub(crate) fn pocket_along(&self, hole: &Hole, steps: &[Step]) -> Option<Along> {
+        let face = crate::walk::face_under(hole, steps)?;
+        let frame = match (&hole.points, &hole.plane) {
+            (Some(points), _) => {
+                let (_, frame) = self
+                    .sketch_frames
+                    .iter()
+                    .find(|(id, _)| *id == points.sketch)?;
+                frame.clone()
+            }
+            (None, SketchPlane::Face { frame_hint, .. }) => self.face_frame(face, frame_hint)?,
+            (None, _) => return None,
+        };
+        let (edge, direction) = crate::walk::longest_edge(&self.names, face, &frame)?;
+        let edge = self.names.reference(&Shape::from_edge(&edge), &self.shape);
+        Some(Along { direction, edge })
+    }
+
+    /// The place of a hole on the cylindrical `face` at `at`, held from the end nearer to it,
+    /// `None` on another face.
+    #[must_use]
+    pub fn place_on_cylinder(&self, face: &TopoRef, at: [f64; 3]) -> Option<OnCylinder> {
+        crate::walk::place_on_cylinder(&self.names, &self.shape, face, at.into())
+    }
+
+    /// Where `placed` lies on the model.
+    ///
+    /// # Errors
+    ///
+    /// Its face is gone or no cylinder any more.
+    pub fn cylinder_seat(
+        &self,
+        placed: &OnCylinder,
+    ) -> Result<CylinderSeat, crate::step_error::HoleError> {
+        CylinderSeat::resolve(&self.names, placed)
+    }
+
     /// The flat face a circular edge bounds, with the circle's center.
     #[must_use]
     pub fn circle_seat(&self, edge: &TopoRef) -> Option<(TopoRef, [f64; 3])> {
@@ -1081,6 +1320,86 @@ impl BuiltModel {
         })?;
         let face = around.reference(&Shape::from_face(&face))?;
         Some((face, [center.x(), center.y(), center.z()]))
+    }
+
+    /// The round wall `face` names, `None` for any other face.
+    #[must_use]
+    pub fn round_wall(&self, face: &TopoRef) -> Option<RoundWall> {
+        let face = self.names.resolve_single(face)?.as_face()?;
+        let span = face.cylinder_span()?;
+        let diameter = face.cylinder_radius()? * 2.0;
+        let sub = Shape::from_face(&face);
+        let marked = self
+            .names
+            .name_of(&sub)
+            .and_then(|name| self.thread_on(name))
+            .map(|thread| thread.on_wall(diameter))
+            .map(|thread| [thread.diameter, thread.pitch]);
+        Some(RoundWall {
+            diameter,
+            length: (Point3::from(span.end) - Point3::from(span.start)).norm(),
+            boss: span.boss,
+            marked,
+        })
+    }
+
+    /// The thread the hole wall `name` names is marked with, also on its copies in a pattern.
+    #[must_use]
+    pub fn thread_on(&self, name: &TopoName) -> Option<&WallThread> {
+        let hole = name.bored_by()?;
+        let (_, thread) = self.threads.iter().find(|(step, _)| *step == hole)?;
+        Some(thread)
+    }
+
+    /// The walls the thread of the Hole step `hole` marks and whether they go around whole, with their
+    /// copies in patterns. The outside a Shell gave such a wall is none, nor is its new inside.
+    fn drilled_walls(&self, hole: Uuid) -> impl Iterator<Item = (bool, Face)> + '_ {
+        let drilled = move |face: &Face| {
+            let name = self.names.name_of(&Shape::from_face(face))?;
+            let own = name.thread_face().is_none() && name.bored_by() == Some(hole);
+            let thread = self.thread_on(name).filter(|_| own)?;
+            let as_drilled = (face.cylinder_radius()? - thread.bore / 2.0).abs() < SAME_BORE;
+            (as_drilled && !face.cylinder_span()?.boss).then(|| goes_around(face))?
+        };
+        let faces = self.shape.faces();
+        faces.filter_map(move |face| Some((drilled(&face)?, face)))
+    }
+
+    /// How many whole walls the thread of the Hole step `hole` marks that no real thread is cut into.
+    #[must_use]
+    pub fn unthreaded_walls(&self, hole: Uuid) -> usize {
+        let walls: Vec<Face> = self
+            .drilled_walls(hole)
+            .filter_map(|(whole, face)| whole.then_some(face))
+            .collect();
+        if walls.is_empty() {
+            return 0;
+        }
+        let edges = |face: &Face| {
+            let edges = face.edges();
+            edges.map(|edge| Shape::from_edge(&edge).identity_hash())
+        };
+        let mut threaded: HashSet<u64> = HashSet::new();
+        for face in self.shape.faces() {
+            let name = self.names.name_of(&Shape::from_face(&face));
+            if name.is_some_and(|name| name.thread_face().is_some()) {
+                threaded.extend(edges(&face));
+            }
+        }
+        let bare = |wall: &&Face| edges(wall).all(|edge| !threaded.contains(&edge));
+        walls.iter().filter(bare).count()
+    }
+
+    /// The walls the thread of the Hole step `hole` marks, with their copies in patterns. One an edge of
+    /// the part cuts open takes no real thread, so it is left out while there are others.
+    #[must_use]
+    pub fn marked_walls(&self, hole: Uuid) -> Vec<TopoRef> {
+        let around = self.neighbors();
+        let walls = self.drilled_walls(hole);
+        let (whole, open): (Vec<_>, Vec<_>) = walls.partition(|(whole, _)| *whole);
+        let walls = if whole.is_empty() { open } else { whole };
+        let faces = walls.iter().map(|(_, face)| Shape::from_face(face));
+        faces.filter_map(|sub| around.reference(&sub)).collect()
     }
 
     /// A point on the neutral plane of `draft` in this model and the direction it pulls, `None` when the plane doesn't resolve.
@@ -1171,7 +1490,7 @@ impl BuiltModel {
         faces: &[crate::topo::name::Fingerprint],
     ) -> Vec<Vec<TopoRef>> {
         let around = self.neighbors();
-        let smooth: std::collections::HashSet<u64> = self
+        let smooth: HashSet<u64> = self
             .shape
             .smooth_edges()
             .iter()
@@ -1213,6 +1532,17 @@ impl BuiltModel {
         refs
     }
 
+    /// Gives a reference just picked in this model the place it lies at, which its later repair
+    /// holds to, `None` when the model lacks it.
+    pub fn placing(&self) -> impl Fn(&TopoRef) -> Option<TopoRef> + '_ {
+        move |reference| {
+            let apart = |l: &&LiveSubshape| l.fingerprint.distance(&reference.fingerprint);
+            let live = self.names.resolve(&reference.name).iter();
+            let picked = live.min_by(|a, b| apart(a).total_cmp(&apart(b)))?;
+            Some((self.neighbors()).placed(reference.clone(), &picked.shape))
+        }
+    }
+
     /// A semantic reference to one face made by `step`, `None` when none is left.
     #[must_use]
     pub fn face_of_step(&self, step: Uuid) -> Option<TopoRef> {
@@ -1236,6 +1566,13 @@ impl BuiltModel {
         })
     }
 
+    /// Minimum and maximum corner of the exact box around `shape`, the same whatever triangles it
+    /// holds, `None` for an empty shape. Measured on the first call.
+    #[must_use]
+    pub fn bounds(&self) -> Option<([f64; 3], [f64; 3])> {
+        *self.bounds.0.get_or_init(|| self.shape.exact_box())
+    }
+
     /// Bounding box of the faces `steps` named, `None` when they named none.
     #[must_use]
     pub fn steps_bounds(&self, steps: &[Uuid]) -> Option<([f64; 3], [f64; 3])> {
@@ -1247,7 +1584,7 @@ impl BuiltModel {
                     .name_of(sub)
                     .is_some_and(|n| steps.contains(&n.step))
             })
-            .filter_map(|sub| sub.bounding_box())
+            .filter_map(|sub| sub.exact_box())
             .reduce(|(min, max), (lo, hi)| {
                 (
                     std::array::from_fn(|i| min[i].min(lo[i])),
@@ -1255,6 +1592,17 @@ impl BuiltModel {
                 )
             })
     }
+}
+
+/// How far the radius of a wall may be off the hole that drilled it, in mm.
+const SAME_BORE: f64 = 1e-6;
+
+/// Whether the cylinder `face` goes around far enough for a thread, `None` for any other face.
+fn goes_around(face: &Face) -> Option<bool> {
+    let span = face.cylinder_span()?;
+    let length = (Point3::from(span.end) - Point3::from(span.start)).norm();
+    let whole = std::f64::consts::TAU * face.cylinder_radius()? * length;
+    Some(face.area()? >= whole * MIN_COVER)
 }
 
 /// The way an axis saved before [`Axis::oriented`] ran along `face` when it was picked, before its flip.

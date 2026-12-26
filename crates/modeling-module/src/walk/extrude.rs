@@ -3,11 +3,11 @@ use super::naming::{
     cap_edges_along, cap_name, edge_touches_vertex, face_has_edge, insert_told_apart,
     name_prism_caps, name_prism_sides_and_spines, tell_parts_apart,
 };
-use super::references::{choose_regions, ChosenRegions};
+use super::references::{choose_regions, lacks_font, ChosenRegions};
 use super::split_face::SplitWords;
 use super::{
     body_is_empty, kernel_point, overlaps, point3, scaled_vector, solid_volume, sound_boolean,
-    united, Check, CutError, WalkState,
+    united, Check, CutError, FuseError, LastFuse, WalkState,
 };
 use crate::built_model::{NextSide, Turned};
 use crate::operation::coil::{CoilChange, CoilProfile};
@@ -22,7 +22,7 @@ use crate::persistent_data::ModelingTransaction;
 use crate::profile::too_busy_for_regions;
 use crate::snap::FaceNormal;
 use crate::step_error::{
-    ExtentError, ProfileError, ProfileFeature, StepNote, StepWarning, WalkError,
+    ExtentError, ListPick, ProfileError, ProfileFeature, StepNote, StepWarning, WalkError,
 };
 use crate::topo::name::{
     sort_by_fingerprint, sort_parents, untwined_parents, CapSide, NameTag, RegionKey, SubshapeKind,
@@ -150,11 +150,12 @@ impl WalkState<'_> {
     fn apply_face_extrude(&mut self, step: Uuid, e: &Extrude) {
         // A pick saved before faces named alike had names of their own can stand for several of
         // them, and an extrude takes none of those.
-        let (alike, picks): (Vec<TopoRef>, Vec<TopoRef>) = e
-            .faces
-            .iter()
-            .cloned()
-            .partition(|pick| self.names.resolve_all(pick).len() > 1);
+        let (alike, picks): (Vec<TopoRef>, Vec<TopoRef>) =
+            e.faces.iter().cloned().partition(|pick| {
+                // A lost pick found again in several pieces takes them all.
+                let several = self.names.resolve_all(pick).len() > 1;
+                several && self.names.resolve_nearest(pick).is_none()
+            });
         let picked = self.picked_faces(&picks);
         let profiles: Vec<FaceProfile> = picked
             .faces
@@ -162,6 +163,14 @@ impl WalkState<'_> {
             .filter_map(|face| self.face_profile(face, FaceNormal::new(e.faces_oriented)))
             .collect();
         if picked.unresolved || !alike.is_empty() || profiles.len() < picked.faces.len() {
+            let normal = FaceNormal::new(e.faces_oriented);
+            for face in &e.faces {
+                let found = self.picked_faces(std::slice::from_ref(face));
+                let usable = |f| self.face_profile(f, normal).is_some();
+                if found.unresolved || alike.contains(face) || !found.faces.iter().all(usable) {
+                    self.lose(step, ListPick::Subshape(Box::new(face.clone())));
+                }
+            }
             self.fail(step, ProfileError::MissingFace);
         }
         let words = SplitWords {
@@ -395,8 +404,14 @@ impl WalkState<'_> {
         let reach = |frame: &ResolvedFrame| self.resolve_reach(&other, None, frame, &[], &[]).ok();
         if e.faces.is_empty() {
             let sketch = self.sketch_outputs.get(&e.sketch_id)?;
-            let chosen =
-                choose_regions(e.sketch_id, &sketch.regions, &e.regions, &sketch.sketch).chosen;
+            let chosen = choose_regions(
+                e.sketch_id,
+                &sketch.regions,
+                &e.regions,
+                &sketch.sketch,
+                self.sources,
+            )
+            .chosen;
             let selected = merge_regions(e.sketch_id, &sketch.sketch, &sketch.frame, chosen);
             let normal = sketch.frame.normal_dir();
             return match reach(&sketch.frame)? {
@@ -572,6 +587,9 @@ impl WalkState<'_> {
                 });
                 let fused = self.fuse_into_body(step, tool, new_names, check);
                 fused.map(|fused| {
+                    if self.last_fuse == LastFuse::Unchecked {
+                        return;
+                    }
                     let Some((solids, volume, added)) = before else {
                         let parts = fused.solids().len();
                         if parts > 1 {
@@ -617,7 +635,8 @@ impl WalkState<'_> {
                             Some(Turn::Inside) | None => "",
                         };
                         warn(&mut self.warnings, format!("This adds nothing.{hint}"));
-                    } else if fused.solids().len() > solids.len() {
+                    } else if fused.solids().len() > solids.len() && self.last_fuse != LastFuse::SteppedAside
+                    {
                         self.notes.push(StepNote {
                             step,
                             message: "Doesn't touch the body, so this becomes a separate part."
@@ -670,13 +689,15 @@ impl WalkState<'_> {
                         }
                         Ok(())
                     }
-                    Err(CutError::Kernel) => Err(OperationError::Invalid),
+                    Err(CutError::Kernel) => Err(FuseError::Kernel),
                 }
             }
             ExtrudeMode::NewBody => self.add_bodies(step, tool, new_names),
         };
-        if combined.is_err() {
-            self.fail(step, ProfileError::Boolean(feature));
+        match combined {
+            Ok(()) => {}
+            Err(FuseError::Kernel) => self.fail(step, ProfileError::Boolean(feature)),
+            Err(FuseError::LineContact) => self.fail(step, ProfileError::LineContact),
         }
     }
 
@@ -865,14 +886,31 @@ impl WalkState<'_> {
         tools: impl FnOnce(&mut Self, &ResolvedFrame, &[SketchRegion]) -> Result<T, E>,
     ) {
         let Some(sketch) = self.sketch_outputs.get(&sketch_id) else {
-            self.fail_without(step, sketch_id, ProfileError::MissingSketch(feature));
+            // Without a pick no sketch was read, and a part made of an imported file has none.
+            if matches!(selection, RegionSelection::Regions(picked) if picked.is_empty()) {
+                self.fail(step, ProfileError::NothingPicked(feature));
+            } else {
+                self.fail_without(step, sketch_id, ProfileError::MissingSketch(feature));
+            }
             return;
         };
+        if lacks_font(selection, &sketch.regions, &sketch.sketch, self.sources) {
+            self.fail_without(step, sketch_id, ProfileError::MissingRegion(feature));
+            return;
+        }
         let ChosenRegions {
             chosen,
             missing,
+            text_gone,
+            lost,
             found_again,
-        } = choose_regions(sketch_id, &sketch.regions, selection, &sketch.sketch);
+        } = choose_regions(
+            sketch_id,
+            &sketch.regions,
+            selection,
+            &sketch.sketch,
+            self.sources,
+        );
         let picked: Vec<(RegionKey, RegionKey)> = chosen
             .iter()
             .map(|(region, stored)| (region.key.clone(), stored.clone()))
@@ -896,7 +934,10 @@ impl WalkState<'_> {
                 ProfileFeature::Coil => Some(ModelingChange::Coil(CoilChange::SetProfile(Some(
                     CoilProfile { sketch_id, regions },
                 )))),
-                ProfileFeature::Loft | ProfileFeature::Thicken => None,
+                ProfileFeature::Loft
+                | ProfileFeature::Thicken
+                | ProfileFeature::ContourFlange
+                | ProfileFeature::Gear => None,
             };
             let hidden = too_busy_for_regions(&sketch.sketch);
             let message = if hidden {
@@ -919,7 +960,12 @@ impl WalkState<'_> {
         }
         let frame = sketch.frame.clone();
         let built = (!selected.is_empty()).then(|| tools(self, &frame, &selected));
-        if missing {
+        for region in lost {
+            self.lose(step, ListPick::Region(Box::new(region)));
+        }
+        if text_gone {
+            self.fail(step, ProfileError::MissingText(feature));
+        } else if missing {
             self.fail(step, ProfileError::MissingRegion(feature));
         }
         match built {
@@ -996,6 +1042,7 @@ pub(super) enum Reach {
 }
 
 /// How a prism from a profile toward one side meets the shape it ends on.
+#[allow(clippy::large_enum_variant)]
 pub(super) enum Meeting {
     /// The pieces from the profile up to the target, named.
     Lands((Shape, NameRegistry)),
@@ -1610,7 +1657,7 @@ fn straddles(footprint: &[&Face], (on, normal): (Point3<f64>, Vector3<f64>)) -> 
 }
 
 /// A square face on the plane `end` covering every prism of length `reach` from `corners`.
-fn plane_square(
+pub(super) fn plane_square(
     (on, normal): (Point3<f64>, Vector3<f64>),
     corners: &[Point3<f64>],
     reach: f64,

@@ -1,4 +1,4 @@
-//! A column of panels that give up height in proportion to their content when it runs out of room, the last folding first.
+//! A column of panels that give up height in proportion to their content when it runs out of room, the last that can fold folding first.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
@@ -15,25 +15,27 @@ pub const fn share_column<Message>(
     spacing: f32,
 ) -> ShareColumn<'_, Message> {
     ShareColumn {
+        folded: Vec::new(),
         children,
         main,
         main_share,
         floor,
         spacing,
         max_height: f32::INFINITY,
-        fold: false,
     }
 }
 
 /// See [`share_column`].
 pub struct ShareColumn<'a, Message> {
+    /// The panels in order, then the folded forms.
     children: Vec<Element<'a, Message>>,
+    /// The panel each folded form stands in for.
+    folded: Vec<usize>,
     main: usize,
     main_share: f32,
     floor: f32,
     spacing: f32,
     max_height: f32,
-    fold: bool,
 }
 
 impl<'a, Message> ShareColumn<'a, Message> {
@@ -44,13 +46,12 @@ impl<'a, Message> ShareColumn<'a, Message> {
         self
     }
 
-    /// Shows `folded` in place of the last child while the children don't fit at their own heights.
+    /// Shows `folded` in place of the child `index` while the children don't fit at their own
+    /// heights. Of several such children the last folds first.
     #[must_use]
-    pub fn fold_last(mut self, folded: Option<Element<'a, Message>>) -> Self {
-        if let Some(folded) = folded {
-            self.children.push(folded);
-            self.fold = true;
-        }
+    pub fn folding(mut self, index: usize, folded: Element<'a, Message>) -> Self {
+        self.children.push(folded);
+        self.folded.push(index);
         self
     }
 
@@ -58,10 +59,31 @@ impl<'a, Message> ShareColumn<'a, Message> {
         self.spacing * f32::from(u16::try_from(count.saturating_sub(1)).unwrap_or(0))
     }
 
-    /// The child left out of the column: the folded form while `folded`, else the child it folds.
-    fn hidden(&self, folded: bool) -> Option<usize> {
-        let last = self.children.len().checked_sub(1)?;
-        self.fold.then_some(if folded { last - 1 } else { last })
+    /// The child shown in each place of the column, with nothing folded.
+    fn open(&self) -> Vec<usize> {
+        (0..self.children.len() - self.folded.len()).collect()
+    }
+
+    /// The child shown in each place of a column `column` high, the children being `natural` high.
+    fn shown(&self, natural: &[f32], column: f32) -> Vec<usize> {
+        let mut shown = self.open();
+        let mut folds: Vec<(usize, usize)> = self
+            .folded
+            .iter()
+            .enumerate()
+            .map(|(form, place)| (*place, shown.len() + form))
+            .collect();
+        folds.sort_unstable();
+        while column.is_finite()
+            && shown.iter().map(|child| natural[*child]).sum::<f32>() + self.gaps(shown.len())
+                > column
+        {
+            let Some((place, form)) = folds.pop() else {
+                break;
+            };
+            shown[place] = form;
+        }
+        shown
     }
 
     /// The height each child of `natural` height gets in a column `column` high.
@@ -74,12 +96,22 @@ impl<'a, Message> ShareColumn<'a, Message> {
         let others = &natural[main + 1..];
         let minimum: Vec<f32> = others.iter().map(|n| n.min(self.floor)).collect();
         let floors = minimum.iter().sum::<f32>();
+        // An endless floor holds only the others at their own heights.
+        let main_floor = if self.floor.is_finite() {
+            natural[main].min(self.floor)
+        } else {
+            0.0
+        };
         let main_height = natural[main]
-            .min((self.main_share * column).max(room - others.iter().sum::<f32>()))
-            .min((room - floors).max(natural[main].min(self.floor)));
+            .min(
+                (self.main_share * column)
+                    .max(room - others.iter().sum::<f32>())
+                    .max(main_floor),
+            )
+            .min((room - floors).max(main_floor));
         let mut heights = natural[..main].to_vec();
         heights.push(main_height);
-        heights.extend(crate::share_row::share(
+        heights.extend(crate::share::share(
             others,
             &minimum,
             (room - main_height).max(floors),
@@ -88,10 +120,10 @@ impl<'a, Message> ShareColumn<'a, Message> {
     }
 }
 
-/// Widget states the children are measured in, and the child the last layout left out.
+/// Widget states the children are measured in, and the children the last layout shows.
 struct Measure {
     tree: Tree,
-    hidden: Option<usize>,
+    shown: Vec<usize>,
 }
 
 impl<'a, Message: 'a> From<ShareColumn<'a, Message>> for Element<'a, Message> {
@@ -110,7 +142,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for ShareColumn<'_, M
         measure.children = self.children();
         tree::State::new(Measure {
             tree: measure,
-            hidden: self.hidden(false),
+            shown: self.open(),
         })
     }
 
@@ -152,22 +184,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for ShareColumn<'_, M
             })
             .collect();
         let column = max.height.min(self.max_height);
-        let shown = |hidden: Option<usize>| -> Vec<f32> {
-            natural
-                .iter()
-                .enumerate()
-                .filter(|(index, _)| Some(*index) != hidden)
-                .map(|(_, height)| *height)
-                .collect()
-        };
-        let open = shown(self.hidden(false));
-        let folded = column.is_finite()
-            && self.fold
-            && open.iter().sum::<f32>() + self.gaps(open.len()) > column;
-        let hidden = self.hidden(folded);
-        measure.hidden = hidden;
-        let natural = shown(hidden);
-        let mut heights = if column.is_finite() {
+        let shown = self.shown(&natural, column);
+        let natural: Vec<f32> = shown.iter().map(|child| natural[*child]).collect();
+        let heights = if column.is_finite() {
             self.heights(&natural, column)
                 .into_iter()
                 .zip(&natural)
@@ -181,30 +200,21 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for ShareColumn<'_, M
                 .collect()
         } else {
             vec![f32::INFINITY; natural.len()]
-        }
-        .into_iter();
+        };
+        let mut nodes = vec![layout::Node::new(Size::ZERO); self.children.len()];
         let mut y = 0.0;
         let mut width: f32 = 0.0;
-        let nodes: Vec<layout::Node> = self
-            .children
-            .iter_mut()
-            .zip(&mut tree.children)
-            .enumerate()
-            .map(|(index, (child, tree))| {
-                if Some(index) == hidden {
-                    return layout::Node::new(Size::ZERO).move_to(Point::new(0.0, y));
-                }
-                let height = heights.next().unwrap_or(f32::INFINITY);
-                let limits = layout::Limits::new(Size::ZERO, Size::new(max.width, height));
-                let node = child
-                    .as_widget_mut()
-                    .layout(tree, renderer, &limits)
-                    .move_to(Point::new(0.0, y));
-                y += node.size().height + self.spacing;
-                width = width.max(node.size().width);
-                node
-            })
-            .collect();
+        for (&index, height) in shown.iter().zip(heights) {
+            let limits = layout::Limits::new(Size::ZERO, Size::new(max.width, height));
+            let node = self.children[index]
+                .as_widget_mut()
+                .layout(&mut tree.children[index], renderer, &limits)
+                .move_to(Point::new(0.0, y));
+            y += node.size().height + self.spacing;
+            width = width.max(node.size().width);
+            nodes[index] = node;
+        }
+        measure.shown = shown;
         let mut height = (y - self.spacing).max(0.0);
         // Each panel kept at its own height can pass its share by up to 0.5 px, which would show a scrollable's bar.
         #[allow(clippy::cast_precision_loss, reason = "a column holds a few panels")]
@@ -225,14 +235,14 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for ShareColumn<'_, M
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        let hidden = tree.state.downcast_ref::<Measure>().hidden;
+        let shown = &tree.state.downcast_ref::<Measure>().shown;
         for (_, ((child, tree), layout)) in self
             .children
             .iter()
             .zip(&tree.children)
             .zip(layout.children())
             .enumerate()
-            .filter(|(index, _)| Some(*index) != hidden)
+            .filter(|(index, _)| shown.contains(index))
         {
             child
                 .as_widget()
@@ -247,14 +257,14 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for ShareColumn<'_, M
         renderer: &iced::Renderer,
         operation: &mut dyn Operation,
     ) {
-        let hidden = tree.state.downcast_ref::<Measure>().hidden;
+        let shown = &tree.state.downcast_ref::<Measure>().shown;
         for (_, ((child, tree), layout)) in self
             .children
             .iter_mut()
             .zip(&mut tree.children)
             .zip(layout.children())
             .enumerate()
-            .filter(|(index, _)| Some(*index) != hidden)
+            .filter(|(index, _)| shown.contains(index))
         {
             child
                 .as_widget_mut()
@@ -273,14 +283,14 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for ShareColumn<'_, M
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        let hidden = tree.state.downcast_ref::<Measure>().hidden;
+        let shown = &tree.state.downcast_ref::<Measure>().shown;
         for (_, ((child, tree), layout)) in self
             .children
             .iter_mut()
             .zip(&mut tree.children)
             .zip(layout.children())
             .enumerate()
-            .filter(|(index, _)| Some(*index) != hidden)
+            .filter(|(index, _)| shown.contains(index))
         {
             child.as_widget_mut().update(
                 tree, event, layout, cursor, renderer, clipboard, shell, viewport,
@@ -296,13 +306,13 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for ShareColumn<'_, M
         viewport: &Rectangle,
         renderer: &iced::Renderer,
     ) -> mouse::Interaction {
-        let hidden = tree.state.downcast_ref::<Measure>().hidden;
+        let shown = &tree.state.downcast_ref::<Measure>().shown;
         self.children
             .iter()
             .zip(&tree.children)
             .zip(layout.children())
             .enumerate()
-            .filter(|(index, _)| Some(*index) != hidden)
+            .filter(|(index, _)| shown.contains(index))
             .map(|(_, ((child, tree), layout))| {
                 child
                     .as_widget()
@@ -320,14 +330,14 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for ShareColumn<'_, M
         viewport: &Rectangle,
         translation: Vector,
     ) -> Option<overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
-        let hidden = tree.state.downcast_ref::<Measure>().hidden;
+        let shown = &tree.state.downcast_ref::<Measure>().shown;
         let overlays: Vec<_> = self
             .children
             .iter_mut()
             .zip(&mut tree.children)
             .zip(layout.children())
             .enumerate()
-            .filter(|(index, _)| Some(*index) != hidden)
+            .filter(|(index, _)| shown.contains(index))
             .filter_map(|(_, ((child, tree), layout))| {
                 child
                     .as_widget_mut()

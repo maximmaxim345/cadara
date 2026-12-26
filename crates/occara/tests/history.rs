@@ -1,5 +1,5 @@
 use occara::{
-    geom::{Axis, Direction, Point, Transformation, Vector},
+    geom::{Axis, Direction, PlaneAxis, Point, Transformation, Vector},
     shape::{Edge, Face, Shape, ShapeHistory, ShapeType, Wire},
 };
 use wasm_bindgen_test::*;
@@ -284,5 +284,36 @@ fn a_copy_maps_each_face_onto_its_own_copy_oriented_alike() {
         assert!(!image.is_same(&sub));
         assert!(copied.faces().any(|f| Shape::from_face(&f).is_same(&image)));
         assert_eq!(image.as_face().unwrap().is_reversed(), face.is_reversed());
+    }
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn only_an_intact_fuse_leaves_its_arguments_as_they_are() {
+    wasm_libc::init();
+    let pin = |x: f64, z: f64| {
+        let axis = PlaneAxis::new(&Point::new(x, 0.0, z), &Direction::z());
+        Shape::cylinder(&axis, 1.0, 2.0).unwrap()
+    };
+    // The enclosing box grows with the tolerances of the shape.
+    let boxes = |pins: &[Shape]| -> Vec<_> { pins.iter().map(Shape::enclosing_box).collect() };
+    let pins = [pin(0.0, 0.0), pin(2.0, 0.0), pin(0.0, 1.0)];
+    let before = boxes(&pins);
+
+    let intact = pins[0].fuse_all_intact_op(&pins[1..], 0.0);
+    let joined = intact.shape().unwrap();
+    assert_eq!(boxes(&pins), before);
+    assert_eq!(joined.solids().len(), 2);
+    let kept = pins[1].faces().next().unwrap();
+    let kept = Shape::from_face(&kept);
+    assert!(!intact.is_deleted(&kept));
+    assert!(intact.modified(&kept).iter().all(|made| joined
+        .faces()
+        .any(|face| Shape::from_face(&face).is_same(made))));
+
+    // On the web a plain fuse leaves these pins as they are too.
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        assert!(pins[0].fuse_all_op(&pins[1..]).shape().is_ok());
+        assert_ne!(boxes(&pins), before);
     }
 }

@@ -13,6 +13,8 @@ fn steps(ids: &[u128]) -> Vec<Step> {
             part_number: None,
             expressions: vec![],
             suppressed: false,
+            merged: false,
+            joins_touching: true,
             piece_marks: vec![],
         })
         .collect()

@@ -1,13 +1,13 @@
 use super::{
     camera::{Camera, Projection},
-    gesture::{Gesture, GestureKind},
+    gesture::{Gesture, GestureKind, PointerKind},
     picking::{pick, screen_ray},
     state::{FitIfCovered, ModelingViewportState},
 };
 use iced::time::{Duration, Instant};
 use model_mesh::rich_mesh::RichMesh;
 use uuid::Uuid;
-use view_cube::region_at;
+use view_cube::{region_at, region_tapped};
 
 pub mod view_cube;
 
@@ -112,6 +112,10 @@ pub fn fit_if_covered(
     else {
         return;
     };
+    if request.resized {
+        frame_resized(state, &request, points, bounds);
+        return;
+    }
     // A restored close-up, a scene larger than the view, stays as it was saved.
     if request.restore
         && state
@@ -123,7 +127,14 @@ pub fn fit_if_covered(
         return;
     }
     let shown = state.view_of(&state.view.camera);
-    frame_if_covered(state, &request, points, changed, bounds);
+    if request.closed && state.framed_beside_dialog() {
+        state.fit_animated();
+    } else {
+        frame_if_covered(state, &request, points, changed, bounds);
+    }
+    if request.arrows {
+        bring_arrows_into_view(state, &request, points, bounds);
+    }
     let framed = state.view_of(
         state
             .view
@@ -140,6 +151,47 @@ pub fn fit_if_covered(
     }
 }
 
+/// Brings `points` out from under the covers of a resized window, unless the user placed the view.
+/// Every size starts from the view before the first one, so a window back at its size shows it again.
+/// A sketch in a lower window first keeps its size on screen, which a phone turned on its side halves.
+fn frame_resized(
+    state: &mut ModelingViewportState,
+    request: &FitIfCovered,
+    points: &[glam::Vec3],
+    bounds: iced::Rectangle,
+) {
+    if !state.view_is_framed() {
+        return;
+    }
+    let from = state.view.camera.clone();
+    let before = state.view.before_resize.take();
+    let before = before.unwrap_or_else(|| (from.clone(), state.view.framed_size));
+    state.view.camera = before.0.clone();
+    let sketching = state.view.last_active_sketch.is_some();
+    if let Projection::Orthographic { height } = &mut state.view.camera.projection {
+        if sketching && before.1.height > bounds.height {
+            *height *= bounds.height / before.1.height;
+        }
+    }
+    state.note_framed();
+    if sketching && state.view.scene_bounds.is_none() {
+        state.frame_empty_sketch();
+    } else {
+        frame_if_covered(state, request, points, &[], bounds);
+    }
+    if let Some(moved) = state.view.view_animation.take() {
+        state.view.camera = moved.to;
+    }
+    state.view.before_resize = Some(before);
+    if !state
+        .view_of(&state.view.camera)
+        .same_as(&state.view_of(&from))
+    {
+        state.view.restored = None;
+        state.animate_to(from);
+    }
+}
+
 fn frame_if_covered(
     state: &mut ModelingViewportState,
     request: &FitIfCovered,
@@ -147,6 +199,9 @@ fn frame_if_covered(
     changed: &[glam::Vec3],
     bounds: iced::Rectangle,
 ) {
+    if uncover_draft(state, request, points, changed, bounds) {
+        return;
+    }
     let focused = !request.focus.is_empty();
     let checked = if focused {
         request.focus.as_slice()
@@ -169,14 +224,7 @@ fn frame_if_covered(
         state.fit_animated();
         return;
     }
-    let covered = request.covers.iter().any(|cover| {
-        screen.intersects(&iced::Rectangle {
-            x: cover.x.mul_add(bounds.width, bounds.x),
-            y: cover.y.mul_add(bounds.height, bounds.y),
-            width: cover.width * bounds.width,
-            height: cover.height * bounds.height,
-        })
-    });
+    let covered = request.covers(screen, bounds);
     let hidden = covered || ((request.zoom_out || focused) && !screen.is_within(&bounds));
     if !hidden {
         return;
@@ -194,6 +242,152 @@ fn frame_if_covered(
     } else if !(focused && too_large) {
         state.pan_into_free_frame(screen, bounds);
     }
+}
+
+/// Moves the view on from where it is or is going when an arrow of the placement manipulator ends
+/// under a panel or out of the view there, until the arrows and the scene of `points` lie in the
+/// free area.
+fn bring_arrows_into_view(
+    state: &mut ModelingViewportState,
+    request: &FitIfCovered,
+    points: &[glam::Vec3],
+    bounds: iced::Rectangle,
+) {
+    let Some(manipulator) = state.inbox.manipulator else {
+        return;
+    };
+    let scale = state.manipulator_scale(&manipulator);
+    let arrows = |camera: &Camera| {
+        let lines = super::manipulator::handles(camera, bounds, &manipulator, scale);
+        let arrows = lines
+            .iter()
+            .filter(|(handle, _)| matches!(handle, super::manipulator::Handle::Arrow(_)));
+        let ends: Vec<_> = arrows.flat_map(|(_, line)| line.iter().copied()).collect();
+        camera.screen_box(&ends, bounds)
+    };
+    let going = state.view.view_animation.as_ref().map(|a| a.to.clone());
+    let mut camera = going.unwrap_or_else(|| state.view.camera.clone());
+    let seen =
+        |arrows: iced::Rectangle| arrows.is_within(&bounds) && !request.covers(arrows, bounds);
+    if arrows(&camera).is_none_or(seen) {
+        return;
+    }
+    let framed = state.framed_at(&camera);
+    let free = state.free_rect(bounds);
+    // The arrows keep their size on screen, so each step leaves a smaller rest to zoom out.
+    for _ in 0..12 {
+        let (Some(arrows), Some(scene)) = (arrows(&camera), camera.screen_box(points, bounds))
+        else {
+            return;
+        };
+        let both = arrows.union(&scene);
+        let too_large = (both.width / free.width).max(both.height / free.height);
+        if too_large > 1.001 {
+            camera.zoom_at(too_large, camera.target);
+            continue;
+        }
+        let shift = shift_into(both, free);
+        let scale = camera.world_per_pixel_at(manipulator.origin(), bounds.height);
+        camera.pan(-shift.x * scale, shift.y * scale);
+        break;
+    }
+    if framed {
+        state.view.framed_zoom = Some(camera.view_height());
+    }
+    let from = std::mem::replace(&mut state.view.camera, camera);
+    state.animate_to(from);
+}
+
+/// Half the width of a value handle's arrow on screen.
+const HANDLE_HALF_WIDTH_PX: f32 = 8.0;
+
+/// At a zoom the user chose, pans the step of a just opened dialog and its handle into the free
+/// area, the whole scene with them when it fits, and nothing while both show. `false` when the
+/// scene decides instead: at a zoom framing chose, and for a dialog that draws no step of its own.
+fn uncover_draft(
+    state: &mut ModelingViewportState,
+    request: &FitIfCovered,
+    points: &[glam::Vec3],
+    changed: &[glam::Vec3],
+    bounds: iced::Rectangle,
+) -> bool {
+    let opened = request.draft.is_some() && !request.changed && request.focus.is_empty();
+    if !opened || changed.is_empty() || state.zoom_is_framed() {
+        return false;
+    }
+    let free = state.free_screen_rect(bounds);
+    let handle = state.tools.value_handle.as_ref();
+    // What is to show of `points`, only the handle along an axis they are too large for and where
+    // they reach behind the camera.
+    let wanted = |camera: &Camera, points: &[glam::Vec3]| {
+        let all = camera.screen_box(points, bounds);
+        // A handle seen from its end has no outline before the pan turns it to the side.
+        let line = handle.map(|handle| {
+            (handle.outline(handle.value, camera, bounds))
+                .unwrap_or_else(|| vec![handle.at(handle.value)])
+        });
+        let handle = line
+            .and_then(|line| camera.screen_box(&line, bounds))
+            .map(|line| line.expand(HANDLE_HALF_WIDTH_PX))
+            .or(all)?;
+        let mut wanted = all.map_or(handle, |all| all.union(&handle));
+        if wanted.width > free.width {
+            (wanted.x, wanted.width) = (handle.x, handle.width);
+        }
+        if wanted.height > free.height {
+            (wanted.y, wanted.height) = (handle.y, handle.height);
+        }
+        Some(wanted)
+    };
+    let from = state.view.camera.clone();
+    let Some(step) = wanted(&from, changed) else {
+        return false;
+    };
+    if step.is_within(&bounds) && !request.covers(step, bounds) {
+        return true;
+    }
+    let scene = from.screen_box(points, bounds);
+    let scene_fits = scene.is_some_and(|s| s.width <= free.width && s.height <= free.height);
+    let shown = if scene_fits { points } else { changed };
+    let depth = |point: &glam::Vec3| (*point - from.pos).dot(from.front());
+    let nearest = if from.screen_box(shown, bounds).is_some() {
+        (shown.iter().copied()).min_by(|a, b| depth(a).total_cmp(&depth(b)))
+    } else {
+        handle.map(|handle| handle.at(handle.value))
+    };
+    let mut to = from.clone();
+    // In perspective points behind the nearest one move less, so repeated pans close in.
+    for _ in 0..64 {
+        let Some((wanted, nearest)) = wanted(&to, shown).zip(nearest) else {
+            break;
+        };
+        let shift = shift_into(wanted, free);
+        if shift.x.abs().max(shift.y.abs()) < 0.25 {
+            break;
+        }
+        let scale = to.world_per_pixel_at(nearest, bounds.height);
+        to.pan(-shift.x * scale, shift.y * scale);
+    }
+    if to != from {
+        state.view.view_animation = Some(ViewAnimation::new(from, to));
+    }
+    true
+}
+
+/// How far `screen` moves to lie in `free`, or to cover it where larger.
+pub(super) fn shift_into(screen: iced::Rectangle, free: iced::Rectangle) -> iced::Vector {
+    let shift = |lo: f32, size: f32, free_lo: f32, free_size: f32| {
+        let (hi, free_hi) = (lo + size, free_lo + free_size);
+        if size <= free_size {
+            (free_lo - lo).max(0.0) + (free_hi - hi).min(0.0)
+        } else {
+            (free_lo - lo).min(0.0) + (free_hi - hi).max(0.0)
+        }
+    };
+    iced::Vector::new(
+        shift(screen.x, screen.width, free.x, free.width),
+        shift(screen.y, screen.height, free.y, free.height),
+    )
 }
 
 /// Zooms by `factor` toward the model point under `at`, or toward the
@@ -446,12 +640,14 @@ pub(super) fn navigate(state: &mut ModelingViewportState, event: &iced::Event) {
 }
 
 /// Gestures over the view cube: hovering highlights a region, a tap turns
-/// the camera to it and a drag from it orbits. Returns whether the cube
-/// took the gesture.
+/// the camera to it and a drag from it orbits. A finger's tap beside the cube
+/// takes its nearest face, but while `sketching`, where it may draw. Returns
+/// whether the cube took the gesture.
 pub(super) fn view_cube_gesture(
     state: &mut ModelingViewportState,
     gesture: &Gesture,
     bounds: iced::Rectangle,
+    sketching: bool,
 ) -> bool {
     let rect = state.view_cube_rect(bounds);
     let at = gesture.position;
@@ -459,7 +655,12 @@ pub(super) fn view_cube_gesture(
         GestureKind::DragStart { from } => from,
         _ => at,
     };
-    let cube = region_at(&state.view.camera, rect, pressed);
+    let tap = matches!(gesture.kind, GestureKind::Tap | GestureKind::DoubleTap);
+    let cube = if tap && gesture.pointer == PointerKind::Touch && !sketching {
+        region_tapped(&state.view.camera, rect, at)
+    } else {
+        region_at(&state.view.camera, rect, pressed)
+    };
     if !matches!(gesture.kind, GestureKind::Hover) {
         state.view.view_cube_hover = None;
     }

@@ -131,6 +131,8 @@ fn circle_sketch(center: (f64, f64), radius: f64, id_base: u128) -> Sketch {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        real_size: false,
+        from_circles: vec![],
     }
 }
 
@@ -235,8 +237,7 @@ fn everything_named_after_loft() {
         ModelingOperation::Loft(Loft {
             sections: vec![Uuid::from_u128(1), Uuid::from_u128(2)],
             mode: ExtrudeMode::Add,
-            owns_faces: false,
-            centerline: CurveChain::default(),
+            ..Loft::default()
         }),
     );
     assert_all_named(&pd.build());
@@ -317,6 +318,7 @@ fn a_loft_along_three_centerline_curves_names_every_side_face() {
                 sketch: Uuid::from_u128(3),
                 curves: (40..43).map(Uuid::from_u128).collect(),
             },
+            ..Loft::default()
         }),
     );
     let built = pd.build();
@@ -584,6 +586,8 @@ fn polygon_sketch(corners: &[(f64, f64)]) -> Sketch {
         polygons: vec![],
         fillets: vec![],
         settles: false,
+        real_size: false,
+        from_circles: vec![],
     }
 }
 
@@ -791,6 +795,7 @@ fn a_hole_in_one_piece_keeps_names_and_bodies_on_their_pieces() {
                 ..modeling_module::operation::hole::Hole::default()
             }),
             part_number: None,
+            joins_touching: true,
             folder: None,
         },
     ));
@@ -911,13 +916,10 @@ fn a_crossing_added_before_another_keeps_the_later_side_names() {
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             picked_mode: Some(ExtrudeMode::Add),
             owns_faces: false,
-            regions: RegionSelection::Regions(vec![modeling_module::profile::RegionRef {
-                boundary: right.key.boundary.clone(),
-                key: right.key,
-                probe: right.probe,
-                pattern: None,
-                accepted: Vec::new(),
-            }]),
+            regions: RegionSelection::Regions(vec![modeling_module::profile::RegionRef::new(
+                right.key,
+                right.probe,
+            )]),
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
@@ -959,13 +961,10 @@ fn picked_extrude(built: &BuiltModel, sketch: u128, depth: f64) -> ModelingOpera
         extent: ExtrudeExtent::Blind { depth },
         picked_mode: Some(ExtrudeMode::Add),
         owns_faces: false,
-        regions: RegionSelection::Regions(vec![modeling_module::profile::RegionRef {
-            boundary: region.key.boundary.clone(),
-            key: region.key,
-            probe: region.probe,
-            pattern: None,
-            accepted: Vec::new(),
-        }]),
+        regions: RegionSelection::Regions(vec![modeling_module::profile::RegionRef::new(
+            region.key,
+            region.probe,
+        )]),
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,

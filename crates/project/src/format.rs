@@ -111,9 +111,48 @@ pub(crate) fn decode_with_version(bytes: &[u8]) -> Result<(u16, Vec<u8>), Decode
 }
 
 /// `bytes` as a zlib stream, the codec of the body of [`encode`].
+///
+/// A large file that does not shrink, like a photo, goes into the stream as it is.
 #[must_use]
 pub fn deflate(bytes: &[u8]) -> Vec<u8> {
-    deflate_into(Vec::with_capacity(bytes.len() / 4), bytes)
+    if shrinks(bytes) {
+        deflate_into(Vec::with_capacity(bytes.len() / 4), bytes)
+    } else {
+        store(bytes)
+    }
+}
+
+/// `bytes` in a zlib stream of stored blocks, ten times as fast as the encoder writes them.
+fn store(bytes: &[u8]) -> Vec<u8> {
+    let blocks = bytes.chunks(usize::from(u16::MAX));
+    let last = blocks.len().saturating_sub(1);
+    let mut out = Vec::with_capacity(bytes.len() + 5 * blocks.len() + 6);
+    out.extend_from_slice(&[0x78, 0x01]);
+    for (index, block) in blocks.enumerate() {
+        let len = u16::try_from(block.len()).expect("a block is no longer than its length counts");
+        out.push(u8::from(index == last));
+        out.extend_from_slice(&len.to_le_bytes());
+        out.extend_from_slice(&(!len).to_le_bytes());
+        out.extend_from_slice(block);
+    }
+    out.extend_from_slice(&adler2::adler32_slice(bytes).to_be_bytes());
+    out
+}
+
+/// The size of each part [`shrinks`] tries.
+const SAMPLE: usize = 32 * 1024;
+
+/// Whether deflating `bytes` is worth its time, told by a part from the start, the middle and the
+/// end of a large file.
+fn shrinks(bytes: &[u8]) -> bool {
+    if bytes.len() < 8 * SAMPLE {
+        return true;
+    }
+    let last = bytes.len() - SAMPLE;
+    [0, last / 2, last].into_iter().any(|from| {
+        let deflated = deflate_into(Vec::with_capacity(SAMPLE), &bytes[from..from + SAMPLE]);
+        deflated.len() < SAMPLE / 20 * 19
+    })
 }
 
 /// The bytes of a zlib stream written by [`deflate`].
@@ -123,6 +162,25 @@ pub fn deflate(bytes: &[u8]) -> Vec<u8> {
 pub fn inflate(bytes: &[u8]) -> std::io::Result<Vec<u8>> {
     let mut out = Vec::with_capacity(bytes.len() * 4);
     flate2::read::ZlibDecoder::new(bytes).read_to_end(&mut out)?;
+    Ok(out)
+}
+
+/// The bytes of a zlib stream another peer sent, which may hold no more than `max` bytes.
+///
+/// # Errors
+/// Returns the [`std::io::Error`] of a damaged stream or one holding more.
+pub fn inflate_within(bytes: &[u8], max: usize) -> std::io::Result<Vec<u8>> {
+    let mut out = Vec::with_capacity(bytes.len().saturating_mul(4).min(max));
+    let limit = u64::try_from(max).unwrap_or(u64::MAX).saturating_add(1);
+    flate2::read::ZlibDecoder::new(bytes)
+        .take(limit)
+        .read_to_end(&mut out)?;
+    if out.len() > max {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "it holds more than allowed",
+        ));
+    }
     Ok(out)
 }
 

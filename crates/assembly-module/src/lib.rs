@@ -9,9 +9,13 @@
 
 pub mod assembly;
 pub mod build;
+mod describe;
 pub mod explosion;
+pub mod flexible;
 pub mod freedom;
+pub mod gears;
 pub mod held;
+mod history_hooks;
 mod inline_part;
 pub mod interference;
 pub mod joint;
@@ -19,12 +23,17 @@ mod joint_solver;
 mod kept;
 pub mod linkage;
 pub mod mechanism;
+pub mod motion_link;
+pub mod names;
 pub mod number;
+mod opened;
 mod own_document;
 pub mod pattern;
 pub mod references;
+pub mod removal;
 mod saved_draft;
 pub mod session;
+pub mod shared_data;
 pub mod swing;
 mod together;
 pub mod tool;
@@ -32,12 +41,9 @@ pub mod user_data;
 pub mod view_state;
 
 pub use inline_part::{
-    delete_inline_part, host_parameters, new_inline_part, DeletePartError, NewPartError,
+    delete_inline_part, host_of, host_parameters, new_inline_part, DeletePartError, NewPartError,
 };
 pub use own_document::{move_to_own_document, OwnDocumentError};
-
-use module::DataSection;
-use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Default)]
 pub struct AssemblyModule {}
@@ -46,7 +52,7 @@ impl module::Module for AssemblyModule {
     type PersistentData = assembly::Assembly;
     type PersistentUserData = user_data::AssemblyUserData;
     type SessionData = session::AssemblySession;
-    type SharedData = AssemblyShared;
+    type SharedData = shared_data::SharedData;
 
     fn name() -> String {
         "Assembly".to_string()
@@ -56,21 +62,25 @@ impl module::Module for AssemblyModule {
         uuid::uuid!("bcff03ea-ea75-4f8f-9c7b-8f4129968a03")
     }
 
-    // Every version after 1 only added fields with defaults and variants, so older args and drafts read unchanged.
+    // Every version from 2 to 21 only added fields with defaults and variants, so older args and drafts read unchanged.
+    // Version 22 bounds the work of a replay and what a change of another peer may hold, and reads them unchanged too.
     fn version() -> u32 {
-        9
+        22
     }
-}
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AssemblyShared {}
+    fn object_name(data: &Self::PersistentData, object: &serde_json::Value) -> Option<String> {
+        describe::object_name(data, object)
+    }
 
-impl DataSection for AssemblyShared {
-    type Args = ();
+    fn field_name(data: &Self::PersistentData, target: &serde_json::Value) -> Option<String> {
+        describe::field_name(data, target)
+    }
 
-    fn apply(&mut self, _args: Self::Args) {}
-
-    fn undo_history_name(_args: &Self::Args) -> String {
-        String::new()
+    fn value_text(
+        data: &Self::PersistentData,
+        target: &serde_json::Value,
+        value: &serde_json::Value,
+    ) -> Option<String> {
+        describe::value_text(data, target, value)
     }
 }

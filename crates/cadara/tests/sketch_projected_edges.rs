@@ -365,3 +365,49 @@ fn fillet_and_chamfer_name_the_offset_of_projected_edges_that_owns_a_corner() {
         );
     }
 }
+
+/// The plate's projected outline with its copy 4 mm inside and a line across the upper edge of both, with `tool` armed.
+fn line_over_a_copy(tool: &str) -> WorkspaceHarness {
+    let mut part = plate(FACE);
+    part.msg("spattern:offset");
+    part.click_sketch(3.0, 10.0);
+    part.msg("value:distance=-4");
+    part.msg("accept");
+    part.msg("tool:line");
+    part.click_sketch(5.0, 14.0);
+    part.click_sketch(5.0, 3.0);
+    part.msg("escape");
+    part.msg(tool);
+    part.wait(1000);
+    part
+}
+
+#[test]
+fn trim_and_extend_say_why_a_copy_and_a_projected_edge_stay() {
+    for tool in ["tool:trim", "tool:extend"] {
+        for (x, y) in [(-3.0, 10.0), (-3.0, 6.0)] {
+            let mut part = line_over_a_copy(tool);
+            let before = undo_steps(&part);
+            assert_eq!(part.notice(), None);
+            part.click_sketch(x, y);
+            assert_eq!(
+                part.notice().as_deref(),
+                Some(
+                    "Copies and projected curves stay as they are. \
+                     Trim or extend the curves that meet them instead."
+                ),
+                "{tool} at {x}, {y}"
+            );
+            assert_eq!(undo_steps(&part), before, "{tool} at {x}, {y}");
+        }
+    }
+}
+
+#[test]
+fn trim_takes_a_line_between_a_projected_edge_and_its_copy_without_a_notice() {
+    let mut part = line_over_a_copy("tool:trim");
+    let before = undo_steps(&part);
+    part.click_sketch(5.0, 8.0);
+    assert_eq!(part.notice(), None);
+    assert_ne!(undo_steps(&part), before);
+}

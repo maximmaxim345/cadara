@@ -6,11 +6,12 @@ mod common;
 
 use model_cache::ModelCache;
 use model_io::step_import::add_document;
-use modeling_module::operation::import::Import;
+use modeling_module::expression::LengthUnit;
+use modeling_module::operation::import::{FileFormat, Import};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::ModelingModule;
 use occara::step::{Content, Product};
-use project::{ChangeBuilder, DocumentId, FolderPath, Path as DocPath, Project};
+use project::{Attachment, ChangeBuilder, DocumentId, FolderPath, Path as DocPath, Project};
 use std::path::Path;
 use std::sync::Arc;
 use wasm_bindgen_test::wasm_bindgen_test;
@@ -20,7 +21,18 @@ fn import(project: &mut Project, folder: &FolderPath, file: &str, bytes: &[u8]) 
     let reg = modules::registry();
     let view = project.create_view(&reg).unwrap();
     let mut cb = ChangeBuilder::from(&view);
-    let id = add_document(&view, &mut cb, folder, Path::new(file), bytes.to_vec()).unwrap();
+    let contents = Arc::new(Attachment::new(bytes.to_vec()));
+    let id = add_document(
+        &view,
+        &mut cb,
+        folder,
+        Path::new(file),
+        contents,
+        FileFormat::Step,
+        LengthUnit::Inch,
+    )
+    .unwrap()
+    .0;
     project.apply_changes(cb, &reg).unwrap();
     id
 }
@@ -61,6 +73,7 @@ fn a_step_file_imports_as_a_document_that_builds_its_solids() {
     let part = view.open_document(first).unwrap().primary();
     let data = view.open_data_by_id::<ModelingModule>(part).unwrap();
     let steps = data.persistent.steps();
+    assert_eq!(data.persistent.units().length, LengthUnit::Inch);
     assert_eq!(steps.len(), 1);
     assert_eq!(steps[0].name, "cube.step");
     assert_eq!(
@@ -68,6 +81,10 @@ fn a_step_file_imports_as_a_document_that_builds_its_solids() {
         ModelingOperation::Import(Import {
             attachment,
             file_name: "cube.step".into(),
+            placed_as_written: true,
+            part: None,
+            names: None,
+            format: FileFormat::Step,
         })
     );
 

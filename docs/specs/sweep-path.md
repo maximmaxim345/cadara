@@ -58,11 +58,6 @@ It refuses:
 - a gap, a branch (an end shared by three picked curves) or a circle beside
   other curves: "The path curves don't join end to end into one path. Pick
   curves that form one chain without branches."
-- a corner between two picked curves, or where a closed path closes: "The
-  path turns at a corner. Round the corner with an arc, or pick curves that
-  join without one." Where an edge ends at the corner: "The path turns at
-  a corner. Round the corner with a Fillet first, or pick edges that join
-  without one."
 - edges that meet more loosely than the kernel sweeps across, as in a STEP
   file with coordinates rounded to 0.001 mm: "The path edges meet too
   loosely to sweep along, as in some imported files. Pick a single edge, or
@@ -82,16 +77,60 @@ A sweep that intersects itself or has no volume fails too, naming the
 cause ("The sweep intersects itself. Bend the path less tightly than the
 profile's size, or keep its turns apart.", "The sweep has no volume. ...").
 
-Corners are refused because the kernel sweep (`BRepOffsetAPI_MakePipe`)
-keeps the profile in its plane past a corner: the part after it comes out
-flat (an L-shaped path gives half the expected volume, and the
-self-intersection check rejects it with a misleading message). A corner
-check names the real cause instead. With chain selection on, a chain only
-turns at a corner where its two ends meet (a rectangle with three corners
-rounded), which the walk refuses like any corner.
+Unchecking the box helps for a sweep along one curve of a tangent chain,
+along part of a chain, along a chosen branch where a chain splits, and
+along a path with corners.
 
-So unchecking the box helps for a sweep along one curve of a tangent chain,
-along part of a chain, and along a chosen branch where a chain splits.
+## Corners
+
+A path may turn at corners, also where it closes, like the sharp rim of a
+box or a picture frame. A path in one sketch closes only where its ends lie
+on each other, one along edges also across the gap its edges may join over.
+The profile meets itself there in a mitre, the
+plane that halves the angle, with both sides carried on straight up to it.
+With chain selection on a click stops at a corner, so a path past one is
+picked curve by curve with the box unchecked.
+
+- A profile whose middle lies on the path sweeps its area times the length
+  of the path. Each curve of the path keeps its own side faces.
+- Past the corner the profile sits as if turned with the path, about the
+  line across both directions. A profile drawn at a corner of a closed path
+  sits across the side it is square to.
+- Next to an arc the two sides differ a little inside the turn, since one
+  bends and the other doesn't, so a narrow ledge stays on the mitre plane,
+  as on two sawn pipes.
+- The mitres need room: "The path turns too tightly at a corner for the
+  profile. Make the profile smaller or the curves beside the corner longer,
+  or round the corner with an arc." It shows when a mitre reaches the next
+  one or an end of the path, and for a turn of more than 170 degrees, which
+  nearly runs back on itself. Two turns to the same side need the more room,
+  while a jog to one side and back fits however short it is.
+- Only the profile's size in the plane of the turn counts, and a mitre cuts
+  only the curves it reaches into. So a run of the path that passes beside a
+  corner is left alone, however tall the profile is. Where a curve comes back
+  into the reach of its own mitre: "Another part of the path runs too close
+  to a corner for the mitre there. Make the profile smaller, or keep the path
+  away from its corners." Runs that touch say "The sweep intersects itself.
+  ..." as without corners.
+- With a corner, the end at the profile is the one named the start, also
+  where both ends lie in the profile's plane, as on a U, whatever order the
+  curves were picked in. A whole sweep without corners keeps the names it was
+  saved with.
+- With Orientation `Parallel` nothing turns, so the profile passes a corner
+  without a mitre. A curve that runs in the profile's plane, as past a square
+  corner, sweeps nothing then and is refused: "With Orientation Parallel a
+  curve that runs in the profile's plane sweeps nothing. Choose
+  Perpendicular, or leave that curve out of the path."
+- Twist, Taper and a guide rail refuse a corner: "Twist, taper and a guide
+  rail need a path without corners. Round its corners, or sweep without
+  them."
+
+The kernel's own sweep (`BRepOffsetAPI_MakePipe`) keeps the profile in its
+plane past a corner, which gives an L-shaped path half its volume. So the
+walk (`walk/corners.rs`) sweeps the curves between two corners on their
+own, longer than they are, cuts each at its mitres and joins them. Where a
+cut would reach another curve of the same stretch, the curves beside the
+corners are swept and cut apart from the rest.
 
 ## When an edge of the path is gone
 
@@ -161,8 +200,7 @@ A sweep saved without `along` builds as before.
 
 ## Left out
 
-- Corners. Mitered corners would need `BRepOffsetAPI_MakePipeShell` with a
-  corner transition and new face naming for the sweep sides.
+- Round corners in place of mitres, and picking past a corner with one click.
 - Edges in the Guide rail field and in the Loft's Centerline, which still
   take curves of one sketch.
 - A closed path in no plane for a drawn profile, which would need the profile turned back along

@@ -3,11 +3,9 @@ use std::sync::Arc;
 use std::ops::Range;
 
 use model_mesh::mesh_cache::{MeshCache, SharedModel};
-use model_mesh::rich_mesh::{mesh_of, mesh_with, RichMesh};
-use modeling_module::occurrence::Occurrence;
+use model_mesh::rich_mesh::{mesh_with, RichMesh};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::transfer::{ModelIndex, Reader, Writer};
-use occara::shape::Compound;
 use scene::{Geometry, NO_BODY};
 use uuid::Uuid;
 
@@ -49,7 +47,10 @@ fn a_hidden_instance_draws_nothing_but_keeps_its_bodies() {
 
 #[test]
 fn a_source_mesh_moved_by_each_occurrence_lands_on_the_world_mesh() {
-    let geometry = Geometry::of(&shown(&assembly(&sources())));
+    assert_lands_on_the_world_mesh(&Geometry::of(&shown(&assembly(&sources()))));
+}
+
+fn assert_lands_on_the_world_mesh(geometry: &Geometry) {
     let world = geometry.world_positions();
     assert_eq!(geometry.world_normals().len(), world.len());
 
@@ -140,9 +141,9 @@ fn a_source_mesh_stays_the_same_when_its_first_occurrence_moves_or_hides() {
     assert_eq!(placed.occurrences()[1].key, moved.occurrences()[1].key);
 }
 
-type Read = (Uuid, Vec<[u32; 3]>, Vec<u32>, Vec<u32>, Vec<Range<u32>>);
+type Read = (Vec<[u32; 3]>, Vec<u32>, Vec<u32>, Vec<Range<u32>>);
 
-/// Each source mesh's id, position bits, indices, bodies and face spans.
+/// Each source mesh's position bits, indices, bodies and face spans.
 fn read(geometry: &Geometry) -> Vec<Read> {
     geometry
         .meshes()
@@ -154,7 +155,6 @@ fn read(geometry: &Geometry) -> Vec<Read> {
                 .map(|p| p.to_array().map(f32::to_bits))
                 .collect();
             (
-                mesh.id(),
                 bits,
                 mesh.indices().to_vec(),
                 mesh.bodies().to_vec(),
@@ -165,115 +165,170 @@ fn read(geometry: &Geometry) -> Vec<Read> {
 }
 
 #[test]
-fn a_mesh_sent_from_the_worker_reads_the_source_meshes_the_worker_made() {
+fn an_assembly_sent_from_the_worker_reads_the_source_meshes_the_worker_made() {
     let sources = sources();
     for (_, part) in &sources.0 {
         mesh_with(part);
     }
     let built = assembly(&sources);
-    mesh_with(&built);
-    let worker = shown(&built);
-    let made = read(&Geometry::of(&worker));
-    let mut writer = Writer::new();
-    let index = writer.model(&built);
-    let (reader, index): (Reader, ModelIndex) =
-        Reader::read(&writer.finish(&index).unwrap()).unwrap();
-    drop((worker, built));
-    let page = shown(reader.model(index).unwrap());
+    let made = read(&Geometry::of(&shown(&built)));
 
-    assert!(page.pieces.iter().all(|piece| piece.mesh.is_none()));
     assert_eq!(made.len(), 2);
-    assert!(made.iter().all(|(_, positions, ..)| !positions.is_empty()));
-    assert_eq!(read(&Geometry::of(&page)), made);
+    assert!(made.iter().all(|(positions, ..)| !positions.is_empty()));
+    assert_eq!(read(&Geometry::of(&sent(&built))), made);
 }
 
-/// What the page shows of `built`, which the worker meshed, after the worker sends it.
+/// What the page shows of `built` after the worker sends it.
 fn sent(built: &Arc<BuiltModel>) -> Arc<RichMesh> {
     let mut writer = Writer::new();
     let index = writer.model(built);
     let (reader, index): (Reader, ModelIndex) =
-        Reader::read(&writer.finish(&index).unwrap()).unwrap();
+        Reader::read(&writer.message(&index).unwrap()).unwrap();
     shown(reader.model(index).unwrap())
 }
 
-#[test]
-fn a_nested_assembly_sent_from_the_worker_has_a_source_mesh_per_instance_that_follows_it() {
-    let sources = sources();
-    for (_, part) in &sources.0 {
-        mesh_with(part);
-    }
-    let inner = assembled(
-        &sources,
-        &[
-            (1, 0, [0.0; 3], [0.0; 3]),
-            (2, 1, [20.0, 0.0, 0.0], [0.0; 3]),
-        ],
-        &[],
-    );
-    mesh_with(&inner);
-    let outer = Table(vec![(data_id(), inner)]);
-    let twice = |second: [f64; 3]| {
-        let built = assembled(
-            &outer,
-            &[(5, 0, [0.0; 3], [0.0; 3]), (6, 0, second, [0.0; 3])],
-            &[],
-        );
-        mesh_with(&built);
+/// The plate on its own, in an assembly and in an assembly of assemblies, each deeper one moved
+/// and turned, with a post beside each inner plate. `mesh` runs on each assembly once built.
+fn at_three_depths(
+    sources: &Table,
+    deepest: [f64; 3],
+    mesh: impl Fn(&BuiltModel),
+) -> Arc<BuiltModel> {
+    let assembled = |table: &Table, placed: &[_]| {
+        let built = assembled(table, placed, &[]);
+        mesh(&built);
         built
     };
-    let ids = |built: &Arc<BuiltModel>| -> Vec<Uuid> {
-        let geometry = Geometry::of(&sent(built));
-        geometry
-            .occurrences()
-            .iter()
-            .map(|o| geometry.meshes()[o.mesh].id())
-            .collect()
-    };
-    let placed = twice([0.0, 30.0, 0.0]);
-    let first = ids(&placed);
-    let again = ids(&placed);
-    let moved = ids(&twice([0.0, 40.0, 0.0]));
+    let beside = [
+        (1, 0, [5.0, 0.0, 0.0], [0.0, 30.0, 0.0]),
+        (2, 1, [20.0, 0.0, 0.0], [0.0; 3]),
+    ];
+    let mut table = Table(sources.0.clone());
+    table.0.push((data_id(), assembled(sources, &beside)));
+    let outer = [
+        (3, 2, [0.0, 30.0, 0.0], [10.0, 0.0, 45.0]),
+        (4, 0, [0.0, 0.0, 9.0], [0.0; 3]),
+    ];
+    let outer = assembled(&table, &outer);
+    table.0.push((data_id(), outer));
+    let shown = [
+        (5, 0, [0.0; 3], [0.0; 3]),
+        (6, 2, [100.0, 0.0, 0.0], [0.0, 0.0, 90.0]),
+        (7, 3, deepest, [0.0, 20.0, 0.0]),
+    ];
+    assembled(&table, &shown)
+}
 
-    assert_eq!(first.len(), 2);
-    assert_ne!(first[0], first[1]);
-    assert_eq!(again, first);
-    assert_eq!(moved[0], first[0]);
-    assert_ne!(moved[1], first[1]);
+fn ids(path: &[u128]) -> Vec<Uuid> {
+    path.iter().map(|id| Uuid::from_u128(*id)).collect()
 }
 
 #[test]
-fn a_part_sent_from_the_worker_is_read_from_its_mesh_and_not_its_shape() {
+fn a_part_placed_at_three_depths_is_one_source_mesh_here_and_from_the_worker() {
     let sources = sources();
+    let deepest = [-100.0, 0.0, 0.0];
+    let here = Geometry::of(&shown(&at_three_depths(&sources, deepest, |_| ())));
     for (_, part) in &sources.0 {
         mesh_with(part);
     }
-    let built = assembly(&sources);
-    mesh_with(&built);
-    let hollow = |part: &Arc<BuiltModel>| {
-        let mut model = (**part).clone();
-        model.shape = Compound::builder().build();
-        model.derived.set(mesh_of(part));
-        Arc::new(model)
+    let page = Geometry::of(&sent(&at_three_depths(&sources, deepest, mesh_with)));
+
+    for geometry in [&here, &page] {
+        let occurrences = geometry.occurrences();
+        let paths: Vec<_> = occurrences.iter().map(|o| o.path.clone()).collect();
+        assert_eq!(
+            paths,
+            [&[5][..], &[6, 1], &[6, 2], &[7, 3, 1], &[7, 3, 2], &[7, 4]].map(ids)
+        );
+        let meshes: Vec<_> = occurrences.iter().map(|o| o.mesh).collect();
+        assert_eq!(meshes, [0, 0, 1, 0, 1, 0]);
+        assert_eq!(geometry.meshes().len(), 2);
+        assert_lands_on_the_world_mesh(geometry);
+    }
+    assert!(!read(&here)[0].1.is_empty());
+}
+
+#[test]
+fn moving_an_assembly_keeps_the_source_meshes_and_the_keys_of_the_others() {
+    let sources = sources();
+    let cache = MeshCache::default();
+    let geometry = |deepest| {
+        let built = at_three_depths(&sources, deepest, |_| ());
+        Geometry::of(&cache.mesh(&SharedModel(built, true)))
     };
-    let mut copy = (*built).clone();
-    copy.occurrences = built
-        .occurrences
+    let before = geometry([-100.0, 0.0, 0.0]);
+    let after = geometry([-120.0, 0.0, 0.0]);
+
+    for (before, after) in before.meshes().iter().zip(after.meshes()) {
+        assert!(Arc::ptr_eq(before, after));
+    }
+    let occurrences = before.occurrences().iter().zip(after.occurrences());
+    for (before, after) in occurrences {
+        let moved = before.path[0] == Uuid::from_u128(7);
+        assert_eq!(before.key != after.key, moved, "{:?}", before.path);
+    }
+    let instances: Vec<_> = before.instances().zip(after.instances()).collect();
+    let same: Vec<_> = instances.iter().map(|((a, _), (b, _))| a == b).collect();
+    assert_eq!(same, [true, true, false]);
+}
+
+/// So a renderer of the world mesh makes no draw call for a part inside a placed assembly.
+#[test]
+fn the_parts_of_a_placed_assembly_are_one_instance() {
+    let built = at_three_depths(&sources(), [-100.0, 0.0, 0.0], |_| ());
+    let world = shown(&built);
+    let geometry = Geometry::of(&world);
+
+    let runs: Vec<_> = geometry.instances().map(|(_, run)| run).collect();
+    let pieces: Vec<_> = world
+        .pieces
         .iter()
-        .map(|o| Occurrence {
-            source: hollow(&o.source),
-            ..o.clone()
+        .map(|piece| scene::Run {
+            vertices: piece.vertices.clone(),
+            indices: piece.indices.clone(),
         })
         .collect();
-    copy.derived.set(mesh_of(&built));
-    let page = Geometry::of(&sent(&Arc::new(copy)));
-    let shown = built.occurrences.iter().filter(|o| o.shown);
+    assert_eq!(runs.len(), 3);
+    assert_eq!(runs, pieces);
+}
 
-    assert_eq!(page.occurrences().len(), 3);
-    for (occurrence, placed) in page.occurrences().iter().zip(shown) {
-        let positions = page.meshes()[occurrence.mesh].positions();
-        assert!(!positions.is_empty());
-        assert_eq!(positions, mesh_of(&placed.source).mesh.vertices);
-    }
+#[test]
+fn a_part_hidden_inside_a_placed_assembly_draws_nothing_but_keeps_its_bodies() {
+    let sources = sources();
+    let table = Table(vec![(data_id(), assembly(&sources)), sources.0[1].clone()]);
+    let placed = [
+        (5, 0, [0.0, 0.0, 50.0], [0.0; 3]),
+        (6, 1, [0.0; 3], [0.0; 3]),
+    ];
+    let geometry = Geometry::of(&shown(&assembled(&table, &placed, &[])));
+
+    let firsts: Vec<_> = geometry
+        .occurrences()
+        .iter()
+        .map(|o| (o.path.clone(), o.first_body))
+        .collect();
+    assert_eq!(
+        firsts,
+        [
+            (ids(&[5, 1]), 0),
+            (ids(&[5, 2]), 1),
+            (ids(&[5, 4]), 3),
+            (ids(&[6]), 4)
+        ]
+    );
+    assert_eq!(geometry.body_count(), 5);
+}
+
+/// One body of a part comes that way, since the worker meshes only what it builds.
+#[test]
+fn a_part_sent_without_its_mesh_is_placed_from_the_one_the_page_makes_at_every_depth() {
+    let sources = sources();
+    let built = at_three_depths(&sources, [-100.0, 0.0, 0.0], mesh_with);
+    let geometry = Geometry::of(&sent(&built));
+
+    assert_eq!(geometry.meshes().len(), 2, "the plate and the post");
+    assert_eq!(geometry.occurrences().len(), 6);
+    assert_lands_on_the_world_mesh(&geometry);
 }
 
 #[test]
@@ -285,44 +340,6 @@ fn a_mesh_landing_with_the_same_sources_reads_them_again_without_work() {
     let after = Geometry::of(&mesh([5.0, 0.0, 0.0]));
 
     assert!(Arc::ptr_eq(&before.meshes()[0], &after.meshes()[0]));
-}
-
-#[test]
-fn an_assembly_placed_in_another_counts_the_bodies_of_all_its_parts() {
-    let sources = sources();
-    let inner = assembled(
-        &sources,
-        &[
-            (1, 0, [0.0; 3], [0.0; 3]),
-            (2, 1, [20.0, 0.0, 0.0], [0.0; 3]),
-        ],
-        &[],
-    );
-    let mut outer = Table(vec![
-        (data_id(), inner),
-        (sources.0[0].0, Arc::clone(&sources.0[0].1)),
-    ]);
-    outer.0.push((sources.0[1].0, Arc::clone(&sources.0[1].1)));
-    let built = assembled(
-        &outer,
-        &[
-            (5, 0, [0.0, 0.0, 10.0], [0.0; 3]),
-            (6, 1, [0.0; 3], [0.0; 3]),
-        ],
-        &[],
-    );
-    let geometry = Geometry::of(&shown(&built));
-
-    assert_eq!(geometry.body_count(), 3);
-    let firsts: Vec<_> = geometry
-        .occurrences()
-        .iter()
-        .map(|o| o.first_body)
-        .collect();
-    assert_eq!(firsts, [0, 2]);
-    let nested = &geometry.meshes()[geometry.occurrences()[0].mesh];
-    let bodies: std::collections::BTreeSet<_> = nested.bodies().iter().copied().collect();
-    assert_eq!(bodies, [0, 1].into());
 }
 
 #[test]

@@ -2,11 +2,10 @@
 //! flat openings, the sign for a thread on a drawing.
 
 use modeling_module::persistent_data::{BuiltModel, WallThread};
-use modeling_module::topo::name::{hole_section, NameTag, TopoName};
 use modeling_module::VIEW_DEFLECTION;
 use nalgebra::{Point3, Vector3};
 use occara::shape::{Face, FaceSpan, Shape};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::f64::consts::{FRAC_PI_2, TAU};
 use std::iter::successors;
 
@@ -49,21 +48,45 @@ pub fn lines(
             }
         }
     }
+    let cut = edges_of_cut_threads(built);
     let mut lines = Vec::new();
     for (face, triangles) in &faces {
+        // A wall a real thread was cut into shows that one.
+        if face
+            .edges()
+            .any(|edge| cut.contains(&Shape::from_edge(&edge).identity_hash()))
+        {
+            continue;
+        }
         let thread = built
             .names
             .live_of(&Shape::from_face(face))
-            .and_then(|(name, _)| thread_of(built, name));
-        let Some((thread, wall)) = thread.and_then(|t| Some((t, Wall::of(face, t)?))) else {
+            .and_then(|(name, _)| built.thread_on(name));
+        let Some((thread, wall)) = thread.zip(Wall::of(face)) else {
             continue;
         };
+        let thread = thread.on_wall(wall.radius * 2.0);
         lines.extend(wall.helix(thread.pitch, nodes, triangles));
         if thread.diameter > thread.bore {
             lines.extend(wall.arcs(thread.diameter / 2.0, face, &flat, nodes));
         }
     }
     lines
+}
+
+/// The edges of the faces a Thread step cut, by identity.
+fn edges_of_cut_threads(built: &BuiltModel) -> HashSet<u64> {
+    let cut = |face: &Face| {
+        let name = built.names.name_of(&Shape::from_face(face));
+        name.is_some_and(|name| name.thread_face().is_some())
+    };
+    built
+        .shape
+        .faces()
+        .filter(cut)
+        .flat_map(|face| face.edges().collect::<Vec<_>>())
+        .map(|edge| Shape::from_edge(&edge).identity_hash())
+        .collect()
 }
 
 /// The helix of `thread` on the walls of `cut`, the material a hole takes away.
@@ -74,21 +97,14 @@ pub fn cut_lines(cut: &Shape, thread: &WallThread) -> Vec<Vec<Exact>> {
     let indices: Vec<u32> = mapped.indices().iter().map(|i| *i as u32).collect();
     let mut lines = Vec::new();
     for (span, face) in mapped.face_spans().iter().zip(cut.faces()) {
-        if let Some(wall) = Wall::of(&face, thread) {
+        // The cut has no names, so its other walls differ from the bore by their width only.
+        let bore = |wall: &Wall| (wall.radius - thread.bore / 2.0).abs() < SAME;
+        if let Some(wall) = Wall::of(&face).filter(bore) {
             let triangles = &indices[span.start..span.start + span.count];
             lines.extend(wall.helix(thread.pitch, mapped.vertices(), triangles));
         }
     }
     lines
-}
-
-/// The thread of the hole wall `name` names, also of its copies in a pattern.
-fn thread_of<'a>(built: &'a BuiltModel, name: &TopoName) -> Option<&'a WallThread> {
-    if let NameTag::HoleWall { section, .. } = name.tag {
-        let (_, thread) = built.threads.iter().find(|(step, _)| *step == name.step)?;
-        return (section == hole_section::BORE).then_some(thread);
-    }
-    thread_of(built, name.parents.first()?)
 }
 
 /// The cylinder a thread is cut into.
@@ -103,12 +119,9 @@ struct Wall {
 }
 
 impl Wall {
-    /// The wall of `face`, `None` unless it is as wide as the bore of `thread`.
-    fn of(face: &Face, thread: &WallThread) -> Option<Self> {
+    /// The wall of `face`, `None` unless it is a cylinder.
+    fn of(face: &Face) -> Option<Self> {
         let radius = face.cylinder_radius()?;
-        if (radius - thread.bore / 2.0).abs() > SAME {
-            return None;
-        }
         let span = face.cylinder_span()?;
         let start = Point3::from(span.start);
         let along = Point3::from(span.end) - start;

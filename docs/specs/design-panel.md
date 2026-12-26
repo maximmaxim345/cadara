@@ -130,7 +130,7 @@ No outline, no rounded box, no pill around rows.
 - Rolled-back rows keep the eye but it is `DISABLED_INK` and inert.
 - A sketch hides once a built step builds from its regions or curves
   (Extrude, Revolve, Sweep profile and path, Loft sections, Coil
-  profile, Rib curve), like in
+  profile, Rib and Contour flange curves), like in
   Fusion. Its eye shows it again and that choice sticks, also when another
   step uses it later. Hiding it again returns it to that default.
 - A step dialog shows the sketches it reads while it is open without
@@ -461,6 +461,8 @@ every part that exists at the cursor position.
   for the piece with the oldest faces and new default names for the rest.
   The oldest faces stay with one piece when a dimension changes, where the
   largest piece could flip (`materials.md`, open question 3).
+- Split leaves the original name on the piece in front of its plane and gives
+  the others new default names (`split.md`).
 - Names persist across rebuilds as long as the part traces back to the same
   originating feature. Default names are `Part N`, N counting up per document
   and never reused.
@@ -496,9 +498,14 @@ Rules:
   when a line of its profile is drawn again (`naming.md` section 16).
   Export names the part the same way.
 - The cube glyph is filled with the color of the part's material, a near
-  black one a little lighter so its lines stay readable, and stays an
-  outline on a part without a material. The tip of the row names the
-  material and its density ("PLA, 1.24 g/cm³", "No material").
+  black one a little lighter so its lines stay readable. A part without a
+  material has the color its imported file gives it, else an outline. The tip
+  of the row names the material and its density ("PLA, 1.24 g/cm³", "No
+  material", "No material, color from gearbox.step").
+- The tip of a row here, in Design and in an Assembly's Parts and Joints
+  opens right of the panel at the height of its row, so it covers no row
+  (`icara::row_tooltip`). Where the window has no room there, as on a phone,
+  it opens above its row.
 - Context menu: `Rename` (F2), `Material…`, `Show`/`Hide` (H), `Isolate`,
   `Flat pattern` (`flat-pattern.md`) and `Export…`. A right click or a long press also selects the row, so F2 and H
   act on it. `Material…` opens the Material dialog (`materials.md` section
@@ -515,24 +522,78 @@ Rules:
 
 - A click on a Parameters row's value opens the row with the value
   selected, a double click on the row with the name selected, and Tab from
-  the name selects the value, so typing replaces it.
+  the name selects the value, so typing replaces it. Tab and Shift+Tab in the
+  value go back to the name.
 - F2 opens the selected row with the name selected. Selecting a step or body
   of a Part, or a part or joint of an Assembly, takes the selection from the
   parameter, and the other way around.
 - Enter in the name moves on to the value while the value can't be saved
   yet, as in a new row, and else saves the row. Enter in the value saves it.
-- A new row's fields read Name and Value.
+- A new row's fields read Name and Value. Enter or a press outside closes it
+  while both are empty. A value without a name stays, and the row says "Enter
+  a name."
 - What more typing can mend (no value yet, a name that is a unit or taken
   so far) shows under the row in red only once Enter or a press outside it
   tried to save it, and goes away with the next key. Every other error
   shows while typing.
-- A plain number shows the unit the inputs reading it take, directly or
-  through other parameters (mm when nothing reads it, none when they
-  disagree or take a count).
+- The rule for a number typed without a unit: either the size that is built is
+  the one the number means in the document's unit, or a line under the field
+  says how it is read. Where a formula takes only a count, like `n` in
+  `n * 5 mm`, the number means that count and needs no line. The rule holds
+  for a formula with every plain number in it, whatever unit the document had
+  when it was typed.
+- A value without a unit shows the unit the step inputs and other
+  parameters reading it take, directly or through more parameters: "30 mm",
+  "(width / 2) mm". It shows the document's unit when nothing reads it. It
+  shows none
+  - when a reader takes a count, as in `n * 5 mm`,
+  - when a reader multiplies or divides several parameters without a unit,
+    as in `width * n`, or divides a plain number by it, as in `600 / width`,
+    because nothing says which one is the length,
+  - when it divides a value with a unit, as `height` in
+    `width / height * 10` with `width` at 2 in. After a switch the row then
+    says "read as 1 mm" beside the 1,
+  - when readers take different units,
+  - when nothing reads it and the units changed since it was typed.
+- A number in another unit than the document's shows its value beside it:
+  "30 mm", "= 1.1811 in" after a switch to inches. A formula shows its value
+  in the document's units, as always.
+- A value without a unit or a name typed into a row, like `2`, `-2`, `1/2`
+  or `1 + 1`, is in the document's unit for every reader, also for those
+  typed before a switch. Where a reader would take another unit, the row
+  stores the document's with it, "2 in", "1/2 in" or "(1 + 1) in", and
+  the line says "Stored as 2 in, as older steps take a length here."
+  - Under a written number, as in `n * 5`, it may be a count, which the app
+    can't tell. It is stored as a length too, and the line adds "For a count
+    type 5 mm.", which builds what a plain 5 did.
+  - A formula that writes its own unit after the name, like `width mm`, can't
+    read `2 in`. The row then stores the number in that unit and shows
+    "50.8 mm", "= 2 in". The line says "Stored as 50.8, as older steps read
+    this number in mm."
+- Where it may be a length or a count the text is stored as typed: among
+  several parameters, and as a divisor. The line says "As a length, older
+  steps read this as 5 mm. Type 5 in for inches." Where every formula fails
+  on 5 in it says "Type 127 for 5 in.", and it suggests nothing where no text
+  is right for every reader.
+- "Without a unit older steps read this as 5 mm." stands under a formula
+  without a unit, like `width / 2`, and where no text fits all readers, like
+  a parameter an offset and an angle both read: 1 stays 1° for the angle and
+  is 1 mm for the offset.
+- A typed unit always counts as typed. Where a formula can't take it, the
+  line says "Older steps read this number in mm. Type 50.8 for this size.",
+  or "Some formulas take only a number without a unit here."
+- A row opened and left with its text unchanged saves nothing.
 - The names sit in a column as wide as the widest of them, at most 90 px,
   past which a name ends in an ellipsis and its tip shows it whole.
-- How Parameters folds when the column is short is in `ux-core.md`
-  section 5.1.
+- A rename that would make the expressions reading the parameter too long
+  (`saved-format.md` section 11) says so under the row and can't be saved:
+  "Too many values use “d” for a name this long. Enter a shorter one."
+  Deleting a parameter whose value would do the same keeps it, with the
+  notice "“d” stays, too many values use it to write its value into each."
+  The same holds for an assembly, its overrides, the inline parts reading
+  its parameters and the open dialog.
+- How Parameters folds when the column is short, and what it shows without
+  a parameter, is in `ux-core.md` section 5.1.
 
 ## Document title and its menu
 
@@ -541,25 +602,71 @@ Replaces the always-visible text input.
 - Idle: the title box shows the document name as plain wrapping text (max 2
   lines, then ellipsis), 16 px, in a translucent outlined panel. No input
   chrome.
+- In a session its small line ends with where the project's changes stand,
+  such as "Assembly · Up to date" (`sessions.md` section 5).
 - Hover: `HOVER_FILL` background and a `⌄` chevron at the right end.
 - Click (anywhere on the box): opens the document menu below the box, left
   aligned, same width:
   - `Rename` (F2 when the title has focus)
   - `Duplicate` (`duplicate.md`)
   - `Description...` opens an inline multi-line field under the name
-  - `Units: Millimeters ▸` submenu (mm, cm, m, in). Phase 2, shown greyed in
-    phase 1 with tooltip "Coming soon"
+  - `Length: Millimeters ▸` and `Angle: Degrees ▸`, submenus with every
+    unit and a check on the one in use (Units of a document, below)
+  - `New documents use ▸` with the length unit a new document starts in
+    below it, `Millimeters` (Starting unit below)
+  - `Replace file…` after `Rename` for an Assembly imported from a file
+    (`attachments-and-step-import.md`, Part 4)
   - `History` after `Export` (`history.md`), greyed with "Finish the sketch
-    first" while a sketch is open, and `Back to present` in its place while
-    the tab is in History, where the title box's small line reads "Read
-    only" after the kind or "in Table"
+    first" while a sketch is open. In History `Back to present` takes its
+    place, at `Present` `Close History`, and the title box's small line
+    reads "Read only" after the kind or "in Table". Outside History it names
+    the open branch there once the project has two ("Assembly · Tall",
+    `branches.md` section 1)
   - separator
   - `Show in project` (switches to the Projects tab, reveals and selects the
     document)
+- Starting unit: `New documents use` is a setting of the app, for every
+  project, kept with the other settings (`saved-format.md` section 9). It
+  starts at millimeters.
+  - A new Part, a new Assembly and a Part made from a STEP file start in it.
+    Undo takes the new document back in one step.
+  - It never changes a document that exists, and switching a document's own
+    unit never changes it. A duplicate keeps the unit of its original.
+  - Angles always start in degrees.
+  - A part modeled in an Assembly has the units of the Assembly instead.
 - `Rename`: the text becomes an editable field in place, text selected. Enter
   or click away commits (undoable), Esc reverts. The tab label updates live.
 - Double-click on the title is a shortcut for `Rename` (Finder and Fusion
   browser convention).
+
+### Units of a document
+
+- The unit of numbers shown and typed, in a Part and in an Assembly alike. A
+  switch keeps the model as it is and is one undo step that saves the units
+  and nothing else. Undo and History name it "Length unit: Inches".
+- An Assembly shows every size in its units: joints, limits, positions,
+  parameters, labels and value boxes in the view, Measure, Interference,
+  Section and errors. Files are always written in millimeters.
+- Parts modeled in an Assembly follow its units, also in their own tab and
+  while edited in place. The menu of such a part switches the Assembly's
+  units, and Undo in the tab that made the switch takes it back. Moved to
+  its own document, the part keeps the units it showed.
+- A part from another document keeps the units of that document. Placed in
+  an Assembly, its overrides show and are typed in the Assembly's units, and
+  editing it in place shows the part's own.
+- A plain value of a step shows in the new unit: 25.4 mm reads "1 in".
+- A formula keeps the unit it was typed in. While that is not the
+  document's, the app shows it with that unit written after its plain
+  numbers: `width + 5` typed in millimeters reads "(width + 5) mm" in an
+  inch document, and `width + 5` again once the document is back.
+- Accepting such a text unchanged saves nothing.
+- A text still being typed in an open dialog keeps its value the same way,
+  also when another tab, another person or Undo switches the units. A field
+  still showing the stored value rounded keeps that value itself.
+- A plain parameter has no unit of its own, so a new formula reads it in the
+  document's unit: with `width` a plain 30 that older steps read in
+  millimeters, `width` typed in an inch document is 30 in. The note under
+  the field shows that.
 
 ## icara mapping
 
@@ -599,7 +706,7 @@ Phase 1 (smallest version that feels right):
   positional in phase 1 if per-body identity is not ready (see decision 3).
 
 Phase 2: drag to reorder with dependency check,
-Units submenu, Description, Duplicate, `Hide others`, panel resize handle,
+Description, Duplicate, `Hide others`, panel resize handle,
 horizontal timeline option (Notes.md).
 
 Out of scope: folders inside folders.

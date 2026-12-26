@@ -1,14 +1,19 @@
 //! Live mirror, linear and circular patterns of sketch curves, with copies the pattern owns.
 
 use super::sketch::{
-    projected_point_ids, ById, Point2D, Sketch, SketchEntity, SketchPoint, ORIGIN,
+    oval_start_id, projection_points, ById, Point2D, Sketch, SketchEntity, SketchPoint, ORIGIN,
 };
-use super::sketch_offset::{offset_plan, offset_sides, turned_source, OffsetPlan};
+use super::sketch_offset::{
+    free_ends, offset_plan, offset_sides, turned_source, FreeEnds, OffsetPlan,
+};
 use super::sketch_polygon::{polygon_part, PolygonPart};
 use super::sketch_spline::SplinePoint;
+use crate::free_curve::{Cubic, FixedCurve};
 use crate::number::Number;
-use crate::profile::{Profile, RegionRef};
-use crate::topo::name::{CurveFragmentKey, FragmentStart};
+use crate::operation::sketch_text::SketchText;
+use crate::oval::{Oval, OvalPart};
+use crate::profile::{same_circle, same_oval, Profile, RegionRef};
+use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey};
 use serde::{Deserialize, Serialize};
 use sketch_solver::math;
 use std::collections::{HashMap, HashSet};
@@ -17,6 +22,13 @@ use uuid::Uuid;
 
 /// The most instances one pattern makes, all directions together.
 pub const MAX_INSTANCES: u32 = 500;
+
+/// The most points and curves the patterns of one sketch make together.
+pub const MAX_COPIES: usize = 100_000;
+
+/// The warning of a sketch whose patterns would make more than [`MAX_COPIES`].
+pub const TOO_MANY_COPIES: &str =
+    "The patterns of this sketch make too many copies, so the last ones make none.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct SketchPattern {
@@ -260,6 +272,18 @@ pub struct PatternRegion {
     pub follows: bool,
 }
 
+/// What the pattern mark of a pick decides about it.
+pub(crate) enum CopyPick {
+    /// It picks the regions with the boundaries `all`, one per instance, `own` in its own.
+    Family {
+        own: Vec<CurveFragmentKey>,
+        all: Vec<Vec<CurveFragmentKey>>,
+    },
+    /// A copy a followed pattern no longer makes: the rest of its family covers it.
+    Dropped,
+    Gone,
+}
+
 const COPY_SALT: u128 = 0x3c6e_f372_fe94_f82b_a54f_f53a_5f1d_36f1;
 
 pub(crate) const fn copy_base(pattern: Uuid, source: Uuid) -> u128 {
@@ -474,7 +498,7 @@ impl SketchPattern {
             .collect();
     }
 
-    /// Whether the pattern may copy `id`: a line, circle or arc, drawn or resolved from a projected edge, that is no copy and none of its references.
+    /// Whether the pattern may copy `id`: a curve, drawn or resolved from a projected edge, that is no copy and none of its references. An offset takes no text.
     #[must_use]
     pub fn can_copy(&self, sketch: &Sketch, id: Uuid) -> bool {
         let entity = sketch.entities.iter().find(|(i, _)| *i == id);
@@ -483,10 +507,10 @@ impl SketchPattern {
             && !self.kind.references().contains(&id)
     }
 
-    /// Whether the pattern copies curves like `entity`. An offset takes no spline.
+    /// Whether the pattern copies curves like `entity`. An offset takes no text.
     const fn copies(&self, entity: &SketchEntity) -> bool {
         is_curve(entity)
-            && !(matches!(entity, SketchEntity::Spline { .. })
+            && !(matches!(entity, SketchEntity::Text(_))
                 && matches!(self.kind, PatternKind::Offset { .. }))
     }
 
@@ -610,7 +634,7 @@ impl SketchPattern {
                 .regions
                 .iter()
                 .find(|region| region.key.boundary == boundary)
-                .and_then(|region| bare_profile.region_containing(region.probe))
+                .and_then(|region| bare_profile.area_containing(region.probe))
                 .filter(|_| !curves.is_empty() || others_copy);
             if let Some(clicked) = clicked {
                 for curve in self.region_curves(&bare, &bare_profile, &clicked.key.boundary) {
@@ -643,12 +667,13 @@ impl SketchPattern {
         self.sources != before
     }
 
-    /// Points of the sources, each once. An offset copies no centers.
+    /// Points of the sources, each once. An offset copies only the ends of its sources.
     #[must_use]
     pub fn source_points(&self, sketch: &Sketch) -> Vec<Uuid> {
         let mut points: Vec<Uuid> = Vec::new();
+        let mut seen = HashSet::new();
         for (_, point) in self.copied_points(sketch) {
-            if !points.contains(&point) {
+            if seen.insert(point) {
                 points.push(point);
             }
         }
@@ -662,7 +687,11 @@ impl SketchPattern {
             SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. } if offset => {
                 vec![*start, *end]
             }
-            _ if offset => vec![],
+            entity if offset => free_ends(entity)
+                .and_then(FreeEnds::points)
+                .into_iter()
+                .flatten()
+                .collect(),
             entity => entity.points(),
         };
         let projected = sketch.projected_points();
@@ -670,16 +699,19 @@ impl SketchPattern {
         let mut keys = HashSet::new();
         for source in &self.sources {
             let own = match sketch.entity(*source) {
-                Some(SketchEntity::Projected { .. }) => projected_point_ids(*source)
+                Some(SketchEntity::Projected { .. }) => projection_points(*source)
                     .into_iter()
-                    .take(if offset { 2 } else { 3 })
+                    .take(if offset { 2 } else { 5 })
                     .map(|p| (p, p))
                     .collect(),
                 Some(entity) => {
                     let at = points(&entity);
+                    let start = entity.oval().map(|oval| oval_start_id(oval.major));
+                    let start = start.filter(|id| !offset && sketch.point_position(*id).is_some());
                     points(&projected.copy_points(*source, entity))
                         .into_iter()
                         .zip(at)
+                        .chain(start.map(|id| (id, id)))
                         .collect()
                 }
                 None => vec![],
@@ -728,6 +760,10 @@ const fn is_curve(entity: &SketchEntity) -> bool {
             | SketchEntity::Circle { .. }
             | SketchEntity::Arc { .. }
             | SketchEntity::Spline { .. }
+            | SketchEntity::Curve(_)
+            | SketchEntity::Text(_)
+            | SketchEntity::Ellipse { .. }
+            | SketchEntity::EllipticalArc { .. }
     )
 }
 
@@ -781,11 +817,124 @@ impl Sketch {
         }
     }
 
+    /// The patterns that make copies: the first ones that keep within [`MAX_COPIES`] together.
+    pub(crate) fn copying_patterns(&self) -> &[(Uuid, SketchPattern)] {
+        let mut left = MAX_COPIES;
+        let mut take = |instances: usize, items: usize| {
+            let rest = instances
+                .checked_mul(items)
+                .and_then(|copies| left.checked_sub(copies));
+            left = rest.unwrap_or(left);
+            rest.is_some()
+        };
+        let past = self.patterns.iter().position(|(_, pattern)| {
+            let instances = pattern.kind.instances().len();
+            !(take(instances, pattern.sources.len())
+                && take(instances, pattern.copied_points(self).len()))
+        });
+        &self.patterns[..past.unwrap_or(self.patterns.len())]
+    }
+
+    /// Whether the patterns would make more than [`MAX_COPIES`], so that the last ones make none.
+    #[must_use]
+    pub fn too_many_copies(&self) -> bool {
+        self.copying_patterns().len() < self.patterns.len()
+    }
+
+    /// The id that names the cuts by each arc of [`Sketch::from_circles`] and by each pattern copy
+    /// of one: that of the circle it was trimmed from, for a copy of the one the pattern makes of
+    /// that circle. Arcs that no longer lie on it have a name of their own
+    /// ([`Sketch::named_by_circle`]).
+    pub(crate) fn circles_of_arcs(&self) -> HashMap<Uuid, Uuid> {
+        let mut circles = HashMap::new();
+        if self.from_circles.is_empty() {
+            return circles;
+        }
+        let copies = self.pattern_copies();
+        let mut arcs = self.from_circles.clone();
+        while !arcs.is_empty() {
+            circles.extend(self.named_by_circle(arcs));
+            // Copies of copies follow in the next round.
+            arcs = (copies.iter())
+                .filter(|(id, _)| !circles.contains_key(id))
+                .filter_map(|(id, copy)| {
+                    let circle = circles.get(&copy.source)?;
+                    let pattern = self.pattern(copy.pattern)?;
+                    Some((*id, pattern.copy_id(copy.pattern, *circle, copy.index)))
+                })
+                .collect();
+        }
+        circles
+    }
+
+    /// The circle or ellipse arc `id` lies on.
+    fn circle_under(&self, id: Uuid) -> Option<Round> {
+        match self.entity(id)? {
+            SketchEntity::Arc { center, start, .. } => {
+                let center = self.point_position(center)?;
+                let radius = center.distance(self.point_position(start)?);
+                Some(Round::Circle(center, radius))
+            }
+            entity @ SketchEntity::EllipticalArc { .. } => {
+                Some(Round::Oval(OvalPart::of(self, &entity)?.oval))
+            }
+            _ => None,
+        }
+    }
+
+    /// `arcs`, each with the circle it was trimmed from, with the name of its cuts instead. Arcs
+    /// of one circle can come apart when their radii change, so only those on one circle now share
+    /// a name. The circle's own goes with the arc that has its id, or with the first one when that
+    /// arc is gone. The others go by the first of those on their circle. The first is the one
+    /// recorded first, as the arc a later trim adds can have any id and must not rename the rest.
+    fn named_by_circle(&self, mut arcs: Vec<(Uuid, Uuid)>) -> Vec<(Uuid, Uuid)> {
+        arcs.sort_by_key(|(id, circle)| id != circle);
+        let mut found: Vec<(Uuid, Uuid, Round)> = Vec::new();
+        let mut named = Vec::new();
+        for (id, circle) in arcs {
+            // A pattern can fail to make a copy, which cuts nothing then.
+            let Some(lies_on) = self.circle_under(id) else {
+                named.push((id, id));
+                continue;
+            };
+            let mut known = found.iter().filter(|(of, ..)| *of == circle).peekable();
+            let first = known.peek().is_none();
+            let there = known.find(|(.., other)| other.is(&lies_on));
+            let name = there.map_or(if first { circle } else { id }, |(_, name, _)| *name);
+            if there.is_none() {
+                found.push((circle, name, lies_on));
+            }
+            named.push((id, name));
+        }
+        named
+    }
+
+    /// Keeps the names of the cuts by each arc as they were in `before`, after a change that
+    /// deleted an arc. Without its arc the name of a circle would go to one that had left it, so
+    /// such an arc is recorded with the name it had.
+    pub(super) fn keep_circles(&mut self, before: &HashMap<Uuid, Uuid>) {
+        // The name an arc gives back can go to the next one, so this ends when none changes.
+        loop {
+            let now = self.circles_of_arcs();
+            let mut kept = true;
+            for (id, circle) in &mut self.from_circles {
+                let name = before.get(id).filter(|name| now.get(id) != Some(name));
+                if let Some(name) = name.filter(|name| *name != circle) {
+                    *circle = *name;
+                    kept = false;
+                }
+            }
+            if kept {
+                return;
+            }
+        }
+    }
+
     /// Every point and entity the patterns generate, in generation order.
     #[must_use]
     pub fn pattern_copies(&self) -> Vec<(Uuid, PatternCopy)> {
         let mut out = Vec::new();
-        for (pattern_id, pattern) in &self.patterns {
+        for (pattern_id, pattern) in self.copying_patterns() {
             let points: Vec<Uuid> = pattern
                 .copied_points(self)
                 .into_iter()
@@ -824,7 +973,7 @@ impl Sketch {
             // Telling projected sources apart reads the whole sketch, so only for an id that fits one of their points.
             let fits = |source: &Uuid| {
                 let drawn = self.entity(*source).map_or_default(|e| e.points());
-                projected_point_ids(*source)
+                projection_points(*source)
                     .into_iter()
                     .chain(drawn)
                     .any(|point| decode(point).is_some())
@@ -862,7 +1011,7 @@ impl Sketch {
         self.point_position(id).is_some()
             || self.entities.iter().any(|(e, entity)| {
                 matches!(entity, SketchEntity::Projected { .. })
-                    && projected_point_ids(*e).contains(&id)
+                    && projection_points(*e).contains(&id)
             })
             || self
                 .pattern_copy(id)
@@ -1010,10 +1159,9 @@ impl Sketch {
             .map(|(at, (id, _))| (*id, at))
             .collect();
         let projected = self.projected_points();
-        for pattern_id in patterns {
-            let Some(pattern) = self.pattern(*pattern_id).cloned() else {
-                continue;
-            };
+        let copying: HashMap<Uuid, SketchPattern> =
+            self.copying_patterns().iter().cloned().collect();
+        for (pattern_id, pattern) in patterns.iter().filter_map(|id| copying.get_key_value(id)) {
             let points = pattern.copied_points(self);
             let offset = pattern.offset_plan(self).map(|plan| {
                 let placed = plan.positions(self);
@@ -1057,9 +1205,18 @@ impl Sketch {
                     };
                     let entity = projected.copy_points(*source, entity);
                     let id = pattern.copy_id(*pattern_id, *source, index);
-                    let entity = match &offset {
-                        Some((plan, _)) => offset_entity(&entity, &pattern, plan, &copy(*source)),
-                        None => copied_entity(&entity, &pattern, &copy(*source)),
+                    let copy = copy(*source);
+                    let copied = match &offset {
+                        Some((plan, placed)) if free_ends(&entity).is_some() => {
+                            offset_curve(self, &entity, pattern, plan, placed, &copy)
+                        }
+                        Some((plan, _)) => Some(offset_entity(&entity, pattern, plan, &copy)),
+                        None => copied_entity(&entity, pattern, &copy, |p| {
+                            self.pattern_place(&pattern.kind, index, p)
+                        }),
+                    };
+                    let Some(entity) = copied else {
+                        continue;
                     };
                     if let Some(&at) = entity_at.get(&id) {
                         self.entities[at].1 = entity;
@@ -1112,6 +1269,12 @@ impl Sketch {
         let mut patterns = std::mem::take(&mut self.patterns);
         for (_, pattern) in &mut patterns {
             pattern.sources.retain(|s| curves.contains(s));
+            // The copy of a text stands on the copy of its line.
+            for line in lines_of_texts(self, &pattern.sources) {
+                if curves.contains(&line) && !pattern.sources.contains(&line) {
+                    pattern.sources.push(line);
+                }
+            }
         }
         patterns.retain(|(_, pattern)| {
             !pattern.sources.is_empty()
@@ -1161,14 +1324,15 @@ impl Sketch {
     #[must_use]
     pub fn offset_span(&self, id: Uuid) -> Option<(Point2D, Point2D)> {
         let pattern = self.pattern(id)?;
-        if !matches!(pattern.kind, PatternKind::Offset { .. }) {
-            return None;
-        }
+        let plan = pattern.offset_plan(self)?;
         let by_id = self.by_id();
         pattern
             .sources
             .iter()
-            .filter_map(|source| by_id.offset_span_of(id, pattern, *source))
+            .filter_map(|source| match plan.free_copy(self, *source) {
+                Some((moved, [from, to])) => Some(moved.across(f64::midpoint(from, to))),
+                None => by_id.offset_span_of(id, pattern, *source),
+            })
             .reduce(|best, span| {
                 let (a, b) = (best.0, span.0);
                 let higher = b.y - a.y > SAME_SPOT || ((b.y - a.y).abs() <= SAME_SPOT && b.x < a.x);
@@ -1178,6 +1342,14 @@ impl Sketch {
                     best
                 }
             })
+    }
+
+    /// The source and how far to its left it is moved when curve `id` is the offset copy of a spline, ellipse or projected curve.
+    pub(super) fn offset_of(&self, id: Uuid) -> Option<(Uuid, f64)> {
+        let copy = self.pattern_copy(id)?;
+        let plan = self.pattern(copy.pattern)?.offset_plan(self)?;
+        let moved = plan.free.iter().find(|(source, _)| *source == copy.source);
+        moved.copied()
     }
 
     #[must_use]
@@ -1199,113 +1371,266 @@ impl Sketch {
         copying.next().filter(|_| copying.next().is_none())
     }
 
-    /// The instance of pattern `id` a region boundary belongs to, with the boundary of its instance 0.
-    fn region_instance(
+    /// What the pattern mark of `r` decides about it in a sketch with the regions `keys`, `None` when its curves decide.
+    pub(crate) fn copy_pick<'a>(
         &self,
-        id: Uuid,
-        boundary: &[CurveFragmentKey],
-    ) -> Option<(u32, Vec<CurveFragmentKey>)> {
-        let pattern = self.pattern(id)?;
-        let copies: HashMap<Uuid, PatternCopy> = self
+        r: &RegionRef,
+        keys: impl Iterator<Item = &'a RegionKey>,
+    ) -> Option<CopyPick> {
+        let PatternRegion { pattern, follows } = r.pattern?;
+        let keys: Vec<&RegionKey> = keys.collect();
+        if let Some(family) = follows
+            .then(|| Instances::of(self, pattern)?.family(r, &keys))
+            .flatten()
+        {
+            return Some(family);
+        }
+        // A removed copy is gone, never repaired onto the region that now covers its probe, unless it was a side of a copied polygon.
+        let boundary = &r.key.boundary;
+        let gone = boundary
+            .iter()
+            .any(|k| self.entities.iter().all(|(id, _)| *id != k.entity))
+            && self
+                .following_polygon(&r.key, keys.iter().copied())
+                .is_none();
+        let dropped = || {
+            follows
+                && boundary
+                    .iter()
+                    .any(|k| self.removed_copy_of(k.entity) == Some(pattern))
+        };
+        gone.then(|| {
+            if dropped() {
+                CopyPick::Dropped
+            } else {
+                CopyPick::Gone
+            }
+        })
+    }
+
+    /// The references a step stores for `picks`, clicked or made by a tool itself, each marked with the pattern it is an instance of and whether it follows its count.
+    #[must_use]
+    pub fn region_picks(&self, sketch_id: Uuid, mut picks: Vec<RegionRef>) -> Vec<RegionRef> {
+        let mut marks: Vec<Option<PatternRegion>> = vec![None; picks.len()];
+        for (pattern, _) in &self.patterns {
+            let Some(instances) = Instances::of(self, *pattern) else {
+                continue;
+            };
+            let count = instances.indices().count();
+            for whole in [false, true] {
+                let regions: Vec<Option<(u32, Vec<CurveFragmentKey>)>> = picks
+                    .iter()
+                    .map(|r| {
+                        (r.key.sketch == sketch_id)
+                            .then(|| instances.region(&r.key.boundary, whole))
+                            .flatten()
+                    })
+                    .collect();
+                let mut held: HashMap<&[CurveFragmentKey], HashSet<u32>> = HashMap::new();
+                for (r, region) in picks.iter().zip(&regions) {
+                    if let Some((index, sources)) = region {
+                        if whole || instances.boundary(sources, *index) == r.key.boundary {
+                            held.entry(sources).or_default().insert(*index);
+                        }
+                    }
+                }
+                for ((mark, r), region) in marks.iter_mut().zip(&picks).zip(&regions) {
+                    let Some((index, sources)) = region
+                        .as_ref()
+                        .filter(|_| mark.is_none() && r.must_keep_half == whole)
+                    else {
+                        continue;
+                    };
+                    let follows = held
+                        .get(sources.as_slice())
+                        .is_some_and(|instances| instances.len() == count);
+                    *mark = (follows || *index != 0).then_some(PatternRegion {
+                        pattern: *pattern,
+                        follows,
+                    });
+                }
+            }
+        }
+        for (r, mark) in picks.iter_mut().zip(marks) {
+            if r.key.sketch == sketch_id {
+                r.pattern = mark;
+            }
+        }
+        picks
+    }
+}
+
+/// What an arc is a part of.
+enum Round {
+    /// Its center and radius.
+    Circle(Point2D, f64),
+    Oval(Oval),
+}
+
+impl Round {
+    fn is(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Circle(c, r), Self::Circle(center, radius)) => {
+                same_circle((*c, *r), (*center, *radius))
+            }
+            (Self::Oval(own), Self::Oval(other)) => same_oval(own, other),
+            _ => false,
+        }
+    }
+}
+
+/// The instances of one pattern of a sketch, to tell its regions apart.
+struct Instances<'a> {
+    id: Uuid,
+    pattern: &'a SketchPattern,
+    copies: HashMap<Uuid, PatternCopy>,
+    /// The instance and the source of each name the arcs trimmed from a circle cut by
+    /// ([`Sketch::circles_of_arcs`]).
+    circles: HashMap<Uuid, (u32, Uuid)>,
+}
+
+impl<'a> Instances<'a> {
+    fn of(sketch: &'a Sketch, id: Uuid) -> Option<Self> {
+        let pattern = sketch.pattern(id)?;
+        let copies: HashMap<Uuid, PatternCopy> = sketch
             .pattern_copies()
             .into_iter()
-            .filter(|(_, c)| c.pattern == id)
+            .filter(|(_, copy)| copy.pattern == id)
             .collect();
-        let mut instance = None;
-        let mut sources = Vec::new();
+        let named = sketch.circles_of_arcs();
+        let circles = (pattern.sources.iter().map(|source| (source, 0, source)))
+            .chain((copies.iter()).map(|(id, copy)| (id, copy.index, &copy.source)))
+            .filter_map(|(id, index, source)| Some((*named.get(id)?, (index, *named.get(source)?))))
+            .collect();
+        Some(Self {
+            id,
+            pattern,
+            copies,
+            circles,
+        })
+    }
+
+    /// Every instance, the sources as 0 first.
+    fn indices(&self) -> impl Iterator<Item = u32> {
+        std::iter::once(0).chain(self.pattern.kind.instances())
+    }
+
+    /// The instance the curve `entity` belongs to and the source it copies.
+    fn curve(&self, entity: Uuid) -> Option<(u32, Uuid)> {
+        if self.pattern.sources.contains(&entity) {
+            return Some((0, entity));
+        }
+        let copy = self.copies.get(&entity)?;
+        Some((copy.index, copy.source))
+    }
+
+    /// The instance a cut by `by` belongs to and what cuts in the sources there.
+    fn cutter(&self, by: Uuid) -> Option<(u32, Uuid)> {
+        let circle = self.circles.get(&by).copied();
+        circle.or_else(|| self.curve(by))
+    }
+
+    /// The instance a region boundary belongs to, with the boundary of its instance 0, `whole` leaving out cuts by curves outside the instance, which may miss other copies.
+    fn region(
+        &self,
+        boundary: &[CurveFragmentKey],
+        whole: bool,
+    ) -> Option<(u32, Vec<CurveFragmentKey>)> {
+        let (instance, _) = self.curve(boundary.first()?.entity)?;
+        let mut sources = Vec::with_capacity(boundary.len());
+        let mut cut_from_outside = Vec::new();
         for key in boundary {
-            let (index, source) = if pattern.sources.contains(&key.entity) {
-                (0, key.entity)
-            } else {
-                let copy = copies.get(&key.entity)?;
-                (copy.index, copy.source)
-            };
-            if *instance.get_or_insert(index) != index {
+            let (index, entity) = self.curve(key.entity)?;
+            if index != instance {
                 return None;
             }
             let start = match key.start {
-                FragmentStart::Cut { by, nth } => FragmentStart::Cut {
-                    by: copies.get(&by).map_or(by, |copy| copy.source),
-                    nth,
-                },
                 FragmentStart::Own => FragmentStart::Own,
+                FragmentStart::Cut { by, nth } => match self.cutter(by) {
+                    Some((index, by)) if !whole || index == instance => {
+                        FragmentStart::Cut { by, nth }
+                    }
+                    None if !whole => key.start,
+                    _ => {
+                        cut_from_outside.push(entity);
+                        continue;
+                    }
+                },
             };
-            sources.push(CurveFragmentKey {
-                entity: source,
-                start,
-            });
+            sources.push(CurveFragmentKey { entity, start });
+        }
+        // Such a piece continues the one before it, a circle cut nowhere else has only such pieces.
+        for entity in cut_from_outside {
+            if sources.iter().all(|k| k.entity != entity) {
+                sources.push(CurveFragmentKey {
+                    entity,
+                    start: FragmentStart::Own,
+                });
+            }
         }
         sources.sort_unstable();
-        Some((instance?, sources))
+        Some((instance, sources))
     }
 
-    /// The boundaries of a region in every instance of pattern `id`, `None` when it is no instance region.
-    #[must_use]
-    pub fn pattern_family(
-        &self,
-        id: Uuid,
-        boundary: &[CurveFragmentKey],
-    ) -> Option<Vec<Vec<CurveFragmentKey>>> {
-        let (_, sources) = self.region_instance(id, boundary)?;
-        let pattern = self.pattern(id)?;
-        let sources_of = &pattern.sources;
-        let instances = pattern.kind.instances();
-        Some(
-            std::iter::once(sources.clone())
-                .chain(instances.into_iter().map(|index| {
-                    let mut keys: Vec<CurveFragmentKey> = sources
-                        .iter()
-                        .map(|k| CurveFragmentKey {
-                            entity: pattern.copy_id(id, k.entity, index),
-                            start: match k.start {
-                                FragmentStart::Cut { by, nth } => FragmentStart::Cut {
-                                    by: if sources_of.contains(&by) {
-                                        pattern.copy_id(id, by, index)
-                                    } else {
-                                        by
-                                    },
-                                    nth,
-                                },
-                                FragmentStart::Own => FragmentStart::Own,
-                            },
-                        })
-                        .collect();
-                    keys.sort_unstable();
-                    keys
-                }))
-                .collect(),
-        )
-    }
-
-    /// Records on the references of sketch `sketch_id` which pattern instance they pick and whether they follow its count.
-    pub fn mark_pattern_regions(&self, sketch_id: Uuid, refs: &mut [RegionRef]) {
-        let marks: Vec<Option<PatternRegion>> = refs
+    /// The boundary in instance `index` of the region bounded by `sources` in instance 0.
+    fn boundary(&self, sources: &[CurveFragmentKey], index: u32) -> Vec<CurveFragmentKey> {
+        if index == 0 {
+            return sources.to_vec();
+        }
+        let mut keys: Vec<CurveFragmentKey> = sources
             .iter()
-            .map(|r| {
-                if r.key.sketch != sketch_id {
-                    return r.pattern;
-                }
-                self.patterns.iter().find_map(|(id, _)| {
-                    let (index, _) = self.region_instance(*id, &r.key.boundary)?;
-                    let follows = self
-                        .pattern_family(*id, &r.key.boundary)
-                        .is_some_and(|family| {
-                            family.iter().all(|boundary| {
-                                refs.iter().any(|other| {
-                                    other.key.sketch == sketch_id && other.key.boundary == *boundary
-                                })
-                            })
-                        });
-                    (follows || index != 0).then_some(PatternRegion {
-                        pattern: *id,
-                        follows,
-                    })
-                })
+            .map(|k| CurveFragmentKey {
+                entity: self.pattern.copy_id(self.id, k.entity, index),
+                start: match k.start {
+                    FragmentStart::Cut { by, nth } => FragmentStart::Cut {
+                        by: if self.cutter(by).is_some_and(|(index, _)| index == 0) {
+                            self.pattern.copy_id(self.id, by, index)
+                        } else {
+                            by
+                        },
+                        nth,
+                    },
+                    FragmentStart::Own => FragmentStart::Own,
+                },
             })
             .collect();
-        for (r, mark) in refs.iter_mut().zip(marks) {
-            r.pattern = mark;
+        keys.sort_unstable();
+        keys
+    }
+
+    /// The region of `r` in every instance among the regions `keys`, `None` when it is no instance region.
+    fn family(&self, r: &RegionRef, keys: &[&RegionKey]) -> Option<CopyPick> {
+        // Picks saved before `must_keep_half` build as they did, also where a cut loses a copy.
+        let whole = r.must_keep_half;
+        let (own, sources) = self.region(&r.key.boundary, whole)?;
+        let mut all: Vec<Vec<CurveFragmentKey>> = self
+            .indices()
+            .map(|index| self.boundary(&sources, index))
+            .collect();
+        let at = self.indices().position(|index| index == own)?;
+        if whole {
+            let made: HashSet<&[CurveFragmentKey]> =
+                keys.iter().map(|key| key.boundary.as_slice()).collect();
+            if all.iter().any(|b| !made.contains(b.as_slice())) {
+                let cut: HashMap<u32, &RegionKey> = keys
+                    .iter()
+                    .filter_map(|key| {
+                        let (index, bounds) = self.region(&key.boundary, whole)?;
+                        (bounds == sources).then_some((index, *key))
+                    })
+                    .collect();
+                for (index, boundary) in self.indices().zip(&mut all) {
+                    if let Some(key) = cut
+                        .get(&index)
+                        .filter(|_| !made.contains(boundary.as_slice()))
+                    {
+                        boundary.clone_from(&key.boundary);
+                    }
+                }
+            }
         }
+        let own = all[at].clone();
+        Some(CopyPick::Family { own, all })
     }
 }
 
@@ -1336,18 +1661,61 @@ fn offset_entity(
             start: point(start),
             end: point(end),
         },
-        SketchEntity::Spline { .. } | SketchEntity::Projected { .. } => source.clone(),
+        SketchEntity::Spline { .. }
+        | SketchEntity::Curve(_)
+        | SketchEntity::Text(_)
+        | SketchEntity::Ellipse { .. }
+        | SketchEntity::EllipticalArc { .. }
+        | SketchEntity::Projected { .. } => source.clone(),
     }
 }
 
-/// The copy of `source` in instance `copy.index`, a mirrored arc running the other way.
+/// The offset copy of the spline, ellipse or projected curve `source`, a curve of cubic pieces between the ends `placed` holds. `None` for a source without a shape.
+fn offset_curve(
+    sketch: &Sketch,
+    source: &SketchEntity,
+    pattern: &SketchPattern,
+    plan: &OffsetPlan,
+    placed: &HashMap<Uuid, Point2D>,
+    copy: &PatternCopy,
+) -> Option<SketchEntity> {
+    let (moved, [from, to]) = plan.free_copy(sketch, copy.source)?;
+    let mut pieces = moved.pieces(from, to);
+    let ends = free_ends(source)?.points();
+    if let Some([start, end]) = ends {
+        pieces.first_mut()?.control[0] = *placed.get(&start)?;
+        pieces.last_mut()?.control[3] = *placed.get(&end)?;
+    }
+    Some(SketchEntity::Curve(Box::new(FixedCurve {
+        ends: ends.map(|ends| ends.map(|id| pattern.copy_id(copy.pattern, id, copy.index))),
+        pieces,
+        projected: false,
+    })))
+}
+
+/// The lines the texts among `ids` stand on.
+fn lines_of_texts(sketch: &Sketch, ids: &[Uuid]) -> Vec<Uuid> {
+    ids.iter()
+        .filter_map(|id| Some(sketch.text(*id)?.on))
+        .collect()
+}
+
+/// The copy of `source` in instance `copy.index`, a mirrored arc running the other way. `None` while `place`, which says where the instance puts a point, can't tell for a curve that holds more than its points.
 fn copied_entity(
     source: &SketchEntity,
     pattern: &SketchPattern,
     copy: &PatternCopy,
-) -> SketchEntity {
+    place: impl Fn(Point2D) -> Option<Point2D>,
+) -> Option<SketchEntity> {
     let point = |id: &Uuid| pattern.copy_id(copy.pattern, *id, copy.index);
-    match source {
+    let ends = |start: &Uuid, end: &Uuid| {
+        if matches!(pattern.kind, PatternKind::Mirror { .. }) {
+            (point(end), point(start))
+        } else {
+            (point(start), point(end))
+        }
+    };
+    Some(match source {
         SketchEntity::Line { start, end } => SketchEntity::Line {
             start: point(start),
             end: point(end),
@@ -1357,15 +1725,36 @@ fn copied_entity(
             radius: *radius,
         },
         SketchEntity::Arc { center, start, end } => {
-            let (start, end) = if matches!(pattern.kind, PatternKind::Mirror { .. }) {
-                (end, start)
-            } else {
-                (start, end)
-            };
+            let (start, end) = ends(start, end);
             SketchEntity::Arc {
                 center: point(center),
-                start: point(start),
-                end: point(end),
+                start,
+                end,
+            }
+        }
+        SketchEntity::Ellipse {
+            center,
+            major,
+            minor,
+        } => SketchEntity::Ellipse {
+            center: point(center),
+            major: point(major),
+            minor: *minor,
+        },
+        SketchEntity::EllipticalArc {
+            center,
+            major,
+            minor,
+            start,
+            end,
+        } => {
+            let (start, end) = ends(start, end);
+            SketchEntity::EllipticalArc {
+                center: point(center),
+                major: point(major),
+                minor: *minor,
+                start,
+                end,
             }
         }
         SketchEntity::Spline { through, closed } => SketchEntity::Spline {
@@ -1379,8 +1768,27 @@ fn copied_entity(
                 .collect(),
             closed: *closed,
         },
+        SketchEntity::Curve(curve) => {
+            let piece = |piece: &Cubic| {
+                let [a, b, c, d] = piece.control;
+                Some(Cubic {
+                    control: [place(a)?, place(b)?, place(c)?, place(d)?],
+                    ..*piece
+                })
+            };
+            SketchEntity::Curve(Box::new(FixedCurve {
+                ends: curve.ends.as_ref().map(|ends| ends.each_ref().map(point)),
+                pieces: curve.pieces.iter().map(piece).collect::<Option<_>>()?,
+                projected: false,
+            }))
+        }
+        SketchEntity::Text(text) => SketchEntity::Text(Box::new(SketchText {
+            on: point(&text.on),
+            mirrored: text.mirrored != matches!(pattern.kind, PatternKind::Mirror { .. }),
+            ..(**text).clone()
+        })),
         SketchEntity::Projected { .. } => source.clone(),
-    }
+    })
 }
 
 impl ById<'_> {

@@ -2,13 +2,14 @@
 //! an open draft, and with the parameter overrides of an instance.
 
 use crate::kind::{Kind, KindBuild};
-use crate::{Build, Shown};
+use crate::{Build, OthersDraft, Shown};
 use assembly_module::build::SourceError;
 use assembly_module::AssemblyModule;
 use modeling_module::persistent_data::{PersistentData, WALKED};
 use modeling_module::session_data::{Rollback, ShownSession};
 use modeling_module::ModelingModule;
 use project::{DataId, ModuleId, ProjectView, TrackedProjectView};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 /// The kind of Part documents, whose data the modeling module holds.
@@ -46,7 +47,7 @@ impl Kind for PartKind {
                     .ok_or(SourceError::Missing)?;
                 &placed
             }
-            _ => cx.overrides,
+            _ => cx.with.overrides,
         };
         let overridden = matches!(
             cx.build,
@@ -57,9 +58,20 @@ impl Kind for PartKind {
             .as_ref()
             .unwrap_or_else(|| part.persistent_part(WALKED));
         let walk = cache.walk_of(data);
+        let others = match cx.build {
+            Build::Others(id) => {
+                let draft = OthersDraft::of(cx.view.untracked(), data, id);
+                let Some(OthersDraft::Part(draft)) = draft else {
+                    return Err(SourceError::Missing);
+                };
+                Some(draft)
+            }
+            _ => None,
+        };
         // A walk already running on the cache keeps its steps there, and this one goes beside it.
-        // An overridden build walks aside, so the part's own walk keeps its own values.
-        let walking = if overridden.is_some() {
+        // An overridden build and one of somebody else's draft walk aside, so the part's own walk
+        // keeps its own values and steps.
+        let walking = if overridden.is_some() || others.is_some() {
             None
         } else {
             Some(walk.join())
@@ -69,7 +81,15 @@ impl Kind for PartKind {
             .drafted()
             .then(|| self::session(cx.view.untracked(), data)?.draft)
             .flatten();
-        let model = if let Some(draft) = drafted {
+        let model = if let Some(draft) = others {
+            let session = ShownSession {
+                draft: Some(draft.shown()),
+                rollback: Rollback::End,
+                hidden_parts: &BTreeSet::new(),
+                handle_drag: false,
+            };
+            persistent.build_shown_cached(session, inputs, &walk.beside())
+        } else if let Some(draft) = drafted {
             persistent.build_drafted(draft, inputs, walking.as_ref())
         } else if cx.build.before_draft() {
             let before =

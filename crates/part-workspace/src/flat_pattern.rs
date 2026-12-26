@@ -251,6 +251,7 @@ impl PartWorkspace {
         self.selected_step = None;
         self.blur_tree();
         self.analysis.close_measure(cx.viewport);
+        self.analysis.close_interference(cx.viewport);
         self.analysis.hide_section_panel(cx.viewport);
         self.release_fields(&cx.read());
         self.body_selected = None;
@@ -348,6 +349,7 @@ impl PartWorkspace {
         } else {
             Self::document_name(cx)
         };
+        let name = workspace_kit::export::files::stem(&name);
         Some(format!("{name} flat pattern"))
     }
 

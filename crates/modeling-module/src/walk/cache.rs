@@ -5,8 +5,9 @@ use super::{Role, SketchOutput, WalkState};
 use crate::body::BodyId;
 use crate::built_model::{NextSide, PlacedImage, ToolPreview};
 use crate::inputs::{ProjectInputs, WalkedStep};
-use crate::persistent_data::{Step, StepError, StepNote, StepWarning};
+use crate::persistent_data::{LostPick, Step, StepError, StepNote, StepWarning};
 use crate::step_error::InputError;
+use crate::topo::name::TopoRef;
 use crate::topo::registry::NameRegistry;
 use occara::shape::{Compound, Shape};
 use project::{Attachment, AttachmentId};
@@ -101,6 +102,8 @@ struct Chain {
     /// The names of the walk's parts, which some warnings name.
     part_names: Vec<(BodyId, String)>,
     links: Vec<Link>,
+    /// Whether an earlier walk went on past these links, so a model already shown has shapes of later steps too.
+    went_on: bool,
     /// The solid pairs the walk tested for overlap, which the next walk reuses for the solids it shares.
     overlaps: Overlaps,
 }
@@ -112,6 +115,8 @@ pub(super) struct Link {
     error: Option<InputError>,
     /// Whether the step was the previewed draft, and then whether a handle of it was dragged.
     previewed: Option<bool>,
+    /// The picks of later steps that kept pieces from the step.
+    later_picks: Vec<TopoRef>,
     /// The attachments the step read, and whether the project held them.
     attachments: Vec<(AttachmentId, bool)>,
     after: Arc<Saved>,
@@ -125,13 +130,16 @@ pub(super) struct Saved {
     errors: Vec<StepError>,
     warnings: Vec<StepWarning>,
     notes: Vec<StepNote>,
+    lost_picks: Vec<LostPick>,
     next_sides: Vec<NextSide>,
     sketch_outputs: HashMap<Uuid, SketchOutput>,
     datum_frames: HashMap<Uuid, crate::operation::sketch::ResolvedFrame>,
     datum_reach: HashMap<Uuid, Vec<nalgebra::Point3<f64>>>,
     datum_axes: HashMap<Uuid, crate::operation::datum_axis::WorldLine>,
     datum_points: HashMap<Uuid, nalgebra::Point3<f64>>,
+    hole_points: crate::holes::HolePoints,
     images: Vec<(Uuid, PlacedImage)>,
+    gears: Vec<crate::operation::gear::BuiltGear>,
     snapshots: Vec<(Uuid, Shape)>,
     bodies: crate::body::BodyTracker,
     preview: ToolPreview,
@@ -184,6 +192,7 @@ pub(super) struct Planned<'p, 's> {
     pub(super) step: &'p (Cow<'s, Step>, Option<InputError>),
     pub(super) role: Role,
     pub(super) previewed: Option<bool>,
+    pub(super) later_picks: Vec<TopoRef>,
     pub(super) walked: crate::inputs::WalkedStep,
 }
 
@@ -227,6 +236,7 @@ fn walked_alike(
                 && link.step == **step
                 && link.error == *error
                 && link.previewed == planned.previewed
+                && link.later_picks == planned.later_picks
                 && (same_reserved || !link.after.bodies.read_reserved())
                 && (same_part_names || !link.after.read_part_names)
                 && link
@@ -280,6 +290,11 @@ impl WalkCache {
     /// A walk keeping its steps in this cache, or one beside the walk that does.
     pub fn join(&self) -> Walking<'_> {
         self.walking(self.try_keep())
+    }
+
+    /// A walk that takes the steps it shares and leaves this cache as it is.
+    pub const fn beside(&self) -> Walking<'_> {
+        self.walking(None)
     }
 
     /// Whether no walk keeps its steps in this cache now. Never waits.
@@ -339,8 +354,8 @@ impl Walking<'_> {
         let shared = chain.shared(state, planned, recorder);
         let links = chain.links[..shared].to_vec();
         let overlaps = chain.overlaps.clone();
-        // A walk ending inside the chain shares edges with later models already shown, which meshing this one would write into.
-        let copy = shared < planned.len() || shared < chain.links.len();
+        // A walk ending inside the last one shares edges with later models already shown, which meshing this one would write into.
+        let copy = shared < planned.len() || shared < chain.links.len() || chain.went_on;
         drop(chain);
         *self.cache.ahead() = Some(Ahead {
             plan: plan(planned).collect(),
@@ -487,11 +502,21 @@ impl Walking<'_> {
 
     /// Keeps the links of the walk that ended in `state`, for other walks to read once the result is triangulated.
     pub(super) fn keep(&self, state: &WalkState<'_>, links: Vec<Link>) {
+        // A walk that writes into the last one's chain goes on just as far.
+        let went_on = state.ended_by_clock
+            || (self.sharing.borrow().is_none() && {
+                let chain = self.cache.read();
+                let old = links.len().checked_sub(1).and_then(|i| chain.links.get(i));
+                let same_end = (links.last().zip(old))
+                    .is_some_and(|(new, old)| Arc::ptr_eq(&new.after, &old.after));
+                same_end && (chain.went_on || links.len() < chain.links.len())
+            });
         *self.kept.borrow_mut() = Some(Chain {
             suppressed: state.suppressed.clone(),
             reserved: state.bodies.reserved().clone(),
             part_names: state.part_names.clone(),
             links,
+            went_on,
             overlaps: state.overlaps.clone(),
         });
     }
@@ -523,6 +548,7 @@ impl Link {
             step: step.clone().into_owned(),
             error: error.clone(),
             previewed: planned.previewed,
+            later_picks: planned.later_picks.clone(),
             attachments: recorder.take(),
             after: Arc::new(state.save()),
         }
@@ -551,13 +577,16 @@ impl WalkState<'_> {
             errors: self.errors.clone(),
             warnings: self.warnings.clone(),
             notes: self.notes.clone(),
+            lost_picks: self.lost_picks.clone(),
             next_sides: self.next_sides.clone(),
             sketch_outputs: self.sketch_outputs.clone(),
             datum_frames: self.datum_frames.clone(),
             datum_reach: self.datum_reach.clone(),
             datum_axes: self.datum_axes.clone(),
             datum_points: self.datum_points.clone(),
+            hole_points: self.hole_points.clone(),
             images: self.images.clone(),
+            gears: self.gears.clone(),
             snapshots: self.snapshots.clone(),
             bodies: self.bodies.clone(),
             preview: self.preview.clone(),
@@ -633,13 +662,16 @@ impl WalkState<'_> {
         self.errors.clone_from(&saved.errors);
         self.warnings.clone_from(&saved.warnings);
         self.notes.clone_from(&saved.notes);
+        self.lost_picks.clone_from(&saved.lost_picks);
         self.next_sides.clone_from(&saved.next_sides);
         self.sketch_outputs.clone_from(&saved.sketch_outputs);
         self.datum_frames.clone_from(&saved.datum_frames);
         self.datum_reach.clone_from(&saved.datum_reach);
         self.datum_axes.clone_from(&saved.datum_axes);
         self.datum_points.clone_from(&saved.datum_points);
+        self.hole_points.clone_from(&saved.hole_points);
         self.images.clone_from(&saved.images);
+        self.gears.clone_from(&saved.gears);
         self.snapshots.clone_from(&saved.snapshots);
         self.bodies = saved.bodies.with_reserved(self.bodies.reserved().clone());
         self.preview.clone_from(&saved.preview);

@@ -12,7 +12,7 @@ fn holding_what_other_constraints_already_define_does_not_over_define() {
         scalars: vec![],
     });
     assert_eq!(sys.solve().status, SolveStatus::Converged);
-    assert_eq!(sys.analyze(), ConstraintState::FullyConstrained);
+    assert_eq!(sys.analyze(), Some(ConstraintState::FullyConstrained));
     assert_eq!(sys.conflicts(&[0, 1, 2], &[]), Vec::<usize>::new());
 }
 
@@ -28,7 +28,7 @@ fn a_repeat_beside_held_points_names_only_what_repeats() {
     sys.constrain(Constraint::Distance(a, b, 4.0));
     sys.constrain(Constraint::Distance(b, a, 4.0));
     assert_eq!(sys.solve().status, SolveStatus::Converged);
-    assert_eq!(sys.analyze(), ConstraintState::Redundant);
+    assert_eq!(sys.analyze(), Some(ConstraintState::Redundant));
     assert_eq!(sys.conflicts(&[0, 1, 2], &[]), [1, 2]);
 }
 
@@ -57,7 +57,7 @@ fn a_held_scalar_keeps_its_value() {
     });
     assert_eq!(sys.solve().status, SolveStatus::Converged);
     assert!((sys.scalar(radius) - 2.0).abs() < 1e-9);
-    assert_eq!(sys.analyze(), ConstraintState::FullyConstrained);
+    assert_eq!(sys.analyze(), Some(ConstraintState::FullyConstrained));
 }
 
 #[test]

@@ -11,6 +11,10 @@ categories.workspace = true
 keywords.workspace = true
 publish = false
 
+# The tests are in `tests/`, and the empty harness of the library doesn't link for the web.
+[lib]
+test = false
+
 [features]
 # Keeps the debug driver's hooks in builds without debug assertions, such as `--release`.
 debug-driver = ["modeling-workspace/debug-driver"]
@@ -26,6 +30,7 @@ modeling-workspace.workspace = true
 modeling-module.workspace = true
 assembly-module.workspace = true
 render-setup.workspace = true
+annotations.workspace = true
 model-cache.workspace = true
 materials.workspace = true
 model-io.workspace = true
@@ -87,7 +92,6 @@ web-sys = { workspace = true, features = [
   "KeyboardEvent",
   "KeyboardEventInit",
   "MessageEvent",
-  "Navigator",
   "Node",
   "StorageManager",
   "Touch",

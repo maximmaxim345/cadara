@@ -1,6 +1,9 @@
+use modeling_module::expression::LengthUnit;
 use std::path::{Path, PathBuf};
 use storage::layout::library_dir;
-use workspace_kit::ui::library::{load_state, open_state, record_opened, StateReset};
+use workspace_kit::ui::library::{
+    load_state, open_state, record_opened, SaveStateError, StateReset,
+};
 
 fn fresh_root() -> PathBuf {
     let root = std::env::temp_dir().join(format!("cadara-state-{}", uuid::Uuid::new_v4()));
@@ -27,7 +30,8 @@ const WRITTEN_BY_THE_TIP: &str = r#"{
   "draw_variants": ["Rectangle", "Circle", "Arc"],
   "joint_intro_dismissed": true,
   "scroll_input": "Touchpad",
-  "touch_density": true
+  "touch_density": true,
+  "new_document_length": "Inch"
 }"#;
 
 #[test]
@@ -42,6 +46,7 @@ fn a_state_file_of_today_reads_without_a_reset() {
     assert_eq!(state.recent_documents.len(), 1);
     assert_eq!(state.collections["Work"].description, "Client parts");
     assert!(state.show_constraints && state.joint_intro_dismissed && state.touch_density);
+    assert_eq!(state.new_document_length, LengthUnit::Inch);
     assert!(!library_dir(&root).join("state.unreadable.json").exists());
 }
 
@@ -107,6 +112,34 @@ fn fields_of_a_newer_build_survive_a_save() {
             .unwrap();
     assert_eq!(saved["grid"]["step"], 5);
     assert_eq!(saved["show_constraints"], true);
+}
+
+fn is_locked(error: &SaveStateError) -> bool {
+    matches!(error, SaveStateError::Io(e) if e.kind() == std::io::ErrorKind::WouldBlock)
+}
+
+#[test]
+fn projects_opened_in_two_windows_at_once_all_stay_in_the_recents() {
+    let root = fresh_root();
+    let start = std::sync::Barrier::new(2);
+    std::thread::scope(|scope| {
+        for window in ["Left", "Right"] {
+            let (root, start) = (&root, &start);
+            scope.spawn(move || {
+                start.wait();
+                for n in 0..40 {
+                    let project = root.join(format!("{window} {n}"));
+                    // On a busy machine the other window can hold the file for too long, which is
+                    // an error and changes nothing.
+                    while let Err(error) = record_opened(root, &project, n) {
+                        assert!(is_locked(&error), "{error}");
+                    }
+                }
+            });
+        }
+    });
+
+    assert_eq!(load_state(&root).recent.len(), 80);
 }
 
 #[test]

@@ -26,6 +26,12 @@ pub trait Drafted: Clone + Debug + Eq + Hash + Send + Sync {
 
     /// Takes into `snapshot` what edits change, from `replayed`, the committed item with the edits applied.
     fn rebase(snapshot: &mut Self::Snapshot, replayed: Self);
+
+    /// The edits that make the item whole again once a draft's edits were replayed onto another
+    /// item than they were made on.
+    fn settle(&self) -> Vec<Self::Edit> {
+        Vec::new()
+    }
 }
 
 /// An item open in its dialog, previewed by builds but not in the data until accepted.
@@ -86,28 +92,39 @@ impl<I: Drafted> Draft<I> {
     /// The draft on top of `committed`, its item as committed now, and whether that is still there.
     ///
     /// An edit draft replays its recorded edits, and those of every undo
-    /// step, onto the committed item. Without it the draft becomes a new item.
+    /// step, onto the committed item, and settles what then differs from what it showed. Without
+    /// it the draft becomes a new item.
     #[must_use]
     pub fn rebased_onto(mut self, committed: Option<&I>) -> (Self, bool) {
-        let Origin::Edit { edits } = &self.origin else {
+        let Origin::Edit { edits } = &mut self.origin else {
             return (self, true);
         };
         let Some(committed) = committed else {
             self.origin = Origin::New(I::Place::default());
             return (self, false);
         };
-        let replay = |edits: &[I::Edit]| {
+        let replay = |snapshot: &mut I::Snapshot, edits: &mut Vec<I::Edit>| {
             let mut item = committed.clone();
-            for edit in edits {
+            for edit in &*edits {
                 item.apply(edit);
             }
-            item
+            let shown = snapshot.clone();
+            I::rebase(snapshot, item.clone());
+            if *snapshot == shown || edits.is_empty() {
+                return;
+            }
+            let settled = item.settle();
+            for edit in &settled {
+                item.apply(edit);
+            }
+            edits.extend(settled);
+            I::rebase(snapshot, item);
         };
         let mut snapshot = self.item.snapshot();
-        I::rebase(&mut snapshot, replay(edits));
+        replay(&mut snapshot, edits);
         self.item.restore(snapshot);
         for checkpoint in self.history.iter_mut().chain(&mut self.redo) {
-            I::rebase(&mut checkpoint.snapshot, replay(&checkpoint.edits));
+            replay(&mut checkpoint.snapshot, &mut checkpoint.edits);
         }
         (self, true)
     }
@@ -126,6 +143,13 @@ impl<I: Drafted> Draft<I> {
     pub fn checkpoint(&mut self) {
         let checkpoint = self.current();
         self.history.push(checkpoint);
+    }
+
+    /// Reverts the draft to its newest checkpoint and forgets the batch, which Redo can't bring back.
+    pub fn drop_batch(&mut self) {
+        if let Some(checkpoint) = self.history.pop() {
+            self.restore(checkpoint);
+        }
     }
 
     /// Reverts the draft to its newest checkpoint.

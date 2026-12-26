@@ -3,29 +3,74 @@
 use crate::body::{replace_ids, BodyId};
 use crate::operation::chamfer::ChamferTarget;
 use crate::operation::coil::{Coil, CoilSection};
+use crate::operation::contour_flange::ContourFlange;
 use crate::operation::datum::{DatumKind, DatumPlane};
 use crate::operation::datum_axis::DatumAxis;
 use crate::operation::datum_point::DatumPoint;
 use crate::operation::extrude::{ExtrudeExtent, ExtrudeMode};
-use crate::operation::fillet::FilletTarget;
+use crate::operation::fillet::{Fillet, FilletTarget};
+use crate::operation::gear::{Gear, GearCenter};
 use crate::operation::hole::Hole;
 use crate::operation::loft::Loft;
+use crate::operation::move_body::{AlignTo, MoveBody};
 use crate::operation::pattern::{AxisRef, Pattern, PatternSource};
 use crate::operation::point::PointRef;
+use crate::operation::scale::ScaleCenter;
 use crate::operation::sketch::{SketchEntity, SketchPlane};
+use crate::operation::split::SplitTool;
 use crate::operation::sweep::{PathCurve, Sweep};
 use crate::operation::ModelingOperation;
 use crate::persistent_data::{PersistentData, Step};
 use crate::step_error::{
-    AxisError, ChamferError, CoilError, CombineError, DatumError, DeleteFaceError, DraftFacesError,
-    ExtentError, FilletError, HoleError, LidError, MoveError, OffsetFaceError, PatternError,
-    PickedEdge, PlaneError, PointError, ProfileError, ShellError, SketchError, ThickenError,
+    AxisError, ChamferError, CoilError, CombineError, ConvertError, DatumError, DeleteFaceError,
+    DraftFacesError, ExtentError, FilletError, FlangeError, GearError, HoleError, LidError,
+    MoveError, MoveFaceError, OffsetFaceError, PatternError, PickedEdge, PlaneError, PointError,
+    ProfileError, ScaleError, ShellError, SketchError, SplitError, ThickenError, ThreadError,
     WalkError,
 };
-use crate::topo::name::TopoRef;
+use crate::topo::name::{RefSelector, SubshapeKind, TopoName, TopoRef};
+use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 use uuid::Uuid;
+
+/// For each fillet and chamfer of `steps`, the edge references of the steps after it, suppressed
+/// ones too, that name an edge it picks. A piece of that edge stays with the later step.
+pub fn later_picks(steps: &[Step]) -> HashMap<Uuid, Vec<TopoRef>> {
+    let edges: Vec<Vec<&TopoRef>> = steps
+        .iter()
+        .map(|step| {
+            let mut refs = step.operation.topo_references();
+            refs.retain(|r| r.name.kind == SubshapeKind::Edge);
+            refs
+        })
+        .collect();
+    let mut naming: HashMap<&TopoName, Vec<(usize, &TopoRef)>> = HashMap::new();
+    for (index, refs) in edges.iter().enumerate() {
+        for r in refs {
+            naming.entry(r.name.uncut()).or_default().push((index, r));
+        }
+    }
+    let picks_edges = |step: &Step| {
+        matches!(
+            step.operation,
+            ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_)
+        )
+    };
+    let mut later = HashMap::new();
+    for (index, step) in steps.iter().enumerate().filter(|(_, s)| picks_edges(s)) {
+        let picks: Vec<TopoRef> = edges[index]
+            .iter()
+            .flat_map(|r| &naming[r.name.uncut()])
+            .filter(|(at, _)| *at > index)
+            .map(|(_, r)| (*r).clone())
+            .collect();
+        if !picks.is_empty() {
+            later.insert(step.id, picks);
+        }
+    }
+    later
+}
 
 impl ModelingOperation {
     /// Steps this operation references directly, possibly with repeats.
@@ -50,16 +95,18 @@ impl ModelingOperation {
             Self::Coil(coil) => coil_sketch(coil).into_iter().collect(),
             // A cleared curve keeps its sketch in view to pick another one.
             Self::Rib(rib) if !rib.curve.sketch.is_nil() => vec![rib.curve.sketch],
+            Self::ContourFlange(flange) => flange_sketch(flange).into_iter().collect(),
             _ => vec![],
         }
     }
 
-    /// Sketches this operation reads: the ones it builds from and the sketch of a line it turns about or moves along.
+    /// Sketches this operation reads: the ones it builds from and the sketch of a point it sits on or a line it turns about or moves along.
     #[must_use]
     pub fn read_sketches(&self) -> Vec<Uuid> {
         let axis = match self {
             Self::Revolve(revolve) => revolve.axis.as_ref(),
             Self::Datum(datum) => datum.kind.line(),
+            Self::MoveFace(m) => m.axis.as_ref(),
             Self::Pattern(
                 Pattern::Linear {
                     direction: axis, ..
@@ -70,6 +117,14 @@ impl ModelingOperation {
         };
         let mut sketches = self.consumed_sketches();
         if let Some(AxisRef::SketchLine { sketch, .. }) = axis.map(|axis| &axis.reference) {
+            sketches.push(*sketch);
+        }
+        // A gear only sits on its point, so the sketch stays shown for a second gear and the bore.
+        if let Self::Gear(Gear {
+            center: GearCenter::Point { sketch, .. },
+            ..
+        }) = self
+        {
             sketches.push(*sketch);
         }
         if let Self::Datum(datum) = self {
@@ -121,6 +176,16 @@ impl ModelingOperation {
                 let ends = fillet.ends().flat_map(|end| end.start.references());
                 refs.steps.extend(ends.map(|r| r.name.step));
             }
+            Self::Flange(flange) => {
+                for edge in &flange.edges {
+                    topo_refs(edge, &mut refs);
+                }
+            }
+            Self::ConvertToSheet(convert) => {
+                for pick in convert.face.iter().chain(&convert.bends) {
+                    topo_refs(pick, &mut refs);
+                }
+            }
             Self::Chamfer(chamfer) => {
                 let ChamferTarget::Edges(edges) = &chamfer.target;
                 for reference in edges.iter().chain(chamfer.sides().iter().map(|s| &s.face)) {
@@ -149,7 +214,9 @@ impl ModelingOperation {
                     }
                 }
             }
-            Self::Loft(_) | Self::Rib(_) => refs.steps = self.consumed_sketches(),
+            Self::Loft(_) | Self::Rib(_) | Self::ContourFlange(_) => {
+                refs.steps = self.consumed_sketches();
+            }
             Self::Pattern(pattern) => {
                 match pattern.source() {
                     PatternSource::Features(steps) => refs.steps.extend(steps),
@@ -171,7 +238,7 @@ impl ModelingOperation {
                 }
             }
             Self::Import(_) => {}
-            Self::Move(m) => refs.steps.extend(m.body.as_ref().map(|body| body.step)),
+            Self::Move(m) => move_refs(m, &mut refs),
             Self::Combine(c) => refs
                 .steps
                 .extend(c.target.iter().chain(&c.tools).map(|body| body.step)),
@@ -181,6 +248,27 @@ impl ModelingOperation {
                     axis_refs(&axis.reference, &mut refs);
                 }
             }
+            Self::Split(split) => {
+                refs.steps.extend(split.bodies.iter().map(|body| body.step));
+                match &split.tool {
+                    Some(SplitTool::Datum(id)) => refs.steps.push(*id),
+                    Some(SplitTool::Face(face)) => topo_refs(face, &mut refs),
+                    Some(SplitTool::World(_)) | None => {}
+                }
+            }
+            Self::Scale(scale) => {
+                refs.steps.extend(scale.bodies.iter().map(|body| body.step));
+                if let ScaleCenter::Vertex(Some(vertex)) = &scale.center {
+                    topo_refs(vertex, &mut refs);
+                }
+            }
+            Self::Gear(gear) => match &gear.center {
+                GearCenter::Origin => {}
+                GearCenter::Face(reference) | GearCenter::Edge(reference) => {
+                    topo_refs(reference, &mut refs);
+                }
+                GearCenter::Point { sketch, .. } => refs.steps.push(*sketch),
+            },
             Self::Draft(draft) => {
                 for face in &draft.faces {
                     topo_refs(face, &mut refs);
@@ -199,8 +287,21 @@ impl ModelingOperation {
                     topo_refs(face, &mut refs);
                 }
             }
+            Self::MoveFace(m) => {
+                for face in &m.faces {
+                    topo_refs(face, &mut refs);
+                }
+                if let Some(axis) = &m.axis {
+                    axis_refs(&axis.reference, &mut refs);
+                }
+            }
             Self::Thicken(thicken) => {
                 for face in &thicken.faces {
+                    topo_refs(face, &mut refs);
+                }
+            }
+            Self::Thread(thread) => {
+                for face in &thread.faces {
                     topo_refs(face, &mut refs);
                 }
             }
@@ -231,6 +332,12 @@ fn datum_refs<'a>(datum: &'a DatumPlane, refs: &mut Refs<'a>) {
     {
         topo_refs(face, refs);
     }
+}
+
+/// The sketch of a contour flange's curve, also after the curve is cleared to pick another one.
+fn flange_sketch(flange: &ContourFlange) -> Option<Uuid> {
+    let sketch = flange.curve.sketch;
+    (!sketch.is_nil()).then_some(sketch)
 }
 
 /// The sketch a coil sweeps the regions of, read only under [`CoilSection::Sketch`].
@@ -273,6 +380,7 @@ fn loft_sketches(loft: &Loft) -> Vec<Uuid> {
 impl ModelingOperation {
     /// The failure naming the input that holds `reference`, which picking again repairs.
     #[must_use]
+    #[allow(clippy::too_many_lines, reason = "one arm per kind of step")]
     pub fn pick_again(&self, reference: &TopoRef) -> Option<WalkError> {
         let on = |plane: &SketchPlane| {
             let mut refs = Refs::default();
@@ -302,6 +410,11 @@ impl ModelingOperation {
                     })
                     .into()
             }
+            Self::Flange(_) => FlangeError::MissingEdge.into(),
+            Self::ConvertToSheet(convert) if convert.face.as_ref() == Some(reference) => {
+                ConvertError::MissingFace.into()
+            }
+            Self::ConvertToSheet(_) => ConvertError::MissingEdge.into(),
             Self::Shell(_) => ShellError::MissingFace.into(),
             Self::Draft(draft) if draft.faces.contains(reference) => {
                 DraftFacesError::MissingFace.into()
@@ -350,29 +463,165 @@ impl ModelingOperation {
             Self::Hole(hole) if hole.followed() == Some(reference) => {
                 HoleError::MissingRound.into()
             }
+            Self::Hole(hole) if hole.on_cylinder().is_some_and(|on| on.face == *reference) => {
+                HoleError::MissingCylinder.into()
+            }
             Self::Hole(hole) if hole.references.iter().any(|r| r.edge == *reference) => {
                 HoleError::MissingEdge.into()
+            }
+            Self::Hole(hole) if hole.lined_up() == Some(reference) => {
+                HoleError::MissingAlong.into()
             }
             Self::Hole(hole) if hole.drill.is_some() => HoleError::MissingEndFace.into(),
             Self::Revolve(_) => ProfileError::Axis(AxisError::MissingEdge).into(),
             Self::Sweep(_) => ProfileError::MissingPath.into(),
             Self::Coil(_) => CoilError::Axis(AxisError::MissingEdge).into(),
+            Self::Gear(Gear {
+                center: GearCenter::Edge(_),
+                ..
+            }) => GearError::MissingEdge.into(),
+            Self::Gear(_) => GearError::MissingFace.into(),
+            Self::Thread(_) => ThreadError::MissingFace.into(),
             Self::Pattern(Pattern::Mirror { .. }) => {
                 PatternError::Plane(PlaneError::MissingFace).into()
             }
             Self::Pattern(_) => PatternError::Axis(AxisError::MissingEdge).into(),
+            Self::Split(_) => SplitError::Tool(PlaneError::MissingFace).into(),
+            Self::Scale(_) => ScaleError::MissingVertex.into(),
+            Self::Move(m) => {
+                let from = m.align.as_ref()?.from.as_ref();
+                if from.is_some_and(|from| from.references().contains(&reference)) {
+                    MoveError::MissingFrom.into()
+                } else {
+                    MoveError::MissingTo.into()
+                }
+            }
             Self::DeleteFace(_) => DeleteFaceError::MissingFace.into(),
             Self::OffsetFace(_) => OffsetFaceError::MissingFace.into(),
+            Self::MoveFace(m) if m.faces.contains(reference) => MoveFaceError::MissingFace.into(),
+            Self::MoveFace(_) => MoveFaceError::Axis(AxisError::MissingEdge).into(),
             Self::Thicken(_) => ThickenError::MissingFace.into(),
             _ => return None,
         })
     }
 
-    /// Puts `to` in place of every reference equal to `from`.
-    pub(crate) fn replace_reference(&mut self, from: &TopoRef, to: &TopoRef) {
+    /// Puts each second reference in place of every one equal to the first, further ones for the
+    /// same reference behind it in the lists holding it.
+    pub(crate) fn replace_references(&mut self, replacements: &[(TopoRef, TopoRef)]) {
+        for (index, (from, to)) in replacements.iter().enumerate() {
+            if replacements[..index]
+                .iter()
+                .any(|(earlier, _)| earlier == from)
+            {
+                continue;
+            }
+            if let Self::Flange(flange) = self {
+                flange.replace_edge(from, to);
+                continue;
+            }
+            if let Self::ConvertToSheet(convert) = self {
+                convert.replace_reference(from, to);
+                continue;
+            }
+            for list in self.picks_mut() {
+                let Some(at) = list.iter().position(|r| r == from) else {
+                    continue;
+                };
+                let further: Vec<TopoRef> = replacements[index + 1..]
+                    .iter()
+                    .filter(|(f, t)| f == from && t != to && !list.contains(t))
+                    .map(|(_, t)| t.clone())
+                    .collect();
+                let after = list.split_off(at + 1);
+                list.extend(further);
+                list.extend(after);
+            }
+            for reference in self.topo_references_mut() {
+                if reference == from {
+                    reference.clone_from(to);
+                }
+            }
+        }
+    }
+
+    /// Whether this operation takes every piece of the edge or face at `reference` once it was cut.
+    pub(crate) fn takes_every_piece(&self, reference: &TopoRef) -> bool {
+        match self {
+            Self::Extrude(extrude) => extrude.faces.contains(reference),
+            Self::Fillet(_)
+            | Self::Shell(_)
+            | Self::DeleteFace(_)
+            | Self::OffsetFace(_)
+            | Self::MoveFace(_)
+            | Self::Thread(_)
+            | Self::Thicken(_) => true,
+            Self::Chamfer(chamfer) => {
+                let ChamferTarget::Edges(edges) = &chamfer.target;
+                edges.contains(reference)
+            }
+            Self::Draft(draft) => draft.faces.contains(reference),
+            _ => false,
+        }
+    }
+
+    /// Whether the circles this operation takes are only read for their axis or center.
+    pub(crate) const fn takes_axis(&self) -> bool {
+        matches!(
+            self,
+            Self::Revolve(_) | Self::Coil(_) | Self::Pattern(_) | Self::Datum(_)
+        )
+    }
+
+    /// The lists of edges or faces this operation takes.
+    fn picks_mut(&mut self) -> Vec<&mut Vec<TopoRef>> {
+        match self {
+            Self::Extrude(extrude) => vec![&mut extrude.faces],
+            Self::Fillet(Fillet {
+                target, more_sets, ..
+            }) => {
+                let first = match target {
+                    FilletTarget::Edges(edges) => Some(edges),
+                    _ => None,
+                };
+                let further = more_sets.iter_mut().map(|set| &mut set.edges);
+                first.into_iter().chain(further).collect()
+            }
+            Self::Chamfer(chamfer) => {
+                let ChamferTarget::Edges(edges) = &mut chamfer.target;
+                vec![edges]
+            }
+            Self::Shell(shell) => vec![&mut shell.faces],
+            Self::Draft(draft) => vec![&mut draft.faces],
+            Self::DeleteFace(delete) => vec![&mut delete.faces],
+            Self::OffsetFace(offset) => vec![&mut offset.faces],
+            Self::MoveFace(moved) => vec![&mut moved.faces],
+            Self::Thread(thread) => vec![&mut thread.faces],
+            Self::Thicken(thicken) => vec![&mut thicken.faces],
+            _ => Vec::new(),
+        }
+    }
+
+    /// Has `place` hold the repair of each pick `before` lacks to where it lies, while every other
+    /// pick keeps the rule it was saved with.
+    pub fn place_new_picks(
+        &mut self,
+        before: Option<&Self>,
+        place: impl Fn(&TopoRef) -> Option<TopoRef>,
+    ) {
+        let held = before.map_or_else(Vec::new, Self::topo_references);
         for reference in self.topo_references_mut() {
-            if reference == from {
-                reference.clone_from(to);
+            if reference.selector != RefSelector::Single {
+                continue;
+            }
+            let same = |held: &&&TopoRef| {
+                held.name == reference.name
+                    && held.fingerprint == reference.fingerprint
+                    && held.adjacency == reference.adjacency
+            };
+            if let Some(held) = held.iter().find(same) {
+                reference.selector.clone_from(&held.selector);
+            } else if let Some(placed) = place(reference) {
+                *reference = placed;
             }
         }
     }
@@ -466,6 +715,11 @@ impl ModelingOperation {
                     refs.extend([&mut side.edge, &mut side.face]);
                 }
             }
+            Self::Flange(flange) => refs.extend(&mut flange.edges),
+            Self::ConvertToSheet(convert) => {
+                refs.extend(&mut convert.face);
+                refs.extend(&mut convert.bends);
+            }
             Self::Datum(datum) => {
                 if datum.kind.reads_base() {
                     plane_refs_mut(&mut datum.base, &mut refs);
@@ -509,19 +763,25 @@ impl ModelingOperation {
             Self::ReferenceImage(image) => plane_refs_mut(&mut image.plane, &mut refs),
             Self::Hole(hole) => {
                 let follows = hole.followed().is_some();
+                let lines_up = hole.lined_up().is_some();
                 if hole.points.is_none() {
                     plane_refs_mut(&mut hole.plane, &mut refs);
                 }
                 if follows {
                     refs.extend(hole.concentric.as_deref_mut());
                 }
+                refs.extend(hole.cylinder.as_deref_mut().map(|on| &mut on.face));
                 refs.extend(hole.references.iter_mut().map(|r| &mut r.edge));
+                if lines_up {
+                    refs.extend(hole.along.as_mut().and_then(|along| along.edge.as_mut()));
+                }
                 if let ExtrudeExtent::UpToFace(face) = &mut hole.extent {
                     refs.push(face);
                 }
             }
             Self::Shell(shell) => refs.extend(&mut shell.faces),
             Self::Lid(lid) => refs.extend(&mut lid.rim),
+            Self::Thread(thread) => refs.extend(&mut thread.faces),
             Self::Revolve(revolve) => {
                 if let Some(axis) = &mut revolve.axis {
                     axis_refs_mut(&mut axis.reference, &mut refs);
@@ -530,6 +790,11 @@ impl ModelingOperation {
             Self::Coil(coil) => {
                 if let Some(axis) = &mut coil.axis {
                     axis_refs_mut(&mut axis.reference, &mut refs);
+                }
+            }
+            Self::Gear(gear) => {
+                if let GearCenter::Face(center) | GearCenter::Edge(center) = &mut gear.center {
+                    refs.push(center);
                 }
             }
             Self::Draft(draft) => {
@@ -545,8 +810,26 @@ impl ModelingOperation {
                 }
                 | Pattern::Circular { axis, .. } => axis_refs_mut(&mut axis.reference, &mut refs),
             },
+            Self::Move(m) => {
+                if let Some(align) = &mut m.align {
+                    if let Some(from) = &mut align.from {
+                        refs.extend(from.references_mut());
+                    }
+                    match &mut align.to {
+                        Some(AlignTo::Snap(to)) => refs.extend(to.references_mut()),
+                        Some(AlignTo::Plane(plane)) => plane_refs_mut(plane, &mut refs),
+                        None => {}
+                    }
+                }
+            }
             Self::DeleteFace(delete) => refs.extend(&mut delete.faces),
             Self::OffsetFace(offset) => refs.extend(&mut offset.faces),
+            Self::MoveFace(m) => {
+                refs.extend(&mut m.faces);
+                if let Some(axis) = &mut m.axis {
+                    axis_refs_mut(&mut axis.reference, &mut refs);
+                }
+            }
             Self::Thicken(thicken) => refs.extend(&mut thicken.faces),
             Self::Sweep(sweep) => {
                 refs.extend(sweep.along.iter_mut().filter_map(|curve| match curve {
@@ -554,12 +837,26 @@ impl ModelingOperation {
                     PathCurve::Sketch { .. } => None,
                 }));
             }
-            Self::Loft(_) | Self::Import(_) | Self::Move(_) | Self::Combine(_) | Self::Rib(_) => {}
+            Self::Split(split) => {
+                if let Some(SplitTool::Face(face)) = &mut split.tool {
+                    refs.push(face);
+                }
+            }
+            Self::Scale(scale) => {
+                if let ScaleCenter::Vertex(Some(vertex)) = &mut scale.center {
+                    refs.push(vertex);
+                }
+            }
+            Self::Loft(_)
+            | Self::Import(_)
+            | Self::Combine(_)
+            | Self::Rib(_)
+            | Self::ContourFlange(_) => {}
         }
         refs
     }
 
-    /// Whether this operation changes the body built so far without referencing it.
+    /// Whether this operation changes or follows the body built so far without referencing it.
     fn acts_on_body(&self) -> bool {
         match self {
             Self::Fillet(fillet) => matches!(fillet.target, FilletTarget::WholeBody),
@@ -567,7 +864,9 @@ impl ModelingOperation {
             | Self::Hole(_)
             | Self::Rib(_)
             | Self::DeleteFace(_)
-            | Self::OffsetFace(_) => true,
+            | Self::OffsetFace(_)
+            | Self::MoveFace(_) => true,
+            Self::Loft(loft) if loft.is_tangent() => true,
             _ => self.material_mode() == Some(ExtrudeMode::Subtract),
         }
     }
@@ -579,8 +878,10 @@ impl ModelingOperation {
             Self::Sweep(sweep) => Some(sweep.mode),
             Self::Loft(loft) => Some(loft.mode),
             Self::Coil(coil) => Some(coil.mode),
+            Self::Gear(gear) => Some(gear.mode()),
             Self::Thicken(thicken) => Some(thicken.mode),
             Self::Lid(_) => Some(ExtrudeMode::NewBody),
+            Self::ContourFlange(flange) => Some(flange.mode),
             _ => None,
         }
     }
@@ -598,7 +899,7 @@ pub fn body_before(steps: &[Step], step: Uuid) -> bool {
 }
 
 /// Whether the step at `index` creates a body: the first one adding material,
-/// a New body step, or a pattern of bodies or of steps adding material.
+/// a New body step, a Split, or a pattern of bodies or of steps adding material.
 fn creates_body(steps: &[Step], index: usize) -> bool {
     let adds = |step: &Step| {
         matches!(
@@ -613,6 +914,9 @@ fn creates_body(steps: &[Step], index: usize) -> bool {
                 .any(|step| sources.contains(&step.id) && adds(step)),
             PatternSource::Bodies { bodies, .. } => !bodies.is_empty(),
         };
+    }
+    if let ModelingOperation::Split(split) = &steps[index].operation {
+        return !split.bodies.is_empty();
     }
     match steps[index].operation.material_mode() {
         Some(ExtrudeMode::NewBody) => true,
@@ -707,6 +1011,21 @@ fn axis_refs<'a>(axis: &'a AxisRef, refs: &mut Refs<'a>) {
     }
 }
 
+fn move_refs<'a>(m: &'a MoveBody, refs: &mut Refs<'a>) {
+    refs.steps.extend(m.body.as_ref().map(|body| body.step));
+    let Some(align) = &m.align else {
+        return;
+    };
+    if let Some(from) = &align.from {
+        refs.topo.extend(from.references());
+    }
+    match &align.to {
+        Some(AlignTo::Snap(to)) => refs.topo.extend(to.references()),
+        Some(AlignTo::Plane(plane)) => plane_refs(plane, refs),
+        None => {}
+    }
+}
+
 fn point_refs<'a>(point: &'a PointRef, refs: &mut Refs<'a>) {
     match point {
         PointRef::Vertex(reference) | PointRef::CircleCenter(reference) => {
@@ -742,8 +1061,14 @@ fn hole_refs<'a>(hole: &'a Hole, refs: &mut Refs<'a>) {
     if let Some(round) = hole.followed() {
         topo_refs(round, refs);
     }
+    if let Some(on) = hole.on_cylinder() {
+        topo_refs(&on.face, refs);
+    }
     for reference in &hole.references {
         topo_refs(&reference.edge, refs);
+    }
+    if let Some(edge) = hole.lined_up() {
+        topo_refs(edge, refs);
     }
     extent_refs(&hole.extent, refs);
 }

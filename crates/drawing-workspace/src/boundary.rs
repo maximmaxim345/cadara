@@ -2,24 +2,33 @@
 //! the drawing.
 
 use crate::dialog::{Dialog, List};
+use crate::dimension_dialog::DimensionMessage;
+use crate::export::{ExportDialog, ExportMessage};
+use crate::layout::wanted;
 use crate::lines::Trouble;
-use crate::sheet_view::{PlacedView, Rail, Sheet, SheetPlugin, SheetRequest, SheetState, Shown};
+use crate::place::fine;
+use crate::sheet_dialog::SheetMessage;
+use crate::sheet_view::{Place, Sheet, SheetPlugin, SheetRequest, SheetState, Tool};
 use crate::view_dialog::ViewMessage;
 use crate::{Cx, DrawingWorkspace, Shared, ViewCx};
 use drawing_module::{
-    Drawing, DrawingModule, DrawingTransaction, Finite, ProjectionAngle, Scale, Shows, View,
+    DimensionChange, Drawing, DrawingModule, DrawingTransaction, NoteChange, Scale, TitleField,
     ViewChange,
 };
 use iced::keyboard::{key::Named, Key, Modifiers};
+use model_io::sheet::Frame;
 use project::{ChangeBuilder, DataId, ProjectView};
 use std::sync::Arc;
 use uuid::Uuid;
 use viewport::gesture::Pointer;
-use workspace::{DialogPlace, Embedding, History, Panels, Read, RestoreError, Workspace};
+use workspace::{
+    ChangeName, DialogPlace, Embedding, History, Panels, Read, RestoreError, Workspace,
+};
 use workspace_kit::history::{change_name, draft_notice, reached_notice};
-use workspace_kit::view_frame::{bottom_with_suggestion_bar, MARGIN};
+use workspace_kit::kinds::Drawn;
+use workspace_kit::view_frame::{bottom_with_suggestion_bar, dialog_cover, MARGIN};
 
-const OPEN_DIALOG_TIP: &str = "Press Accept or Cancel in the open dialog first";
+pub const OPEN_DIALOG_TIP: &str = "Press Accept or Cancel in the open dialog first";
 const NO_SHEET_TIP: &str = "Add a view first, which brings the sheet";
 
 #[derive(Debug, Clone)]
@@ -32,12 +41,25 @@ pub enum Message {
     EditView(Uuid),
     /// Opens the dialog of the sheet.
     EditSheet(Uuid),
-    DeleteView(Uuid),
+    /// Opens the dialog of the title block of the sheet on screen.
+    EditTitle,
+    /// Opens the dialog for a new dimension, or closes it before its first pick.
+    AddDimension,
+    EditDimension(Uuid),
+    /// Keeps the dimension measuring what was found in place of what was picked.
+    LooksRight(Uuid),
+    /// Opens the dialog of the dimension to pick what it measures.
+    PickAgain(Uuid),
+    /// Opens the dialog for a new note.
+    AddNote,
+    EditNote(Uuid),
+    /// Deletes the view, dimension or note.
+    Delete(Uuid),
     /// Opens what the view shows in a tab of its own.
     OpenSource(Uuid),
     ShowSheet(Uuid),
-    /// Selects the view and shows its sheet.
-    SelectView(Uuid),
+    /// Selects the view, dimension or note and shows its sheet.
+    Select(Uuid),
     OpenMenu(Uuid, iced::Point),
     CloseMenu,
     ToggleSheets,
@@ -45,7 +67,20 @@ pub enum Message {
     Fit,
     Confirm,
     Dialog(DialogMessage),
+    Export(ExportMessage),
     DialogResized(f32),
+}
+
+impl From<DialogMessage> for Message {
+    fn from(message: DialogMessage) -> Self {
+        Self::Dialog(message)
+    }
+}
+
+impl From<ExportMessage> for Message {
+    fn from(message: ExportMessage) -> Self {
+        Self::Export(message)
+    }
 }
 
 /// Messages of the open dialog.
@@ -59,9 +94,24 @@ pub enum DialogMessage {
     Scale(Option<Scale>),
     TypeScale(String),
     View(ViewMessage),
-    Angle(ProjectionAngle),
+    Sheet(SheetMessage),
+    /// A key typed into a text of the title block.
+    Title(TitleField, String),
+    Dimension(DimensionMessage),
+    /// A key typed into a line of the note.
+    Note(usize, String),
     Cancel,
     Accept,
+}
+
+/// Where the view of the open dialog was last placed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ViewPlace {
+    view: Uuid,
+    /// `None` for a new view that isn't on the sheet yet.
+    at: Option<Place>,
+    /// The dialog showed since it opened, so its height is its own.
+    measured: bool,
 }
 
 impl DrawingWorkspace {
@@ -74,8 +124,15 @@ impl DrawingWorkspace {
             Message::AddView => self.add_view(cx),
             Message::AddSide => self.add_side(cx),
             Message::EditSheet(id) => self.edit_sheet(cx, id),
+            Message::EditTitle => self.edit_title(cx),
             Message::EditView(id) => self.edit_view(cx, id),
-            Message::DeleteView(id) => self.delete_view(cx, id),
+            Message::AddDimension => self.add_dimension(cx),
+            Message::EditDimension(id) => self.edit_dimension(cx, id, false),
+            Message::LooksRight(id) => self.looks_right(cx, id),
+            Message::PickAgain(id) => self.edit_dimension(cx, id, true),
+            Message::AddNote => self.add_note(cx),
+            Message::EditNote(id) => self.edit_note(cx, id),
+            Message::Delete(id) => self.delete(cx, id),
             Message::OpenSource(id) => {
                 let Some((source, _)) = Self::drawing(cx.view, self.data).seen(id) else {
                     return;
@@ -88,9 +145,15 @@ impl DrawingWorkspace {
                 }
             }
             Message::ShowSheet(id) => self.show_sheet(cx, id),
-            Message::SelectView(id) => {
-                let sheet = (Self::drawing(cx.view, self.data).view(id)).map(|(sheet, _)| sheet.id);
-                if let Some(sheet) = sheet {
+            Message::Select(id) => {
+                let sheets = Self::drawing(cx.view, self.data).sheets();
+                let holds = |sheet: &&drawing_module::Sheet| {
+                    let views = sheet.views().iter().map(|view| view.id);
+                    let dimensions = sheet.dimensions().iter().map(|dimension| dimension.id);
+                    let notes = sheet.notes().iter().map(|note| note.id);
+                    views.chain(dimensions).chain(notes).any(|held| held == id)
+                };
+                if let Some(sheet) = sheets.iter().find(holds).map(|sheet| sheet.id) {
                     self.show_sheet(cx, sheet);
                     Self::select(cx, Some(id));
                 }
@@ -98,11 +161,17 @@ impl DrawingWorkspace {
             Message::OpenMenu(id, at) => self.menu = Some((id, at)),
             Message::ToggleSheets => cx.shared.sheets_collapsed = !cx.shared.sheets_collapsed,
             Message::Fit => {
-                Self::on_sheet(cx, |s| s.eye = None);
+                Self::on_sheet(cx, SheetState::fit);
             }
             Message::Confirm => self.update_dialog(cx, DialogMessage::Accept),
-            Message::DialogResized(height) => self.dialog_height = height,
+            Message::DialogResized(height) => {
+                self.dialog_height = height;
+                if let Some(placed) = &mut self.view_place {
+                    placed.measured = true;
+                }
+            }
             Message::Dialog(message) => self.update_dialog(cx, message),
+            Message::Export(message) => self.update_export(cx, message),
         }
     }
 
@@ -118,12 +187,12 @@ impl DrawingWorkspace {
         Self::state(cx)?.selected
     }
 
-    pub(crate) fn select(cx: &Cx<'_>, view: Option<Uuid>) {
-        Self::on_sheet(cx, |s| s.selected = view);
+    pub(crate) fn select(cx: &Cx<'_>, item: Option<Uuid>) {
+        Self::on_sheet(cx, |s| s.selected = item);
     }
 
     pub(crate) fn show_sheet(&mut self, cx: &Cx<'_>, id: Uuid) {
-        if self.dialog.is_none() && self.sheet(&cx.read()).map(|sheet| sheet.id) != Some(id) {
+        if !self.busy() && self.sheet(&cx.read()).map(|sheet| sheet.id) != Some(id) {
             self.sheet = Some(id);
             Self::on_sheet(cx, |s| {
                 s.eye = None;
@@ -132,13 +201,33 @@ impl DrawingWorkspace {
         }
     }
 
-    fn delete_view(&self, cx: &mut Cx<'_>, id: Uuid) {
-        if self.dialog.is_none() {
-            self.commit(cx, DrawingTransaction::RemoveView(id));
+    fn delete(&self, cx: &mut Cx<'_>, id: Uuid) {
+        if self.busy() {
+            return;
+        }
+        let drawing = Self::drawing(cx.view, self.data);
+        let change = if drawing.dimension(id).is_some() {
+            DrawingTransaction::RemoveDimension(id)
+        } else if drawing.note(id).is_some() {
+            DrawingTransaction::RemoveNote(id)
+        } else {
+            DrawingTransaction::RemoveView(id)
+        };
+        self.commit(cx, change);
+    }
+
+    fn edit(&mut self, cx: &mut Cx<'_>, id: Uuid) {
+        let drawing = Self::drawing(cx.view, self.data);
+        if drawing.dimension(id).is_some() {
+            self.edit_dimension(cx, id, false);
+        } else if drawing.note(id).is_some() {
+            self.edit_note(cx, id);
+        } else {
+            self.edit_view(cx, id);
         }
     }
 
-    fn commit(&self, cx: &mut Cx<'_>, change: DrawingTransaction) {
+    pub(crate) fn commit(&self, cx: &mut Cx<'_>, change: DrawingTransaction) {
         let mut cb = ChangeBuilder::from(&**cx.view);
         cx.view
             .open_data_by_id::<DrawingModule>(self.data)
@@ -147,15 +236,40 @@ impl DrawingWorkspace {
         cx.commit(cb);
     }
 
-    /// Puts the view `id` where a drag dropped it.
-    fn place(&mut self, cx: &mut Cx<'_>, id: Uuid, at: [f64; 2]) {
-        // Hundredths of a millimeter are finer than any printer.
-        let fine = |at: f64| Finite::try_from((at * 100.0).round() / 100.0).unwrap_or_default();
-        let rail = Self::state(&cx.read())
-            .and_then(|state| state.sheet.views.iter().find(|view| view.id == id)?.rail);
-        let change = rail.map_or_else(
+    /// Puts the view, dimension or note `id` where a drag dropped it.
+    fn place(&mut self, cx: &mut Cx<'_>, id: Uuid, at: Place) {
+        match &mut self.dialog {
+            Some(Dialog::Dimension(dialog)) if dialog.id == id => {
+                return dialog.place(at.map(fine));
+            }
+            Some(Dialog::Note(dialog)) if dialog.id == id => return dialog.place(at),
+            _ => {}
+        }
+        let drawing = Self::drawing(cx.view, self.data);
+        let moved = if drawing.dimension(id).is_some() {
+            let change = DimensionChange::SetPlace(at.map(fine));
+            Some(DrawingTransaction::EditDimension { id, change })
+        } else if drawing.note(id).is_some() {
+            let change = NoteChange::SetPlace(at.map(fine));
+            Some(DrawingTransaction::EditNote { id, change })
+        } else {
+            None
+        };
+        if let Some(moved) = moved {
+            if self.dialog.is_none() {
+                self.commit(cx, moved);
+            }
+            return;
+        }
+        let gap = Self::state(&cx.read()).and_then(|state| {
+            let views = &state.sheet.views;
+            let rail = views.iter().find(|view| view.id == id)?.rail?;
+            let parent = views.iter().find(|view| view.id == rail.of)?;
+            Some(rail.gap_at(parent.at, at))
+        });
+        let change = gap.map_or_else(
             || ViewChange::SetPlace(at.map(fine)),
-            |rail| ViewChange::SetGap(fine((at[rail.axis] - rail.least) * rail.way)),
+            |gap| ViewChange::SetGap(fine(gap)),
         );
         if let Some(dialog) = &mut self.dialog {
             if let Dialog::View(dialog) = dialog {
@@ -168,58 +282,21 @@ impl DrawingWorkspace {
         self.commit(cx, DrawingTransaction::EditView { id, change });
     }
 
-    fn views_on_screen(&self, drawing: &Drawing) -> Vec<View> {
-        (self.sheet_of(drawing)).map_or_else(Vec::new, |sheet| sheet.views().to_vec())
-    }
-
-    /// The sheet of `drawing` on screen with its views `shown`.
-    fn placed(&mut self, drawing: &Drawing, shown: &[View]) -> Sheet {
+    /// The sheet of `drawing` on screen.
+    fn placed(&mut self, project: &ProjectView, drawing: &Drawing) -> Sheet {
         let Some(sheet) = self.sheet_of(drawing) else {
             self.troubles.clear();
+            self.dimensions.keep(|_| false);
+            self.frame.clear();
             return Sheet::default();
         };
-        let places = drawing.places(sheet.id, |view| self.size_of(drawing, view));
-        let (id, size) = (sheet.id, sheet.size());
-        let mut views: Vec<PlacedView> = Vec::new();
-        self.troubles.clear();
-        for (view, (_, at)) in shown.iter().zip(places) {
-            let scale = drawing.scale_of(view.id).unwrap_or(sheet.scale);
-            let Some(subject) = Self::subject(drawing, view) else {
-                continue;
-            };
-            let size = self.size_of(drawing, view);
-            let rail = match view.shows {
-                Shows::Model { .. } => None,
-                Shows::Side { of, side, .. } => {
-                    views.iter().find(|view| view.id == of).map(|parent| {
-                        let (axis, way) = side.toward(drawing.angle());
-                        let beside = f64::midpoint(parent.size[axis], size[axis]);
-                        Rail {
-                            of,
-                            axis,
-                            way,
-                            least: way.mul_add(beside, parent.at[axis]),
-                        }
-                    })
-                }
-            };
-            let drawn = self.lines.drawn(view.id, subject, scale, view.hidden);
-            self.troubles.push((view.id, drawn.trouble));
-            views.push(PlacedView {
-                id: view.id,
-                at,
-                size,
-                rail,
-                picture: Shown(drawn.picture),
-                failed: drawn.trouble.is_some(),
-            });
-        }
-        self.lines.keep_shown();
-        Sheet {
-            id: Some(id),
-            size,
-            views,
-        }
+        let document = workspace_kit::documents::source_name(project, self.data);
+        let made_of = Frame::of(drawing, sheet, &document);
+        let (mut placed, troubles) =
+            (self.lines).lay_out(&mut self.dimensions, project, drawing, sheet);
+        self.troubles = troubles;
+        self.frame.put_around(&mut placed, made_of);
+        placed
     }
 
     /// What is wrong with the view `id` of the sheet on screen.
@@ -227,8 +304,14 @@ impl DrawingWorkspace {
         self.troubles.iter().find(|(view, _)| *view == id)?.1
     }
 
+    /// The dialog an undo or redo steps in, `None` when it steps in the document.
+    fn stepped(&self, redo: bool) -> Option<&Dialog> {
+        (self.dialog.as_ref()).filter(|dialog| !dialog.idle() || dialog.can_step(redo))
+    }
+
     fn catch_up(&mut self, cx: &mut Cx<'_>) {
         let requests = Self::on_sheet(cx, |s| std::mem::take(&mut s.requests)).unwrap_or_default();
+        let dropped = (requests.iter()).any(|request| matches!(request, SheetRequest::Moved(..)));
         for request in requests {
             match request {
                 SheetRequest::Undo => {
@@ -241,51 +324,135 @@ impl DrawingWorkspace {
                 SheetRequest::Moved(id, at) => self.place(cx, id, at),
                 SheetRequest::Open(id) => {
                     if !cx.refuses(false) {
-                        self.edit_view(cx, id);
+                        self.edit(cx, id);
+                    }
+                }
+                SheetRequest::Clicked { line, at } => {
+                    if let Some(Dialog::Note(dialog)) = &mut self.dialog {
+                        dialog.place(at);
+                    } else {
+                        self.pick(cx, line, at);
+                    }
+                }
+                SheetRequest::OpenTitle => {
+                    if !cx.refuses(false) {
+                        self.edit_title(cx);
                     }
                 }
             }
         }
         // Another person, an undo or History can take away what a dialog edits.
         let drawing = Self::drawing(cx.view, self.data);
-        let read_only = cx.read_only;
+        let read_only = cx.read_only.is_some();
         self.dialog
             .take_if(|dialog| read_only || !dialog.applies_to(drawing));
         let read = cx.read();
+        let nothing = self.export_blocker(&read).is_some();
+        self.export.take_if(|_| nothing);
+        if let Some(export) = &mut self.export {
+            export.view.take_if(|id| drawing.view(*id).is_none());
+        }
+        if let Some(Dialog::Dimension(dialog)) = &mut self.dialog {
+            let cursor = Self::state(&read).and_then(|state| state.cursor);
+            dialog.pointer = cursor.or(dialog.pointer);
+        }
         let mut drawing = self.preview(&read);
-        let mut shown = self.views_on_screen(&drawing);
-        let wanted: Vec<_> = (shown.iter())
-            .filter_map(|view| Some((view.id, Self::subject(&drawing, view)?)))
-            .collect();
+        let wanted = (self.sheet_of(&drawing)).map_or_default(|sheet| wanted(&drawing, sheet));
         self.lines.catch_up(&self.cache, cx.view, &wanted);
         // A new view is placed by its size, which may have come just now.
         if self.dialog.as_ref().is_some_and(Dialog::is_new_view) {
             drawing = self.preview(&read);
-            shown = self.views_on_screen(&drawing);
         }
-        let sheet = self.placed(&drawing, &shown);
-        let edited = self.dialog.as_ref().and_then(Dialog::view);
-        let still = matches!(self.dialog, Some(Dialog::Sheet(_)));
+        let sheet = self.placed(cx.view, &drawing);
+        let edited = self.dialog.as_ref().and_then(Dialog::item);
+        let (tool, marked) = match &self.dialog {
+            Some(Dialog::Dimension(dialog)) => (dialog.tool(), self.marked(&read, dialog)),
+            Some(Dialog::Note(_)) => (Some(Tool::Place), None),
+            _ => (None, None),
+        };
+        let still = matches!(self.dialog, Some(Dialog::Sheet(_) | Dialog::Title(_)));
         let layout = cx.layout;
         let dialog = self.dialog.is_some().then_some(self.dialog_height);
-        let fixed = cx.read_only || still;
+        let fixed = read_only || still;
         Self::on_sheet(cx, |s| {
             if s.sheet != sheet {
+                if s.sheet.size.map(f64::to_bits) != sheet.size.map(f64::to_bits) {
+                    s.eye = None;
+                }
                 s.sheet = sheet;
             }
             s.free = free(s.view_size(), &layout, dialog);
             s.fixed = fixed;
             s.only = edited;
+            s.tool = tool;
+            if tool != Some(Tool::Pick) {
+                s.hovered_line = None;
+            }
+            s.marked = marked;
             s.selected = edited.or(s.selected);
-            let views = &s.sheet.views;
-            s.selected
-                .take_if(|id| views.iter().all(|view| view.id != *id));
+            if s.selected.is_some_and(|id| !s.holds(id)) {
+                s.selected = None;
+            }
+        });
+        self.show_placed(cx, dropped);
+    }
+
+    /// Moves the sheet when the open dialog covers its view where the workspace just placed it.
+    /// The place of a drag that was `dropped` stays, and so does a sheet the user moved.
+    fn show_placed(&mut self, cx: &Cx<'_>, dropped: bool) {
+        let Some(id) = self.dialog.as_ref().and_then(Dialog::view_id) else {
+            self.view_place = None;
+            return;
+        };
+        let new = self.dialog.as_ref().is_some_and(Dialog::is_new_view);
+        let state = Self::state(&cx.read());
+        let view = (state.iter()).find_map(|s| s.sheet.views.iter().find(|view| view.id == id));
+        let at = view.map(|view| view.at);
+        if self.view_place.is_none_or(|placed| placed.view != id) {
+            self.view_place = Some(ViewPlace {
+                view: id,
+                at: at.filter(|_| !new),
+                measured: false,
+            });
+            Self::on_sheet(cx, |s| s.by_hand = false);
+        }
+        let (Some(placed), Some(view)) = (&mut self.view_place, view) else {
+            return;
+        };
+        if placed.at == at || !(placed.measured || dropped) {
+            return;
+        }
+        placed.at = at;
+        if dropped {
+            return;
+        }
+        let area = view.area();
+        let cover = dialog_cover(cx.viewport, &cx.layout, self.dialog_height);
+        let floats = matches!(cx.layout.dialog, DialogPlace::Float { .. });
+        Self::on_sheet(cx, |s| {
+            if s.by_hand || s.drag.is_some() {
+                return;
+            }
+            let size = s.view_size();
+            let cover = iced::Rectangle {
+                x: cover.x * size.width,
+                y: cover.y * size.height,
+                width: cover.width * size.width,
+                height: cover.height * size.height,
+            };
+            let mut free = s.free;
+            if floats {
+                let left = cover.x + cover.width + MARGIN;
+                free.width = (free.x + free.width - left).max(1.0);
+                free.x = left;
+            }
+            s.uncover(&area, cover, free);
         });
     }
 }
 
-/// What the floating panels leave of a view of `size`. A floating dialog lies over the sheet, so
-/// the sheet stays put when one opens, and only one along a window edge takes room.
+/// What the floating panels leave of a view of `size`. A floating dialog lies over the sheet, which
+/// [`DrawingWorkspace::show_placed`] moves when needed, and only one along a window edge takes room.
 fn free(size: iced::Size, layout: &workspace::Layout, dialog: Option<f32>) -> iced::Rectangle {
     let safe = layout.safe_area;
     let mut left = (layout.column).map_or(MARGIN, |column| column.left + column.width + MARGIN);
@@ -308,9 +475,18 @@ impl workspace_kit::kinds::KindWorkspace for DrawingWorkspace {
     const LABEL: &'static str = "Drawing";
     const DETAIL: &'static str = "Views of parts on paper";
     const ICON: icara::Icon = icara::Icon::Drawing;
+    const THUMBNAIL_FROM: f32 = 48.0;
 
     fn open(data: DataId, cache: Arc<model_cache::ModelCache>) -> Self {
         Self::new(data, cache)
+    }
+
+    fn thumbnail(
+        cache: Arc<model_cache::ModelCache>,
+        view: Arc<ProjectView>,
+        data: DataId,
+    ) -> Option<Drawn> {
+        Some(Box::pin(crate::thumbnail::render(cache, view, data)))
     }
 
     fn shared(
@@ -335,7 +511,7 @@ impl Workspace for DrawingWorkspace {
     }
 
     fn toolbar(&self, cx: &ViewCx<'_>) -> Vec<icara::ToolGroup<Message>> {
-        let free = self.dialog.is_none();
+        let free = !self.busy();
         let open = |title: &str| {
             let dialog = self.dialog.as_ref();
             dialog.is_some_and(|dialog| dialog.is_new_view() && dialog.title() == title)
@@ -361,6 +537,26 @@ impl Workspace for DrawingWorkspace {
             matches!(self.dialog, Some(Dialog::Sheet(_))),
             sheet.clone().filter(|_| free),
         );
+        let title = icara::Tool::new(
+            icara::Icon::TitleBlock,
+            "Title block",
+            matches!(self.dialog, Some(Dialog::Title(_))),
+            (free && sheet.is_some()).then_some(Message::EditTitle),
+        );
+        let no_view = self.no_view_tip(cx);
+        let dimension = icara::Tool::new(
+            icara::Icon::Dimension,
+            "Dimension",
+            matches!(&self.dialog, Some(Dialog::Dimension(dialog)) if dialog.new),
+            (free && no_view.is_none()).then_some(Message::AddDimension),
+        );
+        let note = icara::Tool::new(
+            icara::Icon::Note,
+            "Note",
+            matches!(&self.dialog, Some(Dialog::Note(dialog)) if dialog.new),
+            (free && sheet.is_some()).then_some(Message::AddNote),
+        );
+        let no_sheet = busy.or_else(|| sheet.is_none().then_some(NO_SHEET_TIP));
         vec![
             icara::ToolGroup::new(
                 "Views",
@@ -368,16 +564,40 @@ impl Workspace for DrawingWorkspace {
                     base.key("B")
                         .search_names(&["add view", "insert view", "standard view"])
                         .tip(busy),
-                    side.key("S")
-                        .search_names(&["projected view", "projection view"])
+                    side.search_names(&["projected view", "projection view"])
                         .tip(busy.or(no_parent)),
                 ],
             ),
             icara::ToolGroup::new(
+                "Annotate",
+                vec![
+                    dimension
+                        .key("D")
+                        .search_names(&["measure", "length", "diameter", "radius", "angle"])
+                        .tip(busy.or(no_view)),
+                    note.key("N")
+                        .search_names(&["text", "label", "comment"])
+                        .tip(no_sheet),
+                ],
+            ),
+            icara::ToolGroup::new(
                 "Sheet",
-                vec![paper
-                    .search_names(&["scale", "projection angle", "first angle", "third angle"])
-                    .tip(busy.or_else(|| sheet.is_none().then_some(NO_SHEET_TIP)))],
+                vec![
+                    paper
+                        .search_names(&[
+                            "paper",
+                            "scale",
+                            "projection angle",
+                            "first angle",
+                            "third angle",
+                            "units",
+                            "inches",
+                        ])
+                        .tip(no_sheet),
+                    title
+                        .search_names(&["author", "date", "number", "material"])
+                        .tip(no_sheet),
+                ],
             ),
         ]
     }
@@ -385,9 +605,8 @@ impl Workspace for DrawingWorkspace {
     fn history(&self, cx: &ViewCx<'_>) -> History<Message> {
         let name = |redo| {
             let changes = cx.project.history_changes_in(cx.data, redo);
-            self.change_name(cx, changes)
+            (self.change_name(cx, &[], changes)).map(|change| change.name)
         };
-        let dialog = self.dialog.as_ref();
         let in_document = |redo: bool| {
             if redo {
                 cx.project.can_redo_in(cx.data)
@@ -395,20 +614,23 @@ impl Workspace for DrawingWorkspace {
                 cx.project.can_undo_in(cx.data)
             }
         };
-        let can =
-            |redo: bool| dialog.map_or_else(|| in_document(redo), |dialog| dialog.can_step(redo));
+        let can = |redo: bool| {
+            (self.stepped(redo)).map_or_else(|| in_document(redo), |d| d.can_step(redo))
+        };
         // Only when it is the dialog that keeps the button off.
-        let held = |redo: bool| (!can(redo) && in_document(redo)).then_some(OPEN_DIALOG_TIP);
+        let held = |redo: bool| (!can(redo) && in_document(redo)).then(|| OPEN_DIALOG_TIP.into());
         History {
             label: "Document",
             can_undo: can(false),
             can_redo: can(true),
             undo_tip: held(false),
             redo_tip: held(true),
-            undo_name: dialog.is_none().then(|| name(false)).flatten(),
-            redo_name: dialog.is_none().then(|| name(true)).flatten(),
-            export: None,
-            export_tip: None,
+            undo_name: (self.stepped(false).is_none())
+                .then(|| name(false))
+                .flatten(),
+            redo_name: (self.stepped(true).is_none()).then(|| name(true)).flatten(),
+            export: Some(Message::Export(ExportMessage::Open)),
+            export_tip: self.export_blocker(cx),
             print: None,
             print_tip: None,
             finish: None,
@@ -422,7 +644,7 @@ impl Workspace for DrawingWorkspace {
 
     fn update(&mut self, cx: &mut Cx<'_>, message: Message) -> iced::Task<Message> {
         self.handle(cx, message);
-        iced::Task::none()
+        self.focus_note()
     }
 
     fn refresh(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
@@ -435,10 +657,11 @@ impl Workspace for DrawingWorkspace {
         match key.as_ref() {
             Key::Named(Named::Enter) if self.dialog.is_some() => Some(Message::Confirm),
             Key::Named(Named::Delete | Named::Backspace) if plain && self.dialog.is_none() => {
-                Self::selected(cx).map(Message::DeleteView)
+                Self::selected(cx).map(Message::Delete)
             }
             Key::Character("b") if plain => Some(Message::AddView),
-            Key::Character("s") if plain => Some(Message::AddSide),
+            Key::Character("d") if plain => Some(Message::AddDimension),
+            Key::Character("n") if plain => Some(Message::AddNote),
             Key::Character("f") if plain => Some(Message::Fit),
             _ => None,
         }
@@ -457,26 +680,36 @@ impl Workspace for DrawingWorkspace {
     }
 
     fn undo(&mut self, cx: &mut Cx<'_>, redo: bool) -> Option<String> {
-        if let Some(dialog) = &mut self.dialog {
+        let steps = self.stepped(redo).is_some();
+        if let Some(dialog) = self.dialog.as_mut().filter(|_| steps) {
             let name = dialog.title();
             return dialog.step(redo).then(|| draft_notice(!redo, &name));
         }
         let read = cx.read();
         let changes = cx.project.history_changes_in(cx.data, redo);
-        let reached = self.change_name(&read, changes);
+        let reached = self.change_name(&read, &[], changes);
         cx.step_history(redo);
-        reached.map(|name| reached_notice(!redo, &name))
+        reached.map(|change| reached_notice(!redo, &change.name))
     }
 
     fn escape(&mut self, cx: &mut Cx<'_>) -> bool {
-        let dropped = Self::on_sheet(cx, |s| s.drag.take().is_some()) == Some(true);
+        if self.export.as_mut().is_some_and(ExportDialog::close_list) {
+            return true;
+        }
+        let dropped = self.export.take().is_some()
+            || Self::on_sheet(cx, |s| s.drag.take().is_some()) == Some(true);
         if dropped || self.menu.take().is_some() || self.escape_dialog(cx) {
             return true;
         }
         Self::on_sheet(cx, |s| s.selected.take().is_some()) == Some(true)
     }
 
-    fn change_name(&self, cx: &ViewCx<'_>, changes: &[project::Change]) -> Option<String> {
+    fn change_name(
+        &self,
+        cx: &ViewCx<'_>,
+        _others: &[&ProjectView],
+        changes: &[project::Change],
+    ) -> Option<ChangeName> {
         use module::DataSection;
         let transactions = || {
             (changes.iter())
@@ -487,7 +720,7 @@ impl Workspace for DrawingWorkspace {
         let (_, named) = transactions()
             .find(|(_, change)| matches!(change, DrawingTransaction::AddView { .. }))
             .or_else(|| transactions().next())?;
-        Some(change_name(&Drawing::undo_history_name(named)))
+        Some(change_name(&Drawing::undo_history_name(named)).into())
     }
 
     fn reads_only(&self, message: &Message) -> bool {
@@ -497,7 +730,14 @@ impl Workspace for DrawingWorkspace {
                 | Message::AddSide
                 | Message::EditView(_)
                 | Message::EditSheet(_)
-                | Message::DeleteView(_)
+                | Message::EditTitle
+                | Message::AddDimension
+                | Message::EditDimension(_)
+                | Message::LooksRight(_)
+                | Message::PickAgain(_)
+                | Message::AddNote
+                | Message::EditNote(_)
+                | Message::Delete(_)
         )
     }
 

@@ -9,6 +9,7 @@ use workspace_kit::ui::numbers::starts_number;
 use crate::constraint_tool::ConstraintMessage;
 use crate::design_panel::StepMessage;
 use crate::flat_pattern::FlatMessage;
+use crate::loft_sections::LoftMessage;
 use crate::material_dialog::MaterialMessage;
 use crate::numbers::NumberMessage;
 use crate::params::DraftMessage;
@@ -18,6 +19,7 @@ use crate::sketch::SketchMessage;
 use crate::sketch_fillets::FilletMessage;
 use crate::sketch_patterns::PatternMessage;
 use crate::sketch_polygons::PolygonMessage;
+use crate::sketch_texts::TextMessage;
 use crate::sketch_transforms::{TransformField, TransformMessage};
 use crate::step_kind::StepKind;
 use crate::suggestions::Suggest;
@@ -80,6 +82,7 @@ impl PartWorkspace {
         if Self::sketch_dialog_open(&cx.read()) && arms_or_edits(message) {
             return Some(iced::Task::none());
         }
+        let text_open = Self::text_draft(&cx.read()).is_some();
         match message {
             // The delete confirms are modal: Esc cancels, Enter confirms, other keys wait.
             Message::Confirm if self.confirm_delete_steps.is_some() => {
@@ -88,6 +91,20 @@ impl PartWorkspace {
             Message::Confirm if confirming_delete => {
                 Some(self.update_parameters(cx, parameters::ParamMessage::ConfirmDelete))
             }
+            Message::Confirm | Message::Step(StepMessage::AcceptStep) if text_open => {
+                Some(self.update_sketch_text(cx, TextMessage::Accept))
+            }
+            Message::Step(StepMessage::CancelStep) if text_open => {
+                Some(self.update_sketch_text(cx, TextMessage::Cancel))
+            }
+            // Letters typed beside the text field arm no tool.
+            Message::Draft(DraftMessage::AddStep(_))
+            | Message::DimensionKey
+            | Message::Sketch(
+                SketchMessage::ToolKey(_)
+                | SketchMessage::DeleteSelection
+                | SketchMessage::ToggleConstruction,
+            ) if text_open => Some(iced::Task::none()),
             Message::Confirm | Message::Step(StepMessage::AcceptStep) if polygon_open => {
                 self.update_sketch_polygon(cx, PolygonMessage::Accept);
                 Some(iced::Task::none())
@@ -127,10 +144,26 @@ impl PartWorkspace {
             | Message::DimensionKey
             | Message::StepKey(_)
             | Message::Step(StepMessage::TreeKey(_))
+            | Message::Loft(LoftMessage::ShiftSelected(_))
             | Message::Analysis(
                 workspace_kit::analysis::AnalysisMessage::Section(_)
                 | workspace_kit::analysis::AnalysisMessage::ToggleMeasure,
             ) if confirming_delete => Some(iced::Task::none()),
+            // A text field lets the arrow keys through.
+            Message::Step(StepMessage::TreeKey(
+                design_panel::TreeKey::Up | design_panel::TreeKey::Down,
+            ))
+            | Message::Loft(LoftMessage::ShiftSelected(_))
+                if self.types_text() || self.params.confirm_delete.is_some() =>
+            {
+                Some(iced::Task::none())
+            }
+            Message::Step(StepMessage::TreeKey(
+                key @ (design_panel::TreeKey::Up | design_panel::TreeKey::Down),
+            )) if Self::lists_sections(&cx.read()) => {
+                let later = *key == design_panel::TreeKey::Down;
+                Some(self.step_section_row(&cx.read(), later))
+            }
             Message::Step(StepMessage::TreeKey(design_panel::TreeKey::Rename))
                 if !self.tree_focused && self.renaming.is_none() && self.views.selected() =>
             {
@@ -183,6 +216,14 @@ impl PartWorkspace {
             }
             _ => self.leave_value_field(cx, message),
         }
+    }
+
+    /// Whether a text field of the page is open, a name, a parameter or a number.
+    const fn types_text(&self) -> bool {
+        self.renaming.is_some()
+            || self.params.edit.is_some()
+            || self.number_edit.is_some()
+            || self.focused_number.is_some()
     }
 
     /// Counts a tool or constraint pressed with `message`, in the toolbar, the gallery or the bar
@@ -308,6 +349,7 @@ impl PartWorkspace {
             || Self::polygon_draft(cx).is_some()
             || Self::fillet_draft(cx).is_some()
             || Self::transform_draft(cx).is_some()
+            || Self::text_draft(cx).is_some()
             || self.open_drawing().is_some()
         {
             return;
@@ -407,9 +449,9 @@ impl PartWorkspace {
         self.handle(cx, Message::Draft(DraftMessage::AddStep(kind)))
     }
 
-    /// Esc: the pick list, a box selection and the Export dialog take it, then the Delete parameter question, typing, a point or curve drag, the pattern dialog and the delete confirm, then it ends a parameter edit, Section, a menu or a rename, else [`Self::back_out`]. `false` when nothing took it.
+    /// Esc: the pick list, a box selection, the Export dialog, the Delete parameter question and a comment take it, then typing, a point or curve drag, the pattern dialog and the delete confirm, then it ends a parameter edit, Section, a menu or a rename, else [`Self::back_out`]. `false` when nothing took it.
     pub(crate) fn escape_key(&mut self, cx: &mut Cx<'_>) -> bool {
-        if Self::close_pick_list(cx.viewport) || self.size_list.take().is_some() {
+        if workspace_kit::pick_list::close(cx.viewport) || self.size_list.take().is_some() {
             return true;
         }
         if workspace_kit::box_select::cancel_box(cx.viewport)
@@ -419,10 +461,19 @@ impl PartWorkspace {
         {
             return true;
         }
+        if self.escape_comment(&cx.read())
+            || self.menu.take().is_some()
+            || self.analysis.close_section_menu()
+            || self.analysis.close_view_menu()
+            || self.views.close_menu()
+        {
+            return true;
+        }
         if self.number_edit.is_some()
             || self.pattern_edit.is_some()
             || self.fillet_typing.is_some()
             || self.transform_typing.is_some()
+            || self.text_typing.is_some()
         {
             self.cancel_typing(cx);
             return true;
@@ -468,6 +519,12 @@ impl PartWorkspace {
             } else {
                 self.update_sketch_pattern(cx, PatternMessage::Cancel);
             }
+        } else if Self::text_draft(&cx.read()).is_some() {
+            if Self::text_changed(&cx.read()) {
+                self.notify(KEEPS_CHANGES.into());
+            } else {
+                self.cancel_text(cx);
+            }
         } else if Self::polygon_draft(&cx.read()).is_some() {
             if !Self::polygon_changed(&cx.read()) {
                 self.update_sketch_polygon(cx, PolygonMessage::Cancel);
@@ -478,19 +535,12 @@ impl PartWorkspace {
             self.params.edit = None;
         } else if self.params.selected.is_some() {
             self.clear_parameter_selection();
-        } else if !self.analysis.close_section_menu()
-            && !self.analysis.close_view_menu()
-            && !self.views.close_menu()
-            && !self.views.cancel_rename()
-        {
+        } else if !self.views.cancel_rename() {
             match self.analysis.escape_section(cx.viewport) {
                 SectionEscape::KeptChanges => self.notify(KEEPS_CHANGES.into()),
                 SectionEscape::BackedOut => {}
                 SectionEscape::NotOpen => {
-                    if self.menu.take().is_none()
-                        && self.renaming.take().is_none()
-                        && !self.escape_material(&cx.read())
-                    {
+                    if self.renaming.take().is_none() && !self.escape_material(&cx.read()) {
                         return self.back_out(cx);
                     }
                 }
@@ -500,11 +550,13 @@ impl PartWorkspace {
     }
 
     /// Escape backs out one level per press: the Measure
-    /// panel closes (its picks first), a running line chain ends, a drawing
+    /// panel closes (its picks first), the Interference panel closes (its
+    /// selected row first), a running line chain ends, a drawing
     /// tool ends, then selections clear, then the free sketch geometry stops
     /// showing, then an active pick field stops, then an unchanged draft or
     /// the open dialog closes. Only Cancel
     /// discards a changed draft, which Esc says. `false` when there was none of them.
+    #[allow(clippy::too_many_lines, reason = "one check per level")]
     pub(crate) fn back_out(&mut self, cx: &mut Cx<'_>) -> bool {
         if self.escape_flat_pattern(&cx.read()) {
             return true;
@@ -513,6 +565,9 @@ impl PartWorkspace {
             if !self.analysis.measuring() {
                 self.release_fields(&cx.read());
             }
+            return true;
+        }
+        if self.interfering(&cx.read()) && self.analysis.escape_interference(cx.viewport) {
             return true;
         }
         if self.calibration.is_some() {
@@ -542,7 +597,11 @@ impl PartWorkspace {
             return true;
         }
         let drafting = session.draft.is_some();
-        let changed = session.draft.as_ref().is_some_and(Draft::has_changes);
+        let changed =
+            session.draft.as_ref().is_some_and(Draft::has_changes) || self.new_file.is_some();
+        if !drafting && self.picked_image.take().is_some() {
+            return true;
+        }
         // The picks of an active field or a dialog are the draft's inputs, not a selection.
         let model_picks = !drafting && self.active_field.is_none();
         let has_selection = cx
@@ -640,7 +699,7 @@ pub fn shortcut(
     sketching: bool,
 ) -> Option<Message> {
     use iced::keyboard::{key::Named, Key};
-    let primary = workspace_kit::modifiers::primary_held(modifiers);
+    let primary = icara::modifiers::primary_held(modifiers);
     let plain = !primary && !modifiers.alt() && !modifiers.shift();
     if let Key::Character(c) = key.as_ref() {
         let step = step_of(c, modifiers.shift());
@@ -650,7 +709,7 @@ pub fn shortcut(
     }
     match key.as_ref() {
         Key::Named(Named::Enter) => Some(Message::Confirm),
-        Key::Named(Named::Tab) => workspace_kit::modifiers::tab_direction(modifiers)
+        Key::Named(Named::Tab) => icara::modifiers::tab_direction(modifiers)
             .map(|direction| Message::Number(NumberMessage::TabKey(direction))),
         Key::Character(c) if !primary && !modifiers.alt() && starts_number(c) => {
             Some(Message::Number(NumberMessage::TypeKey(c.to_string())))
@@ -664,6 +723,13 @@ pub fn shortcut(
         _ if design_panel::tree_key(key, modifiers).is_some() => {
             design_panel::tree_key(key, modifiers)
                 .map(|key| Message::Step(StepMessage::TreeKey(key)))
+        }
+        Key::Named(arrow @ (Named::ArrowUp | Named::ArrowDown))
+            if modifiers.alt() && !primary && !modifiers.shift() =>
+        {
+            Some(Message::Loft(LoftMessage::ShiftSelected(
+                arrow == Named::ArrowDown,
+            )))
         }
         _ if workspace_kit::analysis::shortcut(key, modifiers).is_some() => {
             workspace_kit::analysis::shortcut(key, modifiers).map(Message::Analysis)

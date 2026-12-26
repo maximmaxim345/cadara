@@ -1,16 +1,14 @@
 //! Document tabs: several documents open at once, each keeping its own
 //! viewport and workspace while another tab shows.
 
+use crate::layout::{SizeClass, FINISH_WIDTH, PHONE_ROW};
 use crate::project_io::ErrorOn;
 use crate::{home, App, Message};
+use iced::time::{Duration, Instant};
+use model_mesh::mesh_cache::MeshCache;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use workspace_kit::kinds::{Kind, WorkspaceState};
-
-/// Width the bottom row of a phone held upright takes besides the switcher's name: its margins,
-/// the panel button, the switcher's glyph, padding and chevron, and the two round buttons at the
-/// right, with their gaps.
-const PHONE_ROW: f32 = 242.0;
 
 /// One open tab: a data of a document and the workspace editing it.
 pub struct Tab {
@@ -35,13 +33,27 @@ pub struct Tab {
     pub duplicated: bool,
     /// The camera the tab had before a switch of branch, shown once its view exists.
     pub kept_view: Option<modeling_module::persistent_user_data::SavedView>,
+    pub scene: Scene,
+}
+
+/// How long a tab is off screen before it lets go of its scene.
+const HIDDEN_FOR: Duration = Duration::from_secs(60);
+
+/// What the view of a tab holds of its last frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scene {
+    OnScreen,
+    /// Off screen since then, still holding it.
+    Hidden(Instant),
+    /// Off screen for a while, which only the scene of a part outlives.
+    Settled,
 }
 
 /// The assembly a tab's data is edited inside, kept as it was for returning to it.
 pub struct Host {
     pub document: project::DocumentId,
-    pub data: project::DataId,
-    pub instance: uuid::Uuid,
+    /// The assembly and the instance edited in it.
+    pub at: workspace::InPlace,
     pub workspace: WorkspaceState,
     /// The assembly's viewport with its camera and selection, as it was left.
     pub viewport: viewport::Viewport,
@@ -74,23 +86,28 @@ impl Tab {
         }
     }
 
-    /// The document and data the tab belongs to: its assembly's while it edits a part in place.
+    /// The document and data the tab belongs to: its assembly's while it edits a part in place,
+    /// its own while it reviews a merge in another one.
     pub fn home(&self) -> (project::DocumentId, project::DataId) {
-        self.host
-            .as_ref()
-            .map_or((self.document, self.data), |host| {
-                (host.document, host.data)
-            })
+        let host = self.host.as_ref().map(|host| (host.document, host.at.host));
+        let history = self.history.as_ref();
+        host.or_else(|| history.and_then(|history| history.home()))
+            .unwrap_or((self.document, self.data))
     }
 
     /// Where the tab's part is edited in place, `None` in its own tab.
     pub fn in_place(&self) -> Option<workspace::InPlace> {
-        self.host.as_ref().map(|host| workspace::InPlace {
-            host: host.data,
-            instance: host.instance,
-        })
+        self.host.as_ref().map(|host| host.at)
     }
 }
+
+/// What a tab shows: its project, document, data and where that is edited in place.
+pub type OnScreen = (
+    PathBuf,
+    project::DocumentId,
+    project::DataId,
+    Option<workspace::InPlace>,
+);
 
 /// What an open menu of the shell belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,8 +115,8 @@ pub enum ShellMenu {
     Title,
     /// A dropdown of the toolbar.
     Toolbar(icara::Dropdown),
-    /// The variants of the tool at this index of the tool strip.
-    Strip(usize),
+    /// The branches of the project, in History.
+    Branches,
 }
 
 impl Tab {
@@ -131,8 +148,22 @@ impl Tab {
             history: None,
             duplicated: false,
             kept_view: None,
+            scene: Scene::OnScreen,
         })
     }
+}
+
+/// The inline part `data` of `view`: its assembly, its name and the assembly's name.
+pub fn inline_in(
+    view: &project::ProjectView,
+    data: project::DataId,
+) -> Option<(project::DataId, String, String)> {
+    let (host, name) = workspace_kit::documents::inline_host(view, data)?;
+    let host_name = view
+        .open_document(view.owner_of(host)?)?
+        .name()
+        .into_owned();
+    Some((host, name, host_name))
 }
 
 /// Width the Projects tab takes before the document tabs.
@@ -214,8 +245,67 @@ impl App {
         self.tabs.get(self.active_doc?)
     }
 
+    /// The document on screen, its data and where that is edited in place, `None` on the
+    /// Projects page.
+    pub(crate) fn on_screen(&self) -> Option<OnScreen> {
+        let tab = self
+            .tab()
+            .filter(|_| self.active_tab == crate::home::ActiveTab::Document)?;
+        Some((tab.path.clone(), tab.document, tab.data, tab.in_place()))
+    }
+
     pub(crate) fn tab_mut(&mut self) -> Option<&mut Tab> {
         self.tabs.get_mut(self.active_doc?)
+    }
+
+    /// Notes which tabs are off screen at `now`, and lets those hidden for a while go of their scene.
+    pub(crate) fn let_hidden_scenes_go(&mut self, now: Instant) {
+        let shown = self
+            .active_doc
+            .filter(|_| self.active_tab == home::ActiveTab::Document);
+        for index in 0..self.tabs.len() {
+            let scene = match self.tabs[index].scene {
+                _ if shown == Some(index) => Scene::OnScreen,
+                Scene::OnScreen => Scene::Hidden(now),
+                Scene::Hidden(since)
+                    if now.duration_since(since) >= HIDDEN_FOR
+                        && self.let_scene_go(&self.tabs[index]) =>
+                {
+                    Scene::Settled
+                }
+                scene => scene,
+            };
+            self.tabs[index].scene = scene;
+        }
+    }
+
+    /// Drops the scene of `tab` if it shows an assembly, whose mesh holds a copy of every placed
+    /// part and is quick to make again. The mesh of a part takes longer than its size is worth.
+    /// The view of a part edited in place draws its assembly too, so both go.
+    /// `false` when it has to try again later.
+    fn let_scene_go(&self, tab: &Tab) -> bool {
+        let Some(cache) = self
+            .model_cache_of(&tab.path)
+            .filter(|cache| cache.places_others(tab.home().1))
+        else {
+            return true;
+        };
+        let host = tab.host.iter().map(|host| &host.viewport);
+        for viewport in host.chain([&tab.viewport]) {
+            viewport.state.drop_scene();
+        }
+        let dropped = cache.attached::<MeshCache>().drop_placed();
+        if dropped {
+            workspace_kit::background::return_freed_memory();
+        }
+        dropped
+    }
+
+    /// Whether a tab off screen may still let its scene go.
+    pub(crate) fn hides_scene(&self) -> bool {
+        self.tabs
+            .iter()
+            .any(|tab| matches!(tab.scene, Scene::Hidden(_)))
     }
 
     /// Opens the primary data of a document in a tab, or shows its tab when already open.
@@ -230,6 +320,22 @@ impl App {
             return;
         };
         self.open_data(path, document, data);
+    }
+
+    /// Opens `data` like [`Self::open_data`] with the comments of everyone listed.
+    pub(crate) fn open_comments(&mut self, path: &Path, data: project::DataId) {
+        let Some(view) = self.project_view_of(path) else {
+            return;
+        };
+        let (document, kind) = (view.owner_of(data), view.module_of(data));
+        if let Some(document) = document {
+            self.open_data(path, document, data);
+        }
+        if let Some(kind) = kind.and_then(crate::workspaces::kind_of) {
+            if let Some(shared) = self.shared.get_mut(&kind.module()) {
+                kind.show_all_comments(&mut **shared);
+            }
+        }
     }
 
     /// Opens `data` of a document in a tab, or shows its tab when already open.
@@ -251,6 +357,7 @@ impl App {
         data: project::DataId,
         index: usize,
     ) {
+        self.close_drawer();
         if let Some(index) = self
             .tabs
             .iter()
@@ -352,6 +459,7 @@ impl App {
                 view,
                 cache,
                 autosave,
+                compared: false,
             });
         }
         true
@@ -359,6 +467,7 @@ impl App {
 
     /// Closes the tabs of the project at `path` and drops it without writing, since its folder is gone.
     pub(crate) fn drop_deleted_project(&mut self, path: &Path) {
+        self.end_deleted_session(path);
         if self.project_path() == Some(path) {
             self.leave_tab();
             self.show_no_document();
@@ -379,6 +488,7 @@ impl App {
             }
         }
         self.tab_strip.reveal(self.active_doc, self.tabs.len());
+        self.end_messages_of_deleted_project();
     }
 
     /// Replaces the App fields with an empty project that no tab shows.
@@ -394,6 +504,7 @@ impl App {
                 view: old_view,
                 cache: old_cache,
                 autosave,
+                compared: false,
             });
         }
         self.active_doc = None;
@@ -433,7 +544,7 @@ impl App {
         }
         let closed = self.tabs.remove(index);
         if let (Some(host), Some(cache)) = (&closed.host, self.model_cache_of(&closing_path)) {
-            cache.release_hosting(host.data, host.instance);
+            cache.release_hosting(host.at.host, host.at.instance);
         }
         let home = closed.home();
         drop(closed);
@@ -478,13 +589,18 @@ impl App {
                 (
                     view.and_then(|view| view.owner_of(tab.data)),
                     view.zip(tab.host.as_ref())
-                        .and_then(|(view, host)| view.owner_of(host.data)),
+                        .and_then(|(view, host)| view.owner_of(host.at.host)),
                 )
             })
             .collect();
         for (tab, (owner, host_owner)) in self.tabs.iter_mut().zip(owners) {
-            if let Some(owner) = owner {
+            // A review can show another document than the tab's.
+            let own = tab.host.is_some() || tab.home().1 == tab.data;
+            if let Some(owner) = owner.filter(|_| own) {
                 tab.document = owner;
+                if let Some(history) = &mut tab.history {
+                    history.set_home(owner);
+                }
             }
             if let (Some(host), Some(owner)) = (&mut tab.host, host_owner) {
                 host.document = owner;
@@ -642,6 +758,7 @@ impl App {
             self.refresh_shown_thumbnail();
         }
         self.active_tab = home::ActiveTab::Projects;
+        self.look_at_library();
     }
 
     /// Shows the Projects tab for slot 0, otherwise document tab `slot - 1`.
@@ -700,50 +817,30 @@ impl App {
         );
     }
 
-    /// The thumbnail of a tab's data, or the glyph of its kind while it has none.
+    /// The thumbnail of a tab's data, or the icon of its kind.
     fn tab_preview(&self, tab: &Tab) -> iced::Element<'static, Message> {
         let data = tab.home().1;
         let kind = self
             .project_view_of(&tab.path)
             .and_then(|view| view.module_of(data))
             .and_then(crate::workspaces::kind_of);
-        icara::thumbnail(
-            self.thumbnails.handle(&tab.path, data).as_ref(),
-            Kind::placeholder(kind),
-            26.0,
-            16.0,
-        )
+        self.preview(&tab.path, Some(data), kind, 26.0, 16.0)
     }
 
     /// The inline part a tab edits: its assembly, its name and the assembly's name.
     pub(crate) fn inline_of(&self, tab: &Tab) -> Option<(project::DataId, String, String)> {
-        self.inline_in(&tab.path, tab.data)
-    }
-
-    /// The inline part `data` of the project at `path`: its assembly, its name and the assembly's name.
-    fn inline_in(
-        &self,
-        path: &Path,
-        data: project::DataId,
-    ) -> Option<(project::DataId, String, String)> {
-        let view = self.project_view_of(path)?;
-        let (host, name) = workspace_kit::documents::inline_host(view, data)?;
-        let host_name = view
-            .open_document(view.owner_of(host)?)?
-            .name()
-            .into_owned();
-        Some((host, name, host_name))
+        inline_in(self.project_view_of(&tab.path)?, tab.data)
     }
 
     /// Name of a tab: its document's, or `Leg (in Table)` for an inline part, its assembly's
     /// while it edits a part in place.
     pub(crate) fn tab_name(&self, tab: &Tab) -> String {
         let (document, data) = tab.home();
-        if let Some((_, name, host)) = self.inline_in(&tab.path, data) {
+        let view = self.project_view_of(&tab.path);
+        if let Some((_, name, host)) = view.and_then(|view| inline_in(view, data)) {
             return format!("{name} (in {host})");
         }
-        self.project_view_of(&tab.path)
-            .and_then(|v| v.open_document(document).map(|d| d.name().into_owned()))
+        view.and_then(|v| v.open_document(document).map(|d| d.name().into_owned()))
             .unwrap_or_default()
     }
 
@@ -794,7 +891,15 @@ impl App {
                 (
                     self.tab_name(tab),
                     self.tab_kept(tab),
-                    format!("{}\n{}", self.tab_name(tab), self.tab_place(tab)),
+                    [Some(self.tab_name(tab)), Some(self.tab_place(tab))]
+                        .into_iter()
+                        .flatten()
+                        .chain(
+                            self.open_branch_name(&tab.path)
+                                .map(|b| format!("Branch {b}")),
+                        )
+                        .collect::<Vec<_>>()
+                        .join("\n"),
                     !on_projects && self.active_doc == Some(index),
                     self.tab_preview(tab),
                 )
@@ -858,13 +963,14 @@ impl App {
                 on_projects,
                 Some(Message::Home(home::HomeMessage::Show))
             )),
-            iced::widget::mouse_area(tabs).on_scroll(|delta| {
-                let lines = match delta {
-                    iced::mouse::ScrollDelta::Lines { x, y } => x + y,
-                    iced::mouse::ScrollDelta::Pixels { x, y } => (x + y) / 40.0,
-                };
-                Message::Tab(TabMessage::Scroll(lines < 0.0))
-            }),
+            iced::widget::mouse_area(iced::widget::container(tabs).id(icara::NO_CONTROL))
+                .on_scroll(|delta| {
+                    let lines = match delta {
+                        iced::mouse::ScrollDelta::Lines { x, y } => x + y,
+                        iced::mouse::ScrollDelta::Pixels { x, y } => (x + y) / 40.0,
+                    };
+                    Message::Tab(TabMessage::Scroll(lines < 0.0))
+                }),
         ]
         .spacing(TAB_GAP)
         .width(iced::Length::Fill);
@@ -877,22 +983,34 @@ impl App {
     }
 
     /// The floating button naming the document on screen, or Projects, which opens the switcher,
-    /// its name clipped on a phone held upright to leave `beside` px for other buttons on its row.
-    pub(crate) fn switcher_button(&self, beside: f32) -> iced::Element<'_, Message> {
+    /// its name clipped on a phone held upright to leave room for the `finish` button of a sketch.
+    /// While a part is edited in place the button back to its assembly takes that room.
+    pub(crate) fn switcher_button(&self, finish: bool) -> iced::Element<'_, Message> {
+        let page = self.page();
+        let upright = page.class == SizeClass::Phone && !page.landscape;
         let (glyph, name) = match (self.active_tab, self.tab()) {
             (home::ActiveTab::Document, Some(tab)) => (
                 Kind::placeholder(
                     self.project_view_of(&tab.path)
-                        .and_then(|view| view.module_of(tab.home().1))
+                        .and_then(|view| view.module_of(tab.data))
                         .and_then(crate::workspaces::kind_of),
                 ),
-                self.tab_name(tab),
+                if tab.host.is_some() {
+                    // The button back to the assembly takes the room of the name there.
+                    if upright {
+                        String::new()
+                    } else {
+                        self.document_name()
+                    }
+                } else {
+                    self.tab_name(tab)
+                },
             ),
             _ => (icara::Icon::Folder, "Projects".to_string()),
         };
-        let page = self.page();
-        let max_label = if page.class == crate::layout::SizeClass::Phone && !page.landscape {
-            (page.window.width - PHONE_ROW - beside).clamp(0.0, 90.0)
+        let max_label = if upright {
+            let finish = if finish { FINISH_WIDTH } else { 0.0 };
+            (page.window.width - PHONE_ROW - finish).clamp(0.0, 90.0)
         } else {
             150.0
         };
@@ -1002,7 +1120,7 @@ impl App {
                 Some(index),
             )
         }));
-        let list = container(iced::widget::scrollable(
+        let list = container(icara::scrollable(
             iced::widget::column(rows.collect::<Vec<_>>())
                 .push(self.reopen_row())
                 .spacing(2),
@@ -1047,7 +1165,7 @@ pub fn event_message(event: &iced::Event, status: iced::event::Status) -> Option
         iced::Event::Keyboard(Key::KeyPressed { key, modifiers, .. })
             if status == iced::event::Status::Ignored =>
         {
-            let primary = workspace_kit::modifiers::primary_held(*modifiers);
+            let primary = icara::modifiers::primary_held(*modifiers);
             match key.as_ref() {
                 K::Named(Named::Escape) => TabMessage::CancelDrag,
                 K::Named(Named::Tab) if modifiers.control() => {

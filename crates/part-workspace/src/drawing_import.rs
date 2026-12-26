@@ -287,6 +287,7 @@ impl PartWorkspace {
         }
         match DrawingImport::read(name, bytes, new_sketch) {
             Ok(import) => {
+                cx.request(workspace::Request::FileOpened);
                 if new_sketch {
                     self.add_step(cx, StepKind::Sketch, None);
                 }
@@ -482,7 +483,7 @@ impl PartWorkspace {
         cx: &ViewCx<'a>,
     ) -> Option<icara::Dialog<'a, Message>> {
         use icara::caption;
-        use iced::widget::{column, container, row, scrollable, text};
+        use iced::widget::{column, container, row, text};
 
         let import = self.open_drawing()?;
         let choices = &import.choices;
@@ -537,7 +538,7 @@ impl PartWorkspace {
         }));
         // A sheet scrolls as a whole.
         let layers: iced::Element<'a, Message> = match cx.layout.dialog {
-            workspace::DialogPlace::Float { .. } => container(scrollable(rows).spacing(4))
+            workspace::DialogPlace::Float { .. } => container(icara::scrollable(rows).spacing(4.0))
                 .max_height(LIST_HEIGHT)
                 .into(),
             _ => rows.into(),

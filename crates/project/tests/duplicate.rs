@@ -24,6 +24,6 @@ fn a_copy_is_edited_when_it_was_made() {
         .unwrap();
 
     let view = project.create_view(&reg).unwrap();
-    let times = project.document_edit_times(&view);
+    let times = project.document_edit_times(&view, &reg);
     assert!(times[&copy] >= times[&original]);
 }

@@ -191,6 +191,20 @@ fn a_selected_face_is_written_with_its_hole_at_full_size() {
 }
 
 #[test]
+fn the_size_of_an_outline_reads_in_the_unit_of_the_document() {
+    let mut part = plate();
+    part.msg("units:in");
+    part.click_world([50.0, 15.0, 10.0]);
+    part.msg("export");
+    choose(&mut part, "DXF");
+    assert!(part.ui_text("2.3622 x 1.1811 in, 1 hole").is_some());
+    // The file itself stays in millimeters.
+    let line = "Writes Untitled 1.dxf in millimeters at full size.";
+    assert!(part.ui_text(line).is_some());
+    assert_eq!(read(&export(&mut part).unwrap()), plate_outline());
+}
+
+#[test]
 fn a_face_of_a_rolled_back_part_is_written_as_it_is_shown() {
     let mut part = plate();
     // A cut through the plate, from 40 to 50 mm along X and 10 to 20 mm along Y.
@@ -286,8 +300,8 @@ fn a_sketch_exports_from_its_row_before_any_body_is_made() {
 fn the_suggestion_of_one_flat_face_opens_the_dialog_on_dxf() {
     let mut part = plate();
     part.click_world([50.0, 15.0, 10.0]);
-    // Extrude, Sketch on face, Shell, Delete face, Measure and Fillet edges come first.
-    part.msg("suggest:7");
+    // Extrude, Sketch on face, Shell, Comment, Delete face, Measure and Fillet edges come first.
+    part.msg("suggest:8");
     assert!(part.ui_text("60 x 30 mm, 1 hole").is_some());
 }
 

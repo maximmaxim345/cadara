@@ -25,6 +25,7 @@ native() {
     cp LICENSE "$out/LICENSE"
     cp crates/opencascade-sys/LICENSE_LGPL_21.txt crates/opencascade-sys/OCCT_LGPL_EXCEPTION.txt "$out/OpenCASCADE/"
     cp crates/icara/fonts/*-LICENSE* "$out/fonts/"
+    cp crates/sketch-text/fonts/*-LICENSE* "$out/fonts/"
     local about=(--locked)
     if [ "${RELEASE_OFFLINE:-}" = 1 ]; then about=(--frozen); fi
     cargo about generate --fail "${about[@]}" about.hbs -o "$out/THIRD-PARTY-LICENSES.html"
@@ -39,8 +40,8 @@ $occt_repository/tree/$occt_commit
 under the GNU Lesser General Public License version 2.1 with the Open CASCADE exception
 version 1.0, see the folder OpenCASCADE.
 
-It contains the fonts Source Serif 4, Fira Sans and a subset of DejaVu Sans, whose licenses
-are in the folder fonts.
+It contains the fonts Source Serif 4, Fira Sans, Allerta Stencil, Share Tech Mono and a subset
+of DejaVu Sans, whose licenses are in the folder fonts.
 
 THIRD-PARTY-LICENSES.html lists the Rust crates it is built from and their licenses.
 EOF

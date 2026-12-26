@@ -1,0 +1,470 @@
+//! Lists a finger scrolls from anywhere on them.
+
+use crate::pointer::{claimed, release_claim, TAP_SLOP};
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::widget::{tree, Id, Operation, Tree};
+use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
+use iced::widget::scrollable::Direction;
+use iced::{touch, Element, Event, Length, Point, Rectangle, Size, Vector};
+use std::cell::Cell;
+use std::rc::Rc;
+
+/// Shows `content` at its natural height, scrolling when it gets less.
+///
+/// Every scrolled list, panel and sheet of the app is one of these, built like iced's scrollable
+/// of the same name. A finger that travels past the tap slop scrolls it, whatever it went down
+/// on, and what it pressed loses the finger. A control that takes the finger's moves, like a row
+/// a long press picked up, keeps it, and a list at its end leaves the finger to the list around it.
+pub fn scrollable<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+) -> Scrollable<'a, Message> {
+    let passed_on = Rc::new(Cell::new(false));
+    Scrollable {
+        inner: iced::widget::scrollable(Element::new(Content {
+            content: content.into(),
+            passed_on: Rc::clone(&passed_on),
+        })),
+        passed_on,
+    }
+}
+
+/// A list from [`scrollable`].
+pub struct Scrollable<'a, Message> {
+    inner: iced::widget::Scrollable<'a, Message>,
+    /// Whether the last finger event is left to the widgets around, though the list saw it captured.
+    passed_on: Rc<Cell<bool>>,
+}
+
+impl<'a, Message: 'a> Scrollable<'a, Message> {
+    #[must_use]
+    pub fn id(mut self, id: impl Into<Id>) -> Self {
+        self.inner = self.inner.id(id);
+        self
+    }
+
+    #[must_use]
+    pub fn width(mut self, width: impl Into<Length>) -> Self {
+        self.inner = self.inner.width(width);
+        self
+    }
+
+    #[must_use]
+    pub fn height(mut self, height: impl Into<Length>) -> Self {
+        self.inner = self.inner.height(height);
+        self
+    }
+
+    #[must_use]
+    pub fn direction(mut self, direction: impl Into<Direction>) -> Self {
+        self.inner = self.inner.direction(direction);
+        self
+    }
+
+    #[must_use]
+    pub fn spacing(mut self, spacing: f32) -> Self {
+        self.inner = self.inner.spacing(spacing);
+        self
+    }
+}
+
+impl<'a, Message: 'a> From<Scrollable<'a, Message>> for Element<'a, Message> {
+    fn from(list: Scrollable<'a, Message>) -> Self {
+        Self::new(List {
+            scrollable: list.inner.into(),
+            passed_on: list.passed_on,
+        })
+    }
+}
+
+/// Whether `content` is larger than the `shown` part of it.
+fn overflows(content: Rectangle, shown: Rectangle) -> bool {
+    content.width > shown.width || content.height > shown.height
+}
+
+/// Whether `content` has more to show beyond `shown` for a finger that traveled by `travel`.
+fn scrolls_with(travel: Vector, content: Rectangle, shown: Rectangle) -> bool {
+    let more = |travel: f32, before: f32, after: f32| {
+        // Offsets are drawn on whole pixels.
+        (if travel < 0.0 { after } else { before }) >= 1.0
+    };
+    let (before, after) = (shown.position() - content.position(), {
+        let end = |r: Rectangle| Point::new(r.x + r.width, r.y + r.height);
+        end(content) - end(shown)
+    });
+    if content.height > shown.height {
+        more(travel.y, before.y, after.y)
+    } else {
+        more(travel.x, before.x, after.x)
+    }
+}
+
+/// Runs `update` with a shell of its own and hands on what it asked for but whether it captured
+/// the event, which it returns.
+fn uncaptured<Message>(
+    shell: &mut Shell<'_, Message>,
+    update: impl FnOnce(&mut Shell<'_, Message>),
+) -> bool {
+    let mut messages = Vec::new();
+    let mut inner = Shell::new(&mut messages);
+    update(&mut inner);
+    let captured = inner.is_event_captured();
+    shell.request_redraw_at(inner.redraw_request());
+    shell.input_method_mut().merge(inner.input_method());
+    if inner.is_layout_invalid() {
+        shell.invalidate_layout();
+    }
+    if inner.are_widgets_invalid() {
+        shell.invalidate_widgets();
+    }
+    for message in messages {
+        shell.publish(message);
+    }
+    captured
+}
+
+/// Around iced's scrollable, which captures every finger event, also with nothing to scroll.
+struct List<'a, Message> {
+    scrollable: Element<'a, Message>,
+    passed_on: Rc<Cell<bool>>,
+}
+
+impl<Message> Widget<Message, iced::Theme, iced::Renderer> for List<'_, Message> {
+    fn tag(&self) -> tree::Tag {
+        self.scrollable.as_widget().tag()
+    }
+
+    fn state(&self) -> tree::State {
+        self.scrollable.as_widget().state()
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        self.scrollable.as_widget().children()
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        self.scrollable.as_widget().diff(tree);
+    }
+
+    fn size(&self) -> Size<Length> {
+        self.scrollable.as_widget().size()
+    }
+
+    fn size_hint(&self) -> Size<Length> {
+        self.scrollable.as_widget().size_hint()
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &iced::Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        self.scrollable
+            .as_widget_mut()
+            .layout(tree, renderer, limits)
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        self.scrollable
+            .as_widget()
+            .draw(tree, renderer, theme, style, layout, cursor, viewport);
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &iced::Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        self.scrollable
+            .as_widget_mut()
+            .operate(tree, layout, renderer, operation);
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        if !matches!(event, Event::Touch(_)) || shell.is_event_captured() {
+            self.scrollable.as_widget_mut().update(
+                tree, event, layout, cursor, renderer, clipboard, shell, viewport,
+            );
+            return;
+        }
+        self.passed_on.set(false);
+        let captured = uncaptured(shell, |shell| {
+            self.scrollable.as_widget_mut().update(
+                tree, event, layout, cursor, renderer, clipboard, shell, viewport,
+            );
+        });
+        if captured && !self.passed_on.get() {
+            shell.capture_event();
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &iced::Renderer,
+    ) -> mouse::Interaction {
+        self.scrollable
+            .as_widget()
+            .mouse_interaction(tree, layout, cursor, viewport, renderer)
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &iced::Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
+        self.scrollable
+            .as_widget_mut()
+            .overlay(tree, layout, renderer, viewport, translation)
+    }
+}
+
+/// Who a finger down on a list moves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Moves {
+    /// Nobody yet, it is still within the tap slop.
+    Open,
+    /// What it pressed.
+    Content,
+    /// The list, and what it pressed has lost it.
+    List,
+    /// The list around this one, which had nothing more to show that way.
+    Around,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Down {
+    finger: touch::Finger,
+    start: Point,
+    moves: Moves,
+}
+
+/// The finger down on the content of a list that scrolls.
+#[derive(Default)]
+struct State(Option<Down>);
+
+/// Inside iced's scrollable, deciding which finger events it sees captured.
+struct Content<'a, Message> {
+    content: Element<'a, Message>,
+    passed_on: Rc<Cell<bool>>,
+}
+
+impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Content<'_, Message> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<State>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(State::default())
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.content)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.content));
+    }
+
+    fn size(&self) -> Size<Length> {
+        self.content.as_widget().size()
+    }
+
+    fn size_hint(&self) -> Size<Length> {
+        self.content.as_widget().size_hint()
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &iced::Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        self.content
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, limits)
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        self.content.as_widget().draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &iced::Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        self.content
+            .as_widget_mut()
+            .operate(&mut tree.children[0], layout, renderer, operation);
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        let State(down) = tree.state.downcast_mut::<State>();
+        // Outside the list around this one iced takes the cursor away, which the finger still moves.
+        let cursor = match event {
+            Event::Touch(touch::Event::FingerMoved { id, .. })
+                if down.is_some_and(|down| down.finger == *id) =>
+            {
+                cursor.land()
+            }
+            _ => cursor,
+        };
+        let content = &mut self.content;
+        let child = &mut tree.children[0];
+        let mut send = |event: &Event, shell: &mut Shell<'_, Message>| {
+            content.as_widget_mut().update(
+                child, event, layout, cursor, renderer, clipboard, shell, viewport,
+            );
+        };
+        if shell.is_event_captured() {
+            send(event, shell);
+            return;
+        }
+        match *event {
+            Event::Touch(touch::Event::FingerPressed { id, position })
+                if cursor.is_over(layout.bounds()) =>
+            {
+                let captured = uncaptured(shell, |shell| send(event, shell));
+                if !overflows(layout.bounds(), *viewport) {
+                    shell.capture_event();
+                    self.passed_on.set(!captured);
+                    return;
+                }
+                // The lift of an earlier press may have ended in a layer above.
+                release_claim(id);
+                *down = Some(Down {
+                    finger: id,
+                    start: position,
+                    moves: Moves::Open,
+                });
+            }
+            Event::Touch(touch::Event::FingerMoved { id, position }) => {
+                let Some(down) = down.as_mut().filter(|down| down.finger == id) else {
+                    send(event, shell);
+                    return;
+                };
+                if matches!(down.moves, Moves::Open | Moves::Content) {
+                    let captured = uncaptured(shell, |shell| send(event, shell));
+                    if captured || claimed(id) {
+                        down.moves = Moves::Content;
+                    }
+                }
+                let travel = position - down.start;
+                if down.moves == Moves::Open && down.start.distance(position) > TAP_SLOP {
+                    down.moves = if scrolls_with(travel, layout.bounds(), *viewport) {
+                        Moves::List
+                    } else {
+                        Moves::Around
+                    };
+                    let lost = Event::Touch(touch::Event::FingerLost { id, position });
+                    uncaptured(shell, |shell| send(&lost, shell));
+                }
+                match down.moves {
+                    Moves::Open | Moves::Content => shell.capture_event(),
+                    Moves::List => {}
+                    Moves::Around => self.passed_on.set(true),
+                }
+            }
+            Event::Touch(
+                touch::Event::FingerLifted { id, .. } | touch::Event::FingerLost { id, .. },
+            ) => {
+                let lifted = down.take_if(|down| down.finger == id);
+                if lifted.is_none_or(|down| matches!(down.moves, Moves::Open | Moves::Content)) {
+                    send(event, shell);
+                }
+            }
+            _ => send(event, shell),
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &iced::Renderer,
+    ) -> mouse::Interaction {
+        self.content.as_widget().mouse_interaction(
+            &tree.children[0],
+            layout,
+            cursor,
+            viewport,
+            renderer,
+        )
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &iced::Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
+        self.content.as_widget_mut().overlay(
+            &mut tree.children[0],
+            layout,
+            renderer,
+            viewport,
+            translation,
+        )
+    }
+}

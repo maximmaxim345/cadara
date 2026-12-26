@@ -15,6 +15,7 @@ use crate::step_error::{
     lowercased, Corner, FilletError, Length, PickedEdge, StepWarning, WalkError,
 };
 use crate::topo::name::TopoRef;
+use crate::topo::registry::Neighbors;
 use occara::shape::{Edge, Face, Shape};
 use uuid::Uuid;
 
@@ -133,12 +134,15 @@ impl WalkState<'_> {
         fillet: &Fillet,
         at: &SetTarget<'_>,
     ) -> Option<EdgeSet<'static>> {
-        let (edges, picks) = self.fillet_target(step, at.target, at.place)?;
+        let feature = EdgeFeature::fillet(at.radius);
+        let mut elsewhere = self.later_picks.clone();
+        elsewhere.extend(fillet.picks_beside(at.place.unwrap_or(0)).cloned());
+        let (edges, picks) = self.fillet_target(step, at.target, at.place, feature, &elsewhere)?;
         let number = at.id.map_or(Number::Radius, Number::RadiusOf);
         let mut set = EdgeSet {
             place: at.place,
             number,
-            feature: EdgeFeature::fillet(at.radius),
+            feature,
             edges,
             picks,
             ends: None,
@@ -163,7 +167,17 @@ impl WalkState<'_> {
             self.keep_corner_of_repair(step, &end.start, &chain, start.at);
         } else {
             let edge = Shape::from_edge(&set.edges[0]);
-            let kept = chain.end(&self.names, &self.body, &edge, start.at);
+            let refer = Neighbors::placed_reference;
+            let mut kept = chain.end(&self.names, &self.body, &edge, start.at, refer);
+            // A later repair of the pick finds the end by the same reference.
+            let same = |end: &ChainEnd, pick: &TopoRef| {
+                pick.name == end.edge.name && pick.fingerprint == end.edge.fingerprint
+            };
+            if let Some(end) = &mut kept {
+                if let Some(pick) = fillet.edges().find(|pick| same(end, pick)) {
+                    end.edge = pick.clone();
+                }
+            }
             self.warn_of_start(step, at, end.radius, kept);
         }
         let [first, last] = chain.ends;
@@ -221,10 +235,10 @@ impl WalkState<'_> {
         let Some(replacements) = repair else {
             return;
         };
-        let found = self
-            .names
-            .resolve_single(&start.edge)
-            .and_then(|edge| chain.end(&self.names, &self.body, edge, at));
+        let found = self.names.resolve_single(&start.edge).and_then(|edge| {
+            let refer = Neighbors::placed_reference;
+            chain.end(&self.names, &self.body, edge, at, refer)
+        });
         // A corner stored as told by its name needs a name that tells it now too.
         if let Some(found) = found.filter(|found| found.named || !start.named) {
             replacements.push((start.corner.clone(), found.corner));
@@ -382,7 +396,7 @@ fn error_alone(
     }
     let untouched = body.state();
     let mut alone = builder(body, std::slice::from_ref(&parts[index]))?;
-    let builds = alone.build(body).is_some();
+    let builds = alone.build(body).is_ok();
     untouched.restore();
     if builds {
         return None;

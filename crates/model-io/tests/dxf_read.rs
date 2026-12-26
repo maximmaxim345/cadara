@@ -5,8 +5,9 @@ use model_io::dxf::read::{
     Drawing, DrawingUnit, LeftOut, ReadError, MOST_CURVES, MOST_LAYERS, MOST_OBJECTS,
 };
 use model_io::dxf::sketched::{Sketched, SketchedCurve};
-use model_io::dxf::{write, Layer, LayerColor};
+use model_io::dxf::{write, Layer, LayerColor, LineType};
 use model_io::path2::{Curve2, Path2};
+use modeling_module::inputs::NoProject;
 use modeling_module::operation::sketch::{
     DistanceAxis, Sketch, SketchChange, SketchConstraint, SketchEntity,
 };
@@ -97,13 +98,13 @@ fn what_the_export_writes_reads_back_the_same() {
         Layer {
             name: "CUT",
             color: LayerColor::Plain,
-            dashed: false,
+            line: LineType::Full,
             paths: std::slice::from_ref(&slot),
         },
         Layer {
             name: "POCKET",
             color: LayerColor::Blue,
-            dashed: false,
+            line: LineType::Full,
             paths: &[hole],
         },
     ])
@@ -729,7 +730,7 @@ fn curves_drawn_twice_come_once_and_the_rest_lands_scaled_and_moved_in_a_sketch(
         sketch.apply_change(change);
     }
     assert_eq!((sketch.points.len(), sketch.entities.len()), (5, 4));
-    let flat = model_io::flat::Flat::of_sketch(&sketch);
+    let flat = model_io::flat::Flat::of_sketch(&sketch, &NoProject);
     assert_eq!(
         (flat.cut.len(), flat.notes.len()),
         (3, 1),

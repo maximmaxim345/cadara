@@ -205,6 +205,7 @@ fn slab() -> PersistentData {
             name: format!("Step {id}"),
             operation,
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }
@@ -322,6 +323,29 @@ fn a_held_mouse_press_released_within_the_slop_clicks() {
     let held = view.run(picked.clone(), &held_drag(empty, jitter));
     assert!(held.tools.box_drag.is_none());
     assert_eq!(counts(&held), (0, 0), "a click on empty space clears");
+}
+
+#[test]
+fn a_finger_beside_the_view_cube_turns_to_its_nearest_face_and_a_click_there_reaches_the_view() {
+    use iced::touch::{Event as Touch, Finger};
+    let view = View::new();
+    let square = view.state().view_cube_rect(BOUNDS);
+    let above = iced::Point::new(square.center_x(), square.y + 2.0);
+    let (id, position) = (Finger(1), above);
+    let tap = [
+        Touch::FingerPressed { id, position },
+        Touch::FingerLifted { id, position },
+    ]
+    .map(|event| (iced::Event::Touch(event), above));
+    let click = [
+        Mouse::CursorMoved { position },
+        Mouse::ButtonPressed(Button::Left),
+        Mouse::ButtonReleased(Button::Left),
+    ]
+    .map(|event| (iced::Event::Mouse(event), above));
+
+    assert!(view.run(view.state(), &tap).view.view_animation.is_some());
+    assert!(view.run(view.state(), &click).view.view_animation.is_none());
 }
 
 #[test]
@@ -491,6 +515,7 @@ fn slab_under_a_datum() -> PersistentData {
             ..Default::default()
         }),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     pd
@@ -628,5 +653,62 @@ fn a_box_around_what_sections_keep_takes_the_faces_left_in_view() {
         let (from, to) = around_part(&view, kept, 10.0);
         let state = view.run(state, &held_drag(from, to));
         assert_eq!(counts(&state).0, faces, "faces taken with {kept} kept");
+    }
+}
+
+#[test]
+fn a_box_takes_nothing_of_a_body_cut_away_where_it_touches_another() {
+    use modeling_module::section_view::{SectionPlane, SectionView};
+    // A wider slab under the slab, touching it on XY.
+    let mut steps = slab();
+    let ModelingOperation::Sketch(mut wider) = steps.steps()[0].operation.clone() else {
+        panic!("the slab starts with its sketch")
+    };
+    for (_, point) in &mut wider.points {
+        point.pos = Point2D::new(
+            point.pos.x.mul_add(1.2, -0.1),
+            point.pos.y.mul_add(1.2, -0.1),
+        );
+    }
+    let down = Extrude {
+        sketch_id: Uuid::from_u128(200),
+        extent: ExtrudeExtent::Blind { depth: -0.1 },
+        picked_mode: Some(ExtrudeMode::NewBody),
+        owns_faces: false,
+        regions: RegionSelection::All,
+        faces: Vec::new(),
+        faces_oriented: true,
+        ends_on_plane: true,
+        taper: 0.0,
+    };
+    for (id, operation) in [
+        (200, ModelingOperation::Sketch(wider)),
+        (201, ModelingOperation::Extrude(down)),
+    ] {
+        steps.apply(ModelingTransaction::Create(Create {
+            id: Uuid::from_u128(id),
+            before: None,
+            name: format!("Step {id}"),
+            operation,
+            part_number: None,
+            joins_touching: true,
+            folder: None,
+        }));
+    }
+    let view = View::of(steps, BOUNDS);
+    let (from, to) = (iced::Point::new(2.0, 2.0), iced::Point::new(798.0, 798.0));
+    for flip in [false, true] {
+        let mut state = view.state();
+        state.inbox.sections = vec![SectionView {
+            id: Uuid::new_v4(),
+            name: String::new(),
+            plane: SectionPlane::World(Plane::XY),
+            offset: 0.0,
+            eye: view.camera.pos.to_array(),
+            flip,
+            shown: true,
+        }];
+        let state = view.run(state, &held_drag(from, to));
+        assert_eq!(counts(&state), (3, 9), "one slab as seen, flipped {flip}");
     }
 }

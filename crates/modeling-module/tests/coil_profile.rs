@@ -72,13 +72,7 @@ impl Drawing {
                     let region = profile
                         .region_containing(Point2D::new(x, y))
                         .expect("a region holds the probe");
-                    RegionRef {
-                        boundary: region.key.boundary.clone(),
-                        key: region.key.clone(),
-                        probe: region.probe,
-                        pattern: None,
-                        accepted: Vec::new(),
-                    }
+                    RegionRef::new(region.key.clone(), region.probe)
                 })
                 .collect(),
         )

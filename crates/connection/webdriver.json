@@ -1,0 +1,4 @@
+{
+  "acceptInsecureCerts": true,
+  "goog:chromeOptions": { "args": ["headless", "no-sandbox", "disable-gpu"] }
+}

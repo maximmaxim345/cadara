@@ -1,7 +1,6 @@
 //! Bounds the builds History keeps so a point visited before shows at once.
 
 use crate::{drop_oldest, in_use, older_since, own_last, Build, Built, Entries, Entry};
-use modeling_module::occurrence::Occurrence;
 use modeling_module::persistent_data::BuiltModel;
 use occara::shape::Shape;
 use project::DataId;
@@ -24,6 +23,9 @@ const BYTES: usize = if cfg!(target_arch = "wasm32") {
 /// of it with its share of the nodes, a name with the subshape it names, and a build without any.
 const FACE: usize = 3 << 10;
 const TRIANGLE: usize = 48;
+/// What they take in the source mesh a page makes of a placed part.
+const SOURCE_FACE: usize = 3 << 10;
+const SOURCE_TRIANGLE: usize = 32;
 const NAME: usize = 1600;
 const BUILD: usize = 64 << 10;
 
@@ -49,10 +51,28 @@ pub struct Held {
 pub struct Size {
     /// What it shares with no other build.
     own: usize,
-    /// Each face by its identity, which a part shares with the assemblies placing it.
-    faces: Vec<(u64, usize)>,
+    shared: Vec<(Shared, usize)>,
     /// How many builds deep it places others, none for a part.
     depth: usize,
+}
+
+/// What several builds hold together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Shared {
+    /// A face by its identity, which a part shares with the assemblies placing it.
+    Face(u64),
+    /// The source mesh of the placed part at this address.
+    SourceMesh(usize),
+}
+
+/// A model met below a build.
+#[derive(Clone, Copy)]
+struct Placed {
+    /// How many builds deep it places others, none for a part.
+    depth: usize,
+    /// About what its source mesh takes, none for a model placing others.
+    mesh: usize,
+    shown: bool,
 }
 
 /// A build only read only copies hold, by its key and when one used it last.
@@ -93,7 +113,7 @@ impl Copies {
         let (mut others, candidates) = candidates(&self.live());
         candidates.iter().fold(Held::default(), |held, candidate| {
             let bytes = candidate.size.beyond(&others);
-            others.extend(candidate.size.faces.iter().map(|(face, _)| face));
+            others.extend(candidate.size.shared.iter().map(|(shared, _)| shared));
             Held {
                 count: held.count + 1,
                 bytes: held.bytes + bytes,
@@ -121,7 +141,7 @@ impl Copies {
             }
             left.count -= 1;
             left.bytes -= bytes;
-            others.extend(candidate.size.faces.iter().map(|(face, _)| face));
+            others.extend(candidate.size.shared.iter().map(|(shared, _)| shared));
             true
         });
         let beyond = &candidates[fit.count()..];
@@ -166,9 +186,9 @@ fn take_out(entries: &mut Entries, beyond: &[&Candidate]) -> Vec<Entry> {
     drop_oldest(entries)
 }
 
-/// The faces of the builds of `caches` kept without a read only copy, and the builds only those
+/// What the builds of `caches` share that are kept without a read only copy, and the builds only those
 /// keep, the one used last first and sources before what places them.
-fn candidates(caches: &[Arc<Mutex<Entries>>]) -> (HashSet<u64>, Vec<Candidate>) {
+fn candidates(caches: &[Arc<Mutex<Entries>>]) -> (HashSet<Shared>, Vec<Candidate>) {
     let mut others = Vec::new();
     let mut candidates = Vec::new();
     for (cache, entries) in caches.iter().enumerate() {
@@ -194,14 +214,15 @@ fn candidates(caches: &[Arc<Mutex<Entries>>]) -> (HashSet<u64>, Vec<Candidate>) 
         }
     }
     candidates.sort_unstable_by_key(|c| (Reverse(c.used), c.depth));
-    let faces = others.iter().flat_map(|size| size.faces.iter());
-    (faces.map(|(face, _)| *face).collect(), candidates)
+    let shared = others.iter().flat_map(|size| size.shared.iter());
+    (shared.map(|(shared, _)| *shared).collect(), candidates)
 }
 
 impl Size {
-    /// Estimates the size of `built` from its faces, their triangles, its names and the bytes its
-    /// mesh arrived as.
-    pub(crate) fn of(built: &Built) -> Self {
+    /// Estimates the size of `built` from its faces, their triangles, its names and the bytes the
+    /// mesh of a part asked for itself arrived as. A `page` also makes a source mesh of each part
+    /// it places.
+    pub(crate) fn of(built: &Built, page: bool) -> Self {
         let Ok(shown) = built else {
             return Self::default();
         };
@@ -211,40 +232,57 @@ impl Size {
             own: BUILD + model.names.count() * NAME + mesh,
             ..Self::default()
         };
-        size.depth = size.add_faces(model, &mut HashMap::new());
+        let mut placed = HashMap::new();
+        size.depth = size.add(model, &mut placed).depth;
+        if page {
+            let shown = placed
+                .into_iter()
+                .filter(|(_, model)| model.shown && model.mesh > 0);
+            size.shared
+                .extend(shown.map(|(at, model)| (Shared::SourceMesh(at.addr()), model.mesh)));
+        }
         size
     }
 
-    /// Adds the faces of `model` and gives how deep it places others, `placed` holding that of
-    /// each model met.
-    fn add_faces(
+    /// Adds the faces of `model` and gives what it is, `placed` holding each model met below it.
+    fn add(
         &mut self,
         model: &BuiltModel,
-        placed: &mut HashMap<*const BuiltModel, usize>,
-    ) -> usize {
+        placed: &mut HashMap<*const BuiltModel, Placed>,
+    ) -> Placed {
+        let mut whole = Placed {
+            depth: 0,
+            mesh: 0,
+            shown: false,
+        };
         if model.occurrences.is_empty() {
-            self.faces.extend(model.shape.faces().map(|face| {
-                let bytes = FACE + face.triangle_count() * TRIANGLE;
-                (Shape::from_face(&face).identity_hash(), bytes)
-            }));
+            for face in model.shape.faces() {
+                let triangles = face.triangle_count();
+                let id = Shape::from_face(&face).identity_hash();
+                self.shared
+                    .push((Shared::Face(id), FACE + triangles * TRIANGLE));
+                whole.mesh += SOURCE_FACE + triangles * SOURCE_TRIANGLE;
+            }
         }
-        let mut deepest = 0;
-        for Occurrence { source, .. } in &model.occurrences {
-            let depth = placed.get(&Arc::as_ptr(source)).copied();
-            let depth = depth.unwrap_or_else(|| self.add_faces(source, placed));
-            placed.insert(Arc::as_ptr(source), depth);
-            deepest = deepest.max(depth + 1);
+        for occurrence in &model.occurrences {
+            let at = Arc::as_ptr(&occurrence.source);
+            let met = placed.get(&at).copied();
+            let mut source = met.unwrap_or_else(|| self.add(&occurrence.source, placed));
+            source.shown |= occurrence.shown;
+            placed.insert(at, source);
+            whole.depth = whole.depth.max(source.depth + 1);
         }
-        deepest
+        whole
     }
 
     fn whole(&self) -> usize {
-        self.own + self.faces.iter().map(|(_, bytes)| bytes).sum::<usize>()
+        self.own + self.shared.iter().map(|(_, bytes)| bytes).sum::<usize>()
     }
 
-    /// What it takes beyond the faces `others` hold.
-    fn beyond(&self, others: &HashSet<u64>) -> usize {
-        let faces = self.faces.iter().filter(|(face, _)| !others.contains(face));
-        self.own + faces.map(|(_, bytes)| bytes).sum::<usize>()
+    /// What it takes beyond what `others` hold.
+    fn beyond(&self, others: &HashSet<Shared>) -> usize {
+        let shared = self.shared.iter();
+        let shared = shared.filter(|(shared, _)| !others.contains(shared));
+        self.own + shared.map(|(_, bytes)| bytes).sum::<usize>()
     }
 }

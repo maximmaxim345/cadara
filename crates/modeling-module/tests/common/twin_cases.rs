@@ -63,7 +63,7 @@ fn sketch(
     }
 }
 
-fn circle(plane: SketchPlane, base: u128, (x, y): (f64, f64), radius: f64) -> Sketch {
+pub fn circle(plane: SketchPlane, base: u128, (x, y): (f64, f64), radius: f64) -> Sketch {
     sketch(
         plane,
         &[(base, x, y)],
@@ -157,13 +157,7 @@ fn region_at(sketch_id: u128, sketch: &Sketch, (x, y): (f64, f64)) -> RegionSele
         .region_containing(Point2D::new(x, y))
         .expect("a region holds the probe")
         .clone();
-    RegionSelection::Regions(vec![RegionRef {
-        boundary: region.key.boundary.clone(),
-        key: region.key,
-        probe: region.probe,
-        pattern: None,
-        accepted: Vec::new(),
-    }])
+    RegionSelection::Regions(vec![RegionRef::new(region.key, region.probe)])
 }
 
 fn extrude(

@@ -4,10 +4,12 @@
 //! also what it crosses. The camera holds still while a box drags, so what
 //! the box can take is projected onto the screen once, when it starts.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use glam::{Vec2, Vec3};
 use iced::time::{Duration, Instant};
+use modeling_module::inputs::HeldFiles;
 use modeling_module::operation::sketch::{ResolvedFrame, Sketch, ORIGIN, X_AXIS, Y_AXIS};
 use modeling_module::profile::{FragmentCurve, Profile, RegionRef};
 use modeling_module::session_data::SketchTool;
@@ -17,10 +19,10 @@ use uuid::Uuid;
 use super::camera::Camera;
 use super::gesture::BOX_HOLD;
 use super::model_picks::{edge_pick, face_pick};
-use super::picking::face_triangles;
+use super::picking::{cut_away, face_triangles, triangles_beside};
 use super::section::clipped;
 use super::shared::Shared;
-use super::sketch_mode::{tessellate_entity, SketchPick};
+use super::sketch_mode::{entity_strokes, SketchPick};
 use super::sketch_picks::VisibleSketch;
 use super::state::{ModelingViewportState, PickMode, PointPick, SelectedPick};
 use model_mesh::rich_mesh::RichMesh;
@@ -107,6 +109,7 @@ impl BoxMode {
             mode @ (PickMode::Edges
             | PickMode::Faces
             | PickMode::Regions
+            | PickMode::Sections
             | PickMode::Profiles
             | PickMode::Curves
             | PickMode::CurvesAndEdges
@@ -115,9 +118,13 @@ impl BoxMode {
             PickMode::Off
             | PickMode::ExactPoints
             | PickMode::Plane
+            | PickMode::PlanesOrFaces
             | PickMode::Axis
             | PickMode::Rim
+            | PickMode::Corners
+            | PickMode::Center
             | PickMode::Snaps
+            | PickMode::PartSnaps { .. }
             | PickMode::Measure
             | PickMode::Calibrate => None,
         }
@@ -196,17 +203,33 @@ impl BoxDrag {
         let grid =
             (mode.faces() || mode.edges() || mode.parts()).then(|| Grid::new(&view, mesh, clip));
         if let Some(grid) = &grid {
-            model_items(&mut items, mode, &view, mesh, grid, clip);
+            model_items(
+                &mut items,
+                mode,
+                state.picks_whole_threads(),
+                &view,
+                mesh,
+                grid,
+                clip,
+            );
         }
         match (mode, active) {
             (BoxMode::Sketch, Some((sketch, frame))) => {
-                sketch_items(&mut items, &view, sketch, frame, |pick| {
-                    Some(Target::Sketch(pick))
-                });
+                sketch_items(
+                    &mut items,
+                    &view,
+                    sketch,
+                    frame,
+                    &state.tools.sketch_files,
+                    |pick| Some(Target::Sketch(pick)),
+                );
             }
             (
                 BoxMode::Field(
-                    kind @ (PickMode::Curves | PickMode::CurvesAndEdges | PickMode::Points),
+                    kind @ (PickMode::Curves
+                    | PickMode::CurvesAndEdges
+                    | PickMode::Points
+                    | PickMode::Sections),
                 ),
                 _,
             ) => {
@@ -217,12 +240,18 @@ impl BoxDrag {
                         &view,
                         &shown.sketch,
                         &shown.frame,
+                        &shown.files,
                         |pick| match (kind, pick) {
                             (
                                 PickMode::Curves | PickMode::CurvesAndEdges,
                                 SketchPick::Entity(id),
                             ) => Some(Target::Curve(step, id)),
                             (PickMode::Points, SketchPick::Point(id)) => {
+                                Some(Target::Point(step, id))
+                            }
+                            (PickMode::Sections, SketchPick::Point(id))
+                                if shown.takes_section(state, id) =>
+                            {
                                 Some(Target::Point(step, id))
                             }
                             _ => None,
@@ -232,7 +261,10 @@ impl BoxDrag {
             }
             _ => {}
         }
-        if matches!(mode, BoxMode::Field(PickMode::Regions | PickMode::Profiles)) {
+        if matches!(
+            mode,
+            BoxMode::Field(PickMode::Regions | PickMode::Sections | PickMode::Profiles)
+        ) {
             for shown in sketches {
                 region_items(&mut items, &view, shown);
             }
@@ -328,25 +360,26 @@ impl BoxDrag {
         if !add {
             state.view.selected = Shared::default();
             state.view.selected_datums.clear();
-            state.view.selected_parts.clear();
+            state.view.clear_parts();
             state.view.selected_sketch = None;
             state.view.picked_regions.clear();
             state.view.picked_curves.clear();
         }
         if !picks.picks.is_empty() {
-            state.view.selected_parts.clear();
+            state.view.clear_parts();
         }
         for pick in picks.picks {
+            let model = state.view.picks_model();
             if !state
                 .view
                 .selected
                 .iter()
-                .any(|p| state.pick_is(p, &pick.name, &pick.fingerprint))
+                .any(|p| state.pick_is(p, &pick.name, &pick.fingerprint, model))
             {
-                state.view.last_pick = Some(pick.name.clone());
-                state.view.selected.insert(pick);
+                state.view.select(pick, None);
             }
         }
+        state.view.selected_inside.clear();
         for part in picks.parts {
             if !state.view.selected_parts.contains(&part) {
                 state.view.selected_parts.push(part);
@@ -556,6 +589,7 @@ impl Grid {
         let edge = |u: Vec2, v: Vec2, p: Vec2| (v - u).perp_dot(p - u);
         let area = edge(a, b, c);
         let keeps_all = clip.planes().is_empty();
+        let outward = (world[1] - world[0]).cross(world[2] - world[0]);
         let sample = |p: Vec2, grid: &mut Self| -> bool {
             let weights = if area.abs() < 1e-9 {
                 [1.0 / 3.0; 3]
@@ -582,7 +616,7 @@ impl Grid {
                     (world[0] * (wa / da) + world[1] * (wb / db) + world[2] * (wc / dc)) / inverse,
                 )
             };
-            if !keeps_all && !clip.keeps(point) {
+            if !keeps_all && !clip.keeps_face(point, outward) {
                 return true;
             }
             let cell = ((p - grid.origin) / CELL_PX).floor();
@@ -688,12 +722,15 @@ impl Grid {
 fn model_items(
     items: &mut Vec<Item>,
     mode: BoxMode,
+    whole_threads: bool,
     view: &Projector,
     mesh: &RichMesh,
     grid: &Grid,
     clip: Clip,
 ) {
     let mut parts: Vec<Item> = Vec::new();
+    // The item of each thread, by the face that stands for it.
+    let mut threads: HashMap<usize, usize> = HashMap::new();
     for (index, face) in mesh.faces.iter().enumerate() {
         let placed = face.name.tag == NameTag::Inserted;
         let item = if placed && mode.parts() {
@@ -712,12 +749,26 @@ fn model_items(
             && mode != BoxMode::Field(PickMode::Parts)
             && (mode != BoxMode::Field(PickMode::Profiles) || face.planar)
         {
-            items.push(Item::new(Target::Pick(face_pick(face))));
-            items.last_mut().expect("pushed above")
+            // Every face of a thread belongs to the item of the face that stands for it.
+            let thread = face.thread.filter(|_| whole_threads);
+            let at = thread.and_then(|of| threads.get(&of.stands).copied());
+            let at = at.unwrap_or_else(|| {
+                let whole = thread.map_or(face, |of| &mesh.faces[of.stands]);
+                items.push(Item::new(Target::Pick(SelectedPick {
+                    thread: thread.map(|of| of.step),
+                    ..face_pick(whole)
+                })));
+                items.len() - 1
+            });
+            if let Some(of) = thread {
+                threads.insert(of.stands, at);
+            }
+            &mut items[at]
         } else {
             continue;
         };
         let points: Vec<Vec3> = face_triangles(mesh, face)
+            .filter(|[a, b, c]| clip.reaches([*a, *b, *c], (b - a).cross(c - a)))
             .flat_map(|triangle| kept(triangle, clip))
             .collect();
         if points.is_empty() {
@@ -739,7 +790,17 @@ fn model_items(
         .edges
         .iter()
         .filter(|e| e.name.tag != NameTag::Inserted)
+        .filter(|e| e.thread.is_none() || !whole_threads)
     {
+        let mut pieces = edge.polyline.array_windows::<2>();
+        if pieces.clone().all(|ends| clip.touches(*ends))
+            && pieces.next().is_some_and(|ends| {
+                let beside = triangles_beside(mesh, edge, ends[0].midpoint(ends[1]));
+                cut_away(&beside, *ends, &clip)
+            })
+        {
+            continue;
+        }
         let mut item = Item::new(Target::Pick(edge_pick(edge)));
         item.span = span_of(
             view,
@@ -771,6 +832,7 @@ fn sketch_items(
     view: &Projector,
     sketch: &Sketch,
     frame: &ResolvedFrame,
+    files: &HeldFiles,
     target: impl Fn(SketchPick) -> Option<Target>,
 ) {
     for (id, point) in sketch.drawn_points().filter(|(id, _)| *id != ORIGIN) {
@@ -789,22 +851,50 @@ fn sketch_items(
         .iter()
         .filter(|(id, _)| ![X_AXIS, Y_AXIS].contains(id))
     {
-        let (Some(target), Some(polyline)) = (
-            target(SketchPick::Entity(*id)),
-            tessellate_entity(sketch, *id, &[], &[]),
-        ) else {
+        let strokes = entity_strokes(sketch, *id, &[], &[], files);
+        let Some(target) = target(SketchPick::Entity(*id)).filter(|_| !strokes.is_empty()) else {
             continue;
         };
-        let world: Vec<Vec3> = polyline.iter().map(|p| lift(frame, *p)).collect();
+        let world: Vec<Vec<Vec3>> = strokes
+            .into_iter()
+            .map(|stroke| stroke.into_iter().map(|p| lift(frame, p)).collect())
+            .collect();
         let mut item = Item::new(target);
-        item.span = span_of(view, world.iter().copied());
-        item.shown = samples(view, &world).map(|(_, at, _)| at).collect();
+        item.span = span_of(view, world.iter().flatten().copied());
+        item.shown = world
+            .iter()
+            .flat_map(|stroke| samples(view, stroke).map(|(_, at, _)| at))
+            .collect();
         items.push(item);
     }
 }
 
-/// The regions of a shown sketch, outlined by their outer loop.
+/// The regions of a shown sketch, outlined by their outer loop, and its texts, each as one.
 fn region_items(items: &mut Vec<Item>, view: &Projector, shown: &VisibleSketch) {
+    for text in &shown.profile.texts {
+        let Some(first) = text.letters.regions.first() else {
+            continue;
+        };
+        let pick = shown.profile.pick(first, first.probe);
+        let mut item = Item::new(Target::Region(shown.step_id, pick));
+        let letters: Vec<Vec<Vec3>> = text
+            .letters
+            .regions
+            .iter()
+            .map(|letter| {
+                outline(&text.letters, &letter.outer)
+                    .into_iter()
+                    .map(|p| lift(&shown.frame, p))
+                    .collect()
+            })
+            .collect();
+        item.span = span_of(view, letters.iter().flatten().copied());
+        item.shown = letters
+            .iter()
+            .flat_map(|letter| samples(view, letter).map(|(_, at, _)| at))
+            .collect();
+        items.push(item);
+    }
     for region in &shown.profile.regions {
         let world: Vec<Vec3> = outline(&shown.profile, &region.outer)
             .into_iter()
@@ -812,13 +902,7 @@ fn region_items(items: &mut Vec<Item>, view: &Projector, shown: &VisibleSketch) 
             .collect();
         let mut item = Item::new(Target::Region(
             shown.step_id,
-            RegionRef {
-                key: region.key.clone(),
-                probe: region.probe,
-                boundary: region.key.boundary.clone(),
-                pattern: None,
-                accepted: Vec::new(),
-            },
+            shown.profile.pick(region, region.probe),
         ));
         item.span = span_of(view, world.iter().copied());
         item.shown = samples(view, &world).map(|(_, at, _)| at).collect();
@@ -843,6 +927,7 @@ fn outline(
             FragmentCurve::Spline { ref pieces } => {
                 modeling_module::free_curve::sampled(pieces, 64)
             }
+            FragmentCurve::Ellipse(ref part) => part.points(64),
             FragmentCurve::Line { from, to } => vec![from, to],
             FragmentCurve::Arc {
                 center,
@@ -880,7 +965,7 @@ fn lift(frame: &ResolvedFrame, p: modeling_module::operation::sketch::Point2D) -
 fn kept(triangle: [Vec3; 3], clip: Clip) -> Vec<Vec3> {
     let mut polygon = triangle.to_vec();
     for plane in clip.planes() {
-        let side = |p: Vec3| plane.normal.dot(p) - plane.distance;
+        let side = |p: Vec3| plane.side(p);
         let mut next = Vec::with_capacity(polygon.len() + 1);
         for (i, &p) in polygon.iter().enumerate() {
             let q = polygon[(i + 1) % polygon.len()];

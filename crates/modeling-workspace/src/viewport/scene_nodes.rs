@@ -1,5 +1,6 @@
 use computegraph::{node, Background};
 use model_mesh::mesh_cache::{MeshCache, SharedModel};
+use modeling_module::inputs::HeldFiles;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::topo::name::SubshapeKind;
 use modeling_module::ModelingModule;
@@ -13,10 +14,11 @@ use super::{
         end_orbit, fit_after_sketch, fit_if_covered, fit_new_body, navigate, orbit, pan, roll,
         touch_orbit_rate, update_pivot_dot, view_cube_gesture, zoom, ORBIT_RATE,
     },
+    others_drafts::OthersGhost,
     outbox::ViewRequest,
     overlays::OverlayContent,
     part_picks::part_gesture,
-    pattern_handles::pattern_handles,
+    pattern_handles::{part_pattern_handles, pattern_handles},
     pick_list,
     reference_images::ImageDrawData,
     rendering::RenderPrimitive,
@@ -25,7 +27,7 @@ use super::{
         add_point_at, drag_to, handle_left_release, hover_at, lift_line, sketch_empty_at,
         start_drag, TOUCH_LIFT_PX,
     },
-    sketch_mode::{drag_draws, tessellate_entity, SketchPick, ToolState},
+    sketch_mode::{drag_draws, entity_strokes, SketchPick, ToolState},
     sketch_overlay::{resolved_sketch, SketchDrawData},
     sketch_picks::visible_sketches,
     sketch_regions::SketchRegions,
@@ -67,7 +69,9 @@ fn run(
     points.extend(sketch.datum_points.iter().map(|(_, at)| *at));
     if let Some(active) = &sketch.sketch {
         let curves = active.sketch.entities.iter().flat_map(|(entity_id, _)| {
-            tessellate_entity(&active.sketch, *entity_id, &[], &[]).unwrap_or_default()
+            entity_strokes(&active.sketch, *entity_id, &[], &[], &active.files)
+                .into_iter()
+                .flatten()
         });
         // Values the user placed count too, so framing keeps them out from under the panels.
         let values = active
@@ -164,18 +168,21 @@ pub struct BeforeDraftNode {
 }
 
 #[node(BeforeDraftNode)]
-/// The model before a previewed Fillet, Chamfer, Hole or Sweep draft, whose edges its field picks, once it is built.
+/// The model before a previewed Fillet, Chamfer, Flange, Convert to sheet, Hole, Sweep or Thread draft, whose edges or walls its field picks, once it is built.
 fn run(&self, project: &ProjectState) -> Option<SharedModel> {
     let part = project.open_data_by_id::<ModelingModule>(self.data_uuid)?;
     let draft = part.session_data().draft.as_ref()?;
-    let picks_edges = matches!(
+    let picks_before = matches!(
         draft.item.operation,
         ModelingOperation::Fillet(_)
             | ModelingOperation::Chamfer(_)
+            | ModelingOperation::Flange(_)
+            | ModelingOperation::ConvertToSheet(_)
             | ModelingOperation::Hole(_)
             | ModelingOperation::Sweep(_)
+            | ModelingOperation::Thread(_)
     );
-    if !draft.preview || !picks_edges {
+    if !draft.preview || !picks_before {
         return None;
     }
     let model = self.cache.0.before_draft_placed_tracked(
@@ -300,11 +307,15 @@ fn material_slots(
     materials::of_bodies(source, data, &model.0)
         .into_iter()
         .map(|body| {
-            let material = body?.material.clone()?;
-            let look = material.look.clamped();
+            let body = body?;
+            let look = body.look()?.clamped();
+            let (id, name) = body
+                .material
+                .as_ref()
+                .map_or_else(Default::default, |m| (m.id, m.name.clone()));
             Some(scene::Material {
-                id: material.id,
-                name: material.name.clone(),
+                id,
+                name,
                 look: scene::Look {
                     base_color: look.base_color,
                     base_metalness: look.base_metalness,
@@ -389,6 +400,7 @@ pub fn run(
     before_draft: &Option<std::sync::Arc<RichMesh>>,
     sketch: &std::sync::Arc<SketchDrawData>,
     images: &ImageDrawData,
+    others: &OthersGhost,
     backdrop: &Option<scene::Backdrop>,
 ) -> Box<dyn ErasedPrimitive> {
     let mut appearance = state.view.appearance.clone();
@@ -414,6 +426,7 @@ pub fn run(
             before_draft: before_draft.clone(),
             sketch: std::sync::Arc::clone(sketch),
             images: (*images).clone(),
+            others: others.clone(),
         },
     })
 }
@@ -447,7 +460,7 @@ pub fn run(
     sketch: &SketchDrawData,
 ) -> ModelingViewportState {
     let mut state = (*state).clone();
-    // A previewed draft's edge field picks on the model before the draft.
+    // A previewed draft's edge or wall field picks on the model before the draft.
     let picks: &RichMesh = before_draft.as_deref().unwrap_or(mesh);
     // Keep the pick camera on the aspect the renderer draws with.
     state
@@ -504,6 +517,10 @@ pub fn run(
     let before = before_draft.as_ref().and_then(|mesh| mesh.model.as_ref());
     if state.view.before_draft.as_ref() != before {
         state.view.before_draft = before.cloned();
+    }
+    let drawn = super::state::DrawnMesh::new(mesh);
+    if state.view.mesh.as_ref() != Some(&drawn) {
+        state.view.mesh = Some(drawn);
     }
     let named_shown = state.inbox.named.as_ref().is_some_and(|named| {
         model.0.errors.iter().any(|e| {
@@ -575,7 +592,11 @@ pub fn run(
         &sketch.regions,
         picks_now(&event.event) || state.inbox.pick_list_at.is_some(),
         &mut state.view.sketch_profiles,
+        &**project,
     );
+    state.tools.sketch_files = active_sketch
+        .as_ref()
+        .map_or_default(|(_, sketch, _)| HeldFiles::of(sketch, &**project));
     let outer = session
         .draft
         .as_ref()
@@ -660,7 +681,8 @@ pub fn run(
         && session.sketch_pattern.is_none()
         && session.sketch_polygon.is_none()
         && session.sketch_fillet.is_none()
-        && session.sketch_transform.is_none();
+        && session.sketch_transform.is_none()
+        && session.sketch_text.is_none();
     // Box select gives way to an armed drawing tool.
     if in_sketch_mode && tool != SketchTool::Select {
         state.inbox.box_next = false;
@@ -756,7 +778,7 @@ pub fn run(
             state.view.hover_camera = Some(state.view.camera.clone());
             state.view.hover_behind = false;
         }
-        if view_cube_gesture(&mut state, &gesture, event.bounds) {
+        if view_cube_gesture(&mut state, &gesture, event.bounds, in_sketch_mode) {
             continue;
         }
         if state.inbox.animating
@@ -869,6 +891,7 @@ pub fn run(
                 state.view.cursor_position = at;
                 state.tools.manipulator_drag = None;
                 state.tools.value_drag = None;
+                state.tools.held_press = None;
                 if let Some(drag) = state.tools.part_drag.take() {
                     state
                         .outbox
@@ -917,10 +940,7 @@ pub fn run(
             }
             GestureKind::LongPress => {
                 // A press held on a handle drags it once it moves.
-                let on_handle = state.tools.value_handle.is_some_and(|h| {
-                    h.grabs(&state.view.camera, event.bounds, at, state.grab_px(touch))
-                });
-                if pick_list::offered(&state) && !on_handle {
+                if pick_list::offered(&state) && clear_at(&state, at, event.bounds) {
                     pick_list::open(&mut state, &sketches, picks, at, event.bounds);
                 }
             }
@@ -1000,6 +1020,13 @@ pub fn run(
         active_sketch.as_ref(),
         event.bounds,
     );
+    // A finger lights what it touches and nothing once it is gone, however the gesture ended.
+    if state.view.pointer_touch
+        && !state.view.recognizer.holding()
+        && state.tools.pick_list.is_none()
+    {
+        state.clear_hover();
+    }
     // The camera moved under a resting mouse, what covered it went, the regions under it were found
     // or its last move was skipped, so the hover names what lies under it now. A finger lights only
     // what it touches, so nothing lights where it was lifted.
@@ -1029,7 +1056,7 @@ pub fn run(
             pointer: PointerKind::Mouse,
             modifiers: state.view.modifiers,
         };
-        if !view_cube_gesture(&mut state, &hover, event.bounds) {
+        if !view_cube_gesture(&mut state, &hover, event.bounds, in_sketch_mode) {
             hover_at(
                 &mut state,
                 hover.position,
@@ -1268,6 +1295,7 @@ fn drop_drag(state: &mut ModelingViewportState) {
         state.outbox.replace(ViewRequest::ValueDragDropped);
     }
     state.tools.part_drag = None;
+    state.tools.held_press = None;
     state.tools.dimension_drag = None;
     state.view.view_cube_press = None;
     state.tools.box_drag = None;
@@ -1292,13 +1320,14 @@ fn sync_value_handle(
         if drag.handle.target == HandleTarget::Selection(SelectionTool::Edge)
             && state.tools.knob_draft.is_none()
         {
-            state.tools.knob_draft = Some((step, drag.handle.shape));
+            state.tools.knob_draft = Some((step, drag.handle.shape.clone()));
         }
     }
     if state
         .tools
         .knob_draft
-        .is_some_and(|(step, _)| Some(step) != drafted)
+        .as_ref()
+        .is_some_and(|(step, _)| Some(step) != drafted.as_ref())
     {
         state.tools.knob_draft = None;
     }
@@ -1313,16 +1342,16 @@ fn sync_value_handle(
         session
             .draft
             .as_ref()
-            .filter(|_| state.inbox.pick_mode != PickMode::Points)
+            .filter(|_| !matches!(state.inbox.pick_mode, PickMode::Points | PickMode::Center))
             .and_then(|draft| persistent.resolve(&draft.item, outer).ok())
             .and_then(|step| {
-                knob_handle(state.tools.knob_draft, step.id, &step.operation)
+                knob_handle(state.tools.knob_draft.as_ref(), step.id, &step.operation)
                     .or_else(|| {
                         value_handle(step.id, &step.operation, mesh, state.inbox.handle_number)
                     })
                     .or_else(|| {
                         failed_build_handle(
-                            state.tools.value_handle,
+                            state.tools.value_handle.clone(),
                             step.id,
                             &step.operation,
                             mesh,
@@ -1353,7 +1382,7 @@ fn sync_value_handle(
     }
 }
 
-/// Places the handles of the open sketch pattern dialog, outside a sketch the arrows the
+/// Places the handles of the open pattern dialog, else the arrows the
 /// application asks for, dropping a drag on them once none show.
 fn sync_pattern_handles(
     state: &mut ModelingViewportState,
@@ -1369,18 +1398,24 @@ fn sync_pattern_handles(
         .sketch_pattern
         .as_ref()
         .zip(active_sketch)
-        .map_or_else(
-            || state.inbox.arrows.clone(),
-            |(edit, (_, sketch, frame))| {
-                pattern_handles(
-                    &edit.pattern,
-                    sketch,
-                    frame,
-                    &state.view.camera,
-                    bounds.height,
-                )
-            },
-        );
+        .map(|(edit, (_, sketch, frame))| {
+            pattern_handles(
+                &edit.pattern,
+                sketch,
+                frame,
+                &state.view.camera,
+                bounds.height,
+            )
+        })
+        .or_else(|| {
+            let (pattern, dragging) = state.inbox.part_pattern.as_ref()?;
+            let mut handles = part_pattern_handles(pattern, &state.view.camera, bounds.height);
+            handles.retain(
+                |h| matches!(h.target, HandleTarget::Pattern(value) if dragging.contains(&value)),
+            );
+            Some(handles)
+        })
+        .unwrap_or_else(|| state.inbox.arrows.clone());
     if handles.is_empty() {
         state.tools.pattern_handle_hover = None;
         if state.tools.value_drag.as_ref().is_some_and(|d| {
@@ -1399,7 +1434,7 @@ fn sync_pattern_handles(
 
 /// The edge knob that opened the drafted fillet or chamfer `step`, at its size on the fillet's side or the chamfer's.
 fn knob_handle(
-    knob: Option<(uuid::Uuid, HandleShape)>,
+    knob: Option<&(uuid::Uuid, HandleShape)>,
     step: uuid::Uuid,
     operation: &modeling_module::operation::ModelingOperation,
 ) -> Option<ValueHandle> {
@@ -1413,7 +1448,7 @@ fn knob_handle(
         target: HandleTarget::Step(step),
         number: modeling_module::number::Number::Radius,
         value,
-        shape,
+        shape: shape.clone(),
     })
 }
 
@@ -1553,6 +1588,7 @@ fn apply_session_transitions(
                 fingerprint: face.fingerprint,
                 planar: face.planar,
                 adjacency: face.adjacency.clone(),
+                thread: None,
             })
             .collect();
         state.outbox.step_faces = picks.into();

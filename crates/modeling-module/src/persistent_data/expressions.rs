@@ -1,11 +1,15 @@
-use super::{PersistentData, Settled, Step};
+use super::{PersistentData, Settled, SettledStep, Step};
 use crate::expression::{
-    parameter_value, Expression, ExpressionError, Parameter, ParameterOverrides, Quantity,
+    parameter_value, Expression, ExpressionError, Parameter, ParameterOverrides, Quantity, Values,
 };
-use crate::number::{Input, Number, Unit};
-use crate::operation::sketch::{SketchChange, SketchConstraint};
+use crate::number::{Input, Number};
+use crate::operation::sketch::{Sketch, SketchChange};
+use crate::operation::sketch_commit::followed_changes;
+use crate::operation::sketch_solve::{converged_moves, solve_sketch, typed_moves};
+use crate::operation::sketch_text::{TextChange, TEXT_HEIGHT_HINT};
 use crate::operation::{ModelingOperation, Operation};
 use crate::step_error::InputError;
+use sketch_solver::SolveStatus;
 use std::borrow::Cow;
 use uuid::Uuid;
 
@@ -28,11 +32,12 @@ impl PersistentData {
         step: &'a Step,
         outer: &[Parameter],
     ) -> (Cow<'a, Step>, Option<InputError>) {
-        step.resolved(&self.parameters.scoped(outer))
+        step.resolved(&Values::new(&self.parameters.scoped(outer)))
     }
 
     /// The names the parameters and `steps` read that no own parameter holds.
-    pub(crate) fn outer_names(&self, steps: &[Step]) -> Vec<String> {
+    #[must_use]
+    pub fn outer_names(&self, steps: &[Step]) -> Vec<String> {
         let texts = self
             .parameters
             .iter()
@@ -102,6 +107,19 @@ impl PersistentData {
         }
     }
 
+    /// Whether `to` can take the place of parameter `from`, `false` when the expressions of the
+    /// document would grow past what [`crate::expression::may_replace`] allows, which leaves it as it is.
+    #[must_use]
+    pub fn may_replace_parameter(&self, from: &str, to: &str) -> bool {
+        let parameters = self.parameters.iter().map(|p| &p.expression);
+        let steps = self
+            .steps
+            .iter()
+            .flat_map(|s| s.expressions.iter().map(|(_, e)| e));
+        let texts = parameters.chain(steps).map(|e| e.text.as_str());
+        crate::expression::may_replace(texts, from, to)
+    }
+
     /// Every expression of the document: parameters first, then step inputs.
     pub(super) fn expressions_mut(&mut self) -> impl Iterator<Item = &mut Expression> {
         self.parameters.expressions_mut().chain(
@@ -130,51 +148,27 @@ impl PersistentData {
             .map(|s| s.id)
             .collect()
     }
-
-    /// The units of the step inputs reading parameter `name` directly or through other
-    /// parameters, with `draft` in place of its step.
-    #[must_use]
-    pub fn parameter_units(&self, name: &str, draft: Option<&Step>) -> Vec<Unit> {
-        let using = self.parameters.readers(name);
-        let new_draft = draft.filter(|d| self.steps.iter().all(|s| s.id != d.id));
-        let mut units = vec![];
-        for step in self
-            .steps
-            .iter()
-            .map(|s| draft.filter(|d| d.id == s.id).unwrap_or(s))
-            .chain(new_draft)
-        {
-            for (input, expression) in step.live_expressions() {
-                let unit = input.unit(&step.operation);
-                if !units.contains(&unit)
-                    && crate::expression::names(&expression.text)
-                        .iter()
-                        .any(|n| using.contains(n))
-                {
-                    units.push(unit);
-                }
-            }
-        }
-        units
-    }
 }
 
 fn resolve_input(
     input: &Input,
     expression: &Expression,
     operation: &mut ModelingOperation,
-    parameters: &[Parameter],
+    parameters: &Values<'_>,
 ) -> Result<(), InputError> {
     let label = input.label_in(operation);
     let value = expression
-        .evaluate(input.unit(operation), parameters)
+        .evaluate_with(input.unit(operation), parameters)
         .map_err(|error| InputError::Expression { label, error })?;
     match (input, operation) {
         (Input::Number(number), operation) => {
-            if !number.accepts(value) {
+            let loose = *number == Number::Play
+                && matches!(operation, ModelingOperation::Thread(_))
+                && number.refusal(operation, value).is_some();
+            if loose || !number.accepts(value) {
                 return Err(InputError::OutOfRange {
                     label,
-                    hint: number.hint(),
+                    hint: number.hint_in(operation),
                 });
             }
             number.set(operation, value);
@@ -208,6 +202,18 @@ fn resolve_input(
             }
             sketch.set_pattern_value(*pattern, *field, value);
         }
+        (Input::TextHeight(text), ModelingOperation::Sketch(sketch)) => {
+            if value <= 0.0 {
+                return Err(InputError::OutOfRange {
+                    label,
+                    hint: TEXT_HEIGHT_HINT,
+                });
+            }
+            sketch.apply_change(SketchChange::SetText {
+                entity: *text,
+                change: TextChange::Height(value),
+            });
+        }
         (Input::SketchOffset, ModelingOperation::Sketch(sketch)) => {
             sketch.plane = sketch.plane.with_offset(value);
         }
@@ -217,8 +223,16 @@ fn resolve_input(
 }
 
 impl Step {
+    /// Whether `to` can take the place of parameter `from` in the expressions of the step, see
+    /// [`crate::expression::may_replace`].
+    #[must_use]
+    pub fn may_replace_parameter(&self, from: &str, to: &str) -> bool {
+        let texts = self.expressions.iter().map(|(_, e)| e.text.as_str());
+        crate::expression::may_replace(texts, from, to)
+    }
+
     /// The step with the values of the expressions that evaluate, and the first that does not.
-    pub(crate) fn resolved(&self, parameters: &[Parameter]) -> (Cow<'_, Self>, Option<InputError>) {
+    pub(crate) fn resolved(&self, parameters: &Values<'_>) -> (Cow<'_, Self>, Option<InputError>) {
         let mut resolved = Cow::Borrowed(self);
         let mut error = None;
         for (input, expression) in self.live_expressions() {
@@ -253,6 +267,15 @@ impl Step {
             .map(|(input, expression)| (input, expression))
     }
 
+    /// The expression of `input` when it reads a parameter, which one kept after a delete does not.
+    #[must_use]
+    pub fn formula(&self, input: &Input) -> Option<&Expression> {
+        self.expressions
+            .iter()
+            .find(|(i, expression)| i == input && !expression.is_plain())
+            .map(|(_, expression)| expression)
+    }
+
     /// The expressions of this sketch's circle diameters that `changes` turn into arc radii, halved to keep the size.
     #[must_use]
     pub fn halved_by(&self, changes: &[SketchChange]) -> Vec<(Input, Expression)> {
@@ -269,28 +292,38 @@ impl Step {
         for change in changes {
             after.apply_change(change.clone());
         }
-        let radius = |id: Uuid| {
-            after
-                .constraints
-                .iter()
-                .any(|(i, c)| *i == id && matches!(c, SketchConstraint::Radius { .. }))
-        };
+        let kept = |id: Uuid| after.constraints.iter().any(|(i, _)| *i == id);
         self.live_expressions()
             .filter(|(input, _)| {
                 matches!(input, Input::Dimension(id)
-                    if before.shows_diameter(*id) && radius(*id) && !after.shows_diameter(*id))
+                    if before.shows_diameter(*id) && kept(*id) && !after.shows_diameter(*id))
             })
             .map(|(input, expression)| (*input, expression.halved()))
             .collect()
     }
 
-    /// Whether the walk solves this sketch again for projected edges or dimension expressions.
+    /// Whether the walk solves this sketch again for projected edges, dimension expressions or
+    /// edits made apart.
     #[must_use]
     pub fn solves_in_walk(&self) -> bool {
         let ModelingOperation::Sketch(sketch) = &self.operation else {
             return false;
         };
-        sketch.has_projections() || self.solved_expressions().next().is_some()
+        self.merged || sketch.has_projections() || self.solves_expressions()
+    }
+
+    /// The sketch whose stored points are what the walk shows once its constraints hold: one
+    /// without projected edges and expressions.
+    pub(crate) fn own_sketch(&self) -> Option<&Sketch> {
+        let ModelingOperation::Sketch(sketch) = &self.operation else {
+            return None;
+        };
+        (!sketch.has_projections() && !self.solves_expressions()).then_some(sketch)
+    }
+
+    /// Whether this is a sketch with a dimension or pattern typed as an expression.
+    pub(crate) fn solves_expressions(&self) -> bool {
+        self.solved_expressions().next().is_some()
     }
 
     /// The expressions the walk solves this sketch for.
@@ -308,23 +341,45 @@ impl Step {
         })
     }
 
-    /// Stores the value of each live expression without parameter names in place of it.
-    pub fn settle_plain_expressions(&mut self) {
-        self.settle_plain_expressions_to(None);
+    /// Stores the value of each live expression without parameter names in place of it, except
+    /// in a sketch those values don't solve. What a sketch settled on.
+    pub(crate) fn settle_plain_expressions(&mut self) -> Option<SettledStep> {
+        let mut settled = self.clone();
+        let moved = settled.settle_plain_expressions_to(None);
+        if moved.is_some() && !settled.solves_in_walk() && settled.contradicts_itself() {
+            return Some(SettledStep::unsolved(self.id));
+        }
+        *self = settled;
+        moved.map(|moved| SettledStep::new(self.id, moved))
     }
 
-    /// Like [`Step::settle_plain_expressions`], moving a sketch to `stored` instead of solving
-    /// it when given. What the sketch settled on, unless it neither solved nor took `stored`.
+    /// Whether this is a sketch whose stored values don't solve.
+    fn contradicts_itself(&self) -> bool {
+        let ModelingOperation::Sketch(sketch) = &self.operation else {
+            return false;
+        };
+        solve_sketch(sketch, None).status != SolveStatus::Converged
+    }
+
+    /// Stores the value of each live expression without parameter names in place of it, moving a
+    /// sketch to `stored` instead of solving it when given. A merged sketch solves from where the
+    /// walk shows it. What the sketch settled on, unless it neither solved nor took `stored`.
     pub(crate) fn settle_plain_expressions_to(
         &mut self,
         stored: Option<&Settled>,
     ) -> Option<Settled> {
         let before = self.expressions.len();
         let operation = &mut self.operation;
+        let shown = match operation {
+            ModelingOperation::Sketch(sketch) if self.merged && stored.is_none() => {
+                typed_moves(sketch)
+            }
+            _ => Vec::new(),
+        };
         self.expressions.retain(|(input, expression)| {
             !(expression.is_plain()
                 && input.is_in(operation)
-                && resolve_input(input, expression, operation, &[]).is_ok())
+                && resolve_input(input, expression, operation, &Values::new(&[])).is_ok())
         });
         if self.expressions.len() == before {
             return None;
@@ -336,7 +391,17 @@ impl Step {
             return None;
         }
         let settled = stored.cloned().unwrap_or_else(|| {
-            Settled::of(&crate::operation::sketch_solve::converged_moves(sketch))
+            if shown.is_empty() {
+                return Settled::of(&converged_moves(sketch));
+            }
+            let mut solved = sketch.clone();
+            for change in shown {
+                solved.apply_change(change);
+            }
+            for change in converged_moves(&solved) {
+                solved.apply_change(change);
+            }
+            Settled::of(&followed_changes(sketch, &solved))
         });
         for change in settled.moves() {
             sketch.apply_change(change);

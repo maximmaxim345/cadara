@@ -1,5 +1,6 @@
 //! The round profile of a sweep, a circle or ring across the start of its path.
 
+use super::corners::{mitred_sweep, turns_at_corner, Along};
 use super::sweep::{checked_sweep, StartCap};
 use super::sweep_path::{key, SweepPath};
 use super::{kernel_direction, kernel_point, WalkState};
@@ -53,7 +54,8 @@ impl WalkState<'_> {
         self.preview.handle = Some(arrow(start.center, start.up * 0.5));
         if round.wall.is_some() {
             let below = start.center - start.up * (round.diameter / 2.0);
-            self.preview.number_handles = vec![(Number::Thickness, arrow(below, start.up))];
+            let wall = (Number::Thickness, arrow(below, start.up));
+            self.preview.number_handles.push(wall);
         }
     }
 }
@@ -85,6 +87,18 @@ fn round_sweep(
         checked_sweep(&region, step, path, (cap, None), || false)
     };
     let start = PathStart::of_path(path);
+    if turns_at_corner(&path.edges, path.closed_in_space) {
+        let start = start.ok_or(kernel)?;
+        let region = section(step, radius, bore, &start).ok_or(kernel)?;
+        let along = Along {
+            edges: &path.edges,
+            keys: &path.keys,
+            plane: (start.center, start.along),
+            round: true,
+            closed_in_space: path.closed_in_space,
+        };
+        return mitred_sweep(&region, step, &along, StartCap::At(start.center));
+    }
     match sweep(&path.edges, &path.keys, path.closed_in_space, start) {
         // A circle that comes back turned still meets itself, so the two halves of the path join.
         Err(ProfileError::TurningPath) if path.edges.len() > 1 => {
@@ -209,5 +223,6 @@ fn section(step: Uuid, radius: f64, bore: Option<f64>, start: &PathStart) -> Opt
         outer,
         outline: vec![key(OUTER)],
         boundary_edges,
+        text: None,
     })
 }

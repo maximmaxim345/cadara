@@ -1,11 +1,16 @@
-use crate::free_curve::Cubic;
+use crate::free_curve::{Cubic, FixedCurve};
+use crate::inputs::ProjectInputs;
 use crate::operation::sketch_fillet::{CornerShape, SketchFillet};
 use crate::operation::sketch_pattern::{PatternKind, SketchPattern};
 use crate::operation::sketch_polygon::{PolygonPart, SketchPolygon};
 use crate::operation::sketch_spline::SplinePoint;
-use crate::profile::{build_profile, FragmentCurve, Profile, ProfileLoop};
+use crate::operation::sketch_text::{SketchText, TextChange};
+use crate::oval::{Oval, OvalPart};
+use crate::profile::{
+    bounded_profile, build_profile, too_busy_for_regions, FragmentCurve, Profile, ProfileLoop,
+};
 use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey, SubshapeKind, TopoRef};
-use nalgebra::{Point3, Vector3};
+use nalgebra::{Isometry3, Point3, Rotation3, UnitQuaternion, Vector3};
 use occara::geom::{Direction, Point, Transformable, Transformation};
 use occara::shape::{Edge, EdgeError, Face, OperationError, Shape, ShapeHistory, Wire};
 use serde::{Deserialize, Serialize};
@@ -259,6 +264,16 @@ impl ResolvedFrame {
         }
     }
 
+    /// The frame as a placement, Z along its normal.
+    #[must_use]
+    pub fn isometry(&self) -> Isometry3<f64> {
+        let rotation = Rotation3::from_basis_unchecked(&[self.x_axis, self.y_axis, self.normal]);
+        Isometry3::from_parts(
+            self.origin.into(),
+            UnitQuaternion::from_rotation_matrix(&rotation),
+        )
+    }
+
     /// The frame moved along its normal.
     #[must_use]
     pub fn offset(&self, distance: f64) -> Self {
@@ -268,7 +283,20 @@ impl ResolvedFrame {
         }
     }
 
+    /// The frame moved along with the model by `placement`.
+    #[must_use]
+    pub fn moved(&self, placement: &Isometry3<f64>) -> Self {
+        Self {
+            origin: placement * self.origin,
+            x_axis: placement * self.x_axis,
+            y_axis: placement * self.y_axis,
+            normal: placement * self.normal,
+        }
+    }
+
     /// A frame on a planar face, oriented like the standard view facing it.
+    ///
+    /// Saved sketches and gears are placed by it, so its bits never change.
     #[must_use]
     pub fn on_plane(origin_on_plane: Point3<f64>, normal: Vector3<f64>, hint: &PlaneFrame) -> Self {
         let normal = normal / normal.norm().max(1e-12);
@@ -383,12 +411,18 @@ pub struct Sketch {
     /// Fillets and chamfers, whose geometry and constraints the other fields hold.
     #[serde(default)]
     pub fillets: Vec<(Uuid, SketchFillet)>,
+    /// Arcs a trim cut from a circle or an ellipse, each with the id of that curve, which names their cuts.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub from_circles: Vec<(Uuid, Uuid)>,
     /// Copies of copies, and polygons on copies, follow every change. Off in sketches saved before
     /// it, where a [`SketchChange::MovePoint`] or [`SketchChange::SetCircleRadius`] leaves them
     /// behind until a change that adds, deletes or sets a curve, its construction, a polygon or a
     /// pattern, and in those without any (`docs/specs/sketch-patterns.md` section 1).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub settles: bool,
+    /// Holds curves that came in at their real size, so its first dimension never scales it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub real_size: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -425,17 +459,35 @@ pub enum SketchEntity {
         end: Uuid,
     },
     /// A model edge or vertex projected into the sketch plane. Resolved on
-    /// every rebuild: an edge into a fixed line, circle or arc on
-    /// [`projected_point_ids`], a vertex into the fixed point of the first id.
+    /// every rebuild: an edge into a fixed line, circle, arc, ellipse or [`Self::Curve`] on
+    /// [`projection_points`], a vertex into the fixed point of the first id.
     Projected {
         /// Shared, since a sketch is copied and compared all the time and the names of the edges around a face each hold its whole outline.
         reference: Arc<TopoRef>,
     },
+    /// What the walk resolves a projected edge to that is no line, circle, arc or ellipse. No change stores one.
+    Curve(Box<FixedCurve>),
     /// Smooth through its points in their order, see [`crate::free_curve::Chain`].
     Spline {
         through: Vec<SplinePoint>,
         /// Runs on from the last point to the first.
         closed: bool,
+    },
+    /// Letters standing on a line of the sketch. Goes with its line.
+    Text(Box<SketchText>),
+    /// `major` is the end of one axis and `minor` the radius of the other, whichever is longer.
+    Ellipse {
+        center: Uuid,
+        major: Uuid,
+        minor: f64,
+    },
+    /// The part of an ellipse counterclockwise from start to end, which both lie on it.
+    EllipticalArc {
+        center: Uuid,
+        major: Uuid,
+        minor: f64,
+        start: Uuid,
+        end: Uuid,
     },
 }
 
@@ -464,10 +516,42 @@ impl Hash for SketchEntity {
                 3u8.hash(state);
                 reference.hash(state);
             }
+            Self::Curve(curve) => {
+                5u8.hash(state);
+                curve.hash(state);
+            }
             Self::Spline { through, closed } => {
                 4u8.hash(state);
                 through.hash(state);
                 closed.hash(state);
+            }
+            Self::Text(text) => {
+                6u8.hash(state);
+                text.hash(state);
+            }
+            Self::Ellipse {
+                center,
+                major,
+                minor,
+            } => {
+                7u8.hash(state);
+                center.hash(state);
+                major.hash(state);
+                minor.to_bits().hash(state);
+            }
+            Self::EllipticalArc {
+                center,
+                major,
+                minor,
+                start,
+                end,
+            } => {
+                8u8.hash(state);
+                center.hash(state);
+                major.hash(state);
+                minor.to_bits().hash(state);
+                start.hash(state);
+                end.hash(state);
             }
         }
     }
@@ -500,7 +584,7 @@ pub enum SketchConstraint {
         line: Uuid,
         value: f64,
     },
-    /// Circle or arc.
+    /// A circle, an arc or an ellipse, whose radius beside the axis that ends at a point it is.
     Radius {
         entity: Uuid,
         value: f64,
@@ -528,7 +612,7 @@ pub enum SketchConstraint {
         a: Uuid,
         b: Uuid,
     },
-    /// Line+circle/arc or two circles/arcs.
+    /// A line and a circle, arc or ellipse, or two circles or arcs.
     Tangent {
         a: Uuid,
         b: Uuid,
@@ -560,7 +644,7 @@ pub enum SketchConstraint {
         a: Uuid,
         b: Uuid,
     },
-    /// Two circles or arcs sharing their center.
+    /// Two circles, arcs or ellipses sharing their center.
     Concentric {
         a: Uuid,
         b: Uuid,
@@ -588,6 +672,11 @@ pub enum SketchConstraint {
     /// A point or curve held where it lies: a line's ends, a circle's center and radius, an arc's center and ends.
     Fix {
         geometry: Uuid,
+    },
+    /// The side of the used spline arm ending at `arm` that lies toward the point before, from the arm's point.
+    ArmLength {
+        arm: Uuid,
+        value: f64,
     },
 }
 
@@ -717,13 +806,24 @@ impl Hash for SketchConstraint {
                 a.hash(state);
                 b.hash(state);
             }
+            Self::ArmLength { arm, value } => {
+                22u8.hash(state);
+                arm.hash(state);
+                value.to_bits().hash(state);
+            }
         }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum SketchChange {
+    /// The plane with its offset, which builds before [`Self::SetBase`] and [`Self::SetOffset`]
+    /// wrote for either.
     SetPlane(SketchPlane),
+    /// The plane the sketch is on or offset from, its offset left as it is.
+    SetBase(SketchPlane),
+    /// How far the sketch is off its plane.
+    SetOffset(f64),
     AddPoint {
         id: Uuid,
         point: SketchPoint,
@@ -754,6 +854,7 @@ pub enum SketchChange {
         id: Uuid,
         entity: SketchEntity,
     },
+    /// Sets the radius a circle or an ellipse is saved with, [`SketchEntity::saved_radius`].
     SetCircleRadius {
         id: Uuid,
         radius: f64,
@@ -765,7 +866,7 @@ pub enum SketchChange {
     DeleteConstraint {
         id: Uuid,
     },
-    /// Updates the value of Distance/Radius/Angle constraints, ignored for others.
+    /// Updates the value of a dimension, ignored for other constraints.
     SetConstraintValue {
         id: Uuid,
         value: f64,
@@ -834,6 +935,11 @@ pub enum SketchChange {
         id: Uuid,
         constraint: SketchConstraint,
     },
+    /// Records that arc `id` is what a trim left of `circle`, whose id it may have.
+    SetFromCircle {
+        id: Uuid,
+        circle: Uuid,
+    },
     /// Lets the copies of copies, and polygons on copies, follow every change from now on
     /// ([`Sketch::settles`]).
     SettleCopies,
@@ -861,6 +967,13 @@ pub enum SketchChange {
         entity: Uuid,
         closed: bool,
     },
+    /// Marks the sketch as holding curves at their real size, until nothing is left in it.
+    KeepSize,
+    /// Changes one field of text `entity`.
+    SetText {
+        entity: Uuid,
+        change: TextChange,
+    },
 }
 
 impl Eq for SketchChange {}
@@ -872,6 +985,14 @@ impl Hash for SketchChange {
             Self::SetPlane(p) => {
                 0u8.hash(state);
                 p.hash(state);
+            }
+            Self::SetBase(p) => {
+                26u8.hash(state);
+                p.hash(state);
+            }
+            Self::SetOffset(distance) => {
+                27u8.hash(state);
+                distance.to_bits().hash(state);
             }
             Self::AddPoint { id, point } => {
                 1u8.hash(state);
@@ -990,6 +1111,11 @@ impl Hash for SketchChange {
                 id.hash(state);
                 constraint.hash(state);
             }
+            Self::SetFromCircle { id, circle } => {
+                31u8.hash(state);
+                id.hash(state);
+                circle.hash(state);
+            }
             Self::SettleCopies => 26u8.hash(state),
             Self::AddSplinePoint {
                 entity,
@@ -1023,6 +1149,12 @@ impl Hash for SketchChange {
                 entity.hash(state);
                 closed.hash(state);
             }
+            Self::KeepSize => 31u8.hash(state),
+            Self::SetText { entity, change } => {
+                30u8.hash(state);
+                entity.hash(state);
+                change.hash(state);
+            }
         }
     }
 }
@@ -1034,6 +1166,7 @@ pub enum OwnedShape {
     Fillet(Uuid),
     /// A pattern or an offset.
     Pattern(Uuid),
+    Text(Uuid),
 }
 
 /// The points and curves of a sketch by id, see [`Sketch::by_id`].
@@ -1055,11 +1188,16 @@ impl ById<'_> {
 }
 
 impl Sketch {
-    /// The shape whose dialog edits point or curve `id`: its polygon, else its fillet or chamfer (also by its sharp), else its pattern ([`Self::pattern_owning`]).
+    /// The shape whose dialog edits point or curve `id`: the text it is, else its polygon, else its fillet or chamfer (also by its sharp), else its pattern ([`Self::pattern_owning`]).
     #[must_use]
     pub fn shape_owning(&self, id: Uuid) -> Option<OwnedShape> {
-        self.polygon_of(id)
-            .map(|(polygon, _)| OwnedShape::Polygon(polygon))
+        self.text(id)
+            .filter(|_| self.pattern_copy(id).is_none())
+            .map(|_| OwnedShape::Text(id))
+            .or_else(|| {
+                let (polygon, _) = self.polygon_of(id)?;
+                Some(OwnedShape::Polygon(polygon))
+            })
             .or_else(|| {
                 self.fillet_owning(id)
                     .or_else(|| self.sharp_fillet(id))
@@ -1083,10 +1221,11 @@ impl Sketch {
             .entities
             .iter()
             .flat_map(|(id, entity)| match entity {
-                SketchEntity::Projected { .. } => projected_point_ids(*id).to_vec(),
+                SketchEntity::Projected { .. } => projection_points(*id).to_vec(),
                 _ => entity.points(),
             })
             .chain(construction_middles)
+            .chain(self.unoffered_points())
             .collect();
         self.points
             .iter()
@@ -1095,15 +1234,26 @@ impl Sketch {
             .collect()
     }
 
-    /// Position of a stored point, of [`ORIGIN`], or of a fixed axis point.
+    /// The Point that makes the sketch a loft section when it has no region: its only lone one. None while its curves cross too often to show their regions.
+    #[must_use]
+    pub fn section_point(&self, regions: usize) -> Option<Uuid> {
+        let [point] = self.lone_points()[..] else {
+            return None;
+        };
+        (regions == 0 && !too_busy_for_regions(self)).then_some(point)
+    }
+
+    /// Position of a stored point, of [`ORIGIN`], of a fixed axis point, or of an arm's end by its [`back_end`](super::sketch_spline::back_end).
     #[must_use]
     pub fn point_position(&self, id: Uuid) -> Option<Point2D> {
-        fixed_position(id).or_else(|| {
-            self.points
-                .iter()
-                .find(|(i, _)| *i == id)
-                .map(|(_, p)| p.pos)
-        })
+        fixed_position(id)
+            .or_else(|| {
+                self.points
+                    .iter()
+                    .find(|(i, _)| *i == id)
+                    .map(|(_, p)| p.pos)
+            })
+            .or_else(|| Some(self.other_side(self.arm_behind(id)?)?.end))
     }
 
     /// The entities drawn on a point the sketch no longer holds, which nothing can place.
@@ -1171,6 +1321,7 @@ impl Sketch {
             .find(|(i, _)| *i == id)
             .is_some_and(|(_, entity)| match entity {
                 SketchEntity::Projected { .. } => true,
+                SketchEntity::Text(_) => false,
                 // The offset of a projected circle shares its center.
                 drawn => drawn.points().iter().all(fixed) && self.pattern_copy(id).is_none(),
             })
@@ -1250,6 +1401,7 @@ impl Sketch {
             | (C::Vertical { line }, C::Vertical { line: l2 }) => line == l2,
             (C::Radius { entity, .. }, C::Radius { entity: e2, .. })
             | (C::Fix { geometry: entity }, C::Fix { geometry: e2 }) => entity == e2,
+            (C::ArmLength { arm, .. }, C::ArmLength { arm: arm2, .. }) => arm == arm2,
             (
                 C::PointOnEntity { point, entity },
                 C::PointOnEntity {
@@ -1373,14 +1525,33 @@ impl Sketch {
             })
     }
 
-    /// Whether dimension `id` is the radius of a circle, which shows as its diameter.
+    /// Whether dimension `id` is a radius of a circle or a whole ellipse, which shows as the diameter.
     #[must_use]
     pub fn shows_diameter(&self, id: Uuid) -> bool {
-        self.constraints.iter().any(|(i, c)| {
-            *i == id
-                && matches!(c, SketchConstraint::Radius { entity, .. }
-                    if matches!(self.entity(*entity), Some(SketchEntity::Circle { .. })))
-        })
+        self.constraints
+            .iter()
+            .any(|(i, c)| *i == id && self.measures_radius(c))
+    }
+
+    /// Whether `constraint` holds a radius of a circle or a whole ellipse.
+    #[must_use]
+    pub fn measures_radius(&self, constraint: &SketchConstraint) -> bool {
+        match constraint {
+            SketchConstraint::Radius { entity, .. } => matches!(
+                self.entity(*entity),
+                Some(SketchEntity::Circle { .. } | SketchEntity::Ellipse { .. })
+            ),
+            SketchConstraint::Distance {
+                a,
+                b,
+                axis: DistanceAxis::Aligned,
+                ..
+            } => self.entities.iter().any(|(_, entity)| {
+                matches!(entity, SketchEntity::Ellipse { center, major, .. }
+                    if (center == a && major == b) || (center == b && major == a))
+            }),
+            _ => false,
+        }
     }
 
     /// Sets dimension `id` to the value it shows, a diameter for circles and degrees for angles.
@@ -1390,9 +1561,9 @@ impl Sketch {
             return;
         };
         match constraint {
-            SketchConstraint::Distance { value, .. }
-            | SketchConstraint::PointLineDistance { value, .. } => *value = shown,
-            SketchConstraint::Radius { value, .. } => {
+            SketchConstraint::PointLineDistance { value, .. }
+            | SketchConstraint::ArmLength { value, .. } => *value = shown,
+            SketchConstraint::Distance { value, .. } | SketchConstraint::Radius { value, .. } => {
                 *value = if diameter { shown / 2.0 } else { shown };
             }
             SketchConstraint::Angle { radians, .. } => {
@@ -1400,6 +1571,7 @@ impl Sketch {
             }
             _ => {}
         }
+        self.hold_arms();
     }
 
     #[must_use]
@@ -1430,7 +1602,7 @@ impl Sketch {
                 let Some(resolved) = curves.get(id) else {
                     continue;
                 };
-                let mut own: Vec<usize> = projected_point_ids(*id)
+                let mut own: Vec<usize> = projection_points(*id)
                     .iter()
                     .filter_map(|point| points.get(point).copied())
                     .collect();
@@ -1482,6 +1654,28 @@ pub const fn projected_point_ids(entity: Uuid) -> [Uuid; 3] {
     ]
 }
 
+/// Id of the point at the end of the first axis of the ellipse a projected edge resolves to.
+#[must_use]
+pub const fn projected_axis_id(entity: Uuid) -> Uuid {
+    Uuid::from_u128(entity.as_u128() ^ 0xb5c0_fbcf_ec4d_3b2f_e9b5_dba5_8189_dbbc)
+}
+
+/// Id of the point a whole ellipse with the axis end `major` starts at. Only a projected one and its copies have it, a drawn one starts at `major`.
+#[must_use]
+pub const fn oval_start_id(major: Uuid) -> Uuid {
+    // Copying a point swaps the halves of its id, so equal halves also lead from the copy of `major` to that of the start.
+    const HALF: u128 = 0x3c6e_f372_fe94_f82b;
+    Uuid::from_u128(major.as_u128() ^ (HALF << 64 | HALF))
+}
+
+/// Every point a projected edge can resolve to: its start, end and center, the end of an axis and the start of a whole ellipse.
+#[must_use]
+pub const fn projection_points(entity: Uuid) -> [Uuid; 5] {
+    let [start, end, center] = projected_point_ids(entity);
+    let axis = projected_axis_id(entity);
+    [start, end, center, axis, oval_start_id(axis)]
+}
+
 impl SketchEntity {
     /// Point ids the entity references, the ends of used arms after the points of a spline.
     #[must_use]
@@ -1490,12 +1684,54 @@ impl SketchEntity {
             Self::Line { start, end } => vec![*start, *end],
             Self::Circle { center, .. } => vec![*center],
             Self::Arc { center, start, end } => vec![*center, *start, *end],
-            Self::Projected { .. } => vec![],
+            Self::Ellipse { center, major, .. } => vec![*center, *major],
+            Self::EllipticalArc {
+                center,
+                major,
+                start,
+                end,
+                ..
+            } => vec![*center, *major, *start, *end],
+            Self::Projected { .. } | Self::Text(_) => vec![],
+            Self::Curve(curve) => curve.ends.into_iter().flatten().collect(),
             Self::Spline { through, .. } => through
                 .iter()
                 .map(|p| p.point)
                 .chain(through.iter().filter_map(|p| p.handle))
                 .collect(),
+        }
+    }
+
+    /// The center of a circle, an arc or an ellipse.
+    #[must_use]
+    pub const fn center(&self) -> Option<Uuid> {
+        match self {
+            Self::Circle { center, .. }
+            | Self::Arc { center, .. }
+            | Self::Ellipse { center, .. }
+            | Self::EllipticalArc { center, .. } => Some(*center),
+            _ => None,
+        }
+    }
+
+    /// The radius the entity is saved with: that of a circle, or of an ellipse beside the axis that ends at a point. That of an arc comes from its points.
+    #[must_use]
+    pub const fn saved_radius(&self) -> Option<f64> {
+        match self {
+            Self::Circle { radius, .. }
+            | Self::Ellipse { minor: radius, .. }
+            | Self::EllipticalArc { minor: radius, .. } => Some(*radius),
+            _ => None,
+        }
+    }
+
+    /// The place of [`Self::saved_radius`].
+    pub const fn saved_radius_mut(&mut self) -> Option<&mut f64> {
+        match self {
+            Self::Circle { radius, .. }
+            | Self::Ellipse { minor: radius, .. }
+            | Self::EllipticalArc { minor: radius, .. } => Some(radius),
+            _ => None,
         }
     }
 
@@ -1538,13 +1774,18 @@ impl SketchConstraint {
             }
             Self::Radius { entity, value } => {
                 *value = match sketch.entity(*entity)? {
-                    SketchEntity::Circle { radius, .. } => radius,
+                    SketchEntity::Circle { radius, .. }
+                    | SketchEntity::Ellipse { minor: radius, .. }
+                    | SketchEntity::EllipticalArc { minor: radius, .. } => radius,
                     SketchEntity::Arc { center, start, .. } => pos(center)?.distance(pos(start)?),
                     SketchEntity::Line { .. }
                     | SketchEntity::Spline { .. }
+                    | SketchEntity::Curve(_)
+                    | SketchEntity::Text(_)
                     | SketchEntity::Projected { .. } => return None,
                 };
             }
+            Self::ArmLength { arm, value } => *value = sketch.other_side(*arm)?.length,
             Self::Angle {
                 a,
                 b,
@@ -1581,6 +1822,7 @@ impl SketchConstraint {
             | Self::VerticalPoints { a, b } => vec![*a, *b],
             Self::Horizontal { line } | Self::Vertical { line } => vec![*line],
             Self::Radius { entity, .. } | Self::Fix { geometry: entity } => vec![*entity],
+            Self::ArmLength { arm, .. } => vec![*arm],
             Self::PointOnEntity { point, entity } => vec![*point, *entity],
             Self::Symmetric { a, b, axis } => vec![*a, *b, *axis],
             Self::MidpointBetween { point, a, b } => vec![*point, *a, *b],
@@ -1610,6 +1852,7 @@ impl SketchConstraint {
             | Self::VerticalPoints { a, b } => vec![a, b],
             Self::Horizontal { line } | Self::Vertical { line } => vec![line],
             Self::Radius { entity, .. } | Self::Fix { geometry: entity } => vec![entity],
+            Self::ArmLength { arm, .. } => vec![arm],
             Self::PointOnEntity { point, entity } => vec![point, entity],
             Self::Symmetric { a, b, axis } => vec![a, b, axis],
             Self::MidpointBetween { point, a, b } => vec![point, a, b],
@@ -1644,7 +1887,8 @@ impl crate::operation::Operation for Sketch {
         | SketchChange::AddSplinePoint { entity: id, .. }
         | SketchChange::RemoveSplinePoint { entity: id, .. }
         | SketchChange::SetSplineHandle { entity: id, .. }
-        | SketchChange::SetSplineClosed { entity: id, .. } = &change
+        | SketchChange::SetSplineClosed { entity: id, .. }
+        | SketchChange::SetText { entity: id, .. } = &change
         {
             if !self.patterns.is_empty() && self.pattern_copy(*id).is_some() {
                 return;
@@ -1670,6 +1914,7 @@ impl crate::operation::Operation for Sketch {
                 | SketchChange::RemoveSplinePoint { .. }
                 | SketchChange::SetSplineHandle { .. }
                 | SketchChange::SetSplineClosed { .. }
+                | SketchChange::SetText { .. }
         );
         let settles = self.settles || matches!(change, SketchChange::SettleCopies);
         let before = (structural && settles).then(|| self.clone());
@@ -1697,6 +1942,11 @@ impl crate::operation::Operation for Sketch {
         } else {
             HashSet::new()
         };
+        let circles = if structural {
+            self.circles_of_arcs()
+        } else {
+            HashMap::new()
+        };
         let trimmed = structural
             || matches!(
                 change,
@@ -1710,6 +1960,8 @@ impl crate::operation::Operation for Sketch {
         };
         match change {
             SketchChange::SetPlane(p) => self.plane = p,
+            SketchChange::SetBase(p) => self.plane = self.plane.with_base(&p),
+            SketchChange::SetOffset(distance) => self.plane = self.plane.with_offset(distance),
             SketchChange::AddPoint { id, point } => {
                 if self.points.iter().all(|(i, _)| *i != id) {
                     self.points.push((id, point));
@@ -1764,17 +2016,16 @@ impl crate::operation::Operation for Sketch {
                     self.entities.iter().find(|(i, _)| *i == id),
                     Some((_, SketchEntity::Projected { .. }))
                 ) {
-                    dead.extend(projected_point_ids(id));
+                    dead.extend(projection_points(id));
                 }
                 self.constraints
                     .retain(|(_, c)| !c.refs().iter().any(|r| dead.contains(r)));
                 self.entities.retain(|(i, _)| *i != id);
             }
             SketchChange::SetCircleRadius { id, radius } => {
-                if let Some((_, SketchEntity::Circle { radius: r, .. })) =
-                    self.entities.iter_mut().find(|(i, _)| *i == id)
-                {
-                    *r = radius;
+                let entity = self.entities.iter_mut().find(|(i, _)| *i == id);
+                if let Some(saved) = entity.and_then(|(_, entity)| entity.saved_radius_mut()) {
+                    *saved = radius;
                 }
             }
             SketchChange::AddConstraint { id, constraint } => {
@@ -1796,6 +2047,7 @@ impl crate::operation::Operation for Sketch {
                     SketchConstraint::Distance { value: v, .. }
                     | SketchConstraint::PointLineDistance { value: v, .. }
                     | SketchConstraint::Radius { value: v, .. }
+                    | SketchConstraint::ArmLength { value: v, .. }
                     | SketchConstraint::Angle { radians: v, .. },
                 )) = self.constraints.iter_mut().find(|(i, _)| *i == id)
                 {
@@ -1885,13 +2137,22 @@ impl crate::operation::Operation for Sketch {
                 back,
             } => self.set_spline_handle(entity, point, handle, back),
             SketchChange::SetSplineClosed { entity, closed } => self.close_spline(entity, closed),
+            SketchChange::SetText { entity, change } => self.change_text(entity, change),
             SketchChange::DeleteFillet { id } => self.delete_fillet(id),
             SketchChange::ReleaseFillet { id } => self.release_fillet(id),
+            SketchChange::KeepSize => self.real_size = true,
+            SketchChange::SetFromCircle { id, circle } => {
+                match self.from_circles.iter_mut().find(|(i, _)| *i == id) {
+                    Some((_, stored)) => *stored = circle,
+                    None => self.from_circles.push((id, circle)),
+                }
+            }
             SketchChange::SettleCopies => self.settles = true,
         }
         self.drop_unused_arms(&arms);
         if structural {
             self.settle_arm_sides(&sides);
+            self.drop_loose_texts();
         }
         if structural && !self.polygons.is_empty() {
             self.reconcile_polygons();
@@ -1901,9 +2162,33 @@ impl crate::operation::Operation for Sketch {
         }
         if structural {
             self.reconcile_patterns(&copies, before.as_ref());
+            // A text on a copy goes with it, and takes its own copies along.
+            while self.drop_loose_texts() {
+                self.reconcile_patterns(&copies, before.as_ref());
+            }
         } else if let Some(id) = moved {
             self.place_derived_from(id);
         }
+        if structural && self.entities.is_empty() && self.points.is_empty() {
+            self.real_size = false;
+        }
+        if !self.from_circles.is_empty() {
+            let recorded = self.from_circles.len();
+            let entities = &self.entities;
+            self.from_circles.retain(|(id, _)| {
+                (entities.iter()).any(|(i, e)| {
+                    let arc = matches!(
+                        e,
+                        SketchEntity::Arc { .. } | SketchEntity::EllipticalArc { .. }
+                    );
+                    i == id && arc
+                })
+            });
+            if self.from_circles.len() < recorded {
+                self.keep_circles(&circles);
+            }
+        }
+        self.hold_arms();
         let constraints = &self.constraints;
         self.dimension_labels
             .retain(|(id, _)| constraints.iter().any(|(i, _)| i == id));
@@ -1923,7 +2208,7 @@ impl SketchChange {
     #[must_use]
     pub fn undo_name(&self) -> &'static str {
         match self {
-            Self::SetPlane(_) => "Set plane",
+            Self::SetPlane(_) | Self::SetBase(_) | Self::SetOffset(_) => "Set plane",
             Self::AddPoint { .. } => "Add point",
             Self::MovePoint { .. } => "Move point",
             Self::SetPointFixed { fixed: true, .. } => "Fix point",
@@ -1938,11 +2223,14 @@ impl SketchChange {
                 {
                     "Project point"
                 }
-                SketchEntity::Projected { .. } => "Project edge",
+                SketchEntity::Projected { .. } | SketchEntity::Curve(_) => "Project edge",
                 SketchEntity::Spline { .. } => "Add spline",
+                SketchEntity::Text(_) => "Add text",
+                SketchEntity::Ellipse { .. } => "Add ellipse",
+                SketchEntity::EllipticalArc { .. } => "Add elliptical arc",
             },
             Self::DeleteEntity { .. } => "Del entity",
-            Self::SetEntity { .. } => "Change entity",
+            Self::SetEntity { .. } | Self::SetFromCircle { .. } => "Change entity",
             Self::SetCircleRadius { .. } => "Set radius",
             Self::AddConstraint { .. }
             | Self::SetAutomatic {
@@ -1976,6 +2264,8 @@ impl SketchChange {
             Self::RemoveSplinePoint { .. } => "Remove spline point",
             Self::SetSplineHandle { .. } => "Shape spline",
             Self::SetSplineClosed { .. } => "Close spline",
+            Self::KeepSize => "Keep size",
+            Self::SetText { .. } => "Change text",
         }
     }
 }
@@ -1992,6 +2282,8 @@ pub struct SketchRegion {
     pub boundary_edges: Vec<BoundaryEdge>,
     /// Every fragment around the region, where `boundary_edges` joins those of one line.
     pub outline: Vec<CurveFragmentKey>,
+    /// The text whose letter this is, picked as a whole.
+    pub text: Option<Uuid>,
 }
 
 impl SketchRegion {
@@ -2024,6 +2316,7 @@ impl SketchRegion {
                 .map_err(|_| OperationError::Invalid)?,
             boundary_edges,
             outline: self.outline.clone(),
+            text: self.text,
         })
     }
 }
@@ -2051,6 +2344,8 @@ pub enum ComputeRegionsError {
     Face,
     #[error("The sketch is too large or too far from its origin to build. Undo the last change or enter smaller dimensions.")]
     TooFar,
+    #[error("The curves of this sketch cross too often to find its regions. Split it into several sketches.")]
+    TooManyCrossings,
 }
 
 /// A region reaching further from the origin of its sketch than this, in mm, that fails to build
@@ -2062,6 +2357,7 @@ const REGION_REACH: f64 = 1e8;
 pub(crate) fn fragment_edge(curve: &FragmentCurve, frame: &ResolvedFrame) -> Option<Edge> {
     match curve {
         FragmentCurve::Spline { pieces } => spline_edge(pieces, frame).ok(),
+        FragmentCurve::Ellipse(part) => oval_edge(part, frame).ok(),
         FragmentCurve::Line { from, to } => {
             if from.distance(*to) <= 1e-12 {
                 return None;
@@ -2108,6 +2404,23 @@ pub(crate) fn spline_edge(pieces: &[Cubic], frame: &ResolvedFrame) -> Result<Edg
     Edge::spline(&pieces)
 }
 
+/// The B-Rep edge along `part`, which may run either way round.
+pub(crate) fn oval_edge(part: &OvalPart, frame: &ResolvedFrame) -> Result<Edge, EdgeError> {
+    let Oval {
+        center,
+        first,
+        second,
+    } = part.oval;
+    let at = |v: Point2D| frame.lift(Point2D::new(center.x + v.x, center.y + v.y));
+    let (start, end) = (part.start, part.start + part.sweep);
+    if part.sweep >= 0.0 {
+        return Edge::ellipse(&frame.lift(center), &at(first), &at(second), [start, end]);
+    }
+    // Seen from the other side of the plane the angles run the other way.
+    let back = Point2D::new(-second.x, -second.y);
+    Edge::ellipse(&frame.lift(center), &at(first), &at(back), [-start, -end])
+}
+
 /// One boundary curve traversed in loop direction, the unit of joining.
 #[derive(Clone)]
 enum DirectedCurve {
@@ -2125,6 +2438,8 @@ enum DirectedCurve {
     Spline {
         pieces: Vec<Cubic>,
     },
+    /// Signed sweep, positive counterclockwise.
+    Ellipse(OvalPart),
 }
 
 fn directed_curve(curve: &FragmentCurve, forward: bool) -> DirectedCurve {
@@ -2136,6 +2451,15 @@ fn directed_curve(curve: &FragmentCurve, forward: bool) -> DirectedCurve {
                 pieces.iter().rev().map(Cubic::reversed).collect()
             },
         },
+        FragmentCurve::Ellipse(part) => DirectedCurve::Ellipse(if forward {
+            part
+        } else {
+            OvalPart {
+                oval: part.oval,
+                start: part.start + part.sweep,
+                sweep: -part.sweep,
+            }
+        }),
         FragmentCurve::Line { from, to } => {
             let (a, b) = if forward { (from, to) } else { (to, from) };
             DirectedCurve::Seg { a, b }
@@ -2162,7 +2486,7 @@ fn arc_point(center: Point2D, radius: f64, angle: f64) -> Point2D {
 }
 
 /// Joins two consecutive boundary curves when they continue the same line,
-/// circle or spline, so interior loop vertices do not split the built edge.
+/// circle, ellipse or spline, so interior loop vertices do not split the built edge.
 fn join_curves(
     first: &DirectedCurve,
     second: &DirectedCurve,
@@ -2222,6 +2546,15 @@ fn join_curves(
                     sweep: sweep + s2,
                 })
         }
+        (DirectedCurve::Ellipse(part), DirectedCurve::Ellipse(next)) => {
+            let sweep = part.sweep + next.sweep;
+            let runs_on = same_entity
+                && part.oval == next.oval
+                && part.at(part.sweep).distance(next.at(0.0)) < TOL
+                && part.sweep.signum() == next.sweep.signum()
+                && sweep.abs() <= TAU + 1e-9;
+            runs_on.then_some(DirectedCurve::Ellipse(OvalPart { sweep, ..part }))
+        }
         _ => None,
     }
 }
@@ -2229,6 +2562,9 @@ fn join_curves(
 fn directed_edge(c: &DirectedCurve, frame: &ResolvedFrame) -> Option<Edge> {
     if let DirectedCurve::Spline { pieces } = c {
         return spline_edge(pieces, frame).ok();
+    }
+    if let DirectedCurve::Ellipse(part) = c {
+        return oval_edge(part, frame).ok();
     }
     // A full circle starts at the loop's vertex and runs the loop's way, so a loop pinched there stays one wire.
     if let DirectedCurve::Arc {
@@ -2249,7 +2585,9 @@ fn directed_edge(c: &DirectedCurve, frame: &ResolvedFrame) -> Option<Edge> {
         }
     }
     let curve = match *c {
-        DirectedCurve::Spline { .. } => unreachable!("splines are built above"),
+        DirectedCurve::Spline { .. } | DirectedCurve::Ellipse(_) => {
+            unreachable!("splines and ellipses are built above")
+        }
         DirectedCurve::Seg { a, b } => FragmentCurve::Line { from: a, to: b },
         DirectedCurve::Arc {
             center,
@@ -2267,7 +2605,7 @@ fn directed_edge(c: &DirectedCurve, frame: &ResolvedFrame) -> Option<Edge> {
 }
 
 /// Fragment-attributed edges of one loop, in loop order. Runs of collinear
-/// segments, same-circle arcs or parts of one spline become one edge, keyed by [`run_key`].
+/// segments, same-circle arcs or parts of one spline or ellipse become one edge, keyed by [`run_key`].
 fn loop_edges(
     profile: &Profile,
     l: &ProfileLoop,
@@ -2305,10 +2643,11 @@ fn loop_edges(
 }
 
 /// The key of the fragment a run starts with along its entity, so cuts
-/// inside the run never rename it. `Own` for a whole circle, and the
+/// inside the run never rename it. `Own` for a whole circle or ellipse, and the
 /// smallest of those keys for a run over several entities.
 fn run_key(pieces: &[(CurveFragmentKey, bool)], curve: &DirectedCurve) -> CurveFragmentKey {
-    if matches!(curve, DirectedCurve::Arc { sweep, .. } if sweep.abs() >= TAU - 1e-9) {
+    if matches!(curve, DirectedCurve::Arc { sweep, .. } | DirectedCurve::Ellipse(OvalPart { sweep, .. }) if sweep.abs() >= TAU - 1e-9)
+    {
         return CurveFragmentKey {
             entity: pieces[0].0.entity,
             start: FragmentStart::Own,
@@ -2341,23 +2680,25 @@ fn wire_from_edges(edges: &[(CurveFragmentKey, Edge)]) -> Option<Wire> {
 /// The regions of the sketch as B-Rep faces, none for a sketch of open curves.
 ///
 /// # Errors
-/// Returns [`ComputeRegionsError`] on wire or face conversion failures and for a loop too large
-/// for a region.
+/// Returns [`ComputeRegionsError`] on wire or face conversion failures, for a loop too large for a
+/// region, and when the curves cross at more than [`crate::profile::MAX_CROSSINGS`] points.
 pub fn compute_regions(
     sketch_id: Uuid,
     sketch: &Sketch,
     frame: &ResolvedFrame,
+    inputs: &dyn ProjectInputs,
 ) -> Result<Vec<SketchRegion>, ComputeRegionsError> {
-    let profile = build_profile(sketch_id, sketch);
+    let profile =
+        bounded_profile(sketch_id, sketch, inputs).ok_or(ComputeRegionsError::TooManyCrossings)?;
     if profile.too_large {
         return Err(ComputeRegionsError::TooFar);
     }
-    profile
-        .regions
-        .iter()
-        .map(|region| {
-            build_sketch_region(sketch, &profile, region, frame).map_err(|e| {
-                if profile.reach(region) > REGION_REACH {
+    std::iter::once(&profile)
+        .chain(profile.texts.iter().map(|text| &text.letters))
+        .flat_map(|part| part.regions.iter().map(move |region| (part, region)))
+        .map(|(part, region)| {
+            build_sketch_region(sketch, part, region, frame).map_err(|e| {
+                if part.reach(region) > REGION_REACH {
                     ComputeRegionsError::TooFar
                 } else {
                     e
@@ -2387,6 +2728,15 @@ pub fn merge_regions(
             .map(|(region, key)| SketchRegion { key, ..region })
             .collect()
     };
+    // Letters touch no other region.
+    let (letters, selected): (Vec<_>, Vec<_>) = selected
+        .into_iter()
+        .partition(|(region, _)| region.text.is_some());
+    if !letters.is_empty() {
+        let mut merged = merge_regions(sketch_id, sketch, frame, selected);
+        merged.extend(unmerged(letters));
+        return merged;
+    }
     if selected.len() < 2 {
         return unmerged(selected);
     }
@@ -2528,5 +2878,6 @@ fn build_sketch_region(
         outer,
         boundary_edges,
         outline: region.key.boundary.clone(),
+        text: region.text,
     })
 }
