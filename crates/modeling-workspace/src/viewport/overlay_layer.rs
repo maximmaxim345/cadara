@@ -14,7 +14,7 @@ use super::rendering::{vertex_bytes, Frame, Vertex, KEPT_MESHES};
 use crate::viewport::{
     camera::{Camera, CameraUniform, Projection},
     navigation::view_cube::{cube_camera, cube_in_view},
-    overlays::{EdgeLook, Highlights, OverlayInput},
+    overlays::{BodyWash, EdgeLook, Highlights, OverlayInput},
     section::cut_outline,
     sketch_memo::SketchMemo,
     state::PickMode,
@@ -169,6 +169,7 @@ pub(super) struct OverlayLayer {
     selected_faces: Vec<Range<u32>>,
     pale_hovered_faces: Vec<Range<u32>>,
     pale_selected_faces: Vec<Range<u32>>,
+    body_faces: Vec<(Range<u32>, BodyWash)>,
     /// Faces of the previewed step, and whether the step subtracts.
     previewed_faces: Vec<Range<u32>>,
     preview_subtracts: bool,
@@ -346,6 +347,7 @@ impl OverlayLayer {
             selected_faces: Vec::new(),
             pale_hovered_faces: Vec::new(),
             pale_selected_faces: Vec::new(),
+            body_faces: Vec::new(),
             previewed_faces: Vec::new(),
             preview_subtracts: false,
             dimmed_faces: Vec::new(),
@@ -635,6 +637,7 @@ impl OverlayLayer {
         self.selected_faces = highlights.selected_faces;
         self.pale_hovered_faces = highlights.pale_hovered_faces;
         self.pale_selected_faces = highlights.pale_selected_faces;
+        self.body_faces = highlights.body_faces;
         self.previewed_faces = highlights.previewed_faces;
         self.preview_subtracts = highlights.preview_subtracts;
         self.dimmed_faces = highlights.dimmed_faces;
@@ -687,6 +690,10 @@ impl OverlayLayer {
             };
             render_pass.set_bind_group(1, preview_binding, &[]);
             self.draw_faces(render_pass, &self.previewed_faces);
+            for (faces, wash) in &self.body_faces {
+                render_pass.set_bind_group(1, self.colors.wash(*wash), &[]);
+                self.draw_faces(render_pass, std::slice::from_ref(faces));
+            }
             render_pass.set_bind_group(1, &self.colors.selected.bind_group, &[]);
             self.draw_faces(render_pass, &self.selected_faces);
             render_pass.set_bind_group(1, &self.colors.pale_selected.bind_group, &[]);
