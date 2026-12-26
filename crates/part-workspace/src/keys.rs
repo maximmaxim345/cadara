@@ -415,28 +415,36 @@ impl PartWorkspace {
     ) -> Option<String> {
         let text = typed_character(key, modifiers)?;
         // A digit keeps its own way, which also says what to do when nothing takes it.
-        if starts_number(&text)
-            || self.overlay_open(cx)
-            || self.confirms_delete()
-            || self.material.is_some()
-            || icara::focus::covered()
-        {
-            return None;
+        let takes =
+            !starts_number(&text) && !icara::focus::covered() && self.number_takes(cx, &text);
+        takes.then_some(text)
+    }
+
+    /// Whether a number on screen takes the character `text`, which isn't the start of a number.
+    fn number_takes(&self, cx: &crate::ViewCx<'_>, text: &str) -> bool {
+        if self.overlay_open(cx) || self.confirms_delete() || self.material.is_some() {
+            return false;
         }
-        let takes = if self.typing_formula() {
-            true
-        } else if !icara::focus::starts_formula(&text) {
-            false
-        } else if self.outlines_number(cx) {
-            true
-        } else {
-            Self::draws_sized(cx)
-                && (matches!(text.as_str(), "(" | "=")
+        if self.typing_formula() {
+            return true;
+        }
+        if !icara::focus::starts_formula(text) {
+            return false;
+        }
+        self.outlines_number(cx)
+            || (Self::draws_sized(cx)
+                && (matches!(text, "(" | "=")
                     || Self::scope_parameters(cx)
                         .iter()
-                        .any(|p| p.name.to_lowercase().starts_with(&text.to_lowercase())))
-        };
-        takes.then_some(text)
+                        .any(|p| p.name.to_lowercase().starts_with(&text.to_lowercase()))))
+    }
+
+    /// Tells the view whether F types into a number instead of framing the model.
+    pub(crate) fn sync_fit_key(&self, cx: &crate::ViewCx<'_>) {
+        let typed = self.number_takes(cx, "f");
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.fit_key_types = typed);
     }
 
     /// Whether a number a key opened for typing holds text, before or while its field has the focus.
@@ -452,7 +460,7 @@ impl PartWorkspace {
     /// Whether the open dialog shows a number outlined for typing.
     fn outlines_number(&self, cx: &crate::ViewCx<'_>) -> bool {
         self.typing_target(cx).is_some()
-            || Self::pattern_draft(cx).is_some()
+            || self.pattern_typing_target(cx).is_some()
             || Self::polygon_draft(cx).is_some()
             || Self::fillet_draft(cx).is_some()
             || Self::transform_draft(cx).is_some()

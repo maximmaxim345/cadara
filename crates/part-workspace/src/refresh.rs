@@ -316,6 +316,7 @@ impl PartWorkspace {
         self.sync_fillet_highlight(&cx.read());
         Self::sync_transform_highlight(&cx.read());
         Self::sync_picked_image(&cx.read());
+        self.sync_fit_key(&cx.read());
         iced::Task::batch([
             placement,
             self.show_new_row(&cx.read()),

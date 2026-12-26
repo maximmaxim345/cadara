@@ -1464,6 +1464,7 @@ impl AssemblyWorkspace {
         self.land_export(cx);
         Self::sync_draft_numbers(cx);
         self.sync_animation(cx);
+        self.sync_fit_key(&cx.read());
         self.apply_manipulator_moves(cx);
         self.end_handle_drag(cx);
         self.apply_pattern_drag(cx);

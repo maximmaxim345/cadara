@@ -4,7 +4,7 @@
 
 mod common;
 
-use cadara_lib::harness::WorkspaceHarness;
+use cadara_lib::harness::{ShellHarness, WorkspaceHarness};
 use modeling_module::persistent_data::Step;
 use modeling_module::ModelingModule;
 
@@ -76,7 +76,7 @@ fn a_name_types_into_the_outlined_number_of_a_dialog() {
 
 #[test]
 fn letters_that_are_shortcuts_elsewhere_type_too() {
-    for name in ["size", "height", "usable", "volume", "outer"] {
+    for name in ["size", "height", "usable", "volume", "outer", "flange"] {
         let mut part = part();
         part.msg(&format!("addparam:{name}=12"));
         part.msg("add:datum");
@@ -85,6 +85,51 @@ fn letters_that_are_shortcuts_elsewhere_type_too() {
         part.ui_key("Enter");
         assert_eq!(formulas(&part), [name]);
     }
+}
+
+#[test]
+fn an_f_in_a_name_leaves_the_view_where_it_is() {
+    let projects =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/edit-in-place");
+    let mut shell = ShellHarness::with_projects(&projects);
+    shell.resize(1400.0, 900.0);
+    shell.msg("openproject:0");
+    shell.msg("opendoc:0");
+    shell.comes_to_rest();
+    shell.workspace_msg("addparam:flange=12");
+    shell.workspace_msg("add:datum");
+    shell.wheel_view(iced::Point::new(700.0, 450.0), 5.0);
+    shell.comes_to_rest();
+    let before = shell.camera();
+    for key in ["f", "l", "a", "n", "g", "e"] {
+        shell.ui_key(key);
+    }
+    shell.comes_to_rest();
+    assert_eq!(
+        shell.camera(),
+        before,
+        "a letter of the name moved the view"
+    );
+    for _ in 0..6 {
+        shell.ui_key("Escape");
+    }
+    shell.ui_key("f");
+    shell.comes_to_rest();
+    assert_ne!(shell.camera(), before, "F frames once no dialog is open");
+}
+
+#[test]
+fn a_mirror_without_a_number_leaves_letters_to_the_shortcuts() {
+    let mut shell = ShellHarness::new();
+    shell.resize(1400.0, 900.0);
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    shell.workspace_msg("add:sketch");
+    shell.workspace_msg("plane:xy");
+    shell.workspace_msg("spattern:mirror");
+    let fields = shell.field_count();
+    shell.ui_key("s");
+    assert_eq!(shell.field_count(), fields + 1, "S opens the tool search");
 }
 
 #[test]

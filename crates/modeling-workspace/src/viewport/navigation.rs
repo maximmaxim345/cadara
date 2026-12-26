@@ -634,7 +634,7 @@ pub(super) fn navigate(state: &mut ModelingViewportState, event: &iced::Event) {
         }
         _ => {}
     }
-    if is_fit_key(event) {
+    if is_fit_key(event) && !state.inbox.fit_key_types {
         state.fit_all();
     }
 }

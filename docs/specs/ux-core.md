@@ -396,7 +396,8 @@ suggestion bar can never disagree with the toolbar.
   number with what was typed and keeps typing in the box, or in the dialog
   field when no box shows for it. So `width-40` is that formula and never
   `-40`. This holds for every letter, also those that are shortcuts without a
-  dialog, like S, H and U. A `=` in front, as a spreadsheet wants it, is left
+  dialog, like S, H and U, and for F, which frames the view only while no
+  number takes letters. A `=` in front, as a spreadsheet wants it, is left
   out of the kept text. Keys with Cmd, Ctrl or Alt stay shortcuts, and so do
   letters while no number has the outline, like in the Text dialog or in an
   Image that waits for its two points. Keys that follow add to it, also before
@@ -757,8 +758,8 @@ One `tool_fits` answer drives four things, so they never disagree:
   (100 px wide on phones) takes the face nearest to it of those the camera
   sees, so a face takes a finger over more than it draws. In sketch mode
   such a tap reaches the sketch.
-- F still fits, O still toggles the projection, a double tap on empty space
-  fits.
+- F still fits while no number takes letters (2.4.1), O still toggles the
+  projection, a double tap on empty space fits.
 
 ## 5. Screen sizes
 
