@@ -382,7 +382,10 @@ impl PickField {
             },
             WalkError::Datum(
                 DatumError::SecondLine(_) | DatumError::LinesParallel | DatumError::LinesApart,
-            ) => Self::SecondAxis,
+            )
+            | WalkError::Pattern(PatternError::SecondAxis(_) | PatternError::SameDirection) => {
+                Self::SecondAxis
+            }
             WalkError::Datum(DatumError::MissingCylinder | DatumError::NotCylinder) => {
                 Self::Cylinder
             }
@@ -610,6 +613,7 @@ impl PickField {
             Self::Axis if through_line(operation) => "Line",
             Self::Axis => "Axis",
             Self::Center => "Center",
+            Self::SecondAxis if matches!(operation, ModelingOperation::Pattern(_)) => "Direction 2",
             Self::SecondAxis => "Second line",
             Self::Points => "Points",
             Self::Point => "Point",
@@ -748,6 +752,9 @@ impl PickField {
                 },
                 _ => "Pick the axis to revolve around.",
             },
+            Self::SecondAxis if matches!(operation, ModelingOperation::Pattern(_)) => {
+                "Pick the direction the rows run along."
+            }
             Self::SecondAxis => "Pick the line that crosses the first one.",
             Self::Points if makes_axis(operation) => {
                 "Pick two points: corners, sketch points or round edges."
@@ -848,16 +855,20 @@ impl PickField {
             }
             ModelingOperation::Sweep(_) => vec![Self::Profiles, Self::Path],
             ModelingOperation::Loft(_) => vec![Self::Sections, Self::Centerline],
-            ModelingOperation::Pattern(p) => vec![
-                match p.source() {
-                    PatternSource::Features(_) => Self::Features,
-                    PatternSource::Bodies { .. } => Self::Bodies,
-                },
-                match p {
-                    Pattern::Mirror { .. } => Self::Plane,
-                    Pattern::Linear { .. } | Pattern::Circular { .. } => Self::Axis,
-                },
-            ],
+            ModelingOperation::Pattern(p) => {
+                let mut fields = vec![
+                    match p.source() {
+                        PatternSource::Features(_) => Self::Features,
+                        PatternSource::Bodies { .. } => Self::Bodies,
+                    },
+                    match p {
+                        Pattern::Mirror { .. } => Self::Plane,
+                        Pattern::Linear { .. } | Pattern::Circular { .. } => Self::Axis,
+                    },
+                ];
+                fields.extend(p.second().map(|_| Self::SecondAxis));
+                fields
+            }
             ModelingOperation::Hole(h) => {
                 let mut fields = vec![Self::Centers];
                 if h.face_plane().is_some() {
@@ -2482,7 +2493,7 @@ pub const fn sets_direction(field: PickField, operation: &ModelingOperation) -> 
     matches!(
         (field, operation),
         (
-            PickField::Axis,
+            PickField::Axis | PickField::SecondAxis,
             ModelingOperation::Pattern(Pattern::Linear { .. })
         )
     )
@@ -2826,6 +2837,10 @@ pub const fn axis_of(operation: &ModelingOperation) -> Option<&Axis> {
 pub const fn axis_in(field: PickField, operation: &ModelingOperation) -> Option<&Axis> {
     match (field, operation) {
         (PickField::SecondAxis, ModelingOperation::Datum(datum)) => datum.kind.second_line(),
+        (PickField::SecondAxis, ModelingOperation::Pattern(pattern)) => match pattern.second() {
+            Some(second) => Some(&second.direction),
+            None => None,
+        },
         (PickField::SecondAxis, _) => None,
         _ => axis_of(operation),
     }
@@ -2862,12 +2877,17 @@ fn put_axis(
         None => Axis::picked(reference),
     };
     if field == PickField::SecondAxis {
-        if let ModelingOperation::Datum(DatumPlane {
-            kind: DatumKind::Point(DatumPoint::Lines { second, .. }),
-            ..
-        }) = operation
-        {
-            *second = Some(axis);
+        match operation {
+            ModelingOperation::Datum(DatumPlane {
+                kind: DatumKind::Point(DatumPoint::Lines { second, .. }),
+                ..
+            }) => *second = Some(axis),
+            ModelingOperation::Pattern(pattern) => {
+                if let Some(second) = pattern.second_mut() {
+                    second.direction = axis;
+                }
+            }
+            _ => {}
         }
         return;
     }
@@ -4650,9 +4670,9 @@ impl PartWorkspace {
             let model = Self::model_in_view(&cx.read());
             Self::size_to_first_pick(&cx.read(), &model, &mut operation);
         }
-        self.direction_set |= sets_direction(field, &operation);
+        let parted = self.pick_direction(&cx.read(), field, &mut operation);
         self.edit_draft(cx, |op| *op = operation);
-        if wraps {
+        if wraps || parted {
             self.load_numbers();
         }
         if self.active_field == Some(field) {
@@ -4993,9 +5013,15 @@ impl PartWorkspace {
     pub(crate) fn clear_field(&mut self, cx: &mut Cx<'_>, field: PickField) {
         let built = Self::model_in_view(&cx.read());
         let chosen = self.dialog.chosen_axis.clone();
+        let start = self.cleared_direction(&cx.read(), field);
         self.edit_draft(cx, |op| {
             let before = op.clone();
             field.clear(op);
+            if let (Some(start), ModelingOperation::Pattern(pattern)) = (start, &mut *op) {
+                if let Some(axis) = pattern.direction_mut(field == PickField::SecondAxis) {
+                    *axis = start;
+                }
+            }
             if field == PickField::Faces {
                 start_direction(&built, chosen.as_ref(), faces_of(&before), op);
             }
@@ -5322,11 +5348,7 @@ impl PartWorkspace {
                     cx.shared.last_sizes.of(Self::rounding(&cx.read())),
                 );
             } else {
-                if self.direction_set {
-                    Self::space_along_direction(&cx.read(), &built, &mut operation);
-                } else {
-                    Self::size_to_first_pick(&cx.read(), &built, &mut operation);
-                }
+                self.fit_directions(&cx.read(), &built, &mut operation);
                 for number in &self.numbers_edited {
                     if let Some(typed) = number.get(&draft.item.operation) {
                         number.set(&mut operation, typed);
@@ -5346,10 +5368,10 @@ impl PartWorkspace {
                         pick_snapshot(s)
                     });
         }
-        self.direction_set |= sets_direction(field, &operation);
+        let parted = self.pick_direction(&cx.read(), field, &mut operation);
         let edits = Self::tool(&cx.read()).picked_edits(&operation, &built, &found);
         self.write_draft_edits(cx, None, edits);
-        if first_pick {
+        if first_pick || parted {
             self.load_numbers();
         }
         if let Some(next) = next {
@@ -5443,31 +5465,8 @@ impl PartWorkspace {
                 spacing,
                 ..
             }) => {
-                let built = Self::model_in_view(cx);
-                let Some((_, direction)) = built.axis_line(direction) else {
-                    return;
-                };
-                let bounds = bodies
-                    .iter()
-                    .filter_map(|id| built.bodies.iter().find(|b| b.id == *id))
-                    .filter_map(|b| b.shape.exact_box())
-                    .reduce(|(a_min, a_max), (b_min, b_max)| {
-                        (
-                            std::array::from_fn(|i| a_min[i].min(b_min[i])),
-                            std::array::from_fn(|i| a_max[i].max(b_max[i])),
-                        )
-                    });
-                if let Some((min, max)) = bounds {
-                    let size: f64 = (0..3).map(|i| (max[i] - min[i]) * direction[i].abs()).sum();
-                    // At least half a body's gap between copies, in whole millimeters or twentieths
-                    // of an inch with slack for bounding boxes padded by tolerance.
-                    let gapped = size * 1.5;
-                    let whole = rounding.size(1.0, 0.05);
-                    *spacing = if gapped >= whole {
-                        ((gapped - 1e-3) / whole).ceil() * whole
-                    } else {
-                        gapped
-                    };
+                if let Some(apart) = Self::spacing_of_bodies(cx, bodies, direction) {
+                    *spacing = apart;
                 }
             }
             ModelingOperation::Pattern(Pattern::Linear {
@@ -5497,39 +5496,6 @@ impl PartWorkspace {
                 }
             }
             _ => {}
-        }
-    }
-
-    /// Spaces the copies of a new linear pattern to fit on the body along the direction it keeps.
-    fn space_along_direction(
-        cx: &ViewCx<'_>,
-        model: &BuiltModel,
-        operation: &mut ModelingOperation,
-    ) {
-        let ModelingOperation::Pattern(Pattern::Linear {
-            source: PatternSource::Features(steps),
-            direction,
-            count,
-            spacing,
-            ..
-        }) = operation
-        else {
-            // Bodies only take a spacing along the direction they have.
-            Self::size_to_first_pick(cx, model, operation);
-            return;
-        };
-        let body = model.body_of_steps(steps).unwrap_or(&model.shape);
-        if let Some(((body, feature), (_, along))) = (body.exact_box())
-            .zip(model.steps_bounds(steps))
-            .zip(model.axis_line(direction))
-        {
-            *spacing = modeling_module::operation::pattern::fitted_spacing(
-                body,
-                feature,
-                along,
-                *count,
-                Self::rounding(cx),
-            );
         }
     }
 
@@ -5621,7 +5587,11 @@ impl PartWorkspace {
     }
 
     /// Normal of the plane `step` was placed on, for steps placed on one.
-    fn placement_normal(cx: &ViewCx<'_>, built: &BuiltModel, step: Uuid) -> Option<[f64; 3]> {
+    pub(crate) fn placement_normal(
+        cx: &ViewCx<'_>,
+        built: &BuiltModel,
+        step: Uuid,
+    ) -> Option<[f64; 3]> {
         let frame_of = |frames: &[(Uuid, ResolvedFrame)], id: Uuid| {
             frames
                 .iter()

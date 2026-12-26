@@ -336,6 +336,11 @@ Builds on: the CRDT log of the `project` crate, attachments
     rename leaves no expression longer than its bound, and one that follows
     a rename made apart names the parameter as gone where the new name would.
     Older args and drafts read unchanged.
+  - 75 of the Part module: the second direction of a linear Pattern
+    (`second` of `Pattern::Linear`), left out while it has none. The names of
+    its copies count each further row from the next multiple of 65536, so a
+    copy keeps its name when a count changes. Older args and drafts read
+    unchanged.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.

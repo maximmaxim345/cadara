@@ -1067,8 +1067,18 @@ in whole millimeters or twentieths of an inch.
 - The first step picked into a new Linear pattern chooses its Direction and
   Spacing so the copies fit on the body (`size_to_first_pick`). A
   Direction the user chose or flipped stays, and only the Spacing is fitted
-  along it (`space_along_direction`). Once the user typed a number, a picked
-  step changes neither. Another pattern type starts over.
+  along it (`fit_directions`), and so does a Direction 2. Once the user typed
+  a number, a picked step changes neither. Another pattern type starts over.
+- `Second direction` repeats the row of a Linear pattern in more rows. It
+  starts with 2 rows across the Direction, in the plane the first step was
+  drawn on, spaced to fit the body (Bodies: with a gap of half the body), and
+  has its own `Direction 2`, Flip, `Count 2` and `Spacing 2`. The first row
+  comes first in the numbers of the instances. Picking one direction
+  on the line of the other moves the other to the origin axis across it, in
+  the plane the step was drawn on (`pick_direction`). A direction the user
+  picked in this dialog, or an edge or line of the model, stays where it is,
+  and two along the same line fail with "Both directions run the same way. Pick another line for
+  Direction 2.".
 - A Pattern whose picked step was deleted fails with "A picked step
   was deleted. Pick the steps again.", one whose step now comes after
   it with "A picked step is no longer before the pattern. Pick the
@@ -1078,7 +1088,9 @@ in whole millimeters or twentieths of an inch.
 - A Pattern makes at most 10,000 instances, the original counted
   (`MAX_COUNT`). Count says "Enter a whole number from 2 to 10000, like 3."
   past it, and a Pattern whose expression or saved count is larger fails
-  with "Enter a count of 10000 or less." A Pattern of a Pattern can still
+  with "Enter a count of 10000 or less." Two directions count together:
+  "Both counts make over 10000 instances. Enter a smaller count.", and "Enter
+  counts that make 10000 instances or less together." on the step. A Pattern of a Pattern can still
   ask for more in total, which Stop ends (`pending-nodes.md`).
 - A Pattern whose picked step failed names it: "Hole 1 failed, so
   Pattern 1 can't build." without Pick again, since the step is what

@@ -289,6 +289,7 @@ fn a_pattern_copy_flush_with_two_touching_boxes_makes_one_sound_solid() {
             direction: Axis::world(WorldAxis::X),
             count: 2,
             spacing: 1.2,
+            second: None,
         }),
     );
     sound(&pd, 18.0);
@@ -320,6 +321,7 @@ fn copies_of_a_pin_stacked_beside_a_tangent_one_are_sound() {
             direction: Axis::world(WorldAxis::Z),
             count: 3,
             spacing: 1.0,
+            second: None,
         }),
     );
     for pd in [pd.clone(), saved_before_joining(&pd)] {
@@ -579,6 +581,7 @@ fn a_pattern_of_a_block_beside_a_pin_on_a_box_cuts_nothing_away() {
             direction: Axis::world(WorldAxis::X),
             count: 2,
             spacing: 1.2,
+            second: None,
         }),
     );
     // The block reaches a segment of the pin, and below the pin's top its copy lies inside the pin.
@@ -602,6 +605,7 @@ fn a_pattern_of_a_small_block_beside_a_large_pin_cuts_nothing_away() {
             direction: Axis::world(WorldAxis::X),
             count: 2,
             spacing: 1.2,
+            second: None,
         }),
     );
     // Below the pin's top the copy lies inside the pin.
@@ -623,6 +627,7 @@ fn linear(steps: &[u128], count: u32, spacing: f64) -> Pattern {
         direction: Axis::world(WorldAxis::X),
         count,
         spacing,
+        second: None,
     }
 }
 
@@ -947,6 +952,7 @@ fn a_pattern_across_two_bodies_with_spline_sides_keeps_them() {
         direction: Axis::world(WorldAxis::Z),
         count: 2,
         spacing: 10.0,
+        second: None,
     };
     add(&mut pd, 2, ModelingOperation::Pattern(stacked));
     block(&mut pd, 4, (12.0, -3.0), (22.0, 3.0), (6.0, 14.0), ADD);

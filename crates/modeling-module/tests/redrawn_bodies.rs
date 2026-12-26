@@ -307,6 +307,7 @@ fn a_pattern_of_a_redrawn_ring_copies_it_with_a_warning() {
         direction: Axis::world(WorldAxis::Z),
         count: 3,
         spacing: 10.0,
+        second: None,
     });
     assert_repaired(pd, operation, &[PatternError::MissingBody.into()]);
 }
@@ -487,6 +488,7 @@ fn a_pattern_of_a_ring_picked_by_its_old_and_its_new_id_copies_it_once() {
             direction: Axis::world(WorldAxis::Z),
             count: 2,
             spacing: 10.0,
+            second: None,
         })
     };
     add(&mut pd, COPIES, copying(vec![old, now.clone()]));
@@ -1188,6 +1190,7 @@ fn each_field_holding_only_some_halves_of_a_redrawn_ring_warns() {
             direction: Axis::world(WorldAxis::Z),
             count: 2,
             spacing: 10.0,
+            second: None,
         })
     };
     for half in [&lower, &upper] {
