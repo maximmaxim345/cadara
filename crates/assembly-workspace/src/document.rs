@@ -17,6 +17,7 @@ use assembly_module::interference::PieceId;
 use assembly_module::joint::{Joint, JointChange};
 use assembly_module::motion_link::{MotionLink, MotionLinkChange};
 use assembly_module::pattern::{InstancePatternChange, InstancePatternKind};
+use assembly_module::position_failure::joint_inside;
 use assembly_module::session::{
     AssemblyDraft, AssemblySession, DraftItem, DraftOrigin, Items, SessionChange,
 };
@@ -1004,7 +1005,7 @@ impl AssemblyWorkspace {
                 return Some(format!("moving parts of {}", part(id)).into());
             }
             let reset = one
-                .and_then(|to| Self::joint_inside(cx, assembly.instance(id)?, &to.path, to.joint))
+                .and_then(|to| joint_inside(cx.view, assembly.instance(id)?, &to.path, to.joint))
                 .unwrap_or_else(|| "joints".into());
             Some(format!("resetting {reset} of {}", part(id)).into())
         })
