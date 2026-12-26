@@ -115,16 +115,10 @@ fn the_gap_is_offered_for_a_cut_only() {
     part.show_side_panels();
     assert!(part.ui_text("Sliding 0.2 mm").is_some());
     part.msg("cmode:join");
-    assert!(part
-        .ui_field_texts()
-        .iter()
-        .any(|t| t == "No gap"));
+    assert!(part.ui_field_texts().iter().any(|t| t == "No gap"));
     part.msg("cmode:cut");
     assert_eq!(gap(&part), 0.2);
-    assert!(part
-        .ui_field_texts()
-        .iter()
-        .all(|t| t != "No gap"));
+    assert!(part.ui_field_texts().iter().all(|t| t != "No gap"));
 }
 
 #[test]
