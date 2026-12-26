@@ -1578,7 +1578,7 @@ fn hole_rows<'a>(
     let bottom = |label, active, angle| {
         icara::segment_button(
             label,
-            active,
+            active && blind,
             blind.then_some(Message::Draft(DraftMessage::SetHoleAngledTip(angle))),
         )
     };

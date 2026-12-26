@@ -1,4 +1,4 @@
-//! The words of the step and sketch dialogs.
+//! The words of the step and sketch dialogs, and that a greyed choice never looks chosen.
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::WorkspaceHarness;
@@ -27,6 +27,32 @@ fn choices(part: &mut WorkspaceHarness, names: &[&str]) -> Vec<(String, bool, bo
         .filter(|control| names.contains(&control.name.as_str()))
         .map(|control| (control.name, control.active, control.greyed))
         .collect()
+}
+
+#[test]
+fn a_hole_without_a_bottom_shows_no_bottom_as_chosen() {
+    let mut part = WorkspaceHarness::part();
+    plate(&mut part);
+    part.msg("add:hole");
+    part.click_world([10.0, 5.0, 10.0]);
+    let bottom = |part: &mut WorkspaceHarness| choices(part, &["Flat", "Pointed"]);
+    let shown = |flat, pointed, greyed| {
+        vec![
+            ("Flat".to_owned(), flat, greyed),
+            ("Pointed".to_owned(), pointed, greyed),
+        ]
+    };
+    assert_eq!(bottom(&mut part), shown(false, true, false));
+    for through in ["All", "To face"] {
+        click(&mut part, through);
+        assert_eq!(bottom(&mut part), shown(false, false, true), "{through}");
+    }
+    click(&mut part, "Distance");
+    assert_eq!(
+        bottom(&mut part),
+        shown(false, true, false),
+        "it comes back"
+    );
 }
 
 #[test]
