@@ -3,6 +3,7 @@
 use super::axis_pick::AxisCandidate;
 use super::manipulator::Moved;
 use super::part_drag::PartDrag;
+use super::picking::Ray;
 use super::plane_pick::PlaneCandidate;
 use super::state::SelectedPick;
 use super::value_handle::ValueDragged;
@@ -71,6 +72,12 @@ pub enum ViewRequest {
     PartDropped(Box<PartDrag>),
     /// A two-finger tap asks to undo.
     Undo,
+    /// The ray of a click that hit nothing of the model, sketches and planes, with no drawing tool
+    /// armed.
+    Missed(Ray),
+    /// The instance of the assembly around the part edited in place that such a click hit, which
+    /// takes no pick, for the application to say so.
+    AroundClicked(Uuid),
     /// A click or tap stopped the animation.
     AnimationStopped,
 }

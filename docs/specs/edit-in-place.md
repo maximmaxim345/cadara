@@ -98,7 +98,12 @@ under "Departures".
 - Steps pick only on the edited part. The dimmed parts are there to see,
   and no step can pick, project or reference them, since a part
   references nothing outside itself. A click that hits only a dimmed part
-  does what a click on empty ground does: it clears the selection.
+  does what a click on empty ground does: it clears the selection. A
+  notice says why nothing was picked: "Leg 2 is only shown. A part can't use the
+  faces of other parts, so type the size or use a parameter of the assembly.", a
+  copy of a pattern by its own name, "Bolt #2". It comes once for each part until
+  editing in place ends, and not for a click that took something else, like an
+  axis, or emptied the selection of a sketch.
 - Measure takes picks on the edited part only, like the steps
   (Departures).
 - The camera works as everywhere: orbit, pan, zoom, the view cube and
