@@ -1204,7 +1204,10 @@ switcher next to the panel button, on the Projects page too (5.6).
   (`edit-in-place.md` section 6). It opens a list of open
   documents (with the draft pencil mark), each with a close button, plus
   Projects at the top and `Reopen closed document` at the end
-  (`projects.md`, Document tabs).
+  (`projects.md`, Document tabs). The list opens right above the floating
+  buttons wherever they ride (5.5), on the edge of a dialog's sheet of any
+  height too, or below them where the window has more room there. A press
+  beside it only closes it.
 - A swipe sideways on the switcher switches to the neighbour document.
 
 ### 5.5 Floating buttons

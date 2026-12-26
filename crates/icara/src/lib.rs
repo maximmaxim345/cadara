@@ -103,7 +103,7 @@ pub use color_picker::{color_picker, Hsv};
 pub use covered::covered;
 pub use dialog::{Dialog, DialogChip, SheetHeight, DIALOG_INPUTS, SHEET_INPUTS};
 pub use dimension_line::dimension_line;
-pub use drop_below::drop_below;
+pub use drop_below::{drop_below, open_above};
 pub use ellipsized::{
     cut_line, cut_to_width, ellipsized, ellipsized_before, ellipsized_lines, ellipsized_middle,
     ellipsized_name, text_width, TEXT_FONT,

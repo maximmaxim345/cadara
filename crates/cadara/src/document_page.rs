@@ -271,16 +271,10 @@ impl App {
         let import_blocker = importing
             .is_some()
             .then(|| shield(container(space()).width(Fill).height(Fill)));
-        let switcher_left = if page.dims() {
-            page.drawer_width() + FLOAT_MARGIN
-        } else {
-            FLOAT_MARGIN
-        };
-        let above: [Option<iced::Element<'_, Message>>; 4] = [
+        let above: [Option<iced::Element<'_, Message>>; 3] = [
             self.gallery_layer(page, notice_bottom, candidates),
             self.tool_search_layer(page),
             menu,
-            self.switcher_list(switcher_left, FLOAT_MARGIN + FLOATING_HEIGHT + 8.0),
         ];
         // Undo and Redo reach above a modal dialog.
         let history_above: [Option<iced::Element<'_, Message>>; 3] = [
@@ -757,6 +751,7 @@ impl App {
             .push((!crowded).then(|| waiting(shield(self.switcher_button(finishing)))))
             .push(back.filter(|_| !upright_drawer).map(waiting))
             .spacing(8);
+        let left = self.with_switcher_list(left);
         let right = (page.class == SizeClass::Phone && !upright_drawer).then(|| {
             if page.history && self.view_absent() {
                 return space().into();

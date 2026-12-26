@@ -1,13 +1,16 @@
-//! A list that drops down over what lies below its field, so nothing below the field moves.
+//! A list that drops down over what lies below its field, or opens above floating buttons, so nothing
+//! around them moves.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
 use iced::keyboard::{self, key::Named};
-use iced::{touch, Element, Event, Length, Point, Rectangle, Size, Vector};
+use iced::{touch, Element, Event, Length, Padding, Point, Rectangle, Size, Vector};
 
 /// Space between the field and the list below it.
 const GAP: f32 = 2.0;
+/// Space between floating buttons and the list above them.
+const ABOVE_GAP: f32 = 8.0;
 /// Height the list takes past its field's, so it covers a row as tall as the field up to 8 px
 /// below it rather than leaving that row's edge showing.
 const COVER: f32 = 9.0 - GAP;
@@ -22,6 +25,26 @@ pub fn drop_below<'a, Message: 'a>(
         list,
         on_outside: None,
         on_step: None,
+        opens: Opens::Below,
+    })
+}
+
+/// `buttons` with `list` open above them from their left edge, wherever the page lays them out.
+///
+/// It opens below them where the window has more room there, keeps `margin` free to the window's
+/// edges, and every press beside it only sends `on_outside`.
+pub fn open_above<'a, Message: Clone + 'a>(
+    buttons: impl Into<Element<'a, Message>>,
+    list: Option<Element<'a, Message>>,
+    margin: Padding,
+    on_outside: Message,
+) -> Element<'a, Message> {
+    Element::new(DropBelow {
+        field: buttons.into(),
+        list,
+        on_outside: Some(Box::new(move || on_outside.clone())),
+        on_step: None,
+        opens: Opens::Above { margin },
     })
 }
 
@@ -42,7 +65,17 @@ pub fn drop_down<'a, Message: Clone + 'a>(
             let ringed = crate::focus::shown().is_some_and(|ring| ring.name == name);
             steps[usize::from(down)].clone().filter(|_| ringed)
         })),
+        opens: Opens::Below,
     })
+}
+
+/// Where the list opens.
+#[derive(Clone, Copy)]
+enum Opens {
+    /// Under the field at its width.
+    Below,
+    /// Above the field at a width of its own, `margin` away from the window's edges.
+    Above { margin: Padding },
 }
 
 struct DropBelow<'a, Message> {
@@ -51,6 +84,7 @@ struct DropBelow<'a, Message> {
     on_outside: Option<Box<dyn Fn() -> Message + 'a>>,
     /// What Up and, with `true`, Down send.
     on_step: Option<Box<dyn Fn(bool) -> Option<Message> + 'a>>,
+    opens: Opens,
 }
 
 impl<Message> Widget<Message, iced::Theme, iced::Renderer> for DropBelow<'_, Message> {
@@ -203,6 +237,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for DropBelow<'_, Mes
                 tree,
                 anchor: layout.bounds() + translation,
                 on_outside: self.on_outside.as_deref(),
+                opens: self.opens,
             }))
         });
         if field.is_none() && list.is_none() {
@@ -237,12 +272,43 @@ struct ListOverlay<'a, 'b, Message> {
     tree: &'b mut Tree,
     anchor: Rectangle,
     on_outside: Option<&'b (dyn Fn() -> Message + 'a)>,
+    opens: Opens,
+}
+
+impl<Message> ListOverlay<'_, '_, Message> {
+    fn layout_above(
+        &mut self,
+        renderer: &iced::Renderer,
+        window: Size,
+        margin: Padding,
+    ) -> layout::Node {
+        let bottom = self.anchor.y + self.anchor.height;
+        let above = (self.anchor.y - ABOVE_GAP - margin.top).max(0.0);
+        let below = (window.height - margin.bottom - bottom - ABOVE_GAP).max(0.0);
+        let width = (window.width - margin.left - margin.right).max(0.0);
+        let limits = layout::Limits::new(Size::ZERO, Size::new(width, above.max(below)));
+        let node = self
+            .list
+            .as_widget_mut()
+            .layout(self.tree, renderer, &limits);
+        let size = node.size();
+        let y = if size.height <= above || above >= below {
+            self.anchor.y - ABOVE_GAP - size.height
+        } else {
+            bottom + ABOVE_GAP
+        };
+        let last = window.width - margin.right - size.width;
+        node.move_to(Point::new(self.anchor.x.min(last).max(margin.left), y))
+    }
 }
 
 impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer>
     for ListOverlay<'_, '_, Message>
 {
     fn layout(&mut self, renderer: &iced::Renderer, bounds: Size) -> layout::Node {
+        if let Opens::Above { margin } = self.opens {
+            return self.layout_above(renderer, bounds, margin);
+        }
         let width = self.anchor.width;
         let node = self.list.as_widget_mut().layout(
             self.tree,
@@ -317,7 +383,10 @@ impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer>
         }
         if cursor.is_over(layout.bounds()) {
             shell.capture_event();
-        } else if let Some(on_outside) = self.on_outside.filter(|_| !cursor.is_over(self.anchor)) {
+        } else if let Some(on_outside) = self
+            .on_outside
+            .filter(|_| matches!(self.opens, Opens::Above { .. }) || !cursor.is_over(self.anchor))
+        {
             shell.publish(on_outside());
             shell.capture_event();
         }
