@@ -22,6 +22,7 @@ pub fn registry() -> project::ModuleRegistry {
     materials::register(&mut reg);
     project_info::register(&mut reg);
     render_setup::register(&mut reg);
+    annotations::register(&mut reg);
     reg
 }
 

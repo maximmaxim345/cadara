@@ -196,6 +196,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4b46cbb362ab8752921c97e041f5e366ee6297bd428a31275b9fcf1e380f7299"
 
 [[package]]
+name = "annotations"
+version = "0.1.0"
+dependencies = [
+ "assembly-module",
+ "modeling-module",
+ "module",
+ "nalgebra",
+ "occara",
+ "project",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "uuid",
+]
+
+[[package]]
 name = "anstyle"
 version = "1.0.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -303,6 +319,7 @@ dependencies = [
 name = "assembly-workspace"
 version = "0.1.0"
 dependencies = [
+ "annotations",
  "assembly-module",
  "glam 0.34.4",
  "icara",
@@ -719,6 +736,7 @@ version = "0.1.0"
 dependencies = [
  "accesskit",
  "accesskit_unix",
+ "annotations",
  "assembly-module",
  "assembly-workspace",
  "block2 0.6.2",
@@ -2423,6 +2441,7 @@ dependencies = [
  "iced",
  "iced_runtime",
  "kurbo 0.13.2",
+ "web-sys",
 ]
 
 [[package]]
@@ -3457,6 +3476,7 @@ dependencies = [
 name = "modules"
 version = "0.1.0"
 dependencies = [
+ "annotations",
  "assembly-module",
  "drawing-module",
  "flate2",
@@ -4260,6 +4280,7 @@ dependencies = [
 name = "part-workspace"
 version = "0.1.0"
 dependencies = [
+ "annotations",
  "assembly-module",
  "glam 0.34.4",
  "icara",
@@ -4843,6 +4864,7 @@ checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
 name = "replay-check"
 version = "0.1.0"
 dependencies = [
+ "annotations",
  "assembly-module",
  "drawing-module",
  "materials",
@@ -7501,6 +7523,7 @@ dependencies = [
 name = "workspace-kit"
 version = "0.1.0"
 dependencies = [
+ "annotations",
  "assembly-module",
  "computegraph",
  "glam 0.34.4",

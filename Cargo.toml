@@ -22,6 +22,7 @@ members = [
   "crates/render-setup",
   "crates/drawing-module",
   "crates/merge-review",
+  "crates/annotations",
   "crates/model-cache",
   "crates/model-io",
   "crates/model-mesh",
@@ -67,6 +68,7 @@ materials = { path = "crates/materials" }
 render-setup = { path = "crates/render-setup" }
 drawing-module = { path = "crates/drawing-module" }
 merge-review = { path = "crates/merge-review" }
+annotations = { path = "crates/annotations" }
 model-cache = { path = "crates/model-cache" }
 model-io = { path = "crates/model-io" }
 model-mesh = { path = "crates/model-mesh" }

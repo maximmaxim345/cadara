@@ -3,9 +3,9 @@
 use crate::project_io::FileMessage;
 use crate::tool_search::ToolSearchMessage;
 use crate::{home, App, Message};
+use icara::modifiers::primary_held;
 use iced::keyboard::{Key, Modifiers};
 use workspace_kit::kinds::WorkspaceState;
-use workspace_kit::modifiers::primary_held;
 
 impl App {
     /// Esc: closes a branch dialog, drops a row dragged from Projects, closes the gallery, the switcher, the tab bar's menu or a dialog chip's popover, a row menu in the drawer before the drawer, ends the title rename or closes the title or toolbar menu, else backs out of the workspace one level.
@@ -107,7 +107,7 @@ impl App {
 /// don't take from it.
 fn page_ring_key(key: &Key, modifiers: Modifiers) -> Option<Message> {
     use iced::keyboard::key::Named;
-    let direction = workspace_kit::modifiers::tab_direction(modifiers)?;
+    let direction = icara::modifiers::tab_direction(modifiers)?;
     let in_page = || {
         icara::focus::shown().is_some_and(|ring| matches!(ring.area, icara::focus::Area::Part(_)))
     };
@@ -152,9 +152,7 @@ fn shortcut(key: &Key, modifiers: Modifiers) -> Option<Message> {
             Some(Message::ToolSearch(ToolSearchMessage::Open))
         }
         Key::Named(Named::Escape) => Some(Message::Escape),
-        Key::Named(Named::Tab) => {
-            workspace_kit::modifiers::tab_direction(modifiers).map(Message::StepRing)
-        }
+        Key::Named(Named::Tab) => icara::modifiers::tab_direction(modifiers).map(Message::StepRing),
         _ => None,
     }
 }

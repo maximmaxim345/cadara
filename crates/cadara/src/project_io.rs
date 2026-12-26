@@ -56,7 +56,7 @@ const COPY_FAILED: &str = " Keeping your changes as a copy failed too. If neithe
 /// A project folder beside the project folder `path`, named for it and the local time.
 fn copy_beside(path: &std::path::Path) -> std::path::PathBuf {
     let now = std::time::Duration::from_secs(storage::layout::now_secs());
-    let time = crate::history_mode::Local::of(std::time::UNIX_EPOCH + now).stamp();
+    let time = workspace_kit::local_time::Local::of(std::time::UNIX_EPOCH + now).stamp();
     let name = format!("{} ({time})", ui::library::project_name(path));
     path.with_file_name(name)
 }

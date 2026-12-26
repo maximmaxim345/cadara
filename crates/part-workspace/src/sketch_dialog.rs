@@ -134,7 +134,7 @@ impl PartWorkspace {
         cx: &ViewCx<'a>,
         sketch: &Sketch,
     ) -> iced::widget::Column<'a, Message> {
-        let key = workspace_kit::modifiers::primary_name();
+        let key = icara::modifiers::primary_name();
         iced::widget::column![
             self.show_free_box(cx, sketch),
             icara::checkbox("Show all constraints", cx.shared.show_constraints, |show| {

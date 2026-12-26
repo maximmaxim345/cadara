@@ -1,0 +1,26 @@
+[package]
+name = "annotations"
+description = "CADara module for the comments pinned to a document and its faces and edges."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+categories.workspace = true
+keywords.workspace = true
+publish = false
+
+[dependencies]
+serde.workspace = true
+uuid.workspace = true
+thiserror.workspace = true
+module.workspace = true
+project.workspace = true
+modeling-module.workspace = true
+assembly-module.workspace = true
+occara.workspace = true
+nalgebra.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

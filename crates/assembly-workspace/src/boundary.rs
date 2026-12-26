@@ -76,6 +76,7 @@ pub enum Message {
     Analysis(AnalysisMessage),
     Views(workspace_kit::views::ViewsMessage),
     Animation(AnimationMessage),
+    Comment(workspace_kit::comments::CommentMessage),
     Export(ExportMessage),
     Picker(PickerMessage),
     Draft(DraftMessage),
@@ -203,6 +204,8 @@ pub enum RowMessage {
     Place(DataId),
     /// Opens an inline part in its tab.
     OpenPart(DataId),
+    /// Opens a part or an assembly in its tab with all its comments.
+    OpenComments(DataId),
     PartOwnDocument(DataId),
     /// Asks before deleting an inline part with its instances and joints.
     DeletePart(DataId),
@@ -375,6 +378,7 @@ impl AssemblyWorkspace {
                 Row::Select(_)
                     | Row::Open(_)
                     | Row::OpenPart(_)
+                    | Row::OpenComments(_)
                     | Row::ToggleHidden(_)
                     | Row::ToggleExplosion(_)
                     | Row::SelectJoint(_)
@@ -397,6 +401,7 @@ impl AssemblyWorkspace {
                     | DraftMessage::CancelOffsetBox
                     | DraftMessage::CancelTyping(_)
             ),
+            Message::Comment(comment) => comment.reads(),
             Message::Animation(animation) => {
                 matches!(
                     animation,
@@ -483,6 +488,7 @@ impl AssemblyWorkspace {
             }
             Message::Views(message) => return self.update_views(cx, message),
             Message::Animation(message) => self.update_animation(cx, message),
+            Message::Comment(message) => return self.update_comments(cx, message),
             Message::Slide(message) => self.update_slide(cx, message),
             Message::Export(message) => self.update_export(cx, message),
             Message::Picker(message) => return self.update_picker(cx, message),
@@ -709,6 +715,7 @@ impl AssemblyWorkspace {
             || self.renaming.take().is_some()
             || self.confirm_delete.take().is_some()
             || self.picker.take().is_some()
+            || self.escape_comment(&cx.read())
             || self.analysis.escape_measure(cx.viewport)
             || (Self::draft(&cx.read()).is_none() && self.analysis.escape_interference(cx.viewport))
         {
@@ -777,7 +784,10 @@ impl AssemblyWorkspace {
             .filter(|d| !d.parameters_only)
             .and_then(|_| Self::draft_instance(cx))
             .filter(|i| !i.grounded)
-            .or_else(|| self.free_selection(cx).filter(|_| cx.read_only.is_none()))
+            .or_else(|| {
+                self.free_selection(cx)
+                    .filter(|_| cx.read_only.is_none() && !self.comments.open())
+            })
             .map(|instance| {
                 let pivot =
                     isometry(&instance.placement).rotation * self.part_middle(cx, instance.id);
@@ -973,6 +983,7 @@ impl AssemblyWorkspace {
             || self.export.is_some()
             || self.analysis.section_shown()
             || self.analysis.interfering()
+            || self.comment_sheet_shown(cx)
         {
             workspace_kit::view_frame::dialog_insets(cx.viewport, &cx.layout, self.dialog_height)
         } else {
@@ -1172,6 +1183,7 @@ impl AssemblyWorkspace {
                 .into_iter()
                 .chain([self.analysis.interference_tool(placed, busy_tip)])
                 .map(|tool| tool.map(Message::Analysis))
+                .chain([self.comments.tool(busy_tip).map(Message::Comment)])
                 .collect(),
         );
         vec![assemble, inspect]
@@ -1185,7 +1197,8 @@ impl AssemblyWorkspace {
             && Self::draft(cx).is_none()
             && self.picker.is_none()
             && self.export.is_none();
-        let overlays: [Option<iced::Element<'a, Message>>; 3] = [
+        let overlays: [Option<iced::Element<'a, Message>>; 4] = [
+            self.comment_card(cx),
             self.insert_picker(cx),
             self.menu_layer(cx)
                 .or_else(|| self.parameter_menu(cx))
@@ -1250,11 +1263,13 @@ impl AssemblyWorkspace {
                             )
                         })
                 })
+                .or_else(|| self.comment_sheet(cx))
         });
         let pill = |label, message| icara::pill_button(label, message);
         let exporting = self.export.is_some();
         Panels {
             annotations: vec![
+                container(self.comment_pins(cx)).into(),
                 container(self.snap_overlay(cx)).into(),
                 container(self.snap_label(cx)).into(),
                 container(self.lock_mark(cx)).into(),
@@ -1290,6 +1305,8 @@ impl AssemblyWorkspace {
                         Message::ToggleSectionsPanel,
                         Message::Analysis,
                     )
+                    .map(|panel| icara::waiting_panel(panel, exporting)),
+                self.comments_panel(cx)
                     .map(|panel| icara::waiting_panel(panel, exporting)),
                 self.views_panel(cx)
                     .map(|panel| icara::waiting_panel(panel, exporting)),
@@ -1381,6 +1398,8 @@ impl AssemblyWorkspace {
             self.analysis.section_edited(),
             self.analysis.interference_framed(),
             self.export.is_some(),
+            self.comment_sheet_shown(&cx.read())
+                .then(|| self.comments.card_key()),
         );
         self.dialog_frame.show(
             key,
@@ -1431,7 +1450,7 @@ impl AssemblyWorkspace {
             self.hovered_joint = None;
         }
         self.selected_joint = selected;
-        typing
+        iced::Task::batch([typing, self.sync_comments(cx)])
     }
 
     /// Once an undo, a redo or an exploded view built, brings the parts it shows elsewhere into view when they lie under a panel, the suggestion bar or out of the view, zooming out while the parts show apart.
@@ -1565,6 +1584,10 @@ impl workspace_kit::kinds::KindWorkspace for AssemblyWorkspace {
         crate::export::ExportDialog::take_export(&mut self.export, now)
     }
 
+    fn show_all_comments(shared: &mut Shared) {
+        shared.comments.show_all();
+    }
+
     fn user_changes(
         user: &assembly_module::user_data::AssemblyUserData,
     ) -> Vec<assembly_module::user_data::UserChange> {
@@ -1659,7 +1682,7 @@ impl Workspace for AssemblyWorkspace {
         modifiers: iced::keyboard::Modifiers,
     ) -> Option<Message> {
         use iced::keyboard::{key::Named, Key};
-        let primary = workspace_kit::modifiers::primary_held(modifiers);
+        let primary = icara::modifiers::primary_held(modifiers);
         let plain = !primary && !modifiers.alt() && !modifiers.shift();
         if let Some(message) = workspace_kit::analysis::shortcut(key, modifiers) {
             return Some(Message::Analysis(message));
@@ -1673,7 +1696,7 @@ impl Workspace for AssemblyWorkspace {
                 if self.params.confirm_delete.is_none()
                     && (Self::draft(cx).is_some() || self.params.edit.is_some()) =>
             {
-                workspace_kit::modifiers::tab_direction(modifiers)
+                icara::modifiers::tab_direction(modifiers)
                     .map(|direction| Message::Draft(DraftMessage::TabKey(direction)))
             }
             Key::Character(c)
@@ -1704,7 +1727,12 @@ impl Workspace for AssemblyWorkspace {
     }
 
     fn subscription(&self, cx: &ViewCx<'_>) -> iced::Subscription<Message> {
-        if !cx.shown {
+        let pins = if cx.shown && self.comments.unsettled() {
+            iced::time::every(iced::time::Duration::from_millis(100)).map(|_| Message::Poll)
+        } else {
+            iced::Subscription::none()
+        };
+        let frames = if !cx.shown {
             iced::Subscription::none()
         } else if self.animation.is_some() {
             iced::window::frames().map(|now| Message::Animation(AnimationMessage::Frame(now)))
@@ -1714,7 +1742,8 @@ impl Workspace for AssemblyWorkspace {
             iced::window::frames().map(|_| Message::Poll)
         } else {
             iced::Subscription::none()
-        }
+        };
+        iced::Subscription::batch([frames, pins])
     }
 
     fn pointer(
@@ -1944,6 +1973,9 @@ impl Workspace for AssemblyWorkspace {
 /// Whether `message` is an action that stops a playing animation, which camera moves and
 /// hovers are not.
 const fn stops_animation(message: &Message) -> bool {
+    if let Message::Comment(comment) = message {
+        return !comment.reads();
+    }
     !matches!(
         message,
         Message::Poll

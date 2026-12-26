@@ -37,6 +37,9 @@ pub trait KindWorkspace: Workspace<Shared: Any> + Sized + 'static {
         None
     }
 
+    /// Makes the tabs of the kind show the comments of everyone, if they show any.
+    fn show_all_comments(_shared: &mut Self::Shared) {}
+
     /// The user changes that make `user` from none, which a copy of a document starts with.
     fn user_changes(_user: &UserData<Self::Module>) -> Vec<UserArgs<Self::Module>> {
         Vec::new()
@@ -58,6 +61,7 @@ pub struct Kind {
     icon: icara::Icon,
     create: fn(&ProjectView, &mut ChangeBuilder, project::Path) -> (DocumentId, DataId),
     shared: fn(&Kinds, &LibraryState, &PreviewGuards) -> Box<dyn Any>,
+    show_all_comments: fn(&mut dyn Any),
     open: fn(DataId, Arc<model_cache::ModelCache>) -> Box<dyn Dispatch>,
     has_draft: fn(&ProjectView, DataId) -> bool,
     copy_user: fn(&ProjectView, DataId, DataId, &mut ChangeBuilder),
@@ -86,6 +90,7 @@ impl Kind {
             icon: W::ICON,
             create: create::<W::Module>,
             shared: shared::<W>,
+            show_all_comments: show_all_comments::<W>,
             open: open::<W>,
             has_draft: W::has_draft,
             copy_user: copy_user::<W>,
@@ -123,6 +128,11 @@ impl Kind {
     #[must_use]
     pub fn placeholder(kind: Option<Self>) -> icara::Icon {
         kind.map_or(icara::Icon::Part, Self::icon)
+    }
+
+    /// Makes the tabs of the kind, which share `shared`, show the comments of everyone.
+    pub fn show_all_comments(self, shared: &mut dyn Any) {
+        (self.show_all_comments)(shared);
     }
 
     /// Plans a new document of this kind at `at`, returning it and its primary data.
@@ -182,6 +192,11 @@ fn shared<W: KindWorkspace>(
     guards: &PreviewGuards,
 ) -> Box<dyn Any> {
     Box::new(W::shared(kinds, library, guards))
+}
+
+fn show_all_comments<W: KindWorkspace>(shared: &mut dyn Any) {
+    let shared = shared.downcast_mut();
+    W::show_all_comments(shared.expect("the shell lends a kind what its own tabs share"));
 }
 
 fn open<W: KindWorkspace>(data: DataId, cache: Arc<model_cache::ModelCache>) -> Box<dyn Dispatch> {

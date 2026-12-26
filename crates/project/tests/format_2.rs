@@ -486,7 +486,9 @@ fn an_unknown_purpose_is_kept_and_applies() {
 /// same ids.
 #[wasm_bindgen_test(unsupported = test)]
 fn fixed_ids_match_the_test_vectors_of_the_spec() {
-    use project::fixed::{fixed_id, BRANCH_LIST, MATERIAL_LIBRARY, PROJECT_INFO, RENDER_SETUP};
+    use project::fixed::{
+        fixed_id, ANNOTATIONS, BRANCH_LIST, MATERIAL_LIBRARY, PROJECT_INFO, RENDER_SETUP,
+    };
     let root = uuid::uuid!("7e57da7a-0000-4000-8000-000000000001");
     let document =
         project::DocumentId::from_uuid(uuid::uuid!("da7a0000-0000-4000-8000-000000000003"));
@@ -505,6 +507,10 @@ fn fixed_ids_match_the_test_vectors_of_the_spec() {
     assert_eq!(
         fixed_id(root, Some(document), RENDER_SETUP).uuid(),
         uuid::uuid!("c909eb62-a941-5d72-8c8b-5cf7662571ba")
+    );
+    assert_eq!(
+        fixed_id(root, Some(document), ANNOTATIONS).uuid(),
+        uuid::uuid!("f6dbcc70-68ff-57bf-b656-2d81983e8a80")
     );
 }
 

@@ -1120,11 +1120,11 @@ fn a_flat_face_offers_to_fillet_its_edges_until_they_are_round() {
     let bar = dump_line(&part, "debug dump suggestions:");
     assert!(
         bar.contains(
-            r#"["Extrude", "Sketch on face", "Shell, face open", "Delete face", "Measure", "Fillet edges", "Export DXF"]"#
+            r#"["Extrude", "Sketch on face", "Shell, face open", "Comment", "Delete face", "Measure", "Fillet edges", "Export DXF"]"#
         ),
         "{bar}"
     );
-    part.msg("suggest:6");
+    part.msg("suggest:7");
     let ModelingOperation::Fillet(fillet) = drafted_operation(&part) else {
         panic!("a Fillet dialog");
     };

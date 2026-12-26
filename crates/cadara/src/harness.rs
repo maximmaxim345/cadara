@@ -1339,7 +1339,7 @@ impl WorkspaceHarness {
             }
             iced::Event::Keyboard(Event::KeyPressed { key, modifiers, .. }) if ignored => {
                 let shortcut = self.workspace.shortcut(self.show(), key, *modifiers);
-                let primary = workspace_kit::modifiers::primary_held(*modifiers);
+                let primary = icara::modifiers::primary_held(*modifiers);
                 if let Some(message) = shortcut {
                     messages.push(message);
                 } else if *key == Key::Named(Named::Escape) {
@@ -1349,7 +1349,7 @@ impl WorkspaceHarness {
                     self.with_workspace(|workspace, lend| workspace.undo(lend, modifiers.shift()));
                     self.refresh();
                 } else if *key == Key::Named(Named::Tab) {
-                    if let Some(direction) = workspace_kit::modifiers::tab_direction(*modifiers) {
+                    if let Some(direction) = icara::modifiers::tab_direction(*modifiers) {
                         self.run(icara::focus::step(direction, None, false).discard());
                     }
                 }
@@ -1595,6 +1595,17 @@ impl WorkspaceHarness {
     #[must_use]
     pub fn build_checks(&self) -> u64 {
         self.cache.checks()
+    }
+
+    /// The model of the open tab built to its end, the same one until it is built again.
+    ///
+    /// # Panics
+    /// Panics when no kind builds the data.
+    #[must_use]
+    pub fn built(&self) -> Arc<modeling_module::persistent_data::BuiltModel> {
+        self.cache
+            .built(&self.view, self.data)
+            .expect("the kind of the tab builds its data")
     }
 
     /// The lines the debug driver's `dump` logs for the workspace.
@@ -3356,6 +3367,12 @@ impl ShellHarness {
         }
     }
 
+    /// Whether the thumbnail of the data on screen waits to be rendered again.
+    #[must_use]
+    pub fn thumbnail_outdated(&self) -> bool {
+        self.app.thumbnail_outdated()
+    }
+
     /// Whether the shell builds its widgets at touch density.
     #[must_use]
     pub fn touch_density(&self) -> bool {
@@ -3972,6 +3989,18 @@ impl ShellHarness {
     /// message a tap sends, the box around the taps that send it.
     #[must_use]
     pub fn tap_regions(&self, area: iced::Rectangle, step: f32) -> Vec<(String, iced::Rectangle)> {
+        self.tap_regions_after(None, area, step)
+    }
+
+    /// Like [`Self::tap_regions`], once a finger swiped from the first to the second point of
+    /// `swipe`, which scrolls what lies under it.
+    #[must_use]
+    pub fn tap_regions_after(
+        &self,
+        swipe: Option<[iced::Point; 2]>,
+        area: iced::Rectangle,
+        step: f32,
+    ) -> Vec<(String, iced::Rectangle)> {
         use iced::touch::{Event, Finger};
         let mut renderer = headless_renderer();
         let mut regions: std::collections::BTreeMap<String, iced::Rectangle> =
@@ -3982,6 +4011,22 @@ impl ShellHarness {
             iced_runtime::user_interface::Cache::default(),
             &mut renderer,
         );
+        if let Some([from, to]) = swipe {
+            let id = Finger(7);
+            for (position, event) in [
+                (from, Event::FingerPressed { id, position: from }),
+                (to, Event::FingerMoved { id, position: to }),
+                (to, Event::FingerLifted { id, position: to }),
+            ] {
+                let _ = ui.update(
+                    &[iced::Event::Touch(event)],
+                    iced::mouse::Cursor::Available(position),
+                    &mut renderer,
+                    &mut iced::advanced::clipboard::Null,
+                    &mut Vec::new(),
+                );
+            }
+        }
         let taps = |from: f32, length: f32| {
             std::iter::successors(Some(from + step / 2.0), move |at| Some(at + step))
                 .take_while(move |at| *at < from + length)
@@ -4978,7 +5023,7 @@ pub fn headless_renderer() -> iced::Renderer {
 /// The label of the year, month and day `date` under the timeline of History on the day `today`.
 #[must_use]
 pub fn history_day(date: (i32, u32, u32), today: (i32, u32, u32)) -> String {
-    let local = |(year, month, day)| crate::history_mode::Local {
+    let local = |(year, month, day)| workspace_kit::local_time::Local {
         year,
         month,
         day,

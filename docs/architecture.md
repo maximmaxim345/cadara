@@ -50,6 +50,7 @@ Node, those of `crates/web-check/tests/` in a browser.
 | `assembly-module` | Assembly data: instances, joints, inline parts, the assembly build |
 | `materials` | The material library of a project, a data without a document at a fixed id, the built in materials, the material of each body of a built model and the draft of a Material dialog, without a UI |
 | `render-setup` | A document's render setup: its named views, the camera they share with the user data (`SavedView`) and the `ViewKind` trait a kind writes and recalls its view state through |
+| `annotations` | A document's comments: threads pinned to a face, an edge, a placed part or the document, and the look-up of a pin in the finished model |
 | `drawing-module` | Drawing data: sheets and their views |
 | `model-cache` | Built models shared by tabs, thumbnails and export, background and worker builds |
 | `model-io` | STL, 3MF and OBJ export of solids, DXF export of flat faces, sketches, views and bent sheet laid flat, the reading of DXF drawings, Measure's quantities and the document a STEP file imports as, without a UI |
@@ -95,6 +96,7 @@ flowchart TD
     cadara --> scene
     cadara --> modules
     cadara --> render-setup
+    cadara --> annotations
     cadara --> assembly-module
     cadara --> modeling-module
     cadara --> icara
@@ -113,6 +115,7 @@ flowchart TD
     part-workspace --> render-setup
     part-workspace --> assembly-module
     part-workspace --> modeling-module
+    part-workspace --> annotations
     part-workspace --> materials
     part-workspace --> icara
     part-workspace --> viewport
@@ -129,6 +132,7 @@ flowchart TD
     assembly-workspace --> render-setup
     assembly-workspace --> assembly-module
     assembly-workspace --> modeling-module
+    assembly-workspace --> annotations
     assembly-workspace --> materials
     assembly-workspace --> icara
     assembly-workspace --> viewport
@@ -157,6 +161,7 @@ flowchart TD
     workspace-kit --> render-setup
     workspace-kit --> assembly-module
     workspace-kit --> modeling-module
+    workspace-kit --> annotations
     workspace-kit --> materials
     workspace-kit --> icara
     workspace-kit --> viewport
@@ -188,6 +193,7 @@ flowchart TD
     modules --> drawing-module
     modules --> materials
     modules --> render-setup
+    modules --> annotations
     modules --> project
     modules --> project-info
     merge-review --> assembly-module
@@ -240,6 +246,11 @@ flowchart TD
     viewport --> computegraph
     viewport --> project
     computegraph --> computegraph_macros
+    annotations --> assembly-module
+    annotations --> modeling-module
+    annotations --> project
+    annotations --> module
+    annotations --> occara
     render-setup --> project
     render-setup --> module
     project --> module
@@ -888,12 +899,13 @@ other users), a UUID and a `version()`. A `DataSection` has an `Args` type
 and `apply(&mut self, args)`, documented as deterministic and infallible.
 `check(args)`, which takes everything by default, is asked only for args of
 another peer. It refuses what no app writes and what would make others grow.
-The app has six modules: `ModelingModule`
+The app has seven modules: `ModelingModule`
 (`crates/modeling-module/src/lib.rs`), `AssemblyModule`
 (`crates/assembly-module/src/lib.rs`) and `DrawingModule`
 (`crates/drawing-module/src/lib.rs`, `docs/specs/drawings.md`) make documents. `MaterialsModule`
 (`crates/materials/src/lib.rs`), the render setup of a document
-(`RenderSetupModule`, `crates/render-setup/src/lib.rs`) and what a project
+(`RenderSetupModule`, `crates/render-setup/src/lib.rs`), its comments
+(`AnnotationsModule`, `crates/annotations/src/lib.rs`) and what a project
 says about itself (`ProjectInfoModule`, `crates/project-info/src/lib.rs`)
 hold data beside them at ids fixed by their purpose
 (`crates/project/src/fixed.rs`), like the Branches module `project`
@@ -994,6 +1006,29 @@ keeps the lens shift by having the target at its center. A recall goes
 through `recall_view`, which draws the same picture in a window of the same
 size whose free area still holds the frame, else fits the frame into the
 free area now, keeping the view's height in the world and zooming out only.
+
+**The comments.** `Annotations` (`crates/annotations/src/data.rs`) holds the
+threads of one document in its persistent data. Its first change creates it
+with `EnsureData`, and that entry and every change lie in the data's own
+scope, so no tab's Undo reaches a comment and none clears a Redo
+(`annotations::plan_change`). A pin stores a `TopoRef` and a point in the
+frame of its part, and `PartPins` (`crates/annotations/src/look_up.rs`)
+finds it in the model the cache holds, never saving the result. On a placed
+part `AssemblyPins` (`crates/annotations/src/placed.rs`) follows the
+placements the pin names through the occurrences of the shown assembly and
+asks `PartPins` of the part's own model, once per model, so a part that only
+moves is not asked again. `PartPins` refuses a name whose step is deleted or
+suppressed, which the names of a finished model alone would repair onto
+another step's face. `NameRegistry::repairs` gathers the candidates for lost
+names once per model. The model cache never
+reads the comments, so writing one builds nothing. Duplicating a document
+points the pins at the copy through `RemapReferences`. A part moved to its
+own document leaves its threads behind, so a tab reads those about its data
+from every annotations data (`annotations::threads_about`), also from one no
+document owns since Undo took the move back, and writes an answer where its
+thread is (`plan_change_in`). For a part edited in place the part's own model
+decides whether a pin is found, and the model of the placement where it
+shows. `look_up/counterpart.rs` finds the face of one in the other by its name.
 
 **The draft engine.** `module::draft::Draft<I>` (`crates/module/src/draft.rs`)
 is an item open in its dialog with its own undo: the item, where it comes
@@ -1777,7 +1812,8 @@ timeline, by the names things have in the views it gets. Spec: `docs/specs/docum
 
 **Dispatch.** A workspace registers as the kind of its module through
 `KindWorkspace` (`crates/workspace-kit/src/kinds.rs`: its module, label,
-detail, icon, how a tab opens it and its `Shared` state), implemented in
+detail, icon, how a tab opens it, its `Shared` state and how its tabs
+show the comments of everyone again), implemented in
 the `src/boundary.rs` of each workspace. `Kind::of_workspace` turns
 it into a `Kind` (`PART`, `ASSEMBLY`, `DRAWING` in
 `crates/cadara/src/workspaces.rs`),
@@ -2009,8 +2045,8 @@ through the parts (`overlay_layer/ghosts.rs`).
   the frame after the change that takes it past 4 ms, and one change alone
   can take longer. The view after one change is kept as the one before the
   next (`LastView`). `history_mode/timeline.rs` draws
-  the line on a canvas, `history_mode/local_time.rs` makes the local date
-  labels. The points of a branch come from `History::line`, which leads
+  the line on a canvas, `local_time.rs` of `workspace-kit` makes the local date
+  labels, for comments too. The points of a branch come from `History::line`, which leads
   through the branches it came from, and a point keeps the branch it shows
   the project on, so its copy (`Project::read_only_on`) is what a branch
   from there starts as. With every branch shown (`Lines`) each has a `Row`
@@ -2360,7 +2396,10 @@ the rest are buttons, panels, dialogs and sheets (`dialog.rs`), the
 toolbar, the Design timeline (`timeline.rs`), tree rows, tabs, the
 suggestion bar, and touch helpers (`pointer.rs`, `hit_area.rs`,
 `finger_tap.rs`, `two_finger_tap.rs`, `touch_hover.rs`,
-`system_keyboard.rs`). `density.rs`
+`system_keyboard.rs`). `text_area.rs`
+is the field of several lines with an undo of its own. `modifiers.rs`
+says which key shortcuts hold, Ctrl or Cmd, also in a browser on a Mac.
+`density.rs`
 holds what decides touch density, the only place that does: a finger
 touched the window this session, the user's setting, a Compact or Phone
 window. The shell sets them (`layout.rs`, `lib.rs`) and widgets read
@@ -2659,7 +2698,8 @@ place of the page's start function. It is a crate of its own since
   its key. The files of older versions lie in `.library/thumbnails` itself,
   shown on Main until the project renders its own. A note beside each file names what
   it shows by `model_cache::Content`, a hash of the persistent data of
-  everything its model is built from and the colors its bodies draw in. The
+  everything its model is built from and the colors its bodies draw in, so
+  comments ask for no new one. The
   listing holds the content of every document (`ProjectCard::contents`), also
   in `card.cache`, so `App::renew_thumbnails` finds the outdated thumbnail of a
   closed project without opening it, and only the render job replays the log.

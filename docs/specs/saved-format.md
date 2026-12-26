@@ -1030,10 +1030,11 @@ message:
   lines and on one side of the sketch's plane with a thickness from a
   parameter (`rib`), an imported plate with faces deleted
   (`delete-face`), moved (`offset-face`) or thickened (`thicken`), a Part and an Assembly with two
-  named views each (`named-views`) and an Assembly with three exploded
-  views, one with steps whose part was deleted (`exploded-views`), and
-  drawings of a part with holes and of an assembly (`drawing`), these three
-  saved as format version 2, all in
+  named views each (`named-views`), an Assembly with three exploded
+  views, one with steps whose part was deleted (`exploded-views`),
+  drawings of a part with holes and of an assembly (`drawing`), and the
+  parts and the Assembly of `pin-in-hole` with comments and a copy of a
+  commented part (`comments`), these four saved as format version 2, all in
   `tests/data/baselines/`, read
   as Import reads them and build every step of every part (error, warnings,
   bodies, solids, faces, edges, vertices, volume, bounds) and every
@@ -1599,14 +1600,16 @@ other data (`history-semantics.md` section 14).
 | `material library` | Materials `6d8a1de6-4086-42b7-9e56-c53a4175b4f4` | none |
 | `branch list` | Branches `ceff8557-a244-47a1-9f61-7e6e0cbfe813` | none |
 | `render setup` | Render setup `36946b0c-3443-4d5d-8558-afb3613a8cfa` | the document |
+| `annotations` | Annotations `478430b9-8af3-46ec-ae47-3ad0dda856da` | the document |
 | `project info` | Project info `f532d60a-0fd6-4fca-99ea-b336a51b1586` (section 17) | none |
 
 - Test vectors, for the root `7e57da7a-0000-4000-8000-000000000001`: the
   branch list is `295306ef-86ca-5e83-803b-fab738ba21d6`, the material
   library `7caba12a-a66e-5875-abf5-edce5b0526df`, the project info
-  `b11fe901-0742-50d3-87e1-9c18378dfeef`, and the render setup of the
-  document `da7a0000-0000-4000-8000-000000000003` is
-  `c909eb62-a941-5d72-8c8b-5cf7662571ba`.
+  `b11fe901-0742-50d3-87e1-9c18378dfeef`, and of the document
+  `da7a0000-0000-4000-8000-000000000003` the render setup is
+  `c909eb62-a941-5d72-8c8b-5cf7662571ba` and the annotations are
+  `f6dbcc70-68ff-57bf-b656-2d81983e8a80`.
 - A purpose this build does not know is kept, applies like any
   `EnsureData` and is reported once: a later build may know it.
 
@@ -1942,7 +1945,8 @@ module that does not have it:
   also has to rename those keys where a copy numbers the clocks anew
   (14.11).
 - the remap of the references inside its persistent data for a copy, the
-  map of `DuplicateDocument`. Assembly has it: a copy's placements and
+  map of `DuplicateDocument`. The Annotations module has it (14.18) and
+  Assembly too: a copy's placements and
   its list of inline parts name the copied inline parts. Part has none,
   since a Part names no other data.
 - whether its data is project wide. Branches and Project info (section 17)
@@ -2169,6 +2173,102 @@ one entry in the tab's scope. The transaction args, version 1:
 The persistent data serializes as `{"views":[{"id":"V1","name":"View 1","content":{...}}],"last_number":1}`
 with the deleted views in `views` too and their ids in `"deleted":["V1"]`
 once there are any, and is never stored.
+
+### 14.18 The Annotations module
+
+A module of the `annotations` crate, Annotations
+(`478430b9-8af3-46ec-ae47-3ad0dda856da`), at version 1, registered in
+`modules::registry`. Its data holds the comments of one document
+(`comments.md`), at the fixed id of `annotations` with the document as
+owner (14.6), and is never a document's primary data. It is written only
+when a user writes the first comment of a document.
+
+The first comment writes two entries, the first creating the data, the
+second adding the thread. Both, and every later change, are scoped to the
+annotations data, so no tab's Undo reaches a comment and none clears a
+tab's Redo:
+
+    {"lamport":31,"session":"A","wall_clock":...,"scope":"N1","seen":[[30,"A"]],"payload":{"Changes":[{"EnsureData":{"id":"N1","module":"478430b9-8af3-46ec-ae47-3ad0dda856da","owner":"D1","purpose":"annotations"}}]}}
+    {"lamport":32,"session":"A","wall_clock":...,"scope":"N1","seen":[[31,"A"]],"payload":{"Changes":[{"Transaction":{"id":"N1","args":{"module":"478430b9-8af3-46ec-ae47-3ad0dda856da","data":{"AddThread":{...}}}}}]}}
+
+The transaction args, version 1:
+
+    {"AddThread":{"thread":"T1","pin":{"data":"E1","on":{"Item":{"on":{...},"at":[10.0,12.0,30.0]}}},"comment":{"id":"C1","by":"U1","at":1798000000000,"text":"Too thin for an M6 screw"}}}
+    {"Answer":{"thread":"T1","comment":{"id":"C2","by":"U2","at":1798000060000,"text":"8 mm now"}}}
+    {"EditText":{"thread":"T1","comment":"C2","text":"10 mm now"}}
+    {"DeleteComment":{"thread":"T1","comment":"C2"}}
+    {"SetPin":{"thread":"T1","pin":{"data":"E1","on":"Whole"}}}
+    {"Resolve":{"thread":"T1","settles":["C1","C2"]}}
+    {"Reopen":{"thread":"T1"}}
+
+- `data` of a pin is the Part, Assembly or inline part it is about. `on` is
+  `"Whole"`, `{"Placement":"I1"}` for a placed part, or `Item`: `on` a
+  `TopoRef` as a step's pick stores it, `at` the clicked point in
+  millimeters in the frame of its part, and `instance` the placed part it
+  is on, left out for a part's own.
+- For a part inside a placed assembly `instance` is the outermost
+  placement, the one in the assembly the pin is about. Each further one is
+  an `Inserted` level around `on.name` and around every name in
+  `on.adjacency`, the one closest to the part innermost. `at`, the
+  fingerprint, `numbered` and `holes` are in the frame of the innermost
+  part, never in that of a placed assembly. Table places Gearbox as `I1`,
+  Gearbox places Leg as `I2` at x = 30, and the pin sits 5 mm from Leg's own
+  origin, at x = 35 in Gearbox:
+
+      {"Item":{"instance":"I1","on":{"name":{"step":"I2","kind":"Face","tag":"Inserted","parents":[{"step":"E1","kind":"Face","tag":{"ExtrudeCap":{...}},"parents":[]}]},"selector":...,"fingerprint":{"centroid":[5.0,5.0,40.0],...},"adjacency":[{"step":"I2","kind":"Edge","tag":"Inserted","parents":[{"step":"E1",...}]},...]},"at":[5.0,5.0,40.0]}}
+- `numbered` of an `Item` tells which faces or edges had a name an edit can
+  swap with its own: all whose names are equal after
+  `TopoName::unnumbered`, itself among them. It is left out when no other
+  is.
+  - `unnumbered` sets to 0 the hole's place among the centers in `HoleWall`
+    and `HoleFloor` and the `index` of `FaceExtrudeSide`,
+    `FaceExtrudeCapEdge`, `FaceExtrudeSpineEdge`, `FaceAmong`,
+    `EdgeBetween` and `VertexOf`. In `ExtrudeSide` and `ExtrudeCapEdge`
+    every fragment of a sketch curve becomes the whole curve. A
+    `SplitPiece` or `Twin` becomes the name it was made from. The same
+    happens in the parents, which are then sorted.
+  - Everything else stays: copies of a pattern, turns of a coil, sections of
+    a loft, faces of an imported body or of a lid, and curve fragments in every other
+    name.
+  - It holds a list of `[x, y, z]`, the centroids in millimeters in the
+    frame of the part, each face or edge once, sorted by its first name in
+    the order of `TopoName`, with all digits and not rounded. Above 300 of
+    them it holds only their number, as in `"numbered":412`.
+- `holes` is the same list for the first `HoleWall` or `HoleFloor` among the
+  parents of its name and theirs (`TopoName::hole`), so for the rim of a
+  hole or a fillet on it the middles of the walls, for an edge on the
+  shoulder of a counterbore those of the shoulders. It is left out for a
+  name without one and for the wall or floor itself and its pieces.
+- `copies` holds how many copies each pattern made that the name has a
+  `PatternInstance` of, without the original, in the order of
+  `TopoName::copies`: its own pattern first, then those of its parents. A
+  copy in a grid, a pattern of a pattern, has two. It is the highest number
+  a copy has in the model, so copies that landed nowhere at the end don't
+  count. It is left out without a pattern.
+- A build that reads a pin compares it with what these functions give then,
+  so a change of `unnumbered`, `hole`, `copies` or of the order of names is
+  a format change (`crates/modeling-module/tests/unnumbered.rs`).
+- `by` is the writer's user id (14.10), `at` milliseconds since 1970 by the
+  writer's clock. The order of threads and comments is the order of the
+  log, never `at`.
+- `AddThread` with the id of a thread there is and `Answer` with the id of
+  a comment of its thread do nothing, as does any change of a thread or
+  comment that is not there. `EditText` sets `edited`. `DeleteComment`
+  empties the text and sets `deleted`, and no later edit brings the text
+  back.
+- `Resolve` adds `settles` to the comments settled before, `Reopen` drops
+  them. A thread is resolved while every comment not deleted is settled.
+- A change with a blank text or a number that is not finite is never
+  written, and does nothing when it is read.
+- The module has no field hook, so of two changes of one text or one pin
+  the later in the log wins and the review shows nothing.
+- A copy of the document (14.8) takes the data at the fixed id for the
+  copy, each pin's `data` replaced by its copy where the document holds it.
+- A build that does not know the module refuses the file as 14.17 says.
+
+The persistent data serializes as `{"threads":[{"id":"T1","pin":{...},"comments":[{...}],"resolved":["C1","C2"]}]}`
+with `resolved` left out while no Resolve holds, `edited` and `deleted`
+left out when false, and is never stored.
 
 ## 15. The Materials module
 

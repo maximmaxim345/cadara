@@ -569,7 +569,7 @@ impl App {
         }
         match message {
             Message::Key(Key::Named(Named::Tab), modifiers) => {
-                let direction = workspace_kit::modifiers::tab_direction(*modifiers);
+                let direction = icara::modifiers::tab_direction(*modifiers);
                 direction.map(|to| icara::focus::step(to, None, true).discard())
             }
             Message::Escape | Message::Key(Key::Named(Named::Escape), _) => {

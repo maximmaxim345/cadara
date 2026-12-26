@@ -508,6 +508,10 @@ pub fn run(
     if state.view.before_draft.as_ref() != before {
         state.view.before_draft = before.cloned();
     }
+    let drawn = super::state::DrawnMesh(std::sync::Arc::clone(mesh));
+    if state.view.mesh.as_ref() != Some(&drawn) {
+        state.view.mesh = Some(drawn);
+    }
     let named_shown = state.inbox.named.as_ref().is_some_and(|named| {
         model.0.errors.iter().any(|e| {
             session

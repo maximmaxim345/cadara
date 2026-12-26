@@ -288,19 +288,34 @@ impl AssemblyWorkspace {
         }
     }
 
-    /// What a Parts row shows after its name: a pencil while its part keeps an open draft,
-    /// grounded or free, and the eye.
     /// Whether the Parts row of `instance` shows the pencil: its part keeps an open draft, made
     /// while it is edited in place at any of its placements or in its own tab.
     pub(crate) fn keeps_draft(cx: &ViewCx<'_>, instance: &Instance) -> bool {
         cx.shared.kinds.has_draft(cx.view, instance.source)
     }
 
+    /// The `count` of open comments on `source` in its own tab, which a press on it opens. `None`
+    /// without any.
+    fn comments_mark<'a>(
+        cx: &ViewCx<'_>,
+        source: project::DataId,
+        count: usize,
+    ) -> Option<iced::Element<'a, Message>> {
+        workspace_kit::comments::count_mark(
+            count,
+            &Self::source_name(cx, source),
+            Message::Row(RowMessage::OpenComments(source)),
+        )
+    }
+
+    /// What a Parts row shows after its name: the comments on its part, a pencil while the part
+    /// keeps an open draft, grounded or free, and the eye.
     fn row_marks<'a>(
         &self,
         cx: &ViewCx<'_>,
         instance: &Instance,
         hidden: bool,
+        comments: usize,
     ) -> iced::Element<'a, Message> {
         use iced::widget::{row, text};
         let id = instance.id;
@@ -318,6 +333,7 @@ impl AssemblyWorkspace {
             .then(|| icara::icon(icara::Icon::Draft, 14.0, icara::theme::INK))
             .map(|icon| icara::focus::said("open draft", icon));
         row![]
+            .push(Self::comments_mark(cx, instance.source, comments))
             .push(kept)
             .push(mark)
             .push(eye)
@@ -361,6 +377,7 @@ impl AssemblyWorkspace {
                 .color(icara::theme::DISABLED_INK);
             rows = rows.push(beside_gutter(container(none).padding([6, 6]).into()));
         }
+        let comments = annotations::open_counts(cx.view);
         for instance in &instances {
             let id = instance.id;
             let target = RowTarget::Instance(id);
@@ -372,7 +389,8 @@ impl AssemblyWorkspace {
             let glyph = Kind::placeholder(kind);
             let note = Self::row_note(cx, instance);
             let name = self.name_cell(target, Self::instance_name(cx, id), Some(note));
-            let trailing = self.row_marks(cx, instance, hidden.contains(&id));
+            let commented = comments.get(&instance.source).copied().unwrap_or_default();
+            let trailing = self.row_marks(cx, instance, hidden.contains(&id), commented);
             let error = self.instance_error(cx, instance);
             let row = icara::tree_row(
                 if inline {
@@ -728,6 +746,16 @@ impl AssemblyWorkspace {
         }
     }
 
+    /// Opens the part or assembly `source` in its own tab.
+    fn open_source(cx: &mut Cx<'_>, source: project::DataId) {
+        if let Some(document) = cx.view.owner_of(source) {
+            cx.request(workspace::Request::OpenTab {
+                document,
+                data: source,
+            });
+        }
+    }
+
     /// Row actions of the Parts, Joints and Exploded views panels.
     #[expect(clippy::too_many_lines, reason = "one arm per row action")]
     pub(crate) fn update_rows(
@@ -741,19 +769,19 @@ impl AssemblyWorkspace {
         }
         let editable = Self::draft(&cx.read()).is_none();
         match message {
-            RowMessage::Select(id) => self.select_row(cx, id),
+            RowMessage::Select(id) => {
+                if let Some(task) = self.comment_on_row(cx, id) {
+                    return task;
+                }
+                self.select_row(cx, id);
+            }
             RowMessage::ToggleExplosion(id)
             | RowMessage::EditExplosion(id)
             | RowMessage::DuplicateExplosion(id)
             | RowMessage::DeleteExplosion(id) => self.update_explosion_row(cx, id, &message),
             RowMessage::Open(id) => {
                 if let Some(source) = Self::assembly(&cx.read()).instance(id).map(|i| i.source) {
-                    if let Some(document) = cx.view.owner_of(source) {
-                        cx.request(workspace::Request::OpenTab {
-                            document,
-                            data: source,
-                        });
-                    }
+                    Self::open_source(cx, source);
                 }
             }
             RowMessage::EditInPlace(id) if editable => Self::edit_in_place(cx, id),
@@ -796,10 +824,8 @@ impl AssemblyWorkspace {
                 | None => {}
             },
             RowMessage::Place(part) if editable => self.insert(cx, part),
-            RowMessage::OpenPart(part) => cx.request(workspace::Request::OpenTab {
-                document: cx.document,
-                data: part,
-            }),
+            RowMessage::OpenPart(part) => Self::open_source(cx, part),
+            RowMessage::OpenComments(data) => cx.request(workspace::Request::OpenComments(data)),
             RowMessage::PartOwnDocument(part) if editable => Self::move_to_own_document(cx, part),
             RowMessage::DeletePart(part) if editable => {
                 self.confirm_delete = Some(RowTarget::Part(part));

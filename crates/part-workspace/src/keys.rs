@@ -407,7 +407,7 @@ impl PartWorkspace {
         self.handle(cx, Message::Draft(DraftMessage::AddStep(kind)))
     }
 
-    /// Esc: the pick list, a box selection and the Export dialog take it, then the Delete parameter question, typing, a point or curve drag, the pattern dialog and the delete confirm, then it ends a parameter edit, Section, a menu or a rename, else [`Self::back_out`]. `false` when nothing took it.
+    /// Esc: the pick list, a box selection, the Export dialog, the Delete parameter question and a comment take it, then typing, a point or curve drag, the pattern dialog and the delete confirm, then it ends a parameter edit, Section, a menu or a rename, else [`Self::back_out`]. `false` when nothing took it.
     pub(crate) fn escape_key(&mut self, cx: &mut Cx<'_>) -> bool {
         if Self::close_pick_list(cx.viewport) || self.size_list.take().is_some() {
             return true;
@@ -417,6 +417,9 @@ impl PartWorkspace {
             || crate::export::ExportDialog::escape(&mut self.export)
             || self.params.confirm_delete.take().is_some()
         {
+            return true;
+        }
+        if self.escape_comment(&cx.read()) {
             return true;
         }
         if self.number_edit.is_some()
@@ -640,7 +643,7 @@ pub fn shortcut(
     sketching: bool,
 ) -> Option<Message> {
     use iced::keyboard::{key::Named, Key};
-    let primary = workspace_kit::modifiers::primary_held(modifiers);
+    let primary = icara::modifiers::primary_held(modifiers);
     let plain = !primary && !modifiers.alt() && !modifiers.shift();
     if let Key::Character(c) = key.as_ref() {
         let step = step_of(c, modifiers.shift());
@@ -650,7 +653,7 @@ pub fn shortcut(
     }
     match key.as_ref() {
         Key::Named(Named::Enter) => Some(Message::Confirm),
-        Key::Named(Named::Tab) => workspace_kit::modifiers::tab_direction(modifiers)
+        Key::Named(Named::Tab) => icara::modifiers::tab_direction(modifiers)
             .map(|direction| Message::Number(NumberMessage::TabKey(direction))),
         Key::Character(c) if !primary && !modifiers.alt() && starts_number(c) => {
             Some(Message::Number(NumberMessage::TypeKey(c.to_string())))

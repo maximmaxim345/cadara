@@ -215,7 +215,8 @@ Layout as `project.png`: left `Project` panel (name, description, tags,
   assembly whose inline parts are hidden for a draft of one of them.
   Expanded state is remembered per user (not built yet): every folder
   starts collapsed when the app starts.
-- Document row: thumbnail, name, `edited <relative time>` right aligned.
+- Document row: thumbnail, name, the count of its open comments
+  (`comments.md` section 5.7), `edited <relative time>` right aligned.
   Double-click or Enter opens it in a tab (focuses the tab if already open).
   Single click selects.
 - A name too long for its row ends in an ellipsis, so the item count or

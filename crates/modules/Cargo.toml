@@ -19,6 +19,7 @@ assembly-module.workspace = true
 drawing-module.workspace = true
 materials.workspace = true
 render-setup.workspace = true
+annotations.workspace = true
 model-cache.workspace = true
 
 [dev-dependencies]

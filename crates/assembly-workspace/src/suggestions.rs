@@ -31,6 +31,9 @@ impl AssemblyWorkspace {
                 busy: false,
             });
         }
+        if let Some(bar) = self.comment_bar() {
+            return Some(bar);
+        }
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let assembly = Self::assembly(cx);
         let joint = self.selected_joint(cx).and_then(|id| assembly.joint(id));
@@ -77,6 +80,7 @@ impl AssemblyWorkspace {
             && !self.analysis.measuring()
             && !self.analysis.section_shown()
             && !self.analysis.interfering()
+            && !self.comment_sheet_shown(cx)
     }
 
     fn empty_suggestions(cx: &ViewCx<'_>) -> Vec<Suggestion<Message>> {

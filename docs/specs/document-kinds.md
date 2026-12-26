@@ -565,6 +565,8 @@ pub trait Read<S> { fn read(&self) -> ViewContext<'_, S>; }
 
 pub enum Request {
     OpenTab { document: DocumentId, data: DataId },
+    /// The same with the comments of everyone listed.
+    OpenComments(DataId),
     FileError(String),
     Thumbnails,
     ForceTouchDensity(bool),

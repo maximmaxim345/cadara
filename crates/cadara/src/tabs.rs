@@ -247,6 +247,22 @@ impl App {
         self.open_data(path, document, data);
     }
 
+    /// Opens `data` like [`Self::open_data`] with the comments of everyone listed.
+    pub(crate) fn open_comments(&mut self, path: &Path, data: project::DataId) {
+        let Some(view) = self.project_view_of(path) else {
+            return;
+        };
+        let (document, kind) = (view.owner_of(data), view.module_of(data));
+        if let Some(document) = document {
+            self.open_data(path, document, data);
+        }
+        if let Some(kind) = kind.and_then(crate::workspaces::kind_of) {
+            if let Some(shared) = self.shared.get_mut(&kind.module()) {
+                kind.show_all_comments(&mut **shared);
+            }
+        }
+    }
+
     /// Opens `data` of a document in a tab, or shows its tab when already open.
     pub(crate) fn open_data(
         &mut self,
@@ -1065,7 +1081,7 @@ pub fn event_message(event: &iced::Event, status: iced::event::Status) -> Option
         iced::Event::Keyboard(Key::KeyPressed { key, modifiers, .. })
             if status == iced::event::Status::Ignored =>
         {
-            let primary = workspace_kit::modifiers::primary_held(*modifiers);
+            let primary = icara::modifiers::primary_held(*modifiers);
             match key.as_ref() {
                 K::Named(Named::Escape) => TabMessage::CancelDrag,
                 K::Named(Named::Tab) if modifiers.control() => {

@@ -7,6 +7,7 @@
 //! sketch tools, the Design tree and its panels.
 
 mod chamfer_sizes;
+mod comments;
 mod constraint_tool;
 #[cfg(debug_driver)]
 mod debug;
@@ -283,6 +284,9 @@ pub struct PartWorkspace {
     /// The preview of a drawing changed, which frames it into the free view, also when it shows small.
     drawing_fit_pending: bool,
     draw_size: crate::draw_size::DrawSize,
+    comments: workspace_kit::comments::Comments,
+    /// What the pins of the comments were last looked up in.
+    pins_looked_up: Option<crate::comments::LookedUp>,
 }
 
 impl PartWorkspace {
@@ -382,6 +386,8 @@ impl PartWorkspace {
             drawing_fit_pending: false,
             draw_size: crate::draw_size::DrawSize::default(),
             value_drag_history: None,
+            comments: workspace_kit::comments::Comments::default(),
+            pins_looked_up: None,
         }
     }
 }
@@ -417,6 +423,8 @@ pub struct PartSession {
     pub bend_lines: bool,
     /// Drafts whose preview crashed the app or still waits for its first drawn build.
     pub preview_guards: workspace_kit::ui::recovery::PreviewGuards,
+    /// The open or closed Comments panel and the comments not posted yet.
+    pub comments: workspace_kit::comments::CommentSession,
 }
 
 impl PartSession {
@@ -445,6 +453,7 @@ impl PartSession {
             snap_off: false,
             bend_lines: true,
             preview_guards,
+            comments: workspace_kit::comments::CommentSession::default(),
         }
     }
 }

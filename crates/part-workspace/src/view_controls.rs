@@ -26,6 +26,8 @@ pub struct DialogKey {
     flat_pattern: Option<bool>,
     material: bool,
     export: bool,
+    /// The comment on a sheet.
+    comment: Option<u64>,
 }
 
 impl PartWorkspace {
@@ -37,6 +39,7 @@ impl PartWorkspace {
             && !self.side_dialog_open()
             && self.export.is_none()
             && self.flat_pattern.is_none()
+            && !self.comment_sheet_shown(cx)
         {
             let insets = workspace_kit::view_frame::column_insets(cx.viewport, &cx.layout);
             return Some(if bar {
@@ -240,6 +243,9 @@ impl PartWorkspace {
             flat_pattern: self.laying_out(),
             material: self.material.is_some(),
             export: self.export.is_some(),
+            comment: self
+                .comment_sheet_shown(cx)
+                .then(|| self.comments.card_key()),
         }
     }
 

@@ -1,4 +1,4 @@
-//! Wall clock times as the local date and time labels of the History timeline.
+//! Wall clock times as the local date and time labels of the History timeline and of comments.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -18,10 +18,12 @@ const MONTHS: [&str; 12] = [
 ];
 
 impl Local {
+    #[must_use]
     pub fn now() -> Self {
         local(i64::try_from(project::now_wall_clock()).unwrap_or(i64::MAX))
     }
 
+    #[must_use]
     pub fn of(time: SystemTime) -> Self {
         let millis = time
             .duration_since(UNIX_EPOCH)
@@ -29,11 +31,19 @@ impl Local {
         local(i64::try_from(millis).unwrap_or(i64::MAX))
     }
 
+    /// `millis` milliseconds since 1970.
+    #[must_use]
+    pub fn of_millis(millis: u64) -> Self {
+        local(i64::try_from(millis).unwrap_or(i64::MAX))
+    }
+
+    #[must_use]
     pub const fn same_day(self, other: Self) -> bool {
         self.year == other.year && self.month == other.month && self.day == other.day
     }
 
     /// Like "17 Dec".
+    #[must_use]
     pub fn date(self) -> String {
         let month = MONTHS[(self.month.clamp(1, 12) - 1) as usize];
         format!("{} {month}", self.day)
@@ -41,6 +51,7 @@ impl Local {
 
     /// The day as a label under the timeline on the day of `today`: "Today", "Yesterday",
     /// "Tue 15 Dec", or "15 Dec 2025" in another year.
+    #[must_use]
     pub fn day(self, today: Self) -> String {
         match today.days() - self.days() {
             0 => "Today".into(),
@@ -67,16 +78,31 @@ impl Local {
     }
 
     /// Like "10:38".
+    #[must_use]
     pub fn clock(self) -> String {
         format!("{:02}:{:02}", self.hour, self.minute)
     }
 
     /// Like "17 Dec, 10:38".
+    #[must_use]
     pub fn label(self) -> String {
         format!("{}, {}", self.date(), self.clock())
     }
 
+    /// Like "Today 10:38" on the day of `now`, else [`Self::label`] with the year if it differs.
+    #[must_use]
+    pub fn when(self, now: Self) -> String {
+        if self.same_day(now) {
+            format!("Today {}", self.clock())
+        } else if self.year == now.year {
+            self.label()
+        } else {
+            format!("{} {}, {}", self.date(), self.year, self.clock())
+        }
+    }
+
     /// Like "2026-12-17 10-38", for a file name.
+    #[must_use]
     pub fn stamp(self) -> String {
         format!(
             "{}-{:02}-{:02} {:02}-{:02}",

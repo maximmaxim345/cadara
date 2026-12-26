@@ -14,6 +14,8 @@ use std::sync::Arc;
 pub enum Request {
     /// Opens `data` of `document` in its own tab, or shows that tab when it is open.
     OpenTab { document: DocumentId, data: DataId },
+    /// Opens the tab of this data, or shows it, with the comments of everyone listed.
+    OpenComments(DataId),
     /// Shows a failed file operation in the shell's error banner.
     FileError(String),
     /// Renders the missing thumbnails of the project.
@@ -112,11 +114,12 @@ impl<S> Context<'_, S> {
         self.commit_in(cb, self.data)
     }
 
-    /// Applies `cb` into the undo history of `scope` and refreshes `view`. False, with the
-    /// reason shown and nothing applied, when the project takes no change now.
+    /// [`Context::commit`] into the undo history of `scope`, which no tab's Undo steps back when
+    /// `scope` is not the data of a tab. False, with the reason shown and nothing applied, when the
+    /// project takes no change now.
     ///
     /// # Panics
-    /// Panics when `cb` was not planned against this project or uses an unregistered module.
+    /// Panics as [`Context::commit`] does.
     pub fn commit_in(&mut self, cb: ChangeBuilder, scope: DataId) -> bool {
         if cb.writes_log() && self.tells_read_only() {
             return false;

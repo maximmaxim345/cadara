@@ -101,6 +101,9 @@ impl AssemblyWorkspace {
         {
             return Some(Message::Analysis(message));
         }
+        if let Some(message) = self.comments.debug_message(cx, head, arg) {
+            return Some(Message::Comment(message));
+        }
         if let Some(message) = workspace_kit::views::debug_message(head, arg, Self::views_setup(cx))
         {
             return Some(Message::Views(message));
@@ -374,6 +377,7 @@ impl AssemblyWorkspace {
                 .and_then(|m| snap.frame(&m.0))
                 .map_or_else(|| "gone".into(), |f| frame_text(&f))
         };
+        lines.extend(self.comments_dump(cx));
         for instance in Self::instances(cx) {
             let freedom = built
                 .as_ref()

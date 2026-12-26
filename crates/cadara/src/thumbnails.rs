@@ -790,7 +790,7 @@ impl App {
         let unchanged = matches!(
             &self.thumbnails.last_refresh,
             Some((project, last, _, seen))
-                if *project == path && *last == data && *seen == log_mark
+                if *project == path && *last == data && !self.drawing_changed(*seen)
         );
         self.thumbnails.last_refresh = Some((path.clone(), data, Instant::now(), log_mark));
         if !unchanged {
@@ -1456,6 +1456,26 @@ impl App {
         let _ = storage::fs::store().remove_dir_all(&dir);
     }
 
+    /// Whether the log from position `since` on holds more than comments, which no thumbnail shows.
+    fn drawing_changed(&self, (dropped, since): (u64, usize)) -> bool {
+        use project::{fixed::ANNOTATIONS_MODULE, Change, LogPayload};
+        let comments = |change: &Change| match change {
+            Change::EnsureData { module, .. } => *module == ANNOTATIONS_MODULE,
+            Change::Transaction { id, .. } => {
+                self.project_view.module_of(*id) == Some(ANNOTATIONS_MODULE)
+            }
+            _ => false,
+        };
+        dropped != self.project.times_dropped()
+            || self.project.log().get(since..).is_none_or(|entries| {
+                entries.iter().any(|entry| match entry.payload() {
+                    LogPayload::NewSession { .. } => false,
+                    LogPayload::Changes(changes) => !changes.iter().all(comments),
+                    _ => true,
+                })
+            })
+    }
+
     /// The data on screen changed since its last render, which [`Self::poll_thumbnails`] catches up on natively.
     pub(crate) fn thumbnail_outdated(&self) -> bool {
         cfg!(not(target_arch = "wasm32"))
@@ -1464,7 +1484,7 @@ impl App {
                 .thumbnails
                 .last_refresh
                 .as_ref()
-                .is_some_and(|(_, _, _, seen)| *seen != self.log_mark())
+                .is_some_and(|(_, _, _, seen)| self.drawing_changed(*seen))
     }
 
     /// Renders every data showing a body whose color changed since the last call, open or not. The
@@ -1521,7 +1541,9 @@ impl App {
         let log_mark = self.log_mark();
         match &self.thumbnails.last_refresh {
             Some((project, last, at, seen)) if *project == path && *last == data => {
-                if cfg!(not(target_arch = "wasm32")) && *seen != log_mark && at.elapsed() >= REFRESH
+                if cfg!(not(target_arch = "wasm32"))
+                    && at.elapsed() >= REFRESH
+                    && self.drawing_changed(*seen)
                 {
                     self.thumbnails.last_refresh =
                         Some((path.clone(), data, Instant::now(), log_mark));

@@ -8,6 +8,7 @@
 mod animation;
 mod body_materials;
 mod boundary;
+mod comments;
 #[cfg(debug_driver)]
 mod debug;
 mod dialogs;
@@ -43,9 +44,9 @@ pub type Cx<'a> = workspace::Context<'a, Shared>;
 /// The Assembly workspace's context while it is drawn.
 pub type ViewCx<'a> = workspace::ViewContext<'a, Shared>;
 
-/// Which dialog shows: the draft's, the Section panel's, whether the Interference panel frames
-/// the view, and whether Export lies over them.
-type DialogKey = (Option<Uuid>, Option<Uuid>, Option<bool>, bool);
+/// The dialog on screen: the draft, the edited section, whether the Interference panel frames
+/// the view, whether Export lies over them, and the comment on a sheet.
+type DialogKey = (Option<Uuid>, Option<Uuid>, Option<bool>, bool, Option<u64>);
 
 /// The Assembly workspace of one tab.
 pub struct AssemblyWorkspace {
@@ -151,6 +152,8 @@ pub struct AssemblyWorkspace {
     /// Where each exploded view was slid to, its play and what its trail lines read.
     slides: slide::Slides,
     params: parameters::ParamsUi,
+    comments: workspace_kit::comments::Comments,
+    placed_pins: comments::PlacedPins,
 }
 
 impl AssemblyWorkspace {
@@ -207,6 +210,8 @@ impl AssemblyWorkspace {
             drawn_apart: false,
             slides: slide::Slides::default(),
             params: parameters::ParamsUi::default(),
+            comments: workspace_kit::comments::Comments::default(),
+            placed_pins: comments::PlacedPins::default(),
         }
     }
 }
@@ -235,4 +240,6 @@ pub struct Shared {
     pub preview_guards: workspace_kit::ui::recovery::PreviewGuards,
     /// Names of the parts, joints, patterns and exploded views this session deleted, by id, for the Undo tip that brings them back.
     pub deleted_names: std::collections::HashMap<Uuid, String>,
+    /// The open or closed Comments panel and the comments not posted yet.
+    pub comments: workspace_kit::comments::CommentSession,
 }

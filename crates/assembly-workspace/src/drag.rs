@@ -394,6 +394,7 @@ impl AssemblyWorkspace {
             && !self.analysis.measuring()
             && !self.analysis.section_shown()
             && self.animation.is_none()
+            && self.comments.waiting().is_none()
             && Self::session(cx).exploded.is_none()
     }
 

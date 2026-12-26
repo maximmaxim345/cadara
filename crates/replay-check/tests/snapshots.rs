@@ -3,6 +3,7 @@
 //! opened from the start to the tip, back again and in jumps, so the snapshots a view starts from
 //! were taken by views below and above it, across the Undo and Redo entries of the baselines.
 
+use annotations::AnnotationsModule;
 use assembly_module::AssemblyModule;
 use drawing_module::DrawingModule;
 use modeling_module::ModelingModule;
@@ -36,12 +37,13 @@ fn same(a: &ProjectView, b: &ProjectView) -> bool {
                     || view.open_data_by_id::<AssemblyModule>(*id).is_some()
                     || view.open_data_by_id::<DrawingModule>(*id).is_some()
                     || view.open_data_by_id::<RenderSetupModule>(*id).is_some()
+                    || view.open_data_by_id::<AnnotationsModule>(*id).is_some()
             })
         })
     };
     assert!(
         only_known_modules(a) && only_known_modules(b),
-        "every data is a part, an assembly, a drawing or a render setup"
+        "every data is a part, an assembly, a drawing, a render setup or comments"
     );
     a.folders() == b.folders()
         && documents(a) == documents(b)
@@ -49,6 +51,7 @@ fn same(a: &ProjectView, b: &ProjectView) -> bool {
         && data_of::<AssemblyModule>(a) == data_of::<AssemblyModule>(b)
         && data_of::<DrawingModule>(a) == data_of::<DrawingModule>(b)
         && data_of::<RenderSetupModule>(a) == data_of::<RenderSetupModule>(b)
+        && data_of::<AnnotationsModule>(a) == data_of::<AnnotationsModule>(b)
 }
 
 fn check(name: &str, archive: &[u8]) {
@@ -149,6 +152,7 @@ baselines! {
     ball_arms: "ball-arms",
     body_materials: "body-materials",
     coil: "coil",
+    comments: "comments",
     datum_axes: "datum-axes",
     draft: "draft",
     taper: "taper",

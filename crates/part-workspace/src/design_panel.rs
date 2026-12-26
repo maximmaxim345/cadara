@@ -958,7 +958,7 @@ impl PartWorkspace {
                     self.can_group(cx)
                         .then_some(Message::Step(StepMessage::Group)),
                 )
-                .shortcut(format!("{}+G", workspace_kit::modifiers::primary_name())),
+                .shortcut(format!("{}+G", icara::modifiers::primary_name())),
             );
         }
         let suppress = steps.iter().any(|s| rows.contains(&s.id) && !s.suppressed);
@@ -968,9 +968,8 @@ impl PartWorkspace {
         ));
         if let Some(folder) = folder {
             items.push(
-                menu_item("Ungroup", Some(Message::Step(StepMessage::Ungroup(folder)))).shortcut(
-                    format!("{}+Shift+G", workspace_kit::modifiers::primary_name()),
-                ),
+                menu_item("Ungroup", Some(Message::Step(StepMessage::Ungroup(folder))))
+                    .shortcut(format!("{}+Shift+G", icara::modifiers::primary_name())),
             );
         }
         items.push(
@@ -1369,7 +1368,7 @@ pub fn held_press(modifiers: iced::keyboard::Modifiers, id: Uuid) -> Option<Mess
     if modifiers.shift() {
         Some(Message::Step(StepMessage::SelectRowsTo(id)))
     } else {
-        workspace_kit::modifiers::primary_held(modifiers)
+        icara::modifiers::primary_held(modifiers)
             .then_some(Message::Step(StepMessage::ToggleRow(id)))
     }
 }
@@ -1422,7 +1421,7 @@ pub fn tree_key(
     if modifiers.alt() {
         return None;
     }
-    if workspace_kit::modifiers::primary_held(modifiers) {
+    if icara::modifiers::primary_held(modifiers) {
         return match key.as_ref() {
             Key::Character(c) if c.eq_ignore_ascii_case("g") => Some(if modifiers.shift() {
                 TreeKey::Ungroup

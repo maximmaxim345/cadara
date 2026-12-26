@@ -273,7 +273,7 @@ only navigate once a pen was seen".
 ### 2.1 When they show
 
 Handles show on the selection (`viewport/selection_handle.rs`) while no
-dialog, sketch, Measure or Section is open, and only when the matching
+dialog, sketch, Measure, Section or comment is open, and only when the matching
 tool's fit is `Complete` with nothing dropped. The fit
 already knows whether the selection fills the tool, so the handle and the
 suggestion bar can never disagree with the toolbar.
@@ -528,12 +528,12 @@ constraints) have their own checks.
 | Nothing, empty part | Sketch (opens the plane picker) |
 | Nothing, a part with bodies | Sketch |
 | An origin plane | Sketch on it, Datum |
-| One flat face | Extrude, Sketch on face, Shell with this face open, Delete face, Measure, Fillet its edges, Export DXF |
-| A flat face that is mostly opening | Extrude, Sketch on face, Lid, Delete face, Measure, Fillet its edges, Export DXF |
+| One flat face | Extrude, Sketch on face, Shell with this face open, Comment, Delete face, Measure, Fillet its edges, Export DXF |
+| A flat face that is mostly opening | Extrude, Sketch on face, Lid, Comment, Delete face, Measure, Fillet its edges, Export DXF |
 | Several flat faces | Extrude, Shell with these faces open, Delete faces, Measure (two faces), Fillet their edges |
-| A curved face | Fillet its edges, Offset face, Thicken, Delete face, Shell with this face open, Measure |
-| One straight edge | Fillet, Chamfer, Measure |
-| A circular edge | Fillet, Chamfer, Circular pattern around its axis, Hole at its center, Measure |
+| A curved face | Fillet its edges, Offset face, Thicken, Delete face, Shell with this face open, Comment, Measure |
+| One straight edge | Fillet, Chamfer, Comment, Measure |
+| A circular edge | Fillet, Chamfer, Circular pattern around its axis, Hole at its center, Measure, Comment |
 | Several edges | Fillet, Chamfer |
 | A body (Parts row) | Move, Pattern, Flat pattern, Hide |
 | Sketch regions (outside sketch mode) | Extrude, Revolve (when the sketch has a line), Edit sketch and Export DXF (when all are in one sketch) |
@@ -743,7 +743,7 @@ switcher next to the panel button, on the Projects page too (5.6).
 
 ### 5.1 Panels and drawer
 
-- The side panels (the title box, Design, Parts and Parameters) scroll as
+- The side panels (the title box, Design, Parts, Comments and Parameters) scroll as
   one list. On Wide they are today's column, on the smaller sizes a drawer
   over the view. Neither has a close button.
 - One panel button shows and hides them on every size: a sidebar glyph (a
@@ -1189,6 +1189,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   they take expressions and parameter names. An own keypad with digits,
   operators and units may come after 0.1. `enterkeyhint="done"` labels the
   return key.
+- A field of several lines (`icara::text_area`) uses a hidden `<textarea>`
+  in the same way. Its return key starts a new line.
 - When the keyboard opens, `visualViewport` shrinks, and the shell moves an
   open sheet above the keyboard.
 - The bridge works around the framework (iced has no on-screen keyboard

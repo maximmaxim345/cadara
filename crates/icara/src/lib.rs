@@ -40,6 +40,7 @@ pub mod icon;
 pub mod inline_text;
 pub mod keep_focus;
 pub mod menu;
+pub mod modifiers;
 mod note_line;
 pub mod one_line;
 pub mod overflow;
@@ -68,6 +69,7 @@ pub mod tab_to;
 mod tag_pill;
 pub mod tap_area;
 pub mod tap_outside;
+pub mod text_area;
 pub mod theme;
 pub mod tile_grid;
 pub mod timeline;
@@ -115,8 +117,8 @@ pub use guide::{guide_marks, guide_pieces, guide_text, GuideMark, GuidePiece};
 pub use held_height::held_height_top;
 pub use hit_area::{hit_area, touch_target};
 pub use icon::{
-    drawing, drawings, eye_toggle, filled_icon, icon, icon_mark, icon_toggle, inline_icon, Drawing,
-    Icon,
+    count_button, drawing, drawings, eye_toggle, filled_icon, icon, icon_mark, icon_toggle,
+    inline_icon, Drawing, Icon,
 };
 pub use inline_text::{
     commit_outside, inline_text, inline_text_hint, on_escape, press_outside, MAX_INPUT, MAX_NAME,
@@ -152,6 +154,7 @@ pub use tab_to::tab_to;
 pub use tag_pill::{removable_tag, tag_labels, tag_pill, tag_row};
 pub use tap_area::{tap_area, TapArea};
 pub use tap_outside::tap_outside;
+pub use text_area::{text_area, TextArea, TextAreaChange, TextAreaContent};
 pub use theme::theme;
 pub use timeline::{show_row, timeline, DropLine, Gap, RailMark};
 pub use toolbar::{

@@ -168,7 +168,7 @@ impl App {
         key: &Key,
         modifiers: Modifiers,
     ) -> iced::Task<Message> {
-        let primary = workspace_kit::modifiers::primary_held(modifiers);
+        let primary = icara::modifiers::primary_held(modifiers);
         // An empty field in the gallery leaves Down and Tab to the tiles under it.
         let tiles = self
             .tool_search
@@ -181,7 +181,7 @@ impl App {
             }
             Key::Named(Named::Tab) if tiles => {
                 let from = Some(FIELD_ID.into());
-                return workspace_kit::modifiers::tab_direction(modifiers)
+                return icara::modifiers::tab_direction(modifiers)
                     .map_or_else(iced::Task::none, |direction| {
                         icara::focus::step(direction, from, false).discard()
                     });

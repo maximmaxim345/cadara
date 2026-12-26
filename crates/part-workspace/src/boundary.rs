@@ -186,6 +186,7 @@ pub enum Message {
     ValueBox(crate::value_box::ValueBoxMessage),
     DrawSize(crate::draw_size::DrawSizeMessage),
     Suggest(crate::suggestions::Suggest),
+    Comment(workspace_kit::comments::CommentMessage),
     /// The `Select` button: disarms the sketch tool, or ends Measure and Section.
     Select,
 }
@@ -244,6 +245,7 @@ impl PartWorkspace {
                             | TreeKey::ToggleVisibility
                     )
             ),
+            Message::Comment(comment) => comment.reads(),
             Message::Params(param) => {
                 matches!(
                     param,
@@ -369,11 +371,12 @@ impl PartWorkspace {
             Message::ValueBox(message) => return self.update_value_box(cx, &message),
             Message::DrawSize(message) => return self.update_draw_size(&cx.read(), message),
             Message::Suggest(suggest) => return self.suggest(cx, suggest),
+            Message::Comment(message) => return self.update_comments(cx, message),
         }
         iced::Task::none()
     }
 
-    /// The open dialog of the part on screen.
+    /// The open dialog of the part on screen, the comment sheet behind all others.
     fn dialog<'a>(&'a self, cx: &ViewCx<'a>) -> Option<workspace::Dialog<'a, Message>> {
         let section = || {
             self.analysis.section_dialog(
@@ -414,6 +417,7 @@ impl PartWorkspace {
                     })
                     .map(|panel| workspace::Dialog::unmeasured(panel.map(Message::Analysis)))
             })
+            .or_else(|| self.comment_sheet(cx))
     }
 
     /// The document page's layers of the part on screen.
@@ -425,7 +429,8 @@ impl PartWorkspace {
         let bar = self.suggestion_bar(cx);
         let dialog = self.dialog(cx);
         let exporting = self.export.is_some();
-        let overlays: [Option<iced::Element<'a, Message>>; 12] = [
+        let overlays: [Option<iced::Element<'a, Message>>; 13] = [
+            self.comment_card(cx).filter(|_| !exporting),
             self.ruler_overlay(cx),
             self.pick_tip(cx).filter(|_| !exporting),
             self.inference_tip(cx),
@@ -456,6 +461,7 @@ impl PartWorkspace {
                 )
                 .into(),
                 container(workspace_kit::box_select::overlay(cx.viewport)).into(),
+                self.comment_pins(cx),
             ],
             empty_state: None,
             side: [
@@ -472,6 +478,8 @@ impl PartWorkspace {
                 self.views_panel(cx)
                     .map(|panel| icara::waiting_panel(panel, exporting)),
                 Some(self.parts_panel(cx)),
+                self.comments_panel(cx)
+                    .map(|panel| icara::waiting_panel(panel, exporting)),
                 Some(icara::waiting_panel(self.parameters_panel(cx), exporting)),
             ]
             .into_iter()
@@ -516,6 +524,10 @@ impl workspace_kit::kinds::KindWorkspace for PartWorkspace {
 
     fn take_export(&mut self, now: bool) -> Option<workspace_kit::export::Job> {
         crate::export::ExportDialog::take_export(&mut self.export, now)
+    }
+
+    fn show_all_comments(shared: &mut PartSession) {
+        shared.comments.show_all();
     }
 
     fn user_changes(
@@ -581,6 +593,10 @@ impl Workspace for PartWorkspace {
         }
         if cx.shown && workspace_kit::view_frame::animating(cx.viewport) {
             subscriptions.push(iced::window::frames().map(|_| Message::Poll));
+        }
+        if cx.shown && self.comments.unsettled() {
+            subscriptions
+                .push(time::every(time::Duration::from_millis(100)).map(|_| Message::Poll));
         }
         iced::Subscription::batch(subscriptions)
     }

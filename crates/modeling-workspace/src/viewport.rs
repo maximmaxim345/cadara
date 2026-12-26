@@ -25,6 +25,7 @@ pub mod part_drag;
 pub mod part_picks;
 pub mod pick_list;
 pub mod picking;
+pub mod pins;
 pub mod plane_pick;
 pub mod point_drag;
 pub mod point_pick;

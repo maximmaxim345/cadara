@@ -159,6 +159,16 @@ pub struct ModelingViewportState {
     pub outbox: super::outbox::Outbox,
 }
 
+/// A mesh compared by identity, so states holding it stay cheap to compare.
+#[derive(Debug, Clone)]
+pub struct DrawnMesh(pub std::sync::Arc<model_mesh::rich_mesh::RichMesh>);
+
+impl PartialEq for DrawnMesh {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 /// What the view shows: the camera, the drawn model, the selection, the hover and the pointer.
 #[derive(Default, Clone, Debug, PartialEq)]
 // Input state is naturally a set of independent flags.
@@ -235,6 +245,8 @@ pub struct ViewState {
     pub model: Option<SharedModel>,
     /// The model before a previewed draft whose edges are drawn and picked instead of `model`'s.
     pub before_draft: Option<SharedModel>,
+    /// The mesh the view draws, made from `model`.
+    pub mesh: Option<DrawnMesh>,
     /// World box around the model and visible sketches, `None` when empty.
     pub scene_bounds: SceneBounds,
     /// Whether the model had a body on the previous update, so the first
@@ -256,6 +268,8 @@ pub struct ViewState {
     pub sketch_fit_pending: bool,
     /// The face or edge picked last, where the selection's handle sits.
     pub last_pick: Option<TopoName>,
+    /// The face or edge a click in the view picked last and where on it the click went.
+    pub clicked: Option<(TopoName, glam::Vec3)>,
     /// The view cube face, edge or corner under the cursor.
     pub view_cube_hover: Option<CubeRegion>,
     /// Where a left press on the view cube went down, a drag from it orbits.
@@ -415,6 +429,9 @@ pub struct Inbox {
     pub hovered_body: Option<modeling_module::body::BodyId>,
     /// What clicks pick right now (feature parameter panels set this).
     pub pick_mode: PickMode,
+    /// A click on a placed part picks its face or edge at once, not the part first, set by the
+    /// application.
+    pub items_first: bool,
     /// The instance whose faces snap picks pass over, the part of a joint's other snap.
     pub snaps_skip: Option<Uuid>,
     /// An image file picked for a draft, drawn until the project stores it.
@@ -840,17 +857,7 @@ impl ModelingViewportState {
     /// Starts panning at the current zoom so `screen`, the scene's box on
     /// screen, moves into the free part of the view or covers it where larger.
     pub fn pan_into_free_frame(&mut self, screen: iced::Rectangle, bounds: iced::Rectangle) {
-        let free = self.free_screen_rect(bounds);
-        let shift = |lo: f32, size: f32, free_lo: f32, free_size: f32| {
-            let (hi, free_hi) = (lo + size, free_lo + free_size);
-            if size <= free_size {
-                (free_lo - lo).max(0.0) + (free_hi - hi).min(0.0)
-            } else {
-                (free_lo - lo).min(0.0) + (free_hi - hi).max(0.0)
-            }
-        };
-        let dx = shift(screen.x, screen.width, free.x, free.width);
-        let dy = shift(screen.y, screen.height, free.y, free.height);
+        let iced::Vector { x: dx, y: dy } = self.free_frame_shift(screen, bounds);
         let Some((min, max)) = self.view.scene_bounds.filter(|_| dx != 0.0 || dy != 0.0) else {
             return;
         };
@@ -862,6 +869,27 @@ impl ModelingViewportState {
         self.view.camera.pan(-dx * scale, dy * scale);
         let to = std::mem::replace(&mut self.view.camera, from.clone());
         self.view.view_animation = Some(ViewAnimation::new(from, to));
+    }
+
+    /// How far on the screen `screen` has to move to lie in the free part of the view.
+    pub(super) fn free_frame_shift(
+        &self,
+        screen: iced::Rectangle,
+        bounds: iced::Rectangle,
+    ) -> iced::Vector {
+        let free = self.free_screen_rect(bounds);
+        let shift = |lo: f32, size: f32, free_lo: f32, free_size: f32| {
+            let (hi, free_hi) = (lo + size, free_lo + free_size);
+            if size <= free_size {
+                (free_lo - lo).max(0.0) + (free_hi - hi).min(0.0)
+            } else {
+                (free_lo - lo).min(0.0) + (free_hi - hi).max(0.0)
+            }
+        };
+        iced::Vector::new(
+            shift(screen.x, screen.width, free.x, free.width),
+            shift(screen.y, screen.height, free.y, free.height),
+        )
     }
 
     /// The part of the screen the floating panels leave free.
@@ -1049,6 +1077,7 @@ impl ModelingViewportState {
             return (name.tag == NameTag::Inserted).then_some(step);
         }
         (self.inbox.pick_mode == PickMode::Normal
+            && !self.inbox.items_first
             && self.view.last_active_sketch.is_none()
             && name.tag == NameTag::Inserted
             && !self.view.selected_parts.contains(&step)

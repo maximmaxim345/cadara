@@ -17,6 +17,9 @@ iced.workspace = true
 [dev-dependencies]
 iced_runtime.workspace = true             # The focus tests run tasks on a widget tree without a window
 
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-sys = { workspace = true, features = ["Navigator", "Window"] }
+
 [build-dependencies]
 i_overlay.workspace = true
 kurbo.workspace = true

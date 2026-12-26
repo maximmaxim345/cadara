@@ -46,6 +46,7 @@ scene.workspace = true
 merge-review.workspace = true
 modules.workspace = true
 render-setup.workspace = true
+annotations.workspace = true
 assembly-module.workspace = true
 materials.workspace = true
 occara.workspace = true

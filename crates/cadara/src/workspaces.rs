@@ -192,6 +192,11 @@ impl App {
                     self.open_data(&path, document, data);
                 }
             }
+            Request::OpenComments(data) => {
+                if let Some(path) = self.project_path().map(Path::to_path_buf) {
+                    self.open_comments(&path, data);
+                }
+            }
             Request::FileError(error) => {
                 let on = self
                     .tab()

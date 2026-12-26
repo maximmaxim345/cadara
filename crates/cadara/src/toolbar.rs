@@ -90,7 +90,7 @@ impl App {
                 Some(tip.filter(|_| !enabled).map_or(shortcut, String::from))
             })
         };
-        let primary = workspace_kit::modifiers::primary_name();
+        let primary = icara::modifiers::primary_name();
         let named = |verb: &str, name: Option<&String>| {
             name.map_or_else(|| verb.into(), |name| format!("{verb} {name}"))
         };

@@ -7,7 +7,6 @@
 
 mod branch_rows;
 mod follow;
-mod local_time;
 mod review;
 mod timeline;
 
@@ -22,7 +21,6 @@ use follow::{Follow, Landing};
 use icara::theme::{INK, INVERSE_INK, TEXT_HEADING, TEXT_SMALL};
 use iced::widget::{column, container, row, space, text};
 use iced::Length::Fill;
-pub use local_time::Local;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use project::{
     BranchId, Change, DataId, DocumentId, EntryDescription, EntryKind, History, LinePoint, LogKey,
@@ -35,6 +33,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 use workspace::{ChangeName, ItemChange, NumbersSet};
 use workspace_kit::kinds::{Show, WorkspaceState};
+use workspace_kit::local_time::Local;
 use workspace_kit::view_frame::FLOAT_MARGIN;
 
 /// Which per user state an earlier point shows, open point 7 of the spec.

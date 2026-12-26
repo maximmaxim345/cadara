@@ -41,7 +41,8 @@ impl PartWorkspace {
             || Self::session(cx).active_sketch.is_some()
             || self.analysis.measuring()
             || self.side_dialog_open()
-            || self.flat_pattern.is_some();
+            || self.flat_pattern.is_some()
+            || self.comments.open();
         let offer = if open {
             None
         } else {

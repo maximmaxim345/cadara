@@ -2,11 +2,11 @@
 //! selected point in blue, dates under it, zoomed and scrolled sideways. With every branch shown
 //! each has a row of its own, all on one scale.
 
-use super::local_time::Local;
 use icara::theme::{ACCENT, DIMMED_INK, INK, OUTLINE, PANEL, SEPARATOR, TEXT_CAPTION, TEXT_SMALL};
 use iced::time::{Duration, Instant};
 use iced::widget::canvas::{self, Frame, Geometry, Path, Stroke};
 use iced::{mouse, touch, window, Color, Point, Rectangle, Renderer, Size, Theme, Vector};
+use workspace_kit::local_time::Local;
 
 /// Height of the line with its tip row above and dates below.
 pub const HEIGHT: f32 = 64.0;
@@ -545,7 +545,7 @@ impl<M, F: Fn(Event) -> M> canvas::Program<M> for Program<'_, F> {
                     mouse::ScrollDelta::Lines { x, y } => (x * 40.0, y * 40.0),
                     mouse::ScrollDelta::Pixels { x, y } => (x, y),
                 };
-                if workspace_kit::modifiers::primary_held(state.modifiers) {
+                if icara::modifiers::primary_held(state.modifiers) {
                     Some(self.zoom(scale, (y / 200.0).exp(), at.x))
                 } else if self.line.scrolls && y.abs() > x.abs() {
                     None
