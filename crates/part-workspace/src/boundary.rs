@@ -446,10 +446,10 @@ impl PartWorkspace {
         use iced::Length::Fill;
 
         vec![
-            stack(self.annotation_overlays(cx))
-                .width(Fill)
-                .height(Fill)
-                .into(),
+            icara::let_through(
+                stack(self.annotation_overlays(cx)).width(Fill).height(Fill),
+                Self::chain_spots(cx),
+            ),
             container(Self::chain_end_mark(cx)).into(),
             stack(Self::section_number_marks(cx))
                 .width(Fill)

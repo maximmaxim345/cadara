@@ -712,6 +712,10 @@ pub const CHECK_DOT_RADIUS: f32 = 11.0;
 /// How far the pointer moves on screen from its last click before it points anywhere, like a drag's start.
 const REST_PX: f64 = 4.0;
 
+/// Screen radius around a point that closes a chain in which nothing takes the pointer from it, a
+/// little more than the radius a click snaps to it from.
+pub const CLOSING_REACH: f32 = 14.0;
+
 /// Clicks accumulated toward the current shape plus what the next click adds.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ToolState {
@@ -727,6 +731,12 @@ pub struct ToolState {
     pub drawing: Option<Uuid>,
     /// Points the line chain passed before its pending end, oldest first.
     chain: Vec<Uuid>,
+    /// The points a click closes the running chain on, as of the last click.
+    closers: Vec<Uuid>,
+    /// Where they lie, which the chain's values and signs keep clear of.
+    pub closing: Vec<Point2D>,
+    /// The side of the line being drawn its length shows on, 1 or -1 across its ruler.
+    pub line_side: Option<f64>,
     /// Constraints the next click adds, for the glyphs beside the cursor.
     pub hints: Vec<SketchConstraint>,
     /// Places points at the cursor, inferring nothing.
@@ -816,6 +826,31 @@ impl ToolState {
             .and_then(|_| self.pending.first().map(|p| p.pos))
     }
 
+    /// Finds the points that close the chain once a click made `changes` to `sketch`.
+    fn find_closers(&mut self, sketch: &Sketch, changes: &[SketchChange]) {
+        let mut drawn = sketch.clone();
+        for change in changes {
+            drawn.apply_change(change.clone());
+        }
+        self.closers = match (self.pending.first(), self.chain_start) {
+            (Some(end), Some(start)) => loop_ends(&drawn, end.point, start),
+            _ => vec![],
+        };
+        self.find_closing(&drawn);
+    }
+
+    /// Finds where the points that close the chain lie in `sketch` now.
+    fn find_closing(&mut self, sketch: &Sketch) {
+        // A chain of one line only runs back over itself on its first point.
+        let first = self.chain_start.filter(|_| self.chain.len() < 2);
+        self.closing = self
+            .closers
+            .iter()
+            .filter(|id| self.chain_start.is_some() && Some(**id) != first)
+            .filter_map(|id| sketch.point_position(*id))
+            .collect();
+    }
+
     /// Drops the points placed toward the shape, `false` when there were none.
     pub fn end_chain(&mut self) -> bool {
         if self.pending.is_empty() && self.chain_start.is_none() {
@@ -828,6 +863,11 @@ impl ToolState {
     /// Moves a line chain's pending end back to the last of its points `sketch`
     /// still has, as after an undo, and drops the shape when none is left.
     pub fn forget_missing(&mut self, sketch: &Sketch) {
+        self.move_back(sketch);
+        self.find_closing(sketch);
+    }
+
+    fn move_back(&mut self, sketch: &Sketch) {
         self.drawing = self
             .drawing
             .filter(|id| sketch.spline_points(*id).is_some());
@@ -1058,6 +1098,31 @@ pub(super) fn closes_loop(sketch: &Sketch, start: Uuid, end: Uuid, chain_start: 
     joined(start, &joins).contains(&end)
 }
 
+/// The points a line from `start` closes a loop on, those [`closes_loop`] takes.
+fn loop_ends(sketch: &Sketch, start: Uuid, chain_start: Uuid) -> Vec<Uuid> {
+    let mut ends: Vec<Uuid> = (sketch.entities.iter())
+        .flat_map(|(_, entity)| match entity {
+            SketchEntity::Line { start, end }
+            | SketchEntity::Arc { start, end, .. }
+            | SketchEntity::EllipticalArc { start, end, .. } => vec![*start, *end],
+            SketchEntity::Spline { through, .. } => (through.first().into_iter())
+                .chain(through.last())
+                .map(|p| p.point)
+                .collect(),
+            _ => vec![],
+        })
+        .collect();
+    ends.sort_unstable();
+    // Curves meet in a point two of them share, which is no free end.
+    let mut free: Vec<Uuid> = (ends.chunk_by(|a, b| a == b))
+        .filter(|same| same.len() == 1 && same[0] != start && same[0] != chain_start)
+        .map(|same| same[0])
+        .filter(|end| closes_loop(sketch, start, *end, chain_start))
+        .collect();
+    free.push(chain_start);
+    free
+}
+
 /// `point` and the points `joins` link it to, directly or through others, never through the origin.
 fn joined(point: Uuid, joins: &[[Uuid; 2]]) -> Vec<Uuid> {
     let mut reached = vec![point];
@@ -1115,6 +1180,8 @@ struct Proposal {
     sizes: Vec<SketchConstraint>,
     /// What `sizes` measure on while the click completes no shape.
     trial: Vec<SketchChange>,
+    /// Whether the click closes the chain in place of the typed length.
+    unsized_close: bool,
 }
 
 /// Where a cursor lands on the sketch plane, in sketch units, with the screen pixels per unit there.
@@ -1125,6 +1192,41 @@ pub struct Cursor {
 }
 
 fn propose(
+    tool: SketchTool,
+    state: &ToolState,
+    ids: &mut Ids,
+    classified: &mut Classified,
+    cursor: Cursor,
+    sketch: &Sketch,
+) -> Proposal {
+    let proposal = propose_sized(tool, state, ids, classified, cursor, sketch);
+    if tool != SketchTool::Line || state.free || !state.holds_size() {
+        return proposal;
+    }
+    // A typed length would stop short of the point that closes the chain, which wins over it.
+    let aimed = (state.closing.iter())
+        .any(|at| dist2d(*at, cursor.pos) * cursor.px_per_world <= POINT_SNAP_PX);
+    if !aimed {
+        return proposal;
+    }
+    let untyped = ToolState {
+        typed: [None; 2],
+        ..state.clone()
+    };
+    ids.next = 0;
+    let closing = propose_sized(tool, &untyped, ids, classified, cursor, sketch);
+    if closing.output.finished {
+        Proposal {
+            unsized_close: true,
+            ..closing
+        }
+    } else {
+        proposal
+    }
+}
+
+/// What a click at the cursor does with the typed sizes held.
+fn propose_sized(
     tool: SketchTool,
     state: &ToolState,
     ids: &mut Ids,
@@ -1143,6 +1245,7 @@ fn propose(
         guide: vec![],
         sizes: vec![],
         trial: vec![],
+        unsized_close: false,
     };
     match tool {
         SketchTool::Select | SketchTool::Project | SketchTool::Constrain(_) => {}
@@ -1581,6 +1684,22 @@ fn stored_points(pending: &[Placed], sketch: &Sketch, changes: &[SketchChange]) 
         .collect()
 }
 
+/// The points placed toward a shape and what their constraints refer to.
+fn pending_refs(pending: &[Placed]) -> Vec<Uuid> {
+    pending
+        .iter()
+        .flat_map(|p| {
+            p.changes
+                .iter()
+                .flat_map(|change| match change {
+                    SketchChange::AddConstraint { constraint, .. } => constraint.refs(),
+                    _ => vec![],
+                })
+                .chain([p.point])
+        })
+        .collect()
+}
+
 /// Feed one primary click at `cursor` into the active tool.
 #[must_use]
 pub fn tool_click(
@@ -1654,27 +1773,19 @@ pub fn tool_click(
     if !matches!(state.pending.len(), 2 | 4) {
         state.sweep = 0.0;
     }
-    let pending: Vec<Uuid> = state
-        .pending
-        .iter()
-        .flat_map(|p| {
-            p.changes
-                .iter()
-                .flat_map(|change| match change {
-                    SketchChange::AddConstraint { constraint, .. } => constraint.refs(),
-                    _ => vec![],
-                })
-                .chain([p.point])
-        })
-        .collect();
-    state.carried = state.model.used_by(&pending);
+    state.carried = state.model.used_by(&pending_refs(&state.pending));
     let mut out = proposal.output;
     state.stored = stored_points(&state.pending, held, &out.changes);
     out.changes = state.model.stored_in(out.changes);
     out.changes.extend(mark_automatic(&out.inferred));
+    if draws_chain(tool) {
+        state.find_closers(held, &out.changes);
+    }
     if out.committed {
-        out.changes
-            .extend(sizes::typed_dimensions(tool, state, &proposal.sizes));
+        if !proposal.unsized_close {
+            out.changes
+                .extend(sizes::typed_dimensions(tool, state, &proposal.sizes));
+        }
         state.preview.clear();
         state.settled = [None; 2];
     }
@@ -1687,6 +1798,7 @@ pub fn tool_click(
     state.clicked = Some(cursor.pos);
     state.size_side = None;
     state.side_held = false;
+    state.line_side = None;
     let at = state.pending.first().map_or(cursor.pos, |p| p.pos);
     state.sizes = sizes::live(tool, state, at, &[], None);
     out.finished |=
@@ -1910,6 +2022,7 @@ fn follow(
         drawn.as_ref().or(trial.as_ref()),
     );
     sizes::hold_side(tool, state, proposal.pos, cursor.px_per_world);
+    sizes::hold_line_side(state, sketch, cursor.px_per_world);
     state.preview = if tool == SketchTool::Point {
         proposal
             .output
@@ -1959,7 +2072,7 @@ pub fn type_size(
     Some(follow(tool, state, cursor, sketch, true))
 }
 
-/// Places the shape being drawn as a click at the last cursor would.
+/// Places the shape being drawn as a click at the last cursor would, a line with its typed length.
 #[must_use]
 pub fn place_at_cursor(
     tool: SketchTool,
@@ -1967,6 +2080,8 @@ pub fn place_at_cursor(
     sketch: &Sketch,
 ) -> Option<ToolOutput> {
     let cursor = state.cursor?;
+    // Only a click takes the point that closes the chain over a typed length.
+    state.closing.clear();
     Some(tool_click(tool, state, cursor, sketch))
 }
 

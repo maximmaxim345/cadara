@@ -380,3 +380,55 @@ fn a_rectangle_typed_before_a_direction_goes_right_and_up() {
     assert!(xs.iter().chain(&ys).all(|v| *v >= -0.03), "{xs:?} {ys:?}");
     assert!((span(&xs) - 6.0).abs() < 1e-9 && (span(&ys) - 2.0).abs() < 1e-9);
 }
+
+/// Two sides of a triangle from the origin, with the length 0.5 typed into the third while the
+/// pointer lies on the first point.
+fn typed_on_the_first_point() -> (Sketch, ToolState) {
+    let mut sketch = Sketch::default();
+    let mut state = ToolState::default();
+    for corner in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0)] {
+        tool_hover(
+            SketchTool::Line,
+            &mut state,
+            at(corner.0, corner.1),
+            &sketch,
+        );
+        let click = tool_click(
+            SketchTool::Line,
+            &mut state,
+            at(corner.0, corner.1),
+            &sketch,
+        );
+        for change in click.changes {
+            sketch.apply_change(change);
+        }
+    }
+    tool_hover(SketchTool::Line, &mut state, at(0.4, 0.4), &sketch);
+    type_size(SketchTool::Line, &mut state, 0, Some(0.5), &sketch);
+    tool_hover(SketchTool::Line, &mut state, at(0.03, 0.02), &sketch);
+    (sketch, state)
+}
+
+#[test]
+fn a_click_that_closes_the_chain_drops_the_typed_length() {
+    let (mut sketch, mut state) = typed_on_the_first_point();
+    let out = tool_click(SketchTool::Line, &mut state, at(0.03, 0.02), &sketch);
+    assert!(out.finished, "the click closes the chain");
+    for change in out.changes {
+        sketch.apply_change(change);
+    }
+    assert!(lengths(&sketch).is_empty(), "{:?}", lengths(&sketch));
+    assert_eq!(sketch.points.len(), 3);
+}
+
+#[test]
+fn enter_places_the_typed_length_over_the_first_point() {
+    let (mut sketch, mut state) = typed_on_the_first_point();
+    let out = place_at_cursor(SketchTool::Line, &mut state, &sketch).expect("hovered");
+    assert!(!out.finished, "the line ends short of the first point");
+    for change in out.changes {
+        sketch.apply_change(change);
+    }
+    let lengths: Vec<f64> = lengths(&sketch).iter().map(|(value, ..)| *value).collect();
+    assert_eq!(lengths, [0.5]);
+}

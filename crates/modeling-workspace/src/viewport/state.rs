@@ -498,6 +498,9 @@ pub struct Inbox {
     /// The box of the field typing a dimension, around the spot of its value in pixels, with
     /// the dimension it changes, `None` for a new one.
     pub dimension_field: Option<(Option<Uuid>, iced::Rectangle)>,
+    /// The width in pixels of the field typing into a size of the shape being drawn, `None` while
+    /// nothing is typed, set by the application.
+    pub size_field: Option<f64>,
     /// The armed Dimension started from a complete selection and ends once placed, set by the application.
     pub dimension_from_selection: bool,
     /// Pixel widths of the dimension pills of the active sketch, set by the application.

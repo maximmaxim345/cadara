@@ -121,6 +121,31 @@ pub(super) fn hold_side(tool: SketchTool, state: &mut ToolState, at: Point2D, px
     }
 }
 
+/// How far off the line being drawn the middle of its chain lies in pixels before the length
+/// changes sides, so it doesn't jump back and forth while the line runs straight on.
+const LINE_SIDE_PX: f64 = 12.0;
+
+/// Puts the length of a running chain's line on the side away from the lines before it.
+pub(super) fn hold_line_side(state: &mut ToolState, sketch: &Sketch, px_per_world: f64) {
+    let Some(ruler) = state.sizes.first().and_then(|size| size.ruler.as_ref()) else {
+        return;
+    };
+    let passed: Vec<Point2D> = (state.chain.iter())
+        .filter_map(|id| sketch.point_position(*id))
+        .collect();
+    if state.chain_start.is_none() || passed.is_empty() {
+        return;
+    }
+    #[allow(clippy::cast_precision_loss, reason = "a chain has few points")]
+    let across = passed
+        .iter()
+        .map(|at| ruler.offset_through(*at) / passed.len() as f64)
+        .sum::<f64>();
+    if state.line_side.is_none() || across.abs() * px_per_world >= LINE_SIDE_PX {
+        state.line_side = Some(if across > 0.0 { -1.0 } else { 1.0 });
+    }
+}
+
 /// Turns the side above a drawing finger, in radians, so little that it only decides between two
 /// other sides as far from it.
 const AWAY_FROM_FINGER: f64 = 1e-6;
