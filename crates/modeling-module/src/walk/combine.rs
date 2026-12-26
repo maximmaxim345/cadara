@@ -127,7 +127,7 @@ impl WalkState<'_> {
                 let tools_volume = total(&self.volumes, &operands);
                 let added = total(&self.volumes, &pieces) - self.volume_of(&target.shape);
                 let message = if pieces.len() > 1 || combined.solids().len() > pieces.len() {
-                    Some("A tool doesn't touch the target, so it stays a separate part.")
+                    Some("One of the other bodies doesn't touch the body to keep, so it stays a separate part.")
                 } else if added <= tools_volume * 1e-6 {
                     Some("This adds nothing.")
                 } else {

@@ -62,7 +62,7 @@ impl LoftChange {
     pub const fn undo_name(&self) -> &'static str {
         match self {
             Self::SetSections(_) => "Set sections",
-            Self::SetMode(_) | Self::SetOwnsFaces(_) => "Set mode",
+            Self::SetMode(_) | Self::SetOwnsFaces(_) => "Set operation",
             Self::SetCenterline(_) => "Set centerline",
         }
     }

@@ -864,13 +864,13 @@ pub enum DatumError {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum PatternError {
-    #[error("A picked feature is no longer before the pattern. Pick the features again.")]
+    #[error("A picked step is no longer before the pattern. Pick the steps again.")]
     MissingSource,
-    #[error("A picked feature was deleted. Pick the features again.")]
+    #[error("A picked step was deleted. Pick the steps again.")]
     DeletedSource,
     #[error("A picked body is no longer in the model. Pick the bodies again.")]
     MissingBody,
-    #[error("The picked features add or remove nothing to copy. Pick other features.")]
+    #[error("The picked steps add or remove nothing to copy. Pick other steps.")]
     NoMaterial,
     #[error("Enter a count of 2 or more.")]
     Count,
@@ -950,22 +950,20 @@ pub enum CoilError {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum CombineError {
-    #[error("The target body is no longer in the model. Pick it again.")]
+    #[error("The body to keep is no longer in the model. Pick it again.")]
     MissingTarget,
-    #[error("A tool body is no longer in the model. Pick the tools again.")]
+    #[error("One of the other bodies is no longer in the model. Pick them again.")]
     MissingTool,
-    #[error(
-        "This cut would remove the whole target. Pick other tools, or delete the target instead."
-    )]
+    #[error("This would remove the whole body to keep. Pick other bodies, or delete it instead.")]
     RemovesTarget,
     #[error(
-        "The tools don't overlap the target, so nothing would be left. Pick tools that overlap it."
+        "The other bodies don't overlap the body to keep, so nothing would be left. Pick bodies that overlap it."
     )]
     NothingLeft,
     #[error("The bodies could not be combined. Try a slightly different size or position.")]
     Boolean,
     #[error(
-        "Each tool overlaps the target, but no part of it lies in all of them, so nothing would be left. Pick tools that overlap each other inside the target."
+        "Each other body overlaps the body to keep, but no part of it lies in all of them, so nothing would be left. Pick bodies that overlap each other inside it."
     )]
     NoCommonPart,
 }

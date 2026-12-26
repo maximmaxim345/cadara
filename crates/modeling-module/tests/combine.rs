@@ -541,7 +541,7 @@ fn a_join_with_a_tool_apart_warns_and_keeps_the_tool_as_its_part() {
             .iter()
             .map(|w| w.message.as_str())
             .collect::<Vec<_>>(),
-        ["A tool doesn't touch the target, so it stays a separate part."]
+        ["One of the other bodies doesn't touch the body to keep, so it stays a separate part."]
     );
     assert!(built.bodies.iter().any(|b| b.id == tool));
 }

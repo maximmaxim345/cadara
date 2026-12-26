@@ -337,7 +337,7 @@ impl SweepChange {
             Self::SetPathSketch(_) => "Set path sketch",
             Self::SetPath(_) | Self::SetAlong(_) => "Set path",
             Self::SetChain(_) => "Set chain selection",
-            Self::SetMode(_) => "Set mode",
+            Self::SetMode(_) => "Set operation",
             Self::SetOrientation(_) => "Set orientation",
             Self::SetTwist(_) => "Set twist",
             Self::SetTaper(_) => "Set taper",
