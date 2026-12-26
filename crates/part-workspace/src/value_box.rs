@@ -277,7 +277,7 @@ impl PartWorkspace {
         edit.filter(|edit| edit.number == number)?.held
     }
 
-    /// A digit, `.` or `-` typed outside text fields: replaces the number that takes typing with `text`,
+    /// A character typed outside text fields: replaces the number that takes typing with `text`,
     /// or adds it to the number already typed into, and opens it for more.
     pub(crate) fn type_key(&mut self, cx: &mut Cx<'_>, text: &str) -> iced::Task<Message> {
         let dragging = cx

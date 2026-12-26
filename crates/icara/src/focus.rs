@@ -40,8 +40,8 @@ use iced::advanced::widget::operation::{
     then, Focusable, Operation, Outcome, Scrollable, TextInput,
 };
 use iced::advanced::widget::{operate, Id};
-use iced::keyboard::{Key, Modifiers};
-use iced::{Rectangle, Task, Vector};
+use iced::keyboard::{self, Key, Modifiers};
+use iced::{Event, Rectangle, Task, Vector};
 use std::any::Any;
 use std::cell::{Cell, RefCell};
 
@@ -131,6 +131,7 @@ pub struct Reached {
 thread_local! {
     static SHOWN: RefCell<Option<Shown>> = const { RefCell::new(None) };
     static TOOK_ESC: Cell<bool> = const { Cell::new(false) };
+    static COVERED: Cell<bool> = const { Cell::new(false) };
 }
 
 /// The control that has the ring, as [`root()`] last saw it.
@@ -149,6 +150,62 @@ fn starts_number(text: &str) -> bool {
 fn types_number(key: &Key, modifiers: Modifiers) -> bool {
     matches!(key, Key::Character(c) if starts_number(c))
         && (modifiers - Modifiers::SHIFT).is_empty()
+}
+
+/// The key press as the text it types: with Shift the sign on the key, like `(` for Shift+9, else
+/// `key`, which shortcuts are bound to.
+#[must_use]
+pub fn typed_key(key: &Key, modified_key: &Key, modifiers: Modifiers) -> Key {
+    match modified_key {
+        Key::Character(c)
+            if modifiers == Modifiers::SHIFT && !c.chars().any(char::is_alphabetic) =>
+        {
+            modified_key.clone()
+        }
+        _ => key.clone(),
+    }
+}
+
+/// Whether a key typing `text` starts a formula rather than a number: a letter, `_`, `(` or `=`.
+#[must_use]
+pub fn starts_formula(text: &str) -> bool {
+    let mut chars = text.chars();
+    matches!((chars.next(), chars.next()), (Some(c), None) if c.is_alphabetic() || "_(=".contains(c))
+}
+
+/// What the key press of `event` types, by [`typed_key()`], and its modifiers.
+fn typed(event: &Event) -> Option<(Key, Modifiers)> {
+    match event {
+        Event::Keyboard(keyboard::Event::KeyPressed {
+            key,
+            modified_key,
+            modifiers,
+            ..
+        }) => Some((typed_key(key, modified_key, *modifiers), *modifiers)),
+        _ => None,
+    }
+}
+
+/// Whether the key press of `event` starts typing into a number that has the ring.
+fn types_into_number(event: &Event) -> bool {
+    typed(event).is_some_and(|(key, modifiers)| {
+        types_number(&key, modifiers)
+            || (types_formula(&key, modifiers)
+                && shown().is_some_and(|ring| ring.area == Area::Dialog))
+    })
+}
+
+/// Whether `key` pressed with `modifiers` types the start of a formula.
+fn types_formula(key: &Key, modifiers: Modifiers) -> bool {
+    matches!(key, Key::Character(c) if starts_formula(c))
+        && (modifiers - Modifiers::SHIFT).is_empty()
+}
+
+/// Whether a menu or a dialog that covers the page was open at the last key press, so what it
+/// typed isn't meant for a number under it.
+#[must_use]
+pub fn covered() -> bool {
+    COVERED.get()
 }
 
 /// Whether the last Esc only took the ring away or went to [`on_escape`](crate::on_escape), for an

@@ -55,6 +55,7 @@ pub(super) const fn committed(
         inferred,
         committed: true,
         finished: false,
+        formulas: Vec::new(),
     }
 }
 

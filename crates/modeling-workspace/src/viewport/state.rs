@@ -606,6 +606,8 @@ pub struct Inbox {
     pub animating: bool,
     /// The number of the drafted step that takes typing, whose handle shows where the walk placed one, set by the application.
     pub handle_number: Option<modeling_module::number::Number>,
+    /// F types into a number instead of framing the model, set by the application.
+    pub fit_key_types: bool,
     /// The tool whose handle the selection shows, set by the application from the tool fits.
     pub handle_offer: Option<super::value_handle::SelectionTool>,
     /// Sections cutting the view together, set by the application.

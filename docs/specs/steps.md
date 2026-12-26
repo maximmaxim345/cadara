@@ -78,17 +78,17 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 - A list of rows, like the pairs of Interference or the documents of the Insert
   picker, is one stop too, also with a heading between its rows. Tab enters it
   at the selected row and Up, Down, Home and End move along.
-- On a number, Space opens the field with its text selected, and a digit, `.`
-  or `-` replaces the number right away. Backspace and Delete do nothing
+- On a number, Space opens the field with its text selected, and a digit, `.`,
+  `-`, a letter, `(` or `=` replaces the number right away. Backspace and Delete do nothing
   there, so they never delete what is selected in the view. A text field gets
   the caret from Tab.
-- A digit typed while the ring is on something else goes to the next number
+- A digit or a letter typed while the ring is on something else goes to the next number
   after it, so `10`, Tab, `5`, Enter, Enter sets two numbers and accepts, also
   with a button between them. The field opens with the digit itself, so a
   Space or Enter typed right after it is part of the typing.
 - Without a ring everything works as before: Space opens the tool search,
-  letters start tools and Enter accepts. `S` opens the search also with a
-  ring, which then goes away.
+  Enter accepts, and letters go to the number with the blue outline
+  (`ux-core.md` 2.4.1) or start their tool in a dialog without one.
 - Only the keyboard shows a ring. A click, a tap or a drag anywhere takes it
   away, and so do typing into a field and closing the dialog. The next Tab
   starts anew, also in the same dialog opened again.
