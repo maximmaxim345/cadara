@@ -1752,6 +1752,17 @@ impl WorkspaceHarness {
             .map(|notice| notice.text)
     }
 
+    /// The labels of the buttons in the workspace's notice.
+    #[must_use]
+    pub fn notice_buttons(&self) -> Vec<&'static str> {
+        self.workspace
+            .panels(self.show())
+            .notice
+            .map_or_else(Vec::new, |notice| {
+                notice.buttons.iter().map(|(label, _)| *label).collect()
+            })
+    }
+
     /// Applies `changes` to the data `data` past the workspace, as another person's changes
     /// arrive while a dialog is open, then runs what follows them.
     ///

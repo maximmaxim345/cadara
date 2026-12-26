@@ -22,6 +22,7 @@ mod draw_tools;
 mod drawing_import;
 mod export;
 mod facts;
+mod failed_step;
 mod fillet_sets;
 mod flat_pattern;
 mod folders;
@@ -189,6 +190,8 @@ pub struct PartWorkspace {
     )>,
     /// Constraint message the sketch dialog shows for a while.
     sketch_notice: Option<crate::constraint_tool::SketchNotice>,
+    /// The step last accepted although it failed, while its notice shows.
+    failed_step: Option<crate::failed_step::FailedStep>,
     /// When the prompt highlight after a rejected pick ends.
     prompt_blink: Option<iced::time::Instant>,
     /// Dimension whose value is being typed.
@@ -249,8 +252,13 @@ pub struct PartWorkspace {
     only_region: Option<(Uuid, modeling_module::profile::RegionRef)>,
     /// The active field seeds its picks once the model without the draft's preview lands.
     seed_on_land: bool,
-    /// A finished step whose sizes new steps start from once its model lands without its error.
-    sizes_to_remember: Option<(Uuid, modeling_module::operation::ModelingOperation)>,
+    /// A finished step until its model lands, which new steps take their sizes from unless it
+    /// failed, and where the history stood after its Accept, `None` when that changed nothing.
+    accepted: Option<(
+        Uuid,
+        modeling_module::operation::ModelingOperation,
+        Option<project::HistoryMark>,
+    )>,
     /// The dialog shown on the last refresh.
     dialog_frame: workspace_kit::view_frame::DialogFrame<crate::view_controls::DialogKey>,
     /// How the shown document and selection fit each tool, see `tool_fit`.
@@ -378,6 +386,7 @@ impl PartWorkspace {
             locked_tool: None,
             tool_press: None,
             sketch_notice: None,
+            failed_step: None,
             prompt_blink: None,
             dimension_edit: None,
             pattern_field: None,
@@ -399,7 +408,7 @@ impl PartWorkspace {
             recheck_picks: false,
             only_region: None,
             seed_on_land: false,
-            sizes_to_remember: None,
+            accepted: None,
             dialog_frame: workspace_kit::view_frame::DialogFrame::default(),
             tool_fits: std::cell::RefCell::default(),
             suggestion_cache: std::cell::RefCell::default(),

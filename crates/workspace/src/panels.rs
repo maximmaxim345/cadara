@@ -31,25 +31,30 @@ pub struct Panels<'a, M> {
     pub notice: Option<Notice<M>>,
 }
 
-/// A line of text the shell floats, with a button beside it.
+/// A line of text the shell floats, with its buttons beside it.
 pub struct Notice<M> {
     pub text: String,
-    pub button: Option<(&'static str, M)>,
+    pub buttons: Vec<(&'static str, M)>,
 }
 
 impl<M> From<String> for Notice<M> {
     fn from(text: String) -> Self {
-        Self { text, button: None }
+        Self {
+            text,
+            buttons: Vec::new(),
+        }
     }
 }
 
 impl<M> Notice<M> {
-    /// The notice with `map` over its message.
+    /// The notice with `map` over its messages.
     #[must_use]
-    pub fn map<N>(self, map: impl FnOnce(M) -> N) -> Notice<N> {
+    pub fn map<N>(self, map: impl Fn(M) -> N) -> Notice<N> {
         Notice {
             text: self.text,
-            button: self.button.map(|(label, message)| (label, map(message))),
+            buttons: (self.buttons.into_iter())
+                .map(|(label, message)| (label, map(message)))
+                .collect(),
         }
     }
 }

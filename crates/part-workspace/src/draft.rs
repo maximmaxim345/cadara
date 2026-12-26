@@ -569,11 +569,11 @@ impl PartWorkspace {
         self.keep_path_start(cx);
         Self::end_preview_hold(cx);
         let new_fonts = Self::new_font_files(cx, &draft.item.operation);
-        self.sizes_to_remember = Some((draft.item.id, draft.item.operation));
         // Opened again, the step keeps its pick and the warning about it.
         self.only_region = None;
         let picked_image = Self::picked_image_file(&cx.read());
         let writes = Self::tool(&cx.read()).accept_landed(landed);
+        let before = cx.project.history_mark();
         Self::commit(cx, |data, cb| {
             if let Some(file) = picked_image {
                 cb.add_shared_attachment(file);
@@ -586,6 +586,8 @@ impl PartWorkspace {
             }
             modeling_module::tool::record(writes, data, cb);
         });
+        let accepted = Some(cx.project.history_mark()).filter(|mark| *mark != before);
+        self.accepted = Some((draft.item.id, draft.item.operation, accepted));
         if Self::draft(&cx.read()).is_none() {
             self.selected_step = None;
         }

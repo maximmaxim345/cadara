@@ -528,6 +528,12 @@ suggestion bar can never disagree with the toolbar.
 - A two-finger undo notice shows above it. The card of a lesson or goal makes
   room for the notices there and for a sketch's prompt on Phone
   (`lessons.md` section 4.1).
+- A step accepted although it doesn't work, new or edited, says so in a notice
+  there (`crates/part-workspace/src/failed_step.rs`), since otherwise only the
+  red mark of its row does: "Fillet 1 doesn't work yet." and its error, with
+  `Edit`, which opens the step, and `Undo`, which takes the Accept back while
+  nothing else changed since. It goes after 20 s, once a dialog opens or the
+  step works or is gone. In a narrow window its buttons stand under the text.
 - The shell's file banner (file errors, and the notices of `saved-format.md`
   sections 3 and 12) sits above it and the bottom buttons too, where the
   workspace's notices sit, below a notice that shows at the same time, and
