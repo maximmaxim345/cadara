@@ -56,28 +56,28 @@
     530.528
   ],
   "coil/0 Untitled 1/Back": [
-    321.266,
-    500.112
+    321.248,
+    500.12
   ],
   "coil/0 Untitled 1/Bottom": [
-    105.749,
-    53.871
+    105.78,
+    53.88
   ],
   "coil/0 Untitled 1/Front": [
-    292.738,
-    528.491
+    292.702,
+    528.62
   ],
   "coil/0 Untitled 1/Iso": [
-    347.912,
-    895.205
+    347.943,
+    895.182
   ],
   "coil/0 Untitled 1/Left": [
-    306.294,
-    512.885
+    306.244,
+    512.946
   ],
   "coil/0 Untitled 1/Right": [
-    309.75,
-    509.335
+    309.761,
+    509.37
   ],
   "coil/0 Untitled 1/Top": [
     94.815,
@@ -88,7 +88,7 @@
     15.58
   ],
   "example-desk-lamp/0 Axle/Bottom": [
-    162.746,
+    162.785,
     86.4
   ],
   "example-desk-lamp/0 Axle/Front": [
@@ -100,15 +100,15 @@
     213.024
   ],
   "example-desk-lamp/0 Axle/Left": [
-    162.772,
+    162.771,
     86.4
   ],
   "example-desk-lamp/0 Axle/Right": [
-    162.772,
+    162.771,
     86.4
   ],
   "example-desk-lamp/0 Axle/Top": [
-    162.746,
+    162.785,
     86.4
   ],
   "example-desk-lamp/1 Balance/Back": [
@@ -164,7 +164,7 @@
     146.0
   ],
   "example-desk-lamp/10 Globe/Top": [
-    385.744,
+    385.743,
     263.61
   ],
   "example-desk-lamp/11 Grommet/Back": [
@@ -188,7 +188,7 @@
     -0.0
   ],
   "example-desk-lamp/11 Grommet/Right": [
-    73.688,
+    74.158,
     -0.0
   ],
   "example-desk-lamp/11 Grommet/Top": [
@@ -256,8 +256,8 @@
     2099.758
   ],
   "example-desk-lamp/14 Lantern/Bottom": [
-    3412.944,
-    3421.334
+    3412.945,
+    3421.371
   ],
   "example-desk-lamp/14 Lantern/Front": [
     2085.695,
@@ -272,11 +272,11 @@
     2655.076
   ],
   "example-desk-lamp/14 Lantern/Right": [
-    2043.205,
-    2265.488
+    2044.042,
+    2265.478
   ],
   "example-desk-lamp/14 Lantern/Top": [
-    3408.565,
+    3408.604,
     3425.904
   ],
   "example-desk-lamp/15 Lead/Back": [
@@ -364,31 +364,31 @@
     1124.686
   ],
   "example-desk-lamp/18 Reach/Back": [
-    3517.95,
+    3519.691,
     845.097
   ],
   "example-desk-lamp/18 Reach/Bottom": [
-    4849.103,
+    4849.296,
     3872.048
   ],
   "example-desk-lamp/18 Reach/Front": [
-    3518.01,
+    3519.751,
     844.878
   ],
   "example-desk-lamp/18 Reach/Iso": [
-    5201.112,
-    7977.603
+    5201.261,
+    7977.454
   ],
   "example-desk-lamp/18 Reach/Left": [
-    2951.435,
-    5312.812
+    2951.494,
+    5312.747
   ],
   "example-desk-lamp/18 Reach/Right": [
-    2938.634,
-    5320.396
+    2938.711,
+    5320.34
   ],
   "example-desk-lamp/18 Reach/Top": [
-    4810.992,
+    4811.186,
     3910.028
   ],
   "example-desk-lamp/19 Reflector/Back": [
@@ -448,15 +448,15 @@
     48.0
   ],
   "example-desk-lamp/20 Riser/Back": [
-    3061.666,
+    3063.438,
     1236.335
   ],
   "example-desk-lamp/20 Riser/Bottom": [
-    4189.032,
+    4189.187,
     4228.016
   ],
   "example-desk-lamp/20 Riser/Front": [
-    3062.0,
+    3063.772,
     1235.933
   ],
   "example-desk-lamp/20 Riser/Iso": [
@@ -472,15 +472,15 @@
     4960.156
   ],
   "example-desk-lamp/20 Riser/Top": [
-    4191.139,
-    4228.081
+    4191.408,
+    4228.12
   ],
   "example-desk-lamp/21 Rivet/Back": [
     86.071,
     15.58
   ],
   "example-desk-lamp/21 Rivet/Bottom": [
-    134.746,
+    134.785,
     58.4
   ],
   "example-desk-lamp/21 Rivet/Front": [
@@ -500,7 +500,7 @@
     58.4
   ],
   "example-desk-lamp/21 Rivet/Top": [
-    134.746,
+    134.785,
     58.4
   ],
   "example-desk-lamp/22 Saddle/Back": [
@@ -508,7 +508,7 @@
     12.801
   ],
   "example-desk-lamp/22 Saddle/Bottom": [
-    86.968,
+    88.734,
     12.067
   ],
   "example-desk-lamp/22 Saddle/Front": [
@@ -528,7 +528,7 @@
     35.95
   ],
   "example-desk-lamp/22 Saddle/Top": [
-    100.757,
+    100.91,
     -0.0
   ],
   "example-desk-lamp/23 Sleeve/Back": [
@@ -592,7 +592,7 @@
     15.58
   ],
   "example-desk-lamp/25 Spring-pin/Bottom": [
-    168.746,
+    168.785,
     92.4
   ],
   "example-desk-lamp/25 Spring-pin/Front": [
@@ -600,8 +600,8 @@
     15.58
   ],
   "example-desk-lamp/25 Spring-pin/Iso": [
-    207.9,
-    217.958
+    208.049,
+    217.809
   ],
   "example-desk-lamp/25 Spring-pin/Left": [
     168.771,
@@ -612,7 +612,7 @@
     92.4
   ],
   "example-desk-lamp/25 Spring-pin/Top": [
-    168.746,
+    168.785,
     92.4
   ],
   "example-desk-lamp/26 Stile/Back": [
@@ -676,7 +676,7 @@
     15.58
   ],
   "example-desk-lamp/28 Stud/Bottom": [
-    190.746,
+    190.785,
     114.4
   ],
   "example-desk-lamp/28 Stud/Front": [
@@ -696,7 +696,7 @@
     114.4
   ],
   "example-desk-lamp/28 Stud/Top": [
-    190.746,
+    190.785,
     114.4
   ],
   "example-desk-lamp/29 Tension/Back": [
@@ -784,8 +784,8 @@
     48.0
   ],
   "example-desk-lamp/31 Trunnion/Back": [
-    202.538,
-    67.048
+    202.972,
+    66.99
   ],
   "example-desk-lamp/31 Trunnion/Bottom": [
     190.797,
@@ -800,12 +800,12 @@
     299.53
   ],
   "example-desk-lamp/31 Trunnion/Left": [
-    107.872,
-    158.532
+    108.556,
+    158.4
   ],
   "example-desk-lamp/31 Trunnion/Right": [
-    182.572,
-    83.553
+    182.941,
+    83.437
   ],
   "example-desk-lamp/31 Trunnion/Top": [
     190.796,
@@ -872,28 +872,28 @@
     4713.504
   ],
   "example-desk-lamp/5 Desk lamp/Bottom": [
-    8082.966,
-    23439.942
+    8083.035,
+    23440.174
   ],
   "example-desk-lamp/5 Desk lamp/Front": [
     10284.302,
     4712.849
   ],
   "example-desk-lamp/5 Desk lamp/Iso": [
-    13780.854,
-    29411.507
+    13781.003,
+    29411.335
   ],
   "example-desk-lamp/5 Desk lamp/Left": [
     9082.855,
     20282.433
   ],
   "example-desk-lamp/5 Desk lamp/Right": [
-    11361.554,
-    18011.078
+    11361.631,
+    18011.022
   ],
   "example-desk-lamp/5 Desk lamp/Top": [
-    12378.959,
-    19147.334
+    12379.268,
+    19146.293
   ],
   "example-desk-lamp/6 Elbow/Back": [
     218.217,
@@ -1328,20 +1328,20 @@
     315.91
   ],
   "tester-a/0 Elbow/Iso": [
-    1160.74,
-    1169.365
+    1160.725,
+    1169.408
   ],
   "tester-a/0 Elbow/Left": [
-    722.58,
+    722.581,
     647.646
   ],
   "tester-a/0 Elbow/Right": [
-    987.115,
+    987.116,
     383.326
   ],
   "tester-a/0 Elbow/Top": [
-    951.715,
-    438.59
+    951.782,
+    438.523
   ],
   "tester-a/1 Enclosure/Back": [
     397.555,
@@ -1352,7 +1352,7 @@
     688.71
   ],
   "tester-a/1 Enclosure/Front": [
-    522.615,
+    523.94,
     408.418
   ],
   "tester-a/1 Enclosure/Iso": [
@@ -1372,7 +1372,7 @@
     61.439
   ],
   "tester-a/2 Jar/Back": [
-    1003.413,
+    1003.415,
     778.973
   ],
   "tester-a/2 Jar/Bottom": [
@@ -1380,12 +1380,12 @@
     1605.382
   ],
   "tester-a/2 Jar/Front": [
-    1003.473,
+    1003.474,
     778.945
   ],
   "tester-a/2 Jar/Iso": [
-    1145.208,
-    3129.86
+    1145.216,
+    3129.866
   ],
   "tester-a/2 Jar/Left": [
     1003.364,
@@ -1396,7 +1396,7 @@
     778.898
   ],
   "tester-a/2 Jar/Top": [
-    780.228,
+    781.164,
     1188.651
   ],
   "tester-a/3 Untitled 1/Back": [
@@ -1484,8 +1484,8 @@
     -0.0
   ],
   "tester-b-limits/0 Hinge/Back": [
-    186.412,
-    2.114
+    189.821,
+    2.061
   ],
   "tester-b-limits/0 Hinge/Bottom": [
     244.514,
@@ -1568,7 +1568,7 @@
     60.0
   ],
   "tester-b-limits/3 Untitled 1/Back": [
-    384.466,
+    385.007,
     51.347
   ],
   "tester-b-limits/3 Untitled 1/Bottom": [
@@ -1632,8 +1632,8 @@
     419.409
   ],
   "tester-b-limits/5 Wheel/Front": [
-    316.432,
-    538.375
+    316.78,
+    538.321
   ],
   "tester-b-limits/5 Wheel/Iso": [
     1262.01,
@@ -1644,7 +1644,7 @@
     613.165
   ],
   "tester-b-limits/5 Wheel/Right": [
-    301.337,
+    301.417,
     613.165
   ],
   "tester-b-limits/5 Wheel/Top": [
@@ -1652,7 +1652,7 @@
     29.977
   ],
   "tester-b/0 Hinge/Back": [
-    186.43,
+    189.821,
     2.077
   ],
   "tester-b/0 Hinge/Bottom": [
@@ -1736,7 +1736,7 @@
     60.0
   ],
   "tester-b/3 Untitled 1/Back": [
-    384.466,
+    385.007,
     51.347
   ],
   "tester-b/3 Untitled 1/Bottom": [
@@ -1800,8 +1800,8 @@
     419.409
   ],
   "tester-b/5 Wheel/Front": [
-    316.432,
-    538.375
+    316.78,
+    538.321
   ],
   "tester-b/5 Wheel/Iso": [
     1262.01,
@@ -1812,7 +1812,7 @@
     613.165
   ],
   "tester-b/5 Wheel/Right": [
-    301.337,
+    301.417,
     613.165
   ],
   "tester-b/5 Wheel/Top": [

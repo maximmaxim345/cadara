@@ -204,10 +204,12 @@ yet" lists the rest.
 - The view is previewed on the sheet and can be dragged while the dialog is
   open. The other views stay where they are, unless a new side view needs room
   ("Side views").
-- A new view that wasn't dragged goes right of the last one. When it doesn't
-  fit there it goes below it, then to the nearest free place, and with none
-  left to the middle of the room above the title block. It keeps 10 mm from the
-  other views and 5 mm from the border and the title block.
+- A new view that wasn't dragged goes right of the last one, past the notes and
+  dimensions there. When it doesn't fit there it goes below it, then to the
+  nearest free place, and with none left to the middle of the room above the
+  title block. It keeps 10 mm from the other views and 5 mm from the border, the
+  title block, notes and dimensions. Without a place clear of notes and
+  dimensions it lies on them rather than on a view.
 - `Accept` or Enter writes one change. Undo and Redo step through the choices
   while the dialog is open, `Cancel` drops them, and Esc closes the dialog only
   while nothing was changed. The recovery file doesn't keep an open dialog, and

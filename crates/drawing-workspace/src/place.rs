@@ -40,41 +40,54 @@ pub fn over(sheet: &Sheet, view: &Area) -> Option<Over> {
         .then_some(Over::TitleBlock)
 }
 
-/// The place on `sheet` for a new view of `size`, clear of its title block and of the views in
-/// `taken`.
+/// The place on `sheet` for a new view of `size`, clear of its title block, of the views in `taken`
+/// and of the notes and dimensions in `marks`.
 ///
-/// It is right of the last of them, else below it, else the free place nearest to the middle of
-/// the room above the title block. Without a free place it is that middle.
+/// It is right of the last view, else below it, past the marks there, else the free place nearest
+/// to the middle of the room above the title block. Without one it lies on marks, and without
+/// room between the views it is that middle.
 #[must_use]
-pub fn clear_place(sheet: &Sheet, taken: &[Area], size: [f64; 2]) -> Place {
+pub fn clear_place(sheet: &Sheet, taken: &[Area], marks: &[Area], size: [f64; 2]) -> Place {
     let middle = sheet.room().middle();
     let border = sheet.border().grown(-INSET);
     let block = sheet.title_block().grown(INSET);
-    let clear = |at: &Place| {
+    let fits = |at: &Place| {
         let new = Area::around(*at, size);
         border.holds(&new)
             && !block.overlaps(&new)
             && !taken.iter().any(|other| other.grown(GAP).overlaps(&new))
     };
+    let marked = |at: &Place| {
+        let new = Area::around(*at, size).grown(INSET);
+        marks.iter().any(|mark| mark.overlaps(&new))
+    };
+    let [width, height] = sheet.size();
+    let step = STEP.max(width.max(height) / STEPS);
     let beside = taken.last().and_then(|last| {
         let ([x, y], beside) = (last.middle(), last.size());
         let away = [0, 1].map(|axis| beside[axis].midpoint(size[axis]) + GAP);
-        [[x + away[0], y], [x, y - away[1]]].into_iter().find(clear)
+        let past = |start: Place, by: [f64; 2]| {
+            let next = |at: &Place| Some([0, 1].map(|axis| at[axis] + by[axis]));
+            std::iter::successors(Some(start), next)
+                .take_while(fits)
+                .find(|at| !marked(at))
+        };
+        past([x + away[0], y], [step, 0.0]).or_else(|| past([x, y - away[1]], [0.0, -step]))
     });
-    let [width, height] = sheet.size();
-    let step = STEP.max(width.max(height) / STEPS);
     let steps = |axis: usize| {
         #[expect(clippy::cast_possible_truncation, reason = "a sheet is small")]
         let count = (sheet.size()[axis] / step) as i32;
         (-count..=count).map(move |index| f64::from(index).mul_add(step, middle[axis]))
     };
-    let from_middle = |at: &Place| (at[0] - middle[0]).hypot(at[1] - middle[1]);
+    let rank = |at: &Place| (marked(at), (at[0] - middle[0]).hypot(at[1] - middle[1]));
     beside
         .or_else(|| {
             steps(0)
                 .flat_map(|x| steps(1).map(move |y| [x, y]))
-                .filter(clear)
-                .min_by(|a, b| from_middle(a).total_cmp(&from_middle(b)))
+                .filter(fits)
+                .map(|at| (rank(&at), at))
+                .min_by(|(a, _), (b, _)| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)))
+                .map(|(_, at)| at)
         })
         .unwrap_or(middle)
 }

@@ -681,3 +681,59 @@ fn an_exploded_view_measures_its_parts_and_no_trail() {
     click(&mut shell, "Front", &[[-25.0, -15.0]]);
     assert_eq!(numbers(&shell), ["80"], "the first one stays picked");
 }
+
+#[test]
+fn a_new_view_keeps_clear_of_notes_and_dimensions() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    // The height of the plate, its number right of the view, and a note further right.
+    measure(&mut shell, "Top", &[[40.0, 0.0], [52.0, 0.0]]);
+    shell.workspace_msg("note");
+    shell.workspace_msg("typenote:1=Weld");
+    let beside = spot(&shell, "Top", [62.0, -15.0]);
+    shell.click_view(beside);
+    shell.workspace_msg("accept");
+    let number = pair(&dumped(&shell, "dimension ")[0], "at=(");
+    let note = drawing(&shell).sheets()[0].notes()[0].at;
+    let note = note.map(drawing_module::Finite::get);
+
+    shell.workspace_msg("baseview");
+    shell.workspace_msg("viewfrom:front");
+    shell.settle();
+    let view = &dumped(&shell, "view draft")[0];
+    let (at, size) = (pair(view, "at=("), pair(view, "size=("));
+    for mark in [number, note] {
+        let away = [0, 1].map(|axis| (mark[axis] - at[axis]).abs() - size[axis] / 2.0);
+        assert!(
+            away[0].max(away[1]) > 4.9,
+            "the view at {at:?} of {size:?} lies on {mark:?}"
+        );
+    }
+}
+
+#[test]
+fn the_scale_below_a_new_view_keeps_clear_of_a_note() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let new_view = |shell: &mut ShellHarness| {
+        for message in ["baseview", "viewfrom:front", "scale:1:2"] {
+            shell.workspace_msg(message);
+        }
+        shell.settle();
+        let view = &dumped(shell, "view draft")[0];
+        (pair(view, "at=("), pair(view, "size=("))
+    };
+    let (free, size) = new_view(&mut shell);
+    shell.workspace_msg("cancel");
+
+    // The scale is written up to 5 mm below the view, the note starts 7 mm below it.
+    let note = [free[0], free[1] - size[1] / 2.0 - 7.0 - 3.5];
+    let top = at(&shell, "Top");
+    shell.workspace_msg("note");
+    shell.workspace_msg("typenote:1=Weld");
+    let place = spot(&shell, "Top", [0, 1].map(|axis| note[axis] - top[axis]));
+    shell.click_view(place);
+    shell.workspace_msg("accept");
+    let (moved, _) = new_view(&mut shell);
+    assert_ne!(moved, free);
+}
