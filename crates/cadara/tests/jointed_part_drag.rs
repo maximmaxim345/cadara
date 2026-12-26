@@ -593,6 +593,84 @@ fn a_joint_that_closes_a_loop_takes_limits_where_it_stands() {
     );
 }
 
+/// The box of the number on the row that starts with `label`.
+fn number_box(harness: &mut WorkspaceHarness, label: &str) -> iced::Point {
+    let row = harness.ui_text(label).expect("the row shows").center_y();
+    let boxes = harness.ui_fields().into_iter();
+    boxes
+        .map(|bounds| bounds.center())
+        .find(|center| (center.y - row).abs() < 6.0)
+        .expect("a number on the row")
+}
+
+#[test]
+fn a_press_on_a_greyed_limit_checks_it_and_types_into_it() {
+    for finger in [false, true] {
+        let mut harness = door();
+        harness.msg("editjoint:0");
+        let before = assembly(&harness).joints()[0].clone();
+        let greyed = number_box(&mut harness, "Minimum angle");
+
+        if finger {
+            harness.ui_tap(greyed);
+        } else {
+            harness.ui_click(greyed);
+        }
+        harness.ui_type("-30");
+        harness.ui_key("Tab");
+        harness.msg("accept");
+
+        let joint = assembly(&harness).joints()[0].clone();
+        assert_eq!(joint.limits.angle.min, Some(-30.0), "finger: {finger}");
+        assert_eq!(joint.limits.angle.max, None);
+        assert_eq!(joint.offset, before.offset);
+        assert_eq!(joint.angle_deg, before.angle_deg);
+    }
+}
+
+#[test]
+fn typing_a_minimum_tab_and_a_maximum_checks_both_limits() {
+    let mut harness = door();
+    harness.msg("editjoint:0");
+    let before = assembly(&harness).joints()[0].clone();
+    let greyed = number_box(&mut harness, "Minimum angle");
+
+    harness.ui_click(greyed);
+    for text in ["-30", "90"] {
+        for key in text.split("").filter(|key| !key.is_empty()) {
+            harness.ui_key(key);
+        }
+        harness.ui_key("Tab");
+    }
+    harness.msg("accept");
+
+    let joint = assembly(&harness).joints()[0].clone();
+    assert_eq!(joint.limits.angle.min, Some(-30.0));
+    assert_eq!(joint.limits.angle.max, Some(90.0));
+    assert_eq!(joint.offset, before.offset);
+    assert_eq!(joint.angle_deg, before.angle_deg);
+}
+
+#[test]
+fn typing_after_a_press_on_a_greyed_angle_changes_no_other_number() {
+    let mut harness = parallelogram();
+    harness.msg("editjoint:3");
+    harness.msg("jlimit:maximum_angle");
+    let before = harness.ui_field_texts();
+    let angle = number_box(&mut harness, "Angle");
+
+    harness.ui_click(angle);
+    harness.ui_type("5");
+    assert_eq!(harness.ui_field_texts(), before);
+
+    let limit = number_box(&mut harness, "Maximum angle");
+    harness.ui_click(limit);
+    harness.ui_type("175");
+    harness.msg("accept");
+    let limits = assembly(&harness).joints()[3].limits;
+    assert_eq!(limits.angle.max, Some(175.0));
+}
+
 fn offsets(harness: &WorkspaceHarness) -> Vec<[f64; 3]> {
     let view = harness.view();
     let data = view

@@ -31,6 +31,7 @@ pub struct ValueField<'a, Message> {
     value: Cow<'a, str>,
     unit: &'a str,
     on_input: Option<Box<dyn Fn(String) -> Message + 'a>>,
+    on_press: Option<Message>,
     on_submit: Option<Message>,
     on_focus: Option<Message>,
     on_blur: Option<Message>,
@@ -57,6 +58,7 @@ pub fn value_field<'a, Message>(
         value: value.into(),
         unit,
         on_input: None,
+        on_press: None,
         on_submit: None,
         on_focus: None,
         on_blur: None,
@@ -76,6 +78,13 @@ impl<'a, Message> ValueField<'a, Message> {
     #[must_use]
     pub fn on_input(mut self, on_input: impl Fn(String) -> Message + 'a) -> Self {
         self.on_input = Some(Box::new(on_input));
+        self
+    }
+
+    /// Sends `message` when its box is pressed while the field is disabled.
+    #[must_use]
+    pub fn on_disabled_press(mut self, message: Message) -> Self {
+        self.on_press = Some(message);
         self
     }
 
@@ -232,6 +241,7 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
             },
             ..container::Style::default()
         });
+        let boxed = pressable(boxed.into(), field.on_press.filter(|_| !enabled));
         let label_width = crate::text_width(field.label, TEXT_SMALL);
         let reserve = if field.note_line == NoteLine::Kept && field.error.is_none() {
             text::LineHeight::default()
@@ -268,6 +278,24 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
             .map(|caption| text(caption).size(TEXT_SMALL).color(DISABLED_INK));
         crate::first_input::number(column![line].push(below).push(caption).spacing(2))
     }
+}
+
+/// The box of a disabled field, sending `message` when pressed.
+fn pressable<'a, Message: Clone + 'a>(
+    boxed: Element<'a, Message>,
+    message: Option<Message>,
+) -> Element<'a, Message> {
+    let Some(message) = message else {
+        return boxed;
+    };
+    let over = iced::widget::Space::new()
+        .width(Length::Fill)
+        .height(Length::Fill);
+    // Over the input, which takes every press on it.
+    crate::hit_area(iced::widget::stack![
+        boxed,
+        crate::tap_area(over).on_press(message)
+    ])
 }
 
 /// A field for one line of text as wide as its dialog, with its label above it. Esc sends `on_escape` before it lets go of the focus.
@@ -319,7 +347,18 @@ pub fn checkbox_maybe<'a, Message: 'a>(
     checked: bool,
     on_toggle: Option<impl Fn(bool) -> Message + 'a>,
 ) -> Element<'a, Message> {
-    named_checkbox(label.into_fragment(), None, checked, on_toggle)
+    named_checkbox(label.into_fragment(), None, checked, on_toggle, None)
+}
+
+/// An unchecked [`checkbox`] of a number that stands beside it once checked. A digit pressed with
+/// the ring on it goes to the page as one for the number field `id`.
+pub fn number_checkbox<'a, Message: 'a>(
+    label: impl text::IntoFragment<'a>,
+    id: impl Into<iced::widget::Id>,
+    on_toggle: impl Fn(bool) -> Message + 'a,
+) -> Element<'a, Message> {
+    let id = Some(id.into());
+    named_checkbox(label.into_fragment(), None, false, Some(on_toggle), id)
 }
 
 /// A [`checkbox`] without a label, beside the field of `name`.
@@ -333,6 +372,7 @@ pub fn bare_checkbox<'a, Message: 'a>(
         Some(name.into()),
         checked,
         Some(on_toggle),
+        None,
     )
 }
 
@@ -341,6 +381,7 @@ fn named_checkbox<'a, Message: 'a>(
     name: Option<Cow<'a, str>>,
     checked: bool,
     on_toggle: Option<impl Fn(bool) -> Message + 'a>,
+    opens: Option<iced::widget::Id>,
 ) -> Element<'a, Message> {
     let name = name.unwrap_or_else(|| label.clone());
     let on_toggle = on_toggle.map(std::rc::Rc::new);
@@ -369,6 +410,7 @@ fn named_checkbox<'a, Message: 'a>(
         stop(crate::finger_tap(checkbox), name, Role::Check)
             .active(checked)
             .on_press_maybe(press)
+            .opens_maybe(opens)
             .outset(CHECKBOX_OUTSET),
     ))
 }

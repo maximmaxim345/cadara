@@ -765,7 +765,9 @@ The Joint dialog, under Offset and Angle, shows a `Limits` caption and one
 row per limit of the motion: a checkbox named after the limit
 (`Minimum angle`), which once checked shows the limit's number with its
 unit (degrees or mm) on the right, like the other numbers. Unchecked, a
-greyed field holds that place, so checking a limit moves no row.
+greyed field holds that place, so checking a limit moves no row. A press on
+that greyed field checks the limit and opens its number for typing, and so
+does a digit typed while Tab's ring is on the unchecked limit.
 
 ```
 │ Offset            [ 0 mm   ] │

@@ -123,7 +123,8 @@ pub struct Shown {
 /// What [`step`] arrived at.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reached {
-    /// The number field with the ring, else the next one after it, which digits go to.
+    /// The number field with the ring, else the one its control [opens](Stop::opens_maybe), else the
+    /// next one after it, which digits go to.
     pub number: Option<Id>,
 }
 
