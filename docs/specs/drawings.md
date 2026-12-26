@@ -106,7 +106,7 @@ the rest.
   the one it had before the typing, the field says why, and Enter and `Accept`
   wait. Esc goes back to that scale too. The typing is one step to undo
   (`ux-core.md` 2.4.1).
-- `Hidden lines` and `Tangent edges` start off.
+- `Hidden lines` and `Tangent edges` are checkboxes and start off.
   Tangent edges are those between faces that run into each other smoothly, drawn
   thin and never behind material.
 - `Iso` is off for a view that has side views.

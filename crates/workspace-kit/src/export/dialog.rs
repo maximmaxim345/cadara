@@ -786,11 +786,16 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
                 self.sides && !runs,
                 send(DialogMessage::ToggleSides),
             ));
-            let hidden = [("Off", false), ("On", true)].map(|(label, hidden)| {
-                let active = drawing.hidden == hidden;
-                choice(label, active, DrawingChoices { hidden, ..drawing })
-            });
-            rows.push(icara::choice_row("Hidden lines", hidden));
+            let other = DrawingChoices {
+                hidden: !drawing.hidden,
+                ..drawing
+            };
+            let toggle = choice("Hidden lines", drawing.hidden, other).on_press;
+            rows.push(icara::checkbox_maybe(
+                "Hidden lines",
+                drawing.hidden,
+                toggle.map(|message| move |_| message.clone()),
+            ));
         }
         rows
     }

@@ -622,15 +622,14 @@ impl DrawingWorkspace {
                 )
             }
         };
-        let switch = [("Off", false), ("On", true)];
         let body = column![
             what,
             scale_field(choice.scale, scale, dialog.list, &dialog.typed),
-            segments("Hidden lines", choice.hidden, switch, |on| {
-                Some(DialogMessage::View(ViewMessage::Hidden(on)))
+            icara::checkbox("Hidden lines", choice.hidden, |on| {
+                Message::Dialog(DialogMessage::View(ViewMessage::Hidden(on)))
             }),
-            segments("Tangent edges", choice.smooth, switch, |on| {
-                Some(DialogMessage::View(ViewMessage::Smooth(on)))
+            icara::checkbox("Tangent edges", choice.smooth, |on| {
+                Message::Dialog(DialogMessage::View(ViewMessage::Smooth(on)))
             }),
         ]
         .spacing(8);
