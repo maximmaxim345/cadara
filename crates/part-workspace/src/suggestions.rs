@@ -5,6 +5,7 @@ use crate::design_panel::{has_eye, StepMessage};
 use crate::export::ExportMessage;
 use crate::flat_pattern::FlatMessage;
 use crate::glyphs::element_name;
+use crate::material_dialog::MaterialMessage;
 use crate::params::{DatumType, DraftMessage};
 use crate::parts_panel::PanelMessage;
 use crate::row_selection::RowSelection;
@@ -474,11 +475,16 @@ impl PartWorkspace {
                     Candidate::Tool(StepKind::Move, "Move"),
                     Candidate::Tool(StepKind::Pattern, "Pattern"),
                     Candidate::Action(
+                        "Material and color".into(),
+                        Icon::Material,
+                        Message::Material(MaterialMessage::Open(Some(PartId::Body(body.clone())))),
+                    ),
+                    Candidate::Hide(body.clone()),
+                    Candidate::Action(
                         "Flat pattern".into(),
                         Icon::FlatPattern,
                         Message::FlatPattern(FlatMessage::Open(body.clone())),
                     ),
-                    Candidate::Hide(body.clone()),
                 ],
             );
         }

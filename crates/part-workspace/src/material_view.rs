@@ -2,7 +2,7 @@
 
 use crate::design_panel::MenuTarget;
 use crate::material_dialog::{
-    Current, Listed, MaterialDialog, MaterialField, MaterialMessage, MATERIAL_LIST,
+    Current, Group, Listed, MaterialDialog, MaterialField, MaterialMessage, MATERIAL_LIST,
 };
 use crate::{Message, PartWorkspace, ViewCx};
 use iced::widget::{button, column, container, row, text};
@@ -48,11 +48,13 @@ pub fn row_top(dialog: &MaterialDialog, material: Uuid) -> f32 {
         .found()
         .take_while(|m| m.material.id != material)
         .collect();
-    let built_in = dialog
-        .found()
+    let group = (dialog.found())
         .find(|m| m.material.id == material)
-        .is_some_and(|m| m.built_in);
-    let headings = 1 + usize::from(built_in && above.iter().any(|m| !m.built_in));
+        .map(|m| m.group);
+    let headings = Group::ALL
+        .into_iter()
+        .filter(|of| group == Some(*of) || above.iter().any(|m| m.group == *of))
+        .count();
     #[allow(clippy::cast_precision_loss, reason = "a list of materials is short")]
     let (rows, headings) = (above.len() as f32, headings as f32);
     let row = icara::density::height(icara::tree_row::ROW_HEIGHT);
@@ -157,6 +159,7 @@ impl PartWorkspace {
             Some(best) => search.on_submit(send(MaterialMessage::Choose(Choice::Material(
                 best.material.id,
             )))),
+            None if dialog.searches_color() => search.on_submit(send(MaterialMessage::NewColor)),
             None => search,
         };
         let no_material = icara::tree_row(icara::RowIcon::Swatch(None), "No material".to_string())
@@ -195,7 +198,7 @@ impl PartWorkspace {
             icara::status_block(refused)
         };
         Some(
-            icara::Dialog::new("Material", body.spacing(8))
+            icara::Dialog::new("Material and color", body.spacing(8))
                 .pinned(pinned.spacing(8))
                 .hint(Some(hint))
                 .actions(
@@ -224,7 +227,7 @@ impl PartWorkspace {
             items.push(item("Edit", MaterialMessage::Edit(material)));
         }
         items.push(item("Duplicate", MaterialMessage::Duplicate(material)));
-        if !listed.built_in && !listed.material.deleted {
+        if !listed.built_in() && !listed.material.deleted {
             items.push(icara::menu_separator());
             items.push(item("Delete", MaterialMessage::Delete(material)));
         }
@@ -296,19 +299,24 @@ fn material_list(dialog: &MaterialDialog) -> Element<'_, Message> {
 }
 
 fn material_rows(dialog: &MaterialDialog) -> iced::widget::Column<'_, Message> {
-    let (built_in, project): (Vec<&Listed>, Vec<&Listed>) =
-        dialog.found().partition(|m| m.built_in);
     let mut rows = column![];
-    if project.is_empty() && built_in.is_empty() {
-        rows = rows.push(container(note("No material has this name")).padding([8, 6]));
+    if dialog.searches_color() {
+        let new = icara::tree_row(
+            icara::RowIcon::Icon(icara::Icon::Material),
+            "New material in a color of your own".to_string(),
+        )
+        .on_press(send(MaterialMessage::NewColor));
+        rows = rows.push(new);
+    } else if dialog.found().next().is_none() {
+        let none = "No material has this name. For a color of your own, press New material.";
+        rows = rows.push(container(note(none)).padding([8, 6]));
     }
-    for (label, listed) in [("In this project", project), ("Built in", built_in)] {
-        if !listed.is_empty() {
-            rows = rows.push(heading(label));
+    let mut group = None;
+    for listed in dialog.found() {
+        if group.replace(listed.group) != Some(listed.group) {
+            rows = rows.push(heading(listed.group.title()));
         }
-        for listed in listed {
-            rows = rows.push(material_row(dialog, listed));
-        }
+        rows = rows.push(material_row(dialog, listed));
     }
     rows
 }
@@ -394,6 +402,14 @@ fn fields(dialog: &MaterialDialog) -> Option<Element<'_, Message>> {
         column![icara::panel::hairline(icara::theme::SEPARATOR)]
             .push(shared_note(dialog, material.id))
             .push(field("Name", MaterialField::Name, "").wide())
+            .push(
+                row![
+                    Element::from(field("Color", MaterialField::Color, "")),
+                    icara::tooltip(pick, "Pick a color"),
+                ]
+                .spacing(6),
+            )
+            .push(picker)
             .push(field(
                 "Density",
                 MaterialField::Density,
@@ -403,14 +419,6 @@ fn fields(dialog: &MaterialDialog) -> Option<Element<'_, Message>> {
             .push(note(
                 "For a solid part. Printed parts with infill weigh less.",
             ))
-            .push(
-                row![
-                    Element::from(field("Color", MaterialField::Color, "")),
-                    icara::tooltip(pick, "Pick a color"),
-                ]
-                .spacing(6),
-            )
-            .push(picker)
             .push(field("Metalness", MaterialField::Metalness, "0 to 1"))
             .push(field("Roughness", MaterialField::Roughness, "0 to 1"))
             .spacing(8)

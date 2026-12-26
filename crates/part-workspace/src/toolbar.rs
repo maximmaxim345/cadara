@@ -281,11 +281,11 @@ impl PartWorkspace {
         let blocker = self.body_blocker(cx);
         let open = Message::Material(MaterialMessage::Open(None));
         icara::SearchEntry::new(
-            "Material",
+            "Material and color",
             &["color", "appearance", "density", "mass", "weight"],
             blocker.is_none().then_some(open),
         )
-        .icon(icara::Icon::Part)
+        .icon(icara::Icon::Material)
         .tip(blocker)
     }
 

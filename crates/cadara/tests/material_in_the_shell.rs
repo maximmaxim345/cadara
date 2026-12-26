@@ -113,7 +113,7 @@ fn history_neither_lists_nor_opens_the_dialog() {
     shell.resize(1280.0, 800.0);
     open(&mut shell, "Boom");
     let listed = |shell: &ShellHarness| {
-        (shell.found_tools("material").iter()).any(|(label, _)| label == "Material")
+        (shell.found_tools("material").iter()).any(|(label, _)| label == "Material and color")
     };
     assert!(listed(&shell));
     shell.msg("history");

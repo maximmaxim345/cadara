@@ -469,7 +469,7 @@ impl PartWorkspace {
             )
             .shortcut("F2"),
             menu_item(
-                "Material\u{2026}",
+                "Material and color\u{2026}",
                 Self::draft(cx)
                     .is_none()
                     .then(|| Message::Material(MaterialMessage::Open(Some(part.clone())))),

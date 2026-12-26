@@ -121,6 +121,8 @@ pub enum Icon {
     Interference,
     /// A sheet with four flanges laid flat, its bends dashed.
     FlatPattern,
+    /// A drop of paint, for materials and their colors.
+    Material,
     /// A speech bubble, for comments.
     Comment,
     /// Two plates with an arrow between them, for showing parts apart.
@@ -293,6 +295,7 @@ impl Icon {
             Self::Measure => outlines::MEASURE,
             Self::Interference => outlines::INTERFERENCE,
             Self::FlatPattern => outlines::FLAT_PATTERN,
+            Self::Material => outlines::MATERIAL,
             Self::Comment => outlines::COMMENT,
             Self::Explode => outlines::EXPLODE,
             Self::Play => outlines::PLAY,
