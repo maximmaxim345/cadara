@@ -1072,6 +1072,10 @@ Extrude flow B, tool first:
   also when the accepted step opens again, and leaves once the profile
   touches the body or another Operation is picked. New body builds the
   same parts without it.
+- An Add that leaves a hollow without an opening, like a cover extruded on the
+  rim of a box, says so in an info line: "This closes the hollow inside the
+  part for good. For a lid that comes off, pick New body or use the Lid
+  tool." A cover that leaves an opening says nothing.
 
 - Picking a planar face of a body extrudes that face (press-pull).
 - Sketch dropdown buttons (`Sketch 1` pills) go away: the sketch is implied by

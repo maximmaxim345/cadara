@@ -456,3 +456,18 @@ fn an_arc_around_an_axis_extrudes_to_a_cylinder() {
     assert!(Edge::arc_around(&center, &normal, &start, &off).is_none());
     assert!(Edge::arc_around(&center, &normal, &center, &end).is_none());
 }
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_hollow_counts_until_something_opens_it() {
+    wasm_libc::init();
+    let cylinder = |from: f64, radius: f64, height: f64| {
+        let axis = PlaneAxis::new(&Point::new(0.0, 0.0, from), &Direction::z());
+        Shape::cylinder(&axis, radius, height).unwrap()
+    };
+    let can = cylinder(0.0, 10.0, 20.0);
+    assert_eq!(can.hollows(), 0);
+    let hollow = can.subtract(&cylinder(2.0, 8.0, 16.0)).unwrap();
+    assert_eq!(hollow.hollows(), 1);
+    let open = hollow.subtract(&cylinder(10.0, 3.0, 20.0)).unwrap();
+    assert_eq!(open.hollows(), 0);
+}

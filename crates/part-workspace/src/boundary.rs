@@ -195,6 +195,8 @@ pub enum Message {
     DrawSize(crate::draw_size::DrawSizeMessage),
     Suggest(crate::suggestions::Suggest),
     Comment(workspace_kit::comments::CommentMessage),
+    /// Undoes the step whose notice says that it failed.
+    UndoFailedStep,
     /// The `Select` button: disarms the sketch tool, or ends Measure and Section.
     Select,
 }
@@ -383,6 +385,7 @@ impl PartWorkspace {
             Message::DrawSize(message) => return self.update_draw_size(&cx.read(), message),
             Message::Suggest(suggest) => return self.suggest(cx, suggest),
             Message::Comment(message) => return self.update_comments(cx, message),
+            Message::UndoFailedStep => self.undo_failed_step(cx),
         }
         iced::Task::none()
     }
@@ -511,7 +514,8 @@ impl PartWorkspace {
                 .sketch_notice
                 .as_ref()
                 .map(|n| n.text.clone().into())
-                .or_else(|| self.picked_image_notice(cx)),
+                .or_else(|| self.picked_image_notice(cx))
+                .or_else(|| self.failed_step_notice(cx)),
         }
     }
 }
@@ -607,7 +611,7 @@ impl Workspace for PartWorkspace {
         if self.sketch_notice.is_some() || self.prompt_blink.is_some() || self.typing_k_factor() {
             subscriptions.push(time::every(time::Duration::from_millis(20)).map(|_| Message::Poll));
         }
-        if self.new_file_busy() {
+        if self.new_file_busy() || self.failed_step.is_some() {
             subscriptions
                 .push(time::every(time::Duration::from_millis(250)).map(|_| Message::Poll));
         }

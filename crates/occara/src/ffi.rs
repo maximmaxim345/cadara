@@ -832,6 +832,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Shape_shells_are_closed(shape: &Shape) -> Result<bool>;
         #[namespace = "occara::shape"]
+        fn Shape_hollows(shape: &Shape) -> Result<usize>;
+        #[namespace = "occara::shape"]
         fn Shape_is_closed_solid(shape: &Shape) -> Result<bool>;
         #[namespace = "occara::shape"]
         fn Shape_shell_distance(shape: &Shape, other: &Shape) -> Result<f64>;

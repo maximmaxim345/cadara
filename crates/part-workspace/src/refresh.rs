@@ -185,6 +185,7 @@ impl PartWorkspace {
         self.sync_draw_size(&cx.read(), placed);
         let constrained = self.apply_constraint_picks(cx);
         self.expire_notices();
+        self.expire_failed_step(&cx.read());
         self.apply_projections(cx);
         self.apply_pattern_picks(cx);
         self.apply_fillet_picks(cx);
@@ -331,14 +332,16 @@ impl PartWorkspace {
         if self.seed_on_land {
             self.seed_landed_field(&cx.read());
         }
-        let Some((step, operation)) = self.sizes_to_remember.take() else {
+        let Some((step, operation, mark)) = self.accepted.take() else {
             return;
         };
         let failed = self
             .cache
             .shown_ready(cx.view, cx.data)
             .is_none_or(|shown| shown.model().errors.iter().any(|e| e.step == step));
-        if !failed {
+        if failed {
+            self.tell_failed(step, mark);
+        } else {
             let rounding = Self::rounding(&cx.read());
             cx.shared.last_sizes.remember(&operation, rounding);
         }

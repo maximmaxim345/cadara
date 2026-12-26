@@ -36,6 +36,10 @@ use occara::shape::{
 };
 use uuid::Uuid;
 
+/// What an Add says that leaves a hollow without an opening, like a lid drawn on the rim of a box.
+const SEALS_HOLLOW: &str =
+    "This closes the hollow inside the part for good. For a lid that comes off, pick New body or use the Lid tool.";
+
 /// The tool solids a region feature built, with samples of the tool when its boolean is checked.
 pub(super) struct RegionTools {
     pub parts: Vec<(Shape, NameRegistry)>,
@@ -583,14 +587,14 @@ impl WalkState<'_> {
                     let body = self.body.clone();
                     let added = checked_volume.unwrap_or_else(|| self.volume_of(&tool));
                     let volume = self.volume_of(&body);
-                    (body.solids(), volume, added)
+                    (body.solids(), volume, added, body.hollows())
                 });
                 let fused = self.fuse_into_body(step, tool, new_names, check);
                 fused.map(|fused| {
                     if self.last_fuse == LastFuse::Unchecked {
                         return;
                     }
-                    let Some((solids, volume, added)) = before else {
+                    let Some((solids, volume, added, hollows)) = before else {
                         let parts = fused.solids().len();
                         if parts > 1 {
                             let message = format!(
@@ -638,6 +642,8 @@ impl WalkState<'_> {
                     {
                         let message = "Doesn't touch the body, so this becomes a separate part.";
                         self.notes.push(StepNote::new(step, message));
+                    } else if fused.hollows() > hollows {
+                        self.notes.push(StepNote::new(step, SEALS_HOLLOW));
                     }
                 })
             }
