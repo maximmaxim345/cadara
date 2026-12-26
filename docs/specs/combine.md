@@ -14,42 +14,53 @@ and edge names (`naming.md`), the step dialogs (`steps.md`).
 
 1. Combine sits in the Create group after Lid, in the toolbar and the
    tool gallery, and the tool search finds it by its name and by "boolean",
-   "union", "subtract" and "intersect". It is greyed with "Make two bodies
-   first" while the part has fewer than two bodies. It has no key.
-2. The dialog shows, top to bottom: the mode as segment buttons Join, Cut
-   and Intersect, a Target field, a Tools field, a Keep tools checkbox, and
-   the Gap field with its three buttons.
-   A new Combine starts as Join with Keep tools off and a Gap of 0.
-3. Target takes one body, picked by any of its faces or its row in the
-   Parts panel, and ends picking once it holds one, moving picking on to
-   Tools when Tools is empty. A pick on another body replaces it.
-4. Tools takes one or more bodies the same way. A pick on a tool removes
-   it again. A pick on the Target while Tools picks does nothing, and a
-   body picked as the Target while it is a tool leaves Tools. Picked
-   bodies highlight whole, like Pattern's Bodies, those of both fields
-   while either one picks.
+   "union", "subtract", "intersect", "join", "cut", "target body" and "tool
+   body". It is greyed with "Make two bodies first" while the part has fewer
+   than two bodies. It has no key.
+2. The dialog shows, top to bottom: Operation as segment buttons Add,
+   Subtract and Intersect, a Body to keep field, an Other bodies field,
+   a Keep the other bodies too checkbox, and the Gap field with its three
+   buttons. A new Combine starts as Add with the checkbox off and a Gap of 0.
+   The words are those of Extrude and the other steps. Fusion calls them Join,
+   Cut, Target, Tools and Keep tools.
+3. Body to keep takes one body, picked by any of its faces or its row in
+   the Parts panel, and ends picking once it holds one, moving picking on
+   to Other bodies when that is empty. A pick on another body replaces it.
+4. Other bodies takes one or more bodies the same way. A pick on one of
+   them removes it again. A pick on the body to keep does nothing there,
+   and a body picked as the one to keep leaves Other bodies. Picked bodies
+   light whole, those of both fields while either one picks: the body to
+   keep in light blue with a blue outline, the other bodies in light orange
+   with an orange one (`picking.md`, "How picks look"). A dot in each field
+   shows the same color, a ring for the body to keep and a filled one for
+   the others, so the dialog says which body is which.
 5. The selection seeds the fields like every tool: with bodies selected
-   (Parts rows, or faces of different bodies) the first becomes the
-   Target and the rest the Tools. One selected body fills the Target and
-   the dialog picks Tools.
-6. Keep tools leaves the tool bodies in the model as they were. Off, the
-   tools disappear into the result.
+   (Parts rows, or faces of different bodies) the first becomes the body
+   to keep and the rest the other bodies. One selected body fills Body to
+   keep and the dialog picks Other bodies.
+6. Keep the other bodies too leaves them in the model as they were. Off,
+   they disappear into the result.
 7. The preview draws what the step adds green and what it removes red,
-   like other steps: for Join the part of each tool outside the Target,
-   for Cut what the tools take out of the Target, for Intersect what of
-   the Target some tool doesn't cover. While Target or Tools picks, the
-   preview is off and the bodies show as before the step, like Move's
-   Body.
-8. The rows keep their place: the mode buttons, fields and checkbox are the
-   same for every mode. Under Join and Intersect the Gap field is greyed and
-   reads "Only for Cut", and its buttons are greyed.
+   like other steps: for Add the part of each other body outside the body
+   to keep, for Subtract what the other bodies take out of it, for
+   Intersect what of it some other body doesn't cover. While either field
+   picks, the preview is off and the bodies show as before the step, like
+   Move's Body.
+8. The rows keep their place: the Operation buttons, fields and checkbox
+   are the same for every operation.
+   Under Add and Intersect the Gap field is greyed and reads "No
+   gap", and its buttons are greyed.
 9. Errors and warnings show in the status block. A body that is gone
-   offers Pick again on its field, and an error that asks for other tools
-   offers it on Tools. Esc, Accept, Cancel, undo inside the
+   offers Pick again on its field, and an error that asks for other bodies
+   offers it on Other bodies. Esc, Accept, Cancel, undo inside the
    dialog and the recovery file work as for every step dialog
    (`steps.md`): Accept makes the whole draft one undo step.
 
-## What the modes make
+From here on the Target is the body to keep, the Tools are the other
+bodies, and Join, Cut and Keep tools are Add, Subtract and Keep the other
+bodies too, as the code names them.
+
+## What the operations make
 
 - Join fuses the Tools into the Target.
 - Cut removes from the Target what any Tool covers.
@@ -74,9 +85,9 @@ and edge names (`naming.md`), the step dialogs (`steps.md`).
    Tight 0.1, Sliding 0.2 and Loose 0.4 mm. The button of the gap the step
    has is lit. They show the values in the project's unit, and the field
    takes any other length and expressions like every number.
-3. Only the cut grows. A tool left in the model by Keep tools stays exactly
-   as it was, so the usual way to fit a part into another is Cut with Keep
-   tools and a Gap.
+3. Only the cut grows. A tool left in the model by Keep the other bodies too stays exactly
+   as it was, so the usual way to fit a part into another is Subtract with
+   that checkbox on and a Gap.
 4. Sharp outside edges and corners of a tool stay sharp: its faces move out
    and are extended until they meet, so a box leaves a box. The hole is
    therefore wider than the gap across a corner, 1.4 times the gap along the
@@ -90,8 +101,8 @@ and edge names (`naming.md`), the step dialogs (`steps.md`).
    gets sharp.
 6. A closed hollow inside a tool counts as full, so no loose piece of the
    Target stays inside it. Without a gap such a piece stays. A Target that
-   lies whole in the hollow would be gone, so the step fails with "This cut
-   would remove the whole target", while a Gap of 0 leaves it alone.
+   lies whole in the hollow would be gone, so the step fails with "This would
+   remove the whole body to keep", while a Gap of 0 leaves it alone.
 7. The preview shows the cut with the gap, like the cut itself.
 8. Join and Intersect have no gap. A step switched from Cut to one of them
    and back has the gap it had, but no longer an expression typed for it.
@@ -103,18 +114,18 @@ and edge names (`naming.md`), the step dialogs (`steps.md`).
 A tool the app can't grow fails the step, which leaves the bodies as they
 were. The line in the dialog and the tip in the Design tree start with the
 name of the tool, so a Cut with several tools says which one it is. The
-dialog offers Pick again on Tools.
+dialog offers Pick again on Other bodies.
 
-- "This gap is too large for the tool. A gap of 0.2 mm works." when a smaller
+- "This gap is too large for this body. A gap of 0.2 mm works." when a smaller
   gap works, for example when the mouth of an open ring would close and leave
   its inside behind. The app tries a half, a quarter and a tenth of the gap
   for about a second and names one only after the tool grew by it.
-- "The app can't grow this tool. Set Gap to 0, or cut with a simpler body."
+- "The app can't grow this body. Set Gap to 0, or cut with a simpler body."
   when none of the smaller gaps works either.
-- "The app can't grow this tool by this gap. Try a smaller gap, or cut with a
+- "The app can't grow this body by this gap. Try a smaller gap, or cut with a
   simpler body." when the second was over before all of them were tried, or
   the kernel reached its limit of tries on one of them.
-- "Growing this tool took more than a minute on this device, so it was stopped.
+- "Growing this body took more than a minute on this device, so it was stopped.
   Change this step to try again, set Gap to 0, or cut with a simpler body."
   when the clock ended it, which takes a device about ten times slower than a
   laptop.
@@ -144,15 +155,16 @@ What grows was measured on 83 made bodies and 61 bodies of saved projects:
 
 ## What the user sees, in errors and warnings
 
-- "Pick the target body." and "Pick the tool bodies." while a field is
+- "Pick the body to keep." and "Pick the other bodies." while a field is
   empty. A Combine missing either builds nothing.
-- "The target body is no longer in the model. Pick it again." (Pick
-  again on Target) and "A tool body is no longer in the model. Pick the
-  tools again." (Pick again on Tools).
-- Join: "A tool doesn't touch the target, so it stays a separate part."
-  as a warning, since a Join is picked to join, where an Extrude that
-  touches no body only says so in an info line (`sketch.md`), and "This
-  adds nothing." when every tool lies inside the Target.
+- "The body to keep is no longer in the model. Pick it again." (Pick
+  again on Body to keep) and "One of the other bodies is no longer in the
+  model. Pick them again." (Pick again on Other bodies).
+- Join: "One of the other bodies doesn't touch the body to keep, so it
+  stays a separate part." as a warning, since a Join is picked to join,
+  where an Extrude that touches no body only says so in an info line
+  (`sketch.md`), and "This adds nothing." when every tool lies inside the
+  Target.
 - Join of bodies that touch only along a line, as the flat end of a handle
   lies against a round neck: when the kernel's own result is wrong, as it is
   for most handles that reach past the rim of the neck, the tool is moved
@@ -168,17 +180,17 @@ What grows was measured on 83 made bodies and 61 bodies of saved projects:
   (`steps.md`, Adds that touch the body only along a line). A Join that was
   right builds as before.
 - Cut: "This cut removes nothing." as a warning, like Extrude's, when no
-  tool overlaps the Target, and "This cut would remove the whole target.
-  Pick other tools, or delete the target instead." as an error when
-  nothing of the Target is left, like Extrude's "This cut would remove
-  the whole body".
-- Intersect: "The tools don't overlap the target, so nothing would be
-  left. Pick tools that overlap it." as an error when a Tool shares
-  nothing with the Target, and "Each tool overlaps the target, but no part
-  of it lies in all of them, so nothing would be left. Pick tools that
-  overlap each other inside the target." when each Tool overlaps the
-  Target but no part of it lies in every Tool. An Intersect never deletes
-  the Target.
+  tool overlaps the Target, and "This would remove the whole body to keep.
+  Pick other bodies, or delete it instead." as an error when nothing of
+  the Target is left, like Extrude's "This cut would remove the whole
+  body".
+- Intersect: "The other bodies don't overlap the body to keep, so nothing
+  would be left. Pick bodies that overlap it." as an error when a Tool
+  shares nothing with the Target, and "Each other body overlaps the body
+  to keep, but no part of it lies in all of them, so nothing would be
+  left. Pick bodies that overlap each other inside it." when each Tool
+  overlaps the Target but no part of it lies in every Tool. An Intersect
+  never deletes the Target.
 - "The bodies could not be combined. Try a slightly different size or
   position." when the kernel fails, like Extrude's.
 - A failed Combine leaves the bodies as they were.

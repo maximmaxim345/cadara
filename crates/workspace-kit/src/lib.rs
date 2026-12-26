@@ -28,6 +28,7 @@ pub mod picked_file;
 pub mod placements;
 pub mod save;
 pub mod step_file;
+pub mod tool_help;
 pub mod ui;
 pub mod units;
 pub mod value_box;

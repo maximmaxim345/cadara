@@ -106,6 +106,15 @@ impl Default for PatternSource {
     }
 }
 
+/// The rows a linear pattern repeats its first row of instances in.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SecondDirection {
+    pub direction: Axis,
+    /// How many rows, the first one included.
+    pub count: u32,
+    pub spacing: f64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Pattern {
     Mirror {
@@ -117,6 +126,8 @@ pub enum Pattern {
         direction: Axis,
         count: u32,
         spacing: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        second: Option<SecondDirection>,
     },
     Circular {
         source: PatternSource,
@@ -142,12 +153,18 @@ impl Hash for Pattern {
                 direction,
                 count,
                 spacing,
+                second,
             } => {
                 1u8.hash(state);
                 source.hash(state);
                 direction.hash(state);
                 count.hash(state);
                 spacing.to_bits().hash(state);
+                if let Some(second) = second {
+                    second.direction.hash(state);
+                    second.count.hash(state);
+                    second.spacing.to_bits().hash(state);
+                }
             }
             Self::Circular {
                 source,
@@ -184,6 +201,13 @@ impl Pattern {
         }
     }
 
+    /// How many instances the pattern makes over all its rows, the original included.
+    #[must_use]
+    pub fn instances(&self) -> u64 {
+        let rows = self.second().map_or(1, |second| second.count);
+        u64::from(self.count().unwrap_or(2)) * u64::from(rows)
+    }
+
     #[must_use]
     pub const fn source(&self) -> &PatternSource {
         match self {
@@ -198,6 +222,38 @@ impl Pattern {
             Self::Mirror { source, .. }
             | Self::Linear { source, .. }
             | Self::Circular { source, .. } => source,
+        }
+    }
+
+    /// The second direction of a linear pattern.
+    #[must_use]
+    pub const fn second(&self) -> Option<&SecondDirection> {
+        match self {
+            Self::Linear { second, .. } => second.as_ref(),
+            Self::Mirror { .. } | Self::Circular { .. } => None,
+        }
+    }
+
+    pub const fn second_mut(&mut self) -> Option<&mut SecondDirection> {
+        match self {
+            Self::Linear { second, .. } => second.as_mut(),
+            Self::Mirror { .. } | Self::Circular { .. } => None,
+        }
+    }
+
+    /// The direction of a linear pattern, or its second one.
+    pub const fn direction_mut(&mut self, second: bool) -> Option<&mut Axis> {
+        match self {
+            Self::Linear {
+                direction,
+                second: rows,
+                ..
+            } => match (second, rows) {
+                (false, _) => Some(direction),
+                (true, Some(rows)) => Some(&mut rows.direction),
+                (true, None) => None,
+            },
+            Self::Mirror { .. } | Self::Circular { .. } => None,
         }
     }
 
@@ -243,6 +299,39 @@ impl PatternChange {
     }
 }
 
+/// How far apart `count` copies of a feature reach the body's far margin in the direction `along`.
+#[must_use]
+pub fn fitted_spacing(
+    body: ([f64; 3], [f64; 3]),
+    feature: ([f64; 3], [f64; 3]),
+    along: [f64; 3],
+    count: u32,
+    rounding: Rounding,
+) -> f64 {
+    let run = |(min, max): ([f64; 3], [f64; 3])| {
+        (0..3).fold((0.0, 0.0), |(low, high), i| {
+            let (a, b) = (min[i] * along[i], max[i] * along[i]);
+            (low + a.min(b), high + a.max(b))
+        })
+    };
+    let ((body_low, body_high), (low, high)) = (run(body), run(feature));
+    let usable = (body_high - high) - (low - body_low);
+    spread(usable, high - low, count, rounding)
+}
+
+/// The spacing of `count` copies of a feature `size` long over `usable`, half a feature apart at least.
+fn spread(usable: f64, size: f64, count: u32, rounding: Rounding) -> f64 {
+    let gaps = f64::from(count.max(2) - 1);
+    let spacing = (usable / gaps).max(size * 1.5).max(1e-3);
+    // Whole millimeters or twentieths of an inch, with slack for bounding boxes padded by tolerance.
+    let whole = rounding.size(1.0, 0.05);
+    if spacing >= whole {
+        ((spacing + 1e-3) / whole).floor() * whole
+    } else {
+        spacing
+    }
+}
+
 /// Spreads `count` copies of a feature to the body's far margin, within the plane of `normal`.
 #[must_use]
 pub fn fitted_linear(
@@ -252,12 +341,44 @@ pub fn fitted_linear(
     count: u32,
     rounding: Rounding,
 ) -> (Axis, f64) {
+    fitted(body, feature, &[normal.map(main_axis)], count, rounding)
+}
+
+/// Spreads `count` rows of a feature across the direction `first` of its first row, like [`fitted_linear`].
+#[must_use]
+pub fn fitted_second(
+    body: ([f64; 3], [f64; 3]),
+    feature: ([f64; 3], [f64; 3]),
+    normal: Option<[f64; 3]>,
+    first: [f64; 3],
+    count: u32,
+    rounding: Rounding,
+) -> (Axis, f64) {
+    let along = main_axis(first);
+    // A first direction out of the feature's plane leaves both others.
+    let normal = normal.map(main_axis).filter(|axis| *axis != along);
+    fitted(body, feature, &[Some(along), normal], count, rounding)
+}
+
+/// The world axis `direction` runs along the most.
+fn main_axis(direction: [f64; 3]) -> usize {
+    (0..3)
+        .max_by(|a, b| direction[*a].abs().total_cmp(&direction[*b].abs()))
+        .expect("there are three axes")
+}
+
+/// The world axis with the most room for `count` copies of `feature`, none of `skipped`, and their spacing.
+fn fitted(
+    body: ([f64; 3], [f64; 3]),
+    feature: ([f64; 3], [f64; 3]),
+    skipped: &[Option<usize>],
+    count: u32,
+    rounding: Rounding,
+) -> (Axis, f64) {
     let (body_min, body_max) = body;
     let (feature_min, feature_max) = feature;
-    let gaps = f64::from(count.max(2) - 1);
-    let depth_axis = normal.and_then(|n| (0..3).max_by(|a, b| n[*a].abs().total_cmp(&n[*b].abs())));
     let (usable, axis, sign, size) = (0..3)
-        .filter(|axis| Some(*axis) != depth_axis)
+        .filter(|axis| !skipped.contains(&Some(*axis)))
         .flat_map(|axis| {
             let ahead = body_max[axis] - feature_max[axis];
             let behind = feature_min[axis] - body_min[axis];
@@ -274,14 +395,7 @@ pub fn fitted_linear(
                 best
             }
         });
-    let spacing = (usable / gaps).max(size * 1.5).max(1e-3);
-    // Whole millimeters or twentieths of an inch, with slack for bounding boxes padded by tolerance.
-    let whole = rounding.size(1.0, 0.05);
-    let spacing = if spacing >= whole {
-        ((spacing + 1e-3) / whole).floor() * whole
-    } else {
-        spacing
-    };
+    let spacing = spread(usable, size, count, rounding);
     let world = [WorldAxis::X, WorldAxis::Y, WorldAxis::Z][axis];
     (
         Axis {

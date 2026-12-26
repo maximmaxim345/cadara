@@ -69,6 +69,8 @@ pub struct Dialog<'a, Message> {
     pub hold: Option<u64>,
     /// The body is a list that scrolls where the window has no room for all of it.
     list: bool,
+    /// A bottom sheet shows the list down to its first [`crate::short_end`] until it is opened.
+    opens_short: bool,
 }
 
 impl<'a, Message: 'a> Dialog<'a, Message> {
@@ -82,6 +84,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
             chip: None,
             hold: None,
             list: false,
+            opens_short: false,
         }
     }
 
@@ -90,6 +93,14 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
     #[must_use]
     pub const fn list(mut self) -> Self {
         self.list = true;
+        self
+    }
+
+    /// A bottom sheet opens the list down to the end of what its body marks with
+    /// [`crate::short_end`], so what the list is about stays in view behind it.
+    #[must_use]
+    pub const fn opens_short(mut self) -> Self {
+        self.opens_short = true;
         self
     }
 
@@ -182,6 +193,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
             }),
             hold: self.hold,
             list: self.list,
+            opens_short: self.opens_short,
         }
     }
 
@@ -317,7 +329,8 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
 
     /// The dialog across the bottom of the window, sending `on_measure` of its inputs' whole
     /// height and of their height down to the first number field, else the first input. A list
-    /// has no short height: its toggle collapses it and opens it whole.
+    /// has no short height unless it [`Dialog::opens_short`]: its toggle collapses it and opens
+    /// it whole.
     pub fn bottom_sheet(
         mut self,
         key: u64,
@@ -331,7 +344,9 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
     {
         let accepts = self.accepts();
         let above = self.take_above().map(sheet_pinned);
-        let (label, chevron) = if (height.full || self.list) && !height.collapsed {
+        let short = self.opens_short && height.more && !height.full;
+        let whole = height.full || self.list && !short;
+        let (label, chevron) = if whole && !height.collapsed {
             ("Fewer", Icon::ChevronDown)
         } else if self.list {
             ("All items", Icon::ChevronUp)
@@ -343,11 +358,11 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
         let toggle = sheet_button(label, chevron, height.on_toggle.clone());
         let toggles = height.more || height.collapsed || self.list;
         let title: Element<'a, Message> = if toggles {
-            mouse_area(heading(self.title))
+            mouse_area(titled(self.title))
                 .on_press(height.on_toggle)
                 .into()
         } else {
-            heading(self.title).into()
+            titled(self.title).into()
         };
         let head = row![title, space().width(Length::Fill)]
             .push(toggles.then(|| crate::hit_area(toggle)))
@@ -369,11 +384,13 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
         }
         let body = container(self.body).padding([8, 12]).width(Length::Fill);
         // A list or what scrolls under pinned inputs is long, so the sheet opens as tall as it gets.
-        let body = crate::first_input::body(if self.list || self.pinned.is_some() {
-            crate::first_input::short_end(body)
-        } else {
-            body.into()
-        });
+        let body = crate::first_input::body(
+            if (self.list && !self.opens_short) || self.pinned.is_some() {
+                crate::first_input::short_end(body)
+            } else {
+                body.into()
+            },
+        );
         let inputs = column![]
             .push(self.pinned.map(pinned_row))
             .push(sheet_scroll(body));
@@ -403,19 +420,16 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
         let accepts = self.accepts();
         dialog_area(
             container(
-                column![
-                    container(heading(self.title)).padding([10, 12]),
-                    hairline(OUTLINE),
-                ]
-                .push(self.pinned.map(pinned_row))
-                .push(
-                    container(sheet_scroll(
-                        container(self.body).padding([8, 12]).width(Length::Fill),
-                    ))
-                    .height(height),
-                )
-                .push(self.hint.map(sheet_hint))
-                .push(self.footer.map(|f| f.in_sheet(0.0))),
+                column![titled(self.title).padding([10, 12]), hairline(OUTLINE),]
+                    .push(self.pinned.map(pinned_row))
+                    .push(
+                        container(sheet_scroll(
+                            container(self.body).padding([8, 12]).width(Length::Fill),
+                        ))
+                        .height(height),
+                    )
+                    .push(self.hint.map(sheet_hint))
+                    .push(self.footer.map(|f| f.in_sheet(0.0))),
             )
             .style(bottom_sheet_style)
             .width(Length::Fill),
@@ -443,7 +457,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
             ("Hide", Icon::ChevronUp)
         };
         let head = row![
-            heading(self.title),
+            titled(self.title),
             space().width(Length::Fill),
             crate::hit_area(sheet_button(label, chevron, on_toggle)),
         ]
@@ -551,6 +565,11 @@ fn dialog_area<'a, Message: 'a>(
     } else {
         crate::focus::area(dialog, crate::focus::Area::Dialog, 0)
     }
+}
+
+/// The title of a sheet, which no ring lies around: a control on the page may be called the same.
+fn titled<'a, Message: 'a>(title: text::Fragment<'a>) -> container::Container<'a, Message> {
+    container(heading(title)).id(crate::NO_CONTROL)
 }
 
 /// A small button of a sheet's title row, `label` beside `chevron`.

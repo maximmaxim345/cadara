@@ -1,16 +1,10 @@
-//! What each Create tool does, for its tip.
+//! What each Create tool and Flat pattern do, for their tips.
 
 use crate::step_kind::StepKind;
 use icara::{drawings as d, ToolHelp};
 
-/// What Select does.
-pub const SELECT: ToolHelp = ToolHelp {
-    frames: &[d::SELECT_1, d::SELECT_2],
-    text: "Picks what the next tool works on. Pick a face, an edge or a sketch.",
-};
-
 /// What the tool of `kind` does.
-#[allow(clippy::too_many_lines)]
+#[allow(clippy::too_many_lines, reason = "one arm per tool")]
 pub const fn step_help(kind: StepKind) -> ToolHelp {
     match kind {
         StepKind::Sketch => ToolHelp {
@@ -19,8 +13,8 @@ pub const fn step_help(kind: StepKind) -> ToolHelp {
         },
         StepKind::Extrude => ToolHelp {
             frames: &[d::EXTRUDE_1, d::EXTRUDE_2],
-            text: "Pulls a flat shape into a solid, or cuts with it. Pick inside a sketched shape \
-                   or a flat face.",
+            text: "Pulls a flat shape straight into a solid, or cuts with it. Pick inside a \
+                   sketched shape or a flat face.",
         },
         StepKind::Revolve => ToolHelp {
             frames: &[d::REVOLVE_1, d::REVOLVE_2],
@@ -67,7 +61,8 @@ pub const fn step_help(kind: StepKind) -> ToolHelp {
         },
         StepKind::Shell => ToolHelp {
             frames: &[d::SHELL_1, d::SHELL_2],
-            text: "Hollows a body out and leaves thin walls. Pick the faces to leave open.",
+            text: "Hollows a body out and leaves thin walls. Pick the faces to leave open, like \
+                   the top of a box.",
         },
         StepKind::Lid => ToolHelp {
             frames: &[d::LID_1, d::LID_2],
@@ -80,8 +75,8 @@ pub const fn step_help(kind: StepKind) -> ToolHelp {
         },
         StepKind::Pattern => ToolHelp {
             frames: &[d::PATTERN_1, d::PATTERN_2],
-            text: "Repeats a hole or a whole body in a row or a circle. Pick one of its faces, \
-                   then the direction.",
+            text: "Repeats a hole or a whole body in a row or a circle, or mirrors it. Pick one \
+                   of its faces, then the direction.",
         },
         StepKind::Move => ToolHelp {
             frames: &[d::MOVE_1, d::MOVE_2],
@@ -109,18 +104,18 @@ pub const fn step_help(kind: StepKind) -> ToolHelp {
         },
         StepKind::DeleteFace => ToolHelp {
             frames: &[d::DELETE_FACE_1, d::DELETE_FACE_2],
-            text: "Takes a hole, a boss or a rounding off a body and closes the gap. Pick one of \
-                   its faces.",
+            text: "Takes a hole, a knob or a rounding off a body and closes the gap. Pick one \
+                   of its faces.",
         },
         StepKind::OffsetFace => ToolHelp {
             frames: &[d::OFFSET_FACE_1, d::OFFSET_FACE_2],
-            text: "Moves faces in or out, and the body follows. Pick a face, then drag its \
-                   arrow or type how far.",
+            text: "Makes a hole wider or a pin thicker without redrawing it. Pick the faces, \
+                   then drag the arrow in or out.",
         },
         StepKind::Thicken => ToolHelp {
             frames: &[d::THICKEN_1, d::THICKEN_2],
-            text: "Grows a cover or a liner of one thickness on faces. Pick the faces, then drag \
-                   the arrow or type the thickness.",
+            text: "Adds a layer of even thickness, like a grip around a handle, also as a part \
+                   of its own. Pick the faces, then set how thick.",
         },
         StepKind::ContourFlange => ToolHelp {
             frames: &[d::CONTOUR_FLANGE_1, d::CONTOUR_FLANGE_2],
@@ -149,8 +144,8 @@ pub const fn step_help(kind: StepKind) -> ToolHelp {
         },
         StepKind::MoveFace => ToolHelp {
             frames: &[d::MOVE_FACE_1, d::MOVE_FACE_2],
-            text: "Moves or turns faces, and the body follows. Pick a face, like the wall of a \
-                   hole, then an axis and how far.",
+            text: "Shifts a hole or tilts a wall without redrawing it. Pick the faces, then a \
+                   direction and how far.",
         },
         StepKind::Import => ToolHelp {
             frames: &[d::IMPORT_1, d::IMPORT_2],
@@ -159,3 +154,10 @@ pub const fn step_help(kind: StepKind) -> ToolHelp {
         },
     }
 }
+
+/// What Flat pattern does.
+pub const FLAT_PATTERN: ToolHelp = ToolHelp {
+    frames: &[d::FLAT_PATTERN_1, d::FLAT_PATTERN_2],
+    text: "Lays a part of bent sheet metal out flat and saves its outline as a file for a laser \
+           cutter.",
+};

@@ -36,7 +36,7 @@ Node, those of `crates/web-check/tests/` in a browser.
 
 | Crate | Owns |
 |---|---|
-| `cadara` | The app: shell, Projects page, tabs, the list of kinds, the autosave loop, import, debug driver, web glue |
+| `cadara` | The app: shell, Projects page, tabs, the box with the settings of the app (`settings.rs`), the list of kinds, the autosave loop, import, debug driver, web glue |
 | `workspace-kit` | What the shell and the workspaces share: the kinds of document and what the shell lends a workspace, the settings of the projects folder and reopening the drafts of its recovery file, background work, reading and comparing STEP files, Section, Measure and Interference, export, the pick list, the free part of the view, value boxes, the Parameters panel, undo notices |
 | `part-workspace` | The Part workspace: steps, sketches, the Design tree, the Parts and Parameters panels, the Material dialog |
 | `assembly-workspace` | The Assembly workspace: inserting, moving and joining parts, the Parts, Joints and Parameters panels |
@@ -62,6 +62,7 @@ Node, those of `crates/web-check/tests/` in a browser.
 | `view-lines` | The visible and hidden lines of solids seen from a direction, without a UI |
 | `sketch-solver` | Levenberg-Marquardt 2D constraint solver |
 | `sketch-text` | The outlines of letters in the fonts a sketch text may have and in font files, and the files of the four built in fonts |
+| `texts` (+ `texts_macros`, `text-catalog`) | The language in use and the texts the user sees, as functions made from the files in `texts/` while compiling (`docs/specs/texts.md`), without a UI |
 | `wasm-libc` | The libc symbols C++ needs on `wasm32-unknown-unknown` |
 | `viewport` | The plugin pipeline that turns compute graphs into an iced shader widget, and the recognizer that turns pointer input into gestures |
 | `workspace` | The `Workspace` trait between shell and workspaces |
@@ -86,6 +87,7 @@ flowchart TD
     cadara --> assembly-workspace
     cadara --> drawing-workspace
     cadara --> workspace-kit
+    cadara --> texts
     cadara --> modeling-workspace
     cadara --> workspace
     cadara --> merge-review
@@ -97,11 +99,9 @@ flowchart TD
     cadara --> sync
     cadara --> scene
     cadara --> modules
-    cadara --> render-setup
     cadara --> annotations
     cadara --> assembly-module
     cadara --> modeling-module
-    cadara --> drawing-module
     cadara --> materials
     cadara --> icara
     cadara --> viewport
@@ -159,6 +159,7 @@ flowchart TD
     drawing-workspace --> computegraph
     drawing-workspace --> project
     drawing-workspace --> module
+    workspace-kit --> texts
     workspace-kit --> modeling-workspace
     workspace-kit --> workspace
     workspace-kit --> model-cache
@@ -218,6 +219,7 @@ flowchart TD
     storage --> project
     sync --> project
     joining --> signaling
+    joining --> texts
     connection --> joining
     connection --> signaling
     connection --> sync
@@ -268,6 +270,7 @@ flowchart TD
     project --> module
     project-info --> project
     project-info --> module
+    texts -. build .-> text-catalog
     occara -. build .-> opencascade-sys
 ```
 
@@ -570,7 +573,7 @@ The complete list found, since it is the part most likely to matter:
   also reads the outline of the picked face (`Flat::of_face`), once per model,
   while it is drawn (`OutlineCache`), but never waits there for the model
   (`ModelCache::built_now`, `ModelCache::shown_now`).
-- The picture of the Print dialog, drawn again when it is turned, zoomed or
+- The picture of the 3D print dialog, drawn again when it is turned, zoomed or
   changed, and the turning of one body when a face is put down. On the web
   also reading the bodies once per change of the model.
 - On the web: writing the solids of an export into the request of its worker
@@ -1742,7 +1745,7 @@ it takes and loses today. No node of a scene graph can fail yet.
 Assembly tabs (`src/viewport.rs`, `ModelingViewportPlugin`). Its scene graph
 nodes are in `src/viewport/scene_nodes.rs`: `ModelNode`, `MeshingNode`,
 `BeforeDraftNode` and its meshing, `SceneBoundsNode`, `SceneGeometryNode`,
-`SceneMaterialsNode`, `RenderNode`, `UpdateStateNode`, `InitStateNode`, plus sketch overlay and definition
+`SceneMaterialsNode`, `RenderNode`, `UpdateStateNode`, `AroundClickNode`, `InitStateNode`, plus sketch overlay and definition
 nodes (`sketch_overlay.rs`), the drafts of others as one more translucent
 volume of the overlay layer (`others_drafts.rs`), the nodes that find sketch regions
 (`sketch_regions.rs`) and reference images.
@@ -1858,6 +1861,10 @@ volume of the overlay layer (`others_drafts.rs`), the nodes that find sketch reg
   as the part was lit in the Assembly. The tracer lays its floor under
   the backdrop's positions too (`tracer::geometry::ground`), so the floor
   and its shadows lie where the Assembly has them.
+  A click that hits nothing of the part leaves `UpdateStateNode` as
+  `ViewRequest::Missed`, and `AroundClickNode` after it, the only node that
+  tries a click on the backdrop, names the instance hit, for the shell's
+  notice.
 - **Rendering.** `RenderPipeline` (`rendering.rs`) draws a frame in two
   stages sharing one render pass and its depth texture. The surface stage
   (`Surface`, `rendering/surface.rs`) draws the frame's `Scene` and writes
@@ -3107,7 +3114,7 @@ through the recovery file's `KeptDraft::reopen` while
 Undo and Redo are log entries of the session that made them
 (`LogPayload::Undo`, `Redo`), so a reopened project shows the undone state.
 A loaded project has no session (`Project::from_bytes`), and undo looks only
-at the current session's entries, so undo
+at the current session's entries (`SessionHistory` in `lib.rs`), so undo
 history starts empty after a reopen.
 
 **Determinism of `apply`.** The file stores changes, not results, so
@@ -3245,8 +3252,9 @@ code of DLLs, such as graphics drivers, after the other threads were ended
 with whatever locks they held. A test process always
 calls `exit`, so both harnesses wait for the count to reach zero when they
 are dropped (`background::finish`), and a test with threads of its own
-joins them, or starts them with `background::spawn_kernel_work` and ends
-with `background::exit`, as `crates/cadara/tests/stop.rs` does.
+joins them, starts them with `background::spawn_kernel_work` and ends
+with `background::exit`, as `crates/cadara/tests/stop.rs` does, or builds in
+a child process it kills, as `crates/modules/tests/received_entries.rs` does.
 `crates/workspace-kit/tests/exit.rs` ends processes this way while they
 build. On macOS a logout, restart or shutdown still ends the app through
 `exit` (`native_quit.rs`).
@@ -3258,7 +3266,7 @@ Drawing must never build or wait (`NoBuildsHere`). The one walk outside the
 cache is the debug driver's (`crates/part-workspace/src/debug.rs`,
 `build_with`). Natively an export meshes and writes on a thread of
 `background::spawn_kernel_work` (`crates/workspace-kit/src/export/job.rs`),
-and an opened Print dialog reads its bodies on another (`export/print.rs`).
+and an opened 3D print dialog reads its bodies on another (`export/print.rs`).
 The click takes the model, whose shapes nothing changes once they are
 published, and the thread only reads them: meshing and STEP both work on
 copies. The dialog holds the running export (`Job`) for its first half second
@@ -3520,6 +3528,7 @@ that moves what a recipe names updates the recipe in the same PR.
 | A change to a saved type | "Determinism of `apply`" in section 4, `docs/specs/saved-format.md` sections 3 and 11, "Saved formats" in `CLAUDE.md` | Rules of 7.1 |
 | A sketch or solver change | "Sketches and the solver" in section 3.3, `docs/specs/sketch.md`, `docs/specs/drag-constrain.md`, the drag tests `crates/modeling-module/tests/sketch_drag.rs`, `crates/modeling-workspace/tests/point_drag.rs` and `curve_drag.rs` | Rules of 7.1 |
 | A kernel call | Section 3.11, "Thread safety" in section 4, "Working with OpenCASCADE" in `CLAUDE.md` | The `crates/occara` files of 7.2 |
+| A text the user sees | `docs/specs/texts.md` | Rules of 7.1 |
 | A build or cache change | Sections 3.5 and 3.13, `docs/specs/background-rebuild.md`, `docs/specs/pending-nodes.md` | Rules of 7.1 |
 
 ### 7.1 A bug fix
@@ -3545,7 +3554,7 @@ sketch commit rules (`sketch_commit.rs`, section 3.3).
 - Builds, stand-ins and Stop: `crates/model-cache/tests/` (`remote.rs` for
   the web worker's path, `held_models.rs` for what it leaves out). The start after a crash: `notes.rs` there and
   `crates/cadara/tests/after_a_crash.rs`, which kills one building process and
-  has the kernel crash another.
+  has another abort in the middle of a build.
 - The view and picking: `crates/modeling-workspace/tests/`, gestures:
   `crates/viewport/tests/gesture.rs`.
 - The mesh, its names, the bytes the worker sends and the mesh cache:
@@ -3591,7 +3600,11 @@ and compile without the new kind, doing nothing for it:
 and `ModelingOperation::mode` in `operation.rs`, `consumed_sketches`,
 `read_sketches`, `pick_again`, `material_mode` and `creates_body` in
 `dependencies.rs`, and `judge_with` and `missing` in
-`crates/part-workspace/src/tool_fit.rs`. The Coil step
+`crates/part-workspace/src/tool_fit.rs`. So do `body_fields` and
+`replace_bodies` in `dependencies.rs` for a step that holds bodies, which
+keep it on its piece of a cut body, `picks_mut` there and
+`PickField::bodies` in `crates/part-workspace/src/selection.rs`, and
+`WalkError::lost_reference` in `step_error.rs` for a pick that is gone. The Coil step
 (`operation/coil.rs`, `walk/coil.rs`) is the latest complete example.
 
 **Files in `crates/modeling-module/src`:**
@@ -3638,7 +3651,9 @@ and `ModelingOperation::mode` in `operation.rs`, `consumed_sketches`,
   `docs/debug-driver.md`.
 - An icon in `crates/icara/icons/` and `Icon` (`crates/icara/src/icon.rs`).
 - One to three drawings in `crates/icara/drawings/` and the text of its tip in
-  `tool_help.rs` (`step_help`).
+  `tool_help.rs` (`step_help`). The tools of a sketch have theirs in
+  `sketch_help.rs`, those of the Assembly, the Drawing and the tools several
+  workspaces share in the `tool_help.rs` of their crate.
 
 **Files in `crates/occara`**, when the step needs a kernel call `occara`
 lacks: the C++ wrapper in `cpp/` and `include/`, its declaration in

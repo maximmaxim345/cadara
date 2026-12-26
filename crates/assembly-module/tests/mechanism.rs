@@ -611,13 +611,15 @@ fn a_bar_at_a_dead_point_moves_and_comes_back() {
 }
 
 /// Two crossed pairs of bars on top of each other, all in one line: the first hinged to the ground
-/// and to a block that slides along it.
-fn flat_lift(angle: f64) -> (Mechanism, [P; 4]) {
+/// and to a block that slides along it, whose rail is turned by `rounded` last digits more.
+fn flat_lift(angle: f64, rounded: u64) -> (Mechanism, [P; 4]) {
     let (sin, cos) = f64::sin_cos(f64::to_radians(angle));
     let p = |x: f64, y: f64| [x * 100.0 * cos, y * 100.0 * sin];
-    let rail = at(p(1.0, 0.0))
-        * UnitQuaternion::rotation_between(&Vector3::z(), &Vector3::x())
-            .expect("the two are square to each other");
+    let along = UnitQuaternion::<f64>::rotation_between(&Vector3::z(), &Vector3::x())
+        .expect("the two are square to each other");
+    let mut along = along.into_inner();
+    along.j = f64::from_bits(along.j.to_bits() + rounded);
+    let rail = at(p(1.0, 0.0)) * UnitQuaternion::new_unchecked(along);
     let links = vec![
         hinge(0, p(0.0, 0.0)),
         Link {
@@ -643,8 +645,9 @@ fn flat_lift(angle: f64) -> (Mechanism, [P; 4]) {
 
 #[test]
 fn a_lift_that_lies_flat_opens_by_any_of_its_parts() {
-    for angle in [0.0, 1e-6, 0.01] {
-        let (lift, [low, block, middle, top]) = flat_lift(angle);
+    // Platforms round the rail's direction either way.
+    for (angle, rounded) in [(0.0, 0), (0.0, 1), (1e-6, 0), (0.01, 0)] {
+        let (lift, [low, block, middle, top]) = flat_lift(angle, rounded);
         assert_eq!(
             lift.moving(&[0.0; 7]),
             [false, true, true, true, true, true],
@@ -661,7 +664,7 @@ fn a_lift_that_lies_flat_opens_by_any_of_its_parts() {
             let end = now(&lift, frames.last().unwrap(), body, p);
             assert!(
                 distance(end, p) > 5.0,
-                "{angle}: {body} to {to:?} stays at {end:?}"
+                "{angle} {rounded}: {body} to {to:?} stays at {end:?}"
             );
         }
     }

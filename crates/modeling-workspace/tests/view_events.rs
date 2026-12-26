@@ -12,6 +12,8 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction};
 use modeling_module::ModelingModule;
+use modeling_workspace::viewport::joint_handle::{JointHandles, SLIDE_FROM_PX};
+use modeling_workspace::viewport::part_drag::PartMotion;
 use modeling_workspace::viewport::picking::work;
 use modeling_workspace::viewport::reference_images::ImageDrawData;
 use modeling_workspace::viewport::scene_nodes::{
@@ -628,4 +630,43 @@ fn a_joint_pick_on_a_face_copies_no_names_for_the_snaps_it_passes_over() {
         many < 5 * few,
         "a move over 16 times the holes takes {many} bytes instead of {few}"
     );
+}
+
+#[test]
+fn the_handle_of_a_joint_goes_dark_with_the_finger() {
+    let viewport = framed_plate();
+    let motion = PartMotion::Joint {
+        joint: Uuid::nil(),
+        axis: nalgebra::Isometry3::translation(30.0, 20.0, 10.0),
+        turns: true,
+        slides: false,
+        angle_deg: 0.0,
+        offset: 0.0,
+        angle_range: [f64::NEG_INFINITY, f64::INFINITY],
+        offset_range: [f64::NEG_INFINITY, f64::INFINITY],
+        across: None,
+        ball: None,
+    };
+    let handles = JointHandles {
+        instance: Uuid::nil(),
+        motion,
+        slide_from_px: SLIDE_FROM_PX,
+    };
+    viewport
+        .state
+        .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+            s.inbox.joint_handles = Some(handles);
+        });
+    let camera = state(&viewport).view.camera.clone();
+    let turn = handles.turn_arc(&camera, VIEW, state(&viewport).handle_scale(), 0.0);
+    let knob = turn.expect("the joint turns").knob;
+    let knob = camera
+        .world_to_screen([knob.x.into(), knob.y.into(), knob.z.into()], VIEW)
+        .expect("the knob is in view");
+    let lit = || state(&viewport).tools.joint_handle_hover.is_some();
+    finger(&viewport, 1, knob, down);
+    finger(&viewport, 1, Point::new(knob.x + 1.0, knob.y), to);
+    assert!(lit(), "a finger lights the handle it touches");
+    finger(&viewport, 1, knob, up);
+    assert!(!lit());
 }

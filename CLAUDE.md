@@ -169,6 +169,7 @@ The project is organized as a Cargo workspace with the following key crates:
 - **`joining`**: How a guest proves itself to the host of a session and comes back, without a network, a clock or a UI crate, also for the web: the code, the steps of both sides (`Host`, `Guest`) and all the cryptography in one module (`src/proof.rs`)
 - **`connection`**: Connects the devices of a session, without a UI crate: to signaling services, and through them directly to each other over `WebRTC` (`Connection`, a `Transport` of `sync`), natively on a thread of its own (`src/native.rs`), on the web through the browser (`src/web.rs`, tested in headless Chrome by `cargo make test-wasm`). `Hosting` and `Visiting` run the steps of `joining` over it, and natively `Nearby` and `Search` let them find each other on the local network
 - **`session`**: The live session of one project, without a UI crate, also for the web: who hosts it (`HostSession`) and who takes part (`GuestSession`), over `connection`, `joining` and `sync`, and the file with its secrets each side keeps in the project folder. The app runs them in `crates/cadara/src/sessions.rs`, so far only for the debug driver
+- **`texts`** (with `texts_macros` and `text-catalog`): The texts the user sees, one catalog per language in `texts/<language>/<area>.ftl`, as functions made while compiling, and the language in use
 - **`wasm-libc`**: The libc and libc++ functions `wasm32-unknown-unknown-libcxx` leaves to the wasm build
 
 ### Core Architectural Concepts
@@ -385,6 +386,7 @@ Product principles every UI change is judged against:
   `labeled_button`, `tab`, `panel`, `dialog_footer`, `toolbar_group`); palette
   constants and container styles live in `icara::theme`. Match `docs/mockups/*.png` before inventing
   new visuals.
+- A text the user sees goes into `texts/en/<area>.ftl` with a note for translators, never into code (`docs/specs/texts.md`). `crates/texts/tests/literals.rs` fails on one in code, but for the files in `texts/not-moved.txt`, which only gets shorter.
 - After any UI change, verify with the debug driver and a screenshot, not
   just by compiling.
 - A change to what the user sees or does updates the spec in `docs/specs/`
@@ -437,7 +439,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `offset-face.md`: the Offset face step moving faces of any body along their normals
 - `pending-nodes.md`: values computed away from the drawing thread and stopping a build
 - `picking.md`: what a click picks, the pick list, Plane and Axis fields and how the selection seeds a tool
-- `print.md`: the Print dialog, which lays parts flat on a printer's plate and opens them in a slicer
+- `print.md`: the 3D print dialog, which lays parts flat on a printer's plate and opens them in a slicer
 - `projects.md`: the Projects page, project and folder management and document tabs
 - `ray-traced-view.md`: the Ray traced view, its studio floor, guides and preview finish
 - `reference-images.md`: reference images on a plane and their calibration
@@ -446,6 +448,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `scale.md`: the Scale step making bodies larger or smaller
 - `section-measure.md`: the Section and Measure tools
 - `sessions.md`: inviting people with a code, roles, other people's drafts and editing offline in a live session
+- `settings.md`: the settings of the app and where a document keeps its own
 - `sketch.md`: sketching, constraints, dimensions, drawing tools and selection feeding Extrude
 - `sketch-fillets.md`: fillets and chamfers inside a sketch
 - `sketch-offset.md`: offset copies of sketch curves
@@ -461,6 +464,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `sweep-loft.md`: sweep twist, taper, orientation and guide rail, and the loft centerline
 - `sweep-path.md`: the Sweep path and chain selection
 - `sync.md`: what peers of one project send each other, how a lost connection carries on and the bounds on what a peer accepts
+- `texts.md`: where the texts of the app are, the notes for translators, the language in use and what is never translated
 - `thicken.md`: the Thicken step growing picked faces into a solid of one thickness
 - `thread.md`: the Thread step, real screw threads on rods and in holes for printing, and their play
 - `ux-core.md`: gestures, handles, the suggestion bar, the view cube, screen sizes, touch

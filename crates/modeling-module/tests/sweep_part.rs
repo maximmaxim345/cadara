@@ -228,7 +228,7 @@ fn the_whole_length_builds_the_whole_sweep() {
     // Past the end it sweeps the whole path and says so.
     for (sweep, end, smaller) in [
         (distance(200.0), "101 mm", "distance"),
-        (share(120.0), "100 %", "share"),
+        (share(120.0), "100 %", "percentage"),
     ] {
         let built = build(sweep);
         assert!(built.errors.is_empty(), "{:?}", built.errors);

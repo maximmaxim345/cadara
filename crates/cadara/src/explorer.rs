@@ -63,6 +63,7 @@ impl ExplorerMessage {
             self,
             Self::Select(_)
                 | Self::Activate(_)
+                | Self::OpenComments(_)
                 | Self::ToggleFolder(_)
                 | Self::ToggleParts(_)
                 | Self::OpenFolder(_)
@@ -1762,14 +1763,14 @@ pub fn delete_confirm<'a>(
     let body = iced::widget::column![
         iced::widget::text(question).size(icara::theme::TEXT_BODY),
         iced::widget::row![
-            icara::pill_button("Cancel", Some(cancel)),
-            icara::pill_button("Delete", Some(delete)),
+            icara::pill_button(texts::common::common_cancel(), Some(cancel)),
+            icara::pill_button(crate::home::words::projects_delete(), Some(delete)),
         ]
         .spacing(8),
     ]
     .spacing(12);
     iced::widget::container(icara::shield(icara::dialog::modal(
-        icara::panel("Delete", body).width(420),
+        icara::panel(crate::home::words::projects_delete_heading(), body).width(420),
     )))
     .center(iced::Length::Fill)
     .into()

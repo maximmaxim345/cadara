@@ -123,7 +123,7 @@ msg value:5
 msg accept
 wait
 
-msg tab:2
+msg backtohost
 wait
 msg place:0
 wait

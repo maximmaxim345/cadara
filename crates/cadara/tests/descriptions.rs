@@ -182,7 +182,7 @@ fn after_a_touch_cancel_drops_the_description() {
     shell.density(true);
     shell.msg("editdescription");
     shell.msg("draft:Pump");
-    assert!(shell.shows_text("Enter saves it."), "a finger has no Esc");
+    assert!(shell.shows_text("Done saves it."), "a finger has no Esc");
     let cancel = shell.text_bounds("Cancel").expect("a finger can cancel");
     shell.press_then_release_at(cancel.center(), iced::mouse::Button::Left);
     assert!(shell.shows_text("Edit description"), "the field is open");

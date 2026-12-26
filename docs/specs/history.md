@@ -66,8 +66,12 @@ proposal: where the text below depends on one, it names the open point.
 
 ## 1. Opening and leaving
 
+- The tool search finds `History` by its name and by "timeline", "version",
+  "branch", "earlier" and "changes", and the tool gallery lists it in the
+  Document group, greyed with the same reason as in the title menu. In
+  History neither lists it, since it is open.
 - The title menu of a Part, an Assembly and an inline part tab gets
-  `History`, after `Export` and `Print` and before the separator above `Show in
+  `History`, after `Export` and `3D print` and before the separator above `Show in
   project`. It is there on every screen size, like the rest of the menu.
   While a sketch is open it is greyed with "Finish the sketch first"
   (open point 17).
@@ -132,20 +136,22 @@ proposal: where the text below depends on one, it names the open point.
   reorders the timeline. The dates under the line and the times of the
   changes are local display labels.
 - Marks:
-  - A solid black dot (`INK`, 9 px across): a change of this document's
-    own data.
+  - A solid dot (`INK`, 9 px across): a change of this document's own data.
   - A hollow grey dot (9 px across, a 2 px `DIMMED_INK` ring on `PANEL`):
     a change of a part or assembly this document used at that time
     (section 3).
+  - The marks after the selected one are pale, solid or hollow as before,
+    since the view doesn't show their changes. They stay darker than the
+    line, so a finger finds them.
   - Where marks crowd at the current zoom, a run of them draws as narrow
-    lines (2 px wide, 16 px tall), black or grey by the same rule, so a
+    lines (2 px wide, 16 px tall), dark or grey by the same rule, so a
     burst of activity reads as a dense patch. Zooming in spreads them back
     into dots.
   - A mark the pointer rests on draws larger.
   - The selected point: a vertical `ACCENT` blue line through the mark
     with a 12 px blue dot on it. Blue marks nothing else on the timeline.
-- The line is `INK` up to the selected point, whose changes the view shows,
-  and grey after it.
+- The line is grey, and paler after the selected mark like the marks there.
+  Black draws nothing but the dots, so the eye stays on the model.
 - Where half an hour or more passed without a change, the marks stand 28 px
   further apart and the line breaks between them, less where many such
   pauses would crowd the marks. How long a pause was changes nothing.
@@ -154,12 +160,16 @@ proposal: where the text below depends on one, it names the open point.
 - Where the marks stand 96 px or more apart, each carries its change's name
   above it, without the numbers it set where the whole doesn't fit, and the
   selected one's in ink. A name that would run into another one's hides.
-- The top row names the selected change as a heading: what it did, then
+- The top row names the selected change in the size of a list's row, not as a
+  heading: what it did, and in small grey type below it
   who made it, its date and time and "Change 14 of 32". Who made it shows
   once the app knows users by name (one id and display name per install,
-  plan decision 19), and only the date and time until then. At `Present`
-  the row names the timeline's newest change and reads "Present" in place
-  of its date and time. While `Present` and the newest mark differ,
+  plan decision 19), and only the date and time until then. At `Present`, where
+  History opens, the row names the timeline's newest change and says below
+  it what History is for, in place of the date: "See how the design looked
+  before. To change it, close History.", on a Phone held upright only the
+  first sentence. At the end of another branch it reads "Present" there. In the short row of a Phone held sideways and the one
+  beside or above a dialog it reads "Present" there. While `Present` and the newest mark differ,
   "Includes later changes of other documents" follows where a later change
   was made in another document, else "Includes later changes without a mark
   here".
@@ -211,7 +221,7 @@ proposal: where the text below depends on one, it names the open point.
 - Under the line, a row of buttons holds `Branch from here`, and once the
   project has two branches the branch menu and `Switch project` before it
   and `All branches` after it (`branches.md` section 2).
-- At the right end of that row a legend names the marks: a black dot with
+- At the right end of that row a legend names the marks: a solid dot with
   the document's name, cut short past 120 px, and where the timeline has
   them a grey dot "Used parts", a diamond "Branch start" and a square
   "Merge". It hides where the buttons leave it too little room, and on
@@ -221,7 +231,7 @@ proposal: where the text below depends on one, it names the open point.
 
 ## 3. Which changes show
 
-- Black: every change of this document's own data, made from any tab.
+- Solid: every change of this document's own data, made from any tab.
 - Grey: every change of a part or assembly an Assembly used at that time,
   directly or inside a placed assembly at any depth.
   - Once per change, even when the part is placed four times or reached
@@ -322,9 +332,9 @@ proposal: where the text below depends on one, it names the open point.
   its own model with its step errors and its own date. Where no model of
   it came to be, since its build was stopped or failed as a whole, the
   model on screen stays and the tag keeps its date: "Read only
-  · 18 Dec, 09:12 · 17 Dec, 10:38 did not build". The tag carries a clock
-  and is filled in `INK` while the view shows or waits for an earlier point,
-  as `Back to present` is, and light at `Present`. On Wide and Medium
+  · 18 Dec, 09:12 · 17 Dec, 10:38 did not build". The tag carries a clock,
+  in the blue of the selected mark while the view shows or waits for an
+  earlier point and in ink at `Present`. On Wide and Medium
   the tag sits right of the floating panel button, on Compact and Phone,
   where that button floats at the bottom left, at the top left itself.
   Where the panels and a floating dialog leave no room for it beside the
@@ -360,7 +370,7 @@ proposal: where the text below depends on one, it names the open point.
   is open point 13. `Export project…` on the project page always writes
   the whole project with its history, whatever a tab shows.
 - Where the toolbar shows (Wide, Medium, Compact), it holds only the tools
-  that work here: Export and Print, then Select, Section and Measure, and in a
+  that work here: Export and 3D print, then Select, Section and Measure, and in a
   document with two parts Interference. Export stays in the toolbar while
   there is nothing to export or the model still builds, greyed with its
   reason. `All tools` has nothing to add and goes, Search stays. On Phone,

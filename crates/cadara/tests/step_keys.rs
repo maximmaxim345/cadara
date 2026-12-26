@@ -72,7 +72,7 @@ fn e_opens_extrude_with_the_selected_face_as_its_profile() {
     part.click_world([20.0, 12.0, 12.0]);
     part.key("e");
     assert!(open(&part.dump()), "{:#?}", part.dump());
-    assert!(part.ui_text("Extrude").is_some());
+    assert!(part.ui_text("Extrude 2").is_some());
     assert!(part.ui_text("1 face").is_some(), "the face fills Profiles");
 }
 

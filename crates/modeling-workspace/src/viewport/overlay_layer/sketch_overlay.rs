@@ -16,6 +16,7 @@ use crate::viewport::{
     point_drag::PointDrag,
     ruler,
     sketch_mode::{entity_strokes, moved_copies, PreviewLine},
+    sketch_overlay::lifted,
     spline_arms::{free_ends, shown_arms, ArmEnd},
     state::ModelingViewportState,
     value_floor,
@@ -38,11 +39,6 @@ pub(super) struct OverlayBuffers {
     pub(super) axis_vertex_count: u32,
     pub(super) line_vertex_count: u32,
     pub(super) strokes: Option<StrokeBuffer>,
-}
-
-fn lift_vec3(frame: &ResolvedFrame, p: Point2D) -> glam::Vec3 {
-    let point = frame.lift(p);
-    glam::Vec3::new(point.x() as f32, point.y() as f32, point.z() as f32)
 }
 
 /// Width of free curves while the free geometry shows.
@@ -78,7 +74,7 @@ fn freedom_mark(
     } else {
         (7.0 * px, 11.0 * px, 4.0 * px, 0.0)
     };
-    let at = |(x, y): (f64, f64)| lift_vec3(frame, Point2D::new(center.x + x, center.y + y));
+    let at = |(x, y): (f64, f64)| lifted(frame, Point2D::new(center.x + x, center.y + y));
     let mut segments = Vec::new();
     let mut line = |a, b| {
         segments.push(Segment {
@@ -201,10 +197,10 @@ fn overlay_line_list(
     let mut strokes = Vec::new();
     let segment_into = |lines: &mut Vec<Vertex>, from: Point2D, to: Point2D| {
         lines.push(Vertex {
-            pos: lift_vec3(&active.frame, from),
+            pos: lifted(&active.frame, from),
         });
         lines.push(Vertex {
-            pos: lift_vec3(&active.frame, to),
+            pos: lifted(&active.frame, to),
         });
     };
     // Entities honor drag previews.
@@ -238,10 +234,8 @@ fn overlay_line_list(
             stroke.width()
         };
         for polyline in polylines {
-            let points: Vec<glam::Vec3> = polyline
-                .iter()
-                .map(|p| lift_vec3(&active.frame, *p))
-                .collect();
+            let points: Vec<glam::Vec3> =
+                polyline.iter().map(|p| lifted(&active.frame, *p)).collect();
             let segments = if active.sketch.construction.contains(id) {
                 Segment::dashed(&points, width, CONSTRUCTION_DASH_PX * world_per_px)
             } else {
@@ -262,7 +256,7 @@ fn overlay_line_list(
         segment(ends[0], ends[1]);
         let stroke = sketch_stroke(state, &SketchPick::Entity(id));
         if stroke != Stroke::Sketch {
-            let points = ends.map(|p| lift_vec3(&active.frame, p));
+            let points = ends.map(|p| lifted(&active.frame, p));
             strokes.push((stroke, Segment::polyline(&points, stroke.width()).collect()));
         }
     }
@@ -281,7 +275,7 @@ fn overlay_line_list(
     strokes.extend(axis_dots(active, state));
     strokes.extend(tool_curves(active, state, world_per_px));
     if let Some(line) = state.tools.touch_lift {
-        let ends = line.map(|p| lift_vec3(&active.frame, p));
+        let ends = line.map(|p| lifted(&active.frame, p));
         strokes.push((
             Stroke::Ruler,
             Segment::polyline(&ends, Stroke::Ruler.width()).collect(),
@@ -312,10 +306,7 @@ fn overlay_line_list(
         .filter(|(at, cursor)| at.distance(*cursor) > tether_px * f64::from(world_per_px));
     let sharps = sharp_lines(&active.sketch).filter_map(|(a, b)| Some((at(a)?, at(b)?)));
     for (at, cursor) in point_tether.into_iter().chain(curve_tethers).chain(sharps) {
-        let ends = [
-            lift_vec3(&active.frame, at),
-            lift_vec3(&active.frame, cursor),
-        ];
+        let ends = [lifted(&active.frame, at), lifted(&active.frame, cursor)];
         strokes.push((
             Stroke::Ruler,
             Segment::dashed(
@@ -337,7 +328,7 @@ fn arm_strokes(
     shown_arms(state, &active.sketch)
         .into_iter()
         .flat_map(|end| {
-            let [from, at] = [end.from, end.at].map(|p| lift_vec3(&active.frame, p));
+            let [from, at] = [end.from, end.at].map(|p| lifted(&active.frame, p));
             let under = |other: &ArmEnd| other.is(&end);
             let own = end.own_id(&active.sketch);
             let picked = end.picked_id(&active.sketch, state.tools.last_tool);
@@ -421,7 +412,7 @@ fn axis_dots(
                 .map(move |angle| part.oval.at(angle))
         });
     ends.map(|at| {
-        let at = lift_vec3(&active.frame, at);
+        let at = lifted(&active.frame, at);
         (
             Stroke::Free,
             vec![Segment {
@@ -447,10 +438,8 @@ fn tool_curves(
         .preview
         .iter()
         .filter_map(|(line, polyline)| {
-            let points: Vec<glam::Vec3> = polyline
-                .iter()
-                .map(|p| lift_vec3(&active.frame, *p))
-                .collect();
+            let points: Vec<glam::Vec3> =
+                polyline.iter().map(|p| lifted(&active.frame, *p)).collect();
             Some(match line {
                 PreviewLine::Curve => (Stroke::Free, Segment::polyline(&points, width).collect()),
                 PreviewLine::Removed => (
@@ -486,7 +475,7 @@ fn dimension_segments(
     stroke: Stroke,
     world_per_px: f32,
 ) -> (Stroke, Vec<Segment>) {
-    let lift = |p| lift_vec3(&active.frame, p);
+    let lift = |p| lifted(&active.frame, p);
     let offset = ruler::OFFSET_PX * f64::from(world_per_px);
     let ((a, b), _) = ruler.layout(placed, offset);
     let mut segments: Vec<Segment> = ruler
@@ -716,7 +705,7 @@ pub(super) fn build_overlay_buffers(
             .iter()
             .find(|(i, _)| i == id)
             .map_or(point.pos, |(_, p)| *p);
-        let center = lift_vec3(&active.frame, pos);
+        let center = lifted(&active.frame, pos);
         if active.projected.contains(id) {
             let stroke =
                 match sketch_stroke(state, &crate::viewport::sketch_mode::SketchPick::Point(*id)) {
@@ -791,7 +780,7 @@ pub(super) fn build_overlay_buffers(
     }
     // A finger leaves no hover behind, so the points a shape placed so far mark themselves.
     for placed in &state.tools.tool_state.pending {
-        let center = lift_vec3(&active.frame, placed.pos);
+        let center = lifted(&active.frame, placed.pos);
         strokes.push((
             Stroke::Free,
             vec![Segment {

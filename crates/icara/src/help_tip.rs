@@ -2,7 +2,7 @@
 
 use crate::pointer::Kind;
 use crate::theme::{panel_style, INK, OUTLINE, RADIUS_SM, TEXT_BODY, TEXT_SMALL};
-use crate::tip_overlay::TipOverlay;
+use crate::tip_overlay::{Place, TipOverlay};
 use crate::toolbar::ToolHelp;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
@@ -19,6 +19,7 @@ const DRAWING: f32 = 72.0;
 const WIDTH: f32 = 200.0;
 
 /// What a [`help_tip`] says.
+#[derive(Debug, Clone)]
 pub struct HelpTip {
     /// The tip while the pointer just came, `None` for none until it grows.
     pub hint: Option<String>,
@@ -29,57 +30,98 @@ pub struct HelpTip {
     pub help: ToolHelp,
 }
 
-/// Shows the hint of `tip` while `content` is hovered, and all of it once the pointer rested on
-/// it for [`GROWS_AFTER`]. A finger's long press opens all of it.
+impl HelpTip {
+    /// The grown tip.
+    fn card<'a, Message: 'a>(&self) -> Element<'a, Message> {
+        let frames = self.help.frames.iter().map(|frame| {
+            container(crate::icon::drawing(*frame, DRAWING, INK))
+                .style(|_theme| container::Style {
+                    border: iced::Border {
+                        color: OUTLINE,
+                        width: 1.0,
+                        radius: RADIUS_SM.into(),
+                    },
+                    ..container::Style::default()
+                })
+                .padding(4)
+                .into()
+        });
+        let drawn = !self.help.frames.is_empty();
+        let grown = column![]
+            .push(
+                self.reason
+                    .clone()
+                    .map(|reason| text(reason).size(TEXT_SMALL)),
+            )
+            .push(
+                text(self.name.clone())
+                    .size(TEXT_BODY)
+                    .font(crate::fonts::SANS_SEMIBOLD),
+            )
+            .push(drawn.then(|| Row::with_children(frames).spacing(8)))
+            .push(text(self.help.text).size(TEXT_SMALL))
+            .spacing(6)
+            .max_width(WIDTH);
+        container(grown).style(panel_style).padding(8).into()
+    }
+
+    /// All of it for a screen reader.
+    fn told(&self) -> String {
+        let reason = self.reason.as_deref();
+        reason
+            .into_iter()
+            .chain([self.name.as_str(), self.help.text])
+            .collect::<Vec<_>>()
+            .join(". ")
+    }
+}
+
+/// Shows the hint of `tip` below `content` while it is hovered, and all of it once the pointer
+/// rested on it for [`GROWS_AFTER`]. A finger's long press and the keyboard's ring open all of it.
 pub fn help_tip<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
-    tip: HelpTip,
+    tip: &HelpTip,
+) -> Element<'a, Message> {
+    placed(content, tip, Place::Below)
+}
+
+/// A [`help_tip`] beside `content`, for an entry of a menu whose tip would cover the next ones.
+pub fn side_help_tip<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    tip: &HelpTip,
+) -> Element<'a, Message> {
+    placed(content, tip, Place::Beside)
+}
+
+fn placed<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    tip: &HelpTip,
+    place: Place,
 ) -> Element<'a, Message> {
     let says = crate::TipOf(tip.hint.clone().unwrap_or_else(|| tip.name.clone()));
-    let hint = tip.hint.map(|hint| {
+    let hint = tip.hint.clone().map(|hint| {
         container(text(hint).size(TEXT_SMALL))
             .style(panel_style)
             .padding([4, 8])
             .into()
     });
-    let frames = tip.help.frames.iter().map(|frame| {
-        container(crate::icon::drawing(*frame, DRAWING, INK))
-            .style(|_theme| container::Style {
-                border: iced::Border {
-                    color: OUTLINE,
-                    width: 1.0,
-                    radius: RADIUS_SM.into(),
-                },
-                ..container::Style::default()
-            })
-            .padding(4)
-            .into()
-    });
-    let grown = column![]
-        .push(tip.reason.map(|reason| text(reason).size(TEXT_SMALL)))
-        .push(
-            text(tip.name)
-                .size(TEXT_BODY)
-                .font(crate::fonts::SANS_SEMIBOLD),
-        )
-        .push(Row::with_children(frames).spacing(8))
-        .push(text(tip.help.text).size(TEXT_SMALL))
-        .spacing(6)
-        .max_width(WIDTH);
-    crate::touch_tip::touch_tip(
+    let hovered = crate::touch_tip::touch_tip(
         says,
         Element::new(Widgets {
             content: content.into(),
             hint,
-            grown: container(grown).style(panel_style).padding(8).into(),
+            grown: tip.card(),
+            place,
         }),
-    )
+    );
+    crate::press_tip::ring_card(hovered, tip.told(), tip.card(), place)
 }
 
 struct Widgets<'a, Message> {
     content: Element<'a, Message>,
     hint: Option<Element<'a, Message>>,
     grown: Element<'a, Message>,
+    place: Place,
 }
 
 #[derive(Default)]
@@ -259,6 +301,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Widgets<'_, Messa
         };
         let tip = shown.filter(|_| open).map(|(tip, tree)| {
             overlay::Element::new(Box::new(TipOverlay {
+                place: self.place,
                 tip,
                 tree,
                 anchor: layout.bounds() + translation,

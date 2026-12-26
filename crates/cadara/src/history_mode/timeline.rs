@@ -2,7 +2,9 @@
 //! selected point in blue, dates under it, zoomed and scrolled sideways. With every branch shown
 //! each has a row of its own, all on one scale.
 
-use icara::theme::{ACCENT, DIMMED_INK, INK, OUTLINE, PANEL, SEPARATOR, TEXT_CAPTION, TEXT_SMALL};
+use icara::theme::{
+    ACCENT, DIMMED_INK, DISABLED_OUTLINE, INK, OUTLINE, PANEL, SEPARATOR, TEXT_CAPTION, TEXT_SMALL,
+};
 use iced::time::{Duration, Instant};
 use iced::widget::canvas::{self, Frame, Geometry, Path, Stroke};
 use iced::{mouse, touch, window, Color, Point, Rectangle, Renderer, Size, Theme, Vector};
@@ -19,6 +21,11 @@ const LINE_Y: f32 = 34.0;
 /// Where names and tips start, below a gap that sets them off from the description.
 const NAMES_Y: f32 = 6.0;
 const DOT: f32 = 9.0;
+/// The line up to the selected mark, [`SEPARATOR`] after it.
+const SHOWN_LINE: Color = DISABLED_OUTLINE;
+/// A mark after the selected one: paler than one of a used part before it, and dark enough beside
+/// the line to be found by a finger.
+const LATER: Color = Color::from_rgb(0.52, 0.52, 0.51);
 /// Height of the row of each branch.
 pub const ROW: f32 = 30.0;
 /// Radius of the curve a branch leaves its parent's row or a merge joins one with.
@@ -377,6 +384,18 @@ impl Line<'_> {
         })
     }
 
+    /// For each mark whether the view shows its change: those on the selected mark's line up to it.
+    fn shown(&self) -> Vec<bool> {
+        let mut shown = vec![false; self.dots.len()];
+        for index in &self.rows[self.dots[self.selected].row].line {
+            shown[*index] = true;
+            if *index == self.selected {
+                break;
+            }
+        }
+        shown
+    }
+
     /// Where the line runs, from the top.
     pub const fn line_y(&self) -> f32 {
         if self.dates {
@@ -590,6 +609,7 @@ impl<M, F: Fn(Event) -> M> canvas::Program<M> for Program<'_, F> {
         } else {
             draw_rows(&mut frame, line, scale, bounds.width);
         }
+        let shown = line.shown();
         for (index, dot) in dots.iter().enumerate() {
             let at = x(index);
             if at > -DOT && at < bounds.width + DOT {
@@ -597,8 +617,11 @@ impl<M, F: Fn(Event) -> M> canvas::Program<M> for Program<'_, F> {
                     &mut frame,
                     dot.kind,
                     Point::new(at, line.row_y(dot.row)),
-                    spacing < CROWDED,
-                    hovered == Some(index),
+                    Look {
+                        crowded: spacing < CROWDED,
+                        hovered: hovered == Some(index),
+                        shown: shown[index],
+                    },
                 );
             }
         }
@@ -705,7 +728,7 @@ fn midpoint_and_spread(fingers: &[(touch::Finger, Point)]) -> Option<(Point, f32
     ))
 }
 
-/// The line itself, ink up to the selected mark, whose changes the view shows, broken at pauses.
+/// The line itself, paler after the selected mark, whose change the view shows, broken at pauses.
 fn draw_line(frame: &mut Frame, line: &Line<'_>, scale: Scale, width: f32) {
     let y = line.line_y();
     let mut stroke = |from: f32, to: f32, color| {
@@ -719,7 +742,7 @@ fn draw_line(frame: &mut Frame, line: &Line<'_>, scale: Scale, width: f32) {
     };
     let selected = scale.x(line.selected, line.dots);
     let mut run = |from: f32, to: f32| {
-        stroke(from, to.min(selected), INK);
+        stroke(from, to.min(selected), SHOWN_LINE);
         stroke(from.max(selected), to, SEPARATOR);
     };
     let mut from = scale.x(0, line.dots);
@@ -737,21 +760,15 @@ fn draw_line(frame: &mut Frame, line: &Line<'_>, scale: Scale, width: f32) {
     run(from, scale.x(line.dots.len() - 1, line.dots));
 }
 
-/// The row of each branch and the curves its start and its merges join it to others with, ink on
-/// the line up to the selected mark.
+/// The row of each branch and the curves its start and its merges join it to others with, paler
+/// where they are not on the line up to the selected mark.
 fn draw_rows(frame: &mut Frame, line: &Line<'_>, scale: Scale, width: f32) {
     let dots = line.dots;
     let place = |index: usize| Point::new(scale.x(index, dots), line.row_y(dots[index].row));
-    let mut shown = vec![false; dots.len()];
-    for index in &line.rows[dots[line.selected].row].line {
-        shown[*index] = true;
-        if *index == line.selected {
-            break;
-        }
-    }
-    let ink = |from: usize, to: usize| {
+    let shown = line.shown();
+    let color = |from: usize, to: usize| {
         if shown[from] && shown[to] {
-            INK
+            SHOWN_LINE
         } else {
             SEPARATOR
         }
@@ -766,7 +783,7 @@ fn draw_rows(frame: &mut Frame, line: &Line<'_>, scale: Scale, width: f32) {
         if let Some(from) = branch.from {
             let (start, end) = (place(from), place(first));
             if in_view(start, end) {
-                paths.push((bend(start, end, true), ink(from, first)));
+                paths.push((bend(start, end, true), color(from, first)));
             }
         }
         let mut join = |index: usize| {
@@ -784,7 +801,7 @@ fn draw_rows(frame: &mut Frame, line: &Line<'_>, scale: Scale, width: f32) {
         let mut last = first;
         for index in own {
             join(index);
-            let color = ink(last, index);
+            let color = color(last, index);
             match runs.last_mut() {
                 Some((_, to, of)) if *of == color => *to = index,
                 _ => runs.push((last, index, color)),
@@ -798,8 +815,8 @@ fn draw_rows(frame: &mut Frame, line: &Line<'_>, scale: Scale, width: f32) {
             }
         }
     }
-    // Ink runs over the grey it crosses.
-    paths.sort_by_key(|(_, color)| *color == INK);
+    // What the view shows runs over the paler line it crosses.
+    paths.sort_by_key(|(_, color)| *color == SHOWN_LINE);
     frame.with_clip(
         Rectangle::new(Point::ORIGIN, Size::new(width, frame.height())),
         |frame| {
@@ -827,14 +844,26 @@ fn bend(from: Point, to: Point, leaves: bool) -> Path {
     })
 }
 
-/// One mark at `at`, larger while the pointer rests on it.
-fn draw_mark(frame: &mut Frame, kind: Kind, at: Point, crowded: bool, hovered: bool) {
-    let grown = if hovered { 1.5 } else { 0.0 };
-    let color = match kind {
-        Kind::Used | Kind::Merge { used: true } => DIMMED_INK,
-        _ => INK,
+/// How a mark stands on the line besides its kind.
+#[derive(Debug, Clone, Copy)]
+struct Look {
+    crowded: bool,
+    hovered: bool,
+    /// The view shows its change.
+    shown: bool,
+}
+
+/// One mark at `at`, larger while the pointer rests on it and pale while the view lacks its change.
+fn draw_mark(frame: &mut Frame, kind: Kind, at: Point, look: Look) {
+    let grown = if look.hovered { 1.5 } else { 0.0 };
+    let used = matches!(kind, Kind::Used | Kind::Merge { used: true });
+    let color = match (used, look.shown) {
+        (false, true) => INK,
+        (true, true) => DIMMED_INK,
+        (false, false) => LATER,
+        (true, false) => DISABLED_OUTLINE,
     };
-    let mut bar = |half: f32, color| {
+    let mut bar = |half: f32| {
         frame.fill_rectangle(
             Point::new(at.x - 1.0, at.y - half),
             Size::new(2.0, 2.0 * half),
@@ -842,9 +871,9 @@ fn draw_mark(frame: &mut Frame, kind: Kind, at: Point, crowded: bool, hovered: b
         );
     };
     match kind {
-        Kind::Present => bar(7.0 + grown, INK),
-        _ if crowded => bar(2.0f32.mul_add(grown, 8.0), color),
-        Kind::Own => frame.fill(&Path::circle(at, DOT / 2.0 + grown), INK),
+        Kind::Present => bar(7.0 + grown),
+        _ if look.crowded => bar(2.0f32.mul_add(grown, 8.0)),
+        Kind::Own => frame.fill(&Path::circle(at, DOT / 2.0 + grown), color),
         Kind::Merge { .. } => {
             let half = DOT / 2.0 - 0.5 + grown;
             frame.fill_rectangle(
@@ -862,15 +891,12 @@ fn draw_mark(frame: &mut Frame, kind: Kind, at: Point, crowded: bool, hovered: b
                 path.line_to(Point::new(at.x - half, at.y));
                 path.close();
             });
-            frame.fill(&diamond, INK);
+            frame.fill(&diamond, color);
         }
         Kind::Used => {
             let ring = Path::circle(at, DOT / 2.0 - 1.0 + grown);
             frame.fill(&ring, PANEL);
-            frame.stroke(
-                &ring,
-                Stroke::default().with_color(DIMMED_INK).with_width(2.0),
-            );
+            frame.stroke(&ring, Stroke::default().with_color(color).with_width(2.0));
         }
     }
 }

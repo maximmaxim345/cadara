@@ -135,11 +135,11 @@ impl App {
             .filter(|(_, _, tab)| *tab == self.tab().map(Tab::shown))
             .map(|(text, _, _)| text.clone().into())
             .or(notice)
-            .map(|workspace::Notice { text, button }| {
-                let button = button.map(|(label, message)| {
+            .map(|workspace::Notice { text, buttons }| {
+                let buttons = buttons.into_iter().map(|(label, message)| {
                     icara::pill_button(label, Some(Message::Workspace(message))).into()
                 });
-                notice_panel(icara::focus::alert(notice_text(text)), button, shielded)
+                notice_panel(icara::focus::alert(notice_text(text)), buttons, shielded)
             });
         above_each_other(text, self.running_notice(shielded, stops))
     }

@@ -401,6 +401,7 @@ fn pattern_copies_of_twins_keep_apart() {
             direction: Axis::world(WorldAxis::X),
             count: 3,
             spacing: 5.0,
+            second: None,
         }),
     );
     let built = pd.build();

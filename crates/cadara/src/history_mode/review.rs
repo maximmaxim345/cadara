@@ -661,7 +661,7 @@ impl App {
                 let [into, from] = &review.names;
                 let left = match review.left() {
                     0 => String::new(),
-                    left => format!(" {} left to review.", counted(left)),
+                    left => format!(" {} left to review in History.", counted(left)),
                 };
                 let merged =
                     format!("Merged {from} into {into}.{left} Undo it on the Projects page.");

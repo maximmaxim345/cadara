@@ -63,13 +63,30 @@ pub fn footed_panel<'a, Message: 'a>(
     footed_panel_edge_to_edge(title, content, footer)
 }
 
+/// A [`footed_panel`] whose `content` shows its title, where a window is too low for a line of its
+/// own. A field in the content keeps its focus from one to the other.
+pub fn untitled_footed_panel<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    footer: impl Into<Element<'a, Message>>,
+) -> container::Container<'a, Message> {
+    let content = container::Container::new(content).padding(Padding {
+        top: CONTENT_TOP,
+        right: CONTENT_INSET,
+        bottom: CONTENT_BOTTOM,
+        left: CONTENT_INSET,
+    });
+    under_head(iced::widget::space(), content, footer)
+}
+
 /// A [`footed_panel`] whose `content` brings its own space to the outline.
 pub(crate) fn footed_panel_edge_to_edge<'a, Message: 'a>(
     title: impl text::IntoFragment<'a>,
     content: impl Into<Element<'a, Message>>,
     footer: impl Into<Element<'a, Message>>,
 ) -> container::Container<'a, Message> {
-    footed(footed_title(title), content, footer)
+    // What the dialog is for, which a control on the page may be called too.
+    let title = footed_title(title).id(crate::NO_CONTROL);
+    footed(title, content, footer)
 }
 
 /// A [`footed_panel`] that a press on its title line folds to that line and opens again.
@@ -119,6 +136,15 @@ fn footed<'a, Message: 'a>(
     footer: impl Into<Element<'a, Message>>,
 ) -> container::Container<'a, Message> {
     let head = column![title.into(), rule::horizontal(1).style(heading_rule)].spacing(2);
+    under_head(head, content, footer)
+}
+
+/// `content` between `head` and `footer` in a panel's outline, giving up height first.
+fn under_head<'a, Message: 'a>(
+    head: impl Into<Element<'a, Message>>,
+    content: impl Into<Element<'a, Message>>,
+    footer: impl Into<Element<'a, Message>>,
+) -> container::Container<'a, Message> {
     container::Container::new(crate::share_column(
         vec![head.into(), content.into(), footer.into()],
         1,
@@ -317,17 +343,17 @@ fn footer_action<'a, Message: Clone + 'a>(
     radius: Radius,
 ) -> Button<'a, Message> {
     let label = label.into();
-    footer_button(
-        text(label.clone())
-            .size(TEXT_BODY)
-            .width(iced::Length::Fill)
-            .height(iced::Length::Fill)
-            .align_x(iced::Alignment::Center)
-            .align_y(iced::Alignment::Center),
-        on_press,
-        radius,
-    )
-    .name(label)
+    let named = text(label.clone())
+        .size(TEXT_BODY)
+        .width(iced::Length::Fill)
+        .height(iced::Length::Fill)
+        .align_x(iced::Alignment::Center)
+        .align_y(iced::Alignment::Center);
+    let named = match on_press {
+        Some(_) => container(named),
+        None => container(named).id(crate::point_out::GREYED),
+    };
+    footer_button(named, on_press, radius).name(label)
 }
 
 /// The [`dialog_footer`] of a dialog Enter accepts, its bottom corners rounded by `left` and `right`.

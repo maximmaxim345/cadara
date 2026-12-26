@@ -6,9 +6,11 @@ use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, R
 use modeling_module::operation::move_body::MoveBody;
 use modeling_module::operation::pattern::{Axis, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::revolve::{Revolve, RevolveExtent};
+use modeling_module::operation::scale::{Scale, ScaleCenter};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
+use modeling_module::operation::split::{Split, SplitTool};
 use modeling_module::operation::sweep::Sweep;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{
@@ -17,7 +19,9 @@ use modeling_module::persistent_data::{
 use modeling_module::placement::Placement;
 use modeling_module::profile::{build_profile, RegionRef};
 use modeling_module::session_data::SessionData;
-use modeling_module::step_error::{CombineError, MoveError, PatternError, StepWarning, WalkError};
+use modeling_module::step_error::{
+    CombineError, MoveError, PatternError, ScaleError, SplitError, StepWarning, WalkError,
+};
 use module::DataSection;
 use std::f64::consts::TAU;
 use uuid::Uuid;
@@ -183,6 +187,35 @@ fn moved(body: BodyId) -> ModelingOperation {
     })
 }
 
+/// Cuts `body` lengthwise.
+fn split(body: BodyId) -> ModelingOperation {
+    ModelingOperation::Split(Split {
+        bodies: vec![body],
+        tool: Some(SplitTool::World(Plane::YZ)),
+    })
+}
+
+fn scaled(body: BodyId) -> ModelingOperation {
+    ModelingOperation::Scale(Scale {
+        bodies: vec![body],
+        center: ScaleCenter::Origin,
+        factor: 3.0,
+    })
+}
+
+/// A step that picks a body, with the failure that asks for the body again.
+type Picking = (fn(BodyId) -> ModelingOperation, WalkError);
+
+/// The steps that take one body.
+fn picking_steps() -> [Picking; 4] {
+    [
+        (moved, MoveError::MissingBody.into()),
+        (mirrored, PatternError::MissingBody.into()),
+        (split, SplitError::MissingBody.into()),
+        (scaled, ScaleError::MissingBody.into()),
+    ]
+}
+
 #[test]
 fn a_body_is_found_again_whichever_line_of_its_profile_is_redrawn() {
     let cases = [
@@ -274,6 +307,7 @@ fn a_pattern_of_a_redrawn_ring_copies_it_with_a_warning() {
         direction: Axis::world(WorldAxis::Z),
         count: 3,
         spacing: 10.0,
+        second: None,
     });
     assert_repaired(pd, operation, &[PatternError::MissingBody.into()]);
 }
@@ -288,6 +322,18 @@ fn a_mirror_of_a_redrawn_ring_copies_it_with_a_warning() {
 fn a_move_of_a_redrawn_ring_moves_it_with_a_warning() {
     let (old, pd) = redrawn_ring();
     assert_repaired(pd, moved(old), &[MoveError::MissingBody.into()]);
+}
+
+#[test]
+fn a_split_of_a_redrawn_ring_cuts_it_with_a_warning() {
+    let (old, pd) = redrawn_ring();
+    assert_repaired(pd, split(old), &[SplitError::MissingBody.into()]);
+}
+
+#[test]
+fn a_scale_of_a_redrawn_ring_scales_it_with_a_warning() {
+    let (old, pd) = redrawn_ring();
+    assert_repaired(pd, scaled(old), &[ScaleError::MissingBody.into()]);
 }
 
 #[test]
@@ -442,6 +488,7 @@ fn a_pattern_of_a_ring_picked_by_its_old_and_its_new_id_copies_it_once() {
             direction: Axis::world(WorldAxis::Z),
             count: 2,
             spacing: 10.0,
+            second: None,
         })
     };
     add(&mut pd, COPIES, copying(vec![old, now.clone()]));
@@ -562,7 +609,13 @@ fn looks_right(pd: &mut PersistentData) {
 }
 
 #[test]
-fn a_move_of_a_half_follows_it_when_a_line_of_the_ring_is_redrawn() {
+fn a_step_on_a_half_follows_it_when_a_line_of_the_ring_is_redrawn() {
+    for (step, missing) in picking_steps() {
+        assert_follows_a_half(step, &missing);
+    }
+}
+
+fn assert_follows_a_half(step: fn(BodyId) -> ModelingOperation, missing: &WalkError) {
     let sketch = unnamed_bottom();
     let before = halved(sketch.clone(), picks(&sketch));
     let built = before.build();
@@ -571,9 +624,9 @@ fn a_move_of_a_half_follows_it_when_a_line_of_the_ring_is_redrawn() {
     // With the region left as it was, and picked again, which ends the warning of the Revolve.
     for region in [picks(&sketch), picks(&again)] {
         for half in [&lower, &upper] {
-            let mut moving = before.clone();
-            pick(&mut moving, Some(&built), moved(half.clone()));
-            assert_eq!(messages(&moving), [""; 0]);
+            let mut picking = before.clone();
+            pick(&mut picking, Some(&built), step(half.clone()));
+            assert_eq!(messages(&picking), [""; 0], "{missing}");
         }
         let mut after = halved(again.clone(), region);
         let now = body_at(&after.build(), 0.0);
@@ -581,16 +634,15 @@ fn a_move_of_a_half_follows_it_when_a_line_of_the_ring_is_redrawn() {
         assert_eq!(body_at(&after.build(), 2.0), lower);
         assert!(is_lost(&after, &upper));
         let mut right = after.clone();
-        add(&mut right, PICKING, moved(now.clone()));
-        pick(&mut after, Some(&built), moved(lower.clone()));
-        assert_eq!(boxes(&after), boxes(&right));
-        assert_eq!(messages(&after), [REPAIRED]);
-        let pick_again = &warned(&after)[0].pick_again;
-        assert_eq!(*pick_again, Some(MoveError::MissingBody.into()));
+        add(&mut right, PICKING, step(now.clone()));
+        pick(&mut after, Some(&built), step(lower.clone()));
+        assert_eq!(boxes(&after), boxes(&right), "{missing}");
+        assert_eq!(messages(&after), [REPAIRED], "{missing}");
+        assert_eq!(warned(&after)[0].pick_again.as_ref(), Some(missing));
 
         looks_right(&mut after);
-        let stored = after.steps().last().expect("the Move is there");
-        assert_eq!(stored.operation, moved(now.clone()));
+        let stored = after.steps().last().expect("the step is there");
+        assert_eq!(stored.operation, step(now.clone()));
         assert_eq!(stored.piece_marks[0].body, now);
     }
 }
@@ -608,25 +660,28 @@ fn a_pick_of_a_half_made_after_the_redraw_does_not_warn() {
 }
 
 #[test]
-fn a_move_of_a_half_saved_without_a_mark_warns_until_looks_right() {
+fn a_step_on_a_half_saved_without_a_mark_warns_until_looks_right() {
+    for (step, missing) in picking_steps() {
+        assert_warns_without_a_mark(step, &missing);
+    }
+}
+
+fn assert_warns_without_a_mark(step: fn(BodyId) -> ModelingOperation, missing: &WalkError) {
     let sketch = unnamed_bottom();
     let before = halved(sketch.clone(), picks(&sketch));
     let lower = body_at(&before.build(), 0.0);
-    let moving = |mut pd: PersistentData| {
-        pick(&mut pd, None, moved(lower.clone()));
+    let picking = |mut pd: PersistentData| {
+        pick(&mut pd, None, step(lower.clone()));
         pd
     };
-    assert_eq!(messages(&moving(before)), [""; 0]);
+    assert_eq!(messages(&picking(before)), [""; 0], "{missing}");
 
     let after = halved(redraw(&sketch, &[0]), picks(&sketch));
     // The upper half holds the first line left now, so it has the id the lower one had.
     assert_eq!(body_at(&after.build(), 2.0), lower);
-    let mut after = moving(after);
-    assert_eq!(messages(&after), [UNMARKED]);
-    assert_eq!(
-        warned(&after)[0].pick_again,
-        Some(MoveError::MissingBody.into())
-    );
+    let mut after = picking(after);
+    assert_eq!(messages(&after), [UNMARKED], "{missing}");
+    assert_eq!(warned(&after)[0].pick_again.as_ref(), Some(missing));
 
     // Looks right on the Revolve says nothing about the half.
     let of_ring = |w: &StepWarning| w.step == id(MAKER);
@@ -636,11 +691,11 @@ fn a_move_of_a_half_saved_without_a_mark_warns_until_looks_right() {
     assert!(!accept.is_empty(), "Looks right keeps the region");
     accept.into_iter().for_each(|tx| after.apply(tx));
     assert!(!after.build().warnings.iter().any(of_ring));
-    assert_eq!(messages(&after), [UNMARKED]);
+    assert_eq!(messages(&after), [UNMARKED], "{missing}");
 
     looks_right(&mut after);
-    let stored = after.steps().last().expect("the Move is there");
-    assert_eq!(stored.operation, moved(lower));
+    let stored = after.steps().last().expect("the step is there");
+    assert_eq!(stored.operation, step(lower));
     assert_eq!(stored.piece_marks.len(), 1);
 }
 
@@ -1135,6 +1190,7 @@ fn each_field_holding_only_some_halves_of_a_redrawn_ring_warns() {
             direction: Axis::world(WorldAxis::Z),
             count: 2,
             spacing: 10.0,
+            second: None,
         })
     };
     for half in [&lower, &upper] {
@@ -1455,5 +1511,27 @@ fn a_body_of_a_region_is_not_found_in_the_region_beside_it() {
             part(Made::Extruded, sketch.clone(), vec![then.clone()]),
             &old,
         );
+    }
+}
+
+#[test]
+fn a_step_on_a_half_warns_when_the_cut_is_suppressed() {
+    let sketch = profile(Plane::XZ, RING);
+    for (step, missing) in picking_steps() {
+        let mut pd = halved(sketch.clone(), picks(&sketch));
+        let built = pd.build();
+        // The half that keeps the id of the ring.
+        let ring = built.bodies.iter().find(|b| b.id.step == id(MAKER));
+        let half = ring.expect("a half keeps the id").id.clone();
+        pick(&mut pd, Some(&built), step(half));
+        assert_eq!(messages(&pd), [""; 0], "{missing}");
+        pd.apply(ModelingTransaction::Suppress {
+            step_id: id(41),
+            suppressed: true,
+        });
+        let gone = "A picked piece is no longer cut off from the rest of its body, check it.";
+        assert_eq!(messages(&pd), [gone], "{missing}");
+        assert_eq!(warned(&pd)[0].pick_again.as_ref(), Some(&missing));
+        looks_right(&mut pd);
     }
 }

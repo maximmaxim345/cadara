@@ -52,6 +52,12 @@ impl App {
     /// after the word Undo. `None` when it reaches nothing.
     pub(crate) fn page_step_name(&self, path: &Path, redo: bool) -> Option<String> {
         let (project, view) = self.project_of(path)?;
+        if let Some(from) = project.history_merge(redo) {
+            let list = project.branch_list_in(view).unwrap_or_default();
+            // The words History has for it.
+            let from = list.name(from).unwrap_or("a deleted branch");
+            return Some(format!("merge of {from}"));
+        }
         let changes = project.history_changes(redo);
         (!changes.is_empty()).then(|| {
             changes_name(changes, view, &self.home.deleted_names)

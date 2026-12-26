@@ -5,7 +5,6 @@ use modeling_workspace::viewport::state::ModelingViewportState;
 #[cfg(any(target_os = "macos", debug_driver))]
 use viewport::gesture;
 use workspace_kit::kinds::WorkspaceState;
-use workspace_kit::ui;
 
 impl App {
     /// Polls background work, then lets the workspace on screen catch up.
@@ -91,35 +90,23 @@ impl App {
     }
 
     /// Applies the Scroll input setting, the touchpad guess and the scale factor to the tab on
-    /// screen, saving a setting chosen there.
+    /// screen.
     fn sync_scroll_input(&mut self) {
         let Some(tab) = self.tab() else {
             return;
         };
         let (input, touchpad_seen, scale_factor) =
             (self.scroll_input, self.touchpad_seen, self.scale_factor);
-        let chosen = (tab.viewport.state)
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.outbox.scroll_input_chosen.take()
-            })
-            .flatten();
-        let Some(seen) = tab.workspace.pointer(&tab.viewport, |pointer| {
+        let seen = tab.workspace.pointer(&tab.viewport, |pointer| {
             let recognizer = pointer.recognizer;
-            recognizer.set_scroll_input(chosen.unwrap_or(input), touchpad_seen);
+            recognizer.set_scroll_input(input, touchpad_seen);
             if let Some(scale_factor) = scale_factor {
                 recognizer.set_scale_factor(scale_factor);
             }
             recognizer.touchpad_seen()
-        }) else {
-            return;
-        };
-        self.touchpad_seen = seen;
-        if let Some(chosen) = chosen.filter(|c| *c != input) {
-            self.scroll_input = chosen;
-            if let Err(e) = ui::library::set_scroll_input(&storage::layout::projects_root(), chosen)
-            {
-                self.report_file_error(format!("Saving the scroll input setting failed. {e}"));
-            }
+        });
+        if let Some(seen) = seen {
+            self.touchpad_seen = seen;
         }
     }
 

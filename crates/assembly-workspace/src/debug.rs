@@ -264,6 +264,7 @@ impl AssemblyWorkspace {
             "pickchoose" => Message::PickList(PickListMessage::Choose(arg.parse().ok()?)),
             "pickhover" => Message::PickList(PickListMessage::Hover(arg.parse().ok())),
             "insert" => Message::Picker(PickerMessage::Open(nth_document(arg))),
+            "insertfilter" => Message::Picker(PickerMessage::Filter(arg.to_owned())),
             "insertsrc" => Message::Picker(PickerMessage::Insert(nth_document(arg)?)),
             "jtype" => Message::Draft(DraftMessage::SetKind(match arg {
                 "rigid" => JointKind::Rigid,
@@ -280,6 +281,7 @@ impl AssemblyWorkspace {
                 "z" => JointAxis::Z,
                 _ => return None,
             })),
+            "limits" => Message::ToggleLimits,
             "jlimit" => {
                 Message::Draft(DraftMessage::ToggleLimit(LIMITS.into_iter().find(|n| {
                     n.label(axis).eq_ignore_ascii_case(&arg.replace('_', " "))
@@ -825,6 +827,14 @@ impl AssemblyWorkspace {
                 Self::box_number(cx).is_some_and(|number| self.typing_in_box(number)),
             ));
             self.dump_pattern_handles(cx, &mut lines, state);
+            for arrow in &state.inbox.way_arrows {
+                lines.push(format!(
+                    "debug dump way arrow: {} along={:.3?} at={:.3?}",
+                    if arrow.turns { "turns" } else { "slides" },
+                    arrow.along.to_array(),
+                    arrow.at.to_array(),
+                ));
+            }
             lines.push(format!(
                 "debug dump handles: joint={:?} hover={:?} lock={:?}",
                 state.inbox.joint_handles.map(|h| h.instance),

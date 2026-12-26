@@ -282,7 +282,7 @@ fn tab_visits_every_control_of_a_sketch_dialog() {
 
 #[test]
 fn tab_visits_every_control_of_the_dialogs_that_look_and_export() {
-    for name in ["section", "measure", "export"] {
+    for name in ["section", "measure", "export", "print"] {
         let mut part = part_with_a_box();
         part.ui_msg(name);
         walk(&mut part, name);
@@ -304,8 +304,24 @@ fn up_and_down_step_through_the_formats_of_export() {
 }
 
 #[test]
+fn up_and_down_step_through_the_slicers_of_print_and_never_ask_for_another() {
+    let mut part = part_with_a_box();
+    part.ui_msg("print");
+    part.ui_msg("printslicer:/nowhere/Slic3r");
+    ring_to(&mut part, "Slicer");
+    // `Choose…` comes next, which would open the system's file picker.
+    part.ui_key("ArrowDown");
+    assert!(part.ui_text("Slic3r").is_some());
+    part.ui_key("ArrowUp");
+    assert!(part.ui_text("System default").is_some());
+    part.ui_key("ArrowDown");
+    assert!(part.ui_text("Slic3r").is_some(), "it is still listed");
+}
+
+#[test]
 fn space_checks_and_unchecks_a_limit_and_keeps_the_ring() {
     let mut slider = joint("slider");
+    slider.msg("limits");
     let mut before = Vec::new();
     while slider.ui_ring().as_deref() != Some("Minimum offset") {
         assert!(before.len() < 30, "Tab never reaches the limit: {before:?}");
@@ -323,6 +339,29 @@ fn space_checks_and_unchecks_a_limit_and_keeps_the_ring() {
     slider.ui_type("5");
     let texts = slider.ui_field_texts();
     assert!(texts.contains(&"5".to_owned()), "on the number: {texts:?}");
+}
+
+#[test]
+fn a_digit_with_the_ring_on_an_unchecked_limit_checks_it_and_types_into_it() {
+    for presses in [0, 2] {
+        let mut slider = joint("slider");
+        slider.msg("limits");
+        ring_to(&mut slider, "Minimum offset");
+        for _ in 0..presses {
+            slider.ui_key("Space");
+        }
+        let row = slider.ui_text("Minimum offset").expect("the limit");
+
+        slider.ui_key("-");
+        slider.ui_key("7");
+
+        let fields = slider.ui_fields().into_iter().zip(slider.ui_field_texts());
+        let typed: Vec<_> = fields.filter(|(_, text)| text == "-7").collect();
+        assert_eq!(typed.len(), 1, "after {presses} presses of Space");
+        let off = typed[0].0.center_y() - row.center_y();
+        assert!(off.abs() < 6.0, "typed {off} px beside the limit");
+        assert_eq!(slider.ui_ring(), None);
+    }
 }
 
 #[test]

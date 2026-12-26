@@ -27,6 +27,7 @@ impl AssemblyWorkspace {
                     Icon::Close,
                     Message::Animation(AnimationMessage::Stop),
                 )],
+                selected: false,
                 done: None,
                 picks: Vec::new(),
                 busy: false,
@@ -44,6 +45,7 @@ impl AssemblyWorkspace {
                 label: Self::inside_name(cx, &path),
                 detail: Some(Self::inside_blocker(cx, &path)),
                 suggestions: Self::inside_suggestions(cx, &path),
+                selected: true,
                 done: None,
                 picks: Vec::new(),
                 busy,
@@ -58,6 +60,7 @@ impl AssemblyWorkspace {
         let instance = part.filter(|id| assembly.instance(*id).is_some());
         let copy = self.selected_copy(cx);
         let pattern = self.selected_pattern(cx);
+        let selected = row.is_some() || parts > 0 || copy.is_some() || pattern.is_some();
         let (label, suggestions) = match (joint, instance, copy, pattern) {
             (Some(joint), ..) => (joint.name.clone(), joint_suggestions(joint)),
             (None, None, ..) if link.is_some() => {
@@ -84,6 +87,7 @@ impl AssemblyWorkspace {
             label,
             detail: None,
             suggestions,
+            selected,
             done: None,
             picks: Vec::new(),
             busy,
@@ -108,8 +112,8 @@ impl AssemblyWorkspace {
         suggestions
     }
 
-    /// Joint, Move or Edit joint, Pattern, Fill holes or Edit pattern, Open, Hide or Show, Ground or Unground,
-    /// and Edit in place, each in its own slot whatever the part's state, so a second press never lands on another action.
+    /// Joint, Move or Edit joint, Pattern, Fill holes or Edit pattern, Edit in place, Open, Hide or Show, and Ground or
+    /// Unground, each in its own slot whatever the part's state, so a second press never lands on another action.
     /// Insert comes before them for the part it just placed.
     fn part_suggestions(&self, cx: &ViewCx<'_>, id: uuid::Uuid) -> Vec<Suggestion<Message>> {
         let assembly = Self::assembly(cx);
@@ -170,7 +174,7 @@ impl AssemblyWorkspace {
             },
         );
         // The last ones are the tiles a short row moves behind More.
-        let mut suggestions = vec![joint, moves, pattern, open, hide, ground, in_place];
+        let mut suggestions = vec![joint, moves, pattern, in_place, open, hide, ground];
         if self.inserted == Some(id) {
             suggestions.insert(0, insert());
         }

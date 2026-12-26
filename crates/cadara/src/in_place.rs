@@ -2,6 +2,7 @@
 
 use crate::tabs::Host;
 use crate::App;
+use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use nalgebra::Isometry3;
 use workspace_kit::kinds::WorkspaceState;
@@ -81,6 +82,7 @@ impl App {
             camera,
             names,
             drafted,
+            explained: std::collections::BTreeSet::new(),
         }));
         tab.document = document;
         tab.data = source;
@@ -164,6 +166,7 @@ impl App {
         let Some(index) = self.active_doc else {
             return;
         };
+        self.explain_around_click(index);
         let cache = self.model_cache_of(&self.tabs[index].path).cloned();
         let tab = &mut self.tabs[index];
         let Some(host) = tab.host.as_deref_mut() else {
@@ -205,6 +208,35 @@ impl App {
                 placement,
             );
         }
+    }
+
+    /// Says why a click on a part around the one edited in place picks nothing, once for each part.
+    fn explain_around_click(&mut self, index: usize) {
+        let tab = &mut self.tabs[index];
+        let clicked = tab
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.outbox.take(|request| match request {
+                    ViewRequest::AroundClicked(instance) => Some(*instance),
+                    _ => None,
+                })
+            })
+            .and_then(|clicked| clicked.last().copied());
+        let Some((clicked, host)) = clicked.zip(tab.host.as_deref_mut()) else {
+            return;
+        };
+        if !host.explained.insert(clicked) {
+            return;
+        }
+        let tab = &self.tabs[index];
+        let Some((view, host)) = self.project_view_of(&tab.path).zip(tab.host.as_deref()) else {
+            return;
+        };
+        let name = shown_name(view, host, clicked);
+        self.show_notice(format!(
+            "{name} is only shown. A part can't use the faces of other parts, so type the size or use a parameter of the assembly."
+        ));
     }
 
     /// Shows the notice the tab on screen keeps for when it shows again.
@@ -259,6 +291,23 @@ fn shown_placement(
 fn shown_camera(viewport: &viewport::Viewport) -> Option<crate::tabs::HostCamera> {
     let state = viewport.state.plugin_state::<ModelingViewportState>()?;
     Some((state.view.camera.clone(), state.view.orthographic))
+}
+
+/// The name of the part or the copy of a pattern `placed` in the assembly of `host`, as its view
+/// shows it.
+fn shown_name(view: &project::ProjectView, host: &Host, placed: uuid::Uuid) -> String {
+    let state = host.viewport.state.plugin_state::<ModelingViewportState>();
+    let model = state.as_ref().and_then(|state| state.view.model.as_ref());
+    let occurrence = model.and_then(|m| m.0.occurrences.iter().find(|o| o.id == placed));
+    let assembly = view.open_data_by_id::<assembly_module::AssemblyModule>(host.at.host);
+    match (occurrence, assembly) {
+        (Some(occurrence), Some(assembly)) => workspace_kit::documents::occurrence_name(
+            view,
+            assembly.persistent.instances(),
+            occurrence,
+        ),
+        _ => instance_names(view, host.at.host, placed).0,
+    }
 }
 
 /// The names of `instance` of the assembly `host` and of its part, as its Parts row shows them.

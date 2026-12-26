@@ -5,6 +5,7 @@ use crate::explorer::ExplorerMessage;
 use crate::home::HomeMessage;
 use crate::project_io::FileMessage;
 use crate::search::SearchMessage;
+use crate::settings::SettingsMessage;
 use crate::step_dialog::StepImportMessage;
 use crate::step_import::Place;
 use crate::tabs::TabMessage;
@@ -574,6 +575,9 @@ impl App {
                 for line in self.debug_session_dump() {
                     log::error!("{line}");
                 }
+                if let Some(settings) = self.debug_settings_dump() {
+                    log::error!("debug dump settings: {settings}");
+                }
                 self.debug_dump_page_undo();
                 for line in self.debug_history_dump() {
                     log::error!("{line}");
@@ -605,7 +609,7 @@ impl App {
                 } else if name == "kbdismiss" {
                     debug_driver::DebugKeyboard::dismiss();
                 } else if let Some(density) = name.strip_prefix("density:") {
-                    self.force_touch_density(density == "on");
+                    self.update_settings(SettingsMessage::TouchSized(density == "on"));
                     if density == "off" {
                         icara::density::set_touched(false);
                     }
@@ -626,7 +630,8 @@ impl App {
                         .with_workspace(|workspace, lend| workspace.debug_message(lend, head, arg))
                         .flatten();
                     if let Some(task) = task {
-                        return task.map(Message::Workspace);
+                        let task = task.map(Message::Workspace);
+                        return iced::Task::batch([task, self.open_wanted_goals()]);
                     }
                 }
             }
@@ -1146,12 +1151,11 @@ impl App {
         }
     }
 
-    /// Maps a debug command of the drawer, the tool gallery, the tool search, a sheet, the card of a lesson or goal, the phone's search button or the unit of new documents to its message.
+    /// Maps a debug command of the drawer, the tool gallery, the tool search, a sheet, the card of a lesson or goal or the phone's search button to its message.
     fn debug_layout_message(&self, head: &str, arg: &str) -> Option<Message> {
         use crate::layout::{Gallery, SheetMessage};
         Some(match (head, arg) {
             ("drawer", "") => Message::TogglePanels,
-            ("newdocunits", unit) => debug_new_documents_use(unit)?,
             ("recent", "") => Message::Home(HomeMessage::ToggleRecent),
             ("switcher", "") => Message::Tab(TabMessage::ToggleSwitcher),
             ("reopentab", "") => Message::Tab(TabMessage::Reopen),
@@ -1271,6 +1275,7 @@ impl App {
     pub(crate) fn debug_message(&self, name: &str) -> Option<Message> {
         let (head, arg) = name.split_once(':').unwrap_or((name, ""));
         let found = running_message(head, arg).or_else(|| self.debug_layout_message(head, arg));
+        let found = found.or_else(|| self.debug_settings_message(head, arg));
         let found = found.or_else(|| self.debug_history_message(head, arg));
         let found = found.or_else(|| self.debug_session_message(head, arg));
         if let Some(message) = found.or_else(|| self.debug_import_message(head, arg)) {
@@ -1519,12 +1524,4 @@ fn running_message(head: &str, arg: &str) -> Option<Message> {
         ("closing", "close") => Message::AnswerClosing(true),
         _ => return None,
     })
-}
-
-/// The message picking the length unit of suffix `unit` for new documents.
-fn debug_new_documents_use(unit: &str) -> Option<Message> {
-    modeling_module::expression::LengthUnit::ALL
-        .into_iter()
-        .find(|length| length.suffix() == unit)
-        .map(|length| Message::Title(TitleMessage::NewDocumentsUse(length)))
 }

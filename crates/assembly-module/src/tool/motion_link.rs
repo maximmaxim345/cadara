@@ -99,13 +99,20 @@ pub enum LinkTeeth {
 }
 
 impl LinkTeeth {
-    /// `None` unless both joints of `motion` turn a gear in `built`.
+    /// `None` unless both joints of `motion` turn a gear in `built`, or one slides a rack.
     #[must_use]
+    #[allow(clippy::float_cmp, reason = "the same teeth give the same numbers")]
     pub fn of(motion: &LinkedMotion, built: &BuiltAssembly) -> Option<Self> {
-        let now = built.gear_pair(motion)?.teeth();
+        let pair = built.gear_pair(motion)?;
+        let now = pair.teeth();
+        // A rack moves by the module of its teeth too, which can change with the same number.
+        let same = |now: LinkedMotion| {
+            let pers = |motion: &LinkedMotion| motion.sides.map(|side| side.map(|side| side.per));
+            pers(motion) == pers(&now)
+        };
         Some(match motion.teeth {
             None => Self::Unused(now),
-            Some(was) if was == now => Self::Used(now),
+            Some(was) if was == now && same(pair.drives(motion.clone())) => Self::Used(now),
             Some(was) => Self::Changed { was, now },
         })
     }
@@ -333,7 +340,11 @@ impl<'a> ItemTool<'a> {
             let mut motion = where_joints_stand(link.motion.clone(), Some(built));
             let turns = built.gear_pair(&motion)?.interlocking();
             let side = motion.sides[1].as_mut()?;
-            let limits = self.assembly.joint(side.joint)?.limits.angle;
+            let limits = self.assembly.joint(side.joint)?.limits;
+            let limits = match side.number {
+                Number::Offset => limits.offset,
+                _ => limits.angle,
+            };
             let within = |turn: &&f64| {
                 let to = side.at + **turn;
                 (limits.clamp(to) - to).abs() < 1e-9

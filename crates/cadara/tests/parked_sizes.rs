@@ -2,8 +2,12 @@
 //! where they take no tap meant for the next corner.
 #![cfg(debug_driver)]
 
-use cadara_lib::harness::WorkspaceHarness;
+#[path = "common/player.rs"]
+mod player;
+
+use cadara_lib::harness::{ShellHarness, WorkspaceHarness};
 use iced::{Point, Rectangle};
+use player::{serial, Player, PHONE};
 
 /// How far from the first point the next corner of a short line may land.
 const REACH: f32 = 70.0;
@@ -70,15 +74,17 @@ fn a_tap_on_a_waiting_size_types_it() {
     part.ui_tap(at);
     part.ui_type("40");
     part.ui_key("Enter");
-    let line = part
-        .dump()
-        .into_iter()
-        .find(|line| line.starts_with("debug dump draft:"))
-        .expect("the sketch is open");
-    assert!(
-        line.contains("\"Sketch 1\", 1, 0"),
-        "one line drawn: {line}"
-    );
+    let drawn = |part: &WorkspaceHarness| {
+        let dump = part.dump();
+        let line = dump
+            .into_iter()
+            .find(|line| line.starts_with("debug dump draft:"))
+            .expect("the sketch is open");
+        line.contains("\"Sketch 1\", 1, 0")
+    };
+    assert!(!drawn(&part), "the line has no direction yet");
+    part.click_sketch(20.0, 0.0);
+    assert!(drawn(&part), "a tap gives it one");
 }
 
 #[test]
@@ -87,4 +93,48 @@ fn a_mouse_keeps_the_size_beside_its_first_point() {
     icara::pointer::note_kind(icara::pointer::Kind::Mouse);
     let at = shown(&mut part, "0 mm");
     assert!(at.distance(first) < REACH);
+}
+
+#[test]
+fn the_sizes_lie_below_the_card_of_a_lesson() {
+    let _serial = serial();
+    let mut player = Player::started(PHONE);
+    player.start_sketch();
+    player.press_named("Rect");
+    let corner = Point::new(90.0, 520.0);
+    player.press(corner);
+    let text = player.shell.lesson_text().expect("the lesson goes on");
+    assert!(text.contains("Tap Width, type 60"), "{text}");
+    let card = player.shell.lesson_card().expect("the lesson goes on");
+    for size in ["Width 0 mm", "Height 0 mm"] {
+        let at = player.shell.text_bounds(size).expect("the size shows");
+        assert!(at.y > card.y + card.height, "`{size}` at {at:?}, {card:?}");
+        assert!(at.distance(corner) > REACH, "`{size}` at {at:?}");
+    }
+}
+
+/// The bar has one line for what a tool waits for, and cuts what is longer.
+#[test]
+fn what_a_sketch_tool_waits_for_fits_the_bar_of_a_phone() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(375.0, 667.0);
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    shell.workspace_msg("add:sketch");
+    shell.workspace_msg("plane:xy");
+    icara::pointer::note_kind(icara::pointer::Kind::Touch);
+    for tool in [
+        "line", "rect", "circle", "arc", "slot", "spline", "text", "point", "trim", "extend",
+        "project",
+    ] {
+        shell.workspace_msg(&format!("tool:{tool}"));
+        shell.settle_page();
+        let texts = shell.texts();
+        let line = texts.iter().find(|text| text.contains(": Tap "));
+        let line = line.unwrap_or_else(|| panic!("{tool} says what to tap: {texts:?}"));
+        let room = shell.text_bounds(line).expect("it shows").width + 1.0;
+        let width = icara::text_width(line, icara::theme::TEXT_SMALL);
+        assert!(width < room, "`{line}` is {width} px wide in {room} px");
+    }
 }

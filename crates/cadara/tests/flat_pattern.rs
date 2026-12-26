@@ -27,7 +27,7 @@ fn sharp_angle(part: &mut WorkspaceHarness) {
         part.click_sketch(x, y);
     }
     // Finish and extrude.
-    part.msg("suggest:2");
+    part.msg("suggest:1");
     part.msg("value:30");
     part.msg("accept");
     part.msg("escape");
@@ -624,7 +624,7 @@ fn a_base_face_found_in_another_part_counts_as_gone() {
     part.click_sketch(5.0, -60.0);
     part.click_sketch(7.0, -2.0);
     // Finish and extrude.
-    part.msg("suggest:2");
+    part.msg("suggest:1");
     part.msg("emode:newbody");
     part.msg("value:30");
     part.msg("accept");
@@ -708,7 +708,7 @@ fn a_pin_past_the_edge_is_said_to_be_left_out() {
     part.msg("tool:circle");
     part.click_sketch(20.0, -1.0);
     part.click_sketch(20.5, -1.0);
-    part.msg("suggest:2");
+    part.msg("suggest:1");
     part.msg("value:35");
     part.msg("emode:add");
     part.msg("accept");
@@ -908,4 +908,44 @@ fn an_earlier_state_in_history_opens_no_dialog() {
     assert!(!part.has_dialog());
     let refused = "Viewing history. Back to present to edit.";
     assert_eq!(part.take_notices(), [refused]);
+}
+
+#[test]
+fn a_viewer_opens_and_exports_the_flat_pattern_and_writes_nothing() {
+    let mut part = bracket();
+    part.set_access(project::Access::View);
+    let entries = part.project().log_len();
+    part.take_notices();
+    choose(&mut part, "0.4");
+    assert!(dump(&part).contains("base=picked"), "{}", dump(&part));
+    assert_eq!(part.take_notices(), [""; 0]);
+    let says = "You have view only access to this project. The choices here are not saved.";
+    assert!(part.ui_text(says).is_some(), "{:?}", part.ui_texts());
+
+    // Accept has nothing to store them in.
+    let accept = part.ui_text("Accept").unwrap().center();
+    part.ui_click(accept);
+    assert!(part.has_dialog());
+    part.ui_key("Enter");
+    assert!(part.has_dialog());
+
+    let text = export(&mut part).expect("the file is written");
+    assert!(!corners(&text, "CUT").is_empty());
+    assert!(!part.has_dialog());
+    assert_eq!(part.project().log_len(), entries);
+
+    part.msg("flatpattern");
+    assert!(dump(&part).contains("k=\"0.44\""), "{}", dump(&part));
+    let cancel = part.ui_text("Cancel").unwrap().center();
+    part.ui_click(cancel);
+    assert!(!part.has_dialog());
+}
+
+#[test]
+fn history_opens_no_flat_pattern() {
+    let mut part = bracket();
+    part.read_only();
+    assert!(part.tools().iter().all(|(tool, _)| tool != "Flat pattern"));
+    part.msg("flatpattern");
+    assert!(!part.has_dialog());
 }

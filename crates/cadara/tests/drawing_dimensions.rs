@@ -9,10 +9,13 @@ use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
 use assembly_module::explosion::ExplosionChange;
 use cadara_lib::harness::ShellHarness;
 use common::drawing::{
-    at, drawing, explode, lifted, number, on_screen, pair, serial, showing, source_of,
-    with_exploded_view, Written, LID_OFF,
+    at, change_drawing, drawing, explode, lifted, number, on_screen, pair, serial, showing,
+    source_of, with_exploded_view, Written, LID_OFF,
 };
-use drawing_module::{Along, Dimension, LengthUnit, Measures, Ray};
+use drawing_module::{
+    Along, Dimension, Direction, DrawingTransaction, LengthUnit, Measures, Ray, Shows, View,
+    ViewChange,
+};
 use iced::{mouse, touch, Point};
 use modeling_module::operation::extrude::ExtrudeExtent;
 use modeling_module::operation::hole::Hole;
@@ -279,6 +282,60 @@ fn accept_and_enter_put_the_number_beside_the_view_and_a_double_click_picks_once
         assert_eq!(dimensions(&shell).len(), count);
         assert!(beside(&shell));
     }
+}
+
+#[test]
+fn a_number_that_would_start_on_the_title_block_goes_to_the_other_side() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let sheet = drawing(&shell).sheets()[0].clone();
+    let place = |shell: &mut ShellHarness, looking: Direction, at: [f64; 2]| {
+        let shown = |view: &&View| matches!(view.shows, Shows::Model { direction, .. } if direction == looking);
+        let id = sheet.views().iter().find(shown).unwrap().id;
+        let change = ViewChange::SetPlace(at.map(|at| at.try_into().unwrap()));
+        change_drawing(shell, DrawingTransaction::EditView { id, change });
+    };
+    // The top view, 50 mm high, ends 2 mm above the title block, with room above it.
+    let title = sheet.title_block();
+    let top_at = [200.0, title.high[1] + 27.0];
+    place(&mut shell, Direction::Top, top_at);
+    place(&mut shell, Direction::Front, [70.0, 150.0]);
+    place(&mut shell, Direction::Iso, [70.0, 80.0]);
+    let accepted = |shell: &mut ShellHarness| {
+        shell.workspace_msg("dimension");
+        click(shell, "Top", &[[0.0, -25.0]]);
+        shell.workspace_msg("accept");
+        shell.key("Escape");
+        pair(&dumped(shell, "dimension ").pop().unwrap(), "at=(")[1]
+    };
+    let above = accepted(&mut shell);
+    assert!(above > top_at[1] + 25.0);
+
+    // That dimension takes the room now.
+    assert!(accepted(&mut shell) < title.high[1], "on the first one");
+    shell.msg("undo");
+    shell.msg("undo");
+    assert!(dimensions(&shell).is_empty());
+
+    // So does a note.
+    shell.workspace_msg("note");
+    shell.workspace_msg("typenote:1=Weld");
+    let there = spot(&shell, "Top", [0.0, above - top_at[1]]);
+    shell.click_view(there);
+    shell.workspace_msg("accept");
+    assert!(accepted(&mut shell) < title.high[1], "on the note");
+    shell.msg("undo");
+    shell.workspace_msg("deletenote:0");
+    assert!(accepted(&mut shell) > top_at[1] + 25.0, "free again");
+    shell.msg("undo");
+
+    // And another view.
+    place(
+        &mut shell,
+        Direction::Front,
+        [200.0, top_at[1] + 25.0 + 8.0],
+    );
+    assert!(accepted(&mut shell) < title.high[1], "on the front view");
 }
 
 #[test]
@@ -680,4 +737,60 @@ fn an_exploded_view_measures_its_parts_and_no_trail() {
     assert!(shell.shows_text(refused), "{:#?}", shell.texts());
     click(&mut shell, "Front", &[[-25.0, -15.0]]);
     assert_eq!(numbers(&shell), ["80"], "the first one stays picked");
+}
+
+#[test]
+fn a_new_view_keeps_clear_of_notes_and_dimensions() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    // The height of the plate, its number right of the view, and a note further right.
+    measure(&mut shell, "Top", &[[40.0, 0.0], [52.0, 0.0]]);
+    shell.workspace_msg("note");
+    shell.workspace_msg("typenote:1=Weld");
+    let beside = spot(&shell, "Top", [62.0, -15.0]);
+    shell.click_view(beside);
+    shell.workspace_msg("accept");
+    let number = pair(&dumped(&shell, "dimension ")[0], "at=(");
+    let note = drawing(&shell).sheets()[0].notes()[0].at;
+    let note = note.map(drawing_module::Finite::get);
+
+    shell.workspace_msg("baseview");
+    shell.workspace_msg("viewfrom:front");
+    shell.settle();
+    let view = &dumped(&shell, "view draft")[0];
+    let (at, size) = (pair(view, "at=("), pair(view, "size=("));
+    for mark in [number, note] {
+        let away = [0, 1].map(|axis| (mark[axis] - at[axis]).abs() - size[axis] / 2.0);
+        assert!(
+            away[0].max(away[1]) > 4.9,
+            "the view at {at:?} of {size:?} lies on {mark:?}"
+        );
+    }
+}
+
+#[test]
+fn the_scale_below_a_new_view_keeps_clear_of_a_note() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let new_view = |shell: &mut ShellHarness| {
+        for message in ["baseview", "viewfrom:front", "scale:1:2"] {
+            shell.workspace_msg(message);
+        }
+        shell.settle();
+        let view = &dumped(shell, "view draft")[0];
+        (pair(view, "at=("), pair(view, "size=("))
+    };
+    let (free, size) = new_view(&mut shell);
+    shell.workspace_msg("cancel");
+
+    // The scale is written up to 5 mm below the view, the note starts 7 mm below it.
+    let note = [free[0], free[1] - size[1] / 2.0 - 7.0 - 3.5];
+    let top = at(&shell, "Top");
+    shell.workspace_msg("note");
+    shell.workspace_msg("typenote:1=Weld");
+    let place = spot(&shell, "Top", [0, 1].map(|axis| note[axis] - top[axis]));
+    shell.click_view(place);
+    shell.workspace_msg("accept");
+    let (moved, _) = new_view(&mut shell);
+    assert_ne!(moved, free);
 }

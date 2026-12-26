@@ -817,12 +817,8 @@ fn a_peg_seats_in_a_hole_it_fits_and_stands_on_one_it_does_not() {
         let align = onto(from, hole_end(&before, 0.0));
         let after = part.aligned(&id, align.clone());
         assert!(after.errors.is_empty(), "{:?}", after.errors);
-        let note = if seats {
-            "Seated in the hole"
-        } else {
-            "Not seated in a hole"
-        };
-        assert_eq!(notes(&after), [note]);
+        let said: &[&str] = if seats { &["Seated in the hole"] } else { &[] };
+        assert_eq!(notes(&after), said);
         let peg = &after.bodies[1].shape;
         let up = [[50.0, 50.0, 0.1], [50.0, 50.0, 7.9]];
         let down = [[50.0, 50.0, -0.1], [50.0, 50.0, -7.9]];
@@ -841,7 +837,7 @@ fn a_peg_seats_in_a_hole_it_fits_and_stands_on_one_it_does_not() {
             states(&flipped.bodies[1].shape, &outside),
             [PointState::Inside; 2]
         );
-        assert_eq!(notes(&flipped), ["Not seated in a hole"]);
+        assert!(notes(&flipped).is_empty(), "{:?}", notes(&flipped));
     }
 }
 

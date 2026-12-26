@@ -140,7 +140,7 @@ impl DrawingWorkspace {
     /// Why there is nothing to export.
     pub(crate) fn export_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
         if self.busy() {
-            return Some(crate::boundary::OPEN_DIALOG_TIP);
+            return Some(workspace_kit::views::OPEN_DIALOG_TIP);
         }
         let views = self.sheet(cx).map_or(&[][..], Sheet::views);
         views.is_empty().then_some("Add a view first")
@@ -296,8 +296,10 @@ impl DrawingWorkspace {
             let doubts = self.dimensions.doubts(dimensions.iter());
             warnings.extend(doubts.text(says));
             // The file cuts such a view off at the edge of the paper.
-            warnings.extend(self.misfits(cx));
-            warnings.extend(self.misplaced(cx, None).1);
+            let misfits = self.misfits(cx);
+            // It names the first of those again.
+            let misplaced = misfits.is_empty().then(|| self.misplaced(cx, None));
+            warnings.extend(misfits.into_iter().chain(misplaced.flatten()));
             let as_lines = |dialog: &ExportDialog| {
                 dialog.format == Format::Pdf || dialog.text == TextAs::Lines
             };

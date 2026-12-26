@@ -388,10 +388,10 @@ impl PartWorkspace {
         };
         Some(workspace::Notice {
             text,
-            button: Some((
+            buttons: vec![(
                 "Cancel",
                 Message::ReferenceImage(ImageMessage::CancelPicked),
-            )),
+            )],
         })
     }
 

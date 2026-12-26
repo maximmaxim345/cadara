@@ -385,9 +385,10 @@ fn a_known_user_comes_in_again_only_as_the_same() {
     let code = table.code();
     let mut other = App::new("again-other", "Alex", Some(&table.service));
     std::mem::swap(&mut table.alex, &mut other);
-    let (me, reg) = (table.alex.me.clone(), &table.alex.reg);
-    table.guest = GuestSession::join(&table.alex.device, code, me, reg);
-    table.until("the request", |table| !table.host.requests().is_empty());
+    table.guest = table.alex.join(code);
+    table.until("the request", |table| {
+        table.host.requests().len() == 1 && matches!(table.guest.stage(), Stage::Waiting { .. })
+    });
     assert!(matches!(
         table.admit(Access::Edit, false),
         Err(NotLetIn::Refused(AdmitError::Taken(_)))

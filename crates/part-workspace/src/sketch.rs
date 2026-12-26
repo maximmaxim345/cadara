@@ -5,6 +5,7 @@ use std::sync::Arc;
 use workspace::Read;
 
 use crate::constraint_tool::ConstraintMessage;
+use crate::sketch_help::sketch_help;
 use crate::sketch_plane;
 use crate::toolbar::OPEN_STEP_TIP;
 
@@ -408,6 +409,7 @@ impl PartWorkspace {
                 Some(Message::Sketch(SketchMessage::ToolButton(tool))),
             )
             .locked(locked == Some(tool))
+            .help(Some(sketch_help(tool)))
             .key(key)
         };
         let mut draw = vec![
@@ -435,7 +437,7 @@ impl PartWorkspace {
             )
             .locked(locked == Some(SketchTool::Spline))
             .search_names(&["curve", "bezier", "fit point"])
-            .tip(Some("A smooth curve through the points you click")),
+            .help(Some(sketch_help(SketchTool::Spline))),
         );
         let slot = Tool::new(
             Icon::Slot,
@@ -445,7 +447,7 @@ impl PartWorkspace {
         )
         .locked(locked == Some(SketchTool::Slot))
         .search_names(&["obround", "oblong"])
-        .tip(Some("Center-to-center slot"));
+        .help(Some(sketch_help(SketchTool::Slot)));
         draw.push(slot);
         draw.extend(polygon);
         draw.push(tool(Icon::Point, "Point", "N", SketchTool::Point));
@@ -457,7 +459,7 @@ impl PartWorkspace {
                 Some(Message::Sketch(SketchMessage::ToolButton(SketchTool::Text))),
             )
             .search_names(&["label", "letters", "engrave", "font"])
-            .tip(Some("Letters on a line, to engrave or raise")),
+            .help(Some(sketch_help(SketchTool::Text))),
         );
         let draw = ToolGroup::new("Draw", draw);
         let modify = ToolGroup::new(
@@ -474,10 +476,13 @@ impl PartWorkspace {
                 )
                 .pressed(self.construction_armed)
                 .key("X")
+                .help(Some(crate::sketch_help::CONSTRUCTION))
                 .search_names(&["centerline"]),
-                tool(Icon::Project, "Project", "P", SketchTool::Project)
-                    .search_names(&["include", "convert entities", "use"])
-                    .tip(Some("Project model edges into this sketch")),
+                tool(Icon::Project, "Project", "P", SketchTool::Project).search_names(&[
+                    "include",
+                    "convert entities",
+                    "use",
+                ]),
             ]
             .into_iter()
             .chain(Self::fillet_tools(cx))

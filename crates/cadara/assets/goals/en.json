@@ -68,12 +68,17 @@
     "Finish and extrude",
     "Projects",
     "History",
+    "New drawing",
     "Flip",
     "All",
     "New body",
     "Bodies",
     "Mirror",
     "Circular",
+    "Hexagon",
+    "Snap fit",
+    "Round",
+    "Hollow",
     "Angle",
     "X",
     "Y",
@@ -83,8 +88,8 @@
     "YZ",
     "Countersink",
     "Counterbore",
-    "Cut",
-    "Keep tools",
+    "Subtract",
+    "Keep the other bodies too",
     "Format",
     "Rigid",
     "Revolute",
@@ -159,10 +164,10 @@
       ],
       "start": "solid",
       "steps": [
-        "Click [Sketch], then the rim of the open box.",
-        "Click [Project], the outer edges of the rim, then [Done].",
-        "Click [Finish and extrude] and set the Depth.",
-        "Click [New body], then [Accept]."
+        "Click [Lid], then the rim of the open box.",
+        "Set the Gap between the lid and the box: Tight, Sliding or Loose.",
+        "For a lid that clicks into the box, click [Snap fit].",
+        "Click [Accept]."
       ]
     },
     {
@@ -219,7 +224,7 @@
       "start": "solid",
       "steps": [
         "Click [Hole], then the flat face where the screw goes in.",
-        "Set the Diameter a little larger than the screw, such as 3.4 mm for M3.",
+        "Open the Size list and choose the screw, such as M3. The hole gets a little wider than it.",
         "Click [Countersink] or [Counterbore] to sink its head in, or [All] to drill right through.",
         "Click [Accept]."
       ]
@@ -239,11 +244,9 @@
       ],
       "start": "solid",
       "steps": [
-        "Click [Sketch], then the face the nut goes into.",
-        "Click [Circumscribed polygon], a kind of Polygon, then the middle of the nut.",
-        "Type the width of the nut and 0.4 mm more into the ⌀ number, such as 5.9 mm for M3. Press Enter.",
-        "Click [Finish and extrude] and set the Depth a little over the height of the nut, such as 2.6 mm for M3.",
-        "Click [Flip], so it cuts into the part, then [Accept]."
+        "Click [Hole], then the flat face the nut goes into. A click on the round edge of a screw hole puts the nut in its middle.",
+        "Click [Hexagon], open the Size list and choose the nut, such as M3. The pocket gets a little larger than it.",
+        "Click [Accept]."
       ]
     },
     {
@@ -265,6 +268,31 @@
         "Draw the opening with [Rect], [Circle] or [Line].",
         "Click [Finish and extrude] and set the Depth.",
         "Click [Flip], so it cuts into the part. [All] cuts right through it.",
+        "Click [Accept]."
+      ]
+    },
+    {
+      "title": "Put text on a part",
+      "words": [
+        "engrave",
+        "engraving",
+        "emboss",
+        "letters",
+        "lettering",
+        "label",
+        "logo",
+        "name plate",
+        "write",
+        "writing",
+        "font",
+        "sign"
+      ],
+      "start": "solid",
+      "steps": [
+        "Click [Sketch], then the flat face to write on.",
+        "Click [Text], then where the letters start. Type them, set the Height and click [Accept].",
+        "Click [Finish and extrude] and set the Depth, such as 1 mm.",
+        "The letters stand out of the part. Click [Flip] to cut them into it instead.",
         "Click [Accept]."
       ]
     },
@@ -382,10 +410,11 @@
       ],
       "start": "part",
       "steps": [
-        "Click [Sketch], then an upright blue square. Draw the path with [Line], from where the lines cross.",
+        "Click [Sketch], then an upright blue square. Draw the path with [Line].",
         "For each bend click [Fillet], then the corner. Set a Radius larger than the rod is thick and click [Accept]. Then click [Finish].",
-        "Click [Sketch], then the flat blue square. Draw a [Circle] around the same spot. Click [Finish].",
-        "Click [Sweep], then the path, then [Accept]."
+        "Click [Sweep], then [Round], then the path.",
+        "Set the Diameter. For a tube click [Hollow] and set the Thickness of its wall.",
+        "Click [Accept]."
       ]
     },
     {
@@ -394,8 +423,6 @@
         "coil",
         "helix",
         "spiral",
-        "thread",
-        "screw",
         "wound",
         "worm"
       ],
@@ -536,9 +563,9 @@
       ],
       "start": "bodies",
       "steps": [
-        "Click [Combine], then [Cut].",
+        "Click [Combine], then [Subtract].",
         "Click the body that stays, then the one to cut out of it.",
-        "Click [Keep tools] to keep both, then [Accept]."
+        "Click [Keep the other bodies too] to keep both, then [Accept]."
       ]
     },
     {
@@ -559,13 +586,10 @@
       ],
       "start": "bodies",
       "steps": [
-        {
-          "text": "Click [Measure], then an edge, or the round face, of the part that goes in. Click [Measure] again.",
-          "small": "Click [Measure], then an edge, or the round face, of the part that goes in. Click [Close]."
-        },
-        "Click [Sketch], then the face of the other part. Draw the hole with [Circle] or [Rect].",
-        "Click [Dimension] and make each width 0.4 mm larger, so a printed part has 0.2 mm on each side. Click [Done].",
-        "Click [Finish and extrude], set the Depth, then click [Flip] and [Accept]."
+        "Click [Move] and put the part that goes in where it sits later, inside the other one.",
+        "Click [Combine], then [Subtract]. Click the part that gets the opening, then the one that goes in.",
+        "Click [Keep the other bodies too], so both parts stay. Set the Gap: Tight, Sliding or Loose.",
+        "Click [Accept]."
       ]
     },
     {
@@ -668,6 +692,7 @@
       ],
       "start": "sketch",
       "steps": [
+        "To draw a rectangle around its middle, click [Center rectangle], a kind of Rect, then the middle and a corner.",
         "To center a point on a line, click [Midpoint], then the point and the line.",
         "To make two lines the same length, click [Equal], then both.",
         "To straighten a line, click [Horizontal] or [Vertical], then the line."
@@ -698,6 +723,30 @@
       ]
     },
     {
+      "title": "Make a drawing with sizes on paper",
+      "words": [
+        "sheet",
+        "blueprint",
+        "technical drawing",
+        "2d",
+        "dimension",
+        "views",
+        "page",
+        "pdf",
+        "workshop"
+      ],
+      "start": "any",
+      "steps": [
+        {
+          "text": "Open the part or assembly. Click its name above the lists on the left, not the tab, and pick [New drawing].",
+          "small": "Open the part or assembly. Click the round button at the bottom left, then the name of the document at the top, and pick [New drawing]."
+        },
+        "Side view adds more sides of it to the sheet.",
+        "Dimension writes a size: click a line, then a free spot beside it.",
+        "Export saves the sheet as a PDF to print."
+      ]
+    },
+    {
       "title": "Measure a distance",
       "words": [
         "length",
@@ -716,6 +765,31 @@
         "Click [Measure].",
         "Click a face, an edge or a point to read its size.",
         "Click a second one to read the distance between them."
+      ]
+    },
+    {
+      "title": "Save a file for another program",
+      "words": [
+        "export",
+        "save as",
+        "step",
+        "stl",
+        "3mf",
+        "obj",
+        "dxf",
+        "file",
+        "download",
+        "send",
+        "share",
+        "convert",
+        "laser cutter",
+        "cad program"
+      ],
+      "start": "any",
+      "steps": [
+        "Click [Export].",
+        "Choose a [Format]. The line below it says what it is for.",
+        "Click the last button of the dialog to save the file."
       ]
     },
     {
@@ -890,17 +964,10 @@
       ],
       "start": "assembly",
       "steps": [
-        {
-          "text": "Click [New part]. It opens in a tab of its own, so switch back to the assembly.",
-          "small": "Click [New part]. It opens on its own, so click its name at the bottom and pick the assembly again."
-        },
-        {
-          "text": "Click the new part in the [Parts] list, then [Edit in place].",
-          "small": "Click the round button at the bottom left, then the new part in the [Parts] list. Close the list with the same button, then click [Edit in place]."
-        },
-        "Click [Sketch], then a blue square. The other parts show faintly to draw beside.",
+        "Click [New part]. The other parts stay in view, shown faintly.",
+        "Click [Sketch], then a blue square.",
         "Draw a closed shape. Click [Finish and extrude], set the Depth and click [Accept].",
-        "Click the ‹ with the name of the assembly to go back to it."
+        "Click the ‹ with the name of the assembly to go back to it. To change the part later, click it, then [Edit in place]."
       ]
     }
   ]

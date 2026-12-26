@@ -2,7 +2,7 @@
 
 use crate::pointer::{claimed, release_claim, TAP_SLOP};
 use iced::advanced::layout::{self, Layout};
-use iced::advanced::widget::{tree, Id, Operation, Tree};
+use iced::advanced::widget::{operation, tree, Id, Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
 use iced::widget::scrollable::Direction;
 use iced::{touch, Element, Event, Length, Point, Rectangle, Size, Vector};
@@ -15,6 +15,7 @@ use std::rc::Rc;
 /// of the same name. A finger that travels past the tap slop scrolls it, whatever it went down
 /// on, and what it pressed loses the finger. A control that takes the finger's moves, like a row
 /// a long press picked up, keeps it, and a list at its end leaves the finger to the list around it.
+/// When it gets shorter, as above a keyboard on screen, the field being typed in scrolls into view.
 pub fn scrollable<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
 ) -> Scrollable<'a, Message> {
@@ -122,6 +123,88 @@ fn uncaptured<Message>(
     captured
 }
 
+/// Finds the field with the caret in the list it meets first.
+#[derive(Default)]
+struct TypedField {
+    /// The part of the list that shows, and how far it is scrolled.
+    list: Option<(Rectangle, Vector)>,
+    /// The content of the last list inside it, and how far that is scrolled.
+    inner: Option<(Rectangle, Vector)>,
+    /// Where the field lies in the unscrolled list.
+    field: Option<Rectangle>,
+}
+
+impl TypedField {
+    /// How far down the list shows the field with half its height to spare, `None` where it is.
+    fn offset(&self) -> Option<f32> {
+        let ((list, scrolled), field) = self.list.zip(self.field)?;
+        let spare = field.height / 2.0;
+        let top = field.y - spare - list.y;
+        let bottom = field.y + field.height + spare - (list.y + list.height);
+        if top < scrolled.y {
+            Some(top.max(0.0))
+        } else {
+            (bottom > scrolled.y).then_some(bottom.min(top))
+        }
+    }
+}
+
+impl Operation for TypedField {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+
+    fn scrollable(
+        &mut self,
+        _id: Option<&Id>,
+        bounds: Rectangle,
+        content: Rectangle,
+        translation: Vector,
+        _state: &mut dyn operation::Scrollable,
+    ) {
+        if self.list.is_none() {
+            self.list = Some((bounds, translation));
+        } else {
+            self.inner = Some((content, translation));
+        }
+    }
+
+    fn focusable(
+        &mut self,
+        _id: Option<&Id>,
+        bounds: Rectangle,
+        state: &mut dyn operation::Focusable,
+    ) {
+        if state.is_focused() {
+            let inner = self
+                .inner
+                .filter(|(content, _)| content.contains(bounds.center()));
+            self.field = Some(inner.map_or(bounds, |(_, scrolled)| bounds - scrolled));
+        }
+    }
+}
+
+/// Scrolls the list it meets this far down.
+struct ScrollTo(f32);
+
+impl Operation for ScrollTo {
+    fn traverse(&mut self, _operate: &mut dyn FnMut(&mut dyn Operation)) {}
+
+    fn scrollable(
+        &mut self,
+        _id: Option<&Id>,
+        _bounds: Rectangle,
+        _content: Rectangle,
+        _translation: Vector,
+        state: &mut dyn operation::Scrollable,
+    ) {
+        state.scroll_to(operation::scrollable::AbsoluteOffset {
+            x: None,
+            y: Some(self.0),
+        });
+    }
+}
+
 /// Around iced's scrollable, which captures every finger event, also with nothing to scroll.
 struct List<'a, Message> {
     scrollable: Element<'a, Message>,
@@ -159,9 +242,20 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for List<'_, Message>
         renderer: &iced::Renderer,
         limits: &layout::Limits,
     ) -> layout::Node {
-        self.scrollable
+        let node = self
+            .scrollable
             .as_widget_mut()
-            .layout(tree, renderer, limits)
+            .layout(tree, renderer, limits);
+        let height = node.size().height;
+        let shown = &mut tree.children[0].state.downcast_mut::<State>().height;
+        if height < std::mem::replace(shown, height) - 0.5 {
+            let mut typed = TypedField::default();
+            self.operate(tree, Layout::new(&node), renderer, &mut typed);
+            if let Some(offset) = typed.offset() {
+                self.operate(tree, Layout::new(&node), renderer, &mut ScrollTo(offset));
+            }
+        }
+        node
     }
 
     fn draw(
@@ -266,9 +360,13 @@ struct Down {
     moves: Moves,
 }
 
-/// The finger down on the content of a list that scrolls.
 #[derive(Default)]
-struct State(Option<Down>);
+struct State {
+    /// The finger down on the content of a list that scrolls.
+    down: Option<Down>,
+    /// Height of the list at the last layout.
+    height: f32,
+}
 
 /// Inside iced's scrollable, deciding which finger events it sees captured.
 struct Content<'a, Message> {
@@ -356,7 +454,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Content<'_, Messa
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        let State(down) = tree.state.downcast_mut::<State>();
+        let State { down, .. } = tree.state.downcast_mut::<State>();
         // Outside the list around this one iced takes the cursor away, which the finger still moves.
         let cursor = match event {
             Event::Touch(touch::Event::FingerMoved { id, .. })

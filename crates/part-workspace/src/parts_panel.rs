@@ -12,13 +12,16 @@ use crate::selection::PickField;
 use assembly_module::interference::PieceId;
 use icara::menu_item;
 use iced::keyboard::{key::Named, Key};
-use modeling_module::body::{BodyId, PartId};
+use modeling_module::body::{Body, BodyId, PartId};
 use modeling_module::operation::{pattern::PatternSource, ModelingOperation};
+use modeling_module::persistent_data::BuiltModel;
 use modeling_module::persistent_user_data::UserChange;
 use modeling_module::session_data::SessionChange;
 use modeling_module::topo::name::SubshapeKind;
+use modeling_module::topo::registry::LiveSubshape;
 use modeling_module::ModelingModule;
-use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+use modeling_workspace::viewport::state::{ModelingViewportState, PickMode, SelectedPick};
+use occara::shape::Shape;
 use uuid::Uuid;
 
 /// Panel messages, see `PartWorkspace::update_panels`.
@@ -76,8 +79,74 @@ impl PartWorkspace {
         !Self::hidden_as(cx, part).is_empty()
     }
 
+    /// Whether `pick` lies on one of the `bodies` of `model`, the piece nearest to it of those
+    /// sharing its name.
+    fn lies_on(model: &BuiltModel, bodies: &[&Body], pick: &SelectedPick) -> bool {
+        let live = model.names.resolve_or_twins(&pick.name);
+        let nearest = live.iter().min_by(|a, b| {
+            let away = |live: &LiveSubshape| live.fingerprint.distance(&pick.fingerprint);
+            away(a).total_cmp(&away(b))
+        });
+        nearest.is_some_and(|live| {
+            bodies.iter().any(|body| match pick.kind {
+                SubshapeKind::Face => {
+                    (body.shape.faces()).any(|f| Shape::from_face(&f).is_same(&live.shape))
+                }
+                SubshapeKind::Edge => {
+                    (body.shape.edges()).any(|e| Shape::from_edge(&e).is_same(&live.shape))
+                }
+                SubshapeKind::Vertex => false,
+            })
+        })
+    }
+
+    /// Drops what is selected of parts and sketches hidden since, so no tool works on what nobody
+    /// sees. A dialog and a sketch keep what they hold.
+    pub(crate) fn drop_hidden_picks(cx: &ViewCx<'_>) {
+        Self::drop_hidden_measured(cx);
+        let session = Self::session(cx);
+        if session.draft.is_some() || session.active_sketch.is_some() {
+            return;
+        }
+        let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
+            return;
+        };
+        let view = &state.view;
+        let sketches = if view.picked_regions.is_empty() && view.picked_curves.is_empty() {
+            std::collections::BTreeSet::new()
+        } else {
+            session.hidden_steps(Self::persistent(cx).steps())
+        };
+        let model = (!view.selected.is_empty() && !session.hidden_parts.is_empty())
+            .then(|| Self::shown_model(cx))
+            .flatten();
+        let gone: Vec<SelectedPick> = model.map_or_default(|model| {
+            let hidden: Vec<&Body> = (model.bodies.iter())
+                .filter(|body| Self::part_hidden(cx, &PartId::Body(body.id.clone())))
+                .collect();
+            (view.selected.iter())
+                .filter(|pick| Self::lies_on(&model, &hidden, pick))
+                .cloned()
+                .collect()
+        });
+        let of_hidden = |sketch: &Uuid| sketches.contains(sketch);
+        if gone.is_empty()
+            && !view.picked_regions.iter().any(|(s, _)| of_hidden(s))
+            && !view.picked_curves.iter().any(|(s, _)| of_hidden(s))
+        {
+            return;
+        }
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.view.selected.retain(|pick| !gone.contains(pick));
+                s.view.picked_regions.retain(|(s, _)| !of_hidden(s));
+                s.view.picked_curves.retain(|(s, _)| !of_hidden(s));
+            });
+    }
+
     /// Drops the bodies Measure picked that are hidden since.
-    pub(crate) fn drop_hidden_measured(cx: &ViewCx<'_>) {
+    fn drop_hidden_measured(cx: &ViewCx<'_>) {
         let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
             return;
         };
@@ -469,7 +538,7 @@ impl PartWorkspace {
             )
             .shortcut("F2"),
             menu_item(
-                "Material\u{2026}",
+                "Material and color\u{2026}",
                 Self::draft(cx)
                     .is_none()
                     .then(|| Message::Material(MaterialMessage::Open(Some(part.clone())))),
@@ -492,6 +561,9 @@ impl PartWorkspace {
             ),
             if Self::draft(cx).is_some() {
                 menu_item("Flat pattern", None).detail("Close the open dialog first")
+            } else if Self::history_tip(cx).is_some() {
+                let why = workspace::ReadOnly::HISTORY.short;
+                menu_item("Flat pattern", None).detail(why)
             } else {
                 let PartId::Body(body) = part.clone();
                 menu_item(

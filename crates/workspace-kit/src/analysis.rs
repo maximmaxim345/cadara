@@ -19,7 +19,6 @@ use modeling_module::expression::Units;
 use modeling_module::section_view::{SectionChange, SectionView};
 use modeling_workspace::viewport::appearance::{Appearance, Finish, RenderStatus};
 use modeling_workspace::viewport::camera::StandardView;
-use modeling_workspace::viewport::gesture::ScrollInput;
 use modeling_workspace::viewport::navigation::view_cube::VIEW_CUBE_MARGIN;
 use modeling_workspace::viewport::state::ModelingViewportState;
 
@@ -63,10 +62,6 @@ pub enum AnalysisMessage {
     ToggleProjection,
     /// Chooses and shows the orthographic projection, else the perspective one.
     SetOrthographic(bool),
-    /// Chooses what pixel scrolls come from, for every tab.
-    SetScrollInput(ScrollInput),
-    /// Turns the touch density setting on or off, handled by the shell.
-    ForceTouchDensity(bool),
     ToggleViewMenu,
     RayTraced(bool),
     Finish(Finish),
@@ -105,8 +100,7 @@ impl Analysis {
         match message {
             AnalysisMessage::ToggleViewMenu
             | AnalysisMessage::HoverViewMenu(_)
-            | AnalysisMessage::PutTogether
-            | AnalysisMessage::ForceTouchDensity(_) => {}
+            | AnalysisMessage::PutTogether => {}
             AnalysisMessage::RayTraced(enable) => {
                 viewport
                     .state
@@ -142,13 +136,6 @@ impl Analysis {
                     .state
                     .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                         s.choose_projection(orthographic);
-                    });
-            }
-            AnalysisMessage::SetScrollInput(input) => {
-                viewport
-                    .state
-                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                        s.outbox.scroll_input_chosen = Some(input);
                     });
             }
             AnalysisMessage::Section(message) => {
@@ -206,6 +193,7 @@ impl Analysis {
             )
             .key("V")
             .tip(blocker)
+            .help(Some(crate::tool_help::SECTION))
             .search_names(&["cross section", "clipping"])
             .fit(icara::Fit::Partial),
             icara::Tool::new(
@@ -216,6 +204,7 @@ impl Analysis {
             )
             .key("U")
             .tip(blocker)
+            .help(Some(crate::tool_help::MEASURE))
             .search_names(&["distance", "ruler"])
             .fit(icara::Fit::Partial),
         ]
@@ -238,6 +227,7 @@ impl Analysis {
             tip.is_none().then_some(AnalysisMessage::ToggleInterference),
         )
         .tip(tip)
+        .help(Some(crate::tool_help::INTERFERENCE))
         .search_names(&["collision", "clash", "overlap", "gap", "clearance", "fit"])
         .fit(icara::Fit::Partial)
     }
@@ -282,14 +272,10 @@ impl Analysis {
         if !self.view_menu {
             return None;
         }
-        let (orthographic, scroll_input, appearance) = viewport
+        let (orthographic, appearance) = viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                (
-                    s.view.camera.is_orthographic(),
-                    s.view.recognizer.scroll_input(),
-                    s.view.appearance.clone(),
-                )
+                (s.view.camera.is_orthographic(), s.view.appearance.clone())
             })
             .unwrap_or_default();
         let mut items = vec![
@@ -323,11 +309,6 @@ impl Analysis {
         let mut items: Vec<icara::MenuItem<M>> =
             items.into_iter().map(|item| item.map(&wrap)).collect();
         items.extend(entries);
-        let rest = vec![
-            menu_separator(),
-            menu_item("Mouse and touch", None).submenu(input_items(scroll_input)),
-        ];
-        items.extend(rest.into_iter().map(|item| item.map(&wrap)));
         let window = viewport.bounds();
         let safe = layout.safe_area;
         let position = iced::Point::new(
@@ -362,27 +343,6 @@ fn sides() -> Vec<icara::MenuItem<AnalysisMessage>> {
     ]
     .map(|(name, view)| icara::menu_item(name, Some(AnalysisMessage::SetView(view))))
     .into()
-}
-
-/// The settings of what the user points and scrolls with.
-fn input_items(scroll_input: ScrollInput) -> Vec<icara::MenuItem<AnalysisMessage>> {
-    use icara::{menu_item, menu_separator};
-    let scroll = |name: &str, input| {
-        menu_item(name, Some(AnalysisMessage::SetScrollInput(input))).checked(scroll_input == input)
-    };
-    let touch_forced = icara::density::forced();
-    vec![
-        menu_item("Scroll input", None),
-        scroll("Automatic", ScrollInput::Automatic),
-        scroll("Mouse wheel", ScrollInput::MouseWheel),
-        scroll("Touchpad", ScrollInput::Touchpad),
-        menu_separator(),
-        menu_item(
-            "Touch-sized controls",
-            Some(AnalysisMessage::ForceTouchDensity(!touch_forced)),
-        )
-        .checked(touch_forced),
-    ]
 }
 
 fn appearance_items(items: &mut Vec<icara::MenuItem<AnalysisMessage>>, appearance: &Appearance) {
@@ -491,12 +451,6 @@ pub fn debug_message(name: &str, arg: &str, sections: &[SectionView]) -> Option<
         }),
         "perspective" => AnalysisMessage::SetOrthographic(false),
         "orthographic" => AnalysisMessage::SetOrthographic(true),
-        "scrollinput" => AnalysisMessage::SetScrollInput(match arg {
-            "auto" => ScrollInput::Automatic,
-            "wheel" => ScrollInput::MouseWheel,
-            "touchpad" => ScrollInput::Touchpad,
-            _ => return None,
-        }),
         "view" => AnalysisMessage::SetView(match arg {
             "front" => StandardView::Front,
             "back" => StandardView::Back,

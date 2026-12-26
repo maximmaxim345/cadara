@@ -377,6 +377,10 @@ fn the_pattern_fails_with_the_hole_of_its_joint() {
         "{:?}",
         built.pattern_errors
     );
+    assert_eq!(
+        built.pattern_errors[0].1.to_string(),
+        "The hole this pattern starts from is gone. Edit its joint and pick another hole."
+    );
     bolted.rebuild(drilled(8));
     assert_bolts_in(&bolted.build(), &spots(0..8), TOP);
 }

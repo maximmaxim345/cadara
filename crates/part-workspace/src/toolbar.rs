@@ -18,7 +18,7 @@ use modeling_module::operation::ModelingOperation;
 use workspace::History;
 
 /// Why the toolbar greys out while a step dialog or a dialog of the sketch is open.
-pub const OPEN_STEP_TIP: &str = "Press Accept or Cancel in the open dialog first";
+pub const OPEN_STEP_TIP: &str = workspace_kit::views::OPEN_DIALOG_TIP;
 /// Why the toolbar greys out while a sketch dialog is open outside sketch mode.
 const OPEN_SKETCH_TIP: &str = "Finish or cancel the open sketch first";
 
@@ -54,6 +54,38 @@ pub const CREATE_TOOLS: [(&str, StepKind); 30] = [
     ("Offset face", StepKind::OffsetFace),
     ("Move face", StepKind::MoveFace),
     ("Thicken", StepKind::Thicken),
+];
+
+/// The headings the tools of the Create group are listed under where they don't stand in a row.
+pub const CREATE_SECTIONS: &[icara::Section] = &[
+    (
+        "Shapes",
+        &[
+            "Sketch", "Extrude", "Revolve", "Sweep", "Loft", "Rib", "Coil", "Gear",
+        ],
+    ),
+    ("Holes and edges", &["Hole", "Thread", "Fillet", "Chamfer"]),
+    (
+        "Faces",
+        &[
+            "Offset face",
+            "Move face",
+            "Thicken",
+            "Draft",
+            "Delete face",
+        ],
+    ),
+    (
+        "Bodies",
+        &[
+            "Shell", "Lid", "Combine", "Split", "Pattern", "Move", "Scale",
+        ],
+    ),
+    (
+        "Sheet metal",
+        &["Contour flange", "Flange", "Convert to sheet"],
+    ),
+    ("Helpers", &["Datum", "Image", "Import"]),
 ];
 
 /// The key that opens the tool of `kind` outside a sketch, a letter with or without `Shift+`.
@@ -115,12 +147,26 @@ const fn search_names(kind: StepKind) -> &'static [&'static str] {
         ],
         StepKind::Fillet => &["round"],
         StepKind::Chamfer => &["bevel"],
-        StepKind::Shell => &["hollow"],
+        StepKind::Shell => &["hollow", "faces to remove"],
         StepKind::Draft => &["taper", "tilt", "slope"],
         StepKind::Lid => &["cover", "cap", "box", "enclosure", "snap fit"],
-        StepKind::Combine => &["boolean", "union", "subtract", "intersect"],
+        StepKind::Combine => &[
+            "boolean",
+            "union",
+            "subtract",
+            "intersect",
+            "join",
+            "cut",
+            "target body",
+            "tool body",
+        ],
         StepKind::Split => &["split body", "divide", "slice", "cut in two"],
-        StepKind::Pattern => &["array", "linear pattern", "rectangular pattern"],
+        StepKind::Pattern => &[
+            "array",
+            "linear pattern",
+            "rectangular pattern",
+            "feature pattern",
+        ],
         StepKind::Move => &["transform", "translate", "rotate"],
         StepKind::Scale => &["resize", "enlarge", "shrink"],
         StepKind::Datum => &[
@@ -281,11 +327,11 @@ impl PartWorkspace {
         let blocker = self.body_blocker(cx);
         let open = Message::Material(MaterialMessage::Open(None));
         icara::SearchEntry::new(
-            "Material",
+            "Material and color",
             &["color", "appearance", "density", "mass", "weight"],
             blocker.is_none().then_some(open),
         )
-        .icon(icara::Icon::Part)
+        .icon(icara::Icon::Material)
         .tip(blocker)
     }
 
@@ -335,8 +381,7 @@ impl PartWorkspace {
             no_draft.then_some(Message::Analysis(AnalysisMessage::BoxSelect)),
             workspace_kit::box_select::waiting(cx.viewport),
         )
-        .tip((!no_draft).then_some(OPEN_STEP_TIP))
-        .help(Some(crate::tool_help::SELECT));
+        .tip((!no_draft).then_some(OPEN_STEP_TIP));
         let create = ToolGroup::new(
             "Create",
             std::iter::once(select)
@@ -346,7 +391,8 @@ impl PartWorkspace {
                         .map(|(label, kind)| add(label, kind)),
                 )
                 .collect(),
-        );
+        )
+        .sections(CREATE_SECTIONS);
         let mut inspecting: Vec<_> = self
             .analysis
             .tools(open_tip)

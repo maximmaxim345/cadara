@@ -8,7 +8,7 @@ use assembly_module::build::{BuiltAssembly, SourceError, Sources};
 use assembly_module::flexible::PlacedWith;
 use assembly_module::gears::{GearPair, Misfit};
 use assembly_module::interference::{compare, Overlap};
-use assembly_module::joint::{Joint, JointChange, JointKind, JointLimits, Limits, Snap};
+use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, JointLimits, Limits, Snap};
 use assembly_module::motion_link::{LinkedMotion, MotionLink};
 use assembly_module::session::{AssemblySession, DraftItem};
 use assembly_module::tool::motion_link::LinkTeeth;
@@ -16,7 +16,7 @@ use assembly_module::tool::{ItemTool, Writes};
 use modeling_module::expression::{Expression, Parameter, ParameterOverrides, Units};
 use modeling_module::number::{Input, Number};
 use modeling_module::operation::combine::{Combine, CombineMode};
-use modeling_module::operation::gear::{Gear, GearCenter};
+use modeling_module::operation::gear::{Gear, GearCenter, GearType};
 use modeling_module::operation::move_body::MoveBody;
 use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::operation::ModelingOperation;
@@ -835,4 +835,142 @@ fn a_link_saved_without_teeth_reads_and_one_without_them_is_saved_as_before() {
     link.motion.teeth = Some([20, 40]);
     let text = serde_json::to_string(&link).unwrap();
     assert_eq!(serde_json::from_str::<MotionLink>(&text).unwrap(), link);
+}
+
+fn of_kind(kind: GearType, teeth: u32) -> Gear {
+    Gear {
+        kind,
+        ..gear(teeth)
+    }
+}
+
+/// A gear on the ground and a rack of `teeth` that slides along X on its pitch line, `below` the
+/// gear, else over it and turned round.
+fn rack_bench(pinion: Gear, teeth: u32, below: bool) -> Bench {
+    let rack = Gear {
+        turn: if below { 0.0 } else { std::f64::consts::PI },
+        ..of_kind(GearType::Rack, teeth)
+    };
+    let away = pinion.module * f64::from(pinion.teeth) / 2.0;
+    let held = Held {
+        at: [1.3, if below { -away } else { away }],
+        ..Held::default()
+    };
+    let mut bench = Bench::new([pinion, rack].map(part), [Held::default(), held]);
+    bench.edit(SECOND, JointChange::SetKind(JointKind::Slider));
+    bench.edit(SECOND, JointChange::SetAxis(JointAxis::X));
+    bench
+}
+
+/// How far the gear lies turned, in degrees against the clock, and where the rack lies along X.
+fn turned_and_slid(bench: &Bench) -> [f64; 2] {
+    let built = bench.build();
+    let [gear, rack] = [ONE, TWO].map(|part| {
+        let mut placed = built.model.occurrences.iter();
+        placed.find(|o| o.id == id(part)).unwrap().placement
+    });
+    let (_, _, turned) = gear.rotation.euler_angles();
+    [turned.to_degrees(), rack.translation.x]
+}
+
+#[test]
+fn a_gear_rolls_its_rack_off_the_way_its_teeth_push() {
+    for (below, teeth) in [(true, 12), (true, 13), (false, 12), (false, 13)] {
+        let pinion = Gear {
+            turn: 0.1,
+            ..gear(12)
+        };
+        let mut bench = rack_bench(pinion.clone(), teeth, below);
+        bench.open(&[FIRST, SECOND]);
+        let rolled = std::f64::consts::PI * pinion.module * 12.0;
+        let [turn, slide] = bench.numbers();
+        assert!((turn - 360.0).abs() < 1e-9 && (slide - rolled).abs() < 1e-9);
+        assert_eq!(bench.pair().unwrap().misfit(), None);
+        bench.interlock();
+        bench.accept();
+        assert_eq!(bench.pair().unwrap().interlocked(), Some(true));
+        let [_, start] = turned_and_slid(&bench);
+        // Teeth rolled the wrong way or at another ratio run into each other.
+        for angle in [25.0, -52.0] {
+            bench.edit(FIRST, JointChange::SetAngle(angle));
+            let volume = bench.overlap();
+            assert!(volume < 1e-6, "{below} {teeth} at {angle}: {volume}");
+            let way = if below { 1.0 } else { -1.0 };
+            let [turned, slid] = turned_and_slid(&bench);
+            let off = slid - start - way * rolled * turned / 360.0;
+            assert!(off.abs() < 1e-6, "{below} {teeth} at {angle}: {off}");
+        }
+    }
+}
+
+#[test]
+fn a_rack_that_runs_the_wrong_way_cuts_into_the_gear() {
+    let mut bench = rack_bench(gear(12), 12, true);
+    bench.open(&[FIRST, SECOND]);
+    bench.interlock();
+    bench.change(bench.tool().link_reversed(Some(&bench.build())));
+    bench.accept();
+    bench.edit(FIRST, JointChange::SetAngle(25.0));
+    assert!(bench.overlap() > 1.0);
+}
+
+#[test]
+fn a_gear_picked_after_its_rack_gives_the_same_link() {
+    let mut bench = rack_bench(gear(12), 12, true);
+    bench.open(&[SECOND, FIRST]);
+    let rolled = std::f64::consts::PI * gear(12).module * 12.0;
+    assert_eq!(bench.numbers(), [rolled, 360.0]);
+    assert!(!bench.motion().reversed);
+    bench.interlock();
+    bench.accept();
+    bench.edit(FIRST, JointChange::SetAngle(71.0));
+    assert!(bench.overlap() < 1e-6);
+}
+
+#[test]
+fn a_gear_in_a_ring_turns_the_same_way() {
+    let ring = of_kind(GearType::Ring, 30);
+    let away = ring.partner(12).distance;
+    let (sin, cos) = 77.0_f64.to_radians().sin_cos();
+    let held = Held {
+        at: [away * cos, away * sin],
+        ..Held::default()
+    };
+    for ring_first in [true, false] {
+        let (gears, held) = if ring_first {
+            ([ring.clone(), gear(12)], [Held::default(), held])
+        } else {
+            ([gear(12), ring.clone()], [held, Held::default()])
+        };
+        let mut bench = Bench::new(gears.map(part), held);
+        bench.open(&[FIRST, SECOND]);
+        assert!(!bench.motion().reversed);
+        assert_eq!(bench.pair().unwrap().misfit(), None);
+        bench.interlock();
+        bench.accept();
+        bench.edit(FIRST, JointChange::SetAngle(25.0));
+        let volume = bench.overlap();
+        assert!(volume < 1e-6, "{ring_first}: {volume}");
+    }
+}
+
+#[test]
+fn a_rack_says_how_far_off_its_gear_lies() {
+    let bench = |away: f64| {
+        let mut bench = rack_bench(gear(12), 12, true);
+        let offset = [0.0, away, 0.0];
+        bench.edit(SECOND, JointChange::SetOffset(offset));
+        bench.open(&[FIRST, SECOND]);
+        let pair = bench.pair().unwrap();
+        pair.misfit()
+    };
+    let needed = gear(12).module * 6.0;
+    let near = |misfit, is: f64| match misfit {
+        Some(Misfit::FromRack { is: at, needed: to }) => {
+            (at - is).abs() < 1e-9 && (to - needed).abs() < 1e-9
+        }
+        _ => false,
+    };
+    assert!(near(bench(-needed - 1.0), needed + 1.0));
+    assert!(near(bench(needed), -needed), "behind its teeth");
 }

@@ -14,7 +14,7 @@ use drawing_module::{
 use iced::widget::column;
 use iced::Element;
 use model_cache::ViewParts;
-use model_io::dimension::{self, Flat, Kind, Looking, Trust, Writing};
+use model_io::dimension::{self, Flat, Kind, Looking, Measured, Trust, Writing};
 use modeling_module::persistent_data::BuiltModel;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -408,6 +408,38 @@ impl DrawingWorkspace {
         dimension::measures(kind, &choice.items, rays)
     }
 
+    /// Where the number of a new dimension goes that `read` gives in `view`: beside it, or on its
+    /// other side when it would lie on the title block here and on nothing there.
+    fn beside(
+        &self,
+        cx: &ViewCx<'_>,
+        views: &[PlacedView],
+        view: &PlacedView,
+        read: &Measured,
+    ) -> Place {
+        let [usual, other] = read.beside(Area::around([0.0; 2], view.size));
+        let Some(sheet) = self.sheet(cx) else {
+            return usual;
+        };
+        let on_title = |area: &Area| sheet.title_block().overlaps(area);
+        let takes = |at| Area::of(read.mark(at).moved(view.at).points());
+        let mut marks = self.marks(Self::drawing(cx.view, self.data), sheet);
+        let others = views.iter().filter(|other| other.id != view.id);
+        marks.extend(others.map(PlacedView::area));
+        let free = |area: &Area| {
+            !on_title(area)
+                && sheet.border().holds(area)
+                && !marks.iter().any(|mark| mark.overlaps(area))
+        };
+        if takes(usual).is_some_and(|area| on_title(&area))
+            && takes(other).is_some_and(|area| free(&area))
+        {
+            other
+        } else {
+            usual
+        }
+    }
+
     /// What Accept of `dialog` writes.
     pub(crate) fn dimension_changes(
         &self,
@@ -428,7 +460,7 @@ impl DrawingWorkspace {
                 };
                 let read = shown.looking.measure(&shown.model, &measures, writing);
                 let at = dialog.pointed(&shown).map_or_else(
-                    || read.beside(Area::around([0.0; 2], shown.view.size)),
+                    || self.beside(cx, &state.sheet.views, shown.view, &read),
                     |at| [0, 1].map(|axis| at[axis] - read.anchor[axis]),
                 );
                 Some(Dimension {
@@ -502,7 +534,7 @@ impl DrawingWorkspace {
             }
         });
         let names = names.or_else(|| (!choice.items.is_empty()).then(|| "Not found".into()));
-        let mut field = icara::selection_field("Measures", names, "Click an edge")
+        let mut field = icara::selection_field("Measures", names, "Pick an edge")
             .active(choice.picking)
             .on_activate(send(DimensionMessage::PickAgain));
         if dialog.new {
@@ -515,7 +547,7 @@ impl DrawingWorkspace {
         let offered = KINDS.into_iter().filter(|(_, kind)| kinds.contains(kind));
         let kinds = (kinds.len() > 1).then(|| {
             segments(
-                "Kind",
+                "Type",
                 kind,
                 offered.map(|(name, k)| (name, Some(k))),
                 |k| Some(DialogMessage::Dimension(DimensionMessage::Kind(k?))),

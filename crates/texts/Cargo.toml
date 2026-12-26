@@ -1,0 +1,22 @@
+[package]
+name = "texts"
+description = "The language the app speaks and the texts every part of it shares."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+categories.workspace = true
+keywords.workspace = true
+publish = false
+
+[features]
+# Keeps the test language in builds without debug assertions, such as `--release`.
+debug-driver = []
+
+[dependencies]
+texts_macros.workspace = true
+
+[dev-dependencies]
+proc-macro2 = { version = "1.0", features = ["span-locations"] }
+text-catalog.workspace = true

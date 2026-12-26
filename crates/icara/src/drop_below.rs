@@ -1,13 +1,16 @@
-//! A list that drops down over what lies below its field, so nothing below the field moves.
+//! A list that drops down over what lies below its field, or opens above floating buttons, so nothing
+//! around them moves.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
 use iced::keyboard::{self, key::Named};
-use iced::{touch, Element, Event, Length, Point, Rectangle, Size, Vector};
+use iced::{touch, Element, Event, Length, Padding, Point, Rectangle, Size, Vector};
 
 /// Space between the field and the list below it.
 const GAP: f32 = 2.0;
+/// Space between floating buttons and the list above them.
+const ABOVE_GAP: f32 = 8.0;
 /// Height the list takes past its field's, so it covers a row as tall as the field up to 8 px
 /// below it rather than leaving that row's edge showing.
 const COVER: f32 = 9.0 - GAP;
@@ -22,6 +25,28 @@ pub fn drop_below<'a, Message: 'a>(
         list,
         on_outside: None,
         on_step: None,
+        opens: Opens::Below,
+    })
+}
+
+/// `buttons` with `list` open above them from their left edge, wherever the page lays them out.
+///
+/// It opens below them where the `window` has more room there, keeps `margin` free to the window's
+/// edges, and every press beside it only sends `on_outside`. The keyboard reaches it as a part of the
+/// page, so the ring goes into it and back.
+pub fn open_above<'a, Message: Clone + 'a>(
+    buttons: impl Into<Element<'a, Message>>,
+    list: Option<Element<'a, Message>>,
+    window: Size,
+    margin: Padding,
+    on_outside: Message,
+) -> Element<'a, Message> {
+    Element::new(DropBelow {
+        field: buttons.into(),
+        list,
+        on_outside: Some(Box::new(move || on_outside.clone())),
+        on_step: None,
+        opens: Opens::Above { window, margin },
     })
 }
 
@@ -42,7 +67,20 @@ pub fn drop_down<'a, Message: Clone + 'a>(
             let ringed = crate::focus::shown().is_some_and(|ring| ring.name == name);
             steps[usize::from(down)].clone().filter(|_| ringed)
         })),
+        opens: Opens::Below,
     })
+}
+
+/// Where the list opens.
+#[derive(Clone, Copy)]
+enum Opens {
+    /// Under the field at its width.
+    Below,
+    /// Above the field at a width of its own, `margin` away from the edges of the `window`.
+    ///
+    /// The [root](crate::focus::root) of the page moves the ring only through what lies in the page,
+    /// so the field hands the list its keys and operations, and the overlay the rest.
+    Above { window: Size, margin: Padding },
 }
 
 struct DropBelow<'a, Message> {
@@ -51,6 +89,24 @@ struct DropBelow<'a, Message> {
     on_outside: Option<Box<dyn Fn() -> Message + 'a>>,
     /// What Up and, with `true`, Down send.
     on_step: Option<Box<dyn Fn(bool) -> Option<Message> + 'a>>,
+    opens: Opens,
+}
+
+impl<'a, Message> DropBelow<'a, Message> {
+    /// The list open above the field at `layout`, laid out as its overlay is.
+    fn list_in_page<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'_>,
+        renderer: &iced::Renderer,
+    ) -> Option<(&'b mut Element<'a, Message>, &'b mut Tree, layout::Node)> {
+        let Opens::Above { window, margin } = self.opens else {
+            return None;
+        };
+        let (list, tree) = self.list.as_mut().zip(tree.children.get_mut(1))?;
+        let node = layout_above(list, tree, renderer, layout.bounds(), window, margin);
+        Some((list, tree, node))
+    }
 }
 
 impl<Message> Widget<Message, iced::Theme, iced::Renderer> for DropBelow<'_, Message> {
@@ -120,6 +176,10 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for DropBelow<'_, Mes
         self.field
             .as_widget_mut()
             .operate(&mut tree.children[0], layout, renderer, operation);
+        if let Some((list, tree, node)) = self.list_in_page(tree, layout, renderer) {
+            list.as_widget_mut()
+                .operate(tree, Layout::new(&node), renderer, operation);
+        }
     }
 
     fn update(
@@ -133,6 +193,23 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for DropBelow<'_, Mes
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
+        if matches!(event, Event::Keyboard(_)) {
+            if let Some((list, tree, node)) = self.list_in_page(tree, layout, renderer) {
+                list.as_widget_mut().update(
+                    tree,
+                    event,
+                    Layout::new(&node),
+                    cursor,
+                    renderer,
+                    clipboard,
+                    shell,
+                    &node.bounds(),
+                );
+                if shell.is_event_captured() {
+                    return;
+                }
+            }
+        }
         self.field.as_widget_mut().update(
             &mut tree.children[0],
             event,
@@ -203,6 +280,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for DropBelow<'_, Mes
                 tree,
                 anchor: layout.bounds() + translation,
                 on_outside: self.on_outside.as_deref(),
+                opens: self.opens,
             }))
         });
         if field.is_none() && list.is_none() {
@@ -237,12 +315,41 @@ struct ListOverlay<'a, 'b, Message> {
     tree: &'b mut Tree,
     anchor: Rectangle,
     on_outside: Option<&'b (dyn Fn() -> Message + 'a)>,
+    opens: Opens,
+}
+
+/// Lays `list` out over the field at `anchor`, or under it where the `window` has more room there.
+fn layout_above<Message>(
+    list: &mut Element<'_, Message>,
+    tree: &mut Tree,
+    renderer: &iced::Renderer,
+    anchor: Rectangle,
+    window: Size,
+    margin: Padding,
+) -> layout::Node {
+    let bottom = anchor.y + anchor.height;
+    let above = (anchor.y - ABOVE_GAP - margin.top).max(0.0);
+    let below = (window.height - margin.bottom - bottom - ABOVE_GAP).max(0.0);
+    let width = (window.width - margin.left - margin.right).max(0.0);
+    let limits = layout::Limits::new(Size::ZERO, Size::new(width, above.max(below)));
+    let node = list.as_widget_mut().layout(tree, renderer, &limits);
+    let size = node.size();
+    let y = if size.height <= above || above >= below {
+        anchor.y - ABOVE_GAP - size.height
+    } else {
+        bottom + ABOVE_GAP
+    };
+    let rightmost = window.width - margin.right - size.width;
+    node.move_to(Point::new(anchor.x.min(rightmost).max(margin.left), y))
 }
 
 impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer>
     for ListOverlay<'_, '_, Message>
 {
     fn layout(&mut self, renderer: &iced::Renderer, bounds: Size) -> layout::Node {
+        if let Opens::Above { margin, .. } = self.opens {
+            return layout_above(self.list, self.tree, renderer, self.anchor, bounds, margin);
+        }
         let width = self.anchor.width;
         let node = self.list.as_widget_mut().layout(
             self.tree,
@@ -287,6 +394,9 @@ impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer>
         renderer: &iced::Renderer,
         operation: &mut dyn Operation,
     ) {
+        if matches!(self.opens, Opens::Above { .. }) {
+            return;
+        }
         self.list
             .as_widget_mut()
             .operate(self.tree, layout, renderer, operation);
@@ -301,6 +411,12 @@ impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer>
         clipboard: &mut dyn Clipboard,
         shell: &mut Shell<'_, Message>,
     ) {
+        if matches!(
+            (self.opens, event),
+            (Opens::Above { .. }, Event::Keyboard(_))
+        ) {
+            return;
+        }
         self.list.as_widget_mut().update(
             self.tree,
             event,
@@ -317,7 +433,10 @@ impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer>
         }
         if cursor.is_over(layout.bounds()) {
             shell.capture_event();
-        } else if let Some(on_outside) = self.on_outside.filter(|_| !cursor.is_over(self.anchor)) {
+        } else if let Some(on_outside) = self
+            .on_outside
+            .filter(|_| matches!(self.opens, Opens::Above { .. }) || !cursor.is_over(self.anchor))
+        {
             shell.publish(on_outside());
             shell.capture_event();
         }

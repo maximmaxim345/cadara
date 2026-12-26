@@ -10,7 +10,7 @@ card and the ring of `Show me` (`lessons.md` section 4) and framing
 ## 1. What it is for
 
 - A newcomer knows what they want to have, not what the tool for it is
-  called. "lid", "nut" and "print" are the name of no tool.
+  called. "hinge", "nut" and "spring" are the name of no tool.
 - A goal is a title, the words somebody types for it, and two to five short
   steps that name the tools and buttons as the app labels them.
 - A goal is not a lesson. Nothing is checked, ticked or counted. The card
@@ -41,6 +41,10 @@ card and the ring of `Show me` (`lessons.md` section 4) and framing
   when many tools are found, so a tool typed by its name stays where it was.
 - The first tool that can run is highlighted, else the first goal. So
   Space, a tool's name and Enter still run the tool.
+- `How do I...` in the suggestion bar of a Part with nothing selected opens the
+  search with the first eight goals of a Part listed before anything is typed.
+  On a touch screen the field waits for a tap there, so the keyboard doesn't
+  cover the list.
 - While a tab shows an earlier state in History no goal is listed, since
   nothing can be built there.
 - The web app leaves out a goal marked `desktop` (section 4), which is
@@ -89,11 +93,11 @@ card and the ring of `Show me` (`lessons.md` section 4) and framing
   gallery and draws the ring there, also for a tile the suggestion bar has
   no room for. A name of the side panels opens these when they are hidden.
 - `Undo` gets its ring around the round arrow at the bottom of a phone.
-- `History` lies in the menu of the document's name. The ring leads there and
+- `History` and `New drawing` lie in the menu of the document's name. The ring leads there and
   opens nothing by itself: it lies around the button of the side panels while they are
-  hidden, then around the document's name, then around `History` in the open
+  hidden, then around the document's name, then around the entry in the open
   menu. A press on each of these takes it on, any other press ends it.
-- A variant under the arrow of a tool, such as `Circumscribed polygon`, gets
+- A variant under the arrow of a tool, such as `Center rectangle`, gets
   its ring in the tool gallery, which shows every variant.
 - Closing the gallery, the panels or the dialog the control lies in ends the
   ring.
@@ -158,10 +162,12 @@ a sketch the line says to pick the plane.
   a phone and asks for a ring around every name, so a renamed tool, button or panel fails there.
 - A step says only what works when it is followed to the letter. Some that
   are easy to get wrong: the Depth comes before `Flip`, since a number typed
-  after it points the Extrude outward again, `Done` ends Project and
-  Dimension before `Finish and extrude` shows, a nut is as wide as a
-  circumscribed polygon, not an inscribed one, and a Sweep needs its corners
-  rounded, which the sketch's Fillet does more surely than an arc drawn by hand.
+  after it points the Extrude outward again, a screw or nut is chosen after the
+  type of the hole, and a Sweep needs its corners rounded, which the sketch's
+  Fillet does more surely than an arc drawn by hand.
+- A goal teaches the tool made for it, such as `Lid` for a lid and the Hexagon
+  of `Hole` for a nut, not the sketch that gets there too. A new tool goes
+  into the goals it shortens.
 
 ## 5. What is saved
 

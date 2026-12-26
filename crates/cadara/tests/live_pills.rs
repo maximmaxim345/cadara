@@ -96,3 +96,17 @@ fn the_joined_size_of_a_small_rectangle_leaves_a_dimension_value_clear() {
         pills[0]
     );
 }
+
+#[test]
+fn the_next_click_tip_stays_inside_a_phone() {
+    let mut part = sketch_on_xy();
+    part.resize(390.0, 844.0, true);
+    part.msg("tool:line");
+    let start = Point::new(180.0, 480.0);
+    part.ui_click(start);
+    for x in [240.0, 300.0, 360.0, 378.0, 386.0] {
+        part.move_to(Point::new(x, start.y));
+        let tip = live_pills(&part).0.expect("the tip shows Horizontal");
+        assert!(tip.is_within(&part.window()), "{tip:?} at {x}");
+    }
+}

@@ -13,7 +13,7 @@ use iced::{Element, Length};
 use model_io::dimension::{Trust, Unmeasured};
 use model_io::sheet::scale_name;
 use uuid::Uuid;
-use workspace::{Panels, Read, Suggestion, SuggestionBar, Workspace};
+use workspace::{DialogPlace, Panels, Read, Suggestion, SuggestionBar, Workspace};
 
 /// Side of the square around what the sheet says in place of missing lines.
 const NOTE_SIDE: f32 = 110.0;
@@ -174,8 +174,9 @@ impl DrawingWorkspace {
             .collect()
     }
 
-    /// What the sheet says below a view it warns about: the selected one, else the first. An open
-    /// dialog says it itself.
+    /// What the sheet says below a view it warns about: the selected one, else the first. In a window
+    /// as narrow as a phone, where it would cover the views, it stands above the suggestion bar. An
+    /// open dialog says it itself.
     fn warning_note<'a>(
         &self,
         cx: &ViewCx<'_>,
@@ -194,6 +195,12 @@ impl DrawingWorkspace {
             .width(WARNING_SIZE[0]);
         let below = state.on_screen([view.at[0], view.at[1] - view.size[1] / 2.0]);
         let free = state.free;
+        if matches!(cx.layout.dialog, DialogPlace::Bottom { .. }) {
+            let above_bar = container(note)
+                .center_x(free.width)
+                .align_bottom(free.height);
+            return Some(pin(above_bar).x(free.x).y(free.y).into());
+        }
         // Beside a view that leaves the window it stays in sight.
         let within = |at: f32, low: f32, room: f32| at.min(low + room).max(low);
         Some(
@@ -375,6 +382,7 @@ impl DrawingWorkspace {
             let words = self.dimensions.words(id).unwrap_or_default();
             Some((format!("Dimension {words}"), tiles))
         });
+        let written_down = written.is_some();
         let (label, suggestions) = selected.map_or_else(
             || {
                 if let Some((label, tiles)) = written {
@@ -404,6 +412,7 @@ impl DrawingWorkspace {
             label,
             detail,
             suggestions,
+            selected: selected.is_some() || written_down,
             done: None,
             picks: Vec::new(),
             busy: state.is_some_and(|s| s.drag.is_some()),

@@ -22,6 +22,7 @@ mod draw_tools;
 mod drawing_import;
 mod export;
 mod facts;
+mod failed_step;
 mod fillet_sets;
 mod flat_pattern;
 mod folders;
@@ -35,13 +36,18 @@ mod lost_picks;
 mod manipulator;
 mod material_dialog;
 mod material_view;
+mod more_options;
 mod numbers;
 mod numbers_set;
+mod open_outline;
+mod option_help;
 mod parameters;
 mod params;
 mod parts_panel;
 mod pattern_boxes;
+mod pattern_directions;
 mod pick_list;
+mod pick_roles;
 mod reference_images;
 mod row_selection;
 mod section_numbers;
@@ -51,6 +57,7 @@ mod size_field;
 mod sketch;
 mod sketch_dialog;
 mod sketch_fillets;
+mod sketch_help;
 mod sketch_losses;
 mod sketch_patterns;
 mod sketch_plane;
@@ -134,11 +141,17 @@ pub struct PartWorkspace {
     typed_in: Option<modeling_module::expression::Units>,
     /// The number fields typed into since the dialog opened.
     numbers_edited: std::collections::BTreeSet<crate::numbers::Number>,
+    /// Whether the user picked or flipped the Direction and the Direction 2 of the drafted linear pattern, which a picked feature then keeps.
+    direction_set: [bool; 2],
+    /// Whether the user picked the Direction and the Direction 2 of the drafted linear pattern.
+    axes_picked: [bool; 2],
     /// The draft's step when the view left, which tells a view coming back that another view of
     /// the same draft changed it.
     left_draft: Option<modeling_module::persistent_data::Step>,
     /// What the step dialog keeps beside its draft: the running undo batch and a pending End face.
     dialog: modeling_module::tool::StepDialog,
+    /// The step whose rows under More options stay open, since one of them was changed.
+    more_kept: Option<Uuid>,
     /// The rows of the Loft dialog's section list.
     loft_rows: crate::loft_sections::LoftRows,
     /// The extrude whose Accept waits for its build.
@@ -189,6 +202,8 @@ pub struct PartWorkspace {
     )>,
     /// Constraint message the sketch dialog shows for a while.
     sketch_notice: Option<crate::constraint_tool::SketchNotice>,
+    /// The step last accepted although it failed, while its notice shows.
+    failed_step: Option<crate::failed_step::FailedStep>,
     /// When the prompt highlight after a rejected pick ends.
     prompt_blink: Option<iced::time::Instant>,
     /// Dimension whose value is being typed.
@@ -249,8 +264,13 @@ pub struct PartWorkspace {
     only_region: Option<(Uuid, modeling_module::profile::RegionRef)>,
     /// The active field seeds its picks once the model without the draft's preview lands.
     seed_on_land: bool,
-    /// A finished step whose sizes new steps start from once its model lands without its error.
-    sizes_to_remember: Option<(Uuid, modeling_module::operation::ModelingOperation)>,
+    /// A finished step until its model lands, which new steps take their sizes from unless it
+    /// failed, and where the history stood after its Accept, `None` when that changed nothing.
+    accepted: Option<(
+        Uuid,
+        modeling_module::operation::ModelingOperation,
+        Option<project::HistoryMark>,
+    )>,
     /// The dialog shown on the last refresh.
     dialog_frame: workspace_kit::view_frame::DialogFrame<crate::view_controls::DialogKey>,
     /// How the shown document and selection fit each tool, see `tool_fit`.
@@ -309,8 +329,8 @@ pub struct PartWorkspace {
     opened_fonts: Vec<modeling_module::operation::sketch_text::SketchFont>,
     /// The drag on the selection's handle in progress.
     selection_drag: Option<crate::selection_handle::SelectionDrag>,
-    /// How many undo steps the open draft had when the handle drag in progress first moved.
-    value_drag_history: Option<usize>,
+    /// The open draft when the handle drag in progress first moved.
+    value_drag_start: Option<crate::params::ValueDragStart>,
     /// The number a handle drag rests at zero on, and whether that turned the draft's preview off.
     zero_rest: Option<(crate::numbers::Number, bool)>,
     /// A typed draft number changed the model, which frames into the free view.
@@ -355,8 +375,11 @@ impl PartWorkspace {
             host_reads: workspace_kit::documents::HostReads::default(),
             typed_in: None,
             numbers_edited: std::collections::BTreeSet::new(),
+            direction_set: [false; 2],
+            axes_picked: [false; 2],
             left_draft: None,
             dialog: modeling_module::tool::StepDialog::default(),
+            more_kept: None,
             loft_rows: crate::loft_sections::LoftRows::default(),
             accept_on_land: None,
             calibration: None,
@@ -378,6 +401,7 @@ impl PartWorkspace {
             locked_tool: None,
             tool_press: None,
             sketch_notice: None,
+            failed_step: None,
             prompt_blink: None,
             dimension_edit: None,
             pattern_field: None,
@@ -399,7 +423,7 @@ impl PartWorkspace {
             recheck_picks: false,
             only_region: None,
             seed_on_land: false,
-            sizes_to_remember: None,
+            accepted: None,
             dialog_frame: workspace_kit::view_frame::DialogFrame::default(),
             tool_fits: std::cell::RefCell::default(),
             suggestion_cache: std::cell::RefCell::default(),
@@ -436,7 +460,7 @@ impl PartWorkspace {
             pattern_fit_pending: false,
             drawing_fit_pending: false,
             draw_size: crate::draw_size::DrawSize::default(),
-            value_drag_history: None,
+            value_drag_start: None,
             comments: workspace_kit::comments::Comments::default(),
             pins_looked_up: None,
         }
@@ -468,6 +492,8 @@ pub struct PartSession {
     pub snap_off: bool,
     /// The DXF file of a flat pattern has the bend lines, for this session.
     pub bend_lines: bool,
+    /// The steps whose dialogs show the rows under their More options line, for this session.
+    pub(crate) more_open: Vec<step_kind::StepKind>,
     /// Drafts whose preview crashed the app or still waits for its first drawn build.
     pub preview_guards: workspace_kit::ui::recovery::PreviewGuards,
     /// The open or closed Comments panel and the comments not posted yet.
@@ -497,6 +523,7 @@ impl PartSession {
             sketch_slice: true,
             snap_off: false,
             bend_lines: true,
+            more_open: Vec::new(),
             preview_guards,
             comments: workspace_kit::comments::CommentSession::default(),
         }

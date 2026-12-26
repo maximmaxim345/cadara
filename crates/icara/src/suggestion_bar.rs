@@ -249,6 +249,7 @@ pub fn suggestion_bar<'a, Message: Clone + 'a>(
             .into()
     };
     container(content)
+        .id(crate::REPEATS)
         .style(panel_style)
         .padding(PADDING)
         .width(shape.width())

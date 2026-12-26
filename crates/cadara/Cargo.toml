@@ -13,6 +13,7 @@ publish = false
 [features]
 # Keeps the debug driver in builds without debug assertions, such as `--release`.
 debug-driver = [
+  "texts/debug-driver",
   "modeling-workspace/debug-driver",
   "workspace-kit/debug-driver",
   "part-workspace/debug-driver",
@@ -36,7 +37,6 @@ assembly-workspace.workspace = true
 drawing-workspace.workspace = true
 module.workspace = true
 modeling-workspace.workspace = true
-drawing-module.workspace = true
 modeling-module.workspace = true
 model-cache.workspace = true
 model-io.workspace = true
@@ -44,7 +44,6 @@ model-mesh.workspace = true
 scene.workspace = true
 merge-review.workspace = true
 modules.workspace = true
-render-setup.workspace = true
 annotations.workspace = true
 assembly-module.workspace = true
 materials.workspace = true
@@ -61,10 +60,11 @@ glam.workspace = true
 nalgebra.workspace = true
 zip.workspace = true
 storage.workspace = true
+texts.workspace = true
 session.workspace = true
 sync.workspace = true
 
-[target.'cfg(unix)'.dependencies]
+[target.'cfg(unix)'.dev-dependencies]
 libc.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -141,6 +141,8 @@ web-sys = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
+drawing-module.workspace = true
+render-setup.workspace = true
 
 [lib]
 crate-type = ["cdylib", "rlib"]

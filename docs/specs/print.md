@@ -1,7 +1,8 @@
-# Print
+# 3D print
 
-Scope: the Print dialog of a Part and an Assembly, which lays the parts flat
-on the plate of a 3D printer and hands them to a slicer. How its file is
+Scope: the `3D print` dialog of a Part and an Assembly, called Print here,
+which lays the parts flat on the plate of a 3D printer and hands them to a
+slicer. How its file is
 made, stopped and announced is `export.md`, "While an export runs". Laying
 and arranging is `crates/model-io/src/print.rs`, the dialog
 `crates/workspace-kit/src/export/print.rs`, which bodies stay together
@@ -9,13 +10,18 @@ and arranging is `crates/model-io/src/print.rs`, the dialog
 
 ## What the user does
 
-1. `Print` stands beside `Export`: in the toolbar's Document group, in the
-   document menu on every size and in the tool gallery. The tool search
-   finds it by "3d print", "printer", "slicer", "3mf" and "plate". It is
-   greyed while there is no body ("Make a body first", in an Assembly
-   "Insert a part first" or "Model a placed part first").
-2. The dialog shows the plate with the picked parts on it, each already on
-   a flat side. A click or tap on a face puts that face down instead.
+1. `3D print` stands beside `Export`: in the toolbar's Document group, in
+   the document menu on every size and in the tool gallery. The tool search
+   also finds it by "printer", "slicer", "3mf" and "plate". Its tip says how
+   the two differ: "Lays parts flat for a 3D printer and hands them to your
+   slicer. Export saves files as modeled.", in a browser "downloads them for
+   your slicer". It is greyed while there is no
+   body ("Make a body first", in an Assembly "Insert a part first" or "Model
+   a placed part first"), which its tip says then.
+2. The dialog starts with what it does, "Lays parts flat on the plate of
+   your 3D printer.", and shows the plate with the picked parts on it, each
+   already on a flat side. A click or tap on a face puts that face down
+   instead.
 3. `Open in slicer` makes a 3MF file and opens it in the slicer. In a
    browser the button is `Download 3MF`.
 
@@ -27,6 +33,18 @@ accept.
 It is placed, closed and answers Undo, Redo, Esc and an open step like
 Export (`export.md`, "The dialog and its notices"). One of the two shows at
 a time.
+
+Its rows are Export's: the label left and the value right, and only the
+ones that apply. Under the picture come
+
+| Row | Values | Shows |
+|---|---|---|
+| `Printer` | a list of common sizes, each with printers that have it, and `Other size` | always |
+| `Width`, `Depth`, `Height` | the printer's size in mm | with `Other size` |
+| `Slicer` | a list of `System default`, the chosen program and `Choose…` | on the desktop |
+
+The line over the footer says what the button does with these choices
+("Opens Lamp.3mf in PrusaSlicer.").
 
 ## The parts
 
@@ -120,9 +138,27 @@ How it is found:
   feet of a table.
 - The part starts on the largest side it can stand on: its center of mass
   lies over the area the side spans, the feet of a table with the space
-  between them. Of sides equal within 0.1 % it takes the one that turns the
-  part least, so a cube stays as it is, then the one at the back, so the
-  front looks up.
+  between them. A smaller side takes its place when clearly less hangs over
+  on it, so a hook does not lie on its back, where its lip would hang in the
+  air, and a cup stands with its opening up.
+  - Hanging over is what looks down more than about 45 degrees and does not
+    touch the plate. It is measured on the triangles the view shows. Free
+    faces do not count, neither flat nor round, cone or ring. The flanks of a
+    printable thread are such faces, so a nut lies flat with its thread
+    upright, but a loft or a sweep may hang over unseen.
+  - The smaller side has to save at least 3 % of the part's surface from
+    hanging over. The lip of a hook is about 4 %, the lower half of the
+    rounded edges of a flat box about 2 %, which is not worth a turn.
+  - On the smaller side the part is at most twice as tall as its footprint is
+    wide where that is narrowest. A plate with pockets in both sides and a
+    shaft with a flat so stay lying, since on an edge or an end they are
+    easily knocked over and break between the layers.
+  - The smaller side has at least a tenth of the area of the largest.
+  - Of several smaller sides the one that leaves the least hanging over
+    counts, then the larger.
+  - Of sides equal within 0.1 % it takes the one that turns the part least,
+    so a cube stays as it is, then the one at the back, so the front looks
+    up.
 - A part without such a side, like a ball, keeps the way the document has it
   and touches the plate at its lowest point. The dialog says "Ball has no
   flat side to stand on."
@@ -130,11 +166,14 @@ How it is found:
   part would tip over it says "Arm may tip over on this side.", when
   something of the part lies past the face "Something on Arm reaches past
   this face, so the face does not touch the plate." Both are warnings, a
-  slicer can add supports. A click on a curved face says "Click a flat face
-  to put it down." and changes nothing.
+  slicer can add supports. The line under the picture says "Click a face to
+  lay the part on it", after a click on a curved face, which changes nothing,
+  "Click a flat face to lay the part on it".
 - A choice lasts while the dialog is open, also while the part is not picked,
   and ends when an Undo or Redo changes the shape of that body.
-  `Lay flat` takes every choice back and shows while there is one.
+  `Lay flat` at the end of that line takes every choice back and shows
+  while there is one. The line is as tall without it, so the rows and buttons
+  below stay where they are.
 - A part also turns around the vertical so that its footprint lies along the
   plate, when that makes the box around it more than 1 % smaller. A long
   part in a slanted place of an Assembly so lies straight.
@@ -154,8 +193,8 @@ How it is found:
     "tall", the first that is too much)
   - "These parts need more room than one plate has. Pick fewer, or move
     them in your slicer."
-- `Printer` has `Width`, `Depth` and `Height` in mm, 220, 220 and 250 to
-  start with. `Common sizes` lists sizes with printers that have them:
+- `Printer` starts with 220 x 220 x 250 mm and lists these sizes, each with
+  printers that have it:
 
   | Size in mm | Printers |
   |---|---|
@@ -166,6 +205,9 @@ How it is found:
   | 256 x 256 x 256 | Bambu Lab A1, P1, X1 |
   | 300 x 300 x 300 | Creality K1 Max |
 
+- `Other size` at the end of the list shows `Width`, `Depth` and `Height`
+  with the size the printer has. A size that is none of the list opens with
+  them.
 - A size takes 10 to 2000 mm. Anything else outlines its field in red, and
   leaving the field brings the last size back.
 
@@ -182,15 +224,16 @@ How it is found:
   a program has it open, the dialog says "Lamp.3mf could not be written:"
   with the reason, and "Close it in your slicer if it is open there, or use
   Export to save it elsewhere."
-- It opens in the program the system opens 3MF files with. The dialog's
-  `Slicer` row says "The system's program" and has `Choose…`, which asks for
-  a program. A chosen one is named there and has `Forget`, which goes back
-  to the system's.
+- It opens in the program the system opens 3MF files with, `System default`
+  in the list of `Slicer`. `Choose…` there asks for another one, which the
+  row then names. The list keeps a chosen program until the dialog closes
+  with `System default` picked, so trying the other costs nothing. The arrow
+  keys go through the programs and never press `Choose…`.
 - The notice at the end says "Opened Lamp.3mf in PrusaSlicer." or, in the
   system's program, "Opened Lamp.3mf in your slicer."
 - When the system has no program for 3MF files, the dialog stays and says
-  "No program for 3MF files was found. Choose your slicer in the Print
-  dialog." and where the file is. It says so only after it tried to open the
+  "No program for 3MF files was found. Choose your slicer in the 3D
+  print dialog." and where the file is. It says so only after it tried to open the
   file, since not every program is registered. When a program does not
   start, or ends at once with an error, it says so with the program's name
   and where the file is. On Windows only a chosen slicer can be seen to
@@ -222,7 +265,8 @@ Lamp.3mf. Open it in your slicer."
 - Nothing in a project.
 - The printer's size and the slicer are settings of the user, in
   `.library/state.json` of the projects folder (`print`). A Part, an
-  Assembly and every project use the same. When a size typed last can't be
+  Assembly and every project use the same, and the settings of the app show
+  them too (`settings.md`). When a size typed last can't be
   kept, `Cancel` and Esc first say why and then close.
 
 ## Decisions
@@ -232,9 +276,11 @@ Lamp.3mf. Open it in your slicer."
   someone who looks. Its selection, camera, sections and hidden parts are
   untouched, so there is nothing to put back. On a phone the picture stays
   beside the choices, where the sheet would cover the view.
-- **A side counts by its area, a stand by what it spans.** The largest area
-  sticks best and prints without supports. Whether it stands depends on
-  where its outermost points are.
+- **A side counts by its area unless much hangs over on it.** The largest
+  area sticks best and keeps a long part lying, and a little support is
+  better than a part on its edge. A lip in the air is different, and a
+  beginner trusts the first picture. Whether a part stands depends on where
+  its outermost points are.
 - **Every body is one object unless others hold it.** The program that slices
   can then move, drop or repeat each. Bodies that hold each other can't be
   put together after printing, so laid apart they are worth nothing.

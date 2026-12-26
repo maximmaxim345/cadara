@@ -8,7 +8,7 @@ use super::{kernel_direction, kernel_point, point3, Check, WalkState};
 use crate::operation::thread_step::{
     ThreadKind, ThreadLength, ThreadProfile, ThreadStep, MIN_COVER,
 };
-use crate::step_error::{StepNote, ThreadError};
+use crate::step_error::{FarWall, Length, StepNote, ThreadError};
 use crate::topo::name::{CapSide, NameTag, SubshapeKind, ThreadFace, TopoName};
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Point3, Vector3};
@@ -146,9 +146,10 @@ impl WalkState<'_> {
             }
             left = others;
         }
-        for message in advice(thread, &walls) {
-            self.notes.push(StepNote { step, message });
-        }
+        let wide = far_wall(thread, &walls).map(|wall| StepNote::sized(step, wall));
+        let others = advice(thread, &walls).into_iter();
+        let others = others.map(|message| StepNote::new(step, message));
+        self.notes.extend(wide.into_iter().chain(others));
     }
 
     /// Cuts the thread into `walls`, which all belong to one solid.
@@ -381,27 +382,30 @@ impl WalkState<'_> {
     }
 }
 
+/// The first of `walls` a screw takes more off than the depth of its groove, or widens by more.
+fn far_wall(thread: &ThreadStep, walls: &[Wall]) -> Option<FarWall> {
+    if thread.kind != ThreadKind::Screw {
+        return None;
+    }
+    walls.iter().find_map(|wall| {
+        let profile = thread.profile(wall.boss);
+        let off = (wall.radius - profile.crest).abs();
+        (off > profile.depth).then(|| FarWall {
+            boss: wall.boss,
+            across: Length::mm(wall.radius * 2.0),
+            off: Length::mm(off * 2.0),
+            size: (thread.size.as_ref())
+                .map_or_else(|| thread.label(), |size| size.designation.clone()),
+        })
+    })
+}
+
 /// What to know about a thread that builds but may not print or hold.
 fn advice(thread: &ThreadStep, walls: &[Wall]) -> Vec<String> {
     let turns = walls.iter().map(|wall| thread.turns(wall.length));
     let turns = turns.fold(0.0, f64::max);
     let mut lines = Vec::new();
     let screw = thread.kind == ThreadKind::Screw;
-    let far = walls.iter().filter(|_| screw).find_map(|wall| {
-        let profile = thread.profile(wall.boss);
-        let off = (wall.radius - profile.crest).abs();
-        (off > profile.depth).then_some((wall.boss, wall.radius * 2.0, off * 2.0))
-    });
-    if let Some((boss, across, off)) = far {
-        let [across, off] = [across, off].map(|v| (v * 100.0).round() / 100.0);
-        let size = thread.size.as_ref();
-        let size = size.map_or_else(|| thread.label(), |size| size.designation.clone());
-        lines.push(if boss {
-            format!("This face is {across} mm wide, so {off} mm is turned off for {size}.")
-        } else {
-            format!("This hole is {across} mm wide, so it is widened by {off} mm for {size}.")
-        });
-    }
     if screw && thread.diameter < FINEST {
         lines.push(
             "Too fine for most printers. Use M6 or larger, or a heat-set insert.".to_string(),

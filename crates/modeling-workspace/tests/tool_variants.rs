@@ -23,7 +23,8 @@ fn at(x: f64, y: f64) -> Cursor {
     }
 }
 
-/// Clicks `tool` through `clicks` on `sketch` and applies what it draws.
+/// Clicks `tool` through `clicks` on `sketch` and applies what it draws, letting go of what is
+/// gone after each click like the app.
 fn draw(tool: SketchTool, sketch: &mut Sketch, clicks: &[(f64, f64)]) -> Vec<SketchChange> {
     let mut state = ToolState::default();
     let mut drawn = vec![];
@@ -33,6 +34,7 @@ fn draw(tool: SketchTool, sketch: &mut Sketch, clicks: &[(f64, f64)]) -> Vec<Ske
             sketch.apply_change(change.clone());
         }
         drawn.extend(out.changes);
+        state.forget_missing(sketch);
     }
     drawn
 }
@@ -147,6 +149,64 @@ fn every_variant_adds_only_constraints_that_take_freedom() {
                 Some(true),
                 "{tool:?} adds {constraint:?} that the others imply"
             );
+        }
+    }
+}
+
+#[test]
+fn every_tool_draws_with_its_second_click_level_or_upright_to_the_first() {
+    let third = [
+        (SketchTool::ThreePointRectangle, true),
+        (SketchTool::Slot, true),
+        (SketchTool::Arc, true),
+        (SketchTool::CenterArc, true),
+        (SketchTool::ThreePointCircle, true),
+        (SketchTool::Ellipse, true),
+        (SketchTool::TwoPointCircle, false),
+        (SketchTool::Circle, false),
+        (SketchTool::Polygon, false),
+        (SketchTool::CircumscribedPolygon, false),
+        (SketchTool::Line, false),
+    ];
+    // Beside the origin, on it, then square to and along the slanted line it starts on.
+    for (first, second, last) in [
+        ((1.0, 1.0), (3.0, 1.02), (2.2, 2.0)),
+        ((1.0, 1.0), (1.02, 3.0), (2.2, 2.0)),
+        ((0.0, 0.0), (2.0, 0.02), (1.2, 1.0)),
+        ((0.0, 0.0), (0.02, 2.0), (1.0, 1.2)),
+        ((-3.0, -4.0), (-2.4, -2.8), (-1.8, -4.0)),
+        ((-3.0, -4.0), (-1.0, -5.0), (-1.8, -4.0)),
+    ] {
+        for (tool, three) in third {
+            let mut sketch = Sketch::default();
+            draw(SketchTool::Line, &mut sketch, &[(-5.0, -3.0), (-3.0, -4.0)]);
+            let before = sketch.entities.len();
+            let clicks = [first, second, last];
+            draw(tool, &mut sketch, &clicks[..if three { 3 } else { 2 }]);
+            assert!(
+                sketch.entities.len() > before,
+                "{tool:?} draws nothing from {first:?} over {second:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_level_slot_and_rectangle_side_stay_level_and_upright_ones_upright() {
+    for tool in [SketchTool::Slot, SketchTool::ThreePointRectangle] {
+        for (second, level) in [((3.0, 1.02), true), ((1.02, 3.0), false)] {
+            let mut sketch = Sketch::default();
+            draw(tool, &mut sketch, &[(1.0, 1.0), second, (2.2, 2.0)]);
+            let (id, first_line) = entities(&sketch, is_line)[0].clone();
+            let held = sketch.constraints.iter().any(|(_, c)| match c {
+                SketchConstraint::Horizontal { line } => level && *line == id,
+                SketchConstraint::Vertical { line } => !level && *line == id,
+                _ => false,
+            });
+            assert!(held, "{tool:?} holds its first line, level: {level}");
+            let (a, b) = ends(&sketch, &first_line);
+            let off = if level { a.y - b.y } else { a.x - b.x };
+            assert!(off.abs() < 1e-9, "{tool:?} is off by {off}");
         }
     }
 }

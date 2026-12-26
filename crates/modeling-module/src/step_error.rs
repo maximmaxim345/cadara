@@ -1,5 +1,7 @@
 use crate::body::BodyId;
 use crate::expression::{ExpressionError, LengthUnit, Units};
+use crate::number::Unit;
+use crate::number_text::with_unit;
 use crate::operation::coil::MAX_TURNS;
 use crate::operation::import::TRIANGLES;
 use crate::operation::open_chain::ChainError;
@@ -49,7 +51,59 @@ impl StepError {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StepNote {
     pub step: Uuid,
+    /// With its sizes in millimeters.
     pub message: String,
+    /// What the message says, when it names sizes.
+    pub sizes: Option<FarWall>,
+}
+
+impl StepNote {
+    pub(crate) fn new(step: Uuid, message: impl Into<String>) -> Self {
+        Self {
+            step,
+            message: message.into(),
+            sizes: None,
+        }
+    }
+
+    pub(crate) fn sized(step: Uuid, wall: FarWall) -> Self {
+        Self {
+            step,
+            message: wall.text(Units::default()),
+            sizes: Some(wall),
+        }
+    }
+
+    /// The message with its sizes in `units`.
+    #[must_use]
+    pub fn text(&self, units: Units) -> String {
+        (self.sizes.as_ref()).map_or_else(|| self.message.clone(), |wall| wall.text(units))
+    }
+}
+
+/// A wall much wider or narrower than the thread cut into it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FarWall {
+    /// Whether it is a rod, not a hole.
+    pub boss: bool,
+    pub across: Length,
+    /// How much its width changes.
+    pub off: Length,
+    /// The size of the thread, as `M10`.
+    pub size: String,
+}
+
+impl FarWall {
+    fn text(&self, units: Units) -> String {
+        let [across, off] =
+            [self.across, self.off].map(|size| with_unit(units, Unit::Millimeter, size.to_mm()));
+        let size = &self.size;
+        if self.boss {
+            format!("This face is {across} wide, so {off} is turned off for {size}.")
+        } else {
+            format!("This hole is {across} wide, so it is widened by {off} for {size}.")
+        }
+    }
 }
 
 /// A step that applied but likely not as meant.
@@ -162,14 +216,30 @@ pub enum WalkError {
 }
 
 impl AxisError {
-    const fn lost_reference(self) -> bool {
+    /// Whether what the axis was picked on is gone.
+    #[must_use]
+    pub const fn lost_reference(self) -> bool {
         matches!(
             self,
             Self::MissingDatum
+                | Self::MissingDatumAxis
                 | Self::MissingSketch
                 | Self::MissingLine
                 | Self::MissingEdge
                 | Self::MissingFace
+        )
+    }
+}
+
+impl PointError {
+    const fn lost_reference(self) -> bool {
+        matches!(
+            self,
+            Self::MissingVertex
+                | Self::MissingSketch
+                | Self::MissingPoint
+                | Self::MissingCircle
+                | Self::MissingDatum
         )
     }
 }
@@ -185,13 +255,19 @@ impl ProfileError {
         match self {
             Self::MissingSketch(_)
             | Self::MissingRegion(_)
+            | Self::MissingText(_)
             | Self::MissingFace
             | Self::MissingPathSketch
             | Self::MissingPath
+            | Self::MissingPathEdges { .. }
             | Self::MissingGuide
-            | Self::MissingCenterline => true,
+            | Self::MissingLoftPoint
+            | Self::MissingCenterline
+            | Self::MissingRibCurve
+            | Self::MissingFlangeCurve => true,
             Self::Extent(extent) => extent.lost_reference(),
             Self::Axis(axis) => axis.lost_reference(),
+            Self::Point(point) => point.lost_reference(),
             _ => false,
         }
     }
@@ -202,34 +278,94 @@ impl WalkError {
     #[must_use]
     pub const fn lost_reference(&self) -> bool {
         match self {
-            Self::Sketch(SketchError::MissingProjection { .. } | SketchError::Plane(_))
-            | Self::Plane(_)
-            | Self::Datum(DatumError::SecondPlane(_))
-            | Self::Fillet(FilletError::MissingTarget)
-            | Self::Chamfer(ChamferError::MissingTarget)
-            | Self::Shell(ShellError::MissingFace)
-            | Self::Hole(
-                HoleError::Plane(_)
-                | HoleError::MissingSketch
-                | HoleError::MissingPoint
-                | HoleError::MissingEdge
-                | HoleError::MissingEndFace
-                | HoleError::MissingEndDatum,
-            )
-            | Self::Pattern(
-                PatternError::Plane(_)
-                | PatternError::MissingSource
-                | PatternError::DeletedSource
-                | PatternError::MissingBody,
-            )
-            | Self::Move(MoveError::MissingBody)
-            | Self::Combine(CombineError::MissingTarget | CombineError::MissingTool) => true,
-            Self::Hole(HoleError::Extent(extent)) => extent.lost_reference(),
-            Self::Pattern(PatternError::Axis(axis))
-            | Self::Datum(DatumError::Axis(axis))
-            | Self::Coil(CoilError::Axis(axis)) => axis.lost_reference(),
+            Self::Sketch(error) => matches!(
+                error,
+                SketchError::MissingProjection { .. } | SketchError::Plane(_)
+            ),
+            Self::Plane(_) => true,
             Self::Profile(profile) => profile.lost_reference(),
-            _ => false,
+            Self::Fillet(error) | Self::FilletSet { error, .. } => {
+                matches!(error, FilletError::MissingTarget)
+            }
+            Self::Chamfer(error) => matches!(error, ChamferError::MissingTarget),
+            Self::Shell(error) => matches!(error, ShellError::MissingFace),
+            Self::Lid(error) => matches!(error, LidError::MissingRim),
+            Self::Hole(HoleError::Extent(extent)) => extent.lost_reference(),
+            Self::Hole(error) => matches!(
+                error,
+                HoleError::Plane(_)
+                    | HoleError::MissingSketch
+                    | HoleError::MissingPoint
+                    | HoleError::MissingEdge
+                    | HoleError::MissingEndFace
+                    | HoleError::MissingEndDatum
+                    | HoleError::MissingRound
+                    | HoleError::MissingAlong
+                    | HoleError::MissingCylinder
+            ),
+            Self::Pattern(PatternError::Axis(axis))
+            | Self::Datum(
+                DatumError::Axis(axis) | DatumError::Line(axis) | DatumError::SecondLine(axis),
+            )
+            | Self::Coil(CoilError::Axis(axis))
+            | Self::MoveFace(MoveFaceError::Axis(axis)) => axis.lost_reference(),
+            Self::Pattern(error) => matches!(
+                error,
+                PatternError::Plane(_)
+                    | PatternError::MissingSource
+                    | PatternError::DeletedSource
+                    | PatternError::MissingBody
+            ),
+            Self::Datum(DatumError::Point(point)) => point.lost_reference(),
+            Self::Datum(error) => matches!(
+                error,
+                DatumError::SecondPlane(_) | DatumError::MissingCylinder
+            ),
+            Self::Move(error) => matches!(
+                error,
+                MoveError::MissingBody
+                    | MoveError::MissingFrom
+                    | MoveError::MissingTo
+                    | MoveError::MissingToPlane
+            ),
+            Self::Combine(error) => matches!(
+                error,
+                CombineError::MissingTarget | CombineError::MissingTool
+            ),
+            Self::Split(error) => {
+                matches!(error, SplitError::MissingBody | SplitError::Tool(_))
+            }
+            Self::Scale(error) => {
+                matches!(error, ScaleError::MissingBody | ScaleError::MissingVertex)
+            }
+            Self::Gear(error) => matches!(
+                error,
+                GearError::MissingFace | GearError::MissingEdge | GearError::MissingPoint
+            ),
+            Self::DeleteFace(error) => matches!(error, DeleteFaceError::MissingFace),
+            Self::OffsetFace(error) => matches!(error, OffsetFaceError::MissingFace),
+            Self::MoveFace(error) => matches!(error, MoveFaceError::MissingFace),
+            Self::Thicken(error) => matches!(error, ThickenError::MissingFace),
+            Self::Thread(error) => matches!(error, ThreadError::MissingFace),
+            Self::ContourFlange(error) => matches!(error, ContourFlangeError::MissingEdge),
+            Self::Flange(error) => matches!(error, FlangeError::MissingEdge),
+            Self::ConvertToSheet(error) => {
+                matches!(error, ConvertError::MissingFace | ConvertError::MissingEdge)
+            }
+            Self::Draft(error) => {
+                matches!(
+                    error,
+                    DraftFacesError::MissingFace | DraftFacesError::Neutral(_)
+                )
+            }
+            // A step added here says above which of its errors name a pick that is gone.
+            Self::Coil(_)
+            | Self::Rib(_)
+            | Self::Import(_)
+            | Self::Input(_)
+            | Self::Halted(_)
+            | Self::InputFailed { .. }
+            | Self::FeatureFailed { .. } => false,
         }
     }
 
@@ -500,7 +636,7 @@ fn missing_sketch(feature: ProfileFeature) -> String {
             "A sketch of this loft was deleted. Pick the sections again.".into()
         }
         ProfileFeature::Gear => "The sketch of this gear was deleted. Pick another center.".into(),
-        feature => format!("The sketch of this {feature} was deleted. Pick other regions."),
+        feature => format!("The sketch of this {feature} was deleted. Pick other profiles."),
     }
 }
 
@@ -651,7 +787,7 @@ pub enum ProfileError {
     )]
     ZeroPart,
     #[error(
-        "The sweep needs a share above 0 %. Enter a larger one, or sweep along the whole path."
+        "The sweep needs a percentage above 0. Enter a larger one, or sweep along the whole path."
     )]
     ZeroShare,
     #[error("The sweep ends before the path reaches the profile. Sweep a larger part of it, flip it, or draw the profile at the start of the path.")]
@@ -1175,13 +1311,13 @@ pub enum HoleError {
     MissingSketch,
     #[error("The hole's sketch points are gone. Pick the points again.")]
     MissingPoint,
-    #[error("A reference edge is no longer in the model. Pick it again.")]
+    #[error("An edge the hole is placed from is no longer in the model. Pick it again.")]
     MissingEdge,
-    #[error("A reference edge is not straight. Pick a straight edge.")]
+    #[error("An edge the hole is placed from is not straight. Pick a straight edge.")]
     CurvedEdge,
-    #[error("A reference edge points into the face. Pick an edge along it.")]
+    #[error("An edge the hole is placed from points into the face. Pick an edge along it.")]
     EdgeIntoFace,
-    #[error("The reference edges are parallel. Pick edges that cross.")]
+    #[error("The edges the hole is placed from are parallel. Pick edges that cross.")]
     ParallelEdges,
     #[error("The hole depth must be above 0.")]
     Depth,
@@ -1288,22 +1424,29 @@ pub enum DatumError {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum PatternError {
-    #[error("A picked feature is no longer before the pattern. Pick the features again.")]
+    #[error("A picked step is no longer before the pattern. Pick the steps again.")]
     MissingSource,
-    #[error("A picked feature was deleted. Pick the features again.")]
+    #[error("A picked step was deleted. Pick the steps again.")]
     DeletedSource,
     #[error("A picked body is no longer in the model. Pick the bodies again.")]
     MissingBody,
-    #[error("The picked features add or remove nothing to copy. Pick other features.")]
+    #[error("The picked steps add or remove nothing to copy. Pick other steps.")]
     NoMaterial,
     #[error("Enter a count of 2 or more.")]
     Count,
     #[error("Enter a count of {MAX_COUNT} or less.")]
     TooMany,
+    #[error("Enter counts that make {MAX_COUNT} instances or less together.")]
+    TooManyInRows,
     #[error(transparent)]
     Plane(#[from] PlaneError),
     #[error(transparent)]
     Axis(#[from] AxisError),
+    /// The second direction of a linear pattern gives no axis.
+    #[error(transparent)]
+    SecondAxis(AxisError),
+    #[error("Both directions run the same way. Pick another line for Direction 2.")]
+    SameDirection,
     #[error("The pattern copies could not be placed. Try another axis or spacing.")]
     Transform,
     #[error(
@@ -1458,16 +1601,14 @@ pub enum ThreadError {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum CombineError {
-    #[error("The target body is no longer in the model. Pick it again.")]
+    #[error("The body to keep is no longer in the model. Pick it again.")]
     MissingTarget,
-    #[error("A tool body is no longer in the model. Pick the tools again.")]
+    #[error("One of the other bodies is no longer in the model. Pick them again.")]
     MissingTool,
-    #[error(
-        "This cut would remove the whole target. Pick other tools, or delete the target instead."
-    )]
+    #[error("This would remove the whole body to keep. Pick other bodies, or delete it instead.")]
     RemovesTarget,
     #[error(
-        "The tools don't overlap the target, so nothing would be left. Pick tools that overlap it."
+        "The other bodies don't overlap the body to keep, so nothing would be left. Pick bodies that overlap it."
     )]
     NothingLeft,
     #[error("The bodies could not be combined. Try a slightly different size or position.")]
@@ -1475,22 +1616,22 @@ pub enum CombineError {
     #[error("The bodies can't be joined where they touch only along a line. Move one into the other or away from it.")]
     LineContact,
     #[error(
-        "Each tool overlaps the target, but no part of it lies in all of them, so nothing would be left. Pick tools that overlap each other inside the target."
+        "Each other body overlaps the body to keep, but no part of it lies in all of them, so nothing would be left. Pick bodies that overlap each other inside it."
     )]
     NoCommonPart,
     /// `works` is a smaller gap `tool` was seen to grow by.
-    #[error("This gap is too large for the tool. A gap of {works} works.")]
+    #[error("This gap is too large for this body. A gap of {works} works.")]
     GapTooLarge { tool: Box<BodyId>, works: Length },
-    #[error("The app can't grow this tool. Set Gap to 0, or cut with a simpler body.")]
+    #[error("The app can't grow this body. Set Gap to 0, or cut with a simpler body.")]
     GapKernel { tool: Box<BodyId> },
     /// Like `GapKernel`, but the time ran out before every smaller gap was tried.
     #[error(
-        "The app can't grow this tool by this gap. Try a smaller gap, or cut with a simpler body."
+        "The app can't grow this body by this gap. Try a smaller gap, or cut with a simpler body."
     )]
     GapUntried { tool: Box<BodyId> },
     /// The clock ended it, so the next walk tries it again.
     #[error(
-        "Growing this tool took more than a minute on this device, so it was stopped. Change this step to try again, set Gap to 0, or cut with a simpler body."
+        "Growing this body took more than a minute on this device, so it was stopped. Change this step to try again, set Gap to 0, or cut with a simpler body."
     )]
     GapClock { tool: Box<BodyId> },
 }

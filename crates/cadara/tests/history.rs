@@ -206,9 +206,9 @@ fn a_change_of_the_assembly_around_an_inline_part_is_not_one_of_another_document
     shell.msg("newproject:History test");
     shell.msg("newassembly");
     shell.workspace_msg("newpart");
-    shell.msg("tab:1");
+    shell.msg("backtohost");
     shell.workspace_msg("addparam:width=10 mm");
-    shell.msg("tab:2");
+    shell.workspace_msg("partopen:0");
     shell.msg("history");
     let dump = shell.history_dump();
     assert!(has(&dump, "separate true"), "{dump:?}");
@@ -455,7 +455,7 @@ fn a_change_of_an_inline_part_carries_the_name_of_the_part() {
     assert_eq!(shell.tab_kind(), Some("Part"));
     add_datum(&mut shell);
     shell.msg("undo");
-    shell.msg("tab:1");
+    shell.msg("backtohost");
     assert_eq!(shell.tab_kind(), Some("Assembly"));
     shell.msg("history");
     let dump = shell.history_dump();
@@ -573,6 +573,8 @@ fn every_control_of_an_inline_part_that_writes_greys_in_history() {
     shell.msg("newproject:History test");
     shell.msg("newassembly");
     shell.workspace_msg("newpart");
+    shell.msg("backtohost");
+    shell.workspace_msg("partopen:0");
     add_datum(&mut shell);
     shell.msg("history");
     assert_writing_controls_grey(&mut shell, "menu:0");
@@ -622,6 +624,48 @@ fn the_tool_search_lists_only_what_history_allows() {
         !found.iter().any(|(label, _)| label == "Extrude"),
         "{found:?}"
     );
+}
+
+#[test]
+fn the_tool_search_finds_history_by_what_somebody_calls_it() {
+    let _serial = serial();
+    let mut shell = part_with_a_draft();
+    let finds = |shell: &ShellHarness, text: &str| {
+        let found = shell.found_tools(text);
+        found.into_iter().find(|(label, _)| label == "History")
+    };
+    let open = Some(("History".to_owned(), true));
+    for text in ["history", "timeline", "version", "branch"] {
+        assert_eq!(finds(&shell, text), open, "{text}");
+    }
+    shell.msg("history");
+    assert_eq!(finds(&shell, "timeline"), None, "it is open");
+    shell.msg("present");
+    shell.workspace_msg("cancel");
+    shell.workspace_msg("add:sketch");
+    shell.workspace_msg("plane:xy");
+    let greyed = Some(("History".to_owned(), false));
+    assert_eq!(finds(&shell, "timeline"), greyed, "a sketch is open");
+}
+
+#[test]
+fn history_says_what_it_is_for_when_it_opens() {
+    let _serial = serial();
+    let mut shell = part_with_a_draft();
+    shell.resize(1280.0, 800.0);
+    shell.msg("history");
+    let says = |shell: &ShellHarness, start: &str| {
+        let texts = shell.texts();
+        texts.into_iter().find(|text| text.starts_with(start))
+    };
+    let whole = "See how the design looked before. To change it, close History.";
+    assert_eq!(says(&shell, "See how").as_deref(), Some(whole));
+    shell.resize(390.0, 844.0);
+    let short = "See how the design looked before.";
+    assert_eq!(says(&shell, "See how").as_deref(), Some(short));
+    assert!(shell.text_bounds(short).expect("it shows").width < 240.0);
+    shell.msg("historyprev");
+    assert_eq!(says(&shell, "See how"), None, "at an earlier point");
 }
 
 #[test]

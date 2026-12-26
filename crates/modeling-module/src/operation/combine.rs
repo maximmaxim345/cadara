@@ -124,10 +124,10 @@ impl CombineChange {
     #[must_use]
     pub const fn undo_name(&self) -> &'static str {
         match self {
-            Self::SetTarget(_) => "Set target body",
-            Self::SetTools(_) => "Set tool bodies",
-            Self::SetMode(_) => "Set mode",
-            Self::SetKeepTools(_) => "Set keep tools",
+            Self::SetTarget(_) => "Set body to keep",
+            Self::SetTools(_) => "Set other bodies",
+            Self::SetMode(_) => "Set operation",
+            Self::SetKeepTools(_) => "Set keep the other bodies",
             Self::SetGap(_) => "Set gap",
         }
     }

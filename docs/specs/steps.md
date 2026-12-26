@@ -78,17 +78,18 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 - A list of rows, like the pairs of Interference or the documents of the Insert
   picker, is one stop too, also with a heading between its rows. Tab enters it
   at the selected row and Up, Down, Home and End move along.
-- On a number, Space opens the field with its text selected, and a digit, `.`
-  or `-` replaces the number right away. Backspace and Delete do nothing
+- On a number, Space opens the field with its text selected, and a digit, `.`,
+  `-`, a letter, `(` or `=` replaces the number right away. Backspace and Delete do nothing
   there, so they never delete what is selected in the view. A text field gets
   the caret from Tab.
-- A digit typed while the ring is on something else goes to the next number
+- A digit or a letter typed while the ring is on something else goes to the next number
   after it, so `10`, Tab, `5`, Enter, Enter sets two numbers and accepts, also
-  with a button between them. The field opens with the digit itself, so a
-  Space or Enter typed right after it is part of the typing.
+  with a button between them. On the unchecked box of a joint's limit it
+  checks the limit and goes to its number. The field opens with the digit
+  itself, so a Space or Enter typed right after it is part of the typing.
 - Without a ring everything works as before: Space opens the tool search,
-  letters start tools and Enter accepts. `S` opens the search also with a
-  ring, which then goes away.
+  Enter accepts, and letters go to the number with the blue outline
+  (`ux-core.md` 2.4.1) or start their tool in a dialog without one.
 - Only the keyboard shows a ring. A click, a tap or a drag anywhere takes it
   away, and so do typing into a field and closing the dialog. The next Tab
   starts anew, also in the same dialog opened again.
@@ -135,6 +136,8 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 
 ## The status block
 
+- The title of a step dialog is the name of its row in the Design tree, like
+  "Extrude 3", so it says which one of several is open and follows a rename.
 - Every dialog, the sketch and sketch pattern dialogs included, shows the
   step's errors, warnings, draft notice and info lines in one status block,
   above its inputs except in a step dialog and the Insert, Move and Joint
@@ -164,25 +167,27 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   another instance or joint, so Looks right, a pick or a corrected number
   never moves its footer up under the pointer, and a Hole keeps its hint
   line while it has no hint.
+- A number only begun, an empty field, a sign or a point, is no error while
+  the caret is in its field in a step dialog or in the Insert, Move, Joint or
+  Pattern dialog of an Assembly: no line comes up and `Accept` stays where it
+  is, greyed. Leaving the field like that shows the line.
 - A pick field of a step dialog never gets shorter while the dialog shows
   the step, so the rows below it stay when a short name replaces one that
-  took two lines, and a Hole keeps the place of its References field when a
-  sketch point takes it away (`icara::held_height_top`). A pick still moves
-  the rows below it down by what it adds: the second line of a long name,
-  the References a Hole on a sketch point gets with a flat face, or the
-  "From edge 1" of the first edge picked into them.
+  took two lines (`icara::held_height_top`). A pick still moves
+  the rows below it down by what it adds: the second line of a long name or
+  the "From edge 1" of the first edge picked for a Hole.
 - A Move of a part with several bodies opens with an empty Body field, and
   Accept waits with "Pick a face of the body to move." until one is
   picked. A Move saved without a body still builds and moves nothing.
   Its Type `Align` places the body by two picks instead of numbers
   (`align.md`).
-- A Shell opens with an empty Faces to remove field unless faces were
-  selected, and Accept waits with "Pick the faces to remove." until one is
+- A Shell opens with an empty Leave open field unless faces were
+  selected, and Accept waits with "Pick the faces to leave open." until one is
   picked. A Shell saved without a face still builds and hollows nothing.
 - The sketch dialog (in a Phone chip's popover too), the sketch pattern,
-  sketch Fillet and Chamfer, Polygon and Text dialogs show the hints of their
-  numbers above the footer too, the sketch dialog also its pick and tool
-  prompts (a bottom sheet grows by that line), and its freedom line holds
+  sketch Fillet and Chamfer, Polygon, Text and Move dialogs show the hints of
+  their numbers above the footer too, under what to pick or do next
+  (a bottom sheet grows by that line), and its freedom line holds
   its place once it has a plane. The floating sketch dialog keeps the
   prompt's line while no prompt shows and holds the place of a hint that
   leaves like a step dialog, so arming Dimension or another tool moves
@@ -202,9 +207,9 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   preview follows, Accept keeps the expression, and a change that makes no
   refused text valid applies nothing.
 - An Extrude or Hole with All keeps a greyed Depth row reading "Through
-  all" (a Hole its Tip rows too), an Extrude with To next one reading "To
-  next", a Hole with To face its End face field in
-  the Depth row and its Tip rows greyed, so pressing an Extent button moves
+  all" (a Hole its Bottom rows under More options too), an Extrude with To next
+  one reading "To next", a Hole with To face its End face field in the Depth
+  row and its Bottom rows greyed, so pressing an Extent button moves
   neither it nor the rows below. Leaving To face picks into the field the
   dialog opens with.
 - The tip of a greyed dialog number opens right of its row, so it covers
@@ -353,6 +358,68 @@ open with its values, and Accept writes only what was changed in it.
   once its document opens again, while the project stayed open.
 - Values of a step that change elsewhere show in its open dialog only after
   it closes. Accept keeps them unless the dialog changed the same input.
+
+## Help on an option
+
+An option whose label can't say what it does has a card: its name, a small
+drawing where words are not enough, and at most two short sentences. The
+step dialogs, the Polygon, Flat pattern, Material, Joint and Export dialogs
+and the views of a drawing have them. An option like Depth, Count or Flip has
+none, since a card would only repeat its label.
+
+- Mouse: the card opens once the pointer rested on the label, on one choice or
+  on a checkbox for 0.8 s. On a label it lists every choice that has words of
+  its own. An open card goes on to the next option at once. A press closes it
+  until the pointer rests on something else. The box of a number and a pick
+  field open none, only their labels, so nothing covers the view while the
+  user types or picks.
+- Finger: under touch density a small `?` stands after such a label. The
+  whole label takes the tap, and the choices above and below it keep their
+  44 px. A tap on it opens the card and the next tap anywhere closes it. A long
+  press on a choice opens the card of that choice.
+- Keyboard: resting the ring on an option for 0.8 s opens its card, a key
+  closes it. A screen reader is told the words after the name of the control.
+- The card opens right of the dialog, or above what it explains where the
+  window has no room there, as on a phone. A tap on it only closes it.
+- A greyed option says at once why it is greyed, like "Pick an axis first" on
+  Flip, on hover and on a tap, and so does the label of a row that is greyed
+  as a whole: Flip without an axis or a plane, Bottom, Fit and
+  Threaded of a Hole, "Add another radius", `Export DXF` of a Flat pattern and
+  `Edit` of a Material. A greyed number says it in its field.
+
+The words stand in the `option_help.rs` of the Part and the Assembly
+workspace, and one line, `icara::option_help(rows, HELP)`, gives them to the
+rows of a dialog, found by their labels. `crates/cadara/tests/option_help.rs`
+opens the step dialogs and the Joint dialog and fails for an option that has
+neither a card nor a place on its list of plain labels.
+
+## More options
+
+The Hole, Sweep and Coil dialogs show the rows everybody needs first and fold
+the others under one line, the last one above the footer. Closed, it names
+what is inside, like "More options: edges, bottom, direction".
+
+| Dialog | Under More options |
+|---|---|
+| Hole | From edges with its numbers, Bottom, Tip angle, Direction with Flip |
+| Sweep of a sketched profile | Type with Guide rail and Profile scaling, Orientation, Taper angle, Twist angle, Chain selection |
+| Coil | Size by, Height, Direction with Flip |
+
+- Only a press opens it, and since its rows are the last ones, nothing but the
+  footer moves. Where they don't fit, as on a phone, the inputs scroll until the
+  rows show, at most until the line is at the top. It then stays open for every step of that kind until the app
+  closes, and another press closes it.
+- An option that differs from what a new step starts with is never hidden: a
+  step edited with one opens with the rows in sight, and a pick or a drag in
+  the view that changes one opens them. An expression and a text the number
+  doesn't take count as changed too. An error or a warning that names one of
+  them, like "Press Flip to drill the other way", also opens them, so a message
+  never asks for a row out of sight. The line is then greyed and says "Stays
+  open while one of these is changed or needs a look". Changed back or fixed,
+  the rows stay until the dialog closes, so none leaves on its own.
+- Closing the line ends picking into From edges.
+- Digits and Tab go only to the numbers in sight.
+- In the Joint dialog the same line folds the limits (`assembly.md` section 9).
 
 ## Why a step fails
 
@@ -877,6 +944,13 @@ Chamfer, or of the model's shortest side while no edge is picked. A Move face
 starts with a tenth of that side, a Shell, Thicken or Offset face with a
 twentieth. It is rounded down to 1, 2 or 5 times a power of ten in the unit of
 the document, inches in a document in inches and millimeters in all others.
+A Fillet or Chamfer opened with edges selected starts with a tenth of the room
+the faces beside them leave where that is more, so the corner of a 60 x 30 mm
+plate 4 mm thick starts with 2 mm. It starts no larger than those faces allow: on a wall 2 mm thick with 1 mm, also when the last
+one was accepted with 5 mm. The edges tangent to the selected ones count too,
+up to 12, so a wall with round ends 2 mm thick starts with 0.5 mm, half of it
+for each side. More than 12 selected edges are not measured.
+Opened first, it keeps the size its dialog shows when an edge is picked.
 Where nothing gives a scale it is fixed:
 
 | Size | mm, cm, m | in |
@@ -891,7 +965,8 @@ Where nothing gives a scale it is fixed:
 | Sketch fillet and chamfer | 2 mm | 0.1 in |
 
 Fillet, Chamfer, Shell, Thicken, Hole and Lid start with the sizes last accepted
-since the app started, and a Thread with the play. Documents in inches and all others remember their own, as a
+since the app started, a Hole also with the type and thread and through all like the
+last (`hole.md`), and a Thread with the play. Documents in inches and all others remember their own, as a
 round size of one is none in the other. A linear pattern spreads its copies
 in whole millimeters or twentieths of an inch.
 
@@ -926,7 +1001,7 @@ in whole millimeters or twentieths of an inch.
   move in an Assembly, and a selection handle drag released at zero in a
   Part, close their draft without keeping it.
 - The history group is labeled `Document` in model mode and in an
-  Assembly, with Export and Print (in an Assembly greyed while a dialog is
+  Assembly, with Export and 3D print (in an Assembly greyed while a dialog is
   open), and `Sketch` with the sketch's own history in sketch mode.
   `History::undo_name` and `redo_name` name what the tips of Undo and Redo
   reach, and the tips read plain while a draft is open.
@@ -985,34 +1060,51 @@ in whole millimeters or twentieths of an inch.
 - The Parts panel lists the parts the previewed step makes, also while
   editing a step, unless it adds more than once like a pattern's copies.
 - Fillet, Chamfer, Flange and Convert to sheet keep their preview on while their
-  Edges field picks, and so do a Hole's Centers and References, a Sweep's Path,
-  a Thread's Faces, a Pattern's Features and Bodies and all fields of a Datum
+  Edges field picks, and so do a Hole's Centers and From edges, a Sweep's Path,
+  a Thread's Faces, a Pattern's Steps and Bodies and all fields of a Datum
   (`edge-pick-preview.md`).
 
 ## Pattern and Fillet specifics
 
-- Pattern copies features or whole bodies (the dialog's Objects switch).
+- Pattern copies steps or whole bodies (the dialog's Copy switch).
   Bodies are picked by any of their faces or their row in the Parts panel,
   and a picked body highlights whole. A body row selected before pressing
   Pattern opens it on that body. Copied bodies fuse into the model unless
-  New body is on. Switching the pattern type keeps the Features or Bodies
+  New body is on. Switching the pattern type keeps the Steps or Bodies
   field picking.
-- A Pattern whose picked feature was deleted fails with "A picked feature
-  was deleted. Pick the features again.", one whose feature now comes after
-  it with "A picked feature is no longer before the pattern. Pick the
-  features again.", both with Pick again on Features. The walk only sees
+- The first step picked into a new Linear pattern chooses its Direction and
+  Spacing so the copies fit on the body (`size_to_first_pick`). A
+  Direction the user chose or flipped stays, and only the Spacing is fitted
+  along it (`fit_directions`), and so does a Direction 2. Once the user typed
+  a number, a picked step changes neither. Another pattern type starts over.
+- `Second direction` repeats the row of a Linear pattern in more rows. It
+  starts with 2 rows across the Direction, in the plane the first step was
+  drawn on, spaced to fit the body (Bodies: with a gap of half the body), and
+  has its own `Direction 2`, Flip, `Count 2` and `Spacing 2`. The first row
+  comes first in the numbers of the instances. Picking one direction
+  on the line of the other moves the other to the origin axis across it, in
+  the plane the step was drawn on (`pick_direction`). A direction the user
+  picked in this dialog, or an edge or line of the model, stays where it is,
+  and two along the same line fail with "Both directions run the same way. Pick another line for
+  Direction 2.".
+- A Pattern whose picked step was deleted fails with "A picked step
+  was deleted. Pick the steps again.", one whose step now comes after
+  it with "A picked step is no longer before the pattern. Pick the
+  steps again.", both with Pick again on Steps. The walk only sees
   the part, which no longer holds a deleted step, so the deleted message
   can't name it.
 - A Pattern makes at most 10,000 instances, the original counted
   (`MAX_COUNT`). Count says "Enter a whole number from 2 to 10000, like 3."
   past it, and a Pattern whose expression or saved count is larger fails
-  with "Enter a count of 10000 or less." A Pattern of a Pattern can still
+  with "Enter a count of 10000 or less." Two directions count together:
+  "Both counts make over 10000 instances. Enter a smaller count.", and "Enter
+  counts that make 10000 instances or less together." on the step. A Pattern of a Pattern can still
   ask for more in total, which Stop ends (`pending-nodes.md`).
-- A Pattern whose picked feature failed names it: "Hole 1 failed, so
-  Pattern 1 can't build." without Pick again, since the feature is what
-  needs the repair. When another picked feature still gives something to
+- A Pattern whose picked step failed names it: "Hole 1 failed, so
+  Pattern 1 can't build." without Pick again, since the step is what
+  needs the repair. When another picked step still gives something to
   copy, it copies that and warns "Hole 1 failed, so Pattern 1 copies only
-  the other features.".
+  the other steps.".
 - New fillets and chamfers start with an empty edge list and stay inert
   until edges are picked.
 - A Pattern copy that lies wholly inside the body adds nothing, without a

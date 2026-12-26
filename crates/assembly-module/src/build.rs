@@ -1252,8 +1252,34 @@ pub fn corner_beside(scene: &BuiltModel, corner: [f64; 3]) -> Placement {
     let Some((_, scene_max)) = scene.bounds() else {
         return Placement::default();
     };
+    beside(scene_max[0], corner)
+}
+
+/// Like [`placement_beside`], for a part `scene` may hold already as `instance`.
+#[must_use]
+pub fn placement_beside_others(
+    scene: &BuiltModel,
+    instance: Uuid,
+    source: Option<&BuiltModel>,
+) -> Placement {
+    if scene.occurrences.iter().all(|o| o.id != instance) {
+        return placement_beside(scene, source);
+    }
+    let corner = source
+        .and_then(BuiltModel::bounds)
+        .map_or([0.0; 3], |(min, _)| min);
+    let others = scene.occurrences.iter();
+    let edge = others
+        .filter(|o| o.shown && o.id != instance)
+        .filter_map(|o| Some(o.placed_shape()?.exact_box()?.1[0]))
+        .reduce(f64::max);
+    edge.map_or_else(Placement::default, |edge| beside(edge, corner))
+}
+
+/// Where a part goes whose box starts at `corner`, beside parts that end at `edge`.
+fn beside(edge: f64, corner: [f64; 3]) -> Placement {
     Placement {
-        translation: [scene_max[0] + INSERT_GAP - corner[0], 0.0, 0.0],
+        translation: [edge + INSERT_GAP - corner[0], 0.0, 0.0],
         rotation_deg: [0.0; 3],
     }
 }

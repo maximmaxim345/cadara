@@ -214,9 +214,9 @@ fn degrees(number: Number, radians: &mut f64, f: Visit) {
 /// of it.
 #[allow(clippy::too_many_lines, reason = "one match names every change")]
 fn each_number(change: &mut ModelingChange, f: Visit) {
-    fn count(count: &mut u32, f: Visit) {
+    fn count(number: Number, count: &mut u32, f: Visit) {
         let mut shown = f64::from(*count);
-        f(Number::Count, &mut shown);
+        f(number, &mut shown);
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         {
             *count = shown as u32;
@@ -277,15 +277,22 @@ fn each_number(change: &mut ModelingChange, f: Visit) {
         }
         ModelingChange::Pattern(PatternChange::Set(pattern)) => match pattern {
             Pattern::Linear {
-                count: n, spacing, ..
+                count: n,
+                spacing,
+                second,
+                ..
             } => {
-                count(n, f);
+                count(Number::Count, n, f);
                 f(Number::Spacing, spacing);
+                if let Some(second) = second {
+                    count(Number::SecondCount, &mut second.count, f);
+                    f(Number::SecondSpacing, &mut second.spacing);
+                }
             }
             Pattern::Circular {
                 count: n, angle, ..
             } => {
-                count(n, f);
+                count(Number::Count, n, f);
                 degrees(Number::Angle, angle, f);
             }
             Pattern::Mirror { .. } => {}

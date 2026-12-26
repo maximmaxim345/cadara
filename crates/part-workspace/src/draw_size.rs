@@ -4,13 +4,16 @@ use crate::dimension::pill_offset;
 use crate::numbers::{Field, Unit};
 use crate::{Message, PartWorkspace, ViewCx};
 use icara::focus::Direction;
+use modeling_module::expression::Expression;
 use modeling_module::operation::sketch::Point2D;
+use modeling_module::session_data::SketchTool;
 use modeling_workspace::viewport::dimension_layout;
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::ruler::Measure;
 use modeling_workspace::viewport::sketch_mode::{self, size_names, LiveSize};
 use modeling_workspace::viewport::state::ModelingViewportState;
 use modeling_workspace::viewport::value_floor::{self, ValueRoom, STACK_GAP_PX};
+use workspace_kit::parameters::{typed_name, Suggestion};
 
 /// The text field of the size being typed into.
 const DRAW_SIZE_FIELD: &str = "draw-size";
@@ -131,7 +134,17 @@ impl PartWorkspace {
         iced::Task::none()
     }
 
-    /// A digit no field takes while a shape follows the cursor types into its size, `None` while no size shows.
+    /// Whether a size is typed into.
+    pub(crate) const fn typing_draw_size(&self) -> bool {
+        self.draw_size.text.is_some()
+    }
+
+    /// Whether a shape follows the cursor with sizes that take typing.
+    pub(crate) fn draws_sized(cx: &ViewCx<'_>) -> bool {
+        !Self::live_sizes(cx).is_empty()
+    }
+
+    /// A character no field takes while a shape follows the cursor types into its size, `None` while no size shows.
     pub(crate) fn type_draw_size(
         &mut self,
         cx: &ViewCx<'_>,
@@ -150,11 +163,13 @@ impl PartWorkspace {
 
     /// Holds the target size at what `text` gives, at 0 when it gives none so no click places, free while it is empty.
     pub(crate) fn set_draw_size_text(&mut self, cx: &ViewCx<'_>, text: String) {
+        let text = workspace_kit::ui::numbers::formula_text(text);
         let field = Self::size_field(cx, self.draw_size.target);
         let value =
             (!text.trim().is_empty()).then(|| self.parse_field(cx, field, &text).unwrap_or(0.0));
+        let formula = value.and_then(|_| Self::typed_expression(cx, &text));
         self.draw_size.text = Some(text);
-        Self::hold_draw_size(cx, self.draw_size.target, value);
+        Self::hold_draw_size(cx, self.draw_size.target, value, formula);
     }
 
     /// Why the text typed into a size gives no size, `None` while it gives one or is empty.
@@ -180,7 +195,12 @@ impl PartWorkspace {
         }
     }
 
-    fn hold_draw_size(cx: &ViewCx<'_>, index: usize, value: Option<f64>) {
+    fn hold_draw_size(
+        cx: &ViewCx<'_>,
+        index: usize,
+        value: Option<f64>,
+        formula: Option<Expression>,
+    ) {
         let Some((_, sketch)) = Self::active_sketch(cx) else {
             return;
         };
@@ -188,6 +208,9 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                if let Some(held) = s.tools.tool_state.formulas.get_mut(index) {
+                    *held = formula;
+                }
                 if let Some(at) =
                     sketch_mode::type_size(tool, &mut s.tools.tool_state, index, value, &sketch)
                 {
@@ -207,6 +230,9 @@ impl PartWorkspace {
         if count == 0 {
             return None;
         }
+        if direction == Direction::Forward && self.complete_draw_size(cx) {
+            return Some(iced::Task::none());
+        }
         self.draw_size.target = match direction {
             Direction::Forward => (self.draw_size.target + 1) % count,
             Direction::Back if self.draw_size.target == 0 => return Some(iced::Task::none()),
@@ -219,10 +245,33 @@ impl PartWorkspace {
         })
     }
 
+    /// Completes the parameter name begun at the end of a size that reads as no value yet.
+    fn complete_draw_size(&mut self, cx: &ViewCx<'_>) -> bool {
+        let Some(text) = self.draw_size.text.clone() else {
+            return false;
+        };
+        let field = Self::size_field(cx, self.draw_size.target);
+        if self.parse_field(cx, field, &text).is_some() {
+            return false;
+        }
+        let name = Self::suggestions(cx, field, &text)
+            .into_iter()
+            .find_map(|suggestion| match suggestion {
+                Suggestion::Use(name) => Some(name),
+                Suggestion::Create(_) => None,
+            });
+        let Some(name) = name else {
+            return false;
+        };
+        let stem = &text[..text.len() - typed_name(&text).len()];
+        self.set_draw_size_text(cx, format!("{stem}{name}"));
+        true
+    }
+
     /// Esc: lets the cursor set the size typed into again, else every held size. Returns whether it freed one.
     pub(crate) fn cancel_draw_size(&mut self, cx: &ViewCx<'_>) -> bool {
         if self.draw_size.text.take().is_some() {
-            Self::hold_draw_size(cx, self.draw_size.target, None);
+            Self::hold_draw_size(cx, self.draw_size.target, None, None);
             return true;
         }
         let held: Vec<usize> = Self::held_sizes(cx)
@@ -231,7 +280,7 @@ impl PartWorkspace {
             .filter_map(|(i, typed)| typed.map(|_| i))
             .collect();
         for &index in &held {
-            Self::hold_draw_size(cx, index, None);
+            Self::hold_draw_size(cx, index, None, None);
         }
         !held.is_empty()
     }
@@ -241,6 +290,20 @@ impl PartWorkspace {
             .state
             .plugin_state::<ModelingViewportState>()
             .map_or_default(|s| s.tools.tool_state.typed)
+    }
+
+    /// Whether the drawn line has a typed length above 0 and no direction, as the pointer still rests on its first point.
+    pub(crate) fn line_needs_direction(cx: &ViewCx<'_>) -> bool {
+        Self::session(cx).active_tool == SketchTool::Line
+            && Self::held_sizes(cx)[0].is_some_and(|length| length > 0.0)
+            && cx
+                .viewport
+                .state
+                .plugin_state::<ModelingViewportState>()
+                .is_some_and(|s| {
+                    let state = &s.tools.tool_state;
+                    state.cursor.is_some_and(|cursor| state.undirected(cursor))
+                })
     }
 
     /// Enter while a size is held: places the shape, or types into a size still at 0. `None` while none is held.
@@ -263,6 +326,10 @@ impl PartWorkspace {
         }
         let (step_id, sketch) = Self::active_sketch(cx)?;
         let tool = Self::session(cx).active_tool;
+        if Self::line_needs_direction(cx) {
+            self.draw_size.text = None;
+            return Some(crate::value_box::unfocus());
+        }
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -274,6 +341,10 @@ impl PartWorkspace {
                     }
                     for change in out.changes {
                         s.outbox.push(ViewRequest::SketchChange(step_id, change));
+                    }
+                    for (id, formula) in out.formulas {
+                        s.outbox
+                            .push(ViewRequest::DimensionFormula(step_id, id, formula));
                     }
                 }
                 s.follow_typed_placement(step_id, &sketch);
@@ -300,6 +371,74 @@ impl PartWorkspace {
                 .then(|| self.parked_row(cx, &sizes))
                 .flatten();
         }
+        let field = self.draw_size.text.as_deref().and_then(|text| {
+            let size = Self::live_sizes(cx)
+                .into_iter()
+                .nth(self.draw_size.target)?;
+            Some(f64::from(Self::size_editor(cx, &size, text).width()))
+        });
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.size_field = field);
+    }
+
+    /// The spots around the points that close the running chain and around its check dot, where a
+    /// click goes to the view whatever shows there.
+    pub(crate) fn chain_spots(cx: &ViewCx<'_>) -> Vec<(iced::Point, f32)> {
+        let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
+            return vec![];
+        };
+        let tool = &state.tools.tool_state;
+        let closing = (tool.closing.iter()).map(|at| (*at, sketch_mode::CLOSING_REACH));
+        let dot = tool
+            .chain_end()
+            .map(|at| (at, sketch_mode::CHECK_DOT_RADIUS));
+        closing
+            .chain(dot)
+            .filter_map(|(at, reach)| Some((Self::sketch_to_screen(cx, at)?, reach)))
+            .collect()
+    }
+
+    /// How wide the value of the running line shows, its field while it is typed into.
+    fn size_width(cx: &ViewCx<'_>) -> f64 {
+        (cx.viewport.state.plugin_state::<ModelingViewportState>())
+            .and_then(|s| s.inbox.size_field)
+            .unwrap_or(dimension_layout::DEFAULT_PILL_PX)
+    }
+
+    /// The spots of [`Self::chain_spots`] and the typed length of a line without a direction, which lies
+    /// where the next line may go: the mouse passes through it as through nothing, a finger types.
+    fn size_spots(cx: &ViewCx<'_>, sizes: &[LiveSize]) -> Vec<(iced::Point, f32)> {
+        let mut spots = Self::chain_spots(cx);
+        let mouse_draws_chain = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .is_some_and(|s| {
+                s.tools.touch_lift.is_none() && s.tools.tool_state.chain_end().is_some()
+            });
+        if let ([size], true) = (sizes, mouse_draws_chain && !spots.is_empty()) {
+            if size.ruler.is_none() {
+                let at = Self::size_anchors(cx, sizes).0.into_iter().flatten();
+                #[allow(clippy::cast_possible_truncation, reason = "a width in pixels")]
+                let reach = Self::size_width(cx) as f32 / 2.0 + 4.0;
+                spots.extend(at.map(|at| (at, reach)));
+            }
+        }
+        spots
+    }
+
+    /// Whether a value of `size` right below its point would lie on a point that closes the chain.
+    fn closes_below(cx: &ViewCx<'_>, size: &LiveSize) -> bool {
+        let height = icara::density::height(icara::VALUE_BOX_HEIGHT);
+        let Some(at) = Self::sketch_to_screen(cx, size.origin) else {
+            return false;
+        };
+        let pill = value_floor::centered(Self::size_width(cx), f64::from(height))
+            + iced::Vector::new(at.x, at.y + height + STACK_GAP_PX);
+        Self::chain_spots(cx).iter().any(|(spot, reach)| {
+            *reach >= sketch_mode::CLOSING_REACH && pill.expand(*reach).contains(*spot)
+        })
     }
 
     /// Where the view shows the sketch point `at`.
@@ -437,6 +576,11 @@ impl PartWorkspace {
             .state
             .plugin_state::<ModelingViewportState>()
             .map(|s| f64::from(s.view.camera.world_per_pixel(bounds.height.max(1.0))))?;
+        let spots = if self.parked(cx, &sizes) {
+            vec![]
+        } else {
+            Self::size_spots(cx, &sizes)
+        };
         let (pills, field) = if self.parked(cx, &sizes) {
             self.parked_size_layers(cx, &sizes)
         } else if dimension_layout::joined(&sizes, world_per_px) {
@@ -452,7 +596,10 @@ impl PartWorkspace {
         };
         // A layer of its own for the field, so it keeps the focus, the caret and the system
         // keyboard when the joined pill splits or typing moves on to the next size.
-        Some(fill(std::iter::once(fill(pills)).chain(field).collect()))
+        Some(icara::let_through(
+            fill(std::iter::once(fill(pills)).chain(field).collect()),
+            spots,
+        ))
     }
 
     /// Whether a finger placed the first point and lifted, so no shape follows it yet and a value
@@ -517,7 +664,14 @@ impl PartWorkspace {
             return ends.into();
         };
         let taken = layout.safe_area.top + chip.y + cx.shared.dialog_height + cx.layout.under_chip;
-        let below = row_at(layout.safe_area.left + chip.x, taken + PARKED_GAP_PX);
+        let mut below = row_at(layout.safe_area.left + chip.x, taken + PARKED_GAP_PX);
+        // The card of a lesson may lie there.
+        let card = layout
+            .card
+            .map(|card| card.at + iced::Vector::new(layout.safe_area.left, layout.safe_area.top));
+        if let Some(card) = card.filter(|card| card.intersects(&below)) {
+            below.y = card.y + card.height + PARKED_GAP_PX;
+        }
         // Between the floating buttons the bar leaves the space beside it free.
         let beside =
             layout.bar_between && below.x + below.width <= (bounds.width - layout.bar.width) / 2.0;
@@ -528,7 +682,9 @@ impl PartWorkspace {
         };
         let covers = workspace_kit::view_frame::covers(cx.viewport, &layout, 0.0);
         let free = |row: &iced::Rectangle| {
-            row.y >= taken && !covers.iter().any(|cover| row.intersects(&in_view(*cover)))
+            row.y >= taken
+                && !card.is_some_and(|card| row.intersects(&card))
+                && !covers.iter().any(|cover| row.intersects(&in_view(*cover)))
         };
         let mut places: Vec<_> = ends.into_iter().filter(|(_, row)| free(row)).collect();
         if below.y + below.height <= end {
@@ -677,6 +833,11 @@ impl PartWorkspace {
                         iced::Point::new(p.x, placed.top + height / 2.0)
                     }),
                     (None, None, _) => {
+                        let row = if Self::closes_below(cx, size) {
+                            -row
+                        } else {
+                            row
+                        };
                         origin().map(|p| iced::Point::new(p.x, row.mul_add(i as f32 + 1.0, p.y)))
                     }
                 };

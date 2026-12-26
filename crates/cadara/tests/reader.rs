@@ -202,7 +202,7 @@ fn a_dialog_is_told_with_its_values() {
     let mut shell = read("Part");
     shell.workspace_msg("add:extrude");
     let told = told(&mut shell);
-    assert_eq!(told.focused(), (Role::Dialog, "Extrude"));
+    assert_eq!(told.focused(), (Role::Dialog, "Extrude 2"));
     let (_, depth) = told.one(Role::NumberInput, "Depth");
     assert_eq!(depth.value(), Some("20 mm"));
     let run = &told.nodes[&depth.children()[0]];
@@ -220,13 +220,16 @@ fn a_pressed_control_acts_and_gets_the_ring() {
     let _serial = serial();
     let mut shell = read("Part");
     shell.workspace_msg("add:combine");
-    let (keep, node) = told(&mut shell).take(Role::CheckBox, "Keep tools");
+    let (keep, node) = told(&mut shell).take(Role::CheckBox, "Keep the other bodies too");
     assert_eq!(node.toggled(), Some(Toggled::False));
     shell.act(keep, true);
     let after = told(&mut shell);
     assert_eq!(after.nodes[&keep].toggled(), Some(Toggled::True));
     assert_eq!(after.focus, keep);
-    assert_eq!(shell.ui_ring().as_deref(), Some("Keep tools"));
+    assert_eq!(
+        shell.ui_ring().as_deref(),
+        Some("Keep the other bodies too")
+    );
     let (cancel, _) = after.one(Role::Button, "Cancel");
     shell.act(cancel, false);
     assert_eq!(told(&mut shell).focused(), (Role::Button, "Cancel"));
@@ -294,9 +297,13 @@ fn every_dialog_and_page_is_told_whole() {
     // Its tip follows, which says the name and the material.
     let row = page.row("Untitled 1");
     assert!(row.starts_with("from Untitled 1, grounded, "), "{row}");
-    assert_eq!(page.row("Revolute 1"), "Not seated in a hole");
+    assert_eq!(page.row("Revolute 1"), "Untitled 1 (2) turns on Untitled 1");
     let (_, ground) = page.one(Role::Button, "Ground");
-    assert_eq!(ground.description(), Some("Select a part to ground it"));
+    let told_of_ground = ground.description().expect("a greyed tool says why");
+    assert!(
+        told_of_ground.starts_with("Select a part to ground it. Ground (G). "),
+        "{told_of_ground}"
+    );
     assembly.workspace_msg("add:insert");
     let insert = told(&mut assembly);
     assert_eq!(insert.focused(), (Role::TextInput, "Filter documents"));
@@ -434,6 +441,8 @@ fn the_overlaps_and_the_parameters_around_a_part_are_told() {
     // Over the first one.
     shell.workspace_msg("insertsrc:0");
     shell.settle();
+    let (position, _) = told(&mut shell).take(Role::Button, "Position");
+    shell.act(position, true);
     let (x, _) = told(&mut shell).take(Role::NumberInput, "X");
     shell.act(x, true);
     shell.ui_key("5");
