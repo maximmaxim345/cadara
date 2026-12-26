@@ -11,7 +11,7 @@ modeled inline in it.
 ## 1. What the user does and sees
 
 Parameters panel of an Assembly tab:
-- Sits last in the left column, after Sections, collapsible like the
+- Sits last in the left column, after Views, collapsible like the
   others, with `+ Parameter` in its heading. Like the Part's, it folds to
   its title row first when the panels don't fit.
 - Rows, editing, errors and the row menu (Rename, Delete, Show uses) work
@@ -35,7 +35,9 @@ Parameters panel of an Assembly tab:
   takes it in the new unit.
 
 Numbers of the assembly: the X, Y, Z and Rotate fields of Insert and Move,
-and the Offset and Angle of a joint.
+the Offset and Angle of a joint, the offsets across the axis of a Planar one,
+the Tilt and Direction of a Ball, and the Count, Spacing and Angle of a
+pattern.
 - Each takes an expression with parameter names and units, like a Part
   dialog's numbers: `gap`, `gap * 2 + 5 mm`. A field holding an expression
   shows its value under it ("= 10 mm"), and text it can't take shows why.
@@ -86,7 +88,8 @@ Undo:
 
 - `Assembly.parameters`: the table, the same `Parameters` type a Part's
   `PersistentData` holds (saved as the list it always was for parts).
-- `Instance.expressions` and `Joint.expressions`: the numbers typed as
+- `Instance.expressions`, `Joint.expressions` and
+  `InstancePattern.expressions`: the numbers typed as
   expressions, each beside the value it stood for when last built, like a
   part step's `expressions`. A plain number stores only the value.
 - New transactions: `AssemblyTransaction::SetParameter`,
