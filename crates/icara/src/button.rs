@@ -504,18 +504,36 @@ impl<'a, Message: Clone + 'a> From<GlyphButton<Message>> for Element<'a, Message
 
 /// Size of a toolbar button under touch density, wider where its label needs it.
 pub(crate) const TOUCH_TOOL: iced::Size = iced::Size::new(48.0, 52.0);
-/// Size of a tool strip's button under touch density, wider where its label needs it.
-pub(crate) const STRIP_TOOL: iced::Size = iced::Size::new(54.0, 54.0);
+/// Least size of a tool strip's button under touch density, wider where its label needs it.
+pub(crate) const STRIP_TOOL: iced::Size = iced::Size::new(40.0, 54.0);
 /// Label size of a toolbar button under touch density.
 const TOUCH_TOOL_LABEL: f32 = 11.0;
 
 /// The label under a toolbar button's icon.
 pub(crate) fn tool_label<'a>(label: impl text::IntoFragment<'a>) -> text::Text<'a> {
-    text(label).size(if density::touch() {
+    text(label).size(tool_label_size())
+}
+
+fn tool_label_size() -> f32 {
+    if density::touch() {
         TOUCH_TOOL_LABEL
     } else {
         TEXT_TINY
-    })
+    }
+}
+
+/// Space beside the icon and label of a toolbar button.
+const TOOL_SIDE: f32 = 5.0;
+
+/// The width of a toolbar button labeled `label`, at least that of `touch_size` under touch density.
+pub(crate) fn tool_width(label: &str, touch_size: iced::Size) -> f32 {
+    let content = crate::text_width(label, tool_label_size()).max(TOOL_ICON);
+    let least = if density::touch() {
+        touch_size.width
+    } else {
+        0.0
+    };
+    2.0f32.mul_add(TOOL_SIDE, content).max(least)
 }
 
 /// Icon-over-label toolbar button. The text label keeps the icon
@@ -583,7 +601,7 @@ pub(crate) fn sized_tool_button<'a, Message: Clone + 'a>(
         iced::widget::container(
             iced::widget::column![
                 content,
-                iced::widget::space().width(touch_size.width - 10.0)
+                iced::widget::space().width(2.0f32.mul_add(-TOOL_SIDE, touch_size.width))
             ]
             .align_x(iced::Alignment::Center),
         )
@@ -599,7 +617,7 @@ pub(crate) fn sized_tool_button<'a, Message: Clone + 'a>(
                 button_style(status, look == Look::Pressed, 1.2, RADIUS_MD)
             }
         })
-        .padding([3, 5])
+        .padding([3.0, TOOL_SIDE])
         .on_press_maybe(on_press);
     if touch {
         button.height(touch_size.height)

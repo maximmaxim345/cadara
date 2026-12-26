@@ -292,7 +292,7 @@ row and footer, a `uipress` on its grab bar followed by `uimove` lines and
 `msg chip:open` and `msg chip:close` open and close its popover, and the
 layout dump names whether it is open. Its tool strip on the suggestion bar
 sends `msg toolbutton:<tool>` and takes `uitouch` taps (two taps in one
-command file lock a tool) and finger drags, and `Finish` in its bottom row
+command file lock a tool), and `Finish` in its bottom row
 sends `msg finish`. `msg gallery` opens the tool gallery as `All tools`
 in the toolbar does or closes it, `msg gallery:more` opens it as the suggestion bar's
 `More` does and `msg gallery:close` closes it. `msg toolsearch` opens the tool search
@@ -863,7 +863,8 @@ armed tool, also a running Line chain), `msg toolbutton:<tool>` presses
 that tool's toolbar button (the `tool:` names or a constraint name, two in
 one command file lock it), `msg toolmenu:<rect|circle|arc|polygon>` opens that button's
 variant menu at the top left of the panels (a real one opens from its
-chevron with `uipress`),
+chevron with `uipress`, and the menu of the tools that left a narrow toolbar
+from its group's `more` button with `uimove`, `uipress` and `uirelease`),
 `msg constraint:<name>` presses a Constrain button (e.g.
 `constraint:parallel`, `constraint:collinear`, `constraint:concentric`, `constraint:fix`), `msg dim:<n>` opens the n-th dimension's value,
 `msg dimval:<value>` and `msg dimcommit` type and commit it, `msg dimdrag:<n>:<x>:<y>`

@@ -1,42 +1,7 @@
-//! The sketch toolbar shares its width between its groups, and the sketch dialog's footer stays
-//! where it is while tools arm and disarm.
+//! The sketch dialog's footer stays where it is while tools arm and disarm.
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::{ShellHarness, WorkspaceHarness};
-
-#[test]
-fn every_sketch_group_shows_three_tools_at_1000_by_700() {
-    let mut shell = ShellHarness::new();
-    shell.resize(1000.0, 700.0);
-    shell.msg("newproject:Personal");
-    shell.msg("newdoc");
-    shell.workspace_msg("add:sketch");
-    shell.workspace_msg("plane:xy");
-    let left = |shell: &ShellHarness, label: &str| {
-        shell
-            .text_bounds(label)
-            .unwrap_or_else(|| panic!("the toolbar shows `{label}`"))
-            .x
-    };
-    let right = |shell: &ShellHarness, label: &str| {
-        let bounds = shell
-            .text_bounds(label)
-            .unwrap_or_else(|| panic!("the toolbar shows `{label}`"));
-        bounds.x + bounds.width
-    };
-    for (third, next) in [
-        ("Rect", "Modify"),
-        ("Offset", "Pattern"),
-        ("Concentric", "Search"),
-    ] {
-        assert!(
-            right(&shell, third) < left(&shell, next),
-            "`{third}` ends at {} past where `{next}` starts at {}",
-            right(&shell, third),
-            left(&shell, next)
-        );
-    }
-}
 
 #[test]
 fn arming_dimension_leaves_the_sketch_footer_in_place() {

@@ -54,11 +54,10 @@ pub mod scrollable;
 pub mod search;
 mod select_on_focus;
 pub mod selection_field;
+mod share;
 pub mod share_column;
-pub mod share_row;
 pub mod shield;
 mod show_field;
-pub mod side_scroll;
 pub mod slider;
 pub mod status;
 pub mod suggestion_bar;
@@ -155,8 +154,8 @@ pub use text_field::{text_field, TextField};
 pub use theme::theme;
 pub use timeline::{show_row, timeline, DropLine, Gap, RailMark};
 pub use toolbar::{
-    captioned_group, scrolling_toolbar, tool_strip, toolbar_group, Dropdown, Fit, SearchEntry,
-    Tool, ToolGroup, ToolHelp, TOOL_STRIP_HEIGHT,
+    captioned_group, fitting_toolbar, hidden_tools, more_id, more_menu, tool_strip, toolbar_group,
+    Dropdown, Fit, SearchEntry, Tool, ToolGroup, ToolHelp, STRIP_MORE, TOOL_STRIP_HEIGHT,
 };
 pub use tooltip::{accent_icon_tip, icon_tip, side_tooltip, tip, tooltip, TipOf};
 pub use touch_hover::touch_hover;

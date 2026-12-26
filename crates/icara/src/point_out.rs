@@ -2,7 +2,6 @@
 //!
 //! A control that shows an icon alone lies in a container with its name as the id.
 
-use crate::side_scroll::Scrolled;
 use crate::theme::{ACCENT, RADIUS_MD};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::operation::scrollable::{AbsoluteOffset, Scrollable};
@@ -39,6 +38,9 @@ pub struct PointOut {
     pub labels: Vec<String>,
     /// Which of the labels on the page to take, starting over after the last one.
     pub turn: usize,
+    /// Labels the page may keep in a menu, with the container of the button opening it, which is
+    /// taken while the label doesn't show.
+    pub behind: Vec<(String, Id)>,
     /// Draws the ring, scrolling the control into view once for each `turn`.
     pub ring: bool,
     /// The labels are tools, looked for only in the containers marked [`TOOLS`], as a dialog may
@@ -84,13 +86,22 @@ struct Scroll {
     offset: Vector,
 }
 
+/// What a [`Hit`] is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Is {
+    Control,
+    /// The button of the menu with the control.
+    Opener,
+    /// It is not the control, but on the way to it.
+    Stop,
+}
+
 /// A label found on the page.
 #[derive(Debug, Clone)]
 struct Hit {
     /// Which of the wanted labels it is, or of the containers on the way.
     label: usize,
-    /// It is not the control, but on the way to it.
-    on_the_way: bool,
+    is: Is,
     /// The control's bounds in the window.
     bounds: Rectangle,
     /// The part of it no scroll cuts off.
@@ -146,10 +157,10 @@ struct Find<'w> {
 }
 
 impl<'w> Find<'w> {
-    /// The control the page shows for `wanted`: one the app names before one the user does, one
-    /// in view before one scrolled out of it, and the topmost of those, where a button comes
-    /// before a field named like it in the same dialog. Without one, the last container on the
-    /// way to it.
+    /// The control the page shows for `wanted`: one the app names before one the user does, the
+    /// control itself before the button of its menu, one in view before one scrolled out of it,
+    /// and the topmost of those, where a button comes before a field named like it in the same
+    /// dialog. Without one, the last container on the way to it.
     fn on(content: &mut dyn FnMut(&mut dyn Operation), wanted: &'w PointOut) -> Option<Hit> {
         let mut find = Self {
             wanted,
@@ -167,7 +178,7 @@ impl<'w> Find<'w> {
             hits: Vec::new(),
         };
         content(&mut find);
-        let on_the_way = find.hits.extract_if(.., |hit| hit.on_the_way);
+        let on_the_way = find.hits.extract_if(.., |hit| hit.is == Is::Stop);
         let stop = on_the_way.max_by_key(|hit| hit.label);
         let labels: BTreeSet<_> = find.hits.iter().map(|hit| hit.label).collect();
         let Some(turn) = wanted.turn.checked_rem(labels.len()) else {
@@ -175,7 +186,7 @@ impl<'w> Find<'w> {
         };
         let label = labels.into_iter().nth(turn)?;
         let hits = || find.hits.iter().filter(|hit| hit.label == label);
-        let rank = |hit: &&Hit| (!hit.user_named, hit.shown);
+        let rank = |hit: &&Hit| (!hit.user_named, hit.is != Is::Opener, hit.shown);
         let topmost = hits().max_by_key(rank)?;
         let beside = |hit: &&Hit| rank(hit) == rank(&topmost) && hit.shares_panel(topmost);
         Some(hits().find(beside).unwrap_or(topmost).clone())
@@ -208,8 +219,9 @@ impl<'w> Find<'w> {
             .unwrap_or(content)
     }
 
-    /// Keeps the control or the container on the way whose content bounds are `control`.
-    fn hit(&mut self, label: usize, on_the_way: bool, control: Rectangle) {
+    /// Keeps what `is` for the wanted label or the stop at `label`, whose content bounds are
+    /// `control`.
+    fn hit(&mut self, label: usize, is: Is, control: Rectangle) {
         let (mut at, mut seen) = (control, Some(control));
         for scroll in self.scrolls.iter().rev() {
             at = at - scroll.offset;
@@ -219,7 +231,7 @@ impl<'w> Find<'w> {
         }
         self.hits.push(Hit {
             label,
-            on_the_way,
+            is,
             bounds: at,
             seen,
             shown: seen.is_some_and(|seen| seen.area() >= control.area() * 0.9),
@@ -288,12 +300,18 @@ impl Operation for Find<'_> {
         if let Some(id) = id {
             let named = |label: &String| *id == Id::from(label.clone());
             if let Some(label) = self.wanted.labels.iter().position(named) {
-                self.hit(label, false, bounds);
+                self.hit(label, Is::Control, bounds);
             } else if let Some(stop) = self.wanted.way.iter().position(|stop| stop == id) {
-                self.hit(stop, true, bounds);
+                self.hit(stop, Is::Stop, bounds);
             }
         }
         self.last = Some((bounds, mark));
+        let behind = self.wanted.behind.iter();
+        for (behind, _) in behind.filter(|(_, opens)| Some(opens) == id) {
+            if let Some(label) = self.wanted.labels.iter().position(|label| label == behind) {
+                self.hit(label, Is::Opener, bounds);
+            }
+        }
     }
 
     fn scrollable(
@@ -307,12 +325,6 @@ impl Operation for Find<'_> {
         self.scroll(bounds, translation);
     }
 
-    fn custom(&mut self, _id: Option<&Id>, bounds: Rectangle, state: &mut dyn std::any::Any) {
-        if let Some(scrolled) = state.downcast_ref::<Scrolled>() {
-            self.scroll(bounds, Vector::new(scrolled.offset, 0.0));
-        }
-    }
-
     fn text(&mut self, _id: Option<&Id>, bounds: Rectangle, text: &str) {
         if self.wanted.tools && !self.tools {
             return;
@@ -321,7 +333,7 @@ impl Operation for Find<'_> {
             return;
         };
         let control = self.marked.unwrap_or_else(|| self.control(bounds));
-        self.hit(label, false, control);
+        self.hit(label, Is::Control, control);
     }
 }
 
@@ -384,15 +396,6 @@ impl Operation for Reveal {
                 x: None,
                 y: Some(y),
             });
-        }
-    }
-
-    fn custom(&mut self, _id: Option<&Id>, bounds: Rectangle, state: &mut dyn std::any::Any) {
-        if let Some(scrolled) = state.downcast_mut::<Scrolled>() {
-            if let Some((_, control)) = self.meet() {
-                let low = control.x - bounds.x;
-                scrolled.offset = brought(scrolled.offset, bounds.width, low, low + control.width);
-            }
         }
     }
 }
@@ -555,7 +558,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PointsOut<'_, Mes
             hit = Find::on(&mut run, &self.wanted);
             let turn = hit
                 .as_ref()
-                .map(|hit| (self.wanted.turn, hit.on_the_way.then_some(hit.label)));
+                .map(|hit| (self.wanted.turn, (hit.is == Is::Stop).then_some(hit.label)));
             // Afterwards the user may scroll it away again.
             if self.wanted.ring && turn.is_some() && state.revealed != turn {
                 state.revealed = turn;
@@ -575,7 +578,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PointsOut<'_, Mes
             }
         }
         state.seen = hit.as_ref().and_then(|hit| hit.seen);
-        state.on_the_way = hit.as_ref().is_some_and(|hit| hit.on_the_way);
+        state.on_the_way = hit.as_ref().is_some_and(|hit| hit.is == Is::Stop);
         let found = hit.map(|hit| hit.bounds);
         if self.wanted.ring && found.is_none() && !state.missing {
             shell.publish((self.on_event)(Pointed::Missing));

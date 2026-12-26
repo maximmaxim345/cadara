@@ -64,33 +64,30 @@ fn show_me_rings_the_controls_of_each_step_in_turn() {
 }
 
 #[test]
-fn show_me_scrolls_to_a_tool_outside_the_window() {
+fn show_me_rings_the_button_of_the_menu_with_a_tool_that_left_the_row() {
     let _serial = serial();
     let mut player = Player::started(DESKTOP);
-    player.plays(5);
+    player.plays(2);
+    player.skip();
+    player.solid();
+    for _ in 0..3 {
+        player.skip();
+    }
     player.shell.resize(600.0, 900.0);
     player.shell.settle_page();
-    let tool = player.shell.text_bounds("Fillet").expect("a tool");
-    // The row of tools ends before this button, wherever the font puts the tool.
-    let end = player.shell.text_bounds("All tools").expect("a button").x;
-    assert!(
-        tool.x + tool.width > end,
-        "the tool shows: {tool:?} before {end}"
-    );
-    player.shows("View");
+    let text = player.shell.lesson_text().expect("a card shows");
+    assert!(text.contains("[Hole]"), "{text}");
+    assert_eq!(player.shell.text_bounds("Hole"), None, "it left the row");
     let ring = player.ring();
-    let holds = |ring: iced::Rectangle| ring.x >= 0.0 && ring.x + ring.width <= end;
-    let beside = |ring: iced::Rectangle| ring.y <= tool.y && ring.y + ring.height >= tool.y;
-    assert!(holds(ring) && beside(ring), "{ring:?} with {tool:?}");
-    player.wheel_back(ring.center());
-    let away = player.shell.lesson_ring().expect("the ring follows");
-    assert!(away.x > ring.x + 10.0, "{away:?} jumped back to {ring:?}");
-    player.shows("View");
-    assert_eq!(player.ring(), ring, "another press scrolls to it again");
+    player.press(ring.center());
+    player.shell.settle_page();
+    assert!(player.shell.text_bounds("Hole").is_some(), "{ring:?}");
+    player.shell.key("Escape");
     player.shell.resize(DESKTOP.0, DESKTOP.1);
+    player.shell.settle_page();
+    player.shows("Hole");
     player.shell.driver_msg("lesson:skip");
     player.shell.settle_page();
-    assert!(player.shell.text_bounds("Show me").is_some());
     assert_eq!(
         player.shell.lesson_ring(),
         None,

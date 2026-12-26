@@ -20,6 +20,8 @@ pub const MENU_WIDTH: f32 = 210.0;
 const SEPARATOR_HEIGHT: f32 = 9.0;
 /// Size of an entry's icon.
 const MENU_ICON: f32 = 16.0;
+/// Size of the arrow of an entry with a submenu.
+const CHEVRON: f32 = 14.0;
 /// Height of a row with one detail line under its label.
 const DETAIL_ROW_HEIGHT: f32 = 44.0;
 /// Space between a menu's outline and its rows.
@@ -178,6 +180,11 @@ impl<Message> MenuItem<Message> {
         self.on_press.is_some() || !self.submenu.is_empty()
     }
 
+    #[must_use]
+    pub const fn has_submenu(&self) -> bool {
+        !self.submenu.is_empty()
+    }
+
     fn height(&self, lead: f32) -> f32 {
         if self.separator {
             SEPARATOR_HEIGHT
@@ -261,16 +268,12 @@ fn rows<'a, Message: Clone + 'a>(
         }
         let enabled = item.is_enabled();
         let ink = if enabled { INK } else { DISABLED_INK };
-        let trailing: Element<'a, Message> = if item.submenu.is_empty() {
-            text(item.shortcut.clone().unwrap_or_default())
-                .size(TEXT_SMALL)
-                .color(DISABLED_INK)
-                .into()
-        } else {
-            icon(Icon::ChevronRight, 14.0, DISABLED_INK)
-        };
+        let trailing = row![text(item.shortcut.clone().unwrap_or_default())
+            .size(TEXT_SMALL)
+            .color(DISABLED_INK)]
+        .push((!item.submenu.is_empty()).then(|| icon(Icon::ChevronRight, CHEVRON, DISABLED_INK)))
+        .align_y(iced::Alignment::Center);
         let room = label_room(item, lead);
-        let cut = crate::text_width(&item.label, TEXT_BODY) > room;
         let label = label(item, ink, room, detail_room(item, lead));
         let check = checks.then(|| {
             let mark: Element<'a, Message> = if item.checked == Some(true) {
@@ -322,13 +325,7 @@ fn rows<'a, Message: Clone + 'a>(
                 .clone()
                 .or_else(|| hovered.map(|_| on_hover(hovered))),
         );
-        let entry: Element<'a, Message> = if cut {
-            // Above the entry its name would read as the one of the entry it covers.
-            crate::tooltip::name_tooltip(entry, item.label.clone())
-        } else {
-            entry.into()
-        };
-        mouse_area(entry)
+        mouse_area(with_cut_text(entry, item, room))
             .on_enter(item.on_enter.clone().unwrap_or_else(|| on_hover(hovered)))
             .into()
     });
@@ -344,11 +341,27 @@ fn rows<'a, Message: Clone + 'a>(
     } else {
         column(rows).into()
     };
-    container(rows)
-        .style(panel_style)
-        .padding(MENU_PADDING)
-        .width(MENU_WIDTH)
-        .into()
+    // A press on a greyed entry or beside the entries stays in the menu instead of closing it.
+    crate::shield(
+        container(rows)
+            .style(panel_style)
+            .padding(MENU_PADDING)
+            .width(MENU_WIDTH),
+    )
+}
+
+/// `entry` with a tip showing the name of `item` whole where `room` cuts it.
+fn with_cut_text<'a, Message: Clone + 'a>(
+    entry: impl Into<Element<'a, Message>>,
+    item: &MenuItem<Message>,
+    room: f32,
+) -> Element<'a, Message> {
+    if crate::text_width(&item.label, TEXT_BODY) > room {
+        // Above the entry its name would read as the one of the entry it covers.
+        crate::tooltip::name_tooltip(entry, item.label.clone())
+    } else {
+        entry.into()
+    }
 }
 
 /// An entry's label on one line in `ink`, cut with an ellipsis past `room`, with its detail
@@ -395,13 +408,15 @@ fn detail_room<Message>(item: &MenuItem<Message>, lead: f32) -> f32 {
     label_room(item, lead) - gap
 }
 
-/// Width of the shortcut or the chevron ending an entry's row.
+/// Width of the shortcut and the chevron ending an entry's row.
 fn trailing_width<Message>(item: &MenuItem<Message>) -> f32 {
-    if item.submenu.is_empty() {
-        crate::text_width(item.shortcut.as_deref().unwrap_or_default(), TEXT_SMALL)
+    let shortcut = crate::text_width(item.shortcut.as_deref().unwrap_or_default(), TEXT_SMALL);
+    let chevron = if item.submenu.is_empty() {
+        0.0
     } else {
-        14.0
-    }
+        CHEVRON
+    };
+    shortcut + chevron
 }
 
 /// A context menu at `position` in window coordinates, dismissed by a press outside it.
@@ -481,6 +496,8 @@ pub fn bounded_context_menu<'a, Message: Clone + 'a>(
     if let Some(index) = open_submenu {
         let above: f32 = heights(items).take(index).sum();
         if let Some(parent) = items.get(index).filter(|i| !i.submenu.is_empty()) {
+            // The rows of a menu that scrolls lie higher than their heights add up to.
+            let lowest = (max_height - menu_height(&parent.submenu)).max(0.0);
             layers = layers.push(
                 iced::widget::pin(focus::area(
                     resting(list(
@@ -493,7 +510,7 @@ pub fn bounded_context_menu<'a, Message: Clone + 'a>(
                     menu_key(Some(index)),
                 ))
                 .x(position.x + MENU_WIDTH - 6.0)
-                .y(position.y + above),
+                .y(position.y + above.min(lowest)),
             );
         }
     }

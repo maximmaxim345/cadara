@@ -3537,6 +3537,18 @@ impl ShellHarness {
         ui.operate(&renderer, operation);
     }
 
+    /// The groups of the toolbar after the shell's own by their caption, each with its tools by their label.
+    #[must_use]
+    pub fn toolbar(&self) -> Vec<(String, Vec<String>)> {
+        let groups = self.app.toolbar_groups(false).into_iter().skip(1);
+        groups
+            .map(|group| {
+                let tools = group.tools.into_iter().map(|tool| tool.label);
+                (group.caption, tools.collect())
+            })
+            .collect()
+    }
+
     /// The tools the tool search lists for `text`, each with whether it takes a press.
     #[must_use]
     pub fn found_tools(&self, text: &str) -> Vec<(String, bool)> {

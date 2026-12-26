@@ -52,8 +52,8 @@ impl Page {
 
     fn toolbar(tool: Tool<&'static str>) -> Self {
         let group = ToolGroup::new("Create", vec![tool]);
-        Self::new(icara::scrolling_toolbar(
-            &[group],
+        Self::new(icara::fitting_toolbar(
+            vec![group],
             space().into(),
             |_, _| "variants",
         ))

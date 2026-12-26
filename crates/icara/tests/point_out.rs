@@ -5,16 +5,18 @@ use iced::advanced::renderer::Headless;
 use iced::advanced::widget::Tree;
 use iced::advanced::{clipboard, layout, mouse, Layout, Shell};
 use iced::time::Instant;
-use iced::widget::Id;
-use iced::widget::{button, column, container, row, scrollable, space, stack, text};
+use iced::widget::{button, column, container, row, scrollable, space, stack, text, Id};
 use iced::{window, Element, Event, Font, Pixels, Point, Rectangle, Size};
 
 const WINDOW: Size = Size::new(400.0, 300.0);
+/// Around the button opening a menu with Hole.
+const MORE: Id = Id::new("more");
 
 /// What the app is told of `label` on `page`.
 fn told(page: Element<'static, Pointed>, label: &str) -> Vec<Pointed> {
     let wanted = PointOut {
         labels: vec![label.to_owned()],
+        behind: vec![("Hole".into(), MORE), ("Trim".into(), icara::STRIP_MORE)],
         ring: true,
         ..PointOut::default()
     };
@@ -173,13 +175,10 @@ fn a_button_is_found_before_a_field_of_the_same_name_in_its_dialog() {
 #[test]
 fn a_control_scrolls_into_view_past_a_text_that_scrolls_itself() {
     let card = container(scrollable(text("Press Slot")).height(20)).id(NO_CONTROL);
-    let tool = |label| button(text(label)).width(300).height(40);
-    let strip = icara::side_scroll::side_scroll(row![tool("Line"), tool("Rect"), tool("Slot")]);
-    let slot = found(column![card, strip].into(), "Slot").expect("the tool");
-    assert!(
-        slot.x >= 0.0 && slot.x + slot.width <= WINDOW.width,
-        "{slot:?}"
-    );
+    let tool = |label| button(text(label)).width(40).height(100);
+    let tools = scrollable(column![tool("Line"), tool("Rect"), tool("Slot")]).height(120);
+    let slot = found(column![card, tools].into(), "Slot").expect("the tool");
+    assert!(slot.y >= 20.0 && slot.y + slot.height <= 140.0, "{slot:?}");
 }
 
 #[test]
@@ -215,4 +214,43 @@ fn a_small_button_at_the_end_of_a_heading_is_found_alone() {
     let list = icara::collapsible_panel("Parameters", false, Pointed::Pressed, button, space());
     let button = found(list.width(300).into(), "+ Parameter").expect("the button");
     assert!(button.x > 150.0 && button.width < 120.0, "{button:?}");
+}
+
+#[test]
+fn the_button_of_a_menu_stands_in_for_a_control_that_does_not_show() {
+    let more = || container(button(text("3 more")).width(60).height(40)).id(MORE);
+    let named = container(button(text("Hole")).width(90).height(30)).id(USER_NAMES);
+    let page = column![more(), named];
+    assert_eq!(found(page.into(), "Hole"), bounds(0.0, 0.0, 60.0, 40.0));
+    assert_eq!(found(more().into(), "Line"), None, "only for its own tools");
+    let tool = button(text("Hole")).width(40).height(40);
+    let page = row![more(), tool];
+    assert_eq!(found(page.into(), "Hole"), bounds(60.0, 0.0, 40.0, 40.0));
+}
+
+#[test]
+fn a_control_scrolled_out_of_view_is_brought_into_it() {
+    let page = || {
+        let rows = column![
+            space().height(250),
+            button(text("Fillet")).width(80).height(30),
+            space().height(250),
+        ];
+        scrollable(rows).height(100)
+    };
+    let shown = found(page().into(), "Fillet").expect("the button");
+    assert!(
+        shown.y >= 0.0 && shown.y + shown.height <= 100.0,
+        "{shown:?}"
+    );
+}
+
+#[test]
+fn more_of_the_tool_strip_stands_in_for_a_tool_outside_it() {
+    let line = icara::Tool::new(icara::Icon::Line, "Line", false, Some(Pointed::Pressed));
+    let strip = || icara::tool_strip(vec![line.clone()], None, Pointed::Pressed, false, 200.0);
+    let line = found(strip(), "Line").expect("the strip has Line");
+    let more = found(strip(), "Trim").expect("the strip has More");
+    assert!(more.x >= line.x + line.width, "{more:?} beside {line:?}");
+    assert!(more.x + more.width <= 200.0, "{more:?}");
 }

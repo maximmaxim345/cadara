@@ -181,12 +181,14 @@ The hinge:
   closes and with Fit, also while the card is folded. So the next step can
   be read without covering the part, and opening the card moves nothing.
 - `Show me` beside `Skip` or `Done` scrolls to the control the text names and
-  draws a ring around it. Pressing it again goes to the next one the text
+  draws a ring around it, or around the `more` button of its group when the
+  tool left the toolbar's row (`ux-core.md` 5.3), or around the `More` of a
+  phone's tool strip when the strip doesn't have it. Pressing it again goes to the next one the text
   names, starting over with another step or text. The next press anywhere
   ends the ring, and the link is only there while the page shows such a
   control.
 - The ring follows its control without scrolling to it again, so the user can
-  look at the rest of the toolbar. A tool comes before a step or part the
+  look at the rest of the page. A tool comes before a step or part the
   user gave the same name. The names in the suggestion bar and on the tabs
   never get a ring.
 - It takes no keys while the keyboard's ring is elsewhere: Enter and Esc keep

@@ -1067,11 +1067,11 @@ the button's variant: the button shows its icon and its tip names it
 ("Center rectangle (R)"). A press on the button, or its key, arms that
 variant. The choice is remembered per user in the library state, like
 `Show all constraints`, so it survives a relaunch and holds in every
-document. The Draw group gives up width last: it keeps all its tools until
-every other group is down to three, then scrolls on its own like them
-(`ToolGroup::narrows_last`), and on Compact and Phone
-windows the `▾` sits in the scrolling toolbar too, acting on a tap while a
-finger drag along the toolbar scrolls it. The tool gallery (`All tools`)
+document. A tool that left a narrow toolbar opens its variants as a submenu
+of its group's menu, and under touch density the variants of every tool are
+in that menu, as the `▾` is too narrow for a finger (`ux-core.md` 5.3). A
+Phone's tool strip has no `▾` either, its `More` opens the tool gallery. The
+gallery (`All tools`)
 shows a tile per variant in place of the button, whose label wraps onto
 the line a greyed tile keeps for its reason.
 

@@ -558,9 +558,22 @@ impl App {
         let named = self.lessons.control.is_some();
         let text = shown.and_then(|shown| shown_text(shown, self.page(), named));
         let labels = text.map_or_else(Vec::new, |text| controls(&text));
+        let groups = if labels.is_empty() {
+            Vec::new()
+        } else {
+            self.toolbar_groups(false)
+        };
+        let behind = groups.into_iter().flat_map(|group| {
+            let more = icara::more_id(&group.caption);
+            let tools = group.tools.into_iter();
+            tools.flat_map(move |tool| {
+                [more.clone(), icara::STRIP_MORE].map(|more| (tool.label.clone(), more))
+            })
+        });
         let wanted = icara::PointOut {
             labels,
             turn: self.lessons.asked.saturating_sub(1),
+            behind: behind.collect(),
             ring: self.lessons.ringed,
             tools: false,
             way: Vec::new(),

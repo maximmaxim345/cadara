@@ -103,8 +103,6 @@ pub enum ShellMenu {
     Title,
     /// A dropdown of the toolbar.
     Toolbar(icara::Dropdown),
-    /// The variants of the tool at this index of the tool strip.
-    Strip(usize),
 }
 
 impl Tab {

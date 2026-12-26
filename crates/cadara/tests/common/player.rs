@@ -420,18 +420,6 @@ impl Player {
         assert_eq!(self.shell.lesson_ring(), None);
     }
 
-    /// Turns the wheel over `at` until a row there is back at its start.
-    pub fn wheel_back(&mut self, at: Point) {
-        use iced::mouse::{Event as Mouse, ScrollDelta};
-        let delta = ScrollDelta::Lines { x: 0.0, y: 5.0 };
-        let moved = Mouse::CursorMoved { position: at };
-        let turns = [Mouse::WheelScrolled { delta }; 10];
-        for event in std::iter::once(moved).chain(turns) {
-            self.shell.page_event(&iced::Event::Mouse(event));
-        }
-        self.shell.settle_page();
-    }
-
     pub fn rename_document(&mut self, name: &str) {
         for message in ["docrename", &format!("docname:{name}"), "doccommit"] {
             self.shell.msg(message);
