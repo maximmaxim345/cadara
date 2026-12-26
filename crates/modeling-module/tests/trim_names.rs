@@ -294,6 +294,7 @@ fn build(sketch: &Sketch, region: &ProfileRegion) -> BuiltModel {
         boundary: region.key.boundary.clone(),
         pattern: None,
         must_keep_half: true,
+        whole_sketch: false,
         accepted: Vec::new(),
     };
     add(
@@ -500,6 +501,7 @@ fn copies_of_one_arc_of_a_circle_have_the_regions_of_their_source() {
                         follows: true,
                     }),
                     must_keep_half,
+                    whole_sketch: false,
                     accepted: Vec::new(),
                 };
                 let family = there.picked_by(&copied, &pick);

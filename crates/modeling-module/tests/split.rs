@@ -849,6 +849,7 @@ fn a_piece_keeps_its_id_and_picks_while_the_plane_passes_other_features() {
             pattern: None,
             accepted: Vec::new(),
             must_keep_half: true,
+            whole_sketch: false,
         }]);
         add(&mut pd, 2, ModelingOperation::Extrude(plate));
         let plate = pd.build().bodies[0].id.clone();

@@ -672,6 +672,7 @@ fn add_ring(
             pattern: None,
             accepted: Vec::new(),
             must_keep_half: true,
+            whole_sketch: false,
         })
         .expect("the ring is a region");
     add(pd, id, ModelingOperation::Sketch(ring));
