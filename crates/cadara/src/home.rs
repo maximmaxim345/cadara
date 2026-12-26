@@ -241,6 +241,8 @@ pub enum HomeMessage {
     /// Creates `New project` in the collection right away.
     #[cfg_attr(not(debug_driver), allow(dead_code))]
     CreateProject(String),
+    /// Opens an empty part in a project of its own.
+    NewPart,
     DraftInput(String),
     SubmitDraft,
     CancelDraft,
@@ -376,11 +378,14 @@ const SECOND_LIST: Part = Part::Panel(3);
 /// The lessons, above or below the projects.
 const LESSONS: Part = Part::Panel(4);
 
+/// The name a new project starts with.
+pub const NEW_PROJECT: &str = "New project";
+
 /// Id of the in-place name field, focused when a draft starts.
 pub const DRAFT_ID: &str = "home-draft";
 
 /// Projects the first page lists as recent.
-const RECENT_PROJECTS: usize = 6;
+const RECENT_PROJECTS: usize = 5;
 
 /// What makes the new collection, project or folder being named, on a touch screen without its keys.
 pub fn draft_hint() -> &'static str {
@@ -517,10 +522,11 @@ impl App {
             HomeMessage::StartNewProject(collection) => {
                 return self.start_draft(Draft::NewProject {
                     collection,
-                    name: "New project".into(),
+                    name: NEW_PROJECT.into(),
                 });
             }
-            HomeMessage::CreateProject(collection) => self.new_project(&collection, "New project"),
+            HomeMessage::CreateProject(collection) => self.new_project(&collection, NEW_PROJECT),
+            HomeMessage::NewPart => return self.new_part(),
             HomeMessage::DraftInput(text) => {
                 if let Some(draft) = &mut self.home.draft {
                     draft.set_text(text);
@@ -1026,6 +1032,21 @@ impl App {
         if let Some(path) = self.create_project(collection, name) {
             self.open_project_file(&path);
         }
+    }
+
+    /// Makes a project in Personal and opens an empty part of the same name in it.
+    fn new_part(&mut self) -> iced::Task<Message> {
+        let root = storage::layout::projects_root();
+        let dir = storage::layout::collection_dir(&root, storage::layout::PERSONAL);
+        let taken = |name: &String| storage::fs::store().exists(&dir.join(name));
+        let mut names = (1..).map(|n| format!("Untitled {n}"));
+        let name = names.find(|name| !taken(name));
+        let path = name.and_then(|name| self.create_project(storage::layout::PERSONAL, &name));
+        let Some(path) = path.filter(|path| self.ensure_open(path)) else {
+            return iced::Task::none();
+        };
+        self.note_opened(&path);
+        self.new_document(&path, &project::FolderPath::Root, crate::workspaces::PART)
     }
 
     /// Writes an empty project into the collection, with a suffix when `name` is taken.
@@ -1764,11 +1785,7 @@ impl App {
         use iced::widget::column;
 
         let columns = self.page().card_columns();
-        let recent: Vec<iced::Element<'_, Message>> = self
-            .shown_cards()
-            .into_iter()
-            .map(|p| self.project_card(p))
-            .collect();
+        let recent = self.shown_cards();
         let mut collections: Vec<iced::Element<'_, Message>> = self
             .home_listing
             .collections
@@ -1793,7 +1810,13 @@ impl App {
         let heading = column![icara::display_heading("Recent projects")]
             .push(pills)
             .spacing(8);
-        let mut lessons = Some(self.home_part(LESSONS, self.learning_center(columns)));
+        // The lessons a new user is offered fill a phone, and the card would lie below all of them.
+        let on_top = phone && self.lessons.state.offer;
+        let lessons = column![]
+            .push(on_top.then(new_part_card))
+            .push(self.learning_center(columns))
+            .spacing(16);
+        let mut lessons = Some(self.home_part(LESSONS, lessons));
         let mut sections = column![]
             .push(lessons.take_if(|_| self.lessons.state.offer))
             .push(self.home_part(ACTIONS, heading))
@@ -1818,19 +1841,25 @@ impl App {
                     LIST,
                     iced::widget::container(icara::empty_state(
                         "No projects yet. A project holds your parts and assemblies.",
-                        [(
-                            "New project",
-                            Message::Home(HomeMessage::StartNewProject(
-                                storage::layout::PERSONAL.into(),
-                            )),
-                        )],
+                        [
+                            ("New part", Message::Home(HomeMessage::NewPart)),
+                            (
+                                "New project",
+                                Message::Home(HomeMessage::StartNewProject(
+                                    storage::layout::PERSONAL.into(),
+                                )),
+                            ),
+                        ],
                     ))
                     .padding([24, 0])
                     .center_x(iced::Length::Fill),
                 ),
             )
         } else {
-            sections.push(self.home_part(LIST, card_grid(recent, columns)))
+            let cards = recent.into_iter().map(|p| self.project_card(p));
+            let new = (!on_top).then(new_part_card);
+            let cards = new.into_iter().chain(cards).collect();
+            sections.push(self.home_part(LIST, card_grid(cards, columns)))
         };
         sections
             .push(icara::display_heading("Collections"))
@@ -2591,6 +2620,20 @@ fn field_hint<'a>(enter: &str, esc: &str) -> iced::Element<'a, Message> {
 
 const fn draft_input(text: String) -> Message {
     Message::Home(HomeMessage::DraftInput(text))
+}
+
+/// The first card of the recent projects, for a user who wants to draw and not to file.
+fn new_part_card<'a>() -> iced::Element<'a, Message> {
+    const NAME: &str = "+ New part";
+    let start = Message::Home(HomeMessage::NewPart);
+    let card = icara::card(
+        icara::card_title(NAME),
+        "Start drawing right away.",
+        iced::widget::space(),
+        icara::icon(icara::Icon::NewPart, 64.0, icara::theme::INK),
+        Some(start.clone()),
+    );
+    card_control(card, NAME.to_owned(), start, None)
 }
 
 /// `card` as a control of the keyboard, which knows it by `name`: Enter sends `open`, Space opens

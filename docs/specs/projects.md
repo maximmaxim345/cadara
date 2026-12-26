@@ -66,9 +66,16 @@ responsive grid (3 columns on Wide, 2 on Medium and Compact, 1 on Phone,
  ┌ Personal  (icon) ┐ ┌ Experiments (icon)┐ ┌ Education (icon) ┐
 ```
 
-- Recent projects: while there are none, a line says what a project holds
-  above a `New project` button, which starts the New project flow below
-  for Personal in its place. Up to 6 most recently opened projects. Card: small
+- Recent projects: the first card is `+ New part`, "Start drawing right
+  away." It makes a project in Personal and opens an empty Part in it, both
+  named `Untitled N` with the first number no project there has, so nobody
+  has to file a design before drawing it. On a phone it lies above the
+  Learning Center while a new user is offered a lesson, else five lessons
+  would hide it. While there are no projects, a line
+  says what a project holds above the buttons `New part`, which does the
+  same, and `New project`, which starts the New project flow below for
+  Personal in its place. After the card come up to 5 most recently opened
+  projects. Card: small
   thumbnail (the most recently edited document that has one, or the outline
   cube while none has, 72x48 px, top right), name,
   description (2 lines, ellipsis, no line without one), how many documents
@@ -272,6 +279,11 @@ document explorer.
   picked by Enter (`document-kinds.md` section 5), creates `Untitled N` in
   the selected folder (or root) and opens it in a new tab immediately
   without focusing the title.
+- The first Part of a project gets the project's name in place of `Untitled
+  1`, since a project named `Hook` most often starts with the hook. A project
+  that still has the name it started with, `New project` or one with a
+  number, gives its first Part `Untitled 1`, and so does a Part made after
+  another document.
 - `+ New folder`: inserts a folder row with an inline name field. Enter
   creates it. A new folder's name gets a numeric suffix when a document or
   folder beside it has it, as in `Parts (2)`.

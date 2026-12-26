@@ -1309,6 +1309,7 @@ impl App {
             "docname" => Message::Title(TitleMessage::DocRenameDraft(arg.replace('_', " "))),
             "doccommit" => Message::Title(TitleMessage::CommitDocRename),
             "home" => Message::Home(HomeMessage::Show),
+            "newpart" => Message::Home(HomeMessage::NewPart),
             "newproject" => Message::Home(HomeMessage::CreateProject(arg.replace('_', " "))),
             "exportproject" => {
                 let (index, target) = arg.split_once(':')?;

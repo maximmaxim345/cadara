@@ -24,6 +24,9 @@ fn project() -> ShellHarness {
     shell
 }
 
+/// The first card of the home page.
+const NEW_PART: &str = "+ New part";
+
 /// The home page listing four projects and the examples in a `width` x 900 window.
 fn home(width: f32) -> ShellHarness {
     let mut shell = ShellHarness::new();
@@ -89,11 +92,11 @@ fn arrows_pass_the_cards_of_every_grid() {
     let _serial = serial();
     for (width, columns) in [(1400.0, 3), (900.0, 2), (390.0, 1)] {
         let mut shell = home(width);
-        let first = first_project(&mut shell);
+        let first = NEW_PART.to_owned();
         until(&mut shell, "Tab", &first);
         let all = if columns == 1 {
             let mut names = vec![first.clone()];
-            for _ in 0..4 {
+            for _ in 0..5 {
                 shell.ui_key("ArrowDown");
                 names.push(shell.ui_ring().expect("a ring"));
             }
@@ -101,7 +104,7 @@ fn arrows_pass_the_cards_of_every_grid() {
         } else {
             cards(&mut shell)
         };
-        assert_eq!(all.len(), 5, "{width}: {all:?}");
+        assert_eq!(all.len(), 6, "{width}: {all:?}");
         shell.ui_key("Home");
         assert_eq!(shell.ui_ring().as_ref(), Some(&first), "{width}");
         shell.ui_key("ArrowDown");
@@ -109,11 +112,12 @@ fn arrows_pass_the_cards_of_every_grid() {
     }
 }
 
-/// The name of the first project card, which the page lists by the last use.
+/// Goes to the first project card, which the page lists by the last use after `New part`, and
+/// gives its name.
 fn first_project(shell: &mut ShellHarness) -> String {
-    let texts = shell.texts();
-    let heading = texts.iter().position(|text| text == "Recent projects");
-    texts[heading.expect("the home page") + 1].clone()
+    until(shell, "Tab", NEW_PART);
+    shell.ui_key("ArrowRight");
+    shell.ui_ring().expect("a ring")
 }
 
 #[test]
@@ -121,7 +125,6 @@ fn enter_opens_a_project_and_f2_renames_it() {
     let _serial = serial();
     let mut shell = home(1400.0);
     let first = first_project(&mut shell);
-    until(&mut shell, "Tab", &first);
     let fields = shell.field_count();
     shell.ui_key("F2");
     assert_eq!(shell.field_count(), fields + 1, "the name is typed");
@@ -137,7 +140,6 @@ fn space_opens_the_menu_of_a_card_and_delete_asks() {
     let _serial = serial();
     let mut shell = home(1400.0);
     let first = first_project(&mut shell);
-    until(&mut shell, "Tab", &first);
     shell.ui_key("Space");
     assert_eq!(shell.ui_ring().as_deref(), Some("Open"));
     shell.ui_key("Escape");
