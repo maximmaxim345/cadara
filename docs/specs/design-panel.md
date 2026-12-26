@@ -34,7 +34,7 @@ drawer starts at that step.
 ```
  ┌──────────────────────────────┐
  │ 6 cylinder inline engine     │  title box: plain text, wraps to 2 lines
- │ motor block              ⌄   │  chevron only on hover
+ │ motor block              ⌄   │  grey chevron, darker on hover
  └──────────────────────────────┘
  ┌──────────────────────────────┐
  │ Design                    ⌃  │  serif heading, 1 px rule below
@@ -643,10 +643,10 @@ Replaces the always-visible text input.
 
 - Idle: the title box shows the document name as plain wrapping text (max 2
   lines, then ellipsis), 16 px, in a translucent outlined panel. No input
-  chrome.
+  chrome. A grey `⌄` chevron at the right end says that it opens a menu.
 - In a session its small line ends with where the project's changes stand,
   such as "Assembly · Up to date" (`sessions.md` section 5).
-- Hover: `HOVER_FILL` background and a `⌄` chevron at the right end.
+- Hover: `HOVER_FILL` background, and the chevron turns to ink. Nothing moves.
 - Click (anywhere on the box): opens the document menu below the box, left
   aligned, same width:
   - `Rename` (F2 when the title has focus)

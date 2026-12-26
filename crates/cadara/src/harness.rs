@@ -4053,17 +4053,24 @@ impl ShellHarness {
     /// # Panics
     /// Panics when the window shows no text `label`.
     pub fn click_top_text(&mut self, label: &str) {
+        let at = self
+            .top_text_bounds(label)
+            .unwrap_or_else(|| panic!("the window shows no text `{label}`"))
+            .center();
+        self.press_at(at, iced::mouse::Button::Left, 1);
+    }
+
+    /// Where the topmost layer that shows the text `label` has it, as [`Self::text_bounds`] tells
+    /// it of the lowest one.
+    #[must_use]
+    pub fn top_text_bounds(&self, label: &str) -> Option<iced::Rectangle> {
         let mut find = FindText {
             label,
             found: None,
             topmost: true,
         };
         self.operate(&mut find);
-        let at = find
-            .found
-            .unwrap_or_else(|| panic!("the window shows no text `{label}`"))
-            .center();
-        self.press_at(at, iced::mouse::Button::Left, 1);
+        find.found
     }
 
     fn text_center(&self, label: &str) -> iced::Point {
@@ -4941,6 +4948,12 @@ impl ShellHarness {
     /// Every icon the window draws with its color, bottom layer first.
     #[must_use]
     pub fn icons(&self) -> Vec<(icara::Icon, iced::Color)> {
+        self.icons_under(iced::mouse::Cursor::Unavailable)
+    }
+
+    /// [`Self::icons`] while the mouse is where `mouse` says.
+    #[must_use]
+    pub fn icons_under(&self, mouse: iced::mouse::Cursor) -> Vec<(icara::Icon, iced::Color)> {
         struct Icons(Vec<(icara::Icon, iced::Color)>);
         impl iced::advanced::widget::Operation for Icons {
             fn traverse(
@@ -4960,7 +4973,6 @@ impl ShellHarness {
                     .extend(state.downcast_ref::<(icara::Icon, iced::Color)>());
             }
         }
-        let away = iced::mouse::Cursor::Unavailable;
         let mut renderer = headless_renderer();
         let mut ui = iced_runtime::UserInterface::build(
             self.app.view(),
@@ -4972,7 +4984,7 @@ impl ShellHarness {
         let redraw = iced::window::Event::RedrawRequested(iced::time::Instant::now());
         let _ = ui.update(
             &[iced::Event::Window(redraw)],
-            away,
+            mouse,
             &mut renderer,
             &mut iced::advanced::clipboard::Null,
             &mut Vec::new(),
@@ -4980,7 +4992,7 @@ impl ShellHarness {
         let style = iced::advanced::renderer::Style {
             text_color: icara::theme::INK,
         };
-        ui.draw(&mut renderer, &icara::theme::theme(), &style, away);
+        ui.draw(&mut renderer, &icara::theme::theme(), &style, mouse);
         let mut icons = Icons(Vec::new());
         ui.operate(&renderer, &mut icons);
         icons.0
