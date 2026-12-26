@@ -129,11 +129,10 @@ impl WalkState<'_> {
             return;
         }
         if open > 0 {
-            self.notes.push(StepNote {
+            self.notes.push(StepNote::new(
                 step,
-                message: "Part of the curve has no body behind it, so the rib leaves it out."
-                    .into(),
-            });
+                "Part of the curve has no body behind it, so the rib leaves it out.",
+            ));
         }
     }
 }

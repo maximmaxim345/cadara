@@ -149,7 +149,8 @@ stay faces of their own.
 | The play of a jar lid is above a tenth of the pitch | With this much play a lid barely holds. Enter less play. |
 | 30 turns or more | This thread has 40 turns, so every change takes some seconds. |
 
-These are info lines: they don't mark the step.
+These are info lines: they don't mark the step. The widths in them follow the
+document's length unit.
 
 A hole as wide as a screw takes a larger one, so while the size is the one
 it was fitted to, the line under Size reads "A 10 mm hole fits M12. M10

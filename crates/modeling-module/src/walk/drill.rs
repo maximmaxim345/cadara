@@ -126,11 +126,10 @@ impl WalkState<'_> {
             Err(CutError::Kernel) => return self.fail(step, HoleError::Kernel),
         };
         if stops_short {
-            self.notes.push(StepNote {
+            self.notes.push(StepNote::new(
                 step,
-                message: "The hole ends in the hollow. Pick All to drill the other side too."
-                    .into(),
-            });
+                "The hole ends in the hollow. Pick All to drill the other side too.",
+            ));
         }
         let body = self.body.clone();
         if before - self.volume_of(&body) > volume * 1e-6 {

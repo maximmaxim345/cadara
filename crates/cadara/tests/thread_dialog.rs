@@ -393,6 +393,24 @@ fn the_line_for_the_other_half_follows_the_units() {
     ));
 }
 
+#[test]
+fn the_line_of_a_wide_wall_follows_the_units() {
+    let mut part = rod_with_thread_dialog(16.0, 20.0);
+    part.msg("tsize:m10");
+    click_side(&mut part, 16.0);
+    part.settle();
+    assert_eq!(
+        dumped(&part, "debug dump status: info:"),
+        "This face is 16 mm wide, so 6.3 mm is turned off for M10."
+    );
+    part.msg("units:in");
+    part.settle();
+    assert_eq!(
+        dumped(&part, "debug dump status: info:"),
+        "This face is 0.6299 in wide, so 0.248 in is turned off for M10."
+    );
+}
+
 /// Clicks the side of a rod `height` mm up where the starting view sees it.
 fn click_rod(part: &mut WorkspaceHarness, diameter: f64, height: f64) {
     let across = diameter / 2.0 * std::f64::consts::FRAC_1_SQRT_2;

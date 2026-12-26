@@ -526,7 +526,9 @@ impl PartWorkspace {
                 self.cancel_text(cx);
             }
         } else if Self::polygon_draft(&cx.read()).is_some() {
-            if !Self::polygon_changed(&cx.read()) {
+            if Self::polygon_changed(&cx.read()) {
+                self.notify(KEEPS_CHANGES.into());
+            } else {
                 self.update_sketch_polygon(cx, PolygonMessage::Cancel);
             }
         } else if self.confirm_delete_steps.is_some() {

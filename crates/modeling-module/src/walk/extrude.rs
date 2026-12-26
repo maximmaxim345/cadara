@@ -593,12 +593,10 @@ impl WalkState<'_> {
                     let Some((solids, volume, added)) = before else {
                         let parts = fused.solids().len();
                         if parts > 1 {
-                            self.notes.push(StepNote {
-                                step,
-                                message: format!(
-                                    "This makes {parts} separate parts, since its pieces don't touch."
-                                ),
-                            });
+                            let message = format!(
+                                "This makes {parts} separate parts, since its pieces don't touch."
+                            );
+                            self.notes.push(StepNote::new(step, message));
                         }
                         return;
                     };
@@ -635,13 +633,11 @@ impl WalkState<'_> {
                             Some(Turn::Inside) | None => "",
                         };
                         warn(&mut self.warnings, format!("This adds nothing.{hint}"));
-                    } else if fused.solids().len() > solids.len() && self.last_fuse != LastFuse::SteppedAside
+                    } else if fused.solids().len() > solids.len()
+                        && self.last_fuse != LastFuse::SteppedAside
                     {
-                        self.notes.push(StepNote {
-                            step,
-                            message: "Doesn't touch the body, so this becomes a separate part."
-                                .into(),
-                        });
+                        let message = "Doesn't touch the body, so this becomes a separate part.";
+                        self.notes.push(StepNote::new(step, message));
                     }
                 })
             }

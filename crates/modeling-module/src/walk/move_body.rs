@@ -92,10 +92,8 @@ impl WalkState<'_> {
         let looks = to_frame * Vector3::z();
         let seated = self.seats(from, to);
         if let Some(seated) = seated {
-            self.notes.push(StepNote {
-                step,
-                message: seat_note(seated && !align.flip).into(),
-            });
+            self.notes
+                .push(StepNote::new(step, seat_note(seated && !align.flip)));
         }
         let from_looks = from_frame * Vector3::z();
         if self.preview_step == Some(step) {

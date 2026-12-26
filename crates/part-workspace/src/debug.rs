@@ -534,7 +534,8 @@ impl PartWorkspace {
                 for note in s.outbox.step_notes.iter().filter(|n| n.step == step.id) {
                     lines.push(format!(
                         "debug dump step: {row} {} info: {}",
-                        step.name, note.message
+                        step.name,
+                        note.text(Self::units(cx))
                     ));
                 }
                 if let Some(note) = self.flip_note(cx, step) {

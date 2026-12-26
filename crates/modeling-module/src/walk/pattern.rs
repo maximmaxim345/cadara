@@ -488,7 +488,7 @@ impl WalkState<'_> {
             [only] => format!("Instance {only} lands on the original."),
             several => format!("Instances {} land on the original.", several.join(", ")),
         };
-        self.notes.push(StepNote { step, message });
+        self.notes.push(StepNote::new(step, message));
     }
 
     fn warn_instances(&mut self, step: Uuid, instances: &[String], what: &str) {

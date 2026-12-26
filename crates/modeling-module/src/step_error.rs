@@ -1,5 +1,7 @@
 use crate::body::BodyId;
 use crate::expression::{ExpressionError, LengthUnit, Units};
+use crate::number::Unit;
+use crate::number_text::with_unit;
 use crate::operation::coil::MAX_TURNS;
 use crate::operation::import::TRIANGLES;
 use crate::operation::open_chain::ChainError;
@@ -49,7 +51,59 @@ impl StepError {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StepNote {
     pub step: Uuid,
+    /// With its sizes in millimeters.
     pub message: String,
+    /// What the message says, when it names sizes.
+    pub sizes: Option<FarWall>,
+}
+
+impl StepNote {
+    pub(crate) fn new(step: Uuid, message: impl Into<String>) -> Self {
+        Self {
+            step,
+            message: message.into(),
+            sizes: None,
+        }
+    }
+
+    pub(crate) fn sized(step: Uuid, wall: FarWall) -> Self {
+        Self {
+            step,
+            message: wall.text(Units::default()),
+            sizes: Some(wall),
+        }
+    }
+
+    /// The message with its sizes in `units`.
+    #[must_use]
+    pub fn text(&self, units: Units) -> String {
+        (self.sizes.as_ref()).map_or_else(|| self.message.clone(), |wall| wall.text(units))
+    }
+}
+
+/// A wall much wider or narrower than the thread cut into it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FarWall {
+    /// Whether it is a rod, not a hole.
+    pub boss: bool,
+    pub across: Length,
+    /// How much its width changes.
+    pub off: Length,
+    /// The size of the thread, as `M10`.
+    pub size: String,
+}
+
+impl FarWall {
+    fn text(&self, units: Units) -> String {
+        let [across, off] =
+            [self.across, self.off].map(|size| with_unit(units, Unit::Millimeter, size.to_mm()));
+        let size = &self.size;
+        if self.boss {
+            format!("This face is {across} wide, so {off} is turned off for {size}.")
+        } else {
+            format!("This hole is {across} wide, so it is widened by {off} for {size}.")
+        }
+    }
 }
 
 /// A step that applied but likely not as meant.

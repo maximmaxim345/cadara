@@ -97,7 +97,7 @@ impl WalkState<'_> {
     }
 
     fn note(&mut self, step: Uuid, message: String) {
-        self.notes.push(StepNote { step, message });
+        self.notes.push(StepNote::new(step, message));
     }
 
     /// The center of a gear, the way its first tooth points at no turn, and the way it grows.
