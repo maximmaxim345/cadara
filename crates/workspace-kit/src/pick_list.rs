@@ -73,20 +73,49 @@ pub fn layer<'a, M: Clone + 'a>(
     ))
 }
 
+/// What an entry of a pick list is called.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Label {
+    /// `Edge of Extrude 1`: the kind of thing and the name of what it belongs to.
+    Of(&'static str, String),
+    Name(String),
+}
+
+impl std::fmt::Display for Label {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Of(kind, name) => write!(f, "{kind} of {name}"),
+            Self::Name(name) => f.write_str(name),
+        }
+    }
+}
+
+impl From<String> for Label {
+    fn from(name: String) -> Self {
+        Self::Name(name)
+    }
+}
+
+impl From<&str> for Label {
+    fn from(name: &str) -> Self {
+        Self::Name(name.to_owned())
+    }
+}
+
 /// `labels` with those that read the same numbered in list order, like `Edge 2 of Extrude 1`.
 #[must_use]
-pub fn numbered(labels: &[String]) -> Vec<String> {
+pub fn numbered(labels: &[Label]) -> Vec<String> {
     labels
         .iter()
         .enumerate()
         .map(|(i, label)| {
             if labels.iter().filter(|l| *l == label).count() < 2 {
-                return label.clone();
+                return label.to_string();
             }
             let n = labels[..i].iter().filter(|l| *l == label).count() + 1;
-            match label.split_once(" of ") {
-                Some((kind, step)) => format!("{kind} {n} of {step}"),
-                None => format!("{label} {n}"),
+            match label {
+                Label::Of(kind, name) => format!("{kind} {n} of {name}"),
+                Label::Name(name) => format!("{name} {n}"),
             }
         })
         .collect()

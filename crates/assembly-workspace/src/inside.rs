@@ -22,6 +22,7 @@ use uuid::Uuid;
 use workspace::{Read, Suggestion};
 use workspace_kit::documents::{inline_host, occurrence_name, source_name};
 use workspace_kit::kinds::Kind;
+use workspace_kit::pick_list::Label;
 
 /// The row of the occurrence `index` of `model`, which the assembly `within` places at `path`.
 struct InsideRow {
@@ -338,23 +339,25 @@ impl AssemblyWorkspace {
     /// What the entries of a pick list show: a face or edge with its part, and each part with the
     /// assembly placing it.
     pub(crate) fn candidate_labels(cx: &ViewCx<'_>, candidates: &[PickCandidate]) -> Vec<String> {
-        let of = |kind: &str, name: &TopoName| {
+        let of = |kind: &'static str, name: &TopoName| {
             let path: Vec<Uuid> = name.instances().collect();
             if path.is_empty() {
-                kind.to_owned()
+                kind.into()
             } else {
-                format!("{kind} of {}", Self::placed_name(cx, &path))
+                Label::Of(kind, Self::placed_name(cx, &path))
             }
         };
-        let labels: Vec<String> = candidates
+        let labels: Vec<Label> = candidates
             .iter()
             .map(|candidate| match candidate {
                 PickCandidate::Pick(hit) if hit.kind == SubshapeKind::Edge => of("Edge", &hit.name),
                 PickCandidate::Pick(hit) | PickCandidate::FaceEdges(hit, _) => {
                     of("Face", &hit.name)
                 }
-                PickCandidate::Placed(path) => Self::inside_name(cx, path),
-                PickCandidate::Plane(PlaneCandidate::World(plane)) => format!("{plane:?} plane"),
+                PickCandidate::Placed(path) => Self::inside_name(cx, path).into(),
+                PickCandidate::Plane(PlaneCandidate::World(plane)) => {
+                    format!("{plane:?} plane").into()
+                }
                 PickCandidate::Plane(PlaneCandidate::Face(face)) => of("Face", &face.name),
                 PickCandidate::Plane(PlaneCandidate::Datum(_)) => "Datum".into(),
                 PickCandidate::Body(_) => "Body".into(),

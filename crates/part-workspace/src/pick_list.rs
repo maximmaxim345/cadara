@@ -10,6 +10,7 @@ use modeling_workspace::viewport::pick_list::PickCandidate;
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
+use workspace_kit::pick_list::Label;
 
 impl PartWorkspace {
     /// The open pick list as a menu at the held press.
@@ -36,7 +37,7 @@ impl PartWorkspace {
     /// What the entries of a pick list show, numbering entries that would read the same
     /// in list order, like `Edge 2 of Extrude 1`.
     pub(crate) fn candidate_labels(cx: &ViewCx<'_>, candidates: &[PickCandidate]) -> Vec<String> {
-        let labels: Vec<String> = candidates
+        let labels: Vec<Label> = candidates
             .iter()
             .map(|c| Self::candidate_label(cx, c))
             .collect();
@@ -44,21 +45,22 @@ impl PartWorkspace {
     }
 
     /// What a pick list entry shows: the kind of thing and the step it comes from.
-    fn candidate_label(cx: &ViewCx<'_>, candidate: &PickCandidate) -> String {
+    fn candidate_label(cx: &ViewCx<'_>, candidate: &PickCandidate) -> Label {
         let steps = Self::steps(cx);
         let name = |id: Uuid| steps.iter().find(|s| s.id == id).map(|s| s.name.clone());
-        let of = |kind: &str, step: Uuid| {
-            name(step).map_or_else(|| kind.to_string(), |step| format!("{kind} of {step}"))
+        let of = |kind: &'static str, step: Uuid| {
+            name(step).map_or_else(|| kind.into(), |step| Label::Of(kind, step))
         };
         match candidate {
             PickCandidate::Pick(hit) if hit.kind == SubshapeKind::Face => {
-                Self::thread_label(cx, hit.thread).unwrap_or_else(|| of("Face", hit.name.step))
+                Self::thread_label(cx, hit.thread)
+                    .map_or_else(|| of("Face", hit.name.step), Into::into)
             }
             PickCandidate::FaceEdges(face, _) => of("Face", face.name.step),
             PickCandidate::Pick(hit) => of("Edge", hit.name.step),
             PickCandidate::Body(face) => Self::body_of(cx, &face.name).map_or_else(
                 || "Body".into(),
-                |body| Self::part_title(cx, &PartId::Body(body)),
+                |body| Self::part_title(cx, &PartId::Body(body)).into(),
             ),
             PickCandidate::Placed(_) => "Part".into(),
             PickCandidate::Region(sketch, _) => of("Region", *sketch),
@@ -88,9 +90,9 @@ impl PartWorkspace {
                     });
                 of(kind, *sketch)
             }
-            PickCandidate::Plane(PlaneCandidate::World(plane)) => format!("{plane:?} plane"),
+            PickCandidate::Plane(PlaneCandidate::World(plane)) => format!("{plane:?} plane").into(),
             PickCandidate::Plane(PlaneCandidate::Datum(id)) => {
-                name(*id).unwrap_or_else(|| "Datum".into())
+                name(*id).map_or_else(|| "Datum".into(), Into::into)
             }
             PickCandidate::Plane(PlaneCandidate::Face(face)) => of("Face", face.name.step),
         }
