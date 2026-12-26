@@ -43,6 +43,8 @@ const INVITE: &str = "Everyone you admit receives the whole project, including e
 const JOIN: &str = "The host chooses what you can edit. Joining downloads a local copy with all branches, history and attachments. Everyone in the session sees your display name and the drafts you have open, and your changes keep your name in the project's history.";
 const KEEP_OPEN: &str =
     "Keep this page open. Others can't reach you while it's closed or your device sleeps.";
+/// Between a code and the signaling service it is found over, in what `Copy code` copies.
+const FOUND_OVER: &str = ", signaling service ";
 const ALL_ROLES: &str = "All roles receive every branch, past change and attachment. Ending access can't take those back.";
 
 /// What the user typed, which no log shows, since codes and passwords are among it.
@@ -312,7 +314,8 @@ fn field<'a>(
     placeholder: &str,
 ) -> Element<'a, Message> {
     let max = match kind {
-        Field::Code => 64,
+        // It may come with the address of the signaling service.
+        Field::Code => 64 + MAX_SETTING,
         // A character has at most four bytes.
         Field::Name => 4 * 60,
         _ => MAX_SETTING,
@@ -329,6 +332,31 @@ fn field<'a>(
     icara::caption(label, icara::system_keyboard(input, value))
 }
 
+/// A pasted code, and the address of the signaling service that was copied with it.
+fn pasted(text: &str) -> (&str, Option<&str>) {
+    text.split_once(FOUND_OVER)
+        .map_or((text, None), |(code, address)| (code, Some(address.trim())))
+}
+
+/// An address as people read it.
+fn shown_address(address: &ServiceAddress) -> &str {
+    address.as_str().trim_end_matches('/')
+}
+
+/// How to use the signaling service at `address`, when `settings` name another one.
+fn other_service(address: &str, settings: &Settings) -> Option<String> {
+    match ServiceAddress::parse(address) {
+        Ok(wanted) if settings.service.as_ref() == Some(&wanted) => None,
+        Ok(wanted) => Some(format!(
+            "The host uses another signaling service, {}. Press Save in Connection settings to use it, then request to join again.",
+            shown_address(&wanted)
+        )),
+        Err(_) => Some(format!(
+            "The host uses the signaling service {address}, which this CADara can't use. Ask them for a code over another one."
+        )),
+    }
+}
+
 /// How the person at the other side is called within a sentence and at its start.
 fn called(host: Option<&Name>) -> (&str, &str) {
     host.map_or(("the host", "The host"), |host| {
@@ -336,17 +364,22 @@ fn called(host: Option<&Name>) -> (&str, &str) {
     })
 }
 
-/// Why a guest is not in a session.
+/// Why a guest is not in a session. `address` is that of the signaling service pasted with the
+/// code.
 pub fn not_joined(
     why: NotJoined,
     host: Option<&Name>,
     other_version: Option<Refusal>,
+    address: Option<&str>,
     settings: &Settings,
 ) -> String {
     let (within, first) = called(host);
+    let elsewhere = address.and_then(|address| other_service(address, settings));
+    let elsewhere =
+        elsewhere.map(|why| format!("Nobody on your local network has this code. {why}"));
     let refusal = match why {
         NotJoined::NoService => {
-            return "The signaling service can't be reached. Check your internet connection, or the address in Connection settings.".into();
+            return elsewhere.unwrap_or_else(|| "The signaling service can't be reached. Check your internet connection, or the address in Connection settings.".into());
         }
         NotJoined::NoWay if settings.relay.is_some() => {
             return format!("No connection to {within} works, also not over the relay. Check the relay address in Connection settings.");
@@ -357,7 +390,7 @@ pub fn not_joined(
         NotJoined::Refused(refusal) => refusal,
     };
     let told = match refusal {
-        Refusal::Absent => "Nobody hosts a session with this code now. Check the code, and ask the host whether the session is open.".into(),
+        Refusal::Absent => elsewhere.unwrap_or_else(|| "Nobody hosts a session with this code now. Check the code, and ask the host whether the session is open.".into()),
         Refusal::Wrong => "This code is not right. Check it and try again.".into(),
         Refusal::Ended => "This code is no longer valid. Ask the host for a new one.".into(),
         Refusal::Busy => "Too many people ask to join at once. Try again in a moment.".into(),
@@ -468,10 +501,13 @@ impl App {
             BoxMessage::Join => return self.open_session_box(Shown::Join),
             BoxMessage::Settings => {
                 let settings = self.sessions.settings();
+                let from_code = self.service_from_code();
                 let form = &mut self.boxes.form;
-                form.service = settings
-                    .service
-                    .map_or_else(String::new, |s| s.as_str().into());
+                form.service = match (&from_code, &settings.service) {
+                    (Some(address), _) => shown_address(address).into(),
+                    (None, Some(address)) => address.as_str().into(),
+                    (None, None) => String::new(),
+                };
                 let relay = settings.relay.as_ref();
                 form.relay = relay.map_or("", Relay::address).into();
                 form.relay_user = relay.map_or("", Relay::user).into();
@@ -629,6 +665,8 @@ impl App {
                 let stores = matches!(message, SessionMessage::Settings(_));
                 let task = self.update_sessions(message);
                 if stores && self.boxes.error.is_none() {
+                    // It failed with the settings before.
+                    self.sessions.forget_not_joined();
                     self.close_session_box();
                 }
                 return task;
@@ -668,12 +706,29 @@ impl App {
                 Ok(Some(SessionMessage::Start(path.clone(), name()?)))
             }
             Some(Shown::Join) if self.asks_for_code() => {
-                let code = Code::parse(&form.code)
+                let (code, address) = pasted(&form.code);
+                let code = Code::parse(code)
                     .map_err(|_| "A session code has 8 letters and digits, such as 4K7P WQ2M.")?;
-                Ok(Some(SessionMessage::Join(code, name()?)))
+                let settings = self.sessions.settings();
+                let other = address.and_then(|address| other_service(address, &settings));
+                // Without the signaling service of the host, only a host nearby can be found.
+                if let Some(why) = other.filter(|_| !self.boxes.finds_nearby(&settings)) {
+                    return Err(why);
+                }
+                let address = address.map(String::from);
+                Ok(Some(SessionMessage::Join(code, name()?, address)))
             }
             _ => Ok(None),
         }
+    }
+
+    /// The signaling service pasted with the code in the Join box, when the settings name another
+    /// one.
+    fn service_from_code(&self) -> Option<ServiceAddress> {
+        let joins = matches!(self.boxes.shown, Some(Shown::Join));
+        let (_, address) = pasted(&self.boxes.form.code);
+        let address = ServiceAddress::parse(address.filter(|_| joins)?).ok()?;
+        (self.sessions.settings().service.as_ref() != Some(&address)).then_some(address)
     }
 
     /// Whether the box of the project at `path` offers to start a session.
@@ -700,6 +755,17 @@ impl App {
         )
     }
 
+    /// What `Copy code` copies: the code, and the signaling service unless it is the one of
+    /// this build.
+    pub(crate) fn invitation(&self, path: &Path) -> Option<String> {
+        let code = self.sessions.host(path)?.code()?.text();
+        let settings = self.sessions.settings();
+        Some(match settings.own_service() {
+            Some(service) => format!("{code}{FOUND_OVER}{}", shown_address(service)),
+            None => code,
+        })
+    }
+
     fn keep_open_line(&self) -> Option<Element<'_, Message>> {
         self.boxes.in_browser.0.then(|| said(KEEP_OPEN).into())
     }
@@ -708,8 +774,7 @@ impl App {
         let Some(Shown::Session(path)) = &self.boxes.shown else {
             return iced::Task::none();
         };
-        let host = self.sessions.host(path);
-        let Some(code) = host.and_then(HostSession::code).map(Code::text) else {
+        let Some(code) = self.invitation(path) else {
             return iced::Task::none();
         };
         #[cfg(target_arch = "wasm32")]
@@ -875,6 +940,13 @@ impl App {
         let settings = self.sessions.settings();
         let nearby = self.boxes.finds_nearby(&settings);
         lines.extend((host.services()).filter_map(|service| service_line(service, nearby)));
+        let service = settings.own_service().filter(|_| shown.is_some());
+        let service = service.map(|service| {
+            hint(format!(
+                "Guests find you over your signaling service, {}. Copy code copies its address too.",
+                shown_address(service)
+            ))
+        });
         if let Some(why) = host.not_stored() {
             lines.push(StatusLine::error(format!(
                 "The session could not be stored, retrying. It goes on once it is. {why}"
@@ -891,6 +963,7 @@ impl App {
             format!("Session of {title}"),
             column![]
                 .push(code)
+                .push(service)
                 .push(said("You approve each person before sharing starts."))
                 .push(self.keep_open_line())
                 .push(self.error_line())
@@ -1000,7 +1073,7 @@ impl App {
                         format!("{host} is not there now.")
                     }
                     Trouble::Host(why) => {
-                        not_joined(*why, guest.host(), None, &self.sessions.settings())
+                        not_joined(*why, guest.host(), None, None, &self.sessions.settings())
                     }
                     Trouble::Exchange(error) => error.to_string(),
                 };
@@ -1068,6 +1141,7 @@ impl App {
                 *why,
                 joining.host(),
                 joining.other_version(),
+                self.sessions.joining_address(),
                 &settings,
             ))
         });
@@ -1141,6 +1215,23 @@ impl App {
             &form.service,
             "wss://",
         );
+        let from_code = self.service_from_code();
+        let from_code = from_code.filter(|address| form.service.trim() == shown_address(address));
+        let from_code = from_code.map(|_| {
+            let own = self.sessions.settings().service;
+            let saves = own.map_or_else(
+                || "Once you save it, your own sessions use it too.".into(),
+                |own| {
+                    format!(
+                        "Save puts it in place of {}, also for your own sessions.",
+                        shown_address(&own)
+                    )
+                },
+            );
+            icara::status_block([StatusLine::info(format!(
+                "This address comes from the code you pasted. {saves}"
+            ))])
+        });
         let relay = field(
             "Relay address",
             RELAY_ID,
@@ -1163,7 +1254,9 @@ impl App {
             "",
         );
         let fields = column![
-            column![service, hint("Helps devices find each other. It sees session codes and network addresses, and passes no project data.")].spacing(4),
+            column![service, hint("Helps devices find each other. It sees session codes and network addresses, and passes no project data.")]
+                .push(from_code)
+                .spacing(4),
             column![relay, hint("Only for networks that let no direct connection through. It passes all of the session's traffic, encrypted.")].spacing(4),
             user,
             password,

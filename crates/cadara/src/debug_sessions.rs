@@ -81,7 +81,8 @@ impl App {
             "replacecode" => SessionMessage::ReplaceCode(shown()?),
             "join" => {
                 let (code, called) = arg.split_once(':')?;
-                SessionMessage::Join(Code::parse(&code.replace('_', " ")).ok()?, name(called)?)
+                let code = Code::parse(&code.replace('_', " ")).ok()?;
+                SessionMessage::Join(code, name(called)?, None)
             }
             "hidedraft" => {
                 let label = self.others_draft_labels().get(arg.parse::<usize>().ok()?)?;
@@ -128,6 +129,10 @@ impl App {
     fn debug_participant(&self, path: &std::path::Path, n: &str) -> Option<project::ParticipantId> {
         let people = self.sessions.host(path)?.participants();
         Some(people.get(n.parse::<usize>().ok()?)?.id)
+    }
+
+    pub(crate) fn debug_session_invitation(&self) -> Option<String> {
+        self.invitation(&self.debug_session_project()?)
     }
 
     /// The code of the session the shown project hosts. It goes to a file and never to the log.

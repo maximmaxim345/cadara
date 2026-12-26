@@ -38,7 +38,8 @@ pub enum SessionMessage {
     End(PathBuf),
     ReplaceCode(PathBuf),
     /// Asks to join the session with this code under this name.
-    Join(Code, Name),
+    /// With the address of the signaling service that was pasted with the code.
+    Join(Code, Name, Option<String>),
     /// Gives up joining, or forgets why it failed.
     CancelJoin,
     /// Lets a person in, as the one with the same user id from before when told so.
@@ -110,6 +111,8 @@ pub struct Sessions {
     pub guests: BTreeMap<PathBuf, GuestSession>,
     /// The one that has no project yet.
     joining: Option<GuestSession>,
+    /// The address of the signaling service pasted with its code.
+    joining_address: Option<String>,
     /// The project of a session just joined, which shows once all of it arrived.
     arriving: Option<PathBuf>,
     own_branches: Vec<OwnBranch>,
@@ -169,6 +172,11 @@ impl Sessions {
 
     pub const fn joining(&self) -> Option<&GuestSession> {
         self.joining.as_ref()
+    }
+
+    /// The address of the signaling service pasted with the code of [`Self::joining`].
+    pub fn joining_address(&self) -> Option<&str> {
+        self.joining_address.as_deref()
     }
 
     /// The project of a session just joined, while it arrives.
@@ -407,7 +415,7 @@ impl App {
                 Some(_) => self.start_session(&path, self.known_person().name),
                 None => Ok(()),
             },
-            SessionMessage::Join(code, name) => self.join_session(code, name),
+            SessionMessage::Join(code, name, address) => self.join_session(code, name, address),
             SessionMessage::CancelJoin => {
                 self.sessions.joining = None;
                 Ok(())
@@ -743,12 +751,18 @@ impl App {
         ));
     }
 
-    fn join_session(&mut self, code: Code, name: Name) -> Result<(), String> {
+    fn join_session(
+        &mut self,
+        code: Code,
+        name: Name,
+        address: Option<String>,
+    ) -> Result<(), String> {
         let me = self.person(name)?;
         let device = self.sessions.device().map_err(|e| e.to_string())?;
         let guest = GuestSession::join(device, code, me, &self.reg);
         self.sessions.arriving = None;
         self.sessions.joining = Some(guest);
+        self.sessions.joining_address = address;
         Ok(())
     }
 
@@ -951,6 +965,7 @@ impl App {
         let Sessions {
             device: Some(device),
             joining: Some(guest),
+            joining_address,
             ..
         } = &mut self.sessions
         else {
@@ -963,7 +978,13 @@ impl App {
             if !had_failed && !self.boxes.shows_joining() {
                 let settings = &device.settings;
                 let other = guest.other_version();
-                let why = crate::session_boxes::not_joined(*why, guest.host(), other, settings);
+                let why = crate::session_boxes::not_joined(
+                    *why,
+                    guest.host(),
+                    other,
+                    joining_address.as_deref(),
+                    settings,
+                );
                 self.report_file_error(why);
             }
             return;

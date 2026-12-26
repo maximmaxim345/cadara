@@ -522,6 +522,120 @@ fn a_host_in_a_browser_reads_to_keep_the_page_open() {
 }
 
 #[test]
+fn a_code_goes_with_the_signaling_service_of_its_host() {
+    let mut both = Joining::new("boxes-own-service");
+    let address = both.service.address();
+    let address = address.as_str().trim_end_matches('/');
+    let service = format!(", signaling service {address}");
+    let mut host = Hosted::workshop(&both.service);
+    host.msg("invite");
+    host.msg("boxtype:name:Kim");
+    host.click_text("Start session");
+    until(&mut host, "the service", || (), is_reached);
+    assert!(says(&host, address));
+    let code = host.session_code().unwrap();
+    let invitation = host.session_invitation().unwrap();
+    assert_eq!(invitation, format!("{code}{service}"));
+
+    // The guest uses another one, which the box says before it asks anybody.
+    both.shell.msg(&format!("signaling:{NOBODY}"));
+    let invitation = pastes(&mut both);
+    assert!(invitation.ends_with(address));
+    both.shell.click_text("Request to join");
+    assert!(says(&both.shell, "The host uses another signaling service"));
+    both.shell.click_text("Connection settings\u{2026}");
+    both.shell.click_text("Save");
+    both.shell.click_text("Request to join");
+    both.until("the request", |shell, _, _| {
+        shell.shows_text("Waiting for Robin to let you in")
+    });
+}
+
+/// Opens the Join box again with what Robin copied for a guest, and returns that.
+fn pastes(both: &mut Joining) -> String {
+    let address = both.service.address();
+    let address = address.as_str().trim_end_matches('/');
+    let code = both.host.code().unwrap().text();
+    let invitation = format!("{code}, signaling service {address}");
+    both.shell.msg("canceljoin");
+    both.shell.msg("join");
+    let typed = invitation.replace(' ', "_");
+    both.shell.msg(&format!("boxtype:code:{typed}"));
+    invitation
+}
+
+#[test]
+fn a_guest_on_the_local_network_joins_without_the_service_of_the_host() {
+    // The machines of GitHub may have no multicast.
+    if std::env::var_os("GITHUB_ACTIONS").is_some() {
+        return;
+    }
+    let mut both = Joining::new("boxes-nearby-service");
+    both.robin.device.settings.local_network = true;
+    both.host.listen(&mut both.robin.device);
+    both.shell.msg("signaling:");
+    both.shell.msg("localnetwork:on");
+    pastes(&mut both);
+    both.shell.click_text("Request to join");
+    both.until("the request", |shell, _, _| {
+        shell.shows_text("Waiting for Robin to let you in")
+    });
+}
+
+#[test]
+fn a_guest_whose_host_is_not_nearby_reads_which_service_to_use() {
+    let mut both = Joining::new("boxes-far-service");
+    both.shell.msg("signaling:");
+    both.shell.msg("localnetwork:on");
+    pastes(&mut both);
+    both.shell.click_text("Request to join");
+    let nobody = "Nobody on your local network has this code. The host uses another signaling";
+    both.until("the answer", |shell, _, _| says(shell, nobody));
+    both.shell.click_text("Connection settings\u{2026}");
+    both.shell.click_text("Save");
+    assert!(!says(&both.shell, "Nobody"));
+    both.shell.click_text("Request to join");
+    both.until("the request", |shell, _, _| {
+        shell.shows_text("Waiting for Robin to let you in")
+    });
+}
+
+#[test]
+fn the_connection_settings_say_that_an_address_comes_from_the_code() {
+    let mut both = Joining::new("boxes-address-of-code");
+    let from_code = "This address comes from the code you pasted.";
+    both.shell.msg("signaling:");
+    pastes(&mut both);
+    both.shell.click_text("Connection settings\u{2026}");
+    assert!(says(&both.shell, from_code));
+    assert!(says(&both.shell, "your own sessions use it too"));
+    both.shell.click_text("Cancel");
+
+    // It would replace the one the guest uses.
+    both.shell.msg(&format!("signaling:{NOBODY}"));
+    both.shell.click_text("Connection settings\u{2026}");
+    let replaces = format!("Save puts it in place of {NOBODY}, also for your own sessions.");
+    assert!(says(&both.shell, from_code) && says(&both.shell, &replaces));
+    both.shell.msg("boxtype:service:wss://meet.example");
+    assert!(!says(&both.shell, from_code));
+    both.shell.click_text("Cancel");
+
+    // One that is no address stays out, and the guest's own one is no news.
+    both.shell
+        .msg("boxtype:code:4K7P_WQ2M,_signaling_service_here");
+    both.shell.click_text("Connection settings\u{2026}");
+    assert!(!says(&both.shell, from_code));
+    both.shell.click_text("Save");
+    let kept = Settings::stored(both.shell.projects_dir()).unwrap();
+    assert_eq!(kept.service.unwrap().as_str(), format!("{NOBODY}/"));
+    pastes(&mut both);
+    let address = both.service.address();
+    both.shell.msg(&format!("signaling:{}", address.as_str()));
+    both.shell.click_text("Connection settings\u{2026}");
+    assert!(!says(&both.shell, from_code));
+}
+
+#[test]
 fn a_window_that_lost_the_session_says_so_and_takes_it_back() {
     let mut both = Hosted::joined("boxes-lost", "shared");
     let file = both.shell.projects_dir().join("Workshop/host.state");

@@ -84,8 +84,15 @@ a project's files.
 
 - `Signaling service`: the address of the service. Empty means the one the
   app was built with, shown greyed in the field, or none. Host and guest
-  need the same one. When the host uses their own, the Invite box shows the
-  address under the code, and `Copy code` copies both.
+  need the same one. When the host uses their own, the Session box says under
+  the code "Guests find you over your signaling service,
+  wss://meet.example.com. Copy code copies its address too.", and the copied
+  text is "4K7P WQ2M, signaling service wss://meet.example.com".
+- A guest pastes that text into the code field as it is. When they use another
+  service, `Request to join` says "The host uses another signaling service,
+  wss://meet.example.com. Press Save in Connection settings to use it too,
+  then request to join again." Connection settings opens with the address
+  filled in. Nothing changes until they save it.
 - `Relay address`, `Relay user name` and `Relay password`: a relay (TURN)
   of the user's own, empty by default. Some networks let no direct
   connection through, and then the project passes through the relay. One
