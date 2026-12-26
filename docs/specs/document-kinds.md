@@ -17,8 +17,8 @@ views, `modeling-module` inserts and joints as they are today, drafts
 manipulator UX that stays.
 
 Editing a part in place with the rest of the assembly dimmed is in
-`edit-in-place.md`, a Drawing in `drawings.md`. Not in 0.1:
-parameters in assemblies (see question 2).
+`edit-in-place.md`, a Drawing in `drawings.md`, the parameters of an
+assembly in `assembly-parameters.md`.
 A STEP file with several parts imports as Assembly documents
 (`attachments-and-step-import.md` Part 3).
 
@@ -107,11 +107,13 @@ pub struct PlannedDocument<'a, 'b> { pub id: DocumentId, pub primary: DataId, /*
 ## 2. The assembly module
 
 New crate `crates/assembly-module`, `AssemblyModule`, UUID
-`bcff03ea-ea75-4f8f-9c7b-8f4129968a03`, name "Assembly", version 1. It
+`bcff03ea-ea75-4f8f-9c7b-8f4129968a03`, name "Assembly". It
 depends on `module`, `project` and `modeling-module` (for `BuiltModel`,
 `Occurrence`, `Placement`, `BodyId`, `TopoRef`, `SnapGeometry`, `SavedView`).
 There is no step timeline: an assembly is a set of instances, a list of
-joints and a list of inline parts.
+joints, a list of inline parts, and what the specs added since:
+patterns, motion links, exploded views, parameters, units and the files it
+was imported from.
 
 ### Persistent data
 
@@ -120,6 +122,12 @@ pub struct Assembly {
     instances: Vec<Instance>,
     joints: Vec<Joint>,
     parts: Vec<InlinePart>,
+    parameters: Parameters,          // assembly-parameters.md
+    patterns: Vec<InstancePattern>,  // assembly.md section 12
+    explosions: Vec<Explosion>,
+    files: Vec<ImportedFile>,        // attachments-and-step-import.md
+    motion_links: Vec<MotionLink>,   // assembly.md section 15
+    units: Units,
 }
 
 pub struct Instance {
@@ -127,11 +135,21 @@ pub struct Instance {
     /// The primary data of a Part or Assembly document, or an inline part of this assembly.
     pub source: DataId,
     pub target: InstanceTarget,
-    /// Empty: the name follows the source, numbered when it is placed several times.
+    /// Empty: the name follows the source, with `number` past its first placement.
     pub name: String,
+    /// Which placement of its source this is, from 1, kept when other placements go.
+    pub number: u32,
     pub placement: Placement,
     /// Joints never move a grounded instance.
     pub grounded: bool,
+    /// Placement numbers typed as expressions.
+    pub expressions: Expressions,
+    /// Values the placed part builds with in place of its parameters' own.
+    pub overrides: ParameterOverrides,
+    /// Where an imported instance comes from.
+    pub origin: Option<Box<FileOrigin>>,
+    /// The joint values of a flexible instance, `None` for a rigid one.
+    pub flexible: Option<Flexible>,
 }
 
 pub enum InstanceTarget { Whole, Body(BodyId) }
@@ -142,15 +160,23 @@ pub struct Joint {
     pub id: Uuid,
     pub name: String,
     pub kind: JointKind,
-    pub moving: Option<Snap>,
-    pub fixed: Option<Snap>,
+    pub first: Option<Box<Snap>>,
+    pub second: Option<Box<Snap>>,
+    pub axis: JointAxis,
     pub offset: [f64; 3],
     pub angle_deg: f64,
+    pub swing: Swing,
     pub flip: bool,
+    pub limits: JointLimits,
+    pub expressions: Expressions,
+    pub together: bool,
 }
 
 /// A point with a Z axis on one instance, named in the instance's source.
-pub struct Snap { pub instance: Uuid, pub at: SnapGeometry, pub on: Option<TopoRef> }
+pub struct Snap {
+    pub instance: Uuid, pub at: SnapGeometry, pub on: Option<TopoRef>,
+    pub oriented: bool, pub turned: Option<Turn>, // joint-alignment.md
+}
 ```
 
 - Joints reference (instance, stable name): `SnapGeometry` and `on` hold
@@ -170,7 +196,8 @@ pub struct Snap { pub instance: Uuid, pub at: SnapGeometry, pub on: Option<TopoR
 pub enum AssemblyTransaction {
     AddInstance(Instance),
     EditInstance { id: Uuid, change: InstanceChange },
-    /// Also removes every joint with a snap on it.
+    /// Also removes every joint with a snap on it and the motion links of those,
+    /// and takes it out of the patterns copying it.
     RemoveInstance(Uuid),
     AddJoint(Joint),
     EditJoint { id: Uuid, change: JointChange },
@@ -178,17 +205,25 @@ pub enum AssemblyTransaction {
     AddInlinePart(InlinePart),
     RenameInlinePart { data: DataId, name: String },
     RemoveInlinePart(DataId),
+    // Add, Edit and Remove of MotionLink, Pattern and Explosion alike,
+    // SetParameter, RenameParameter, DeleteParameter,
+    // SetLengthUnit, SetAngleUnit, AddFile, ReplaceFile
 }
-pub enum InstanceChange { SetPlacement(Placement), MoveNumbers(MovedNumbers), SetGrounded(bool), SetTarget(InstanceTarget), Rename(String) }
-// JointChange as today plus Rename(String)
+pub enum InstanceChange {
+    SetPlacement(Placement), MoveNumbers(MovedNumbers), SetGrounded(bool),
+    SetTarget(InstanceTarget), Rename(String), SetOverrides(ParameterOverrides),
+    SetExpression(Number, Option<Expression>), SetFlexible(bool),
+    SetPosition(Position), SetOrigin(Option<Box<FileOrigin>>),
+}
 ```
 
 - Edits of a missing instance or joint do nothing. `supersedes` follows
   `saved-format.md` section 5: two `SetPlacement`s of one instance, two
   `SetOffset`s of one joint and so on. A `MoveNumbers` supersedes an earlier
   one whose numbers it all sets.
-- Undo names: "Insert Leg", "Move Leg 1", "Ground Leg 1", "Add joint",
-  "Edit Revolute 1", "New part", "Rename part".
+- Entries are recorded as "Insert", "Move part", "Ground part", "Add
+  joint", "Edit joint", "New part", "Rename part" and so on
+  (`AssemblyTransaction`'s `undo_history_name`).
 - `AssemblyModule` implements `project::DataReferences` (section 3): its
   references are the sources of its instances.
 
@@ -200,12 +235,16 @@ pub struct AssemblySession {
     pub hidden: BTreeSet<Uuid>,
     pub hidden_inside: BTreeSet<Vec<Uuid>>, // by path, assembly.md section 16
     pub draft_notice: Option<String>,
-    pub drag: Option<DraftItem>,
+    /// The item of the draft once it was deleted under the dialog.
+    pub draft_deleted: Option<DraftItem>,
+    pub draft_parameters: Option<Parameters>,
+    pub drag: Vec<DraftItem>,
     pub animated: Vec<Joint>,
+    pub exploded: Option<Exploded>,
 }
 
 pub struct AssemblyDraft {
-    pub draft: module::draft::Draft<DraftItem>, // item: Instance(Instance) | Joint(Joint),
+    pub draft: module::draft::Draft<DraftItem>, // item: an Instance, Joint, Pattern, Explosion or MotionLink,
                                                 // origin: New(()) | Edit { edits: Vec<AssemblyTransaction> },
                                                 // preview, history, redo
     pub parameters_only: bool,
@@ -221,9 +260,9 @@ pub struct AssemblyUserData {
 
 - Drafts work like step drafts: `SessionChange::{OpenDraft, EditDraft,
   CheckpointDraft, UndoDraft, RedoDraft, SetDraftPreview, NoteDraft,
-  CloseDraft}` plus `ToggleHidden(Uuid)` and
-  `ToggleHiddenInside(Vec<Uuid>)`. `accept` returns `AddInstance` or
-  `AddJoint` for a new draft, the recorded edits for an edit draft, as one
+  CloseDraft}` and a few more, plus `ToggleHidden(Uuid)` and
+  `ToggleHiddenInside(Vec<Uuid>)`. `accept` returns the item's `Add`
+  for a new draft, the recorded edits for an edit draft, as one
   entry. `rebased` replays recorded edits onto the current item, a vanished
   item turns an edit draft into a new one with a notice.
 - Insert is a new instance draft (picker, then the manipulator and the
@@ -238,11 +277,14 @@ pub struct AssemblyUserData {
 
 ```rust
 pub trait Sources {
-    /// The model of `data` built to its end, ignoring its session.
-    fn built(&self, data: DataId) -> Result<Arc<BuiltModel>, SourceError>;
+    /// The model of `data` built to its end as an instance places it, ignoring its session.
+    fn built(&self, data: DataId, with: PlacedWith<'_>) -> Result<Arc<BuiltModel>, SourceError>;
+    // and, with defaults, the assembly it made, its failures and an attachment
 }
 
-pub enum SourceError { Missing, NotInsertable, Loop, Empty, MissingBody, Placement }
+pub enum SourceError {
+    Missing, NotInsertable, Loop, Empty, Fails, NothingWithValues, MissingBody, Placement, TooManyFaces,
+}
 
 impl Assembly {
     pub fn build(&self, session: Option<&AssemblySession>, sources: &dyn Sources) -> BuiltAssembly;
@@ -254,6 +296,7 @@ pub struct BuiltAssembly {
     pub instance_errors: Vec<(Uuid, SourceError)>,
     pub joint_errors: Vec<(Uuid, JointError)>,
     pub joint_moves: Vec<(Uuid, Option<Uuid>)>,
+    // and the failures, warnings, copies and placements of the later specs
 }
 ```
 
@@ -280,8 +323,8 @@ pub struct BuiltAssembly {
   of it, the names chain through the inner instance ids. An instance made
   flexible takes the model built with joint values of its own
   (`assembly.md` section 14). `InstanceTarget::Body` is only for parts.
-- The first instance of an assembly is grounded on creation (assembly.md
-  decision 2, with the toast offering Unground).
+- The first instance of an assembly is grounded on creation (`assembly.md`
+  section 4).
 
 ### The shared model cache
 
@@ -292,22 +335,24 @@ drafting module can use it later.
 ```rust
 pub struct ModelCache { /* Mutex<HashMap<(DataId, Build), Entry>> */ }
 
-pub enum Shown { Part(Arc<BuiltModel>), Assembly(Arc<BuiltAssembly>) }
+/// The model and what the data's kind built beside it, read with `output`:
+/// a `BuiltAssembly` for an assembly.
+pub struct Shown { /* .. */ }
 
 impl ModelCache {
     /// Built to its end, ignoring the session: what instances, thumbnails and export use.
     pub fn built(&self, view: &Arc<ProjectView>, data: DataId) -> Result<Arc<BuiltModel>, SourceError>;
     /// As this session shows it: draft, rollback bar, hidden parts.
-    pub fn shown(&self, view: &Arc<ProjectView>, data: DataId) -> Shown;
+    pub fn shown(&self, view: &Arc<ProjectView>, data: DataId) -> Option<Shown>;
 }
-impl Shown { pub fn model(&self) -> &Arc<BuiltModel>; }
+impl Shown {
+    pub fn model(&self) -> &Arc<BuiltModel>;
+    pub fn output<T: Any + Send + Sync>(&self) -> Option<Arc<T>>;
+}
 ```
 
-- As built: `Shown` is a struct of the model and what the data's kind
-  built beside it, read with `Shown::output` (`BuiltAssembly` for an
-  assembly). The cache builds each data through the `model_cache::Kind` of
-  its module, listed in `modules::kinds`.
-
+- The cache builds each data through the `model_cache::Kind` of its module,
+  listed in `modules::kinds`.
 - One `Arc<ModelCache>` per open project, owned by `cadara`, handed to every
   workspace and viewport plugin of that project. Every build of a part or an
   assembly goes through it, so a part used by three assemblies and open in
@@ -433,8 +478,8 @@ pub enum OwnDocumentError { NotInlinePart, Name(PathCreationError), Move(MoveDat
   document whose primary data reaches the host (`view.reaches(source,
   host)`), with "Table already uses this assembly".
 - After merges, branch switches and moves: the build fails every instance
-  whose source reaches its host with `SourceError::Loop` ("Drawer contains
-  this assembly, so it can't be placed here."). The rule depends only on the
+  whose source reaches its host with `SourceError::Loop` ("The placed
+  assembly contains this assembly, so it can't be placed here."). The rule depends only on the
   view, never on which tab built first, so every replica shows the same
   errors. Each assembly on the loop shows the error on the instance that
   closes it and still builds its other instances.
@@ -462,23 +507,22 @@ pub struct Tab {
     pub path: PathBuf,             // project folder
     pub document: DocumentId,
     pub data: DataId,              // primary data, or an inline part
-    pub workspace: WorkspaceState, // in cadara: the data's kind and its workspace
-    /// Editing in place: the assembly this data is edited inside, always `None` in 0.1.
+    pub workspace: WorkspaceState, // the data's kind and its workspace
+    /// Editing in place: the assembly this data is edited inside (`edit-in-place.md`).
     pub host: Option<Box<Host>>,
+    // and the tab's viewport, rename, menu, notice and History
 }
-pub struct Host { pub data: DataId, pub instance: Uuid, pub workspace: WorkspaceState }
+/// The Assembly as it was, for Back: its document, the instance edited, its
+/// workspace and its viewport.
+pub struct Host { /* .. */ }
 ```
 
 - A tab is document plus active data plus workspace. Opening a data focuses
   its tab if one is open. The workspace follows the data's module.
-- `WorkspaceState` is an enum in `cadara` (static dispatch). Each variant
-  implements the trait below, and `cadara` constructs it with what that
-  workspace needs (the model cache, the plugins), so the trait has no
-  constructor.
-- As built: `WorkspaceState` holds the data's `Kind` and its workspace as
-  a trait object. Each workspace implements `KindWorkspace` in `cadara`,
-  which opens it with the model cache and makes the `Shared` state its tabs
-  share, and `workspaces::kinds` lists them.
+- `WorkspaceState` (`crates/workspace-kit/src/kinds.rs`) holds the data's
+  `Kind` and its workspace as a trait object. Each workspace implements
+  `KindWorkspace`, which opens it with the model cache and makes the `Shared`
+  state its tabs share, and `workspaces::kinds` in `cadara` lists them.
 
 ### The `Workspace` trait
 
@@ -511,128 +555,47 @@ pub trait Workspace {
     fn escape(&mut self, cx: &mut Context<'_, Self::Shared>) -> bool;
     /// Closes an open row menu of the side panels, `false` when none was open.
     fn close_menu(&mut self) -> bool;
-    /// Whether a question that waits for an answer shows over the page, like the one before a delete.
-    fn asks(&self) -> bool { false }
-    /// The side panels went off screen, so no row of them stays under the pointer.
-    fn side_panels_hidden(&mut self) {}
     /// The tab comes to the front, newly opened or from the background.
     fn enter(&mut self, cx: &mut Context<'_, Self::Shared>);
-    /// The tab shows another point in History, whose copy of the project holds an empty session.
-    fn point_changed(&mut self, cx: &mut Context<'_, Self::Shared>) {}
     /// The tab goes to the background or closes: save the view.
     fn leave(&mut self, cx: &mut Context<'_, Self::Shared>);
-    /// Default: nothing. The tab closes for good, on screen or not: write what an open
-    /// dialog would lose and the recovery file does not keep.
-    fn close(&mut self, cx: &mut Context<'_, Self::Shared>);
     /// The data has an open draft the recovery file keeps, for the pencil mark.
     fn has_draft(view: &ProjectView, data: DataId) -> bool;
-    /// The data's open draft for the recovery file, read without an open tab.
-    fn kept_draft(view: &ProjectView, data: DataId) -> Result<Option<serde_json::Value>, serde_json::Error>;
+    /// The data's open draft as JSON for the recovery file, read without an open tab.
+    fn kept_draft(view: &ProjectView, data: DataId) -> Result<Option<String>, serde_json::Error>;
     /// Reopens a kept draft while the project loads, before any tab exists.
     fn restore_draft(view: &ProjectView, data: DataId, draft: serde_json::Value, held: bool, cb: &mut ChangeBuilder) -> Result<(), RestoreError>;
-    /// Default: none. Runs a debug driver message by name, it may need state.
-    fn debug_message(&mut self, cx: &mut Context<'_, Self::Shared>, name: &str, arg: &str) -> Option<iced::Task<Self::Message>>;
-    /// Default: none. The lines the debug driver logs for its `dump` or `meshdump` command.
-    fn debug_dump(&self, cx: &ViewContext<'_, Self::Shared>, command: &str) -> Vec<String>;
+    // With a default, which a workspace overrides where it has more to say:
+    // facts, asks, side_panels_hidden, point_changed, select_object, close,
+    // shares_draft, shared_draft, read_draft, show_drafts, reads_only,
+    // change_name, numbers_set, debug_message, debug_dump
 }
 
-/// Write access, for handling a message.
-pub struct Context<'a, S> {
-    pub path: &'a Path,
-    pub document: DocumentId,
-    pub data: DataId,
-    pub project: &'a mut Project,
-    pub view: &'a mut Arc<ProjectView>,
-    pub reg: &'a ModuleRegistry,
-    pub viewport: &'a mut viewport::Viewport,
-    pub shared: &'a mut S,
-    pub thumbnails: &'a HashMap<DataId, image::Handle>,
-    /// Attachments are still being read.
-    pub loading: bool,
-    /// The tab is on screen rather than behind the Projects page.
-    pub shown: bool,
-    /// Where the floating panels and the dialog lie.
-    pub layout: Layout,
-    pub requests: &'a mut Vec<Request>,
-}
-impl<S> Context<'_, S> {
-    /// Applies `cb` into this data's undo history and refreshes `view`.
-    pub fn commit(&mut self, cb: ChangeBuilder);
-    pub fn commit_user_state(&mut self, cb: ChangeBuilder);
-    pub fn step_history(&mut self, redo: bool);
-    pub fn request(&mut self, request: Request);
-}
-/// The same fields as shared references, `Copy`, for drawing: `view(&self)`
-/// cannot lend `&mut`. Its viewport's plugin state still changes through
-/// interior mutability.
-pub struct ViewContext<'a, S> { /* ... */ }
 /// Implemented by both contexts, so helpers serve updating and drawing alike.
 pub trait Read<S> { fn read(&self) -> ViewContext<'_, S>; }
-
-pub enum Request {
-    OpenTab { document: DocumentId, data: DataId },
-    /// The same with the comments of everyone listed.
-    OpenComments(DataId),
-    FileError(String),
-    Thumbnails,
-    ForceTouchDensity(bool),
-    /// A short notice at the bottom of the document page in place of the file error banner.
-    Notice(String),
-    /// Opens the dialog's sheet to its short height when it shows only its title row.
-    ShowDialogInputs,
-    /// Closes the popover of a dialog shown as a chip, so the view takes a pick.
-    HideDialogPopover,
-    /// Closes the drawer on Compact and Phone, so the view shows.
-    ShowView,
-}
-
-pub struct Panels<'a, M> {
-    /// On the viewport, under the header and the panels.
-    pub annotations: Vec<Element<'a, M>>,
-    pub empty_state: Option<Element<'a, M>>,
-    /// Under the shell's title box in the left column, each with its folded
-    /// form where it folds while the panels don't fit.
-    pub side: Vec<SidePanel<'a, M>>,
-    /// The controls under the view cube, which the shell's drawer covers.
-    pub view_controls: Option<Element<'a, M>>,
-    /// Above the panels, placed by the workspace, each kept in its slot while hidden.
-    pub overlays: Vec<Element<'a, M>>,
-    /// The open dialog, placed by the shell by size class. While a modal one
-    /// shows, only it and Undo and Redo take presses and keys, and the view and the open
-    /// panels when it picks from them. What Enter does then is its `enter`.
-    pub dialog: Option<Dialog<'a, M>>,
-    /// Entries of the title box menu after Rename.
-    pub title_menu: Vec<icara::MenuItem<M>>,
-    /// The suggestion bar at the bottom of the viewport.
-    pub bar: Option<SuggestionBar<M>>,
-    /// Tools the shell shows on the suggestion bar where the window has no toolbar.
-    pub strip: Vec<icara::Tool<M>>,
-    /// A short notice the shell floats above the suggestion bar.
-    pub notice: Option<String>,
-}
-pub struct SidePanel<'a, M> {
-    pub panel: Element<'a, M>,
-    /// The panel as its title row.
-    pub folded: Option<Element<'a, M>>,
-}
-pub struct History<M> {
-    pub label: &'static str,
-    pub can_undo: bool,
-    pub can_redo: bool,
-    pub undo_tip: Option<&'static str>,
-    pub redo_tip: Option<&'static str>,
-    /// What Undo takes back and Redo brings back, named in their tips.
-    pub undo_name: Option<String>,
-    pub redo_name: Option<String>,
-    pub export: Option<M>,
-    pub export_tip: Option<&'static str>,
-    /// Ends the open sketch, shown as Finish before Undo where Undo and Redo float.
-    pub finish: Option<M>,
-    pub can_finish: bool,
-}
 ```
 
-- As built: `ViewContext` and `Read` exist
+- `Context` (`crates/workspace/src/context.rs`) lends a workspace the
+  project folder, the document and its data, the project and its view, the
+  viewport, the shared state, the thumbnails, the layout, whether the tab
+  is on screen, edits in place or only reads, and the requests.
+  `Context::commit` applies a change into this data's undo history,
+  `commit_user_state` one outside every history, `step_history` steps it.
+  `ViewContext` holds the same as shared references, `Copy`, for drawing:
+  its viewport's plugin state still changes through interior mutability.
+- `Request` (the same file) is what a workspace asks of the shell: open a
+  tab, edit an instance in place, import a file, show an error or a notice,
+  render missing thumbnails, open or shorten the dialog, the panels or the
+  view.
+- `Panels` and `History` (`crates/workspace/src/panels.rs`) are what a
+  workspace shows: layers on the viewport, the empty state, the side panels
+  each with its folded form, the controls under the view cube, the dialog,
+  overlays, entries of the title menu, the suggestion bar with its strip and
+  controls, a notice, and what Undo, Redo, Export, Print and Finish do. The
+  shell places the dialog by size class. While a modal one shows, only it and
+  Undo and Redo take presses and keys, and the view and the open panels when
+  it picks from them.
+- `ViewContext` and `Read` exist
   because iced draws through `view(&self)`, `Shared` holds what all tabs of
   a workspace share (panel collapse, last sizes, the preview guards for the
   Part workspace) so the shell keeps no workspace fields of its own, and the
@@ -733,11 +696,12 @@ pub struct InPlace { pub host: DataId, pub instance: Uuid }
 
 Projects page:
 - `+ New document` opens a small menu: `Part` (first, highlighted, Enter
-  picks it) with "One part, modeled step by step", and `Assembly` with "Parts
-  placed and joined together". The folder and empty-space context menus get
-  `New part here` and `New assembly here`. The empty project state shows
-  `New part` and `New assembly` pills.
-- Document rows show a small kind glyph before the name (cube, two cubes).
+  picks it) with "One part, modeled step by step", `Assembly` with "Parts
+  placed and joined together", and `Drawing` with "Views of parts on paper".
+  The folder and empty-space context menus have
+  `New part here`, `New assembly here` and `New drawing here`. The empty
+  project state shows `New part`, `New assembly` and `New drawing` pills.
+- Document rows show a small kind glyph before the name.
 - An assembly with inline parts gets a chevron, collapsed by default. Inline
   parts are indented under it with thumbnail and name, their menu has
   `Open`, `Rename`, `Move to own document`, `Delete`. Search and the
@@ -748,15 +712,15 @@ Projects page:
 
 Assembly tab:
 - Header: history group, then Assemble (`New part`, `Insert`, `Joint`,
-  `Ground`), then the analysis tools.
+  `Motion link`, `Move`, `Ground`, `Pattern`, `Explode`), then the Inspect
+  tools.
 - Left column: title box ("Table", small "Assembly"), `Parts` panel (one row
   per instance with pin, error dot and eye, inline parts marked "in this
   assembly", inline parts without instances greyed with `Place`), `Joints`
   panel (one row per joint, glyph per type, hover highlights both snaps,
-  error state). No Design timeline, no Parameters panel.
-- A Parts row's menu holds `Rename`, `Move`, `Parameters`, `Ground`,
-  `Open`, `Edit in place` (`edit-in-place.md` section 1), `Move to own
-  document` for an inline part, and `Delete`.
+  error state), then Comments, Views and Parameters. No Design timeline.
+- The menus of the rows and what Delete asks are in `assembly.md`
+  section 5. Double-click on a Parts row opens its source.
 - Parts rows: pin when grounded, `free` for a part no joint or grounding
   holds, an error badge with the reasons as its tip (its own and "Revolute
   1 failed: ..." per failed joint on it), eye, a name and note too long for
@@ -774,9 +738,6 @@ Assembly tab:
 - Insert picker as `assembly.md` section 1, listing Part and Assembly
   documents and an "In this assembly" group with its inline parts. Inline
   parts of other assemblies never show.
-- Instance row menu: `Rename`, `Move` (M), `Ground` or `Unground`, `Open`
-  (its document tab or its inline tab), `Move to own document` (inline
-  only), `Delete`. Double-click opens.
 
 Part tab:
 - No Assemble group and no centered empty state: the origin planes and
@@ -810,21 +771,8 @@ The unified documents spec (superseded, removed):
   (`InstanceTarget`). Deleting a used document is allowed behind the
   confirm dialog. Cross-project inserts stay out of scope.
 
-`assembly.md`:
-- Scope: assembly content lives in Assembly documents, not unified ones.
-- 1. Inserting: the picker lists documents and the assembly's inline parts,
-  greying follows the loop rule.
-- 2. Placing and moving: unchanged, the Move draft edits the instance.
-- 3. Joints: no timeline rows, joints are rows in the `Joints` panel and
-  apply in creation order. Editing a joint no longer rolls back.
-- 4. Grounding: "own parts are always grounded" goes (no own parts), the
-  first instance is grounded.
-- 5. Timeline and Parts panel: replaced by the `Parts` and `Joints` panels
-  of section 5. "A sketch on a face of an inserted part" becomes editing in
-  place after 0.1.
-- 6. First-time user: the empty state offers `New part` and `Insert`.
-- Acceptance criteria 2, 6 and 8 change with the panels and the empty
-  state, `msg insert:<doc index>` stays.
+`assembly.md` was written for unified documents and now describes Assembly
+documents itself.
 
 `projects.md`:
 - Project page: `+ New document` asks Part, Assembly or Drawing, rows show a kind

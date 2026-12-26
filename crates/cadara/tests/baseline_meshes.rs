@@ -47,6 +47,9 @@ fn keys<T: serde::Serialize>(values: &[T]) -> String {
 
 /// How far kernel results may differ by platform, relative to their size and at least 1.
 const EXACT: f64 = 1e-4;
+/// How far the areas and summed normals of the mesh may be off. Platforms place the triangles of a
+/// thread differently, which turns the summed normal of a face by up to 0.0013.
+const MESHED: f64 = 2e-3;
 
 /// Baselines whose parts another baseline records, of which only the assemblies are recorded.
 const ASSEMBLIES_ONLY: &[&str] = &["tester-b-limits"];
@@ -570,7 +573,7 @@ fn check(name: &str) {
     .expect("the record is JSON");
     let mut out = Vec::new();
     common::differences(name, &recorded["exact"], &now["exact"], EXACT, &mut out);
-    common::differences(name, &recorded["meshed"], &now["meshed"], 1e-3, &mut out);
+    common::differences(name, &recorded["meshed"], &now["meshed"], MESHED, &mut out);
     assert!(
         out.is_empty(),
         "{} differences:\n{}",

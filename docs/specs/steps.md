@@ -273,7 +273,8 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   edges were lost, 1 of them on Extrude 2, which is suppressed."
 - A Fillet or Chamfer rounds every piece of a picked edge an earlier step cut,
   and warns with Pick again, and Looks right where it can keep what it took,
-  when it leaves some out (`naming.md` section 21)field holding a list of picks (edges, faces, bodies, features, path
+  when it leaves some out (`naming.md` section 21).
+- A field holding a list of picks (edges, faces, bodies, features, path
   curves, loft sections) keeps a pick the model lost (`BuiltModel::lost_picks`)
   until a new one takes its place: each pick added takes the place of one
   lost pick, also in the order of the list, and further ones are added
@@ -297,8 +298,8 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
     value, drops no pick from a list: one it takes away stays as lost, one
     it brings back shows as picked again, and one repaired from its position
     stays. A feature or body whose picked face is gone stays picked by the
-    faces it has now, and a chain keeps the curves it had. Only a Rib's
-    Curve drops a curve that is gone.
+    faces it has now, and a chain keeps the curves it had. Only the Curve of
+    a Rib or a Contour flange drops a curve that is gone.
 - A sketch whose closed profile (curves joined end to end without a branch)
   crosses or touches itself warns "The profile crosses itself, check its
   dimensions." (`profile::chain_crosses_itself`).
@@ -450,8 +451,9 @@ open with its values, and Accept writes only what was changed in it.
 - A profile reaching at most 1e-6 mm past its axis, as a point drawn onto
   the axis with snapping off does, builds as if it ended on the axis, with
   no bore.
-- An Extrude, Revolve, Sweep, Loft, Hole, Pattern or Combine checks the
-  body its boolean gives (a Coil checks more, `docs/specs/coil.md`). An add
+- An Extrude, Revolve, Sweep, Loft, Contour flange, Thicken, Hole, Pattern or
+  Combine checks the body its boolean gives (a Coil, Gear and Rib check more,
+  `docs/specs/coil.md`). An add
   leaves no less than the larger of body and tool and no more than both
   together, a cut takes away no more than its tools hold, within 0.1 % (not
   checked for a Combine or for bodies that overlap each other). Every new
@@ -518,7 +520,8 @@ open with its values, and Accept writes only what was changed in it.
 
 - The flat end of a handle that lies against a round neck touches it only
   along a line, as do two round posts side by side. Such an Extrude,
-  Revolve, Sweep, Loft or Pattern isn't joined along that line.
+  Revolve, Sweep, Loft, Contour flange, Thicken or Pattern isn't joined along
+  that line.
 - When the kernel's own result there is wrong, as it is for most handles
   that reach past the rim of the neck, the added solid is moved about
   0.000001 mm off the line and joined where else it reaches the body. The
@@ -539,18 +542,18 @@ open with its values, and Accept writes only what was changed in it.
   about what it adds.
 - A saved step whose result was right builds as before. One whose result
   was wrong builds the new one or fails.
-- An Add that reaches two bodies touching each other, and a Coil, have
-  their own checks and don't move. A Combine that joins bodies moves its
+- An Add that reaches two bodies touching each other, and a Coil, Gear or Rib,
+  have their own checks and don't move. A Combine that joins bodies moves its
   tools the same way (`combine.md`).
 
 ## Bodies that overlap or touch each other
 
-- Extrude, Revolve, Sweep, Loft, Coil, Gear, Rib, Contour flange, Hole and Pattern take bodies that
-  overlap each other like bodies that touch: an Add fuses every body it
+- Extrude, Revolve, Sweep, Loft, Coil, Gear, Rib, Contour flange, Thicken, Hole
+  and Pattern take bodies that overlap each other like bodies that touch: an Add fuses every body it
   touches into one, and a cut cuts each body it reaches.
 - An Add over bodies that touch each other fuses every body as its own
   shape, which leaves no wall between them inside the solid. A step saved
-  before version 31 of the Part data (`saved-format.md`) fuses them as one
+  before version 60 of the Part data (`saved-format.md`) fuses them as one
   shape and can keep that wall, as two faces lying on each other, with a
   line across the faces outside where the bodies meet. The wall shows in
   Section. It stays when the step is edited and goes when the step is made
@@ -563,8 +566,8 @@ open with its values, and Accept writes only what was changed in it.
   is taken. When both fail, the bodies fused as one shape stay, with the
   warning "The result isn't a sound solid, so later steps and exports may
   fail." While a handle of the Add is dragged, the bodies are fused as one
-  shape and the check waits for the release. A Coil has its own check and
-  fails in place of that (`coil.md`).
+  shape and the check waits for the release. A Coil, Gear or Rib has its own
+  check and fails in place of that (`coil.md`).
 - A cut over bodies that touch each other checks what it left the same way,
   against the volume of the bodies without the tool. When that fails, or a
   small cut through large bodies misses one, every body is cut on its own, and
@@ -844,7 +847,7 @@ open with its values, and Accept writes only what was changed in it.
   `PointRef` (`Vertex`, `SketchPoint`, `CircleCenter`) for a point. They
   keep the Base plane the dialog last had, which Points and LineAndPoint
   don't read, so it ties them to no step. `along` is `null` for a line
-  that always runs one way. They came with modeling version 3
+  that always runs one way. They came with modeling version 12
   (`saved-format.md` section 2).
 - `DatumKind` also has `Axis(DatumAxis)` with `Line { line, along }`,
   `Points { points, flip }` and `Planes { second, flip }`, and
@@ -853,7 +856,7 @@ open with its values, and Accept writes only what was changed in it.
   LineAndPlane are the Base plane, the others don't read it. A later method
   is one more variant of either. `AxisRef::DatumAxis` and
   `PointRef::Datum` name the step of a datum axis or point another step
-  picks. They came with modeling version 4.
+  picks. They came with modeling version 19.
 - A datum plane is also where an Extrude or Hole with To face may end
   (`ExtrudeExtent::UpToDatum`, `sketch.md` section 7, `hole.md`), also an
   Angle or Midway datum tilted against the profile, whose end then slants
@@ -870,7 +873,9 @@ open with its values, and Accept writes only what was changed in it.
 
 A new step starts with a size that fits what it was opened on: half the
 sketch or face for an Extrude, a tenth of the shortest edge for a Fillet or
-Chamfer. It is rounded down to 1, 2 or 5 times a power of ten in the unit of
+Chamfer, or of the model's shortest side while no edge is picked. A Move face
+starts with a tenth of that side, a Shell, Thicken or Offset face with a
+twentieth. It is rounded down to 1, 2 or 5 times a power of ten in the unit of
 the document, inches in a document in inches and millimeters in all others.
 Where nothing gives a scale it is fixed:
 
@@ -885,8 +890,8 @@ Where nothing gives a scale it is fixed:
 | Spacing of a sketch pattern | 10 mm | 0.5 in |
 | Sketch fillet and chamfer | 2 mm | 0.1 in |
 
-Fillet, Chamfer, Shell and Hole start with the size last accepted since the
-app started. Documents in inches and all others remember their own, as a
+Fillet, Chamfer, Shell, Thicken, Hole and Lid start with the sizes last accepted
+since the app started, and a Thread with the play. Documents in inches and all others remember their own, as a
 round size of one is none in the other. A linear pattern spreads its copies
 in whole millimeters or twentieths of an inch.
 
@@ -921,8 +926,8 @@ in whole millimeters or twentieths of an inch.
   move in an Assembly, and a selection handle drag released at zero in a
   Part, close their draft without keeping it.
 - The history group is labeled `Document` in model mode and in an
-  Assembly, with Export (in an Assembly greyed while a dialog is open), and
-  `Sketch` with the sketch's own history in sketch mode.
+  Assembly, with Export and Print (in an Assembly greyed while a dialog is
+  open), and `Sketch` with the sketch's own history in sketch mode.
   `History::undo_name` and `redo_name` name what the tips of Undo and Redo
   reach, and the tips read plain while a draft is open.
 - A greyed Redo in an open dialog says to press Accept or Cancel first
@@ -958,9 +963,10 @@ in whole millimeters or twentieths of an inch.
 
 - A previewed draft draws what it adds green and what it removes red, both
   translucent.
-- Extrude, Revolve, Sweep, Loft, Coil, Gear, Rib, Lid, Contour flange, Thicken, Pattern, Hole and Combine record
-  their tool, every other step (Fillet, Chamfer, Flange, Convert to sheet, Shell, Draft, Move, Delete
-  face, Offset face, Split, Scale, Move face) records the difference of the body before and after it.
+- Extrude, Revolve, Sweep, Loft, Coil, Gear, Rib, Lid, Contour flange, Flange,
+  Convert to sheet, Thicken, Pattern, Hole and Combine record their tool, every
+  other step (Fillet, Chamfer, Shell, Draft, Move, Delete face, Offset face,
+  Scale, Move face) records the difference of the body before and after it.
   When those volumes don't add up its faces are tinted instead. The volume of
   a freeform body (a loft, a sweep) is only known to about 1 in 10,000, more
   than a small rounding on it holds, so there the difference counts when it
@@ -978,8 +984,10 @@ in whole millimeters or twentieths of an inch.
   sits (`ToolPreview::handle`).
 - The Parts panel lists the parts the previewed step makes, also while
   editing a step, unless it adds more than once like a pattern's copies.
-- Fillet, Chamfer, Flange and Convert to sheet keep their preview on while their Edges field picks
-  (`edge-pick-preview.md`), and Thread while its Faces field does.
+- Fillet, Chamfer, Flange and Convert to sheet keep their preview on while their
+  Edges field picks, and so do a Hole's Centers and References, a Sweep's Path,
+  a Thread's Faces, a Pattern's Features and Bodies and all fields of a Datum
+  (`edge-pick-preview.md`).
 
 ## Pattern and Fillet specifics
 

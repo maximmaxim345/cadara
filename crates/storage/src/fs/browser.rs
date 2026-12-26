@@ -749,6 +749,28 @@ async fn read_blob(path: &Path) -> io::Result<Vec<u8>> {
         .map_err(|_| io::ErrorKind::NotFound.into())
 }
 
+/// Reads the file at `path` from `IndexedDB`, past the mirror.
+///
+/// # Errors
+/// Returns [`io::ErrorKind::NotFound`] when no file is stored at `path`, or the error of the read.
+async fn read_stored(path: &Path) -> io::Result<Vec<u8>> {
+    let request = STATE
+        .with_borrow(|state| {
+            let db = state.db.as_ref().ok_or("Browser storage is unavailable")?;
+            db.transaction_with_str(STORE)?
+                .object_store(STORE)?
+                .get(&key(path))
+        })
+        .map_err(|e| io::Error::other(describe(&e)))?;
+    finish(&request).await.map_err(|_| {
+        let error = request.error().ok().flatten();
+        io::Error::other(error.map_or_else(|| "The read failed.".into(), |e| e.message()))
+    })?;
+    file_of(&request)
+        .map_err(|e| io::Error::other(describe(&e)))?
+        .ok_or_else(|| io::ErrorKind::NotFound.into())
+}
+
 /// Starts reading the blobs at `path` and `beside`, which a later [`take_blobs`] returns.
 fn request_blob(path: &Path, beside: &Path) {
     let (path, beside) = (path.to_path_buf(), beside.to_path_buf());

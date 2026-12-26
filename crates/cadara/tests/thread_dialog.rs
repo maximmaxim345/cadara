@@ -503,11 +503,11 @@ fn a_click_beside_a_thread_takes_the_face_behind_it() {
     part.msg("add:thread");
     click_rod(&mut part, 10.0, 15.0);
     part.msg("accept");
-    // Over the plate, 6 px right of the outline of the thread.
-    let beside = part.on_screen([3.44, 3.44, 5.0]) + iced::Vector::new(6.0, -30.0);
     for tool in ["extrude", "shell"] {
         part.msg(&format!("add:{tool}"));
         part.wait(350);
+        // Over the plate, 6 px right of the outline of the thread.
+        let beside = part.on_screen([3.44, 3.44, 5.0]) + iced::Vector::new(6.0, -30.0);
         part.move_to(beside);
         part.press();
         part.release();

@@ -24,8 +24,8 @@ between two writers need a review and how a choice settles them, Undo
 and Redo inside all of this, user state, data with a fixed id created on
 first use, the branch list, and what a peer can do between two packets of
 a delivery. What the user sees of it (the history
-timeline, the branch list, the merge review) is in the specs of steps
-17, 24 and 25. Repairs of the cases that would end differently by key
+timeline, the branch list, the merge review) is in `history.md` and
+`branches.md`. Repairs of the cases that would end differently by key
 order (a constraint on a deleted point, two documents with one path, a
 document in a deleted folder) are in section 16.
 
@@ -36,9 +36,10 @@ switches (`branches.md` section 8, step 24), the material library
 (`materials.md`, The library) and Duplicate (`projects.md`, and
 `duplicate.md` section 6.3 for the render setup of a copy).
 
-## Today
+## Before format version 2
 
-Read at ff8cdea23.
+The app and the crate as these rules found them, at ff8cdea23. "Today"
+below means this state, and the line numbers are of that commit.
 
 - An entry is keyed by `(lamport, session)`, compared by clock, then by
   session id. The wall clock time is for display only
@@ -229,7 +230,7 @@ Read at ff8cdea23.
   sides check their versions first.
 - An old entry waits aside until the entry one clock below it in its
   session is exposed, unless it is its session's `NewSession`. Old
-  sessions have consecutive clocks (Today), so this exposes an old session
+  sessions have consecutive clocks (Before format version 2), so this exposes an old session
   only as a whole prefix, and a `seen` or a `taken` naming an old entry
   names exactly the entries before it (section 15, point 1). The upgrade checks
   this for every file and reports one that fails (section 10).
@@ -578,7 +579,7 @@ document, path, data }`, written in the project scope of the session
 ## 10. Entries written before these fields
 
 - No user file holds an import, a branch other than Main or a
-  `Checkpoint` (Today). Old entries replay exactly as today: the walk of
+  `Checkpoint` (Before format version 2). Old entries replay exactly as today: the walk of
   each session over the whole history, user state wherever its session
   shows, read by every viewer as the `local` baseline (section 8).
 - The upgrade checks, on the device that upgrades, that every old session
@@ -588,7 +589,7 @@ document, path, data }`, written in the project scope of the session
   since a load exposes its own log without the receive rules. Only
   sharing is held back: other peers hold the entries after the gap aside
   and report them as waiting (section 3). No build wrote such a file
-  (Today), and the format 1 API no longer can (`merge_remote` ends the
+  (Before format version 2), and the format 1 API no longer can (`merge_remote` ends the
   session it merged into).
 - An old entry is exposed only with the entries before it in its session
   (section 3).
@@ -1516,16 +1517,12 @@ again.
 
 ## Open work
 
-- `Project::history`, which the timeline reads, still follows the rules of
-  format 1: undone flags and what an import brings come from the clock
-  bound, not from what each entry had seen. It agrees for every log a user
-  has today, which holds no import. Steps 17 and 25 move it.
 - The Materials module, the Render setup, the Assembly module and the modeling
   module have the field writes (`saved-format.md` sections 14.17, 15 and 16),
-  and the last two name what their edits touch (section 16). No module has
-  taken histories or the remap of a copy yet, so a copy keeps its references
-  where section 9 remaps them, and only the branch list and the project info
-  are project wide. Each hook lands with the module that needs it.
+  and the last two name what their edits touch (section 16). The Assembly
+  and the Annotations remap the references of a copy, no module has taken
+  histories yet, and only the branch list and the project info are project
+  wide. Each hook lands with the module that needs it.
 - Assemblies have no repairs for the names of their parameters yet. A value
   set on a parameter the other side deleted or renamed adds it again when its
   key is higher, and such a rename does not reach expressions typed apart,
@@ -1534,11 +1531,9 @@ again.
   apart under one name are one parameter with the id of the lower key, so an
   override by the other id is ignored and the instance builds with the part's
   value. Nothing says so yet. The hooks of the Assembly have to follow the id.
-- The items of a review, lost edits and the reports of moved and numbered
-  documents and parameters among them, are worked out and worded
-  (`merge-review`), and nothing in the app shows them yet (`branches.md`
-  section 6). The review of one branch lists only its fields, not its lost
-  edits and reports.
+- The merge review shows every item, lost edits and the reports of moved and
+  numbered documents and parameters among them (`branches.md` section 6).
+  The review of what a merge left open on one branch lists only its fields.
 - A step moved to two places in the tree apart opens no item. It stands
   where the higher key put it.
 - The review lists the angles of a turn one by one. When Main turns a part

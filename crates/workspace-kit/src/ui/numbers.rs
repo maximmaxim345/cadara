@@ -14,7 +14,7 @@ pub fn typed_character(
     };
     let mut chars = text.chars();
     let one = matches!((chars.next(), chars.next()), (Some(c), None) if !c.is_control());
-    if !one || crate::modifiers::primary_held(modifiers) || modifiers.alt() {
+    if !one || icara::modifiers::primary_held(modifiers) || modifiers.alt() {
         None
     } else if modifiers.shift() {
         Some(text.to_uppercase())

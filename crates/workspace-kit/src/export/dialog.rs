@@ -2,7 +2,9 @@
 
 use super::drawing::{side_name, DrawingCache, SIDES};
 use super::files::{self, Replace};
-use super::job::{current, failed_line, made_line, Job, Making};
+#[cfg(not(target_arch = "wasm32"))]
+use super::job::Making;
+use super::job::{current, failed_line, made_line, Job};
 use super::outline::size_line;
 use super::print::{Print, PrintMessage, Solids};
 use super::{

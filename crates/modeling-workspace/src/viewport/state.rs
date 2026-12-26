@@ -783,10 +783,22 @@ impl ModelingViewportState {
         fingerprint: &Fingerprint,
         model: Option<&SharedModel>,
     ) -> bool {
+        self.clicks(pick, name, fingerprint, model) || self.stands_repaired(pick, name, fingerprint)
+    }
+
+    /// Whether a click on the subshape `name` and `fingerprint` describe in `model` drops `pick`,
+    /// which one the last build repaired to it gives way to.
+    pub(crate) fn clicks(
+        &self,
+        pick: &SelectedPick,
+        name: &TopoName,
+        fingerprint: &Fingerprint,
+        model: Option<&SharedModel>,
+    ) -> bool {
         self.takes(pick, name, fingerprint, model, self.inbox.picks_pieces)
     }
 
-    /// [`Self::pick_is`], with `pieces` standing for what a fillet or chamfer takes of a cut edge.
+    /// Whether `pick` stands for the subshape in `model`, with `pieces` standing for what a fillet or chamfer takes of a cut edge.
     fn takes(
         &self,
         pick: &SelectedPick,
@@ -810,7 +822,7 @@ impl ModelingViewportState {
                 }
             }
         }
-        self.uses(pick, name, fingerprint, model)
+        pick.stands_for(name, fingerprint, model)
     }
 
     /// Whether the edge `name` of `model` is one the application holds picked for the open dialog.
@@ -821,8 +833,10 @@ impl ModelingViewportState {
         fingerprint: &Fingerprint,
         model: Option<&SharedModel>,
     ) -> bool {
-        (self.inbox.held_picks.iter())
-            .any(|pick| self.takes(pick, name, fingerprint, model, self.inbox.holds_pieces))
+        (self.inbox.held_picks.iter()).any(|pick| {
+            self.takes(pick, name, fingerprint, model, self.inbox.holds_pieces)
+                || self.stands_repaired(pick, name, fingerprint)
+        })
     }
 
     /// Takes the pick `existing` out of the selection, leaving the pieces beside `entry` it also
@@ -868,8 +882,17 @@ impl ModelingViewportState {
         fingerprint: &Fingerprint,
         model: Option<&SharedModel>,
     ) -> bool {
-        pick.stands_for(name, fingerprint, model)
-            || (self.repaired_to(name, fingerprint).iter()).any(|from| pick.stores(from))
+        pick.stands_for(name, fingerprint, model) || self.stands_repaired(pick, name, fingerprint)
+    }
+
+    /// Whether the last build repaired `pick` to the subshape `name` and `fingerprint` describe.
+    fn stands_repaired(
+        &self,
+        pick: &SelectedPick,
+        name: &TopoName,
+        fingerprint: &Fingerprint,
+    ) -> bool {
+        (self.repaired_to(name, fingerprint).iter()).any(|from| pick.stores(from))
     }
 
     /// The lost references the last build repaired to the subshape `name` and `fingerprint` describe.
