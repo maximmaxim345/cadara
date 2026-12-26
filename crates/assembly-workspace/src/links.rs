@@ -17,6 +17,7 @@ use assembly_module::session::DraftItem;
 use assembly_module::tool::motion_link::LinkTeeth;
 use modeling_module::expression::Units;
 use modeling_module::number::Unit;
+use modeling_workspace::viewport::joint_handle::WayArrow;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 
@@ -435,5 +436,65 @@ impl AssemblyWorkspace {
         sides
             .filter_map(|side| self.moved_by(cx, side.joint))
             .collect()
+    }
+
+    /// Which way the parts of `link` move together: Joint 1 as its value grows, Joint 2 as it
+    /// follows.
+    pub(crate) fn way_arrows(&self, cx: &ViewCx<'_>, link: &MotionLink) -> Vec<WayArrow> {
+        let Some(built) = self.built(cx) else {
+            return Vec::new();
+        };
+        let signs = [1.0, link.motion.sign()];
+        let sides = link.motion.sides.iter().zip(signs);
+        let arrow = |(side, sign): (&Option<LinkedValue>, f64)| {
+            let side = side.as_ref()?;
+            let axis = built.joint_axis(side.joint)?;
+            let corners = self.moved_corners(
+                cx,
+                side.joint,
+                modeling_module::persistent_data::BuiltModel::bounding_box,
+            );
+            let along = (axis * nalgebra::Vector3::z() * sign).cast::<f32>();
+            let along = glam::Vec3::new(along.x, along.y, along.z);
+            let from = axis.translation.vector.cast::<f32>();
+            let from = glam::Vec3::new(from.x, from.y, from.z);
+            let (low, high) = corners
+                .iter()
+                .fold((glam::Vec3::MAX, glam::Vec3::MIN), |(low, high), corner| {
+                    (low.min(*corner), high.max(*corner))
+                });
+            if corners.is_empty() {
+                return None;
+            }
+            let middle = low.midpoint(high);
+            let turns = side.number == JointNumber::Angle;
+            let past = |corner: &glam::Vec3| {
+                let off = *corner - if turns { from } else { middle };
+                let ahead = off.dot(along);
+                if turns {
+                    (off - along * ahead).length()
+                } else {
+                    ahead.abs()
+                }
+            };
+            let furthest = corners.iter().map(past).fold(0.0, f32::max);
+            Some(WayArrow {
+                at: if turns {
+                    from + along * (middle - from).dot(along)
+                } else {
+                    middle
+                },
+                along,
+                turns,
+                reach: furthest * 0.4,
+                clear_of: None,
+            })
+        };
+        let mut arrows: Vec<WayArrow> = sides.filter_map(arrow).collect();
+        if let [first, second] = &mut arrows[..] {
+            first.clear_of = Some(second.nearest_to(first.at));
+            second.clear_of = Some(first.nearest_to(second.at));
+        }
+        arrows
     }
 }

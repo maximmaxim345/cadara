@@ -52,7 +52,7 @@ use flat_pattern::FlatStrokes;
 use ghosts::GhostBuffers;
 use grid::{grid_lines, GridLine};
 use idle_sketches::Fill;
-use joint_handle_mesh::joint_handle_triangles;
+use joint_handle_mesh::{joint_handle_triangles, way_arrow_triangles};
 use manipulator_mesh::manipulator_triangles;
 use model_edges::{side_key, ModelEdges, SideKey};
 use model_faces::ModelFaces;
@@ -134,6 +134,8 @@ pub(super) struct OverlayLayer {
     value_handle: Option<(wgpu::Buffer, u32)>,
     /// Joint handles on the selected assembly part, drawn over the model.
     joint_handles: Option<(wgpu::Buffer, u32)>,
+    /// Which way linked parts move, drawn over the model.
+    way_arrows: Option<(wgpu::Buffer, u32)>,
     colors: Colors,
     /// Material the previewed draft adds and removes.
     added_ghost: Option<GhostBuffers>,
@@ -333,6 +335,7 @@ impl OverlayLayer {
             manipulator: None,
             value_handle: None,
             joint_handles: None,
+            way_arrows: None,
             colors,
             added_ghost: None,
             removed_ghost: None,
@@ -470,6 +473,11 @@ impl OverlayLayer {
             device,
             &joint_handle_triangles(&camera, bounds, &content.state),
             "joint handles",
+        );
+        self.way_arrows = color_buffer(
+            device,
+            &way_arrow_triangles(&camera, bounds, &content.state),
+            "way arrows",
         );
         let offset_handle = content.state.tools.value_handle.as_ref().is_some_and(|h| {
             matches!(
@@ -890,10 +898,13 @@ impl OverlayLayer {
             self.draw_overlay(render_pass, overlay, mesh_drawable);
         }
 
-        for (buffer, count) in [&self.manipulator, &self.value_handle, &self.joint_handles]
-            .into_iter()
-            .flatten()
-        {
+        let handles = [
+            &self.way_arrows,
+            &self.manipulator,
+            &self.value_handle,
+            &self.joint_handles,
+        ];
+        for (buffer, count) in handles.into_iter().flatten() {
             render_pass.set_pipeline(&self.on_top_pipeline);
             render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
             render_pass.set_vertex_buffer(0, buffer.slice(..));

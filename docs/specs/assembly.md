@@ -1627,9 +1627,14 @@ Making one:
   Both can be linked to each other, which makes a screw and its nut one
   joint. Choosing the motion the other field has swaps the two. A Planar joint
   links its turn about the axis, and its slides across stay free.
-- `Reverse` turns the direction around, as two gears that mesh need.
-- The parts both joints move are outlined.
-- Linking joints, changing a number and `Reverse` move nothing: the link holds
+- `Flip` turns the direction around, as two gears that mesh need.
+- The parts both joints move are outlined, and an arrow on each shows which way
+  it goes when Joint 1 grows: round the axis of a joint that turns, along that
+  of one that slides. `Flip` turns the arrow of Joint 2 around, so a rack that
+  would run against its pinion shows before `Accept`. The head of a turn lies on
+  the side away from the other arrow. Hovering the link's row shows the same
+  arrows.
+- Linking joints, changing a number and `Flip` move nothing: the link holds
   from where the joints stand at that time. So teeth that mesh stay so.
 
 What it does:

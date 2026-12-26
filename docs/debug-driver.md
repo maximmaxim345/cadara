@@ -1208,7 +1208,9 @@ linked, the teeth its numbers came from, and for two gears their teeth, what
 keeps them from meshing and whether they interlock (`debug dump motion link:
 Motion link 1 ["Revolute 1 Angle per=40 at=0", "Revolute 2 Angle per=20
 at=4.5"] reversed=true teeth=Some([20, 40]) gears=Some(([20, 40], None,
-Some(true))) error=None`).
+Some(true))) error=None`), and while the dialog is open or a row hovered, the
+way each arrow points (`debug dump way arrow: slides along=[1.0, 0.0, 0.0]
+at=[0.0, 30.0, 5.0]`, the axis against the clock for one that turns).
 
 What lies inside a placed Assembly is named by indices from 0 with `/`
 between them: `1/0` is the first part of what the second instance places,
