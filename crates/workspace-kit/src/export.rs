@@ -8,6 +8,7 @@ mod objects;
 mod outline;
 mod picture;
 mod print;
+pub mod printer;
 pub mod remote;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod slicer;
