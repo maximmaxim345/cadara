@@ -91,6 +91,8 @@ pub struct PickHit {
     pub thread: Option<uuid::Uuid>,
     /// Ray parameter of the hit (world distance).
     pub t: f32,
+    /// The point hit, in the model.
+    pub at: Vec3,
 }
 
 /// A visible edge within the pick radius of the cursor.
@@ -239,6 +241,8 @@ struct Near<'a> {
     toward: glam::Vec2,
     /// How far from the camera its nearest point lies.
     t: f32,
+    /// Its nearest point.
+    at: Vec3,
 }
 
 impl Near<'_> {
@@ -259,6 +263,7 @@ impl Near<'_> {
             adjacency: self.edge.adjacency.clone(),
             t: self.t,
             thread: None,
+            at: self.at,
         }
     }
 }
@@ -300,6 +305,7 @@ fn near_edges_of<'a>(
                 distance: spot.distance,
                 toward: spot.toward,
                 t: spot.t,
+                at: spot.point,
             });
         }
     }
@@ -404,11 +410,14 @@ impl<'a> Probe<'a> {
     /// Whether the model hides no part of `edge` at `point`.
     fn visible(&self, edge: &PickableEdge, point: Vec3) -> bool {
         let origin = self.ray.origin;
-        // An edge in a cutting plane borders the cap instead of lying behind it.
-        let under_cap = !self.clip.planes().is_empty() && !self.clip.cuts_at(point);
-        self.clip.keeps(point)
-            && !self.hidden_from(origin, point)
-            && !(under_cap && behind_cap(self.mesh, edge, point, point - origin))
+        let cutting = !self.clip.planes().is_empty();
+        let hidden_by_cut = || {
+            let beside = triangles_beside(self.mesh, edge, point);
+            // An edge in a cutting plane borders the cap instead of lying behind it.
+            (!self.clip.cuts_at(point) && behind_cap(&beside, point - origin))
+                || cut_away(&beside, [point; 2], &self.clip)
+        };
+        self.clip.keeps(point) && !self.hidden_from(origin, point) && !(cutting && hidden_by_cut())
     }
 
     /// Whether any face lies strictly between the camera and an edge point.
@@ -429,8 +438,10 @@ impl<'a> Probe<'a> {
         let mut hides = |start: usize| {
             looked += 1;
             let [a, b, c] = corners(mesh, start);
-            ray_triangle(&ray, a, b, c)
-                .is_some_and(|t| t < limit && self.clip.keeps(ray.origin + ray.dir * t))
+            let outward = (b - a).cross(c - a);
+            ray_triangle(&ray, a, b, c).is_some_and(|t| {
+                t < limit && self.clip.keeps_face(ray.origin + ray.dir * t, outward)
+            })
         };
         let mut hidden = self.blocker.get().is_some_and(&mut hides);
         if !hidden {
@@ -560,10 +571,11 @@ pub fn face_hit(mesh: &RichMesh, ray: &Ray, clip: Clip) -> Option<PickHit> {
         |face, start| {
             looked += 1;
             let [a, b, c] = corners(mesh, start);
+            let outward = (b - a).cross(c - a);
             // While a plane cuts, inner sides draw as its cap, which never picks.
-            let behind = !clip.planes().is_empty() && (b - a).cross(c - a).dot(ray.dir) > 0.0;
+            let behind = !clip.planes().is_empty() && outward.dot(ray.dir) > 0.0;
             if let Some(t) = ray_triangle(ray, a, b, c)
-                .filter(|t| !behind && clip.keeps(ray.origin + ray.dir * *t))
+                .filter(|t| !behind && clip.keeps_face(ray.origin + ray.dir * *t, outward))
             {
                 if nearest
                     .get()
@@ -586,6 +598,7 @@ pub fn face_hit(mesh: &RichMesh, ray: &Ray, clip: Clip) -> Option<PickHit> {
         adjacency: face.adjacency.clone(),
         t,
         thread: None,
+        at: ray.origin + ray.dir * t,
     })
 }
 
@@ -617,15 +630,17 @@ pub fn whole_thread(mesh: &RichMesh, hit: PickHit) -> PickHit {
         planar: face.planar,
         adjacency: face.adjacency.clone(),
         thread: Some(of.step),
-        t: hit.t,
+        at: hit.at,
     }
 }
 
-/// Whether every face meeting `edge` at `point` faces away along `view`,
-/// so the cut's cap drawn on their inner sides hides the edge.
-fn behind_cap(mesh: &RichMesh, edge: &PickableEdge, point: Vec3, view: Vec3) -> bool {
-    let mut met = false;
-    let mut faces_away = true;
+/// The triangles of the faces meeting `edge` at `point`.
+pub(super) fn triangles_beside(
+    mesh: &RichMesh,
+    edge: &PickableEdge,
+    point: Vec3,
+) -> Vec<[Vec3; 3]> {
+    let mut beside = Vec::new();
     let rounding = (point.abs().max_element() * 1e-5).max(MESH_SLACK * 0.1);
     let near = Vec3::splat(MESH_SLACK + rounding);
     mesh.pick_index().visit_triangles(
@@ -635,18 +650,32 @@ fn behind_cap(mesh: &RichMesh, edge: &PickableEdge, point: Vec3, view: Vec3) -> 
             let touches = [(a, b), (b, c), (c, a)]
                 .into_iter()
                 .any(|(from, to)| point_segment_distance_3d(point, from, to) < MESH_SLACK);
-            if !touches || !mesh.faces[face].edges.contains(&edge.name) {
-                return ControlFlow::Continue(());
-            }
-            met = true;
-            if (b - a).cross(c - a).dot(view) < 0.0 {
-                faces_away = false;
-                return ControlFlow::Break(());
+            if touches && mesh.faces[face].edges.contains(&edge.name) {
+                beside.push([a, b, c]);
             }
             ControlFlow::Continue(())
         },
     );
-    met && faces_away
+    beside
+}
+
+/// Whether every triangle `beside` an edge faces away along `view`,
+/// so the cut's cap drawn on their inner sides hides the edge.
+fn behind_cap(beside: &[[Vec3; 3]], view: Vec3) -> bool {
+    !beside.is_empty()
+        && beside
+            .iter()
+            .all(|[a, b, c]| (b - a).cross(c - a).dot(view) >= 0.0)
+}
+
+/// Whether the piece of an edge between `ends` lies on a plane that removes the body it bounds,
+/// whose triangles are `beside` it.
+pub(super) fn cut_away(beside: &[[Vec3; 3]], ends: [Vec3; 2], clip: &Clip) -> bool {
+    clip.touches(ends)
+        && !beside.is_empty()
+        && !beside
+            .iter()
+            .any(|[a, b, c]| clip.reaches([*a, *b, *c], (b - a).cross(c - a)))
 }
 
 pub(super) fn face_triangles<'a>(
@@ -697,8 +726,9 @@ pub(super) fn point_visible(
         |min, max| boxes.enter(min, max, limit),
         |_, start| {
             let [a, b, c] = corners(mesh, start);
+            let outward = (b - a).cross(c - a);
             let hides = ray_triangle(&ray, a, b, c)
-                .is_some_and(|t| t < limit && clip.keeps(ray.origin + ray.dir * t));
+                .is_some_and(|t| t < limit && clip.keeps_face(ray.origin + ray.dir * t, outward));
             if hides {
                 visible = false;
                 return ControlFlow::Break(());

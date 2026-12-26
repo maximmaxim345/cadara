@@ -5,12 +5,16 @@ pub mod unfold;
 
 use crate::dxf::{self, Layer, LayerColor, NotFinite};
 use crate::path2::{angle, apart, chained, Curve2, Path2, CURVE_TOLERANCE, JOIN, LEVEL};
-use modeling_module::free_curve::{flattened, Chain};
+use modeling_module::free_curve::{flattened, Chain, Cubic};
+use modeling_module::inputs::ProjectInputs;
 use modeling_module::operation::sketch::{PlaneFrame, ResolvedFrame, Sketch, SketchEntity};
+use modeling_module::operation::sketch_text::PlacedSide;
+use modeling_module::oval::OvalPart;
 use modeling_module::snap::FaceNormal;
 use nalgebra::Point3;
 use occara::shape::{Face, Shape};
 use std::f64::consts::TAU;
+use uuid::Uuid;
 
 /// Layer of the outlines to cut through.
 const CUT: &str = "CUT";
@@ -169,17 +173,16 @@ impl Flat {
     /// The curves of `sketch` in its own coordinates without construction geometry, one of each
     /// that several entities draw, joined where they meet.
     #[must_use]
-    pub fn of_sketch(sketch: &Sketch) -> Self {
+    pub fn of_sketch(sketch: &Sketch, inputs: &dyn ProjectInputs) -> Self {
         let mut curves: Vec<Curve2> = Vec::new();
         for (id, entity) in &sketch.entities {
             if sketch.construction.contains(id) {
                 continue;
             }
-            let Some(curve) = sketch_curve(sketch, entity) else {
-                continue;
-            };
-            if !curves.iter().any(|other| other.draws(&curve)) {
-                curves.push(curve);
+            for curve in sketch_curves(sketch, *id, entity, inputs) {
+                if !curves.iter().any(|other| other.draws(&curve)) {
+                    curves.push(curve);
+                }
             }
         }
         let cut: Vec<Path2> = chained(curves.into_iter().map(|curve| (curve, ())).collect(), JOIN)
@@ -213,6 +216,37 @@ pub fn face_frame(face: &Face) -> Option<ResolvedFrame> {
     ))
 }
 
+/// What `entity` draws, for a text every side of its letters.
+fn sketch_curves(
+    sketch: &Sketch,
+    id: Uuid,
+    entity: &SketchEntity,
+    inputs: &dyn ProjectInputs,
+) -> Vec<Curve2> {
+    if !matches!(entity, SketchEntity::Text(_)) {
+        return sketch_curve(sketch, entity).into_iter().collect();
+    }
+    let side = |(_, side): &(Uuid, PlacedSide)| match side {
+        PlacedSide::Line(from, to) => {
+            let ends = [[from.x, from.y], [to.x, to.y]];
+            (apart(ends[0], ends[1]) > LEVEL).then_some(Curve2::Line(ends))
+        }
+        PlacedSide::Curve(pieces) => polyline(pieces),
+    };
+    let letters = sketch.placed_text(id, inputs).map(|text| text.letters);
+    letters
+        .iter()
+        .flatten()
+        .flat_map(|letter| letter.areas.iter().flatten().flatten())
+        .filter_map(side)
+        .collect()
+}
+
+fn polyline(pieces: &[Cubic]) -> Option<Curve2> {
+    let points = flattened(pieces, CURVE_TOLERANCE);
+    (points.len() > 1).then(|| Curve2::Polyline(points.into_iter().map(|p| [p.x, p.y]).collect()))
+}
+
 fn sketch_curve(sketch: &Sketch, entity: &SketchEntity) -> Option<Curve2> {
     let at = |id| sketch.point_position(id).map(|p| [p.x, p.y]);
     match entity {
@@ -238,12 +272,21 @@ fn sketch_curve(sketch: &Sketch, entity: &SketchEntity) -> Option<Curve2> {
                 sweep,
             })
         }
-        SketchEntity::Spline { .. } => {
-            let points = flattened(Chain::of(sketch, entity)?.pieces(), CURVE_TOLERANCE);
-            (points.len() > 1)
-                .then(|| Curve2::Polyline(points.into_iter().map(|p| [p.x, p.y]).collect()))
+        SketchEntity::Spline { .. } | SketchEntity::Curve(_) => {
+            polyline(Chain::of(sketch, entity)?.pieces())
+        }
+        SketchEntity::Ellipse { .. } | SketchEntity::EllipticalArc { .. } => {
+            let part = OvalPart::of(sketch, entity)?;
+            let [a, b] = part.oval.radii();
+            // Between two points it bulges at most as far as the circle around it does.
+            let turn = 2.0 * (1.0 - CURVE_TOLERANCE / a.max(b)).clamp(0.0, 1.0).acos();
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let points = part.points((TAU / turn).ceil() as usize);
+            Some(Curve2::Polyline(
+                points.into_iter().map(|p| [p.x, p.y]).collect(),
+            ))
         }
         // A projected point. Projected edges are plain curves in the sketch of a built model.
-        SketchEntity::Projected { .. } => None,
+        SketchEntity::Projected { .. } | SketchEntity::Text(_) => None,
     }
 }

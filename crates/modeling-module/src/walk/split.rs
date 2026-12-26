@@ -69,6 +69,7 @@ impl WalkState<'_> {
             return;
         };
         let Some(targets) = self.distinct_bodies(&s.bodies) else {
+            self.lose_bodies(step, &s.bodies);
             self.fail(step, SplitError::MissingBody);
             return;
         };

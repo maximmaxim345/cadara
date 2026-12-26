@@ -2,6 +2,7 @@
 //! ghosts, the grid and the rest (`crate::viewport::overlays`). It draws in the pass the surface
 //! renderer drew in, testing against the depth it left there, and reads nothing else of it.
 
+use std::collections::HashSet;
 use std::ops::Range;
 
 use iced::wgpu::{self, util::DeviceExt};
@@ -53,7 +54,7 @@ use grid::{grid_lines, GridLine};
 use idle_sketches::Fill;
 use joint_handle_mesh::joint_handle_triangles;
 use manipulator_mesh::manipulator_triangles;
-use model_edges::ModelEdges;
+use model_edges::{side_key, ModelEdges, SideKey};
 use model_faces::ModelFaces;
 use pipelines::{
     color_buffer, create_color_layout, create_color_pipeline, create_flat_pipeline,
@@ -181,6 +182,8 @@ pub(super) struct OverlayLayer {
     guides: bool,
     /// The model's edges while a plane cuts, without those hidden behind its caps.
     cut_edges: Option<StrokeBuffer>,
+    /// The segments `Self::cut_traced`'s planes touch without keeping the body they bound.
+    cut_away: HashSet<SideKey>,
     /// The mesh, planes and camera eye `cut_edges` was culled for.
     cut_edges_for: Option<(uuid::Uuid, Clip, glam::Vec4)>,
 }
@@ -359,6 +362,7 @@ impl OverlayLayer {
             guides: true,
             cut_edges: None,
             cut_edges_for: None,
+            cut_away: HashSet::new(),
         }
     }
 
@@ -409,7 +413,8 @@ impl OverlayLayer {
             bytemuck::cast_slice(&no_section_uniform(frame.viewport())),
         );
         let traced = (!clip.planes().is_empty()).then_some((mesh_data.id, clip));
-        if traced != self.cut_traced {
+        let newly_cut = traced != self.cut_traced;
+        if newly_cut {
             let stroke = if clip.slice {
                 Stroke::Slice
             } else {
@@ -541,6 +546,12 @@ impl OverlayLayer {
             }
         }
 
+        if newly_cut {
+            self.cut_away = match &self.edges {
+                Some(edges) if traced.is_some() => edges.cut_away(&content.mesh, &clip),
+                _ => HashSet::new(),
+            };
+        }
         // A cut shows the inner sides of the model as caps, which hide every
         // edge whose faces all turn away from the camera.
         let cutting = self.guides && !clip.planes().is_empty();
@@ -560,9 +571,10 @@ impl OverlayLayer {
                     Projection::Perspective { .. } => at - input.view.eye,
                     Projection::Orthographic { .. } => input.view.front,
                 };
-                let shown = edges.segments(&content.mesh).filter(|(segment, normals)| {
+                let shown = edges.segments(&content.mesh).filter(|(segment, beside)| {
                     let view = toward(segment.a.midpoint(segment.b));
-                    normals.is_empty() || normals.iter().any(|n| n.dot(view) < 0.0)
+                    (beside.is_empty() || beside.iter().any(|t| t.normal.dot(view) < 0.0))
+                        && !self.is_cut_away(segment)
                 });
                 StrokeBuffer::build(
                     device,
@@ -605,7 +617,9 @@ impl OverlayLayer {
                 };
                 (
                     stroke,
-                    Segment::polyline(&edges[index].polyline, stroke.width()).collect(),
+                    Segment::polyline(&edges[index].polyline, stroke.width())
+                        .filter(|segment| !self.is_cut_away(segment))
+                        .collect(),
                 )
             }),
         );
@@ -617,6 +631,11 @@ impl OverlayLayer {
         self.preview_subtracts = highlights.preview_subtracts;
         self.dimmed_faces = highlights.dimmed_faces;
         self.highlights_through = highlights.before_draft;
+    }
+
+    /// Whether a section plane `segment` lies on removes the body it bounds.
+    fn is_cut_away(&self, segment: &Segment) -> bool {
+        !self.cut_away.is_empty() && self.cut_away.contains(&side_key(segment.a, segment.b))
     }
 
     /// Draws the faces of `spans` from the overlay's copy of the shown mesh.

@@ -132,6 +132,7 @@ fn circle_sketch(center: (f64, f64), radius: f64, id_base: u128) -> Sketch {
         fillets: vec![],
         settles: false,
         real_size: false,
+        from_circles: vec![],
     }
 }
 
@@ -586,6 +587,7 @@ fn polygon_sketch(corners: &[(f64, f64)]) -> Sketch {
         fillets: vec![],
         settles: false,
         real_size: false,
+        from_circles: vec![],
     }
 }
 
@@ -914,13 +916,10 @@ fn a_crossing_added_before_another_keeps_the_later_side_names() {
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             picked_mode: Some(ExtrudeMode::Add),
             owns_faces: false,
-            regions: RegionSelection::Regions(vec![modeling_module::profile::RegionRef {
-                boundary: right.key.boundary.clone(),
-                key: right.key,
-                probe: right.probe,
-                pattern: None,
-                accepted: Vec::new(),
-            }]),
+            regions: RegionSelection::Regions(vec![modeling_module::profile::RegionRef::new(
+                right.key,
+                right.probe,
+            )]),
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
@@ -962,13 +961,10 @@ fn picked_extrude(built: &BuiltModel, sketch: u128, depth: f64) -> ModelingOpera
         extent: ExtrudeExtent::Blind { depth },
         picked_mode: Some(ExtrudeMode::Add),
         owns_faces: false,
-        regions: RegionSelection::Regions(vec![modeling_module::profile::RegionRef {
-            boundary: region.key.boundary.clone(),
-            key: region.key,
-            probe: region.probe,
-            pattern: None,
-            accepted: Vec::new(),
-        }]),
+        regions: RegionSelection::Regions(vec![modeling_module::profile::RegionRef::new(
+            region.key,
+            region.probe,
+        )]),
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,

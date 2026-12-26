@@ -23,6 +23,7 @@ use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::state::{FitIfCovered, ModelingViewportState};
 use nalgebra::Vector3;
 use project::{ChangeBuilder, DataId, DataView, ProjectView};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use storage::recovery::KEPT_CHECKPOINTS;
 use uuid::Uuid;
@@ -279,43 +280,22 @@ impl AssemblyWorkspace {
         }
     }
 
-    /// Brings both parts of the selected row `pair` into the free part of the view when one lies under a panel or out of the view.
-    fn bring_pair_into_view(&self, cx: &ViewCx<'_>, pair: [Uuid; 2]) {
-        if self.analysis.interference_selected() != Some(pair) {
-            return;
-        }
-        let Some(built) = self.built(cx) else {
-            return;
-        };
-        let corners: Vec<glam::Vec3> = built
-            .model
-            .occurrences
-            .iter()
-            .filter(|o| pair.contains(&o.id))
-            .flat_map(|o| super::joints::box_corners(o, |source| source.shape.bounding_box()))
-            .collect();
-        if !corners.is_empty() {
-            workspace_kit::view_frame::request_moved_fit(
-                cx.viewport,
-                &cx.layout,
-                None,
-                self.dialog_height,
-                corners,
-            );
-        }
-    }
-
     fn update_analysis(&mut self, cx: &ViewCx<'_>, message: AnalysisMessage) {
-        if self.analysis.opens(message) {
+        if self.analysis.opens(&message) {
             if Self::draft(cx).is_some() {
                 return;
             }
             self.picker = None;
         }
+        let selects = matches!(
+            message,
+            AnalysisMessage::Interference(InterferenceMessage::Select(_))
+        );
         self.analysis
             .update(cx.viewport, &Self::user(cx).sections, UNITS, message);
-        if let AnalysisMessage::Interference(InterferenceMessage::Select(pair)) = message {
-            self.bring_pair_into_view(cx, pair);
+        if selects {
+            self.analysis
+                .bring_pair_into_view(cx.viewport, &cx.layout, self.dialog_height);
         }
     }
 
@@ -382,7 +362,7 @@ impl AssemblyWorkspace {
 
     /// Shows the parts together before `message` opens Interference, which compares where they
     /// really stand.
-    fn join_for_analysis(&self, cx: &mut Cx<'_>, message: AnalysisMessage) {
+    fn join_for_analysis(&self, cx: &mut Cx<'_>, message: &AnalysisMessage) {
         let opens = matches!(message, AnalysisMessage::ToggleInterference)
             && self.analysis.opens(message)
             && Self::draft(&cx.read()).is_none();
@@ -424,11 +404,11 @@ impl AssemblyWorkspace {
                 return self.handle(cx, Message::PutTogether);
             }
             Message::Analysis(message) => {
-                self.join_for_analysis(cx, message);
-                self.update_analysis(&cx.read(), message);
+                self.join_for_analysis(cx, &message);
                 if let AnalysisMessage::ForceTouchDensity(forced) = message {
                     cx.request(workspace::Request::ForceTouchDensity(forced));
                 }
+                self.update_analysis(&cx.read(), message);
             }
             Message::Views(message) => return self.update_views(cx, message),
             Message::Animation(message) => self.update_animation(cx, message),
@@ -1118,7 +1098,11 @@ impl AssemblyWorkspace {
             self.analysis
                 .tools(busy_tip)
                 .into_iter()
-                .chain([self.analysis.interference_tool(placed, busy_tip)])
+                .chain([self.analysis.interference_tool(
+                    placed,
+                    "Insert two parts to check them",
+                    busy_tip,
+                )])
                 .map(|tool| tool.map(Message::Analysis))
                 .collect(),
         );
@@ -1186,8 +1170,8 @@ impl AssemblyWorkspace {
                 })
                 .or_else(|| {
                     self.analysis
-                        .interference_panel(UNITS, self.view_waits(cx), |id| {
-                            Self::instance_name(cx, id)
+                        .interference_panel(&cx.layout, UNITS, self.view_waits(cx), |piece| {
+                            Self::piece_name(cx, piece)
                         })
                         .map(|panel| {
                             let framed = self.analysis.interference_framed() == Some(true);
@@ -1211,6 +1195,7 @@ impl AssemblyWorkspace {
                 container(
                     self.analysis
                         .measure_overlay(cx.viewport, UNITS)
+                        .or_else(|| self.analysis.interference_overlay(cx.viewport, UNITS))
                         .filter(|_| !exporting)
                         .map(|overlay| overlay.map(Message::Analysis)),
                 )
@@ -1323,7 +1308,8 @@ impl AssemblyWorkspace {
         } else {
             apart.then_some(Hold::Apart)
         };
-        self.analysis.sync_interference(cx.viewport, hold);
+        self.analysis
+            .sync_interference(cx.viewport, &BTreeSet::new(), hold);
         let key = (
             Self::draft(&cx.read()).map(|d| d.draft.item.id()),
             self.analysis.section_edited(),

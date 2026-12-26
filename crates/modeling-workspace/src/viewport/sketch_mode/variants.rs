@@ -20,25 +20,25 @@ use super::{
 use crate::viewport::inference::ENTITY_SNAP_PX;
 
 /// Unit vector from `a` to `b`, `None` for coincident points.
-fn unit(a: Point2D, b: Point2D) -> Option<(f64, f64)> {
+pub(super) fn unit(a: Point2D, b: Point2D) -> Option<(f64, f64)> {
     let length = dist2d(a, b);
     (length > 1e-12).then(|| ((b.x - a.x) / length, (b.y - a.y) / length))
 }
 
-const fn along(from: Point2D, (dx, dy): (f64, f64), t: f64) -> Point2D {
+pub(super) const fn along(from: Point2D, (dx, dy): (f64, f64), t: f64) -> Point2D {
     Point2D::new(dx.mul_add(t, from.x), dy.mul_add(t, from.y))
 }
 
 /// The left normal of the unit direction `d`.
-const fn left((dx, dy): (f64, f64)) -> (f64, f64) {
+pub(super) const fn left((dx, dy): (f64, f64)) -> (f64, f64) {
     (-dy, dx)
 }
 
-fn dot((ax, ay): (f64, f64), b: Point2D, from: Point2D) -> f64 {
+pub(super) fn dot((ax, ay): (f64, f64), b: Point2D, from: Point2D) -> f64 {
     ax.mul_add(b.x - from.x, ay * (b.y - from.y))
 }
 
-const fn line(id: Uuid, start: Uuid, end: Uuid) -> SketchChange {
+pub(super) const fn line(id: Uuid, start: Uuid, end: Uuid) -> SketchChange {
     SketchChange::AddEntity {
         id,
         entity: SketchEntity::Line { start, end },
@@ -52,7 +52,10 @@ fn constrain(ids: &mut Ids, constraint: SketchConstraint) -> SketchChange {
     }
 }
 
-const fn committed(changes: Vec<SketchChange>, inferred: Vec<(Uuid, Uuid)>) -> ToolOutput {
+pub(super) const fn committed(
+    changes: Vec<SketchChange>,
+    inferred: Vec<(Uuid, Uuid)>,
+) -> ToolOutput {
     ToolOutput {
         changes,
         inferred,
@@ -182,7 +185,7 @@ pub(super) fn draw(
 }
 
 /// Places the next point of a shape that needs more clicks.
-fn push_point(
+pub(super) fn push_point(
     state: &ToolState,
     from: Option<&Placed>,
     ids: &mut Ids,
@@ -399,9 +402,9 @@ fn rim_circle(
     proposal.output = committed(changes, inferred);
 }
 
-/// Follows the cursor around a center arc's center, so the arc runs the way it turned.
+/// Follows the cursor around the center of an arc drawn from it, so the arc runs the way it turned.
 pub(super) fn track_sweep(state: &mut ToolState, cursor: Point2D) {
-    let [center, start] = state.pending.as_slice() else {
+    let ([center, start] | [center, _, _, start]) = state.pending.as_slice() else {
         state.sweep = 0.0;
         return;
     };

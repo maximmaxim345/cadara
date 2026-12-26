@@ -114,6 +114,7 @@ impl WalkState<'_> {
             .collect();
         let (_, unresolved) = self.names.resolve_each(&thread.faces, Shape::as_face);
         if unresolved {
+            self.lose_faces(step, &thread.faces);
             self.fail(step, ThreadError::MissingFace);
             return;
         }

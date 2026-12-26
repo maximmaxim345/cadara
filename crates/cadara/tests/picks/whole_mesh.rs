@@ -256,6 +256,7 @@ impl<'a> Probe<'a> {
                             adjacency: edge.adjacency.clone(),
                             t: (b_t - a_t).mul_add(along, a_t),
                             thread: None,
+                            at: point,
                         },
                         distance,
                         toward: a_px.lerp(b_px, along) - self.cursor,
@@ -345,6 +346,7 @@ pub fn face_hit(mesh: &RichMesh, ray: &Ray, clip: Clip) -> Option<PickHit> {
                         adjacency: face.adjacency.clone(),
                         t,
                         thread: None,
+                        at: ray.origin + ray.dir * t,
                     });
                 }
             }

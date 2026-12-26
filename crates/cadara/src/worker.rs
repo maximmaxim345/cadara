@@ -7,9 +7,10 @@
 //! stop a build that never ends by ending the worker. The lines of a view it
 //! works out in slices, taking builds and a word to stop between two.
 //!
-//! An export gets a worker of its own, so it holds up no build and Cancel can
-//! end it.
+//! An export and an Interference check get a worker of their own, so they hold
+//! up no build and Cancel or Stop can end them.
 
+use assembly_module::interference;
 use model_cache::{LinesTask, ModelCache, PartStep, Remote, Replica, ServeError};
 use std::cell::{Cell, RefCell};
 use std::collections::hash_map::Entry;
@@ -19,10 +20,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 use wasm_bindgen::prelude::{wasm_bindgen, Closure, JsError, JsValue};
 use wasm_bindgen::JsCast;
+use workspace_kit::analysis::Answer;
 use workspace_kit::export::ExportError;
 
 /// The worker's script, `GLUE` standing for the URL of this program's JavaScript glue.
-const SCRIPT: &str = r#"import init, { serve_build, serve_export, serve_lines, forget_lines } from "GLUE";
+const SCRIPT: &str = r#"import init, { serve_build, serve_check, serve_export, serve_lines, forget_lines } from "GLUE";
 let ready;
 // Lets the messages that came meanwhile in, which a promise alone does not.
 const { port1, port2 } = new MessageChannel();
@@ -33,7 +35,7 @@ const pause = () => new Promise((resolve) => {
   port2.postMessage(0);
 });
 self.onmessage = (event) => {
-  const { module, id, request, exports, lines, forget } = event.data;
+  const { module, id, request, exports, check, lines, forget } = event.data;
   if (module) {
     ready = init({ module_or_path: module }).then(
       () => self.postMessage({ ready: true }),
@@ -55,7 +57,11 @@ self.onmessage = (event) => {
     );
     return;
   }
-  ready.then(() => (exports ? serve_export(request) : serve_build(id, request))).then(
+  const serve = () => {
+    if (exports) return serve_export(request);
+    return check ? serve_check(request) : serve_build(id, request);
+  };
+  ready.then(serve).then(
     (reply) => self.postMessage({ id, reply }, [reply.buffer]),
     (error) => self.postMessage({ id, failed: String(error) }),
   );
@@ -355,14 +361,14 @@ impl Drop for WorkerRemote {
     }
 }
 
-/// A worker making the file of one export, ended with this.
-struct Exporter {
+/// A worker doing a single job, the file of an export or an Interference check, ended with this.
+struct OwnWorker {
     worker: web_sys::Worker,
     _on_message: Closure<dyn FnMut(web_sys::MessageEvent)>,
     _on_error: Closure<dyn FnMut(web_sys::Event)>,
 }
 
-impl Drop for Exporter {
+impl Drop for OwnWorker {
     fn drop(&mut self) {
         self.worker.terminate();
     }
@@ -428,7 +434,7 @@ pub fn export(
             })
             .is_ok()
     });
-    let exporter = worker.map(|worker| Exporter {
+    let exporter = worker.map(|worker| OwnWorker {
         worker,
         _on_message: on_message,
         _on_error: on_error,
@@ -477,6 +483,80 @@ fn export_reply(waiting: &RefCell<Option<Export>>, data: &JsValue) {
 #[wasm_bindgen]
 pub fn serve_export(request: &[u8]) -> Result<Vec<u8>, JsError> {
     workspace_kit::export::remote::serve(request).map_err(|e| JsError::new(&e.to_string()))
+}
+
+/// Compares the pairs of `request` in a worker of its own, which ends with what this returns,
+/// `None` when none starts.
+pub fn check(
+    request: Vec<u8>,
+    mut answered: Box<dyn FnMut(Answer)>,
+) -> Option<Box<dyn std::any::Any>> {
+    // Whether the worker started this program, after which its failures are those of a pair.
+    let mut ready = false;
+    let take = Rc::new(RefCell::new(move |data: &JsValue| {
+        let field = |name: &str| js_sys::Reflect::get(data, &name.into()).ok();
+        if field("ready").is_some_and(|ready| ready.is_truthy()) {
+            ready = true;
+        } else if let Some(reply) =
+            field("compared").and_then(|r| r.dyn_into::<js_sys::Uint8Array>().ok())
+        {
+            answered(Answer::Compared(reply.to_vec()));
+        } else if field("reply").is_none_or(|reply| reply.is_undefined()) {
+            log::error!("the worker of an interference check failed: {data:?}");
+            answered(if ready {
+                Answer::BrokeDown
+            } else {
+                Answer::NeverStarted
+            });
+        }
+    }));
+    let on_message = {
+        let take = Rc::clone(&take);
+        Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |event: web_sys::MessageEvent| {
+            take.borrow_mut()(&event.data());
+        })
+    };
+    let on_error = Closure::<dyn FnMut(web_sys::Event)>::new(move |event: web_sys::Event| {
+        take.borrow_mut()(&event);
+    });
+    let worker = launch(&on_message, &on_error)?;
+    let checker = OwnWorker {
+        worker,
+        _on_message: on_message,
+        _on_error: on_error,
+    };
+    let request = js_sys::Uint8Array::from(request.as_slice());
+    let message = js_sys::Object::new();
+    js_sys::Reflect::set(&message, &"check".into(), &JsValue::TRUE).ok()?;
+    js_sys::Reflect::set(&message, &"request".into(), &request).ok()?;
+    checker
+        .worker
+        .post_message_with_transfer(&message, &js_sys::Array::of1(&request.buffer()))
+        .ok()?;
+    Some(Box::new(checker))
+}
+
+/// Compares the pairs of `request` in the worker, posting the reply of each to the page. Returns
+/// nothing, as bytes like [`serve_build`] does.
+///
+/// # Errors
+/// Returns the reason when the request is not one the page's check sends.
+#[wasm_bindgen]
+pub fn serve_check(request: &[u8]) -> Result<Vec<u8>, JsError> {
+    interference::serve(request, |reply| {
+        let reply = js_sys::Uint8Array::from(reply.as_slice());
+        let message = js_sys::Object::new();
+        let posted = js_sys::Reflect::set(&message, &"compared".into(), &reply).and_then(|_| {
+            js_sys::global()
+                .unchecked_into::<web_sys::DedicatedWorkerGlobalScope>()
+                .post_message_with_transfer(&message, &js_sys::Array::of1(&reply.buffer()))
+        });
+        if let Err(e) = posted {
+            log::error!("handing back a compared pair failed: {e:?}");
+        }
+    })
+    .map_err(|e| JsError::new(&e.to_string()))?;
+    Ok(Vec::new())
 }
 
 /// Builds what the page asks for as request `id`, in the worker, and returns the reply the page lands.

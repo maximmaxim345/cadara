@@ -35,6 +35,7 @@ impl WalkState<'_> {
                 return;
             }
             Err((error, None)) => {
+                self.lose_path(step, s);
                 self.fail(step, error);
                 return;
             }
@@ -77,6 +78,9 @@ impl WalkState<'_> {
             Ok(guide) => guide,
             Err(error) => {
                 let rail = s.guide.as_ref().map_or(s.path_sketch, |g| g.rail.sketch);
+                if let Some(guide) = &s.guide {
+                    self.lose_curves(step, rail, &guide.rail.curves);
+                }
                 self.fail_without(step, rail, error);
                 return;
             }

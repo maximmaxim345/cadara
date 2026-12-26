@@ -12,8 +12,8 @@ fn range(random: &mut Random, low: f64, high: f64) -> f64 {
 
 pub struct Sample {
     pub sys: System,
-    points: Vec<PointHandle>,
-    scalars: Vec<ScalarHandle>,
+    pub points: Vec<PointHandle>,
+    pub scalars: Vec<ScalarHandle>,
 }
 
 impl Sample {

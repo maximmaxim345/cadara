@@ -146,6 +146,12 @@ in `saved-format.md` section 6, how edges behind a cap pick in
 - The row being edited greys its eye. A row shows lost only when its face
   or datum is missing from the model built to its end, not while it is
   hidden or edited.
+- A face lying on a plane goes with its body. Where two bodies touch on the
+  plane, in a Part or between the parts of an Assembly, the kept body's face
+  there shows, unhatched since it is no cut, with its edges, and picks.
+  Nothing of the removed one is left, and Flip swaps the two. Up to
+  0.0005 mm beside the plane counts as on it, for rounding, so an Offset of
+  0.001 mm already cuts one of the bodies there.
 
 ## Caps
 

@@ -1,5 +1,11 @@
+use modeling_module::inputs::NoProject;
 use modeling_module::operation::sketch::{
-    DimensionPlacement, DistanceAxis, Point2D, Sketch, SketchConstraint, SketchEntity, SketchPoint,
+    DimensionPlacement, DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint,
+    SketchEntity, SketchPoint, ORIGIN,
+};
+use modeling_module::operation::sketch_pattern::{copy_id, PatternKind, SketchPattern};
+use modeling_module::operation::sketch_text::{
+    PlacedLetter, PlacedSide, SketchFont, SketchText, TextAlign, TextPlace,
 };
 use modeling_module::operation::Operation;
 use modeling_workspace::viewport::dimension_layout::{
@@ -35,6 +41,7 @@ fn layout(
         dragged,
         covered,
         kept,
+        &NoProject,
     )
 }
 
@@ -282,8 +289,19 @@ fn a_ruler_value_under_a_cover_moves_to_the_other_side() {
     let offset = OFFSET_PX * WORLD_PER_PX;
     let usual = ruler.layout(None, offset).1;
     let pill = DEFAULT_RULER_PILL;
-    assert_eq!(ruler_spot(&ruler, &sketch, WORLD_PER_PX, pill, &[]), None);
-    let spot = ruler_spot(&ruler, &sketch, WORLD_PER_PX, pill, &[(usual, usual)]).unwrap();
+    assert_eq!(
+        ruler_spot(&ruler, &sketch, &NoProject, WORLD_PER_PX, pill, &[]),
+        None
+    );
+    let spot = ruler_spot(
+        &ruler,
+        &sketch,
+        &NoProject,
+        WORLD_PER_PX,
+        pill,
+        &[(usual, usual)],
+    )
+    .unwrap();
     let other = ruler.layout(None, -offset).1;
     assert!(spot.distance(other) < 1e-9, "{spot:?} is not {other:?}");
 }
@@ -331,7 +349,7 @@ fn a_ruler_value_takes_the_side_of_its_span_no_curve_crosses() {
     let ruler = Ruler::of(&sketch, &sketch.constraints[0].1).unwrap();
     let world_per_px = 0.25;
     // "40 mm +" as the app measures it, a pill clear of the long side with its dimension line across it.
-    let spot = ruler_spot(&ruler, &sketch, world_per_px, (72.0, 24.0), &[])
+    let spot = ruler_spot(&ruler, &sketch, &NoProject, world_per_px, (72.0, 24.0), &[])
         .unwrap_or_else(|| ruler.layout(None, OFFSET_PX * world_per_px).1);
     assert!(
         spot.y < 0.0,
@@ -460,7 +478,7 @@ fn a_ruler_value_crosses_curves_with_its_line_before_it_lies_on_one() {
             Point2D::new(x, 5.0 * side),
         );
     }
-    let spot = ruler_spot(&ruler, &sketch, WORLD_PER_PX, pill, &[]).unwrap_or(usual);
+    let spot = ruler_spot(&ruler, &sketch, &NoProject, WORLD_PER_PX, pill, &[]).unwrap_or(usual);
     assert!(
         spot.y * up > 0.0,
         "the value at {spot:?} lies on the line under the other spot"
@@ -478,8 +496,15 @@ fn a_ruler_value_pill_stays_a_click_away_from_its_span() {
     ] {
         let ruler = Ruler::of(&sketch, &sketch.constraints[constraint].1).unwrap();
         let width = pill_width(text);
-        let spot = ruler_spot(&ruler, &sketch, WORLD_PER_PX, (width, height), &[])
-            .unwrap_or_else(|| ruler.layout(None, OFFSET_PX * WORLD_PER_PX).1);
+        let spot = ruler_spot(
+            &ruler,
+            &sketch,
+            &NoProject,
+            WORLD_PER_PX,
+            (width, height),
+            &[],
+        )
+        .unwrap_or_else(|| ruler.layout(None, OFFSET_PX * WORLD_PER_PX).1);
         let gap_px = if constraint == 1 {
             (spot.x - ruler.from.x).abs() / WORLD_PER_PX - width / 2.0
         } else {
@@ -564,7 +589,18 @@ fn placed_values_keep_apart_at_the_height_they_draw() {
     let sketch = rectangles(1);
     let world_per_px = 0.2;
     let height = pill_height_px(true);
-    let placed = layout_sized(&sketch, &[], &[], world_per_px, &[], height, None, &[], &[]);
+    let placed = layout_sized(
+        &sketch,
+        &[],
+        &[],
+        world_per_px,
+        &[],
+        height,
+        None,
+        &[],
+        &[],
+        &NoProject,
+    );
     let (a, b) = (placed[0].at.unwrap(), placed[1].at.unwrap());
     let half = |px: f64| px / 2.0 * world_per_px;
     assert!(
@@ -749,5 +785,77 @@ fn a_live_length_keeps_its_pill_a_click_away_from_a_steep_line() {
             "line to {to:?}: the pill at {spot:?} is {} px from the line",
             off_px - reach_px
         );
+    }
+}
+
+#[test]
+fn an_offset_value_keeps_off_the_letters_on_the_copy() {
+    let (oval, offset, text) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
+    let major = Uuid::from_u128(4);
+    let mut sketch = Sketch::default();
+    for change in [
+        SketchChange::AddPoint {
+            id: major,
+            point: SketchPoint {
+                pos: Point2D::new(0.0, -25.0),
+                fixed: false,
+            },
+        },
+        SketchChange::AddEntity {
+            id: oval,
+            entity: SketchEntity::Ellipse {
+                center: ORIGIN,
+                major,
+                minor: 45.0,
+            },
+        },
+        SketchChange::SetPattern {
+            id: offset,
+            pattern: SketchPattern {
+                sources: vec![oval],
+                kind: PatternKind::Offset {
+                    distance: -9.0,
+                    right: vec![],
+                },
+                mixed_ids: false,
+            },
+        },
+        SketchChange::AddEntity {
+            id: text,
+            entity: SketchEntity::Text(Box::new(SketchText {
+                on: copy_id(offset, oval, 1),
+                content: "GARAGE 7".to_owned(),
+                font: SketchFont::default(),
+                height: 5.0,
+                align: TextAlign::Center,
+                stands: TextPlace::OnLine,
+                mirrored: false,
+                turned: false,
+            })),
+        },
+    ] {
+        sketch.apply_change(change);
+    }
+    let letters = sketch
+        .placed_text(text, &NoProject)
+        .expect("the letters stand")
+        .letters;
+    let corners = |letter: &PlacedLetter| -> Vec<Point2D> {
+        let sides = letter.areas.iter().flatten().flatten();
+        sides
+            .map(|(_, side)| match side {
+                PlacedSide::Line(from, _) => *from,
+                PlacedSide::Curve(pieces) => pieces[0].control[0],
+            })
+            .collect()
+    };
+    for world_per_px in [0.08, 0.14, 0.2, 0.3] {
+        let placed = layout(&sketch, &[], &[], world_per_px, &[], None, &[], &[]);
+        let at = placed[0].at.expect("the value shows");
+        let half = |px: f64| px / 2.0 * world_per_px;
+        let under = letters.iter().flat_map(corners).any(|p| {
+            (p.x - at.x).abs() < half(84.0) && (p.y - at.y).abs() < half(pill_height_px(false))
+        });
+        assert!(!under, "the value at {at:?} covers a letter");
     }
 }

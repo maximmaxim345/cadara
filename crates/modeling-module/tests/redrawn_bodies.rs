@@ -76,13 +76,7 @@ fn picks(sketch: &Sketch) -> Vec<RegionRef> {
     build_profile(id(PROFILE), sketch)
         .regions
         .iter()
-        .map(|region| RegionRef {
-            key: region.key.clone(),
-            probe: region.probe,
-            boundary: region.key.boundary.clone(),
-            pattern: None,
-            accepted: vec![],
-        })
+        .map(|region| RegionRef::new(region.key.clone(), region.probe))
         .collect()
 }
 
@@ -185,6 +179,7 @@ fn moved(body: BodyId) -> ModelingOperation {
             translation: [0.0, 0.0, 50.0],
             rotation_deg: [0.0; 3],
         },
+        align: None,
     })
 }
 
@@ -677,13 +672,7 @@ fn picks_in(sketch: u128, drawn: &Sketch) -> Vec<RegionRef> {
     let regions = build_profile(id(sketch), drawn).regions;
     regions
         .iter()
-        .map(|region| RegionRef {
-            key: region.key.clone(),
-            probe: region.probe,
-            boundary: region.key.boundary.clone(),
-            pattern: None,
-            accepted: vec![],
-        })
+        .map(|region| RegionRef::new(region.key.clone(), region.probe))
         .collect()
 }
 
@@ -954,8 +943,10 @@ fn pieces_one_slab_cut_from_two_bodies_are_told_apart() {
         let mut probes = probes.iter();
         probes.any(|(x, y)| (at.x - x).abs() + (at.y - y).abs() < 1.0)
     };
-    let picked: Vec<RegionRef> = picks(&sketch).into_iter().filter(near).collect();
+    let mut picked: Vec<RegionRef> = picks(&sketch).into_iter().filter(near).collect();
     assert_eq!(picked.len(), 3);
+    // Only picks saved before this flag still find the region whose wall is drawn again.
+    picked.iter_mut().for_each(|r| r.must_keep_half = false);
     let cut = |sketch: Sketch| {
         let mut pd = ring(sketch, picked.clone());
         cut_across(&mut pd, &[(1.0, 2.0)]);
@@ -1341,13 +1332,7 @@ fn fork(notch: f64) -> Sketch {
 
 fn fork_pick() -> RegionRef {
     let regions = build_profile(id(40), &fork(15.0)).regions;
-    RegionRef {
-        key: regions[0].key.clone(),
-        probe: Point2D::new(0.0, 0.0),
-        boundary: regions[0].key.boundary.clone(),
-        pattern: None,
-        accepted: vec![],
-    }
+    RegionRef::new(regions[0].key.clone(), Point2D::new(0.0, 0.0))
 }
 
 #[test]

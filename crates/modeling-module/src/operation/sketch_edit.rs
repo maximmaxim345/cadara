@@ -1,16 +1,25 @@
 //! Trim and extend: sketch cleanup expressed as plain [`SketchChange`]s.
 //!
-//! Trim removes the clicked piece of a line, arc or circle split by
-//! intersections and keeps the entity's id on what is left. Extend moves a
-//! line or arc endpoint forward to the first entity it would hit.
+//! Trim removes the clicked piece of a curve split by intersections and keeps
+//! the entity's id on what is left. Extend takes the end of a line, arc or
+//! spline forward to the first entity it would hit.
 
 use super::sketch::{Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint};
-use super::sketch_solve::taking_freedom;
+use super::sketch_solve::{taking_freedom, touch_point};
+use super::sketch_spline::{freed_arms, freed_sides, part_of, run_on_changes, CutEnd};
+use crate::free_curve::Chain;
 use crate::operation::Operation;
-use crate::profile::{circle_crossings, pieces, segment_crossings, FragmentCurve, Piece};
+use crate::oval::OvalPart;
+use crate::profile::{
+    circle_crossings, oval_crossings, pieces, segment_crossings, FragmentCurve, Piece,
+};
 use sketch_solver::math;
 use std::f64::consts::TAU;
 use uuid::Uuid;
+
+fn cross(a: Point2D, b: Point2D) -> f64 {
+    math::mul_add(a.x, b.y, -(a.y * b.x))
+}
 
 /// Reuses an existing sketch point at the position for an end of `entity`, or mints one via
 /// `next_id`. A point that moves with copies placed from `entity` would place them from themselves.
@@ -41,9 +50,11 @@ fn point_at(
     id
 }
 
-/// Changes removing the piece of line, arc or circle `entity` nearest to
-/// `at`, the rest keeping the entity's id. A circle becomes an arc. The new
-/// ends are held on the curves that cut them.
+/// Changes removing the piece of `entity` nearest to `at`, the rest keeping
+/// the entity's id and running where it ran.
+///
+/// A circle becomes an arc, an ellipse an elliptical arc and a closed spline
+/// an open one. The new ends are held on the curves that cut them.
 #[must_use]
 pub fn trim_changes(
     sketch: &Sketch,
@@ -59,6 +70,37 @@ pub fn trim_changes(
             .map(|id| SketchChange::DeleteConstraint { id }),
     );
     Some(changes)
+}
+
+impl Sketch {
+    /// The circle arc `id` was trimmed from.
+    fn circle_of(&self, id: Uuid) -> Option<Uuid> {
+        let (_, circle) = self.from_circles.iter().find(|(arc, _)| *arc == id)?;
+        Some(*circle)
+    }
+
+    /// The curve that met arc `id` at its start before a fillet or a chamfer took that corner.
+    pub(crate) fn rounded_with(&self, id: Uuid) -> Option<Uuid> {
+        let Some(SketchEntity::Arc { start, .. }) = self.entity(id) else {
+            return None;
+        };
+        let mut corners = self.fillets.iter().flat_map(|(_, fillet)| &fillet.corners);
+        corners.find_map(|corner| {
+            let at =
+                (corner.sides.iter()).position(|side| side.curve == id && side.end == start)?;
+            Some(corner.sides[1 - at].curve)
+        })
+    }
+
+    /// The changes making `entity` the definition of entity `id`. They record its circle again, as
+    /// an undo below them can take back the trim that did.
+    pub(super) fn redefined(&self, id: Uuid, entity: SketchEntity) -> Vec<SketchChange> {
+        let circle = self.circle_of(id);
+        let recorded = circle.map(|circle| SketchChange::SetFromCircle { id, circle });
+        let mut changes = vec![SketchChange::SetEntity { id, entity }];
+        changes.extend(recorded);
+        changes
+    }
 }
 
 /// The constraints left after `changes` that refer to geometry they delete.
@@ -80,6 +122,7 @@ fn orphaned(sketch: &Sketch, changes: &[SketchChange]) -> Vec<Uuid> {
         .collect()
 }
 
+#[allow(clippy::too_many_lines, reason = "one arm per entity kind")]
 fn trim_steps(
     sketch: &Sketch,
     entity: Uuid,
@@ -92,7 +135,13 @@ fn trim_steps(
         return Some(whole_deletion(sketch, entity, &definition));
     }
     let definition = &definition;
-    let circle = matches!(definition, SketchEntity::Circle { .. });
+    if let SketchEntity::Spline { closed, .. } = definition {
+        return trim_spline(sketch, entity, *closed, &pieces, clicked, next_id);
+    }
+    let circle = matches!(
+        definition,
+        SketchEntity::Circle { .. } | SketchEntity::Ellipse { .. }
+    );
     let (cut_pos, resume_pos) = pieces[clicked].curve.ends();
     let [cut_by, resume_by] = &pieces[clicked].cutters;
     let mut added: Vec<(Uuid, Point2D)> = Vec::new();
@@ -108,8 +157,28 @@ fn trim_steps(
         SketchEntity::Arc { center, .. } | SketchEntity::Circle { center, .. } => {
             SketchEntity::Arc { center, start, end }
         }
-        SketchEntity::Spline { .. } | SketchEntity::Projected { .. } => {
-            unreachable!("splines and projected edges are refused above")
+        SketchEntity::Ellipse {
+            center,
+            major,
+            minor,
+        }
+        | SketchEntity::EllipticalArc {
+            center,
+            major,
+            minor,
+            ..
+        } => SketchEntity::EllipticalArc {
+            center,
+            major,
+            minor,
+            start,
+            end,
+        },
+        SketchEntity::Spline { .. }
+        | SketchEntity::Curve(_)
+        | SketchEntity::Text(_)
+        | SketchEntity::Projected { .. } => {
+            unreachable!("splines are cut above, texts and projected edges are refused")
         }
     };
     if matches!(
@@ -122,22 +191,25 @@ fn trim_steps(
     }
     let (mut left_behind, mut removed) = (None, None);
     let ends = match (definition, cut, resume) {
-        (SketchEntity::Circle { .. }, Some(end), Some(start)) => {
+        (SketchEntity::Circle { .. } | SketchEntity::Ellipse { .. }, Some(end), Some(start)) => {
             changes.push(SketchChange::SetEntity {
                 id: entity,
                 entity: piece(start, end),
             });
+            changes.push(SketchChange::SetFromCircle {
+                id: entity,
+                circle: entity,
+            });
             vec![start, end]
         }
         (
-            SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. },
+            SketchEntity::Line { start, end }
+            | SketchEntity::Arc { start, end, .. }
+            | SketchEntity::EllipticalArc { start, end, .. },
             Some(cut),
             resume,
         ) => {
-            changes.push(SketchChange::SetEntity {
-                id: entity,
-                entity: piece(*start, cut),
-            });
+            changes.extend(sketch.redefined(entity, piece(*start, cut)));
             let mut ends = vec![cut];
             if let Some(resume) = resume {
                 let id = next_id();
@@ -146,12 +218,16 @@ fn trim_steps(
                     entity: piece(resume, *end),
                 });
                 changes.extend(split_fix(sketch, entity, id, &mut next_id));
-                if let SketchEntity::Arc { .. } = definition {
+                changes.extend(
+                    (sketch.circle_of(entity))
+                        .map(|circle| SketchChange::SetFromCircle { id, circle }),
+                );
+                if !matches!(definition, SketchEntity::Line { .. }) {
                     changes.push(SketchChange::AddConstraint {
                         id: next_id(),
                         constraint: SketchConstraint::EqualRadius { a: entity, b: id },
                     });
-                    // The new arc lies on the old circle, so it holds its start there too.
+                    // The new arc lies on the old circle or ellipse, so it holds its start there too.
                     ends.push(resume);
                 }
             } else if used_elsewhere(sketch, entity, *end) {
@@ -163,14 +239,13 @@ fn trim_steps(
             ends
         }
         (
-            SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. },
+            SketchEntity::Line { start, end }
+            | SketchEntity::Arc { start, end, .. }
+            | SketchEntity::EllipticalArc { start, end, .. },
             None,
             Some(resume),
         ) => {
-            changes.push(SketchChange::SetEntity {
-                id: entity,
-                entity: piece(resume, *end),
-            });
+            changes.extend(sketch.redefined(entity, piece(resume, *end)));
             if used_elsewhere(sketch, entity, *start) {
                 left_behind = Some(*start);
             } else {
@@ -185,6 +260,192 @@ fn trim_steps(
     let holds = trim_holds(sketch, entity, &changes, left_behind, removed, &mut next_id);
     changes.extend(holds);
     Some(changes)
+}
+
+/// Changes taking piece `clicked` out of spline `entity`, whose first part keeps the id.
+fn trim_spline(
+    sketch: &Sketch,
+    entity: Uuid,
+    closed: bool,
+    pieces: &[Piece],
+    clicked: usize,
+    mut next_id: impl FnMut() -> Uuid,
+) -> Option<Vec<SketchChange>> {
+    let piece = &pieces[clicked];
+    let (cut_pos, resume_pos) = piece.curve.ends();
+    let (mut added, mut changes) = (Vec::new(), Vec::new());
+    let mut end_at = |param, pos, cutters: &[Uuid], changes: &mut Vec<SketchChange>| CutEnd {
+        param,
+        point: cut_end(
+            sketch,
+            entity,
+            &mut added,
+            changes,
+            pos,
+            cutters,
+            &mut next_id,
+        ),
+    };
+    let [cut_by, resume_by] = &piece.cutters;
+    let cut = (closed || clicked > 0).then(|| end_at(piece.span.0, cut_pos, cut_by, &mut changes));
+    let resume = (closed || clicked + 1 < pieces.len())
+        .then(|| end_at(piece.span.1, resume_pos, resume_by, &mut changes));
+    let kept = match (cut, resume) {
+        (Some(_), Some(_)) if closed => vec![(resume, cut)],
+        (Some(_), Some(_)) => vec![(None, cut), (resume, None)],
+        (Some(_), None) => vec![(None, cut)],
+        _ => vec![(resume, None)],
+    };
+    let mut parts = Vec::new();
+    for (from, to) in &kept {
+        let (through, arms) = part_of(sketch, entity, *from, *to, &mut next_id)?;
+        changes.extend(arms);
+        changes.extend(freed_sides(sketch, &through));
+        parts.push(through);
+    }
+    let left: Vec<Uuid> = parts.iter().flatten().map(|p| p.point).collect();
+    let open = |through: Vec<_>| SketchEntity::Spline {
+        through,
+        closed: false,
+    };
+    let mut parts = parts.into_iter();
+    let first = parts.next()?;
+    // The second part comes first, so the arms it takes over stay in use.
+    let second = parts.next().map(|through| (next_id(), through));
+    let second_id = second.as_ref().map(|(id, _)| *id);
+    if let Some((id, through)) = second {
+        changes.push(SketchChange::AddEntity {
+            id,
+            entity: open(through),
+        });
+        changes.extend(split_fix(sketch, entity, id, &mut next_id));
+    }
+    changes.push(SketchChange::SetEntity {
+        id: entity,
+        entity: open(first),
+    });
+    let ends: Vec<Uuid> = [cut, resume]
+        .into_iter()
+        .flatten()
+        .map(|c| c.point)
+        .collect();
+    changes.extend(held_ends(sketch, entity, &ends));
+    changes.extend(held_along(
+        sketch, entity, piece.span, closed, second_id, &ends,
+    ));
+    let own: Vec<Uuid> = sketch
+        .spline_points(entity)?
+        .iter()
+        .map(|p| p.point)
+        .collect();
+    for point in own.iter().filter(|p| !left.contains(p)) {
+        if !used_elsewhere(sketch, entity, *point) {
+            changes.extend(removed_point(sketch, &own, *point));
+        }
+    }
+    changes.extend(freed_arms(sketch, &changes));
+    Some(changes)
+}
+
+/// Where on `chain`, the curve of spline `entity`, it runs along `partner`, the other curve of a Tangent.
+#[allow(clippy::cast_precision_loss, reason = "a small count")]
+fn runs_along_at(sketch: &Sketch, entity: Uuid, chain: &Chain, partner: Uuid) -> Option<f64> {
+    const STEPS: usize = 32;
+    if let Some(touch) = touch_point(sketch, entity, partner) {
+        return Some(chain.nearest(sketch.point_position(touch)?).0);
+    }
+    let curve = sketch.entity(partner)?;
+    let oval = OvalPart::of(sketch, &curve).map(|part| part.oval);
+    let other = Chain::of(sketch, &curve);
+    // How far `at` lies off the partner, and which way that runs there.
+    let beside = |at: Point2D| -> Option<(f64, Point2D)> {
+        if let Some(oval) = oval {
+            let param = oval.nearest(at);
+            return Some((oval.at(param).distance(at), oval.direction(param)));
+        }
+        if let Some(other) = &other {
+            let (param, away) = other.nearest(at);
+            return Some((away, other.direction(param)));
+        }
+        let (from, radius) = match curve {
+            SketchEntity::Line { start, end } => {
+                let (a, b) = (sketch.point_position(start)?, sketch.point_position(end)?);
+                let along = Point2D::new(b.x - a.x, b.y - a.y);
+                let across = cross(along, Point2D::new(at.x - a.x, at.y - a.y));
+                return Some((across.abs() / a.distance(b), along));
+            }
+            SketchEntity::Circle { center, radius } => (sketch.point_position(center)?, radius),
+            SketchEntity::Arc { center, start, .. } => {
+                let center = sketch.point_position(center)?;
+                (center, center.distance(sketch.point_position(start)?))
+            }
+            _ => return None,
+        };
+        let out = Point2D::new(at.x - from.x, at.y - from.y);
+        Some((
+            (from.distance(at) - radius).abs(),
+            Point2D::new(-out.y, out.x),
+        ))
+    };
+    let size = chain.pieces().iter().map(|p| p.at(0.0).distance(p.at(1.0)));
+    let size = size.fold(0.0, f64::max).max(1e-9);
+    // A curve can also cross the partner elsewhere, so the direction counts as much as the distance.
+    let miss = |param: f64| -> Option<f64> {
+        let (away, along) = beside(chain.at(param))?;
+        let own = chain.direction(param);
+        let long = own.distance(Point2D::default()) * along.distance(Point2D::default());
+        let turn = cross(own, along).abs() / long.max(1e-12);
+        Some(away / size + turn)
+    };
+    (0..=chain.pieces().len() * STEPS)
+        .map(|step| (step as f64 / STEPS as f64).min(chain.end()))
+        .filter_map(|param| Some((param, miss(param)?)))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(param, _)| param)
+}
+
+/// Changes for the points and Tangents held along spline `entity` between its ends: those on the removed `span` come off, those past it go to its second part.
+fn held_along(
+    sketch: &Sketch,
+    entity: Uuid,
+    span: (f64, f64),
+    closed: bool,
+    second: Option<Uuid>,
+    ends: &[Uuid],
+) -> Vec<SketchChange> {
+    let Some(chain) = Chain::of_spline(sketch, entity) else {
+        return vec![];
+    };
+    let removed = |param: f64| {
+        let within = |param: f64| (span.0..=span.1).contains(&param);
+        within(param) || (closed && within(param + chain.end()))
+    };
+    sketch
+        .constraints
+        .iter()
+        .filter_map(|(id, constraint)| {
+            let param = match *constraint {
+                SketchConstraint::PointOnEntity { point, entity: e }
+                    if e == entity && !ends.contains(&point) =>
+                {
+                    chain.nearest(sketch.point_position(point)?).0
+                }
+                SketchConstraint::Tangent { a, b, .. } if a == entity || b == entity => {
+                    let partner = if a == entity { b } else { a };
+                    runs_along_at(sketch, entity, &chain, partner)?
+                }
+                _ => return None,
+            };
+            if removed(param) {
+                return Some(SketchChange::DeleteConstraint { id: *id });
+            }
+            let second = second.filter(|_| param > span.1)?;
+            Some(SketchChange::SetConstraint {
+                id: *id,
+                constraint: constraint.with_ref(entity, second),
+            })
+        })
+        .collect()
 }
 
 /// A Fix for `piece` split off a fixed `entity`.
@@ -273,7 +534,7 @@ fn trimmed(
         || sketch.polygon_of(entity).is_some()
         || matches!(
             definition,
-            SketchEntity::Spline { .. } | SketchEntity::Projected { .. }
+            SketchEntity::Curve(_) | SketchEntity::Text(_) | SketchEntity::Projected { .. }
         )
     {
         return None;
@@ -329,10 +590,10 @@ fn cut_end(
 ) -> Uuid {
     let point = point_at(sketch, entity, added, changes, pos, next_id);
     let held = cutters.iter().any(|cutter| holds(sketch, *cutter, point));
-    // Nothing holds a point on a spline yet, so an end cut by one alone stays free.
+    // Nothing holds a point on a letter, so an end cut by one alone stays free.
     let mut can_hold = cutters
         .iter()
-        .filter(|cutter| sketch.spline_points(**cutter).is_none());
+        .filter(|cutter| sketch.text(**cutter).is_none());
     if let (false, Some(cutter)) = (held, can_hold.next()) {
         changes.push(SketchChange::AddConstraint {
             id: next_id(),
@@ -446,10 +707,18 @@ fn length_constraints(sketch: &Sketch, entity: Uuid) -> impl Iterator<Item = Uui
 }
 
 /// Changes moving the given endpoint of line or arc `entity` forward along
-/// its line or circle to the first other entity it hits. `None` for a copy or
-/// when nothing is hit.
+/// its line, circle or ellipse to the first other entity it hits.
+///
+/// A spline goes straight on to it through a new point, so the rest of it
+/// stays. `None` for a copy or when nothing is hit.
 #[must_use]
-pub fn extend_changes(sketch: &Sketch, entity: Uuid, endpoint: Uuid) -> Option<Vec<SketchChange>> {
+#[allow(clippy::too_many_lines, reason = "one arm per entity kind")]
+pub fn extend_changes(
+    sketch: &Sketch,
+    entity: Uuid,
+    endpoint: Uuid,
+    next_id: impl FnMut() -> Uuid,
+) -> Option<Vec<SketchChange>> {
     if sketch.pattern_copy(entity).is_some()
         || sketch.pattern_copy(endpoint).is_some()
         || sketch.polygon_of(entity).is_some()
@@ -465,7 +734,60 @@ pub fn extend_changes(sketch: &Sketch, entity: Uuid, endpoint: Uuid) -> Option<V
             .filter(|(id, _)| *id != entity)
             .map(|(_, e)| e)
     };
+    let ray_hit = |tip: Point2D, direction: Point2D| -> Option<Point2D> {
+        let length = math::hypot(direction.x, direction.y);
+        if length <= 1e-12 {
+            return None;
+        }
+        let far = reach(sketch, tip) / length;
+        let far = Point2D::new(
+            math::mul_add(direction.x, far, tip.x),
+            math::mul_add(direction.y, far, tip.y),
+        );
+        others()
+            .flat_map(|other| segment_crossings(sketch, tip, far, other))
+            .filter(|p| p.distance(tip) > 1e-7)
+            .min_by(|a, b| a.distance(tip).total_cmp(&b.distance(tip)))
+    };
     let target = match *definition {
+        SketchEntity::Spline {
+            ref through,
+            closed,
+        } => {
+            let chain = Chain::of(sketch, definition).filter(|_| !closed)?;
+            let end = through.last()?.point == endpoint;
+            if !end && through.first()?.point != endpoint {
+                return None;
+            }
+            let param = if end { chain.end() } else { 0.0 };
+            let (tip, speed) = (chain.at(param), chain.direction(param));
+            let sign = if end { 1.0 } else { -1.0 };
+            let hit = ray_hit(tip, Point2D::new(speed.x * sign, speed.y * sign))?;
+            return run_on_changes(sketch, entity, endpoint, hit, next_id);
+        }
+        SketchEntity::EllipticalArc { start, end, .. } => {
+            let part = OvalPart::of(sketch, definition)?;
+            let all = OvalPart {
+                start: 0.0,
+                sweep: TAU,
+                ..part
+            };
+            let turn = if endpoint == end {
+                1.0
+            } else if endpoint == start {
+                -1.0
+            } else {
+                return None;
+            };
+            let gap = TAU - part.sweep;
+            let from = part.oval.toward(pos(endpoint)?);
+            let swing = others()
+                .flat_map(|other| oval_crossings(sketch, all, other))
+                .map(|p| ((part.oval.toward(p) - from) * turn).rem_euclid(TAU))
+                .filter(|a| *a > 1e-9 && *a < gap - 1e-9)
+                .min_by(f64::total_cmp)?;
+            part.oval.at(math::mul_add(turn, swing, from))
+        }
         SketchEntity::Line { start, end } => {
             let anchor = if start == endpoint {
                 end
@@ -524,7 +846,9 @@ pub fn extend_changes(sketch: &Sketch, entity: Uuid, endpoint: Uuid) -> Option<V
             )
         }
         SketchEntity::Circle { .. }
-        | SketchEntity::Spline { .. }
+        | SketchEntity::Curve(_)
+        | SketchEntity::Text(_)
+        | SketchEntity::Ellipse { .. }
         | SketchEntity::Projected { .. } => return None,
     };
     Some(vec![SketchChange::MovePoint {
@@ -536,13 +860,17 @@ pub fn extend_changes(sketch: &Sketch, entity: Uuid, endpoint: Uuid) -> Option<V
 /// A distance from `from` past which no sketch geometry lies.
 fn reach(sketch: &Sketch, from: Point2D) -> f64 {
     let radii = sketch.entities.iter().filter_map(|(_, e)| match e {
-        SketchEntity::Circle { radius, .. } => Some(*radius),
         SketchEntity::Arc { center, start, .. } => Some(
             sketch
                 .point_position(*center)?
                 .distance(sketch.point_position(*start)?),
         ),
-        _ => None,
+        // It may reach past its points, but not past the box around it.
+        SketchEntity::Spline { .. } => {
+            let [x0, y0, x1, y1] = Chain::of(sketch, e)?.bounds();
+            Some(math::hypot(x1 - x0, y1 - y0))
+        }
+        other => other.saved_radius(),
     });
     let points = sketch.points.iter().map(|(_, p)| p.pos.distance(from));
     1.0 + points.fold(0.0, f64::max) + radii.fold(0.0, f64::max)

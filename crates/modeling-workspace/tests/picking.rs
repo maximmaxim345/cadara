@@ -60,6 +60,7 @@ fn box_data(width: f64, length: f64, depth: f64) -> PersistentData {
         fillets: vec![],
         settles: false,
         real_size: false,
+        from_circles: vec![],
     };
     let mut pd = PersistentData::default();
     pd.apply(ModelingTransaction::Create(Create {
@@ -119,6 +120,7 @@ fn cylinder() -> BuiltModel {
         polygons: vec![],
         fillets: vec![],
         real_size: false,
+        from_circles: vec![],
         automatic: vec![],
         settles: false,
     };
@@ -182,6 +184,7 @@ fn drilled_box() -> BuiltModel {
         polygons: vec![],
         fillets: vec![],
         real_size: false,
+        from_circles: vec![],
         automatic: vec![],
         settles: false,
     };
@@ -719,6 +722,7 @@ fn an_edge_keeps_its_full_zone_on_the_side_of_a_wide_face() {
         polygons: vec![],
         fillets: vec![],
         real_size: false,
+        from_circles: vec![],
         automatic: vec![],
         settles: false,
     };
@@ -812,6 +816,7 @@ fn a_face_picks_between_two_edges_of_an_acute_corner() {
         fillets: vec![],
         settles: false,
         real_size: false,
+        from_circles: vec![],
     };
     let mut pd = PersistentData::default();
     for (id, operation) in [
@@ -1983,6 +1988,7 @@ fn rich_mesh_names_merged_touching_rectangles() {
         fillets: vec![],
         settles: false,
         real_size: false,
+        from_circles: vec![],
     };
     let mut pd = PersistentData::default();
     pd.apply(ModelingTransaction::Create(Create {
@@ -2329,6 +2335,7 @@ fn demo_steps(with_extrude: bool) -> Vec<ModelingTransaction> {
         fillets: vec![],
         settles: false,
         real_size: false,
+        from_circles: vec![],
     };
     let mut txs = vec![ModelingTransaction::Create(Create {
         id: Uuid::from_u128(SKETCH_STEP),

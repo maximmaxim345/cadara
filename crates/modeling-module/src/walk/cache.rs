@@ -5,7 +5,7 @@ use super::{Role, SketchOutput, WalkState};
 use crate::body::BodyId;
 use crate::built_model::{NextSide, PlacedImage, ToolPreview};
 use crate::inputs::{ProjectInputs, WalkedStep};
-use crate::persistent_data::{Step, StepError, StepNote, StepWarning};
+use crate::persistent_data::{LostPick, Step, StepError, StepNote, StepWarning};
 use crate::step_error::InputError;
 use crate::topo::name::TopoRef;
 use crate::topo::registry::NameRegistry;
@@ -130,6 +130,7 @@ pub(super) struct Saved {
     errors: Vec<StepError>,
     warnings: Vec<StepWarning>,
     notes: Vec<StepNote>,
+    lost_picks: Vec<LostPick>,
     next_sides: Vec<NextSide>,
     sketch_outputs: HashMap<Uuid, SketchOutput>,
     datum_frames: HashMap<Uuid, crate::operation::sketch::ResolvedFrame>,
@@ -569,6 +570,7 @@ impl WalkState<'_> {
             errors: self.errors.clone(),
             warnings: self.warnings.clone(),
             notes: self.notes.clone(),
+            lost_picks: self.lost_picks.clone(),
             next_sides: self.next_sides.clone(),
             sketch_outputs: self.sketch_outputs.clone(),
             datum_frames: self.datum_frames.clone(),
@@ -651,6 +653,7 @@ impl WalkState<'_> {
         self.errors.clone_from(&saved.errors);
         self.warnings.clone_from(&saved.warnings);
         self.notes.clone_from(&saved.notes);
+        self.lost_picks.clone_from(&saved.lost_picks);
         self.next_sides.clone_from(&saved.next_sides);
         self.sketch_outputs.clone_from(&saved.sketch_outputs);
         self.datum_frames.clone_from(&saved.datum_frames);

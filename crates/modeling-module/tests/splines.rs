@@ -1,6 +1,7 @@
 //! Splines: their curve, the regions they bound, the steps built on them and how two writers' edits join.
 
 use modeling_module::free_curve::{Chain, Cubic, FitPoint};
+use modeling_module::inputs::NoProject;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::shell::Shell;
@@ -99,15 +100,20 @@ fn area_by_steps(chain: &Chain) -> f64 {
 }
 
 fn region_areas(sketch: &Sketch) -> Vec<f64> {
-    compute_regions(id(1000), sketch, &ResolvedFrame::world(Plane::XY))
-        .expect("the regions build")
-        .iter()
-        .map(|r| {
-            Shape::from_face(&r.face)
-                .area()
-                .expect("a flat face has an area")
-        })
-        .collect()
+    compute_regions(
+        id(1000),
+        sketch,
+        &ResolvedFrame::world(Plane::XY),
+        &NoProject,
+    )
+    .expect("the regions build")
+    .iter()
+    .map(|r| {
+        Shape::from_face(&r.face)
+            .area()
+            .expect("a flat face has an area")
+    })
+    .collect()
 }
 
 const WAVE: [(f64, f64); 5] = [

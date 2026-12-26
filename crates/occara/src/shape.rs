@@ -599,6 +599,28 @@ impl Shape {
         .then(|| Distance::read(out))
     }
 
+    /// Whether a face is anything but a plane, cylinder, cone or sphere.
+    #[must_use]
+    pub fn has_freeform_face(&self) -> bool {
+        logged(ffi::Shape_has_freeform_face(&self.0)).unwrap_or(true)
+    }
+
+    /// The closest points between this shape and `other` like [`Self::distance`], which can
+    /// take another spot of two freeform faces for their closest one. This starts from their
+    /// triangles as well, so it takes longer and triangulates both shapes.
+    #[must_use]
+    pub fn closest(&self, other: &Self) -> Option<Closest> {
+        let mut out = [0.0; 8];
+        logged(ffi::Shape_closest(&self.0, &other.0, &mut out))?.then(|| Closest {
+            distance: Distance {
+                value: out[0],
+                on_self: [out[1], out[2], out[3]],
+                on_other: [out[4], out[5], out[6]],
+            },
+            least: out[7],
+        })
+    }
+
     /// The solids of this shape in explorer order.
     #[must_use]
     pub fn solids(&self) -> Vec<Self> {
@@ -1094,6 +1116,15 @@ unsafe impl Send for Stop {}
 
 // SAFETY: The C++ type holds only an atomic flag.
 unsafe impl Sync for Stop {}
+
+/// What [`Shape::closest`] finds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Closest {
+    pub distance: Distance,
+    /// No points of the two shapes are closer than this. Below the distance only when the search
+    /// gave up before it was sure of it.
+    pub least: f64,
+}
 
 pub struct Mesh(pub(crate) cxx::UniquePtr<ffi::Mesh>);
 
@@ -2105,6 +2136,37 @@ impl Edge {
         (!edge.is_null()).then(|| Self(edge))
     }
 
+    /// The part of an ellipse between two angles, whose axes end at `first` and `second` at a right angle, either the longer.
+    ///
+    /// The angles are those of the circle it is squeezed from, 0 at `first` and a quarter turn at `second`. A full turn makes one closed edge.
+    ///
+    /// # Errors
+    /// Returns [`EdgeError`] when an axis has no length or the second angle does not lie past the first.
+    pub fn ellipse(
+        center: &geom::Point,
+        first: &geom::Point,
+        second: &geom::Point,
+        [from, to]: [f64; 2],
+    ) -> Result<Self, EdgeError> {
+        let places: Vec<f64> = [center, first, second]
+            .iter()
+            .flat_map(|p| [p.x(), p.y(), p.z()])
+            .collect();
+        Ok(Self(
+            ffi::Edge_from_ellipse(&places, from, to).map_err(KernelError::from)?,
+        ))
+    }
+
+    /// The center of the circle or ellipse the edge lies on and the ends of two axes at a right angle, `None` for another curve.
+    #[must_use]
+    pub fn ellipse_axes(&self) -> Option<[geom::Point; 3]> {
+        let places = logged(ffi::Edge_ellipse_axes(&self.0))?;
+        let [a, b, c] = places.as_chunks::<3>().0 else {
+            return None;
+        };
+        Some([a, b, c].map(|&[x, y, z]| geom::Point::new(x, y, z)))
+    }
+
     /// # Errors
     /// Returns [`EdgeError`] when the points coincide.
     pub fn line(p1: &geom::Point, p2: &geom::Point) -> Result<Self, EdgeError> {
@@ -2201,6 +2263,23 @@ impl Edge {
                 .map(|&[x, y, z]| geom::Point::new(x, y, z))
                 .collect()
         })
+    }
+
+    /// Cubic Bezier pieces within `gap` of the edge, joined end to end from its curve's first parameter to its last, as [`Edge::spline`] takes them.
+    ///
+    /// A curve of cubic pieces comes back as it is. Empty when the edge has no curve of finite length.
+    #[must_use]
+    pub fn cubics(&self, gap: f64) -> Vec<([geom::Point; 4], f64)> {
+        logged(ffi::Edge_cubics(&self.0, gap))
+            .unwrap_or_default()
+            .as_chunks::<13>()
+            .0
+            .iter()
+            .map(|piece| {
+                let point = |i: usize| geom::Point::new(piece[i], piece[i + 1], piece[i + 2]);
+                ([point(0), point(3), point(6), point(9)], piece[12])
+            })
+            .collect()
     }
 
     /// `None` when the edge has no vertex at an end, like an unbounded edge.

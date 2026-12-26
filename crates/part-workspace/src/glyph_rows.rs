@@ -5,7 +5,9 @@
 
 use iced::{Point, Rectangle, Size, Vector};
 use modeling_module::free_curve::Chain;
+use modeling_module::inputs::ProjectInputs;
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchEntity, X_AXIS, Y_AXIS};
+use modeling_module::oval::OvalPart;
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use uuid::Uuid;
 
@@ -257,8 +259,8 @@ fn crosses(a: (f64, f64), b: (f64, f64)) -> bool {
 pub struct Curves(Vec<(Uuid, Segment)>);
 
 impl Curves {
-    pub fn of(sketch: &Sketch) -> Self {
-        Self(modeling_workspace::viewport::dimension_layout::curve_segments(sketch))
+    pub fn of(sketch: &Sketch, inputs: &dyn ProjectInputs) -> Self {
+        Self(modeling_workspace::viewport::dimension_layout::curve_segments(sketch, inputs))
     }
 
     /// The segments of all curves but `id` that come within `reach` of `at`.
@@ -343,6 +345,26 @@ fn rim_spots(
         .collect()
 }
 
+/// The spots of the row beside an ellipse or part of one: outside it at each of `params`, then inside.
+fn oval_spots(
+    part: &OvalPart,
+    params: &[f64],
+    project: &impl Fn(Point2D) -> Option<Point>,
+) -> Option<Vec<Spot>> {
+    let [a, b] = part.oval.radii();
+    [1.0, -1.0]
+        .into_iter()
+        .flat_map(|side| params.iter().map(move |param| (side, param)))
+        .map(|(side, param)| {
+            let run = part.oval.direction(part.start + param);
+            let speed = run.x.hypot(run.y).max(1e-9);
+            let along = Point2D::new(run.x / speed, run.y / speed);
+            let out = Point2D::new(side * along.y, -side * along.x);
+            Spot::new(part.at(*param), along, out, a.min(b), project)
+        })
+        .collect()
+}
+
 /// The spots of the row beside an axis, clear of the other one: past the origin, then before it.
 fn axis_spots(
     axis: Point2D,
@@ -409,8 +431,8 @@ fn curve_spots(
             let spots = rim_spots(center, radius, &degrees, project)?;
             (spots, center, 2.0 * radius)
         }
-        SketchEntity::Spline { .. } => {
-            let chain = Chain::of_spline(sketch, id)?;
+        curve @ (SketchEntity::Spline { .. } | SketchEntity::Curve(_)) => {
+            let chain = Chain::of(sketch, &curve)?;
             let middle = chain.at(chain.end() / 2.0);
             let run = chain.direction(chain.end() / 2.0);
             let [left, low, right, high] = chain.bounds();
@@ -423,7 +445,25 @@ fn curve_spots(
             let b = Point2D::new(run.x.mul_add(half, middle.x), run.y.mul_add(half, middle.y));
             (line_spots(a, b, project)?, middle, size)
         }
-        SketchEntity::Projected { .. } => return None,
+        curve @ SketchEntity::Ellipse { .. } => {
+            let part = OvalPart::of(sketch, &curve)?;
+            let toward = |degrees: f64| {
+                let (sin, cos) = degrees.to_radians().sin_cos();
+                let out = moved(part.oval.center, Point2D::new(cos, sin), 1.0);
+                part.oval.toward(out) - part.start
+            };
+            let spots = oval_spots(&part, &around.map(toward), project)?;
+            let [a, b] = part.oval.radii();
+            (spots, part.oval.center, 2.0 * a.max(b))
+        }
+        curve @ SketchEntity::EllipticalArc { .. } => {
+            let part = OvalPart::of(sketch, &curve)?;
+            let params = [0.5, 0.25, 0.75].map(|t| t * part.sweep);
+            let spots = oval_spots(&part, &params, project)?;
+            let [a, b] = part.oval.radii();
+            (spots, part.oval.center, 2.0 * a.max(b))
+        }
+        SketchEntity::Projected { .. } | SketchEntity::Text(_) => return None,
     };
     let scale = spots.first()?.scale.max(1e-9);
     // Nothing farther changes the room up to `size`, or a gap the row would move into.

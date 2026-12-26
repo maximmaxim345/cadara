@@ -231,7 +231,7 @@ impl AssemblyWorkspace {
             file,
             sketch: None,
             projected: 0,
-            flat: self.outlines.flat(built.model(), picked)?,
+            flat: self.outlines.flat(built.model(), picked, &**cx.view)?,
         })
     }
 

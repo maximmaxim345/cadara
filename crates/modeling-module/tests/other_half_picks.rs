@@ -49,13 +49,7 @@ fn region(sketch: &Sketch, curves: usize) -> RegionSelection {
         .iter()
         .find(|region| region.key.boundary.len() == curves)
         .expect("the sketch has that region");
-    RegionSelection::Regions(vec![RegionRef {
-        key: region.key.clone(),
-        probe: region.probe,
-        boundary: region.key.boundary.clone(),
-        pattern: None,
-        accepted: vec![],
-    }])
+    RegionSelection::Regions(vec![RegionRef::new(region.key.clone(), region.probe)])
 }
 
 fn extrude(sketch: u128, depth: f64, mode: ExtrudeMode) -> ModelingOperation {

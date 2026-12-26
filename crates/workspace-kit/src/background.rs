@@ -20,6 +20,21 @@ pub fn spawner() -> Arc<dyn computegraph::Spawn> {
     Arc::new(Threads)
 }
 
+/// Gives the memory dropped values left behind back to the system, on a thread of its own.
+///
+/// Only glibc keeps it for the threads that allocated it. A browser never takes memory back.
+#[cfg_attr(
+    not(all(target_os = "linux", target_env = "gnu")),
+    allow(clippy::missing_const_for_fn)
+)]
+pub fn return_freed_memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    std::thread::spawn(|| {
+        // SAFETY: it takes the locks of the allocator like any allocation, and touches only free memory.
+        unsafe { libc::malloc_trim(0) }
+    });
+}
+
 /// Wakes the app, as a landing build does.
 ///
 /// # Panics

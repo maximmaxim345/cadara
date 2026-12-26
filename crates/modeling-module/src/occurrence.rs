@@ -116,6 +116,16 @@ pub(crate) fn kernel_steps(isometry: &Isometry3<f64>) -> Vec<geom::Transformatio
     steps
 }
 
+/// `shape` where `placement` puts it, sharing its geometry and triangulation, `None` when the kernel fails.
+#[must_use]
+pub fn placed_shape(shape: &Shape, placement: &Isometry3<f64>) -> Option<Shape> {
+    let mut placed = shape.clone();
+    for transformation in kernel_steps(placement) {
+        placed = placed.moved_op(&transformation).shape().ok()?;
+    }
+    Some(placed)
+}
+
 impl Occurrence {
     /// The parts it places, itself when its source is one, hidden ones included, each assembly's
     /// in the order it places them.
@@ -154,10 +164,6 @@ impl Occurrence {
     /// The source shape moved into place, sharing its geometry and triangulation, `None` when the kernel fails.
     #[must_use]
     pub fn placed_shape(&self) -> Option<Shape> {
-        let mut shape = self.source.shape.clone();
-        for transformation in kernel_steps(&self.placement) {
-            shape = shape.moved_op(&transformation).shape().ok()?;
-        }
-        Some(shape)
+        placed_shape(&self.source.shape, &self.placement)
     }
 }

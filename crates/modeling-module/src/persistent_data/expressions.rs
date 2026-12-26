@@ -1,11 +1,14 @@
-use super::{PersistentData, Settled, Step};
+use super::{PersistentData, Settled, SettledStep, Step};
 use crate::expression::{
     parameter_value, Expression, ExpressionError, Parameter, ParameterOverrides, Quantity,
 };
 use crate::number::{Input, Number, Unit};
-use crate::operation::sketch::{SketchChange, SketchConstraint};
+use crate::operation::sketch::SketchChange;
+use crate::operation::sketch_solve::solve_sketch;
+use crate::operation::sketch_text::{TextChange, TEXT_HEIGHT_HINT};
 use crate::operation::{ModelingOperation, Operation};
 use crate::step_error::InputError;
+use sketch_solver::SolveStatus;
 use std::borrow::Cow;
 use uuid::Uuid;
 
@@ -211,6 +214,18 @@ fn resolve_input(
             }
             sketch.set_pattern_value(*pattern, *field, value);
         }
+        (Input::TextHeight(text), ModelingOperation::Sketch(sketch)) => {
+            if value <= 0.0 {
+                return Err(InputError::OutOfRange {
+                    label,
+                    hint: TEXT_HEIGHT_HINT,
+                });
+            }
+            sketch.apply_change(SketchChange::SetText {
+                entity: *text,
+                change: TextChange::Height(value),
+            });
+        }
         (Input::SketchOffset, ModelingOperation::Sketch(sketch)) => {
             sketch.plane = sketch.plane.with_offset(value);
         }
@@ -256,6 +271,15 @@ impl Step {
             .map(|(input, expression)| (input, expression))
     }
 
+    /// The expression of `input` when it reads a parameter, which one kept after a delete does not.
+    #[must_use]
+    pub fn formula(&self, input: &Input) -> Option<&Expression> {
+        self.expressions
+            .iter()
+            .find(|(i, expression)| i == input && !expression.is_plain())
+            .map(|(_, expression)| expression)
+    }
+
     /// The expressions of this sketch's circle diameters that `changes` turn into arc radii, halved to keep the size.
     #[must_use]
     pub fn halved_by(&self, changes: &[SketchChange]) -> Vec<(Input, Expression)> {
@@ -272,16 +296,11 @@ impl Step {
         for change in changes {
             after.apply_change(change.clone());
         }
-        let radius = |id: Uuid| {
-            after
-                .constraints
-                .iter()
-                .any(|(i, c)| *i == id && matches!(c, SketchConstraint::Radius { .. }))
-        };
+        let kept = |id: Uuid| after.constraints.iter().any(|(i, _)| *i == id);
         self.live_expressions()
             .filter(|(input, _)| {
                 matches!(input, Input::Dimension(id)
-                    if before.shows_diameter(*id) && radius(*id) && !after.shows_diameter(*id))
+                    if before.shows_diameter(*id) && kept(*id) && !after.shows_diameter(*id))
             })
             .map(|(input, expression)| (*input, expression.halved()))
             .collect()
@@ -311,13 +330,29 @@ impl Step {
         })
     }
 
-    /// Stores the value of each live expression without parameter names in place of it.
-    pub fn settle_plain_expressions(&mut self) {
-        self.settle_plain_expressions_to(None);
+    /// Stores the value of each live expression without parameter names in place of it, except
+    /// in a sketch those values don't solve. What a sketch settled on.
+    pub(crate) fn settle_plain_expressions(&mut self) -> Option<SettledStep> {
+        let mut settled = self.clone();
+        let moved = settled.settle_plain_expressions_to(None);
+        if moved.is_some() && !settled.solves_in_walk() && settled.contradicts_itself() {
+            return Some(SettledStep::unsolved(self.id));
+        }
+        *self = settled;
+        moved.map(|moved| SettledStep::new(self.id, moved))
     }
 
-    /// Like [`Step::settle_plain_expressions`], moving a sketch to `stored` instead of solving
-    /// it when given. What the sketch settled on, unless it neither solved nor took `stored`.
+    /// Whether this is a sketch whose stored values don't solve.
+    fn contradicts_itself(&self) -> bool {
+        let ModelingOperation::Sketch(sketch) = &self.operation else {
+            return false;
+        };
+        solve_sketch(sketch, None).status != SolveStatus::Converged
+    }
+
+    /// Stores the value of each live expression without parameter names in place of it, moving a
+    /// sketch to `stored` instead of solving it when given. What the sketch settled on, unless it
+    /// neither solved nor took `stored`.
     pub(crate) fn settle_plain_expressions_to(
         &mut self,
         stored: Option<&Settled>,

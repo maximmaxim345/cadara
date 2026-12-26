@@ -51,6 +51,7 @@ fn square_sketch() -> Sketch {
         fillets: vec![],
         settles: false,
         real_size: false,
+        from_circles: vec![],
     }
 }
 

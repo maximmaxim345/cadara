@@ -8,6 +8,7 @@ use crate::glyphs::element_name;
 use crate::numbers::{Field, Input, NumberMessage, Unit};
 use crate::sketch_patterns::pattern_name;
 use crate::sketch_polygons::polygon_name;
+use modeling_module::inputs::ProjectInputs;
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchChange, SketchEntity};
 use modeling_module::operation::sketch_commit::followed_changes;
 use modeling_module::operation::sketch_pattern::copy_id;
@@ -115,13 +116,17 @@ fn listed(mut names: Vec<String>) -> String {
 }
 
 /// Where `dialog` turns the picks of `sketch` about.
-fn center_of(sketch: &Sketch, dialog: &TransformDialog) -> Option<Point2D> {
+fn center_of(
+    sketch: &Sketch,
+    dialog: &TransformDialog,
+    inputs: &dyn ProjectInputs,
+) -> Option<Point2D> {
     match dialog.center {
         TransformCenter::Middle => None,
         TransformCenter::Point(id) => sketch.point_position(id),
         TransformCenter::At(at) => Some(at),
     }
-    .or_else(|| sketch.middle_of(&dialog.picks))
+    .or_else(|| sketch.middle_of(&dialog.picks, inputs))
 }
 
 /// The name of a pattern, polygon, curve or constraint of `sketch`, the last from `constraint`.
@@ -145,10 +150,12 @@ fn build(
     sketch: &Sketch,
     id: Uuid,
     dialog: &TransformDialog,
+    inputs: &dyn ProjectInputs,
     expressions: &[Uuid],
     name: impl Fn(Uuid) -> String,
 ) -> Result<Transformed, String> {
-    let Some(center) = center_of(sketch, dialog).filter(|_| !dialog.picks.is_empty()) else {
+    let Some(center) = center_of(sketch, dialog, inputs).filter(|_| !dialog.picks.is_empty())
+    else {
         return Err("Pick the curves and points to move.".into());
     };
     if dialog.values == TransformValues::default() {
@@ -185,7 +192,7 @@ fn build(
         ),
         TransformError::Expression(dimension) => format!(
             "{} follows an expression. Cancel and type a plain value into it first, or tick Copy.",
-            name(dimension)
+            held_name(sketch, dimension, &name)
         ),
         TransformError::TooFar => "This goes too far away. Type smaller numbers.".into(),
         TransformError::TooLarge => {
@@ -363,13 +370,18 @@ impl PartWorkspace {
             .expressions
             .iter()
             .filter_map(|(input, _)| match input {
-                Input::Dimension(id) => Some(*id),
+                Input::Dimension(id) | Input::TextHeight(id) => Some(*id),
                 _ => None,
             })
             .collect();
-        let built = build(&sketch, edit.id, &edit.dialog, &expressions, |id| {
-            Self::conflict_name(cx, step.id, &sketch, id)
-        });
+        let built = build(
+            &sketch,
+            edit.id,
+            &edit.dialog,
+            &**cx.view,
+            &expressions,
+            |id| Self::conflict_name(cx, step.id, &sketch, id),
+        );
         *self.transform_built.borrow_mut() = Some((edit.id, edit.dialog.clone(), built.clone()));
         Some(built)
     }
@@ -712,7 +724,7 @@ impl PartWorkspace {
         if edit.dialog.picks.is_empty() {
             return None;
         }
-        let center = center_of(&self.moving_sketch(cx)?, &edit.dialog)?;
+        let center = center_of(&self.moving_sketch(cx)?, &edit.dialog, &**cx.view)?;
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let frame = state.view.last_sketch_frame.as_ref()?;
         let pivot = frame.lift(center);
@@ -1063,7 +1075,7 @@ impl PartWorkspace {
             edit.dialog.picks.len(),
             self.transform_field,
             edit.dialog.values,
-            center_of(&sketch, &edit.dialog),
+            center_of(&sketch, &edit.dialog, &**cx.view),
             edit.dialog.copy,
             self.transform_blocker(cx)
         )

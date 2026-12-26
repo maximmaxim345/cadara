@@ -10,6 +10,8 @@ fn project_with_two_documents() -> ShellHarness {
     shell.msg("newproject:Personal");
     shell.msg("newdoc");
     shell.msg("tab:0");
+    // Edits are told apart by the second.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
     shell.msg("newdoc");
     shell.msg("tab:0");
     shell.msg("nav:0");

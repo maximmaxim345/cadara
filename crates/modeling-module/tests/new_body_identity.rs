@@ -291,6 +291,7 @@ fn later_steps(
                     translation: [0.0, 100.0, 0.0],
                     rotation_deg: [0.0; 3],
                 },
+                align: None,
             }),
         ),
         (

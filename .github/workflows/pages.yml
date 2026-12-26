@@ -108,6 +108,9 @@ jobs:
           cp crates/cadara/index.html crates/cadara/env.js _site/
           mkdir _site/pkg
           cp crates/cadara/pkg/cadara_lib.js crates/cadara/pkg/cadara_lib_bg.wasm _site/pkg/
+          mkdir _site/licenses
+          cp LICENSE crates/icara/fonts/*-LICENSE* _site/licenses/
+          cp crates/sketch-text/fonts/*-LICENSE* _site/licenses/
       - name: Upload the site
         uses: actions/upload-pages-artifact@v5
         with:

@@ -356,6 +356,7 @@ macro_rules! baselines {
 }
 
 baselines! {
+    align: "align",
     ball_arms: "ball-arms",
     body_materials: "body-materials",
     closed_loft: "closed-loft",
@@ -398,6 +399,7 @@ baselines! {
     shared_copy_ids: "shared-copy-ids",
     sketch_fillets: "sketch-fillets",
     sketch_offset: "sketch-offset",
+    sketch_offset_curves: "sketch-offset-curves",
     slider_crank: "slider-crank",
     sweep_chain: "sweep-chain",
     tangent_loft: "tangent-loft",
@@ -409,4 +411,5 @@ baselines! {
     flange: "flange",
     convert_to_sheet: "convert-to-sheet",
     thread: "thread",
+    text_on_curves: "text-on-curves",
 }

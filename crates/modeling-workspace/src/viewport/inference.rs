@@ -7,10 +7,13 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::sketch_solve::takes_freedom;
 use modeling_module::operation::Operation;
+use modeling_module::oval::OvalPart;
 use modeling_module::persistent_data::ModelProjection;
 use uuid::Uuid;
 
-use super::sketch_mode::{closes_loop, closest_on_entity, dist2d, point_pos, Cursor, SketchPick};
+use super::sketch_mode::{
+    closes_loop, closest_on_entity, dist2d, point_pos, spline_chain, Cursor, SketchPick,
+};
 
 /// Point snap radius in logical pixels.
 pub(super) const POINT_SNAP_PX: f64 = 10.0;
@@ -428,8 +431,8 @@ fn point_targets(
     let (edges, curves): (Vec<_>, Vec<_>) = sketch
         .entities
         .iter()
-        // The solver can't hold a point on a spline.
-        .filter(|(id, e)| is_target(*id) && !matches!(e, SketchEntity::Spline { .. }))
+        // Nothing is held on the outline of a letter.
+        .filter(|(id, _)| is_target(*id) && sketch.text(*id).is_none())
         .filter_map(|(id, e)| {
             Some((
                 SketchConstraint::PointOnEntity {
@@ -503,7 +506,7 @@ impl Classified {
             point.pos = Point2D::default();
         }
         for (_, entity) in &mut shape.entities {
-            if let SketchEntity::Circle { radius, .. } = entity {
+            if let Some(radius) = entity.saved_radius_mut() {
                 *radius = 0.0;
             }
         }
@@ -567,12 +570,33 @@ fn line_direction(
     })
 }
 
-/// Whether a line from `anchor` ending at `at` on the circle or arc `round` touches it.
+/// The direction the ellipse, spline or projected curve `id` runs in where it is nearest to `at`, `None` for other curves.
+fn runs_at(sketch: &Sketch, id: Uuid, at: Point2D) -> Option<(f64, f64)> {
+    let entity = sketch.entity(id)?;
+    if let Some(part) = OvalPart::of(sketch, &entity) {
+        return unit(
+            Point2D::default(),
+            part.oval.direction(part.oval.nearest(at)),
+        );
+    }
+    let chain = spline_chain(sketch, &entity, &[])?;
+    unit(Point2D::default(), chain.direction(chain.nearest(at).0))
+}
+
+/// Whether a line from `anchor` ending at `at` on the curve `round` touches it.
 fn touches(sketch: &Sketch, round: Uuid, anchor: Uuid, at: Point2D) -> Option<bool> {
+    if let Some(along) = runs_at(sketch, round, at) {
+        let d = unit(point_pos(sketch, anchor, &[])?, at)?;
+        return Some(miss(d, along, false) < TANGENT_DEGREES.to_radians().sin());
+    }
     let center = match sketch.entity(round)? {
         SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. } => center,
         SketchEntity::Line { .. }
+        | SketchEntity::Ellipse { .. }
+        | SketchEntity::EllipticalArc { .. }
         | SketchEntity::Spline { .. }
+        | SketchEntity::Curve(_)
+        | SketchEntity::Text(_)
         | SketchEntity::Projected { .. } => return None,
     };
     let d = unit(point_pos(sketch, anchor, &[])?, at)?;
@@ -660,7 +684,11 @@ pub(super) fn rim_tangent(
                 radius.min(dist2d(other, at)),
             )
         }
-        SketchEntity::Spline { .. } | SketchEntity::Projected { .. } => return None,
+        SketchEntity::Ellipse { .. }
+        | SketchEntity::EllipticalArc { .. }
+        | SketchEntity::Spline { .. }
+        | SketchEntity::Curve(_) => (miss(runs_at(sketch, *curve, at)?, r, true), false, radius),
+        SketchEntity::Text(_) | SketchEntity::Projected { .. } => return None,
     };
     Zone::along(off, TANGENT_DEGREES, radius * px_per_world)
         .capped()
@@ -1017,6 +1045,7 @@ const fn radius(constraint: &SketchConstraint) -> f64 {
 }
 
 /// The cursor against the zones of `constraint` on `subject` or a line through it, directions judged with the point at `at`.
+#[allow(clippy::too_many_lines, reason = "one arm per constraint kind")]
 pub(super) fn zone(
     sketch: &Sketch,
     subject: Uuid,
@@ -1071,6 +1100,9 @@ pub(super) fn zone(
         }
         SketchConstraint::Tangent { a, b, .. } => {
             let (line, round) = through(*a, *b);
+            if let Some(direction) = runs_at(sketch, round, at) {
+                return along(line, direction, false, TANGENT_DEGREES).map(Zone::capped);
+            }
             let center = match sketch.entity(round)? {
                 SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. } => center,
                 // An arc ending at the point on the body of the line `round`, its angle judged at its radius.
@@ -1091,7 +1123,12 @@ pub(super) fn zone(
                         .capped(),
                     );
                 }
-                SketchEntity::Spline { .. } | SketchEntity::Projected { .. } => return None,
+                SketchEntity::Ellipse { .. }
+                | SketchEntity::EllipticalArc { .. }
+                | SketchEntity::Spline { .. }
+                | SketchEntity::Curve(_)
+                | SketchEntity::Text(_)
+                | SketchEntity::Projected { .. } => return None,
             };
             along(
                 line,
@@ -1100,6 +1137,23 @@ pub(super) fn zone(
                 TANGENT_DEGREES,
             )
             .map(Zone::capped)
+        }
+        SketchConstraint::HorizontalPoints { a, b } | SketchConstraint::VerticalPoints { a, b } => {
+            let other = if *a == subject { *b } else { *a };
+            let from = point_pos(sketch, other, &[])?;
+            let to = if matches!(constraint, SketchConstraint::HorizontalPoints { .. }) {
+                (1.0, 0.0)
+            } else {
+                (0.0, 1.0)
+            };
+            Some(
+                Zone::along(
+                    miss(unit(from, at)?, to, false),
+                    AUTO_CONSTRAINT_DEGREES,
+                    dist2d(from, at) * px,
+                )
+                .capped(),
+            )
         }
         _ => None,
     }
@@ -1242,9 +1296,7 @@ pub fn drag_inference(
     let rounds: Vec<Uuid> = sketch
         .entities
         .iter()
-        .filter(|(_, e)| {
-            matches!(e, SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. } if *center == point)
-        })
+        .filter(|(_, e)| e.center() == Some(point))
         .map(|(id, _)| *id)
         .collect();
     // A center on its own rim would shrink the curve to nothing.
@@ -1252,10 +1304,7 @@ pub fn drag_inference(
         .entities
         .iter()
         .filter(|(id, _)| rounds.contains(id))
-        .flat_map(|(_, e)| match e {
-            SketchEntity::Arc { start, end, .. } => vec![*start, *end],
-            _ => vec![],
-        })
+        .flat_map(|(_, e)| e.points().into_iter().filter(|p| *p != point))
         .chain(sketch.constraints.iter().filter_map(|(_, c)| match c {
             SketchConstraint::PointOnEntity { point, entity } if rounds.contains(entity) => {
                 Some(*point)

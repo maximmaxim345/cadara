@@ -4,7 +4,7 @@ use super::WalkState;
 use crate::operation::extrude::ExtrudeMode;
 use crate::operation::loft::Loft;
 use crate::operation::sketch::{BoundaryEdge, SketchRegion};
-use crate::step_error::{nth_section, LoftFold, ProfileError, ProfileFeature, StepNote};
+use crate::step_error::{nth_section, ListPick, LoftFold, ProfileError, ProfileFeature, StepNote};
 use crate::topo::name::{CapSide, CurveFragmentKey, NameTag, RegionKey, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use occara::closed_loft::ClosedLoft;
@@ -33,6 +33,17 @@ impl Section {
 type Grown = Vec<Vec<Shape>>;
 
 impl WalkState<'_> {
+    /// Notes the `sections` of `step` whose sketch is gone, not one that is there and failed.
+    fn lose_sections(&mut self, step: Uuid, sections: &[Uuid]) {
+        for section in sections {
+            if !self.sketch_outputs.contains_key(section)
+                && self.errors.iter().all(|e| e.step != *section)
+            {
+                self.lose(step, ListPick::Step(*section));
+            }
+        }
+    }
+
     fn loft_section(&self, l: &Loft, sketch: Uuid) -> Result<Section, ProfileError> {
         let output = self
             .sketch_outputs
@@ -45,7 +56,8 @@ impl WalkState<'_> {
                 .ok_or(ProfileError::MissingLoftPoint)?;
             return Ok(Section::Point(Vertex::from_point(&output.frame.lift(at))));
         }
-        let [region] = output.regions.as_slice() else {
+        let mut curves = output.regions.iter().filter(|r| r.text.is_none());
+        let (Some(region), None) = (curves.next(), curves.next()) else {
             return Err(if output.regions.is_empty() {
                 ProfileError::NoRegions(ProfileFeature::Loft)
             } else {
@@ -268,6 +280,7 @@ impl WalkState<'_> {
             match self.loft_section(l, *sketch) {
                 Ok(section) => sections.push(section),
                 Err(error @ ProfileError::MissingSketch(_)) => {
+                    self.lose_sections(step, &l.sections);
                     self.fail_without(step, *sketch, error);
                     return;
                 }
@@ -296,6 +309,7 @@ impl WalkState<'_> {
         let (solid, names) = match self.skin(step, l, &sections, &regions) {
             Ok(built) => built,
             Err(error) => {
+                self.lose_curves(step, l.centerline.sketch, &l.centerline.curves);
                 self.fail_without(step, l.centerline.sketch, error);
                 return;
             }

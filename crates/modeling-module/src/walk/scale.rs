@@ -10,6 +10,7 @@ use uuid::Uuid;
 impl WalkState<'_> {
     pub(super) fn apply_scale(&mut self, step: Uuid, s: &Scale) {
         let Some(targets) = self.distinct_bodies(&s.bodies) else {
+            self.lose_bodies(step, &s.bodies);
             self.fail(step, ScaleError::MissingBody);
             return;
         };

@@ -24,6 +24,7 @@ use web_time::Instant;
 pub mod datums;
 pub mod fillets;
 pub mod hollow;
+pub mod picks;
 pub mod plates;
 pub mod split;
 pub mod threads;
@@ -131,6 +132,7 @@ pub fn rect_sketch(plane: SketchPlane, id_base: u128, min: (f64, f64), max: (f64
         fillets: vec![],
         settles: false,
         real_size: false,
+        from_circles: vec![],
     }
 }
 

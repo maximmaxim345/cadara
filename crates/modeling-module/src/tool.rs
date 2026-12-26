@@ -44,6 +44,7 @@ pub mod sizes;
 use crate::body::{BodyId, PieceMark};
 use crate::built_model::{BuiltModel, NextSide};
 use crate::expression::{Expression, ExpressionError, Parameter};
+use crate::inputs::ProjectInputs;
 use crate::number::{Input, Number};
 use crate::operation::extrude::{
     Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
@@ -348,6 +349,7 @@ impl<'a> StepTool<'a> {
     pub fn seed_only_region(
         &self,
         operation: &mut ModelingOperation,
+        inputs: &dyn ProjectInputs,
         shown: impl FnOnce(Uuid, &Sketch) -> Sketch,
     ) -> Option<RegionRef> {
         let (sketch_id, regions) = match operation {
@@ -368,13 +370,13 @@ impl<'a> StepTool<'a> {
         }
         let (sketch, mut region) = steps.iter().find_map(|s| match &s.operation {
             ModelingOperation::Sketch(sketch) if s.id == sketch_id => {
-                Some((sketch, sizes::only_region(sketch_id, sketch)?))
+                Some((sketch, sizes::only_region(sketch_id, sketch, inputs)?))
             }
             _ => None,
         })?;
         let projected = sketch.has_projections();
         if projected {
-            region = with_pieces(region, &shown(sketch_id, sketch));
+            region = with_pieces(region, &shown(sketch_id, sketch), inputs);
         }
         *regions = RegionSelection::Regions(vec![region.clone()]);
         projected.then_some(region)
@@ -384,9 +386,13 @@ impl<'a> StepTool<'a> {
     /// walked, has in the sketch as `walked`, wherever the draft still holds the pick, without an
     /// undo step.
     #[must_use]
-    pub fn settle_only_region(region: &RegionRef, walked: &Sketch) -> Writes {
+    pub fn settle_only_region(
+        region: &RegionRef,
+        walked: &Sketch,
+        inputs: &dyn ProjectInputs,
+    ) -> Writes {
         let mut writes = Writes::new();
-        let settled = with_pieces(region.clone(), walked);
+        let settled = with_pieces(region.clone(), walked, inputs);
         if settled != *region {
             writes.session(SessionChange::SettleRegion {
                 from: region.clone(),
@@ -1092,14 +1098,20 @@ impl<'a> StepTool<'a> {
     }
 }
 
-/// `region` with the regions it covers in `shown` accepted, none while it is there as it is.
-fn with_pieces(mut region: RegionRef, shown: &Sketch) -> RegionRef {
-    region.accepted = shown_profile(region.key.sketch, shown).map_or_else(Vec::new, |profile| {
-        let covered = profile.covered_by(&region).into_iter();
-        covered.map(|piece| piece.key.clone()).collect()
-    });
-    if region.accepted == [region.key.clone()] {
-        region.accepted.clear();
+/// `region` with the regions it covers in `shown` accepted, none while it is there as it is. In the
+/// one instance of a pattern it stops following the count once projected edges divide it, as no
+/// copy of it could be found.
+fn with_pieces(mut region: RegionRef, shown: &Sketch, inputs: &dyn ProjectInputs) -> RegionRef {
+    region.accepted.clear();
+    let Some(profile) = shown_profile(region.key.sketch, shown, inputs) else {
+        return region;
+    };
+    if profile.picked_by(shown, &region).is_none() {
+        region.pattern = None;
+    }
+    let picked = profile.picked_by(shown, &region).unwrap_or_default();
+    if picked.iter().all(|piece| piece.key != region.key) {
+        region.accepted = picked.into_iter().map(|piece| piece.key.clone()).collect();
     }
     region
 }

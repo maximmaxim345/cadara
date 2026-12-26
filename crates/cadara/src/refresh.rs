@@ -17,6 +17,7 @@ impl App {
         self.show_held_tab();
         self.sync_in_place();
         self.close_vanished_tabs();
+        self.let_hidden_scenes_go(iced::time::Instant::now());
         self.sync_scroll_input();
         self.sync_touch_density();
         self.drop_expired_notice();

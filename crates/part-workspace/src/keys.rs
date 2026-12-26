@@ -19,6 +19,7 @@ use crate::sketch::SketchMessage;
 use crate::sketch_fillets::FilletMessage;
 use crate::sketch_patterns::PatternMessage;
 use crate::sketch_polygons::PolygonMessage;
+use crate::sketch_texts::TextMessage;
 use crate::sketch_transforms::{TransformField, TransformMessage};
 use crate::step_kind::StepKind;
 use crate::suggestions::Suggest;
@@ -81,6 +82,7 @@ impl PartWorkspace {
         if Self::sketch_dialog_open(&cx.read()) && arms_or_edits(message) {
             return Some(iced::Task::none());
         }
+        let text_open = Self::text_draft(&cx.read()).is_some();
         match message {
             // The delete confirms are modal: Esc cancels, Enter confirms, other keys wait.
             Message::Confirm if self.confirm_delete_steps.is_some() => {
@@ -89,6 +91,20 @@ impl PartWorkspace {
             Message::Confirm if confirming_delete => {
                 Some(self.update_parameters(cx, parameters::ParamMessage::ConfirmDelete))
             }
+            Message::Confirm | Message::Step(StepMessage::AcceptStep) if text_open => {
+                Some(self.update_sketch_text(cx, TextMessage::Accept))
+            }
+            Message::Step(StepMessage::CancelStep) if text_open => {
+                Some(self.update_sketch_text(cx, TextMessage::Cancel))
+            }
+            // Letters typed beside the text field arm no tool.
+            Message::Draft(DraftMessage::AddStep(_))
+            | Message::DimensionKey
+            | Message::Sketch(
+                SketchMessage::ToolKey(_)
+                | SketchMessage::DeleteSelection
+                | SketchMessage::ToggleConstruction,
+            ) if text_open => Some(iced::Task::none()),
             Message::Confirm | Message::Step(StepMessage::AcceptStep) if polygon_open => {
                 self.update_sketch_polygon(cx, PolygonMessage::Accept);
                 Some(iced::Task::none())
@@ -333,6 +349,7 @@ impl PartWorkspace {
             || Self::polygon_draft(cx).is_some()
             || Self::fillet_draft(cx).is_some()
             || Self::transform_draft(cx).is_some()
+            || Self::text_draft(cx).is_some()
             || self.open_drawing().is_some()
         {
             return;
@@ -448,6 +465,7 @@ impl PartWorkspace {
             || self.pattern_edit.is_some()
             || self.fillet_typing.is_some()
             || self.transform_typing.is_some()
+            || self.text_typing.is_some()
         {
             self.cancel_typing(cx);
             return true;
@@ -493,6 +511,12 @@ impl PartWorkspace {
             } else {
                 self.update_sketch_pattern(cx, PatternMessage::Cancel);
             }
+        } else if Self::text_draft(&cx.read()).is_some() {
+            if Self::text_changed(&cx.read()) {
+                self.notify(KEEPS_CHANGES.into());
+            } else {
+                self.cancel_text(cx);
+            }
         } else if Self::polygon_draft(&cx.read()).is_some() {
             if !Self::polygon_changed(&cx.read()) {
                 self.update_sketch_polygon(cx, PolygonMessage::Cancel);
@@ -525,7 +549,8 @@ impl PartWorkspace {
     }
 
     /// Escape backs out one level per press: the Measure
-    /// panel closes (its picks first), a running line chain ends, a drawing
+    /// panel closes (its picks first), the Interference panel closes (its
+    /// selected row first), a running line chain ends, a drawing
     /// tool ends, then selections clear, then the free sketch geometry stops
     /// showing, then an active pick field stops, then an unchanged draft or
     /// the open dialog closes. Only Cancel
@@ -538,6 +563,9 @@ impl PartWorkspace {
             if !self.analysis.measuring() {
                 self.release_fields(&cx.read());
             }
+            return true;
+        }
+        if self.interfering(&cx.read()) && self.analysis.escape_interference(cx.viewport) {
             return true;
         }
         if self.calibration.is_some() {

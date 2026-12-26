@@ -1316,7 +1316,7 @@ impl PartWorkspace {
             .on_enter(Message::Step(StepMessage::HoverRow(step.id, true)))
             .on_exit(Message::Step(StepMessage::HoverRow(step.id, false)));
         match tip {
-            RowTip::Own => match error.or(warning) {
+            RowTip::Own => match error.or(warning).or_else(|| Self::seat_note(cx, step)) {
                 Some(notice) => icara::tooltip(row, notice),
                 None => row.into(),
             },

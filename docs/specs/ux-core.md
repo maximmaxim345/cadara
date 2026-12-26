@@ -942,7 +942,8 @@ switcher next to the panel button, on the Projects page too (5.6).
     Shell by hollow. Draft by taper, tilt, slope. Lid by cover, cap, box, enclosure,
     snap fit. Combine by boolean, union, subtract, intersect. Split by split body,
     divide, slice, cut in two. Pattern by array, linear pattern, rectangular
-    pattern. Move by transform, translate, rotate. Scale by resize,
+    pattern. Move by transform, translate, rotate, and Align opens it as an
+    Align (`align.md`). Scale by resize,
     enlarge, shrink. Datum by plane, work plane, construction plane,
     reference plane, and by axis and point with the same three words. Image by canvas, picture, photo, reference
     image. Delete face by remove face, heal, defeature, fill hole.

@@ -29,6 +29,20 @@ pub enum SnapGeometry {
 }
 
 impl SnapGeometry {
+    /// Where on its part the snap sits, as pick fields name it.
+    #[must_use]
+    pub const fn label(&self) -> &'static str {
+        match self {
+            Self::FaceCenter(_) => "face center",
+            Self::CircleCenter(_) => "circle center",
+            Self::EdgeMidpoint(_) => "edge midpoint",
+            Self::CylinderAxis(_) => "cylinder axis",
+            Self::CylinderEnd { .. } => "cylinder end",
+            Self::Vertex { .. } => "corner",
+            Self::Origin { .. } => "origin",
+        }
+    }
+
     /// The subshapes the snap names on its part.
     #[must_use]
     pub fn references(&self) -> Vec<&TopoRef> {
@@ -41,6 +55,19 @@ impl SnapGeometry {
             }
             Self::CylinderEnd { face, rim } => vec![&**face, rim],
             Self::Vertex { vertex, edge } => vec![&**vertex, edge],
+            Self::Origin { .. } => vec![],
+        }
+    }
+
+    /// The same references as [`SnapGeometry::references`], mutable.
+    pub(crate) fn references_mut(&mut self) -> Vec<&mut TopoRef> {
+        match self {
+            Self::FaceCenter(r)
+            | Self::CircleCenter(r)
+            | Self::CylinderAxis(r)
+            | Self::EdgeMidpoint(r) => vec![r],
+            Self::CylinderEnd { face, rim } => vec![&mut **face, rim],
+            Self::Vertex { vertex, edge } => vec![&mut **vertex, edge],
             Self::Origin { .. } => vec![],
         }
     }
@@ -202,12 +229,39 @@ fn rim_end(
     })
 }
 
+/// How much wider than its hole, relative to the hole's radius, a boss may be and still seat.
+pub const FIT_TOLERANCE: f64 = 1e-6;
+
 /// An open end of a cylinder a cylinder end snap sits on, see [`open_cylinder_end`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct OpenEnd {
     /// The material lies inside the cylinder, a pin rather than a hole.
     pub boss: bool,
     pub radius: f64,
+}
+
+impl OpenEnd {
+    /// Whether one of the two ends is a boss and the other a hole at least as wide, so the boss
+    /// seats in the hole. Saved joints and saved Aligns both land by this rule.
+    #[must_use]
+    pub fn seats(self, other: Self) -> bool {
+        let (boss, hole) = match (self.boss, other.boss) {
+            (true, false) => (self, other),
+            (false, true) => (other, self),
+            _ => return false,
+        };
+        boss.radius <= hole.radius * (1.0 + FIT_TOLERANCE)
+    }
+}
+
+/// What a dialog says beside Flip about two picks with a cylinder end among them.
+#[must_use]
+pub const fn seat_note(seated: bool) -> &'static str {
+    if seated {
+        "Seated in the hole"
+    } else {
+        "Not seated in a hole"
+    }
 }
 
 /// The open end a cylinder end snap `at` sits on, `None` for other snaps, a closed end or one
@@ -257,6 +311,113 @@ fn face_of(names: &NameRegistry, shape: &Shape, reference: &TopoRef) -> Result<F
         .faces()
         .find(|f| Shape::from_face(f).is_same(resolved))
         .ok_or(SnapError::FaceGone)
+}
+
+/// A cylindrical or conical face with the line through its middle.
+struct RoundWall {
+    face: Face,
+    middle: Point3<f64>,
+    along: Vector3<f64>,
+}
+
+impl RoundWall {
+    fn of(names: &NameRegistry, shape: &Shape, reference: &TopoRef) -> Result<Self, SnapError> {
+        let face = face_of(names, shape, reference)?;
+        let axis = face.revolution_axis().ok_or(SnapError::NotCylindrical)?;
+        Ok(Self {
+            middle: point(&axis.location()),
+            along: vector(&axis.direction()),
+            face,
+        })
+    }
+
+    /// The edges running around the wall, without its seam and other lines along it.
+    fn rims(&self) -> impl Iterator<Item = Shape> + '_ {
+        self.face
+            .edges()
+            .filter(|edge| !edge.is_line() && !self.face.is_seam(edge))
+            .map(|edge| Shape::from_edge(&edge))
+    }
+
+    /// The side of the middle `other` lies on, 1.0 along the kernel's axis and -1.0 against it: a
+    /// rim, or a face by the rims it shares with the wall, else by where its plane meets the axis.
+    /// `None` when that is no single side.
+    fn side_of(&self, other: &Shape) -> Option<f64> {
+        let side = |t: f64| (t.abs() > 1e-6).then(|| t.signum());
+        let rim_side = |rim: &Shape| {
+            let center = point(&rim.as_edge()?.centroid()?);
+            side((center - self.middle).dot(&self.along))
+        };
+        let Some(face) = other.as_face() else {
+            return rim_side(other);
+        };
+        let shared = |rim: &Shape| face.edges().any(|e| Shape::from_edge(&e).is_same(rim));
+        let mut sides = self.rims().filter(shared).filter_map(|rim| rim_side(&rim));
+        if let Some(first) = sides.next() {
+            return sides.all(|s| s * first > 0.0).then_some(first);
+        }
+        let normal = FaceNormal::Outward.of(&face)?;
+        let slope = normal.dot(&self.along);
+        let ahead = (face_center(&face)? - self.middle).dot(&normal);
+        (slope.abs() > 0.1).then(|| side(ahead / slope)).flatten()
+    }
+}
+
+/// What the axis of the round face `reference` points to in an Align: the face across one of its
+/// rims, or the rim where one face lies across both. An older face goes first, since how a wall is
+/// made changes the faces and edges of its own step, then an open end, then the kernel's direction.
+pub(crate) fn axis_end(
+    names: &NameRegistry,
+    shape: &Shape,
+    reference: &TopoRef,
+) -> Option<TopoRef> {
+    let wall = RoundWall::of(names, shape, reference).ok()?;
+    let itself = Shape::from_face(&wall.face);
+    let age = |r: &TopoRef| {
+        names
+            .entries()
+            .iter()
+            .position(|(name, _)| **name == r.name)
+    };
+    let own_age = age(reference);
+    wall.rims()
+        .filter_map(|rim| {
+            let across = shape.faces().find(|f| {
+                !Shape::from_face(f).is_same(&itself)
+                    && f.edges().any(|e| Shape::from_edge(&e).is_same(&rim))
+            })?;
+            let face = Shape::from_face(&across);
+            let (end, side) = match wall.side_of(&face) {
+                Some(side) => (face, side),
+                None => (rim.clone(), wall.side_of(&rim)?),
+            };
+            let end = names.reference(&end, shape)?;
+            let older = end.name.step != reference.name.step && age(&end) < own_age;
+            let closed = FaceNormal::Outward
+                .of(&across)
+                .is_some_and(|out| out.dot(&wall.along) * side < 0.0);
+            Some(((!older, closed, side < 0.0), end))
+        })
+        .min_by(|(a, x), (b, y)| a.cmp(b).then_with(|| x.name.cmp(&y.name)))
+        .map(|(_, end)| end)
+}
+
+/// The frame of a [`SnapGeometry::CylinderAxis`] in an Align, Z toward `end` from [`axis_end`],
+/// and whether `end` is gone. Without it Z runs as the kernel's axis, which turns with the body
+/// but also when its wall is made another way.
+///
+/// # Errors
+/// Returns [`SnapError`] when the face is gone or not round.
+pub(crate) fn body_axis_frame(
+    names: &NameRegistry,
+    shape: &Shape,
+    reference: &TopoRef,
+    end: Option<&TopoRef>,
+) -> Result<(Isometry3<f64>, bool), SnapError> {
+    let wall = RoundWall::of(names, shape, reference)?;
+    let side = end.map(|end| wall.side_of(names.resolve_single(end)?));
+    let z = wall.along * side.flatten().unwrap_or(1.0);
+    Ok((frame(wall.middle, z), side == Some(None)))
 }
 
 /// The frame of a snap on the straight edge `edge` at `origin`, Z out of

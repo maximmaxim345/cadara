@@ -16,7 +16,7 @@ use crate::number::Number;
 use crate::occurrence::{CopyOf, Occurrence};
 use crate::operation::sketch::{ResolvedFrame, Sketch};
 use crate::operation::sweep::PathEnd;
-use crate::step_error::{StepError, StepNote, StepWarning};
+use crate::step_error::{LostPick, StepError, StepNote, StepWarning};
 use crate::topo::name::{Fingerprint, TopoName};
 use crate::topo::registry::{LiveSubshape, NameRegistry};
 use nalgebra::Isometry3;
@@ -86,7 +86,7 @@ impl Writer {
                         .iter()
                         .map(|live| (self.shape(&live.shape), live.fingerprint))
                         .collect();
-                    (name.clone(), live)
+                    (name.as_ref().clone(), live)
                 })
                 .collect()
         };
@@ -103,6 +103,7 @@ impl Writer {
             errors: model.errors.clone(),
             warnings: model.warnings.clone(),
             notes: model.notes.clone(),
+            lost_picks: model.lost_picks.clone(),
             next_sides: model.next_sides.clone(),
             sketch_frames: model.sketch_frames.clone(),
             sketches: model.sketches.clone(),
@@ -123,6 +124,7 @@ impl Writer {
                 removed: preview.removed.iter().map(|s| self.shape(s)).collect(),
                 handle: preview.handle.clone(),
                 number_handles: preview.number_handles.clone(),
+                align_from: preview.align_from,
                 thread: preview.thread,
                 path_start: preview.path_start,
             }),
@@ -291,7 +293,7 @@ impl Reader {
                         })
                     })
                     .collect::<Option<_>>()?;
-                Some((name, live))
+                Some((Arc::new(name), live))
             })
             .collect::<Option<Vec<_>>>()?;
         let (shape_of_all, names) = match model.shape {
@@ -336,6 +338,7 @@ impl Reader {
                     .collect::<Option<_>>()?,
                 handle: preview.handle,
                 number_handles: preview.number_handles,
+                align_from: preview.align_from,
                 thread: preview.thread,
                 path_start: preview.path_start,
             }),
@@ -348,6 +351,7 @@ impl Reader {
             errors: model.errors,
             warnings: model.warnings,
             notes: model.notes,
+            lost_picks: model.lost_picks,
             next_sides: model.next_sides,
             sketch_frames: model.sketch_frames,
             sketches: model.sketches,
@@ -399,6 +403,7 @@ struct Model {
     errors: Vec<StepError>,
     warnings: Vec<StepWarning>,
     notes: Vec<StepNote>,
+    lost_picks: Vec<LostPick>,
     next_sides: Vec<NextSide>,
     sketch_frames: Vec<(Uuid, ResolvedFrame)>,
     sketches: Vec<(Uuid, Sketch)>,
@@ -495,7 +500,7 @@ impl Model {
                 .iter()
                 .zip(names)
                 .all(|((name, live), (own, own_live))| {
-                    name == own
+                    name == own.as_ref()
                         && live.len() == own_live.len()
                         && live
                             .iter()
@@ -531,6 +536,7 @@ struct Preview {
     removed: Vec<usize>,
     handle: Option<HandleAnchor>,
     number_handles: Vec<(Number, HandleAnchor)>,
+    align_from: Option<[f64; 3]>,
     thread: Option<WallThread>,
     path_start: Option<PathEnd>,
 }

@@ -483,7 +483,7 @@ fn a_hole_on_a_rim_stays_when_the_hole_of_the_rim_moves_to_sketch_points() {
     part.msg("edit:4");
     assert!(part.ui_text("Pick again").is_some());
     assert!(part.ui_text("Looks right").is_some());
-    let held = part.view_state().inbox.held_edges.clone();
+    let held = part.view_state().inbox.held_picks.clone();
     assert!(
         held.is_empty(),
         "the rim of another point draws held: {held:?}"

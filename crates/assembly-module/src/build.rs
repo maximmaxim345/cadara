@@ -1426,14 +1426,13 @@ impl BuildState {
                 occurrence.shown = true;
                 placed.push((occurrence.clone(), moved));
             } else {
-                let error = SourceError::Placement;
-                self.instance_errors.push((occurrence.id, error));
+                (self.instance_errors).push((occurrence.id, SourceError::Placement));
                 self.failures.push(Failure {
                     instance: occurrence.id,
                     source: self.placed[&occurrence.id],
                     inside: None,
                     missing: true,
-                    reason: FailureReason::Source(error),
+                    reason: FailureReason::Source(SourceError::Placement),
                 });
             }
         }
@@ -1445,6 +1444,7 @@ impl BuildState {
                 errors: Vec::new(),
                 warnings: Vec::new(),
                 notes: Vec::new(),
+                lost_picks: Vec::new(),
                 next_sides: Vec::new(),
                 sketch_frames: Vec::new(),
                 sketches: Vec::new(),

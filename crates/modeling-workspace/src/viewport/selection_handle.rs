@@ -28,7 +28,7 @@ pub fn selection_handle(
                 && only(SubshapeKind::Face)
                 && state.view.selected.iter().all(|p| p.planar) =>
         {
-            let (zero, direction) = face_anchor(mesh, last_pick(state)?)?;
+            let (zero, direction) = face_anchor(mesh, state.view.last_pick()?)?;
             HandleShape::Arrow { zero, direction }
         }
         SelectionTool::Edge
@@ -36,7 +36,7 @@ pub fn selection_handle(
                 && state.view.picked_regions.is_empty()
                 && only(SubshapeKind::Edge) =>
         {
-            let (zero, direction) = edge_anchor(mesh, last_pick(state)?)?;
+            let (zero, direction) = edge_anchor(mesh, state.view.last_pick()?)?;
             HandleShape::Knob { zero, direction }
         }
         _ => return None,
@@ -50,15 +50,6 @@ pub fn selection_handle(
         value: 0.0,
         shape,
     })
-}
-
-fn last_pick(state: &ModelingViewportState) -> Option<&SelectedPick> {
-    state
-        .view
-        .selected
-        .iter()
-        .find(|p| state.view.last_pick.as_ref() == Some(&p.name))
-        .or_else(|| state.view.selected.last())
 }
 
 /// The face's center, else the middle of its triangle nearest to it, and its outward normal.
@@ -105,15 +96,16 @@ fn region_anchor(
     sketch_frames: &[(uuid::Uuid, ResolvedFrame)],
 ) -> Option<(Vec3, Vec3)> {
     let (sketch, region) = state.view.picked_regions.last()?;
-    let (_, _, profile) = state
+    let shown = state
         .view
         .sketch_profiles
         .iter()
-        .find(|(id, ..)| id == sketch)?;
-    let probe = profile
-        .covered_by(region)
-        .first()
-        .map_or(region.probe, |r| r.probe);
+        .find(|shown| shown.step_id == *sketch)?;
+    let probe = shown
+        .profile
+        .picked_by(&shown.sketch, region)
+        .and_then(|covered| covered.first().map(|r| r.probe))
+        .unwrap_or(region.probe);
     let (_, frame) = sketch_frames.iter().find(|(id, _)| id == sketch)?;
     let world = frame.origin + frame.x_axis * probe.x + frame.y_axis * probe.y;
     #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]

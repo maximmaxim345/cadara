@@ -28,7 +28,7 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   tools hold their shape still.
 - A pick stands for one face or edge: the pieces a later step splits one
   into share its name, and a click selects and highlights only the piece
-  it hit (`ModelingViewportState::pick_is`, name and fingerprint), so a
+  it hit (`SelectedPick::stands_for`, name and fingerprint), so a
   click on another piece adds it. Hover lights only the piece under the
   cursor too.
 - All faces and edges of a real thread pick as one, standing for the wall it
@@ -282,12 +282,16 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
 - The Center field of a Gear takes a flat face, a round edge or a sketch
   point (`gear.md`).
 - The End face field of a To face Extrude or Hole, the Center of a Gear, the
-  Body field of Move and the Point and Cylinder fields of a Datum
+  Body field of Move, From and To of an Align and the Point and Cylinder
+  fields of a Datum
   (`PickField::takes_one`) end picking once a pick fills them, also a pick
   of what they hold, like Plane and Axis, so the preview their picking
   hides shows again.
 - The Vertex field of a Scale takes a vertex of any body
   (`PickMode::Corners`, `scale.md`).
+- From and To of an Align take the snaps a joint takes, on the part's own
+  bodies only, To also a shown datum plane or an origin plane beside the
+  model (`align.md`). From goes on to an empty To.
 - A draft undo or redo that empties such a field picks into it again, one
   that fills it ends picking.
 
@@ -326,6 +330,9 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
 - Selected faces choose the bodies of a Split. Beside a selected Parts row,
   or while the part has one body, the face is what it cuts with instead
   (`split.md`).
+- Align takes the first selected face or round edge as From and one on
+  another body, else a selected datum plane, as To. A round face gives its
+  end nearest to where it was clicked (`align.md`).
 - Selected sketch curves seed the Curve field of Rib with the chain of the
   last one (`rib.md`).
 - With nothing selected Extrude, Revolve and Sweep start on the newest
@@ -359,9 +366,12 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
 - Finish and extrude picks the sketch's filled regions
   (`Profile::filled_regions`), and an Extrude, Revolve or Sweep opened
   without regions on a sketch nothing builds from yet picks its filled
-  region when it has exactly one. A region inside an odd number of hole
+  region when it has exactly one, or its only text when no curve closes a
+  region. A region inside an odd number of hole
   loops stays out and one inside an even number (an island in a hole) is
-  picked, so holes stay holes until clicked.
+  picked, so holes stay holes until clicked. Picks in every copy of a sketch
+  pattern follow its count, like clicked ones (`sketch-patterns.md`
+  section 3).
 - When the drawn curves alone close a region, pattern copies counted as
   drawn, Finish and extrude picks only the regions lying in a filled region
   of the drawn curves alone (`Profile::drawn_filled_regions`), so ribs

@@ -666,6 +666,11 @@ impl Derive for RichMesh {
     }
 }
 
+/// A copy of `list`, whose items hold no room to grow in their own lists as those read from JSON do.
+fn without_room<T: Clone>(list: &[T]) -> Vec<T> {
+    list.to_vec()
+}
+
 /// The bytes of `lines` with a [`glam::Vec3`] for each point.
 fn lines_size<P>(lines: &[Vec<P>]) -> usize {
     let points: usize = lines.iter().map(Vec::len).sum();
@@ -753,9 +758,16 @@ impl RichMesh {
             mesh,
             bodies: bytemuck::pod_collect_to_vec(bodies),
             normals: bytemuck::pod_collect_to_vec(normals),
-            faces: sent.faces,
-            edges: sent.edges,
-            unnamed_edges: sent.unnamed_edges,
+            faces: (sent.faces.iter())
+                .map(|face| PickableFace {
+                    names: Arc::new(FaceNames::clone(&face.names)),
+                    ..*face
+                })
+                .collect(),
+            edges: (sent.edges.iter())
+                .map(|edge| PickableEdge(Arc::new(EdgeData::clone(edge))))
+                .collect(),
+            unnamed_edges: without_room(&sent.unnamed_edges),
             thread_lines: sent.thread_lines,
             unnamed: sent.unnamed,
             errors: sent.errors,

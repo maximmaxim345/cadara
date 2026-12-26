@@ -424,5 +424,6 @@ overrides.
   `Hide`, so it is the tile a short row moves behind `More` and the
   other tiles keep their places.
 - Measure picks only on the edited part, not on the dimmed parts around
-  it. To measure between the part and the assembly, measure in the
+  it, and Interference checks only the edited part's own bodies. To
+  measure or check between the part and the assembly, do it in the
   Assembly tab.

@@ -85,6 +85,7 @@ fn ring_sketch() -> Sketch {
         fillets: vec![],
         settles: false,
         real_size: false,
+        from_circles: vec![],
     }
 }
 
@@ -297,13 +298,7 @@ fn missing_revolve_region_names_the_revolve() {
                 sketch: Uuid::from_u128(SKETCH),
                 entity: Uuid::from_u128(AXIS_LINE),
             })),
-            regions: RegionSelection::Regions(vec![RegionRef {
-                key: gone,
-                probe: Point2D::new(-5.0, -5.0),
-                boundary: vec![],
-                pattern: None,
-                accepted: Vec::new(),
-            }]),
+            regions: RegionSelection::Regions(vec![RegionRef::new(gone, Point2D::new(-5.0, -5.0))]),
             ..Revolve::default()
         }),
     );

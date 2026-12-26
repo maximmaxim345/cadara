@@ -1,5 +1,6 @@
 use computegraph::{node, Background};
 use model_mesh::mesh_cache::{MeshCache, SharedModel};
+use modeling_module::inputs::HeldFiles;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::topo::name::SubshapeKind;
 use modeling_module::ModelingModule;
@@ -25,7 +26,7 @@ use super::{
         add_point_at, drag_to, handle_left_release, hover_at, lift_line, sketch_empty_at,
         start_drag, TOUCH_LIFT_PX,
     },
-    sketch_mode::{drag_draws, tessellate_entity, SketchPick, ToolState},
+    sketch_mode::{drag_draws, entity_strokes, SketchPick, ToolState},
     sketch_overlay::{resolved_sketch, SketchDrawData},
     sketch_picks::visible_sketches,
     sketch_regions::SketchRegions,
@@ -67,7 +68,9 @@ fn run(
     points.extend(sketch.datum_points.iter().map(|(_, at)| *at));
     if let Some(active) = &sketch.sketch {
         let curves = active.sketch.entities.iter().flat_map(|(entity_id, _)| {
-            tessellate_entity(&active.sketch, *entity_id, &[], &[]).unwrap_or_default()
+            entity_strokes(&active.sketch, *entity_id, &[], &[], &active.files)
+                .into_iter()
+                .flatten()
         });
         // Values the user placed count too, so framing keeps them out from under the panels.
         let values = active
@@ -578,7 +581,11 @@ pub fn run(
         &sketch.regions,
         picks_now(&event.event) || state.inbox.pick_list_at.is_some(),
         &mut state.view.sketch_profiles,
+        &**project,
     );
+    state.tools.sketch_files = active_sketch
+        .as_ref()
+        .map_or_default(|(_, sketch, _)| HeldFiles::of(sketch, &**project));
     let outer = session
         .draft
         .as_ref()
@@ -663,7 +670,8 @@ pub fn run(
         && session.sketch_pattern.is_none()
         && session.sketch_polygon.is_none()
         && session.sketch_fillet.is_none()
-        && session.sketch_transform.is_none();
+        && session.sketch_transform.is_none()
+        && session.sketch_text.is_none();
     // Box select gives way to an armed drawing tool.
     if in_sketch_mode && tool != SketchTool::Select {
         state.inbox.box_next = false;

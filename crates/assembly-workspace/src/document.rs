@@ -12,6 +12,7 @@ use workspace_kit::history::Cancelled;
 use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
 use assembly_module::build::BuiltAssembly;
 use assembly_module::explosion::ExplosionChange;
+use assembly_module::interference::PieceId;
 use assembly_module::joint::{Joint, JointChange};
 use assembly_module::pattern::{InstancePatternChange, InstancePatternKind};
 use assembly_module::session::{AssemblyDraft, AssemblySession, DraftItem, SessionChange};
@@ -114,7 +115,13 @@ impl AssemblyWorkspace {
     /// The name an instance shows: its own, else its source's, numbered when placed several times.
     /// A copy of a pattern shows that of its original with its number.
     pub(crate) fn instance_name(cx: &ViewCx<'_>, id: Uuid) -> String {
-        let instances = Self::instances(cx);
+        let drafted;
+        let instances: &[Instance] = if Self::draft(cx).is_some() {
+            drafted = Self::instances(cx);
+            &drafted
+        } else {
+            Self::assembly(cx).instances()
+        };
         if instances.iter().all(|i| i.id != id) {
             let model = Self::shown_model(cx);
             let placed = model
@@ -122,10 +129,18 @@ impl AssemblyWorkspace {
                 .flat_map(|m| m.occurrences.iter())
                 .find(|o| o.id == id);
             if let Some(copy) = placed.filter(|o| o.copy.is_some()) {
-                return occurrence_name(cx.view, &instances, copy);
+                return occurrence_name(cx.view, instances, copy);
             }
         }
-        instance_name(cx.view, &instances, id)
+        instance_name(cx.view, instances, id)
+    }
+
+    /// The name of what an Interference check compares, which in an Assembly are its instances.
+    pub(crate) fn piece_name(cx: &ViewCx<'_>, piece: &PieceId) -> String {
+        match piece {
+            PieceId::Instance(id) => Self::instance_name(cx, *id),
+            PieceId::Body(_) => "Part".into(),
+        }
     }
 
     /// Commits one batch of recorded changes and refreshes the project view.

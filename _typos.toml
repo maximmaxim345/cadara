@@ -5,6 +5,7 @@ Reparametrize = "Reparametrize"
 flate2 = "flate2"
 
 [default.extend-words]
+loca = "loca"
 metalness = "metalness"
 smove = "smove"
 
@@ -13,4 +14,5 @@ extend-exclude = [
     "crates/cadara/tests/data/baselines/*-mesh.json",
     "crates/replay-check/tests/data/free-curves.json",
     "crates/replay-check/tests/data/gear*-outlines.txt",
+    "crates/replay-check/tests/data/texts.json",
 ]

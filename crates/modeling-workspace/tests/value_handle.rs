@@ -62,6 +62,7 @@ fn unit_square() -> Sketch {
         fillets: vec![],
         settles: false,
         real_size: false,
+        from_circles: vec![],
     }
 }
 

@@ -112,15 +112,23 @@ impl OpenChain {
     ///
     /// # Errors
     ///
-    /// [`ChainError::Spline`] when a spline is among the curves, [`ChainError::Gap`] when they
-    /// leave a gap or branch, [`ChainError::Closed`] when they close.
+    /// [`ChainError::Spline`] when a spline or elliptical arc is among the curves, [`ChainError::Gap`]
+    /// when they leave a gap or branch, [`ChainError::Closed`] when they close.
     pub fn of(sketch: &Sketch, curves: &[Uuid]) -> Result<Self, ChainError> {
         if let [only] = curves {
-            if matches!(sketch.entity(*only), Some(SketchEntity::Circle { .. })) {
+            if matches!(
+                sketch.entity(*only),
+                Some(SketchEntity::Circle { .. } | SketchEntity::Ellipse { .. })
+            ) {
                 return Err(ChainError::Closed);
             }
         }
-        let spline = |id: &Uuid| matches!(sketch.entity(*id), Some(SketchEntity::Spline { .. }));
+        let spline = |id: &Uuid| {
+            matches!(
+                sketch.entity(*id),
+                Some(SketchEntity::Spline { .. } | SketchEntity::EllipticalArc { .. })
+            )
+        };
         if curves.iter().any(spline) {
             return Err(ChainError::Spline);
         }
@@ -243,9 +251,13 @@ impl Sketch {
                     sweep,
                 })
             }
-            // Ribs and bent sheets don't run along a spline yet.
+            // Ribs and bent sheets don't run along a spline or a projected curve yet.
             SketchEntity::Circle { .. }
+            | SketchEntity::Ellipse { .. }
+            | SketchEntity::EllipticalArc { .. }
             | SketchEntity::Spline { .. }
+            | SketchEntity::Curve(_)
+            | SketchEntity::Text(_)
             | SketchEntity::Projected { .. } => None,
         }
     }

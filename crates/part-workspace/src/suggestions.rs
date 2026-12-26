@@ -13,13 +13,14 @@ use crate::sketch::SketchMessage;
 use crate::sketch_fillets::FilletMessage;
 use crate::sketch_patterns::{pattern_symbol, type_of, PatternMessage};
 use crate::sketch_polygons::PolygonMessage;
+use crate::sketch_texts::TextMessage;
 use crate::step_kind::{step_icon, step_kind, StepKind};
 use crate::tool_fit::ToolFit;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use icara::suggestion_bar::{PickChip, PickState};
 use icara::Icon;
 use modeling_module::body::{BodyId, PartId};
-use modeling_module::free_curve::{sampled, Chain};
+use modeling_module::inputs::ProjectInputs;
 use modeling_module::operation::extrude::RegionSelection;
 use modeling_module::operation::pattern::{Axis, AxisRef, Pattern};
 use modeling_module::operation::sketch::{
@@ -42,7 +43,7 @@ use modeling_module::session_data::{ConstraintKind, Rollback, SessionChange};
 use modeling_module::topo::name::SubshapeKind;
 use modeling_workspace::viewport::constrain::{self, Fit};
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
-use modeling_workspace::viewport::sketch_mode::SketchPick;
+use modeling_workspace::viewport::sketch_mode::{entity_strokes, SketchPick};
 use modeling_workspace::viewport::state::{ModelingViewportState, PointPick, SelectedPick};
 use occara::shape::Shape;
 use sketch_solver::{ConstraintState, SolveStatus};
@@ -90,6 +91,8 @@ pub enum Preset {
     },
     /// A datum of the type, which its picks don't change.
     Datum(DatumType),
+    /// A move that aligns, so faces and round edges become its From and To.
+    Align,
 }
 
 impl Preset {
@@ -123,6 +126,7 @@ impl Preset {
             {
                 datum.kind = kind.start();
             }
+            (Self::Align, ModelingOperation::Move(m)) => m.align = Some(Box::default()),
             _ => {}
         }
     }
@@ -310,13 +314,14 @@ impl PartWorkspace {
         Some(bar)
     }
 
-    /// Whether the bar shows: no step dialog, sketch pattern dialog, Export, Section or Measure is open.
+    /// Whether the bar shows: no step dialog, sketch pattern dialog, Export, Section, Measure or Interference is open.
     pub(crate) fn bar_shown(&self, cx: &ViewCx<'_>) -> bool {
         let dialog = if Self::session(cx).active_sketch.is_some() {
             Self::pattern_draft(cx).is_some()
                 || Self::polygon_draft(cx).is_some()
                 || Self::fillet_draft(cx).is_some()
                 || Self::transform_draft(cx).is_some()
+                || Self::text_draft(cx).is_some()
                 || self.open_drawing().is_some()
         } else {
             Self::draft(cx)
@@ -327,6 +332,7 @@ impl PartWorkspace {
             && !self.analysis.measuring()
             && !self.side_dialog_open()
             && self.flat_pattern.is_none()
+            && !self.interfering(cx)
     }
 
     /// The armed tool's name, its prompt, the message that ends it and its picks.
@@ -994,7 +1000,7 @@ impl PartWorkspace {
                 let Some((sketch, shown)) = Self::active_sketch(&cx.read()) else {
                     return iced::Task::none();
                 };
-                let regions = closed_regions(sketch, &shown);
+                let regions = closed_regions(sketch, &shown, &**cx.view);
                 if regions.is_empty() {
                     self.notify("The sketch encloses no region to extrude".into());
                     return iced::Task::none();
@@ -1172,7 +1178,7 @@ fn region_candidates(cx: &ViewCx<'_>, state: &ModelingViewportState) -> Vec<Cand
     let mut candidates = vec![Candidate::Tool(StepKind::Extrude, "Extrude")];
     if let (Some(sketch), true) = (sketch, one_sketch) {
         let line = PartWorkspace::step(cx, sketch).and_then(|step| match &step.operation {
-            ModelingOperation::Sketch(shown) => revolve_line(shown),
+            ModelingOperation::Sketch(shown) => revolve_line(shown, &**cx.view),
             _ => None,
         });
         if let Some(line) = line {
@@ -1219,7 +1225,7 @@ fn export_dxf() -> Candidate {
 }
 
 /// The first construction line of `sketch`, else its first line with the whole sketch on one side.
-fn revolve_line(sketch: &Sketch) -> Option<Uuid> {
+fn revolve_line(sketch: &Sketch, inputs: &dyn ProjectInputs) -> Option<Uuid> {
     let lines: Vec<(Uuid, [f64; 2], [f64; 2])> = sketch
         .entities
         .iter()
@@ -1239,12 +1245,12 @@ fn revolve_line(sketch: &Sketch) -> Option<Uuid> {
     }
     lines
         .iter()
-        .find(|(_, a, b)| one_side(sketch, *a, *b))
+        .find(|(_, a, b)| one_side(sketch, *a, *b, inputs))
         .map(|(id, ..)| *id)
 }
 
 /// Whether every point and circle of `sketch` lies on one side of the line through `a` and `b`.
-fn one_side(sketch: &Sketch, a: [f64; 2], b: [f64; 2]) -> bool {
+fn one_side(sketch: &Sketch, a: [f64; 2], b: [f64; 2], inputs: &dyn ProjectInputs) -> bool {
     let along = [b[0] - a[0], b[1] - a[1]];
     let length = along[0].hypot(along[1]);
     if length <= 1e-9 {
@@ -1258,7 +1264,7 @@ fn one_side(sketch: &Sketch, a: [f64; 2], b: [f64; 2]) -> bool {
             (s, s)
         })
         .collect();
-    for (_, entity) in &sketch.entities {
+    for (id, entity) in &sketch.entities {
         let (center, radius) = match entity {
             SketchEntity::Circle { center, radius } => (*center, *radius),
             SketchEntity::Arc { center, start, .. } => {
@@ -1270,10 +1276,15 @@ fn one_side(sketch: &Sketch, a: [f64; 2], b: [f64; 2]) -> bool {
                 };
                 (*center, (s.x - c.x).hypot(s.y - c.y))
             }
-            SketchEntity::Spline { .. } => {
-                let sides =
-                    Chain::of(sketch, entity).map_or_default(|chain| sampled(chain.pieces(), 64));
-                extents.extend(sides.into_iter().map(|p| {
+            SketchEntity::Ellipse { .. }
+            | SketchEntity::EllipticalArc { .. }
+            | SketchEntity::Spline { .. }
+            | SketchEntity::Curve(_)
+            | SketchEntity::Text(_) => {
+                let sides = entity_strokes(sketch, *id, &[], &[], inputs)
+                    .into_iter()
+                    .flatten();
+                extents.extend(sides.map(|p| {
                     let s = side([p.x, p.y]);
                     (s, s)
                 }));
@@ -1292,21 +1303,19 @@ fn one_side(sketch: &Sketch, a: [f64; 2], b: [f64; 2]) -> bool {
 }
 
 /// The filled regions of `sketch`, for an extrude of all of it that keeps its holes.
-fn closed_regions(id: Uuid, sketch: &Sketch) -> Vec<RegionRef> {
-    let Some(profile) = modeling_module::profile::shown_profile(id, sketch) else {
+fn closed_regions(id: Uuid, sketch: &Sketch, inputs: &dyn ProjectInputs) -> Vec<RegionRef> {
+    let Some(profile) = modeling_module::profile::shown_profile(id, sketch, inputs) else {
         return Vec::new();
     };
-    profile
-        .drawn_filled_regions(sketch)
-        .into_iter()
-        .map(|region| RegionRef {
-            key: region.key.clone(),
-            probe: region.probe,
-            boundary: region.key.boundary.clone(),
-            pattern: None,
-            accepted: Vec::new(),
-        })
-        .collect()
+    let mut picks: Vec<RegionRef> = Vec::new();
+    for region in profile.drawn_filled_regions(sketch) {
+        // Every letter of a text picks the whole text.
+        let pick = profile.pick(region, region.probe);
+        if picks.iter().all(|p| p.key != pick.key) {
+            picks.push(pick);
+        }
+    }
+    sketch.region_picks(id, picks)
 }
 
 /// `prompt` naming the touch word for a finger.
@@ -1332,6 +1341,7 @@ fn tool_name(tool: SketchTool) -> &'static str {
                 SketchTool::Line => "Line",
                 SketchTool::Slot => "Slot",
                 SketchTool::Spline => "Spline",
+                SketchTool::Text => "Text",
                 SketchTool::Point => "Point",
                 SketchTool::Trim => "Trim",
                 SketchTool::Extend => "Extend",
@@ -1392,7 +1402,8 @@ fn sketch_candidates(
     }
     let mut lines = Vec::new();
     let (mut circles, mut arcs, mut points, mut axes) = (0, 0, 0, 0);
-    let (mut splines, mut spline_arms) = (0, 0);
+    let (mut ellipses, mut elliptical_arcs) = (0, 0);
+    let (mut splines, mut spline_arms, mut bent, mut texts) = (0, 0, 0, 0);
     for pick in selection {
         match *pick {
             SketchPick::Point(id) if sketch.arm_of(id).is_some() => spline_arms += 1,
@@ -1404,7 +1415,11 @@ fn sketch_candidates(
                 }
                 Some(SketchEntity::Circle { .. }) => circles += 1,
                 Some(SketchEntity::Arc { .. }) => arcs += 1,
+                Some(SketchEntity::Ellipse { .. }) => ellipses += 1,
+                Some(SketchEntity::EllipticalArc { .. }) => elliptical_arcs += 1,
                 Some(SketchEntity::Spline { .. }) => splines += 1,
+                Some(SketchEntity::Curve(_)) => bent += 1,
+                Some(SketchEntity::Text(_)) => texts += 1,
                 _ => {}
             },
         }
@@ -1418,7 +1433,11 @@ fn sketch_candidates(
         count(axes, "axis", "axes"),
         count(circles, "circle", "circles"),
         count(arcs, "arc", "arcs"),
+        count(ellipses, "ellipse", "ellipses"),
+        count(elliptical_arcs, "elliptical arc", "elliptical arcs"),
         count(splines, "spline", "splines"),
+        count(bent, "curve", "curves"),
+        count(texts, "text", "texts"),
         count(spline_arms, "arm", "arms"),
     ]
     .into_iter()
@@ -1459,7 +1478,7 @@ fn sketch_candidates(
         )
     });
     let constraint = |kind, label: &str| Some(Candidate::Constraint(kind, label.into()));
-    let rounds = circles + arcs;
+    let rounds = circles + arcs + ellipses + elliptical_arcs;
     // Where nothing but a spline of three points or more uses it, deleting a point takes just it out.
     let removes = matches!(selection, [SketchPick::Point(id)] if copy_of(&selection[0]).is_none()
     && !sketch.splines_through(*id).is_empty()
@@ -1470,7 +1489,24 @@ fn sketch_candidates(
     // An arm end is worked with as the point it is, a constraint takes it as its arm.
     let ends = points + spline_arms;
     let candidates: Vec<Option<Candidate>> = match (ends, lines.len(), rounds) {
-        (0, 0, 0) if splines == 1 => {
+        (0, 0, 0) if texts == 1 && splines + bent == 0 => {
+            let own = match selection {
+                [pick @ SketchPick::Entity(id)] if copy_of(pick).is_none() => Some(*id),
+                _ => None,
+            };
+            vec![
+                own.map(|selection_id| {
+                    Candidate::Action(
+                        "Edit text".into(),
+                        Icon::Text,
+                        Message::SketchText(TextMessage::Edit(selection_id)),
+                    )
+                }),
+                construction,
+                delete,
+            ]
+        }
+        (0, 0, 0) if splines == 1 && bent + texts == 0 => {
             let own = matches!(selection, [pick] if copy_of(pick).is_none());
             vec![
                 own.then(|| {
@@ -1484,10 +1520,17 @@ fn sketch_candidates(
                 delete,
             ]
         }
-        (0, _, _) if splines > 0 && splines + lines.len() + arcs == selection.len() => {
+        (0, _, _)
+            if splines + bent > 0 && splines + bent + lines.len() + rounds == selection.len() =>
+        {
             vec![constraint(K::Tangent, "Tangent"), construction, delete]
         }
-        _ if splines > 0 => vec![construction, delete],
+        (1, 0, 0) if points == 1 && splines + bent == 1 && selection.len() == 2 => vec![
+            constraint(K::Coincident, "Coincident"),
+            construction,
+            delete,
+        ],
+        _ if splines + bent + texts > 0 => vec![construction, delete],
         (0 | 1, _, _) | (2, 0, 0) if spline_arms > 0 => vec![
             constraint(K::Horizontal, "Horizontal"),
             constraint(K::Vertical, "Vertical"),
