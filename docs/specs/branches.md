@@ -172,9 +172,9 @@ keeps the source frozen while the review is open (section 5).
   selected for typing and follows its rule for names (section 4): not
   empty, and none another branch has, ignoring case. It is no step of
   Undo.
-- `Delete` asks first: "Delete the branch Tall?", "Its drafts are
-  dropped. What was merged into other branches stays there.", `Cancel`
-  and `Delete`. The drafts kept on the branch end with it, and its name is
+- `Delete` asks first: "Delete the branch Tall?", "Deleting this branch also
+  deletes its drafts. Changes already merged into other branches stay there.",
+  `Cancel` and `Delete`. The drafts kept on the branch end with it, and its name is
   free again. Its entries stay in the project, so a merge it took part in
   stays as it is and its mark keeps the branch's name. It is no step of
   Undo.
@@ -259,7 +259,7 @@ keeps the source frozen while the review is open (section 5).
 - While the preview shows another branch, the bottom row offers `Switch
   project`. It asks in a confirm, an opaque box in the middle at every
   size like the Delete confirmation (`ux-core.md` section 5.2): "Switch
-  Workshop to Tall?", "Every tab of this project shows the latest state of
+  Workshop to Tall?", "All tabs in this project switch to the latest version of
   Tall. Your drafts stay on Main.", `Cancel` and `Switch project`. The
   sentence about drafts shows only while the open branch has one. Enter
   confirms it and the question before a deletion, Esc cancels.
@@ -298,13 +298,13 @@ keeps the source frozen while the review is open (section 5).
   documents, which `Present` holds (`history.md` section 2): Bracket's
   newest mark gives a branch without the Shaft created after it,
   `Present` one with Shaft.
-- Its dialog says what it copies: "Copies the whole project "Workshop" as
-  it was on Main at 16 Dec, 10:38. Your drafts stay on Main.", the last
+- Its dialog says what it copies: "The new branch starts with the whole project
+  "Workshop" as it was on Main at 16 Dec, 10:38. Your drafts stay on Main.", the last
   sentence only while the open branch has a draft. A `Branch name`
   field holds a free name ("Variant 1"), selected for typing, above
   `Cancel` and `Create and switch`. The dialog follows the timeline: at
-  another point it names that one. At `Present` it reads "Copies the whole
-  project "Workshop" as it is here on Main."
+  another point it names that one. At `Present` it reads "The new branch
+  starts with the whole project "Workshop" as it is now on Main."
 - The new branch looks as the preview did: the steps, parts and sketches
   its maker has hidden or shown on the branch it starts from and their
   sections go along as they are now, also from an older point, where the
@@ -361,8 +361,8 @@ keeps the source frozen while the review is open (section 5).
 - When another tab deletes the source, the review closes with "Tall was
   deleted, so its review closed. Nothing was merged." and History stays
   open. When another tab switches the project, the review closes with
-  History, and its tab says so once it shows: "The review closed, since the
-  project switched to another branch. Nothing was merged."
+  History, and its tab says so once it shows: "The review closed because the project
+  switched branches. Nothing was merged."
 - A merge changes only the branch it merges into. The source stays as it
   was and can go on and be merged again: the next merge brings what
   changed since, including Undo. A change the source undid since the last

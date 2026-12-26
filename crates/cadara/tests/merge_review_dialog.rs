@@ -612,8 +612,7 @@ fn a_switch_of_the_project_closes_the_review_with_a_notice() {
     shell.msg("tab:1");
     shell.catch_up();
     assert!(shell.history_dump().is_empty());
-    let closed =
-        "The review closed, since the project switched to another branch. Nothing was merged.";
+    let closed = "The review closed because the project switched branches. Nothing was merged.";
     assert!(shell.shows_text(closed), "{:?}", shell.texts());
 }
 
@@ -814,7 +813,7 @@ fn a_switch_closes_the_review_of_items_left() {
     shell.msg("branch:switch:Tall");
     shell.msg("tab:1");
     shell.catch_up();
-    let closed = "The review closed, since the project switched to another branch.";
+    let closed = "The review closed because the project switched branches.";
     assert!(shell.shows_text(closed), "{:?}", shell.texts());
 }
 

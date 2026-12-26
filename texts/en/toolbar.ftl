@@ -37,7 +37,7 @@ toolbar-export = Export
 toolbar-export-search = step, stl, 3mf, obj, save as, download
 
 # Tip describing Export for a drawing, part or assembly.
-toolbar-export-help = Saves a file to use outside of CADara, like a PDF of a drawing, or a model for a 3D printer or another CAD program.
+toolbar-export-help = Save a drawing as a PDF or export a model for 3D printing or another CAD program.
 
 # Button and document menu entry for arranging parts on a print bed.
 toolbar-print = 3D print
@@ -52,4 +52,4 @@ toolbar-print-help = Lays parts flat for a 3D printer and hands them to your sli
 toolbar-print-web = Lays parts flat for a 3D printer and downloads them for your slicer, the program that gets them ready to print. { toolbar-export } saves files as modeled.
 
 # Tip on App settings in tool search and the list of all tools.
-toolbar-settings-help = Holds the unit of new documents, how scrolling moves the view, your name and the slicer.
+toolbar-settings-help = Choose units for new documents, adjust scrolling or change your display name or printer size.

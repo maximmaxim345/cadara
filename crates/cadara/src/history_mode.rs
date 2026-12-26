@@ -1875,7 +1875,9 @@ impl App {
         // The end of another branch is not what closing History leads to.
         let present = history.selected == history.present() && history.preview().is_none();
         let place = if whole && !sideways(page) && present {
-            place[0] = if room < PURPOSE {
+            place[0] = if history.place() == 0 {
+                words::history_first()
+            } else if room < PURPOSE {
                 words::history_hint()
             } else {
                 words::history_hint_wide()

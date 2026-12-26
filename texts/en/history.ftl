@@ -7,10 +7,10 @@
 history-open = History
 
 # Search words for the timeline of changes. Separate alternatives with commas.
-history-search = timeline, version, branch, earlier, changes
+history-search = timeline, version, branch, earlier, changes, previous version, older version, earlier version, version history
 
 # Tip for History in the list of tools.
-history-help = Shows how this document came to be. Look at any earlier state, measure or export it, or start a branch from there.
+history-help = Preview an earlier version of this document without changing it. You can export it or start a branch from that point.
 
 # Tip on the disabled History command while drawing a sketch.
 history-sketch = Finish the sketch first
@@ -24,11 +24,14 @@ history-back = Back to present
 # Button to leave the timeline while looking at the current version. Keep short.
 history-close = Close History
 
+# Hint when the current version is the only point on this timeline.
+history-first = No earlier versions.
+
 # Hint below the latest change on a narrow screen. One short line.
-history-hint = See how the design looked before.
+history-hint = Pick a change to preview.
 
 # Hint below the latest change when there is room for both sentences.
-history-hint-wide = See how the design looked before. To change it, close History.
+history-hint-wide = Select a change to preview it. Close History to edit.
 
 ## Timeline
 
@@ -152,13 +155,13 @@ history-name-taken = Enter a name no other branch of this project has.
 # Sentence in the new branch dialog when the latest version is selected.
 # $project: project name, for example Workshop.
 # $source: branch to copy, for example Main.
-history-copy = Copies the whole project "{ $project }" as it is here on { $source }.
+history-copy = The new branch starts with the whole project "{ $project }" as it is now on { $source }.
 
 # Sentence in the new branch dialog when an earlier version is selected.
 # $project: project name, for example Workshop.
 # $source: branch to copy, for example Main.
 # $time: date and time of the selected change, for example 16 Dec, 10:38.
-history-copy-at = Copies the whole project "{ $project }" as it was on { $source } at { $time }.
+history-copy-at = The new branch starts with the whole project "{ $project }" as it was on { $source } at { $time }.
 
 # Sentence after the explanation when there are drafts on the open branch.
 # $open: branch where drafts stay, for example Main.
@@ -174,17 +177,17 @@ history-switch-question = Switch { $project } to { $target }?
 
 # Sentence explaining what switching branches does to the other tabs.
 # $target: branch to open, for example Tall.
-history-switch-effect = Every tab of this project shows the latest state of { $target }.
+history-switch-effect = All tabs in this project switch to the latest version of { $target }.
 
 # Question asking for confirmation before deleting a branch.
 # $branch: name of the branch being deleted, for example Tall.
 history-delete-question = Delete the branch { $branch }?
 
 # Notice below the question about deleting a branch.
-history-delete-effect = Its drafts are dropped. What was merged into other branches stays there.
+history-delete-effect = Deleting this branch also deletes its drafts. Changes already merged into other branches stay there.
 
 # Notice when switching branches ends a review of outstanding items.
-history-review-closed = The review closed, since the project switched to another branch.
+history-review-closed = The review closed because the project switched branches.
 
 # Notice when switching branches interrupts a merge review.
 history-merge-closed = { history-review-closed } Nothing was merged.
