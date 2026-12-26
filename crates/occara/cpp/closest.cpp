@@ -541,10 +541,10 @@ bool Shape::closest(const Shape &other, double *out) const {
   if (a.all.empty() || b.all.empty()) {
     return true;
   }
-  Near near(a, b, found);
-  near.Select();
+  Near search(a, b, found);
+  search.Select();
   size_t followed = 0;
-  for (const Pair &pair : near.closer(found)) {
+  for (const Pair &pair : search.closer(found)) {
     if (pair.least >= found) {
       break;
     }

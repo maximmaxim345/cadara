@@ -2602,9 +2602,9 @@ bool Edge::part(double from, double to, Edge &out) const {
   }
   const GeomAdaptor_Curve adaptor(curve);
   const double length = GCPnts_AbscissaPoint::Length(adaptor, first, last);
-  const double near = Precision::Confusion();
-  if (to - from <= near || to - from > length + near ||
-      ((from < -near || to > length + near) && !curve->IsPeriodic())) {
+  const double tolerance = Precision::Confusion();
+  if (to - from <= tolerance || to - from > length + tolerance ||
+      ((from < -tolerance || to > length + tolerance) && !curve->IsPeriodic())) {
     return false;
   }
   TopoDS_Vertex ends[2];
@@ -2613,10 +2613,10 @@ bool Edge::part(double from, double to, Edge &out) const {
   double parameters[2];
   const double at[2] = {from, to};
   for (int i = 0; i < 2; ++i) {
-    if (std::abs(at[i]) <= near) {
+    if (std::abs(at[i]) <= tolerance) {
       parameters[i] = first;
       vertices[i] = ends[0];
-    } else if (std::abs(at[i] - length) <= near) {
+    } else if (std::abs(at[i] - length) <= tolerance) {
       parameters[i] = last;
       vertices[i] = ends[1];
     } else {
