@@ -1419,7 +1419,7 @@ impl App {
         let content = column![
             text(words::sessions_request_code(asked.request.code.as_str()))
                 .size(icara::theme::TEXT_HEADING),
-            said(words::sessions_check(&title, name)),
+            said(words::sessions_check(name, &title)),
             access.spacing(2),
             said(role_text(asked.role, name)),
             hint(words::sessions_roles_all()),

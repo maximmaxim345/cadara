@@ -94,6 +94,10 @@ fn a_host_invites_admits_and_removes_somebody_with_clicks() {
     };
     let code = format!("Request code {}", code.as_str());
     assert!(both.shell.shows_text(&code));
+    assert!(says(
+        &both.shell,
+        "before sharing Workshop. Alex is just a display name"
+    ));
     assert_eq!(dumped(&both.shell, "role=ViewOnly"), 1);
     assert!(says(&both.shell, "Alex can orbit"));
     both.shell.click_text("Edit shared branches");
