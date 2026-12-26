@@ -44,8 +44,8 @@ const HISTORY: icara::ToolHelp = icara::ToolHelp {
 /// What App settings does, for its tip.
 const SETTINGS: icara::ToolHelp = icara::ToolHelp {
     frames: &[],
-    text: "Holds the unit of new documents, how the mouse or touchpad moves the view, your name \
-           and the slicer.",
+    text:
+        "Holds the unit of new documents, how scrolling moves the view, your name and the slicer.",
 };
 
 impl App {
