@@ -167,16 +167,14 @@ impl PartWorkspace {
             let missing = icara::StatusLine::warning(ROLLED_BACK);
             body = body.push(icara::status_block(vec![missing]));
         }
-        body = body.push(icara::tooltip(
+        body = body.push(
             icara::value_field("K factor", tool.k_text.as_str(), "")
                 .on_input(move |text| send(FlatMessage::KFactor(text)))
                 .on_submit(send(FlatMessage::SubmitKFactor))
                 .on_blur(send(FlatMessage::LeaveKFactor))
                 .on_escape(Message::Escape)
                 .error(k_factor(&tool.k_text).is_none().then_some(K_HINT)),
-            "How far from the inside of a bend the material keeps its length. 0 is the inside \
-             face, 0.5 the middle. Ask your shop.",
-        ));
+        );
         let bends: Vec<Option<&Bend>> = match (&tool.shown, sheet) {
             (_, Some(sheet)) => sheet.bends.iter().map(Some).collect(),
             (Some(_), None) => Vec::new(),
@@ -196,6 +194,13 @@ impl PartWorkspace {
             )
         });
         let below = column![icara::status_block(self.flat_lines(cx, tool))].push(prompt);
+        let no_sheet = if tool.picking {
+            "Pick a base face first"
+        } else {
+            "The part is not laid flat yet"
+        };
+        let body = icara::option_help(body, crate::option_help::FLAT_PATTERN)
+            .greyed("Export DXF", no_sheet);
         Some(
             icara::Dialog::new("Flat pattern", body)
                 .hint(Some(below))

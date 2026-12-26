@@ -331,7 +331,9 @@ fn actions(dialog: &MaterialDialog) -> Element<'_, Message> {
         }
         None => icara::pill_button("Edit", None),
     };
-    row![new, edit].spacing(8).into()
+    icara::option_help(row![new, edit].spacing(8), &[])
+        .greyed("Edit", "Pick a material first")
+        .into()
 }
 
 /// Says what else an edit of `material` changes, with a way out for the picked bodies.
@@ -390,30 +392,28 @@ fn fields(dialog: &MaterialDialog) -> Option<Element<'_, Message>> {
             send(MaterialMessage::PickColor(color))
         })
     });
-    Some(
-        column![icara::panel::hairline(icara::theme::SEPARATOR)]
-            .push(shared_note(dialog, material.id))
-            .push(field("Name", MaterialField::Name, "").wide())
-            .push(field(
-                "Density",
-                MaterialField::Density,
-                dialog.unit.suffix(),
-            ))
-            .push(container(iced::widget::Row::with_children(units)).align_right(Length::Fill))
-            .push(note(
-                "For a solid part. Printed parts with infill weigh less.",
-            ))
-            .push(
-                row![
-                    Element::from(field("Color", MaterialField::Color, "")),
-                    icara::tooltip(pick, "Pick a color"),
-                ]
-                .spacing(6),
-            )
-            .push(picker)
-            .push(field("Metalness", MaterialField::Metalness, "0 to 1"))
-            .push(field("Roughness", MaterialField::Roughness, "0 to 1"))
-            .spacing(8)
-            .into(),
-    )
+    let fields = column![icara::panel::hairline(icara::theme::SEPARATOR)]
+        .push(shared_note(dialog, material.id))
+        .push(field("Name", MaterialField::Name, "").wide())
+        .push(field(
+            "Density",
+            MaterialField::Density,
+            dialog.unit.suffix(),
+        ))
+        .push(container(iced::widget::Row::with_children(units)).align_right(Length::Fill))
+        .push(note(
+            "For a solid part. Printed parts with infill weigh less.",
+        ))
+        .push(
+            row![
+                Element::from(field("Color", MaterialField::Color, "")),
+                icara::tooltip(pick, "Pick a color"),
+            ]
+            .spacing(6),
+        )
+        .push(picker)
+        .push(field("Metalness", MaterialField::Metalness, "0 to 1"))
+        .push(field("Roughness", MaterialField::Roughness, "0 to 1"))
+        .spacing(8);
+    Some(icara::option_help(fields, crate::option_help::MATERIAL).into())
 }

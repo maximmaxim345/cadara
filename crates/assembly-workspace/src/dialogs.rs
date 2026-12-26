@@ -1557,10 +1557,10 @@ impl AssemblyWorkspace {
         for number in Number::of_motion(joint.kind) {
             fields = fields.push(self.number_field(cx, *number));
         }
-        fields
+        let fields = fields
             .push(self.limit_fields(cx, joint))
-            .push(self.flip_row(cx, joint))
-            .into()
+            .push(self.flip_row(cx, joint));
+        icara::option_help(fields, crate::option_help::JOINT).into()
     }
 
     /// Flip and Animate, and beside them that the joint seats a boss in a hole.

@@ -39,6 +39,7 @@ mod material_view;
 mod numbers;
 mod numbers_set;
 mod open_outline;
+mod option_help;
 mod parameters;
 mod params;
 mod parts_panel;

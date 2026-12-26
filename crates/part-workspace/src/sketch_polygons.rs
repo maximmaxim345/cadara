@@ -563,16 +563,19 @@ impl PartWorkspace {
             [(Field::PolygonSides, "Sides", Self::polygon_sides_text(cx))],
         );
         Some(
-            icara::Dialog::new(polygon_name(&sketch, edit.id), body)
-                .hint(Some(self.prompt_above_footer(prompt, hints)))
-                .hold(&edit.id)
-                .actions(
-                    ("Cancel", Some(message(PolygonMessage::Cancel))),
-                    (
-                        "Accept",
-                        (!blocked).then_some(message(PolygonMessage::Accept)),
-                    ),
+            icara::Dialog::new(
+                polygon_name(&sketch, edit.id),
+                icara::option_help(body, crate::option_help::POLYGON),
+            )
+            .hint(Some(self.prompt_above_footer(prompt, hints)))
+            .hold(&edit.id)
+            .actions(
+                ("Cancel", Some(message(PolygonMessage::Cancel))),
+                (
+                    "Accept",
+                    (!blocked).then_some(message(PolygonMessage::Accept)),
                 ),
+            ),
         )
     }
 }

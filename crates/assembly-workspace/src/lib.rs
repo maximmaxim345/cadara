@@ -25,6 +25,7 @@ mod joints;
 mod links;
 mod numbers_set;
 mod offset_box;
+mod option_help;
 mod overlay;
 mod overrides;
 mod panels;
