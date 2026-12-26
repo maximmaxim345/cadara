@@ -668,6 +668,7 @@ fn a_box_takes_nothing_of_a_body_cut_away_where_it_touches_another() {
             name: format!("Step {id}"),
             operation,
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }

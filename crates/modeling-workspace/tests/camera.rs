@@ -946,7 +946,7 @@ fn a_step_too_large_for_the_free_area_shows_its_handle() {
                 direction: Vec3::Z,
             },
         };
-        state.tools.value_handle = Some(handle);
+        state.tools.value_handle = Some(handle.clone());
         let tip = |state: &ModelingViewportState| {
             let (tip, _) = handle
                 .tip_on_screen(handle.value, &state.view.camera, bounds())

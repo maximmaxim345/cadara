@@ -27,8 +27,9 @@ impl PartWorkspace {
                     .pos
             } else {
                 let mut profiles = state.view.sketch_profiles.iter();
-                let (_, _, profile) = profiles.find(|(id, ..)| id == sketch)?;
-                profile.regions.first()?.probe
+                let shown = profiles.find(|shown| shown.step_id == *sketch)?;
+                let mut regions = shown.profile.regions.iter();
+                regions.find(|region| region.text.is_none())?.probe
             };
             let at = frame.lift(on_sketch);
             state
