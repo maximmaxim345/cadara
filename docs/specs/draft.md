@@ -15,7 +15,7 @@ section 2.4), the step dialogs (`steps.md`) and face and edge names
 
 ## What the user does
 
-1. Draft sits in the Create group after Shell, before Combine, in the
+1. Draft sits in the Create group after Shell, before Lid, in the
    toolbar and the tool gallery, and the tool search finds it by its name
    and by "taper", "tilt" and "slope". It is greyed with "Make a body
    first" while the part has no body. It has no key.
@@ -82,8 +82,8 @@ section 2.4), the step dialogs (`steps.md`) and face and edge names
 A new step kind, so nothing saved before changes (`saved-format.md`):
 
 ```rust
-ModelingOperation::Draft(DraftFaces)        // appended after Coil
-ModelingChange::Draft(DraftFacesChange)     // appended after Coil
+ModelingOperation::Draft(DraftFaces)        // appended after Rib
+ModelingChange::Draft(DraftFacesChange)     // appended after Rib
 
 #[serde(default)]
 pub struct DraftFaces {

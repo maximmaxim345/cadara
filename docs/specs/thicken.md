@@ -101,8 +101,8 @@ A new step kind, so nothing saved before changes, and a higher version of the
 modeling module (`saved-format.md` section 2):
 
 ```rust
-ModelingOperation::Thicken(Thicken)      // appended after OffsetFace
-ModelingChange::Thicken(ThickenChange)   // appended after OffsetFace
+ModelingOperation::Thicken(Thicken)      // appended after MoveFace
+ModelingChange::Thicken(ThickenChange)   // appended after MoveFace
 
 #[serde(default)]
 pub struct Thicken {

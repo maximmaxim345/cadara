@@ -145,10 +145,11 @@ along both axes at once, which a shifted or tilted wheel never sends.
   zooms by whole lines instead, one per 100 px, since a browser sends a
   wheel notch, or several merged, as one large pixel scroll.
 
-- Pinch on native macOS: winit reports pinch as its own window event. To
-  check in the branch whether iced 0.14 forwards it. If it doesn't, the
-  branch adds the smallest patch that forwards it as an iced event and
-  notes it as a framework workaround.
+- Pinch on native macOS: winit reports pinch as its own window event, which
+  iced 0.14 drops. `native_pinch.rs` listens for it with an `AppKit` event
+  monitor, and the shell passes it to the view as a pixel scroll with ctrl
+  held, only on a document page and while the pointer rests on the free part
+  of the view.
 - Pinch in the browser arrives as a wheel event with ctrl held. With ctrl
   held and pixel deltas the recognizer reads it as pinch (zoom, never the
   browser's page zoom, which the web build already prevents).
@@ -222,10 +223,11 @@ only navigate once a pen was seen".
 ### 1.6 Recognizer
 
 - `viewport` has `gesture.rs` with a `Recognizer` that eats
-  `mouse::Event`, `touch::Event` and the keyboard modifiers and emits
-  `Gesture { Tap, DoubleTap, LongPress, DragStart, Drag, DragEnd, Orbit,
-  Pan, Zoom, Cancel }`, each with position, pointer kind (mouse or touch)
-  and modifiers.
+  `mouse::Event`, `touch::Event` and the keyboard modifiers and emits a
+  `Gesture`: its `GestureKind` (`Hover`, `Tap`, `DoubleTap`, `LongPress`,
+  `DragStart`, `Drag`, `DragEnd`, `Orbit`, `Pan`, `Zoom`, `Roll`, `Cancel`,
+  `DragCancel` or `TwoFingerTap`), its position, the pointer kind (mouse or
+  touch) and the modifiers.
   The view cube, the handles and the sketch tools read gestures. The
   camera functions in `navigation.rs` take gestures instead of raw events.
 - The timers (long press, the double tap window) run through conditional
@@ -300,8 +302,9 @@ suggestion bar can never disagree with the toolbar.
 
 - One arrow for several faces: the depth applies to all of them, each along
   its own normal, as the Extrude dialog does with several faces.
-- A handle hides while its arrow projects shorter than 24 px on screen (the
-  face is seen edge on). The suggestion bar still offers the tool.
+- A handle hides while its arrow shows shorter than half its length on
+  screen (the view looks along it). The suggestion bar still offers the
+  tool.
 - A handle sits at the face's center, moved onto the face if the center
   falls outside it (an L shaped face), and for a region at its pole of
   inaccessibility (the point inside farthest from the outline), so it never
@@ -316,7 +319,7 @@ suggestion bar can never disagree with the toolbar.
 ### 2.2 Extrude arrow
 
 - The arrow starts on the face and points along the outward normal (for a
-  sketch region, along the sketch plane's normal), 48 px long on screen.
+  sketch region, along the sketch plane's normal), 72 px long on screen with its head.
 - Dragging past the threshold creates an Extrude draft holding the
   selection, with the depth following the drag. Pulling out gives a
   positive depth (Add), pushing in a negative one (Subtract), the rule of
@@ -440,8 +443,10 @@ suggestion bar can never disagree with the toolbar.
   the letters of the tools, S and Space for the tool search, F2, H,
   Delete, the arrow keys and Undo do nothing either. Enter deletes, unless the
   ring is on `Cancel`, and Esc cancels.
-- In sketch mode a digit nothing takes shows what to do ("Pick what to
-  dimension first", `PartWorkspace::drop_sketch_typing`). Sketch notices
+- In sketch mode a digit nothing takes shows what to do
+  (`PartWorkspace::drop_sketch_typing`): "Press D to dimension the selection"
+  while the selection shows its size, "Pick what to dimension first" with
+  Dimension armed, else "Press D, then pick what to dimension". Sketch notices
   like this float above the suggestion bar (`Panels::notice`), so the
   dialog never moves, and a notice past six words shows longer the more
   words it has (`history::notice_time`).
@@ -566,41 +571,54 @@ constraints) have their own checks.
 | Nothing, empty part | Sketch (opens the plane picker) |
 | Nothing, a part with bodies | Sketch |
 | An origin plane | Sketch on it, Datum |
+| A datum in the view (`picking.md`) | Sketch on it, Datum, Section at it, Measure, Hide, Edit |
+| A datum and other picks | Mirror (faces and one datum), Measure (one other pick) |
 | One flat face | Extrude, Sketch on face, Shell with this face open, Comment, Delete face, Measure, Fillet its edges, Export DXF |
 | A flat face that is mostly opening | Extrude, Sketch on face, Lid, Comment, Delete face, Measure, Fillet its edges, Export DXF |
 | Several flat faces | Extrude, Shell with these faces open, Delete faces, Measure (two faces), Fillet their edges |
-| A thread (`thread.md`) | Edit thread, Comment, Measure |
-| A curved face | Thread (a round one), Fillet its edges, Offset face, Move face, Thicken, Delete face, Shell with this face open, Comment, Measure |
+| A thread (`thread.md`) | Edit thread, Measure |
+| Curved faces, or curved and flat ones | Thread (a round one), Fillet their edges, Offset face, Move face, Thicken, Delete face, Shell with these faces open, Comment (one face), Measure (up to two) |
 | One straight edge | Fillet, Chamfer, Comment, Measure |
 | A circular edge | Fillet, Chamfer, Circular pattern around its axis, Hole at its center, Measure, Comment |
-| Several edges | Fillet, Chamfer |
+| Several edges, or edges and faces | Fillet, Chamfer, Measure (two picks) |
 | A body (Parts row) | Move, Pattern, Flat pattern, Hide |
 | Sketch regions (outside sketch mode) | Extrude, Revolve (when the sketch has a line), Edit sketch and Export DXF (when all are in one sketch) |
 | Sketch curves or points (outside sketch mode) | Hole, Edit sketch and Export DXF (when all are in one sketch) |
 | A Datum row | Sketch on it, then as a step row |
 | A step row | Edit, Pattern (an Extrude, Revolve, Sweep, Loft, Coil, Hole, Fillet, Chamfer or Pattern, greyed while the model has no face of it, left out for a step with a repair), Hide or Show (rows with an eye, greyed while suppressed), Suppress or Unsuppress, Roll back to here (Roll to end on the row rolled back to, greyed on the last row at the end), Delete, then for a step with an error its repair (`Pick again` for the named input) |
-| Sketch mode, nothing selected | Finish and extrude (a closed profile no step uses, regions shown), Finish |
+| Sketch mode, nothing selected | Show free (while something is free and not shown), Finish and extrude (a closed profile no step uses, regions shown), Finish |
+| Sketch geometry of one polygon, fillet, chamfer, pattern or offset | Edit polygon, Edit fillet, Edit chamfer, Edit pattern or Edit offset, then as below |
 | One sketch line | Dimension, Horizontal, Vertical, Construction, Delete |
 | One circle or arc | Dimension, Construction, Delete |
-| One sketch point | Coincident with the origin, Dimension, Delete |
-| Two sketch points | Coincident, Horizontal, Vertical, Distance, Symmetric about the X or the Y axis |
-| Three sketch points | Midpoint (the tile names the point between) |
+| One sketch point | Coincident with the origin, Dimension, Delete. For a point only splines of three or more points use, Remove point comes first in place of Delete |
+| Two sketch points | Coincident, Horizontal, Vertical, Distance, Symmetric about the Y axis, about the X axis, Delete |
+| Three sketch points | Midpoint (the tile names the point between), Delete |
 | Two points and a line | Symmetric, Construction, Delete |
-| Two lines and a third line or axis | Symmetric, Equal |
+| Two lines and a third line or axis | Symmetric, Equal, Construction, Dimension, Delete |
 | Two sketch lines | The constraint that fits best first (Perpendicular near 90°, Parallel near 0°, else Angle), then Equal, then the other of the two, then Construction, Delete. For two lines about in line, unless it would collapse a line between them: Collinear, Equal, Parallel, Delete, Construction |
 | A line and a circle or arc | Tangent, Distance (from the line to the center), Construction, Delete |
-| Two circles or arcs | Concentric, Equal, Distance (center to center) |
-| A point and a line | Coincident, Midpoint, Distance |
-| Three or more lines | Equal, Construction, Dimension, Delete |
+| Two circles or arcs | Concentric, Equal, Distance (center to center), Construction, Delete |
+| A point and a line | Coincident, Midpoint, Distance, Construction, Delete |
+| Four or more lines | Equal, Construction, Dimension, Delete |
+| One spline | Add point, Construction, Delete |
+| A spline or a projected curve with another curve | Tangent, Construction, Delete |
+| A point and a spline or projected curve | Coincident, Construction, Delete |
+| The end of a spline's arm, alone or with a line, curve or point | Horizontal, Vertical, Parallel, Tangent, Dimension, Delete |
+| One sketch text | Edit text, Construction, Delete |
 | Any other sketch selection | Construction, Delete |
 | Any sketch selection Fix takes, after its own candidates | Fix, or Unfix when all of it is fixed |
 | Assembly, nothing selected, no parts | Insert, New part |
 | Assembly, nothing selected, parts placed | Insert, New part, Joint |
 | Assembly, its parts shown apart | Put together, then the tiles of the selection, or Insert, New part and Joint with nothing selected (`assembly.md` section 12) |
-| One part | Joint (greyed with one part placed), Move (Edit joint, with its joint's glyph, for a part a joint places, greyed for a grounded or held one), Ground or Unground, Open, Hide or Show, Edit in place (greyed with its reason, `edit-in-place.md` section 1) |
+| One part | Joint (greyed with one part placed), Move (Edit joint, with its joint's glyph, for a part a joint places, greyed for a grounded or held one), Pattern (Edit pattern when one copies it, Fill holes when it fits free holes), Open, Hide or Show, Ground or Unground, Edit in place (greyed with its reason, `edit-in-place.md` section 1) |
 | The part Insert just placed | Insert, then as One part, until something else is selected or a dialog opens |
-| Two parts, or two faces on different parts | Joint (both snaps filled), Measure |
-| A joint row | Edit, Delete |
+| Two parts | Joint (both snaps filled, not for two copies of patterns), Measure, Pattern |
+| More than two parts | Pattern |
+| A pattern's copy | Joint, Move (greyed, its tip says what holds it), Edit pattern, Leave out, Take out, Open, Hide or Show |
+| A pattern row | Edit pattern, Hide copies or Show copies, Delete |
+| A joint or motion link row | Edit, Delete |
+| A part inside a placed Assembly (`assembly.md` section 16) | Open, Open the Assembly it is in, Hide or Show |
+| A joint's motion plays | Stop |
 
 - Fillet its edges shows only while one of the faces has a sharp edge, so
   a face whose edges are all rounded doesn't offer it, and for flat faces
@@ -1031,7 +1049,9 @@ switcher next to the panel button, on the Projects page too (5.6).
     shaft, wood screw, potentiometer. Thread by screw, bolt, nut, tap,
     helix, modeled thread, jar, lid, bottle. Fillet by round. Chamfer by bevel.
     Shell by hollow. Draft by taper, tilt, slope. Lid by cover, cap, box, enclosure,
-    snap fit. Combine by boolean, union, subtract, intersect. Split by split body,
+    snap fit. Coil by spring, helix, spiral. Gear by cog, spur, pinion,
+    involute, cogwheel, rack, ring gear, planetary. Rib by web, gusset,
+    stiffener. Combine by boolean, union, subtract, intersect. Split by split body,
     divide, slice, cut in two. Pattern by array, linear pattern, rectangular
     pattern. Move by transform, translate, rotate, and Align opens it as an
     Align (`align.md`). Scale by resize,
@@ -1040,21 +1060,33 @@ switcher next to the panel button, on the Projects page too (5.6).
     image. Import by step file, stp, stl, insert file. Delete face by remove face, heal, defeature, fill hole.
     Offset face by press pull, push pull, resize hole. Move face by move
     hole, rotate face, tilt face, draft angle.
-    Thicken by thick, offset surface, cover, liner, grip.
+    Thicken by thick, offset surface, cover, liner, grip. Flange by sheet
+    metal, edge flange, bend, tab, hem. Convert to sheet by sheet metal,
+    unfold, rip, bend, box. Contour flange by sheet metal, bent sheet, bend,
+    bracket. Flat pattern by sheet metal, unfold, unbend, k factor,
+    development.
   - Sketch: Rect by square. Polygon by hexagon. Slot by obround, oblong.
+    Spline by curve, bezier, fit point. Text by label, letters, engrave,
+    font. Move by transform, translate, rotate, scale, resize, copy,
+    duplicate. Import DXF by insert DXF, drawing, AutoCAD.
     Offset by inset. Construction by centerline. Project by include,
     convert entities, use. Fillet by round. Chamfer by bevel. Mirror by
     pattern. Linear by linear pattern, rectangular pattern, array.
     Circular by circular pattern, polar pattern, array. Dimension by
     distance, length, radius, diameter, angle. Midpoint by middle.
-    Symmetric by symmetry.
+    Symmetric by symmetry. Collinear by align, in line. Fix by unfix, lock,
+    anchor, ground.
   - Assembly: New part by new component, create part. Insert by insert
     component, place, add part, instance. Joint by mate, constraint,
-    connect. Move by transform, translate, rotate. Ground by fix, anchor,
-    lock. Delete by remove.
+    connect. Motion link by gear, rack and pinion, belt, screw, relation,
+    couple. Move by transform, translate, rotate. Ground by fix, anchor,
+    lock. Pattern by replicate, array, duplicate, copies, fasteners. Explode
+    by exploded view, take apart. Delete by remove.
   - Part and Assembly: Section by cross section, clipping. Measure by
-    distance, ruler. Export by step, stl, 3mf, obj, save as,
-    download. Print by 3d print, printer, slicer, 3mf, plate.
+    distance, ruler. Interference by collision, clash, overlap, gap,
+    clearance, fit. Comment by note, annotation, remark, review. Export by
+    step, stl, 3mf, obj, save as, download. Print by 3d print, printer,
+    slicer, 3mf, plate.
 - Rows only the search lists (`Tool::search_entries`) open a tool another
   way, found by their own names and search names, here those of the tool,
   each right after the tool: `Offset datum` (offset plane, parallel plane),
@@ -1069,6 +1101,7 @@ switcher next to the panel button, on the Projects page too (5.6).
   edges, line intersection) and `Axis and plane point` (point at edge and
   plane, line and plane intersection) open Datum with that Method, which the
   selection doesn't change (`steps.md`, Datum planes, axes and points),
+  `Import DXF` right after Sketch starts a drawing import (`dxf-import.md`),
   `Circular pattern` opens Pattern as a circular one, and `Pipe or tube`
   opens Sweep with a round profile (`sweep-loft.md`). Such a row is greyed
   with the tool's reason while the tool can't run. `Material`, after Measure
@@ -1423,9 +1456,9 @@ Each step in its own command file with a short sleep, as the other specs.
    Tap the switch back to Fillet, drag against the arrow again: it stays
    Fillet.
 5. Drag the arrow to about 7 mm: the depth is 7 mm and the step `dump`
-   logs (`debug dump value handle: ... step=`) is 1 mm. On to about 34 mm:
-   the depth is 30 mm, the step 10 mm. Back to about 4 mm: 4 mm, step
-   1 mm. Zoom out until the box is 30 px wide and drag again: the step
+   logs (`debug dump value handle: ... step=`) is 0.5 mm, or the zoom's
+   floor when that is coarser. On to about 34 mm: the depth is 34 mm, the
+   step 2 mm. Back to about 4 mm: the step is the zoom's floor. Zoom out until the box is 30 px wide and drag again: the step
    near 0 is coarser than 1 mm.
 6. Click the value box during a draft, type `12.5`, Enter: the depth field
    shows 12.5 mm. Open Extrude on a region and type `12` without a click:
@@ -1517,7 +1550,7 @@ Each step in its own command file with a short sleep, as the other specs.
 The first round of questions was answered as follows. The
 numbers stay so older notes still match.
 
-1. A handle drag leaves the dialog open, Finish accepts.
+1. A handle drag leaves the dialog open, Accept takes it.
 2. Left drag on empty space pans. Box selection is in 1.7.
 3. A touchpad two-finger swipe pans, Shift swipe orbits. No swap setting.
 4. In a sketch on touch one finger draws, two fingers pan and pinch.

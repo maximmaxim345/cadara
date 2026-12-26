@@ -82,8 +82,8 @@ Afterwards:
 - Delete with any side, corner or the circle selected deletes the whole
   polygon (its center too when the polygon made it), like Delete on a
   pattern, and a notice says so ("Deleted Polygon 1 whole. Take control in
-  its dialog first to delete single sides."). Construction on the circle and Anchor skip its geometry.
-  Construction on a side toggles that side. Trim and Extend skip it too,
+  its dialog first to delete single sides."). Construction on the circle
+  changes nothing. Construction on a side toggles that side. Trim and Extend skip it too,
   and a click on it says so ("Polygon 1 keeps its sides whole.
   Double-click it and Take control to trim them.").
 - Steps reading the sketch follow a side count change: a picked region
