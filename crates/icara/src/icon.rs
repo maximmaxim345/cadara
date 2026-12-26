@@ -181,6 +181,12 @@ pub enum Icon {
     Book,
     /// A tag on a ring, for the first guided lesson.
     KeyTag,
+    /// An L with a brace, for the lesson on rules and parameters.
+    ShelfBracket,
+    /// A plate with a row of holes, for the lesson on patterns.
+    WallPlate,
+    /// A turned part from the side, for the lesson on Revolve.
+    Knob,
     ChevronDown,
     ChevronUp,
     ChevronRight,
@@ -315,6 +321,9 @@ impl Icon {
             Self::Collection => outlines::COLLECTION,
             Self::Book => outlines::BOOK,
             Self::KeyTag => outlines::KEY_TAG,
+            Self::ShelfBracket => outlines::SHELF_BRACKET,
+            Self::WallPlate => outlines::WALL_PLATE,
+            Self::Knob => outlines::KNOB,
             Self::ChevronDown | Self::ChevronUp => outlines::CHEVRON_DOWN,
             Self::ChevronRight => outlines::CHEVRON_RIGHT,
             Self::Panels => outlines::PANELS,

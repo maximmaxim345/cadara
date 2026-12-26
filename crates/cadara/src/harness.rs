@@ -39,6 +39,7 @@ fn page_in(window: iced::Size) -> Page {
         class: SizeClass::of(window),
         landscape: window.width > window.height,
         window,
+        opened_card: None,
         panels: true,
         toolbar: 0.0,
         sheet_collapsed: false,
@@ -1236,30 +1237,7 @@ impl WorkspaceHarness {
     }
 
     fn find_fields(&mut self, id: Option<iced::widget::Id>) -> Vec<iced::Rectangle> {
-        struct Find {
-            id: Option<iced::widget::Id>,
-            found: Vec<iced::Rectangle>,
-        }
-        impl iced::advanced::widget::Operation for Find {
-            fn traverse(
-                &mut self,
-                operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
-            ) {
-                operate(self);
-            }
-
-            fn text_input(
-                &mut self,
-                id: Option<&iced::widget::Id>,
-                bounds: iced::Rectangle,
-                _state: &mut dyn iced::advanced::widget::operation::TextInput,
-            ) {
-                if self.id.is_none() || id == self.id.as_ref() {
-                    self.found.push(bounds);
-                }
-            }
-        }
-        let mut find = Find {
+        let mut find = FindFields {
             id,
             found: Vec::new(),
         };
@@ -3673,27 +3651,24 @@ impl ShellHarness {
     /// How many text fields the window shows.
     #[must_use]
     pub fn field_count(&self) -> usize {
-        struct Count(usize);
-        impl iced::advanced::widget::Operation for Count {
-            fn traverse(
-                &mut self,
-                operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
-            ) {
-                operate(self);
-            }
+        self.find_fields(None).len()
+    }
 
-            fn text_input(
-                &mut self,
-                _id: Option<&iced::widget::Id>,
-                _bounds: iced::Rectangle,
-                _state: &mut dyn iced::advanced::widget::operation::TextInput,
-            ) {
-                self.0 += 1;
-            }
-        }
-        let mut count = Count(0);
-        self.operate(&mut count);
-        count.0
+    /// The bounds of the text field `id`, while the window shows it.
+    #[must_use]
+    pub fn field_bounds(&self, id: &'static str) -> Option<iced::Rectangle> {
+        self.find_fields(Some(iced::widget::Id::new(id)))
+            .into_iter()
+            .next()
+    }
+
+    fn find_fields(&self, id: Option<iced::widget::Id>) -> Vec<iced::Rectangle> {
+        let mut find = FindFields {
+            id,
+            found: Vec::new(),
+        };
+        self.operate(&mut find);
+        find.found
     }
 
     /// The bounds of everything in the window that holds more than fits its height and scrolls.
@@ -4349,7 +4324,6 @@ impl ShellHarness {
 
     /// The texts of the window beside the lesson card with their bounds where they show, also in
     /// a scrolled sheet.
-    #[must_use]
     pub fn texts_beside_card(&mut self) -> Vec<(String, iced::Rectangle)> {
         let mut around = AroundCard::default();
         self.with_page(|ui, renderer, _| ui.operate(renderer, &mut around));
@@ -4646,6 +4620,29 @@ impl iced::advanced::widget::Operation for AroundCard {
 
     fn text(&mut self, _id: Option<&iced::widget::Id>, bounds: iced::Rectangle, text: &str) {
         self.beside.push((text.to_owned(), bounds - self.offset));
+    }
+}
+
+/// Finds the bounds of the text fields, only those with `id` when it is given.
+struct FindFields {
+    id: Option<iced::widget::Id>,
+    found: Vec<iced::Rectangle>,
+}
+
+impl iced::advanced::widget::Operation for FindFields {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation)) {
+        operate(self);
+    }
+
+    fn text_input(
+        &mut self,
+        id: Option<&iced::widget::Id>,
+        bounds: iced::Rectangle,
+        _state: &mut dyn iced::advanced::widget::operation::TextInput,
+    ) {
+        if self.id.is_none() || id == self.id.as_ref() {
+            self.found.push(bounds);
+        }
     }
 }
 

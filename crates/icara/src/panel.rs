@@ -107,7 +107,8 @@ pub fn collapsible_panel<'a, Message: Clone + 'a>(
     ]
     .push(action.map(|(label, message, tip)| {
         let greyed = message.is_none();
-        let button = crate::button::link_button(label, message);
+        let button = container::Container::new(crate::button::link_button(label, message))
+            .id(crate::CONTROL);
         if greyed {
             crate::tooltip(button, tip)
         } else {

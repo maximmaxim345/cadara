@@ -349,30 +349,7 @@ impl PartWorkspace {
             let sketch = Self::shown_sketch(cx, step.id, sketch);
             return Self::drafting(cx, step.id).then(|| self.sketch_dialog(cx, step.id, &sketch));
         }
-        let title = match step.operation {
-            modeling_module::operation::ModelingOperation::Sketch(_) => "Sketch",
-            modeling_module::operation::ModelingOperation::Extrude(_) => "Extrude",
-            modeling_module::operation::ModelingOperation::Fillet(_) => "Fillet",
-            modeling_module::operation::ModelingOperation::Chamfer(_) => "Chamfer",
-            modeling_module::operation::ModelingOperation::Hole(_) => "Hole",
-            modeling_module::operation::ModelingOperation::Datum(_) => "Datum",
-            modeling_module::operation::ModelingOperation::Shell(_) => "Shell",
-            modeling_module::operation::ModelingOperation::Lid(_) => "Lid",
-            modeling_module::operation::ModelingOperation::Revolve(_) => "Revolve",
-            modeling_module::operation::ModelingOperation::Sweep(_) => "Sweep",
-            modeling_module::operation::ModelingOperation::Loft(_) => "Loft",
-            modeling_module::operation::ModelingOperation::Pattern(_) => "Pattern",
-            modeling_module::operation::ModelingOperation::Move(_) => "Move",
-            modeling_module::operation::ModelingOperation::ReferenceImage(_) => "Image",
-            modeling_module::operation::ModelingOperation::Import(_) => "Import",
-            modeling_module::operation::ModelingOperation::Combine(_) => "Combine",
-            modeling_module::operation::ModelingOperation::Coil(_) => "Coil",
-            modeling_module::operation::ModelingOperation::Rib(_) => "Rib",
-            modeling_module::operation::ModelingOperation::Draft(_) => "Draft",
-            modeling_module::operation::ModelingOperation::DeleteFace(_) => "Delete face",
-            modeling_module::operation::ModelingOperation::OffsetFace(_) => "Offset face",
-            modeling_module::operation::ModelingOperation::Thicken(_) => "Thicken",
-        };
+        let title = crate::step_kind::title(&step.operation);
         let drafting = Self::draft(cx).is_some();
         let blocker = drafting
             .then(|| self.accept_blocker(&step.operation))

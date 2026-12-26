@@ -82,15 +82,38 @@ fn laid_out(viewport: &viewport::Viewport, layout: &workspace::Layout) -> bool {
 }
 
 /// Margins beside the view cube, or below it and its buttons when that leaves more of the view,
-/// as in a window held upright.
+/// as in a window held upright. The same goes for a card opened on a phone.
 fn safe_column_insets(viewport: &viewport::Viewport, layout: &workspace::Layout) -> iced::Padding {
-    let [beside, below] = around_cube(layout);
     let bounds = safe_size(viewport, layout);
-    if area(bounds, below) > area(bounds, beside) {
-        below
-    } else {
-        beside
-    }
+    let larger = |a, b| {
+        if area(bounds, b) > area(bounds, a) {
+            b
+        } else {
+            a
+        }
+    };
+    let [beside, below] = around_cube(layout).map(|insets| {
+        let [beside, below] = around_opened_card(layout, insets);
+        larger(beside, below)
+    });
+    larger(beside, below)
+}
+
+/// `insets` right of the card a phone's user may open, and below it.
+fn around_opened_card(layout: &workspace::Layout, insets: iced::Padding) -> [iced::Padding; 2] {
+    let Some(card) = layout.opened_card else {
+        return [insets; 2];
+    };
+    [
+        iced::Padding {
+            left: insets.left.max(FLOAT_MARGIN + card.width + MARGIN),
+            ..insets
+        },
+        iced::Padding {
+            top: insets.top.max(layout.top + card.height + MARGIN),
+            ..insets
+        },
+    ]
 }
 
 /// Margins under the header, right of the side panels and above the floating buttons, beside
@@ -370,7 +393,7 @@ pub fn header_cover(
 /// The floating panels over the view while no dialog is open, in fractions of the view's size.
 ///
 /// They are the header, the side panels, the view cube with the
-/// buttons under it, and the suggestion bar while `bar` shows.
+/// buttons under it, the card of a phone as it opens, and the suggestion bar while `bar` shows.
 #[must_use]
 pub fn idle_covers(
     viewport: &viewport::Viewport,
@@ -378,6 +401,15 @@ pub fn idle_covers(
     bar: bool,
 ) -> Vec<iced::Rectangle> {
     let mut covers = panel_covers(viewport, layout);
+    covers.extend(layout.opened_card.map(|card| {
+        let (view, safe) = (viewport.bounds(), layout.safe_area);
+        iced::Rectangle {
+            x: (safe.left + FLOAT_MARGIN) / view.width,
+            y: (safe.top + layout.top) / view.height,
+            width: card.width / view.width,
+            height: card.height / view.height,
+        }
+    }));
     if bar {
         covers.push(suggestion_bar_cover(viewport, layout, None));
     }

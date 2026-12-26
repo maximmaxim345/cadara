@@ -1815,12 +1815,14 @@ through the parts (`overlay_layer/ghosts.rs`).
   state. The card's place goes into `workspace::Layout::card`, one more
   cover to `view_frame.rs`, which only value boxes keep clear of where the
   view isn't framed beside it. `lessons/around.rs` keeps the measured sizes of the
-  prompts and notices the card makes room for. `Show me` finds the control by the label the
+  prompts and notices the card makes room for. On a phone `Layout::opened_card` keeps the room of the
+  opened lesson card free, and `document_page::drawer` takes that card in. `Show me` finds the control by the label the
   text names: `icara::point_out` wraps the document page, looks for the
   label among its widgets on each frame of a step, scrolls to it and draws
   the ring, so no tool knows of the lessons. `icara::NO_CONTROL` marks a
-  container whose text is only a name and `icara::USER_NAMES` one holding
-  names the user gives, which are searched last. Spec:
+  container whose text is only a name, `icara::USER_NAMES` one holding
+  names the user gives, which are searched last, and `icara::CONTROL` a
+  control as flat as its label. Spec:
   `docs/specs/lessons.md`.
 - **Goals.** `goals.rs` finds the goals the tool search lists beside the
   tools and keeps the open one, `goals/card.rs` draws its card in the

@@ -412,7 +412,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `interference.md`: the Interference tool, which lists the parts of an Assembly that overlap
 - `joint-alignment.md`: joint snap frames, aligning by edge or axis and moving jointed parts
 - `joint-snaps.md`: the snaps a joint offers on arcs, holes and cylinders
-- `lessons.md`: the guided first lesson, who is offered it, its card and when a step is done
+- `lessons.md`: the guided lessons, who is offered the first one, the Learning Center, the card and when a step is done
 - `lid.md`: the Lid step making a plate with a lip for the rim of a hollow body
 - `materials.md`: materials and mass of bodies: the material library, the Material dialog, drawing, mass and the colors of an export
 - `named-views.md`: views saved under a name in a document, recalled on any screen shape, and the render setup that holds them

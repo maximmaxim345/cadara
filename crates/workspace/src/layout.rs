@@ -40,6 +40,9 @@ pub struct Layout {
     pub bar_between_beside_sheet: bool,
     /// The suggestion bar with the tool strip sits between the floating buttons and `Finish`.
     pub strip_between: bool,
+    /// The most room a card on a phone takes once the user opens it, at the left under `top`. The
+    /// view keeps the scene clear of it while no dialog shows.
+    pub opened_card: Option<iced::Size>,
 }
 
 /// Space between the suggestion bar and the controls on it.

@@ -209,6 +209,8 @@ pub struct Page {
     /// The window is wider than tall.
     pub landscape: bool,
     pub window: iced::Size,
+    /// The size of the lesson card on a phone once opened, which the view leaves free.
+    pub opened_card: Option<iced::Size>,
     /// The side panels show, as the left column or an open drawer.
     pub panels: bool,
     /// Measured height of the toolbar header without tabs, 0 until known.
@@ -336,6 +338,7 @@ impl Page {
         let mut layout = workspace::Layout {
             window: self.window,
             safe_area: self.safe_area,
+            opened_card: self.opened_card,
             top: self.top(),
             column: (self.panels && !self.small()).then_some(workspace::Column {
                 left: workspace_kit::view_frame::COLUMN_MARGIN,
@@ -445,6 +448,10 @@ impl App {
             class,
             landscape: window.width > window.height,
             window,
+            opened_card: self
+                .lessons
+                .opened()
+                .filter(|_| class == SizeClass::Phone && !self.goals.is_open()),
             panels: self.panels_shown(),
             toolbar: self.toolbar_height,
             sheet_collapsed: self.sheet.collapsed,

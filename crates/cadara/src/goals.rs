@@ -196,7 +196,7 @@ impl Start {
         } else if facts.placing_sketch && !begin_a_sketch {
             Some(First::EndSketch)
         // A sketch waiting for its plane is in the middle of a first step that begins one.
-        } else if facts.drafting && !facts.placing_sketch {
+        } else if facts.dialog.is_some() && !facts.placing_sketch {
             Some(First::CloseDialog)
         } else if facts.sketching != sketches {
             Some(if sketches {

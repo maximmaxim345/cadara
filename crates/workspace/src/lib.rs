@@ -19,7 +19,7 @@ mod panels;
 
 pub use context::{Context, Read, Request, ViewContext, READ_ONLY, READ_ONLY_SHORT};
 pub use embedding::{DrawMode, Embedding, Hosting, InPlace};
-pub use facts::Facts;
+pub use facts::{Facts, NamedNumber};
 pub use layout::{Card, Column, DialogPlace, Layout, CONTROLS_GAP};
 pub use panels::{Controls, Dialog, History, Notice, Panels, Suggestion, SuggestionBar};
 

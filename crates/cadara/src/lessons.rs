@@ -18,10 +18,13 @@ use workspace_kit::ui::library;
 pub const CARD_ID: &str = "lesson-card";
 /// The size the card is taken for before it was on screen.
 const USUAL_SIZE: iced::Size = iced::Size::new(260.0, 205.0);
+/// The size of the opened card on a phone at the step with the longest text. A step that comes up
+/// again at the end can be a line or two taller.
+const OPENED_SIZE: iced::Size = iced::Size::new(260.0, 225.0);
 /// Degrees the camera turns before the user has looked around.
 const TURN: f32 = 20.0;
-/// Micrometers the sketch's longer side moves before it counts as another size.
-const RESIZED: u64 = 10;
+/// Thousandths a number moves before it counts as another one.
+const CHANGED: u64 = 10;
 
 pub struct Lesson {
     pub id: &'static str,
@@ -33,6 +36,8 @@ pub struct Step {
     pub id: &'static str,
     goal: Goal,
     guide: Guide,
+    /// The title of the dialog its text leads through, `None` without one.
+    dialog: Option<&'static str>,
 }
 
 /// What makes a step done.
@@ -42,8 +47,8 @@ enum Goal {
     Part(fn(&Facts) -> bool),
     /// The camera turned since the last sketch closed, which stays done.
     LookAround,
-    /// The sketch of the first solid got another size, which stays done.
-    Resize,
+    /// This number, in thousandths of its unit, changed once the part was solid, which stays done.
+    Change(fn(&Facts) -> Option<i64>),
 }
 
 /// What a step guides to, which decides its text and the lines above it.
@@ -59,52 +64,181 @@ enum Guide {
     Solid,
     /// Another number in the sketch of the solid.
     Resize,
+    /// A row of the Parameters list.
+    Parameter,
+    /// Another value for the parameter sizes read.
+    Retune,
+    /// Rules and dimensions in the sketch.
+    Dimension,
+    /// Copies of a hole or cut.
+    Repeat,
+    /// A sketch on a face of the solid, which a step then uses.
+    OnFace,
 }
+
+const START_SKETCH: Step = Step {
+    id: "start-sketch",
+    goal: Goal::Part(|facts| facts.sketches > 0),
+    guide: Guide::Sketch,
+    dialog: None,
+};
+const OUTLINE: Step = Step {
+    id: "outline",
+    goal: Goal::Part(|facts| facts.closed_shapes > 0),
+    guide: Guide::Outline,
+    dialog: None,
+};
+const SOLID: Step = Step {
+    id: "solid",
+    goal: Goal::Part(|facts| facts.solids > 0),
+    guide: Guide::Extrude,
+    dialog: Some("Extrude"),
+};
 
 /// The first lesson: a plate with a hole and two round corners.
 const KEY_TAG: Lesson = Lesson {
     id: "key-tag",
     icon: icara::Icon::KeyTag,
     steps: &[
-        Step {
-            id: "start-sketch",
-            goal: Goal::Part(|facts| facts.sketches > 0),
-            guide: Guide::Sketch,
-        },
-        Step {
-            id: "outline",
-            goal: Goal::Part(|facts| facts.closed_shapes > 0),
-            guide: Guide::Outline,
-        },
+        START_SKETCH,
+        OUTLINE,
         Step {
             id: "hole",
             goal: Goal::Part(|facts| facts.openings > 0),
             guide: Guide::Hole,
+            dialog: Some("Hole"),
         },
-        Step {
-            id: "solid",
-            goal: Goal::Part(|facts| facts.solids > 0),
-            guide: Guide::Extrude,
-        },
+        SOLID,
         Step {
             id: "look-around",
             goal: Goal::LookAround,
             guide: Guide::Solid,
+            dialog: None,
         },
         Step {
             id: "round",
             goal: Goal::Part(|facts| facts.rounded > 0 && facts.solids > 0),
             guide: Guide::Solid,
+            dialog: Some("Fillet"),
         },
         Step {
             id: "resize",
-            goal: Goal::Resize,
+            goal: Goal::Change(|facts| facts.size_um),
             guide: Guide::Resize,
+            dialog: None,
         },
     ],
 };
 
-const LESSONS: &[Lesson] = &[KEY_TAG];
+/// Rules, dimensions and a parameter that sets two of them.
+const SHELF_BRACKET: Lesson = Lesson {
+    id: "shelf-bracket",
+    icon: icara::Icon::ShelfBracket,
+    steps: &[
+        Step {
+            id: "parameter",
+            goal: Goal::Part(|facts| facts.parameter.is_some()),
+            guide: Guide::Parameter,
+            dialog: None,
+        },
+        START_SKETCH,
+        OUTLINE,
+        Step {
+            id: "equal",
+            goal: Goal::Part(|facts| facts.equal_lengths > 0),
+            guide: Guide::Dimension,
+            dialog: None,
+        },
+        Step {
+            id: "length",
+            goal: Goal::Part(|facts| facts.dimensions > 0),
+            guide: Guide::Dimension,
+            dialog: None,
+        },
+        Step {
+            id: "thickness",
+            goal: Goal::Part(|facts| facts.parameter.as_ref().is_some_and(|p| p.sizes > 1)),
+            guide: Guide::Dimension,
+            dialog: None,
+        },
+        SOLID,
+        Step {
+            id: "retune",
+            goal: Goal::Change(|facts| {
+                let read = facts.parameter.as_ref().filter(|p| p.sizes > 0);
+                read.map(|p| p.thousandths)
+            }),
+            guide: Guide::Retune,
+            dialog: None,
+        },
+    ],
+};
+
+/// A hollow plate with a row of holes and a cut from a sketch on its floor.
+const WALL_PLATE: Lesson = Lesson {
+    id: "wall-plate",
+    icon: icara::Icon::WallPlate,
+    steps: &[
+        START_SKETCH,
+        OUTLINE,
+        SOLID,
+        Step {
+            id: "hollow",
+            goal: Goal::Part(|facts| facts.shells > 0),
+            guide: Guide::Solid,
+            dialog: Some("Shell"),
+        },
+        Step {
+            id: "drill",
+            goal: Goal::Part(|facts| facts.cut.is_some()),
+            guide: Guide::Solid,
+            dialog: Some("Hole"),
+        },
+        Step {
+            id: "row",
+            goal: Goal::Part(|facts| facts.rows > 0),
+            guide: Guide::Repeat,
+            dialog: Some("Pattern"),
+        },
+        Step {
+            id: "opening",
+            goal: Goal::Part(|facts| facts.on_faces > 0),
+            guide: Guide::OnFace,
+            dialog: Some("Extrude"),
+        },
+    ],
+};
+
+/// A round part turned from half its outline.
+const KNOB: Lesson = Lesson {
+    id: "knob",
+    icon: icara::Icon::Knob,
+    steps: &[
+        START_SKETCH,
+        OUTLINE,
+        Step {
+            id: "turn",
+            goal: Goal::Part(|facts| facts.turned > 0),
+            guide: Guide::Extrude,
+            dialog: Some("Revolve"),
+        },
+        Step {
+            id: "chamfer",
+            goal: Goal::Part(|facts| facts.rounded > 0 && facts.solids > 0),
+            guide: Guide::Solid,
+            dialog: Some("Chamfer"),
+        },
+        Step {
+            id: "shaft",
+            goal: Goal::Part(|facts| facts.openings > 0),
+            guide: Guide::Solid,
+            dialog: Some("Hole"),
+        },
+    ],
+};
+
+/// The lessons in the order the Learning Center lists them.
+const LESSONS: &[Lesson] = &[KEY_TAG, SHELF_BRACKET, WALL_PLATE, KNOB];
 
 /// The lesson a first launch offers.
 const FIRST: Lesson = KEY_TAG;
@@ -144,13 +278,21 @@ pub enum LessonMessage {
     Offer,
 }
 
-/// The message the debug driver's `msg lesson:NAME` sends.
+/// The message the debug driver's `msg lesson:NAME` sends, `start:ID` and `open:ID` for another lesson than the first.
 #[cfg(debug_driver)]
 pub fn debug_message(name: &str) -> Option<LessonMessage> {
+    if let Some((verb, id)) = name.split_once(':') {
+        let id = lesson(id)?.id;
+        return match verb {
+            "start" => Some(LessonMessage::Start(id)),
+            "open" => Some(LessonMessage::Open(id)),
+            _ => None,
+        };
+    }
     Some(match name {
-        "offer" => LessonMessage::Offer,
         "start" => LessonMessage::Start(FIRST.id),
         "open" => LessonMessage::Open(FIRST.id),
+        "offer" => LessonMessage::Offer,
         "decline" => LessonMessage::Decline,
         "skip" => LessonMessage::Skip,
         "hide" => LessonMessage::Hide,
@@ -198,7 +340,7 @@ pub enum Shown {
         done: Vec<bool>,
         /// The step comes up a second time, at the end.
         again: bool,
-        facts: Facts,
+        facts: Box<Facts>,
     },
     End {
         lesson: &'static str,
@@ -220,6 +362,12 @@ impl Lessons {
     pub fn cover(&self) -> Option<iced::Size> {
         let sketching = matches!(&self.shown, Some(Shown::Step { facts, .. }) if facts.sketching);
         (self.shown.is_some() && !sketching).then(|| self.measured.unwrap_or(USUAL_SIZE))
+    }
+
+    /// The size the card on a phone has once opened, whatever its step, `None` in a sketch. The
+    /// view leaves it free while the card is folded, so opening the card covers no part.
+    pub fn opened(&self) -> Option<iced::Size> {
+        self.cover().map(|_| OPENED_SIZE)
     }
 }
 
@@ -411,10 +559,14 @@ impl App {
         let looked = self.lessons.looked.map(|(_, front)| front);
         let mut open = open.clone();
         let before = open.clone();
+        let number = lesson.steps.iter().find_map(|step| match step.goal {
+            Goal::Change(number) => number(facts),
+            _ => None,
+        });
         if facts.solids == 0 {
-            open.size_um = None;
-        } else if open.size_um.is_none() {
-            open.size_um = facts.size_um;
+            open.number = None;
+        } else if open.number.is_none() {
+            open.number = number;
         }
         let done: Vec<bool> = lesson
             .steps
@@ -425,10 +577,10 @@ impl App {
                     Goal::LookAround => looked
                         .zip(facts.front)
                         .is_some_and(|(from, to)| turned(from, to)),
-                    Goal::Resize => open
-                        .size_um
-                        .zip(facts.size_um)
-                        .is_some_and(|(from, to)| from.abs_diff(to) > RESIZED),
+                    Goal::Change(_) => open
+                        .number
+                        .zip(number)
+                        .is_some_and(|(from, to)| from.abs_diff(to) > CHANGED),
                 };
                 if reached {
                     open.seen.insert(step.id.to_owned());
@@ -441,7 +593,7 @@ impl App {
         if open != before {
             self.change_open_lesson(|saved| {
                 saved.seen.extend(open.seen.iter().cloned());
-                saved.size_um = open.size_um;
+                saved.number = open.number;
                 saved.step.clone_from(&open.step);
             });
         }
@@ -462,7 +614,7 @@ impl App {
             at,
             done,
             again,
-            facts: facts.clone(),
+            facts: Box::new(facts.clone()),
         }
     }
 
@@ -480,7 +632,7 @@ impl App {
             skipped: std::collections::BTreeSet::new(),
             passed: std::collections::BTreeSet::new(),
             step: None,
-            size_um: None,
+            number: None,
             hidden: false,
         };
         self.change_lessons(|state| state.start(start.clone()));

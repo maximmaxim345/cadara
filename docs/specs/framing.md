@@ -20,6 +20,10 @@ the saved view in `saved-format.md` section 6.
   `View` button, whichever shows the scene largest next to the dialog,
   judged by the shape of the box around it seen from the camera's
   direction (`view_frame::dialog_insets`).
+- On a phone the free area while no dialog shows leaves out the room the
+  card of a lesson takes once opened, beside or below it, whichever leaves
+  more, also while it is folded (`Layout::opened_card`). A sheet leaves no
+  such room.
 - A bottom sheet counts the floating buttons on its edge as covered.
 - In History the timeline counts as covered in the suggestion bar's place,
   and opening, stepping and leaving History never frame (`history.md`).
