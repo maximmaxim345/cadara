@@ -342,7 +342,8 @@ impl Project {
             }
         }
         self.index_log();
-        self.keep_replay(caught_up.replay);
+        // The follower's log took what arrived before what was written here meanwhile.
+        self.keep_replay(caught_up.replay.reordered());
         snapshots(self).go_on_from(caught_up.snapshots);
         let mut parts = caught_up.parts;
         self.apply_private(reg, self.branch, &mut parts.0)?;

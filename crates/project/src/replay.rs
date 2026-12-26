@@ -540,6 +540,13 @@ impl Replay {
         }
     }
 
+    /// This replay for a log that holds the same entries in another order.
+    pub fn reordered(mut self) -> Self {
+        self.order.clear();
+        self.walks.clear();
+        self
+    }
+
     /// Whether a history taken at `taken` holds every entry of this replay, by the rules of
     /// version 2.
     pub fn is_all_of(&self, taken: &[LogKey]) -> bool {
