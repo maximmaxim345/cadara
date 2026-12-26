@@ -311,6 +311,13 @@ pub fn alert_pill_button<'a, Message: Clone + 'a>(
     })
 }
 
+/// Height of a [`link_button`], for a row that keeps its place while it has none.
+#[must_use]
+pub fn link_height() -> f32 {
+    let line = density::line(TEXT_BODY);
+    TEXT_BODY.mul_add(1.3, 2.0 * density::padding(2.0, line))
+}
+
 /// Borderless small text button, for secondary actions at the end of a list.
 pub fn link_button<'a, Message: Clone + 'a>(
     label: impl text::IntoFragment<'a>,
