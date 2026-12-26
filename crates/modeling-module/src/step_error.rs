@@ -216,14 +216,30 @@ pub enum WalkError {
 }
 
 impl AxisError {
-    const fn lost_reference(self) -> bool {
+    /// Whether what the axis was picked on is gone.
+    #[must_use]
+    pub const fn lost_reference(self) -> bool {
         matches!(
             self,
             Self::MissingDatum
+                | Self::MissingDatumAxis
                 | Self::MissingSketch
                 | Self::MissingLine
                 | Self::MissingEdge
                 | Self::MissingFace
+        )
+    }
+}
+
+impl PointError {
+    const fn lost_reference(self) -> bool {
+        matches!(
+            self,
+            Self::MissingVertex
+                | Self::MissingSketch
+                | Self::MissingPoint
+                | Self::MissingCircle
+                | Self::MissingDatum
         )
     }
 }
@@ -239,13 +255,19 @@ impl ProfileError {
         match self {
             Self::MissingSketch(_)
             | Self::MissingRegion(_)
+            | Self::MissingText(_)
             | Self::MissingFace
             | Self::MissingPathSketch
             | Self::MissingPath
+            | Self::MissingPathEdges { .. }
             | Self::MissingGuide
-            | Self::MissingCenterline => true,
+            | Self::MissingLoftPoint
+            | Self::MissingCenterline
+            | Self::MissingRibCurve
+            | Self::MissingFlangeCurve => true,
             Self::Extent(extent) => extent.lost_reference(),
             Self::Axis(axis) => axis.lost_reference(),
+            Self::Point(point) => point.lost_reference(),
             _ => false,
         }
     }
@@ -256,34 +278,94 @@ impl WalkError {
     #[must_use]
     pub const fn lost_reference(&self) -> bool {
         match self {
-            Self::Sketch(SketchError::MissingProjection { .. } | SketchError::Plane(_))
-            | Self::Plane(_)
-            | Self::Datum(DatumError::SecondPlane(_))
-            | Self::Fillet(FilletError::MissingTarget)
-            | Self::Chamfer(ChamferError::MissingTarget)
-            | Self::Shell(ShellError::MissingFace)
-            | Self::Hole(
-                HoleError::Plane(_)
-                | HoleError::MissingSketch
-                | HoleError::MissingPoint
-                | HoleError::MissingEdge
-                | HoleError::MissingEndFace
-                | HoleError::MissingEndDatum,
-            )
-            | Self::Pattern(
-                PatternError::Plane(_)
-                | PatternError::MissingSource
-                | PatternError::DeletedSource
-                | PatternError::MissingBody,
-            )
-            | Self::Move(MoveError::MissingBody)
-            | Self::Combine(CombineError::MissingTarget | CombineError::MissingTool) => true,
-            Self::Hole(HoleError::Extent(extent)) => extent.lost_reference(),
-            Self::Pattern(PatternError::Axis(axis))
-            | Self::Datum(DatumError::Axis(axis))
-            | Self::Coil(CoilError::Axis(axis)) => axis.lost_reference(),
+            Self::Sketch(error) => matches!(
+                error,
+                SketchError::MissingProjection { .. } | SketchError::Plane(_)
+            ),
+            Self::Plane(_) => true,
             Self::Profile(profile) => profile.lost_reference(),
-            _ => false,
+            Self::Fillet(error) | Self::FilletSet { error, .. } => {
+                matches!(error, FilletError::MissingTarget)
+            }
+            Self::Chamfer(error) => matches!(error, ChamferError::MissingTarget),
+            Self::Shell(error) => matches!(error, ShellError::MissingFace),
+            Self::Lid(error) => matches!(error, LidError::MissingRim),
+            Self::Hole(HoleError::Extent(extent)) => extent.lost_reference(),
+            Self::Hole(error) => matches!(
+                error,
+                HoleError::Plane(_)
+                    | HoleError::MissingSketch
+                    | HoleError::MissingPoint
+                    | HoleError::MissingEdge
+                    | HoleError::MissingEndFace
+                    | HoleError::MissingEndDatum
+                    | HoleError::MissingRound
+                    | HoleError::MissingAlong
+                    | HoleError::MissingCylinder
+            ),
+            Self::Pattern(PatternError::Axis(axis))
+            | Self::Datum(
+                DatumError::Axis(axis) | DatumError::Line(axis) | DatumError::SecondLine(axis),
+            )
+            | Self::Coil(CoilError::Axis(axis))
+            | Self::MoveFace(MoveFaceError::Axis(axis)) => axis.lost_reference(),
+            Self::Pattern(error) => matches!(
+                error,
+                PatternError::Plane(_)
+                    | PatternError::MissingSource
+                    | PatternError::DeletedSource
+                    | PatternError::MissingBody
+            ),
+            Self::Datum(DatumError::Point(point)) => point.lost_reference(),
+            Self::Datum(error) => matches!(
+                error,
+                DatumError::SecondPlane(_) | DatumError::MissingCylinder
+            ),
+            Self::Move(error) => matches!(
+                error,
+                MoveError::MissingBody
+                    | MoveError::MissingFrom
+                    | MoveError::MissingTo
+                    | MoveError::MissingToPlane
+            ),
+            Self::Combine(error) => matches!(
+                error,
+                CombineError::MissingTarget | CombineError::MissingTool
+            ),
+            Self::Split(error) => {
+                matches!(error, SplitError::MissingBody | SplitError::Tool(_))
+            }
+            Self::Scale(error) => {
+                matches!(error, ScaleError::MissingBody | ScaleError::MissingVertex)
+            }
+            Self::Gear(error) => matches!(
+                error,
+                GearError::MissingFace | GearError::MissingEdge | GearError::MissingPoint
+            ),
+            Self::DeleteFace(error) => matches!(error, DeleteFaceError::MissingFace),
+            Self::OffsetFace(error) => matches!(error, OffsetFaceError::MissingFace),
+            Self::MoveFace(error) => matches!(error, MoveFaceError::MissingFace),
+            Self::Thicken(error) => matches!(error, ThickenError::MissingFace),
+            Self::Thread(error) => matches!(error, ThreadError::MissingFace),
+            Self::ContourFlange(error) => matches!(error, ContourFlangeError::MissingEdge),
+            Self::Flange(error) => matches!(error, FlangeError::MissingEdge),
+            Self::ConvertToSheet(error) => {
+                matches!(error, ConvertError::MissingFace | ConvertError::MissingEdge)
+            }
+            Self::Draft(error) => {
+                matches!(
+                    error,
+                    DraftFacesError::MissingFace | DraftFacesError::Neutral(_)
+                )
+            }
+            // A step added here says above which of its errors name a pick that is gone.
+            Self::Coil(_)
+            | Self::Rib(_)
+            | Self::Import(_)
+            | Self::Input(_)
+            | Self::Halted(_)
+            | Self::InputFailed { .. }
+            | Self::FeatureFailed { .. } => false,
         }
     }
 

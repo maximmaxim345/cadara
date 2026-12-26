@@ -3,11 +3,15 @@
 use crate::states::{assembly, States};
 use crate::About;
 use assembly_module::build::{BuiltAssembly, JointError, SourceError};
+use assembly_module::motion_link::LinkError;
 use assembly_module::names::inline_host;
+use assembly_module::pattern::PatternError;
 use assembly_module::tool::joint::SnapField;
+use assembly_module::tool::pattern::PatternType;
 use assembly_module::AssemblyModule;
 use model_cache::{ModelCache, Soon};
 use modeling_module::expression::Parameter;
+use modeling_module::holes::HoleError;
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
 use modeling_module::snap::SnapError;
 use modeling_module::ModelingModule;
@@ -158,7 +162,9 @@ fn of_assembly(view: &ProjectView, data: DataId, built: &BuiltAssembly) -> Vec<F
         about,
         text,
     };
+    let pattern = |id: Uuid| json!({ "pattern": id });
     let is_joint = |id| assembly(view, data).is_some_and(|a| a.joint(id).is_some());
+    let is_pattern = |id| assembly(view, data).is_some_and(|a| a.pattern(id).is_some());
     let mut found: Vec<Finding> = Vec::new();
     found.extend(built.instance_errors.iter().map(|(id, error)| {
         let about = match error {
@@ -179,29 +185,63 @@ fn of_assembly(view: &ProjectView, data: DataId, built: &BuiltAssembly) -> Vec<F
         let text = format!("{name} fails with the values of this placement.");
         finding(instance(*id), About::Error, text)
     }));
-    found.extend(
-        built.joint_errors.iter().map(|(id, error)| {
-            let about = match error {
-                JointError::MissingPart
-                | JointError::Snap(
-                    SnapError::FaceGone | SnapError::EdgeGone | SnapError::VertexGone,
-                ) => About::LostAnchor,
-                _ => About::Error,
-            };
-            finding(joint(*id), about, error.to_string())
-        }),
-    );
+    found.extend(built.joint_errors.iter().map(|(id, error)| {
+        let about = match error {
+            JointError::MissingPart => About::LostAnchor,
+            JointError::Snap(snap) if is_gone(*snap) => About::LostAnchor,
+            _ => About::Error,
+        };
+        finding(joint(*id), about, error.to_string())
+    }));
     found.extend(built.joint_warnings.iter().map(|(id, snap)| {
         let text = SnapField::at(*snap).found_by_position();
         finding(joint(*id), About::RepairedPick, text)
     }));
+    found.extend(built.link_errors.iter().map(|(id, error)| {
+        let about = match error {
+            LinkError::MissingJoint => About::LostAnchor,
+            _ => About::Error,
+        };
+        finding(json!({ "link": id }), about, error.to_string())
+    }));
+    found.extend(built.pattern_errors.iter().map(|(id, error)| {
+        let about = match error {
+            PatternError::NoParts | PatternError::AxisPart | PatternError::JointGone => {
+                About::LostAnchor
+            }
+            PatternError::Axis(axis) if axis.lost_reference() => About::LostAnchor,
+            PatternError::Hole(HoleError::Snap(snap)) if is_gone(*snap) => About::LostAnchor,
+            _ => About::Error,
+        };
+        finding(pattern(*id), about, error.to_string())
+    }));
+    found.extend(built.pattern_warnings.iter().filter_map(|id| {
+        let kind = &assembly(view, data)?.pattern(*id)?.kind;
+        let text = PatternType::of(kind).found_by_position();
+        Some(finding(pattern(*id), About::RepairedPick, text))
+    }));
+    let placed = assembly(view, data).map_or(&[][..], |assembly| assembly.instances());
+    found.extend(placed.iter().filter_map(|placed| {
+        let text = built.position_failure(view, placed)?;
+        Some(finding(instance(placed.id), About::Error, text))
+    }));
     found.extend(built.input_errors.iter().map(|(id, error)| {
         let object = if is_joint(*id) {
             joint(*id)
+        } else if is_pattern(*id) {
+            pattern(*id)
         } else {
             instance(*id)
         };
         finding(object, About::Error, error.to_string())
     }));
     found
+}
+
+/// Whether a snap fails because what it was picked on is gone.
+const fn is_gone(error: SnapError) -> bool {
+    matches!(
+        error,
+        SnapError::FaceGone | SnapError::EdgeGone | SnapError::VertexGone
+    )
 }
