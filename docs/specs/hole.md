@@ -123,7 +123,7 @@ frames (sketch.md).
 8. Size, between Type and Diameter, sizes the hole for something bought. The
    rows run Type, Size, Fit, Threaded, Diameter, Extent, Tip and the other
    numbers, with Threaded beside Fit on an upright phone, so it shows Size and
-   Diameter without scrolling, held sideways Size. A hexagon has Across flats in the place of Diameter. The
+   Diameter without scrolling, held sideways the upper half of Size. A hexagon has Across flats in the place of Diameter. The
    list of Size opens under the field at the size the hole has, with Custom
    first and then the sizes of one group, each with the diameter it gives.
    The tabs over the

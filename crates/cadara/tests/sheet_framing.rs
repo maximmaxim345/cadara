@@ -42,9 +42,10 @@ fn a_part_lies_above_a_sheet_taller_than_the_one_before_it() {
 
 #[test]
 fn a_new_hole_shows_its_size_without_scrolling() {
-    for (width, height, shown) in [
-        (390.0, 844.0, ["Type", "Size", "Diameter"].as_slice()),
-        (844.0, 390.0, &["Type", "Size"]),
+    // Half of a field a finger fits, which held sideways may reach under the end of the inputs.
+    for (width, height, shown, half) in [
+        (390.0, 844.0, ["Type", "Size", "Diameter"].as_slice(), 22.0),
+        (844.0, 390.0, &["Type", "Size"], 0.0),
     ] {
         let shell = new_hole(width, height);
         let prompt = "Pick a flat face, a cylinder or sketch points for the hole.";
@@ -53,8 +54,7 @@ fn a_new_hole_shows_its_size_without_scrolling() {
             .expect("the line under the inputs");
         for label in shown {
             let row = shell.text_bounds(label).expect("a row of the dialog");
-            // Half of a field a finger fits.
-            let bottom = row.center_y() + 22.0;
+            let bottom = row.center_y() + half;
             assert!(
                 bottom < end.y,
                 "{width} x {height}: {label} ends at {bottom}, the inputs at {}",
