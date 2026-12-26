@@ -90,6 +90,8 @@ struct FoundStop {
     scrolls: Vec<usize>,
     /// The text field in it.
     field: Option<Id>,
+    /// The number field the page opens for a digit.
+    opens: Option<Id>,
 }
 
 /// What of the keyboard a stop has.
@@ -320,9 +322,10 @@ impl Walk {
             .copied()
             .find(|index| self.stops[*index].is_chosen())
             .unwrap_or(groups[next][0]);
-        let number = self
-            .number_from(&groups, next)
-            .and_then(|number| self.stops[number].field.clone());
+        let number = self.stops[chosen].opens.clone().or_else(|| {
+            let number = self.number_from(&groups, next)?;
+            self.stops[number].field.clone()
+        });
         self.place(chosen, number)
     }
 
@@ -336,9 +339,11 @@ impl Walk {
             .find(|index| self.stops[*index].role == Role::Number)
     }
 
-    /// The ring on the next number after it, `None` without one.
+    /// The ring on the next number after it, `None` without one and where the page opens one.
     pub(super) fn to_number(&self) -> Option<Place> {
-        let ring = self.ring()?;
+        let ring = self
+            .ring()
+            .filter(|ring| self.stops[*ring].opens.is_none())?;
         let groups = self.groups(self.stops[ring].area?);
         let start = groups.iter().position(|group| group.contains(&ring))?;
         self.number_from(&groups, start)
@@ -890,6 +895,7 @@ impl<T> Operation<T> for Walk {
                 bounds,
                 scrolls: self.open_scrolls.clone(),
                 field: None,
+                opens: None,
             });
         } else if self.stops[index].role == Role::Row {
             self.read_field(bounds, label.unwrap_or_default(), value);
@@ -997,6 +1003,7 @@ impl<T> Operation<T> for Walk {
                 bounds,
                 scrolls: self.open_scrolls.clone(),
                 field: None,
+                opens: mark.opens.clone(),
             });
         } else if state.is::<EndOfStop>() {
             self.inside = None;

@@ -27,6 +27,7 @@ impl AssemblyWorkspace {
                     Icon::Close,
                     Message::Animation(AnimationMessage::Stop),
                 )],
+                selected: false,
                 done: None,
                 picks: Vec::new(),
                 busy: false,
@@ -44,6 +45,7 @@ impl AssemblyWorkspace {
                 label: Self::inside_name(cx, &path),
                 detail: Some(Self::inside_blocker(cx, &path)),
                 suggestions: Self::inside_suggestions(cx, &path),
+                selected: true,
                 done: None,
                 picks: Vec::new(),
                 busy,
@@ -58,6 +60,7 @@ impl AssemblyWorkspace {
         let instance = part.filter(|id| assembly.instance(*id).is_some());
         let copy = self.selected_copy(cx);
         let pattern = self.selected_pattern(cx);
+        let selected = row.is_some() || parts > 0 || copy.is_some() || pattern.is_some();
         let (label, suggestions) = match (joint, instance, copy, pattern) {
             (Some(joint), ..) => (joint.name.clone(), joint_suggestions(joint)),
             (None, None, ..) if link.is_some() => {
@@ -84,6 +87,7 @@ impl AssemblyWorkspace {
             label,
             detail: None,
             suggestions,
+            selected,
             done: None,
             picks: Vec::new(),
             busy,

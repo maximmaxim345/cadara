@@ -217,7 +217,7 @@ fn the_questions_name_drafts_only_while_the_open_branch_has_one() {
         };
         shell.msg("history");
         shell.click_text("Branch from here");
-        let new = format!("Starts the whole New project project from Main.{stay}");
+        let new = format!("Copies the whole project \"New project\" as it is here on Main.{stay}");
         assert!(shell.shows_text(&new), "{new} {:?}", shell.texts());
         shell.msg("branchcancel");
         shell.msg("branchpick:Tall");
@@ -226,6 +226,65 @@ fn the_questions_name_drafts_only_while_the_open_branch_has_one() {
         assert!(shell.shows_text(&switch), "{switch} {:?}", shell.texts());
         shell.msg("branchcancel");
         shell.msg("present");
+    }
+}
+
+#[test]
+fn an_older_point_is_named_with_its_time() {
+    let _serial = serial();
+    let mut shell = bracket();
+    shell.msg("history");
+    shell.msg("historyprev");
+    shell.settle_view();
+    shell.click_text("Branch from here");
+    let texts = shell.texts();
+    let copies = "Copies the whole project \"New project\" as it was on Main at ";
+    assert!(has(&texts, copies), "{texts:?}");
+}
+
+/// What the Part on screen has hidden and the sections it holds.
+fn looks(shell: &ShellHarness) -> (String, usize) {
+    let dump = shell.dump();
+    let hidden = dump.iter().find(|line| line.contains("dump hidden: "));
+    let view = shell.project_view().expect("a project is open");
+    let data = shell.tab_data().expect("a tab is open");
+    let part = view.open_data_by_id::<modeling_module::ModelingModule>(data);
+    let sections = part.expect("the tab shows a part");
+    (
+        hidden.expect("a Part lists what is hidden").clone(),
+        sections.persistent_user.sections.len(),
+    )
+}
+
+#[test]
+fn a_new_branch_shows_what_was_hidden_and_cut_when_it_was_made() {
+    let _serial = serial();
+    for older in [false, true] {
+        let mut shell = bracket();
+        shell.workspace_msg("eye:0");
+        shell.workspace_msg("section:xy");
+        shell.workspace_msg("section:ok");
+        let main = looks(&shell);
+        assert!(main.0.contains("\"Datum 1\""), "{main:?}");
+        assert_eq!(main.1, 1);
+
+        shell.msg("history");
+        if older {
+            shell.msg("historyprev");
+            shell.settle_view();
+        }
+        shell.click_text("Branch from here");
+        shell.msg("branchname:Tall");
+        shell.click_text("Create and switch");
+        assert_eq!(shell.open_branch(), "Tall");
+        assert_eq!(datums(&shell), if older { 1 } else { 2 });
+        assert_eq!(looks(&shell), main, "from an older point: {older}");
+
+        // From here on each branch keeps its own.
+        shell.workspace_msg("eye:0");
+        assert_ne!(looks(&shell), main);
+        shell.msg("branch:switch:Main");
+        assert_eq!(looks(&shell), main);
     }
 }
 

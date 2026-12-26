@@ -5,6 +5,9 @@ use crate::ui::library::{self, PrintSettings};
 use model_io::print::{Direction, Printer};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use texts::untranslated;
+
+texts::area!(words, "printer");
 
 /// The sizes a printer can have, in millimetres.
 const SIZES: std::ops::RangeInclusive<f64> = 10.0..=2000.0;
@@ -17,6 +20,7 @@ struct Common {
     printers: &'static str,
 }
 
+/// The sizes and names of printers read the same in every language.
 const fn common(size: [f64; 3], label: &'static str, printers: &'static str) -> Common {
     let [width, depth, height] = size;
     let size = Printer {
@@ -33,27 +37,43 @@ const fn common(size: [f64; 3], label: &'static str, printers: &'static str) -> 
 
 /// Sizes to pick from.
 const COMMON: [Common; 6] = [
-    common([180.0; 3], "180 x 180 x 180 mm", "Bambu Lab A1 mini"),
+    common(
+        [180.0; 3],
+        "180 x 180 x 180 mm",
+        untranslated("Bambu Lab A1 mini"),
+    ),
     common(
         [220.0, 220.0, 250.0],
         "220 x 220 x 250 mm",
-        "Creality Ender-3 V3",
+        untranslated("Creality Ender-3 V3"),
     ),
-    common([250.0, 210.0, 220.0], "250 x 210 x 220 mm", "Prusa MK4"),
+    common(
+        [250.0, 210.0, 220.0],
+        "250 x 210 x 220 mm",
+        untranslated("Prusa MK4"),
+    ),
     common(
         [250.0, 220.0, 270.0],
         "250 x 220 x 270 mm",
-        "Prusa CORE One",
+        untranslated("Prusa CORE One"),
     ),
-    common([256.0; 3], "256 x 256 x 256 mm", "Bambu Lab A1, P1, X1"),
-    common([300.0; 3], "300 x 300 x 300 mm", "Creality K1 Max"),
+    common(
+        [256.0; 3],
+        "256 x 256 x 256 mm",
+        untranslated("Bambu Lab A1, P1, X1"),
+    ),
+    common(
+        [300.0; 3],
+        "300 x 300 x 300 mm",
+        untranslated("Creality K1 Max"),
+    ),
 ];
 
 /// The directions of a printer in the order its fields show.
-const DIRECTIONS: [(Direction, &str); 3] = [
-    (Direction::Width, "Width"),
-    (Direction::Depth, "Depth"),
-    (Direction::Height, "Height"),
+const DIRECTIONS: [(Direction, texts::Text); 3] = [
+    (Direction::Width, words::printer_width),
+    (Direction::Depth, words::printer_depth),
+    (Direction::Height, words::printer_height),
 ];
 
 /// Counts the times this app stored a printer or slicer, so every place that shows them follows.
@@ -255,13 +275,13 @@ impl PrinterChoice {
             choice(common.label, Some(common.printers), active, message)
         });
         let other = choice(
-            "Other size",
-            Some("typed in below"),
+            words::printer_other(),
+            Some(words::printer_other_hint()),
             self.other_size,
             PrinterMessage::OtherSize,
         );
         let printer = icara::menu_row(
-            "Printer",
+            words::printer_printer(),
             common.chain([other]).collect(),
             open == Some(PrinterList::Sizes),
             toggle(PrinterList::Sizes),
@@ -273,7 +293,7 @@ impl PrinterChoice {
                 || millimeters(self.printer.along(direction)),
                 |(_, text)| text.clone(),
             );
-            let mut field = icara::value_field(label, value, "mm")
+            let mut field = icara::value_field(label(), value, "mm")
                 .invalid(typing.is_some() && self.typed().is_none());
             if let Some(send) = send {
                 field = field
@@ -286,8 +306,8 @@ impl PrinterChoice {
         #[cfg(not(target_arch = "wasm32"))]
         let rows = {
             let system = choice(
-                "System default",
-                Some("for 3MF files"),
+                words::printer_system(),
+                Some(words::printer_system_hint()),
                 self.slicer.is_none(),
                 PrinterMessage::Slicer(None),
             );
@@ -297,13 +317,13 @@ impl PrinterChoice {
                 choice(name, None, active, message)
             });
             let another = choice(
-                "Choose…",
-                Some("another program"),
+                words::printer_choose(),
+                Some(words::printer_choose_hint()),
                 false,
                 PrinterMessage::ChooseSlicer,
             );
             rows.push(icara::menu_row_with(
-                "Slicer",
+                words::printer_slicer(),
                 std::iter::once(system).chain(listed).collect(),
                 Some(another),
                 open == Some(PrinterList::Slicers),
@@ -317,15 +337,17 @@ impl PrinterChoice {
     #[cfg(debug_driver)]
     #[must_use]
     pub fn debug_message(head: &str, arg: &str) -> Option<PrinterMessage> {
-        let direction = |label: &str| {
-            let mut found = DIRECTIONS.into_iter();
-            found.find(|(_, name)| name.eq_ignore_ascii_case(label))
+        let direction = |side: &str| match side {
+            "width" => Some(Direction::Width),
+            "depth" => Some(Direction::Depth),
+            "height" => Some(Direction::Height),
+            _ => None,
         };
         let path = || (!arg.is_empty()).then(|| arg.into());
         Some(match head {
             "printsize" => {
-                let (label, text) = arg.split_once(':')?;
-                PrinterMessage::Type(direction(label)?.0, text.into())
+                let (side, text) = arg.split_once(':')?;
+                PrinterMessage::Type(direction(side)?, text.into())
             }
             "printtyped" => PrinterMessage::Typed,
             "printslicer" => PrinterMessage::Slicer(path()),

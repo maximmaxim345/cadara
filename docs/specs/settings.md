@@ -21,9 +21,12 @@ document, and the box never shows it.
 
 - New documents: `Length unit`, the unit a new document starts in
   (`design-panel.md`, Starting unit). A line below says that documents you
-  already have keep theirs, and where to change it.
+  already have keep theirs, and to change it under `Length` in the menu of the
+  title, which lies at the top of the side panels at each window size.
 - Mouse and touch: `Scroll input` (`ux-core.md` 1.3) and `Touch-sized controls`
-  (6.2).
+  (6.2). On Compact and Phone, where controls are always large, that box is
+  checked and greyed with "Always on at this window size." The choice made on a
+  larger window stays.
 - 3D printing: the rows `Printer` and on the desktop `Slicer`, the same ones as
   in `3D print` (`print.md`).
 - Working with others: `Your display name`, and `Connection settings…`, which

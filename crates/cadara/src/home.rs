@@ -4,12 +4,15 @@
 
 use crate::explorer::Item;
 use crate::layout::{Page, SizeClass};
+use crate::settings::words::settings_open;
 use crate::{App, Message};
 use icara::focus::Part;
 use icara::theme::TEXT_LARGE;
 use iced::keyboard::{key::Named, Key as ShellKey};
 use std::path::{Path, PathBuf};
 use workspace_kit::ui::library::{self, project_name, Collection, ProjectCard};
+
+texts::area!(pub(crate) words, "projects");
 
 /// Which top-level tab is showing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -351,7 +354,7 @@ pub fn header_controls(page: Page, pills: usize) -> f32 {
     let settings = if page.class == SizeClass::Compact {
         icon
     } else {
-        pill(crate::settings::LABEL)
+        pill(settings_open())
     };
     let pills = ["Import", JOIN].into_iter().take(pills);
     let pills: f32 = pills.map(|label| pill(label) + HEADER_SPACING).sum();
@@ -1162,17 +1165,11 @@ impl App {
             .home_listing
             .project(path)
             .map_or(0, |p| p.documents.len());
-        let question = match documents {
-            0 => format!("Delete the project {name}?"),
-            1 => format!("Delete the project {name} and the document inside it?"),
-            n => format!("Delete the project {name} and the {n} documents inside it?"),
-        };
-        let consequence = if cfg!(target_arch = "wasm32") {
-            "This can't be undone."
+        let question = if cfg!(target_arch = "wasm32") {
+            words::projects_delete_project_for_good(name, documents)
         } else {
-            "It moves to the Trash."
+            words::projects_delete_project(name, documents)
         };
-        let question = format!("{question} {consequence}");
         Some(crate::explorer::delete_confirm(
             question,
             Message::Home(HomeMessage::CancelDeleteProject),
@@ -1249,18 +1246,13 @@ impl App {
     fn delete_collection_dialog(&self) -> Option<iced::Element<'_, Message>> {
         let name = self.home.confirm_delete_collection.as_ref()?;
         let projects = self.collection_projects(name).len();
-        let question = match projects {
-            0 => format!("Delete the collection {name}?"),
-            1 => format!("Delete the collection {name} and the project inside it?"),
-            n => format!("Delete the collection {name} and the {n} projects inside it?"),
-        };
-        let consequence = match (cfg!(target_arch = "wasm32"), projects) {
-            (true, _) => "This can't be undone.",
-            (false, 0) => "It moves to the Trash.",
-            (false, _) => "The collection and its projects move to the Trash.",
+        let question = if cfg!(target_arch = "wasm32") {
+            words::projects_delete_collection_for_good(name, projects)
+        } else {
+            words::projects_delete_collection(name, projects)
         };
         Some(crate::explorer::delete_confirm(
-            format!("{question} {consequence}"),
+            question,
             Message::Home(HomeMessage::CancelDeleteCollection),
             Message::Home(HomeMessage::DeleteCollection),
         ))
@@ -1489,13 +1481,6 @@ impl App {
         if let Some(banner) = banner {
             layers = layers.push(banner);
         }
-        let above_buttons =
-            workspace_kit::view_frame::FLOAT_MARGIN + icara::floating::FLOATING_HEIGHT + 8.0;
-        if let Some(list) =
-            self.switcher_list(workspace_kit::view_frame::FLOAT_MARGIN, above_buttons)
-        {
-            layers = layers.push(self.in_safe_area(list));
-        }
         if let Some(menu) = self.tab_menu() {
             layers = layers.push(menu);
         }
@@ -1618,6 +1603,7 @@ impl App {
             }))
             .push((!upright_drawer).then(|| icara::shield(self.switcher_button(false))))
             .spacing(8);
+        let left = self.with_switcher_list(left);
         let search = (phone && !upright_drawer).then(|| {
             icara::tooltip(
                 icara::shield(
@@ -1718,7 +1704,7 @@ impl App {
         let settings: iced::Element<'_, Message> = if self.page().class == SizeClass::Compact {
             // The word would leave the search field no room.
             let button = icara::icon_button(icara::Icon::Settings, Some(open_settings()));
-            icara::tooltip(button.name(crate::settings::LABEL), crate::settings::LABEL)
+            icara::tooltip(button.name(settings_open()), settings_open())
         } else {
             settings_button().into()
         };
@@ -2781,7 +2767,7 @@ const fn open_settings() -> Message {
 }
 
 fn settings_button<'a>() -> icara::Button<'a, Message> {
-    icara::pill_button(crate::settings::LABEL, Some(open_settings()))
+    icara::pill_button(settings_open(), Some(open_settings()))
 }
 
 /// The `CADara` wordmark: serif CAD with a small ara.

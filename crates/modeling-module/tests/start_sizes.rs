@@ -4,7 +4,7 @@ use modeling_module::expression::{LengthUnit, Units};
 use modeling_module::inputs::NoProject;
 use modeling_module::operation::pattern::fitted_linear;
 use modeling_module::operation::sketch::Sketch;
-use modeling_module::tool::sizes::{default_depth, default_radius, Rounding};
+use modeling_module::tool::sizes::{default_depth, default_radius, within_room, Rounding};
 
 const IN: f64 = 25.4;
 
@@ -52,6 +52,19 @@ fn sizes_nothing_gives_a_scale_for_are_round_too() {
     );
     assert_same(default_radius(&[], Rounding::Millimeters), 1.0);
     assert_same(default_radius(&[], Rounding::Inches), 0.05 * IN);
+}
+
+#[test]
+fn a_size_larger_than_the_room_beside_its_edges_gets_a_round_one_that_leaves_some() {
+    let within = |size, room| within_room(size, room, Rounding::Millimeters);
+    assert_same(within(5.0, Some(2.0)), 1.0);
+    assert_same(within(2.0, Some(2.0)), 1.0);
+    assert_same(within(3.0, Some(4.0)), 3.0);
+    assert_same(within(5.0, None), 5.0);
+    assert_same(
+        within_room(0.2 * IN, Some(0.08 * IN), Rounding::Inches),
+        0.05 * IN,
+    );
 }
 
 #[test]

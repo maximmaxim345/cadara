@@ -23,7 +23,9 @@ step dialogs (`steps.md`).
    it opens picking what to split with.
 4. "Split with" takes one origin plane, datum plane (in the view or by its
    Design row), flat face or curved face, of another body or of the body
-   itself. One pick fills it and ends picking.
+   itself. One pick fills it and ends picking. While either field picks, the
+   bodies to split are light orange and what cuts them is blue
+   (`picking.md`, "How picks look").
 5. The selection seeds the fields. Selected faces choose the bodies they
    belong to while the part has several bodies. A selected Parts row
    chooses its body, and a face selected beside it, or any face while the
@@ -127,7 +129,9 @@ step dialogs (`steps.md`).
   place of the first and cuts off the same end. One that cuts off another
   end makes a new part.
 - Suppressing or deleting the Split makes one body again. Picks later steps
-  made on a new part then fail with their usual message and Pick again.
+  made on a new part then fail with their usual message and Pick again. A
+  step that picked the piece that stayed the part takes the whole body then,
+  with a warning (`naming.md` section 16), also when the Split fails.
 
 ## What the user sees, in errors and warnings
 

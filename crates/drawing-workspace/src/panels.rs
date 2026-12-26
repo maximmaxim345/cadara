@@ -382,6 +382,7 @@ impl DrawingWorkspace {
             let words = self.dimensions.words(id).unwrap_or_default();
             Some((format!("Dimension {words}"), tiles))
         });
+        let written_down = written.is_some();
         let (label, suggestions) = selected.map_or_else(
             || {
                 if let Some((label, tiles)) = written {
@@ -411,6 +412,7 @@ impl DrawingWorkspace {
             label,
             detail,
             suggestions,
+            selected: selected.is_some() || written_down,
             done: None,
             picks: Vec::new(),
             busy: state.is_some_and(|s| s.drag.is_some()),

@@ -7,6 +7,7 @@ use modeling_module::operation::sweep::{PathCurve, RoundProfile, Sweep};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::session_data::Draft;
 use modeling_module::ModelingModule;
+use modeling_workspace::viewport::state::PickRole;
 use uuid::Uuid;
 
 /// Middles of the straight top edges of [`rounded_box`].
@@ -117,6 +118,20 @@ fn a_click_on_a_rim_edge_picks_the_rim_and_another_drops_it() {
         "{swept} on {solid}"
     );
     assert!(draft(&part).preview, "the preview stays on while picking");
+    for field in ["profiles", "path"] {
+        part.msg(&format!("field:{field}"));
+        let picks = part.view_state().inbox.step_picks.clone();
+        assert_eq!(
+            picks.regions.len(),
+            1,
+            "the profile shows while {field} picks"
+        );
+        assert_eq!(
+            picks.on_model.len(),
+            8,
+            "the path shows while {field} picks"
+        );
+    }
 
     part.msg("emode:subtract");
     let (cut, errors) = shown(&mut part);
@@ -163,8 +178,9 @@ fn a_rim_edge_selected_before_the_tool_becomes_the_path() {
     part.msg("add:sweep");
     assert_eq!(edges(&part).len(), 8);
     part.msg("field:profiles");
-    let held = &part.view_state().inbox.held_picks;
-    assert_eq!(held.len(), 8, "the path stays drawn while Profiles picks");
+    let picks = part.view_state().inbox.step_picks.clone();
+    assert_eq!(picks.on_model.len(), 8, "the path stays drawn");
+    assert!((picks.on_model.iter()).all(|(_, role)| *role == PickRole::Kept));
     assert_eq!(part.take_notices(), Vec::<String>::new());
     part.msg("accept");
     let (_, errors) = shown(&mut part);

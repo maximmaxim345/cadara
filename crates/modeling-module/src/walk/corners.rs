@@ -410,7 +410,8 @@ impl Corner {
         if math::atan2(turn.norm(), into.dot(&out)) > SHARPEST_TURN {
             return Err(ProfileError::CornerTooTight);
         }
-        let axis = turn.normalize();
+        // The second joint of a path with one corner may lie where two curves run on straight.
+        let axis = turn.try_normalize(1e-9).unwrap_or(to.across);
         let outside = out.cross(&axis);
         // Upright on the ground with the axis along X, where the box around it measures both ways.
         let measured = Frame {

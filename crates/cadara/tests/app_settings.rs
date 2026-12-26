@@ -236,6 +236,51 @@ fn the_unit_and_the_scroll_input_are_chosen_in_the_box_and_stay_for_the_next_win
 }
 
 #[test]
+fn a_small_window_greys_the_touch_size_it_always_has() {
+    let _serial = serial();
+    let why = "Always on at this window size.";
+    let mut shell = shell(1440.0, 900.0);
+    shell.msg("settings");
+    assert!(!shell.shows_text(why));
+    for (width, height) in [(390.0, 844.0), (844.0, 390.0)] {
+        shell.resize(width, height);
+        assert!(shell.shows_text(why), "at {width}");
+        shell.click_text("Touch-sized controls");
+        assert!(shown(&shell, "touch=false"), "nothing changed at {width}");
+    }
+    shell.resize(1440.0, 900.0);
+    shell.click_text("Touch-sized controls");
+    assert!(shown(&shell, "touch=true"));
+    shell.density(false);
+}
+
+#[test]
+fn the_unit_of_a_document_is_where_the_settings_say_at_each_window_size() {
+    let _serial = serial();
+    for (width, height) in WINDOWS {
+        let mut shell = part(width, height);
+        shell.msg("settings");
+        let says = "To change it, open the menu of its title at the top of the side panels and pick Length.";
+        assert!(
+            shell.texts().iter().any(|text| text.ends_with(says)),
+            "at {width}"
+        );
+        shell.click_text("Close");
+        if width < 900.0 {
+            shell.msg("drawer");
+            shell.settle_page();
+        }
+        // The title in the side panels, not the tab or the switcher of the same name.
+        let title = (shell.texts_beside_card().into_iter())
+            .filter(|(text, _)| text == "Untitled 1")
+            .map(|(_, bounds)| bounds)
+            .min_by(|a, b| a.x.total_cmp(&b.x));
+        shell.page_click(title.expect("the title shows").center());
+        assert!(shell.shows_text("Length: Millimeters"), "at {width}");
+    }
+}
+
+#[test]
 fn the_print_dialog_and_the_settings_show_the_same_printer() {
     let _serial = serial();
     let mut shell = part(1440.0, 900.0);

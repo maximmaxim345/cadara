@@ -364,6 +364,9 @@ impl AssemblyWorkspace {
                 .closing_value(&cx.read(), number.limited())
                 .or_else(|| number.limited().get(&item));
             self.number_target = Some(number);
+        } else if icara::focus::shown().is_some() {
+            // The ring stays on its box, where a digit checks it again.
+            self.number_target = Some(number);
         } else if self.number_target == Some(number) {
             self.number_target = None;
         }

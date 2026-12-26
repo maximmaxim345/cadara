@@ -3,7 +3,7 @@ use iced::advanced::renderer::Headless;
 use iced::advanced::widget::{Operation, Tree};
 use iced::advanced::{clipboard, layout, mouse, Layout, Shell};
 use iced::time::{Duration, Instant};
-use iced::{touch, window, Element, Event, Font, Pixels, Point, Rectangle, Size, Vector};
+use iced::{touch, window, Element, Event, Pixels, Point, Rectangle, Size, Vector};
 
 const HELP: ToolHelp = ToolHelp {
     frames: &[drawings::EXTRUDE_1, drawings::EXTRUDE_2],
@@ -44,8 +44,9 @@ impl Toolbar {
     }
 
     fn showing(mut element: Element<'static, ()>) -> Self {
+        icara::fonts::load();
         let renderer = iced::futures::executor::block_on(iced::Renderer::new(
-            Font::DEFAULT,
+            icara::fonts::SANS,
             Pixels(16.0),
             Some("tiny-skia"),
         ))

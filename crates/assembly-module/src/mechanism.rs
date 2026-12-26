@@ -1885,7 +1885,16 @@ impl Mechanism {
         let mut nearest = off(values) * (1.0 - ROUNDING);
         let mut best = None;
         let placed = self.place(values);
-        for way in open_ways(&self.growth(&placed, free), free.columns.len()) {
+        let open = open_ways(&self.growth(&placed, free), free.columns.len());
+        let mut ways = open.clone();
+        // Rounding picks the ways out of all that are open at once, so those between them count too.
+        for (index, way) in open.iter().enumerate() {
+            for other in &open[index + 1..] {
+                let between = |by: f64| way.iter().zip(other).map(|(a, b)| a + b * by).collect();
+                ways.extend([between(1.0), between(-1.0)]);
+            }
+        }
+        for way in ways {
             for step in [DEAD_STEP, -DEAD_STEP] {
                 let within = |there: &Vec<f64>| {
                     self.passed(there, free).next().is_none() && !self.flips(values, there)

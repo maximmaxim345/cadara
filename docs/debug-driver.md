@@ -349,6 +349,11 @@ pick one. `msg viewmenu` opens or closes the `View ▾` menu.
 `msg scrollinput:<auto|wheel|touchpad>` sets the Scroll input setting,
 saved in the library state of the projects root.
 
+`msg language:test` has the app speak the test language until it quits: English
+with accents, longer by about 40 percent, each text between ‹ and ›. A text
+without its › is cut off, one without accents is not in the catalog
+(`docs/specs/texts.md`). `msg language:en` goes back to English.
+
 `msg settings` opens the settings of the app and `msg settings:close` closes
 them (`docs/specs/settings.md`). `msg settingsname:<name>` types the display
 name (`_` for a space), and while the box is open the messages of the printer

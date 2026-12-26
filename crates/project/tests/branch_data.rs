@@ -6,7 +6,7 @@ mod common;
 
 use common::*;
 use project::{
-    BranchId, ChangeBuilder, CreateBranchError, DataId, DuplicateDocumentError, LogPayload,
+    BranchId, ChangeBuilder, CreateBranchError, DataId, DuplicateDocumentError, LogKey, LogPayload,
     MergeBranchError, ModuleRegistry, Project, TakenError, UserId,
 };
 use wasm_bindgen_test::wasm_bindgen_test;
@@ -59,6 +59,103 @@ fn shown(project: &Project, reg: &ModuleRegistry, data: DataId) -> (i32, i32) {
     let view = project.create_view(reg).unwrap();
     let data = view.open_data_by_id::<MinimalTestModule>(data).unwrap();
     (data.persistent.num, data.session_data.num)
+}
+
+/// Turns the camera, which the test module stands in for with a number.
+fn orbit(project: &mut Project, reg: &ModuleRegistry, data: DataId, num: i32) {
+    let view = project.create_view(reg).unwrap();
+    let mut cb = ChangeBuilder::from(&*project);
+    view.open_data_by_id::<MinimalTestModule>(data)
+        .unwrap()
+        .apply_persistent_user(num, &mut cb);
+    project.apply_user_state(cb, reg).unwrap();
+}
+
+/// The saved number of `data` on the open branch and the one of this user's state.
+fn looks(project: &Project, reg: &ModuleRegistry, data: DataId) -> (i32, i32) {
+    let view = project.create_view(reg).unwrap();
+    let data = view.open_data_by_id::<MinimalTestModule>(data).unwrap();
+    (data.persistent.num, data.persistent_user.num)
+}
+
+/// The key of the newest design change, where a point of History lies.
+fn newest_change(project: &Project) -> LogKey {
+    let mut log = project.log().iter().rev();
+    let change = log.find(|entry| matches!(entry.payload(), LogPayload::Changes(_)));
+    change.unwrap().key()
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_branch_starts_with_the_user_state_of_now_from_every_point() {
+    let reg = registry();
+    let (mut p, data) = project_with_data(&reg);
+    orbit(&mut p, &reg, data, 1);
+    let older = p.heads_at(newest_change(&p));
+    edit(&mut p, &reg, data, 6);
+    let newest = p.heads_at(newest_change(&p));
+    orbit(&mut p, &reg, data, 2);
+    for (name, taken, num) in [("Older", older, 5), ("Newest", newest, 6)] {
+        p.switch_branch(BranchId::main());
+        let branch = BranchId::new();
+        p.create_branch_at(branch, name, BranchId::main(), taken, &reg)
+            .unwrap();
+        assert_eq!(looks(&p, &reg, data), (num, 2), "{name}");
+        orbit(&mut p, &reg, data, 3);
+        assert_eq!(looks(&p, &reg, data), (num, 3), "{name}");
+        p.switch_branch(BranchId::main());
+        assert_eq!(looks(&p, &reg, data), (6, 2), "Main keeps its own");
+    }
+    let mut saved = Project::from_bytes(&p.to_bytes(&reg).unwrap(), &reg).unwrap();
+    saved.set_user(robin(), Some("Robin".into()));
+    assert_eq!(looks(&saved, &reg, data), (6, 2));
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_branch_at_the_present_repeats_no_user_state() {
+    let reg = registry();
+    let (mut p, data) = project_with_data(&reg);
+    orbit(&mut p, &reg, data, 2);
+    p.create_branch(BranchId::new(), "Tall", &reg).unwrap();
+    assert_eq!(looks(&p, &reg, data), (5, 2));
+    let states = p.log().iter();
+    let states = states.filter(|entry| matches!(entry.payload(), LogPayload::UserState(_)));
+    assert_eq!(states.count(), 2, "the camera and the open branch");
+}
+
+/// What another user turned is theirs, and what old builds wrote for everyone lies under what
+/// the user turned.
+#[wasm_bindgen_test(unsupported = test)]
+fn a_branch_takes_the_state_of_its_maker_along_over_the_shared_one() {
+    let reg = registry();
+    let (mut p, data) = project_with_data(&reg);
+    orbit(&mut p, &reg, data, 1);
+    edit(&mut p, &reg, data, 6);
+    let taken = p.heads_at(newest_change(&p));
+    p.set_user(UserId::local(), None);
+    orbit(&mut p, &reg, data, 7);
+    p.set_user(UserId::new(), Some("Alex".into()));
+    orbit(&mut p, &reg, data, 8);
+    p.set_user(robin(), Some("Robin".into()));
+    assert_eq!(looks(&p, &reg, data), (6, 1));
+    p.create_branch_at(BranchId::new(), "Tall", BranchId::main(), taken, &reg)
+        .unwrap();
+    assert_eq!(looks(&p, &reg, data), (6, 1));
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_branch_made_while_user_state_is_held_shows_it_and_writes_it_later() {
+    let reg = registry();
+    let (mut p, data) = project_with_data(&reg);
+    p.hold_user_state(true);
+    let taken = p.heads_at(newest_change(&p));
+    orbit(&mut p, &reg, data, 4);
+    p.create_branch_at(BranchId::new(), "Tall", BranchId::main(), taken, &reg)
+        .unwrap();
+    assert_eq!(looks(&p, &reg, data), (5, 4));
+    p.hold_user_state(false);
+    assert_eq!(looks(&p, &reg, data), (5, 4));
+    p.switch_branch(BranchId::main());
+    assert_eq!(looks(&p, &reg, data), (5, 4));
 }
 
 #[wasm_bindgen_test(unsupported = test)]

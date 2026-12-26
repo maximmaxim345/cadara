@@ -428,6 +428,7 @@ impl App {
         native_pinch::install();
         #[cfg(target_os = "macos")]
         native_quit::install();
+        texts::ask_for_finger(icara::pointer::words_for_finger);
         let reg = registry();
         let (project, project_view) = Self::blank_project(&reg);
         let root = storage::layout::projects_root();
@@ -440,6 +441,7 @@ impl App {
         let (library_state, state_reset) = workspace_kit::ui::library::open_state(&root);
         let preview_guards = workspace_kit::ui::recovery::PreviewGuards::default();
         icara::density::start(library_state.touch_density);
+        icara::pointer::start();
         let mut app = Self {
             project,
             project_view,

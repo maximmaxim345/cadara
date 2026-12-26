@@ -75,6 +75,10 @@
     "Bodies",
     "Mirror",
     "Circular",
+    "Hexagon",
+    "Snap fit",
+    "Round",
+    "Hollow",
     "Angle",
     "X",
     "Y",
@@ -160,10 +164,10 @@
       ],
       "start": "solid",
       "steps": [
-        "Click [Sketch], then the rim of the open box.",
-        "Click [Project], the outer edges of the rim, then [Done].",
-        "Click [Finish and extrude] and set the Depth.",
-        "Click [New body], then [Accept]."
+        "Click [Lid], then the rim of the open box.",
+        "Set the Gap between the lid and the box: Tight, Sliding or Loose.",
+        "For a lid that clicks into the box, click [Snap fit].",
+        "Click [Accept]."
       ]
     },
     {
@@ -220,7 +224,7 @@
       "start": "solid",
       "steps": [
         "Click [Hole], then the flat face where the screw goes in.",
-        "Set the Diameter a little larger than the screw, such as 3.4 mm for M3.",
+        "Open the Size list and choose the screw, such as M3. The hole gets a little wider than it.",
         "Click [Countersink] or [Counterbore] to sink its head in, or [All] to drill right through.",
         "Click [Accept]."
       ]
@@ -240,11 +244,9 @@
       ],
       "start": "solid",
       "steps": [
-        "Click [Sketch], then the face the nut goes into.",
-        "Click [Circumscribed polygon], a kind of Polygon, then the middle of the nut.",
-        "Type the width of the nut and 0.4 mm more into the ⌀ number, such as 5.9 mm for M3. Press Enter.",
-        "Click [Finish and extrude] and set the Depth a little over the height of the nut, such as 2.6 mm for M3.",
-        "Click [Flip], so it cuts into the part, then [Accept]."
+        "Click [Hole], then the flat face the nut goes into. A click on the round edge of a screw hole puts the nut in its middle.",
+        "Click [Hexagon], open the Size list and choose the nut, such as M3. The pocket gets a little larger than it.",
+        "Click [Accept]."
       ]
     },
     {
@@ -408,10 +410,11 @@
       ],
       "start": "part",
       "steps": [
-        "Click [Sketch], then an upright blue square. Draw the path with [Line], from where the lines cross.",
+        "Click [Sketch], then an upright blue square. Draw the path with [Line].",
         "For each bend click [Fillet], then the corner. Set a Radius larger than the rod is thick and click [Accept]. Then click [Finish].",
-        "Click [Sketch], then the flat blue square. Draw a [Circle] around the same spot. Click [Finish].",
-        "Click [Sweep], then the path, then [Accept]."
+        "Click [Sweep], then [Round], then the path.",
+        "Set the Diameter. For a tube click [Hollow] and set the Thickness of its wall.",
+        "Click [Accept]."
       ]
     },
     {
@@ -420,8 +423,6 @@
         "coil",
         "helix",
         "spiral",
-        "thread",
-        "screw",
         "wound",
         "worm"
       ],
@@ -585,13 +586,10 @@
       ],
       "start": "bodies",
       "steps": [
-        {
-          "text": "Click [Measure], then an edge, or the round face, of the part that goes in. Click [Measure] again.",
-          "small": "Click [Measure], then an edge, or the round face, of the part that goes in. Click [Close]."
-        },
-        "Click [Sketch], then the face of the other part. Draw the hole with [Circle] or [Rect].",
-        "Click [Dimension] and make each width 0.4 mm larger, so a printed part has 0.2 mm on each side. Click [Done].",
-        "Click [Finish and extrude], set the Depth, then click [Flip] and [Accept]."
+        "Click [Move] and put the part that goes in where it sits later, inside the other one.",
+        "Click [Combine], then [Subtract]. Click the part that gets the opening, then the one that goes in.",
+        "Click [Keep the other bodies too], so both parts stay. Set the Gap: Tight, Sliding or Loose.",
+        "Click [Accept]."
       ]
     },
     {
@@ -694,6 +692,7 @@
       ],
       "start": "sketch",
       "steps": [
+        "To draw a rectangle around its middle, click [Center rectangle], a kind of Rect, then the middle and a corner.",
         "To center a point on a line, click [Midpoint], then the point and the line.",
         "To make two lines the same length, click [Equal], then both.",
         "To straighten a line, click [Horizontal] or [Vertical], then the line."

@@ -1235,6 +1235,8 @@ impl<'a> WalkState<'a> {
             })
             .collect();
         let taken = |id: &BodyId| led.get(id).and_then(|(_, taken)| taken.clone());
+        let from_here = self.steps.iter().skip_while(|s| s.id != step.id);
+        let later: HashSet<Uuid> = from_here.skip(1).map(|s| s.id).collect();
         let mut warnings = Vec::new();
         for (ids, pick_again) in &fields {
             let now: Vec<BodyId> = ids.iter().filter_map(taken).collect();
@@ -1256,6 +1258,8 @@ impl<'a> WalkState<'a> {
                 "A picked body was repaired from its faces, check it.".into()
             } else if ids.iter().any(unclear) {
                 "A picked body may be another piece of a cut, check it.".into()
+            } else if (ids.iter()).any(|id| pieces.rejoined(id, marks, |s| later.contains(&s))) {
+                "A picked piece is no longer cut off from the rest of its body, check it.".into()
             } else if let Some(maker) = ids.iter().find_map(unsure) {
                 let name = self.step_names.get(&maker).cloned().unwrap_or_default();
                 format!("A region of {name} changed, so a picked body may be the other half of a cut, check it.")

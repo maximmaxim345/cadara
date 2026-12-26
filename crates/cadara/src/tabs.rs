@@ -1047,13 +1047,30 @@ impl App {
         )
     }
 
-    /// The open documents above the switcher, `bottom` px above the window's lower edge, with Projects first.
-    pub(crate) fn switcher_list(
-        &self,
-        left: f32,
-        bottom: f32,
-    ) -> Option<iced::Element<'_, Message>> {
-        use iced::widget::{container, mouse_area, row, space, text};
+    /// The floating `buttons` with the switcher among them, its list open above them.
+    pub(crate) fn with_switcher_list<'a>(
+        &'a self,
+        buttons: iced::widget::Row<'a, Message>,
+    ) -> iced::Element<'a, Message> {
+        let margin = workspace_kit::view_frame::FLOAT_MARGIN;
+        let safe = self.safe_area;
+        icara::open_above(
+            buttons,
+            self.switcher_list(),
+            self.window,
+            iced::Padding {
+                top: safe.top + margin,
+                right: safe.right + margin,
+                bottom: safe.bottom + margin,
+                left: safe.left + margin,
+            },
+            Message::Tab(TabMessage::ToggleSwitcher),
+        )
+    }
+
+    /// The open documents with Projects first, while the switcher is open.
+    fn switcher_list(&self) -> Option<iced::Element<'_, Message>> {
+        use iced::widget::{container, row, text};
         use iced::Length::Fill;
         if !self.tab_strip.switcher {
             return None;
@@ -1131,24 +1148,11 @@ impl App {
         .padding(6)
         .width(280)
         .max_height(420);
-        Some(
-            iced::widget::stack![
-                mouse_area(container(space()).width(Fill).height(Fill))
-                    .on_press(Message::Tab(TabMessage::ToggleSwitcher)),
-                container(icara::shield(icara::focus::dropdown(
-                    list,
-                    0,
-                    Message::Tab(TabMessage::ToggleSwitcher),
-                )))
-                .align_bottom(Fill)
-                .padding(iced::Padding {
-                    left,
-                    bottom,
-                    ..iced::Padding::ZERO
-                }),
-            ]
-            .into(),
-        )
+        Some(icara::shield(icara::focus::dropdown(
+            list,
+            0,
+            Message::Tab(TabMessage::ToggleSwitcher),
+        )))
     }
 }
 
