@@ -189,6 +189,8 @@ pub enum DraftMessage {
     Interlock,
     /// Turns a joint limit on at the joint's current value, or off.
     ToggleLimit(Number),
+    /// A press on the greyed box of a number.
+    PressGreyed(Number),
     Activate(SnapField),
     Clear(SnapField),
     /// Puts an edge snap on the other face along its edge.
@@ -749,6 +751,7 @@ impl AssemblyWorkspace {
             DraftMessage::UseTeeth => self.use_teeth(cx),
             DraftMessage::Interlock => self.interlock_teeth(cx),
             DraftMessage::ToggleLimit(number) => self.toggle_joint_limit(cx, number),
+            DraftMessage::PressGreyed(number) => return self.press_greyed(cx, number),
             DraftMessage::Activate(field) if self.field == Some(field) => {
                 self.deactivate_field(&cx.read());
             }

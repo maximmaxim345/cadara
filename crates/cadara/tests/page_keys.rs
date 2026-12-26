@@ -232,6 +232,57 @@ fn tab_closes_the_open_documents_of_a_phone() {
     assert!(shell.ui_ring().is_some_and(|ring| ring != "Untitled 1"));
 }
 
+/// Brings the ring to the button of the open documents.
+fn to_open_documents(shell: &mut ShellHarness) {
+    for _ in 0..6 {
+        shell.ui_key("Tab");
+        until_end(shell, "Open documents");
+        if shell.ui_ring().as_deref() == Some("Open documents") {
+            return;
+        }
+    }
+    panic!("no way to the open documents, only {:?}", shell.ui_ring());
+}
+
+#[test]
+fn the_open_documents_take_the_same_keys_on_projects() {
+    let _serial = serial();
+    let mut shell = part(390.0);
+    assert!(shell.shows_text("View"), "a document is open");
+    to_open_documents(&mut shell);
+    shell.ui_key("Space");
+    shell.ui_key("Space");
+    assert!(!shell.shows_text("No closed document to reopen"), "closed");
+    assert!(!shell.shows_text("View"), "Projects is open");
+    for close in ["Escape", "Tab"] {
+        to_open_documents(&mut shell);
+        shell.ui_key("Space");
+        assert_eq!(shell.ui_ring().as_deref(), Some("Projects"));
+        shell.ui_key("ArrowDown");
+        assert_eq!(shell.ui_ring().as_deref(), Some("Untitled 1"));
+        shell.ui_key("ArrowUp");
+        assert_eq!(shell.ui_ring().as_deref(), Some("Projects"));
+        shell.ui_key(close);
+        assert!(
+            !shell.shows_text("No closed document to reopen"),
+            "{close} closes the list"
+        );
+    }
+}
+
+#[test]
+fn a_held_space_opens_the_open_documents_and_picks_none() {
+    let _serial = serial();
+    let mut shell = part(390.0);
+    to_open_documents(&mut shell);
+    shell.ui_hold_key("Space", 3);
+    assert_eq!(shell.ui_ring().as_deref(), Some("Projects"));
+    assert!(shell.shows_text("No closed document to reopen"), "open");
+    shell.ui_key("Escape");
+    assert!(!shell.shows_text("No closed document to reopen"), "closed");
+    assert_eq!(shell.ui_ring().as_deref(), Some("Open documents"));
+}
+
 #[test]
 fn tab_and_f6_start_on_the_tool_in_use() {
     let _serial = serial();

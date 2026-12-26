@@ -84,8 +84,9 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   the caret from Tab.
 - A digit or a letter typed while the ring is on something else goes to the next number
   after it, so `10`, Tab, `5`, Enter, Enter sets two numbers and accepts, also
-  with a button between them. The field opens with the digit itself, so a
-  Space or Enter typed right after it is part of the typing.
+  with a button between them. On the unchecked box of a joint's limit it
+  checks the limit and goes to its number. The field opens with the digit
+  itself, so a Space or Enter typed right after it is part of the typing.
 - Without a ring everything works as before: Space opens the tool search,
   Enter accepts, and letters go to the number with the blue outline
   (`ux-core.md` 2.4.1) or start their tool in a dialog without one.

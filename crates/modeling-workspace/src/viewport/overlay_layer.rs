@@ -883,6 +883,7 @@ impl OverlayLayer {
             for (buffer, color) in [
                 (&planes.fill, &self.colors.plane_fill),
                 (&planes.picked, &self.colors.plane_picked),
+                (&planes.kept, &self.colors.plane_kept),
                 (&planes.hover, &self.colors.plane_hover),
             ] {
                 if let Some((buffer, count)) = buffer {
@@ -899,6 +900,16 @@ impl OverlayLayer {
                     &self.colors.plane_edge.bind_group,
                     buffer,
                     0..*count,
+                );
+            }
+            if let Some(outline) = &planes.kept_outline {
+                self.strokes.draw(
+                    render_pass,
+                    outline,
+                    StrokeDepth::Tested,
+                    false,
+                    |s| self.colors.stroke(s),
+                    &self.camera_bind_group,
                 );
             }
         }

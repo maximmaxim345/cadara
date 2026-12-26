@@ -13,13 +13,14 @@ const SELECTED_COLOR: [f32; 4] = opaque(SELECTED_TINT);
 /// The tints of faces nearly the color above, lighter than such a face is ever lit.
 const PALE_HOVER_COLOR: [f32; 4] = [0.72, 0.85, 1.0, 1.0];
 const PALE_SELECTED_COLOR: [f32; 4] = [1.0, 0.86, 0.62, 1.0];
-/// The [`BodyWash`]es over whole bodies in their order, lighter than the tints and thin enough
+/// The [`BodyWash`]es over whole bodies and kept faces in their order, lighter than the tints and thin enough
 /// that the shading below still shows the shape.
-const WASH_COLORS: [[f32; 4]; 4] = [
+const WASH_COLORS: [[f32; 4]; 5] = [
     [1.0, 0.70, 0.32, 0.50],
     [1.0, 0.92, 0.76, 0.60],
     [0.45, 0.68, 1.0, 0.35],
     [0.80, 0.90, 1.0, 0.50],
+    [0.38, 0.62, 1.0, 0.65],
 ];
 const EDGE_COLOR: [f32; 4] = [0.15, 0.15, 0.15, 1.0];
 /// Ink around the hatched caps of a section.
@@ -70,6 +71,8 @@ const PLANE_HOVER_COLOR: [f32; 4] = [0.30, 0.55, 0.90, 0.30];
 const PLANE_EDGE_COLOR: [f32; 4] = [0.27, 0.495, 0.81, 1.0];
 /// The plane a plane field holds, `SELECTED_COLOR` tint.
 const PLANE_PICKED_COLOR: [f32; 4] = [0.95, 0.60, 0.15, 0.30];
+/// The plane the open step keeps, `ACCENT` too, over an outline that sets it off from the offered ones.
+const PLANE_KEPT_COLOR: [f32; 4] = [0.30, 0.55, 0.90, 0.35];
 /// Ground grid lines and the colored world axes on it.
 pub(super) const GRID_MINOR_COLOR: [f32; 4] = [0.30, 0.30, 0.33, 0.10];
 pub(super) const GRID_MAJOR_COLOR: [f32; 4] = [0.25, 0.25, 0.28, 0.25];
@@ -95,7 +98,7 @@ pub(super) struct Colors {
     pub(super) selected: ColorBinding,
     pub(super) pale_hover: ColorBinding,
     pub(super) pale_selected: ColorBinding,
-    washes: [ColorBinding; 4],
+    washes: [ColorBinding; 5],
     pub(super) edge: ColorBinding,
     cut: ColorBinding,
     slice: ColorBinding,
@@ -126,6 +129,7 @@ pub(super) struct Colors {
     pub(super) plane_hover: ColorBinding,
     pub(super) plane_edge: ColorBinding,
     pub(super) plane_picked: ColorBinding,
+    pub(super) plane_kept: ColorBinding,
     snap: ColorBinding,
     halo: ColorBinding,
     x_axis: ColorBinding,
@@ -198,6 +202,7 @@ impl Colors {
             plane_hover: color(PLANE_HOVER_COLOR),
             plane_edge: color(PLANE_EDGE_COLOR),
             plane_picked: color(PLANE_PICKED_COLOR),
+            plane_kept: color(PLANE_KEPT_COLOR),
             snap: color(SNAP_COLOR),
             halo: color(HALO_COLOR),
             x_axis: color(X_AXIS_COLOR),

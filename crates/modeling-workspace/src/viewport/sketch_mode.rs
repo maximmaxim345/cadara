@@ -6,6 +6,7 @@ use modeling_module::operation::sketch::{Point2D, ResolvedFrame, Sketch, SketchE
 use modeling_module::operation::sketch_solve::move_to;
 use modeling_module::operation::sketch_text::SketchText;
 use modeling_module::operation::text_path::TextPath;
+use modeling_module::operation::JOIN_DISTANCE;
 use modeling_module::oval::OvalPart;
 use std::f64::consts::TAU;
 use uuid::Uuid;
@@ -717,6 +718,15 @@ const REST_PX: f64 = 4.0;
 /// little more than the radius a click snaps to it from.
 pub const CLOSING_REACH: f32 = 14.0;
 
+/// What places a shape.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Placing {
+    #[default]
+    Click,
+    /// Enter, which keeps a typed length wherever the pointer lies.
+    Enter,
+}
+
 /// Clicks accumulated toward the current shape plus what the next click adds.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ToolState {
@@ -736,6 +746,8 @@ pub struct ToolState {
     closers: Vec<Uuid>,
     /// Where they lie, which the chain's values and signs keep clear of.
     pub closing: Vec<Point2D>,
+    /// What places the shape right now.
+    placing: Placing,
     /// The side of the line being drawn its length shows on, 1 or -1 across its ruler.
     pub line_side: Option<f64>,
     /// Constraints the next click adds, for the glyphs beside the cursor.
@@ -835,22 +847,24 @@ impl ToolState {
         for change in changes {
             drawn.apply_change(change.clone());
         }
-        self.closers = match (self.pending.first(), self.chain_start) {
-            (Some(end), Some(start)) => loop_ends(&drawn, end.point, start),
-            _ => vec![],
-        };
+        self.closers = self.pending.first().map_or_else(Vec::new, |end| {
+            loop_ends(&drawn, end.point, self.chain_start.unwrap_or(end.point))
+        });
         self.find_closing(&drawn);
     }
 
     /// Finds where the points that close the chain lie in `sketch` now.
     fn find_closing(&mut self, sketch: &Sketch) {
-        // A chain of one line only runs back over itself on its first point.
-        let first = self.chain_start.filter(|_| self.chain.len() < 2);
-        self.closing = self
-            .closers
-            .iter()
-            .filter(|id| self.chain_start.is_some() && Some(**id) != first)
+        // Up to its second line a chain only runs back over itself on its first point.
+        let first = self
+            .chain_start
+            .or_else(|| self.pending.first().map(|p| p.point))
+            .filter(|_| self.chain.len() < 2)
+            .and_then(|id| sketch.point_position(id));
+        self.closing = (self.closers.iter())
+            .filter(|_| !self.pending.is_empty())
             .filter_map(|id| sketch.point_position(*id))
+            .filter(|at| first.is_none_or(|first| dist2d(first, *at) > JOIN_DISTANCE))
             .collect();
     }
 
@@ -1186,8 +1200,17 @@ struct Proposal {
     sizes: Vec<SketchConstraint>,
     /// What `sizes` measure on while the click completes no shape.
     trial: Vec<SketchChange>,
-    /// Whether the click closes the chain in place of the typed length.
-    unsized_close: bool,
+    /// How a line with a typed length closes the chain, `None` while it does not.
+    close: Option<Close>,
+}
+
+/// How a line with a typed length closes its chain.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Close {
+    /// The pointer lies on a point that closes it, which goes before the length.
+    AtPointer,
+    /// The length ends on such a point.
+    AtLength,
 }
 
 /// Where a cursor lands on the sketch plane, in sketch units, with the screen pixels per unit there.
@@ -1209,21 +1232,34 @@ fn propose(
     if tool != SketchTool::Line || state.free || !state.holds_size() {
         return proposal;
     }
-    // A typed length would stop short of the point that closes the chain, which wins over it.
-    let aimed = (state.closing.iter())
-        .any(|at| dist2d(*at, cursor.pos) * cursor.px_per_world <= POINT_SNAP_PX);
-    if !aimed {
-        return proposal;
-    }
+    // A typed length would stop short of the point that closes the chain, which wins over it, and
+    // one that ends right on the point would not join it.
+    let aimed = state.placing == Placing::Click
+        && (state.closing.iter())
+            .any(|at| dist2d(*at, cursor.pos) * cursor.px_per_world <= POINT_SNAP_PX);
+    let landed = state.pending.first().and_then(|start| {
+        let length = dist2d(start.pos, proposal.pos);
+        // The pointer only points the way roughly, so the length decides.
+        (state.closing.iter().copied()).find(|at| {
+            (dist2d(start.pos, *at) - length).abs() <= JOIN_DISTANCE
+                && dist2d(*at, proposal.pos) * cursor.px_per_world <= POINT_SNAP_PX
+        })
+    });
+    let (pos, close) = match landed {
+        _ if aimed => (cursor.pos, Close::AtPointer),
+        Some(at) => (at, Close::AtLength),
+        None => return proposal,
+    };
     let untyped = ToolState {
         typed: [None; 2],
         ..state.clone()
     };
     ids.next = 0;
+    let cursor = Cursor { pos, ..cursor };
     let closing = propose_sized(tool, &untyped, ids, classified, cursor, sketch);
     if closing.output.finished {
         Proposal {
-            unsized_close: true,
+            close: Some(close),
             ..closing
         }
     } else {
@@ -1251,7 +1287,7 @@ fn propose_sized(
         guide: vec![],
         sizes: vec![],
         trial: vec![],
-        unsized_close: false,
+        close: None,
     };
     match tool {
         SketchTool::Select | SketchTool::Project | SketchTool::Constrain(_) => {}
@@ -1794,10 +1830,13 @@ pub fn tool_click(
     }
     if out.committed {
         let formulas = std::mem::take(&mut state.formulas);
-        let typed = if proposal.unsized_close {
-            vec![]
-        } else {
-            sizes::typed_dimensions(tool, state, &proposal.sizes)
+        let typed = match proposal.close {
+            None => sizes::typed_dimensions(tool, state, &proposal.sizes),
+            Some(Close::AtPointer) => vec![],
+            Some(Close::AtLength) => {
+                let typed = sizes::typed_dimensions(tool, state, &proposal.sizes);
+                sizes::taking_freedom(held, &out.changes, typed)
+            }
         };
         for (index, id, change) in typed {
             out.changes.push(change);
@@ -2098,9 +2137,10 @@ pub fn place_at_cursor(
     sketch: &Sketch,
 ) -> Option<ToolOutput> {
     let cursor = state.cursor?;
-    // Only a click takes the point that closes the chain over a typed length.
-    state.closing.clear();
-    Some(tool_click(tool, state, cursor, sketch))
+    state.placing = Placing::Enter;
+    let out = tool_click(tool, state, cursor, sketch);
+    state.placing = Placing::Click;
+    Some(out)
 }
 
 /// One selected sketch element.

@@ -968,7 +968,8 @@ impl AssemblyWorkspace {
             let text = self
                 .closing_value(cx, number)
                 .map_or(text, |value| value_text(units, number.unit(), value));
-            return icara::side_tooltip(field(text), reason);
+            let pressed = Message::Draft(DraftMessage::PressGreyed(number));
+            return icara::side_tooltip(field(text).on_disabled_press(pressed), reason);
         }
         let field = field(text);
         let field = field
@@ -1121,15 +1122,35 @@ impl AssemblyWorkspace {
     }
 
     /// The number of the open dialog that typing goes to: the one entered or Tabbed to last, else
-    /// the first, none while a part parameter field takes typing or they are folded away.
+    /// the first, none while a part parameter field takes typing, they are folded away or the last
+    /// one entered or pressed is greyed, set by the other joints. An unchecked limit reached with
+    /// Tab counts, as typing checks it.
     pub(crate) fn typing_target(&self, cx: &ViewCx<'_>) -> Option<Number> {
         if self.override_target(cx).is_some() || self.position_folded(cx) {
             return None;
         }
+        let greyed = |n: Number| self.idle_reason(cx, n).is_some();
+        if self.number_target.is_some_and(greyed) {
+            return None;
+        }
         let numbers = self.live_numbers(cx);
         self.number_target
-            .filter(|n| numbers.contains(n))
+            .filter(|n| numbers.contains(n) || self.unchecked_limits(cx).contains(n))
             .or_else(|| numbers.first().copied())
+    }
+
+    /// A press on the greyed box of `number`: switches its limit on and opens it for typing. What
+    /// the other joints set takes none, so typing goes nowhere then.
+    pub(crate) fn press_greyed(&mut self, cx: &mut Cx<'_>, number: Number) -> iced::Task<Message> {
+        if !LIMITS.contains(&number) {
+            self.number_target = Some(number);
+            return iced::Task::none();
+        }
+        if self.unchecked_limits(&cx.read()).contains(&number) {
+            self.toggle_joint_limit(cx, number);
+        }
+        icara::system_keyboard::focus(field_id(number))
+            .chain(iced::widget::operation::select_all(field_id(number)))
     }
 
     /// The part parameter field of the open Insert or Parameters dialog that typing goes to, the
@@ -1209,6 +1230,7 @@ impl AssemblyWorkspace {
         let number = self
             .live_numbers(cx)
             .into_iter()
+            .chain(self.unchecked_limits(cx))
             .find(|number| Some(&field_id(*number)) == field);
         let over = Self::override_ids(cx)
             .into_iter()
@@ -1272,6 +1294,9 @@ impl AssemblyWorkspace {
         let Some(number) = self.typing_target(&cx.read()) else {
             return iced::Task::none();
         };
+        if self.unchecked_limits(&cx.read()).contains(&number) {
+            self.toggle_joint_limit(cx, number);
+        }
         if self.has_box(&cx.read(), number) {
             let text = match (self.typing_in_box(number), self.numbers.get(&number)) {
                 (true, Some(typed)) => format!("{typed}{text}"),
@@ -1623,10 +1648,41 @@ impl AssemblyWorkspace {
         .into()
     }
 
+    /// The limits under the Limits line of `joint`, those of its motion. In an assembly whose loops
+    /// close without limits, a joint closing one shows only those it had before, which still stop
+    /// a drag.
+    fn shown_limits(&self, cx: &ViewCx<'_>, joint: &Joint) -> Vec<Number> {
+        let unlimited = !Self::assembly(cx).solves_together()
+            && self
+                .built(cx)
+                .is_some_and(|b| b.joint_moves.contains(&(joint.id, None)));
+        let item = DraftItem::Joint(joint.clone());
+        let shown = |n: &Number| n.limits(joint.kind) && (!unlimited || n.get(&item).is_some());
+        LIMITS.into_iter().filter(shown).collect()
+    }
+
+    /// Whether one of the limits under the Limits line of `joint` is set, which keeps it open.
+    fn limit_set(&self, cx: &ViewCx<'_>, joint: &Joint) -> bool {
+        let item = DraftItem::Joint(joint.clone());
+        let limits = self.shown_limits(cx, joint);
+        limits.into_iter().any(|n| n.get(&item).is_some())
+    }
+
+    /// The unchecked limits the open dialog shows, which typing into checks, none while they are
+    /// folded away.
+    fn unchecked_limits(&self, cx: &ViewCx<'_>) -> Vec<Number> {
+        let open = |joint: &&Joint| cx.shared.limits_open || self.limit_set(cx, joint);
+        let Some(joint) = Self::draft_joint(cx).filter(open) else {
+            return Vec::new();
+        };
+        let item = DraftItem::Joint(joint.clone());
+        let mut limits = self.shown_limits(cx, joint);
+        limits.retain(|n| n.get(&item).is_none());
+        limits
+    }
+
     /// The Limits line, which shows a checkbox per limit of the joint's motion under it once it is
-    /// pressed or one is set, with the limit's number once checked. In an assembly
-    /// whose loops close without limits, a joint closing one shows only those it had before,
-    /// which still stop a drag.
+    /// pressed or one is set, with the limit's number once checked.
     fn limit_fields<'a>(
         &'a self,
         cx: &ViewCx<'a>,
@@ -1634,15 +1690,10 @@ impl AssemblyWorkspace {
     ) -> Option<iced::Element<'a, Message>> {
         use iced::widget::{column, row};
         let units = Self::units(cx);
-        let unlimited = !Self::assembly(cx).solves_together()
-            && self
-                .built(cx)
-                .is_some_and(|b| b.joint_moves.contains(&(joint.id, None)));
         let item = DraftItem::Joint(joint.clone());
         let mut rows = column![].spacing(4);
         let mut any = false;
-        let shown = |n: &Number| n.limits(joint.kind) && (!unlimited || n.get(&item).is_some());
-        for number in LIMITS.into_iter().filter(shown) {
+        for number in self.shown_limits(cx, joint) {
             any = true;
             let toggle = move |_| Message::Draft(DraftMessage::ToggleLimit(number));
             rows = rows.push(if number.get(&item).is_some() {
@@ -1654,9 +1705,11 @@ impl AssemblyWorkspace {
                 .align_y(iced::Alignment::Center)
             } else {
                 // A greyed field holds the place of the number checking it adds.
+                let pressed = Message::Draft(DraftMessage::PressGreyed(number));
                 row![
-                    icara::checkbox(number.label(joint.axis), false, toggle),
-                    icara::value_field::<Message>("", "", units.suffix(number.unit()))
+                    icara::number_checkbox(number.label(joint.axis), field_id(number), toggle),
+                    icara::value_field("", "", units.suffix(number.unit()))
+                        .on_disabled_press(pressed)
                 ]
                 .align_y(iced::Alignment::Center)
             });
@@ -1664,9 +1717,7 @@ impl AssemblyWorkspace {
         if !any {
             return None;
         }
-        let set = LIMITS
-            .into_iter()
-            .any(|number| shown(&number) && number.get(&item).is_some());
+        let set = self.limit_set(cx, joint);
         let open = set || cx.shared.limits_open;
         let line = if open { LIMITS_OPEN } else { LIMITS_FOLDED };
         let line = icara::fold_line(line, open, (!set).then_some(Message::ToggleLimits));

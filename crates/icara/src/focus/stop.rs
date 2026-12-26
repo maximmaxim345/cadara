@@ -42,6 +42,7 @@ pub fn stop<'a, Message>(
         on_choose: None,
         on_key: None,
         on_menu: None,
+        opens: None,
         radius: Box::new(|_| RADIUS_SM.into()),
         outset: 0.0,
     }
@@ -73,6 +74,7 @@ pub struct Stop<'a, Message> {
     on_choose: Option<Box<dyn Fn() -> Message + 'a>>,
     on_key: Option<OnKey<'a, Message>>,
     on_menu: Option<OnMenu<'a, Message>>,
+    opens: Option<Id>,
     radius: Box<dyn Fn(&Theme) -> Radius + 'a>,
     outset: f32,
 }
@@ -121,6 +123,13 @@ impl<'a, Message> Stop<'a, Message> {
     #[must_use]
     pub fn on_menu_maybe(mut self, on_menu: Option<impl Fn(Point) -> Message + 'a>) -> Self {
         self.on_menu = on_menu.map(|on_menu| Box::new(on_menu) as Box<_>);
+        self
+    }
+
+    /// Leaves a digit pressed with the ring on it to the page, which opens the number field `id` for it.
+    #[must_use]
+    pub fn opens_maybe(mut self, id: Option<Id>) -> Self {
+        self.opens = id;
         self
     }
 
@@ -212,6 +221,8 @@ pub struct Mark {
     chosen: bool,
     /// A screen reader pressed it.
     pub asked: bool,
+    /// The number field the page opens for a digit.
+    pub opens: Option<Id>,
 }
 
 /// What an operation gets after the content of a stop.
@@ -315,6 +326,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Stop<'_, Message>
             came_along: false,
             chosen: false,
             asked: false,
+            opens: self.opens.clone(),
         })
     }
 
@@ -334,6 +346,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Stop<'_, Message>
         mark.enabled = self.reached();
         mark.greyed = !self.enabled;
         mark.spoken = self.spoken;
+        mark.opens.clone_from(&self.opens);
         mark.ring &= mark.enabled;
         mark.asked &= self.enabled;
         tree.diff_children(std::slice::from_ref(&self.content));

@@ -115,7 +115,8 @@ pub use explorer::{
     RowLead,
 };
 pub use field::{
-    bare_checkbox, checkbox, checkbox_maybe, prompt_line, value_field, wide_text_field,
+    bare_checkbox, checkbox, checkbox_maybe, number_checkbox, prompt_line, value_field,
+    wide_text_field,
 };
 pub use finger_tap::finger_tap;
 pub use first_input::short_end;

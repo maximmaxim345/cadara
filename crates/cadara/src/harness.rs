@@ -1461,11 +1461,22 @@ impl WorkspaceHarness {
         let Some(mut stream) = iced_runtime::task::into_stream(task) else {
             return;
         };
-        while let Some(Some(action)) = stream.next().now_or_never() {
+        // What an operation found comes a poll or two after it ran.
+        let mut late = 0;
+        loop {
+            let action = match stream.next().now_or_never() {
+                Some(Some(action)) => action,
+                None if late > 0 => {
+                    late -= 1;
+                    continue;
+                }
+                _ => return,
+            };
             match action {
                 iced_runtime::Action::Output(message) => self.update(message),
                 iced_runtime::Action::Widget(operation) => {
                     run_operation(operation, |operation| self.operate(operation));
+                    late = 4;
                 }
                 _ => {}
             }

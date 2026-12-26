@@ -681,8 +681,10 @@ step would revert it.
   user's own changes act on it.
 - A `UserState` entry rides on a session and so on its branch: a view saved
   on a branch is seen on a branch that imports it, not from main before
-  that. That is acceptable. User state of project wide data, the open
-  branch, shows on every branch.
+  that. That is acceptable. A new branch gets what its maker's state on
+  the branch it starts from holds beyond the selected point as one
+  `UserState` entry after its line in the list (`branches.md` section 4).
+  User state of project wide data, the open branch, shows on every branch.
 - With the section rework it also holds the sections (several,
   each with its eye) and the steps and parts the user showed or hid, which
   left `.library/state.json` and now travel with the file and the history.

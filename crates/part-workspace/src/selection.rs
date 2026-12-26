@@ -54,18 +54,11 @@ use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::shared::Shared;
 use modeling_workspace::viewport::state::{
-    BodyRole, ModelingViewportState, PickMode, Picks, PointPick, SelectedPick, ShownAxis, SnapPick,
-    ViewState,
+    ModelingViewportState, PickMode, Picks, PointPick, SelectedPick, ShownAxis, SnapPick, ViewState,
 };
 use std::borrow::Cow;
 use std::collections::HashMap;
 use uuid::Uuid;
-
-fn picked_whole<'a>(bodies: impl IntoIterator<Item = &'a BodyId>) -> Vec<(BodyId, BodyRole)> {
-    (bodies.into_iter())
-        .map(|body| (body.clone(), BodyRole::Picked))
-        .collect()
-}
 
 /// A step input picked in the viewport.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -560,21 +553,6 @@ impl PickField {
             self,
             Self::Bodies | Self::MoveBody | Self::Target | Self::Tools
         )
-    }
-
-    /// How the view marks the bodies of this field, for the two of a Combine.
-    pub(crate) const fn mark(self) -> Option<icara::PickMark> {
-        match self {
-            Self::Target => Some(icara::PickMark {
-                color: icara::theme::ACCENT,
-                filled: false,
-            }),
-            Self::Tools => Some(icara::PickMark {
-                color: icara::theme::PICKED,
-                filled: true,
-            }),
-            _ => None,
-        }
     }
 
     /// The bodies the field holds in `operation`.
@@ -3239,7 +3217,7 @@ fn read_profiles(
 }
 
 /// Every region the stored references cover now, so both pieces of a split region show picked.
-fn seed_regions(
+pub fn seed_regions(
     state: &ModelingViewportState,
     sketch_id: Uuid,
     list: &[RegionRef],
@@ -3433,7 +3411,7 @@ fn show_path(curves: &[PathCurve], state: &mut ModelingViewportState) {
     }
 }
 
-fn chain_picks(chain: &CurveChain) -> Vec<(Uuid, Uuid)> {
+pub fn chain_picks(chain: &CurveChain) -> Vec<(Uuid, Uuid)> {
     chain.curves.iter().map(|c| (chain.sketch, *c)).collect()
 }
 
@@ -4915,17 +4893,20 @@ impl PartWorkspace {
             });
     }
 
-    /// Marks the points of the open Datum in the view.
-    pub(crate) fn sync_held_points(cx: &ViewCx<'_>) {
+    /// Marks the points of the open Datum or Align in the view.
+    pub(crate) fn sync_held_points(&self, cx: &ViewCx<'_>) {
         let model = Self::shown_model(cx);
         let held: Vec<glam::Vec3> = Self::draft(cx)
             .filter(|_| Self::session(cx).active_sketch.is_none())
-            .and_then(|draft| match &draft.item.operation {
-                ModelingOperation::Datum(datum) => Some(datum.kind.points()),
-                _ => None,
-            })
             .zip(model.as_ref())
-            .map_or_else(Vec::new, |(points, model)| {
+            .map_or_else(Vec::new, |(draft, model)| {
+                if let Some(align) = align_of(&draft.item.operation) {
+                    return self.align_points(cx, align);
+                }
+                let ModelingOperation::Datum(datum) = &draft.item.operation else {
+                    return Vec::new();
+                };
+                let points = datum.kind.points();
                 let at = points.iter().filter_map(|point| model.point_at(point));
                 #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
                 at.map(|p| glam::Vec3::new(p.x as f32, p.y as f32, p.z as f32))
@@ -4951,9 +4932,9 @@ impl PartWorkspace {
         }
     }
 
-    /// Draws the edges of the open Fillet, Chamfer, Flange, Convert to sheet or Sweep as picked while the
+    /// Draws the edges of the open Fillet, Chamfer, Flange or Convert to sheet as picked while the
     /// field holding them does not pick, the round edge the open Hole follows and its reference edges,
-    /// and the whole bodies of the step while a field takes bodies,
+    /// and the bodies and picks of a step by what they are to it,
     /// and tells the view which pieces of cut edges stay with other picks.
     pub(crate) fn sync_held_picks(&self, cx: &ViewCx<'_>) {
         let held: Vec<SelectedPick> = Self::draft(cx)
@@ -4974,14 +4955,6 @@ impl PartWorkspace {
                     let references = hole.references.iter().filter(|_| hole.points.is_none());
                     let edges = followed.into_iter().chain(references.map(|r| &r.edge));
                     edges.cloned().collect()
-                }
-                ModelingOperation::Sweep(s) if self.active_field != Some(PickField::Path) => {
-                    (s.along.iter())
-                        .filter_map(|curve| match curve {
-                            PathCurve::Edge { reference, .. } => Some((**reference).clone()),
-                            PathCurve::Sketch { .. } => None,
-                        })
-                        .collect()
                 }
                 ModelingOperation::Flange(f) => f.edges.clone(),
                 ModelingOperation::ConvertToSheet(c) => c.bends.clone(),
@@ -5006,19 +4979,7 @@ impl PartWorkspace {
         });
         let holds_pieces = later.is_some();
         let later = later.unwrap_or_default();
-        // Without a picking field the preview shows, whose colors a tint would cover.
-        let step_bodies = Self::draft(cx)
-            .filter(|_| self.active_field.is_some_and(PickField::picks_bodies))
-            .map_or_else(Vec::new, |d| match &d.item.operation {
-                ModelingOperation::Combine(c) => {
-                    let kept = c.target.iter().map(|body| (body.clone(), BodyRole::Kept));
-                    let others = c.tools.iter().map(|body| (body.clone(), BodyRole::Picked));
-                    kept.chain(others).collect()
-                }
-                ModelingOperation::Split(Split { bodies, .. })
-                | ModelingOperation::Scale(Scale { bodies, .. }) => picked_whole(bodies),
-                operation => picked_whole(operation.bodies()),
-            });
+        let (step_bodies, step_picks) = (self.step_bodies(cx), self.step_picks(cx));
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -5031,6 +4992,9 @@ impl PartWorkspace {
                 }
                 if s.inbox.step_bodies != step_bodies {
                     s.inbox.step_bodies = step_bodies;
+                }
+                if s.inbox.step_picks != step_picks {
+                    s.inbox.step_picks = step_picks;
                 }
             });
     }

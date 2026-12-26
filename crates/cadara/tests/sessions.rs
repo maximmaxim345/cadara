@@ -571,10 +571,7 @@ fn a_project_this_device_hosts_is_not_joined_as_well() {
 
     both.host.replace_code();
     let code = both.host.code().unwrap().text().replace(' ', "_");
-    let host = &mut both.host;
-    both.robin.until_found(host);
-    both.shell.msg(&format!("join:{code}:Alex"));
-    both.until("the request", |_, _, host| !host.requests().is_empty());
+    both.ask(&format!("join:{code}:Alex"));
     let host = &mut both.host;
     let caller = host.requests()[0].caller;
     let again = both

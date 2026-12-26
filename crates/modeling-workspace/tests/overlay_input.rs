@@ -19,7 +19,9 @@ use modeling_workspace::viewport::overlays::{
     BodyWash, EdgeLook, Highlights, OverlayContent, OverlayInput,
 };
 use modeling_workspace::viewport::section::cut_outline;
-use modeling_workspace::viewport::state::{BodyRole, ModelingViewportState, SelectedPick};
+use modeling_workspace::viewport::state::{
+    ModelingViewportState, PickMode, PickRole, SelectedPick,
+};
 use module::DataSection;
 use scene::{Clip, ClipPlane};
 use uuid::Uuid;
@@ -480,7 +482,7 @@ fn of_two_bodies_cut_by_one_step_each_lights_its_own_edges_only() {
         assert_eq!(lit(state, EdgeLook::Outline), edges(body));
         let mut state = ModelingViewportState::default();
         let other = ids[1 - body].clone();
-        state.inbox.step_bodies = vec![(other, BodyRole::Picked), (id.clone(), BodyRole::Kept)];
+        state.inbox.step_bodies = vec![(other, PickRole::Picked), (id.clone(), PickRole::Kept)];
         assert_eq!(lit(state.clone(), EdgeLook::Outline), edges(body));
         assert_eq!(lit(state, EdgeLook::Selected), edges(1 - body));
     }
@@ -492,7 +494,7 @@ fn the_body_a_combine_keeps_lights_unlike_the_others() {
     let model = &mesh.model.as_ref().expect("drawn attaches its model").0;
     let [kept, other] = [0, 1].map(|index| model.shape_bodies()[index].id.clone());
     let mut state = ModelingViewportState::default();
-    state.inbox.step_bodies = vec![(kept, BodyRole::Kept), (other, BodyRole::Picked)];
+    state.inbox.step_bodies = vec![(kept, PickRole::Kept), (other, PickRole::Picked)];
     // The field that picks selects every face of its bodies too.
     state.view.selected = mesh.faces.iter().map(selected).collect();
     let highlights = highlights(&content(&mesh, state), &[]);
@@ -508,6 +510,59 @@ fn the_body_a_combine_keeps_lights_unlike_the_others() {
     assert!(looks.contains(&EdgeLook::Outline) && looks.contains(&EdgeLook::Selected));
 }
 
+/// A cutter or To on the very body the step works on still tells itself apart.
+#[test]
+fn a_kept_face_on_a_picked_body_lights_and_outlines_unlike_the_body() {
+    let mesh = common::drawn(plate());
+    let model = &mesh.model.as_ref().expect("drawn attaches its model").0;
+    let face = top_face(&mesh);
+    let mut state = ModelingViewportState::default();
+    state.inbox.step_bodies = vec![(model.shape_bodies()[0].id.clone(), PickRole::Picked)];
+    state.inbox.step_picks.on_model = vec![(selected(face), PickRole::Kept)];
+    state.view.selected = std::iter::once(selected(face)).collect();
+    let drawn = highlights(&content(&mesh, state.clone()), &[]);
+    assert!(
+        drawn.selected_faces.is_empty(),
+        "the kept face is no orange"
+    );
+    for (faces, wash) in &drawn.body_faces {
+        let kept = *faces == span(face);
+        assert_eq!(*wash == BodyWash::KeptFace, kept, "{faces:?}");
+    }
+    assert_eq!(drawn.body_faces.len(), mesh.faces.len());
+    for (index, look) in &drawn.edges {
+        // The upright edges only touch the top, so they stay orange.
+        let around = mesh.edges[*index].polyline.iter().all(|&p| on_top(p));
+        assert_eq!(*look == EdgeLook::Outline, around, "{index}");
+    }
+
+    state.inbox.step_picks.on_model[0].1 = PickRole::Picked;
+    let drawn = highlights(&content(&mesh, state), &[]);
+    assert_eq!(drawn.selected_faces, [span(face)], "a strong orange");
+}
+
+/// A field for one face or snap picks on a body that is lit as a whole.
+#[test]
+fn a_hovered_face_shows_on_a_lit_body_only_while_faces_pick_on_their_own() {
+    let mesh = common::drawn(plate());
+    let model = &mesh.model.as_ref().expect("drawn attaches its model").0;
+    let face = top_face(&mesh);
+    for (mode, shows) in [
+        (PickMode::Faces, false),
+        (PickMode::PlanesOrFaces, true),
+        (PickMode::PartSnaps { planes: false }, true),
+    ] {
+        let mut state = ModelingViewportState::default();
+        state.inbox.pick_mode = mode;
+        state.inbox.step_bodies = vec![(model.shape_bodies()[0].id.clone(), PickRole::Picked)];
+        state.view.hovered = Some(face.name.clone());
+        let drawn = highlights(&content(&mesh, state), &[]);
+        assert_eq!(drawn.hovered_faces == [span(face)], shows, "{mode:?}");
+        let washed = mesh.faces.len() - usize::from(shows);
+        assert_eq!(drawn.body_faces.len(), washed, "{mode:?}");
+    }
+}
+
 /// The wash over a body nearly its color turns paler, like the tint of a face.
 #[test]
 fn a_wash_nearly_the_color_of_the_body_turns_paler() {
@@ -515,10 +570,10 @@ fn a_wash_nearly_the_color_of_the_body_turns_paler() {
     let model = &mesh.model.as_ref().expect("drawn attaches its model").0;
     let body = model.shape_bodies()[0].id.clone();
     for (code, role, wash) in [
-        ("#F59A23", BodyRole::Picked, BodyWash::PalePicked),
-        ("#F59A23", BodyRole::Kept, BodyWash::Kept),
-        ("#3584E4", BodyRole::Kept, BodyWash::PaleKept),
-        ("#3584E4", BodyRole::Picked, BodyWash::Picked),
+        ("#F59A23", PickRole::Picked, BodyWash::PalePicked),
+        ("#F59A23", PickRole::Kept, BodyWash::Kept),
+        ("#3584E4", PickRole::Kept, BodyWash::PaleKept),
+        ("#3584E4", PickRole::Picked, BodyWash::Picked),
     ] {
         let mut state = ModelingViewportState::default();
         state.inbox.step_bodies = vec![(body.clone(), role)];

@@ -310,10 +310,20 @@ fn only_an_intact_fuse_leaves_its_arguments_as_they_are() {
         .faces()
         .any(|face| Shape::from_face(&face).is_same(made))));
 
-    // On the web a plain fuse leaves these pins as they are too.
+    // Nearly on each other, so a plain fuse has to widen the tolerances of its arguments to join them.
+    let pins = [pin(0.0, 0.0), pin(1e-7, 0.0), pin(0.0, 1.0)];
+    let before = boxes(&pins);
+    assert!(pins[0].fuse_all_intact_op(&pins[1..], 0.0).shape().is_ok());
+    assert_eq!(boxes(&pins), before);
+    // On the web a plain fuse left pins that only touch as they are, these are not tried there.
     #[cfg(not(target_arch = "wasm32"))]
     {
         assert!(pins[0].fuse_all_op(&pins[1..]).shape().is_ok());
-        assert_ne!(boxes(&pins), before);
+        let grown = before.iter().zip(boxes(&pins)).any(|(before, after)| {
+            let (low, _) = before.expect("a pin has a box");
+            let (wider, _) = after.expect("a pin has a box");
+            low.iter().zip(wider).any(|(low, wider)| low - wider > 1e-8)
+        });
+        assert!(grown, "a plain fuse widens its arguments");
     }
 }

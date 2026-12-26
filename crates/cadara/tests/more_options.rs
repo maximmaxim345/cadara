@@ -177,6 +177,49 @@ fn the_limits_of_a_joint_open_with_a_press_and_with_a_limit() {
     assert!(shows(&mut assembly, "Maximum offset"));
 }
 
+/// The dump line of the open joint.
+fn joint(assembly: &WorkspaceHarness) -> String {
+    assembly
+        .dump()
+        .into_iter()
+        .rfind(|line| line.starts_with("debug dump joint:"))
+        .expect("a joint is open")
+}
+
+#[test]
+fn a_folded_limit_takes_neither_tab_nor_typing() {
+    let mut assembly = slider();
+    click(&mut assembly, "Limits: how far the joint can go");
+    let mut tabs = 0;
+    while assembly.ui_ring().as_deref() != Some("Minimum offset") {
+        assert!(tabs < 30, "Tab never reaches the open limit");
+        assembly.ui_key("Tab");
+        tabs += 1;
+    }
+    click(&mut assembly, "Limits");
+    assert!(!shows(&mut assembly, "Minimum offset"));
+    for _ in 0..30 {
+        assembly.ui_key("Tab");
+        let ring = assembly.ui_ring();
+        assert!(!ring.is_some_and(|name| name.contains("imum offset")));
+    }
+    // The last number typing went to is the limit again, then it is folded away.
+    click(&mut assembly, "Limits: how far the joint can go");
+    while assembly.ui_ring().as_deref() != Some("Minimum offset") {
+        assembly.ui_key("Tab");
+    }
+    click(&mut assembly, "Limits");
+
+    assembly.ui_type("7");
+    assembly.ui_key("Enter");
+
+    let joint = joint(&assembly);
+    assert!(joint.contains("offset=[0.0, 0.0, 7.0]"), "{joint}");
+    let unset = "Limits { min: None, max: None }";
+    let limits = format!("limits=JointLimits {{ angle: {unset}, offset: {unset} }}");
+    assert!(joint.contains(&limits), "no limit is set: {joint}");
+}
+
 /// A hole in the lower of two blocks that ends at the top of the higher one, which lies behind it.
 fn hole_to_a_face_behind() -> WorkspaceHarness {
     let mut part = plate();

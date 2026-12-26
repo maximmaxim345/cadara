@@ -47,9 +47,11 @@ fn keys<T: serde::Serialize>(values: &[T]) -> String {
 
 /// How far kernel results may differ by platform, relative to their size and at least 1.
 const EXACT: f64 = 1e-4;
-/// How far the areas and summed normals of the mesh may be off. Platforms place the triangles of a
-/// thread differently, which turns the summed normal of a face by up to 0.0013.
+/// How far the areas and summed normals of the mesh may be off.
 const MESHED: f64 = 2e-3;
+/// How far the summed normal of a curved face may lean, for each square millimeter of it. Platforms
+/// place the triangles of a thread differently, which leans a narrow face of it by up to 4e-4.
+const LEAN: f64 = 1e-3;
 
 /// Baselines whose parts another baseline records, of which only the assemblies are recorded.
 const ASSEMBLIES_ONLY: &[&str] = &["tester-b-limits"];
@@ -556,6 +558,37 @@ fn written(value: &Value, out: &mut String) {
     }
 }
 
+/// Where `now` differs from `recorded` by more than a platform may.
+fn differences(name: &str, recorded: &Value, mut now: Value) -> Vec<String> {
+    allow_leaning(recorded, &mut now["meshed"]);
+    let mut out = Vec::new();
+    common::differences(name, &recorded["exact"], &now["exact"], EXACT, &mut out);
+    common::differences(name, &recorded["meshed"], &now["meshed"], MESHED, &mut out);
+    out
+}
+
+/// Gives each curved face of `meshed` its recorded normal where it leans by no more than [`LEAN`].
+fn allow_leaning(recorded: &Value, meshed: &mut Value) {
+    for (part, now) in meshed.as_array_mut().into_iter().flatten().enumerate() {
+        let recorded = |kind: &str| &recorded[kind][part]["mesh"]["faces"];
+        // An assembly has instances instead.
+        let faces = now.pointer_mut("/mesh/faces");
+        let faces = faces.and_then(Value::as_array_mut);
+        for (index, face) in faces.into_iter().flatten().enumerate() {
+            let was = &recorded("meshed")[index];
+            let most = LEAN * was["area"].as_f64().unwrap_or(0.0);
+            let near = (0..3).all(|axis| {
+                let [was, now] = [was, &*face].map(|face| face["normal"][axis].as_f64());
+                was.zip(now)
+                    .is_some_and(|(was, now)| (was - now).abs() <= most)
+            });
+            if near && recorded("exact")[index]["planar"] == json!(false) {
+                face["normal"] = was["normal"].clone();
+            }
+        }
+    }
+}
+
 fn check(name: &str) {
     let (exact, meshed) = record_of(&format!("{name}.cadara"), ASSEMBLIES_ONLY.contains(&name));
     let now = json!({ "exact": exact, "meshed": meshed });
@@ -571,15 +604,35 @@ fn check(name: &str) {
             .expect("the record exists, CADARA_RECORD=1 writes it"),
     )
     .expect("the record is JSON");
-    let mut out = Vec::new();
-    common::differences(name, &recorded["exact"], &now["exact"], EXACT, &mut out);
-    common::differences(name, &recorded["meshed"], &now["meshed"], MESHED, &mut out);
+    let out = differences(name, &recorded, now);
     assert!(
         out.is_empty(),
         "{} differences:\n{}",
         out.len(),
         out.join("\n")
     );
+}
+
+#[test]
+fn a_face_that_leans_more_than_a_platform_makes_it_is_found() {
+    let bytes = std::fs::read(baseline_path("thread-mesh.json")).expect("the record exists");
+    let recorded: Value = serde_json::from_slice(&bytes).expect("the record is JSON");
+    // Faces standing upright, whose normals have nothing along Z that would allow for more.
+    let leaned = |planar: bool, by: f64| {
+        let [exact, meshed] = ["exact", "meshed"].map(|kind| &recorded[kind][0]["mesh"]["faces"]);
+        let index = (0..exact.as_array().map_or(0, Vec::len))
+            .find(|i| exact[*i]["planar"] == json!(planar) && meshed[*i]["normal"][2] == json!(0.0))
+            .expect("the screw has upright faces, flat and curved ones");
+        let mut now = recorded.clone();
+        let face = &mut now["meshed"][0]["mesh"]["faces"][index];
+        let area = face["area"].as_f64().expect("a face has an area");
+        let along = face["normal"][2].as_f64().expect("a face has a normal");
+        face["normal"][2] = json!(along + by * area);
+        differences("thread", &recorded, now).len()
+    };
+    assert_eq!(leaned(false, 4e-4), 0);
+    assert_eq!(leaned(false, 1.1e-3), 1);
+    assert_eq!(leaned(true, 1.1e-3), 1);
 }
 
 macro_rules! baselines {

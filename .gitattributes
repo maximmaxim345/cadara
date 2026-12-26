@@ -1,3 +1,4 @@
 # Records the tests compare byte for byte keep LF on every platform.
 crates/replay-check/tests/data/**/*.txt text eol=lf
 crates/cadara/tests/data/tool-sessions/*.txt text eol=lf
+crates/modeling-module/tests/data/region_edits.txt text eol=lf

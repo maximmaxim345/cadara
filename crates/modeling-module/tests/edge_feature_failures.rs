@@ -16,6 +16,7 @@ use modeling_module::session_data::Rollback;
 use modeling_module::step_error::{
     ChamferError, Corner, FilletError, Length, PickedEdge, WalkError,
 };
+use modeling_module::tool::sizes::{start_radius, Rounding};
 use modeling_module::topo::name::TopoRef;
 use modeling_module::topo::registry::NameRegistry;
 use occara::shape::{CurveType, Shape};
@@ -961,4 +962,25 @@ fn both_sides_of_a_wall_with_round_ends_share_its_thickness() {
     ];
     let outline = [(0, 1, None), (1, 2, Some(4)), (2, 3, None), (3, 0, Some(5))];
     assert_room(&prism(&points, &outline), &[[20.0, 0.0, 20.0]], 1.0);
+}
+
+/// Twice the mean width of a half circle beside its straight edge is more than its radius.
+#[test]
+fn an_edge_of_a_half_round_face_starts_with_a_size_that_builds() {
+    let points = [(-4.0, 0.0), (4.0, 0.0), (0.0, 0.0)];
+    let half_rod = prism(&points, &[(0, 1, None), (1, 0, Some(2))]);
+    let built = half_rod.build();
+    let straight = [0.0, 0.0, 20.0];
+    let round = [0.0, 8.0 / std::f64::consts::PI, 20.0];
+    for at in [straight, round] {
+        let edges = vec![edge_at(&half_rod, at)];
+        for (room, step) in [
+            (built.fillet_room(&edges), fillet as fn(_, _) -> _),
+            (built.chamfer_room(&edges), chamfer),
+        ] {
+            let size = start_radius(Some(5.0), &edges, room, Rounding::Millimeters);
+            let errors = probe_errors(half_rod.clone(), step(edges.clone(), size));
+            assert_eq!(errors, [], "{size} in a room of {room:?} at {at:?}");
+        }
+    }
 }

@@ -1654,17 +1654,19 @@ fn room(edge: &Shape, face: &Face, contours: &[Vec<Shape>]) -> Room {
         .unwrap_or((mean, None))
 }
 
-/// Like [`room`], without taking the mean width of a round or pointed face for all it has: with no edge across, the
-/// features beside it end in the middle of a disc and at the tip of a triangle.
+/// Like [`room`], without taking the mean width of a disc or triangle for all it has: with no edge across, the features
+/// beside it end in the middle of a disc and at the tip of a triangle, twice as far. A face that bulges to an unpicked
+/// curve, like half a disc from its straight edge, reaches less than that.
 fn whole_room(edge: &Shape, face: &Face, contours: &[Vec<Shape>]) -> Room {
     nearest_across(edge, face, contours).unwrap_or_else(|| {
-        let around = face.edges().map(|e| Shape::from_edge(&e));
-        let along: f64 = around
-            .filter(|e| contours.iter().flatten().any(|c| c.is_same(e)))
-            .map(|e| length(&e))
-            .sum();
+        let picked = |e: &Shape| contours.iter().flatten().any(|c| c.is_same(e));
+        let around: Vec<Shape> = face.edges().map(|e| Shape::from_edge(&e)).collect();
+        let along: f64 = around.iter().filter(|e| picked(e)).map(length).sum();
+        let straight = |e: &Shape| e.as_edge().is_some_and(|e| e.is_line());
+        let narrows = around.iter().all(|e| picked(e) || straight(e));
         let room = if along > 0.0 {
-            2.0 * face.area().unwrap_or(0.0) / along
+            let mean = face.area().unwrap_or(0.0) / along;
+            mean * if narrows { 2.0 } else { 1.0 }
         } else {
             f64::INFINITY
         };
