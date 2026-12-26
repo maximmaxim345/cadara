@@ -242,8 +242,8 @@ With Section Sketch:
 - "Pick the profile for the coil." under the dialog while Profiles is
   empty.
 - Revolve's region errors with "coil": "The sketch of this coil was
-  deleted. Pick other regions.", "A picked region is no longer in its
-  sketch. Pick the regions again.", "The sketch has no closed regions to
+  deleted. Pick other profiles.", "A picked region
+  is no longer in its sketch. Pick the regions again.", "The sketch has no closed regions to
   coil. Draw a closed shape in it.".
 - "The axis must lie in the plane of the profile. Pick a line of its
   sketch, or an axis on its plane." with Pick again on Axis.
