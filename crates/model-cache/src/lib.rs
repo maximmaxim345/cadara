@@ -12,6 +12,7 @@
 //! what it used.
 
 mod assembly;
+mod awaited;
 mod background;
 mod building;
 mod content;
@@ -27,6 +28,7 @@ mod remote;
 
 pub use assembly::AssemblyKind;
 pub use assembly_module::build::SourceError;
+pub use awaited::Awaited;
 pub use background::{Background, Progress};
 pub use content::{Content, Contents};
 pub use copies::{Copies, Held};
@@ -36,7 +38,7 @@ pub use lines::{AskedLines, Lines, LinesError, LinesTask, ViewParts};
 pub use modeling_module::inputs::{Halt, WalkedStep};
 pub use notes::Notes;
 pub use part::PartKind;
-pub use remote::{Remote, Replica, ServeError, Soon};
+pub use remote::{ReadState, Remote, Replica, ServeError, Soon};
 
 use assembly_module::flexible::PlacedWith;
 use building::Building;
@@ -290,10 +292,6 @@ struct Found {
 /// How many builds besides the one used last of each data the cache keeps, so undo and redo find theirs.
 const OLDER: usize = 8;
 
-/// How many bytes of meshes sent with older models placing others the cache keeps, since
-/// such a mesh grows with every instance.
-const OLDER_BYTES: usize = 256 << 20;
-
 /// The shown model a view asked for last, with every read it depends on.
 type ShownReads = Option<(Shown, Option<Arc<[Read]>>)>;
 
@@ -320,10 +318,8 @@ pub struct ModelCache {
     background: Option<Arc<dyn Background>>,
     /// Sends builds to a replica of the project instead.
     remote: Option<remote::Link>,
-    /// How many bytes of the meshes sent with them older models placing others keep.
-    older_bytes: usize,
-    /// Builds in a replica for a page, so it keeps the mesh of each model it builds with the model,
-    /// and keeps no more builds for read only copies than for the project, since the page does.
+    /// Builds in a replica for a page, so it keeps no more builds for read only copies than for the
+    /// project, since the page does.
     for_page: bool,
     running: Mutex<HashMap<(DataId, Build), background::Running>>,
     /// The lines of views asked of the replica, by request.
@@ -372,7 +368,6 @@ impl ModelCache {
             background: None,
             remote: None,
             for_page: false,
-            older_bytes: OLDER_BYTES,
             running: Mutex::default(),
             asked_lines: Mutex::default(),
             landed: Condvar::default(),
@@ -390,13 +385,6 @@ impl ModelCache {
             #[cfg(not(target_arch = "wasm32"))]
             sources_started: AtomicUsize::default(),
         }
-    }
-
-    /// Keeps at most `bytes` of the meshes sent with older models placing others.
-    #[must_use]
-    pub const fn keeping(mut self, bytes: usize) -> Self {
-        self.older_bytes = bytes;
-        self
     }
 
     /// This cache, still empty, with the builds read only copies use bounded by `copies`.
@@ -807,7 +795,7 @@ impl ModelCache {
             reads: Arc::clone(&reads),
             spent: looped.is_some() || self.builds_again(&value),
             outer,
-            size: Arc::new(Size::of(&value)),
+            size: Arc::new(Size::of(&value, self.remote.is_some())),
             value: value.clone(),
             used: 0,
             own_used: None,
@@ -862,7 +850,6 @@ impl ModelCache {
     fn stored(&self) {
         let mut entries = self.lock();
         let mut dropped = drop_oldest(&mut entries);
-        drop_older_meshes(&entries, self.older_bytes);
         let copied = entries.values().flatten().any(|e| e.copy_used.is_some());
         drop(entries);
         if copied {
@@ -932,13 +919,9 @@ impl ModelCache {
         Ok(shown)
     }
 
-    /// Triangulates `model` before anyone can take it, and keeps its mesh with it for a page.
+    /// Triangulates `model` before anyone can take it.
     fn prepare(&self, model: &BuiltModel) {
-        if self.for_page {
-            model_mesh::rich_mesh::mesh_with(model);
-        } else {
-            model_mesh::rich_mesh::triangulate(model);
-        }
+        model_mesh::rich_mesh::triangulate(model);
         if let Some(background) = &self.background {
             background.prepare(model);
         }
@@ -1141,43 +1124,6 @@ fn drop_oldest(entries: &mut Entries) -> Vec<Entry> {
         !kept.is_empty()
     });
     dropped
-}
-
-/// The models placing others.
-fn placing(
-    entries: &HashMap<(DataId, Build), Vec<Entry>>,
-) -> impl Iterator<Item = &Arc<BuiltModel>> {
-    entries
-        .values()
-        .flatten()
-        .filter_map(|entry| Some(entry.value.as_ref().ok()?.model()))
-        .filter(|model| !model.occurrences.is_empty())
-}
-
-/// The models placing others that are not the one used last of their data, each with when it was.
-fn older_placing(
-    entries: &HashMap<(DataId, Build), Vec<Entry>>,
-) -> impl Iterator<Item = (u64, &Arc<BuiltModel>)> {
-    entries
-        .values()
-        .flat_map(|kept| kept.iter().skip(1))
-        .filter_map(|entry| Some((entry.used, entry.value.as_ref().ok()?.model())))
-        .filter(|(_, model)| !model.occurrences.is_empty())
-}
-
-/// Lets the older models placing others go of the meshes sent with them, those used
-/// longest ago first, until at most `bytes` are left. Their sources' meshes make them again.
-fn drop_older_meshes(entries: &HashMap<(DataId, Build), Vec<Entry>>, mut bytes: usize) {
-    let mut older: Vec<(u64, &Arc<BuiltModel>)> = older_placing(entries).collect();
-    older.sort_unstable_by_key(|(used, _)| std::cmp::Reverse(*used));
-    for (_, model) in older {
-        if let Some(left) = bytes.checked_sub(model.derived.size()) {
-            bytes = left;
-        } else {
-            bytes = 0;
-            model.derived.clear();
-        }
-    }
 }
 
 /// The index and value of the first entry at `key` that holds on `view`

@@ -174,6 +174,7 @@ pub enum Message {
     /// Lists the sizes of one group in the open list of the Size field.
     ListSizes(modeling_module::operation::hole_size::HoleStandard),
     ReferenceImage(reference_images::ImageMessage),
+    File(crate::replace_file::FileMessage),
     Analysis(workspace_kit::analysis::AnalysisMessage),
     Views(workspace_kit::views::ViewsMessage),
     Number(numbers::NumberMessage),
@@ -363,8 +364,12 @@ impl PartWorkspace {
                 return self.pick_reference_image(cx);
             }
             Message::ToggleSizeList => return self.toggle_size_list(cx),
+            Message::Draft(DraftMessage::AddStep(StepKind::Import)) => {
+                cx.request(workspace::Request::ImportFile { data: cx.data });
+            }
             Message::ListSizes(standard) => return self.list_sizes(&cx.read(), standard),
             Message::ReferenceImage(message) => self.update_reference_image(cx, &message),
+            Message::File(message) => return self.update_file(cx, message),
             Message::Draft(message) => {
                 self.update_params(cx, &message);
                 if matches!(message, DraftMessage::AddRadius) {
@@ -384,6 +389,22 @@ impl PartWorkspace {
             Message::Comment(message) => return self.update_comments(cx, message),
         }
         iced::Task::none()
+    }
+
+    /// The dialog of the section being edited.
+    fn section_dialog<'a>(&'a self, cx: &ViewCx<'a>) -> Option<icara::Dialog<'a, Message>> {
+        self.analysis.section_dialog(
+            |plane| Self::section_plane_label(cx, plane),
+            self.number_field(
+                cx,
+                Field::SectionOffset,
+                "Offset",
+                self.analysis.section_offset_input().unwrap_or_default(),
+                None,
+                None,
+            ),
+            Message::Analysis,
+        )
     }
 
     /// What stands at places of the model in the view, under every panel.
@@ -409,31 +430,19 @@ impl PartWorkspace {
 
     /// The open dialog of the part on screen, the comment sheet behind all others.
     fn dialog<'a>(&'a self, cx: &ViewCx<'a>) -> Option<workspace::Dialog<'a, Message>> {
-        let section = || {
-            self.analysis.section_dialog(
-                |plane| Self::section_plane_label(cx, plane),
-                self.number_field(
-                    cx,
-                    Field::SectionOffset,
-                    "Offset",
-                    self.analysis.section_offset_input().unwrap_or_default(),
-                    None,
-                    None,
-                ),
-                Message::Analysis,
-            )
-        };
         self.export_dialog(cx)
             .or_else(|| {
                 let side = || {
-                    section()
+                    self.section_dialog(cx)
                         .or_else(|| self.flat_pattern_dialog(cx))
                         .or_else(|| self.material_dialog(cx))
                 };
-                self.param_dialog(cx).or_else(side).map(|content| {
-                    workspace::Dialog::measured(content, &self.dialog_key(cx), |size| {
-                        Message::DialogResized(size, None)
-                    })
+                let content = self.param_dialog(cx).or_else(side);
+                content.map(workspace::Dialog::unmeasured)
+            })
+            .map(|dialog| {
+                dialog.measure(&self.dialog_key(cx), |size| {
+                    Message::DialogResized(size, None)
                 })
             })
             .or_else(|| {
@@ -497,11 +506,16 @@ impl PartWorkspace {
                 .into_iter()
                 .map(|layer| container(layer).into())
                 .collect(),
+            asks: self.confirms_delete(),
             title_menu: Self::units_menu_items(cx),
             strip: self.tool_strip(cx),
             controls: None,
             bar,
-            notice: self.sketch_notice.as_ref().map(|n| n.text.clone()),
+            notice: self
+                .sketch_notice
+                .as_ref()
+                .map(|n| n.text.clone().into())
+                .or_else(|| self.picked_image_notice(cx)),
         }
     }
 }
@@ -596,6 +610,10 @@ impl Workspace for PartWorkspace {
         })];
         if self.sketch_notice.is_some() || self.prompt_blink.is_some() || self.typing_k_factor() {
             subscriptions.push(time::every(time::Duration::from_millis(20)).map(|_| Message::Poll));
+        }
+        if self.new_file_busy() {
+            subscriptions
+                .push(time::every(time::Duration::from_millis(250)).map(|_| Message::Poll));
         }
         if cx.shown && workspace_kit::view_frame::animating(cx.viewport) {
             subscriptions.push(iced::window::frames().map(|_| Message::Poll));

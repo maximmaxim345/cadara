@@ -440,8 +440,15 @@ impl AssemblyWorkspace {
         workspace_kit::parameters::rename_too_long(edit, |from, to| Self::may_replace(cx, from, to))
             .or_else(|| {
                 let assembly = Self::assembly(cx);
-                let (own, units) = (assembly.parameters(), assembly.units());
-                workspace_kit::parameters::edit_error(own, &[], edit, units)
+                let draft = Self::draft(cx).map(|d| &d.draft.item);
+                workspace_kit::parameters::edit_error(
+                    assembly.parameters(),
+                    &[],
+                    edit,
+                    &workspace_kit::documents::formulas(cx.view, assembly, draft)
+                        .reads(assembly.units()),
+                    assembly.units(),
+                )
             })
             .or_else(|| Self::rename_refusal(cx, edit))
     }
@@ -539,7 +546,7 @@ impl AssemblyWorkspace {
         let Some(mut edit) = self.params.edit.clone() else {
             return;
         };
-        if edit.original.is_none() && edit.name.trim().is_empty() {
+        if edit.is_blank() {
             self.params.edit = None;
             return;
         }

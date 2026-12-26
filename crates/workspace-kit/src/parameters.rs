@@ -167,6 +167,14 @@ pub fn kept_with<'a>(
     }
 }
 
+impl ParamEdit {
+    /// A new row with nothing typed, which closes without a word.
+    #[must_use]
+    pub fn is_blank(&self) -> bool {
+        self.original.is_none() && self.name.trim().is_empty() && self.expression.trim().is_empty()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum ParamMessage {
     Add,
@@ -297,12 +305,14 @@ fn edited(own: &[Parameter], edit: &ParamEdit, units: Units) -> Vec<Parameter> {
     parameters
 }
 
-/// Why `edit` can't be saved into `own`, which also reads `outer`, `None` when it can.
+/// Why `edit` can't be saved into `own`, which also reads `outer`, `None` when it can. The formulas
+/// read the parameters as `reads` says.
 #[must_use]
 pub fn edit_error(
     own: &[Parameter],
     outer: &[Parameter],
     edit: &ParamEdit,
+    reads: &ParameterReads,
     units: Units,
 ) -> Option<EditError> {
     let error = |field, unfinished, message: String| {
@@ -338,9 +348,32 @@ pub fn edit_error(
         .cloned()
         .collect();
     candidate.extend(shown);
-    expression::parameter_value(name, &candidate)
-        .err()
-        .and_then(|e| error(EditField::Value, false, e.to_string()))
+    if let Err(e) = expression::parameter_value(name, &candidate) {
+        return error(EditField::Value, false, e.to_string());
+    }
+    let kept = own.iter().any(|p| {
+        Some(&p.name) == edit.original.as_ref() && p.expression.text == edit.expression.trim()
+    });
+    let saved = candidate.iter().find(|p| p.name == name)?;
+    (!kept)
+        .then(|| {
+            let unit = reads.unit_in_place(edit.original.as_deref(), saved, &candidate);
+            size_refusal(saved, &candidate, unit)
+        })
+        .flatten()
+        .and_then(|refusal| error(EditField::Value, false, refusal.into()))
+}
+
+/// Why `parameter`, which reads as a `unit`, takes no value as long as it has in `scope`, `None`
+/// when it does.
+#[must_use]
+pub fn size_refusal(
+    parameter: &Parameter,
+    scope: &[Parameter],
+    unit: Option<Unit>,
+) -> Option<&'static str> {
+    let unit = unit?;
+    unit.size_refusal(parameter.expression.evaluate(unit, scope).ok()?)
 }
 
 /// Why renaming the row of `edit` does nothing, asking `may_replace` whether the expressions reading it may take the new name.
@@ -641,7 +674,7 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
                 ),
             )
         };
-        let fields = icara::tab_to(
+        let fields = icara::tab_between(
             row![
                 field(
                     NAME_FIELD,
@@ -661,8 +694,7 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
                 ),
             ]
             .spacing(4),
-            NAME_FIELD,
-            EXPRESSION_FIELD,
+            [NAME_FIELD.into(), EXPRESSION_FIELD.into()],
         );
         let error = self
             .error
@@ -786,7 +818,7 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
     }
 
     fn view(self) -> iced::Element<'a, M> {
-        use iced::widget::{column, container, scrollable, text};
+        use iced::widget::{column, container, text};
 
         let add = self.add();
 
@@ -860,7 +892,7 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
             false,
             self.toggle.clone(),
             Some(add),
-            scrollable(container(rows).padding(iced::Padding {
+            icara::scrollable(container(rows).padding(iced::Padding {
                 left: icara::timeline::GUTTER,
                 ..iced::Padding::ZERO
             }))

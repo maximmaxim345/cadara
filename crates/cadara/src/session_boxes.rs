@@ -6,7 +6,7 @@ use crate::sessions::{Role, SessionMessage};
 use crate::{App, Message};
 use icara::StatusLine;
 use iced::time::{Duration, Instant};
-use iced::widget::{column, container, row, scrollable, space, text};
+use iced::widget::{column, container, row, scrollable, space, text, Id};
 use iced::{Element, Fill};
 use project::{Access, ParticipantId};
 use session::{
@@ -1049,10 +1049,13 @@ impl App {
         let fields = column![code, self.name_field()].spacing(12);
         modal(
             title,
-            column![said(JOIN), icara::tab_to(fields, CODE_ID, NAME_ID)]
-                .push(error)
-                .push(self.reach_line())
-                .push(settings_link()),
+            column![
+                said(JOIN),
+                icara::tab_along(fields, [CODE_ID, NAME_ID].map(Id::new))
+            ]
+            .push(error)
+            .push(self.reach_line())
+            .push(settings_link()),
             icara::dialog_footer(
                 ("Cancel", Some(boxed(BoxMessage::Close))),
                 (
@@ -1131,9 +1134,10 @@ impl App {
             password,
         ]
         .spacing(12);
-        let fields = icara::tab_to(fields, SERVICE_ID, RELAY_ID);
-        let fields = icara::tab_to(fields, RELAY_ID, RELAY_USER_ID);
-        let fields = icara::tab_to(fields, RELAY_USER_ID, RELAY_PASSWORD_ID);
+        let fields = icara::tab_along(
+            fields,
+            [SERVICE_ID, RELAY_ID, RELAY_USER_ID, RELAY_PASSWORD_ID].map(Id::new),
+        );
         // A browser finds nobody there.
         let nearby = cfg!(not(target_arch = "wasm32")).then(|| {
             icara::checkbox(

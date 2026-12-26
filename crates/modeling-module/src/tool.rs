@@ -939,7 +939,8 @@ impl<'a> StepTool<'a> {
     ///
     /// # Errors
     /// Returns the line the dialog shows under the field: the text is no expression, names an
-    /// unknown parameter, or gives a value `number` does not take.
+    /// unknown parameter, or gives a value `number` does not take, such as a length past
+    /// [`LENGTH_LIMIT`](crate::number::LENGTH_LIMIT) the draft doesn't hold already.
     pub fn evaluate(&self, number: Number, text: &str, outer: &[Parameter]) -> Result<f64, String> {
         let scope = self.persistent.parameters().scoped(outer);
         let operation = self.resolved(outer);
@@ -953,10 +954,16 @@ impl<'a> StepTool<'a> {
                 ExpressionError::Invalid => hint().to_string(),
                 e => e.to_string(),
             })?;
-        let refusal = operation.as_ref().map_or_else(
-            || (!number.accepts(value)).then(hint),
-            |operation| number.refusal(operation, value),
-        );
+        let held = operation.as_ref().and_then(|o| number.get(o)) == Some(value);
+        let refusal = (!held)
+            .then(|| number.unit().size_refusal(value))
+            .flatten()
+            .or_else(|| {
+                operation.as_ref().map_or_else(
+                    || (!number.accepts(value)).then(hint),
+                    |operation| number.refusal(operation, value),
+                )
+            });
         refusal.map_or(Ok(value), |hint| Err(hint.to_string()))
     }
 

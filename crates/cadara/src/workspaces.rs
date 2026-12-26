@@ -2,6 +2,7 @@
 //! workspace of the tab on screen.
 
 use crate::project_io::ErrorOn;
+use crate::step_import::Place;
 use crate::tabs::Tab;
 use crate::{home, App, Message};
 use assembly_workspace::AssemblyWorkspace;
@@ -173,7 +174,7 @@ impl App {
             loading: !self.loading_attachments.is_empty(),
             shown: self.active_doc == Some(index) && self.active_tab == home::ActiveTab::Document,
             layout: self.shown_page().layout(),
-            in_place: tab.in_place(),
+            in_place: tab.host.as_ref().map(|host| &host.at),
             read_only: tab.workspace.read_only(),
         };
         Some((&tab.workspace, show))
@@ -181,8 +182,13 @@ impl App {
 
     /// Routes a workspace message to the workspace of the tab on screen.
     pub(crate) fn update_workspace(&mut self, message: WorkspaceMessage) -> iced::Task<Message> {
-        self.with_workspace(|workspace, lend| workspace.update(lend, message))
-            .map_or_else(iced::Task::none, |task| task.map(Message::Workspace))
+        let task = self
+            .with_workspace(|workspace, lend| workspace.update(lend, message))
+            .map_or_else(iced::Task::none, |task| task.map(Message::Workspace));
+        let Some((path, data)) = self.file_wanted.take() else {
+            return task;
+        };
+        iced::Task::batch([task, self.pick_step(&path, Place::Document(data))])
     }
 
     /// Ends the file error of the tab on screen.
@@ -231,6 +237,9 @@ impl App {
             Request::ShowPanels => self.show_panels(true),
             Request::ShowView => {}
             Request::HideDialogPopover => self.sheet.chip_open = false,
+            Request::ImportFile { data } => {
+                self.file_wanted = self.project_path().map(|path| (path.to_path_buf(), data));
+            }
             Request::EditInPlace { instance } => self.edit_in_place(instance),
         }
     }

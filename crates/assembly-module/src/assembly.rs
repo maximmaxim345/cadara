@@ -14,11 +14,12 @@ use modeling_module::expression::{
     Values,
 };
 use modeling_module::occurrence::{isometry, placement};
+use modeling_module::operation::import::FilePart;
 use modeling_module::parameters::Parameters;
 use modeling_module::persistent_data::Formulas;
 use modeling_module::placement::{MovedNumbers, Placement};
 use module::{CheckError, DataSection};
-use project::DataId;
+use project::{AttachmentId, DataId};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
@@ -35,6 +36,8 @@ pub struct Assembly {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     explosions: Vec<Explosion>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    files: Vec<ImportedFile>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     motion_links: Vec<MotionLink>,
     /// What plain numbers are in and values show in, also in the inline parts.
     #[serde(default, skip_serializing_if = "is_default_units")]
@@ -44,6 +47,33 @@ pub struct Assembly {
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
 fn is_default_units(units: &Units) -> bool {
     *units == Units::default()
+}
+
+/// A file whose assembly this one was imported from.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ImportedFile {
+    pub id: Uuid,
+    pub attachment: AttachmentId,
+    pub file_name: String,
+    /// The assembly of the file, `None` for all the file places outside of any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<FilePart>,
+    /// Names of the other files parts of this one lie in, which the import left out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing_files: Vec<String>,
+}
+
+/// The placement in a file an instance was imported from.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct FileOrigin {
+    /// The [`ImportedFile`] of the assembly.
+    pub file: Uuid,
+    /// The name the file gives the placement, empty when it gives none.
+    pub occurrence: String,
+    /// How many placements of the same name the assembly of the file holds before it.
+    pub nth: u32,
+    /// Where the file places it, to tell whether the instance was moved since.
+    pub placement: Placement,
 }
 
 /// One placement of a part or assembly.
@@ -66,6 +96,9 @@ pub struct Instance {
     /// Values the placed part builds with in place of its parameters' own.
     #[serde(default, skip_serializing_if = "ParameterOverrides::is_empty")]
     pub overrides: ParameterOverrides,
+    /// Where an imported instance comes from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<Box<FileOrigin>>,
     /// Where the joints of the placed assembly stand for this instance, `None` for a rigid one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flexible: Option<Flexible>,
@@ -104,6 +137,8 @@ pub enum InstanceChange {
     SetFlexible(bool),
     /// Moves one joint of a flexible instance, a rigid one staying as it is.
     SetPosition(Position),
+    /// Notes where a new file places the instance, `None` when it no longer does.
+    SetOrigin(Option<Box<FileOrigin>>),
 }
 
 impl InstanceChange {
@@ -141,6 +176,7 @@ impl Instance {
                     flexible.set(&to.path, to.joint, to.number, to.value);
                 }
             }
+            InstanceChange::SetOrigin(origin) => self.origin = origin,
         }
     }
 }
@@ -203,6 +239,10 @@ pub enum AssemblyTransaction {
         change: ExplosionChange,
     },
     RemoveExplosion(Uuid),
+    /// Notes a file the assembly is imported from.
+    AddFile(ImportedFile),
+    /// Takes the place of the noted file with its id as a whole.
+    ReplaceFile(ImportedFile),
 }
 
 impl AssemblyTransaction {
@@ -319,6 +359,12 @@ impl Assembly {
     #[must_use]
     pub fn parts(&self) -> &[InlinePart] {
         &self.parts
+    }
+
+    /// The files the assembly was imported from.
+    #[must_use]
+    pub fn files(&self) -> &[ImportedFile] {
+        &self.files
     }
 
     #[must_use]
@@ -621,6 +667,7 @@ impl Assembly {
         }
     }
 
+    #[allow(clippy::too_many_lines)]
     fn apply_change(&mut self, args: AssemblyTransaction) {
         match args {
             AssemblyTransaction::SetLengthUnit(length) => self.units.length = length,
@@ -688,6 +735,16 @@ impl Assembly {
                 }
             }
             AssemblyTransaction::RemoveInlinePart(data) => self.parts.retain(|p| p.data != data),
+            AssemblyTransaction::AddFile(file) => {
+                if self.files.iter().all(|f| f.id != file.id) {
+                    self.files.push(file);
+                }
+            }
+            AssemblyTransaction::ReplaceFile(file) => {
+                if let Some(noted) = self.files.iter_mut().find(|f| f.id == file.id) {
+                    *noted = file;
+                }
+            }
             AssemblyTransaction::SetParameter(parameter) => self.parameters.set(parameter),
             AssemblyTransaction::RenameParameter { from, to } => {
                 if self.may_replace_parameter(&from, &to) && self.parameters.rename(&from, &to) {
@@ -762,6 +819,7 @@ impl DataSection for Assembly {
                 InstanceChange::SetFlexible(false) => "Make rigid",
                 InstanceChange::SetPosition(Position { value: None, .. }) => "Reset position",
                 InstanceChange::SetPosition(_) => "Set position",
+                InstanceChange::SetOrigin(_) => "Replace file",
             },
             AssemblyTransaction::RemoveInstance(_) => "Remove part",
             AssemblyTransaction::AddJoint(_) => "Add joint",
@@ -808,6 +866,8 @@ impl DataSection for Assembly {
             } => "Rename exploded view",
             AssemblyTransaction::EditExplosion { .. } => "Edit exploded view",
             AssemblyTransaction::RemoveExplosion(_) => "Delete exploded view",
+            AssemblyTransaction::AddFile(_) => "Import file",
+            AssemblyTransaction::ReplaceFile(_) => "Replace file",
         }
         .into()
     }

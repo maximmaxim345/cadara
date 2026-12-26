@@ -175,11 +175,21 @@ Creating:
 1. Toolbar Create > `Image`, next to `Datum` (both are construction aids,
    while Assemble > Insert brings in documents). It opens the file picker
    (PNG and JPEG). In the browser it uses the existing hidden file input.
-2. After a pick, the app reads the header for the pixel size, keeps the
-   bytes for the draft, and opens an Image draft at the timeline cursor,
-   named after the file (`board.jpg` becomes `board`). A file that is not a
-   readable PNG or JPEG shows the usual file error and opens nothing. That
-   error ends once a later image opens.
+2. After a pick, the app reads the file and the pixel size in its header,
+   keeps the bytes for the draft, and opens an Image draft at the timeline
+   cursor, named after the file (`board.jpg` becomes `board`). A file that is
+   not a readable PNG or JPEG opens nothing, and the file banner says "Adding
+   board.jpg failed." and why. Natively a thread reads, hashes and compresses
+   the file, so the app stays usable:
+   - After 0.3 s a notice at the bottom says "Reading board.jpg" with
+     `Cancel`. Esc cancels it too while no dialog is open.
+   - A file read while another dialog is open waits: "board.jpg is ready. It
+     opens once this dialog is closed." The same holds while an earlier state
+     is open in History.
+   - Picking another image takes the place of the first. Closing the Part
+     drops the file without a message.
+
+   In the browser the page reads the file, which holds the page for a moment.
 3. The draft's Plane field is active and the view offers origin planes,
    datums and planar faces, as for a sketch's plane. Picking one shows the
    image centered on the plane's origin, or the face's centroid, as wide as

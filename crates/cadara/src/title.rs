@@ -2,6 +2,7 @@
 
 use crate::explorer::{Item, DOC_TITLE_ID};
 use crate::history_mode::HistoryMessage;
+use crate::step_import::Place;
 use crate::sync_status::SyncStatus;
 use crate::tabs::{inline_in, ShellMenu, Tab};
 use crate::{App, Message};
@@ -18,6 +19,8 @@ pub enum TitleMessage {
     ShowInProject,
     /// Opens the assembly holding the inline part on screen.
     ShowAssembly,
+    /// Asks for a new file for the imported Assembly on screen.
+    ReplaceFile,
     /// Moves the inline part on screen into a Part document of its own.
     MoveToOwnDocument,
     /// Copies the document on screen into a new tab.
@@ -40,6 +43,7 @@ impl TitleMessage {
                 | Self::MoveToOwnDocument
                 | Self::NewDrawing
                 | Self::Duplicate
+                | Self::ReplaceFile
         )
     }
 }
@@ -86,32 +90,7 @@ impl App {
                 }
             }
             TitleMessage::TitleResized(size) => self.title_height = size.height,
-            TitleMessage::ShowInProject => {
-                self.tabs[index].menu = None;
-                let Some(path) = self.project_path().map(std::path::Path::to_path_buf) else {
-                    return iced::Task::none();
-                };
-                let document = self.tabs[index].document;
-                let inline = self.inline_of(&self.tabs[index]).is_some();
-                let data = self.tabs[index].data;
-                let folder = self.project_view.open_document(document).and_then(|doc| {
-                    match doc.path()?.parent() {
-                        project::FolderPath::Path(folder) => Some(folder),
-                        project::FolderPath::Root => None,
-                    }
-                });
-                self.update_tabs(crate::tabs::TabMessage::Jump(0));
-                self.navigate(crate::home::HomeView::Project {
-                    path: path.clone(),
-                    folder,
-                });
-                self.home.selected = Some(if inline {
-                    self.home.open_assemblies.insert((path, document));
-                    Item::Part(data)
-                } else {
-                    Item::Document(document)
-                });
-            }
+            TitleMessage::ShowInProject => self.show_in_project(index),
             TitleMessage::ShowAssembly => {
                 self.tabs[index].menu = None;
                 let Some((host, _, _)) = self.inline_of(&self.tabs[index]) else {
@@ -128,6 +107,7 @@ impl App {
                 let (path, document) = (self.tabs[index].path.clone(), self.tabs[index].document);
                 return self.duplicate(&path, document, true);
             }
+            TitleMessage::ReplaceFile => return self.replace_file_of(index),
             TitleMessage::MoveToOwnDocument => {
                 self.tabs[index].menu = None;
                 let Some((host, _, _)) = self.inline_of(&self.tabs[index]) else {
@@ -142,6 +122,36 @@ impl App {
         iced::Task::none()
     }
 
+    /// Shows the document of the tab at `index` selected on the page of its project.
+    fn show_in_project(&mut self, index: usize) {
+        self.tabs[index].menu = None;
+        self.close_drawer();
+        let Some(path) = self.project_path().map(std::path::Path::to_path_buf) else {
+            return;
+        };
+        let document = self.tabs[index].document;
+        let inline = self.inline_of(&self.tabs[index]).is_some();
+        let data = self.tabs[index].data;
+        let folder =
+            self.project_view
+                .open_document(document)
+                .and_then(|doc| match doc.path()?.parent() {
+                    project::FolderPath::Path(folder) => Some(folder),
+                    project::FolderPath::Root => None,
+                });
+        self.update_tabs(crate::tabs::TabMessage::Jump(0));
+        self.navigate(crate::home::HomeView::Project {
+            path: path.clone(),
+            folder,
+        });
+        self.home.selected = Some(if inline {
+            self.home.open_assemblies.insert((path, document));
+            Item::Part(data)
+        } else {
+            Item::Document(document)
+        });
+    }
+
     /// Makes a drawing of what the tab at `index` edits, beside its document, and opens it.
     fn new_drawing(&mut self, index: usize) {
         self.tabs[index].menu = None;
@@ -152,16 +162,10 @@ impl App {
         let mut drawing = None;
         let result = self.edit_project(&path, None, |view, cb| {
             let owner = view.owner_of(source).and_then(|id| view.open_document(id));
-            let (name, folder) = owner.map_or_else(
-                || ("Part".into(), project::FolderPath::Root),
-                |document| {
-                    let folder = document.path().map(project::Path::parent);
-                    (
-                        document.name().into_owned(),
-                        folder.unwrap_or(project::FolderPath::Root),
-                    )
-                },
-            );
+            let folder = (owner.as_ref())
+                .and_then(|document| Some(document.path()?.parent()))
+                .unwrap_or(project::FolderPath::Root);
+            let name = workspace_kit::documents::source_name(view, source);
             let taken: Vec<_> = view.documents().map(|d| d.name().into_owned()).collect();
             let name = std::iter::once(format!("{name} drawing"))
                 .chain((2..=taken.len() + 1).map(|n| format!("{name} drawing {n}")))
@@ -188,9 +192,6 @@ impl App {
         index: usize,
     ) -> Result<std::sync::Arc<modeling_module::persistent_data::BuiltModel>, &'static str> {
         let tab = &self.tabs[index];
-        if self.inline_of(tab).is_some() {
-            return Err("Move the part to its own document first");
-        }
         let built = (self
             .project_view_of(&tab.path)
             .zip(self.model_cache_of(&tab.path)))
@@ -201,6 +202,14 @@ impl App {
             Some(Soon::Built(Ok(model))) if model.errors.is_empty() => Err("Model something first"),
             Some(Soon::Built(_) | Soon::Failed) => Err("The model could not be built"),
         }
+    }
+
+    /// Asks for the file that replaces the one the document of tab `index` was imported from.
+    fn replace_file_of(&mut self, index: usize) -> iced::Task<Message> {
+        let tab = &mut self.tabs[index];
+        tab.menu = None;
+        let (path, data) = (tab.path.clone(), tab.data);
+        self.pick_step(&path, Place::Replace(data))
     }
 
     /// Sets the length unit new documents start in and saves it.
@@ -438,6 +447,15 @@ impl App {
                 Some(Message::Title(TitleMessage::Duplicate)),
             ))
         });
+        let imported = self
+            .tab()
+            .is_some_and(|tab| crate::replace_file::is_imported(&self.project_view, tab.data));
+        let replace = imported.then(|| {
+            writes(menu_item(
+                "Replace file\u{2026}",
+                Some(Message::Title(TitleMessage::ReplaceFile)),
+            ))
+        });
         // Beside the document's own units, so a kind without them does not offer it.
         let new_documents = (!entries.is_empty()).then(|| self.new_documents_item());
         std::iter::once(writes(menu_item(
@@ -446,6 +464,7 @@ impl App {
         )))
         .chain(duplicate)
         .chain(inline_entries)
+        .chain(replace)
         .chain(entries)
         .chain(self.new_drawing_item().map(writes))
         .chain(new_documents)
@@ -513,9 +532,12 @@ fn title_box<'a>(
             .width(iced::Length::Fill)
     };
     let menu = on_press.clone();
-    let name = iced::widget::mouse_area(iced::widget::hover(body(false), body(true)))
-        .on_press(on_press)
-        .interaction(iced::mouse::Interaction::Pointer);
+    // A finger opens the menu on its lift, so a swipe from here scrolls the drawer.
+    let name = icara::finger_tap(
+        iced::widget::mouse_area(iced::widget::hover(body(false), body(true)))
+            .on_press(on_press)
+            .interaction(iced::mouse::Interaction::Pointer),
+    );
     let name = icara::focus::stop(name, "Document menu", icara::focus::Role::Button)
         .on_press_maybe(Some(move || menu.clone()))
         .on_key(|key| {
@@ -528,7 +550,7 @@ fn title_box<'a>(
     };
     let row = iced::widget::row![]
         .push(lead)
-        .push(name)
+        .push(iced::widget::container(name).id(crate::goals::DOCUMENT_NAME))
         .spacing(2)
         .align_y(iced::Alignment::Center);
     iced::widget::container(iced::widget::column![].push(back).push(row).spacing(2))

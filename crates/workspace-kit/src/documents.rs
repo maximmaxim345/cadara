@@ -41,6 +41,19 @@ pub fn and_list(names: &[String]) -> String {
     }
 }
 
+/// The names of the documents besides its own that show `data` itself, not only an assembly
+/// holding it.
+fn shown_in(view: &ProjectView, data: DataId) -> Vec<String> {
+    let own = view.owner_of(data);
+    let mut names: Vec<String> = (view.documents())
+        .filter(|document| Some(document.id) != own)
+        .filter(|document| view.references(document.primary()).contains(&data))
+        .map(|document| document.name().into_owned())
+        .collect();
+    names.sort_by(|a, b| crate::ui::library::name_order(a, b));
+    names
+}
+
 /// Like [`and_list`], past three names the first two and how many others follow.
 #[must_use]
 pub fn few_list(names: &[String]) -> String {
@@ -65,8 +78,10 @@ pub fn emptied_sentence(patterns: &[String]) -> Option<String> {
     })
 }
 
-/// The confirm before the inline part `part` of `assembly` goes, naming the instances, joints,
-/// motion links and patterns that go with it. `built` is the assembly as built, if it is.
+/// The confirm before the inline part `part` of `assembly` goes.
+///
+/// It names the instances, joints, motion links and patterns that go with it, and the drawings
+/// showing it. `built` is the assembly as built, if it is.
 pub fn delete_part_question(
     view: &ProjectView,
     assembly: DataId,
@@ -104,6 +119,11 @@ pub fn delete_part_question(
     let question = match emptied_sentence(&patterns(&removal.emptied)) {
         Some(emptied) => format!("{question} {emptied}"),
         None => question,
+    };
+    let question = match shown_in(view, part).as_slice() {
+        [] => question,
+        [user] => format!("{question} {user} uses it."),
+        users => format!("{question} {} use it.", and_list(users)),
     };
     with_draft_note(view, &[part], question)
 }

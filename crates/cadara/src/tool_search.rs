@@ -1,5 +1,7 @@
-//! The search field Space opens over the view, and the gallery's, running a tool of the gallery found by its name.
+//! The search field Space opens over the view, and the gallery's, running a tool of the gallery
+//! found by its name or opening the card of a goal.
 
+use crate::goals::{self, Goal, GoalMessage};
 use crate::layout::Page;
 use crate::{home, App, Message};
 use icara::focus::Direction;
@@ -13,16 +15,19 @@ pub const FIELD_ID: &str = "tool-search";
 const WIDTH: f32 = 360.0;
 /// Rows shown at most.
 const MOST_ROWS: usize = 8;
-pub const SEARCH_TIP: &str = "Find a tool (Space)";
+/// Rows of goals shown at most.
+const MOST_GOALS: usize = 5;
+/// Rows of goals that stay when many tools are found.
+const KEPT_GOALS: usize = 3;
 
 /// The open tool search.
 #[derive(Debug)]
 pub struct ToolSearch {
     /// The project and data of the tab it searches.
     on: (PathBuf, project::DataId),
-    text: String,
+    pub text: String,
     /// Highlighted row.
-    highlight: usize,
+    pub highlight: usize,
     /// Lives in the open tool gallery's field, not over the view.
     in_gallery: bool,
 }
@@ -33,19 +38,39 @@ pub enum ToolSearchMessage {
     Open,
     Input(String),
     Move(isize),
-    /// Runs the tool of this row, else of the highlighted one.
+    /// Runs the tool or opens the goal of this row, else of the highlighted one.
     Run(Option<usize>),
     /// Gives the field the focus back after a press beside it in the search.
     Focus,
     Close,
 }
 
+/// A row of the search.
+pub enum Found {
+    Tool(Box<icara::FoundTool<Message>>),
+    Goal(&'static Goal),
+}
+
+impl Found {
+    /// What a press on the row does, `None` for a tool that can't run.
+    fn on_press(self) -> Option<Message> {
+        match self {
+            Self::Tool(tool) => tool.on_press,
+            Self::Goal(goal) => Some(Message::Goal(GoalMessage::Open(goal))),
+        }
+    }
+}
+
 impl App {
-    /// The tools the search lists for its text.
-    pub(crate) fn found_tools(&self, text: &str) -> Vec<icara::FoundTool<Message>> {
-        let mut found = icara::find_tools(&self.listed_groups(), text);
-        found.truncate(MOST_ROWS);
-        found
+    /// The rows the search lists for its text, the tools before the goals.
+    pub(crate) fn found(&self, text: &str) -> Vec<Found> {
+        let mut tools = icara::find_tools(&self.listed_groups(), text);
+        let mut goals = self.found_goals(text);
+        tools.truncate(MOST_ROWS - goals.len().min(KEPT_GOALS));
+        goals.truncate(MOST_GOALS.min(MOST_ROWS - tools.len()));
+        let goals = goals.into_iter().map(Found::Goal);
+        let tools = tools.into_iter().map(|tool| Found::Tool(Box::new(tool)));
+        tools.chain(goals).collect()
     }
 
     pub(crate) fn update_tool_search(&mut self, message: ToolSearchMessage) -> iced::Task<Message> {
@@ -88,9 +113,9 @@ impl App {
             }
             ToolSearchMessage::Input(text) => {
                 let highlight = self
-                    .found_tools(&text)
-                    .iter()
-                    .position(|tool| tool.on_press.is_some())
+                    .found(&text)
+                    .into_iter()
+                    .position(|row| row.on_press().is_some())
                     .unwrap_or(0);
                 if let Some(search) = &mut self.tool_search {
                     search.text = text;
@@ -101,7 +126,7 @@ impl App {
                 let count = self
                     .tool_search
                     .as_ref()
-                    .map_or(0, |search| self.found_tools(&search.text).len());
+                    .map_or(0, |search| self.found(&search.text).len());
                 if let (Some(search), Some(last)) = (&mut self.tool_search, count.checked_sub(1)) {
                     search.highlight = search.highlight.saturating_add_signed(step).min(last);
                 }
@@ -111,10 +136,10 @@ impl App {
                     return iced::Task::none();
                 };
                 let message = self
-                    .found_tools(&search.text)
+                    .found(&search.text)
                     .into_iter()
                     .nth(row.unwrap_or(search.highlight))
-                    .and_then(|tool| tool.on_press);
+                    .and_then(Found::on_press);
                 if let Some(message) = message {
                     self.tool_search = None;
                     self.gallery = None;
@@ -222,8 +247,15 @@ impl App {
             ""
         };
         log::error!("debug dump tool search: {:?}{place}", search.text);
-        for (row, tool) in self.found_tools(&search.text).into_iter().enumerate() {
+        for (row, found) in self.found(&search.text).into_iter().enumerate() {
             let mark = if row == search.highlight { ">" } else { " " };
+            let tool = match found {
+                Found::Tool(tool) => tool,
+                Found::Goal(goal) => {
+                    log::error!("debug dump tool search row: {mark} goal {}", goal.title);
+                    continue;
+                }
+            };
             let greyed = if tool.on_press.is_none() {
                 format!(" greyed: {}", tool.reason.unwrap_or_default())
             } else {
@@ -241,7 +273,7 @@ impl App {
 
     fn tool_search_field(text: &str) -> iced::Element<'_, Message> {
         let send = |message| Message::ToolSearch(message);
-        icara::search_field("Find a tool", text)
+        icara::search_field(&goals::texts().field, text)
             .id(FIELD_ID)
             .on_input(move |text| send(ToolSearchMessage::Input(text)))
             .on_submit(send(ToolSearchMessage::Run(None)))
@@ -254,33 +286,43 @@ impl App {
         if search.text.trim().is_empty() {
             return None;
         }
-        let results = self
-            .found_tools(&search.text)
-            .into_iter()
-            .enumerate()
-            .map(|(row, tool)| icara::SearchResult {
-                preview: if tool.on_press.is_some() {
-                    icara::inline_icon(tool.icon, icara::theme::TOOL_ICON)
-                } else {
-                    icara::icon(
-                        tool.icon,
-                        icara::theme::TOOL_ICON,
-                        icara::theme::DISABLED_INK,
-                    )
-                },
-                name: tool.label,
-                kept: false,
-                location: tool.reason.unwrap_or(tool.group),
-                key: tool.key,
-                highlighted: row == search.highlight,
-                on_press: tool
-                    .on_press
-                    .map(|_| send(ToolSearchMessage::Run(Some(row)))),
-            })
-            .collect();
+        let (mut tools, mut goals) = (Vec::new(), Vec::new());
+        for (row, found) in self.found(&search.text).into_iter().enumerate() {
+            let run = send(ToolSearchMessage::Run(Some(row)));
+            let highlighted = row == search.highlight;
+            match found {
+                Found::Tool(tool) => tools.push(icara::SearchResult {
+                    preview: if tool.on_press.is_some() {
+                        icara::inline_icon(tool.icon, icara::theme::TOOL_ICON)
+                    } else {
+                        icara::icon(
+                            tool.icon,
+                            icara::theme::TOOL_ICON,
+                            icara::theme::DISABLED_INK,
+                        )
+                    },
+                    name: tool.label,
+                    kept: false,
+                    location: tool.reason.unwrap_or(tool.group),
+                    key: tool.key,
+                    highlighted,
+                    on_press: tool.on_press.map(|_| run),
+                }),
+                Found::Goal(goal) => goals.push(icara::SearchResult {
+                    preview: icara::inline_icon(icara::Icon::Book, icara::theme::TOOL_ICON),
+                    name: goal.title.clone(),
+                    kept: false,
+                    location: goal.tools(),
+                    key: None,
+                    highlighted,
+                    on_press: Some(run),
+                }),
+            }
+        }
+        let texts = goals::texts();
         Some(icara::results_list(
-            vec![("", results)],
-            "No tool named like this",
+            vec![("", tools), (&texts.heading, goals)],
+            &texts.nothing,
         ))
     }
 

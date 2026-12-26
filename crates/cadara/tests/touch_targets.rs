@@ -81,10 +81,9 @@ fn too_small(shell: &ShellHarness, area: Rectangle) -> Vec<String> {
 #[test]
 fn every_toolbar_control_answers_a_finger_under_touch_density() {
     let _serial = serial();
-    // So wide that no group scrolls, which cuts the tool at its edge.
-    let shell = part(2000.0, 1180.0);
+    let shell = part(820.0, 1180.0);
 
-    let toolbar = Rectangle::new(iced::Point::ORIGIN, iced::Size::new(2000.0, 120.0));
+    let toolbar = Rectangle::new(iced::Point::ORIGIN, iced::Size::new(820.0, 120.0));
 
     let mut small = too_small(&shell, toolbar);
     small.retain(|control| !control.starts_with("Tab("));

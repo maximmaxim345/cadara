@@ -1,0 +1,87 @@
+{
+  "assemblies": [],
+  "parts": [
+    {
+      "data": "a06908e4-dbdc-4d41-9ffa-88a852a57941",
+      "name": "Slab 0",
+      "steps": [
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            40.0,
+            20.0,
+            5.0
+          ],
+          "edges": 18,
+          "error": null,
+          "faces": 8,
+          "name": "slab_c.step",
+          "solids": 1,
+          "vertices": 12,
+          "volume": 3874.3362938564082,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            -1.1102230246251565e-16,
+            0.0,
+            40.0,
+            20.0,
+            5.0
+          ],
+          "edges": 21,
+          "error": null,
+          "faces": 9,
+          "name": "Fillet 1",
+          "solids": 1,
+          "vertices": 14,
+          "volume": 3872.1902754903836,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            -1.1102230246251565e-16,
+            0.0,
+            40.0,
+            20.0,
+            5.0
+          ],
+          "edges": 24,
+          "error": null,
+          "faces": 10,
+          "name": "Hole 1",
+          "solids": 1,
+          "vertices": 16,
+          "volume": 3836.8473581375038,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            -1.1102230246251565e-16,
+            0.0,
+            40.0,
+            20.0,
+            5.0
+          ],
+          "edges": 26,
+          "error": null,
+          "faces": 11,
+          "name": "Fillet 2",
+          "solids": 1,
+          "vertices": 17,
+          "volume": 3836.135518389745,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}

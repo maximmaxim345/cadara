@@ -179,7 +179,8 @@ pub fn store_attachments(
     let root = crate::layout::projects_root();
     for (id, attachment) in project.attachments() {
         if stored.insert(id) {
-            if let Err(e) = crate::layout::store_attachment(&root, id, attachment) {
+            let deflated = attachment.take_deflated();
+            if let Err(e) = crate::layout::store_deflated(&root, id, &deflated) {
                 stored.remove(&id);
                 return Err(e.into());
             }
@@ -705,8 +706,26 @@ impl Autosave {
 
     /// Changes seen by [`Self::poll`] still wait to be written, or a save runs.
     #[must_use]
-    pub const fn pending(&self) -> bool {
-        self.changed.is_some() || self.saving.is_some()
+    pub fn pending(&self) -> bool {
+        self.changed.is_some()
+            || self.saving.is_some()
+            || crate::fs::store().found_missing(&self.log_path())
+    }
+
+    fn log_path(&self) -> std::path::PathBuf {
+        crate::layout::log_path(&self.path)
+    }
+
+    /// Stores the attachments of `project` again once its log was found deleted and written anew,
+    /// since a sweep may have removed them meanwhile.
+    fn restore_attachments(&mut self, project: &project::Project) -> Result<(), SaveError> {
+        let (store, log) = (crate::fs::store(), self.log_path());
+        if store.found_missing(&log) {
+            self.stored.clear();
+            store_attachments(project, &mut self.stored)?;
+            store.forget_missing(&log);
+        }
+        Ok(())
     }
 
     /// The save on a thread runs for longer than [`Self::SLOW`], as when the disk no longer answers.
@@ -727,6 +746,9 @@ impl Autosave {
         now: web_time::Instant,
     ) -> Option<Result<(), SaveError>> {
         self.note_landed(project);
+        if let Err(e) = self.restore_attachments(project) {
+            return Some(Err(e));
+        }
         let view_changed = !std::ptr::eq(self.seen_view.as_ptr(), std::sync::Arc::as_ptr(view));
         if project.log_len() != self.seen_len
             || project.times_dropped() != self.seen_dropped
@@ -880,6 +902,7 @@ impl Autosave {
         view: &std::sync::Arc<project::ProjectView>,
         registry: &project::ModuleRegistry,
     ) -> Result<Save, SaveError> {
+        self.restore_attachments(project)?;
         self.note_landed(project);
         let log = self.due_log(project, registry)?;
         let mark = project.beside_mark();
@@ -908,6 +931,9 @@ impl Autosave {
     ) -> Result<Option<SaveLog>, SaveError> {
         if !self.log_due(project) {
             return Ok(None);
+        }
+        if !crate::fs::store().exists(&self.log_path()) {
+            self.stored.clear();
         }
         self.growing.take(project, registry)?;
         // It looks at the stored log anew.

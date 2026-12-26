@@ -70,6 +70,7 @@ mod views;
 
 mod boundary;
 mod refresh;
+mod replace_file;
 
 #[cfg(debug_driver)]
 pub use boundary::event;
@@ -149,6 +150,8 @@ pub struct PartWorkspace {
     size_list: Option<size_field::SizeList>,
     /// Typed distance of the drafted image's calibration, `None` while it is not calibrating.
     calibration: Option<crate::reference_images::CalibrationInput>,
+    /// The file picked to replace that of the open Import dialog.
+    new_file: Option<crate::replace_file::NewFile>,
     /// Typed teeth of the other gear in the Gear dialog's calculator, which no step holds.
     partner_teeth: String,
     /// What `partner_teeth` held before the typing into it began.
@@ -157,6 +160,8 @@ pub struct PartWorkspace {
     rows: crate::row_selection::RowSelection,
     /// Folders the rollback marker held open when its drag started, which stay open until it ends.
     kept_open: Option<Vec<Uuid>>,
+    /// The image file picked for a new reference image, until its dialog opens.
+    picked_image: Option<crate::reference_images::PickedImage>,
     /// Body row selected in the Parts panel.
     body_selected: Option<modeling_module::body::BodyId>,
     /// The view offers the origin planes of an empty part without a tool.
@@ -355,10 +360,12 @@ impl PartWorkspace {
             loft_rows: crate::loft_sections::LoftRows::default(),
             accept_on_land: None,
             calibration: None,
+            new_file: None,
             partner_teeth: crate::dialogs::PARTNER_TEETH.into(),
             partner_before: String::new(),
             rows: crate::row_selection::RowSelection::default(),
             kept_open: None,
+            picked_image: None,
             body_selected: None,
             origin_planes: false,
             tree_focused: false,

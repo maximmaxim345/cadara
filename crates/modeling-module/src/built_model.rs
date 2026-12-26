@@ -204,16 +204,6 @@ impl Derived {
         self.lock().is_none()
     }
 
-    /// About how many bytes the value or its bytes take in memory.
-    #[must_use]
-    pub fn size(&self) -> usize {
-        match self.kept() {
-            None => 0,
-            Some(Kept::Made(value)) => value.size(),
-            Some(Kept::Read(bytes)) => bytes.len(),
-        }
-    }
-
     /// The value kept, or the one `read` makes of the bytes it arrived as, `None` without one of type `T`.
     pub fn get<T: Derive + Clone>(&self, read: impl FnOnce(&[u8]) -> Option<T>) -> Option<T> {
         match self.kept()? {
@@ -231,11 +221,6 @@ impl Derived {
             Kept::Made(_) => None,
             Kept::Read(bytes) => Some(bytes),
         }
-    }
-
-    /// Lets the value or its bytes go, which the model's viewers derive again when they need it.
-    pub fn clear(&self) {
-        *self.lock() = None;
     }
 
     pub(crate) fn to_bytes(&self) -> Option<Vec<u8>> {
@@ -545,6 +530,19 @@ impl BuiltModel {
     #[must_use]
     pub fn came_from(&self, id: &crate::body::BodyId) -> Option<&crate::body::BodyId> {
         self.origins.came_from(id)
+    }
+
+    /// The body `id` descends from by [`Self::came_from`], itself when no step made it of another.
+    #[must_use]
+    pub fn first_of<'a>(&'a self, id: &'a crate::body::BodyId) -> &'a crate::body::BodyId {
+        let mut seen = vec![id];
+        while let Some(from) = self.came_from(seen[seen.len() - 1]) {
+            if seen.contains(&from) {
+                break;
+            }
+            seen.push(from);
+        }
+        seen[seen.len() - 1]
     }
 
     /// The body a step holding `marks` picked as `id`.

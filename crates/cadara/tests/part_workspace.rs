@@ -322,27 +322,99 @@ fn a_dimension_the_other_constraints_cannot_reach_is_refused() {
 }
 
 #[test]
-fn a_length_too_large_to_build_is_named_until_it_is_smaller() {
+fn a_dimension_past_1_km_is_refused_unless_the_sketch_has_it_already() {
     let mut part = WorkspaceHarness::part();
     draw_rectangle(&mut part);
+    let before = draft(&part);
     part.msg("constraint:dimension");
     part.click_sketch(20.0, 0.0);
     part.click_sketch(20.0, -10.0);
     part.msg("dimval:1e308");
     part.msg("dimcommit");
+    assert!(part.ui_text("Enter a length of at most 1 km.").is_some());
+    assert_eq!(draft(&part), before, "the field stays open");
 
-    let too_large = "error: The sketch is too large or too far from its origin to build. Undo the last change or enter smaller dimensions.";
-    let shown = step_lines(&part, "draft", "error");
-    assert!(
-        matches!(shown.as_slice(), [line] if line.ends_with(too_large)),
-        "{shown:?}"
-    );
-    part.msg("undo");
-    assert_eq!(step_lines(&part, "draft", "error"), Vec::<String>::new());
-    part.msg("redo");
+    // A parameter changed later carries the dimension past the limit.
+    part.msg("addparam:k=1");
+    part.msg("dimval:k*1000000");
+    part.msg("dimcommit");
+    part.msg("editparamvalue:k");
+    part.msg("paramexpr:2");
+    part.msg("paramcommit");
+    let long = draft(&part);
+    assert_ne!(long, before);
+    part.msg("dim:0");
+    assert!(part.ui_text("Enter a length of at most 1 km.").is_none());
+    part.msg("dimcommit");
+    assert_eq!(draft(&part), long);
+}
+
+/// A project of `tests/data/long-lengths`, saved before fields refused lengths past 1 km: a
+/// rectangle of 40 x 25 mm whose lower side got a dimension, of 2 km in `extrude`, which is
+/// extruded by 3 km, and of 1e308 mm in `sketch`.
+fn saved_with_long_lengths(name: &str, data: &str) -> WorkspaceHarness {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data/long-lengths")
+        .join(name);
+    let data = serde_json::from_value(serde_json::json!(data)).expect("a data id");
+    WorkspaceHarness::load(&folder, data)
+}
+
+#[test]
+fn a_saved_length_past_1_km_builds_and_its_field_takes_it_unchanged() {
+    let mut part = saved_with_long_lengths("extrude", "5385ade2-00b5-41d1-b54d-3838c46bbb78");
+    let volume = |part: &WorkspaceHarness| -> f64 {
+        let view = part.view();
+        let data = view
+            .open_data_by_id::<ModelingModule>(part.data())
+            .expect("the part is open");
+        let model = data.persistent.build();
+        model.bodies.iter().map(|b| b.shape.volume()).sum()
+    };
+    let near = |volume: f64, expected: f64| (volume - expected).abs() < 1e-6 * expected;
+    // The dimension scaled the whole rectangle, to 2 x 1.25 km.
+    let saved = 2e6 * 1.25e6 * 3e6;
+    assert!(near(volume(&part), saved), "{}", volume(&part));
+
+    part.msg("edit:1");
+    part.msg("value:3000000");
+    part.msg("accept");
+    assert_eq!(draft(&part), None);
+    part.msg("edit:0");
+    part.msg("dim:0");
+    part.msg("dimcommit");
     part.msg("finish");
-    part.reopen();
+    assert_eq!(draft(&part), None);
+    assert!(near(volume(&part), saved), "{}", volume(&part));
+}
+
+#[test]
+fn a_section_starts_past_1_km_in_a_longer_model_but_takes_no_typed_offset_there() {
+    const REFUSED: &str = "Enter a length of at most 1 km.";
+    let offset = |open: &mut WorkspaceHarness| {
+        open.ui_msg("section:xy");
+        let texts = open.ui_field_texts();
+        assert!(texts.contains(&"1500000".to_owned()), "{texts:?}");
+        assert!(open.ui_text(REFUSED).is_none());
+        open.ui_msg("value:offset=1500001");
+        assert!(open.ui_text(REFUSED).is_some());
+        open.ui_msg("value:offset=1500000");
+        assert!(open.ui_text(REFUSED).is_none());
+    };
+    let mut open = saved_with_long_lengths("extrude", "5385ade2-00b5-41d1-b54d-3838c46bbb78");
+    offset(&mut open);
+
+    open.create_tab(cadara_lib::workspaces::ASSEMBLY, "/Assembly 1");
+    open.msg("insertsrc:1");
+    open.msg("accept");
+    offset(&mut open);
+}
+
+#[test]
+fn a_saved_length_too_large_to_build_is_named_until_it_is_smaller() {
+    let mut part = saved_with_long_lengths("sketch", "2151b419-ecea-4334-ad58-7c3cf549c332");
     let shown = step_lines(&part, "0", "error");
+    let too_large = "error: The sketch is too large or too far from its origin to build. Undo the last change or enter smaller dimensions.";
     assert!(
         matches!(shown.as_slice(), [line] if line.ends_with(too_large)),
         "{shown:?}"

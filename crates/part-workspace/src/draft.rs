@@ -547,6 +547,7 @@ impl PartWorkspace {
         if self.has_invalid_number(&cx.read(), &draft.item.operation)
             || self.accept_blocker(&draft.item.operation).is_some()
             || cx.refuses(false)
+            || self.new_file_blocks()
         {
             return;
         }
@@ -562,6 +563,7 @@ impl PartWorkspace {
         let Some(draft) = Self::draft(&cx.read()).cloned() else {
             return;
         };
+        let replaced_file = self.take_replaced_file(&cx.read());
         self.release_fields(&cx.read());
         self.size_list = None;
         self.keep_path_start(cx);
@@ -573,8 +575,14 @@ impl PartWorkspace {
         let picked_image = Self::picked_image_file(&cx.read());
         let writes = Self::tool(&cx.read()).accept_landed(landed);
         Self::commit(cx, |data, cb| {
-            for bytes in picked_image.into_iter().chain(new_fonts) {
+            if let Some(file) = picked_image {
+                cb.add_shared_attachment(file);
+            }
+            for bytes in new_fonts {
                 cb.add_attachment(bytes);
+            }
+            if let Some(replaced) = replaced_file {
+                replaced.record(data, cb);
             }
             modeling_module::tool::record(writes, data, cb);
         });

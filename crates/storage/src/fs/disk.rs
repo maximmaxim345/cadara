@@ -1,6 +1,6 @@
 //! Storage on the file system.
 
-use super::{Changed, Entry, GuardedWriteError, Hold, Revision, Rewrite, Rewritten};
+use super::{Blob, Changed, Entry, GuardedWriteError, Hold, Revision, Rewrite, Rewritten};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -309,29 +309,67 @@ fn list(dir: &Path) -> io::Result<Vec<Entry>> {
         .collect())
 }
 
+/// Entries directly inside `dir`, each followed when it is a link.
+///
+/// # Errors
+/// Returns the [`io::Error`] when `dir` or one of its entries can not be read, also for a link to
+/// an empty folder, which is what the mount point of a drive that is not connected looks like.
+fn list_whole(dir: &Path) -> io::Result<Vec<Entry>> {
+    std::fs::read_dir(dir)?
+        .map(|entry| {
+            let path = entry?.path();
+            let metadata = std::fs::metadata(&path)
+                .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", path.display())))?;
+            if metadata.is_dir() && path.is_symlink() && std::fs::read_dir(&path)?.next().is_none()
+            {
+                let message = format!("{}: the linked folder is empty", path.display());
+                return Err(io::Error::new(io::ErrorKind::NotFound, message));
+            }
+            Ok(Entry {
+                is_dir: metadata.is_dir(),
+                modified: metadata
+                    .modified()
+                    .map_or(u64::MAX, crate::layout::epoch_secs),
+                path,
+            })
+        })
+        .collect()
+}
+
 thread_local! {
-    static READ_BLOBS: std::cell::RefCell<Vec<(PathBuf, io::Result<Vec<u8>>)>> =
+    static READ_BLOBS: std::cell::RefCell<Vec<Blob>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Reads the blob at `path` right away, for the next [`take_blobs`].
-fn request_blob(path: &Path) {
-    let read = std::fs::read(path);
-    READ_BLOBS.with_borrow_mut(|blobs| blobs.push((path.to_path_buf(), read)));
+/// Reads the blobs at `path` and `beside` right away, for the next [`take_blobs`].
+fn request_blob(path: &Path, beside: &Path) {
+    let blob = Blob {
+        path: path.to_path_buf(),
+        read: std::fs::read(path),
+        beside: std::fs::read(beside).ok(),
+    };
+    READ_BLOBS.with_borrow_mut(|blobs| blobs.push(blob));
 }
 
 /// The blobs read since the last call.
 #[must_use]
-fn take_blobs() -> Vec<(PathBuf, io::Result<Vec<u8>>)> {
+fn take_blobs() -> Vec<Blob> {
     READ_BLOBS.take()
 }
 
-/// Writes a blob that never changes once written, so an intact one is kept.
+/// # Errors
+/// Returns the [`io::Error`] of the failed change.
+fn touch(path: &Path) -> io::Result<()> {
+    let file = std::fs::File::options().write(true).open(path)?;
+    file.set_modified(std::time::SystemTime::now())
+}
+
+/// Writes a blob that never changes once written, so an intact one only gets a new date.
 ///
 /// # Errors
 /// Returns the [`io::Error`] of the failed file operation.
 fn write_blob(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    if std::fs::read(path).is_ok_and(|stored| stored == bytes) {
+    if std::fs::read(path).is_ok_and(|stored| stored == bytes) && touch(path).is_ok() {
         return Ok(());
     }
     if let Some(parent) = path.parent().filter(|parent| !parent.is_dir()) {
@@ -504,6 +542,10 @@ impl super::Store for DiskStore {
         list(dir)
     }
 
+    fn list_whole(&self, dir: &Path) -> io::Result<Vec<Entry>> {
+        list_whole(dir)
+    }
+
     fn create_dir(&self, path: &Path) -> io::Result<()> {
         create_dir(path)
     }
@@ -532,15 +574,25 @@ impl super::Store for DiskStore {
         discard_dir(path)
     }
 
+    fn touch(&self, path: &Path) -> io::Result<()> {
+        touch(path)
+    }
+
     fn write_blob(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
         write_blob(path, bytes)
     }
 
-    fn request_blob(&self, path: &Path) {
-        request_blob(path);
+    fn write_cached(&self, path: &Path, bytes: &[u8]) {
+        if let Err(e) = write_blob(path, bytes) {
+            log::warn!("writing {} to the cache failed: {e}", path.display());
+        }
     }
 
-    fn take_blobs(&self) -> Vec<(PathBuf, io::Result<Vec<u8>>)> {
+    fn request_blob(&self, path: &Path, beside: &Path) {
+        request_blob(path, beside);
+    }
+
+    fn take_blobs(&self) -> Vec<Blob> {
         take_blobs()
     }
 

@@ -62,10 +62,10 @@ impl module::Module for AssemblyModule {
         uuid::uuid!("bcff03ea-ea75-4f8f-9c7b-8f4129968a03")
     }
 
-    // Every version from 2 to 19 only added fields with defaults and variants, so older args and drafts read unchanged.
-    // Version 20 bounds the work of a replay and what a change of another peer may hold, and reads them unchanged too.
+    // Every version from 2 to 21 only added fields with defaults and variants, so older args and drafts read unchanged.
+    // Version 22 bounds the work of a replay and what a change of another peer may hold, and reads them unchanged too.
     fn version() -> u32 {
-        20
+        22
     }
 
     fn object_name(data: &Self::PersistentData, object: &serde_json::Value) -> Option<String> {

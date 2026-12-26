@@ -1,6 +1,7 @@
 //! Document tabs: several documents open at once, each keeping its own
 //! viewport and workspace while another tab shows.
 
+use crate::layout::{SizeClass, FINISH_WIDTH, PHONE_ROW};
 use crate::project_io::ErrorOn;
 use crate::{home, App, Message};
 use iced::time::{Duration, Instant};
@@ -8,11 +9,6 @@ use model_mesh::mesh_cache::MeshCache;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use workspace_kit::kinds::{Kind, WorkspaceState};
-
-/// Width the bottom row of a phone held upright takes besides the switcher's name: its margins,
-/// the panel button, the switcher's glyph, padding and chevron, and the two round buttons at the
-/// right, with their gaps.
-const PHONE_ROW: f32 = 242.0;
 
 /// One open tab: a data of a document and the workspace editing it.
 pub struct Tab {
@@ -56,8 +52,8 @@ pub enum Scene {
 /// The assembly a tab's data is edited inside, kept as it was for returning to it.
 pub struct Host {
     pub document: project::DocumentId,
-    pub data: project::DataId,
-    pub instance: uuid::Uuid,
+    /// The assembly and the instance edited in it.
+    pub at: workspace::InPlace,
     pub workspace: WorkspaceState,
     /// The assembly's viewport with its camera and selection, as it was left.
     pub viewport: viewport::Viewport,
@@ -93,7 +89,7 @@ impl Tab {
     /// The document and data the tab belongs to: its assembly's while it edits a part in place,
     /// its own while it reviews a merge in another one.
     pub fn home(&self) -> (project::DocumentId, project::DataId) {
-        let host = self.host.as_ref().map(|host| (host.document, host.data));
+        let host = self.host.as_ref().map(|host| (host.document, host.at.host));
         let history = self.history.as_ref();
         host.or_else(|| history.and_then(|history| history.home()))
             .unwrap_or((self.document, self.data))
@@ -101,12 +97,17 @@ impl Tab {
 
     /// Where the tab's part is edited in place, `None` in its own tab.
     pub fn in_place(&self) -> Option<workspace::InPlace> {
-        self.host.as_ref().map(|host| workspace::InPlace {
-            host: host.data,
-            instance: host.instance,
-        })
+        self.host.as_ref().map(|host| host.at)
     }
 }
+
+/// What a tab shows: its project, document, data and where that is edited in place.
+pub type OnScreen = (
+    PathBuf,
+    project::DocumentId,
+    project::DataId,
+    Option<workspace::InPlace>,
+);
 
 /// What an open menu of the shell belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,8 +115,6 @@ pub enum ShellMenu {
     Title,
     /// A dropdown of the toolbar.
     Toolbar(icara::Dropdown),
-    /// The variants of the tool at this index of the tool strip.
-    Strip(usize),
     /// The branches of the project, in History.
     Branches,
 }
@@ -246,6 +245,15 @@ impl App {
         self.tabs.get(self.active_doc?)
     }
 
+    /// The document on screen, its data and where that is edited in place, `None` on the
+    /// Projects page.
+    pub(crate) fn on_screen(&self) -> Option<OnScreen> {
+        let tab = self
+            .tab()
+            .filter(|_| self.active_tab == crate::home::ActiveTab::Document)?;
+        Some((tab.path.clone(), tab.document, tab.data, tab.in_place()))
+    }
+
     pub(crate) fn tab_mut(&mut self) -> Option<&mut Tab> {
         self.tabs.get_mut(self.active_doc?)
     }
@@ -349,6 +357,7 @@ impl App {
         data: project::DataId,
         index: usize,
     ) {
+        self.close_drawer();
         if let Some(index) = self
             .tabs
             .iter()
@@ -535,7 +544,7 @@ impl App {
         }
         let closed = self.tabs.remove(index);
         if let (Some(host), Some(cache)) = (&closed.host, self.model_cache_of(&closing_path)) {
-            cache.release_hosting(host.data, host.instance);
+            cache.release_hosting(host.at.host, host.at.instance);
         }
         let home = closed.home();
         drop(closed);
@@ -580,7 +589,7 @@ impl App {
                 (
                     view.and_then(|view| view.owner_of(tab.data)),
                     view.zip(tab.host.as_ref())
-                        .and_then(|(view, host)| view.owner_of(host.data)),
+                        .and_then(|(view, host)| view.owner_of(host.at.host)),
                 )
             })
             .collect();
@@ -808,19 +817,14 @@ impl App {
         );
     }
 
-    /// The thumbnail of a tab's data, or the glyph of its kind while it has none.
+    /// The thumbnail of a tab's data, or the icon of its kind.
     fn tab_preview(&self, tab: &Tab) -> iced::Element<'static, Message> {
         let data = tab.home().1;
         let kind = self
             .project_view_of(&tab.path)
             .and_then(|view| view.module_of(data))
             .and_then(crate::workspaces::kind_of);
-        icara::thumbnail(
-            self.thumbnails.handle(&tab.path, data).as_ref(),
-            Kind::placeholder(kind),
-            26.0,
-            16.0,
-        )
+        self.preview(&tab.path, Some(data), kind, 26.0, 16.0)
     }
 
     /// The inline part a tab edits: its assembly, its name and the assembly's name.
@@ -959,13 +963,14 @@ impl App {
                 on_projects,
                 Some(Message::Home(home::HomeMessage::Show))
             )),
-            iced::widget::mouse_area(tabs).on_scroll(|delta| {
-                let lines = match delta {
-                    iced::mouse::ScrollDelta::Lines { x, y } => x + y,
-                    iced::mouse::ScrollDelta::Pixels { x, y } => (x + y) / 40.0,
-                };
-                Message::Tab(TabMessage::Scroll(lines < 0.0))
-            }),
+            iced::widget::mouse_area(iced::widget::container(tabs).id(icara::NO_CONTROL))
+                .on_scroll(|delta| {
+                    let lines = match delta {
+                        iced::mouse::ScrollDelta::Lines { x, y } => x + y,
+                        iced::mouse::ScrollDelta::Pixels { x, y } => (x + y) / 40.0,
+                    };
+                    Message::Tab(TabMessage::Scroll(lines < 0.0))
+                }),
         ]
         .spacing(TAB_GAP)
         .width(iced::Length::Fill);
@@ -978,8 +983,11 @@ impl App {
     }
 
     /// The floating button naming the document on screen, or Projects, which opens the switcher,
-    /// its name clipped on a phone held upright to leave `beside` px for other buttons on its row.
-    pub(crate) fn switcher_button(&self, beside: f32) -> iced::Element<'_, Message> {
+    /// its name clipped on a phone held upright to leave room for the `finish` button of a sketch.
+    /// While a part is edited in place the button back to its assembly takes that room.
+    pub(crate) fn switcher_button(&self, finish: bool) -> iced::Element<'_, Message> {
+        let page = self.page();
+        let upright = page.class == SizeClass::Phone && !page.landscape;
         let (glyph, name) = match (self.active_tab, self.tab()) {
             (home::ActiveTab::Document, Some(tab)) => (
                 Kind::placeholder(
@@ -988,16 +996,21 @@ impl App {
                         .and_then(crate::workspaces::kind_of),
                 ),
                 if tab.host.is_some() {
-                    self.document_name()
+                    // The button back to the assembly takes the room of the name there.
+                    if upright {
+                        String::new()
+                    } else {
+                        self.document_name()
+                    }
                 } else {
                     self.tab_name(tab)
                 },
             ),
             _ => (icara::Icon::Folder, "Projects".to_string()),
         };
-        let page = self.page();
-        let max_label = if page.class == crate::layout::SizeClass::Phone && !page.landscape {
-            (page.window.width - PHONE_ROW - beside).clamp(0.0, 90.0)
+        let max_label = if upright {
+            let finish = if finish { FINISH_WIDTH } else { 0.0 };
+            (page.window.width - PHONE_ROW - finish).clamp(0.0, 90.0)
         } else {
             150.0
         };
@@ -1107,7 +1120,7 @@ impl App {
                 Some(index),
             )
         }));
-        let list = container(iced::widget::scrollable(
+        let list = container(icara::scrollable(
             iced::widget::column(rows.collect::<Vec<_>>())
                 .push(self.reopen_row())
                 .spacing(2),

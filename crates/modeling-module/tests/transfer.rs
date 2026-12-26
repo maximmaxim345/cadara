@@ -1,8 +1,10 @@
+use modeling_module::body::FileColor;
 use modeling_module::inputs::Halt;
+use modeling_module::model_names::ModelNames;
 use modeling_module::occurrence::Occurrence;
 use modeling_module::persistent_data::{BuiltModel, Derive, PersistentData, WallThread};
 use modeling_module::step_error::{StepError, WalkError};
-use modeling_module::transfer::{ModelIndex, Reader, Writer};
+use modeling_module::transfer::{Crossed, ModelIndex, ReadError, Reader, Writer};
 use nalgebra::Isometry3;
 use occara::shape::Shape;
 use std::sync::Arc;
@@ -21,7 +23,7 @@ fn round_trip(model: &Arc<BuiltModel>) -> Arc<BuiltModel> {
     let mut writer = Writer::new();
     let index = writer.model(model);
     let (reader, index): (Reader, ModelIndex) =
-        Reader::read(&writer.finish(&index).unwrap()).unwrap();
+        Reader::read(&writer.message(&index).unwrap()).unwrap();
     Arc::clone(reader.model(index).unwrap())
 }
 
@@ -49,6 +51,7 @@ fn an_assembly_read_with_its_part_kept_places_the_kept_one() {
             placement: Isometry3::identity(),
             grounded: false,
             shown: true,
+            file_color: None,
             copy: None,
             document: None,
         }],
@@ -56,12 +59,16 @@ fn an_assembly_read_with_its_part_kept_places_the_kept_one() {
     });
     let mut writer = Writer::new();
     let placed = (writer.model(&assembly), writer.model(&sent));
-    let message = writer.finish(&placed).unwrap();
+    let message = writer.message(&placed).unwrap();
     let source = |offered: &Arc<BuiltModel>| {
-        let (reader, _) = Reader::read_sharing(&message, |(_, part): &(ModelIndex, ModelIndex)| {
-            [(*part, Arc::clone(offered))].into()
-        })
-        .unwrap();
+        let mut reader = Reader::default();
+        reader
+            .take_sharing(
+                &message,
+                &mut Crossed::default(),
+                |(_, part): &(ModelIndex, ModelIndex)| [(*part, Arc::clone(offered))].into(),
+            )
+            .unwrap();
         Arc::clone(&reader.model(placed.0).unwrap().occurrences[0].source)
     };
 
@@ -72,10 +79,13 @@ fn an_assembly_read_with_its_part_kept_places_the_kept_one() {
         let mut offered = (*assembly).clone();
         offered.occurrences[0].source = placed_part;
         let offered = Arc::new(offered);
-        let (reader, _) =
-            Reader::read_sharing(&message, |(whole, _): &(ModelIndex, ModelIndex)| {
-                [(*whole, Arc::clone(&offered))].into()
-            })
+        let mut reader = Reader::default();
+        reader
+            .take_sharing(
+                &message,
+                &mut Crossed::default(),
+                |(whole, _): &(ModelIndex, ModelIndex)| [(*whole, Arc::clone(&offered))].into(),
+            )
             .unwrap();
         assert_eq!(
             Arc::ptr_eq(reader.model(placed.0).unwrap(), &offered),
@@ -103,16 +113,18 @@ fn a_kept_part_whose_thread_or_datum_shows_otherwise_is_not_taken() {
     };
     let mut writer = Writer::new();
     let part = writer.model(&sent);
-    let message = writer.finish(&part).unwrap();
+    let message = writer.message(&part).unwrap();
     for (offered, taken) in [
         (Arc::clone(&sent), true),
         (Arc::new(threaded), false),
         (Arc::new(drawn_out), false),
     ] {
-        let (reader, _) = Reader::read_sharing(&message, |part: &ModelIndex| {
-            [(*part, Arc::clone(&offered))].into()
-        })
-        .unwrap();
+        let mut reader = Reader::default();
+        reader
+            .take_sharing(&message, &mut Crossed::default(), |part: &ModelIndex| {
+                [(*part, Arc::clone(&offered))].into()
+            })
+            .unwrap();
         assert_eq!(Arc::ptr_eq(reader.model(part).unwrap(), &offered), taken);
     }
 }
@@ -129,12 +141,14 @@ fn a_part_with_many_sketches_is_kept_when_it_is_sent_again() {
     let kept = build();
     let mut writer = Writer::new();
     let index = writer.model(&build());
-    let message = writer.finish(&index).unwrap();
+    let message = writer.message(&index).unwrap();
 
-    let (reader, index) = Reader::read_sharing(&message, |index: &ModelIndex| {
-        [(*index, Arc::clone(&kept))].into()
-    })
-    .unwrap();
+    let mut reader = Reader::default();
+    let index = reader
+        .take_sharing(&message, &mut Crossed::default(), |index: &ModelIndex| {
+            [(*index, Arc::clone(&kept))].into()
+        })
+        .unwrap();
 
     assert!(Arc::ptr_eq(reader.model(index).unwrap(), &kept));
 }
@@ -181,6 +195,7 @@ fn a_source_placed_twice_reads_back_as_one_model() {
         placement: Isometry3::translation(x, 0.0, 0.0),
         grounded: false,
         shown: true,
+        file_color: None,
         copy: None,
         document: None,
     };
@@ -199,6 +214,42 @@ fn a_source_placed_twice_reads_back_as_one_model() {
 }
 
 #[test]
+fn the_colors_of_imported_files_read_back_with_the_bodies_and_the_instances() {
+    let color = |code| {
+        Some(FileColor {
+            color: [code, 0, 255],
+            file: "gearbox.step".into(),
+        })
+    };
+    let mut source = (*two_cubes()).clone();
+    source.bodies[1].file_color = color(1);
+    let place = |file_color| Occurrence {
+        id: Uuid::new_v4(),
+        data: project::DataId::from_uuid(Uuid::from_u128(0xda7a)),
+        source: Arc::new(source.clone()),
+        placement: Isometry3::identity(),
+        grounded: false,
+        shown: true,
+        file_color,
+        copy: None,
+        drawn: None,
+        document: None,
+    };
+    let assembly = Arc::new(BuiltModel {
+        occurrences: vec![place(None), place(color(2))],
+        ..source.clone()
+    });
+
+    let read = round_trip(&assembly);
+
+    let placed: Vec<_> = read.occurrences.iter().map(|o| &o.file_color).collect();
+    assert_eq!(placed, [&None, &color(2)]);
+    let bodies = &read.occurrences[1].source.bodies;
+    let bodies: Vec<_> = bodies.iter().map(|body| &body.file_color).collect();
+    assert_eq!(bodies, [&None, &color(1)]);
+}
+
+#[test]
 fn a_model_the_reader_holds_takes_the_place_of_the_one_sent() {
     let source = two_cubes();
     let held = two_cubes();
@@ -210,6 +261,7 @@ fn a_model_the_reader_holds_takes_the_place_of_the_one_sent() {
         placement: Isometry3::translation(x, 0.0, 0.0),
         grounded: false,
         shown,
+        file_color: None,
         copy: None,
         document: None,
     };
@@ -219,12 +271,16 @@ fn a_model_the_reader_holds_takes_the_place_of_the_one_sent() {
     });
     let mut writer = Writer::new();
     let indices = [writer.model(&source), writer.model(&assembly)];
-    let bytes = writer.finish(&indices).unwrap();
+    let bytes = writer.message(&indices).unwrap();
 
-    let (reader, [_, index]) = Reader::read_sharing(&bytes, |[source, _]: &[ModelIndex; 2]| {
-        [(*source, Arc::clone(&held))].into()
-    })
-    .unwrap();
+    let mut reader = Reader::default();
+    let [_, index] = reader
+        .take_sharing(
+            &bytes,
+            &mut Crossed::default(),
+            |[source, _]: &[ModelIndex; 2]| [(*source, Arc::clone(&held))].into(),
+        )
+        .unwrap();
 
     let read = reader.model(index).unwrap();
     for occurrence in &read.occurrences {
@@ -239,6 +295,148 @@ fn a_model_the_reader_holds_takes_the_place_of_the_one_sent() {
     assert!(names.iter().all(Option::is_some));
 }
 
+/// The two sides of a link models cross.
+#[derive(Default)]
+struct Link {
+    worker: Crossed,
+    page: Crossed,
+    /// What the page shows, the model it read last.
+    shown: Vec<Arc<BuiltModel>>,
+}
+
+impl Link {
+    /// Sends `model` beside what the page holds, and returns it as read and the message.
+    fn send(&mut self, model: &Arc<BuiltModel>) -> (Arc<BuiltModel>, Vec<u8>) {
+        let held = self.page.held(&self.shown);
+        let mut writer = Writer::beside(std::mem::take(&mut self.worker), held.ids());
+        let index = writer.model(model);
+        let message = writer.message(&index).unwrap();
+        self.worker = writer.into_crossed();
+        let mut reader = Reader::default();
+        let index: ModelIndex = reader.take(&message, &mut self.page).unwrap();
+        let read = Arc::clone(reader.model(index).unwrap());
+        self.shown = vec![Arc::clone(&read)];
+        (read, message)
+    }
+}
+
+/// An assembly placing `source` at `x`.
+fn placing(source: &Arc<BuiltModel>, x: f64) -> Arc<BuiltModel> {
+    let occurrence = Occurrence {
+        id: Uuid::from_u128(1),
+        data: project::DataId::from_uuid(Uuid::nil()),
+        source: Arc::clone(source),
+        drawn: None,
+        placement: Isometry3::translation(x, 0.0, 0.0),
+        grounded: false,
+        shown: true,
+        copy: None,
+        file_color: None,
+        document: None,
+    };
+    let shape = occurrence.placed_shape().unwrap();
+    Arc::new(BuiltModel {
+        shape: shape.clone(),
+        names: ModelNames::placed([(occurrence.clone(), shape)]),
+        occurrences: vec![occurrence],
+        ..PersistentData::default().build()
+    })
+}
+
+#[test]
+fn a_model_placing_others_reads_back_with_the_shape_and_names_of_what_it_shows() {
+    let model = placing(&two_cubes(), 10.0);
+
+    let read = round_trip(&model);
+
+    let names = face_names(&model, &model.shape);
+    assert_eq!(names.len(), 12);
+    assert!(names.iter().all(Option::is_some));
+    assert_eq!(face_names(&read, &read.shape), names);
+    assert_eq!(read.shape.bounding_box(), model.shape.bounding_box());
+}
+
+#[test]
+fn a_model_that_crossed_and_is_still_held_does_not_cross_again() {
+    let mut link = Link::default();
+    let source = two_cubes();
+    let (part, first) = link.send(&source);
+
+    let (read, message) = link.send(&placing(&source, 10.0));
+
+    assert!(Arc::ptr_eq(&read.occurrences[0].source, &part));
+    assert!(message.len() * 10 < first.len());
+    let (again, _) = link.send(&source);
+    assert!(Arc::ptr_eq(&again, &part));
+}
+
+#[test]
+fn a_model_the_reader_let_go_crosses_again() {
+    let mut link = Link::default();
+    let source = two_cubes();
+    let (part, first) = link.send(&source);
+    drop(part);
+    link.shown.clear();
+
+    let (read, message) = link.send(&placing(&source, 10.0));
+
+    assert!(message.len() > first.len());
+    let read = &read.occurrences[0].source;
+    assert_eq!(
+        face_names(read, &read.shape),
+        face_names(&source, &source.shape)
+    );
+}
+
+#[test]
+fn a_model_that_crosses_again_is_the_one_the_reader_still_has() {
+    let mut link = Link::default();
+    let source = two_cubes();
+    let (part, first) = link.send(&source);
+    link.shown.clear();
+
+    let (read, message) = link.send(&placing(&source, 10.0));
+
+    assert!(message.len() > first.len());
+    assert!(Arc::ptr_eq(&read.occurrences[0].source, &part));
+}
+
+#[test]
+fn a_held_model_counts_among_those_of_the_later_messages() {
+    let mut link = Link::default();
+    let source = two_cubes();
+    let (part, _) = link.send(&source);
+    let held = link.page.held([&part]);
+    let mut writer = Writer::beside(std::mem::take(&mut link.worker), held.ids());
+    let models = [Arc::clone(&source), two_cubes(), placing(&source, 10.0)];
+
+    let messages = models.map(|model| {
+        let index = writer.model(&model);
+        writer.message(&index).unwrap()
+    });
+
+    let mut reader = Reader::default();
+    let [first, second, placed] = messages.map(|message| {
+        let index: ModelIndex = reader.take(&message, &mut link.page).unwrap();
+        Arc::clone(reader.model(index).unwrap())
+    });
+    assert!(Arc::ptr_eq(&first, &part));
+    assert!(!Arc::ptr_eq(&second, &part));
+    assert!(Arc::ptr_eq(&placed.occurrences[0].source, &part));
+}
+
+#[test]
+fn a_message_naming_a_model_not_held_is_not_read() {
+    let mut link = Link::default();
+    let source = two_cubes();
+    let (_part, _) = link.send(&source);
+    let (_, message) = link.send(&placing(&source, 10.0));
+
+    let read = Reader::default().take::<ModelIndex>(&message, &mut Crossed::default());
+
+    assert!(matches!(read, Err(ReadError::NotHeld)));
+}
+
 #[test]
 fn a_placed_assembly_reads_back_with_its_parts_hidden() {
     let source = two_cubes();
@@ -251,6 +449,7 @@ fn a_placed_assembly_reads_back_with_its_parts_hidden() {
         grounded: false,
         shown: true,
         copy: None,
+        file_color: None,
         document: None,
     };
     let inner = Arc::new(BuiltModel {
@@ -294,6 +493,49 @@ impl Derive for Faces {
 }
 
 #[test]
+fn an_assembly_places_the_parts_of_the_messages_before_its_own() {
+    let parts = [two_cubes(), two_cubes()];
+    let place = |part: usize, x: f64| Occurrence {
+        id: Uuid::new_v4(),
+        data: project::DataId::from_uuid(Uuid::nil()),
+        source: Arc::clone(&parts[part]),
+        placement: Isometry3::translation(x, 0.0, 0.0),
+        grounded: false,
+        shown: true,
+        copy: None,
+        file_color: None,
+        drawn: None,
+        document: None,
+    };
+    let assembly = Arc::new(BuiltModel {
+        occurrences: vec![place(0, 0.0), place(1, 10.0), place(0, 20.0)],
+        ..(*parts[0]).clone()
+    });
+    let mut writer = Writer::new();
+    let messages = [&parts[0], &parts[1], &assembly].map(|model| {
+        let index = writer.model(model);
+        writer.message(&index).unwrap()
+    });
+
+    let (mut reader, mut crossed) = (Reader::default(), Crossed::default());
+    let read = messages.map(|message| {
+        let index: ModelIndex = reader.take(&message, &mut crossed).unwrap();
+        Arc::clone(reader.model(index).unwrap())
+    });
+
+    let placed: Vec<_> = read[2].occurrences.iter().map(|o| &o.source).collect();
+    for (placed, part) in placed.into_iter().zip([0, 1, 0]) {
+        assert!(Arc::ptr_eq(placed, &read[part]));
+    }
+    assert_eq!(
+        read[2].shape.faces().count(),
+        3 * read[0].shape.faces().count()
+    );
+    let named = face_names(&read[2], &read[2].shape);
+    assert!(named.iter().all(Option::is_some));
+}
+
+#[test]
 fn what_a_viewer_derived_reads_back_with_each_model_of_a_message() {
     let source = two_cubes();
     source.derived.set(Faces(vec![12, 0, 7]));
@@ -305,6 +547,7 @@ fn what_a_viewer_derived_reads_back_with_each_model_of_a_message() {
         placement: Isometry3::translation(x, 0.0, 0.0),
         grounded: false,
         shown: true,
+        file_color: None,
         copy: None,
         document: None,
     };

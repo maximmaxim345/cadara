@@ -14,7 +14,9 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-use storage::fs::{Changed, DiskStore, Entry, GuardedWriteError, Hold, Revision, Rewrite, Store};
+use storage::fs::{
+    Blob, Changed, DiskStore, Entry, GuardedWriteError, Hold, Revision, Rewrite, Store,
+};
 
 /// The folder whose files stay on their way once they were written, as in a browser.
 static LATE: Mutex<Option<PathBuf>> = Mutex::new(None);
@@ -157,11 +159,19 @@ impl Store for Slow {
         DiskStore.write_blob(path, bytes)
     }
 
-    fn request_blob(&self, path: &Path) {
-        DiskStore.request_blob(path);
+    fn touch(&self, path: &Path) -> io::Result<()> {
+        DiskStore.touch(path)
     }
 
-    fn take_blobs(&self) -> Vec<(PathBuf, io::Result<Vec<u8>>)> {
+    fn write_cached(&self, path: &Path, bytes: &[u8]) {
+        DiskStore.write_cached(path, bytes);
+    }
+
+    fn request_blob(&self, path: &Path, beside: &Path) {
+        DiskStore.request_blob(path, beside);
+    }
+
+    fn take_blobs(&self) -> Vec<Blob> {
         DiskStore.take_blobs()
     }
 

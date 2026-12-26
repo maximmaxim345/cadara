@@ -1,6 +1,6 @@
 //! The steps from solids to lines, in slices a caller can stop between.
 
-use crate::candidates::Candidate;
+use crate::candidates::{Candidate, Exact};
 use crate::cut::{runs, union, Cover, Occluder, Piece, Seen};
 use crate::doubles::Doubles;
 use crate::edges::edge;
@@ -10,7 +10,7 @@ use crate::join::Lines;
 use crate::outlines::Outline;
 use crate::solid::{Solid, Surface};
 use crate::vector::{dot, V2, V3};
-use crate::{Item, Options, Source, ViewLine};
+use crate::{Item, LineKind, Options, Source, ViewLine};
 
 /// How many [`Work::looks`] fit between two looks at the clock.
 const CHUNK: usize = 2048;
@@ -84,6 +84,7 @@ impl At {
 pub struct Work<'a> {
     /// Each solid with how it lies on the sheet.
     solids: Vec<(&'a Solid, Sheet)>,
+    frame: Frame,
     options: Options,
     step: Step,
     at: At,
@@ -130,6 +131,7 @@ impl<'a> Work<'a> {
         let none = Cells::over([0.0; 2], [1.0; 2], 1);
         Self {
             solids,
+            frame,
             options,
             step: Step::Project,
             at: At::default(),
@@ -151,6 +153,34 @@ impl<'a> Work<'a> {
             kept: Vec::new(),
             lines: Lines::default(),
         }
+    }
+
+    /// Adds `trails`, each a line through its points in space. The solids hide what lies behind and
+    /// within them.
+    #[must_use]
+    pub fn with_trails(mut self, trails: &[Vec<[f64; 3]>]) -> Self {
+        for (number, trail) in trails.iter().enumerate() {
+            let points: Vec<_> = trail.iter().map(|&at| self.frame.project(at)).collect();
+            for leg in points.windows(2) {
+                let candidate = Candidate {
+                    points: leg.to_vec(),
+                    on_mesh: Vec::new(),
+                    outward: Vec::new(),
+                    exact: Exact::Line,
+                    kind: LineKind::Trail,
+                    from: Source {
+                        solid: u32::MAX,
+                        item: Item::Trail(number as u32),
+                    },
+                    off: 0.0,
+                };
+                // One toward the viewer is a dot.
+                if candidate.drawn() {
+                    self.candidates.push(candidate);
+                }
+            }
+        }
+        self
     }
 
     /// How many vertices, triangles, cells of the grid and segments of lines the work went over so
@@ -351,11 +381,13 @@ impl<'a> Work<'a> {
         let Some(candidate) = self.candidates.get(self.at.item) else {
             return true;
         };
-        let (solid, _) = self.solids[candidate.from.solid as usize];
+        let solid = || self.solids[candidate.from.solid as usize].0;
         let own = match candidate.from.item {
-            Item::Face(face) => solid.faces[face as usize].off,
-            Item::Edge(_) if candidate.outward.is_empty() => 0.0,
-            Item::Edge(edge) => solid.edges[edge as usize].beside,
+            Item::Face(face) => solid().faces[face as usize].off,
+            Item::Edge(edge) if !candidate.outward.is_empty() => {
+                solid().edges[edge as usize].beside
+            }
+            Item::Edge(_) | Item::Trail(_) => 0.0,
         };
         let cover = Cover {
             triangles: &self.occluders,

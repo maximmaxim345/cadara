@@ -16,6 +16,7 @@ mod document;
 mod drag;
 mod explode;
 mod export;
+mod facts;
 mod failures;
 mod in_place;
 mod inline;

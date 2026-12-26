@@ -130,6 +130,7 @@ impl World {
                     expressions: Default::default(),
                     overrides: Default::default(),
                     flexible: None,
+                    origin: None,
                 })
             } else {
                 AssemblyTransaction::RemoveInstance(self.rng.pick(instances).id)

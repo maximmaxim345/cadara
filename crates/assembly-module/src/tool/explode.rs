@@ -98,14 +98,26 @@ pub fn part_direction(source: &BuiltModel, reference: TopoRef, face: bool) -> Op
     Vector3::from(direction).try_normalize(PARALLEL)
 }
 
+/// The placement of `part` in `model` and the middle of the box around its shape before it.
+fn middle_of(model: &BuiltModel, part: Uuid) -> Option<(Isometry3<f64>, Point3<f64>)> {
+    let occurrence = model.occurrences.iter().find(|o| o.id == part)?;
+    let (min, max) = occurrence.source.enclosing_box()?;
+    let middle = Vector3::from(min).lerp(&Vector3::from(max), 0.5);
+    Some((occurrence.placement, Point3::from(middle)))
+}
+
+/// The middle of the box around `part` where `model`, which shows no exploded view, places it.
+#[must_use]
+pub fn middle_in(model: &BuiltModel, part: Uuid) -> Option<Point3<f64>> {
+    let (placement, middle) = middle_of(model, part)?;
+    Some(placement * middle)
+}
+
 impl BuiltAssembly {
     /// The middle of the box around `part` where it really stands.
     #[must_use]
     pub fn middle(&self, part: Uuid) -> Option<Point3<f64>> {
-        let occurrence = self.model.occurrences.iter().find(|o| o.id == part)?;
-        let (min, max) = occurrence.source.enclosing_box()?;
-        let middle = Point3::from(Vector3::from(min).lerp(&Vector3::from(max), 0.5));
-        Some(self.placement(part)? * middle)
+        Some(self.placement(part)? * middle_of(&self.model, part)?.1)
     }
 
     /// The way out of the flat face `snap` sits on where its part really stands, `None` for a

@@ -153,6 +153,7 @@ pub fn fit_if_covered(
 
 /// Brings `points` out from under the covers of a resized window, unless the user placed the view.
 /// Every size starts from the view before the first one, so a window back at its size shows it again.
+/// A sketch in a lower window first keeps its size on screen, which a phone turned on its side halves.
 fn frame_resized(
     state: &mut ModelingViewportState,
     request: &FitIfCovered,
@@ -164,10 +165,20 @@ fn frame_resized(
     }
     let from = state.view.camera.clone();
     let before = state.view.before_resize.take();
-    let before = before.unwrap_or_else(|| from.clone());
-    state.view.camera = before.clone();
+    let before = before.unwrap_or_else(|| (from.clone(), state.view.framed_size));
+    state.view.camera = before.0.clone();
+    let sketching = state.view.last_active_sketch.is_some();
+    if let Projection::Orthographic { height } = &mut state.view.camera.projection {
+        if sketching && before.1.height > bounds.height {
+            *height *= bounds.height / before.1.height;
+        }
+    }
     state.note_framed();
-    frame_if_covered(state, request, points, &[], bounds);
+    if sketching && state.view.scene_bounds.is_none() {
+        state.frame_empty_sketch();
+    } else {
+        frame_if_covered(state, request, points, &[], bounds);
+    }
     if let Some(moved) = state.view.view_animation.take() {
         state.view.camera = moved.to;
     }

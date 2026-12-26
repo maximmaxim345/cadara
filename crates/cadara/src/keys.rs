@@ -1,10 +1,11 @@
 //! Keyboard shortcuts of the shell and how Escape backs out.
 
 use crate::project_io::FileMessage;
+use crate::step_dialog::StepImportMessage;
 use crate::tool_search::ToolSearchMessage;
 use crate::{home, App, Message};
 use icara::modifiers::primary_held;
-use iced::keyboard::{Key, Modifiers};
+use iced::keyboard::{key::Named, Key, Modifiers};
 use workspace_kit::kinds::WorkspaceState;
 
 impl App {
@@ -19,6 +20,7 @@ impl App {
             || self.tab_strip.menu.take().is_some()
             || self.gallery.take().is_some()
             || std::mem::take(&mut self.tab_strip.switcher)
+            || self.cancel_shown_step_import()
             || std::mem::take(&mut self.sheet.chip_open)
         {
             return iced::Task::none();
@@ -52,7 +54,7 @@ impl App {
         iced::Task::none()
     }
 
-    /// A key no widget captured: the open tool search's, else the workspace's shortcut first while no modal dialog like Export shows, then the shell's own.
+    /// A key no widget captured: the open tool search's, else what the modal dialog on screen does on Enter or without one the workspace's shortcut, then the shell's own.
     pub(crate) fn key(&mut self, key: &Key, modifiers: Modifiers) -> iced::Task<Message> {
         if let Some(answer) = self.closing_key(key) {
             return answer;
@@ -63,14 +65,21 @@ impl App {
         // Modal like the workspace's delete confirm: Enter confirms, Esc cancels, Tab steps through its buttons, other keys wait.
         if self.branch_confirm_open() {
             match key {
-                Key::Named(iced::keyboard::key::Named::Enter) => {
+                Key::Named(Named::Enter) => {
                     return self.update_branch_dialog(crate::branch_dialog::DialogMessage::Accept);
                 }
-                Key::Named(
-                    iced::keyboard::key::Named::Escape | iced::keyboard::key::Named::Tab,
-                ) => {}
+                Key::Named(Named::Escape | Named::Tab) => {}
                 _ => return iced::Task::none(),
             }
+        }
+        if self.active_tab == home::ActiveTab::Document && self.shown_step_import().is_some() {
+            return match key {
+                Key::Named(Named::Enter) => {
+                    self.handle(Message::StepImport(StepImportMessage::Accept))
+                }
+                Key::Named(Named::Escape) => self.escape_key(),
+                _ => iced::Task::none(),
+            };
         }
         let renaming = self.tab().is_some_and(|tab| tab.doc_rename.is_some());
         if let Some(message) = self.history_key(key).filter(|_| !renaming) {
@@ -84,9 +93,12 @@ impl App {
             && !self.view_absent()
             && self.branch_dialog.is_none();
         if self.active_tab == home::ActiveTab::Document && works {
-            let message = self
-                .shown_workspace()
-                .and_then(|(workspace, show)| workspace.shortcut(show, key, modifiers));
+            let message = self.shown_workspace().and_then(|(workspace, show)| {
+                match workspace.panels(show).dialog.filter(|dialog| dialog.modal) {
+                    Some(dialog) => dialog.enter.filter(|_| *key == Key::Named(Named::Enter)),
+                    None => workspace.shortcut(show, key, modifiers),
+                }
+            });
             if let Some(message) = message {
                 let refused = self
                     .tab()
@@ -106,7 +118,6 @@ impl App {
 /// F6 at any time, and Tab while a part of the page has the ring, which the workspace's numbers
 /// don't take from it.
 fn page_ring_key(key: &Key, modifiers: Modifiers) -> Option<Message> {
-    use iced::keyboard::key::Named;
     let direction = icara::modifiers::tab_direction(modifiers)?;
     let in_page = || {
         icara::focus::shown().is_some_and(|ring| matches!(ring.area, icara::focus::Area::Part(_)))
@@ -136,7 +147,6 @@ pub fn app_event(event: &iced::Event, status: iced::event::Status) -> Option<Mes
 
 /// The shell's message bound to a key press.
 fn shortcut(key: &Key, modifiers: Modifiers) -> Option<Message> {
-    use iced::keyboard::key::Named;
     let primary = primary_held(modifiers);
     match key.as_ref() {
         Key::Character("z") if primary && modifiers.shift() => Some(Message::Redo),

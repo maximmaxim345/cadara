@@ -1078,8 +1078,12 @@
                 "name": "bb9c5b36726967032d7e26717db65a11cca5e9e7364438c780beb32f0056a80d",
                 "operation": {
                   "Import": {
-                    "attachment": "fe89858a55158b1ae5869bf5efa87179bd73ff443961adca09bf4c66c0e62223",
-                    "file_name": "dbc10022d341ae185b4ea768bd86024f56c1410702e834189bec8a1b4b29279b"
+                    "attachment": "7d3be80e99a4d96ae9d406875b9a334144039711a26c709529381129c15a868d",
+                    "file_name": "bf5d50295c849c3e716d355039ab27eef106c504921ba60d8256b8f18fc80704",
+                    "format": {
+                      "Stl": "Inch"
+                    },
+                    "names": "8fc759d3807a2710b7512fcb1d0df84c4278822c157c743ae13b025c42590dc8"
                   }
                 },
                 "part_number": 1,
@@ -12783,6 +12787,13 @@
       "data": [
         {
           "assembly": {
+            "files": [
+              {
+                "attachment": "2ec07c944c33e83699b0b305fc21af19c618e5349b487a0a2d2c27471b9e8471",
+                "file_name": "0c25c2d3d4d551aa99a5b2db29fec0bb457d5f6c8f8267b67ed7800d999f7124",
+                "id": "a5c54f1a-91db-d8f6-ae09-033a8c9e92c7"
+              }
+            ],
             "instances": [
               {
                 "expressions": [

@@ -1,7 +1,7 @@
 //! The shader module of the sheet parses and validates without a GPU, as wgpu validates it on a
 //! device without any optional feature.
 
-use drawing_workspace::sheet_view::shaders;
+use drawing_workspace::sheet_view::{shaders, LAYER_SIZE};
 use iced::wgpu::{
     self,
     naga::{front::wgsl, valid::ValidationFlags},
@@ -20,6 +20,21 @@ fn every_module_validates_on_a_device_without_downlevel_capabilities() {
         )
         .validate(&module)
         .unwrap_or_else(|error| panic!("{label}: {}", error.emit_to_string(source)));
+    }
+}
+
+#[test]
+fn a_layer_is_as_large_as_the_shader_reads_it() {
+    for (label, source) in shaders() {
+        let module = wgsl::parse_str(source).expect("checked above");
+        let mut layers = (module.global_variables.iter())
+            .map(|(_, layer)| module.types[layer.ty].inner.size(module.to_ctx()));
+        assert_eq!(
+            layers.next().map(|size| size as usize),
+            Some(LAYER_SIZE),
+            "{label}"
+        );
+        assert_eq!(layers.next(), None, "{label} reads nothing else");
     }
 }
 

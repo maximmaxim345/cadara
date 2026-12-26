@@ -20,6 +20,7 @@ use crate::operation::{
     flange::{FlangeChange, FlangePosition, Relief},
     gear::{GearCenter, GearChange, GearType},
     hole::{HoleChange, HoleKind, HoleTip},
+    import::ImportChange,
     lid::LidChange,
     loft::{LoftChange, LoftEnd},
     move_body::MoveBodyChange,
@@ -125,6 +126,7 @@ pub fn field_name(data: &PersistentData, target: &Value) -> Option<String> {
         "Split.SetBodies" | "Scale.SetBodies" => "Bodies",
         "Split.SetTool" => "Split by",
         "Scale.SetCenter" => "Center",
+        "Import.ReplaceFile" => "File",
         "MoveFace.SetFaces" | "Thread.SetFaces" => "Faces",
         "MoveFace.SetAxis" => "Axis",
         "MoveFace.SetKind" => "Move",
@@ -369,6 +371,9 @@ fn change_text(data: &PersistentData, change: &ModelingChange) -> Option<String>
             ScaleChange::SetCenter(ScaleCenter::Vertex(Some(_))) => "A corner",
             ScaleChange::SetFactor(_) => return None,
         },
+        ModelingChange::Import(ImportChange::ReplaceFile(import)) => {
+            return Some(import.file_name.clone())
+        }
         ModelingChange::MoveFace(change) => match change {
             MoveFaceChange::SetFaces(faces) => return Some(counted(faces.len(), "face")),
             MoveFaceChange::SetKind(MoveFaceKind::Along) => "Along",

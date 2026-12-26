@@ -67,10 +67,10 @@ impl module::Module for ModelingModule {
         uuid::Uuid::parse_str("04d338d9-b7a9-4f5a-b04d-724466f4058f").expect("static UUID")
     }
 
-    // Every version from 2 to 69 only added fields with defaults and variants, so older args and drafts read unchanged.
-    // Version 70 bounds the work of a replay and what a change of another peer may hold, and reads them unchanged too.
+    // Every version from 2 to 73 only added fields with defaults and variants, so older args and drafts read unchanged.
+    // Version 74 bounds the work of a replay and what a change of another peer may hold, and reads them unchanged too.
     fn version() -> u32 {
-        70
+        74
     }
 
     fn object_name(data: &Self::PersistentData, object: &serde_json::Value) -> Option<String> {

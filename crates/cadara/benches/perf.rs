@@ -1853,6 +1853,7 @@ fn four_dry_boxes(drybox: Loaded) -> Loaded {
             grounded: k == 0,
             expressions: Default::default(),
             overrides: Default::default(),
+            origin: None,
             flexible: None,
         }));
     }
@@ -2052,6 +2053,7 @@ fn with_assembly(
             grounded: k == 0,
             expressions: Default::default(),
             overrides: Default::default(),
+            origin: None,
             flexible: None,
         }));
     }

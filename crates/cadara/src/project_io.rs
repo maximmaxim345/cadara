@@ -385,6 +385,8 @@ impl App {
         }
         self.keep_cards();
         self.receive_attachments();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.store_reads();
         for result in results {
             match result {
                 Ok(()) => self.end_save_error(),
@@ -1055,24 +1057,48 @@ impl App {
         let root = storage::layout::projects_root();
         for id in missing {
             if self.loading_attachments.insert(id) {
-                storage::fs::store().request_blob(&storage::layout::attachment_path(&root, id));
+                storage::layout::request_attachment(&root, id);
             }
+        }
+    }
+
+    /// Stores what this session read from the large imported files of the open projects, for the
+    /// next session.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn store_reads(&self) {
+        let shown = self.autosave.as_ref().map(|_| &self.project);
+        let open = self.open_projects.iter().map(|open| &open.project);
+        for (id, file) in shown
+            .into_iter()
+            .chain(open)
+            .flat_map(project::Project::attachments)
+        {
+            let Some(read) = modeling_module::operation::import::unkept(file) else {
+                continue;
+            };
+            let root = storage::layout::projects_root();
+            workspace_kit::background::spawn_kernel_work(move || match read.to_bytes() {
+                Ok(bytes) => storage::layout::store_read(&root, id, &bytes),
+                Err(e) => log::warn!("{e}"),
+            });
         }
     }
 
     /// Hands the attachments storage read since the last call to the open projects missing them.
     fn receive_attachments(&mut self) {
-        let mut arrived: Vec<(project::AttachmentId, Vec<u8>)> = Vec::new();
-        for (path, read) in storage::fs::store().take_blobs() {
-            let Some(id) = path
+        let mut arrived = Vec::new();
+        for blob in storage::fs::store().take_blobs() {
+            let Some(id) = blob
+                .path
                 .file_name()
                 .and_then(|name| name.to_str()?.parse::<project::AttachmentId>().ok())
             else {
                 continue;
             };
             self.loading_attachments.remove(&id);
+            let read = blob.read;
             match read.and_then(|stored| storage::layout::stored_attachment(&stored)) {
-                Ok(bytes) => arrived.push((id, bytes)),
+                Ok(bytes) => arrived.push((id, bytes, blob.beside)),
                 Err(e) => log::error!("reading the attachment {id} failed: {e}"),
             }
         }
@@ -1093,10 +1119,13 @@ impl App {
         for (project, view, mut autosave) in projects {
             let missing = project.missing_attachments();
             let mut inserted = std::collections::BTreeSet::new();
-            for (id, bytes) in arrived.iter().filter(|(id, _)| missing.contains(id)) {
+            for (id, bytes, kept) in arrived.iter().filter(|(id, ..)| missing.contains(id)) {
                 match project.insert_attachment(*id, bytes.clone()) {
                     Ok(()) => {
                         inserted.insert(*id);
+                        if let (Some(file), Some(kept)) = (project.attachment(*id), kept) {
+                            file.keep_read(kept.clone());
+                        }
                         if let Some(autosave) = autosave.as_deref_mut() {
                             autosave.note_stored(*id);
                         }
@@ -1228,8 +1257,8 @@ impl App {
         }
     }
 
-    /// Writes and drops open projects that no tab and no page shows, except those holding user
-    /// state back until the user of the install is stored.
+    /// Writes and drops open projects that no tab and no page shows and no file is read for, except
+    /// those holding user state back until the user of the install is stored.
     pub(crate) fn release_unused_projects(&mut self) {
         let shown = self
             .home_view
@@ -1243,6 +1272,7 @@ impl App {
             let used = shown.as_ref() == Some(&path)
                 || self.tabs.iter().any(|t| t.path == path)
                 || self.open_projects[index].project.holds_user_state()
+                || self.reads_into(&path)
                 || self.sessions.holds(&path);
             let open = &mut self.open_projects[index];
             if used {
@@ -1333,31 +1363,6 @@ impl App {
         }
     }
 
-    /// Unpacks a picked `.cadara` archive into the projects root and opens it.
-    pub(crate) fn import_project(&mut self) -> iced::Task<Message> {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let Some(source) = rfd::FileDialog::new()
-                .add_filter("CADara project", &["cadara"])
-                .pick_file()
-            else {
-                return iced::Task::none();
-            };
-            match std::fs::read(&source) {
-                Ok(bytes) => self.import_project_bytes(&source, &bytes),
-                Err(e) => {
-                    self.report_file_error(format!(
-                        "Import failed. {}",
-                        storage::files::LoadError::from(e)
-                    ));
-                }
-            }
-            iced::Task::none()
-        }
-        #[cfg(target_arch = "wasm32")]
-        iced::Task::perform(ui::upload::pick(None), Message::ProjectPicked)
-    }
-
     /// Offers the archive of the project at `path`: a save dialog natively, a download in the browser.
     pub(crate) fn export_project(&mut self, path: &std::path::Path) -> iced::Task<Message> {
         self.home.menu = None;
@@ -1386,8 +1391,7 @@ impl App {
                     let mut read = Vec::new();
                     let mut missing = 0;
                     for id in contents.missing {
-                        let path = storage::layout::attachment_path(&root, id);
-                        let blob = storage::fs::store().read_blob(&path).await;
+                        let blob = storage::layout::read_attachment(&root, id).await;
                         match blob.and_then(|stored| storage::layout::stored_attachment(&stored)) {
                             Ok(bytes) if project::AttachmentId::of(&bytes) == id => {
                                 read.push((id, bytes));
@@ -1523,43 +1527,6 @@ impl App {
         }
     }
 
-    /// Stores the picked `.cadara` archive `name` as a new project and opens it.
-    pub(crate) fn import_project_bytes(&mut self, name: &std::path::Path, bytes: &[u8]) {
-        let parsed = storage::files::unarchive_project(bytes).and_then(|archive| {
-            Ok((
-                self.parse_project(&archive.project_file)?.0,
-                archive.attachments,
-            ))
-        });
-        let (project, attachments) = match parsed {
-            Ok(parsed) => parsed,
-            Err(e) => {
-                self.report_file_error(format!("Import failed. {e}"));
-                return;
-            }
-        };
-        let stem = name
-            .file_stem()
-            .map_or_else(|| "Imported".into(), |s| s.to_string_lossy().into_owned());
-        let root = storage::layout::projects_root();
-        let stored = attachments
-            .iter()
-            .try_for_each(|(id, bytes)| storage::layout::store_attachment(&root, *id, bytes));
-        let imported = stored
-            .map_err(storage::files::SaveError::from)
-            .and_then(|()| {
-                storage::files::create_project_folder(&root.join(&stem), &project, &self.reg)
-            });
-        match imported {
-            Ok(target) => {
-                self.forget_thumbnails(&target);
-                self.rescan();
-                self.open_project_file(&target);
-            }
-            Err(e) => self.report_file_error(format!("Import failed. {e}")),
-        }
-    }
-
     /// Reads the log of a project folder, its view, the bytes it was read from and whether
     /// loading upgraded them from an older version.
     fn read_project(
@@ -1577,7 +1544,7 @@ impl App {
         Ok((loaded.project, view, stored, loaded.upgraded))
     }
 
-    fn parse_project(
+    pub(crate) fn parse_project(
         &self,
         bytes: &[u8],
     ) -> Result<(project::Project, Arc<project::ProjectView>), storage::files::LoadError> {
@@ -1599,6 +1566,27 @@ impl App {
         }
     }
 
+    /// Whether the page shows the banner of the last failed file operation.
+    pub(crate) fn shows_file_error(&self) -> bool {
+        self.shown_file_error().is_some()
+    }
+
+    /// The last failed file operation and what it belongs to, until closed, on the page it
+    /// belongs to.
+    fn shown_file_error(&self) -> Option<(&str, &ErrorOn)> {
+        let Some((error, false, on)) = &self.file_error else {
+            return None;
+        };
+        let shown = self
+            .tab()
+            .filter(|_| self.active_tab == crate::home::ActiveTab::Document)
+            .map(crate::tabs::Tab::shown);
+        if matches!(on, ErrorOn::Tab(on) if Some(on) != shown.as_ref()) {
+            return None;
+        }
+        Some((error, on))
+    }
+
     /// `notice` with the banner of the last failed file operation below it, on the page the
     /// failure belongs to, both in the width right of a side sheet `sheet` wide.
     pub(crate) fn notice_and_file_error<'a>(
@@ -1606,23 +1594,16 @@ impl App {
         notice: Option<iced::Element<'a, Message>>,
         sheet: f32,
     ) -> Option<iced::Element<'a, Message>> {
-        let Some((error, false, tab)) = &self.file_error else {
+        let Some((error, on)) = self.shown_file_error() else {
             return notice;
         };
-        let shown = self
-            .tab()
-            .filter(|_| self.active_tab == crate::home::ActiveTab::Document)
-            .map(crate::tabs::Tab::shown);
-        if matches!(tab, ErrorOn::Tab(on) if Some(on) != shown.as_ref()) {
-            return notice;
-        }
         // The message wraps before the close button, which a narrow window would squeeze out.
         let text_width = (self.window.width - sheet - BESIDE_MESSAGE).max(120.0);
         let banner = iced::widget::row![
-            if matches!(tab, ErrorOn::Notice | ErrorOn::Copy) {
-                icara::notice_banner(error.as_str())
+            if matches!(on, ErrorOn::Notice | ErrorOn::Copy) {
+                icara::notice_banner(error)
             } else {
-                icara::error_banner(error.as_str())
+                icara::error_banner(error)
             }
             .max_width(text_width),
             icara::icon_pill_button(

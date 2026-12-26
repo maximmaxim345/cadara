@@ -5,7 +5,7 @@ use crate::tool_search::ToolSearchMessage;
 use crate::{App, Message};
 use icara::shield;
 use iced::advanced::widget::operation::{Operation, Outcome};
-use iced::widget::{column, container, scrollable, space, stack};
+use iced::widget::{column, container, space, stack};
 use iced::Length::Fill;
 use workspace_kit::kinds::WorkspaceMessage;
 use workspace_kit::view_frame::FLOAT_MARGIN;
@@ -23,6 +23,16 @@ impl App {
     ) -> Vec<workspace::Suggestion<WorkspaceMessage>> {
         bar.filter(|_| self.gallery == Some(Gallery::Suggestions))
             .map_or_else(Vec::new, |bar| bar.suggestions.clone())
+    }
+
+    /// How far the panel of the open gallery reaches from the right end of the window, 0 for a sheet.
+    pub(crate) fn gallery_reach(&self, page: Page) -> f32 {
+        let width = PANEL_WIDTH.min(2.0f32.mul_add(-FLOAT_MARGIN, page.window.width));
+        match self.gallery {
+            Some(Gallery::Toolbar) if !page.small() => width + FLOAT_MARGIN,
+            Some(Gallery::Suggestions) if !page.small() => f32::midpoint(page.window.width, width),
+            _ => 0.0,
+        }
     }
 
     /// The open tool gallery, a bottom sheet on Compact and Phone, else a
@@ -64,6 +74,7 @@ impl App {
             .collect();
         let (field, rows) = self.gallery_search();
         let body = rows.unwrap_or_else(|| icara::tool_gallery(&groups));
+        let body = container(body).id(icara::TOOLS);
         let close = |style: fn(&iced::Theme) -> container::Style| {
             icara::backdrop(
                 container(space()).width(Fill).height(Fill).style(style),
@@ -95,7 +106,7 @@ impl App {
                 "All tools",
                 column![
                     field,
-                    container(scrollable(container(body).padding(iced::Padding {
+                    container(icara::scrollable(container(body).padding(iced::Padding {
                         right: 10.0,
                         ..iced::Padding::ZERO
                     })))

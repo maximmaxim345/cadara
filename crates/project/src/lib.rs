@@ -227,7 +227,7 @@ use std::sync::Arc;
 pub use admission::{
     Admission, AdmitError, Denial, Grant, Judged, Participant, ParticipantId, SessionKey, Verdict,
 };
-pub use attachment::{Attachment, AttachmentId, ParseAttachmentIdError};
+pub use attachment::{Attachment, AttachmentId, KeptRead, ParseAttachmentIdError};
 pub use beside::ReadBesideError;
 pub use bounds::MAX_TEXT;
 pub use branch::BranchId;
@@ -400,11 +400,14 @@ impl ChangeBuilder {
 
     /// Plans adding `bytes` as an attachment, stored with the changes once applied.
     pub fn add_attachment(&mut self, bytes: Vec<u8>) -> AttachmentId {
-        let id = AttachmentId::of(&bytes);
-        self.changes.push(PendingChange::AddAttachment(
-            id,
-            Arc::new(Attachment::new(bytes)),
-        ));
+        self.add_shared_attachment(Arc::new(Attachment::new(bytes)))
+    }
+
+    /// Like [`Self::add_attachment`], keeping the values computed from `attachment` before.
+    pub fn add_shared_attachment(&mut self, attachment: Arc<Attachment>) -> AttachmentId {
+        let id = attachment.id();
+        self.changes
+            .push(PendingChange::AddAttachment(id, attachment));
         id
     }
 
@@ -1041,7 +1044,7 @@ impl Project {
         self.unlogged.contains(&id)
     }
 
-    /// The attachment `id` when this replica holds it.
+    /// The attachment `id`, `None` while its bytes are missing.
     #[must_use]
     pub fn attachment(&self, id: AttachmentId) -> Option<&Arc<Attachment>> {
         self.attachments.get(&id)

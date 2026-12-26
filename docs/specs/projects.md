@@ -245,9 +245,11 @@ Layout as `project.png`: left `Project` panel (name, description, tags,
   the title) opens the project's menu, as on its card.
 - Context menu on documents: `Open`, `Rename` (F2), `Duplicate`
   (`duplicate.md`), `Move to ▸`, `Delete`. On folders: `New document
-  here`, `New folder here`, `Rename`, `Delete`. On empty space: `New
-  document`, `New folder` and, last after a line, `Undo <what>`
-  and `Redo <what>`.
+  here`, `New folder here`, `Rename`, `Delete`. On empty space: `New part
+  here`, `New assembly here`, `New folder here`, `Import STEP here…` and,
+  last after a line, `Undo <what>` and `Redo <what>`, by
+  a right click or a long press anywhere on the page that no row, button or
+  field takes, down to its edges.
 - Rename: inline, same rules as the design tree (Enter commits, Esc reverts).
 - Delete: confirm dialog "Delete Crankshaft? Engine assembly uses it." (the
   second sentence only if referenced, `ProjectView::users`), `Cancel` /
@@ -444,7 +446,8 @@ Tab and F6 go from part to part in `ux-core.md` 6.5.
 ## Thumbnails
 
 - Rendered from the document's viewport: isometric standard view, fit to all
-  visible parts, transparent background, no grid, triad or panels.
+  visible parts, transparent background, no grid, triad or panels. That of a
+  Drawing is its first sheet (`drawings.md`).
 - Refreshed when a document tab is closed, when switching away from its tab,
   and at most once every 60 s after an autosave while it stays open. A
   change of a material's color also refreshes every other document showing

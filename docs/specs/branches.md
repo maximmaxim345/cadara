@@ -658,8 +658,7 @@ say what a session is here and where a merge and its choices undo.
   "Preview only" follows the date.
 - On Phone held upright the button of the branch menu cuts a long name, so
   that `Switch project` and `Branch from here` fit beside it.
-- On Phone the row of buttons scrolls sideways like the tool strip
-  (`ux-core.md` section 5.5), `Back to present` staying in the top row, `‹`
+- On Phone the row of buttons scrolls sideways, `Back to present` staying in the top row, `‹`
   and `›` where `history.md` section 8 puts them and `Tools` floating above
   the timeline, and row names end in an ellipsis.
 - The confirm of `Switch project` is an opaque box in the middle (section

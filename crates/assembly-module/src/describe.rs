@@ -1,7 +1,7 @@
 //! How the objects, fields and values of an assembly read in a review, in the words of its
 //! dialogs.
 
-use crate::assembly::{Assembly, InstanceTarget};
+use crate::assembly::{Assembly, FileOrigin, ImportedFile, InstanceTarget};
 use crate::explosion::ExplodeStep;
 use crate::history_hooks::{find, place, position, read, shown_number, Object};
 use crate::joint::{JointAxis, JointKind, JointLimits, Limits, Snap};
@@ -27,6 +27,7 @@ pub fn object_name(data: &Assembly, object: &Value) -> Option<String> {
         Object::Pattern(pattern) => &pattern.name,
         Object::Explosion(explosion) => &explosion.name,
         Object::MotionLink(link) => &link.name,
+        Object::File(file) => &file.file_name,
     };
     (!name.is_empty()).then(|| name.to_string())
 }
@@ -66,6 +67,8 @@ pub fn field_name(data: &Assembly, target: &Value) -> Option<String> {
             return Some(format!("{label} of a joint inside"));
         }
         "motion" => "Linked motion",
+        "origin" => "Place in the file",
+        "contents" => "File",
         "length unit" => "Length unit",
         "angle unit" => "Angle unit",
         "steps" => "Steps",
@@ -278,6 +281,12 @@ pub fn value_text(data: &Assembly, target: &Value, value: &Value) -> Option<Stri
             None => "As in its document",
         },
         "motion" => return Some(motion(data, &read(value)?)),
+        "origin" => match read::<Option<FileOrigin>>(value.get("at")?)? {
+            Some(origin) if !origin.occurrence.is_empty() => return Some(origin.occurrence),
+            Some(_) => "Without a name",
+            None => "None",
+        },
+        "contents" => return Some(read::<ImportedFile>(value)?.file_name),
         "length unit" => read::<LengthUnit>(value)?.name(),
         "angle unit" => read::<AngleUnit>(value)?.name(),
         "axis" if of_pattern => return pattern_axis(data, &read(value)?),

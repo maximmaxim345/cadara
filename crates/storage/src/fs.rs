@@ -9,15 +9,17 @@
 
 #[cfg(target_arch = "wasm32")]
 mod browser;
+#[cfg(target_arch = "wasm32")]
+mod browser_cache;
 #[cfg(not(target_arch = "wasm32"))]
 mod disk;
 mod memory;
 
-#[cfg(target_arch = "wasm32")]
-pub use browser::BrowserStore;
 #[cfg(all(target_arch = "wasm32", debug_assertions))]
 #[doc(hidden)]
 pub use browser::{close_storage, refused, swap_tab, OtherTab};
+#[cfg(target_arch = "wasm32")]
+pub use browser::{sweep_unused, BrowserStore};
 #[cfg(not(target_arch = "wasm32"))]
 pub use disk::DiskStore;
 pub use memory::{Change, MemoryFs, MemoryStore, Node};
@@ -52,6 +54,15 @@ pub fn platform() -> Box<dyn Store> {
     #[cfg(not(target_arch = "wasm32"))]
     let store = DiskStore;
     Box::new(store)
+}
+
+/// A blob [`Store::request_blob`] asked for.
+#[derive(Debug)]
+pub struct Blob {
+    pub path: PathBuf,
+    pub read: io::Result<Vec<u8>>,
+    /// The bytes of the blob asked for beside it, `None` when they can't be read.
+    pub beside: Option<Vec<u8>>,
 }
 
 /// Where the files of the projects root live: the disk, the browser's `IndexedDB` or memory.
@@ -191,6 +202,15 @@ pub trait Store: Send + Sync {
         Some(Hold::default())
     }
 
+    /// Whether a guarded write learned after it returned that no file was at `path`, as when
+    /// another tab deleted it, until [`Store::forget_missing`].
+    fn found_missing(&self, _path: &Path) -> bool {
+        false
+    }
+
+    /// Ends what [`Store::found_missing`] says of `path`.
+    fn forget_missing(&self, _path: &Path) {}
+
     fn exists(&self, path: &Path) -> bool;
 
     /// Entries directly inside `dir`.
@@ -198,6 +218,15 @@ pub trait Store: Send + Sync {
     /// # Errors
     /// Returns the [`io::Error`] when `dir` can not be read.
     fn list(&self, dir: &Path) -> io::Result<Vec<Entry>>;
+
+    /// Entries directly inside `dir`, none left out: one that can't be read or followed, and a
+    /// link to an empty folder, as of a drive that is not connected, is an error.
+    ///
+    /// # Errors
+    /// Returns the [`io::Error`] when `dir` or one of its entries can not be read.
+    fn list_whole(&self, dir: &Path) -> io::Result<Vec<Entry>> {
+        self.list(dir)
+    }
 
     /// # Errors
     /// Returns [`io::ErrorKind::AlreadyExists`] when `path` exists, else the [`io::Error`] of
@@ -245,18 +274,30 @@ pub trait Store: Send + Sync {
     /// Returns the [`io::Error`] of the failed removal.
     fn discard_dir(&self, path: &Path) -> io::Result<()>;
 
-    /// Writes a blob that never changes once written, such as an attachment. Later file writes
-    /// are stored only after it.
+    /// Makes now the time of the last write of the file at `path`.
+    ///
+    /// # Errors
+    /// Returns the [`io::Error`] of the failed change.
+    fn touch(&self, path: &Path) -> io::Result<()>;
+
+    /// Writes a blob that never changes once written, such as an attachment, and notes the time
+    /// also when it is there already. Later file writes are stored only after it.
     ///
     /// # Errors
     /// Returns the [`io::Error`] of the failed write.
     fn write_blob(&self, path: &Path, bytes: &[u8]) -> io::Result<()>;
 
-    /// Starts reading the blob at `path`, which a later [`Store::take_blobs`] returns.
-    fn request_blob(&self, path: &Path);
+    /// Tries once to write `bytes`, which the app can make anew, at `path`. A failed write is logged
+    /// and lost, and nothing waits for this one: no other write, and neither does [`Store::busy`]
+    /// tell of it. On disk it takes as long as the write, so call it on a thread of its own.
+    fn write_cached(&self, path: &Path, bytes: &[u8]);
+
+    /// Starts reading the blob at `path` and what [`Store::write_cached`] wrote at `beside`, which a later
+    /// [`Store::take_blobs`] returns together.
+    fn request_blob(&self, path: &Path, beside: &Path);
 
     /// The blobs read since the last call.
-    fn take_blobs(&self) -> Vec<(PathBuf, io::Result<Vec<u8>>)>;
+    fn take_blobs(&self) -> Vec<Blob>;
 
     /// Reads the blob at `path`.
     fn read_blob<'a>(
@@ -302,7 +343,7 @@ pub struct Hold {
 pub struct Entry {
     pub path: std::path::PathBuf,
     pub is_dir: bool,
-    /// Seconds since the epoch of the last write.
+    /// Seconds since the epoch of the last write, [`u64::MAX`] when it can't be read.
     pub modified: u64,
 }
 

@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+#[cfg(debug_driver)]
+pub mod drawing;
 pub mod three_mf;
 
 use serde_json::Value;

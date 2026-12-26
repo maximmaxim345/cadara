@@ -130,6 +130,7 @@ fn assembly() -> (Arc<ProjectView>, DataId) {
         expressions: Default::default(),
         overrides: Default::default(),
         flexible: None,
+        origin: None,
     };
     let view = project.create_view(&reg).unwrap();
     let mut cb = ChangeBuilder::from(&view);

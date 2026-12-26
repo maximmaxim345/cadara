@@ -82,6 +82,7 @@ const NO_FIELD: &[&str] = &[
     "RemoveExplosion",
     "AddMotionLink",
     "RemoveMotionLink",
+    "AddFile",
 ];
 
 /// Changes whose value no words fit, such as a picked axis, which a review names by its branch.

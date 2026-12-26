@@ -127,3 +127,26 @@ fn a_line_without_a_valid_position_makes_no_file() {
         );
     }
 }
+
+#[test]
+fn trails_lie_on_a_layer_of_their_own_and_hidden_ones_are_left_out() {
+    let line = |kind, hidden, ends| ViewLine {
+        curve: Curve2::Line(ends),
+        kind,
+        hidden,
+        from: Source {
+            solid: 0,
+            item: Item::Edge(0),
+        },
+    };
+    let edge = line(LineKind::Edge, false, [[0.0, 0.0], [10.0, 0.0]]);
+    let trail = line(LineKind::Trail, false, [[5.0, 0.0], [5.0, 20.0]]);
+    let behind = line(LineKind::Trail, true, [[5.0, -20.0], [5.0, 0.0]]);
+    let drawing = ViewDrawing::of(&[edge, trail, behind]);
+    assert_eq!(drawing.size(), [10.0, 20.0]);
+    let file = drawing.dxf(true).unwrap();
+    let both = [kinds("LINE", "TRAIL", 1), kinds("LINE", "VISIBLE", 1)].concat();
+    assert_eq!(entities(&file), both);
+    let layer = "  2\nTRAIL\n 70\n0\n 62\n7\n  6\nCHAIN\n";
+    assert!(file.contains(layer), "{file}");
+}

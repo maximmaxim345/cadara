@@ -1671,6 +1671,7 @@ checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 name = "drawing-module"
 version = "0.1.0"
 dependencies = [
+ "modeling-module",
  "module",
  "project",
  "serde",
@@ -1690,6 +1691,7 @@ dependencies = [
  "icara",
  "iced",
  "model-cache",
+ "model-io",
  "modeling-module",
  "module",
  "project",
@@ -3373,18 +3375,25 @@ dependencies = [
 name = "model-io"
 version = "0.1.0"
 dependencies = [
+ "assembly-module",
+ "drawing-module",
  "flate2",
  "glam 0.34.4",
+ "materials",
  "model-cache",
  "modeling-module",
  "module",
  "modules",
  "nalgebra",
  "occara",
+ "pdf-writer",
  "project",
  "serde",
  "serde_json",
+ "subsetter",
  "thiserror 2.0.21",
+ "ttf-parser",
+ "unicode-normalization",
  "uuid",
  "view-lines",
  "wasm-bindgen-test",
@@ -4316,6 +4325,18 @@ name = "paste"
 version = "1.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "57c0d7b74b563b49d38dae00a0c37d4d6de9b432382b2892f0574ddcae73fd0a"
+
+[[package]]
+name = "pdf-writer"
+version = "0.16.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4ebae694e2aa3805ba367e04697e9b41ebe8954ef86ae32b69534f4829899f3d"
+dependencies = [
+ "bitflags 2.13.0",
+ "itoa",
+ "memchr",
+ "ryu",
+]
 
 [[package]]
 name = "pem"
@@ -5348,6 +5369,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b39cdef0fa800fc44525c84ccb54a029961a8215f9619753635a9c0d2538d46d"
 
 [[package]]
+name = "ryu"
+version = "1.0.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
+
+[[package]]
 name = "same-file"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5914,6 +5941,15 @@ name = "strsim"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
+
+[[package]]
+name = "subsetter"
+version = "0.2.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "38803281d1c23166c5ebcb455439a5d2afe711cc909cf88af72448c297756ad6"
+dependencies = [
+ "rustc-hash 2.1.2",
+]
 
 [[package]]
 name = "substring"

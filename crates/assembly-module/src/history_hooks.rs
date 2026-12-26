@@ -8,7 +8,7 @@
 //! Every match on a transaction or a change names all of them, so that a new one does not
 //! compile before it says which fields it sets and which objects it edits.
 
-use crate::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
+use crate::assembly::{Assembly, AssemblyTransaction, ImportedFile, Instance, InstanceChange};
 use crate::explosion::{Explosion, ExplosionChange};
 use crate::flexible::Position;
 use crate::joint::{Joint, JointChange};
@@ -36,6 +36,7 @@ pub enum Object<'d> {
     Pattern(&'d InstancePattern),
     Explosion(&'d Explosion),
     MotionLink(&'d MotionLink),
+    File(&'d ImportedFile),
 }
 
 /// The object of `data` that `object` names, `None` when it is gone.
@@ -58,6 +59,11 @@ pub fn find<'d>(data: &'d Assembly, object: &Value) -> Option<Object<'d>> {
     }
     if let Some(id) = object.get("link") {
         return data.motion_link(read(id)?).map(Object::MotionLink);
+    }
+    if let Some(id) = object.get("file") {
+        let id: Uuid = read(id)?;
+        let mut files = data.files().iter();
+        return files.find(|file| file.id == id).map(Object::File);
     }
     let id: DataId = read(object.get("part")?)?;
     let part = data.parts().iter().find(|p| p.data == id)?;
@@ -86,6 +92,10 @@ fn explosion(id: Uuid) -> Value {
 
 fn link(id: Uuid) -> Value {
     json!({ "link": id })
+}
+
+fn file(id: Uuid) -> Value {
+    json!({ "file": id })
 }
 
 /// `object` with the name of its field.
@@ -141,6 +151,7 @@ fn instance_writes(id: Uuid, change: &InstanceChange) -> Vec<FieldWrite> {
         InstanceChange::Rename(name) => ("name", json!(name)),
         InstanceChange::SetOverrides(overrides) => ("overrides", json!(overrides)),
         InstanceChange::SetFlexible(flexible) => ("flexible", json!(flexible)),
+        InstanceChange::SetOrigin(origin) => ("origin", json!({ "at": origin })),
         InstanceChange::SetPosition(position) => {
             let mut target = field(object, "position");
             target["inside"] = json!(position.path);
@@ -336,11 +347,21 @@ fn instance_change(
         (None, Some("name")) => InstanceChange::Rename(read(value)?),
         (None, Some("overrides")) => InstanceChange::SetOverrides(read(value)?),
         (None, Some("flexible")) => InstanceChange::SetFlexible(value.as_bool()?),
+        (None, Some("origin")) => InstanceChange::SetOrigin(read(value.get("at")?)?),
         (None, Some("position")) => {
             InstanceChange::SetPosition(position(target, read(value.get("at")?)?)?)
         }
         _ => return None,
     })
+}
+
+/// The write of `value` to the parameter called `name`.
+fn parameter_write(name: &Value, value: &Value) -> Option<AssemblyTransaction> {
+    Some(AssemblyTransaction::SetParameter(Parameter {
+        id: Uuid::new_v4(),
+        name: name.as_str()?.to_string(),
+        expression: read(value)?,
+    }))
 }
 
 impl FieldWrites for AssemblyModule {
@@ -368,6 +389,7 @@ impl FieldWrites for AssemblyModule {
             AssemblyTransaction::SetAngleUnit(unit) => {
                 (json!({ "field": "angle unit" }), json!(unit))
             }
+            AssemblyTransaction::ReplaceFile(new) => (field(file(new.id), "contents"), json!(new)),
             // They add, remove or rename an object instead of setting a field of one.
             AssemblyTransaction::AddInstance(_)
             | AssemblyTransaction::RemoveInstance(_)
@@ -382,7 +404,8 @@ impl FieldWrites for AssemblyModule {
             | AssemblyTransaction::AddExplosion(_)
             | AssemblyTransaction::RemoveExplosion(_)
             | AssemblyTransaction::AddMotionLink(_)
-            | AssemblyTransaction::RemoveMotionLink(_) => return Vec::new(),
+            | AssemblyTransaction::RemoveMotionLink(_)
+            | AssemblyTransaction::AddFile(_) => return Vec::new(),
         };
         vec![FieldWrite { target, value }]
     }
@@ -461,13 +484,10 @@ impl FieldWrites for AssemblyModule {
 
     fn write_field(data: &Assembly, target: &Value, value: &Value) -> Option<AssemblyTransaction> {
         if let Some(name) = target.get("parameter") {
-            return Some(AssemblyTransaction::SetParameter(Parameter {
-                id: Uuid::new_v4(),
-                name: name.as_str()?.to_string(),
-                expression: read(value)?,
-            }));
+            return parameter_write(name, value);
         }
-        match target.get("field").and_then(Value::as_str) {
+        let name = target.get("field").and_then(Value::as_str);
+        match name {
             Some("length unit") => return Some(AssemblyTransaction::SetLengthUnit(read(value)?)),
             Some("angle unit") => return Some(AssemblyTransaction::SetAngleUnit(read(value)?)),
             _ => {}
@@ -481,7 +501,6 @@ impl FieldWrites for AssemblyModule {
                 |value| Some(Some(Expression::new(value.to_string(), Units::default()))),
             )
         };
-        let name = target.get("field").and_then(Value::as_str);
         match &object {
             Object::Instance(instance) => {
                 let change = instance_change(target, value, number, expression)?;
@@ -513,6 +532,7 @@ impl FieldWrites for AssemblyModule {
                 name: read(value)?,
             }),
             Object::Parameter(_) => None,
+            Object::File(_) => Some(AssemblyTransaction::ReplaceFile(read(value)?)),
             Object::Pattern(pattern) => {
                 let change = match (number, name) {
                     (Some(number), _) => {
@@ -577,6 +597,7 @@ impl FieldWrites for AssemblyModule {
         let value = match (find(data, target)?, number, name) {
             (Object::Parameter(parameter), ..) => json!(parameter.expression),
             (Object::Part(_, name), ..) => json!(name),
+            (Object::File(file), ..) => json!(file),
             (Object::Instance(instance), Some(number), _) => {
                 held(instance.expressions.get(number), instance.value(number))?
             }
@@ -594,6 +615,7 @@ impl FieldWrites for AssemblyModule {
                 "name" => json!(instance.name),
                 "overrides" => json!(instance.overrides),
                 "flexible" => json!(instance.flexible.is_some()),
+                "origin" => json!({ "at": instance.origin }),
                 "position" => {
                     let asked = position(target, None)?;
                     let held = instance.flexible.as_ref();
@@ -672,6 +694,7 @@ impl EditsObjects for AssemblyModule {
             AssemblyTransaction::EditPattern { id, .. } => vec![pattern(*id)],
             AssemblyTransaction::EditExplosion { id, .. } => vec![explosion(*id)],
             AssemblyTransaction::EditMotionLink { id, .. } => vec![link(*id)],
+            AssemblyTransaction::ReplaceFile(new) => vec![file(new.id)],
             AssemblyTransaction::AddInstance(_)
             | AssemblyTransaction::RemoveInstance(_)
             | AssemblyTransaction::AddJoint(_)
@@ -687,6 +710,7 @@ impl EditsObjects for AssemblyModule {
             | AssemblyTransaction::RemoveExplosion(_)
             | AssemblyTransaction::AddMotionLink(_)
             | AssemblyTransaction::RemoveMotionLink(_)
+            | AssemblyTransaction::AddFile(_)
             | AssemblyTransaction::SetLengthUnit(_)
             | AssemblyTransaction::SetAngleUnit(_) => Vec::new(),
         }
@@ -704,6 +728,7 @@ impl EditsObjects for AssemblyModule {
             AssemblyTransaction::AddPattern(added) => vec![pattern(added.id)],
             AssemblyTransaction::AddExplosion(added) => vec![explosion(added.id)],
             AssemblyTransaction::AddMotionLink(added) => vec![link(added.id)],
+            AssemblyTransaction::AddFile(added) => vec![file(added.id)],
             AssemblyTransaction::EditInstance { .. }
             | AssemblyTransaction::EditJoint { .. }
             | AssemblyTransaction::RenameInlinePart { .. }
@@ -719,6 +744,7 @@ impl EditsObjects for AssemblyModule {
             | AssemblyTransaction::RemoveExplosion(_)
             | AssemblyTransaction::EditMotionLink { .. }
             | AssemblyTransaction::RemoveMotionLink(_)
+            | AssemblyTransaction::ReplaceFile(_)
             | AssemblyTransaction::SetLengthUnit(_)
             | AssemblyTransaction::SetAngleUnit(_) => Vec::new(),
         }
@@ -747,6 +773,8 @@ impl EditsObjects for AssemblyModule {
             | AssemblyTransaction::AddExplosion(_)
             | AssemblyTransaction::EditMotionLink { .. }
             | AssemblyTransaction::AddMotionLink(_)
+            | AssemblyTransaction::AddFile(_)
+            | AssemblyTransaction::ReplaceFile(_)
             | AssemblyTransaction::SetLengthUnit(_)
             | AssemblyTransaction::SetAngleUnit(_) => Vec::new(),
         }
@@ -767,6 +795,8 @@ impl EditsObjects for AssemblyModule {
                 | AssemblyTransaction::EditExplosion { .. }
                 | AssemblyTransaction::AddMotionLink(_)
                 | AssemblyTransaction::EditMotionLink { .. }
+                | AssemblyTransaction::AddFile(_)
+                | AssemblyTransaction::ReplaceFile(_)
                 | AssemblyTransaction::SetLengthUnit(_)
                 | AssemblyTransaction::SetAngleUnit(_)
         )

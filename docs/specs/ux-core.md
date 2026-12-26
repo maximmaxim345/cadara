@@ -31,7 +31,8 @@ something far away lies under the cursor, and the sheet's grab bar
 misleads. From a second look: a grab bar may stay when it
 really drags and keeps its label, a phone held upright needs no top bar
 either, the drawer button belongs to the view, a group that doesn't fit
-scrolls sideways inside its border and fades out the tool cut at its edge, the tool gallery's look carries over to the suggestions, and
+scrolls sideways inside its border and fades out the tool cut at its edge
+(replaced by the `more` buttons of 5.3), the tool gallery's look carries over to the suggestions, and
 navigation is one pattern on Wide and Medium and another on Compact and
 Phone, the Projects page included. From the answers of the same day: a
 ring at the middle reads like a bug, so only a grabbed pivot shows a mark,
@@ -189,6 +190,8 @@ along both axes at once, which a shifted or tilted wheel never sends.
 - Touch has no hover. Highlights that hover gives (the face under the
   cursor, a tool tip, the inferred constraint glyphs) show while the finger
   is down instead, and a tool's tip shows on a long press of its button.
+  Once the last finger is gone nothing stays lit, also after a tap on a
+  button that closed a dialog or ended a sketch.
 - While a finger draws or drags a handle, the point being placed shows
   40 px above the finger with a thin line down to it, so the finger never
   hides the snap. The press that starts a drawn shape places its first
@@ -356,8 +359,8 @@ suggestion bar can never disagree with the toolbar.
   The snap step is not shown, it shows in how the value moves.
 - The box (`crates/part-workspace/src/value_box.rs`) sits 16 px beside the tip, on the side
   away from the arrow's screen direction, and stays inside the viewport,
-  clear of the panels and floating buttons like the Joint's Offset box
-  (`view_frame::box_covers`). On touch it sits above the finger.
+  clear of the panels, the card of a lesson or goal and the floating buttons
+  like the Joint's Offset box (`view_frame::box_covers`). On touch it sits above the finger.
 - Clicking or tapping the box makes it a text field holding the number with
   the dialog field's rules (expressions, parameters, units). Enter commits,
   Esc restores the value it had. The box shows the value the preview
@@ -395,6 +398,12 @@ suggestion bar can never disagree with the toolbar.
   10. Letters
   stay shortcuts. A click on the box or the field still opens it with its
   text selected, for an expression.
+- Every field for a length refuses one over 1 km either way from 0 with
+  "Enter a length of at most 1 km.": the numbers of steps, dimensions,
+  sizes typed while drawing, sketch patterns and fillets, Section, a
+  placement or joint, a parameter read as a length and its overrides. A
+  longer length a saved project has, or one a changed parameter leads to,
+  stays and builds, and its field takes it unchanged.
 - Enter keeps what was typed and ends the typing. Enter with nothing
   typed finishes the dialog like Accept, so Enter twice types and
   finishes. The sketch is the exception: Enter with nothing typed stays in it.
@@ -491,7 +500,7 @@ suggestion bar can never disagree with the toolbar.
   column and, while one is open, a floating dialog, whatever their heights
   (`view_frame::suggestion_bar_place`). It never follows the cursor.
 - Its size is fixed per size class: a label, five tile slots and `More` on
-  Wide and Medium, three tile slots and `More` on Compact and Phone
+  Wide and Medium, three tile slots and `More` on Compact and Phone, in a sketch on Phone four slots without `More` (5.5)
   (`icara::suggestion_bar::Shape`, `Layout::bar_size`, beside a side sheet
   too). Slots without a tile draw dashed. On Phone the label is a line
   above four equal tiles.
@@ -511,14 +520,22 @@ suggestion bar can never disagree with the toolbar.
   them as numbered chips in pick order in place of the other tiles
   (`constrain::next_picks`): picked ones ticked, the next one outlined in
   `ACCENT`.
-- A two-finger undo notice shows above it.
+- A two-finger undo notice shows above it. The card of a lesson or goal makes
+  room for the notices there and for a sketch's prompt on Phone
+  (`lessons.md` section 4.1).
 - The shell's file banner (file errors, and the notices of `saved-format.md`
   sections 3 and 12) sits above it and the bottom buttons too, where the
   workspace's notices sit, below a notice that shows at the same time, and
   its message wraps before its close button in a narrow window. While a
   sheet is open (5.2) both sit above a bottom sheet and its floating
   buttons or beside a side sheet, and over an open drawer (5.1). On the
-  Projects page the banner sits above the bottom buttons as well.
+  Projects page it sits above the bottom buttons as well.
+  The file banner draws over everything else on the page and its close
+  button always works, also while a modal dialog or a question like
+  `Delete` keeps the rest of the page from taking presses. While the tool
+  gallery or such a question shows in a small window, the banner sits at
+  the top of the window, clear of the buttons. In a wide window it sits
+  left of the open gallery.
 - `More` opens the tool gallery (5.3), which starts with a group `For this
   selection` holding every candidate.
 - A message of the file banner ends when the user goes to another page (a
@@ -646,8 +663,8 @@ One `tool_fits` answer drives four things, so they never disagree:
 | Fit | Toolbar (wide) | Toolbar (small screens) | Handle | Suggestion bar |
 |---|---|---|---|---|
 | `Invalid` | Greyed, tip says why | Greyed, tip says why | none | never |
-| `Partial` | Enabled, tip names dropped picks | Shown, its group scrolls (5.3) | none | in the gallery behind `More` |
-| `Complete` | Enabled, tip names dropped picks | Shown | when listed in 2.1 | candidate |
+| `Partial` | Enabled, tip names dropped picks | Enabled, in the row or its group's menu (5.3) | none | in the gallery behind `More` |
+| `Complete` | Enabled, tip names dropped picks | Enabled, in the row or its group's menu | when listed in 2.1 | candidate |
 
 - On every size a press on a greyed tool shows its reason in a callout
   under the button for 3 seconds or until the next press anywhere or another
@@ -743,7 +760,7 @@ What changes per class:
 | Design, Parts, Views, Parameters | Left column as today, the panel button hides it | Drawer, open by default, floats over the viewport | Drawer, closed by default | Drawer, 85 % wide, closed by default | Drawer, at most 340 px, closed by default |
 | Panel button | In the title box, at the view's top left while the panels are hidden | same | Floating at the bottom left of the view | same | same |
 | Step dialogs | Float next to the panels, else right of the panel button | Float next to the open drawer, else right of the panel button | Bottom sheet, side sheet in landscape | Bottom sheet | Side sheet on the left |
-| Toolbar | Every tool, `Invalid` greyed, groups that don't fit scroll sideways | Every tool, `Invalid` greyed, groups that don't fit scroll sideways, then `All tools` | same | None, `More` in the suggestion bar | same |
+| Toolbar | `Invalid` tools greyed, those that don't fit in a menu of their group | same, then `All tools` | same | None, `More` in the suggestion bar, a tool strip in a sketch (5.5) | same |
 | Document tabs | Tabs | Tabs, scroll sideways | Document switcher floating next to the panel button | same | same |
 | History group | Undo, Redo, Export, Print | same | Undo, Redo | Undo and Redo floating at the bottom right, in History `Tools` | same |
 | Header | Tab strip and toolbar | same | Toolbar only | None | None |
@@ -802,7 +819,9 @@ switcher next to the panel button, on the Projects page too (5.6).
   is open, the dimmed view takes the rest.
 - On Compact and Phone the open drawer dims the view behind it. A tap on
   the dimmed view, a swipe toward the edge, Esc (with the title menu and a
-  title rename in it) and opening a dialog close it. Esc closes a row
+  title rename in it) and opening a dialog close it. So does every change of
+  what the view shows: another tab or document, a new one, editing a part in
+  place and going back from it. Esc closes a row
   menu open in the drawer first, on its own. The tap only
   closes, it never picks, and the selection stays as it was, a row
   selected in the drawer included.
@@ -810,9 +829,12 @@ switcher next to the panel button, on the Projects page too (5.6).
   of a long build with its Stop included, so a refusal of one of its rows
   (a step move, `design-panel.md`) is seen. A tap on a notice there
   reaches the row under it, only Stop takes its own.
-- Selecting a row in the drawer selects in the view as on desktop. Editing
-  a step from the drawer (double tap on its row) closes the drawer on
-  Compact and Phone.
+- Selecting a row in the drawer selects in the view as on desktop. On
+  Compact and Phone the drawer closes over what a tap in it opens: a step
+  or joint to edit, any other dialog and the Insert picker, a part opened
+  in its tab or edited in place, `‹ Back to ...`, `Show assembly`, `Show in
+  project` and History. What only changes a row (the eye, a fold, ground,
+  suppress, a rename, a parameter) leaves it open.
 - When the panels don't fit the left column or the drawer, Parameters
   folds to its title row, which then shows its count, and Views too when
   that is not enough, before any panel gives up height
@@ -904,31 +926,41 @@ switcher next to the panel button, on the Projects page too (5.6).
 
 ### 5.3 Hidden tools
 
-- Wide, Medium and Compact show every tool in toolbar order and grey the
-  ones that can't run with their reason. Only width hides tools, and no
-  group folds into a menu.
-  The History group stays put at the left and `All tools`, a button
+- Wide, Medium and Compact show the tools in toolbar order and grey the
+  ones that can't run with their reason. Nothing in the toolbar scrolls.
+  The history group stays put at the left and `All tools`, a button
   of its own, at the right, since it opens every group, not more of one.
   It shows on Medium and Compact even when every tool fits, and Wide has
   Search there alone. Phone shows no toolbar.
 - In History the toolbar and the gallery hold only the tools that work there,
   without `All tools` (`history.md` section 6).
-- A group that doesn't fit scrolls its own tools sideways inside its
-  border (`icara::side_scroll`): a swipe on touch, a sideways swipe on a
-  touchpad, the wheel with a mouse. Groups give up width in proportion to
-  their size (`icara::share_row`), and none narrows below three tools, so a short group like Inspect stays whole.
-  The sketch's Draw group narrows only once the others show three tools,
-  so a 1000 px window shows three of Modify and Constrain beside it.
-  When even three tools of each don't fit, the groups after the history
-  group scroll sideways as a whole the same ways (`side_scroll_fill`), a
-  group's own tools first, while Undo and Redo stay at the left and `All
-  tools` stays whole at the right. A finger scrolls only what shows under
-  it, never one scrolled out of view beneath those two ends. A tool armed while less than half of it
-  shows, by its key, the gallery or the suggestion bar, scrolls into view
-  (`side_scroll::armed`), in the Phone tool strip too.
-  The tool cut at an edge with more fades out, the border stays solid, so
-  it shows there is more without a label. The order never changes, with
-  the selection or the width.
+- When the tools don't all fit, some leave the row, and their group ends in
+  a `more` button that opens a menu of them (`icara::fitting_toolbar`). It
+  reads `4 more`, or `3 tools` for a group that shows none, and its tip
+  names the group. A group doesn't hide a single tool, whose button needs no
+  more room than the `more` button, unless that button is there anyway for
+  the kinds of its tools.
+- Which tools leave is a fixed list for each toolbar (`TOOL_PLACES` in
+  `crates/cadara/src/tool_places.rs`), so the row changes with the width
+  and once with touch density (5.5), whose buttons are larger, but never
+  with the selection, the tool that runs or what was used before. A test fails for a tool that is in no list. The constraints of a
+  sketch leave early, as the suggestion bar offers those that fit the
+  selection, and Dimension stays longest after Select.
+- The menu lists the tools in toolbar order, each with its icon and key, a
+  greyed one with its reason below its name. In every menu such a reason
+  shows whole, on as many lines as it takes, and a press on the entry leaves
+  the menu open. A tool with other kinds opens them in a submenu. A
+  long menu scrolls and stays below its group's frame. A resize to another width
+  closes the menu.
+- A tool picked in the menu, by its key, the gallery or the suggestion bar
+  stays in the menu. While it runs, the `more` button of its group draws
+  armed with the tool's icon, and a press there ends the tool like a press
+  on its own button. Right after the pick a press there locks the tool,
+  like a double press on its button.
+- Under touch density the toolbar has no `▾`, which is too narrow for a
+  finger. The other kinds of a tool in the row are in the group's menu
+  (`Kinds of Rect`, greyed with the reason of a greyed tool), whose button
+  reads `More` where no tool left the row.
 - `All tools` in the toolbar and the suggestion bar's `More` open the
   tool gallery: a search field (5.3.1), then every toolbar group with every tool in toolbar order, starting with the Document group
   (Undo, Redo, Export, Print), so a desktop user finds Export where the toolbar
@@ -944,8 +976,7 @@ switcher next to the panel button, on the Projects page too (5.6).
   "Select a part or a joint to delete it" while neither is selected. On Compact and Phone the gallery
   is a bottom sheet of one height, also while its field lists tools, on
   Wide and Medium a panel under `All tools` or above the suggestion bar.
-- Sketch mode follows the same rule with the sketch tools (Line,
-  Rectangle, Circle, Arc first, the rest scrolled to) and the
+- Sketch mode follows the same rule with the sketch tools and the
   constraint tools greyed by `constrain::evaluate` as today.
 
 ### 5.3.1 Finding a tool by name
@@ -966,10 +997,10 @@ switcher next to the panel button, on the Projects page too (5.6).
   beside it.
 - A Search button with a magnifier opens it too: on Medium and Compact
   right before `All tools`, on Wide at the right end of the toolbar,
-  where `All tools` would be. Its tip says `Find a tool (Space)`. Phone
+  where `All tools` would be. Its tip says `Find a tool or a how-to (Space)`. Phone
   has no header, so its search is the gallery's field.
 - The tool gallery (5.3) has a search field at its top on every size,
-  `Find a tool`, which stays under the title while the tools scroll, so
+  `Find a tool, or what to make`, which stays under the title while the tools scroll, so
   touch reaches the search through `All tools` and `More`, also on
   Phone. The field takes the focus only on a press or a
   typed key, so the system keyboard stays down while the gallery opens.
@@ -1006,7 +1037,7 @@ switcher next to the panel button, on the Projects page too (5.6).
     Align (`align.md`). Scale by resize,
     enlarge, shrink. Datum by plane, work plane, construction plane,
     reference plane, and by axis and point with the same three words. Image by canvas, picture, photo, reference
-    image. Delete face by remove face, heal, defeature, fill hole.
+    image. Import by step file, stp, stl, insert file. Delete face by remove face, heal, defeature, fill hole.
     Offset face by press pull, push pull, resize hole. Move face by move
     hole, rotate face, tilt face, draft angle.
     Thicken by thick, offset surface, cover, liner, grip.
@@ -1045,12 +1076,13 @@ switcher next to the panel button, on the Projects page too (5.6).
   button does. It has search names of its own, color, appearance, density,
   mass and weight, and is greyed while the part has no body.
 - Field and list are one panel. An empty field lists nothing. The list
-  under it shows at most eight tools, each a row with the tool's glyph,
+  under it shows at most eight rows, the tools before the goals of
+  `goals.md`. A tool is a row with the tool's glyph,
   its name and its group, or, for a tool that can't run, greyed with its
   reason in place of the group. A tool that can run and has a key shows it
   at the right edge of its row (`FoundTool::key`), of a tool with variants
   the variant the key runs.
-  Nothing found says `No tool named like this`.
+  Nothing found says `No tool or goal like this`.
 - The first tool that can run is highlighted, so Space, a few letters
   and Enter run it. Up and Down move the highlight over every row, greyed ones
   included.
@@ -1125,20 +1157,26 @@ switcher next to the panel button, on the Projects page too (5.6).
 - Phone has no bar at all, held upright or sideways. Undo and Redo float at
   the bottom right, the view cube stays at the top right.
 - In sketch mode a tool strip sits above the suggestion bar: one row that
-  scrolls sideways, with Select, Line, Rect, Circle, Arc and Dimension
-  first, then Slot, Polygon, Point, Trim, Extend, Offset, Construction,
-  Project, Fillet, Chamfer, Mirror, Linear and Circular (`Panels::strip`,
-  `icara::tool_strip`). Select draws pressed while no tool is armed, the
-  armed tool draws armed, and a press on it or on Select disarms it. Each
-  tool locks by a double tap and has its `▾` like its toolbar button, and
-  framing counts the strip with the bar (`Layout::with_strip`).
+  stands still, with Select, Line, Rect, Circle, Dimension and `More`
+  (`Panels::strip`, `icara::tool_strip`). `More` opens the tool gallery with
+  every other tool and the other kinds of a shape. The strip has no `▾`.
+  Select draws pressed while no tool is armed, the armed tool draws armed,
+  and a press on it or on Select disarms it. While a tool from the gallery
+  runs, `More` draws armed with its icon, and a press there ends it. Each
+  tool locks by a double tap like its toolbar button, and framing counts the
+  strip with the bar (`Layout::with_strip`). The suggestion bar has no `More`
+  beside the strip, which leaves room for a fourth action.
 - Controls of what the view shows, like the slider of an exploded view, sit
   above the suggestion bar at every screen size (`Panels::controls`), and
   framing counts them with the bar (`Layout::with_controls`).
 - In sketch mode the bottom row holds `Finish` between the document
   switcher and Undo (`History::finish`, filled in ink), the switcher's name
   cut short with an ellipsis to make room.
-- Phone has no `All tools` button. `More` in the suggestion bar opens the
+- While a part is edited in place, `‹ Table` sits right of the switcher, which
+  then shows no name, since both would name the assembly. A phone held upright
+  leaves the switcher out while `Finish` shows. Undo and Redo keep their size
+  and place, and a long name in `‹ Table` ends in an ellipsis.
+- Phone has no `All tools` button. `More` in the suggestion bar, in a sketch in the tool strip, opens the
   tool gallery, whose field finds a tool by name (5.3.1).
 - The suggestion bar sits between the floating buttons when it fits there
   (sideways), else right above them across the width.
@@ -1183,11 +1221,14 @@ switcher next to the panel button, on the Projects page too (5.6).
 - A tap is a press and release within 10 px and 500 ms. Rows act on tap,
   never on press, so a finger that starts a scroll on a row doesn't select
   it.
-- Rows don't capture a finger press until it becomes a tap or a long press.
-  A drag on a row scrolls the panel, so lists scroll by dragging. To check
-  in the branch whether iced 0.14's `scrollable` scrolls on finger drags
-  once the rows stop capturing them, else the panel's scrollable is wrapped
-  in a small drag-scroll widget.
+- Every scrolled list, panel, drawer and sheet is an `icara::scrollable`,
+  which a finger scrolls from anywhere on it: a row, a button, a row of
+  buttons, a checkbox or the document title. Once the finger moves past 10 px the list scrolls
+  and what it pressed lets go, so only a tap presses. Until then the list
+  holds still. A control that takes the finger's moves itself, like a value
+  being dragged or a row picked up by a long press, keeps the finger.
+- A list with nothing more to show the way the finger moves leaves it to the
+  list around it, so a short list in a sheet scrolls the sheet.
 - A tap on the error or warning badge of a row (Design, Parts of an Assembly,
   Joints) shows its text below the row for 3 seconds or until the next press,
   and does not select the row.
@@ -1226,7 +1267,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   a limit is checked. The Extent choices of an Extrude take a second line
   where the dialog is too narrow for them.
 - Toolbar buttons draw at 48 x 52 px with 11 px labels, and the tool
-  strip's at 54 x 54 px.
+  strip's 54 px high and at least 44 px wide, 41 px on a phone 320 px wide,
+  so that six fit.
 
 ### 6.3 Keyboard on the web
 
@@ -1280,10 +1322,13 @@ Keyboard.
   menu keep the ring.
 - In a part Left and Right move the ring from button to button, Up and Down to
   the row above or below, Home and End to the first and last. The ends don't go
-  around. A toolbar group, the tool strip and the tabs scroll along.
+  around. The tabs scroll along.
 - Every part remembers its place. The toolbar starts on the armed tool, on
   `Select` when none is, and the tabs always on the one on screen.
 - Space and Enter press the button. Down on a tool with variants opens its `▾`.
+  A `more` button (5.3) is a stop of its own, and each of the three keys opens
+  its menu with the ring in it. While a tool of the menu runs, Space and Enter
+  end that tool like a press does.
 - A greyed tool gets the ring too, so its tip can say why. The tip of a button
   shows under it while it has the ring, above it at the bottom of the window.
 - In the title box Space opens the document menu and F2 renames. On a document
@@ -1401,9 +1446,9 @@ Each step in its own command file with a short sleep, as the other specs.
 12. `resize 1024 768`: the drawer is open over the viewport with the panel
     button in its title box, Invalid tools are greyed. `resize 768 1024`: the
     drawer is closed, no tab strip, the panel button and the switcher at the bottom
-    left, Create fades out at its right edge inside its border, Inspect
-    shows whole, then `All tools`. The wheel over Create scrolls it
-    sideways. Opening Extrude shows a bottom
+    left, Create ends in a `more` button, then `All tools`. A press on
+    the `more` button opens a menu of the tools that left the row. Opening
+    Extrude shows a bottom
     sheet at its short height with `All inputs` and a grab bar. Dragging
     the grab bar up 100 px shows every input, down again the short height.
 13. `resize 390 844`: no header, the panel button and the switcher at the bottom left,
@@ -1453,7 +1498,7 @@ Each step in its own command file with a short sleep, as the other specs.
     and `key s` open no search.
 27. Medium and Compact: Search sits right before `All tools`, on Wide at
     the right end of the toolbar, and a press opens the search. Its tip
-    says `Find a tool (Space)`.
+    says `Find a tool or a how-to (Space)`.
 28. Phone, box with an edge selected: `More`, a press on the gallery's
     field and `fil` show Fillet highlighted in place of the tiles, a tap
     on it opens Fillet with the edge picked and closes the gallery. In an

@@ -42,6 +42,12 @@ what leaving the page writes in `saved-format.md` section 10.
   app and never reaches the browser's own buttons (`ux-core.md` 6.5).
 - While a text field has the hidden `<input>`, F6 goes to the browser.
 
+## Reading files
+
+The project's Web Worker reads STEP files. The page itself reads images and
+`.cadara` files, so it stands still for a moment on a large one and shows no
+`Cancel`.
+
 ## Leaving the page
 
 When the page hides, shows again or goes away (`visibilitychange`,

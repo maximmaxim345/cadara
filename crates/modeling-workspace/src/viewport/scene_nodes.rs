@@ -307,11 +307,15 @@ fn material_slots(
     materials::of_bodies(source, data, &model.0)
         .into_iter()
         .map(|body| {
-            let material = body?.material.clone()?;
-            let look = material.look.clamped();
+            let body = body?;
+            let look = body.look()?.clamped();
+            let (id, name) = body
+                .material
+                .as_ref()
+                .map_or_else(Default::default, |m| (m.id, m.name.clone()));
             Some(scene::Material {
-                id: material.id,
-                name: material.name.clone(),
+                id,
+                name,
                 look: scene::Look {
                     base_color: look.base_color,
                     base_metalness: look.base_metalness,
@@ -1016,6 +1020,13 @@ pub fn run(
         active_sketch.as_ref(),
         event.bounds,
     );
+    // A finger lights what it touches and nothing once it is gone, however the gesture ended.
+    if state.view.pointer_touch
+        && !state.view.recognizer.holding()
+        && state.tools.pick_list.is_none()
+    {
+        state.clear_hover();
+    }
     // The camera moved under a resting mouse, what covered it went, the regions under it were found
     // or its last move was skipped, so the hover names what lies under it now. A finger lights only
     // what it touches, so nothing lights where it was lifted.

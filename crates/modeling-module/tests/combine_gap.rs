@@ -11,7 +11,7 @@ use modeling_module::operation::coil::{Coil, CoilSection, CoilSize};
 use modeling_module::operation::combine::{Combine, CombineChange, CombineMode};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
-use modeling_module::operation::import::Import;
+use modeling_module::operation::import::{FileFormat, Import};
 use modeling_module::operation::pattern::{Axis, WorldAxis};
 use modeling_module::operation::sketch::{Plane, SketchPlane};
 use modeling_module::operation::{ModelingChange, ModelingOperation};
@@ -482,6 +482,10 @@ fn to_cut_out(
         ModelingOperation::Import(Import {
             attachment,
             file_name: "bodies.step".into(),
+            placed_as_written: true,
+            part: None,
+            names: None,
+            format: FileFormat::Step,
         }),
     );
     let built = pd.build_with(&inputs);

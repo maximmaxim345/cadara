@@ -821,7 +821,7 @@ fn a_model_read_from_a_message_has_its_gears() {
     assert_eq!(model.gears.len(), 1);
     let mut writer = Writer::new();
     let index = writer.model(&model);
-    let bytes = writer.finish(&index).expect("the kernel writes a gear");
+    let bytes = writer.message(&index).expect("the kernel writes a gear");
     let (reader, index) = Reader::read(&bytes).expect("the message reads");
     assert_eq!(reader.model(index).unwrap().gears, model.gears);
 }

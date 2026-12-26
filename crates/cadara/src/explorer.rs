@@ -4,6 +4,7 @@ use crate::home::{
     card_control, Described, Draft, HomeMessage, HomeView, MenuTarget, ACTIONS, DRAFT_ID, LIST,
 };
 use crate::page_undo::place;
+use crate::step_import::Place;
 use crate::workspaces::PART;
 use crate::{App, Message};
 use assembly_module::assembly::InlinePart;
@@ -328,7 +329,7 @@ impl App {
                 }
             }
             E::NewDocument(folder, kind) => return self.new_document(&path, &folder, kind),
-            E::ImportStep(folder) => return self.pick_step(&path, &folder),
+            E::ImportStep(folder) => return self.pick_step(&path, Place::Folder(folder)),
             E::StartNewFolder(parent) => {
                 let taken = |name: &str| {
                     self.project_view_of(&path).is_some_and(|view| {
@@ -411,13 +412,7 @@ impl App {
     ) -> Option<project::DocumentId> {
         let mut created = None;
         let result = self.edit_project(path, None, |view, cb| {
-            let taken: Vec<String> = view.documents().map(|d| d.name().into_owned()).collect();
-            let name = (1..=taken.len() + 1)
-                .map(name)
-                .find(|n| !taken.contains(n))
-                .expect("one more name than documents leaves one free");
-            let at = DocPath::in_folder(folder, &name)?;
-            created = Some(kind.create(view, cb, at, length).0);
+            created = Some(add_document(view, cb, folder, kind, length, name)?);
             Ok::<(), project::PathCreationError>(())
         });
         if let Err(e) = result {
@@ -577,6 +572,7 @@ impl App {
                 }
             }
         }
+        self.move_step_folder(path, from, to);
         self.home.selected = Some(Item::Folder(to.clone()));
     }
 
@@ -684,6 +680,7 @@ impl App {
             self.report_file_error(format!("Deleting the part failed. {e}"));
         } else {
             self.refresh_with_users(path, host);
+            self.refresh_with_users(path, part);
             self.offer_undo(path, format!("Deleted {name}."));
             self.home.deleted_names.insert(part.uuid(), name);
         }
@@ -708,21 +705,7 @@ impl App {
                 .map(|d| d.id)
                 .collect(),
         };
-        while let Some(index) = self
-            .tabs
-            .iter()
-            .position(|t| t.path == path && doomed.contains(&t.home().0))
-        {
-            self.close_tab(index);
-        }
-        for id in &doomed {
-            let Some(document) = view.open_document(*id) else {
-                continue;
-            };
-            for data in document.open_data_by_type::<modeling_module::ModelingModule>() {
-                self.preview_guards.forget(path, data.id);
-            }
-        }
+        self.leave_documents(path, &view, &doomed);
         let _ = self.edit_project(path, None, |view, cb| {
             match item {
                 Item::Document(id) => {
@@ -756,8 +739,32 @@ impl App {
         })
     }
 
+    /// Closes the tabs of the documents `doomed` of the project at `path`, which `view` still shows.
+    pub(crate) fn leave_documents(
+        &mut self,
+        path: &Path,
+        view: &project::ProjectView,
+        doomed: &[project::DocumentId],
+    ) {
+        while let Some(index) = self
+            .tabs
+            .iter()
+            .position(|t| t.path == path && doomed.contains(&t.home().0))
+        {
+            self.close_tab(index);
+        }
+        for id in doomed {
+            let Some(document) = view.open_document(*id) else {
+                continue;
+            };
+            for data in document.open_data_by_type::<modeling_module::ModelingModule>() {
+                self.preview_guards.forget(path, data.id);
+            }
+        }
+    }
+
     /// Ends the lessons in the deleted documents `doomed`, which stay among the recent ones for when Undo brings them back.
-    fn end_lessons_in(&mut self, path: &Path, doomed: &[project::DocumentId]) {
+    pub(crate) fn end_lessons_in(&mut self, path: &Path, doomed: &[project::DocumentId]) {
         let root = storage::layout::projects_root();
         if let Err(e) = workspace_kit::ui::library::forget_lessons(&root, path, doomed) {
             self.report_file_error(format!("Ending the lesson failed. {e}"));
@@ -940,7 +947,7 @@ impl App {
                 Some(Message::SaveACopy(path.to_path_buf())),
             ))
             .push(writing_pill(
-                "Import STEP\u{2026}",
+                "Import STEP or STL\u{2026}",
                 explorer(ExplorerMessage::ImportStep(root.clone())),
                 reads_only,
             ))
@@ -1020,10 +1027,7 @@ impl App {
         if self.drop_target() == Some(root) {
             body = body.style(icara::theme::drop_zone_style);
         }
-        let area = icara::tap_area(body)
-            .on_press(explorer(ExplorerMessage::ClearSelection))
-            .on_right_press(Message::Home(HomeMessage::OpenMenu(MenuTarget::Page)));
-        let area = iced::widget::mouse_area(area)
+        let area = iced::widget::mouse_area(body)
             .on_enter(Message::Home(HomeMessage::DragOverPage(true)))
             .on_exit(Message::Home(HomeMessage::DragOverPage(false)));
         (
@@ -1033,6 +1037,22 @@ impl App {
                 .width(iced::Length::Fill)
                 .into(),
         )
+    }
+
+    /// `content` of the page, whose empty space clears the selection and opens the page's menu on a
+    /// project page.
+    pub(crate) fn page_area<'a>(
+        &self,
+        content: impl Into<iced::Element<'a, Message>>,
+    ) -> iced::Element<'a, Message> {
+        let project = self.page_project().and_then(|path| self.project_of(path));
+        if project.is_none() {
+            return content.into();
+        }
+        icara::tap_area(content)
+            .on_press(explorer(ExplorerMessage::ClearSelection))
+            .on_right_press(Message::Home(HomeMessage::OpenMenu(MenuTarget::Page)))
+            .into()
     }
 
     /// The page's heading with New document, New folder and `filter`, the buttons under it on Phone.
@@ -1558,12 +1578,32 @@ impl Tree<'_> {
     }
 }
 
+/// Adds an empty document of `kind` that shows lengths in `length` to `folder` with the first
+/// `name`, counted from 1, that is free.
+pub fn add_document(
+    view: &project::ProjectView,
+    cb: &mut project::ChangeBuilder,
+    folder: &FolderPath,
+    kind: Kind,
+    length: LengthUnit,
+    name: impl Fn(usize) -> String,
+) -> Result<project::DocumentId, project::PathCreationError> {
+    let taken: Vec<String> = view.documents().map(|d| d.name().into_owned()).collect();
+    let name = (1..=taken.len() + 1)
+        .map(name)
+        .find(|n| !taken.contains(n))
+        .expect("one more name than documents leaves one free");
+    let at = DocPath::in_folder(folder, &name)?;
+    Ok(kind.create(view, cb, at, length).0)
+}
+
 /// Names of the documents outside `doomed` that use one of them, by name.
 fn users_outside(view: &project::ProjectView, doomed: &[project::DocumentId]) -> Vec<String> {
     let mut names: Vec<String> = doomed
         .iter()
         .filter_map(|id| view.open_document(*id))
-        .flat_map(|d| view.users(d.primary()))
+        .flat_map(|d| d.data().to_vec())
+        .flat_map(|data| view.users(data))
         .filter_map(|user| view.owner_of(user))
         .filter(|owner| !doomed.contains(owner))
         .filter_map(|owner| Some(view.open_document(owner)?.name().into_owned()))

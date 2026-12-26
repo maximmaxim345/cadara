@@ -13,25 +13,17 @@ use image::ImageEncoder;
 use model_cache::{Content, Contents};
 use modeling_module::ModelingModule;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use workspace_kit::documents;
 use workspace_kit::kinds::Kind;
 use workspace_kit::ui::library::{DocumentEntry, ProjectCard};
 use workspace_kit::ui::thumbnail;
+pub use workspace_kit::ui::thumbnail::Rendered;
 
 /// Shortest wait between refreshes of the document on screen.
 const REFRESH: Duration = Duration::from_secs(60);
-
-/// What rendering a document produced.
-#[derive(Debug, Clone)]
-pub enum Rendered {
-    Image(Vec<u8>),
-    /// The document holds no geometry.
-    Empty,
-    /// The model did not build, so the last good thumbnail stays.
-    Failed,
-}
 
 type Handles = HashMap<project::DataId, iced::widget::image::Handle>;
 
@@ -70,8 +62,7 @@ pub struct Thumbnails {
     projects: HashMap<PathBuf, OfProject>,
     /// What a project without thumbnails lends.
     none: Handles,
-    /// Data on screen with its project, when it was shown or last rendered, and the log length then.
-    last_refresh: Option<(PathBuf, project::DataId, Instant, (u64, usize))>,
+    last_refresh: Option<LastRefresh>,
     /// The outdated thumbnail the Projects page renders now, one at a time.
     renewing: Option<(PathBuf, project::DataId)>,
     /// The thumbnails the search results or the recent documents showed last.
@@ -87,6 +78,27 @@ pub struct Thumbnails {
     rendering: usize,
     /// Set by the harness to order the jobs as in the browser.
     browser_order: bool,
+}
+
+/// The data on screen when it was shown or last rendered.
+#[derive(Debug, Clone)]
+struct LastRefresh {
+    /// The folder of its project.
+    project: PathBuf,
+    data: project::DataId,
+    at: Instant,
+    seen: (u64, usize),
+    /// The parts modeled inside it then.
+    parts: BTreeSet<project::DataId>,
+}
+
+/// The parts modeled inside the assembly `data`.
+fn parts_inside(view: &project::ProjectView, data: project::DataId) -> BTreeSet<project::DataId> {
+    (view.open_data_by_id::<AssemblyModule>(data))
+        .iter()
+        .flat_map(|assembly| assembly.persistent.parts())
+        .map(|part| part.data)
+        .collect()
 }
 
 impl Thumbnails {
@@ -148,7 +160,7 @@ impl Thumbnails {
         }
         self.waiting.retain(|job| !of(&job.path));
         self.renewing.take_if(|(path, _)| of(path));
-        self.last_refresh.take_if(|(path, ..)| of(path));
+        self.last_refresh.take_if(|last| of(&last.project));
         self.colors_of.take_if(|(path, _)| of(path));
     }
 
@@ -321,12 +333,16 @@ impl Loaded {
     /// Renders once the model cache's worker built the model, which the page waits for without blocking.
     #[cfg(target_arch = "wasm32")]
     async fn render(&self, data: project::DataId) -> Rendered {
+        if let Some(drawn) = drawn(&self.cache, &self.view, data) {
+            return drawn.await;
+        }
         if let Some(rendered) = unbuilt(&self.cache, &self.view, data) {
             return rendered;
         }
+        let mut awaited = model_cache::Awaited::default();
         loop {
             let landed = workspace_kit::background::landed();
-            match self.cache.built_soon(&self.view, data) {
+            match awaited.built_now(&self.cache, &self.view, data) {
                 model_cache::Soon::Built(_) if self.cache.is_partial(&self.view, data) => {
                     return Rendered::Failed
                 }
@@ -427,7 +443,7 @@ fn parts_of(view: &project::ProjectView, data: project::DataId) -> Vec<project::
 
 /// How thumbnails look. Raise it whenever the same model renders to another picture or a kind
 /// starts to render, so every stored thumbnail counts as outdated.
-const LOOK: u32 = 1;
+const LOOK: u32 = 2;
 
 /// Renders of one content the Projects page starts without seeing one finish, so a model that
 /// ends the app or never finishes doesn't do so at every start.
@@ -512,7 +528,8 @@ fn hash(file: &[u8]) -> String {
 }
 
 /// Renders running at once, leaving cores free for a document opened meanwhile. The browser runs
-/// one, as the Web Worker of a project builds one model at a time.
+/// one, as the Web Worker of a project builds one model at a time. The lines of a drawing are
+/// worked out on threads of their own besides.
 const RENDERS_AT_ONCE: usize = if cfg!(target_arch = "wasm32") { 1 } else { 4 };
 
 /// Runs the jobs sent to the queue it starts with, a few at once on their own
@@ -565,10 +582,13 @@ impl std::fmt::Debug for Thumbnails {
 /// step, also of a part it places, fails, so the last thumbnail stays.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn render(
-    cache: &model_cache::ModelCache,
+    cache: &Arc<model_cache::ModelCache>,
     view: &Arc<project::ProjectView>,
     data: project::DataId,
 ) -> Rendered {
+    if let Some(drawn) = drawn(cache, view, data) {
+        return iced::futures::executor::block_on(drawn);
+    }
     unbuilt(cache, view, data).unwrap_or_else(|| {
         let built = cache.built(view, data);
         if cache.is_partial(view, data) {
@@ -576,6 +596,15 @@ pub fn render(
         }
         rendered(view, data, built)
     })
+}
+
+/// The thumbnail the workspace of `data` draws itself, `None` when it shows a model.
+fn drawn(
+    cache: &Arc<model_cache::ModelCache>,
+    view: &Arc<project::ProjectView>,
+    data: project::DataId,
+) -> Option<workspace_kit::kinds::Drawn> {
+    crate::workspaces::kind_of(view.module_of(data)?)?.thumbnail(cache, view, data)
 }
 
 /// What `data` of `view` renders to without building, `None` when `cache` builds a model of it.
@@ -643,9 +672,9 @@ fn bases(bodies: Vec<Option<Arc<materials::Resolved>>>) -> Vec<[f32; 3]> {
     bodies
         .into_iter()
         .map(|body| {
-            body.and_then(|body| Some(body.material.as_ref()?.look.base_color))
-                .map_or(thumbnail::BASE, |color| {
-                    thumbnail::material_base(materials::srgb8(color))
+            body.and_then(|body| body.look())
+                .map_or(thumbnail::BASE, |look| {
+                    thumbnail::material_base(materials::srgb8(look.base_color))
                 })
         })
         .collect()
@@ -786,26 +815,54 @@ impl App {
             return;
         };
         let (path, data) = (path.to_path_buf(), self.tabs[index].data);
-        let log_mark = self.log_mark();
-        let unchanged = matches!(
-            &self.thumbnails.last_refresh,
-            Some((project, last, _, seen))
-                if *project == path && *last == data && !self.drawing_changed(*seen)
-        );
-        self.thumbnails.last_refresh = Some((path.clone(), data, Instant::now(), log_mark));
+        let unchanged = (self.thumbnails.last_refresh.as_ref()).is_some_and(|last| {
+            last.project == path && last.data == data && !self.drawing_changed(last.seen)
+        });
         if !unchanged {
             self.refresh_with_users(&path, data);
         }
+        self.note_refresh(path, data);
     }
 
-    /// Renders `data` and every data placing it.
+    /// Notes that the thumbnail of `data` on screen is that of the project as it is now.
+    fn note_refresh(&mut self, path: PathBuf, data: project::DataId) {
+        self.thumbnails.last_refresh = Some(LastRefresh {
+            project: path,
+            data,
+            at: Instant::now(),
+            seen: self.log_mark(),
+            parts: parts_inside(&self.project_view, data),
+        });
+    }
+
+    /// Renders `data` and every data placing or drawing it. Of the parts modeled inside it, renders
+    /// those reading its parameters with what draws them, and what draws one that came or went
+    /// since `data` was last rendered.
     pub(crate) fn refresh_with_users(&mut self, path: &Path, data: project::DataId) {
-        let users: Vec<project::DataId> = self
-            .project_view_of(path)
-            .map_or_default(|view| view.users(data).into_iter().collect());
+        let Some(view) = self.project_view_of(path) else {
+            return;
+        };
+        let mut outdated = view.users(data);
+        if let Some(last) = (self.thumbnails.last_refresh.as_ref())
+            .filter(|last| last.project == path && last.data == data)
+        {
+            for part in last.parts.symmetric_difference(&parts_inside(view, data)) {
+                outdated.extend(view.users(*part));
+            }
+        }
+        if let Some(assembly) = view.open_data_by_id::<AssemblyModule>(data) {
+            let assembly = assembly.persistent;
+            for parameter in assembly.parameters().iter() {
+                for part in documents::reading_parts(view, assembly, &parameter.name) {
+                    outdated.insert(part);
+                    outdated.extend(view.users(part));
+                }
+            }
+        }
+        outdated.remove(&data);
         self.refresh_thumbnail(path, data);
-        for user in users {
-            self.refresh_thumbnail(path, user);
+        for data in outdated {
+            self.refresh_thumbnail(path, data);
         }
     }
 
@@ -848,6 +905,9 @@ impl App {
                             .any(|step| match &step.operation {
                                 ModelingOperation::Import(import) => {
                                     attachments.contains(&import.attachment)
+                                        || import
+                                            .names
+                                            .is_some_and(|names| attachments.contains(&names))
                                 }
                                 ModelingOperation::Sketch(sketch) => {
                                     sketch.font_files().iter().any(|f| attachments.contains(f))
@@ -888,15 +948,28 @@ impl App {
         width: f32,
         height: f32,
     ) -> iced::Element<'static, Message> {
-        let handle = self
-            .primary_of(path, document)
-            .and_then(|data| self.thumbnails.handles(path).get(&data));
-        icara::thumbnail(
-            handle,
-            Kind::placeholder(self.kind_of(path, document)),
+        self.preview(
+            path,
+            self.primary_of(path, document),
+            self.kind_of(path, document),
             width,
             height,
         )
+    }
+
+    /// The thumbnail of `data`, or the icon of its `kind` where it has none or would not read.
+    pub(crate) fn preview(
+        &self,
+        path: &Path,
+        data: Option<project::DataId>,
+        kind: Option<Kind>,
+        width: f32,
+        height: f32,
+    ) -> iced::Element<'static, Message> {
+        let handle = data
+            .filter(|_| kind.is_none_or(|kind| kind.thumbnail_reads_at(width)))
+            .and_then(|data| self.thumbnails.handles(path).get(&data));
+        icara::thumbnail(handle, Kind::placeholder(kind), width, height)
     }
 
     /// The kind of `document` of the project at `path`, read from the loaded project or the
@@ -1069,7 +1142,7 @@ impl App {
             return false;
         }
         self.tab().is_some_and(|tab| {
-            let host = tab.host.as_ref().map(|host| host.data);
+            let host = tab.host.as_ref().map(|host| host.at.host);
             crate::workspaces::kinds().has_draft(&self.project_view, tab.data)
                 || std::iter::once(tab.data)
                     .chain(host)
@@ -1341,6 +1414,19 @@ impl App {
         Some(block_on(self.next_job()?.run()))
     }
 
+    /// Renders what waits for the render worker, for the harness, which starts none.
+    #[cfg(all(debug_driver, not(target_arch = "wasm32")))]
+    pub(crate) fn draw_waiting_thumbnails(&mut self) -> Vec<project::DataId> {
+        let mut drawn = Vec::new();
+        while let Some(event) = self.run_thumbnail_job() {
+            if let Event::Rendered(_, data, ..) = &event {
+                drawn.push(*data);
+            }
+            self.update_thumbnails(event);
+        }
+        drawn
+    }
+
     /// Takes what the render worker reports.
     pub(crate) fn update_thumbnails(&mut self, event: Event) {
         let (path, data, branch, rendered, content) = match event {
@@ -1493,7 +1579,7 @@ impl App {
                 .thumbnails
                 .last_refresh
                 .as_ref()
-                .is_some_and(|(_, _, _, seen)| self.drawing_changed(*seen))
+                .is_some_and(|last| self.drawing_changed(last.seen))
     }
 
     /// Renders every data showing a body whose color changed since the last call, open or not. The
@@ -1547,19 +1633,17 @@ impl App {
         };
         let path = path.to_path_buf();
         let data = self.tabs[index].data;
-        let log_mark = self.log_mark();
         match &self.thumbnails.last_refresh {
-            Some((project, last, at, seen)) if *project == path && *last == data => {
+            Some(last) if last.project == path && last.data == data => {
                 if cfg!(not(target_arch = "wasm32"))
-                    && at.elapsed() >= REFRESH
-                    && self.drawing_changed(*seen)
+                    && last.at.elapsed() >= REFRESH
+                    && self.drawing_changed(last.seen)
                 {
-                    self.thumbnails.last_refresh =
-                        Some((path.clone(), data, Instant::now(), log_mark));
                     self.refresh_with_users(&path, data);
+                    self.note_refresh(path, data);
                 }
             }
-            _ => self.thumbnails.last_refresh = Some((path, data, Instant::now(), log_mark)),
+            _ => self.note_refresh(path, data),
         }
     }
 }

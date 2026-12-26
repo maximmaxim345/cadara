@@ -25,6 +25,7 @@ fn occurrence(id: u128, source: &Arc<BuiltModel>, [x, y, z]: [f64; 3]) -> Occurr
         placement: Isometry3::translation(x, y, z),
         grounded: false,
         shown: true,
+        file_color: None,
         copy: None,
         document: None,
     }

@@ -886,6 +886,10 @@ fn wavy_disc() -> (Attached, PersistentData) {
         ModelingOperation::Import(Import {
             attachment,
             file_name: "wavy-disc.step".into(),
+            placed_as_written: true,
+            part: None,
+            names: None,
+            format: modeling_module::operation::import::FileFormat::Step,
         }),
     );
     (files, pd)

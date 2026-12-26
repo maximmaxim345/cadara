@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{finite, front, sheet, side};
+use common::{data_id, finite, front, sheet, side};
 use drawing_module::{
     Direction, Drawing, DrawingModule, DrawingTransaction, Shows, Side, ViewChange,
 };
@@ -128,8 +128,41 @@ fn two_people_editing_one_view_both_keep_their_change() {
             source: part,
             direction: Direction::Top,
             at: place,
+            explosion: None,
         }
     );
+}
+
+#[test]
+fn undoing_another_source_brings_its_exploded_view_back() {
+    let (mut project, _, id) = project();
+    let apart = Some(Uuid::from_u128(70));
+    apply(&mut project, id, edit(ViewChange::SetExplosion(apart)));
+    let before = drawing(&project, id);
+    let other = edit(ViewChange::SetSource(data_id(8)));
+    apply(&mut project, id, other);
+    assert_eq!(drawing(&project, id).explosion(FRONT), None);
+    project.undo_in(id);
+    assert_eq!(drawing(&project, id), before);
+}
+
+/// The later change counts, so a view can be left with an exploded view its source doesn't have.
+#[test]
+fn another_source_and_an_exploded_view_picked_at_once_merge_alike() {
+    let apart = Some(Uuid::from_u128(70));
+    let source = edit(ViewChange::SetSource(data_id(8)));
+    let explosion = edit(ViewChange::SetExplosion(apart));
+    for (first, later, kept) in [(&source, &explosion, apart), (&explosion, &source, None)] {
+        let (mut a, _, id) = project();
+        let mut b = a.fork_replica(UserId::new());
+        apply(&mut a, id, first.clone());
+        apply(&mut b, id, edit(ViewChange::SetHidden(true)));
+        apply(&mut b, id, later.clone());
+        let shown = merged(a, b, id);
+        let seen = shown.seen(FRONT).expect("the view exists");
+        assert_eq!(seen.0, data_id(8));
+        assert_eq!(shown.explosion(FRONT), kept);
+    }
 }
 
 #[test]

@@ -371,6 +371,12 @@ impl PersistentData {
             .map(|(_, name)| name.as_str())
     }
 
+    /// Whether the user named any body.
+    #[must_use]
+    pub const fn names_bodies(&self) -> bool {
+        !self.body_names.is_empty()
+    }
+
     /// The name of the body `id` of `model`, also when it was named under an id a reorder changed.
     #[must_use]
     pub fn body_name_in(&self, model: &BuiltModel, id: &BodyId) -> Option<&str> {

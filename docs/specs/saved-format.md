@@ -89,15 +89,24 @@ Builds on: the CRDT log of the `project` crate, attachments
   file per window, for the start after a crash (`pending-nodes.md`, After
   the app closed during a build). Never in a project, an export or the
   browser.
-- Attachments stay in the shared `.library/attachments/<blake3>` store,
+- Attachments stay in the shared `.library/attachments/<blake3>` store until
+  no log names them (`attachments-and-step-import.md`, Files nothing uses),
   since its blobs are content addressed and written once (deduplicated
   across projects), and in the browser they live outside the file mirror,
   so a folder rename (which moves only mirror records) would not move them.
-  Cost: deleting or hand-copying a project folder leaves its attachments
-  behind. A sweep of unused attachments can come later, sharing goes
-  through `.cadara`.
+  Cost: a project folder copied or moved elsewhere by hand comes without its
+  attachments, so sharing and putting away go through `.cadara`. Those of a
+  deleted project stay until a sweep removes them 30 days after it first
+  found them unused.
+- `.library/reads/<blake3>` holds what was read from a large attachment, so
+  the next session need not read it. It is a cache outside the compatibility
+  promise: any version may drop it and read the file again
+  (`attachments-and-step-import.md`, What was read from a large file).
 - The store deflates each attachment with the same codec as `project.log`
   (a zlib stream, no prefix), since STEP files are text and shrink a lot.
+  A file of 256 KB or more that doesn't shrink, like a photo, goes into the
+  stream as stored blocks, which every reader of zlib takes. Parts of 32 KB from
+  its start, middle and end tell: all three stay above 95% of their size.
   The name stays the BLAKE3 hash of the uncompressed bytes, so ids and
   dedup do not change, and a read inflates and checks the hash. The
   `.cadara` zip keeps deflating attachments as today.
@@ -129,9 +138,11 @@ Builds on: the CRDT log of the `project` crate, attachments
 - Module versions so far, 1 and 2 the same for the Modeling and Assembly
   modules, later ones naming theirs (Materials starts at 1, section 15, and
   section 14.9 has those of Branches). The
-  Drawing module is at version 1 (`drawings.md`), and a project lists only
-  the modules whose data it holds, so one without a drawing still opens in
-  builds without that module:
+  Drawing module (`drawings.md`) is at version 3. Version 2 added the exploded
+  view a view shows (`Shows::Model::explosion`, `SetExplosion`), version 3
+  dimensions, notes and center marks, and older args read unchanged. A project
+  lists only the modules whose data it holds, so one without a drawing still
+  opens in builds without that module:
   - 1: the user test build of 2026-11-30 (8a68e48ac).
   - 2: everything added after it up to 2026-12-20 (the Combine and Coil
     steps and their names, twin names, Datum planes at an angle and
@@ -301,16 +312,25 @@ Builds on: the CRDT log of the `project` crate, attachments
   - 66 of the Part module: the Jar lid kind of a Thread and the names of
     its ridge (`thread.md`). Older args and drafts read unchanged.
   - 67 of the Part module: the Move face step (`move-face.md`).
-  - 68 of the Part module: moves of a Move step that hold only the numbers
+  - 68 of the Part module: `Import::placed_as_written` (section 11). Older
+    args and drafts read unchanged.
+  - 69 of the Part module: one part of a STEP file (`Import::part`). Older
+    args and drafts read unchanged.
+  - 70 of the Part module: a new file for an Import step (`Import::names` with the
+    attachment it refers to, `ImportChange::ReplaceFile`). Older args and
+    drafts read unchanged.
+  - 71 of the Part module: STL files (`Import::format`, left out of a STEP file).
+    Older args and drafts read unchanged.
+  - 72 of the Part module: moves of a Move step that hold only the numbers
     they changed (`MoveNumbers`). `SetPlacement`, which holds the whole
     placement, stays and applies as before. Older args and drafts read
     unchanged.
-  - 69 of the Part module: moves of a reference image that hold only the
+  - 73 of the Part module: moves of a reference image that hold only the
     numbers they changed (`MoveNumbers`), and the plane and the offset of a
     sketch apart (`SetBase`, `SetOffset`). `SetPlacement` and `SetPlane`,
     which hold all of it, stay and apply as before. Older args and drafts
     read unchanged.
-  - 70 of the Part module: the bounds on the work of a replay (section 11)
+  - 74 of the Part module: the bounds on the work of a replay (section 11)
     and on what a change of another peer may hold (`sync.md` section 7). A
     rename leaves no expression longer than its bound, and one that follows
     a rename made apart names the parameter as gone where the new name would.
@@ -374,10 +394,15 @@ Builds on: the CRDT log of the `project` crate, attachments
     (`SetHiddenInside` in the user data, the ids of the instances from the
     Assembly down to the part, and whether it is hidden). Older args and
     drafts read unchanged.
-  - 19 of the Assembly module: moves of a placed part that hold only the
-    numbers they changed (`MoveNumbers`), as in version 68 of the Part
+  - 19 of the Assembly module: STEP files as Assemblies (`Assembly::files`
+    with `AddFile` and `Instance::origin`). Older args and drafts read
+    unchanged.
+  - 20 of the Assembly module: a new file for an imported Assembly (`ReplaceFile`,
+    `InstanceChange::SetOrigin`). Older args and drafts read unchanged.
+  - 21 of the Assembly module: moves of a placed part that hold only the
+    numbers they changed (`MoveNumbers`), as in version 72 of the Part
     module. Older args and drafts read unchanged.
-  - 20 of the Assembly module: the same bounds as 70 of the Part module.
+  - 22 of the Assembly module: the same bounds as 74 of the Part module.
     Older args and drafts read unchanged.
 - Versions of the project info module (section 17):
   - 1: descriptions.
@@ -980,6 +1005,12 @@ promise covers more than the bytes:
   edit that leaves the axis alone leaves the flag alone. A build from
   before the flag leaves it out, so on a face whose plane axis points
   in, it runs an axis carrying the flag the other way.
+- Placements of an imported file: an Import step saved without
+  `Import::placed_as_written` keeps the parts its STEP file mirrors or
+  scales as the kernel read them, unmirrored and scaled by the inverse, and
+  warns to import the file again. A step saved before loses the bodies that lay
+  in another file and warns, as only the picked file is kept. New steps set the
+  flag (`attachments-and-step-import.md`).
 - End planes: a To face extrude saved without `Extrude::ends_on_plane`
   ends flat at the depth its flat End face's plane has on the sketch
   normal through the sketch origin, also under a tilted face, until
@@ -1255,13 +1286,16 @@ message:
   of a split edge with a fillet on the second one, whose first piece was
   dropped later (`flange`), a shelled box with a slot over one edge made a
   sheet, one edge swapped by hand and a flange on its rim (`convert-to-sheet`),
-  a Part and an Assembly with two
+  two imported STEP files with chamfered bodies (`step-import`), one of
+  mirrored and scaled parts (`step-import-mirrored`), two imported as
+  Assemblies, one placing a mirrored and scaled part (`step-assembly`), an
+  Import step whose file was replaced (`step-replaced`), an Assembly whose file
+  was (`step-assembly-replaced`), a Part and an Assembly with two
   named views each (`named-views`), an Assembly with three exploded
   views, one with steps whose part was deleted (`exploded-views`),
   drawings of a part with holes and of an assembly (`drawing`), and the
   parts and the Assembly of `pin-in-hole` with comments and a copy of a
-  commented part (`comments`), these four saved as format version 2, and a
-  printed screw and its nut (`thread`), all in
+  commented part (`comments`), these four saved as format version 2, and a printed screw and its nut (`thread`), all in
   `tests/data/baselines/`, read
   as Import reads them and build every step of every part (error, warnings,
   bodies, solids, faces, edges, vertices, volume, bounds) and every

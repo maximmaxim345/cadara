@@ -487,6 +487,7 @@ fn each_number(change: &mut ModelingChange, f: Visit) {
             MoveFaceChange::SetFaces(_) | MoveFaceChange::SetAxis(_) | MoveFaceChange::SetKind(_),
         )
         | ModelingChange::OffsetFace(OffsetFaceChange::SetFaces(_))
+        | ModelingChange::Import(_)
         | ModelingChange::Thicken(ThickenChange::SetFaces(_) | ThickenChange::SetMode(_)) => {}
     }
 }

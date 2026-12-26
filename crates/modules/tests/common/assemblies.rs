@@ -59,6 +59,7 @@ pub fn instance(id: Uuid, source: DataId, name: &str, x: f64) -> Instance {
         expressions: Default::default(),
         overrides: ParameterOverrides::new(),
         flexible: None,
+        origin: None,
     }
 }
 

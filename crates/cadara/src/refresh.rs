@@ -19,6 +19,10 @@ impl App {
         self.sync_read_only();
         self.sync_requests();
         self.close_lost_session_box();
+        self.poll_step_reads();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.poll_archive_reads();
+        self.poll_file_replaces();
         self.poll_thumbnails();
         self.renew_thumbnails();
         self.close_stale_submenu();
@@ -28,7 +32,7 @@ impl App {
         self.close_vanished_tabs();
         self.let_hidden_scenes_go(iced::time::Instant::now());
         self.sync_scroll_input();
-        self.sync_touch_density();
+        self.sync_touch();
         self.drop_expired_notice();
         self.notice_failed_build();
         self.undo_for_tap();
@@ -36,6 +40,7 @@ impl App {
         let refreshed = self.with_workspace(WorkspaceState::refresh);
         self.poll_export();
         self.sync_lesson();
+        self.sync_goal();
         let Some(task) = refreshed else {
             self.model_cache.retain(&self.project_view);
             self.start_waiting_thumbnails();
@@ -43,6 +48,7 @@ impl App {
         };
         self.poll_history();
         self.show_kept_view();
+        self.frame_import();
         self.sync_retained_images();
         self.start_waiting_thumbnails();
         let workspace = arrived.chain(task.map(Message::Workspace));
@@ -61,9 +67,11 @@ impl App {
         }
     }
 
-    /// Tells the view on screen whether the controls are at touch density.
-    fn sync_touch_density(&self) {
+    /// Tells the view on screen whether the controls are at touch density and whether a finger was
+    /// the last pointer, also one a button over the view took.
+    fn sync_touch(&self) {
         let touch = icara::density::touch();
+        let finger = icara::pointer::last_kind() == icara::pointer::Kind::Touch;
         let Some(tab) = self.tab() else {
             return;
         };
@@ -71,12 +79,13 @@ impl App {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .is_some_and(|s| s.inbox.touch_density != touch);
+            .is_some_and(|s| s.inbox.touch_density != touch || (finger && !s.view.pointer_touch));
         if stale {
             tab.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                     s.inbox.touch_density = touch;
+                    s.view.pointer_touch |= finger;
                 });
         }
     }

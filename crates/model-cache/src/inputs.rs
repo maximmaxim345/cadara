@@ -205,6 +205,10 @@ impl Sources for Inputs<'_> {
             .map(|shown| Arc::clone(shown.model()))
     }
 
+    fn attachment(&self, id: AttachmentId) -> Option<Arc<Attachment>> {
+        ProjectInputs::attachment(self, id)
+    }
+
     fn failures(&self, data: DataId) -> Vec<Failure> {
         let sources = self.sources.borrow();
         sources

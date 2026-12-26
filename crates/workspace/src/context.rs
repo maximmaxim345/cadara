@@ -34,6 +34,9 @@ pub enum Request {
     HideDialogPopover,
     /// Closes the drawer on Compact and Phone, so the view shows.
     ShowView,
+    /// Asks for a file and imports it into `data`: as a step of a Part, or as documents placed in
+    /// an Assembly.
+    ImportFile { data: DataId },
     /// Edits the source of `instance` of the tab's assembly in place, inside the tab.
     EditInPlace { instance: uuid::Uuid },
     /// Shows the side panels, in the drawer on Compact and Phone, so a field in them shows.

@@ -518,15 +518,26 @@ impl TopoName {
         }
     }
 
-    /// The name a piece of a split had before it, also one a Split step took off, `None` for other names.
+    /// The name a piece a split or a Split step left on another solid had before it, `None` for
+    /// other names.
     #[must_use]
     pub fn before_split(&self) -> Option<&Self> {
-        matches!(
-            self.tag,
-            NameTag::SplitPiece { .. } | NameTag::SplitOff { .. }
-        )
-        .then(|| self.parents.first())
-        .flatten()
+        match self.tag {
+            NameTag::SplitPiece { .. } | NameTag::SplitOff { .. } => self.parents.first(),
+            _ => None,
+        }
+    }
+
+    /// The name of the subshape before any split, of all twins the one they share.
+    #[must_use]
+    pub fn whole(&self) -> &Self {
+        match (&self.tag, self.parents.first()) {
+            (
+                NameTag::Twin { .. } | NameTag::SplitPiece { .. } | NameTag::SplitOff { .. },
+                Some(first),
+            ) => first.whole(),
+            _ => self,
+        }
     }
 
     /// Whether this is `whole` or names a piece splits made of it.
@@ -864,6 +875,43 @@ impl TopoName {
         }
     }
 
+    /// This name without its positions in an order, with pieces, twins and fragments of a curve
+    /// named like the whole. Names an edit can hand from one subshape to another come out equal,
+    /// but for the positions of holes, which [`Self::holes`] tells.
+    #[must_use]
+    pub fn without_order(&self) -> Self {
+        if let NameTag::Twin { .. } | NameTag::SplitPiece { .. } | NameTag::SplitOff { .. } =
+            self.tag
+        {
+            return self.whole().without_order();
+        }
+        let uncut = |fragment: CurveFragmentKey| CurveFragmentKey {
+            start: FragmentStart::Own,
+            ..fragment
+        };
+        let tag = match self.tag {
+            NameTag::ExtrudeSide { boundary } => NameTag::ExtrudeSide {
+                boundary: uncut(boundary),
+            },
+            NameTag::ExtrudeCapEdge { boundary, side } => NameTag::ExtrudeCapEdge {
+                boundary: uncut(boundary),
+                side,
+            },
+            NameTag::ExtrudeSpineEdge { incident } => NameTag::ExtrudeSpineEdge {
+                incident: incident.map(uncut),
+            },
+            _ => self.tag.unordered().unwrap_or_else(|| self.tag.clone()),
+        };
+        let mut parents: Vec<Self> = self.parents.iter().map(Self::without_order).collect();
+        parents.sort_unstable();
+        Self {
+            step: self.step,
+            kind: self.kind,
+            tag,
+            parents,
+        }
+    }
+
     /// This name with every copy of a pattern in it counted as the first.
     #[must_use]
     pub fn first_copy(&self) -> Self {
@@ -902,6 +950,38 @@ impl TopoName {
             NameTag::HoleWall { .. } | NameTag::HoleFloor { .. } => Some(parent),
             _ => parent.hole(),
         })
+    }
+
+    /// The holes this name counts, each once: their step and their position among its centers.
+    #[must_use]
+    pub fn holes(&self) -> Vec<(Uuid, u32)> {
+        let mut holes: Vec<_> = self.parents.iter().flat_map(Self::holes).collect();
+        if let NameTag::HoleWall { center, .. } | NameTag::HoleFloor { center, .. } = self.tag {
+            holes.push((self.step, center));
+        }
+        holes.sort_unstable();
+        holes.dedup();
+        holes
+    }
+
+    /// This name with the position `other` gives for each of its [`Self::holes`].
+    #[must_use]
+    pub fn with_holes(&self, other: &impl Fn(Uuid, u32) -> u32) -> Self {
+        let mut name = self.clone();
+        for parent in &mut name.parents {
+            *parent = parent.with_holes(other);
+        }
+        match &mut name.tag {
+            NameTag::HoleWall { center, .. } | NameTag::HoleFloor { center, .. } => {
+                *center = other(name.step, *center);
+            }
+            // Only these list their parents by name.
+            NameTag::FaceAmong { .. } | NameTag::EdgeBetween { .. } | NameTag::VertexOf { .. } => {
+                name.parents.sort_unstable();
+            }
+            _ => {}
+        }
+        name
     }
 
     /// Whether this name or one of its parents is a [`NameTag::Twin`].

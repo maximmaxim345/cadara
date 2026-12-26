@@ -6,6 +6,38 @@ use iced::time::{Duration, Instant};
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use workspace_kit::history::notice_time;
+use workspace_kit::kinds::WorkspaceMessage;
+
+/// The text of a notice.
+pub fn notice_text(text: String) -> iced::widget::Text<'static> {
+    iced::widget::text(text)
+        .size(icara::theme::TEXT_BODY)
+        .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
+}
+
+/// A notice at the bottom of a page, whose `buttons` go below `text` where both don't fit beside
+/// each other. A `shielded` one keeps presses from what lies under it.
+pub fn notice_panel(
+    text: impl Into<iced::Element<'static, Message>>,
+    buttons: impl IntoIterator<Item = iced::Element<'static, Message>>,
+    shielded: bool,
+) -> iced::Element<'static, Message> {
+    let line = iced::widget::row![text.into()]
+        .extend(buttons)
+        .spacing(12)
+        .align_y(iced::Alignment::Center)
+        .wrap()
+        .vertical_spacing(6)
+        .align_x(iced::alignment::Horizontal::Right);
+    let notice = iced::widget::container(line)
+        .style(icara::theme::panel_style)
+        .padding([6, 12]);
+    if shielded {
+        icara::shield(notice)
+    } else {
+        notice.into()
+    }
+}
 
 impl App {
     /// Why the tab on screen only reads, `None` while it may write.
@@ -39,7 +71,7 @@ impl App {
         notice
     }
 
-    /// Undoes for a two-finger tap on the view on screen, with a notice naming what it undid.
+    /// Undoes for a two-finger tap on the view on screen.
     pub(crate) fn undo_for_tap(&mut self) {
         let tapped = self.tab().is_some_and(|tab| {
             tab.viewport
@@ -49,9 +81,13 @@ impl App {
                 })
                 .unwrap_or(false)
         });
-        if !tapped {
-            return;
+        if tapped {
+            self.tap_undo();
         }
+    }
+
+    /// Undoes for a two-finger tap, with a notice naming what it undid.
+    pub(crate) fn tap_undo(&mut self) {
         let text = self
             .route_undo_redo(true)
             .unwrap_or_else(|| "Nothing to undo".into());
@@ -80,11 +116,11 @@ impl App {
     }
 
     /// The shell's notice until its time runs out, else the workspace's
-    /// `notice`, above the notices of an export and a long build. A `shielded` notice keeps
-    /// presses from what lies under it.
+    /// `notice`, above the notices of an export, of files being read and of a long build. A
+    /// `shielded` notice keeps presses from what lies under it.
     pub(crate) fn notice(
         &self,
-        notice: Option<String>,
+        notice: Option<workspace::Notice<WorkspaceMessage>>,
         shielded: bool,
         stops: bool,
     ) -> Option<iced::Element<'_, Message>> {
@@ -92,13 +128,18 @@ impl App {
             .shell_notice
             .as_ref()
             .filter(|(_, _, tab)| *tab == self.tab().map(Tab::shown))
-            .map(|(text, _, _)| text.clone())
+            .map(|(text, _, _)| text.clone().into())
             .or(notice)
-            .map(|text| notice_box(text, shielded));
+            .map(|workspace::Notice { text, button }| {
+                let button = button.map(|(label, message)| {
+                    icara::pill_button(label, Some(Message::Workspace(message))).into()
+                });
+                notice_panel(icara::focus::alert(notice_text(text)), button, shielded)
+            });
         above_each_other(text, self.running_notice(shielded, stops))
     }
 
-    /// The notices of the export and the build that run, for [`Self::export_notice`].
+    /// The notices of the export, the file reads and the build that run, for [`Self::export_notice`].
     pub(crate) fn running_notice(
         &self,
         shielded: bool,
@@ -106,7 +147,7 @@ impl App {
     ) -> Option<iced::Element<'_, Message>> {
         above_each_other(
             self.export_notice(shielded, stops),
-            self.build_notice(shielded),
+            above_each_other(self.read_notice(shielded), self.build_notice(shielded)),
         )
     }
 }
@@ -124,22 +165,6 @@ pub fn above_each_other<'a>(
                 .into(),
         ),
         (above, below) => above.or(below),
-    }
-}
-
-/// A notice reading `text` in its panel. A `shielded` one keeps presses from what lies under it.
-fn notice_box<'a>(text: String, shielded: bool) -> iced::Element<'a, Message> {
-    let notice = iced::widget::container(icara::focus::alert(
-        iced::widget::text(text)
-            .size(icara::theme::TEXT_BODY)
-            .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
-    ))
-    .style(icara::theme::panel_style)
-    .padding([6, 12]);
-    if shielded {
-        icara::shield(notice)
-    } else {
-        notice.into()
     }
 }
 

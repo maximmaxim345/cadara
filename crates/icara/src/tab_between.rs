@@ -4,26 +4,39 @@ use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::operation::{focusable, text_input, Focusable};
 use iced::advanced::widget::{tree, Id, Operation, Tree};
 use iced::advanced::{mouse, renderer, Clipboard, Shell, Widget};
-use iced::keyboard::{self, key::Named, Key};
+use iced::keyboard::{self, key::Named, Key, Modifiers};
 use iced::{Element, Event, Length, Rectangle, Size, Vector};
 
-/// Wraps `content` so Tab in its field `from` focuses its field `to` with the text selected.
-pub fn tab_to<'a, Message: 'a>(
+/// Wraps `content` so Tab and Shift+Tab in one of its two `fields` focus the other with its text selected.
+pub fn tab_between<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
-    from: impl Into<Id>,
-    to: impl Into<Id>,
+    fields: [Id; 2],
 ) -> Element<'a, Message> {
-    Element::new(TabTo {
+    Element::new(TabBetween {
         content: content.into(),
-        from: from.into(),
-        to: to.into(),
+        fields: fields.into(),
+        wraps: true,
     })
 }
 
-struct TabTo<'a, Message> {
+/// Wraps `content` so Tab in one of its `fields` focuses the one after it and Shift+Tab the one
+/// before, with its text selected. Tab in the last and Shift+Tab in the first lead out of them.
+pub fn tab_along<'a, Message: 'a, const N: usize>(
+    content: impl Into<Element<'a, Message>>,
+    fields: [Id; N],
+) -> Element<'a, Message> {
+    Element::new(TabBetween {
+        content: content.into(),
+        fields: fields.into(),
+        wraps: false,
+    })
+}
+
+struct TabBetween<'a, Message> {
     content: Element<'a, Message>,
-    from: Id,
-    to: Id,
+    fields: Vec<Id>,
+    /// Whether the first field follows the last.
+    wraps: bool,
 }
 
 /// Finds whether the focusable widget `target` has the focus.
@@ -42,7 +55,7 @@ impl Operation for IsFocused {
     }
 }
 
-impl<Message> Widget<Message, iced::Theme, iced::Renderer> for TabTo<'_, Message> {
+impl<Message> Widget<Message, iced::Theme, iced::Renderer> for TabBetween<'_, Message> {
     fn tag(&self) -> tree::Tag {
         self.content.as_widget().tag()
     }
@@ -120,24 +133,31 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for TabTo<'_, Message
             ..
         }) = event
         {
-            let mut from = IsFocused {
-                target: self.from.clone(),
-                focused: false,
-            };
             let content = self.content.as_widget_mut();
-            content.operate(tree, layout, renderer, &mut from);
-            if from.focused && modifiers.is_empty() {
+            let mut focused = |field: &Id| {
+                let mut found = IsFocused {
+                    target: field.clone(),
+                    focused: false,
+                };
+                content.operate(tree, layout, renderer, &mut found);
+                found.focused
+            };
+            let count = self.fields.len();
+            let to = self.fields.iter().position(&mut focused).and_then(|at| {
+                let to = if modifiers.shift() {
+                    at.checked_sub(1).or_else(|| self.wraps.then(|| count - 1))
+                } else {
+                    Some(at + 1).map(|to| if self.wraps { to % count } else { to })
+                };
+                self.fields.get(to?)
+            });
+            if let Some(to) = to.filter(|_| modifiers.difference(Modifiers::SHIFT).is_empty()) {
+                content.operate(tree, layout, renderer, &mut focusable::focus(to.clone()));
                 content.operate(
                     tree,
                     layout,
                     renderer,
-                    &mut focusable::focus(self.to.clone()),
-                );
-                content.operate(
-                    tree,
-                    layout,
-                    renderer,
-                    &mut text_input::select_all(self.to.clone()),
+                    &mut text_input::select_all(to.clone()),
                 );
                 shell.capture_event();
                 shell.request_redraw();

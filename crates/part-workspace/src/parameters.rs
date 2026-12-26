@@ -304,6 +304,10 @@ impl PartWorkspace {
                     Self::persistent(cx).parameters(),
                     &Self::outer_parameters(cx),
                     edit,
+                    &Self::persistent(cx).parameter_reads(
+                        &Self::outer_parameters(cx),
+                        Self::draft(cx).map(|d| &d.item),
+                    ),
                     Self::units(cx),
                 )
             })
@@ -358,7 +362,7 @@ impl PartWorkspace {
         let Some(mut edit) = self.params.edit.clone() else {
             return;
         };
-        if edit.original.is_none() && edit.name.trim().is_empty() {
+        if edit.is_blank() {
             self.params.edit = None;
             return;
         }

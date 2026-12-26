@@ -16,6 +16,8 @@ fn image() -> WorkspaceHarness {
         .expect("the picture is written");
     let mut part = WorkspaceHarness::part();
     part.msg(&format!("image:{}", file.display()));
+    workspace_kit::background::finish();
+    part.settle();
     std::fs::remove_file(&file).expect("the picture is removed");
     part.msg("plane:xy");
     part
