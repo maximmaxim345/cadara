@@ -30,9 +30,10 @@ mod walk;
 
 pub(crate) use area::menu;
 pub use area::{accepting, alert, area, dropdown, field, part, part_with_esc, said, unreachable};
-pub(crate) use area::{beside, EndOfTip, EndOfUnreachable, Tip, Unreachable};
+pub(crate) use area::{beside, EndOfTip, EndOfUnreachable, Help, Tip, Unreachable};
 pub use root::{root, Root};
 pub use stop::{stop, Stop};
+pub(crate) use stop::{EndOfStop, Mark};
 pub use walk::{Seen, Shows, Walk};
 
 use iced::advanced::widget::operation::{

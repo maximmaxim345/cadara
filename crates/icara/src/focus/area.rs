@@ -214,6 +214,9 @@ pub struct EndOfUnreachable {
 /// What an operation gets before what a screen reader is told a word for.
 pub struct Said(pub String);
 
+/// What an operation gets before a control whose [option is explained](crate::option_help).
+pub struct Help(pub String);
+
 /// What an operation gets before content with a tip.
 pub struct Tip(pub String);
 

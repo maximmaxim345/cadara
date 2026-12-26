@@ -239,7 +239,8 @@ fn value(stop: &FoundStop, name: &str) -> String {
         Role::Row | Role::Button => (stop.words.as_slice(), ", "),
         Role::Choice | Role::Check => (&[][..], ", "),
     };
-    let tip = stop.tip.iter().filter(|_| stop.role != Role::Number);
+    let tip = stop.tip.iter().chain(&stop.help);
+    let tip = tip.filter(|_| stop.role != Role::Number);
     // What changes under the pointer may be drawn twice.
     let mut told: Vec<&str> = Vec::new();
     for word in words.iter().chain(tip) {

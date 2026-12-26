@@ -43,6 +43,7 @@ pub mod menu;
 pub mod modifiers;
 mod note_line;
 pub mod one_line;
+mod option_help;
 pub mod overflow;
 pub mod panel;
 pub mod paragraph_field;
@@ -132,6 +133,7 @@ pub use inline_text::{
 pub use keep_focus::keep_focus;
 pub use menu::{bounded_context_menu, context_menu, menu_item, menu_separator, MenuItem};
 pub use one_line::one_line;
+pub use option_help::{option_help, ChoiceHelp, OptionHelp};
 pub use overflow::{anchored, overflow};
 pub use panel::{
     action_footer, alert_caption, caption, collapsible_panel, controls_panel, dialog_footer,
