@@ -11,7 +11,7 @@ use crate::theme::{
     panel_translucent_style, DANGER, DIMMED_INK, OUTLINE, PANEL_OUTLINE, TEXT_BODY, TEXT_SMALL,
     WARNING_INK,
 };
-use iced::widget::{column, container, mouse_area, row, scrollable, space, text};
+use iced::widget::{column, container, mouse_area, row, space, text};
 use iced::{Element, Length};
 
 /// The scrolling inputs of an open dialog or sheet.
@@ -198,7 +198,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
             return (button, chip.note);
         }
         let body = container(
-            scrollable(
+            crate::scrollable(
                 container(under_pinned(self.pinned, self.body))
                     .padding([10, 12])
                     .width(Length::Fill),
@@ -248,7 +248,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
         // The inputs give up height first, so the hint and the footer stay in a short window.
         let content = crate::share_column(
             vec![
-                scrollable(
+                crate::scrollable(
                     container(under_pinned(self.pinned, self.body))
                         .padding(inset.top(CONTENT_TOP))
                         .width(Length::Fill),
@@ -432,8 +432,8 @@ pub const SHEET_INPUTS: &str = "icara-sheet-inputs";
 
 fn sheet_scroll<'a, Message: 'a>(
     body: impl Into<Element<'a, Message>>,
-) -> iced::widget::Scrollable<'a, Message> {
-    scrollable(body).id(SHEET_INPUTS).width(Length::Fill)
+) -> crate::Scrollable<'a, Message> {
+    crate::scrollable(body).id(SHEET_INPUTS).width(Length::Fill)
 }
 
 /// The inputs a sheet keeps in view, over those it scrolls.

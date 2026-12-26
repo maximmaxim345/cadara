@@ -32,6 +32,13 @@
       "mouse": "Click an empty spot of the view first. The button is there once nothing is selected.",
       "touch": "Tap an empty spot of the view first. The button is there once nothing is selected."
     },
+    "other-dialog": {
+      "mouse": "{dialog} is open, but the lesson goes on without it. Click [Cancel] to close it.",
+      "touch": "{dialog} is open, but the lesson goes on without it. Tap [Cancel] to close it."
+    },
+    "gone": {
+      "mouse": "The part of [{gone}] was deleted. Delete that row in the Parts list first."
+    },
     "again": {
       "mouse": "This step is still open. Do it now, or skip it."
     },
@@ -40,6 +47,24 @@
     },
     "panel-bottom": {
       "mouse": "The button at the bottom left opens the Design list."
+    },
+    "parameters-top": {
+      "mouse": "The button at the top left opens the Parameters list."
+    },
+    "parameters-bottom": {
+      "mouse": "The button at the bottom left opens the Parameters list."
+    },
+    "parts-top": {
+      "mouse": "The button at the top left opens the Parts list."
+    },
+    "parts-bottom": {
+      "mouse": "The button at the bottom left opens the Parts list."
+    },
+    "joints-top": {
+      "mouse": "The button at the top left opens the Joints list."
+    },
+    "joints-bottom": {
+      "mouse": "The button at the bottom left opens the Joints list."
     }
   },
   "lessons": {
@@ -128,6 +153,312 @@
             "touch": "Most parts are made this way: draw, extrude, round, change. It is already saved. To print it, open the panel with the button at the bottom left, tap the name at its top and pick [Export]."
           }
         }
+      }
+    },
+    "shelf-bracket": {
+      "title": "Shelf bracket",
+      "summary": "Dimensions and rules: change one number and the rest follows.",
+      "minutes": 6,
+      "steps": {
+        "parameter": {
+          "title": "Name a size",
+          "mouse": "A parameter is a number with a name. In the Parameters list on the left, click [+ Parameter]. Type thickness, press Tab, type 4 and press Enter.",
+          "touch": "A parameter is a number with a name. In the Parameters list, tap [+ Parameter]. Type thickness, tap Value, type 4 and press Enter. Then close the panel with its button."
+        },
+        "start-sketch": {
+          "title": "Start a sketch",
+          "mouse": "Click the flat blue square just below the spot where the red and green lines cross. Then click [Sketch on it] at the bottom.",
+          "touch": "Tap the flat blue square just below the spot where the red and green lines cross. Then tap [Sketch on it]."
+        },
+        "outline": {
+          "title": "Draw an L",
+          "mouse": "Click [Line] in the toolbar, then the six corners of a thick L: up from the lower left, across, down, right, down, and back to the first corner. Any size will do, the numbers come next.",
+          "touch": "Tap [Line], then the six corners of an L with legs as thick as your thumb: up from the lower left, across, down, right, down, and back to the first corner. Any size will do, the numbers come next."
+        },
+        "equal": {
+          "title": "Make a rule",
+          "mouse": "Click the long left side and the bottom side, they turn orange. Then click [Equal]. From now on both legs are equally long, whatever else changes.",
+          "touch": "Tap the long left side and the bottom side, they turn orange. Then tap [Equal]. From now on both legs are equally long, whatever else changes."
+        },
+        "length": {
+          "title": "Set the length",
+          "mouse": "Click the bottom side, then the number beside it. Type 60 and press Enter. The left side follows the rule.",
+          "touch": "Tap the bottom side, then the number beside it. Type 60 and press Enter. The left side follows the rule."
+        },
+        "thickness": {
+          "title": "Use the name twice",
+          "mouse": "Click the short side at the right end, then its number. Type {parameter} instead of a number and press Enter. Do the same with the short side at the top.",
+          "touch": "Tap the short side at the right end, then its number. Type {parameter} instead of a number and press Enter. Do the same with the short side at the top."
+        },
+        "solid": {
+          "title": "Make it solid",
+          "mouse": "Click [Finish and extrude] at the bottom. Type 20 for the width, press Enter, then Enter again.",
+          "touch": "Tap [Finish and extrude]. Tap the number beside Depth, type 20 for the width and press Enter. Then tap [Accept].",
+          "when": {
+            "dialog": {
+              "mouse": "Type 20 for the width, press Enter, then Enter again.",
+              "touch": "Tap the number beside Depth, type 20 for the width and press Enter. Then tap [Accept]."
+            },
+            "finished": {
+              "mouse": "Click inside the shape, then [Extrude] in the toolbar. Type 20 for the width, press Enter, then Enter again.",
+              "touch": "Tap inside the shape, then [Extrude]. Tap the number beside Depth, type 20 for the width and press Enter. Then tap [Accept]."
+            }
+          }
+        },
+        "retune": {
+          "title": "Change one number",
+          "mouse": "In the Parameters list on the left, click {value} beside {parameter}. Type {double}, press Enter and watch both legs follow.",
+          "touch": "In the Parameters list, tap {value} beside {parameter}. Type {double} and press Enter. Close the panel and see that both legs followed.",
+          "when": {
+            "unread": {
+              "mouse": "No size of this part reads a parameter, so there is nothing to change here. Skip this step."
+            }
+          }
+        }
+      },
+      "end": {
+        "title": "It holds its shape",
+        "mouse": "Rules and names keep a part right while its numbers change. It is already saved. To print it, click [Export] in the toolbar.",
+        "touch": "Rules and names keep a part right while its numbers change. It is already saved. To print it, tap [Export] in the toolbar.",
+        "when": {
+          "small": {
+            "mouse": "Rules and names keep a part right while its numbers change. It is already saved. To print it, open the panel with the button at the bottom left, click the name at its top and pick [Export].",
+            "touch": "Rules and names keep a part right while its numbers change. It is already saved. To print it, open the panel with the button at the bottom left, tap the name at its top and pick [Export]."
+          }
+        }
+      }
+    },
+    "wall-plate": {
+      "title": "Wall plate",
+      "summary": "Holes in a row: hollow a part, drill it once and repeat the hole.",
+      "minutes": 5,
+      "steps": {
+        "start-sketch": {
+          "title": "Start a sketch",
+          "mouse": "Click the flat blue square just below the spot where the red and green lines cross. Then click [Sketch on it] at the bottom.",
+          "touch": "Tap the flat blue square just below the spot where the red and green lines cross. Then tap [Sketch on it]."
+        },
+        "outline": {
+          "title": "Draw the plate",
+          "mouse": "Click [Rect] in the toolbar. Click in the lower left of the view, then move up and to the right. Type 80, press Tab, type 40 and press Enter.",
+          "touch": "Tap [Rect], then tap in the lower left of the view. Tap the first 0 beside the corner, type 80 and press Enter. Type 40 and press Enter."
+        },
+        "solid": {
+          "title": "Make it solid",
+          "mouse": "Click [Finish and extrude] at the bottom. Type 10 for the depth, press Enter, then Enter again.",
+          "touch": "Tap [Finish and extrude]. Tap the number beside Depth, type 10 for the depth and press Enter. Then tap [Accept].",
+          "when": {
+            "dialog": {
+              "mouse": "Type 10 for the depth, press Enter, then Enter again.",
+              "touch": "Tap the number beside Depth, type 10 for the depth and press Enter. Then tap [Accept]."
+            },
+            "finished": {
+              "mouse": "Click inside the shape, then [Extrude] in the toolbar. Type 10 for the depth, press Enter, then Enter again.",
+              "touch": "Tap inside the shape, then [Extrude]. Tap the number beside Depth, type 10 for the depth and press Enter. Then tap [Accept]."
+            }
+          }
+        },
+        "hollow": {
+          "title": "Hollow it out",
+          "mouse": "Click the top of the plate, then [Shell, face open]. That face goes and the others become walls. Type 2 for their thickness, press Enter, then Enter again.",
+          "touch": "Tap the top of the plate, then [Shell, face open]. That face goes and the others become walls. Tap the number beside Thickness, type 2 and press Enter. Then tap [Accept]."
+        },
+        "drill": {
+          "title": "Drill a hole",
+          "mouse": "Click [Hole] in the toolbar, then the floor of the plate near its left end. Type 5 for the width, press Enter, then Enter again.",
+          "touch": "Tap [Hole], then the floor of the plate near its left end. It is 5 mm wide. Then tap [Accept].",
+          "when": {
+            "phone": {
+              "mouse": "Click [More], then [Hole], then the floor of the plate near its left end. It is 5 mm wide. Then click [Accept].",
+              "touch": "Tap [More], then [Hole], then the floor of the plate near its left end. It is 5 mm wide. Then tap [Accept]."
+            }
+          }
+        },
+        "row": {
+          "title": "Repeat it",
+          "mouse": "In the Design list on the left, click [{hole}]. Then click [Pattern] in the toolbar. It shows three holes in a row. Press Enter, or type another count first.",
+          "touch": "In the Design list, tap [{hole}]. Then tap [Pattern]. It shows three holes in a row. Tap [Accept].",
+          "when": {
+            "phone": {
+              "mouse": "In the Design list, click [{hole}] and close the panel. Click [More], then [Pattern] further down. It shows three holes in a row. Click [Accept].",
+              "touch": "In the Design list, tap [{hole}] and close the panel. Tap [More], then [Pattern] further down. It shows three holes in a row. Tap [Accept]."
+            },
+            "no-hole": {
+              "mouse": "There is no hole to repeat yet. Drill one with the Hole tool, or skip this step."
+            }
+          }
+        },
+        "opening": {
+          "title": "Sketch on a face",
+          "mouse": "Click the floor of the plate, then [Sketch on face]. A sketch can lie on any flat face.",
+          "touch": "Tap an empty spot twice, so the plate fills the view. Then tap its floor and [Sketch on face]. A sketch can lie on any flat face.",
+          "when": {
+            "open": {
+              "mouse": "Click [Rect] in the toolbar, then two corners of a small rectangle beside the holes. Click [Finish and extrude], then [Flip], so it cuts down through the floor. Press Enter.",
+              "touch": "Tap [Rect], then two corners of a small rectangle beside the holes. Tap [Finish and extrude], then [Flip], so it cuts down through the floor. Tap [Accept]."
+            },
+            "dialog": {
+              "mouse": "Click [Flip], so it cuts down through the floor. Then press Enter.",
+              "touch": "Tap [Flip], so it cuts down through the floor. Then tap [Accept]."
+            },
+            "finished": {
+              "mouse": "Click inside the rectangle, then [Extrude] in the toolbar. Click [Flip], so it cuts down through the floor. Then press Enter.",
+              "touch": "Tap inside the rectangle, then [Extrude]. Tap [Flip], so it cuts down through the floor. Then tap [Accept]."
+            }
+          }
+        }
+      },
+      "end": {
+        "title": "Ready for the wall",
+        "mouse": "Draw something once and let the tools repeat it. Sketches on faces add the rest. It is already saved. To print it, click [Export] in the toolbar.",
+        "touch": "Draw something once and let the tools repeat it. Sketches on faces add the rest. It is already saved. To print it, tap [Export] in the toolbar.",
+        "when": {
+          "small": {
+            "mouse": "Draw something once and let the tools repeat it. Sketches on faces add the rest. It is already saved. To print it, open the panel with the button at the bottom left, click the name at its top and pick [Export].",
+            "touch": "Draw something once and let the tools repeat it. Sketches on faces add the rest. It is already saved. To print it, open the panel with the button at the bottom left, tap the name at its top and pick [Export]."
+          }
+        }
+      }
+    },
+    "knob": {
+      "title": "Knob",
+      "summary": "Turned parts: draw half of it and turn it around an axis.",
+      "minutes": 4,
+      "steps": {
+        "start-sketch": {
+          "title": "Start an upright sketch",
+          "mouse": "Round parts are drawn from the side. Click the upright blue square at its upper right corner. Then click [Sketch on it] at the bottom.",
+          "touch": "Round parts are drawn from the side. Tap the upright blue square at its upper right corner. Then tap [Sketch on it]."
+        },
+        "outline": {
+          "title": "Draw half of it",
+          "mouse": "Draw the left half of a mushroom. Click [Line] in the toolbar. Start low on the upright black line, go left, up, left, up, and right to the black line. End on the first corner.",
+          "touch": "Draw the left half of a mushroom. Tap [Line]. Start low on the upright black line, go left, up, left, up, and right to the black line. End on the first corner."
+        },
+        "turn": {
+          "title": "Turn it around",
+          "mouse": "Click [Finish] to leave the sketch. The next tool turns the flat shape around a line.",
+          "touch": "Tap [Finish] to leave the sketch. The next tool turns the flat shape around a line.",
+          "when": {
+            "finished": {
+              "mouse": "Click [Revolve] in the toolbar. Click the long upright side, the line it turns around. Then press Enter.",
+              "touch": "Tap [Revolve]. Tap the long upright side, the line it turns around. Then tap [Accept]."
+            },
+            "finished-phone": {
+              "mouse": "Click [More], then [Revolve]. Click the long upright side, the line it turns around. Then press Enter.",
+              "touch": "Tap [More], then [Revolve]. Tap the long upright side, the line it turns around. Then tap [Accept]."
+            },
+            "dialog": {
+              "mouse": "Click the long upright side, the line it turns around. Then press Enter.",
+              "touch": "Tap the long upright side, the line it turns around. Then tap [Accept]."
+            }
+          }
+        },
+        "chamfer": {
+          "title": "Break the edge",
+          "mouse": "Click the round edge at the top, it turns orange. Click [Chamfer], type 3, or less on a small part, and press Enter, then Enter again.",
+          "touch": "Tap the round edge at the top, it turns orange. Tap [Chamfer], tap the number beside Distance, type 3, or less on a small part, and press Enter. Then tap [Accept]."
+        },
+        "shaft": {
+          "title": "Drill the shaft hole",
+          "mouse": "Hold Shift and drag up beside the part until you see it from below. With a mouse, the right button does the same without Shift. Click the round edge of the thin end, then [Hole at center]. Type 6, press Enter, then Enter again.",
+          "touch": "Drag up with two fingers until you see the part from below. Tap the round edge of the thin end, then [Hole at center]. It is 5 mm wide. Tap [Accept].",
+          "when": {
+            "phone": {
+              "mouse": "Hold Shift and drag up beside the part until you see it from below. Click the round edge of the thin end, then [More], then [Hole at center]. It is 5 mm wide. Click [Accept].",
+              "touch": "Drag up with two fingers until you see the part from below. Tap the round edge of the thin end, then [More], then [Hole at center]. It is 5 mm wide. Tap [Accept]."
+            }
+          }
+        }
+      },
+      "end": {
+        "title": "Round and ready",
+        "mouse": "Half an outline and an axis make any round part, from a knob to a wheel. It is already saved. To print it, click [Export] in the toolbar.",
+        "touch": "Half an outline and an axis make any round part, from a knob to a wheel. It is already saved. To print it, tap [Export] in the toolbar.",
+        "when": {
+          "small": {
+            "mouse": "Half an outline and an axis make any round part, from a knob to a wheel. It is already saved. To print it, open the panel with the button at the bottom left, click the name at its top and pick [Export].",
+            "touch": "Half an outline and an axis make any round part, from a knob to a wheel. It is already saved. To print it, open the panel with the button at the bottom left, tap the name at its top and pick [Export]."
+          }
+        }
+      }
+    },
+    "hinge": {
+      "title": "Hinge",
+      "summary": "Two parts that move: place them, join them and swing one.",
+      "minutes": 3,
+      "part": "Hinge leaf",
+      "steps": {
+        "insert": {
+          "title": "Place the first leaf",
+          "mouse": "Half a hinge is ready in this project. Click [Insert] in the toolbar, then double click [Hinge leaf] in the list. Press Enter to place it.",
+          "touch": "Half a hinge is ready in this project. Tap [Insert], then tap [Hinge leaf] in the list twice. Tap [Accept] to place it.",
+          "when": {
+            "dialog": {
+              "mouse": "Press Enter to place the leaf where it is.",
+              "touch": "Tap [Accept] to place the leaf where it is."
+            }
+          }
+        },
+        "second": {
+          "title": "Place the other one",
+          "mouse": "The first part is grounded, so it stays where it is. Click [Insert] in the toolbar, double click [Hinge leaf] as before and press Enter.",
+          "touch": "The first part is grounded, so it stays where it is. Tap [Insert], then tap [Hinge leaf] twice as before. Tap [Accept].",
+          "when": {
+            "dialog": {
+              "mouse": "It lands beside the first leaf. Press Enter to place it there.",
+              "touch": "It lands beside the first leaf. Tap [Accept] to place it there."
+            }
+          }
+        },
+        "joint": {
+          "title": "Join them",
+          "mouse": "Click [Joint] in the toolbar. Click the round top of the right leaf, then the round top of the left one. Click [Revolute], so the leaf can turn, and press Enter.",
+          "touch": "Tap [Joint]. Tap the round top of the right leaf, then the round top of the left one. Tap [Revolute], so the leaf can turn, then [Accept].",
+          "when": {
+            "phone": {
+              "mouse": "Click [Joint]. Click the round top of the right leaf, then the round top of the left one. Click [Revolute] further down, so the leaf can turn, then [Accept].",
+              "touch": "Tap [Joint]. Tap the round top of the right leaf, then the round top of the left one. Tap [Revolute] further down, so the leaf can turn, then [Accept]."
+            },
+            "dialog": {
+              "mouse": "Click the round top of the right leaf, then the round top of the left one. Click [Revolute], so the leaf can turn, and press Enter.",
+              "touch": "Tap the round top of the right leaf, then the round top of the left one. Tap [Revolute], so the leaf can turn, then [Accept]."
+            },
+            "dialog-phone": {
+              "mouse": "Click the round top of the right leaf, then the round top of the left one. Click [Revolute] further down, so the leaf can turn, then [Accept].",
+              "touch": "Tap the round top of the right leaf, then the round top of the left one. Tap [Revolute] further down, so the leaf can turn, then [Accept]."
+            },
+            "stiff": {
+              "mouse": "[{joint}] lets nothing turn. Double click it in the Joints list to change that.",
+              "touch": "[{joint}] lets nothing turn. Tap it twice in the Joints list to change that."
+            },
+            "alone": {
+              "mouse": "A joint needs two parts. Insert another one first, or skip this step."
+            },
+            "stiff-dialog": {
+              "mouse": "Click [Revolute], so the leaf can turn, and press Enter.",
+              "touch": "Tap [Revolute], so the leaf can turn, then [Accept]."
+            },
+            "stiff-dialog-phone": {
+              "mouse": "Click [Revolute] further down, so the leaf can turn, then [Accept].",
+              "touch": "Tap [Revolute] further down, so the leaf can turn, then [Accept]."
+            }
+          }
+        },
+        "swing": {
+          "title": "Swing it",
+          "mouse": "Drag the front leaf to the left. It turns around the joint and can't go anywhere else.",
+          "touch": "Tap an empty spot twice, so the hinge fills the view. Then drag the front leaf to the left. It turns around the joint and can't go anywhere else.",
+          "when": {
+            "no-joint": {
+              "mouse": "No joint lets a part turn yet. Join two parts with a Revolute joint first, or skip this step."
+            }
+          }
+        }
+      },
+      "end": {
+        "title": "It moves",
+        "mouse": "You place parts, and joints say how they move. Both leaves come from the one part Hinge leaf, so a change there shows in both. Limits in the joint can stop it where the leaves would meet."
       }
     }
   }

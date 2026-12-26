@@ -13,6 +13,7 @@ publish = false
 
 [dependencies]
 module.workspace = true
+modeling-module.workspace = true
 project.workspace = true
 serde.workspace = true
 thiserror.workspace = true

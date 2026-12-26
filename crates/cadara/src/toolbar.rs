@@ -1,6 +1,6 @@
 //! The header: tab bar, the history group and the workspace's toolbar groups.
 
-use crate::layout::{Gallery, SizeClass, STRIP_GAP};
+use crate::layout::{Gallery, SizeClass};
 use crate::tabs::ShellMenu;
 use crate::tool_search::ToolSearchMessage;
 use crate::{App, Message};
@@ -31,7 +31,7 @@ impl App {
             }
         }
         let search = container(icara::search_tools_button(
-            crate::tool_search::SEARCH_TIP,
+            crate::goals::texts().search_tip.as_str(),
             Message::ToolSearch(ToolSearchMessage::Open),
         ))
         .id(SEARCH_BUTTON_ID);
@@ -45,18 +45,17 @@ impl App {
             );
             row![search, all_tools].spacing(TOOLBAR_SPACING).into()
         };
-        let band =
-            icara::scrolling_toolbar(&groups, icara::waiting_panel(end, history_only), on_open);
+        let band = icara::fitting_toolbar(groups, icara::waiting_panel(end, history_only), on_open);
         let band = self.page_part(Part::Toolbar, band);
         let band = container(band)
+            .id(icara::TOOLS)
             .width(iced::Length::Fill)
             .padding(8)
             .style(icara::theme::header_band_style);
-        let tabs = || container(self.tab_bar()).id(icara::NO_CONTROL);
         if page.tabs() && history_only {
-            icara::tab_strip(icara::inert(tabs()), band)
+            icara::tab_strip(icara::inert(self.tab_bar()), band)
         } else if page.tabs() {
-            icara::tab_strip(self.page_part(Part::Tabs, tabs()), band)
+            icara::tab_strip(self.page_part(Part::Tabs, self.tab_bar()), band)
         } else {
             band.into()
         }
@@ -153,24 +152,35 @@ impl App {
                 .tip(history.print_tip),
             );
         }
-        std::iter::once(ToolGroup::new(history.label, tools).narrows_last())
+        let mut groups: Vec<_> = std::iter::once(ToolGroup::new(history.label, tools))
             .chain(workspace.toolbar(show).into_iter().map(|mut group| {
                 group.tools.retain(|tool| gallery || !tool.gallery_only);
                 group.map(Message::Workspace)
             }))
-            .collect()
+            .collect();
+        crate::tool_places::set(&mut groups[1..]);
+        groups
     }
 
-    /// The open title, toolbar or tool `strip` menu as a full-window layer, the title menu with
-    /// the workspace's `title_entries`, the strip's opening upward.
+    /// The armed tool of the workspace on screen, unless `strip` holds it.
+    pub(crate) fn tool_beside(&self, strip: &[Tool<Message>]) -> Option<Tool<Message>> {
+        let groups = self.toolbar_groups(false).into_iter().skip(1);
+        let armed = groups
+            .flat_map(|group| group.tools)
+            .find(|tool| tool.active)?;
+        (!strip.iter().any(|tool| tool.active)).then_some(armed)
+    }
+
+    /// The open title or toolbar menu as a full-window layer, the title menu with the workspace's `title_entries`.
     pub(crate) fn menu_layer(
         &self,
         title_entries: Vec<icara::MenuItem<Message>>,
-        strip: &[Tool<Message>],
     ) -> Option<iced::Element<'_, Message>> {
         let tab = self.tab()?;
         let (target, position) = tab.menu?;
-        let items = match target {
+        let picked =
+            |item: &icara::MenuItem<Message>| item.clone().map(&|m| Message::MenuPick(Box::new(m)));
+        let items: Vec<_> = match target {
             ShellMenu::Title => self.title_menu_items(title_entries),
             ShellMenu::Toolbar(icara::Dropdown::Variants { group, tool }) => self
                 .toolbar_groups(false)
@@ -179,35 +189,36 @@ impl App {
                 .get(tool)?
                 .variants
                 .iter()
-                .map(|item| item.clone().map(&|m| Message::MenuPick(Box::new(m))))
+                .map(picked)
                 .collect(),
-            ShellMenu::Strip(tool) => strip
-                .get(tool)?
-                .variants
-                .iter()
-                .map(|item| item.clone().map(&|m| Message::MenuPick(Box::new(m))))
-                .collect(),
+            ShellMenu::Toolbar(icara::Dropdown::More { group, kept }) => {
+                icara::more_menu(&self.toolbar_groups(false), group, kept)
+                    .iter()
+                    .map(picked)
+                    .collect()
+            }
         };
         let window = tab.viewport.bounds();
-        let height = icara::menu::menu_height(&items);
-        let (position, margin) = match target {
-            ShellMenu::Strip(_) => (
-                iced::Point::new(position.x, position.y - STRIP_GAP - height),
-                FLOAT_MARGIN,
-            ),
-            _ => (position, 0.0),
+        // A long menu of the toolbar scrolls under its button instead of covering it.
+        let more = matches!(target, ShellMenu::Toolbar(icara::Dropdown::More { .. }));
+        let height = if more {
+            icara::menu::menu_height(&items).min(window.height - position.y - FLOAT_MARGIN)
+        } else {
+            icara::menu::menu_height(&items)
         };
+        let submenus = items.iter().any(icara::MenuItem::has_submenu);
+        let width = icara::menu::MENU_WIDTH * if more && submenus { 2.0 } else { 1.0 };
         let position = iced::Point::new(
-            position.x.clamp(
-                margin,
-                (window.width - icara::menu::MENU_WIDTH - margin).max(margin),
-            ),
-            position
-                .y
-                .clamp(margin, (window.height - height - margin).max(margin)),
+            position.x.clamp(0.0, (window.width - width).max(0.0)),
+            position.y.clamp(0.0, (window.height - height).max(0.0)),
         );
-        Some(icara::context_menu(
+        Some(icara::bounded_context_menu(
             position,
+            if more {
+                window.size()
+            } else {
+                iced::Size::INFINITE
+            },
             &items,
             self.menu_submenu,
             Message::HoverMenu,

@@ -127,3 +127,19 @@ fn the_whole_name_of_a_cut_menu_entry_without_room_beside_it_lies_over_that_entr
         "{name:?} lies off the second entry"
     );
 }
+
+#[test]
+fn the_tip_of_a_panel_row_opens_clear_of_the_panel_or_close_above_the_row() {
+    let at = Point::new(44.0, 300.0);
+    let tip_in = |window| {
+        let row = iced::widget::space().width(ROW.width).height(ROW.height);
+        let cursor = at + Vector::new(ROW.width / 2.0, ROW.height / 2.0);
+        overlay_of(icara::row_tooltip(row, "No material"), at, cursor, window)[1]
+    };
+    let panel_padding = 12.0;
+    let beside = tip_in(Size::new(1440.0, 900.0));
+    assert!(beside.x > at.x + ROW.width + panel_padding, "{beside:?}");
+    let above = tip_in(Size::new(390.0, 844.0));
+    let gap = at.y - (above.y + above.height);
+    assert!((0.0..8.0).contains(&gap), "{above:?}");
+}

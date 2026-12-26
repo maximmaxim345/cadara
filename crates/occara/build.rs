@@ -1,4 +1,13 @@
+use std::hash::{DefaultHasher, Hash, Hasher};
 use walkdir::WalkDir;
+
+/// What decides how a STEP file is read, besides the kernel's flags.
+const READER: [&str; 4] = [
+    "occt_commit_hash.lock",
+    "cpp/step.cpp",
+    "include/step.hpp",
+    "src/step.rs",
+];
 
 fn main() -> miette::Result<()> {
     let build = opencascade_sys::OpenCascadeSource::new().build();
@@ -43,6 +52,13 @@ fn main() -> miette::Result<()> {
     {
         println!("cargo:rerun-if-changed={}", entry.path().to_str().unwrap());
     }
+
+    let mut reader = DefaultHasher::new();
+    for file in READER {
+        println!("cargo:rerun-if-changed={file}");
+        std::fs::read(file).unwrap().hash(&mut reader);
+    }
+    println!("cargo:rustc-env=STEP_READER={:016x}", reader.finish());
 
     // Generate cxx bindings
     let mut bridge = cxx_build::bridges(["src/ffi.rs"]);

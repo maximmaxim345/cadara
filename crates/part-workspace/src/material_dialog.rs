@@ -5,7 +5,7 @@ use crate::design_panel::MenuTarget;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use icara::color_picker::Hsv;
 use materials::{
-    Choice, DensityUnit, DraftError, InvalidValue, Library, LibraryChange, Material,
+    Choice, DensityUnit, DraftError, InvalidValue, Library, LibraryChange, Look, Material,
     MaterialChange, MaterialDraft, MaterialsModule, Preview, Previewed, Resolved, BUILT_IN,
 };
 use modeling_module::body::{BodyId, PartId};
@@ -145,6 +145,36 @@ pub struct Listed {
     pub built_in: bool,
 }
 
+/// The color picked bodies without a material show, which imported files give them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FromFile {
+    /// What the row says: "From gearbox.step".
+    pub label: String,
+    /// The color of the first body.
+    pub color: [u8; 3],
+    /// Every body shows that color.
+    pub alike: bool,
+}
+
+impl FromFile {
+    /// `None` when a body shows no color of a file.
+    fn of(bodies: &[Arc<Resolved>]) -> Option<Self> {
+        let colors = bodies.iter().map(|body| body.file_color.as_ref());
+        let colors: Vec<_> = colors.collect::<Option<_>>()?;
+        let first = colors.first()?;
+        let one_file = colors.iter().all(|c| c.file == first.file);
+        Some(Self {
+            label: if one_file {
+                format!("From {}", first.file)
+            } else {
+                "From their files".into()
+            },
+            color: first.color,
+            alike: colors.iter().all(|c| c.color == first.color),
+        })
+    }
+}
+
 /// What the dialog last worked out from the project and its changes.
 #[derive(Debug, Default)]
 struct Shown {
@@ -157,6 +187,8 @@ struct Shown {
     /// `None` while Accept would write nothing.
     preview: Option<Preview>,
     current: Current,
+    /// The color the picked bodies show without a material.
+    from_file: Option<FromFile>,
     /// The bodies of the part that are not picked and the other parts using the current material.
     other_users: Vec<String>,
 }
@@ -186,6 +218,14 @@ impl MaterialDialog {
 
     pub(crate) const fn current(&self) -> Current {
         self.shown.current
+    }
+
+    /// The color the picked bodies show from their files, `None` while they have a material.
+    pub(crate) fn shown_file_color(&self) -> Option<&FromFile> {
+        self.shown
+            .from_file
+            .as_ref()
+            .filter(|_| self.shown.current == Current::NoMaterial)
     }
 
     /// The library as Accept leaves it.
@@ -299,6 +339,8 @@ pub enum MaterialMessage {
     Search(String),
     Choose(Choice),
     New,
+    /// Adds a material in the color the bodies show from their file.
+    UseOwn,
     /// Shows the fields of a material, choosing it first.
     Edit(Uuid),
     /// Shows or hides the fields of the current material.
@@ -442,6 +484,19 @@ impl PartWorkspace {
             MaterialMessage::Choose(choice) => dialog.draft.choose(choice),
             MaterialMessage::New => {
                 dialog.draft.add_new(stored);
+                dialog.editing = true;
+                dialog.search.clear();
+                dialog.follow = true;
+            }
+            MaterialMessage::UseOwn => {
+                let Some(from) = dialog.shown_file_color().cloned() else {
+                    return;
+                };
+                let color = Look::of_file(from.color).base_color;
+                let id = dialog.draft.add_new(stored);
+                let colored = MaterialChange::SetBaseColor(color);
+                let taken = dialog.draft.edit(stored, id, colored);
+                debug_assert!(taken.is_ok(), "a color of sRGB codes is in range");
                 dialog.editing = true;
                 dialog.search.clear();
                 dialog.follow = true;
@@ -789,10 +844,13 @@ impl PartWorkspace {
             source: &**cx.view,
             preview: None,
         };
-        let used: BTreeSet<Uuid> = materials::of_bodies(&source, cx.data, &model)
+        let resolved: Vec<_> = materials::of_bodies(&source, cx.data, &model)
             .into_iter()
             .flatten()
             .filter(|body| dialog.draft.bodies.contains(&body.body))
+            .collect();
+        let used: BTreeSet<Uuid> = resolved
+            .iter()
             .filter_map(|body| Some(body.material.as_ref()?.id))
             .collect();
         let listed = listed(&dialog.draft, stored, &library, &used);
@@ -814,6 +872,7 @@ impl PartWorkspace {
             library,
             preview,
             current,
+            from_file: FromFile::of(&resolved),
         };
         dialog.load_fields(moved);
         let faces: BTreeSet<TopoName> = dialog
@@ -975,6 +1034,7 @@ impl PartWorkspace {
                 _ => return None,
             }),
             "materialnew" => MaterialMessage::New,
+            "materialown" => MaterialMessage::UseOwn,
             "materialduplicate" => MaterialMessage::Duplicate(named()?),
             "materialdelete" => MaterialMessage::Delete(named()?),
             "confirmdelete" if dialog.confirm_delete.is_some() => MaterialMessage::ConfirmDelete,
@@ -1003,6 +1063,18 @@ impl PartWorkspace {
             dialog.acceptable(),
             dialog.confirm_delete.is_some(),
         )];
+        if let Some(from) = dialog.shown_file_color() {
+            let [r, g, b] = from.color;
+            let color = if from.alike {
+                format!("#{r:02X}{g:02X}{b:02X}")
+            } else {
+                "several".into()
+            };
+            lines.push(format!(
+                "debug dump material color: {:?} {color}",
+                from.label
+            ));
+        }
         lines.extend(dialog.found().map(|m| {
             let density = workspace_kit::materials::density_label(&m.material, dialog.unit);
             let from = if m.built_in { "built in" } else { "project" };

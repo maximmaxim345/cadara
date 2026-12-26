@@ -5,13 +5,12 @@
 pub mod read;
 pub mod sketched;
 
+use crate::page;
 use crate::path2::{bounds, Curve2, Path2};
 use std::fmt::Write;
 
-/// The line type of a dashed layer.
-const DASHED: &str = "HIDDEN";
-
-/// Dashes in a line as long as the drawing, without the gaps between them.
+/// How many of the longest dash of a hidden line are as long as the drawing, without the gaps
+/// between them.
 const DASHES: f64 = 80.0;
 
 /// The color a program draws a layer in unless told otherwise.
@@ -38,12 +37,53 @@ impl LayerColor {
     }
 }
 
+/// How the lines of a layer are broken up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LineType {
+    Full,
+    Dashed,
+    /// A long and a short dash by turns.
+    Chain,
+}
+
+impl LineType {
+    const BROKEN: [Self; 2] = [Self::Dashed, Self::Chain];
+
+    /// What the file calls it.
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Full => "Continuous",
+            Self::Dashed => "HIDDEN",
+            Self::Chain => "CHAIN",
+        }
+    }
+
+    /// Its dashes, each with the space after it: on a sheet of paper as they are drawn there, in a
+    /// drawing at full size after its longer side.
+    fn dashes(self, paper: Paper<'_>, longer: f64) -> Vec<f64> {
+        let on_paper: &[f64] = match self {
+            Self::Full => &[],
+            Self::Dashed => &page::DASHES,
+            Self::Chain => &page::CHAIN,
+        };
+        if paper.size.is_some() {
+            return on_paper.to_vec();
+        }
+        let long = longer / DASHES;
+        match self {
+            Self::Full => Vec::new(),
+            Self::Dashed => vec![long, 0.5 * long],
+            Self::Chain => vec![2.0 * long, 0.5 * long, 0.5 * long, 0.5 * long],
+        }
+    }
+}
+
 /// Paths under one layer name, which must be plain letters, digits, `-` or `_`.
 #[derive(Debug, Clone, Copy)]
 pub struct Layer<'a> {
     pub name: &'a str,
     pub color: LayerColor,
-    pub dashed: bool,
+    pub line: LineType,
     pub paths: &'a [Path2],
 }
 
@@ -52,16 +92,53 @@ pub struct Layer<'a> {
 #[error("A line of the drawing has no valid position.")]
 pub struct NotFinite;
 
+/// What a drawing on paper has beside its layers. Without any of it the file is a drawing at full
+/// size.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Paper<'a> {
+    /// Width and height.
+    pub size: Option<[f64; 2]>,
+    /// The pen width of each layer in hundredths of a millimeter, one of those the format knows.
+    pub pens: &'a [u16],
+    pub texts: &'a [Text<'a>],
+    /// Triangles filled in, on the layer named.
+    pub filled: (&'a str, &'a [[[f64; 2]; 3]]),
+}
+
+/// A line of text on a layer.
+#[derive(Debug, Clone, Copy)]
+pub struct Text<'a> {
+    pub layer: &'a str,
+    /// Where it starts, on the line it stands on.
+    pub at: [f64; 2],
+    /// Of its capitals.
+    pub height: f64,
+    /// Counterclockwise from level, in radians.
+    pub turn: f64,
+    pub words: &'a str,
+}
+
 /// The DXF file of `layers`, the curves of each path after one another in order.
 ///
 /// # Errors
 /// Returns [`NotFinite`] when a number of a curve is not finite.
 pub fn write(layers: &[Layer<'_>]) -> Result<String, NotFinite> {
-    let [low, high] = bounds(layers.iter().flat_map(|layer| layer.paths)).unwrap_or_default();
+    write_on(Paper::default(), layers)
+}
+
+/// The DXF file of `layers` on `paper`.
+///
+/// # Errors
+/// Returns [`NotFinite`] when a number of a curve or text is not finite.
+pub fn write_on(paper: Paper<'_>, layers: &[Layer<'_>]) -> Result<String, NotFinite> {
+    let [low, high] = paper.size.map_or_else(
+        || bounds(layers.iter().flat_map(|layer| layer.paths)).unwrap_or_default(),
+        |size| [[0.0; 2], size],
+    );
     let mut body = Writer::default();
-    tables(&mut body, layers, low, high);
+    tables(&mut body, paper, layers, low, high);
     blocks(&mut body);
-    entities(&mut body, layers);
+    entities(&mut body, paper, layers);
     objects(&mut body);
 
     let mut file = Writer::default();
@@ -80,6 +157,11 @@ pub fn write(layers: &[Layer<'_>]) -> Result<String, NotFinite> {
     file.pair(70, 4);
     file.pair(9, "$MEASUREMENT");
     file.pair(70, 1);
+    if !paper.pens.is_empty() {
+        // Has programs draw the pen widths.
+        file.pair(9, "$LWDISPLAY");
+        file.pair(290, 1);
+    }
     file.pair(9, "$HANDSEED");
     file.pair(5, format_args!("{:X}", body.handles + 1));
     file.pair(0, "ENDSEC");
@@ -192,7 +274,13 @@ fn number(value: f64) -> String {
 }
 
 /// The tables every reader of the version expects, the layers and a view of the whole drawing.
-fn tables(file: &mut Writer, layers: &[Layer<'_>], low: [f64; 2], high: [f64; 2]) {
+fn tables(
+    file: &mut Writer,
+    paper: Paper<'_>,
+    layers: &[Layer<'_>],
+    low: [f64; 2],
+    high: [f64; 2],
+) {
     file.pair(0, "SECTION");
     file.pair(2, "TABLES");
 
@@ -227,8 +315,9 @@ fn tables(file: &mut Writer, layers: &[Layer<'_>], low: [f64; 2], high: [f64; 2]
     file.number(41, 1.5);
     file.pair(0, "ENDTAB");
 
-    let dashed = layers.iter().any(|layer| layer.dashed);
-    let table = file.table("LTYPE", 3 + usize::from(dashed));
+    let mut broken = LineType::BROKEN.to_vec();
+    broken.retain(|line| layers.iter().any(|layer| layer.line == *line));
+    let table = file.table("LTYPE", 3 + broken.len());
     for name in ["ByBlock", "ByLayer", "Continuous"] {
         file.record("LTYPE", table, "AcDbLinetypeTableRecord", name);
         file.pair(3, "");
@@ -236,32 +325,22 @@ fn tables(file: &mut Writer, layers: &[Layer<'_>], low: [f64; 2], high: [f64; 2]
         file.pair(73, 0);
         file.number(40, 0.0);
     }
-    if dashed {
-        file.record("LTYPE", table, "AcDbLinetypeTableRecord", DASHED);
+    for line in broken {
+        let dashes = line.dashes(paper, size[0].max(size[1]));
+        file.record("LTYPE", table, "AcDbLinetypeTableRecord", line.name());
         file.pair(3, "");
         file.pair(72, 65);
-        file.pair(73, 2);
-        let dash = size[0].max(size[1]) / DASHES;
-        file.number(40, 1.5 * dash);
-        for length in [dash, -0.5 * dash] {
-            file.number(49, length);
+        file.pair(73, dashes.len());
+        file.number(40, dashes.iter().sum());
+        for (place, length) in dashes.into_iter().enumerate() {
+            let space = place % 2 == 1;
+            file.number(49, if space { -length } else { length });
             file.pair(74, 0);
         }
     }
     file.pair(0, "ENDTAB");
 
-    let table = file.table("LAYER", layers.len() + 1);
-    let names = std::iter::once(("0", LayerColor::Plain, false)).chain(
-        layers
-            .iter()
-            .map(|layer| (layer.name, layer.color, layer.dashed)),
-    );
-    for (name, color, dashed) in names {
-        file.record("LAYER", table, "AcDbLayerTableRecord", name);
-        file.pair(62, color.index());
-        file.pair(6, if dashed { DASHED } else { "Continuous" });
-    }
-    file.pair(0, "ENDTAB");
+    layer_table(file, paper, layers);
 
     let table = file.table("STYLE", 1);
     file.record("STYLE", table, "AcDbTextStyleTableRecord", "Standard");
@@ -270,7 +349,13 @@ fn tables(file: &mut Writer, layers: &[Layer<'_>], low: [f64; 2], high: [f64; 2]
     file.number(50, 0.0);
     file.pair(71, 0);
     file.number(42, 2.5);
-    file.pair(3, "txt");
+    // The font every program brings along draws few letters beyond English.
+    let font = if paper.texts.is_empty() {
+        "txt"
+    } else {
+        "arial.ttf"
+    };
+    file.pair(3, font);
     file.pair(4, "");
     file.pair(0, "ENDTAB");
 
@@ -293,6 +378,23 @@ fn tables(file: &mut Writer, layers: &[Layer<'_>], low: [f64; 2], high: [f64; 2]
     }
     file.pair(0, "ENDTAB");
     file.pair(0, "ENDSEC");
+}
+
+fn layer_table(file: &mut Writer, paper: Paper<'_>, layers: &[Layer<'_>]) {
+    let table = file.table("LAYER", layers.len() + 1);
+    let pens = paper.pens.iter().map(Some).chain(std::iter::repeat(None));
+    let names = std::iter::once(("0", LayerColor::Plain, LineType::Full, None)).chain(
+        (layers.iter().zip(pens)).map(|(layer, pen)| (layer.name, layer.color, layer.line, pen)),
+    );
+    for (name, color, line, pen) in names {
+        file.record("LAYER", table, "AcDbLayerTableRecord", name);
+        file.pair(62, color.index());
+        file.pair(6, line.name());
+        if let Some(pen) = pen {
+            file.pair(370, pen);
+        }
+    }
+    file.pair(0, "ENDTAB");
 }
 
 /// The blocks that stand for the drawing and for its paper.
@@ -323,7 +425,7 @@ fn blocks(file: &mut Writer) {
     file.pair(0, "ENDSEC");
 }
 
-fn entities(file: &mut Writer, layers: &[Layer<'_>]) {
+fn entities(file: &mut Writer, paper: Paper<'_>, layers: &[Layer<'_>]) {
     file.pair(0, "SECTION");
     file.pair(2, "ENTITIES");
     for layer in layers {
@@ -363,7 +465,8 @@ fn entities(file: &mut Writer, layers: &[Layer<'_>]) {
                     file.entity("LWPOLYLINE", layer.name, "AcDbPolyline");
                     file.pair(90, points.len());
                     // 128 runs the dashes on through the points, else each short line is drawn full.
-                    file.pair(70, u8::from(closed) + if layer.dashed { 128 } else { 0 });
+                    let full = layer.line == LineType::Full;
+                    file.pair(70, u8::from(closed) + if full { 0 } else { 128 });
                     for [x, y] in points {
                         file.number(10, *x);
                         file.number(20, *y);
@@ -372,7 +475,44 @@ fn entities(file: &mut Writer, layers: &[Layer<'_>]) {
             }
         }
     }
+    let (layer, triangles) = paper.filled;
+    for [a, b, c] in triangles {
+        file.entity("SOLID", layer, "AcDbTrace");
+        // A triangle names its last corner twice.
+        for (code, corner) in (10..).zip([a, b, c, c]) {
+            file.point(code, *corner);
+        }
+    }
+    for text in paper.texts {
+        file.entity("TEXT", text.layer, "AcDbText");
+        file.point(10, text.at);
+        file.number(40, text.height);
+        file.pair(1, coded(text.words));
+        if text.turn != 0.0 {
+            file.number(50, text.turn.to_degrees().rem_euclid(360.0));
+        }
+        file.pair(100, "AcDbText");
+    }
     file.pair(0, "ENDSEC");
+}
+
+/// `words` as the format writes them: letters beyond ASCII by their number, and the signs that
+/// start a code by the code for themselves.
+fn coded(words: &str) -> String {
+    let mut coded = String::new();
+    for letter in words.chars() {
+        match letter {
+            '%' if words.contains("%%") => coded.push_str("%%%"),
+            '^' => coded.push_str("^ "),
+            ' '..='~' => coded.push(letter),
+            _ if u32::from(letter) <= 0xFFFF => {
+                write!(coded, "\\U+{:04X}", u32::from(letter)).expect("a string takes every write");
+            }
+            // A code has four digits.
+            _ => coded.push('?'),
+        }
+    }
+    coded
 }
 
 /// The dictionaries the version asks for.

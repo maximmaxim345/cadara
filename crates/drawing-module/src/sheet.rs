@@ -1,6 +1,6 @@
 //! A sheet of paper and what is printed on it beside its views.
 
-use crate::{Finite, View};
+use crate::{Dimension, Finite, Note, View};
 use serde::{Deserialize, Serialize};
 use std::num::NonZeroU32;
 use uuid::Uuid;
@@ -19,6 +19,12 @@ pub struct Sheet {
     pub title: TitleBlock,
     /// In the order they were added.
     pub(crate) views: Vec<View>,
+    /// In the order they were added.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) dimensions: Vec<Dimension>,
+    /// In the order they were added.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) notes: Vec<Note>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -80,12 +86,25 @@ impl Sheet {
             scale,
             title: TitleBlock::default(),
             views: Vec::new(),
+            dimensions: Vec::new(),
+            notes: Vec::new(),
         }
     }
 
     #[must_use]
     pub fn views(&self) -> &[View] {
         &self.views
+    }
+
+    /// The dimensions of its views.
+    #[must_use]
+    pub fn dimensions(&self) -> &[Dimension] {
+        &self.dimensions
+    }
+
+    #[must_use]
+    pub fn notes(&self) -> &[Note] {
+        &self.notes
     }
 
     /// Width and height as the sheet lies, in millimeters.
@@ -148,14 +167,28 @@ impl Scale {
     }
 }
 
-impl TitleBlock {
-    pub(crate) fn set(&mut self, field: TitleField, text: String) {
-        *match field {
+impl std::ops::Index<TitleField> for TitleBlock {
+    type Output = String;
+
+    fn index(&self, field: TitleField) -> &String {
+        match field {
+            TitleField::Title => &self.title,
+            TitleField::Number => &self.number,
+            TitleField::Author => &self.author,
+            TitleField::Date => &self.date,
+            TitleField::Material => &self.material,
+        }
+    }
+}
+
+impl std::ops::IndexMut<TitleField> for TitleBlock {
+    fn index_mut(&mut self, field: TitleField) -> &mut String {
+        match field {
             TitleField::Title => &mut self.title,
             TitleField::Number => &mut self.number,
             TitleField::Author => &mut self.author,
             TitleField::Date => &mut self.date,
             TitleField::Material => &mut self.material,
-        } = text;
+        }
     }
 }

@@ -8,11 +8,13 @@
 mod folders;
 
 use super::{
-    Change, Changed, Entry, FolderChange, GuardedWriteError, MemoryFs, Node, Revision, Rewrite,
-    Rewritten,
+    Blob, Change, Changed, Entry, FolderChange, GuardedWriteError, MemoryFs, Node, Revision,
+    Rewrite, Rewritten,
 };
+use crate::unused::{id_at, is_old, is_saved, names, SweepError, Swept, FRESH, KEPT_UNUSED};
+use project::AttachmentId;
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -44,7 +46,7 @@ struct State {
     /// Paths written while blobs were unstored, so a project file never lands before its blobs.
     held: BTreeSet<PathBuf>,
     /// Blobs read since the last [`take_blobs`].
-    arrived: Vec<(PathBuf, io::Result<Vec<u8>>)>,
+    arrived: Vec<Blob>,
     retries_in_flight: usize,
     writes_in_flight: usize,
     next_retry: Option<Instant>,
@@ -61,6 +63,8 @@ struct State {
     folder_writes: Vec<folders::Pending>,
     /// The ticket of the last one.
     last_ticket: u32,
+    /// Logs a guarded write found no folder for, as another tab deleted it.
+    missing: BTreeSet<PathBuf>,
     /// Files [`create_file`] is storing, or failed to with the error not told yet.
     creating: BTreeMap<PathBuf, Option<String>>,
     /// Files written through [`rewrite`].
@@ -140,6 +144,7 @@ impl State {
             last_ticket: 0,
             creating: BTreeMap::new(),
             rewrites: BTreeMap::new(),
+            missing: BTreeSet::new(),
         }
     }
 
@@ -237,7 +242,7 @@ pub fn swap_tab(other: &mut OtherTab) {
     PARKED.with_borrow_mut(|parked| parked.insert(last.tab, last));
 }
 
-fn describe(error: &JsValue) -> String {
+pub(super) fn describe(error: &JsValue) -> String {
     error
         .dyn_ref::<js_sys::Error>()
         .map(|e| String::from(e.message()))
@@ -245,7 +250,7 @@ fn describe(error: &JsValue) -> String {
         .unwrap_or_else(|| format!("{error:?}"))
 }
 
-fn key(path: &Path) -> JsValue {
+pub(super) fn key(path: &Path) -> JsValue {
     JsValue::from_str(&path.to_string_lossy())
 }
 
@@ -289,7 +294,7 @@ fn decode(record: &JsValue) -> Option<Node> {
 }
 
 /// Waits for `request` to succeed and returns its result.
-async fn finish(request: &IdbRequest) -> Result<JsValue, JsValue> {
+pub(super) async fn finish(request: &IdbRequest) -> Result<JsValue, JsValue> {
     let promise = js_sys::Promise::new(&mut |resolve, reject| {
         request.set_onsuccess(Some(&resolve));
         request.set_onerror(Some(&reject));
@@ -613,16 +618,30 @@ fn list(dir: &Path) -> io::Result<Vec<Entry>> {
     STATE.with_borrow(|state| state.fs.list(dir))
 }
 
-/// Writes `value` as the blob at `path` in its own transaction, retrying it when that fails.
+/// Notes in `transaction` the time `now` in an empty file at `path`, since a blob holds no date.
+fn put_date(transaction: &web_sys::IdbTransaction, path: &Path, now: u64) -> Result<(), JsValue> {
+    let date = Node::File {
+        bytes: Vec::new(),
+        modified: now,
+    };
+    transaction
+        .object_store(STORE)?
+        .put_with_key(&encode(&date)?, &key(path))?;
+    Ok(())
+}
+
+/// Writes `value` as the blob at `path` and when that was, as an empty file at the same path, in
+/// one transaction, retrying it when that fails.
 fn put_blob(state: &mut State, path: PathBuf, value: JsValue, retry: bool) {
     let Some(db) = &state.db else {
         return;
     };
     let issued = (|| {
-        let transaction = db.transaction_with_str_and_mode(BLOBS, IdbTransactionMode::Readwrite)?;
+        let transaction = files_and_blobs(db)?;
         transaction
             .object_store(BLOBS)?
             .put_with_key(&value, &key(&path))?;
+        put_date(&transaction, &path, crate::layout::now_secs())?;
         Ok::<_, JsValue>(transaction)
     })();
     state.unstored_blobs.insert(path.clone());
@@ -729,19 +748,23 @@ async fn read_blob(path: &Path) -> io::Result<Vec<u8>> {
         .map_err(|_| io::ErrorKind::NotFound.into())
 }
 
-/// Starts reading the blob at `path`, which a later [`take_blobs`] returns.
-fn request_blob(path: &Path) {
-    let path = path.to_path_buf();
+/// Starts reading the blobs at `path` and `beside`, which a later [`take_blobs`] returns.
+fn request_blob(path: &Path, beside: &Path) {
+    let (path, beside) = (path.to_path_buf(), beside.to_path_buf());
     let tab = STATE.with_borrow(|state| state.tab);
     wasm_bindgen_futures::spawn_local(async move {
-        let read = read_blob(&path).await;
-        in_tab(tab, |state| state.arrived.push((path, read)));
+        let blob = Blob {
+            read: read_blob(&path).await,
+            beside: super::browser_cache::read(&beside).await,
+            path,
+        };
+        in_tab(tab, |state| state.arrived.push(blob));
     });
 }
 
 /// The blobs read since the last call.
 #[must_use]
-fn take_blobs() -> Vec<(PathBuf, io::Result<Vec<u8>>)> {
+fn take_blobs() -> Vec<Blob> {
     STATE.with_borrow_mut(|state| std::mem::take(&mut state.arrived))
 }
 
@@ -1387,6 +1410,7 @@ fn start_guarded(state: &mut State, path: &Path) {
     });
 }
 
+/// A transaction writing files and blobs together.
 fn files_and_blobs(db: &IdbDatabase) -> Result<web_sys::IdbTransaction, JsValue> {
     let stores = js_sys::Array::of2(&STORE.into(), &BLOBS.into());
     db.transaction_with_str_sequence_and_mode(&stores, IdbTransactionMode::Readwrite)
@@ -1454,6 +1478,194 @@ fn found_other(state: &mut State, path: &Path, stored: Vec<u8>, write: Option<&G
     }
     let path = path.to_path_buf();
     state.changed.push(Changed { path, stored });
+}
+
+/// Whether an attachment under `root` was stored more than a day before `now`, or at an unknown
+/// time, without reading a saved file.
+async fn any_old_attachment(root: &Path, now: u64) -> Result<bool, JsValue> {
+    let dir = crate::layout::attachments_dir(root);
+    let read = |store: &str| {
+        STATE.with_borrow(|state| {
+            let db = state.db.as_ref().ok_or("Browser storage is unavailable")?;
+            // The keys of everything in `dir`, since `0` follows `/`.
+            let dir = dir.to_string_lossy();
+            let inside = web_sys::IdbKeyRange::bound_with_lower_open(
+                &format!("{dir}/").into(),
+                &format!("{dir}0").into(),
+                true,
+            )?;
+            let store = db.transaction_with_str(store)?.object_store(store)?;
+            Ok::<_, JsValue>((store, inside))
+        })
+    };
+    let (blobs, inside) = read(BLOBS)?;
+    let blobs = finish(&blobs.count_with_key(&inside)?).await?;
+    if blobs.as_f64() == Some(0.0) {
+        return Ok(false);
+    }
+    let (files, inside) = read(STORE)?;
+    let dates: js_sys::Array = finish(&files.get_all_with_key(&inside)?)
+        .await?
+        .dyn_into()?;
+    let fresh = dates
+        .iter()
+        .filter(|record| match decode(record) {
+            Some(Node::File { modified, .. }) => !is_old(modified, FRESH, now),
+            _ => false,
+        })
+        .count();
+    Ok(blobs.as_f64() != u32::try_from(fresh).ok().map(f64::from))
+}
+
+/// Notes which attachments under `root` no saved file names and deletes those first found unused
+/// 30 days before `now`. One stored by a build that noted no date gets one instead.
+///
+/// It reads storage itself, past the mirror, in the transaction that deletes, so what another tab
+/// saved counts and nothing lands between. Without an attachment older than a day it reads no
+/// saved file.
+///
+/// # Errors
+/// Returns [`SweepError`] when a saved file can't be read, as one of a newer version, or when
+/// storage fails, and changes nothing then.
+pub async fn sweep_unused(root: &Path, now: u64) -> Result<Swept, SweepError> {
+    let failed = |e: JsValue| io::Error::other(describe(&e));
+    if !any_old_attachment(root, now).await.map_err(failed)? {
+        return Ok(Swept::default());
+    }
+    let transaction = STATE
+        .with_borrow(|state| {
+            let db = state.db.as_ref().ok_or("Browser storage is unavailable")?;
+            files_and_blobs(db)
+        })
+        .map_err(failed)?;
+    let (paths, records, blobs) = (|| {
+        let files = transaction.object_store(STORE)?;
+        let blobs = transaction.object_store(BLOBS)?.get_all_keys()?;
+        // Asked for last, so the others have their result when these have theirs.
+        Ok::<_, JsValue>((files.get_all_keys()?, files.get_all()?, blobs))
+    })()
+    .map_err(failed)?;
+    let outcome = std::rc::Rc::new(RefCell::new(None));
+    let decided = outcome.clone();
+    let reads = crate::layout::reads_dir(root);
+    let (root, deciding) = (root.to_path_buf(), transaction.clone());
+    let last = records.clone();
+    // The deletions are asked for inside this callback, while the transaction is still open.
+    let decide = wasm_bindgen::closure::Closure::once_into_js(move || {
+        let result = sweep_read(&deciding, &root, now, [&paths, &records, &blobs]);
+        if result.is_err() {
+            let _ = deciding.abort();
+        }
+        *decided.borrow_mut() = Some(result);
+    });
+    last.set_onsuccess(Some(decide.unchecked_ref()));
+    let ended = js_sys::Promise::new(&mut |resolve, _| {
+        transaction.set_oncomplete(Some(&resolve));
+        transaction.set_onabort(Some(&resolve));
+    });
+    let _ = wasm_bindgen_futures::JsFuture::from(ended).await;
+    let decided = outcome.borrow_mut().take();
+    let (swept, files) = match (decided, transaction.error()) {
+        (Some(result), None) => result?,
+        (Some(Err(e)), _) => return Err(e),
+        (_, error) => {
+            let error = error.map_or_else(|| "The sweep was aborted.".into(), |e| e.message());
+            return Err(io::Error::other(error).into());
+        }
+    };
+    if let Err(e) = super::browser_cache::sweep(&reads, &files).await {
+        log::warn!("sweeping the cache failed: {}", describe(&e));
+    }
+    Ok(swept)
+}
+
+/// Asks `transaction` to note or delete the unused attachments among what `requests` read: the
+/// paths and records of the files, and the keys of the blobs. Returns the attachments left too.
+fn sweep_read(
+    transaction: &web_sys::IdbTransaction,
+    root: &Path,
+    now: u64,
+    requests: [&IdbRequest; 3],
+) -> Result<(Swept, HashSet<AttachmentId>), SweepError> {
+    let failed = |e: JsValue| io::Error::other(describe(&e));
+    let read = |request: &IdbRequest| -> io::Result<js_sys::Array> {
+        let result = request.result().map_err(failed)?;
+        result.dyn_into().map_err(failed)
+    };
+    let [paths, records, blobs] = requests;
+    let mut dates: BTreeMap<PathBuf, u64> = BTreeMap::new();
+    let mut named = std::collections::HashSet::new();
+    for (path, record) in read(paths)?.iter().zip(read(records)?.iter()) {
+        let path = PathBuf::from(path.as_string().unwrap_or_default());
+        match decode(&record) {
+            Some(Node::File { bytes, .. }) if is_saved(&path) => {
+                named.extend(names(&path, &bytes)?);
+            }
+            Some(Node::File { modified, .. }) => {
+                dates.insert(path, modified);
+            }
+            Some(Node::Dir) => {}
+            None => {
+                return Err(SweepError::Unreadable {
+                    path,
+                    source: io::ErrorKind::InvalidData.into(),
+                })
+            }
+        }
+    }
+    let delete = |store: &str, path: &Path| -> io::Result<()> {
+        let store = transaction.object_store(store).map_err(failed)?;
+        store.delete(&key(path)).map(drop).map_err(failed)
+    };
+    let stored = crate::layout::attachments_dir(root);
+    let aside = crate::layout::unused_dir(root);
+    let mut swept = Swept::default();
+    let blobs: Vec<PathBuf> = read(blobs)?
+        .iter()
+        .filter_map(|key| Some(PathBuf::from(key.as_string()?)))
+        .collect();
+    let mut files: HashSet<AttachmentId> = blobs
+        .iter()
+        .filter(|path| path.parent() == Some(&stored))
+        .filter_map(|path| id_at(path))
+        .collect();
+    // Other keys mark the logs tabs replaced.
+    for path in &blobs {
+        let Some(id) = id_at(path).filter(|_| path.parent() == Some(&stored)) else {
+            continue;
+        };
+        let note = aside.join(id.to_string());
+        let found_unused = dates.get(&note).copied();
+        let Some(date) = dates.get(path).copied() else {
+            put_date(transaction, path, now).map_err(failed)?;
+            continue;
+        };
+        if named.contains(&id) {
+            if found_unused.is_some() {
+                delete(STORE, &note)?;
+                swept.taken_back += 1;
+            }
+            continue;
+        }
+        match found_unused {
+            // One stored again since then waits anew.
+            Some(since) if since >= date => {
+                if is_old(since, KEPT_UNUSED, now) {
+                    delete(BLOBS, path)?;
+                    delete(STORE, path)?;
+                    delete(STORE, &note)?;
+                    files.remove(&id);
+                    swept.deleted += 1;
+                }
+            }
+            _ if is_old(date, FRESH, now) => {
+                put_date(transaction, &note, now).map_err(failed)?;
+                swept.set_aside += 1;
+            }
+            _ => {}
+        }
+    }
+    Ok((swept, files))
 }
 
 /// The files of the projects root in the browser's `IndexedDB`, read through a mirror in memory
@@ -1538,6 +1750,14 @@ impl super::Store for BrowserStore {
         list(dir)
     }
 
+    fn found_missing(&self, path: &Path) -> bool {
+        STATE.with_borrow(|state| state.missing.contains(path))
+    }
+
+    fn forget_missing(&self, path: &Path) {
+        STATE.with_borrow_mut(|state| state.missing.remove(path));
+    }
+
     fn create_dir(&self, path: &Path) -> io::Result<()> {
         create_dir(path)
     }
@@ -1566,15 +1786,23 @@ impl super::Store for BrowserStore {
         folders::remove_folder(path)
     }
 
+    fn touch(&self, path: &Path) -> io::Result<()> {
+        write_atomic(path, &read(path)?)
+    }
+
     fn write_blob(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
         write_blob(path, bytes)
     }
 
-    fn request_blob(&self, path: &Path) {
-        request_blob(path);
+    fn write_cached(&self, path: &Path, bytes: &[u8]) {
+        super::browser_cache::write(path, bytes);
     }
 
-    fn take_blobs(&self) -> Vec<(PathBuf, io::Result<Vec<u8>>)> {
+    fn request_blob(&self, path: &Path, beside: &Path) {
+        request_blob(path, beside);
+    }
+
+    fn take_blobs(&self) -> Vec<Blob> {
         take_blobs()
     }
 

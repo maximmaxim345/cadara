@@ -1,5 +1,6 @@
 //! Placed instances: the source model in its own frame, and where it sits.
 
+use crate::body::FileColor;
 use crate::model_names::ModelNames;
 use crate::persistent_data::BuiltModel;
 use crate::placement::Placement;
@@ -30,6 +31,8 @@ pub struct Occurrence {
     pub grounded: bool,
     /// Whether the shape of the model placing it holds it, false while hidden or when the kernel can't place it.
     pub shown: bool,
+    /// Color an imported file gives this placement, over the colors of all it places.
+    pub file_color: Option<FileColor>,
     /// The instance this is a copy of, `None` for an instance itself.
     pub copy: Option<CopyOf>,
     /// The source as its own document has it for a flexible instance, whose joint values may move

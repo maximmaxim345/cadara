@@ -481,6 +481,10 @@ fn to_cut_out(
         ModelingOperation::Import(Import {
             attachment,
             file_name: "bodies.step".into(),
+            placed_as_written: true,
+            part: None,
+            names: None,
+            format: modeling_module::operation::import::FileFormat::Step,
         }),
     );
     let built = pd.build_with(&inputs);

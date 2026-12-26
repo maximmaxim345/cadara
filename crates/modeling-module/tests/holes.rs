@@ -237,6 +237,10 @@ fn imported(part: &PersistentData) -> BuiltModel {
         ModelingOperation::Import(Import {
             attachment,
             file_name: "plate.step".into(),
+            placed_as_written: true,
+            part: None,
+            names: None,
+            format: modeling_module::operation::import::FileFormat::Step,
         }),
     );
     let built = pd.build_with(&files);
@@ -663,7 +667,7 @@ fn found_holes_are_sent_with_the_model() {
         }
         let mut writer = Writer::new();
         let index = writer.model(&model);
-        let bytes = writer.finish(&index).expect("the model is written");
+        let bytes = writer.message(&index).expect("the model is written");
         let (reader, index): (Reader, ModelIndex) = Reader::read(&bytes).expect("it reads back");
         let read = reader.model(index).expect("the message holds it");
         assert_eq!(like(read, &snap), like(&model, &snap));

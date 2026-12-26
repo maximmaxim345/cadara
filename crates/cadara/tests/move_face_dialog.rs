@@ -252,7 +252,8 @@ fn halved_hole() -> WorkspaceHarness {
         &mut cb,
         &root,
         path,
-        file.unwrap(),
+        std::sync::Arc::new(project::Attachment::new(file.unwrap())),
+        modeling_module::operation::import::FileFormat::Step,
         modeling_module::expression::LengthUnit::Millimeter,
     )
     .unwrap();

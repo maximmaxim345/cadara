@@ -2,7 +2,9 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use super::{levels, Awaited, File, Levels};
+use project::Attachment;
+
+use super::{levels, Awaited, Levels};
 use crate::viewport::appearance::refine;
 
 type Outcome = Result<Levels, String>;
@@ -29,7 +31,7 @@ impl Drop for Landing {
 }
 
 impl Job {
-    pub(super) fn start(file: File, max_size: u32, awaited: Arc<Awaited>) -> Self {
+    pub(super) fn start(file: Arc<Attachment>, max_size: u32, awaited: Arc<Awaited>) -> Self {
         let (send, landed) = channel();
         let landing = Landing {
             send: Some(send),
@@ -42,7 +44,7 @@ impl Job {
                 if !landing.awaited.0.load(Ordering::SeqCst) {
                     return;
                 }
-                let outcome = levels(file.bytes(), max_size);
+                let outcome = levels(&file, max_size);
                 drop(turn);
                 if let Some(send) = &landing.send {
                     // Nobody waits for an image no longer shown.

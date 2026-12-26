@@ -350,9 +350,31 @@ impl AssemblyWorkspace {
             .into()
     }
 
+    /// Which parts the imports of this assembly left out, since they lie in files of their own.
+    fn missing_note<'a>(cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
+        use iced::widget::{container, text};
+        let files: Vec<String> = Self::assembly(cx)
+            .files()
+            .iter()
+            .flat_map(|file| file.missing_files.iter().cloned())
+            .collect();
+        (!files.is_empty()).then(|| {
+            let files = workspace_kit::documents::and_list(&files);
+            let note = format!("Left out, since they lie in other files: {files}");
+            container(
+                text(note)
+                    .size(icara::theme::TEXT_SMALL)
+                    .color(icara::theme::DIMMED_INK)
+                    .wrapping(text::Wrapping::WordOrGlyph),
+            )
+            .padding([2, 6])
+            .into()
+        })
+    }
+
     #[allow(clippy::too_many_lines)]
     pub(crate) fn parts_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
-        use iced::widget::{column, container, scrollable, text};
+        use iced::widget::{column, container, text};
         let hidden = &Self::session(cx).hidden;
         let exporting = self.export.is_some();
         let selected: HashSet<Uuid> = self.export.as_ref().map_or_else(
@@ -442,8 +464,9 @@ impl AssemblyWorkspace {
                 .padding([2, 6]),
             );
         }
+        below = below.extend(Self::missing_note(cx));
         rows = rows.push(beside_gutter(below.into()));
-        let body = scrollable(rows);
+        let body = icara::scrollable(rows);
         icara::collapsible_panel(
             "Parts",
             cx.shared.parts_collapsed,
@@ -460,8 +483,9 @@ impl AssemblyWorkspace {
     fn unplaced_part_rows<'a>(&'a self, cx: &ViewCx<'a>) -> Vec<iced::Element<'a, Message>> {
         let mut rows = Vec::new();
         let free = Self::draft(cx).is_none() && self.export.is_none();
+        let instances = Self::instances(cx);
         for part in Self::assembly(cx).parts() {
-            if Self::instances(cx).iter().any(|i| i.source == part.data) {
+            if instances.iter().any(|i| i.source == part.data) {
                 continue;
             }
             let data = part.data;
@@ -492,7 +516,7 @@ impl AssemblyWorkspace {
     }
 
     pub(crate) fn joints_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
-        use iced::widget::{column, container, mouse_area, scrollable, text};
+        use iced::widget::{column, container, mouse_area, text};
         let mut rows = column![];
         let joints = Self::joints(cx);
         let links = Self::motion_links(cx);
@@ -555,7 +579,7 @@ impl AssemblyWorkspace {
         } else {
             rows.into()
         };
-        let body = scrollable(container(rows).padding(iced::Padding {
+        let body = icara::scrollable(container(rows).padding(iced::Padding {
             left: icara::timeline::GUTTER,
             ..iced::Padding::ZERO
         }));

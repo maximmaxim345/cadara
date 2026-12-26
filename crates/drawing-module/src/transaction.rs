@@ -2,26 +2,26 @@
 //! view both keep what they set.
 
 use crate::{
-    Direction, Finite, LengthUnit, Paper, ProjectionAngle, Scale, Sheet, Shows, Side, TitleField,
-    View,
+    Dimension, Direction, Finite, LengthUnit, Measures, Note, Paper, ProjectionAngle, Scale, Sheet,
+    Shows, Side, TitleField, View,
 };
 use project::DataId;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-/// A change of a drawing. One to a sheet or view that is gone does nothing.
+/// A change of a drawing. One to a sheet, view, dimension or note that is gone does nothing.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum DrawingTransaction {
     SetAngle(ProjectionAngle),
     SetLength(LengthUnit),
-    /// Adds a sheet with its views, each as [`Self::AddView`] does. Does nothing when a sheet has
-    /// its id or its paper has no size.
+    /// Adds a sheet with its views, dimensions and notes, each as if added after it. Does nothing
+    /// when a sheet has its id or its paper has no size.
     AddSheet(Sheet),
     EditSheet {
         id: Uuid,
         change: SheetChange,
     },
-    /// Removes the sheet and its views.
+    /// Removes the sheet and what is on it.
     RemoveSheet(Uuid),
     /// Does nothing when a view of the drawing has its id, or when it is the side of an Iso view
     /// or of one the sheet does not hold.
@@ -33,8 +33,26 @@ pub enum DrawingTransaction {
         id: Uuid,
         change: ViewChange,
     },
-    /// Removes the view, its sides and theirs.
+    /// Removes the view, its sides and theirs, with their dimensions.
     RemoveView(Uuid),
+    /// Adds a dimension to the sheet of its view. Does nothing without that view or when a
+    /// dimension of the drawing has its id.
+    AddDimension(Box<Dimension>),
+    EditDimension {
+        id: Uuid,
+        change: DimensionChange,
+    },
+    RemoveDimension(Uuid),
+    /// Does nothing when a note of the drawing has its id.
+    AddNote {
+        sheet: Uuid,
+        note: Note,
+    },
+    EditNote {
+        id: Uuid,
+        change: NoteChange,
+    },
+    RemoveNote(Uuid),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -52,7 +70,8 @@ pub enum SheetChange {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ViewChange {
-    /// Does nothing to a side view, like the next two.
+    /// Does nothing to a side view, like the next two. Another source ends the exploded view, which
+    /// belongs to the old one.
     SetSource(DataId),
     /// [`Direction::Iso`] does nothing to a view that has sides either.
     SetDirection(Direction),
@@ -63,6 +82,22 @@ pub enum ViewChange {
     SetScale(Option<Scale>),
     SetHidden(bool),
     SetSmooth(bool),
+    SetCenters(bool),
+    /// Does nothing to a side view, which shows that of the view it is a side of.
+    SetExplosion(Option<Uuid>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum DimensionChange {
+    SetMeasures(Box<Measures>),
+    SetPlace([Finite; 2]),
+    SetDecimals(Option<u8>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum NoteChange {
+    SetText(String),
+    SetPlace([Finite; 2]),
 }
 
 impl DrawingTransaction {
@@ -84,6 +119,18 @@ impl DrawingTransaction {
                 _ => "Edit view",
             },
             Self::RemoveView(_) => "Delete view",
+            Self::AddDimension(_) => "Add dimension",
+            Self::EditDimension { change, .. } => match change {
+                DimensionChange::SetPlace(_) => "Move dimension",
+                _ => "Edit dimension",
+            },
+            Self::RemoveDimension(_) => "Delete dimension",
+            Self::AddNote { .. } => "Add note",
+            Self::EditNote { change, .. } => match change {
+                NoteChange::SetPlace(_) => "Move note",
+                NoteChange::SetText(_) => "Edit note",
+            },
+            Self::RemoveNote(_) => "Delete note",
         }
     }
 }
@@ -96,15 +143,26 @@ impl SheetChange {
             Self::SetPaper(_) => {}
             Self::SetLandscape(landscape) => sheet.landscape = landscape,
             Self::SetScale(scale) => sheet.scale = scale,
-            Self::SetTitle { field, text } => sheet.title.set(field, text),
+            Self::SetTitle { field, text } => sheet.title[field] = text,
         }
     }
 }
 
 impl ViewChange {
-    pub(crate) const fn apply(self, view: &mut View) {
+    pub(crate) fn apply(self, view: &mut View) {
         match (self, &mut view.shows) {
-            (Self::SetSource(new), Shows::Model { source, .. }) => *source = new,
+            (
+                Self::SetSource(new),
+                Shows::Model {
+                    source, explosion, ..
+                },
+            ) => {
+                if *source != new {
+                    *explosion = None;
+                }
+                *source = new;
+            }
+            (Self::SetExplosion(new), Shows::Model { explosion, .. }) => *explosion = new,
             (Self::SetDirection(new), Shows::Model { direction, .. }) => *direction = new,
             (Self::SetPlace(new), Shows::Model { at, .. }) => *at = new,
             (Self::SetSide(new), Shows::Side { side, .. }) => *side = new,
@@ -112,11 +170,34 @@ impl ViewChange {
             (Self::SetScale(scale), _) => view.scale = scale,
             (Self::SetHidden(hidden), _) => view.hidden = hidden,
             (Self::SetSmooth(smooth), _) => view.smooth = smooth,
+            (Self::SetCenters(centers), _) => view.centers = centers,
             (
-                Self::SetSource(_) | Self::SetDirection(_) | Self::SetPlace(_),
+                Self::SetSource(_)
+                | Self::SetDirection(_)
+                | Self::SetPlace(_)
+                | Self::SetExplosion(_),
                 Shows::Side { .. },
             )
             | (Self::SetSide(_) | Self::SetGap(_), Shows::Model { .. }) => {}
+        }
+    }
+}
+
+impl DimensionChange {
+    pub(crate) fn apply(self, dimension: &mut Dimension) {
+        match self {
+            Self::SetMeasures(measures) => dimension.measures = *measures,
+            Self::SetPlace(at) => dimension.at = at,
+            Self::SetDecimals(decimals) => dimension.decimals = decimals,
+        }
+    }
+}
+
+impl NoteChange {
+    pub(crate) fn apply(self, note: &mut Note) {
+        match self {
+            Self::SetText(text) => note.text = text,
+            Self::SetPlace(at) => note.at = at,
         }
     }
 }

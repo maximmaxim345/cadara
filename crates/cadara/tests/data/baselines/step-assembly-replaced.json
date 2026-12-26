@@ -1,0 +1,263 @@
+{
+  "assemblies": [
+    {
+      "data": "9545208b-86b3-4c75-ba6a-5a8f0ab8c17f",
+      "instances": [
+        {
+          "error": null,
+          "id": "96a20e86-6e21-4879-8861-f1018eedcdc7",
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "error": null,
+          "id": "08549650-c181-4736-bf90-57c1fc30c191",
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "translation": [
+            5.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "error": null,
+          "id": "af2b6f16-6b52-4229-9c0e-d624d62f8a0f",
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "translation": [
+            18.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "error": null,
+          "id": "61bb201b-9298-48cd-acb6-c3a49f751050",
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "translation": [
+            30.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "error": null,
+          "id": "5802b20b-bf41-40ed-83e6-8a7f8b4820e8",
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      ],
+      "joints": [
+        {
+          "error": null,
+          "name": "Joint 1",
+          "warnings": []
+        }
+      ],
+      "name": "Rig 0"
+    }
+  ],
+  "parts": [
+    {
+      "data": "c7e5fd87-e491-4818-895b-f194e44365c4",
+      "name": "Cover 0",
+      "steps": [
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            30.0,
+            40.0,
+            20.0,
+            35.0
+          ],
+          "edges": 12,
+          "error": null,
+          "faces": 6,
+          "name": "rig_b.step",
+          "solids": 1,
+          "vertices": 8,
+          "volume": 3999.999999999999,
+          "warnings": []
+        }
+      ]
+    },
+    {
+      "data": "2c30865f-5470-4485-869a-e93c80496942",
+      "name": "Plate 0",
+      "steps": [
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            40.0,
+            20.0,
+            5.0
+          ],
+          "edges": 15,
+          "error": null,
+          "faces": 7,
+          "name": "rig_b.step",
+          "solids": 1,
+          "vertices": 10,
+          "volume": 3937.168146928212,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            -1.1102230246251565e-16,
+            0.0,
+            40.0,
+            20.0,
+            5.0
+          ],
+          "edges": 18,
+          "error": null,
+          "faces": 8,
+          "name": "Fillet 1",
+          "solids": 1,
+          "vertices": 12,
+          "volume": 3935.022128562188,
+          "warnings": []
+        }
+      ]
+    },
+    {
+      "data": "830267b6-b71a-45f7-8a9a-ce3079042c54",
+      "name": "Screw 0",
+      "steps": [
+        {
+          "bodies": 1,
+          "bounds": [
+            -1.5,
+            -1.5,
+            0.0,
+            1.5,
+            1.5,
+            12.0
+          ],
+          "edges": 3,
+          "error": null,
+          "faces": 3,
+          "name": "rig_b.step",
+          "solids": 1,
+          "vertices": 2,
+          "volume": 84.82300164692441,
+          "warnings": []
+        }
+      ]
+    },
+    {
+      "data": "dd042e68-1393-41fe-8646-f3cd88485fc6",
+      "name": "Screw 2 0",
+      "steps": [
+        {
+          "bodies": 1,
+          "bounds": [
+            -1.5,
+            -1.5,
+            0.0,
+            1.5,
+            1.5,
+            12.0
+          ],
+          "edges": 3,
+          "error": null,
+          "faces": 3,
+          "name": "rig_b.step",
+          "solids": 1,
+          "vertices": 2,
+          "volume": 84.82300164692441,
+          "warnings": []
+        }
+      ]
+    },
+    {
+      "data": "2984892f-69fb-43ea-8093-7216422f7d84",
+      "name": "Screw 3 0",
+      "steps": [
+        {
+          "bodies": 1,
+          "bounds": [
+            -1.5,
+            -1.5,
+            0.0,
+            1.5,
+            1.5,
+            12.0
+          ],
+          "edges": 3,
+          "error": null,
+          "faces": 3,
+          "name": "rig_b.step",
+          "solids": 1,
+          "vertices": 2,
+          "volume": 84.82300164692441,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}

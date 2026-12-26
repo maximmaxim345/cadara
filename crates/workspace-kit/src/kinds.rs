@@ -3,6 +3,7 @@
 
 use crate::ui::library::LibraryState;
 use crate::ui::recovery::PreviewGuards;
+use crate::ui::thumbnail::Rendered;
 use modeling_module::expression::LengthUnit;
 use project::{ChangeBuilder, DataId, DocumentId, ModuleId, ProjectView};
 use std::any::Any;
@@ -15,6 +16,9 @@ use workspace::{
     Context, Embedding, History, Panels, Request, RestoreError, ViewContext, Workspace,
 };
 
+/// A thumbnail being drawn, on a thread of its own or between the frames of a page.
+pub type Drawn = iced::futures::future::LocalBoxFuture<'static, Rendered>;
+
 /// A workspace the shell opens for the data of one module, in a tab of a document of its kind.
 pub trait KindWorkspace: Workspace<Shared: Any> + Sized + 'static {
     /// The module of the data the workspace edits, whose documents are of its kind.
@@ -24,9 +28,21 @@ pub trait KindWorkspace: Workspace<Shared: Any> + Sized + 'static {
     /// What the New menu says a document of the kind is.
     const DETAIL: &'static str;
     const ICON: icara::Icon;
+    /// The narrowest its thumbnail still reads, in logical pixels. Narrower places show the icon.
+    const THUMBNAIL_FROM: f32 = 0.0;
 
     /// The workspace of a new tab of `data`.
     fn open(data: DataId, cache: Arc<model_cache::ModelCache>) -> Self;
+
+    /// The thumbnail of `data` of `view`, drawn as models and lines land in `cache`, `None` to
+    /// show the model it builds to.
+    fn thumbnail(
+        _cache: Arc<model_cache::ModelCache>,
+        _view: Arc<ProjectView>,
+        _data: DataId,
+    ) -> Option<Drawn> {
+        None
+    }
 
     /// What the tabs of the kind share, made once when the app starts with the app's `kinds`.
     fn shared(kinds: &Kinds, library: &LibraryState, guards: &PreviewGuards) -> Self::Shared;
@@ -61,9 +77,11 @@ pub struct Kind {
     label: &'static str,
     detail: &'static str,
     icon: icara::Icon,
+    thumbnail_from: f32,
     create: fn(&ProjectView, &mut ChangeBuilder, project::Path, LengthUnit) -> (DocumentId, DataId),
     shared: fn(&Kinds, &LibraryState, &PreviewGuards) -> Box<dyn Any>,
     open: fn(DataId, Arc<model_cache::ModelCache>) -> Box<dyn Dispatch>,
+    thumbnail: fn(Arc<model_cache::ModelCache>, Arc<ProjectView>, DataId) -> Option<Drawn>,
     has_draft: fn(&ProjectView, DataId) -> bool,
     copy_user: fn(&ProjectView, DataId, DataId, &mut ChangeBuilder),
     kept_draft: fn(&ProjectView, DataId) -> Result<Option<String>, serde_json::Error>,
@@ -85,9 +103,11 @@ impl Kind {
             label: W::LABEL,
             detail: W::DETAIL,
             icon: W::ICON,
+            thumbnail_from: W::THUMBNAIL_FROM,
             create: create::<W>,
             shared: shared::<W>,
             open: open::<W>,
+            thumbnail: W::thumbnail,
             has_draft: W::has_draft,
             copy_user: copy_user::<W>,
             kept_draft: W::kept_draft,
@@ -120,6 +140,23 @@ impl Kind {
     #[must_use]
     pub fn placeholder(kind: Option<Self>) -> icara::Icon {
         kind.map_or(icara::Icon::Part, Self::icon)
+    }
+
+    /// Whether its thumbnail still reads at `width` logical pixels.
+    #[must_use]
+    pub fn thumbnail_reads_at(self, width: f32) -> bool {
+        width >= self.thumbnail_from
+    }
+
+    /// The thumbnail its workspace draws of `data`, `None` to show the model it builds to.
+    #[must_use]
+    pub fn thumbnail(
+        self,
+        cache: &Arc<model_cache::ModelCache>,
+        view: &Arc<ProjectView>,
+        data: DataId,
+    ) -> Option<Drawn> {
+        (self.thumbnail)(Arc::clone(cache), Arc::clone(view), data)
     }
 
     /// Plans a new document of this kind at `at` that shows lengths in `length`, returning it and
@@ -424,7 +461,7 @@ pub struct Show<'a> {
     pub shown: bool,
     pub layout: workspace::Layout,
     /// The instance of an assembly the data is edited at in place, `None` in its own tab.
-    pub in_place: Option<workspace::InPlace>,
+    pub in_place: Option<&'a workspace::InPlace>,
     pub read_only: bool,
 }
 
@@ -446,13 +483,17 @@ impl<'a> Show<'a> {
             loading: self.loading,
             shown: self.shown,
             layout: self.layout,
-            in_place: self.in_place,
+            in_place: self.in_place.copied(),
             read_only: self.read_only,
         }
     }
 }
 
 /// The calls of [`Workspace`] with the messages and shared state of every kind alike.
+#[expect(
+    clippy::large_types_passed_by_value,
+    reason = "lending a workspace what it shows copies it a few times a frame"
+)]
 trait Dispatch {
     fn viewport_plugins(&self, embedding: &Embedding) -> Vec<viewport::DynamicViewportPlugin>;
     fn toolbar(&self, show: Show<'_>) -> Vec<icara::ToolGroup<WorkspaceMessage>>;
@@ -905,6 +946,7 @@ fn map_panels<'a, M: 'a>(
         view_controls: panels.view_controls.map(map),
         dialog: panels.dialog.map(|dialog| dialog.map(wrap)),
         overlays: panels.overlays.into_iter().map(map).collect(),
+        asks: panels.asks,
         title_menu: panels
             .title_menu
             .into_iter()
@@ -920,6 +962,6 @@ fn map_panels<'a, M: 'a>(
             content: map(controls.content),
             height: controls.height,
         }),
-        notice: panels.notice,
+        notice: panels.notice.map(|notice| notice.map(wrap)),
     }
 }

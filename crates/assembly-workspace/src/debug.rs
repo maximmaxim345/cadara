@@ -226,6 +226,7 @@ impl AssemblyWorkspace {
                 RowTarget::Copy(nth_copy(arg)?),
                 iced::Point::new(200.0, 300.0),
             ),
+            "insert" if arg == "file" => Message::Picker(PickerMessage::FromFile),
             "motionlink" => Message::AddMotionLink(nth_joint(arg)),
             "linkmotion" => {
                 let (side, number) = arg.split_once('=')?;
