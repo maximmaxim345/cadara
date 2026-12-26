@@ -370,9 +370,10 @@ none, since a card would only repeat its label.
 - Mouse: the card opens once the pointer rested on the label, on one choice or
   on a checkbox for 0.8 s. On a label it lists every choice that has words of
   its own. An open card goes on to the next option at once. A press closes it
-  until the pointer rests on something else. The box of a number and a pick
-  field open none, only their labels, so nothing covers the view while the
-  user types or picks.
+  until the pointer rests on something else, and opens none for an option it
+  put under the resting pointer. The box of a number and a pick field open
+  none, only their labels, so nothing covers the view while the user types or
+  picks.
 - Finger: under touch density a small `?` stands after such a label. The
   whole label takes the tap, and the choices above and below it keep their
   44 px. A tap on it opens the card and the next tap anywhere closes it. A long

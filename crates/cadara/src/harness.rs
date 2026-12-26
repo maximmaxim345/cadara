@@ -2239,6 +2239,40 @@ impl ShellHarness {
         )));
     }
 
+    /// Moves the mouse to `at` over the widgets that keep their state and draws a frame there.
+    pub fn ui_move(&mut self, at: iced::Point) {
+        self.ui.cursor = at;
+        self.ui_event(&iced::Event::Mouse(iced::mouse::Event::CursorMoved {
+            position: at,
+        }));
+        self.ui_frame();
+    }
+
+    /// Whether a text of the window, one of an open tip too, reads `text`.
+    pub fn ui_shows(&mut self, text: &str) -> bool {
+        struct Find<'a>(&'a str, bool);
+        impl iced::advanced::widget::Operation for Find<'_> {
+            fn traverse(
+                &mut self,
+                operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
+            ) {
+                operate(self);
+            }
+
+            fn text(
+                &mut self,
+                _id: Option<&iced::widget::Id>,
+                _bounds: iced::Rectangle,
+                text: &str,
+            ) {
+                self.1 |= text == self.0;
+            }
+        }
+        let mut find = Find(text, false);
+        self.ui_operate(&mut find);
+        find.1
+    }
+
     /// The name of the control with the keyboard's ring.
     pub fn ui_ring(&mut self) -> Option<String> {
         self.ui_operate(&mut icara::focus::Walk::default());
