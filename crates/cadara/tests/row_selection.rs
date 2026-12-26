@@ -411,7 +411,7 @@ fn the_menu_of_a_row_outside_the_selection_selects_it_alone() {
 }
 
 #[test]
-fn several_rows_seed_no_tool_and_open_no_step() {
+fn several_rows_open_no_step_and_a_pattern_copies_all_that_make_something() {
     let mut part = part();
     part.msg("row:0");
     part.ui_key("F2");
@@ -423,7 +423,11 @@ fn several_rows_seed_no_tool_and_open_no_step() {
     assert!(!part.has_dialog());
     assert!(part.ui_field("inline-rename").is_none());
     part.msg("add:pattern");
-    assert!(dump_line(&part, "debug dump fields:").contains("Features=None"));
+    let fields = dump_line(&part, "debug dump fields:");
+    assert!(
+        fields.contains("Features=Some(\"1 feature\")"),
+        "a sketch makes nothing to copy: {fields}"
+    );
     part.msg("cancel");
     part.msg("row:1");
     part.msg("add:pattern");

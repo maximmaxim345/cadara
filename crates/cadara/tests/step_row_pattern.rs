@@ -1,8 +1,9 @@
-//! The `Pattern` tile the suggestion bar offers for a step selected in the Design tree.
+//! What a new Pattern takes from steps selected in the Design tree, and what of it a feature picked
+//! later leaves alone.
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::WorkspaceHarness;
-use modeling_module::operation::pattern::PatternSource;
+use modeling_module::operation::pattern::{Axis, Pattern, PatternSource};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::ModelingModule;
 
@@ -73,4 +74,89 @@ fn a_suppressed_step_greys_its_pattern_tile() {
 fn a_sketch_offers_no_pattern() {
     let mut part = box_with_a_pin();
     assert!(!tiles(&mut part, 2).contains("Pattern"));
+}
+
+/// The pattern of the open dialog.
+fn drafted(part: &WorkspaceHarness) -> Pattern {
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    let draft = data.session_data.draft.as_ref().expect("a dialog is open");
+    let ModelingOperation::Pattern(pattern) = &draft.item.operation else {
+        panic!("a pattern, got {:?}", draft.item.operation);
+    };
+    pattern.clone()
+}
+
+/// The direction and the spacing of the open Linear pattern.
+fn direction_and_spacing(part: &WorkspaceHarness) -> (Axis, f64) {
+    let Pattern::Linear {
+        direction, spacing, ..
+    } = drafted(part)
+    else {
+        panic!("a linear pattern");
+    };
+    (direction, spacing)
+}
+
+/// The box with an open Linear pattern of nothing.
+fn empty_pattern() -> WorkspaceHarness {
+    let mut part = box_with_a_pin();
+    part.msg("add:pattern");
+    part.msg("ptype:linear");
+    part
+}
+
+#[test]
+fn a_pattern_copies_every_selected_step_that_makes_something() {
+    let mut part = box_with_a_pin();
+    let steps: Vec<_> = {
+        let view = part.view();
+        let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+        data.persistent.steps().iter().map(|s| s.id).collect()
+    };
+    part.msg("row:0");
+    part.msg("rowsto:3");
+    part.msg("add:pattern");
+    let mut sources = drafted(&part).source_steps().to_vec();
+    sources.sort();
+    let mut extrudes = vec![steps[1], steps[3]];
+    extrudes.sort();
+    assert_eq!(sources, extrudes, "both extrudes and neither sketch");
+}
+
+#[test]
+fn the_first_feature_fits_a_pattern_nobody_changed() {
+    let mut part = empty_pattern();
+    let before = direction_and_spacing(&part);
+    part.msg("row:3");
+    assert_eq!(drafted(&part).source_steps().len(), 1);
+    assert_ne!(direction_and_spacing(&part), before);
+}
+
+#[test]
+fn a_chosen_direction_stays_when_a_feature_is_picked() {
+    for direction in ["axis:y", "axis:x", "Flip"] {
+        let mut part = empty_pattern();
+        if direction == "Flip" {
+            let flip = part.ui_text(direction).expect("the Direction flips");
+            part.ui_click(flip.center());
+        } else {
+            part.msg(direction);
+        }
+        let before = direction_and_spacing(&part);
+        part.msg("row:3");
+        assert_eq!(drafted(&part).source_steps().len(), 1, "{direction}");
+        assert_eq!(direction_and_spacing(&part), before, "{direction}");
+    }
+}
+
+#[test]
+fn a_typed_spacing_stays_when_a_feature_is_picked() {
+    let mut part = empty_pattern();
+    part.msg("value:spacing=7");
+    let before = direction_and_spacing(&part);
+    part.msg("row:3");
+    assert_eq!(drafted(&part).source_steps().len(), 1);
+    assert_eq!(direction_and_spacing(&part), before);
+    assert!((before.1 - 7.0).abs() < 1e-9);
 }
