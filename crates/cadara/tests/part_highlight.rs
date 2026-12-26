@@ -185,6 +185,67 @@ fn a_shift_or_ctrl_click_on_a_face_adds_it_to_the_part_selection() {
 }
 
 #[test]
+fn hiding_a_part_takes_its_faces_and_edges_out_of_the_selection() {
+    let mut part = extruded(&TWO_PLATES);
+    part.click_world(TOP);
+    part.click_world_holding(SECOND_TOP, iced::keyboard::Modifiers::SHIFT);
+    // The front edge of the second plate's top.
+    part.click_world_holding([70.0, 0.0, 10.0], iced::keyboard::Modifiers::SHIFT);
+    assert_eq!(view_picks(&part), 3);
+    part.msg("parthide:1");
+    assert_eq!(view_picks(&part), 1, "the face of the first plate stays");
+    part.msg("parthide:0");
+    assert_eq!(view_picks(&part), 0);
+    part.msg("parthide:1");
+    part.msg("add:fillet");
+    assert_eq!(view_picks(&part), 0, "the Fillet starts without edges");
+}
+
+#[test]
+fn isolating_a_part_takes_the_faces_of_the_others_out_of_the_selection() {
+    let mut part = extruded(&TWO_PLATES);
+    part.click_world(TOP);
+    part.click_world_holding(SECOND_TOP, iced::keyboard::Modifiers::SHIFT);
+    part.msg("partisolate:0");
+    assert_eq!(view_picks(&part), 1, "the face of the first plate stays");
+}
+
+#[test]
+fn hiding_a_sketch_takes_its_regions_and_curves_out_of_the_selection() {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:rect");
+    part.click_sketch(0.0, 0.0);
+    part.click_sketch(40.0, 25.0);
+    part.msg("finish");
+    let picks = |part: &WorkspaceHarness| {
+        let state = part.view_state();
+        (
+            state.view.picked_regions.len(),
+            state.view.picked_curves.len(),
+        )
+    };
+    part.click_world([20.0, 12.5, 0.0]);
+    part.click_world_holding([20.0, 0.0, 0.0], iced::keyboard::Modifiers::SHIFT);
+    assert_eq!(picks(&part), (1, 1));
+    part.msg("eye:0");
+    assert_eq!(picks(&part), (0, 0));
+}
+
+#[test]
+fn an_open_dialog_keeps_its_picks_on_a_part_that_is_hidden() {
+    let mut part = extruded(&TWO_PLATES);
+    part.click_world([70.0, 0.0, 10.0]);
+    part.msg("add:fillet");
+    part.msg("parthide:1");
+    part.msg("accept");
+    part.msg("parthide:1");
+    let faces = part.built().bodies[1].shape.faces().count();
+    assert_eq!(faces, 7, "the picked edge is rounded");
+}
+
+#[test]
 fn a_combine_highlights_the_bodies_of_both_fields_while_either_picks() {
     let mut part = extruded(&[([0.0, 0.0], [40.0, 25.0]), ([60.0, 0.0], [80.0, 25.0])]);
     let (first, second) = (part_body(&part, 0), part_body(&part, 1));

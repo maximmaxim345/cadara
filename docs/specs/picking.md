@@ -46,6 +46,10 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   sketch draws its curves, and every region when selected, faded where the
   model hides them.
 - Reference images never take viewport clicks (`reference-images.md`).
+- Hiding a part takes its faces and edges out of the selection and hiding a
+  sketch its regions and curves, like a hidden datum plane, also when
+  Isolate, a folder or a named view hides them. The rest stays selected. An
+  open dialog keeps the picks its fields hold.
 - In plain selection the Design tree shows the steps that made the picked
   faces, edges, regions and curves selected, and the Parts panel their
   bodies.

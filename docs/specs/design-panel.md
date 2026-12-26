@@ -489,7 +489,8 @@ Rules:
 - Click a body in the viewport with nothing else armed: selects its face (see
   sketch spec), and the owning part row gets a light hover fill so the user
   sees which part the face belongs to.
-- Eye: hides the part in the viewport and excludes it from picking. Kept per
+- Eye: hides the part in the viewport and excludes it from picking, its
+  selected faces and edges leave the selection (`picking.md`). Kept per
   user in the document's `PersistentUserData`, no undo entry (see decision 2).
 - F2 / double-click the name / context `Rename`: inline rename, same rules as
   Design. Renaming a part is undoable.
