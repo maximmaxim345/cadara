@@ -141,7 +141,8 @@ proposal: where the text below depends on one, it names the open point.
     a change of a part or assembly this document used at that time
     (section 3).
   - The marks after the selected one are pale, solid or hollow as before,
-    since the view doesn't show their changes.
+    since the view doesn't show their changes. They stay darker than the
+    line, so a finger finds them.
   - Where marks crowd at the current zoom, a run of them draws as narrow
     lines (2 px wide, 16 px tall), dark or grey by the same rule, so a
     burst of activity reads as a dense patch. Zooming in spreads them back
@@ -167,7 +168,7 @@ proposal: where the text below depends on one, it names the open point.
   History opens, the row names the timeline's newest change and says below
   it what History is for, in place of the date: "See how the design looked
   before. To change it, close History.", on a Phone held upright only the
-  first sentence. In the short row of a Phone held sideways and the one
+  first sentence. At the end of another branch it reads "Present" there. In the short row of a Phone held sideways and the one
   beside or above a dialog it reads "Present" there. While `Present` and the newest mark differ,
   "Includes later changes of other documents" follows where a later change
   was made in another document, else "Includes later changes without a mark

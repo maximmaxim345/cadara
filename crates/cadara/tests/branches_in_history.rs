@@ -246,9 +246,17 @@ fn all_branches_show_a_row_each_and_a_name_picks_its_branch() {
         "the start of Tall and its change: {all:?}"
     );
 
+    let says_purpose = |shell: &ShellHarness| {
+        let texts = shell.texts();
+        texts
+            .iter()
+            .any(|text| text.starts_with("See how the design looked before."))
+    };
+    assert!(says_purpose(&shell), "at the present of Main");
     shell.click_text("Tall");
     let dump = shell.history_dump();
     assert!(has(&dump, "branch Tall, the project on Main, all branches"));
+    assert!(!says_purpose(&shell), "at the end of Tall");
     // Back along Tall's row onto the row of Main it came from.
     shell.key("Home");
     let dump = shell.history_dump();

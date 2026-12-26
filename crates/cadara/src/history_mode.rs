@@ -1871,7 +1871,9 @@ impl App {
             |row| format!("{} · {}", row.name, point.words.label),
         );
         // At the present what the row names is on screen, so this says what History is for instead.
-        let place = if whole && !sideways(page) && history.selected == history.present() {
+        // The end of another branch is not what closing History leads to.
+        let present = history.selected == history.present() && history.preview().is_none();
+        let place = if whole && !sideways(page) && present {
             place[0] = if room < PURPOSE { SEE } else { SEE_AND_LEAVE }.into();
             place.join(" ")
         } else {
