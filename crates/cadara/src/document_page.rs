@@ -964,7 +964,13 @@ impl App {
                 around(below, AroundMessage::Prompt)
             }
         });
-        let below = iced::widget::sensor(container(below))
+        // The note wraps beside the view cube, which the popover covers.
+        let width = if self.sheet.chip_open {
+            f32::INFINITY
+        } else {
+            page.window.width - page.layout().cube - at.x
+        };
+        let below = iced::widget::sensor(container(below).max_width(width))
             .key(key)
             .on_show(under_chip)
             .on_resize(under_chip);

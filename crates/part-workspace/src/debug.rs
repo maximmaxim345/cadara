@@ -578,6 +578,12 @@ impl PartWorkspace {
                 (solved.status, solved.state)
             });
             let constraints = Self::active_sketch(cx).map(|(_, sketch)| sketch.constraints.len());
+            if let Some(outline) = self.open_outline(cx) {
+                lines.push(format!(
+                    "debug dump open outline: {} loose ends",
+                    outline.ends.len()
+                ));
+            }
             lines.push(format!(
                 "debug dump sketch: armed={:?} picks={:?} selection={:?} hover={:?} at={:?} dof={dof:?} constraints={constraints:?} model_picks={}",
                 Self::armed_constraint(cx),

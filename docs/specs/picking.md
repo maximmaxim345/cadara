@@ -353,6 +353,16 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   of the last one (`contour-flange.md`).
 - Selected faces and a Parts row choose the bodies of a Scale, in place of
   the only body it starts with.
+- While an Extrude, a Revolve or a Coil with a drawn section waits for
+  its first profile and no shown sketch encloses anything, its status block
+  names the newest sketch no step uses ("Sketch 1 has no closed shape to
+  extrude. Join the ends marked in the view.") with `Edit Sketch 1`, which
+  drops the step and opens the sketch. The loose ends carry the rings of
+  `sketch.md` section 2. A sketch that looks like a path there, such as one
+  line, has no rings here either and reads "Draw a closed shape in it.".
+  A Sweep's path is open on purpose, so it marks no ends, offers no sketch
+  to edit and says "The profile needs a closed shape. Draw one in another
+  sketch, or pick Round."
 - Extrude takes selected regions over faces, and a sketch Mirror takes a
   selected construction line as its mirror line.
 - A Thread takes the round faces of the selection and fits its numbers to

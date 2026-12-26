@@ -275,6 +275,7 @@ impl PartWorkspace {
             .state
             .plugin_state::<ModelingViewportState>()
             .map_or_default(|s| s.outbox.step_notes.clone());
+        let no_profile = self.no_profile_line(cx, step);
         Self::tool(cx)
             .status(step, &self.dialog, &[], &[], &notes)
             .notes
@@ -282,6 +283,7 @@ impl PartWorkspace {
             .map(|n| n.text(Self::units(cx)))
             .chain(self.flip_note(cx, step).map(String::from))
             .map(icara::StatusLine::info)
+            .chain(no_profile)
             .collect()
     }
 

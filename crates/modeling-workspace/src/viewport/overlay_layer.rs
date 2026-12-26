@@ -66,7 +66,7 @@ pub use reference_images::decoding as image_decoding;
 use reference_images::ImageRenderer;
 use sketch_buffers::{sketch_buffers, SketchBuffers};
 use sketch_overlay::OverlayBuffers;
-use snap_markers::{calibration_marks, snap_markers};
+use snap_markers::{calibration_marks, loose_end_rings, snap_markers};
 pub use strokes::Segment;
 use strokes::{Stroke, StrokeBuffer, StrokeDepth, StrokeRenderer};
 use trails::trail_strokes;
@@ -146,6 +146,7 @@ pub(super) struct OverlayLayer {
     sketch: SketchMemo<SketchBuffers>,
     /// Joint snap markers, drawn over the model.
     snap_markers: Option<StrokeBuffer>,
+    loose_ends: Option<StrokeBuffer>,
     /// The shown axis and the offered origin axes.
     axes: Option<StrokeBuffer>,
     /// The part laid flat.
@@ -351,6 +352,7 @@ impl OverlayLayer {
             dimmed_faces: Vec::new(),
             sketch: SketchMemo::default(),
             snap_markers: None,
+            loose_ends: None,
             axes: None,
             flat_pattern: FlatStrokes::default(),
             trails: None,
@@ -599,6 +601,7 @@ impl OverlayLayer {
             sketch_buffers,
         );
         self.snap_markers = snap_markers(device, &content.state, &camera, bounds);
+        self.loose_ends = loose_end_rings(device, &content.state, &camera, bounds);
         self.axes = axis_strokes(device, &content.state, &camera, bounds);
         self.flat_pattern
             .update(device, content.state.inbox.flat_pattern.as_ref());
@@ -888,6 +891,16 @@ impl OverlayLayer {
         // Sketch overlay: dim the model, shade regions, draw the sketch.
         if let Some(overlay) = &sketch.overlay {
             self.draw_overlay(render_pass, overlay, mesh_drawable);
+        }
+        if let Some(rings) = &self.loose_ends {
+            self.strokes.draw(
+                render_pass,
+                rings,
+                StrokeDepth::Overlay,
+                false,
+                |s| self.colors.stroke(s),
+                &self.camera_bind_group,
+            );
         }
 
         for (buffer, count) in [&self.manipulator, &self.value_handle, &self.joint_handles]

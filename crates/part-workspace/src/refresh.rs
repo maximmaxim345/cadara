@@ -280,6 +280,7 @@ impl PartWorkspace {
         self.sync_densities(&cx.read());
         self.sync_flat_pattern(cx);
         self.sync_single_pick(&cx.read());
+        self.sync_open_outline(&cx.read());
         self.sync_step_highlight(&cx.read());
         self.sync_part_highlight(&cx.read());
         self.sync_export(&cx.read());
