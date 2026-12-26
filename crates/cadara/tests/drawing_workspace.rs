@@ -1561,6 +1561,57 @@ fn a_dialog_names_the_view_on_the_title_block() {
 }
 
 #[test]
+fn the_dialog_warns_while_a_view_lies_on_another() {
+    let _serial = serial();
+    let mut shell = new_drawing();
+    let says = "Iso lies on Front. Choose a smaller scale or drag it.";
+    shell.workspace_msg("baseview");
+    shell.workspace_msg("viewfrom:iso");
+    lay_out(&mut shell);
+    assert!(!shell.shows_text(says), "it has a place of its own");
+    // No place is free for one this large.
+    shell.workspace_msg("scale:2:1");
+    lay_out(&mut shell);
+    assert!(shell.shows_text(says), "{:#?}", shell.texts());
+    shell.workspace_msg("scale:1:2");
+    lay_out(&mut shell);
+    assert!(!shell.shows_text(says));
+
+    // Dropped on the front view, and beside it again.
+    let [from, front] = ["draft", "Front"].map(|name| on_screen(&shell, name));
+    let by = [front.x - from.x, front.y - from.y];
+    swipe(&mut shell, false, from, by, false);
+    lay_out(&mut shell);
+    assert!(shell.shows_text(says), "{:#?}", shell.texts());
+    let on_front = on_screen(&shell, "draft");
+    swipe(&mut shell, false, on_front, by.map(|by| -by), false);
+    lay_out(&mut shell);
+    assert!(!shell.shows_text(says));
+}
+
+#[test]
+fn on_a_phone_the_warning_stands_above_the_suggestion_bar() {
+    let _serial = serial();
+    let (mut shell, widen) = with_growing_side();
+    widen(&mut shell, 280.0);
+    let says =
+        "There is no room for Right next to Front. Choose a smaller scale or a larger sheet.";
+    shell.resize(390.0, 844.0);
+    shell.key("Escape");
+    lay_out(&mut shell);
+    let note = shell.text_bounds(says).expect("the sheet says it");
+    let bar = shell.text_bounds("Nothing selected").expect("the bar");
+    let zoom = number(&shell.dump()[0], "zoom=");
+    let views = ["Front", "Right"]
+        .map(|name| f64::from(on_screen(&shell, name).y) + size(&shell, name)[1] / 2.0 * zoom);
+    for bottom in views {
+        assert!(f64::from(note.y) > bottom, "{note:?} covers {bottom}");
+    }
+    let below = bar.y - (note.y + note.height);
+    assert!((0.0..60.0).contains(&below), "{note:?} over {bar:?}");
+}
+
+#[test]
 fn other_paper_keeps_the_views_in_their_share_of_the_sheet() {
     let _serial = serial();
     let mut shell = with_side();

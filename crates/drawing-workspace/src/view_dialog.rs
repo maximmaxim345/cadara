@@ -835,6 +835,19 @@ impl DrawingWorkspace {
             .into()
     }
 
+    /// What the view `id` of `drawing` lies on, and what helps.
+    fn lies_on(cx: &ViewCx<'_>, drawing: &Drawing, id: Uuid) -> Option<String> {
+        let state = Self::state(cx)?;
+        // Without its lines the size of a view is a guess.
+        let mut views = (state.sheet.views.iter()).filter(|view| view.picture.0.is_some());
+        let area = views.clone().find(|view| view.id == id)?.area();
+        let below = views.find(|view| view.id != id && view.area().overlaps(&area))?;
+        let [name, below] = [id, below.id].map(|id| name_of(drawing, id));
+        Some(format!(
+            "{name} lies on {below}. Choose a smaller scale or drag it."
+        ))
+    }
+
     /// What keeps a view from its place on the sheet, the first among `of` and the side views that
     /// move with it, or among all without one: a warning for one the sheet has no room for, else a
     /// note for one that passes the border or lies on the title block.
@@ -899,6 +912,8 @@ impl DrawingWorkspace {
         // The status already says that what it showed is gone.
         let hint = (self.blocker(cx)).filter(|_| trouble != Some(Trouble::Gone));
         let (misfit, passes) = self.misplaced(cx, Some(dialog.id));
+        let covers = || Self::lies_on(cx, &preview, dialog.id).map(icara::StatusLine::warning);
+        let misfit = misfit.or_else(covers);
         // Above the footer, so the inputs stay in place when a line comes or goes.
         let below = lines(hint.map(str::to_owned).into_iter().chain(passes));
         let status: Vec<_> = (status.into_iter()).chain(gone).chain(misfit).collect();

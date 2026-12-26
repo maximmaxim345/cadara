@@ -158,8 +158,9 @@ yet" lists the rest.
     Moving is left out when the views in that row are larger than the sheet
     together.
 - The sheet says the same below the selected view, or below the first one with a
-  warning when that has none. While a view is dragged and while a dialog is open,
-  which says it itself, the sheet doesn't.
+  warning when that has none. On a phone and an upright tablet it says so above
+  the suggestion bar, clear of the views. While a view is dragged and while a
+  dialog is open, which says it itself, the sheet doesn't.
 - The Sheets panel lists the sheets with paper and scale and under each its
   views with what they show, a side view under the one it belongs to. A double
   click on a sheet opens its dialog. A right press on a row opens `Edit`,
@@ -221,9 +222,10 @@ yet" lists the rest.
   `Direction`, or to `Seen from` for a side view, so the view is chosen
   without `All inputs`.
 - The dialog warns when the sheet has no room for the view or a side view of it,
-  in the words of "The sheet on screen". Else it says when the view passes the
-  border of the sheet or lies on the title block, and names its first side view
-  that does.
+  in the words of "The sheet on screen", or when the view lies on another one:
+  "Iso lies on Front. Choose a smaller scale or drag it." It also says when the
+  view passes the border of the sheet or lies on the title block, and names its
+  first side view that does.
 - `Accept` is greyed with its reason while nothing is picked, when what the
   view showed was deleted, and for the first view of a drawing until its model
   is built, since the scale of the sheet comes from it.
