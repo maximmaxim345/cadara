@@ -12,7 +12,7 @@ and edge names (`naming.md`), the step dialogs (`steps.md`).
 
 ## What the user does
 
-1. Combine sits in the Create group after Shell, in the toolbar and the
+1. Combine sits in the Create group after Lid, in the toolbar and the
    tool gallery, and the tool search finds it by its name. It is greyed
    with "Make two bodies first" while the part has fewer than two bodies.
    It has no key.

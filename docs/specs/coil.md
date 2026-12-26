@@ -18,7 +18,7 @@ seeds the tool).
 
 ## What the user does
 
-1. Coil sits in the Create group after Loft, before Hole, in the toolbar
+1. Coil sits in the Create group after Loft, before Gear, in the toolbar
    and the tool gallery, and the tool search finds it by its name and by
    "spring", "helix" and "spiral". It is never greyed: on an empty part it
    makes the first body. It has no key.
