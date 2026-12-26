@@ -1038,6 +1038,7 @@ impl<'a> WalkState<'a> {
         };
         let cut_from = |targets: &[Shape], tools: &[Shape], fuzzy| -> Result<_, CutError> {
             let (op, cut) = cut_solids(targets, tools, fuzzy)?;
+            let cut = touching::without_tools(cut, targets, tools, tool_volume);
             let result = with_untouched(cut, &untouched);
             if result.solids().is_empty() {
                 return Err(if can_remove_all() {

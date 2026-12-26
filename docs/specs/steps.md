@@ -1123,6 +1123,14 @@ in whole millimeters or twentieths of an inch.
   would be a closed hollow: "Instance 2 would be a closed hollow, as the body
   reaches further out there than at the original. Pattern only the cut,
   without the other steps.".
+- A copy of a cut whose faces are freeform, like a cut with a Fillet in a wall
+  revolved from a spline, counts only once the body lost all of the copy and
+  nothing else. The kernel tries again with faces up to 0.001 mm apart taken
+  as touching. When that doesn't help either, the copies are cut without the
+  look, since the kernel measures a tiny change on a large body badly. Where
+  the volume of the body then can't come from the copies, the Pattern fails
+  and leaves the body as it was: "The pattern copies could not be combined
+  with the body. Try another spacing or count.".
 - A Pattern copy that lands on its original adds nothing and shows an info
   line: "The mirrored copy lands on the original, so this adds nothing.",
   "Every copy lands on the original, so this adds nothing." when all copies
