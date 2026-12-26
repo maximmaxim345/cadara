@@ -190,6 +190,31 @@ fn a_print_lays_the_parts_side_by_side_and_opens_the_file_in_the_chosen_slicer()
     assert!(part.dump().iter().any(|line| line.starts_with(printer)));
 }
 
+#[test]
+fn a_long_name_of_a_slicer_stays_on_one_line() {
+    let mut part = boxes(1);
+    part.msg("print");
+    part.msg(
+        "printslicer:/opt/PrusaSlicer-2.8.1+linux-x64-newer-distros-GTK3-202409181416.AppImage",
+    );
+    let named = |part: &mut WorkspaceHarness| {
+        let texts = part.ui_texts().into_iter();
+        let named = texts.filter(|(text, _)| text.starts_with("PrusaSlicer"));
+        let mut named: Vec<_> = named.map(|(_, at)| at).collect();
+        // A shortened text is told in full and as drawn.
+        named.dedup();
+        named
+    };
+    let closed = named(&mut part);
+    part.msg("printslicers");
+    let open = named(&mut part);
+    assert_eq!((closed.len(), open.len()), (1, 2), "{open:?}");
+    for name in open {
+        assert!(name.height <= closed[0].height + 1.0, "{name:?}");
+        assert!(name.width > 100.0, "{name:?}");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn the_file_opens_in_the_systems_program_unless_it_has_none() {

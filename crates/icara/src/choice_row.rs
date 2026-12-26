@@ -126,9 +126,20 @@ pub fn menu_row_with<'a, Message: Clone + 'a>(
             let detail = choice
                 .detail
                 .map(|detail| text(detail).size(TEXT_SMALL).color(DIMMED_INK));
-            let content = row![text(choice.label).size(TEXT_BODY).color(INK).width(labels)]
-                .push(detail)
-                .align_y(iced::Alignment::Center);
+            let label: Element<'_, Message> = if detail.is_some() {
+                text(choice.label)
+                    .size(TEXT_BODY)
+                    .color(INK)
+                    .width(labels)
+                    .into()
+            } else {
+                // Alone in its row, so a long name of a program takes all of it.
+                container(crate::ellipsized(choice.label, TEXT_BODY, f32::INFINITY))
+                    .width(Length::Fill)
+                    .clip(true)
+                    .into()
+            };
+            let content = row![label].push(detail).align_y(iced::Alignment::Center);
             button(content)
                 .style(move |_theme, status| button_style(status, choice.active, 0.0, RADIUS_SM))
                 .padding(padding(6.0, 8.0))
