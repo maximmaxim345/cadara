@@ -112,7 +112,7 @@ axes in phase 2):
 Insert or Move dialog fields, updated live while dragging and editable:
 
 ```
-┌ Insert Engine block ──────────────┐
+┌ Move Engine block ────────────────┐
 │ From Engine block                 │
 │ X                        [ 0 mm ] │
 │ Y                        [ 0 mm ] │
@@ -125,6 +125,11 @@ Insert or Move dialog fields, updated live while dragging and editable:
 │     Cancel      │     Accept      │
 └─────────────────┴─────────────────┘
 ```
+
+The Insert dialog keeps the six numbers behind a `Position` line, closed at
+first, since a new part is mostly pulled into place or joined. A click on the
+line opens them. While they are closed a typed number goes to the first of the
+part's sizes below, or nowhere without one. Move shows them at once.
 
 Moving a part later:
 - Select a part (viewport click or Parts row), press M or `Move` in its row's menu: a
@@ -464,7 +469,9 @@ room.", in a browser also "The desktop app shows more." It keeps its
 place, its joints hold as always and an export contains it, so the same
 assembly differs between devices only in what it draws.
 
-The menu of a Parts row has `Rename` (this instance), `Move` (M),
+The menu of a Parts row has `Rename` (this instance, but the part itself where
+a part made in this Assembly is placed once, so the Parts panel and the `Parts`
+of the part's own tab show one name), `Move` (M),
 `Parameters` (section 11), `Make flexible` and `Positions` for a placed
 assembly (section 14), `Ground`/`Unground`, `Open` (its source in its own
 tab, as a double-click does), `Edit in place` (`edit-in-place.md`), `Move to
@@ -951,11 +958,13 @@ Where the user sets them:
   placement fields when the placed part has parameters (Onshape
   configures on insert).
 - The row menu of an instance in the Parts panel has `Parameters`,
-  which opens the same instance draft with only the `Parameters` group,
+  which opens the same instance draft with only the part's sizes,
   titled "Parameters of Leg 2". It is greyed with "Leg has no
   parameters" for a part without any, and with "Only parts have
   parameters" for a placed assembly, whose joints section 14 sets. A held instance (jointed,
   grounded) can be configured too, which Move can't do.
+- The dialog heads the fields `Sizes of this copy only`, so nobody takes them
+  for the part's own.
 - One value field per parameter of the part, in the part's order,
   labeled with its name and the Assembly's unit for the part's value,
   showing the expression in effect and its value when it is no number in

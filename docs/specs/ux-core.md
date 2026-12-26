@@ -618,7 +618,7 @@ constraints) have their own checks.
 | Assembly, nothing selected, no parts | Insert, New part |
 | Assembly, nothing selected, parts placed | Insert, New part, Joint |
 | Assembly, its parts shown apart | Put together, then the tiles of the selection, or Insert, New part and Joint with nothing selected (`assembly.md` section 12) |
-| One part | Joint (greyed with one part placed), Move (Edit joint, with its joint's glyph, for a part a joint places, greyed for a grounded or held one), Pattern (Edit pattern when one copies it, Fill holes when it fits free holes), Open, Hide or Show, Ground or Unground, Edit in place (greyed with its reason, `edit-in-place.md` section 1) |
+| One part | Joint (greyed with one part placed), Move (Edit joint, with its joint's glyph, for a part a joint places, greyed for a grounded or held one), Pattern (Edit pattern when one copies it, Fill holes when it fits free holes), Edit in place (greyed with its reason, `edit-in-place.md` section 1), Open, Hide or Show, Ground or Unground |
 | The part Insert just placed | Insert, then as One part, until something else is selected or a dialog opens |
 | Two parts | Joint (both snaps filled, not for two copies of patterns), Measure, Pattern |
 | More than two parts | Pattern |

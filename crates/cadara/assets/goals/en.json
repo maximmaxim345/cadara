@@ -890,17 +890,10 @@
       ],
       "start": "assembly",
       "steps": [
-        {
-          "text": "Click [New part]. It opens in a tab of its own, so switch back to the assembly.",
-          "small": "Click [New part]. It opens on its own, so click its name at the bottom and pick the assembly again."
-        },
-        {
-          "text": "Click the new part in the [Parts] list, then [Edit in place].",
-          "small": "Click the round button at the bottom left, then the new part in the [Parts] list. Close the list with the same button, then click [Edit in place]."
-        },
-        "Click [Sketch], then a blue square. The other parts show faintly to draw beside.",
+        "Click [New part]. The other parts stay in view, shown faintly.",
+        "Click [Sketch], then a blue square.",
         "Draw a closed shape. Click [Finish and extrude], set the Depth and click [Accept].",
-        "Click the ‹ with the name of the assembly to go back to it."
+        "Click the ‹ with the name of the assembly to go back to it. To change the part later, click it, then [Edit in place]."
       ]
     }
   ]

@@ -84,6 +84,8 @@ pub struct AssemblyWorkspace {
     pattern_field: Option<assembly_module::tool::pattern::PatternField>,
     /// The parts the Parts field last marked in the view, to tell a new click from them.
     shown_parts: Vec<Uuid>,
+    /// The new part whose dialog shows the numbers that place it.
+    position_open: Option<Uuid>,
     /// What the Pattern dialog keeps beside its draft, `None` until it is read off a draft that
     /// came back without it.
     pattern_dialog: Option<assembly_module::tool::pattern::PatternDialog>,
@@ -203,6 +205,7 @@ impl AssemblyWorkspace {
             joint_dialog: assembly_module::tool::joint::JointDialog::default(),
             pattern_field: None,
             shown_parts: Vec::new(),
+            position_open: None,
             pattern_dialog: None,
             holes: None,
             open_patterns: std::collections::BTreeSet::new(),

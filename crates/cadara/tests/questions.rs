@@ -60,11 +60,8 @@ fn questions() -> [(&'static str, ShellHarness); 5] {
     placed_part.workspace_msg("partdelete:1");
 
     let mut inline_part = pair("Assembly");
-    let assembly = inline_part.tab_data();
     inline_part.workspace_msg("newpart");
-    if inline_part.tab_data() != assembly {
-        inline_part.msg("tab:1");
-    }
+    inline_part.msg("backtohost");
     inline_part.workspace_msg("deletepart:0");
 
     let mut assembly_parameter = pair("Assembly");

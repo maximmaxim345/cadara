@@ -399,6 +399,18 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewpor
     graph
         .connect(sketch_overlay_node.output(), update_node.input_sketch())
         .expect("just created the nodes");
+    let around_click_node = graph
+        .add_node(scene_nodes::AroundClickNode, "around_click".to_string())
+        .unwrap();
+    graph
+        .connect(update_node.output(), around_click_node.input_state())
+        .expect("just created the nodes");
+    graph
+        .connect(
+            host_backdrop_node.output(),
+            around_click_node.input_backdrop(),
+        )
+        .expect("just created the nodes");
     let init_node = graph
         .add_node(scene_nodes::InitStateNode {}, "init".to_string())
         .unwrap();
@@ -413,7 +425,7 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewpor
         update_node: UpdateNodePorts {
             event_in: update_node.input_event(),
             state_in: update_node.input_state(),
-            state_out: update_node.output(),
+            state_out: around_click_node.output(),
         },
     }
     .into();

@@ -2247,6 +2247,9 @@ fn with_inline_part() -> (ShellHarness, DataId) {
     let assembly = shell.tab_data().unwrap();
     let plate = source_of(&shell, "Plate");
     shell.workspace_msg("newpart");
+    // It starts in place, the drawing is made from its own tab. It is placed after the two plates.
+    shell.msg("backtohost");
+    shell.workspace_msg("partopen:2");
     shell.settle();
     let part = shell.tab_data().unwrap();
     assert_ne!(part, assembly);

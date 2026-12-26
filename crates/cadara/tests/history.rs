@@ -206,9 +206,9 @@ fn a_change_of_the_assembly_around_an_inline_part_is_not_one_of_another_document
     shell.msg("newproject:History test");
     shell.msg("newassembly");
     shell.workspace_msg("newpart");
-    shell.msg("tab:1");
+    shell.msg("backtohost");
     shell.workspace_msg("addparam:width=10 mm");
-    shell.msg("tab:2");
+    shell.workspace_msg("partopen:0");
     shell.msg("history");
     let dump = shell.history_dump();
     assert!(has(&dump, "separate true"), "{dump:?}");
@@ -455,7 +455,7 @@ fn a_change_of_an_inline_part_carries_the_name_of_the_part() {
     assert_eq!(shell.tab_kind(), Some("Part"));
     add_datum(&mut shell);
     shell.msg("undo");
-    shell.msg("tab:1");
+    shell.msg("backtohost");
     assert_eq!(shell.tab_kind(), Some("Assembly"));
     shell.msg("history");
     let dump = shell.history_dump();
@@ -573,6 +573,8 @@ fn every_control_of_an_inline_part_that_writes_greys_in_history() {
     shell.msg("newproject:History test");
     shell.msg("newassembly");
     shell.workspace_msg("newpart");
+    shell.msg("backtohost");
+    shell.workspace_msg("partopen:0");
     add_datum(&mut shell);
     shell.msg("history");
     assert_writing_controls_grey(&mut shell, "menu:0");

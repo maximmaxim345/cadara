@@ -1740,7 +1740,7 @@ it takes and loses today. No node of a scene graph can fail yet.
 Assembly tabs (`src/viewport.rs`, `ModelingViewportPlugin`). Its scene graph
 nodes are in `src/viewport/scene_nodes.rs`: `ModelNode`, `MeshingNode`,
 `BeforeDraftNode` and its meshing, `SceneBoundsNode`, `SceneGeometryNode`,
-`SceneMaterialsNode`, `RenderNode`, `UpdateStateNode`, `InitStateNode`, plus sketch overlay and definition
+`SceneMaterialsNode`, `RenderNode`, `UpdateStateNode`, `AroundClickNode`, `InitStateNode`, plus sketch overlay and definition
 nodes (`sketch_overlay.rs`), the drafts of others as one more translucent
 volume of the overlay layer (`others_drafts.rs`), the nodes that find sketch regions
 (`sketch_regions.rs`) and reference images.
@@ -1856,6 +1856,10 @@ volume of the overlay layer (`others_drafts.rs`), the nodes that find sketch reg
   as the part was lit in the Assembly. The tracer lays its floor under
   the backdrop's positions too (`tracer::geometry::ground`), so the floor
   and its shadows lie where the Assembly has them.
+  A click that hits nothing of the part leaves `UpdateStateNode` as
+  `ViewRequest::Missed`, and `AroundClickNode` after it, the only node that
+  tries a click on the backdrop, names the instance hit, for the shell's
+  notice.
 - **Rendering.** `RenderPipeline` (`rendering.rs`) draws a frame in two
   stages sharing one render pass and its depth texture. The surface stage
   (`Surface`, `rendering/surface.rs`) draws the frame's `Scene` and writes

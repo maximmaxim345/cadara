@@ -294,7 +294,7 @@ fn every_dialog_and_page_is_told_whole() {
     // Its tip follows, which says the name and the material.
     let row = page.row("Untitled 1");
     assert!(row.starts_with("from Untitled 1, grounded, "), "{row}");
-    assert_eq!(page.row("Revolute 1"), "");
+    assert_eq!(page.row("Revolute 1"), "Untitled 1 (2) turns on Untitled 1");
     let (_, ground) = page.one(Role::Button, "Ground");
     assert_eq!(ground.description(), Some("Select a part to ground it"));
     assembly.workspace_msg("add:insert");

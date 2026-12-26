@@ -452,6 +452,27 @@ impl AssemblyWorkspace {
         seated.then_some(modeling_module::snap::SEATED)
     }
 
+    /// What `joint` lets its parts do, like "Arm turns on Bracket".
+    pub(crate) fn motion_note(&self, cx: &ViewCx<'_>, joint: &Joint) -> Option<String> {
+        let parts = [joint.first.as_deref()?, joint.second.as_deref()?].map(|snap| snap.instance);
+        let [moved, on] = match self.moved_by(cx, joint.id) {
+            Some(moved) if moved == parts[1] => [parts[1], parts[0]],
+            _ => parts,
+        };
+        let does = match joint.kind {
+            JointKind::Rigid => "is fixed to",
+            JointKind::Revolute => "turns on",
+            JointKind::Slider => "slides on",
+            JointKind::Cylindrical => "turns and slides on",
+            JointKind::Planar => "slides and turns flat on",
+            JointKind::Ball => "swivels on",
+        };
+        let [moved, on] = [moved, on].map(|part| Self::instance_name(cx, part));
+        let seated = self.seat_note(cx, joint);
+        let seated = seated.map_or_default(|note| format!(". {note}"));
+        Some(format!("{moved} {does} {on}{seated}"))
+    }
+
     /// Which pick or fix the joint draft still needs, `None` when it can be accepted.
     pub(crate) fn joint_blocker(&self, cx: &ViewCx<'_>) -> Option<String> {
         let blocker = Self::tool(cx).joint_blocker(None).or_else(|| {

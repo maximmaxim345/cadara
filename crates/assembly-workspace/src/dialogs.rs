@@ -1096,6 +1096,17 @@ impl AssemblyWorkspace {
         Self::step_distance(cx).map_or_else(|| Number::of(&draft.draft.item), |n| vec![n])
     }
 
+    /// Whether the open dialog places a new part with its numbers folded away.
+    fn position_folded(&self, cx: &ViewCx<'_>) -> bool {
+        Self::draft(cx).is_some_and(|draft| match &draft.draft.item {
+            DraftItem::Instance(instance) if !draft.parameters_only => {
+                matches!(draft.draft.origin, DraftOrigin::New(()))
+                    && self.position_open != Some(instance.id)
+            }
+            _ => false,
+        })
+    }
+
     /// The numbers of the open dialog that take a value.
     fn live_numbers(&self, cx: &ViewCx<'_>) -> Vec<Number> {
         let mut numbers = Self::dialog_numbers(cx);
@@ -1104,9 +1115,9 @@ impl AssemblyWorkspace {
     }
 
     /// The number of the open dialog that typing goes to: the one entered or Tabbed to last, else
-    /// the first, none while a part parameter field takes typing.
+    /// the first, none while a part parameter field takes typing or they are folded away.
     pub(crate) fn typing_target(&self, cx: &ViewCx<'_>) -> Option<Number> {
-        if self.override_target(cx).is_some() {
+        if self.override_target(cx).is_some() || self.position_folded(cx) {
             return None;
         }
         let numbers = self.live_numbers(cx);
@@ -1115,10 +1126,14 @@ impl AssemblyWorkspace {
             .or_else(|| numbers.first().copied())
     }
 
-    /// The part parameter field of the open Insert or Parameters dialog that typing goes to.
+    /// The part parameter field of the open Insert or Parameters dialog that typing goes to, the
+    /// first while the numbers above it are folded away.
     pub(crate) fn override_target(&self, cx: &ViewCx<'_>) -> Option<Uuid> {
+        let ids = Self::override_ids(cx);
+        let first = || ids.first().copied().filter(|_| self.position_folded(cx));
         self.override_target
-            .filter(|id| Self::override_ids(cx).contains(id))
+            .filter(|id| ids.contains(id))
+            .or_else(first)
     }
 
     /// The parameters of the drafted instance's part, in the order its dialog shows their fields.
@@ -1147,6 +1162,7 @@ impl AssemblyWorkspace {
         if direction == Direction::Forward && workspace_kit::ui::numbers::tab_leaves_number() {
             match over {
                 Some(current) => self.next_override(cx, current),
+                None if self.position_folded(cx) => {}
                 None => self.next_number(cx, from),
             }
         }
@@ -1425,8 +1441,23 @@ impl AssemblyWorkspace {
             text(format!("From {}", Self::source_name(cx, instance.source)))
                 .size(icara::theme::TEXT_SMALL),
         );
-        for number in PLACEMENT {
-            fields = fields.push(self.number_field(cx, number));
+        let open = !new || self.position_open == Some(instance.id);
+        if new {
+            let glyph = if open {
+                icara::Icon::ChevronDown
+            } else {
+                icara::Icon::ChevronRight
+            };
+            fields = fields.push(icara::icon_link_button(
+                glyph,
+                "Position",
+                Some(Message::Draft(DraftMessage::TogglePosition)),
+            ));
+        }
+        if open {
+            for number in PLACEMENT {
+                fields = fields.push(self.number_field(cx, number));
+            }
         }
         fields
             .push(row![icara::segment_button(

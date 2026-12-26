@@ -91,10 +91,12 @@ parts as before.
 The fit is judged at every build, so a parameter that grows the pin past
 the hole turns a seated joint into one facing the hole. While the boss
 seats and Flip doesn't turn it out of the hole, the Joint dialog says
-"Seated in the hole" beside Flip, and so does the Joints row's tip when it
-has no error or warning. Any other joint says nothing of a hole, since it
-can be right too, like a bolt whose head lies on the rim or two links on one
-axis. There is no warning when that changes.
+"Seated in the hole" beside Flip. Any other joint says nothing of a hole,
+since it can be right too, like a bolt whose head lies on the rim, a pin on a
+flat face or two links on one axis. The tip of a Joints row with no error or
+warning says what the joint does, "Pin turns on Plate", with "Seated in the
+hole" after it where the dialog says so. There is no warning when that
+changes.
 
 So with no Flip and Offset 0, for a plate 1 thick with a hole of radius 2,
 a pin of radius 2 (fits) and 30 long, and a knob of radius 5 (too wide):
