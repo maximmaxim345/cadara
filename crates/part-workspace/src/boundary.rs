@@ -320,7 +320,8 @@ impl PartWorkspace {
             | Message::ListSizes(_)
             | Message::AcceptRepair(_)
             | Message::ValueBox(_)
-            | Message::Suggest(_) => false,
+            | Message::Suggest(_)
+            | Message::UndoFailedStep => false,
         }
     }
 
