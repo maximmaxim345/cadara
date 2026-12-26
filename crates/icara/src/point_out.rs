@@ -10,9 +10,10 @@ use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
 use iced::{touch, window, Element, Event, Length, Point, Rectangle, Size, Vector};
 use std::collections::BTreeSet;
 
-/// Space between the control and the ring around it.
-const GAP: f32 = 3.0;
 const LINE: f32 = 2.5;
+/// How far the ring reaches out of its control. The rest of it lies on the control's own outline,
+/// so the two are one, and it stays clear of the button beside it and of the frame around both.
+const OUT: f32 = 2.0;
 /// A box this much wider than its label is the control, not a line of its content.
 const PADDING: f32 = 6.0;
 /// The same for its height, which a link in a panel's header has the least of.
@@ -479,7 +480,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PointsOut<'_, Mes
         );
         let seen = tree.state.downcast_ref::<State>().seen;
         if let Some(control) = seen.filter(|_| self.wanted.ring) {
-            let ring = control.expand(GAP + LINE);
+            let ring = control.expand(OUT);
             renderer.with_layer(*viewport, |renderer| {
                 renderer.fill_quad(
                     renderer::Quad {
@@ -487,7 +488,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PointsOut<'_, Mes
                         border: iced::Border {
                             color: ACCENT,
                             width: LINE,
-                            radius: (RADIUS_MD + GAP).into(),
+                            radius: (RADIUS_MD + OUT).into(),
                         },
                         ..renderer::Quad::default()
                     },
