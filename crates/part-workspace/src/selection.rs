@@ -4262,7 +4262,9 @@ impl PartWorkspace {
         let before = operation.clone();
         self.read_picks_into(&cx.read(), field, &draft, &mut operation, &mut read);
         let lost = self.lost_picks(&cx.read(), draft.item.id);
-        field.fill_lost_places(&before, &mut operation, &lost, &self.unshown_picks);
+        let mut shown_as = before.clone();
+        crate::lost_picks::hold_found_ids(&mut shown_as, &built, &draft);
+        field.fill_lost_places(&shown_as, &mut operation, &lost, &self.unshown_picks);
         if bring_faces(
             &built,
             self.dialog.single_faces,
