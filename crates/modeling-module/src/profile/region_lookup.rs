@@ -63,6 +63,7 @@ impl<'a, 's> RegionLookup<'a, 's> {
         if let Some(text) = r.key.text() {
             return self.letters(r, text);
         }
+        let r = &*r.sought();
         let (profile, sketch) = (self.profile, self.sketch);
         let as_picked = |regions| PickedRegions {
             regions,
@@ -99,7 +100,13 @@ impl<'a, 's> RegionLookup<'a, 's> {
         let regions = profile
             .around_removed_copies(sketch, r)
             .unwrap_or_else(|| profile.covered_by(r));
-        (!regions.is_empty()).then(|| PickedRegions {
+        if regions.is_empty() {
+            return Some(PickedRegions {
+                regions: vec![profile.drawn_again(r)?],
+                same_outline: false,
+            });
+        }
+        Some(PickedRegions {
             same_outline: matches!(regions.as_slice(), [only] if outlined(only)),
             regions,
         })

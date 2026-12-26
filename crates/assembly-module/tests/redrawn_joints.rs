@@ -52,6 +52,7 @@ fn plate() -> PersistentData {
         pattern: None,
         accepted: Vec::new(),
         must_keep_half: true,
+        whole_sketch: false,
     };
     let ModelingOperation::Extrude(whole) = extrude(1, 10.0) else {
         unreachable!("it makes an extrude")

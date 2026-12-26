@@ -105,6 +105,7 @@ fn ring(sketch: &Sketch, depth: f64) -> ModelingOperation {
             pattern: None,
             accepted: Vec::new(),
             must_keep_half: true,
+            whole_sketch: false,
         }]),
         ..whole
     })

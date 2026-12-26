@@ -3204,7 +3204,8 @@ fn read_profiles(
     }
     for (stored, covered) in held.iter().zip(now.into_iter().flat_map(|now| now.covered)) {
         let covered = covered.unwrap_or_default();
-        let found_again = covered.iter().all(|r| r.key != stored.key);
+        let sought = stored.sought();
+        let found_again = covered.iter().all(|r| r.key != sought.key);
         let kept = |key: &RegionKey| refs.iter().position(|r| r.key == *key);
         if found_again && !covered.is_empty() && covered.iter().all(|r| kept(&r.key).is_some()) {
             let at = (covered.iter().filter_map(|r| kept(&r.key)).min())

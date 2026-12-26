@@ -343,7 +343,8 @@ pub(super) fn choose_regions(
             missing |= lost;
             continue;
         }
-        match sketch.copy_pick(r, regions.iter().map(|reg| &reg.key)) {
+        let sought = r.sought();
+        match sketch.copy_pick(&sought, regions.iter().map(|reg| &reg.key)) {
             Some(CopyPick::Family { all, .. }) => {
                 now.push(r.clone());
                 for boundary in all {
@@ -367,15 +368,15 @@ pub(super) fn choose_regions(
             }
             None => {}
         }
-        let covered: Vec<RegionKey> = if regions.iter().any(|reg| reg.key == r.key) {
+        let covered: Vec<RegionKey> = if regions.iter().any(|reg| reg.key == sought.key) {
             now.push(r.clone());
-            vec![r.key.clone()]
+            vec![sought.key.clone()]
         } else if let Some(key) =
-            sketch.following_polygon(&r.key, regions.iter().map(|reg| &reg.key))
+            sketch.following_polygon(&sought.key, regions.iter().map(|reg| &reg.key))
         {
             now.push(r.clone());
             vec![key.clone()]
-        } else if let Some(traced) = drawn().traced_region(sketch, r) {
+        } else if let Some(traced) = drawn().traced_region(sketch, &sought) {
             now.push(r.clone());
             vec![traced.key.clone()]
         } else {
@@ -388,8 +389,11 @@ pub(super) fn choose_regions(
             let accepted =
                 covered.len() == r.accepted.len() && covered.iter().all(|k| r.accepted.contains(k));
             found_again |= !covered.is_empty() && !accepted && !same_outline;
+            // The curves around a region drawn again find it from now on, its name stays.
+            let boundary = (drawn().drawn_again(r)).map_or(&r.boundary, |now| &now.key.boundary);
             now.push(RegionRef {
                 accepted: covered.clone(),
+                boundary: boundary.clone(),
                 ..r.clone()
             });
             covered

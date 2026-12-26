@@ -343,6 +343,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     unchanged.
   - 76 of the Part module: `Place::whole_circle` (section 11), left out while
     false. Older args and drafts read unchanged.
+  - 77 of the Part module: `RegionRef::whole_sketch` (section 11), left out
+    while false. Older args and drafts read unchanged.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.
@@ -1148,6 +1150,10 @@ promise covers more than the bytes:
   belongs to the pick, not the step: editing a step or adding a pick to it
   leaves the picks it holds as they were saved, picking a region again sets it.
   A build from before the flag refuses the file (modeling version 34).
+- Redrawn outlines: a pick saved without `RegionRef::whole_sketch` is lost
+  when its outline is deleted and another one drawn, as it was. A new pick of
+  all a sketch outlines sets the flag and takes the only region drawn instead
+  (`naming.md` section 12). Picking the region again sets it.
 - The camera of `SavedView`: yaw, pitch and roll turn as `Camera::front`
   does, and `distance` is the perspective distance at a 60 degree
   vertical lens (`camera::SAVED_FOV`), whatever lens the view draws with,
@@ -1431,6 +1437,8 @@ message:
   then changes, builds what main built at 53ca3bdc5 (the warning, solids,
   faces, edges, vertices, volume and bounds, each number within 1e-6 of its
   size), also after its step was edited, and beside a new pick that is lost.
+- `crates/modeling-module/tests/redrawn_outlines.rs`: a pick saved without
+  `RegionRef::whole_sketch` stays lost once its outline is drawn again.
 - `crates/modeling-workspace/tests/camera.rs`: a saved view shows as much
   at its target as a 60 degree lens did and saves back alike, a face view
   reopens orthographic as it showed, one

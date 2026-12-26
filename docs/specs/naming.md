@@ -576,6 +576,31 @@ Where the cuts of a closed spline got new numbers (section 7) and no side
 keeps half, the regions at the probe are the pick, with the warning, as long as
 its curves and no others enclose them.
 
+A sketch whose outline is deleted and drawn again keeps none of these walls,
+so that alone lost every pick, and every step after it. That rule was made
+so that a pick never slides onto a neighbor. Where there is no neighbor it only cost
+the user the whole part for swapping a circle for a hexagon. So a pick whose
+curves bounded every region of its sketch (`RegionRef::whole_sketch`, set
+when it is picked) takes the region drawn instead when nothing of its
+outline bounds or hangs open any more, the sketch has exactly one region
+and that holds the picked point (`Profile::drawn_again`). A curve turned into
+construction is no outline either, and curves and texts that close no drawn
+region don't count. The step warns like for any region found again, and the
+caps keep their names, so sketches and picks on them stay. Sides and edges
+are named after the curves, so a Fillet of the old rim is lost, unless a
+circle is drawn again around the same center: that rim is found by its
+place or its neighbors (section 10), with a warning on the Fillet as well.
+Looks right also stores the new outline as `RegionRef::boundary`. From then
+on that finds the region and the key only names it (`RegionRef::sought`), so
+the old circle coming back, as by an undo, doesn't take the step back to it.
+With a second region, as a square within the hexagon, or an outline drawn
+elsewhere or left open nothing says what was meant, and the pick is lost. So is one that had an
+unpicked region around or beside it when it was picked, since the only
+region left can be that one. Curves drawn after the pick look like a new
+outline: when only the outer one of a plate with a later hole is deleted, the
+step takes the disc of the hole, with the warning, until another outline is
+drawn.
+
 Before all that, a new pick is looked for beside trims
 (`profile/trim_gaps.rs`). A trim in the middle of a curve moves its rest onto a
 new curve (section 11), so a wall there gets another id and the cuts are
@@ -608,6 +633,10 @@ other as its own reference.
 
 - Saved format: `RegionRef::must_keep_half`, set on every new pick, false when
   absent (`saved-format.md` section 11).
+- Saved format: `RegionRef::whole_sketch`, left out while false
+  (`saved-format.md` section 11).
+- Tests of an outline drawn again: `tests/redrawn_outlines.rs` in
+  `modeling-module`, `tests/redrawn_outline.rs` in `cadara`.
 - User sees: a line drawn across an extruded region no longer shrinks the
   body to one half. `tests/regions.rs`
   `region_reference_survives_added_intersection` changes to assert the full

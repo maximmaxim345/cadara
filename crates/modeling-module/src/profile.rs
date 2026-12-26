@@ -14,6 +14,7 @@ use crate::oval::{Oval, OvalPart};
 use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey};
 use region_walls::RegionWalls;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::f64::consts::{FRAC_PI_2, TAU};
 use std::sync::Arc;
@@ -274,6 +275,9 @@ pub struct RegionRef {
     /// Whether the pick is lost once no region keeps half of its boundary, instead of taking the one at its point. False for picks saved before it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub must_keep_half: bool,
+    /// Whether its curves bounded every region of its sketch, so that a sketch without any of them was drawn again and the pick takes its only region. False for picks saved before it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub whole_sketch: bool,
 }
 
 impl RegionRef {
@@ -287,7 +291,25 @@ impl RegionRef {
             pattern: None,
             accepted: Vec::new(),
             must_keep_half: true,
+            whole_sketch: false,
         }
+    }
+
+    /// The pick as its region is looked up. Once an outline drawn in place of its own is accepted, that one finds the region and its key only names it, also when the curves of the key come back.
+    #[must_use]
+    pub fn sought(&self) -> Cow<'_, Self> {
+        if !self.whole_sketch || self.boundary == self.key.boundary {
+            return Cow::Borrowed(self);
+        }
+        let key = RegionKey {
+            sketch: self.key.sketch,
+            boundary: self.boundary.clone(),
+            ordinal: 0,
+        };
+        Cow::Owned(Self {
+            key,
+            ..self.clone()
+        })
     }
 }
 
@@ -301,6 +323,7 @@ impl std::hash::Hash for RegionRef {
         self.pattern.hash(state);
         self.accepted.hash(state);
         self.must_keep_half.hash(state);
+        self.whole_sketch.hash(state);
     }
 }
 
@@ -2102,7 +2125,13 @@ impl Profile {
                 )
             },
         );
-        RegionRef::new(key, probe)
+        let bounds = |k: &CurveFragmentKey| key.boundary.iter().any(|own| own.entity == k.entity);
+        let whole_sketch = region.text.is_none()
+            && (self.regions.iter()).all(|r| r.key.boundary.iter().all(bounds));
+        RegionRef {
+            whole_sketch,
+            ..RegionRef::new(key, probe)
+        }
     }
 
     /// Whether all of letter `letter` lies in one of the regions `areas`.
@@ -2228,6 +2257,16 @@ impl Profile {
         let counts = |k: &CurveFragmentKey| !matches!(k.start, FragmentStart::Cut { by, .. } if sketch.removed_copy_of(by).is_some());
         let walls = RegionWalls::new(self, &made, counts);
         walls.enclosing(r.probe).map(|side| side.regions)
+    }
+
+    /// The region that took the place of `r` when all of its sketch was drawn again: the only one left, around its point.
+    pub(crate) fn drawn_again(&self, r: &RegionRef) -> Option<&ProfileRegion> {
+        let [only] = self.regions.as_slice() else {
+            return None;
+        };
+        let gone = |k: &CurveFragmentKey| self.pieces(k.entity).next().is_none();
+        (r.whole_sketch && r.boundary.iter().all(gone) && region_contains(self, only, r.probe))
+            .then_some(only)
     }
 
     /// The regions at the point of a new pick with a closed spline whose cuts got new numbers, as long as its curves and no others enclose them.

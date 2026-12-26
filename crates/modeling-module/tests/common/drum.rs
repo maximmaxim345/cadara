@@ -17,7 +17,7 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::sketch_edit::trim_changes;
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
-use modeling_module::profile::{build_profile, RegionRef};
+use modeling_module::profile::build_profile;
 use modeling_module::topo::name::TopoRef;
 use modeling_module::topo::registry::NameRegistry;
 use module::DataSection;
@@ -58,12 +58,13 @@ pub fn rim(built: &BuiltModel, z: f64, radius: f64) -> TopoRef {
 
 /// Extrudes the first region of `sketch`, a new pick, by `depth`.
 pub fn extrude(sketch_id: u128, sketch: &Sketch, depth: f64, taper: f64) -> ModelingOperation {
-    let region = build_profile(id(sketch_id), sketch).regions[0].clone();
+    let profile = build_profile(id(sketch_id), sketch);
+    let region = &profile.regions[0];
     ModelingOperation::Extrude(Extrude {
         sketch_id: id(sketch_id),
         extent: ExtrudeExtent::Blind { depth },
         picked_mode: Some(ExtrudeMode::Add),
-        regions: RegionSelection::Regions(vec![RegionRef::new(region.key, region.probe)]),
+        regions: RegionSelection::Regions(vec![profile.pick(region, region.probe)]),
         taper,
         ..Extrude::default()
     })
