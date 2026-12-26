@@ -3247,8 +3247,9 @@ code of DLLs, such as graphics drivers, after the other threads were ended
 with whatever locks they held. A test process always
 calls `exit`, so both harnesses wait for the count to reach zero when they
 are dropped (`background::finish`), and a test with threads of its own
-joins them, or starts them with `background::spawn_kernel_work` and ends
-with `background::exit`, as `crates/cadara/tests/stop.rs` does.
+joins them, starts them with `background::spawn_kernel_work` and ends
+with `background::exit`, as `crates/cadara/tests/stop.rs` does, or builds in
+a child process it kills, as `crates/modules/tests/received_entries.rs` does.
 `crates/workspace-kit/tests/exit.rs` ends processes this way while they
 build. On macOS a logout, restart or shutdown still ends the app through
 `exit` (`native_quit.rs`).

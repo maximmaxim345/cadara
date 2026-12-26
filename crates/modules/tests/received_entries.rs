@@ -5,8 +5,9 @@
 //!
 //! `CADARA_FUZZ_SEED=7 CADARA_FUZZ_ROUNDS=500 cargo nextest run -p modules --test
 //! received_entries --run-ignored only --no-capture` runs longer and builds what comes out. It
-//! prints each seed first, so a crash of the kernel tells its seed too. A failing seed runs
-//! alone with `CADARA_FUZZ_ROUNDS=1`.
+//! prints each seed first, so a crash of the kernel tells its seed too. What a round writes
+//! also depends on the kinds of values the rounds before it made, so a failing one comes back
+//! only with the seed and the rounds of the run it failed in.
 
 #[path = "common/made.rs"]
 mod made;
@@ -24,6 +25,8 @@ use project::{
 };
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
+use std::io::{BufRead, BufReader, Read};
+use std::process::{Command, Stdio};
 use std::sync::mpsc::RecvTimeoutError;
 use std::sync::Arc;
 use std::time::Duration;
@@ -34,6 +37,12 @@ const SEED: u64 = 0x5eed_2026_1223;
 
 /// The entries of one round.
 const ENTRIES: usize = 60;
+
+/// Set in the process that builds, which its test starts of itself.
+const CHILD: &str = "CADARA_FUZZ_CHILD";
+
+/// What that process says once every round went well.
+const DONE: &str = "Every round went well.";
 
 /// A baseline with parts and an assembly.
 const PARTS_AND_ASSEMBLY: &str = "door-on-two-hinges";
@@ -491,9 +500,34 @@ fn args_of_every_kind_end_alike_on_every_peer() {
 #[test]
 #[ignore = "It runs for as many rounds as CADARA_FUZZ_ROUNDS says and builds what comes out."]
 fn entries_no_build_wrote_build_or_fail_with_a_reason() {
-    let read = |name: &str, or: u64| std::env::var(name).map_or(or, |v| v.parse().unwrap());
-    let seed = read("CADARA_FUZZ_SEED", SEED);
-    rounds(seed..seed + read("CADARA_FUZZ_ROUNDS", 100), Run::Built);
+    if std::env::var_os(CHILD).is_some() {
+        let read = |name: &str, or: u64| std::env::var(name).map_or(or, |v| v.parse().unwrap());
+        let seed = read("CADARA_FUZZ_SEED", SEED);
+        rounds(seed..seed + read("CADARA_FUZZ_ROUNDS", 100), Run::Built);
+        println!("{DONE}");
+        // A build left behind may still run in the kernel, and a process that ends by itself
+        // destroys the kernel's statics under it. So the test ends this one.
+        let _ = std::io::stdin().read(&mut [0]);
+        std::process::abort();
+    }
+    let name = "entries_no_build_wrote_build_or_fail_with_a_reason";
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", name, "--ignored", "--nocapture"])
+        .env(CHILD, "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let said = BufReader::new(child.stdout.take().unwrap());
+    let done = said.lines().map_while(Result::ok).any(|line| {
+        println!("{line}");
+        line.ends_with(DONE)
+    });
+    if done {
+        child.kill().unwrap();
+    }
+    let status = child.wait().unwrap();
+    assert!(done, "The process that builds ended with {status}.");
 }
 
 /// No baseline holds an entry a peer refuses, so every project written so far can be shared.
