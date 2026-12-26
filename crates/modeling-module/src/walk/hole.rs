@@ -134,10 +134,7 @@ impl WalkState<'_> {
         let Some(tool) = tool else {
             return;
         };
-        if self
-            .subtract_from_body(step, std::slice::from_ref(&tool), names, None)
-            .is_err()
-        {
+        if self.subtract_tool(step, tool, names, frame.normal).is_err() {
             self.fail(step, HoleError::Kernel);
         }
     }

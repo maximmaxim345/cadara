@@ -1,3 +1,4 @@
+use super::cut_tools::CutTools;
 use super::end_face::{up_to_end, EndFace, UpTo};
 use super::naming::{
     cap_edges_along, cap_name, edge_touches_vertex, face_has_edge, insert_told_apart,
@@ -680,12 +681,19 @@ impl WalkState<'_> {
                     let message = removes_nothing(self);
                     warn(&mut self.warnings, message);
                 }
-                match self.subtract_from_body(step, std::slice::from_ref(&tool), new_names, check) {
+                let tools = CutTools {
+                    step,
+                    shapes: vec![tool],
+                    along: vec![self.extrudes_along(step)],
+                    names: new_names.clone(),
+                };
+                match self.subtract_from_body(step, &tools.shapes, new_names, check) {
                     Err(CutError::RemovesAll) => {
                         self.fail(step, ProfileError::RemovesBody);
                         return;
                     }
                     Ok(()) => {
+                        self.cut_tools.push(tools);
                         if let (Some(body), Some(tool_volume)) = (before, checked_volume) {
                             if body - self.volume_of(&self.body.clone()) <= tool_volume * 1e-6 {
                                 let message = removes_nothing(self);

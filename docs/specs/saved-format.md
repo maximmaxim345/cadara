@@ -1042,6 +1042,12 @@ promise covers more than the bytes:
   that gives the same body as copying without the wall, so a copied cut can
   now cut a body it left whole before. A build from before the flag refuses
   the file (modeling version 60).
+- Copied cuts: a Pattern copies what the cut removed, and names the faces of a
+  copy after it. Only a copy that would end inside the body cuts with the whole
+  tool, unless the tool stuck out sideways at the original or would itself end
+  inside the body (`steps.md`). So a saved part whose copied holes ended inside
+  a curved wall gets holes that go through, and its other copies keep their
+  shape and names.
 - Bodies sharing a face: an Extrude with New body from a flat face or up to
   a side with its own outline, and an Extrude, a Revolve short of a full
   turn or a Loft with New body from a sketch region another body was made
