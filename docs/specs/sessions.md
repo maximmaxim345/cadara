@@ -114,8 +114,22 @@ word.
   downloads a local copy with all branches, history and attachments.
   Everyone in the session sees your display name and your open drafts,
   and your name stays with your changes in the project's history."
-  `Request to join` sends the request. The code only finds the session,
-  it grants nothing.
+  `Request to join` sends the request and is grey until the code has all
+  its 8 signs and there is a name. The code only finds the session, it
+  grants nothing.
+- `Session code` has a box for each of the 8 signs, in two groups of four
+  with a wider gap between them. It is one field for the keyboard, the
+  clipboard and Tab (`icara::code_field`):
+  - Small letters become capitals, spaces and dashes are left out, and
+    nothing goes past the eighth sign. Any other sign stays out too, and
+    until the code changes the line "Codes use letters and numbers, except
+    O, 0, I and 1, which are easy to mix up." under the boxes says why.
+  - The box the next sign goes into is marked while the field has the focus.
+    A press on a box goes to its sign, or behind the last one. A new sign
+    pushes the ones behind it on, and in a full code it replaces the marked
+    one.
+  - A whole code that is pasted replaces what was typed before, also with
+    the address of a signaling service after it (`joining.md` section 3).
 - The guest waits with "Waiting for Robin to let you in", the request
   code of their request ("Request code 7KP W2M", below) with "Robin sees
   this code beside your request.", and `Cancel`. `Wait in the background` or

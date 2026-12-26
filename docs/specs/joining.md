@@ -45,7 +45,8 @@ works.
 
 - A code is 8 letters and digits in two groups of 4, such as `4K7P WQ2M`,
   without O, 0, I and 1. Case, spaces and dashes don't matter when it is
-  typed or pasted.
+  typed or pasted. The field of the Join box has a box for each of the 8
+  (`sessions.md` section 2).
 - The first group finds the session. The second group never leaves the
   devices: both sides prove to each other that they know it, without
   sending it. What they tell each other to connect is sealed with it.
@@ -72,7 +73,7 @@ works.
 
 | When | The guest sees |
 |---|---|
-| What was typed is no code | "Session codes have 8 letters and numbers, such as 4K7P WQ2M." |
+| Enter is pressed before the code has 8 signs | "Session codes have 8 letters and numbers, such as 4K7P WQ2M." |
 | No session has the first group | "No active session matches this code. Check the code and ask the host if the session is open." |
 | The second group is wrong | "This code isn't right. Check it and try again." |
 | The code was replaced or the session ended | "This code is no longer valid. Ask the host for a new one." |
@@ -96,7 +97,7 @@ project's files.
   "Guests need this address along with the code." `Copy code` then reads `Copy both`,
   and the copied text is "4K7P WQ2M, signaling service
   wss://meet.example.com".
-- A guest pastes that text into `Session code` as it is. The code stays there,
+- A guest pastes that text into `Session code` as it is. The code fills its boxes,
   and the address goes into a field of its own under it, `Host's signaling
   service`. Without such a text the field shows after a press of `The host uses
   another signaling service`, for an address the host reads out. The guest's
