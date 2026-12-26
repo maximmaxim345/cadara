@@ -101,7 +101,7 @@ impl WalkState<'_> {
             self.fail(step, LidError::NoBody);
             return;
         }
-        let Some(picked) = self.names.resolve_single(reference).cloned() else {
+        let Some(picked) = self.names.resolve_nearest(reference).cloned() else {
             self.fail(step, LidError::MissingRim);
             return;
         };
