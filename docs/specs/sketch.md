@@ -689,8 +689,9 @@ When it scales, all of these hold:
   along.
 - The geometry measures more than zero along the new dimension.
 - The value was typed: accepting the prefilled measured value unchanged
-  (Enter, a click away, a new selection) keeps the sketch as drawn, since
-  that value is rounded to the shown decimals.
+  (Enter, a click away, a new selection) keeps the sketch as drawn. The
+  dimension then holds the measured value itself, which the field shows
+  rounded.
 
 Otherwise the typed value solves as above, keeping the nearest shape.
 
@@ -801,10 +802,28 @@ editing.
 - After commit the field keeps showing the value with its unit. No
   "Extent: Blind { depth: 30.0 }" style text anywhere.
 - Accepted input: a number, a number with a unit (`10`, `10mm`, `1 in`,
-  `45deg`), later expressions. Invalid input gives the field a `DANGER`
+  `45deg`), a fraction (below) and expressions. Invalid input gives the field a `DANGER`
   outline and a one-line hint below it. Accept is disabled while invalid.
 - Document length unit is millimeters in phase 1, angles in degrees. Values
   show 2 decimals, trailing zeros trimmed ("10 mm", "12.5 mm").
+- Fractions, in every number field and Parameters row:
+  - `1/2 in`, `3/8 in` or `10/2 mm` is that part of the unit: half an inch.
+    A whole number may stand before it: `1 1/2 in` is 1.5 in. Without a unit
+    `1 1/2` is 1.5 of the document's unit.
+  - `"` means inches: `2"`, `1/2"`, `1 1/2"`. The curly quote a phone types
+    and the double prime count too.
+  - The unit belongs to the fraction only where a term starts, so
+    `width + 1/2 in` adds half an inch. After a `*` or `/` it belongs to the
+    last number, as it always did: `width/1/2 in` divides by 2 in. Where
+    that gives no length, like `2 * 1/2 in` or `n / 2 in`, the field says
+    "Put the unit on the whole value, like (10 / 2) mm.".
+  - The fraction after a whole number is below 1 and has whole numbers:
+    `1 3/2 in` is refused as a typing error.
+  - A step number keeps its size and not the text, so 1/16 in reads
+    "0.0625 in" afterwards. A row and a formula keep the text.
+- Lengths in inches show 4 decimals, so 1/16 in reads "0.0625" and 1/32 in
+  "0.0313". Centimeters show 3, meters 5 and millimeters 2. No fractions are
+  shown: 10 mm is none, and a rounded one would hide that.
 - Viewport: when a feature has a drag handle (extrude arrow), the value label
   rides next to the handle with its unit (Fusion).
 - A sketch dimension's value field reads what it measures while it is typed

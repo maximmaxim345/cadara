@@ -496,7 +496,11 @@ impl OverlayLayer {
         self.guides =
             content.state.view.appearance.show_guides() || content.sketch.sketch.is_some();
         self.grid = if self.guides && content.sketch.sketch.is_none() {
-            color_buffer(device, &grid_lines(&camera), "ground grid")
+            color_buffer(
+                device,
+                &grid_lines(&camera, content.state.inbox.rounding),
+                "ground grid",
+            )
         } else {
             None
         };

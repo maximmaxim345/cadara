@@ -21,7 +21,7 @@ pub use context::{Context, Read, Request, ViewContext, READ_ONLY, READ_ONLY_SHOR
 pub use embedding::{DrawMode, Embedding, Hosting, InPlace};
 pub use facts::Facts;
 pub use layout::{Column, DialogPlace, Layout, CONTROLS_GAP};
-pub use panels::{Controls, Dialog, History, Panels, Suggestion, SuggestionBar};
+pub use panels::{Controls, Dialog, History, Panels, SidePanel, Suggestion, SuggestionBar};
 
 use iced::keyboard::{Key, Modifiers};
 use project::{ChangeBuilder, DataId, ProjectView};

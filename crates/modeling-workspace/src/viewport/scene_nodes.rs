@@ -17,7 +17,7 @@ use super::{
     outbox::ViewRequest,
     overlays::OverlayContent,
     part_picks::part_gesture,
-    pattern_handles::pattern_handles,
+    pattern_handles::{part_pattern_handles, pattern_handles},
     pick_list,
     reference_images::ImageDrawData,
     rendering::RenderPrimitive,
@@ -764,7 +764,7 @@ pub fn run(
             state.view.hover_camera = Some(state.view.camera.clone());
             state.view.hover_behind = false;
         }
-        if view_cube_gesture(&mut state, &gesture, event.bounds) {
+        if view_cube_gesture(&mut state, &gesture, event.bounds, in_sketch_mode) {
             continue;
         }
         if state.inbox.animating
@@ -877,6 +877,7 @@ pub fn run(
                 state.view.cursor_position = at;
                 state.tools.manipulator_drag = None;
                 state.tools.value_drag = None;
+                state.tools.held_press = None;
                 if let Some(drag) = state.tools.part_drag.take() {
                     state
                         .outbox
@@ -925,10 +926,7 @@ pub fn run(
             }
             GestureKind::LongPress => {
                 // A press held on a handle drags it once it moves.
-                let on_handle = state.tools.value_handle.is_some_and(|h| {
-                    h.grabs(&state.view.camera, event.bounds, at, state.grab_px(touch))
-                });
-                if pick_list::offered(&state) && !on_handle {
+                if pick_list::offered(&state) && clear_at(&state, at, event.bounds) {
                     pick_list::open(&mut state, &sketches, picks, at, event.bounds);
                 }
             }
@@ -1037,7 +1035,7 @@ pub fn run(
             pointer: PointerKind::Mouse,
             modifiers: state.view.modifiers,
         };
-        if !view_cube_gesture(&mut state, &hover, event.bounds) {
+        if !view_cube_gesture(&mut state, &hover, event.bounds, in_sketch_mode) {
             hover_at(
                 &mut state,
                 hover.position,
@@ -1276,6 +1274,7 @@ fn drop_drag(state: &mut ModelingViewportState) {
         state.outbox.replace(ViewRequest::ValueDragDropped);
     }
     state.tools.part_drag = None;
+    state.tools.held_press = None;
     state.tools.dimension_drag = None;
     state.view.view_cube_press = None;
     state.tools.box_drag = None;
@@ -1321,7 +1320,7 @@ fn sync_value_handle(
         session
             .draft
             .as_ref()
-            .filter(|_| state.inbox.pick_mode != PickMode::Points)
+            .filter(|_| !matches!(state.inbox.pick_mode, PickMode::Points | PickMode::Center))
             .and_then(|draft| persistent.resolve(&draft.item, outer).ok())
             .and_then(|step| {
                 knob_handle(state.tools.knob_draft, step.id, &step.operation)
@@ -1361,7 +1360,7 @@ fn sync_value_handle(
     }
 }
 
-/// Places the handles of the open sketch pattern dialog, outside a sketch the arrows the
+/// Places the handles of the open pattern dialog, else the arrows the
 /// application asks for, dropping a drag on them once none show.
 fn sync_pattern_handles(
     state: &mut ModelingViewportState,
@@ -1377,18 +1376,24 @@ fn sync_pattern_handles(
         .sketch_pattern
         .as_ref()
         .zip(active_sketch)
-        .map_or_else(
-            || state.inbox.arrows.clone(),
-            |(edit, (_, sketch, frame))| {
-                pattern_handles(
-                    &edit.pattern,
-                    sketch,
-                    frame,
-                    &state.view.camera,
-                    bounds.height,
-                )
-            },
-        );
+        .map(|(edit, (_, sketch, frame))| {
+            pattern_handles(
+                &edit.pattern,
+                sketch,
+                frame,
+                &state.view.camera,
+                bounds.height,
+            )
+        })
+        .or_else(|| {
+            let (pattern, dragging) = state.inbox.part_pattern.as_ref()?;
+            let mut handles = part_pattern_handles(pattern, &state.view.camera, bounds.height);
+            handles.retain(
+                |h| matches!(h.target, HandleTarget::Pattern(value) if dragging.contains(&value)),
+            );
+            Some(handles)
+        })
+        .unwrap_or_else(|| state.inbox.arrows.clone());
     if handles.is_empty() {
         state.tools.pattern_handle_hover = None;
         if state.tools.value_drag.as_ref().is_some_and(|d| {

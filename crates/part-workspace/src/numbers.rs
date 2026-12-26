@@ -5,12 +5,11 @@ use workspace::Read;
 
 use crate::draft::DraftBatch;
 
-use modeling_module::expression::Parameter;
 use modeling_module::expression::{Expression, ExpressionError, Units};
 pub use modeling_module::number::{Input, Number, Unit};
 use modeling_module::operation::sketch_transform::TransformValue;
 use modeling_module::persistent_data::{ModelingTransaction, Step};
-use modeling_module::session_data::SessionChange;
+use modeling_module::tool::sizes::Rounding;
 use modeling_workspace::viewport::ruler::Measure;
 use std::borrow::Cow;
 
@@ -33,6 +32,8 @@ pub enum Field {
     SketchTransform(TransformValue),
     /// The real distance between the calibration points of a reference image.
     Calibration,
+    /// The teeth of the other gear in the Gear dialog's calculator.
+    PartnerTeeth,
     /// The side count of the open polygon dialog or of the polygon being drawn.
     PolygonSides,
     /// The height of the open text dialog.
@@ -65,8 +66,17 @@ pub enum NumberMessage {
 }
 
 impl PartWorkspace {
+    /// The units of the document: an inline part has those of its assembly.
     pub(crate) fn units(cx: &ViewCx<'_>) -> Units {
-        Self::persistent(cx).units()
+        assembly_module::host_of(cx.view, cx.data).map_or_else(
+            || Self::persistent(cx).units(),
+            |(_, assembly)| assembly.units(),
+        )
+    }
+
+    /// The unit whose round numbers new sizes and drags use.
+    pub(crate) fn rounding(cx: &ViewCx<'_>) -> Rounding {
+        Rounding::of(Self::units(cx))
     }
 
     pub(crate) fn field_unit(&self, field: Field) -> Unit {
@@ -82,7 +92,7 @@ impl PartWorkspace {
             | Field::DrawSize
             | Field::TextHeight => Unit::Millimeter,
             Field::SketchPattern(value) => value.number().unit(),
-            Field::PolygonSides => Unit::Count,
+            Field::PolygonSides | Field::PartnerTeeth => Unit::Count,
             Field::SketchFillet(value) => crate::sketch_fillets::fillet_unit(value),
             Field::SketchTransform(value) => crate::sketch_transforms::transform_unit(value),
         }
@@ -95,6 +105,38 @@ impl PartWorkspace {
         field: Field,
         text: &str,
     ) -> Result<f64, String> {
+        let read = self.read_field(cx, field, text)?;
+        Ok(self.shown_value(cx, field, text).unwrap_or(read))
+    }
+
+    /// The value `field` holds, or held when typing into it started, that it shows rounded as `text`.
+    fn shown_value(&self, cx: &ViewCx<'_>, field: Field, text: &str) -> Option<f64> {
+        let held = match field {
+            Field::Step(number) => [
+                self.typed_from(number),
+                Self::draft(cx).and_then(|d| number.get(&d.item.operation)),
+            ],
+            Field::Dimension => [self.dimension_edit.as_ref().map(|e| e.ruler.value), None],
+            Field::Calibration => [Self::calibration_measured(cx), None],
+            Field::SketchPattern(value) => self.pattern_started_and_now(cx, value),
+            Field::SketchFillet(value) => self.fillet_started_and_now(cx, value),
+            Field::SketchTransform(value) => self.transform_started_and_now(cx, value),
+            Field::TextHeight => [
+                self.text_typing.as_ref().map(|(height, _)| *height),
+                Self::text_draft(cx).map(|edit| edit.text.height),
+            ],
+            Field::SketchOffset
+            | Field::SectionOffset
+            | Field::DrawSize
+            | Field::PolygonSides
+            | Field::PartnerTeeth => return None,
+        };
+        let unit = self.field_unit(field);
+        let shows = |held: &f64| Self::value_text(cx, unit, *held) == text.trim();
+        held.into_iter().flatten().find(shows)
+    }
+
+    fn read_field(&self, cx: &ViewCx<'_>, field: Field, text: &str) -> Result<f64, String> {
         if let Field::Step(number) = field {
             return Self::tool(cx).evaluate(number, text, &Self::outer_parameters(cx));
         }
@@ -118,6 +160,7 @@ impl PartWorkspace {
             Field::PolygonSides => {
                 modeling_module::operation::sketch_polygon::SketchPolygon::accepts_sides(value)
             }
+            Field::PartnerTeeth => Number::Teeth.accepts(value),
             Field::SketchFillet(fillet) => {
                 value > 0.0
                     && (fillet != modeling_module::operation::sketch_fillet::FilletValue::Angle
@@ -148,6 +191,7 @@ impl PartWorkspace {
             Field::Step(number) => number.hint(),
             Field::SketchPattern(value) => value.hint(),
             Field::PolygonSides => "Enter a whole number from 3 to 100.",
+            Field::PartnerTeeth => Number::Teeth.hint(),
             Field::SketchTransform(TransformValue::Angle) => "Enter an angle, like 30.",
             Field::SketchTransform(TransformValue::Scale) => {
                 "Enter a factor above 0, like 2 or 0.5."
@@ -166,6 +210,17 @@ impl PartWorkspace {
         workspace_kit::ui::numbers::value_text(Self::units(cx), unit, value)
     }
 
+    /// The text of a stored formula of a field of `unit`, meaning the same typed now.
+    pub(crate) fn formula_text(cx: &ViewCx<'_>, expression: &Expression, unit: Unit) -> String {
+        expression.text_in(Self::units(cx), Some(unit), &Self::scope_parameters(cx))
+    }
+
+    /// Whether `typed` is the `stored` formula of a field of `unit` as a field in the units it was typed in shows it.
+    fn is_shown(cx: &ViewCx<'_>, stored: &Expression, typed: &Expression, unit: Unit) -> bool {
+        let text = || stored.text_in(typed.units, Some(unit), &Self::scope_parameters(cx));
+        stored == typed || typed.text == text()
+    }
+
     /// The expression to store for typed text, `None` for a plain number.
     pub(crate) fn typed_expression(cx: &ViewCx<'_>, text: &str) -> Option<Expression> {
         let expression = Expression::new(text.trim(), Self::units(cx));
@@ -181,6 +236,22 @@ impl PartWorkspace {
         })
     }
 
+    /// Whether `input` of step `step_id` reads `expression`, also as typed in another unit.
+    fn holds_formula(
+        cx: &ViewCx<'_>,
+        step_id: uuid::Uuid,
+        input: Input,
+        expression: Option<&Expression>,
+    ) -> bool {
+        match (Self::step_expression(cx, step_id, input), expression) {
+            (None, None) => true,
+            (Some(stored), Some(typed)) => Self::step(cx, step_id).is_some_and(|step| {
+                Self::is_shown(cx, &stored, typed, input.unit(&step.operation))
+            }),
+            _ => false,
+        }
+    }
+
     /// Types `expression` into the draft as its own undo step, or as part of `batch` while it runs.
     pub(crate) fn type_draft_expression(
         &mut self,
@@ -191,7 +262,7 @@ impl PartWorkspace {
         expression: Option<Expression>,
     ) {
         if !Self::drafting(&cx.read(), step_id)
-            || Self::tool(&cx.read()).holds_expression(step_id, input, expression.as_ref())
+            || Self::holds_formula(&cx.read(), step_id, input, expression.as_ref())
         {
             return;
         }
@@ -211,7 +282,7 @@ impl PartWorkspace {
         input: Input,
         expression: Option<Expression>,
     ) {
-        if Self::step_expression(&cx.read(), step_id, input) == expression {
+        if Self::holds_formula(&cx.read(), step_id, input, expression.as_ref()) {
             return;
         }
         let to_draft = Self::drafting(&cx.read(), step_id);
@@ -230,69 +301,90 @@ impl PartWorkspace {
         });
     }
 
-    /// Switches the document units, keeping every value.
-    pub(crate) fn set_units(&mut self, cx: &mut Cx<'_>, units: Units) {
-        let data = Self::persistent(&cx.read());
-        let scope = Self::scope_parameters(&cx.read());
-        let parameters = data.parameters();
-        let explicit = |expression: &Expression, unit: Option<Unit>| {
-            (expression.units != units)
-                .then(|| expression.explicit(unit, &scope))
-                .flatten()
-                .map(|text| Expression::new(text, units))
+    pub(crate) fn units_menu_items(cx: &ViewCx<'_>) -> Vec<icara::MenuItem<Message>> {
+        workspace_kit::units::menu_items(Self::units(cx), |units| {
+            Message::Number(NumberMessage::SetUnits(units))
+        })
+    }
+
+    /// Switches the units of the document, for an inline part those of its assembly.
+    fn set_units(cx: &mut Cx<'_>, units: Units) {
+        let view = cx.view.clone();
+        let host = assembly_module::host_of(&view, cx.data)
+            .and_then(|(host, _)| view.open_data_by_id::<assembly_module::AssemblyModule>(host));
+        let Some(host) = host else {
+            Self::commit_tx(cx, ModelingTransaction::SetUnits(units));
+            return;
         };
-        let mut persistent: Vec<ModelingTransaction> = parameters
-            .iter()
-            .filter_map(|p| {
-                Some(ModelingTransaction::SetParameter(Parameter {
-                    id: p.id,
-                    name: p.name.clone(),
-                    expression: explicit(&p.expression, None)?,
-                }))
-            })
-            .collect();
-        let step_expressions = |step: &Step| -> Vec<ModelingTransaction> {
-            step.expressions
-                .iter()
-                .filter_map(|(input, expression)| {
-                    Some(ModelingTransaction::SetExpression {
-                        step_id: step.id,
-                        input: *input,
-                        expression: Some(explicit(expression, Some(input.unit(&step.operation)))?),
-                        settled: None,
-                    })
-                })
-                .collect()
-        };
-        persistent.extend(data.steps().iter().flat_map(step_expressions));
-        persistent.push(ModelingTransaction::SetUnits(units));
-        let draft = Self::draft(&cx.read()).map_or_default(|d| step_expressions(&d.item));
-        let typed: Vec<(Number, String)> = self
-            .numbers
-            .iter()
-            .map(|(number, text)| {
-                let typed = Expression::new(text.trim(), Self::units(&cx.read()));
-                let text =
-                    explicit(&typed, Some(number.unit())).map_or_else(|| text.clone(), |e| e.text);
-                (*number, text)
-            })
-            .collect();
-        Self::commit(cx, |data, cb| {
-            crate::draft::record_persistent(data, cb, persistent);
-            for tx in draft {
-                data.apply_session(SessionChange::EditDraft(tx), cb);
+        Self::commit(cx, |_, cb| {
+            for change in host.persistent.change_units(units) {
+                host.apply_persistent(change, cb);
             }
         });
-        self.numbers.extend(typed);
+    }
+
+    /// Writes the old units out in the texts being typed once the document's changed, here, in another tab or by Undo.
+    pub(crate) fn follow_units(&mut self, cx: &mut Cx<'_>) {
+        let units = Self::units(&cx.read());
+        let Some(before) = self.typed_in.replace(units).filter(|b| *b != units) else {
+            return;
+        };
+        let scope = Self::scope_parameters(&cx.read());
+        let retyped = |text: &str, unit: Unit| {
+            Expression::new(text.trim(), before).text_in(units, Some(unit), &scope)
+        };
+        // A field still showing what is stored keeps following it.
+        if let Some(draft) = Self::draft(&cx.read()).map(|d| d.item.clone()) {
+            let read = cx.read();
+            self.numbers.retain(|number, text| {
+                let input = Input::Number(*number);
+                let stored = draft.expressions.iter().find(|(i, _)| *i == input);
+                let typed = Expression::new(text.trim(), before);
+                let unit = number.unit();
+                let shown = |value| workspace_kit::ui::numbers::value_text(before, unit, value);
+                !stored.map_or_else(
+                    || (number.get(&draft.operation)).is_some_and(|v| shown(v) == typed.text),
+                    |(_, e)| Self::is_shown(&read, e, &typed, unit),
+                )
+            });
+        }
+        for (number, text) in &mut self.numbers {
+            *text = retyped(text, number.unit());
+        }
+        if let Some(text) = self
+            .calibration
+            .as_mut()
+            .and_then(|calibration| calibration.distance.as_mut())
+        {
+            *text = retyped(text, Unit::Millimeter);
+        }
+        Self::change_pattern(cx, |edit| {
+            for (value, text) in &mut edit.texts {
+                *text = retyped(text, value.number().unit());
+            }
+        });
+        Self::change_fillet(cx, |edit| {
+            for (value, text) in &mut edit.texts {
+                *text = retyped(text, crate::sketch_fillets::fillet_unit(*value));
+            }
+        });
         self.sync_offset_input(&cx.read());
-        self.analysis.sync_section_offset(Self::units(&cx.read()));
-        let plain = self
-            .dimension_edit
-            .as_ref()
-            .filter(|e| Self::typed_expression(&cx.read(), &e.input).is_none())
-            .map(|e| Self::dimension_text(&cx.read(), &e.ruler, e.existing));
-        if let (Some(edit), Some(text)) = (&mut self.dimension_edit, plain) {
-            edit.input = text;
+        self.analysis.sync_section_offset(units);
+        let dimension_unit = self.field_unit(Field::Dimension);
+        if let Some(edit) = &mut self.dimension_edit {
+            let shown =
+                |units| Self::dimension_text_in(&cx.read(), units, &edit.ruler, edit.existing);
+            edit.input = if edit.input == shown(before) {
+                shown(units)
+            } else {
+                retyped(&edit.input, dimension_unit)
+            };
+        }
+        if self.params.edit.is_some() {
+            let reads = self.parameter_reads(&cx.read());
+            if let Some(edit) = &mut self.params.edit {
+                workspace_kit::units::follow_edit(edit, before, &reads);
+            }
         }
     }
 
@@ -395,6 +487,7 @@ impl PartWorkspace {
                 | Field::PolygonSides
                 | Field::TextHeight
                 | Field::SketchOffset
+                | Field::PartnerTeeth
         ) {
             input.invalid(error.is_some())
         } else {
@@ -436,6 +529,7 @@ impl PartWorkspace {
             Field::PolygonSides => self.polygon_sides_input(cx, text),
             Field::TextHeight => self.text_height_input(cx, text),
             Field::SketchFillet(value) => self.fillet_number_input(cx, value, text),
+            Field::PartnerTeeth => self.partner_teeth = text,
             Field::SketchTransform(value) => self.transform_number_input(cx, value, text),
             Field::Calibration => {
                 if let Some(calibration) = &mut self.calibration {
@@ -514,7 +608,12 @@ impl PartWorkspace {
             .iter()
             .find(|(input, _)| *input == Input::Number(number))
             .map(|(_, e)| e);
-        if expression.as_ref() != stored {
+        let same = match (&expression, stored) {
+            (Some(typed), Some(stored)) => Self::is_shown(cx, stored, typed, number.unit()),
+            (None, None) => true,
+            _ => false,
+        };
+        if !same {
             return false;
         }
         let mut operation = step.operation.clone();
@@ -541,6 +640,7 @@ impl PartWorkspace {
             Field::SketchTransform(value) => Self::transform_field_text(cx, value),
             Field::Calibration => self.calibration.as_ref()?.distance.clone(),
             Field::DrawSize => self.draw_size_text(),
+            Field::PartnerTeeth => Some(self.partner_teeth.clone()),
             Field::PolygonSides => Self::polygon_sides_text(cx),
             Field::TextHeight => Self::text_height_text(cx),
         }
@@ -561,7 +661,7 @@ impl PartWorkspace {
                         .get(&step.operation)
                         .map_or_default(|value| Self::value_text(cx, number.unit(), value))
                 },
-                |(_, expression)| expression.text.clone(),
+                |(_, expression)| Self::formula_text(cx, expression, number.unit()),
             )
     }
 
@@ -683,13 +783,17 @@ impl PartWorkspace {
                         self.params.typing = None;
                         self.apply_sketch_offset(cx);
                     }
+                    Field::PartnerTeeth if self.params.typing == Some(field) => {
+                        self.params.typing = None;
+                    }
                     _ => {}
                 }
                 self.apply_typed_numbers(cx);
             }
             NumberMessage::SetUnits(units) => {
                 if units != Self::units(&cx.read()) {
-                    self.set_units(cx, units);
+                    Self::set_units(cx, units);
+                    self.follow_units(cx);
                 }
             }
             NumberMessage::NumberText(field, text) => {
@@ -699,6 +803,9 @@ impl PartWorkspace {
                     Field::PolygonSides => self.note_polygon_typing(&cx.read()),
                     Field::TextHeight => self.note_text_typing(&cx.read()),
                     Field::SketchFillet(value) => self.note_fillet_typing(&cx.read(), value),
+                    Field::PartnerTeeth if self.params.typing != Some(field) => {
+                        self.partner_before.clone_from(&self.partner_teeth);
+                    }
                     Field::SketchTransform(value) => {
                         self.note_transform_typing(&cx.read(), value);
                     }
@@ -731,44 +838,5 @@ impl PartWorkspace {
             }
         }
         iced::Task::none()
-    }
-}
-
-impl PartWorkspace {
-    /// The unit entries of the title box menu.
-    pub(crate) fn units_menu_items(cx: &ViewCx<'_>) -> Vec<icara::MenuItem<Message>> {
-        use icara::menu_item;
-        use modeling_module::expression::{AngleUnit, LengthUnit, Units};
-        let units = Self::units(cx);
-        let lengths = LengthUnit::ALL
-            .into_iter()
-            .map(|length| {
-                menu_item(
-                    length.name(),
-                    Some(Message::Number(NumberMessage::SetUnits(Units {
-                        length,
-                        ..units
-                    }))),
-                )
-                .checked(length == units.length)
-            })
-            .collect();
-        let angles = AngleUnit::ALL
-            .into_iter()
-            .map(|angle| {
-                menu_item(
-                    angle.name(),
-                    Some(Message::Number(NumberMessage::SetUnits(Units {
-                        angle,
-                        ..units
-                    }))),
-                )
-                .checked(angle == units.angle)
-            })
-            .collect();
-        vec![
-            menu_item(format!("Length: {}", units.length.name()), None).submenu(lengths),
-            menu_item(format!("Angle: {}", units.angle.name()), None).submenu(angles),
-        ]
     }
 }

@@ -121,6 +121,8 @@ state (`saved-format.md` section 9).
   opens it and starts the lesson. The project is made the first time. A
   project of that name the user made stays theirs, and the lessons get
   `Lessons (2)`.
+- The part of a lesson shows millimeters whatever `New documents use` says,
+  as its texts give their sizes in them.
 - The next `Start` puts `Key tag 2` in the same project, also after the
   project was renamed or moved. Once it was deleted, `Start` makes it anew.
 - `Continue at 5/7` opens the part the lesson was left in, wherever it

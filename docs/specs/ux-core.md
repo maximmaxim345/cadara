@@ -89,7 +89,8 @@ Shift.
   lies under it, so a handle never takes a pick.
 - Long press: 500 ms without travelling past the drag threshold opens the
   pick list (`picking.md`) at the press point (everything under it:
-  face, edge, body, sketch region, sketch curve). With a mouse the same
+  face, edge, body, in an Assembly the part and each placed Assembly around
+  it, sketch region, sketch curve). With a mouse the same
   press and hold works, and so does a right click that doesn't travel.
 - Double click or double tap within 300 ms and 10 px: on empty space it
   fits the scene, on a sketch region or curve it opens that sketch, on a
@@ -198,6 +199,14 @@ along both axes at once, which a shifted or tilted wheel never sends.
   than with the mouse (`sketch.md` section 2).
 - A finger down grabs a handle within 22 px, and a tap on a handle clicks
   what lies under it.
+- A finger that presses within 16 px of the axis of what it turns (a jointed
+  or linked part, a turn knob, an angle or count handle, a ring of the
+  manipulator) turns nothing until it has left that circle, and the turn
+  counts from there (`viewport/turn_start.rs`). Its first pixels can lead
+  across the axis of something small and to its other side, which turned it
+  the wrong way round. A joint that also slides slides at once. A joint axis
+  seen from the side has no such circle, there the turn follows the front of
+  the part. A mouse turns from its first move.
 - Floating panels take finger presses like mouse presses (`icara::shield`).
 
 ### 1.5 Pen
@@ -403,6 +412,12 @@ suggestion bar can never disagree with the toolbar.
   dialog still closes on the next Esc. When the draft changed otherwise
   since typing started (a pick), Esc puts back only the number, as its own
   undo step. A click inside the field being typed into keeps the typing.
+- Fields show their value rounded, so the shown text stands for the value
+  itself: 10 mm shows as 0.3937 in, and a value box or a field opened and
+  left, Esc, refused text and the shown text typed again all keep 10 mm.
+  The numbers of sketch patterns, offsets and fillets, a dimension and an
+  Image's measured distance do the same. A size typed while drawing is the
+  text.
 - The typing is one undo step of the draft, like a drag.
 - A kept value (Enter, Tab or leaving the field, also in the value box)
   moves the view only when what the draft adds or removes
@@ -442,6 +457,13 @@ suggestion bar can never disagree with the toolbar.
   finer steps again, so small values stay reachable. The value is the
   dragged value rounded to a multiple of the step, so snapped values stay
   round and the arrow tip stays under the pointer.
+- In a document in inches the steps are 0.001, 0.002, 0.005, 0.01, 0.02 and
+  so on up to 10 in, by the same rules, so a drag stops at 0.55 in and not at
+  0.551. The finest step of a finger, 1 mm below, is 0.05 in there, and so is
+  the step of the move arrows and the center square of a Move or an image.
+  Centimeters and meters use the millimeter steps, which are round in them.
+- The ground grid has its lines at round inches in a document in inches,
+  major ones at 1, 10 or 100 in with ten minor ones between.
 - Zoom only sets a floor: a step never spans less than 4 px on screen
   along the handle with a mouse and 8 px with a finger (the floor is the
   smallest of the same steps that does). Near the start of a drag the
@@ -503,10 +525,9 @@ suggestion bar can never disagree with the toolbar.
 - `More` opens the tool gallery (5.3), which starts with a group `For this
   selection` holding every candidate.
 - Framing counts the bar as covered in every mode.
-- When a dialog closes and the bar comes back, the view pans what it draws
-  out from under the bar, the header, the left column and the view cube,
-  at the zoom it has. It zooms out only when the scene is too large for
-  the free area at a zoom framing chose, and never zooms in.
+- When a dialog closes and the bar comes back, the view frames the scene
+  again when it was framed beside the dialog, else it pans what it draws out
+  from under the bar and the panels (`framing.md`, A dialog closing).
 
 ### 3.2 What it shows
 
@@ -553,6 +574,7 @@ constraints) have their own checks.
 | Assembly, nothing selected, parts placed | Insert, New part, Joint |
 | Assembly, its parts shown apart | Put together, then the tiles of the selection, or Insert, New part and Joint with nothing selected (`assembly.md` section 12) |
 | One part | Joint (greyed with one part placed), Move (Edit joint, with its joint's glyph, for a part a joint places, greyed for a grounded or held one), Ground or Unground, Open, Hide or Show, Edit in place (greyed with its reason, `edit-in-place.md` section 1) |
+| The part Insert just placed | Insert, then as One part, until something else is selected or a dialog opens |
 | Two parts, or two faces on different parts | Joint (both snaps filled), Measure |
 | A joint row | Edit, Delete |
 
@@ -648,7 +670,7 @@ One `tool_fits` answer drives four things, so they never disagree:
 - The cube stays in the top right corner below the header, with hover
   highlights on a face, edge or corner, clicks on them that animate the
   camera to them and frame the scene, and drags that orbit, in sketch mode
-  too. Only the cube's own shape takes the pointer, the rest of its square
+  too. Only the cube's own shape takes the mouse, the rest of its square
   passes to the view. Clicking a face (or `msg view:` with a face) ends
   orthographic, and the first orbit afterwards returns to the chosen
   projection. Edge and corner clicks end in the chosen projection.
@@ -657,31 +679,38 @@ One `tool_fits` answer drives four things, so they never disagree:
   and the handles in the view. Straight ones that run along the pixels, as
   in the straight views, are sharp. The letters of its axes show whole.
 - One small button under it (`View ▾`, a toolbar group of one) opens a
-  menu:
-  - Home view
+  menu of seven rows, which fits a phone held upright without scrolling:
+  - Home view, Look at sketch in its place in sketch mode
   - Fit (F)
-  - Perspective, Orthographic (radio pair, O toggles)
-  - Look at sketch (only in sketch mode, in place of Home)
-  - Modeling and Ray traced, with Studio floor, Edges and grid and
-    Preview finish in Ray traced (see [the live view](ray-traced-view.md))
-  - Top, Bottom, Front, Back, Left, Right, Iso (standard views, for touch
-    where the cube's edges and corners are small targets, and for the sides
-    the cube hides)
-  - Save view and the document's named views by name, greyed in sketch
-    mode and left out in an inline part's tab
+  - Look from, a submenu of the standard views Top, Bottom, Front, Back,
+    Left and Right, for touch and for the sides the cube hides
+  - Orthographic (O), checked while it is on
+  - Ray traced, checked while it is on, then with Studio floor, Edges and
+    grid and the submenu Preview finish below it (see
+    [the live view](ray-traced-view.md))
+  - Save view, greyed in sketch mode and left out in an inline part's tab
     ([named views](named-views.md) section 1)
-  - the Scroll input choices (Automatic, Mouse wheel, Touchpad, 1.3), saved
-    for the user in the library state and applied to every tab
+  - Mouse and touch, a submenu of settings saved for the user in the
+    library state and applied to every tab: the Scroll input choices
+    (Automatic, Mouse wheel, Touchpad, 1.3) and Touch-sized controls (6.2)
+- The menu holds what changes the picture. The directions are on the cube
+  and in Look from, the named views in the Views panel (5.1), and a setting
+  goes into the submenu Mouse and touch.
+- A submenu opens to the right of its menu, to the left where the right
+  has no room, and moves to stay inside the window.
 - Home view animates back to the iso view.
-- Perspective and Orthographic (or `O`) switch the projection, saved with
-  the document's camera (`saved-format.md` section 6), also in a view that
-  was not moved. The menu checks the projection on
-  screen, and picking one after a face click makes it the choice. Sketch
-  mode always views its plane orthographically, leaves them out of the menu
-  and restores the choice when it ends.
+- Orthographic (or `O`) switches the projection, saved with the document's
+  camera (`saved-format.md` section 6), also in a view that was not moved.
+  Its check follows the projection on screen, so after a face click it is
+  checked and a press goes back to perspective. Sketch mode always views its
+  plane orthographically, leaves it out of the menu and restores the choice
+  when it ends.
 - On touch the cube takes taps on its faces, edges and corners like clicks,
   and one finger dragging on the cube orbits. On phones it is 64 px wide
-  instead of 96 px.
+  instead of 96 px. A finger's tap in the cube's square beside the cube
+  (100 px wide on phones) takes the face nearest to it of those the camera
+  sees, so a face takes a finger over more than it draws. In sketch mode
+  such a tap reaches the sketch.
 - F still fits, O still toggles the projection, a double tap on empty space
   fits.
 
@@ -704,7 +733,7 @@ What changes per class:
 
 | Part | Wide | Medium | Compact | Phone | Phone landscape |
 |---|---|---|---|---|---|
-| Design, Parts, Parameters | Left column as today, the panel button hides it | Drawer, open by default, floats over the viewport | Drawer, closed by default | Drawer, 85 % wide, closed by default | Drawer, at most 340 px, closed by default |
+| Design, Parts, Views, Parameters | Left column as today, the panel button hides it | Drawer, open by default, floats over the viewport | Drawer, closed by default | Drawer, 85 % wide, closed by default | Drawer, at most 340 px, closed by default |
 | Panel button | In the title box, at the view's top left while the panels are hidden | same | Floating at the bottom left of the view | same | same |
 | Step dialogs | Float next to the panels, else right of the panel button | Float next to the open drawer, else right of the panel button | Bottom sheet, side sheet in landscape | Bottom sheet | Side sheet on the left |
 | Toolbar | Every tool, `Invalid` greyed, groups that don't fit scroll sideways | Every tool, `Invalid` greyed, groups that don't fit scroll sideways, then `All tools` | same | None, `More` in the suggestion bar | same |
@@ -721,7 +750,9 @@ While the document has nothing to export (no body and no selected sketch, no
 placed part or none with a body) Export is greyed with what to do as its
 tip. Hidden parts count, since its dialog offers them (`export.md`). Print
 (`print.md`) stands beside Export in all these places and is greyed while
-there is no body.
+there is no body. While a dialog is open in an Assembly both stay in their
+place, greyed with "Press Accept or Cancel in the open dialog first", so no
+button of the toolbar moves when a dialog opens or closes.
 
 A window moving between Wide or Medium and Compact or Phone shows the
 panels by its default. The shell places the workspace's dialog
@@ -737,9 +768,16 @@ switcher next to the panel button, on the Projects page too (5.6).
 
 ### 5.1 Panels and drawer
 
-- The side panels (the title box, Design, Parts and Parameters) scroll as
-  one list. On Wide they are today's column, on the smaller sizes a drawer
+- The side panels scroll as one list: the title box, then Design, Parts,
+  Views and Parameters in a Part, Parts, Joints, Views and Parameters in an
+  Assembly. On Wide they are today's column, on the smaller sizes a drawer
   over the view. Neither has a close button.
+- Views lists an Assembly's exploded views (`assembly.md` section 12), then
+  the user's sections (`section-measure.md`), then the document's named
+  views (`named-views.md`), each row with its own icon, eye and menu. It
+  shows once there is one of them.
+- Parameters without a row is only its title with `+ Parameter`, the one
+  way to the first parameter, also where the panels don't fit.
 - One panel button shows and hides them on every size: a sidebar glyph (a
   frame with a left column), not `☰`, since it hides a panel rather than
   opening a menu. It shows pressed while the panels are shown.
@@ -767,19 +805,24 @@ switcher next to the panel button, on the Projects page too (5.6).
 - Selecting a row in the drawer selects in the view as on desktop. Editing
   a step from the drawer (double tap on its row) closes the drawer on
   Compact and Phone.
-- When the panels don't fit the left column or the drawer, a Part's
-  Parameters folds to its title row, which then shows its count (none
-  while it has no parameters), before any panel gives up height
-  (`ShareColumn::fold_last`). A press on that row, adding a parameter or
-  editing one opens it for the session, and the panels share the height
-  as before.
+- When the panels don't fit the left column or the drawer, Parameters
+  folds to its title row, which then shows its count, and Views too when
+  that is not enough, before any panel gives up height
+  (`ShareColumn::folding`, `workspace_kit::look_up`). While they fit,
+  nothing folds by itself.
+- A press on a folded title opens that panel and lets the other of the two
+  fold, for the session and every tab of the workspace. Adding or editing
+  a parameter opens Parameters the same way, saving or renaming a view
+  or an exploded view opens Views. A panel folded with its chevron stays folded until it is
+  opened.
 - When they still don't fit, the first panel (Design, an Assembly's Parts)
   keeps at least the lower of its content and 40 % of the column, and the
-  others give up height in proportion to their content down to 120 px
-  each (`icara::share_column`). When that doesn't fit either, the first
-  gives up its 40 % down to 120 px, no panel goes below the lower of its
-  content and 120 px, and a column still too short scrolls like the
-  drawer. A panel that gives up height scrolls inside itself.
+  others give up height in proportion to their content down to three rows
+  each (`icara::share_column`, `icara::panel::height_of_rows`). When that
+  doesn't fit either, the first gives up its 40 % down to three rows, no
+  panel goes below the lower of its content and three rows, and a column
+  still too short scrolls like the drawer. A panel that gives up height
+  scrolls inside itself.
 
 ### 5.2 Sheets
 
@@ -828,7 +871,7 @@ switcher next to the panel button, on the Projects page too (5.6).
   direction, shows largest next to the open dialog, also
   beside or below a floating dialog. A window moving between floating
   dialogs and sheets while no dialog shows pans the scene out from under
-  the panels and the suggestion bar, like a dialog closing.
+  the panels and the suggestion bar at the zoom it has.
 - The Joint sheet opens short down to Motion, so both snap fields and the
   choice that follows them show.
   Once both snaps are picked, the view moves only when the moved part
@@ -884,7 +927,11 @@ switcher next to the panel button, on the Projects page too (5.6).
   lines, and the whole reason on a press, the armed tool's tile draws armed
   and a pressed one pressed (Select while no tool is armed), a tap on the
   armed one disarms the tool like its toolbar button, and
-  `Complete` ones are marked with a dot. On Compact and Phone the gallery
+  `Complete` ones are marked with a dot. An Assembly's `Delete`, the last
+  tool of its Assemble group, is in the gallery and the search only
+  (`Tool::gallery_only`): it deletes what the Delete key would, like the
+  row menu, asking first when joints go with a part, and is greyed with
+  "Select a part or a joint to delete it" while neither is selected. On Compact and Phone the gallery
   is a bottom sheet of one height, also while its field lists tools, on
   Wide and Medium a panel under `All tools` or above the suggestion bar.
 - Sketch mode follows the same rule with the sketch tools (Line,
@@ -959,7 +1006,7 @@ switcher next to the panel button, on the Projects page too (5.6).
   - Assembly: New part by new component, create part. Insert by insert
     component, place, add part, instance. Joint by mate, constraint,
     connect. Move by transform, translate, rotate. Ground by fix, anchor,
-    lock.
+    lock. Delete by remove.
   - Part and Assembly: Section by cross section, clipping. Measure by
     distance, ruler. Export by step, stl, 3mf, obj, save as,
     download. Print by 3d print, printer, slicer, 3mf, plate.
@@ -1044,7 +1091,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   desktop user finds it, above Design.
 - On Compact and Phone the tab strip gives way to one button with the
   current document's name and kind glyph (`P Bracket ▾`), floating next to
-  the panel button. It opens a list of open
+  the panel button, while a part is edited in place that part's
+  (`edit-in-place.md` section 6). It opens a list of open
   documents (with the draft pencil mark), each with a close button, plus
   Projects at the top and `Reopen closed document` at the end
   (`projects.md`, Document tabs).

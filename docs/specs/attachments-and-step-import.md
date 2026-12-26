@@ -216,7 +216,8 @@ NameTag::Imported { body: u32, index: u32 }
   (numbered when taken) in the shown folder, its Design data and the
   Import step (`model_io::step_import::add_document`, which the shell's
   `crates/cadara/src/step_import.rs` calls after the picker). Like
-  `+ New document`, it opens in a tab and the camera fits the bodies.
+  `+ New document`, it opens in a tab, starts in the unit `New documents use`
+  names (`design-panel.md`) and the camera fits the bodies.
 - Debug driver: `msg importstep:<path>` imports a file into the shown
   project and folder without the picker.
 

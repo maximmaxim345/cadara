@@ -1,0 +1,159 @@
+# Builds the baseline project `gears` with the debug driver (docs/debug-driver.md, Picture
+# comparison):
+#
+#   cargo make shots run --app target/debug/cadara --out /tmp/gears \
+#     crates/cadara/tests/data/baselines/build/gears.txt
+#
+# which writes `/tmp/gears/gears.cadara`. In it a part with four gears, one on every kind of
+# center: 8 teeth on the origin, 20 joined to the middle of a plate's top face, 12 under the
+# plate on the bottom edge of its hole, and 40 on the center of a sketch circle, whose Module
+# is a parameter. The first and the last run together.
+
+resize 1440 900
+
+msg newproject:Gears
+wait
+
+msg newdoc
+wait
+
+msg docname:Gears
+msg doccommit
+wait
+
+msg addparam:size=1.5 mm
+wait
+
+# A plate 100 x 60 x 5 mm beside the origin with a hole of 8 mm through it.
+msg add:sketch
+msg plane:xy
+msg tool:rect
+wait
+
+click sketch 40 -30
+
+click sketch 140 30
+
+msg finish
+wait
+
+msg add:extrude
+wait
+msg value:5
+msg accept
+wait
+
+msg add:sketch
+msg plane:xy
+msg tool:circle
+wait
+
+click sketch 125 -15
+
+click sketch 129 -15
+
+msg finish
+wait
+
+msg add:extrude
+msg extent:through
+msg emode:subtract
+wait
+msg accept
+wait
+
+# 8 teeth on the origin, thinned at their necks.
+msg add:gear
+wait
+msg value:teeth=8
+msg value:module=size
+msg value:width=8
+msg value:turn=10
+msg emode:newbody
+wait
+msg accept
+wait
+
+# 20 teeth joined to the plate.
+msg view:top
+wait
+tick 30
+msg fit
+wait
+tick 30
+msg add:gear
+msg field:center
+wait
+
+click world 80 20 5
+wait
+msg value:width=6
+msg accept
+wait
+
+# 12 teeth on the bottom edge of the hole, growing down.
+msg view:bottom
+wait
+tick 30
+msg fit
+wait
+tick 30
+msg add:gear
+msg field:center
+wait
+
+click world 125 -11 0
+wait
+msg value:teeth=12
+msg value:module=1
+msg value:play=0.2
+msg emode:newbody
+wait
+msg accept
+wait
+
+# 40 teeth on a sketch circle's center, 36 mm from the origin.
+msg add:sketch
+msg plane:xy
+msg tool:circle
+wait
+
+click sketch 0 36
+
+click sketch 3 36
+
+msg finish
+wait
+msg view:top
+wait
+tick 30
+msg fit
+wait
+tick 30
+
+msg add:gear
+msg field:center
+wait
+
+click world 0 36 0
+wait
+msg value:teeth=40
+msg value:module=size
+msg value:width=8
+msg value:turn=2.5
+msg emode:newbody
+wait
+msg accept
+wait
+msg view:iso
+wait
+tick 30
+msg fit
+wait
+
+msg save
+msg home
+wait
+
+msg exportproject:0:{out}/gears.cadara
+wait

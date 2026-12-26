@@ -44,15 +44,17 @@ pub fn format_significant(value: f64, digits: u8) -> String {
 /// Decimals [`format_significant`] shows at most, below which a value reads 0.
 const MAX_DECIMALS: u8 = 15;
 
-/// Decimals a value in `units` shows, about a hundredth of a millimeter or degree.
+/// Decimals a value in `units` shows, at least a hundredth of a millimeter or degree.
 #[must_use]
 pub const fn decimals(units: Units, unit: Unit) -> u8 {
     match (unit, units.length, units.angle) {
         (Unit::Millimeter, LengthUnit::Millimeter, _)
         | (Unit::Degree, _, AngleUnit::Degree)
         | (Unit::Turns, ..) => 2,
-        (Unit::Millimeter, LengthUnit::Centimeter | LengthUnit::Inch, _) => 3,
-        (Unit::Degree, _, AngleUnit::Radian) | (Unit::Factor, ..) => 4,
+        (Unit::Millimeter, LengthUnit::Centimeter, _) => 3,
+        (Unit::Millimeter, LengthUnit::Inch, _)
+        | (Unit::Degree, _, AngleUnit::Radian)
+        | (Unit::Factor, ..) => 4,
         (Unit::Millimeter, LengthUnit::Meter, _) => 5,
         (Unit::Count | Unit::Percent, ..) => 0,
     }
@@ -101,10 +103,8 @@ pub fn typed_character(
 /// The formula in the `text` of a number field, without the `=` some start one with.
 #[must_use]
 pub fn formula_text(text: String) -> String {
-    match text.trim_start().strip_prefix('=') {
-        Some(formula) => formula.trim_start().to_string(),
-        None => text,
-    }
+    let formula = text.trim_start().strip_prefix('=').map(str::trim_start);
+    formula.map(ToString::to_string).unwrap_or(text)
 }
 
 /// Whether Tab leaves a number, the one with the ring or the one typing goes to without a ring.

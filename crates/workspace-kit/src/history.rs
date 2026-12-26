@@ -143,6 +143,20 @@ pub fn rename_name(changes: &[project::Change], data: project::DataId) -> Option
     })
 }
 
+/// What switching the units of an assembly among `changes` reads as in an Undo or Redo tip.
+#[must_use]
+pub fn units_name(changes: &[project::Change]) -> Option<String> {
+    use assembly_module::assembly::{Assembly, AssemblyTransaction as T};
+    changes.iter().find_map(|change| {
+        let (_, change) = change.transaction::<assembly_module::AssemblyModule>()?;
+        matches!(change, T::SetLengthUnit(_) | T::SetAngleUnit(_)).then(|| {
+            change_name(&<Assembly as module::DataSection>::undo_history_name(
+                change,
+            ))
+        })
+    })
+}
+
 /// The notice of an undo or redo that only moved items from the order `before` to `after`, named `reached` as its tip named it.
 pub fn moved_notice<T>(
     undo: bool,
