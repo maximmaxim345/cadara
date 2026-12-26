@@ -122,7 +122,8 @@ place of the others:
   ended. A click on the chain's first point, or on a free end of curves
   joined to the line (drawn with other tools too), closes the loop
   (`sketch_mode::closes_loop`): the chain ends and the tool hands back to
-  Select. The points that close it (`ToolState::closing`) always win:
+  Select. The points that close it, from the first line on
+  (`ToolState::closing`), always win:
   lengths and signs keep clear of them, and within 14 px of one, and on the
   chain's check dot, no length or sign takes the mouse or a finger
   (`icara::let_through`). A click that closes the chain drops a length being
@@ -1325,7 +1326,11 @@ show no size yet, and the line shows no angle yet.
 - A typed value holds that size on the side of the first point the cursor
   is on, and the cursor sets the rest. Only a click on a point that closes the
   chain goes before a typed length (section 2), while Enter places the line with
-  its length, also with the pointer there. While a size is held the second
+  its length, also with the pointer there. A typed length that reaches such a
+  point (within 1e-6 mm, the line pointing within 10 px of it) joins it and
+  ends the chain, with Enter or a click. The length then becomes a dimension
+  only when the closed loop doesn't give it already, so a square typed all
+  around keeps three and has no conflict. While a size is held the second
   click snaps nothing but a line's direction (`ToolState::typed`): a
   line with a typed length still snaps Horizontal, Vertical (as far off as
   any drawn line, section 2), parallel or perpendicular and keeps that constraint, the cursor choosing the
