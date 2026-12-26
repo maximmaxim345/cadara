@@ -1,10 +1,20 @@
 //! Open chains: drawn lines and arcs joined end to end, walked from one free end to the other.
 
 use super::sketch::{Point2D, Sketch, SketchEntity};
-use crate::step_error::RibError;
 use sketch_solver::math;
 use std::f64::consts::TAU;
 use uuid::Uuid;
+
+/// Why curves form no open chain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ChainError {
+    #[error("The curves leave a gap or branch.")]
+    Gap,
+    #[error("The curves close.")]
+    Closed,
+    #[error("A spline is among the curves.")]
+    Spline,
+}
 
 /// Where a walked line or arc runs in the sketch's plane.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -70,7 +80,7 @@ impl Span {
         }
     }
 
-    const fn reversed(self) -> Self {
+    pub(crate) const fn reversed(self) -> Self {
         match self {
             Self::Line { from, to } => Self::Line { from: to, to: from },
             Self::Arc {
@@ -93,6 +103,8 @@ impl Span {
 #[derive(Debug, Clone, PartialEq)]
 pub struct OpenChain {
     curves: Vec<(Uuid, Span)>,
+    /// The curves walked from their end to their start.
+    backward: Vec<Uuid>,
 }
 
 impl OpenChain {
@@ -100,15 +112,15 @@ impl OpenChain {
     ///
     /// # Errors
     ///
-    /// [`RibError::Spline`] when a spline or elliptical arc is among the curves, [`RibError::Gap`] when they leave a gap
-    /// or branch, [`RibError::Closed`] when they close.
-    pub fn of(sketch: &Sketch, curves: &[Uuid]) -> Result<Self, RibError> {
+    /// [`ChainError::Spline`] when a spline or elliptical arc is among the curves, [`ChainError::Gap`]
+    /// when they leave a gap or branch, [`ChainError::Closed`] when they close.
+    pub fn of(sketch: &Sketch, curves: &[Uuid]) -> Result<Self, ChainError> {
         if let [only] = curves {
             if matches!(
                 sketch.entity(*only),
                 Some(SketchEntity::Circle { .. } | SketchEntity::Ellipse { .. })
             ) {
-                return Err(RibError::Closed);
+                return Err(ChainError::Closed);
             }
         }
         let spline = |id: &Uuid| {
@@ -118,28 +130,43 @@ impl OpenChain {
             )
         };
         if curves.iter().any(spline) {
-            return Err(RibError::Spline);
+            return Err(ChainError::Spline);
         }
-        let (path, closed) = sketch.joined_chain(curves).ok_or(RibError::Gap)?;
+        let (path, closed) = sketch.joined_chain(curves).ok_or(ChainError::Gap)?;
         if closed {
-            return Err(RibError::Closed);
+            return Err(ChainError::Closed);
         }
-        let mut chain: Vec<(Uuid, Span)> = path
-            .into_iter()
-            .map(|(curve, forward)| {
-                let span = sketch.span(curve)?;
-                Some((curve, if forward { span } else { span.reversed() }))
-            })
+        let turned = path
+            .iter()
+            .any(|(curve, forward)| Some(curve) == curves.first() && !forward);
+        let walk = |(curve, forward): &(Uuid, bool)| {
+            let span = sketch.span(*curve)?;
+            let forward = *forward != turned;
+            Some((
+                *curve,
+                if forward { span } else { span.reversed() },
+                forward,
+            ))
+        };
+        let mut chain: Vec<(Uuid, Span, bool)> = path
+            .iter()
+            .map(walk)
             .collect::<Option<_>>()
-            .ok_or(RibError::Gap)?;
-        let first = chain.iter().find(|(id, _)| Some(id) == curves.first());
-        if first.is_some_and(|(id, span)| sketch.span(*id) != Some(*span)) {
+            .ok_or(ChainError::Gap)?;
+        if turned {
             chain.reverse();
-            for (_, span) in &mut chain {
-                *span = span.reversed();
-            }
         }
-        Ok(Self { curves: chain })
+        Ok(Self {
+            backward: chain
+                .iter()
+                .filter(|(_, _, forward)| !forward)
+                .map(|(curve, _, _)| *curve)
+                .collect(),
+            curves: chain
+                .into_iter()
+                .map(|(curve, span, _)| (curve, span))
+                .collect(),
+        })
     }
 
     #[must_use]
@@ -147,9 +174,41 @@ impl OpenChain {
         &self.curves
     }
 
+    /// Whether the chain runs along `curve` from its own start, an arc counterclockwise.
+    #[must_use]
+    pub fn runs_forward(&self, curve: Uuid) -> bool {
+        !self.backward.contains(&curve)
+    }
+
     #[must_use]
     pub fn length(&self) -> f64 {
         self.curves.iter().map(|(_, span)| span.length()).sum()
+    }
+
+    /// The radians the chain turns to its left from its start to its end, at corners and along arcs.
+    #[must_use]
+    pub fn turn(&self) -> f64 {
+        let arcs: f64 = self
+            .curves
+            .iter()
+            .map(|(_, span)| match *span {
+                Span::Line { .. } => 0.0,
+                Span::Arc { sweep, .. } => sweep,
+            })
+            .sum();
+        let corners: f64 = self
+            .curves
+            .iter()
+            .zip(self.curves.iter().skip(1))
+            .map(|((_, before), (_, after))| {
+                let ((ax, ay), (bx, by)) = (before.direction(1.0), after.direction(0.0));
+                math::atan2(
+                    math::mul_add(ax, by, -(ay * bx)),
+                    math::mul_add(ax, bx, ay * by),
+                )
+            })
+            .sum();
+        arcs + corners
     }
 
     /// The point and the unit direction the chain runs in a `share` from 0 to 1 of the way along it.
@@ -192,7 +251,7 @@ impl Sketch {
                     sweep,
                 })
             }
-            // Ribs don't run along a spline or a projected curve yet.
+            // Ribs and bent sheets don't run along a spline or a projected curve yet.
             SketchEntity::Circle { .. }
             | SketchEntity::Ellipse { .. }
             | SketchEntity::EllipticalArc { .. }

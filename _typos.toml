@@ -1,6 +1,7 @@
 [default.extend-identifiers]
 BRepBuilderAPI_DifferentsPointAndParameter = "BRepBuilderAPI_DifferentsPointAndParameter"
 BRepBuilderAPI_LineThroughIdenticPoints = "BRepBuilderAPI_LineThroughIdenticPoints"
+Reparametrize = "Reparametrize"
 flate2 = "flate2"
 
 [default.extend-words]
@@ -12,6 +13,6 @@ smove = "smove"
 extend-exclude = [
     "crates/cadara/tests/data/baselines/*-mesh.json",
     "crates/replay-check/tests/data/free-curves.json",
-    "crates/replay-check/tests/data/gear-outlines.txt",
+    "crates/replay-check/tests/data/gear*-outlines.txt",
     "crates/replay-check/tests/data/texts.json",
 ]

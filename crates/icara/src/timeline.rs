@@ -9,6 +9,7 @@ use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
 use iced::time::Instant;
 use iced::widget::canvas::{Frame, Path, Stroke};
 use iced::{window, Element, Event, Length, Point, Rectangle, Size, Vector};
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// How the rail treats one row of the timeline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,6 +63,7 @@ pub fn timeline<'a, Message: Clone + 'a>(
         on_reorder: None,
         on_pick_up: None,
         on_edge_scroll: None,
+        names: 0,
     }
 }
 
@@ -97,6 +99,8 @@ pub struct Timeline<'a, Message> {
     on_reorder: Option<Reorder<'a, Message>>,
     on_pick_up: Option<Message>,
     on_edge_scroll: Option<Box<dyn Fn(f32) -> Message + 'a>>,
+    /// A hash of what [`Timeline::rows_named`] got.
+    names: u64,
 }
 
 impl<'a, Message> Timeline<'a, Message> {
@@ -147,6 +151,15 @@ impl<'a, Message> Timeline<'a, Message> {
     #[must_use]
     pub fn on_edge_scroll(mut self, on_scroll: impl Fn(f32) -> Message + 'a) -> Self {
         self.on_edge_scroll = Some(Box::new(on_scroll));
+        self
+    }
+
+    /// Names the rows by `names`, so a drag ends when they change places under it.
+    #[must_use]
+    pub fn rows_named(mut self, names: &impl Hash) -> Self {
+        let mut hasher = DefaultHasher::new();
+        names.hash(&mut hasher);
+        self.names = hasher.finish();
         self
     }
 
@@ -330,6 +343,9 @@ impl<'a, Message> Timeline<'a, Message> {
                 ..
             }) if state.moving.is_some() => {
                 state.moving = None;
+                if let Some(drag) = &mut state.touch {
+                    drag.target = TouchTarget::PutBack;
+                }
                 shell.capture_event();
                 shell.request_redraw();
                 true
@@ -424,6 +440,7 @@ impl<'a, Message> Timeline<'a, Message> {
                             let y = position.y + state.translation.y;
                             state.moving = Some(self.held_by_middle(layout, from, y));
                         }
+                        TouchTarget::PutBack => {}
                     }
                 }
                 shell.request_redraw();
@@ -546,8 +563,8 @@ struct State {
     /// The state the moved row draws with at the pointer, apart from its own so both keep
     /// their text and icons.
     ghost: Option<Tree>,
-    /// Row count of the last view, whose change cancels every drag.
-    rows: usize,
+    /// Row count and names of the last view, whose change cancels every drag.
+    rows: (usize, u64),
     /// A finger press that a long press turns into a cursor or row drag.
     touch: Option<TouchDrag>,
     /// A press inside has not let go, so it may drag a row or scroll the list.
@@ -590,6 +607,8 @@ enum TouchTarget {
     Cursor,
     /// A row other than the cursor, counted like gaps.
     Row(usize),
+    /// Nothing more until the finger lifts, after Esc.
+    PutBack,
 }
 
 impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Timeline<'_, Message> {
@@ -607,9 +626,10 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Timeline<'
 
     fn diff(&self, tree: &mut Tree) {
         let state = tree.state.downcast_mut::<State>();
-        if state.rows != self.children.len() {
+        let rows = (self.children.len(), self.names);
+        if state.rows != rows {
             *state = State {
-                rows: self.children.len(),
+                rows,
                 held: state.held,
                 ..State::default()
             };

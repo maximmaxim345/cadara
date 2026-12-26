@@ -386,10 +386,11 @@ baselines!(
     "Drybox-1",
     "Drybox",
     "coil",
+    "combine-gap",
+    "copies-of-copies",
     "datum-axes",
     "datum-planes",
     "delete-face",
-    "copies-of-copies",
     "door-on-two-hinges",
     "draft",
     "example-desk-lamp",
@@ -413,6 +414,9 @@ baselines!(
     "tester-b-limits",
     "tester-b",
     "rib",
+    "contour-flange",
+    "flange",
+    "convert-to-sheet",
 );
 
 /// Every baseline of format version 1 is read. Those of version 2 replay in `crates/replay-check`,

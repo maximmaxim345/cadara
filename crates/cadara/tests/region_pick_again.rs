@@ -104,6 +104,7 @@ fn changed_after_picking(probes: &[(f64, f64)], saved: bool) -> WorkspaceHarness
             name: name.into(),
             operation,
             part_number: None,
+            joins_touching: true,
             folder: None,
         })
     };

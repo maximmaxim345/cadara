@@ -15,7 +15,9 @@ struct Extent {
 /// Whether the solid `made` of `solid` crosses itself where `solid` does not.
 pub(super) fn crosses_itself(solid: &Shape, made: &Shape) -> bool {
     // The kernel's check takes longer than the build on a body of many faces.
-    may_cross(solid, made) && made.self_intersects() && !solid.self_intersects()
+    may_cross(solid, made)
+        && made.crosses_itself() == Some(true)
+        && solid.crosses_itself() != Some(true)
 }
 
 /// Whether a face of `made` that is none of `solid` comes near one it shares no edge with.

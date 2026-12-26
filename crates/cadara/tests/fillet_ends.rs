@@ -256,6 +256,7 @@ fn created(steps: Vec<ModelingOperation>) -> impl Iterator<Item = ModelingTransa
             operation,
             part_number: None,
             folder: None,
+            joins_touching: true,
         })
     })
 }

@@ -130,7 +130,7 @@ No outline, no rounded box, no pill around rows.
 - Rolled-back rows keep the eye but it is `DISABLED_INK` and inert.
 - A sketch hides once a built step builds from its regions or curves
   (Extrude, Revolve, Sweep profile and path, Loft sections, Coil
-  profile, Rib curve), like in
+  profile, Rib and Contour flange curves), like in
   Fusion. Its eye shows it again and that choice sticks, also when another
   step uses it later. Hiding it again returns it to that default.
 - A step dialog shows the sketches it reads while it is open without
@@ -461,6 +461,8 @@ every part that exists at the cursor position.
   for the piece with the oldest faces and new default names for the rest.
   The oldest faces stay with one piece when a dimension changes, where the
   largest piece could flip (`materials.md`, open question 3).
+- Split leaves the original name on the piece in front of its plane and gives
+  the others new default names (`split.md`).
 - Names persist across rebuilds as long as the part traces back to the same
   originating feature. Default names are `Part N`, N counting up per document
   and never reused.

@@ -118,6 +118,15 @@ PlaneAxis PlaneAxis::create(const Point &origin, const Direction &direction) {
   return PlaneAxis{gp_Ax2(origin.point, direction.direction)};
 }
 
+PlaneAxis PlaneAxis::create_with_x(const Point &origin,
+                                   const Direction &direction,
+                                   const Direction &x) {
+  if (direction.direction.IsParallel(x.direction, 1e-12)) {
+    throw Standard_ConstructionError("The x axis runs along the direction");
+  }
+  return PlaneAxis{gp_Ax2(origin.point, direction.direction, x.direction)};
+}
+
 PlaneAxis PlaneAxis::clone() const { return *this; }
 
 Point PlaneAxis::location() const { return Point{axis.Location()}; }
@@ -257,6 +266,10 @@ void Transformation::translate(const Vector &vector) {
 
 void Transformation::rotate(const Axis &axis, double angle) {
   transformation.SetRotation(axis.axis, angle);
+}
+
+void Transformation::scale(const Point &center, double factor) {
+  transformation.SetScale(center.point, factor);
 }
 
 // CylindricalSurface

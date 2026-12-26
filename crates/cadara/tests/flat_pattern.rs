@@ -362,6 +362,16 @@ fn sizes_are_in_the_unit_of_the_document() {
         "{}",
         dump(&part)
     );
+
+    let mut sharp = WorkspaceHarness::part();
+    sharp_angle(&mut sharp);
+    sharp.msg("units:in");
+    sharp.msg("flatpattern");
+    let shown = dump(&sharp);
+    assert!(
+        shown.contains("Round it inside by 0.07874 in and outside by 0.15748 in with Fillet."),
+        "{shown}"
+    );
 }
 
 #[test]
@@ -798,6 +808,23 @@ fn of_several_parts_the_file_holds_the_picked_one() {
     assert!((high[0] - low[0] - 96.52).abs() < 0.01, "{corners:?}");
     assert!((high[1] - low[1] - 30.0).abs() < 1e-6, "{corners:?}");
     assert_eq!(corners.len(), 4, "{corners:?}");
+}
+
+#[test]
+fn a_name_with_a_slash_makes_a_file_name_without_one() {
+    let mut part = bracket();
+    add_cylinder(&mut part);
+    part.msg("partrename:0");
+    part.msg("renametext:Bracket L/R");
+    part.msg("renamecommit");
+    part.msg("part:0");
+    part.msg("flatpattern");
+    let shown = dump(&part);
+    assert!(shown.contains("part=\"Bracket L/R\""), "{shown}");
+    assert!(
+        shown.contains("file=\"Bracket L-R flat pattern\""),
+        "{shown}"
+    );
 }
 
 #[test]

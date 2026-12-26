@@ -1,0 +1,7 @@
+   0  +  0:00:00  other  Start session
+   1  +  0:00:00  other  Create Plate  [Plate]
+   2  +  0:00:25  other  Create  [Plate]
+   3  +  0:00:29  other  Create  [Plate]
+   4  +  0:00:34  other  Create  [Plate]
+   5  +  0:00:38  other  Create  [Plate]
+   6  +  0:00:49  other  Save view  [Plate]

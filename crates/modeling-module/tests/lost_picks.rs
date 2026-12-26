@@ -1060,6 +1060,7 @@ fn a_free_form_side_is_told_from_the_one_across() {
         mode: ExtrudeMode::Add,
         owns_faces: false,
         centerline: CurveChain::default(),
+        ..Loft::default()
     };
     add(&mut pd, EXTRUDE, ModelingOperation::Loft(loft));
     let was = pd.build();

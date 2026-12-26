@@ -141,6 +141,16 @@ impl Judge<'_> {
         if !rounded.is_empty() {
             rounded.sort_unstable();
             rounded.dedup();
+            // A bend of another thickness leaves the sheet like a rim rounded to it.
+            if let Some((wall, here)) = (rounded.iter())
+                .find_map(|wall| Some((*wall, self.solid.other_bend(*wall, self.thickness)?)))
+            {
+                let why = Refused::Thickness {
+                    thickness: self.thickness,
+                    here: Some(here),
+                };
+                return Err(UnfoldError::at(why, [self.solid.face(wall)]));
+            }
             let rim = rounded.into_iter().map(|wall| self.solid.face(wall));
             return Err(UnfoldError::at(Refused::RoundedRim, rim));
         }

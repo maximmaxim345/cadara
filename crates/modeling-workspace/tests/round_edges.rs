@@ -113,6 +113,7 @@ impl Part {
                 operation,
                 part_number: None,
                 folder: None,
+                joins_touching: true,
             }));
         }
         self
@@ -296,7 +297,7 @@ fn a_click_beside_the_foot_of_a_boss_places_a_free_point_on_the_plate() {
 fn a_click_beside_the_top_edge_of_a_boss_takes_its_center() {
     let center = [10.0, 5.0, 20.0];
     for (camera, beside) in [
-        // On the top face and on the round side below it, which takes no hole.
+        // On the top face and on the round side below it.
         (from_the_front(), DOWN * -8.0),
         (from_the_front(), DOWN * 8.0),
         (from_the_front(), DOWN * 0.0),
@@ -309,6 +310,26 @@ fn a_click_beside_the_top_edge_of_a_boss_takes_its_center() {
     assert_center(above(-15.0, true), center);
     assert_center(above(2.0, false), center);
     assert_center(above(4.0, true), center);
+}
+
+#[test]
+fn a_click_on_the_side_of_a_boss_places_a_free_point_there() {
+    // Past the zone of the top edge, also right at the foot, whose center lies under the boss.
+    let top = [10.0, -5.0, 20.0];
+    for (at, beside, finger) in [
+        (top, 16.0, false),
+        (top, 30.0, true),
+        (FOOT, -4.0, false),
+        (FOOT, -12.0, true),
+    ] {
+        let taken = click(&boss(), from_the_front(), at, DOWN * beside, finger);
+        let Taken::Free([x, y, z]) = taken else {
+            panic!("{taken:?}, not a free point")
+        };
+        // The drawn facets lie a little inside the cylinder.
+        assert!((x - 10.0).hypot(y - 5.0) > 9.9, "{x}, {y}");
+        assert!(z > 8.0 && z < 20.0, "{z}");
+    }
 }
 
 #[test]

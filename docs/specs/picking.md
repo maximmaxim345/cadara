@@ -31,6 +31,10 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   it hit (`SelectedPick::stands_for`, name and fingerprint), so a
   click on another piece adds it. Hover lights only the piece under the
   cursor too.
+- All faces and edges of a real thread pick as one, standing for the wall it
+  was cut into (`thread.md`, A click on a thread).
+- The Edges field of a Fillet or Chamfer lights every piece its
+  step takes of an edge that was cut (`naming.md` section 21).
 - Outside sketch mode, regions and curves of visible sketches are pickable
   too, a curve within 5 px wins over the region it bounds, and the nearest
   one under the cursor wins over a face it is not behind.
@@ -111,11 +115,13 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   clicks.
 - While `Points` picks, for a Hole's Centers, a sketch point wins, then the
   center of a round edge (a circle or an arc) near the cursor, then the
-  flat face under it (`round_edges::center_of`). The edge counts within its
-  usual zone, which shrinks on a narrow flat face as above. Beside a flat
-  face the edge does not bound, like on the plate next to a boss seen from
-  above, it counts only within a quarter of its zone. The hover lights the
-  edge when a click takes its center.
+  flat face or cylinder under it (`round_edges::center_of`). The edge counts
+  within its usual zone, which shrinks on a narrow face as above. Beside
+  a flat face or cylinder the edge does not bound, like on the plate next to
+  a boss seen from above, it counts only within a quarter of its zone. The
+  hover lights the edge when a click takes its center. Cones and other
+  curved faces take no hole: the hover leaves them dark, and a click there
+  says what to pick instead (`hole.md`).
 - An edge only gives its center to a flat face it bounds, and only where
   the center lies on that face or inside the hole, slot or outline the edge
   is part of. The foot of a boss gives none, since its center lies under
@@ -166,7 +172,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   the pick mode takes lies under it: the edges near the cursor, the face in
   front (in an Edges field standing for its edges) and in plain selection
   and Measure its body and the shown datums, regions and curves of shown
-  sketches and, while a Plane field picks, every plane. On a handle, an arrow
+  sketches, while a Plane field picks every plane, and while a Loft's
+  Sections field picks the point of a sketch it can take. On a handle, an arrow
   or ring of a part or body being moved included, and on the view cube it
   opens nothing, so a press held there still drags. Enter under the open list
   accepts no dialog.
@@ -214,6 +221,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   above).
   While a plane picks, a click on a Datum row picks that datum
   (`PartWorkspace::picks_datum_row`).
+- The "Split with" field of a Split picks the same way and takes curved
+  faces too (`PickMode::PlanesOrFaces`, `split.md`).
 
 ## Axis fields
 
@@ -287,6 +296,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   (`PickField::takes_one`) end picking once a pick fills them, also a pick
   of what they hold, like Plane and Axis, so the preview their picking
   hides shows again.
+- The Vertex field of a Scale takes a vertex of any body
+  (`PickMode::Corners`, `scale.md`).
 - From and To of an Align take the snaps a joint takes, on the part's own
   bodies only, To also a shown datum plane or an origin plane beside the
   model (`align.md`). From goes on to an empty To.
@@ -304,20 +315,30 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   section of a Loft, the first body the Target of a Combine and the first
   line, edge or face the Axis. A box adds what it catches after the picks
   before it. Steps saved before keep the order they store.
-- Faces stand for their edges in Fillet and Chamfer (only the sharp ones
+- Faces stand for their edges in Fillet, Chamfer and Flange (only the sharp ones
   when a face has any), at the face's place among the clicks, also when clicked while the Edges field picks (a
   click on a face whose edges are all picked drops them), and a Fillet or
   Chamfer keeps the size its open dialog shows when edges are picked into
   it, like Fusion. A Chamfer of two sizes puts its Distance on a face picked
   this way, and of two picked edges on one chain the first says where the
-  Distance lies (`edge-pick-preview.md`).
+  Distance lies (`edge-pick-preview.md`). A Flange takes its sizes from the sheet at the
+  first edge (`flange.md`).
+- Convert to sheet takes one face, then picks its Edges, which that face
+  filled. A click there swaps edges so every wall still hangs on one
+  (`convert-to-sheet.md`). Of a face clicked there only the edges at other
+  walls count.
 - One selected face brings the faces of its hole, pocket, boss or run of
   fillets into Delete face (`delete-face.md`). Every selected face brings
-  those it runs smoothly into to Offset face (`offset-face.md`).
+  those it runs smoothly into to Offset face (`offset-face.md`). Move face
+  takes selected faces with the other pieces of a round one, and starts with
+  a direction for the first (`move-face.md`).
 - A selected Parts row stands for its body in Pattern (which then copies
   Bodies) and Move, a selected Design tree row for its feature in
   Pattern's Features (a press on the toolbar keeps the row selected, a
   press elsewhere or Esc ends it).
+- Selected faces choose the bodies of a Split. Beside a selected Parts row,
+  or while the part has one body, the face is what it cuts with instead
+  (`split.md`).
 - Align takes the first selected face or round edge as From and one on
   another body, else a selected datum plane, as To. A round face gives its
   end nearest to where it was clicked (`align.md`).
@@ -328,8 +349,14 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   sketch yet. While the tree is rolled back only the steps above the
   rollback marker count, also for the tools greyed for want of a sketch or
   a body.
+- Selected sketch curves seed the Curve field of Contour flange with the chain
+  of the last one (`contour-flange.md`).
+- Selected faces and a Parts row choose the bodies of a Scale, in place of
+  the only body it starts with.
 - Extrude takes selected regions over faces, and a sketch Mirror takes a
   selected construction line as its mirror line.
+- A Thread takes the round faces of the selection and fits its numbers to
+  the first (`thread.md`).
 - Datum picks its Method from the selection before filling its fields
   (`steps.md`, Datum planes, axes and points), and Coil turns its Section to Sketch when
   sketch regions are selected (`coil.md`, A section drawn in a sketch).

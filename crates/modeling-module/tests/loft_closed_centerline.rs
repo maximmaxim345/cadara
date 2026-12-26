@@ -3,7 +3,7 @@
 
 use modeling_module::operation::datum::{DatumKind, DatumPlane};
 use modeling_module::operation::extrude::ExtrudeMode;
-use modeling_module::operation::loft::Loft;
+use modeling_module::operation::loft::{Loft, LoftEnd};
 use modeling_module::operation::pattern::{Axis, WorldAxis};
 use modeling_module::operation::sketch::{
     Plane, Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPlane, SketchPoint,
@@ -87,6 +87,7 @@ fn ring(radii: &[f64]) -> BuiltModel {
     add(&mut pd, CENTERLINE, ModelingOperation::Sketch(around));
     let loft = Loft {
         owns_faces: false,
+        points: Vec::new(),
         sections: (1..)
             .take(radii.len())
             .map(|id: u128| Uuid::from_u128(100 + id))
@@ -96,6 +97,11 @@ fn ring(radii: &[f64]) -> BuiltModel {
             sketch: Uuid::from_u128(CENTERLINE),
             curves: vec![Uuid::from_u128(CENTERLINE + 1)],
         },
+        closed: false,
+        follows_turns: false,
+        start: LoftEnd::Free,
+        end: LoftEnd::Free,
+        makes_planes: false,
     };
     add(&mut pd, LOFT, ModelingOperation::Loft(loft));
     pd.build()
