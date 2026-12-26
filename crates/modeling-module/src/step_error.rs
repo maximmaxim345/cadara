@@ -1,6 +1,9 @@
 use crate::body::BodyId;
 use crate::expression::{ExpressionError, LengthUnit, Units};
+use crate::operation::coil::MAX_TURNS;
+use crate::operation::import::TRIANGLES;
 use crate::operation::open_chain::ChainError;
+use crate::operation::pattern::MAX_COUNT;
 use crate::operation::sketch::ComputeRegionsError;
 use crate::persistent_data::ModelingTransaction;
 use crate::profile::RegionRef;
@@ -158,7 +161,92 @@ pub enum WalkError {
     Draft(#[from] DraftFacesError),
 }
 
+impl AxisError {
+    const fn lost_reference(self) -> bool {
+        matches!(
+            self,
+            Self::MissingDatum
+                | Self::MissingSketch
+                | Self::MissingLine
+                | Self::MissingEdge
+                | Self::MissingFace
+        )
+    }
+}
+
+impl ExtentError {
+    const fn lost_reference(self) -> bool {
+        matches!(self, Self::MissingEndFace | Self::MissingEndDatum)
+    }
+}
+
+impl ProfileError {
+    const fn lost_reference(self) -> bool {
+        match self {
+            Self::MissingSketch(_)
+            | Self::MissingRegion(_)
+            | Self::MissingFace
+            | Self::MissingPathSketch
+            | Self::MissingPath
+            | Self::MissingGuide
+            | Self::MissingCenterline => true,
+            Self::Extent(extent) => extent.lost_reference(),
+            Self::Axis(axis) => axis.lost_reference(),
+            _ => false,
+        }
+    }
+}
+
 impl WalkError {
+    /// Whether the step fails because something it was picked on is gone from the model.
+    #[must_use]
+    pub const fn lost_reference(&self) -> bool {
+        match self {
+            Self::Sketch(SketchError::MissingProjection { .. } | SketchError::Plane(_))
+            | Self::Plane(_)
+            | Self::Datum(DatumError::SecondPlane(_))
+            | Self::Fillet(FilletError::MissingTarget)
+            | Self::Chamfer(ChamferError::MissingTarget)
+            | Self::Shell(ShellError::MissingFace)
+            | Self::Hole(
+                HoleError::Plane(_)
+                | HoleError::MissingSketch
+                | HoleError::MissingPoint
+                | HoleError::MissingEdge
+                | HoleError::MissingEndFace
+                | HoleError::MissingEndDatum,
+            )
+            | Self::Pattern(
+                PatternError::Plane(_)
+                | PatternError::MissingSource
+                | PatternError::DeletedSource
+                | PatternError::MissingBody,
+            )
+            | Self::Move(MoveError::MissingBody)
+            | Self::Combine(CombineError::MissingTarget | CombineError::MissingTool) => true,
+            Self::Hole(HoleError::Extent(extent)) => extent.lost_reference(),
+            Self::Pattern(PatternError::Axis(axis))
+            | Self::Datum(DatumError::Axis(axis))
+            | Self::Coil(CoilError::Axis(axis)) => axis.lost_reference(),
+            Self::Profile(profile) => profile.lost_reference(),
+            _ => false,
+        }
+    }
+
+    /// Whether a sketch fails because its constraints do not solve.
+    #[must_use]
+    pub const fn is_unsolved(&self) -> bool {
+        matches!(
+            self,
+            Self::Sketch(
+                SketchError::ProjectionsUnsolved
+                    | SketchError::Unsolved
+                    | SketchError::MergeContradicts
+                    | SketchError::MergeUnsolved
+            )
+        )
+    }
+
     /// The place among the step's picked edges of the edge the error names.
     #[must_use]
     pub const fn named_edge(&self) -> Option<usize> {
@@ -328,6 +416,12 @@ pub enum SketchError {
     ProjectionsUnsolved,
     #[error("The constraints don't solve with these dimension values. Change a value or remove a constraint.")]
     Unsolved,
+    #[error("Edits that didn't know of each other left this sketch with constraints that contradict each other. Remove a constraint or change a value.")]
+    MergeContradicts,
+    #[error("Edits that didn't know of each other left this sketch with no positions that fit its constraints. Move its points closer to the shape you want, or change a value.")]
+    MergeUnsolved,
+    #[error("{}", crate::operation::sketch_solve::TOO_LARGE_TO_SOLVE)]
+    TooLarge,
     #[error("The font {font} is not here yet, so {text} can't be drawn. If it doesn't arrive, open the file again in the text's dialog.")]
     MissingFont { font: String, text: String },
     #[error(
@@ -1204,6 +1298,8 @@ pub enum PatternError {
     NoMaterial,
     #[error("Enter a count of 2 or more.")]
     Count,
+    #[error("Enter a count of {MAX_COUNT} or less.")]
+    TooMany,
     #[error(transparent)]
     Plane(#[from] PlaneError),
     #[error(transparent)]
@@ -1239,16 +1335,65 @@ pub enum MoveError {
 }
 
 /// Why an import step brings in no solids.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum ImportError {
     #[error("The imported file is missing from this project.")]
     MissingFile,
-    #[error("The imported file is not a readable STEP file.")]
+    #[error("The imported file is not a readable STEP or STL file.")]
     Unreadable,
-    #[error("The imported file holds no solids. Import another STEP file.")]
+    #[error("The imported file holds no solids. Import another file.")]
     NoSolids,
+    /// How many triangles an STL file has.
+    #[error(
+        "The mesh has {} triangles. CADara can turn up to {} into a solid. Export it with fewer.",
+        thousands(*.0),
+        thousands(TRIANGLES)
+    )]
+    ManyTriangles(usize),
+    /// How many edges of an STL file don't join two triangles.
+    #[error(
+        "The mesh is not closed, so it is no solid: {} of its edges {} not join two triangles. Repair it in the program it comes from.",
+        thousands(*.0),
+        if *.0 == 1 { "does" } else { "do" }
+    )]
+    OpenMesh(usize),
+    /// At how many edges of an STL file the triangles don't face the same side of the surface.
+    #[error(
+        "The mesh is no solid: at {} of its edges the triangles face different ways. Repair it in the program it comes from.",
+        thousands(*.0)
+    )]
+    TurnedTriangles(usize),
+    /// A surface of an STL file runs along the same edge twice.
+    #[error("The mesh is no solid: it touches itself along an edge. Leave a gap there or join the parts, then export it again.")]
+    MeetsItself,
+    /// Every surface of an STL file is thinner than its numbers round.
+    #[error("The mesh is thinner than its numbers are exact, so it is no solid. Export it closer to the origin or with more digits.")]
+    ThinMesh,
+    /// The files the parts of the imported one lie in.
+    #[error(
+        "The parts of the imported file lie in other files: {}. Import those instead.",
+        .0.join(", ")
+    )]
+    OtherFiles(Vec<String>),
+    #[error("The imported file holds no such part. Import the file again.")]
+    MissingPart,
+    #[error("The names saved for the replaced file don't fit it. Replace the file again.")]
+    Names,
     #[error("The imported solids could not be copied. Import the file again.")]
     Kernel,
+}
+
+/// `count` with a comma between thousands.
+fn thousands(count: usize) -> String {
+    let digits = count.to_string();
+    let mut text = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            text.push(',');
+        }
+        text.push(digit);
+    }
+    text
 }
 
 /// Why a coil could not be built.
@@ -1266,6 +1411,8 @@ pub enum CoilError {
     TurnsOverlapByHeight,
     #[error("The coil could not be built. Try other sizes.")]
     Kernel,
+    #[error("Enter {MAX_TURNS} revolutions or fewer.")]
+    TooManyTurns,
     #[error("The axis must lie in the plane of the profile. Pick a line of its sketch, or an axis on its plane.")]
     AxisOutOfPlane,
     #[error("The profile reaches the axis. Pick an axis beside the profile, or draw the profile away from it.")]

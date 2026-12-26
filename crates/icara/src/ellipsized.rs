@@ -27,6 +27,21 @@ pub fn ellipsized<'a, Message: 'a>(
     })
 }
 
+/// [`ellipsized`] in the serif font of headings.
+pub fn ellipsized_heading<'a, Message: 'a>(
+    content: impl Into<String>,
+    size: f32,
+    max_width: f32,
+) -> Element<'a, Message> {
+    Element::new(Ellipsized {
+        content: content.into(),
+        size,
+        font: Some(crate::fonts::SERIF_SEMIBOLD),
+        max_width,
+        ..Ellipsized::default()
+    })
+}
+
 /// `content` at `size`, wrapped onto at most `lines` lines, its end cut and replaced by an ellipsis past them.
 pub fn ellipsized_lines<'a, Message: 'a>(
     content: impl Into<String>,
@@ -195,6 +210,31 @@ fn laid_out(
         shaping: text::Shaping::default(),
         wrapping,
     })
+}
+
+/// `content` cut to about `max_width` at `size` with an ellipsis after its start, for text drawn
+/// on a canvas.
+#[must_use]
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    reason = "labels are short"
+)]
+pub fn cut_to_width(content: &str, size: f32, max_width: f32) -> String {
+    let width = text_width(content, size);
+    if width <= max_width {
+        return content.to_owned();
+    }
+    let ellipsis = text_width("\u{2026}", size);
+    let chars = content.chars().count() as f32;
+    let share = (max_width - ellipsis).max(0.0) / width;
+    // Letters differ in width, so a tenth less than their share keeps wide ones inside.
+    let start: String = content
+        .chars()
+        .take((chars * share * 0.9) as usize)
+        .collect();
+    format!("{}\u{2026}", start.trim_end())
 }
 
 struct Ellipsized {

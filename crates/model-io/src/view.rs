@@ -1,8 +1,8 @@
 //! A view of solids as the curves of a DXF file.
 
-use crate::dxf::{self, Layer, LayerColor, NotFinite};
+use crate::dxf::{self, Layer, LayerColor, LineType, NotFinite};
 use crate::path2::{self, Curve2, Path2, CURVE_TOLERANCE};
-use view_lines::ViewLine;
+use view_lines::{LineKind, ViewLine};
 
 /// Layer of the lines seen from the side of the view.
 pub const VISIBLE: &str = "VISIBLE";
@@ -10,12 +10,16 @@ pub const VISIBLE: &str = "VISIBLE";
 /// Layer of the lines behind material, dashed.
 pub const HIDDEN: &str = "HIDDEN";
 
+/// Layer of the ways the parts of an exploded view took, chain lines.
+pub const TRAIL: &str = "TRAIL";
+
 /// What a view shows, in millimeters.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ViewDrawing {
     /// A path for each curve.
     visible: Vec<Path2>,
     hidden: Vec<Path2>,
+    trails: Vec<Path2>,
     size: [f64; 2],
 }
 
@@ -24,21 +28,26 @@ impl ViewDrawing {
     /// by not asking for it.
     #[must_use]
     pub fn of(lines: &[ViewLine]) -> Self {
-        let paths = |hidden| {
+        let paths = |hidden, trail| {
             lines
                 .iter()
-                .filter(|line| line.hidden == hidden)
+                .filter(|line| (line.hidden, line.kind == LineKind::Trail) == (hidden, trail))
                 .map(|line| Path2 {
                     curves: vec![curve(&line.curve)],
                 })
                 .collect()
         };
-        let visible: Vec<Path2> = paths(false);
+        let mut visible: Vec<Path2> = paths(false, false);
+        let mut trails = paths(false, true);
+        let edges = visible.len();
+        visible.append(&mut trails);
         let [low, high] = path2::bounds(&visible).unwrap_or_default();
+        let trails = visible.split_off(edges);
         Self {
             size: [high[0] - low[0], high[1] - low[1]],
             visible,
-            hidden: paths(true),
+            hidden: paths(true, false),
+            trails,
         }
     }
 
@@ -56,22 +65,31 @@ impl ViewDrawing {
         let mut layers = vec![Layer {
             name: VISIBLE,
             color: LayerColor::Plain,
-            dashed: false,
+            line: LineType::Full,
             paths: &self.visible,
         }];
         if hidden {
             layers.push(Layer {
                 name: HIDDEN,
                 color: LayerColor::Gray,
-                dashed: true,
+                line: LineType::Dashed,
                 paths: &self.hidden,
+            });
+        }
+        if !self.trails.is_empty() {
+            layers.push(Layer {
+                name: TRAIL,
+                color: LayerColor::Plain,
+                line: LineType::Chain,
+                paths: &self.trails,
             });
         }
         dxf::write(&layers)
     }
 }
 
-fn curve(curve: &view_lines::Curve2) -> Curve2 {
+/// `curve` as a DXF file holds it.
+pub(crate) fn curve(curve: &view_lines::Curve2) -> Curve2 {
     match curve {
         view_lines::Curve2::Line(ends) => Curve2::Line(*ends),
         &view_lines::Curve2::Arc {

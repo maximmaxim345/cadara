@@ -174,3 +174,40 @@ fn an_open_joint_dialog_holds_a_parameter_past_its_maximum() {
 
     assert!((joint_angle(&assembly) - 45.0).abs() < 1e-9);
 }
+
+#[test]
+fn a_joint_of_two_grounded_parts_offers_to_unground_the_first() {
+    let folder = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/data/recovery/four-drafts"
+    );
+    let data = serde_json::from_value(serde_json::json!("f8b3a074-f46e-4b7b-b138-817cc65131fd"))
+        .expect("a data id");
+    let mut assembly = WorkspaceHarness::load(std::path::Path::new(folder), data);
+    let grounded = |assembly: &WorkspaceHarness| {
+        let view = assembly.view();
+        let data = view
+            .open_data_by_id::<assembly_module::AssemblyModule>(assembly.data())
+            .expect("the assembly is open");
+        let instances = data.persistent.instances().iter();
+        instances.filter(|i| i.grounded).count()
+    };
+    assembly.msg("ground:1");
+    assert_eq!(grounded(&assembly), 2);
+    assembly.msg("boxselect");
+    assembly.ui_drag(Point::new(330.0, 90.0), Point::new(1270.0, 790.0));
+    assembly.msg("joint");
+    let failure = "Both parts are grounded, so the joint can't move either.";
+    assert!(assembly.ui_text(failure).is_some());
+
+    let unground = assembly.ui_text("Unground").expect("the status offers it");
+    assembly.ui_click(unground.center());
+
+    assert!(assembly.ui_text(failure).is_none());
+    assert_eq!(grounded(&assembly), 1);
+    assembly.msg("accept");
+    assert!(assembly
+        .dump()
+        .iter()
+        .any(|line| line.starts_with("debug dump assembly:") && line.contains(" draft=None ")));
+}

@@ -1,7 +1,7 @@
 mod common;
 
 use common::*;
-use project::{ChangeBuilder, DataId, DocumentId, ModuleRegistry, Project};
+use project::{Change, ChangeBuilder, DataId, DocumentId, ModuleRegistry, Project};
 
 /// Build a project with one document, one MinimalTestModule data, and apply a
 /// sequence of integer-setting transactions to its persistent data, with the
@@ -331,6 +331,31 @@ fn history_changes_in_data_are_those_its_undo_and_redo_reach() {
     };
     assert_eq!(args(false), [2]);
     assert_eq!(args(true), [3]);
+}
+
+#[test]
+fn history_changes_of_the_project_leave_out_those_of_its_data() {
+    let mut reg = ModuleRegistry::new();
+    reg.register::<MinimalTestModule>();
+    let (mut project, doc, [a, _]) = two_data(&reg);
+    set_in(&mut project, &reg, a, 1);
+    assert!(matches!(
+        project.history_changes(false),
+        [Change::CreateDocument { .. }, ..]
+    ));
+    let mut cb = ChangeBuilder::from(&project);
+    let view = project.create_view(&reg).unwrap();
+    view.open_document(doc).unwrap().delete(&mut cb);
+    project.apply_changes(cb, &reg).unwrap();
+
+    let deletes =
+        |changes: &[Change]| matches!(changes, [Change::DeleteDocument(id)] if *id == doc);
+    assert!(deletes(project.history_changes(false)));
+    assert!(project.history_changes(true).is_empty());
+
+    project.undo();
+    assert!(!deletes(project.history_changes(false)));
+    assert!(deletes(project.history_changes(true)));
 }
 
 #[test]

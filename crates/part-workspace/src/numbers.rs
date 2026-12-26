@@ -146,6 +146,11 @@ impl PartWorkspace {
                 ExpressionError::Invalid => self.field_hint(field).to_string(),
                 e => e.to_string(),
             })?;
+        if let Some(refusal) = self.field_unit(field).size_refusal(value) {
+            if !self.shows_held(cx, field, value) {
+                return Err(refusal.to_string());
+            }
+        }
         let accepted = match field {
             Field::Step(_) => unreachable!("step numbers returned above"),
             Field::Dimension
@@ -172,6 +177,32 @@ impl PartWorkspace {
         } else {
             Err(self.field_hint(field).to_string())
         }
+    }
+
+    /// Whether `value` is the one `field` holds already, as the field shows it.
+    fn shows_held(&self, cx: &ViewCx<'_>, field: Field, value: f64) -> bool {
+        let held = match field {
+            Field::Dimension => self.dimension_edit.as_ref().map(|e| e.ruler.value),
+            Field::SketchOffset => Self::active_sketch(cx).map(|(_, s)| s.plane.offset()),
+            Field::SketchPattern(pattern) => {
+                Self::pattern_draft(cx).and_then(|e| pattern.get(&e.pattern.kind))
+            }
+            Field::SketchFillet(fillet) => {
+                Self::fillet_draft(cx).map(|e| e.dialog.values.get(fillet))
+            }
+            Field::SketchTransform(transform) => {
+                Self::transform_draft(cx).map(|e| e.dialog.values.get(transform))
+            }
+            Field::SectionOffset => self.analysis.section_offset(),
+            Field::Step(_)
+            | Field::Calibration
+            | Field::DrawSize
+            | Field::PolygonSides
+            | Field::PartnerTeeth
+            | Field::TextHeight => None,
+        };
+        let shown = |value| Self::value_text(cx, self.field_unit(field), value);
+        held.is_some_and(|held| shown(held) == shown(value))
     }
 
     /// The drafted operation with the values its expressions have now.
@@ -590,7 +621,7 @@ impl PartWorkspace {
                 self.fillet_number_input(cx, value, text);
             }
         }
-        self.follow_parameters(cx);
+        self.restart_transform(cx);
         if let Some(edit) = Self::transform_draft(&cx.read()).cloned() {
             for (value, text) in edit.texts {
                 self.transform_number_input(cx, value, text);

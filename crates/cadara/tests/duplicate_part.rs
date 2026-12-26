@@ -140,6 +140,8 @@ fn the_copy_holds_every_accepted_step_its_view_and_the_same_files() {
     plate(&mut part, "3");
     part.msg("suppress:3");
     part.msg(&format!("image:{}", picture(&folder).display()));
+    workspace_kit::background::finish();
+    part.settle();
     part.msg("plane:xz");
     part.msg("accept");
     part.msg("partrename:0");

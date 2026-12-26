@@ -11,6 +11,7 @@ use modeling_module::operation::sketch::{Point2D, Sketch, SketchChange, SketchCo
 use modeling_module::operation::sketch_collapse::Collapse;
 use modeling_module::operation::sketch_commit::{add_constraints, AddError, Adding};
 use modeling_module::operation::sketch_scale::part_fixes_size;
+use modeling_module::operation::sketch_solve::TOO_LARGE_TO_SOLVE;
 use modeling_module::session_data::{ConstraintKind, SessionChange, SketchTool};
 use modeling_workspace::viewport::constrain::{self, Fit};
 use modeling_workspace::viewport::dimension_layout;
@@ -341,8 +342,9 @@ impl PartWorkspace {
             _ => None,
         };
         let scale = typed
-            && Self::draft(&cx.read())
-                .is_some_and(|draft| !part_fixes_size(draft, &Self::steps(&cx.read())));
+            && Self::session(&cx.read())
+                .placed_draft()
+                .is_some_and(|draft| !part_fixes_size(&draft, &Self::steps(&cx.read())));
         match add_constraints(&sketch, kind, constraints, placement, scale) {
             Ok(Adding::Constrains { changes, added }) => {
                 if let Some(collapse) =
@@ -368,6 +370,7 @@ impl PartWorkspace {
             Err(AddError::Inconsistent) => self.notify(
                 "The sketch is over defined. Remove a conflicting constraint first.".into(),
             ),
+            Err(AddError::TooLarge) => self.notify(TOO_LARGE_TO_SOLVE.into()),
             Err(AddError::Conflicts(conflicts)) => {
                 let names: Vec<String> = conflicts
                     .iter()

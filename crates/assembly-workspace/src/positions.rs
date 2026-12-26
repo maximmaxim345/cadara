@@ -17,7 +17,7 @@ use assembly_module::number::{Number, Numbered};
 use assembly_module::session::{AssemblyDraft, DraftItem};
 use assembly_module::swing::BallTurn;
 use assembly_module::AssemblyModule;
-use modeling_module::expression::Units;
+use modeling_module::expression::{Units, Values};
 use project::DataId;
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -158,7 +158,10 @@ fn read(units: Units, joint: &Joint, number: Number, text: &str) -> Result<Typed
 
 /// `joint` of `assembly` at the values its expressions have.
 fn resolved(assembly: &Assembly, joint: &Joint) -> Joint {
-    joint.resolved(assembly.parameters()).0.into_owned()
+    joint
+        .resolved(&Values::new(assembly.parameters()))
+        .0
+        .into_owned()
 }
 
 /// Adds the joints that can move of the assembly `source`, which the instances of `path` place,

@@ -799,7 +799,7 @@ fn a_grounded_linked_part_still_stands_and_reads_back_as_written() {
     let built = f.build();
     let mut writer = Writer::new();
     let written = built.write(&mut writer);
-    let bytes = writer.finish(&written).unwrap();
+    let bytes = writer.message(&written).unwrap();
     let (reader, written) = Reader::read(&bytes).unwrap();
     let written: assembly_module::build::WrittenAssembly = written;
     let read = written.read(&reader).unwrap();

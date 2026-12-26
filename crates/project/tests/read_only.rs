@@ -148,6 +148,24 @@ fn what_a_copy_read_holds_in_the_project_and_its_copies_while_alike() {
 }
 
 #[test]
+fn a_view_right_after_a_change_holds_nothing_later() {
+    let (mut project, data, reg) = setup();
+    edit(&mut project, &reg, data, 3);
+    edit(&mut project, &reg, data, 7);
+    project.undo_in(data);
+    for num in [7, 3] {
+        let point = key_of(&project, &reg, &format!("Set num to {num}"));
+        let view = project
+            .view_right_after(&reg, project.current_branch(), point)
+            .unwrap();
+        let read = view.open_data_by_id::<MinimalTestModule>(data).unwrap();
+        assert_eq!(read.persistent.num, num);
+        assert!(!view.is_read_only_copy());
+    }
+    assert_eq!(read(&project, &reg, data).0, 3);
+}
+
+#[test]
 fn an_edit_undone_later_shows_at_its_point() {
     let (mut project, data, reg) = setup();
     edit(&mut project, &reg, data, 3);

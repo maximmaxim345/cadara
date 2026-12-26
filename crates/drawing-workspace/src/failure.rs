@@ -1,7 +1,8 @@
 //! What failed in a model a view shows, so that its lines may miss something.
 
+use crate::lines::Models;
 use assembly_module::AssemblyModule;
-use model_cache::{ModelCache, Soon};
+use model_cache::Soon;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::ModelingModule;
 use project::{DataId, ProjectView};
@@ -57,19 +58,17 @@ impl Failure {
 }
 
 /// Looks for what failed in models, going into the parts of assemblies.
-pub struct Search<'a> {
-    cache: &'a Arc<ModelCache>,
-    view: &'a Arc<ProjectView>,
+pub struct Search<'a, 'b> {
+    models: &'a mut Models<'b>,
     seen: HashSet<*const BuiltModel>,
     /// Everything it looked at was built.
     pub settled: bool,
 }
 
-impl<'a> Search<'a> {
-    pub fn new(cache: &'a Arc<ModelCache>, view: &'a Arc<ProjectView>) -> Self {
+impl<'a, 'b> Search<'a, 'b> {
+    pub fn new(models: &'a mut Models<'b>) -> Self {
         Self {
-            cache,
-            view,
+            models,
             seen: HashSet::new(),
             settled: true,
         }
@@ -86,7 +85,7 @@ impl<'a> Search<'a> {
                 step: error.step,
             });
         }
-        let view = Arc::clone(self.view);
+        let view = Arc::clone(self.models.view);
         let assembly = view.open_data_by_id::<AssemblyModule>(data)?;
         (assembly.persistent.instances().iter()).find_map(|instance| {
             let unplaced = Failure::Instance {
@@ -98,7 +97,7 @@ impl<'a> Search<'a> {
                 return (self.first(instance.source, &placed.source))
                     .or_else(|| (!placed.shown).then_some(unplaced));
             }
-            match self.cache.built_now(self.view, instance.source) {
+            match self.models.built_now(instance.source) {
                 Soon::Built(Ok(own)) => self.first(instance.source, &own).or_else(|| {
                     // A part nobody modeled yet has not failed.
                     own.shape.faces().next().map(|_| unplaced)

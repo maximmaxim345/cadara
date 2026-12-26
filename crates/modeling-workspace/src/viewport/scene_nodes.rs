@@ -14,6 +14,7 @@ use super::{
         end_orbit, fit_after_sketch, fit_if_covered, fit_new_body, navigate, orbit, pan, roll,
         touch_orbit_rate, update_pivot_dot, view_cube_gesture, zoom, ORBIT_RATE,
     },
+    others_drafts::OthersGhost,
     outbox::ViewRequest,
     overlays::OverlayContent,
     part_picks::part_gesture,
@@ -306,11 +307,15 @@ fn material_slots(
     materials::of_bodies(source, data, &model.0)
         .into_iter()
         .map(|body| {
-            let material = body?.material.clone()?;
-            let look = material.look.clamped();
+            let body = body?;
+            let look = body.look()?.clamped();
+            let (id, name) = body
+                .material
+                .as_ref()
+                .map_or_else(Default::default, |m| (m.id, m.name.clone()));
             Some(scene::Material {
-                id: material.id,
-                name: material.name.clone(),
+                id,
+                name,
                 look: scene::Look {
                     base_color: look.base_color,
                     base_metalness: look.base_metalness,
@@ -395,6 +400,7 @@ pub fn run(
     before_draft: &Option<std::sync::Arc<RichMesh>>,
     sketch: &std::sync::Arc<SketchDrawData>,
     images: &ImageDrawData,
+    others: &OthersGhost,
     backdrop: &Option<scene::Backdrop>,
 ) -> Box<dyn ErasedPrimitive> {
     let mut appearance = state.view.appearance.clone();
@@ -420,6 +426,7 @@ pub fn run(
             before_draft: before_draft.clone(),
             sketch: std::sync::Arc::clone(sketch),
             images: (*images).clone(),
+            others: others.clone(),
         },
     })
 }
@@ -510,6 +517,10 @@ pub fn run(
     let before = before_draft.as_ref().and_then(|mesh| mesh.model.as_ref());
     if state.view.before_draft.as_ref() != before {
         state.view.before_draft = before.cloned();
+    }
+    let drawn = super::state::DrawnMesh::new(mesh);
+    if state.view.mesh.as_ref() != Some(&drawn) {
+        state.view.mesh = Some(drawn);
     }
     let named_shown = state.inbox.named.as_ref().is_some_and(|named| {
         model.0.errors.iter().any(|e| {
@@ -1009,6 +1020,13 @@ pub fn run(
         active_sketch.as_ref(),
         event.bounds,
     );
+    // A finger lights what it touches and nothing once it is gone, however the gesture ended.
+    if state.view.pointer_touch
+        && !state.view.recognizer.holding()
+        && state.tools.pick_list.is_none()
+    {
+        state.clear_hover();
+    }
     // The camera moved under a resting mouse, what covered it went, the regions under it were found
     // or its last move was skipped, so the hover names what lies under it now. A finger lights only
     // what it touches, so nothing lights where it was lifted.

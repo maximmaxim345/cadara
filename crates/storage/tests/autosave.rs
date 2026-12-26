@@ -277,6 +277,53 @@ fn an_entry_that_waits_is_written_beside_the_log_until_it_joins() {
     assert!(!waiting_path(&f.path).exists());
 }
 
+#[test]
+fn a_log_that_lost_refused_work_and_grew_again_is_written_whole() {
+    let mut f = Fixture::new();
+    f.add_sketch();
+    let refused = f.project.log().last().unwrap().key();
+    let mut autosave = Autosave::new(f.path.clone(), &f.project, no_drafts);
+    autosave.flush(&f.project, &f.view(), &f.reg).unwrap();
+    assert!(!autosave.unsaved(&f.project));
+
+    let reasons = [(refused, project::Denial::ViewOnly)].into();
+    let work = f.project.refused_work(&reasons).unwrap();
+    let before = f.project.log_len();
+    f.project.drop_refused(&work).unwrap();
+    assert!(autosave.unsaved(&f.project));
+    f.project.set_access(project::Access::Edit);
+    while f.project.log_len() < before {
+        f.add_sketch();
+    }
+    let kept = f.project.log().iter().map(project::LogEntry::key);
+    let kept: Vec<_> = kept.collect();
+    autosave.flush(&f.project, &f.view(), &f.reg).unwrap();
+    assert!(!autosave.unsaved(&f.project));
+    let bytes = std::fs::read(log_path(&f.path)).unwrap();
+    let stored = deserialize_project(&bytes, &f.reg).unwrap();
+    let stored = stored.log().iter().map(project::LogEntry::key);
+    assert_eq!(stored.collect::<Vec<_>>(), kept);
+}
+
+#[test]
+fn the_app_writes_a_log_that_lost_refused_work_by_itself() {
+    let mut f = Fixture::new();
+    f.add_sketch();
+    let refused = f.project.log().last().unwrap().key();
+    let mut autosave = Autosave::new(f.path.clone(), &f.project, no_drafts);
+    autosave.flush(&f.project, &f.view(), &f.reg).unwrap();
+    let reasons = [(refused, project::Denial::ViewOnly)].into();
+    let work = f.project.refused_work(&reasons).unwrap();
+    f.project.drop_refused(&work).unwrap();
+    let view = f.view();
+    let now = Instant::now();
+    assert!(autosave.poll(&f.project, &view, &f.reg, now).is_none());
+    let later = now + Autosave::QUIET;
+    let wrote = autosave.poll(&f.project, &view, &f.reg, later);
+    assert!(wrote.is_some_and(|wrote| wrote.is_ok()));
+    assert_eq!(f.steps_on_disk(&f.path), 0);
+}
+
 /// The user of the install is not known yet, so the file may be theirs.
 #[test]
 fn the_file_of_a_viewer_stays_while_user_state_is_held() {
@@ -316,4 +363,39 @@ fn a_held_back_save_leaves_the_file_of_what_waited() {
     autosave.flush(&f.project, &f.view(), &f.reg).unwrap();
     assert_eq!(f.steps_on_disk(&f.path), 2);
     assert!(!waiting_path(&f.path).exists());
+}
+
+#[test]
+fn only_what_a_crash_can_not_take_counts_as_stored() {
+    let mut f = Fixture::new();
+    let mut autosave = Autosave::new(f.path.clone(), &f.project, no_drafts);
+    let first = f.project.log_len();
+    assert_eq!(autosave.stored(&f.project), first);
+    f.add_sketch();
+    assert_eq!(autosave.stored(&f.project), first);
+    autosave.flush(&f.project, &f.view(), &f.reg).unwrap();
+    let second = f.project.log_len();
+    assert_eq!(autosave.stored(&f.project), second);
+
+    // Another writer replaced the log, so the next entry is in no file.
+    let ours = std::fs::read(log_path(&f.path)).unwrap();
+    std::fs::write(log_path(&f.path), b"the log of another writer").unwrap();
+    f.add_sketch();
+    autosave.flush(&f.project, &f.view(), &f.reg).unwrap();
+    assert!(autosave.held());
+    assert_eq!(autosave.stored(&f.project), second);
+    std::fs::write(log_path(&f.path), &ours).unwrap();
+    autosave.rebase(&ours, false);
+    assert_eq!(autosave.stored(&f.project), second);
+    autosave.flush(&f.project, &f.view(), &f.reg).unwrap();
+    assert_eq!(autosave.stored(&f.project), f.project.log_len());
+
+    // A shorter log has to be written anew.
+    let refused = f.project.log().last().unwrap().key();
+    let reasons = [(refused, project::Denial::ViewOnly)].into();
+    let work = f.project.refused_work(&reasons).unwrap();
+    f.project.drop_refused(&work).unwrap();
+    assert_eq!(autosave.stored(&f.project), 0);
+    autosave.flush(&f.project, &f.view(), &f.reg).unwrap();
+    assert_eq!(autosave.stored(&f.project), f.project.log_len());
 }

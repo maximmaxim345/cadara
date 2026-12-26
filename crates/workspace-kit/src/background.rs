@@ -10,7 +10,6 @@ use std::sync::Mutex;
 static WAKE: Mutex<Option<mpsc::UnboundedSender<()>>> = Mutex::new(None);
 
 /// What waits for the next landing.
-#[cfg(target_arch = "wasm32")]
 static WAITING: Mutex<Vec<iced::futures::channel::oneshot::Sender<()>>> = Mutex::new(Vec::new());
 
 /// Runs the background outputs of a viewport.
@@ -43,7 +42,6 @@ pub fn wake() {
     if let Some(wake) = &*WAKE.lock().expect("no wake panics while holding the lock") {
         let _ = wake.unbounded_send(());
     }
-    #[cfg(target_arch = "wasm32")]
     for waiting in WAITING
         .lock()
         .expect("no wake panics while holding the lock")
@@ -54,7 +52,9 @@ pub fn wake() {
 }
 
 /// Resolves at the first landing after this call.
-#[cfg(target_arch = "wasm32")]
+///
+/// # Panics
+/// Panics when a thread panicked while it woke the app.
 pub fn landed() -> impl std::future::Future<Output = ()> {
     let (waiting, landed) = iced::futures::channel::oneshot::channel();
     WAITING

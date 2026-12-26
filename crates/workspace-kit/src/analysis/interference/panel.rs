@@ -6,7 +6,7 @@ use super::rows::{length, Row};
 use super::{same_pair, Hold, InterferenceMessage, LISTED};
 use crate::analysis::{Analysis, AnalysisMessage};
 use assembly_module::interference::{Check, PieceId};
-use iced::widget::{column, container, mouse_area, row, scrollable, text};
+use iced::widget::{column, container, mouse_area, row, text};
 use modeling_module::expression::Units;
 
 /// The panel's first line, naming what `check` checks, `None` with fewer than two parts to check.
@@ -114,7 +114,7 @@ impl Analysis {
                 rest = column(below);
             } else {
                 let height = icara::density::height(LISTS_HEIGHT);
-                body = body.push(container(scrollable(column(lines))).max_height(height));
+                body = body.push(container(icara::scrollable(column(lines))).max_height(height));
             }
         }
         let action = if running {

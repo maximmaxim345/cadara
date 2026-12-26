@@ -1,6 +1,7 @@
 //! Labelled numeric inputs of the steps, with their units.
 
 use crate::gear_ring::RingTooth;
+use crate::operation::pattern::MAX_COUNT;
 use crate::operation::sketch::SketchConstraint;
 use crate::operation::sketch_pattern::PatternValue;
 use crate::operation::{
@@ -169,6 +170,19 @@ pub enum Unit {
     Turns,
     /// How many times as large.
     Factor,
+}
+
+/// The longest length a field takes, 1 km in mm, either way from 0.
+pub const LENGTH_LIMIT: f64 = 1e6;
+
+impl Unit {
+    /// Why no field of this unit takes a typed `value`, `None` when its size is fine. Saved values
+    /// past the limit still build.
+    #[must_use]
+    pub fn size_refusal(self, value: f64) -> Option<&'static str> {
+        let fits = self != Self::Millimeter || value.abs() <= LENGTH_LIMIT;
+        (!fits).then_some("Enter a length of at most 1 km.")
+    }
 }
 
 impl Number {
@@ -1294,6 +1308,10 @@ impl Number {
         let too_loose = self.is_play_of_a_thread(operation) && value > MAX_PLAY;
         if too_few || too_loose || !self.accepts(value) {
             return Some(self.hint_in(operation));
+        }
+        // `accepts` has no upper end, since it decides what a saved expression stores.
+        if self == Self::Count && value > f64::from(MAX_COUNT) {
+            return Some("Enter a whole number from 2 to 10000, like 3.");
         }
         let ModelingOperation::Revolve(revolve) = operation else {
             return None;

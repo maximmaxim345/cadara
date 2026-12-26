@@ -1,0 +1,922 @@
+//! History reviews a merge before it writes it (`docs/specs/branches.md` sections 5 and 6): the
+//! states it shows, the items it lists, choices, and what happens to an open review when the
+//! project changes under it.
+//!
+//! The shell sets the projects folder process wide, so each test holds [`serial`] while it runs.
+#![cfg(debug_driver)]
+
+use assembly_module::AssemblyModule;
+use cadara_lib::harness::ShellHarness;
+use modeling_module::ModelingModule;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+fn serial() -> MutexGuard<'static, ()> {
+    static SERIAL: Mutex<()> = Mutex::new(());
+    SERIAL.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn has(dump: &[String], text: &str) -> bool {
+    dump.iter().any(|line| line.contains(text))
+}
+
+/// The lines of the open review, empty while none shows.
+fn review(shell: &ShellHarness) -> Vec<String> {
+    let mut dump = shell.history_dump();
+    dump.retain(|line| line.starts_with("debug dump review"));
+    dump
+}
+
+fn add_datum(shell: &mut ShellHarness, offset: u32) {
+    shell.workspace_msg("add:datum");
+    shell.workspace_msg("plane:xy");
+    shell.workspace_msg(&format!("value:{offset}"));
+    shell.workspace_msg("accept");
+}
+
+fn set_offset(shell: &mut ShellHarness, step: usize, offset: u32) {
+    shell.workspace_msg(&format!("edit:{step}"));
+    shell.workspace_msg(&format!("value:{offset}"));
+    shell.workspace_msg("accept");
+}
+
+fn name_document(shell: &mut ShellHarness, name: &str) {
+    shell.msg("docrename");
+    shell.msg(&format!("docname:{name}"));
+    shell.msg("doccommit");
+}
+
+/// The steps of the Part on screen as JSON, to tell which offsets they have.
+fn steps(shell: &ShellHarness) -> String {
+    let view = shell.project_view().expect("a project is open");
+    let data = shell.tab_data().expect("a tab is open");
+    let part = view
+        .open_data_by_id::<ModelingModule>(data)
+        .expect("the tab shows a part");
+    serde_json::to_string(part.persistent.steps()).expect("steps serialize")
+}
+
+/// A Part named Bracket with two datums at 10 and 11 mm.
+fn bracket() -> ShellHarness {
+    let mut shell = ShellHarness::new();
+    shell.resize(1440.0, 900.0);
+    shell.msg("newproject:Workshop");
+    shell.msg("newdoc");
+    name_document(&mut shell, "Bracket");
+    add_datum(&mut shell, 10);
+    add_datum(&mut shell, 11);
+    shell
+}
+
+/// The same with a branch Tall that sets the first datum to 30 mm, and Main, open, to 20 mm.
+fn both_changed() -> ShellHarness {
+    let mut shell = bracket();
+    shell.msg("branch:new:Tall");
+    set_offset(&mut shell, 0, 30);
+    shell.msg("branch:switch:Main");
+    set_offset(&mut shell, 0, 20);
+    shell
+}
+
+/// Previews Tall in History.
+fn preview_tall(shell: &mut ShellHarness) {
+    shell.msg("history");
+    shell.msg("branchpick:Tall");
+    shell.settle_view();
+}
+
+fn open_review(shell: &mut ShellHarness) {
+    preview_tall(shell);
+    shell.msg("reviewmerge");
+    shell.settle_review();
+}
+
+#[test]
+fn a_review_takes_the_place_of_the_timeline_and_writes_nothing() {
+    let _serial = serial();
+    let mut shell = both_changed();
+    preview_tall(&mut shell);
+    let entries = shell.log_len();
+    shell.click_text("Review merge…");
+    assert!(shell.shows_text("Merge Tall into Main"));
+    assert!(
+        !shell.shows_text("Branch from here"),
+        "the timeline is gone"
+    );
+    shell.settle_review();
+
+    let dump = review(&shell);
+    assert!(has(&dump, "Tall brings 1 change to Bracket."), "{dump:?}");
+    assert!(has(&dump, "tag \"Result preview\""), "{dump:?}");
+    assert!(has(&dump, "item 1: Bracket · Datum 1"), "{dump:?}");
+    assert!(has(&dump, "[20 mm | 30 mm]"), "{dump:?}");
+    for text in [
+        "Main",
+        "Tall",
+        "Result",
+        "20 mm",
+        "30 mm",
+        "Merge, 1 left open",
+    ] {
+        assert!(shell.shows_text(text), "{text}");
+    }
+
+    shell.key("Enter");
+    assert!(!review(&shell).is_empty(), "Enter never merges");
+    shell.key("Escape");
+    assert!(review(&shell).is_empty(), "Esc closes it without a choice");
+    let dump = shell.history_dump();
+    assert!(has(&dump, "branch Tall, the project on Main"), "{dump:?}");
+    assert_eq!(shell.log_len(), entries, "nothing is written");
+}
+
+#[test]
+fn a_choice_fills_its_button_shows_in_the_result_and_can_be_taken_back() {
+    let _serial = serial();
+    let mut shell = both_changed();
+    open_review(&mut shell);
+    let entries = shell.log_len();
+    shell.click_text("20 mm");
+    let dump = review(&shell);
+    assert!(has(&dump, "[*20 mm | 30 mm]"), "filled at once: {dump:?}");
+    assert!(has(&dump, "action \"Merge\","), "{dump:?}");
+    shell.settle_review();
+    let dump = review(&shell);
+    assert!(has(&dump, "[*20 mm | 30 mm]"), "{dump:?}");
+    assert!(has(&dump, "The result uses 20 mm."), "{dump:?}");
+
+    shell.key("Escape");
+    assert!(
+        !review(&shell).is_empty(),
+        "Esc keeps a review with a choice"
+    );
+    assert!(shell.shows_text("Press Cancel to discard the choices."));
+
+    shell.click_text("20 mm");
+    shell.settle_review();
+    let dump = review(&shell);
+    assert!(has(&dump, "[20 mm | 30 mm]"), "{dump:?}");
+    assert!(has(&dump, "action \"Merge, 1 left open\""), "{dump:?}");
+    shell.click_text("Cancel");
+    assert!(review(&shell).is_empty());
+    assert_eq!(shell.log_len(), entries);
+}
+
+#[test]
+fn merge_writes_the_merge_with_the_choices_and_shows_the_open_branch() {
+    let _serial = serial();
+    let mut shell = both_changed();
+    open_review(&mut shell);
+    shell.msg("reviewchoose:1=20_mm");
+    // Pressed before the choice is worked out, it waits for it.
+    shell.click_text("Merge");
+    shell.settle_review();
+    assert!(shell.history_dump().is_empty(), "the tab left History");
+    assert_eq!(shell.open_branch(), "Main");
+    assert!(
+        shell.shows_text("Merged Tall into Main. Undo it on the Projects page."),
+        "{:?}",
+        shell.texts()
+    );
+    let steps = steps(&shell);
+    assert!(steps.contains("20.0") && !steps.contains("30.0"), "{steps}");
+
+    preview_tall(&mut shell);
+    let blocked = "Tall has no changes Main doesn't have.";
+    shell.msg("branchmenu");
+    assert!(shell.shows_text("Merge Tall into Main…"));
+    assert!(shell.shows_text(blocked));
+    shell.key("Escape");
+    shell.click_text("Review merge…");
+    assert!(review(&shell).is_empty(), "the button is grey");
+}
+
+#[test]
+fn a_merge_with_an_open_item_says_how_many_are_left() {
+    let _serial = serial();
+    let mut shell = both_changed();
+    open_review(&mut shell);
+    shell.msg("mergeaccept");
+    shell.settle_review();
+    let told = "Merged Tall into Main. 1 item left to review. Undo it on the Projects page.";
+    assert!(shell.shows_text(told), "{:?}", shell.texts());
+}
+
+#[test]
+fn the_states_of_the_merge_show_with_their_names() {
+    let _serial = serial();
+    let mut shell = bracket();
+    shell.msg("branch:new:Tall");
+    set_offset(&mut shell, 1, 30);
+    shell.msg("branch:switch:Main");
+    shell.workspace_msg("row:1");
+    shell.workspace_msg("delete");
+    open_review(&mut shell);
+    let dump = review(&shell);
+    assert!(has(&dump, "item 1: Bracket · Datum 2"), "{dump:?}");
+    assert!(has(&dump, "action \"Merge\","), "{dump:?}");
+
+    shell.click_text("Datum 2");
+    shell.settle_review();
+    let gone = "Datum 2 doesn't exist in the result";
+    assert!(shell.shows_text(gone), "{:?}", review(&shell));
+    shell.click_text("Tall");
+    shell.settle_review();
+    assert!(has(&review(&shell), "tag \"Tall\""), "{:?}", review(&shell));
+    shell.msg("reviewstate:dest");
+    shell.settle_review();
+    let gone = "Datum 2 doesn't exist in Main before merge";
+    assert!(shell.shows_text(gone), "{:?}", review(&shell));
+}
+
+/// Bracket and a Part named Table, whose first datums both branches set, with Bracket on screen.
+fn two_documents() -> ShellHarness {
+    let mut shell = bracket();
+    shell.msg("newdoc");
+    name_document(&mut shell, "Table");
+    add_datum(&mut shell, 12);
+    shell.msg("branch:new:Tall");
+    set_offset(&mut shell, 0, 32);
+    shell.msg("tab:1");
+    set_offset(&mut shell, 0, 30);
+    shell.msg("branch:switch:Main");
+    set_offset(&mut shell, 0, 20);
+    shell.msg("tab:2");
+    set_offset(&mut shell, 0, 22);
+    shell.msg("tab:1");
+    shell
+}
+
+#[test]
+fn an_item_of_another_document_shows_it_and_cancel_goes_back() {
+    let _serial = serial();
+    let mut shell = two_documents();
+    let own = shell.tab_data();
+    shell.resize(390.0, 844.0);
+    open_review(&mut shell);
+    let camera = shell.camera().expect("the model shows");
+    assert!(
+        has(&review(&shell), "item 2: Table"),
+        "{:?}",
+        review(&shell)
+    );
+    shell.msg("reviewitem:2");
+    shell.settle_review();
+    assert_ne!(shell.tab_data(), own);
+    assert_eq!(shell.tab_count(), 2, "the tab stays that of Bracket");
+    shell.msg("reviewitem:1");
+    shell.settle_review();
+    assert_eq!(shell.tab_data(), own);
+
+    shell.msg("reviewitem:2");
+    shell.msg("mergecancel");
+    assert_eq!(shell.tab_data(), own);
+    shell.settle_view();
+    let back = shell.camera().expect("the model shows");
+    assert_eq!((back.pos, back.lens_shift), (camera.pos, camera.lens_shift));
+    shell.msg("present");
+    let steps = steps(&shell);
+    assert!(steps.contains("20.0"), "{steps}");
+}
+
+/// An Assembly with a pattern of its only part and an exploded view, both changed on both
+/// branches.
+fn pattern_and_exploded_view() -> ShellHarness {
+    let projects =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/edit-in-place");
+    let mut shell = ShellHarness::with_projects(&projects);
+    shell.resize(1440.0, 900.0);
+    shell.msg("openproject:0");
+    shell.catch_up();
+    let edit = |shell: &mut ShellHarness, changes: &[&str]| {
+        for change in changes {
+            shell.workspace_msg(change);
+            shell.settle_builds();
+        }
+    };
+    shell.msg("newassembly");
+    let place = ["insertsrc:1", "accept", "part:0"];
+    let copy = ["pattern", "value:count=3", "value:spacing=60", "accept"];
+    edit(&mut shell, &place);
+    edit(&mut shell, &copy);
+    let explode = ["part:0", "explode", "value:distance=20", "accept"];
+    edit(&mut shell, &explode);
+    let both = |shell: &mut ShellHarness, count: &str, distance: &str| {
+        edit(shell, &["editpattern:0", count, "accept"]);
+        edit(shell, &["explode:0", distance, "accept"]);
+    };
+    shell.msg("branch:new:Tall");
+    both(&mut shell, "value:count=5", "value:distance=50");
+    shell.msg("branch:switch:Main");
+    both(&mut shell, "value:count=4", "value:distance=40");
+    shell
+}
+
+#[test]
+fn a_pattern_and_an_exploded_view_both_branches_changed_are_chosen_in_the_review() {
+    let _serial = serial();
+    let mut shell = pattern_and_exploded_view();
+    open_review(&mut shell);
+    let dump = review(&shell);
+    let steps = "Exploded 1 \"Both branches changed this. The result uses 1 step: 40 mm.\" \
+                 Steps [1 step: 40 mm | 1 step: 50 mm]";
+    assert!(has(&dump, steps), "{dump:?}");
+    let count = "Pattern 1 \"Both branches changed this. The result uses 4 total.\" \
+                 Count [4 total | 5 total]";
+    assert!(has(&dump, count), "{dump:?}");
+
+    shell.msg("reviewchoose:1=1_step:_50_mm");
+    shell.settle_review();
+    shell.msg("reviewchoose:2=5_total");
+    shell.settle_review();
+    let dump = review(&shell);
+    assert!(has(&dump, "action \"Merge\""), "{dump:?}");
+    shell.msg("mergeaccept");
+    shell.settle_review();
+    let view = shell.project_view().expect("a project is open");
+    let data = shell.tab_data().expect("a tab is open");
+    let table = view
+        .open_data_by_id::<AssemblyModule>(data)
+        .expect("the tab shows an assembly");
+    let table = &table.persistent;
+    assert_eq!(table.patterns()[0].kind.count(), Some(5));
+    assert!((table.explosions()[0].steps[0].distance - 50.0).abs() < 1e-9);
+}
+
+/// Deletes the `nth` document by name on Tall and opens it again on Main, in the last tab.
+fn deleted_on_tall(shell: &mut ShellHarness, nth: usize) {
+    shell.msg("branch:switch:Tall");
+    delete(shell, nth);
+    shell.msg("branch:switch:Main");
+    shell.msg(&format!("opendoc:{nth}"));
+}
+
+fn delete(shell: &mut ShellHarness, nth: usize) {
+    shell.msg("home");
+    shell.msg(&format!("deldoc:{nth}"));
+    shell.msg("confirmdel");
+}
+
+/// Presses `Merge` whatever is left open and expects the notice of the merge of `from`.
+fn merge(shell: &mut ShellHarness, from: &str) {
+    shell.msg("mergeaccept");
+    shell.settle_review();
+    let texts = shell.texts();
+    let merged = format!("Merged {from} into Main.");
+    assert!(has(&texts, &merged), "{texts:?}");
+}
+
+#[test]
+fn a_merge_that_deletes_the_document_on_screen_closes_its_only_tab() {
+    let _serial = serial();
+    let mut shell = bracket();
+    shell.msg("branch:new:Tall");
+    shell.msg("branch:switch:Main");
+    deleted_on_tall(&mut shell, 0);
+    assert_eq!(shell.tab_count(), 1);
+    open_review(&mut shell);
+    merge(&mut shell, "Tall");
+    assert_eq!(shell.tab_count(), 0);
+}
+
+#[test]
+fn a_merge_that_deletes_the_document_on_screen_shows_the_tab_beside_it() {
+    let _serial = serial();
+    let mut shell = two_documents();
+    let bracket = shell.tab_data();
+    deleted_on_tall(&mut shell, 1);
+    assert_ne!(shell.tab_data(), bracket);
+    open_review(&mut shell);
+    merge(&mut shell, "Tall");
+    assert_eq!((shell.tab_count(), shell.tab_data()), (1, bracket));
+    let steps = steps(&shell);
+    assert!(steps.contains("20.0"), "{steps}");
+}
+
+#[test]
+fn a_merge_that_deletes_every_open_document_closes_their_tabs() {
+    let _serial = serial();
+    let mut shell = two_documents();
+    shell.msg("branch:switch:Tall");
+    delete(&mut shell, 1);
+    delete(&mut shell, 0);
+    shell.msg("branch:switch:Main");
+    shell.msg("opendoc:0");
+    shell.msg("opendoc:1");
+    shell.msg("tab:1");
+    open_review(&mut shell);
+    merge(&mut shell, "Tall");
+    assert_eq!(shell.tab_count(), 0);
+}
+
+/// Closes a review of Tall that shows Bracket in the tab of a document Tall lacks.
+fn closes_without_its_document(shell: &mut ShellHarness, close: impl Fn(&mut ShellHarness)) {
+    let own = shell.tab_data();
+    let made = steps(shell);
+    open_review(shell);
+    shell.msg("reviewitem:1");
+    shell.msg("reviewstate:source");
+    shell.settle_review();
+    assert_ne!(shell.tab_data(), own, "{:?}", review(shell));
+    close(shell);
+    assert!(review(shell).is_empty());
+    assert_eq!(shell.tab_data(), own);
+    shell.settle_view();
+    let missing = "doesn't exist at this point of Tall";
+    let texts = shell.texts();
+    assert!(has(&texts, missing), "{texts:?}");
+    shell.msg("present");
+    assert_eq!(steps(shell), made);
+}
+
+fn cancel(shell: &mut ShellHarness) {
+    shell.click_text("Cancel");
+}
+
+/// The first Esc drops what the item selected.
+fn escape(shell: &mut ShellHarness) {
+    shell.key("Escape");
+    assert!(!review(shell).is_empty());
+    shell.key("Escape");
+}
+
+#[test]
+fn closing_a_review_goes_back_to_a_document_its_source_deleted() {
+    let _serial = serial();
+    for close in [cancel, escape] {
+        let mut shell = two_documents();
+        deleted_on_tall(&mut shell, 1);
+        closes_without_its_document(&mut shell, close);
+    }
+}
+
+#[test]
+fn closing_a_review_goes_back_to_a_document_its_source_never_had() {
+    let _serial = serial();
+    for close in [cancel, escape] {
+        let mut shell = both_changed();
+        shell.msg("newdoc");
+        name_document(&mut shell, "Leg");
+        add_datum(&mut shell, 12);
+        closes_without_its_document(&mut shell, close);
+    }
+}
+
+#[test]
+fn a_change_of_the_open_branch_works_the_merge_out_again() {
+    let _serial = serial();
+    let mut shell = two_documents();
+    open_review(&mut shell);
+    shell.msg("reviewchoose:1=1");
+    shell.settle_review();
+    shell.msg("tab:2");
+    set_offset(&mut shell, 0, 25);
+    shell.msg("tab:1");
+    shell.settle_review();
+    let dump = review(&shell);
+    assert!(
+        has(&dump, "Main changed, review the result again."),
+        "{dump:?}"
+    );
+    assert!(has(&dump, "[*20 mm | 30 mm]"), "the choice stays: {dump:?}");
+    assert!(has(&dump, "[25 mm | 32 mm]"), "{dump:?}");
+}
+
+#[test]
+fn a_choice_whose_inputs_change_is_given_back() {
+    let _serial = serial();
+    let mut shell = two_documents();
+    open_review(&mut shell);
+    shell.msg("reviewchoose:2=1");
+    shell.settle_review();
+    shell.msg("tab:2");
+    set_offset(&mut shell, 0, 25);
+    shell.msg("tab:1");
+    shell.settle_review();
+    let dump = review(&shell);
+    let note = "The choice for Offset of Datum 1 was given back.";
+    assert!(has(&dump, note), "{dump:?}");
+    assert!(has(&dump, "[25 mm | 32 mm]"), "{dump:?}");
+}
+
+/// The Part of `edit_in_place.rs`, whose Extrude Main makes 9 mm deep, then through all, and Tall
+/// 12 mm symmetric.
+fn two_extents() -> ShellHarness {
+    let projects =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/edit-in-place");
+    let mut shell = ShellHarness::with_projects(&projects);
+    shell.resize(1440.0, 900.0);
+    shell.msg("openproject:0");
+    shell.msg("opendoc:0");
+    shell.catch_up();
+    let edit = |shell: &mut ShellHarness, changes: &[&str]| {
+        shell.workspace_msg("edit:1");
+        for change in changes {
+            shell.workspace_msg(change);
+        }
+        shell.workspace_msg("accept");
+    };
+    shell.msg("branch:new:Tall");
+    edit(&mut shell, &["extent:symmetric", "value:12"]);
+    shell.msg("branch:switch:Main");
+    edit(&mut shell, &["value:9"]);
+    edit(&mut shell, &["extent:through"]);
+    // It would cover the notice of the merge.
+    shell.dismiss_file_banner();
+    shell
+}
+
+#[test]
+fn a_choice_an_earlier_one_closes_is_given_back_and_cancels_the_merge() {
+    let _serial = serial();
+    let mut shell = two_extents();
+    open_review(&mut shell);
+    let entries = shell.log_len();
+    shell.msg("reviewchoose:1=Symmetric");
+    shell.settle_review();
+    let dump = review(&shell);
+    assert!(has(&dump, "Depth [9 mm | 12 mm]"), "{dump:?}");
+    shell.press_in_review(&[(1, "All"), (2, "9 mm")]);
+    shell.msg("mergeaccept");
+    shell.settle_review();
+    let dump = review(&shell);
+    let note = "The choice for Depth of Extrude 1 was given back.";
+    assert!(has(&dump, note), "{dump:?}");
+    assert!(!has(&dump, "item 2:"), "{dump:?}");
+    assert_eq!(shell.log_len(), entries, "nothing is merged");
+    merge(&mut shell, "Tall");
+}
+
+#[test]
+fn a_choice_that_can_not_be_written_says_why_and_cancels_the_merge() {
+    let _serial = serial();
+    let mut shell = two_documents();
+    open_review(&mut shell);
+    let entries = shell.log_len();
+    shell.press_in_review(&[(1, "not a number"), (2, "22 mm")]);
+    shell.msg("mergeaccept");
+    shell.settle_review();
+    let why = "The field can't hold this value.";
+    assert!(shell.shows_text(why), "{:?}", shell.texts());
+    let dump = review(&shell);
+    assert!(has(&dump, "[20 mm | 30 mm]"), "{dump:?}");
+    assert!(has(&dump, "[*22 mm | 32 mm]"), "{dump:?}");
+    assert_eq!(shell.log_len(), entries, "nothing is merged");
+    shell.msg("reviewchoose:1=1");
+    assert!(!shell.shows_text(why), "until the next press");
+}
+
+#[test]
+fn a_renamed_branch_shows_its_new_name_in_the_review() {
+    let _serial = serial();
+    let mut shell = two_documents();
+    open_review(&mut shell);
+    shell.msg("tab:2");
+    shell.msg("branch:rename:Tall=High");
+    shell.msg("tab:1");
+    shell.settle_review();
+    let dump = review(&shell);
+    assert!(has(&dump, "merge High into Main"), "{dump:?}");
+    assert!(has(&dump, "High brings 2 changes"), "{dump:?}");
+    assert!(!has(&dump, "Main changed"), "{dump:?}");
+    assert!(shell.shows_text("High"));
+    merge(&mut shell, "High");
+}
+
+#[test]
+fn a_review_whose_source_is_deleted_closes_with_a_notice() {
+    let _serial = serial();
+    let mut shell = two_documents();
+    open_review(&mut shell);
+    shell.msg("tab:2");
+    shell.msg("branch:delete:Tall");
+    shell.msg("tab:1");
+    shell.catch_up();
+    assert!(review(&shell).is_empty());
+    assert!(
+        shell.shows_text("Tall was deleted, so its review closed. Nothing was merged."),
+        "{:?}",
+        shell.texts()
+    );
+    let dump = shell.history_dump();
+    assert!(has(&dump, "selected"), "History stays open: {dump:?}");
+}
+
+#[test]
+fn a_switch_of_the_project_closes_the_review_with_a_notice() {
+    let _serial = serial();
+    let mut shell = two_documents();
+    open_review(&mut shell);
+    shell.msg("tab:2");
+    shell.msg("branch:switch:Tall");
+    shell.msg("tab:1");
+    shell.catch_up();
+    assert!(shell.history_dump().is_empty());
+    let closed =
+        "The review closed, since the project switched to another branch. Nothing was merged.";
+    assert!(shell.shows_text(closed), "{:?}", shell.texts());
+}
+
+#[test]
+fn a_phone_opens_the_review_as_a_collapsed_sheet() {
+    let _serial = serial();
+    let mut shell = both_changed();
+    shell.resize(390.0, 844.0);
+    open_review(&mut shell);
+    assert!(shell.comes_to_rest());
+    let count = "1 thing to look at, 1 waits for a choice.";
+    assert!(shell.shows_text(count), "{:?}", shell.texts());
+    assert!(!shell.shows_text("30 mm"));
+    shell.click_text("All items");
+    // Draws the dialog as one that came on screen again, like another document does.
+    assert!(shell.comes_to_rest());
+    assert!(shell.shows_text("30 mm"), "{:?}", shell.texts());
+    assert!(!shell.shows_text(count));
+    shell.click_text("Fewer");
+    assert!(shell.shows_text(count));
+}
+
+#[test]
+fn nothing_to_look_at_says_so() {
+    let _serial = serial();
+    let mut shell = bracket();
+    shell.msg("branch:new:Tall");
+    add_datum(&mut shell, 40);
+    shell.msg("branch:switch:Main");
+    open_review(&mut shell);
+    assert!(shell.shows_text("Nothing needs a look."));
+    assert!(shell.shows_text("Merge"));
+}
+
+/// Main after the merge of Tall with the offset of the first datum, 20 mm now, left open.
+fn left_open() -> ShellHarness {
+    let mut shell = both_changed();
+    open_review(&mut shell);
+    merge(&mut shell, "Tall");
+    shell
+}
+
+fn review_left(shell: &mut ShellHarness) {
+    shell.msg("history");
+    shell.settle_view();
+    shell.click_text("Review 1 item");
+    shell.settle_review();
+}
+
+#[test]
+fn an_item_left_open_is_settled_at_once_as_one_step_of_undo() {
+    let _serial = serial();
+    let mut shell = left_open();
+    let entries = shell.log_len();
+    review_left(&mut shell);
+    let texts = shell.texts();
+    for text in ["Review Main", "Tall", "20 mm", "30 mm", "Close"] {
+        assert!(texts.iter().any(|shown| shown == text), "{text}: {texts:?}");
+    }
+    for text in ["Result", "Cancel", "Merge", "Branch from here"] {
+        assert!(!texts.iter().any(|shown| shown == text), "{text}");
+    }
+    let dump = review(&shell);
+    assert!(has(&dump, "items left on Main, tag \"Main\""), "{dump:?}");
+    shell.key("Escape");
+    assert!(review(&shell).is_empty(), "Esc closes it");
+    assert_eq!(shell.log_len(), entries, "looking writes nothing");
+
+    shell.click_text("Review 1 item");
+    shell.settle_review();
+    shell.click_text("30 mm");
+    assert_eq!(shell.log_len(), entries + 1, "one entry, at once");
+    shell.settle_review();
+    let texts = shell.texts();
+    assert!(has(&texts, "is settled. Undo it in Bracket."), "{texts:?}");
+    assert!(has(&texts, "Nothing is left to review."), "{texts:?}");
+    let now = steps(&shell);
+    assert!(now.contains("30.0") && !now.contains("20.0"), "{now}");
+    shell.click_text("Close");
+    shell.settle_view();
+    let dump = shell.history_dump();
+    assert!(!has(&dump, "left to review"), "{dump:?}");
+    let mark = "Datum 1 · Offset 20 to 30 mm";
+    assert!(has(&dump, mark), "{dump:?}");
+    assert!(!shell.shows_text("Review 1 item"));
+
+    shell.key("Escape");
+    assert!(shell.history_dump().is_empty(), "back to the present");
+    shell.msg("undo");
+    assert!(steps(&shell).contains("20.0"), "{}", steps(&shell));
+    shell.msg("history");
+    shell.settle_view();
+    assert!(shell.shows_text("Review 1 item"), "{:?}", shell.texts());
+    shell.key("Escape");
+    shell.msg("redo");
+    assert!(steps(&shell).contains("30.0"), "{}", steps(&shell));
+    shell.msg("history");
+    shell.settle_view();
+    assert!(!shell.shows_text("Review 1 item"));
+}
+
+#[test]
+fn a_value_set_after_the_merge_can_be_kept() {
+    let _serial = serial();
+    let mut shell = left_open();
+    set_offset(&mut shell, 0, 25);
+    review_left(&mut shell);
+    let dump = review(&shell);
+    assert!(has(&dump, "[20 mm | 30 mm | Keep 25 mm]"), "{dump:?}");
+    shell.click_text("Keep 25 mm");
+    shell.settle_review();
+    assert!(shell.shows_text("Nothing is left to review."));
+    assert!(steps(&shell).contains("25.0"), "{}", steps(&shell));
+}
+
+#[test]
+fn an_item_undone_in_another_tab_is_listed_again() {
+    let _serial = serial();
+    let mut shell = two_documents();
+    open_review(&mut shell);
+    merge(&mut shell, "Tall");
+    shell.msg("history");
+    shell.settle_view();
+    shell.click_text("Review 2 items");
+    shell.settle_review();
+    shell.msg("reviewchoose:2=2");
+    shell.settle_review();
+    assert!(
+        shell.shows_text("Offset of Datum 1 is settled. Undo it in Table."),
+        "{:?}",
+        shell.texts()
+    );
+    assert!(!has(&review(&shell), "item 2"), "{:?}", review(&shell));
+    shell.msg("tab:2");
+    shell.msg("undo");
+    shell.msg("tab:1");
+    shell.settle_review();
+    assert!(has(&review(&shell), "item 2"), "{:?}", review(&shell));
+    assert!(!has(&shell.texts(), "is settled"), "{:?}", shell.texts());
+}
+
+#[test]
+fn a_switch_closes_the_review_of_items_left() {
+    let _serial = serial();
+    let mut shell = two_documents();
+    open_review(&mut shell);
+    merge(&mut shell, "Tall");
+    shell.msg("history");
+    shell.settle_view();
+    shell.msg("reviewleft");
+    shell.settle_review();
+    assert!(!review(&shell).is_empty());
+    shell.msg("tab:2");
+    shell.msg("branch:switch:Tall");
+    shell.msg("tab:1");
+    shell.catch_up();
+    let closed = "The review closed, since the project switched to another branch.";
+    assert!(shell.shows_text(closed), "{:?}", shell.texts());
+}
+
+#[test]
+fn a_project_without_items_left_has_no_button_for_them() {
+    let _serial = serial();
+    let mut shell = both_changed();
+    shell.msg("history");
+    shell.settle_view();
+    assert!(shell.shows_text("Branch from here"));
+    assert!(
+        !has(&shell.history_dump(), "left to review"),
+        "{:?}",
+        shell.texts()
+    );
+}
+
+#[test]
+fn a_phone_reviews_the_items_left_in_a_sheet() {
+    let _serial = serial();
+    let mut shell = left_open();
+    shell.resize(390.0, 844.0);
+    shell.msg("history");
+    shell.settle_view();
+    shell.msg("reviewleft");
+    shell.settle_review();
+    assert!(shell.comes_to_rest());
+    assert!(
+        shell.shows_text("1 item left to review."),
+        "{:?}",
+        shell.texts()
+    );
+    shell.click_text("All items");
+    assert!(shell.comes_to_rest());
+    shell.click_text("20 mm");
+    shell.settle_review();
+    assert!(shell.shows_text("Nothing is left to review."));
+    assert!(shell.comes_to_rest());
+    let close = shell.text_bounds("Close").expect("the footer shows");
+    assert!(close.width > 350.0 && close.height >= 44.0, "{close:?}");
+    shell.click_text("Close");
+    assert!(review(&shell).is_empty());
+}
+
+#[test]
+fn a_finger_beside_the_words_of_keep_still_presses_it() {
+    let _serial = serial();
+    let mut shell = left_open();
+    set_offset(&mut shell, 0, 25);
+    shell.resize(390.0, 844.0);
+    shell.msg("history");
+    shell.settle_view();
+    shell.msg("reviewleft");
+    shell.settle_review();
+    assert!(shell.comes_to_rest());
+    shell.click_text("All items");
+    assert!(shell.comes_to_rest());
+    let keep = shell.text_bounds("Keep 25 mm").expect("the button shows");
+    shell.click_at(keep.center() - iced::Vector::new(0.0, 20.0));
+    shell.settle_review();
+    assert!(
+        shell.shows_text("Nothing is left to review."),
+        "{:?}",
+        shell.texts()
+    );
+}
+
+/// What the views of the document on screen hold.
+fn views(shell: &ShellHarness) -> Vec<String> {
+    let mut dump = shell.dump();
+    dump.retain(|line| line.contains("dump view: "));
+    assert_eq!(dump.len(), 1);
+    dump
+}
+
+#[test]
+fn a_choice_for_a_saved_view_is_undone_in_its_document() {
+    let _serial = serial();
+    let mut shell = bracket();
+    shell.workspace_msg("saveview");
+    shell.key("Escape");
+    let update = |shell: &mut ShellHarness, change: &str| {
+        shell.workspace_msg(change);
+        shell.workspace_msg("updateview:View 1");
+        views(shell)
+    };
+    shell.msg("branch:new:Tall");
+    let tall = update(&mut shell, "projection");
+    shell.msg("branch:switch:Main");
+    let main = update(&mut shell, "eye:0");
+    assert_ne!(tall, main);
+    open_review(&mut shell);
+    merge(&mut shell, "Tall");
+    assert_eq!(views(&shell), main);
+
+    review_left(&mut shell);
+    shell.msg("reviewitem:1");
+    shell.settle_review();
+    let dump = review(&shell);
+    assert!(has(&dump, "tag \"Main\""), "the part shows: {dump:?}");
+    assert!(!has(&dump, "exist"), "{dump:?}");
+    shell.click_text("As on Tall");
+    shell.settle_review();
+    let texts = shell.texts();
+    assert!(has(&texts, "is settled. Undo it in Bracket."), "{texts:?}");
+    shell.click_text("Close");
+    shell.key("Escape");
+    assert_eq!(views(&shell), tall);
+    shell.msg("undo");
+    assert_eq!(views(&shell), main, "its tab undoes the choice");
+
+    let later = update(&mut shell, "eye:1");
+    review_left(&mut shell);
+    shell.click_text("Keep what Main has now");
+    shell.settle_review();
+    assert!(shell.shows_text("Nothing is left to review."));
+    shell.click_text("Close");
+    shell.key("Escape");
+    assert_eq!(views(&shell), later);
+}
+
+#[test]
+fn a_choice_for_an_inline_part_says_which_part_undoes_it() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(1440.0, 900.0);
+    shell.msg("newproject:Workshop");
+    shell.msg("newassembly");
+    name_document(&mut shell, "Table");
+    shell.workspace_msg("newpart");
+    shell.settle_view();
+    add_datum(&mut shell, 10);
+    shell.msg("branch:new:Tall");
+    set_offset(&mut shell, 0, 30);
+    shell.msg("branch:switch:Main");
+    set_offset(&mut shell, 0, 20);
+    open_review(&mut shell);
+    merge(&mut shell, "Tall");
+    review_left(&mut shell);
+    shell.click_text("30 mm");
+    shell.settle_review();
+    let texts = shell.texts();
+    let place = "Undo it in Part 1 (in Table).";
+    assert!(has(&texts, place), "{texts:?}");
+    shell.click_text("Close");
+    shell.key("Escape");
+    assert!(steps(&shell).contains("30.0"));
+    shell.msg("undo");
+    assert!(steps(&shell).contains("20.0"), "{}", steps(&shell));
+}

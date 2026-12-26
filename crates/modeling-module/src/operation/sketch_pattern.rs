@@ -23,6 +23,13 @@ use uuid::Uuid;
 /// The most instances one pattern makes, all directions together.
 pub const MAX_INSTANCES: u32 = 500;
 
+/// The most points and curves the patterns of one sketch make together.
+pub const MAX_COPIES: usize = 100_000;
+
+/// The warning of a sketch whose patterns would make more than [`MAX_COPIES`].
+pub const TOO_MANY_COPIES: &str =
+    "The patterns of this sketch make too many copies, so the last ones make none.";
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct SketchPattern {
     /// Lines, circles, arcs and projected edges to copy.
@@ -664,8 +671,9 @@ impl SketchPattern {
     #[must_use]
     pub fn source_points(&self, sketch: &Sketch) -> Vec<Uuid> {
         let mut points: Vec<Uuid> = Vec::new();
+        let mut seen = HashSet::new();
         for (_, point) in self.copied_points(sketch) {
-            if !points.contains(&point) {
+            if seen.insert(point) {
                 points.push(point);
             }
         }
@@ -809,6 +817,30 @@ impl Sketch {
         }
     }
 
+    /// The patterns that make copies: the first ones that keep within [`MAX_COPIES`] together.
+    pub(crate) fn copying_patterns(&self) -> &[(Uuid, SketchPattern)] {
+        let mut left = MAX_COPIES;
+        let mut take = |instances: usize, items: usize| {
+            let rest = instances
+                .checked_mul(items)
+                .and_then(|copies| left.checked_sub(copies));
+            left = rest.unwrap_or(left);
+            rest.is_some()
+        };
+        let past = self.patterns.iter().position(|(_, pattern)| {
+            let instances = pattern.kind.instances().len();
+            !(take(instances, pattern.sources.len())
+                && take(instances, pattern.copied_points(self).len()))
+        });
+        &self.patterns[..past.unwrap_or(self.patterns.len())]
+    }
+
+    /// Whether the patterns would make more than [`MAX_COPIES`], so that the last ones make none.
+    #[must_use]
+    pub fn too_many_copies(&self) -> bool {
+        self.copying_patterns().len() < self.patterns.len()
+    }
+
     /// The id that names the cuts by each arc of [`Sketch::from_circles`] and by each pattern copy
     /// of one: that of the circle it was trimmed from, for a copy of the one the pattern makes of
     /// that circle. Arcs that no longer lie on it have a name of their own
@@ -902,7 +934,7 @@ impl Sketch {
     #[must_use]
     pub fn pattern_copies(&self) -> Vec<(Uuid, PatternCopy)> {
         let mut out = Vec::new();
-        for (pattern_id, pattern) in &self.patterns {
+        for (pattern_id, pattern) in self.copying_patterns() {
             let points: Vec<Uuid> = pattern
                 .copied_points(self)
                 .into_iter()
@@ -1127,10 +1159,9 @@ impl Sketch {
             .map(|(at, (id, _))| (*id, at))
             .collect();
         let projected = self.projected_points();
-        for pattern_id in patterns {
-            let Some(pattern) = self.pattern(*pattern_id).cloned() else {
-                continue;
-            };
+        let copying: HashMap<Uuid, SketchPattern> =
+            self.copying_patterns().iter().cloned().collect();
+        for (pattern_id, pattern) in patterns.iter().filter_map(|id| copying.get_key_value(id)) {
             let points = pattern.copied_points(self);
             let offset = pattern.offset_plan(self).map(|plan| {
                 let placed = plan.positions(self);
@@ -1177,10 +1208,10 @@ impl Sketch {
                     let copy = copy(*source);
                     let copied = match &offset {
                         Some((plan, placed)) if free_ends(&entity).is_some() => {
-                            offset_curve(self, &entity, &pattern, plan, placed, &copy)
+                            offset_curve(self, &entity, pattern, plan, placed, &copy)
                         }
-                        Some((plan, _)) => Some(offset_entity(&entity, &pattern, plan, &copy)),
-                        None => copied_entity(&entity, &pattern, &copy, |p| {
+                        Some((plan, _)) => Some(offset_entity(&entity, pattern, plan, &copy)),
+                        None => copied_entity(&entity, pattern, &copy, |p| {
                             self.pattern_place(&pattern.kind, index, p)
                         }),
                     };

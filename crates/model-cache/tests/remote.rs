@@ -1,12 +1,17 @@
-use assembly_module::assembly::{AssemblyTransaction, InlinePart, InstanceChange};
+use assembly_module::assembly::{
+    AssemblyTransaction, InlinePart, Instance, InstanceChange, InstanceTarget,
+};
 use assembly_module::build::BuiltAssembly;
 use assembly_module::joint::{Joint, Snap};
+use assembly_module::session::SessionChange;
 use assembly_module::AssemblyModule;
-use model_cache::{Copies, Halt, ModelCache, Remote, Replica, Soon};
-use model_mesh::mesh_cache::{MeshCache, SharedModel};
+use model_cache::{Copies, Halt, ModelCache, ReadState, Remote, Replica, Soon};
 use modeling_module::expression::{Expression, Parameter, ParameterOverrides, Units};
 use modeling_module::number::{Input, Number};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, RegionSelection};
+use modeling_module::operation::import::{
+    compare, read_ahead, FileFormat, Import, Replacement, KEPT_FROM,
+};
 use modeling_module::operation::loft::{Loft, LoftChange};
 use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::operation::sketch::{
@@ -16,12 +21,13 @@ use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::snap::SnapGeometry;
-use modeling_module::step_error::WalkError;
+use modeling_module::step_error::{ImportError, WalkError};
 use modeling_module::topo::name::TopoRef;
 use modeling_module::ModelingModule;
 use modeling_module::VIEW_DEFLECTION;
 use occara::geom::Point;
 use occara::shape::{Shape, Vertex};
+use occara::step::ReadWatch;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
@@ -33,6 +39,10 @@ use common::{walked, Fixture};
 #[derive(Debug, Default)]
 struct Wire {
     sent: Mutex<Vec<(u64, Vec<u8>)>>,
+    /// The files to read, which a replica takes in the order of their ids with the requests.
+    files: Mutex<Vec<(u64, Vec<u8>)>>,
+    /// The requests to compare a file, in the same order.
+    compared: Mutex<Vec<(u64, Vec<u8>)>>,
     restarts: AtomicUsize,
     first_away: bool,
 }
@@ -46,8 +56,22 @@ impl Remote for Wire {
 
     fn forget(&self, _id: u64) {}
 
+    fn read(&self, id: u64, file: &[u8], _to_store: bool) {
+        self.files.lock().unwrap().push((id, file.to_vec()));
+    }
+
+    fn drop_read(&self, id: u64) {
+        self.files.lock().unwrap().retain(|(waits, _)| *waits != id);
+    }
+
+    fn compare(&self, id: u64, request: Vec<u8>) {
+        self.compared.lock().unwrap().push((id, request));
+    }
+
     fn restart(&self) {
         self.sent.lock().unwrap().clear();
+        self.files.lock().unwrap().clear();
+        self.compared.lock().unwrap().clear();
         self.restarts.fetch_add(1, Ordering::SeqCst);
     }
 
@@ -69,12 +93,21 @@ fn waiting(wire: &Wire) -> u64 {
     sent[0].0
 }
 
+/// Every reply a replica gives to `request`.
+fn replies(f: &Fixture, replica: &mut Replica, request: &[u8]) -> Vec<Vec<u8>> {
+    let mut replies = Vec::new();
+    let served = replica.serve(request, f.registry(), &mut |reply| replies.push(reply));
+    served.unwrap();
+    replies
+}
+
 /// Serves every request sent so far and lands the replies, the count served.
 fn serve(f: &Fixture, wire: &Wire, replica: &mut Replica, cache: &ModelCache) -> usize {
     let sent = std::mem::take(&mut *wire.sent.lock().unwrap());
     for (id, request) in &sent {
-        let reply = replica.serve(request, f.registry()).unwrap();
-        assert!(cache.land(*id, Some(&reply)));
+        for reply in replies(f, replica, request) {
+            assert!(cache.land(*id, Some(&reply)));
+        }
     }
     sent.len()
 }
@@ -108,6 +141,24 @@ fn a_build_a_replica_landed_holds_until_the_part_changes() {
     f.cube(part, 9.0, 7);
     assert_eq!(bodies(&cache, &f, part), 3);
     assert!(cache.building(part));
+}
+
+#[test]
+fn a_replica_builds_a_draft_of_somebody_else() {
+    let (mut f, part, step) = common::part_and_step();
+    let (wire, cache) = remote();
+    let mut replica = Replica::new(modules::kinds());
+    assert_eq!(bodies(&cache, &f, part), 1);
+    let id = uuid::Uuid::from_u128(77);
+    f.show_others(part, id, step);
+    let others = |f: &Fixture| {
+        let (tracked, _) = project::TrackedProjectView::new(f.view());
+        cache.others_tracked(&tracked, part, id)
+    };
+    assert!(others(&f).is_none());
+    assert_eq!(serve(&f, &wire, &mut replica, &cache), 1);
+    assert_eq!(others(&f).unwrap().bodies.len(), 2);
+    assert_eq!(bodies(&cache, &f, part), 1);
 }
 
 #[test]
@@ -183,6 +234,67 @@ fn a_model_a_replica_built_names_like_one_built_here() {
         .shown(&view, part)
         .unwrap();
     assert_eq!(names(landed.model()), names(here.model()));
+}
+
+/// What `model` places, with its names, hidden instances and errors, down to its parts.
+fn placed(model: &BuiltModel) -> Vec<String> {
+    let mut placed = names(model);
+    placed.push(format!("{:?} {:?}", model.errors, model.warnings));
+    for occurrence in &model.occurrences {
+        placed.push(format!(
+            "{} {:?} {} {}",
+            occurrence.id, occurrence.placement, occurrence.grounded, occurrence.shown
+        ));
+        placed.extend(self::placed(&occurrence.source));
+    }
+    placed
+}
+
+#[test]
+fn an_assembly_put_together_on_the_page_is_the_one_built_directly() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    f.cube(part, 14.829_037_328_432_975, 3);
+    let (leg, rig) = (f.assembly(), f.assembly());
+    f.place(leg, 1, part, 0.1);
+    f.place(leg, 2, part, 5.0);
+    f.place(rig, 3, leg, 0.3);
+    f.place(rig, 4, part, 40.0);
+    f.place(rig, 5, leg, 80.0);
+    let view = f.view();
+    let bodies = ModelCache::new(modules::kinds()).shown(&view, part);
+    let body = bodies.unwrap().model().bodies[1].id.clone();
+    for id in [6, 7] {
+        let one = Instance {
+            target: InstanceTarget::Body(body.clone()),
+            ..common::instance(id, part, 20.0)
+        };
+        f.change(rig, AssemblyTransaction::AddInstance(one));
+    }
+    let hidden = uuid::Uuid::from_u128(4);
+    f.session::<AssemblyModule>(rig, SessionChange::ToggleHidden(hidden));
+    let view = f.view();
+    let (wire, cache) = remote();
+    assert!(matches!(cache.shown_soon(&view, rig), Some(Soon::Building)));
+
+    serve(&f, &wire, &mut Replica::new(modules::kinds()), &cache);
+
+    let Some(Soon::Built(Ok(landed))) = cache.shown_soon(&view, rig) else {
+        panic!("the assembly landed");
+    };
+    let landed = landed.model();
+    let here = ModelCache::new(modules::kinds()).shown(&view, rig).unwrap();
+    assert_eq!(placed(landed), placed(here.model()));
+    let shown: Vec<bool> = landed.occurrences.iter().map(|o| o.shown).collect();
+    assert_eq!(shown, [true, false, true, true, true]);
+    let single = &landed.occurrences[3].source;
+    assert_eq!(single.bodies.len(), 1);
+    let whole = &landed.occurrences[1].source;
+    assert_eq!(
+        single.shape.identity_hash(),
+        whole.bodies[1].shape.identity_hash(),
+        "one body shares its shape with the part"
+    );
 }
 
 #[test]
@@ -262,13 +374,13 @@ fn an_assembly_a_replica_built_holds_until_its_part_changes() {
     assert!(cache.building(assembly));
 }
 
-/// A page keeping at most `bytes` of older meshes, whose builds all run in the replica.
-fn page(bytes: usize) -> (Arc<Wire>, Arc<ModelCache>) {
+/// A page whose builds all run in the replica.
+fn page() -> (Arc<Wire>, Arc<ModelCache>) {
     let wire = Arc::new(Wire {
         first_away: true,
         ..Wire::default()
     });
-    let cache = ModelCache::remote(modules::kinds(), wire.clone()).keeping(bytes);
+    let cache = ModelCache::remote(modules::kinds(), wire.clone());
     (wire, Arc::new(cache))
 }
 
@@ -283,77 +395,6 @@ fn landed(
     let _ = cache.shown_ready(view, data).unwrap();
     serve(f, wire, replica, cache);
     Arc::clone(cache.shown_ready(view, data).unwrap().model())
-}
-
-#[test]
-fn the_page_keeps_the_meshes_of_older_assemblies_up_to_a_size_and_the_replica_none() {
-    let sent = |model: &BuiltModel| model.derived.bytes().map(|bytes| bytes.len());
-    let mut f = Fixture::new();
-    let part = f.part(0.0).1;
-    let assembly = f.assembly();
-    f.place(assembly, 1, part, 0.0);
-    let undone = Arc::new((*f.view()).clone());
-    f.place(assembly, 2, part, 5.0);
-    let edited = f.view();
-
-    for (bytes, kept) in [(0, false), (1 << 20, true)] {
-        let first = page(bytes);
-        let mut replica = Replica::new(modules::kinds());
-        let one = landed(&f, &undone, assembly, &mut replica, &first);
-        let size = sent(&one).unwrap();
-        let two = landed(&f, &edited, assembly, &mut replica, &first);
-        assert_eq!(sent(&one), kept.then_some(size));
-        assert_eq!(replica.placed_meshes(), 0);
-        assert!(sent(&two).unwrap() > size);
-
-        let back = landed(&f, &undone, assembly, &mut replica, &first);
-        assert!(Arc::ptr_eq(&back, &one));
-        let again = landed(&f, &undone, assembly, &mut replica, &page(bytes));
-        assert!(sent(&again).unwrap().abs_diff(size) < 100);
-    }
-}
-
-#[test]
-fn an_older_assembly_whose_sent_mesh_is_gone_draws_as_it_was_sent() {
-    let mut f = Fixture::new();
-    let (part, inner) = (f.part(0.0).1, f.part(4.0).1);
-    let nested = f.assembly();
-    f.place(nested, 1, inner, 2.0);
-    f.place(nested, 2, part, 7.0);
-    let assembly = f.assembly();
-    f.place(assembly, 1, part, 0.0);
-    f.place(assembly, 2, part, 20.0);
-    f.place(assembly, 3, nested, 40.0);
-    let before = f.view();
-    f.place(assembly, 4, part, 60.0);
-
-    let page = page(0);
-    let mut replica = Replica::new(modules::kinds());
-    let model = landed(&f, &before, assembly, &mut replica, &page);
-    let mesh = || MeshCache::default().mesh(&SharedModel(Arc::clone(&model), true));
-    let sent = mesh();
-    assert!(sent
-        .pieces
-        .iter()
-        .flat_map(|piece| &piece.parts)
-        .all(|part| part.mesh.is_none()));
-    let _ = landed(&f, &f.view(), assembly, &mut replica, &page);
-    assert!(model.derived.is_empty());
-    let placed = mesh();
-
-    assert_eq!(placed.pieces.len(), 3);
-    assert!(placed
-        .pieces
-        .iter()
-        .flat_map(|piece| &piece.parts)
-        .all(|part| part.mesh.is_some()));
-    assert_eq!(placed.mesh.vertices, sent.mesh.vertices);
-    assert_eq!(placed.mesh.indices, sent.mesh.indices);
-    assert_eq!(placed.normals, sent.normals);
-    assert_eq!(placed.bodies, sent.bodies);
-    assert_eq!(placed.faces, sent.faces);
-    assert_eq!(placed.edges, sent.edges);
-    assert_eq!(placed.unnamed_edges, sent.unnamed_edges);
 }
 
 #[test]
@@ -380,7 +421,7 @@ fn a_landed_assembly_places_the_parts_the_page_keeps() {
     let assembly = f.assembly();
     f.place(assembly, 1, part, 0.0);
     f.place(assembly, 2, nested, 20.0);
-    let page = page(1 << 20);
+    let page = page();
     let mut replica = Replica::new(modules::kinds());
     let first = landed(&f, &f.view(), assembly, &mut replica, &page);
     f.place(assembly, 3, part, 40.0);
@@ -455,6 +496,194 @@ fn a_failed_build_keeps_the_last_model_until_the_next_change_builds_on_a_new_rep
     assert_eq!(bodies(&cache, &f, part), 3);
 }
 
+/// An Assembly of two parts, whose build a replica answered and the page took the first part of.
+struct HalfTaken {
+    f: Fixture,
+    assembly: project::DataId,
+    wire: Arc<Wire>,
+    cache: Arc<ModelCache>,
+    replica: Replica,
+    id: u64,
+    rest: Vec<Vec<u8>>,
+}
+
+fn half_taken() -> HalfTaken {
+    let mut f = Fixture::new();
+    let (first, second) = (f.part(0.0).1, f.part(20.0).1);
+    let assembly = f.assembly();
+    f.place(assembly, 1, first, 0.0);
+    f.place(assembly, 2, second, 5.0);
+    f.place(assembly, 3, first, 50.0);
+    let (wire, cache) = remote();
+    let mut replica = Replica::new(modules::kinds());
+    assert!(matches!(
+        cache.built_soon(&f.view(), assembly),
+        Soon::Building
+    ));
+    let (id, request) = wire.sent.lock().unwrap().remove(0);
+    let mut rest = replies(&f, &mut replica, &request);
+    assert_eq!(rest.len(), 3, "a reply per part and one for the assembly");
+    assert_eq!(cache.progress(&f.view(), assembly).unwrap().taken, None);
+    assert!(cache.land(id, Some(&rest.remove(0))));
+    assert_eq!(
+        cache.progress(&f.view(), assembly).unwrap().taken,
+        Some((1, 2))
+    );
+    HalfTaken {
+        f,
+        assembly,
+        wire,
+        cache,
+        replica,
+        id,
+        rest,
+    }
+}
+
+impl HalfTaken {
+    /// Asserts that the page holds no part and drops the replies still coming.
+    fn assert_nothing_taken(&self) {
+        for reply in &self.rest {
+            assert!(!self.cache.land(self.id, Some(reply)));
+        }
+        assert_eq!(self.held(), 0);
+    }
+
+    /// How many of the parts and the assembly the page holds a model of.
+    fn held(&self) -> usize {
+        let view = self.f.view();
+        view.documents()
+            .filter(|document| self.cache.shown_landed(&view, document.primary()))
+            .count()
+    }
+
+    /// Builds the assembly in `replica` and asserts that it holds its three instances.
+    fn assert_builds(&self, replica: &mut Replica) {
+        let view = self.f.view();
+        let _ = self.cache.built_soon(&view, self.assembly);
+        assert_eq!(serve(&self.f, &self.wire, replica, &self.cache), 1);
+        let Soon::Built(Ok(built)) = self.cache.built_soon(&view, self.assembly) else {
+            panic!("the assembly landed");
+        };
+        assert_eq!(built.occurrences.len(), 3);
+    }
+}
+
+#[test]
+fn an_assembly_lands_part_by_part_and_shows_once_all_of_it_came() {
+    let mut half = half_taken();
+    let view = half.f.view();
+    let last = half.rest.pop().unwrap();
+    for reply in std::mem::take(&mut half.rest) {
+        assert!(half.cache.land(half.id, Some(&reply)));
+    }
+    let taken = half
+        .cache
+        .progress(&half.f.view(), half.assembly)
+        .unwrap()
+        .taken;
+    assert_eq!(taken, Some((2, 2)));
+    let soon = half.cache.built_soon(&view, half.assembly);
+    assert!(matches!(soon, Soon::Building));
+    assert_eq!(half.held(), 0);
+
+    assert!(half.cache.land(half.id, Some(&last)));
+    assert_eq!(half.held(), 3);
+
+    let Soon::Built(Ok(built)) = half.cache.built_soon(&view, half.assembly) else {
+        panic!("the assembly landed");
+    };
+    let sources: Vec<_> = built.occurrences.iter().map(|o| &o.source).collect();
+    assert_eq!(sources.len(), 3);
+    assert!(Arc::ptr_eq(sources[0], sources[2]), "one part placed twice");
+    assert!(half.wire.sent.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_stop_between_two_parts_leaves_nothing_and_keeps_a_replica_that_answered() {
+    let mut half = half_taken();
+    half.cache.answered(half.id);
+
+    half.cache.stop(half.assembly);
+
+    assert_eq!(half.wire.restarts.load(Ordering::SeqCst), 0);
+    assert!(!half.cache.building(half.assembly));
+    half.assert_nothing_taken();
+
+    let part = half.f.part(80.0).1;
+    half.f.place(half.assembly, 4, part, 90.0);
+    let view = half.f.view();
+    let _ = half.cache.built_soon(&view, half.assembly);
+    let mut replica = std::mem::replace(&mut half.replica, Replica::new(modules::kinds()));
+    assert_eq!(serve(&half.f, &half.wire, &mut replica, &half.cache), 1);
+    assert!(matches!(
+        half.cache.built_soon(&view, half.assembly),
+        Soon::Built(Ok(_))
+    ));
+}
+
+#[test]
+fn a_stop_while_a_replica_still_answers_ends_it_and_leaves_nothing() {
+    let half = half_taken();
+
+    half.cache.stop(half.assembly);
+
+    assert_eq!(half.wire.restarts.load(Ordering::SeqCst), 1);
+    assert!(!half.cache.building(half.assembly));
+    half.assert_nothing_taken();
+}
+
+#[test]
+fn a_replica_that_ends_between_two_parts_leaves_nothing_of_them() {
+    let half = half_taken();
+
+    half.wire.restart();
+    assert!(half.cache.land(half.id, None));
+
+    assert!(half.cache.take_failure(&half.f.view(), half.assembly));
+    half.assert_nothing_taken();
+}
+
+#[test]
+fn a_replica_that_dies_after_its_answer_leaves_no_build_waiting_for_parts() {
+    let half = half_taken();
+    half.cache.answered(half.id);
+    assert_eq!(half.cache.served_request(), None);
+
+    half.wire.restart();
+    half.cache.replica_died();
+
+    assert!(half.cache.building(half.assembly));
+    half.assert_nothing_taken();
+    half.assert_builds(&mut Replica::new(modules::kinds()));
+}
+
+#[test]
+fn a_new_replica_answers_a_build_from_its_first_part_again() {
+    let mut half = half_taken();
+    let other = half.f.part(80.0).1;
+    let view = half.f.view();
+    assert!(matches!(
+        half.cache.built_soon(&view, other),
+        Soon::Building
+    ));
+    let failing = waiting(&half.wire);
+
+    half.wire.restart();
+    assert!(half.cache.land(failing, None));
+
+    assert!(half.cache.building(half.assembly));
+    assert_eq!(
+        half.cache
+            .progress(&half.f.view(), half.assembly)
+            .unwrap()
+            .taken,
+        None
+    );
+    half.assert_nothing_taken();
+    half.assert_builds(&mut Replica::new(modules::kinds()));
+}
+
 #[test]
 fn a_reply_that_cannot_be_read_fails_the_build_on_a_new_replica() {
     let mut f = Fixture::new();
@@ -527,6 +756,26 @@ fn a_stop_of_an_earlier_state_leaves_no_step_out_of_the_project() {
     let shown = cache.shown_ready(&f.view(), part).unwrap();
     assert_eq!(shown.model().errors, []);
     assert_eq!(shown.model().bodies.len(), 3);
+}
+
+#[test]
+fn one_stop_of_a_replica_holds_for_every_copy_that_asked() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (wire, cache) = remote();
+    let _ = cache.shown_ready(&f.view(), part).unwrap();
+    f.cube(part, 3.0, 3);
+    let tip = f.project().log_len() - 1;
+    let [checked, shown] = [tip, tip].map(|at| f.copy_at(at));
+    for view in [&checked, &shown, &checked] {
+        let _ = cache.shown_ready(view, part);
+    }
+    cache.stop(part);
+    for view in [&checked, &shown] {
+        let _ = cache.shown_ready(view, part);
+        assert!(!cache.building(part));
+    }
+    assert!(wire.sent.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -701,6 +950,68 @@ fn the_mesh_a_build_arrives_with_counts_among_the_builds_of_copies() {
     let ((here, _), (away, mesh)) = (held(false), held(true));
     assert!(mesh > 0);
     assert_eq!(away, here + mesh);
+}
+
+/// The bytes the builds of a point visited before count, with `data` built in a replica when `away`,
+/// and what the source mesh of `part` takes there.
+fn counted(
+    f: &Fixture,
+    [data, part]: [project::DataId; 2],
+    [first, second]: [usize; 2],
+    away: bool,
+) -> (usize, usize) {
+    let bound = Arc::new(Copies::new(usize::MAX, usize::MAX));
+    let wire = Arc::new(Wire {
+        first_away: away,
+        ..Wire::default()
+    });
+    let cache = if away {
+        ModelCache::remote(modules::kinds(), wire.clone())
+    } else {
+        ModelCache::new(modules::kinds())
+    };
+    let cache = Arc::new(cache.sharing(Arc::clone(&bound)));
+    let mut replica = Replica::new(modules::kinds());
+    for point in [first, second] {
+        let copy = f.copy_at(point);
+        let _ = cache.shown_ready(&copy, data);
+        serve(f, &wire, &mut replica, &cache);
+    }
+    let bytes = bound.held().bytes;
+    let part = cache.built(&f.copy_at(first), part).unwrap();
+    let source = cache.attached::<model_mesh::mesh_cache::MeshCache>();
+    (bytes, source.source(&part).size())
+}
+
+#[test]
+fn the_source_meshes_a_page_makes_count_once_among_the_builds_of_copies() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let [once, twice, outer] = [(); 3].map(|()| f.assembly());
+    f.place(once, 1, part, 0.0);
+    f.place(twice, 1, part, 0.0);
+    f.place(twice, 2, part, 5.0);
+    f.place(outer, 1, twice, 0.0);
+    let first = f.project().log_len() - 1;
+    f.cube(part, 3.0, 3);
+    let points = [first, f.project().log_len() - 1];
+
+    let counts = [once, twice, outer].map(|data| {
+        let [(here, _), (away, size)] =
+            [false, true].map(|away| counted(&f, [data, part], points, away));
+        (away - here, size)
+    });
+
+    let (one, size) = counts[0];
+    assert!(
+        (size / 2..=size * 2).contains(&one),
+        "{one} estimated for {size}"
+    );
+    assert_eq!(counts[1].0, one, "both places show the same source mesh");
+    assert_eq!(
+        counts[2].0, one,
+        "an assembly placed takes the one of its part"
+    );
 }
 
 #[test]
@@ -927,6 +1238,447 @@ fn a_replica_builds_the_host_of_a_part_edited_in_place_with_the_draft_opened_aft
     assert_eq!(second_height(&cache, &f), (1.0, false));
     assert_eq!(serve(&f, &wire, &mut replica, &cache), 1);
     assert_eq!(second_height(&cache, &f), (4.0, true));
+}
+
+/// A page that shows `part` with the draft somebody else has open in it, which the replica builds.
+struct Drafting {
+    f: Fixture,
+    part: project::DataId,
+    wire: Arc<Wire>,
+    cache: Arc<ModelCache>,
+    replica: Replica,
+    step: modeling_module::persistent_data::Step,
+}
+
+impl Drafting {
+    const DRAFT: uuid::Uuid = uuid::Uuid::from_u128(77);
+
+    fn new() -> Self {
+        let (f, part, step) = common::part_and_step();
+        let (wire, cache) = remote();
+        let mut drafting = Self {
+            f,
+            part,
+            wire,
+            cache,
+            replica: Replica::new(modules::kinds()),
+            step,
+        };
+        assert_eq!(drafting.own(), 1);
+        drafting.draft(2.0);
+        assert!(drafting.drawn().is_none());
+        assert_eq!(drafting.sent(), 1);
+        drafting
+    }
+
+    /// The bodies of the user's own model.
+    fn own(&self) -> usize {
+        bodies(&self.cache, &self.f, self.part)
+    }
+
+    /// Opens the draft with `depth`.
+    fn draft(&mut self, depth: f64) {
+        let mut step = self.step.clone();
+        let ModelingOperation::Extrude(extrude) = &mut step.operation else {
+            panic!("the step extrudes");
+        };
+        extrude.extent = ExtrudeExtent::Blind { depth };
+        self.f.show_others(self.part, Self::DRAFT, step);
+    }
+
+    /// The model a frame draws of the draft, which asks for it.
+    fn drawn(&self) -> Option<Arc<BuiltModel>> {
+        let (tracked, _) = project::TrackedProjectView::new(self.f.view());
+        self.cache.others_tracked(&tracked, self.part, Self::DRAFT)
+    }
+
+    fn sent(&self) -> usize {
+        self.wire.sent.lock().unwrap().len()
+    }
+
+    fn restarts(&self) -> usize {
+        self.wire.restarts.load(Ordering::SeqCst)
+    }
+
+    fn serve(&mut self) -> usize {
+        serve(&self.f, &self.wire, &mut self.replica, &self.cache)
+    }
+
+    /// What the app does every quarter of a second while something builds.
+    fn tick(&self) {
+        self.cache.retain(&self.f.view());
+    }
+}
+
+/// Longer than a draft may keep the replica from the user's own builds.
+const LONG: std::time::Duration = std::time::Duration::from_millis(1100);
+
+#[test]
+fn a_long_build_of_a_draft_makes_way_for_the_user_s_own() {
+    let mut page = Drafting::new();
+    page.f.cube(page.part, 9.0, 3);
+    assert_eq!(page.own(), 1);
+    page.tick();
+    assert_eq!(page.restarts(), 0, "a quick one lands first");
+    std::thread::sleep(LONG);
+    page.tick();
+    assert_eq!((page.restarts(), page.sent()), (1, 1));
+
+    // It is not asked for again, neither while the own build waits nor after it.
+    assert!(page.drawn().is_none());
+    assert_eq!(page.serve(), 1);
+    assert_eq!(page.own(), 2);
+    assert!(page.drawn().is_none());
+    page.f.cube(page.part, 12.0, 5);
+    assert_eq!(page.own(), 2);
+    assert_eq!(page.serve(), 1);
+    assert!(page.drawn().is_none());
+    assert_eq!(page.sent(), 0);
+
+    page.draft(3.0);
+    assert!(page.drawn().is_none());
+    assert_eq!(page.serve(), 1);
+    assert_eq!(page.drawn().unwrap().bodies.len(), 4);
+}
+
+#[test]
+fn a_draft_waits_until_the_replica_built_what_the_user_waits_for() {
+    let mut page = Drafting::new();
+    assert_eq!(page.serve(), 1);
+    page.f.cube(page.part, 9.0, 3);
+    assert_eq!(page.own(), 1);
+    page.draft(3.0);
+    assert!(page.drawn().is_some(), "the one built last stands in");
+    assert_eq!(page.serve(), 1);
+    assert_eq!(page.own(), 2);
+    let _ = page.drawn();
+    assert_eq!(page.serve(), 1);
+    assert_eq!(page.drawn().unwrap().bodies.len(), 3);
+}
+
+#[test]
+fn a_stop_takes_the_draft_from_the_replica_for_good() {
+    let mut page = Drafting::new();
+    page.f.cube(page.part, 9.0, 3);
+    assert_eq!(page.own(), 1);
+    page.cache.stop(page.part);
+    assert_eq!((page.restarts(), page.sent()), (1, 1));
+    assert!(page.drawn().is_none());
+    assert_eq!(page.serve(), 1);
+    assert_eq!(page.own(), 2, "the stop leaves out no step");
+    assert!(page.drawn().is_none());
+    assert_eq!(page.sent(), 0);
+}
+
+#[test]
+fn a_draft_that_crashes_the_replica_is_tried_once() {
+    let mut page = Drafting::new();
+    let id = waiting(&page.wire);
+    page.wire.sent.lock().unwrap().clear();
+    let crashing = walked(&page.f, page.part, 2);
+    page.cache.walking(id, Some(crashing));
+    assert!(page.cache.land(id, None));
+    assert!(page.drawn().is_none());
+    assert_eq!(page.sent(), 0);
+
+    // The step it walked is no reason to leave it out of the user's own model.
+    page.f.cube(page.part, 9.0, 3);
+    assert_eq!(page.own(), 1);
+    assert_eq!(page.serve(), 1);
+    assert_eq!(page.own(), 2);
+}
+
+#[test]
+fn a_draft_nobody_sees_any_more_leaves_the_replica() {
+    let mut page = Drafting::new();
+    page.f
+        .show_drafts(page.part, std::collections::BTreeMap::new());
+    std::thread::sleep(LONG);
+    page.tick();
+    assert_eq!((page.restarts(), page.sent()), (1, 0));
+    assert!(page.cache.idle());
+}
+
+#[test]
+fn a_page_without_a_replica_builds_no_draft_of_somebody_else() {
+    let page = Drafting::new();
+    page.cache.abandon_remote();
+    assert!(page.drawn().is_none());
+    assert_eq!(page.own(), 1);
+}
+
+/// A STEP file holding a plate and two pins.
+fn bracket() -> Arc<project::Attachment> {
+    let bytes = include_bytes!("../../occara/tests/data/bracket.step");
+    Arc::new(project::Attachment::new(bytes.to_vec()))
+}
+
+/// Takes the one file waiting to be read.
+fn file(wire: &Wire) -> (u64, Vec<u8>) {
+    let mut files = wire.files.lock().unwrap();
+    assert_eq!(files.len(), 1);
+    files.remove(0)
+}
+
+#[test]
+fn a_replica_reads_a_file_and_says_whether_a_step_can_import_it() {
+    let (wire, cache) = remote();
+    let mut replica = Replica::new(modules::kinds());
+    let outline = read_ahead(&bracket(), &ReadWatch::new()).unwrap();
+    assert!(outline.is_ok());
+    for (contents, expected) in [
+        (bracket(), outline),
+        (
+            Arc::new(project::Attachment::new(b"no STEP file".to_vec())),
+            Err(ImportError::Unreadable),
+        ),
+    ] {
+        let id = cache.read_file(Arc::clone(&contents), true).unwrap();
+        assert_eq!(cache.read_state(id), Some(ReadState::Running(0)));
+        cache.reading(id, 40);
+        assert_eq!(cache.read_state(id), Some(ReadState::Running(40)));
+
+        let (sent, bytes) = file(&wire);
+        assert_eq!(sent, id);
+        let mut reply = replica.read(bytes, true, |_| {});
+        let deflated = project::format::deflate(&contents);
+        assert_eq!(reply.ends_with(&deflated), expected.is_ok());
+        if expected.is_ok() {
+            reply.truncate(reply.len() - deflated.len());
+            reply.extend_from_slice(b"from the replica");
+        }
+        assert!(cache.land(id, Some(&reply)));
+
+        if expected.is_ok() {
+            assert_eq!(contents.take_deflated(), b"from the replica");
+        }
+        assert_eq!(cache.read_state(id), Some(ReadState::Read(expected)));
+        cache.end_read(id);
+        assert_eq!(cache.read_state(id), None);
+    }
+    assert_eq!(wire.restarts.load(Ordering::SeqCst), 0, "every read ended");
+}
+
+#[test]
+fn a_file_the_project_holds_is_not_deflated_again() {
+    let mut replica = Replica::new(modules::kinds());
+    let reply = replica.read(bracket().to_vec(), false, |_| {});
+    assert!(!reply.ends_with(&project::format::deflate(&bracket())));
+    let new = replica.read(bracket().to_vec(), true, |_| {});
+    assert!(new.starts_with(&reply), "the same without the file");
+}
+
+#[test]
+fn stopping_a_file_being_read_ends_the_replica_and_sends_the_builds_again() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (wire, cache) = remote();
+    let id = cache.read_file(bracket(), false).unwrap();
+    let view = f.view();
+    assert!(matches!(cache.built_soon(&view, part), Soon::Building));
+    let _ = f.document::<ModelingModule>();
+
+    cache.end_read(id);
+
+    assert_eq!(wire.restarts.load(Ordering::SeqCst), 1);
+    assert!(wire.files.lock().unwrap().is_empty(), "the file is dropped");
+    assert_eq!(waiting(&wire), cache.served_request().unwrap());
+}
+
+#[test]
+fn a_file_stopped_while_it_waits_behind_a_build_is_never_read() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (wire, cache) = remote();
+    assert!(matches!(cache.built_soon(&f.view(), part), Soon::Building));
+    let id = cache.read_file(bracket(), false).unwrap();
+
+    cache.end_read(id);
+
+    assert_eq!(wire.restarts.load(Ordering::SeqCst), 0);
+    assert!(wire.files.lock().unwrap().is_empty());
+    assert_eq!(cache.served_request(), Some(waiting(&wire)));
+    assert!(!cache.land(id, Some(&[])), "nothing waits for the reply");
+}
+
+#[test]
+fn stopping_a_build_that_waits_behind_a_file_keeps_the_file_being_read() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (wire, cache) = remote();
+    let _ = cache.shown_ready(&f.view(), part).unwrap();
+    let id = cache.read_file(bracket(), false).unwrap();
+    cache.reading(id, 30);
+    f.cube(part, 3.0, 3);
+    let _ = cache.shown_ready(&f.view(), part).unwrap();
+
+    cache.stop(part);
+
+    assert_eq!(wire.restarts.load(Ordering::SeqCst), 0);
+    assert_eq!(cache.read_state(id), Some(ReadState::Running(30)));
+    assert!(!cache.building(part));
+}
+
+#[test]
+fn a_replica_that_ends_on_a_file_fails_its_read_only() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (wire, cache) = remote();
+    let id = cache.read_file(bracket(), false).unwrap();
+    let second = cache.read_file(bracket(), false).unwrap();
+    assert!(matches!(cache.built_soon(&f.view(), part), Soon::Building));
+    assert_eq!(cache.served_request(), Some(id));
+
+    wire.restart();
+    assert!(cache.land(id, None));
+
+    assert_eq!(cache.read_state(id), Some(ReadState::Failed));
+    assert_eq!(cache.served_request(), Some(second), "the next is read");
+    assert_eq!(file(&wire).0, second);
+    assert_eq!(wire.sent.lock().unwrap().len(), 1, "the build waits again");
+}
+
+#[test]
+fn an_abandoned_replica_leaves_a_file_to_the_page() {
+    let (_, cache) = remote();
+    let id = cache.read_file(bracket(), false).unwrap();
+    cache.abandon_remote();
+    assert_eq!(cache.read_state(id), Some(ReadState::Abandoned));
+    assert_eq!(cache.read_file(bracket(), false), None);
+}
+
+#[test]
+fn a_cache_that_builds_here_reads_no_file_away() {
+    assert_eq!(
+        ModelCache::new(modules::kinds()).read_file(bracket(), false),
+        None
+    );
+}
+
+/// A part whose first step imports the bracket.
+fn imported(f: &mut Fixture) -> (project::DataId, Replacement) {
+    importing(f, bracket())
+}
+
+/// A part whose first step imports `file`.
+fn importing(f: &mut Fixture, file: Arc<project::Attachment>) -> (project::DataId, Replacement) {
+    let part = f.document::<ModelingModule>().1;
+    let import = Import {
+        attachment: f.attach(file),
+        file_name: "bracket.step".into(),
+        placed_as_written: true,
+        part: None,
+        names: None,
+        format: FileFormat::Step,
+    };
+    f.step(part, 1, ModelingOperation::Import(import.clone()));
+    (
+        part,
+        Replacement {
+            import,
+            part: None,
+            format: FileFormat::Step,
+        },
+    )
+}
+
+#[test]
+fn a_new_replica_loads_what_the_one_before_read_from_a_large_file() {
+    let mut f = Fixture::new();
+    let mut large = bracket().to_vec();
+    large.resize(KEPT_FROM, b'\n');
+    let file = Arc::new(project::Attachment::new(large));
+    let id = file.id();
+    let part = importing(&mut f, file).0;
+    let (wire, cache) = remote();
+    let mut replica = Replica::new(modules::kinds());
+    let _ = replica.read(f.view().attachment(id).unwrap().to_vec(), true, |_| {});
+    assert!(
+        replica.unkept_reads().is_empty(),
+        "no project may ever hold the file"
+    );
+
+    assert!(matches!(cache.built_soon(&f.view(), part), Soon::Building));
+    serve(&f, &wire, &mut replica, &cache);
+    let [(of, read)] = replica.unkept_reads().try_into().ok().unwrap();
+    assert_eq!(of, id);
+    assert!(replica.unkept_reads().is_empty(), "it is given out once");
+    cache.keep_read(id, read.to_bytes().unwrap());
+
+    wire.restart();
+    cache.replica_died();
+    f.cube(part, 1000.0, 2);
+    assert!(matches!(cache.built_soon(&f.view(), part), Soon::Building));
+    let mut new = Replica::new(modules::kinds());
+    serve(&f, &wire, &mut new, &cache);
+    let Soon::Built(Ok(built)) = cache.built_soon(&f.view(), part) else {
+        panic!("the new replica answered the build");
+    };
+    let direct = Arc::new(ModelCache::new(modules::kinds()));
+    let direct = direct.shown_ready(&f.view(), part).unwrap();
+    let faces = |model: &BuiltModel| model.shape.faces().count();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert_eq!(faces(&built), faces(direct.model()));
+    assert!(new.unkept_reads().is_empty(), "it read nothing itself");
+}
+
+/// Takes the one comparison waiting to be made.
+fn comparison(wire: &Wire) -> (u64, Vec<u8>) {
+    let mut compared = wire.compared.lock().unwrap();
+    assert_eq!(compared.len(), 1);
+    compared.remove(0)
+}
+
+#[test]
+fn a_replica_compares_a_file_with_the_import_it_replaces() {
+    let mut f = Fixture::new();
+    let (part, replacement) = imported(&mut f);
+    let (wire, cache) = remote();
+    let mut replica = Replica::new(modules::kinds());
+    let expected = compare(&f.view(), &replacement, &bracket());
+    assert!(expected.is_ok());
+
+    let id = cache
+        .compare_file(f.view(), vec![replacement], bracket())
+        .unwrap();
+    assert_eq!(cache.read_state(id), Some(ReadState::Running(0)));
+    let (sent, request) = comparison(&wire);
+    assert_eq!(sent, id);
+    let reply = replica.compare(&request, f.registry(), |_| {}).unwrap();
+    assert!(cache.land(id, Some(&reply)));
+    assert_eq!(
+        cache.read_state(id),
+        Some(ReadState::Compared(vec![expected]))
+    );
+
+    assert!(matches!(cache.built_soon(&f.view(), part), Soon::Building));
+    assert_eq!(serve(&f, &wire, &mut replica, &cache), 1);
+    assert_eq!(bodies(&cache, &f, part), 3, "the replica holds the view");
+}
+
+#[test]
+fn a_new_replica_gets_the_whole_project_for_a_comparison_that_waits() {
+    let mut f = Fixture::new();
+    let (part, replacement) = imported(&mut f);
+    let (wire, cache) = remote();
+    assert!(matches!(cache.built_soon(&f.view(), part), Soon::Building));
+    let building = waiting(&wire);
+    let id = cache
+        .compare_file(f.view(), vec![replacement], bracket())
+        .unwrap();
+
+    wire.restart();
+    assert!(cache.land(building, None));
+
+    let (sent, request) = comparison(&wire);
+    assert_eq!(sent, id);
+    let mut fresh = Replica::new(modules::kinds());
+    let reply = fresh.compare(&request, f.registry(), |_| {}).unwrap();
+    assert!(cache.land(id, Some(&reply)));
+    let Some(ReadState::Compared(compared)) = cache.read_state(id) else {
+        panic!("the comparison landed");
+    };
+    assert!(matches!(compared.as_slice(), [Ok(_)]));
 }
 
 /// Draws a rectangle, a triangle, a rectangle and a hexagon 15 mm above each other in `part` and

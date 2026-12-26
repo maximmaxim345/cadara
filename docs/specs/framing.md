@@ -20,11 +20,19 @@ the saved view in `saved-format.md` section 6.
   `View` button, whichever shows the scene largest next to the dialog,
   judged by the shape of the box around it seen from the camera's
   direction (`view_frame::dialog_insets`).
+- On a phone the free area while no dialog shows leaves out the room the
+  card of a lesson takes once opened, beside or below it, whichever leaves
+  more, also while it is folded (`Layout::opened_card`). A sheet leaves no
+  such room.
 - A bottom sheet counts the floating buttons on its edge as covered.
 - In History the timeline counts as covered in the suggestion bar's place,
   and opening, stepping and leaving History never frame (`history.md`).
+  The dialog of a merge review counts as covered as well. Another document it
+  shows for the first time moves clear of the panels, zooming out only where
+  it is too large (`branches.md` section 6).
 - The card of a guided lesson counts as covered with the view cube it
   lies under, except in a sketch and on a phone (`lessons.md` section 4, `Layout::card`).
+  So does the card of a goal, also in a sketch (`goals.md` section 3).
 
 ## A dialog opening
 
@@ -77,6 +85,9 @@ the saved view in `saved-format.md` section 6.
   the parts it moves, zooming out where they don't fit. The dialog itself,
   `Put together` and closing an eye move no camera (`assembly.md` section
   12).
+- A file imported into the document on screen pans the scene into the free
+  area once it is built, zooming out only when it doesn't fit
+  (`view_frame::request_idle_fit`).
 - The Interference panel frames like a dialog once per opening, when the
   first result of that opening lands or its check is stopped, beside the
   panel at the size it then has, at once when that result lands in the
@@ -122,6 +133,13 @@ the saved view in `saved-format.md` section 6.
   (`view_frame::DialogFrame::request`, `FitIfCovered::resized`): it pans at
   the zoom it has when the scene fits the free area there, and frames it
   when it doesn't. A scene that stays in the free area doesn't move.
+- While sketching, a window that gets lower, like a phone turned on its
+  side, keeps the sketch at its size in pixels as far as it fits the free
+  area, else frames it like a sketch opened there. An empty sketch is
+  framed as on entering it.
+- The view learns its new size a few frames before the shell lays out the
+  panels for it, so the request waits until both agree
+  (`view_frame::laid_out`).
 - Every further size starts from the view before the first one
   (`ViewState::before_resize`), so a window made smaller and larger again
   shows what it showed before, and one only made larger never zooms in.

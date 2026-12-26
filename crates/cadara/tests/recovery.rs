@@ -50,6 +50,7 @@ fn an_open_draft_is_kept_reopened_and_dropped_on_close() {
             part_number: None,
             expressions: vec![],
             suppressed: false,
+            merged: false,
             piece_marks: vec![],
             joins_touching: true,
         },
@@ -116,6 +117,7 @@ fn an_open_sketch_pattern_dialog_is_kept_and_reopened_where_it_opened() {
             part_number: None,
             expressions: vec![],
             suppressed: false,
+            merged: false,
             piece_marks: vec![],
             joins_touching: true,
         },
@@ -311,7 +313,7 @@ fn an_open_positions_dialog_is_kept_and_reopened() {
     let placed = vec![AssemblyTransaction::AddInstance(instance)];
     let (assembly, session_data) = reopened_assembly(placed, &draft);
     assert_eq!(session_data.draft.as_ref(), Some(&draft));
-    let accepted = session_data.draft.unwrap().accept(&assembly);
+    let accepted = session_data.draft.unwrap().accept(&assembly, None);
     assert_eq!(accepted, [slid], "Accept stores what was moved alone");
 }
 
@@ -346,6 +348,7 @@ fn two_parts() -> (Parts, Vec<storage::recovery::KeptDraft>) {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                merged: false,
                 piece_marks: vec![],
                 joins_touching: true,
             },
@@ -825,6 +828,7 @@ fn assert_kept_and_reopened(operation: ModelingOperation) {
             part_number: None,
             expressions: vec![],
             suppressed: false,
+            merged: false,
             piece_marks: vec![],
             joins_touching: true,
         },
@@ -972,6 +976,7 @@ fn sketch_draft(name: &str) -> Draft {
             part_number: None,
             expressions: vec![],
             suppressed: false,
+            merged: false,
             piece_marks: vec![],
             joins_touching: true,
         },
@@ -1094,10 +1099,7 @@ fn a_draft_of_a_branch_that_is_gone_is_reported_and_the_others_open() {
     let drafts = gone.iter().chain(&on_main).map(kept).collect();
     let error = recovery::reopen(&p.dir, &mut reopened, &p.reg, &kinds(), drafts, &mut guards);
     let error = error.expect_err("one of the two is gone");
-    assert!(matches!(
-        error.reason,
-        recovery::ReopenFailure::DocumentGone
-    ));
+    assert!(matches!(error.reason, recovery::ReopenFailure::BranchGone));
     assert_eq!(error.dropped, [(gone_branch, data)]);
     assert_eq!(
         draft_of(&reopened, &p.reg, data).unwrap().item.name,

@@ -1,5 +1,8 @@
 //! What a thread leaves in the mesh: the lines a marked hole draws and the faces and edges a click takes together.
 
+use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceTarget};
+use assembly_module::build::{SourceError, Sources};
+use assembly_module::flexible::PlacedWith;
 use model_mesh::rich_mesh::{rich_mesh, PickableFace, RichMesh};
 use modeling_module::body::BodyId;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
@@ -21,8 +24,10 @@ use modeling_module::persistent_data::{
 use modeling_module::placement::Placement;
 use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
 use modeling_module::transfer::{ModelIndex, Reader, Writer};
+use modeling_module::ModelingModule;
 use module::DataSection;
 use occara::shape::{Face, Shape};
+use project::{ChangeBuilder, DataId, ModuleRegistry, Project};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -621,7 +626,7 @@ fn a_model_sent_to_the_app_keeps_its_thread() {
     let mut writer = Writer::new();
     let index = writer.model(&model);
     let (reader, index): (Reader, ModelIndex) =
-        Reader::read(&writer.finish(&index).unwrap()).unwrap();
+        Reader::read(&writer.message(&index).unwrap()).unwrap();
     let read = reader.model(index).unwrap();
     assert_eq!(
         meshed(read).thread_lines.len(),
@@ -641,6 +646,7 @@ fn the_preview_of_a_threaded_hole_shows_its_helix() {
                     part_number: None,
                     expressions: vec![],
                     suppressed: false,
+                    merged: false,
                     piece_marks: vec![],
                     joins_touching: true,
                 },
@@ -656,4 +662,59 @@ fn the_preview_of_a_threaded_hole_shows_its_helix() {
     };
     // A helix crosses the wall's triangles at least once around in each of its ten turns.
     assert!(previewed(true) > previewed(false) + 100);
+}
+
+/// Gives the model of each data it lists.
+struct Table(Vec<(DataId, Arc<BuiltModel>)>);
+
+impl Sources for Table {
+    fn built(&self, data: DataId, _with: PlacedWith<'_>) -> Result<Arc<BuiltModel>, SourceError> {
+        let found = self.0.iter().find(|(listed, _)| *listed == data);
+        found
+            .map(|(_, built)| Arc::clone(built))
+            .ok_or(SourceError::Missing)
+    }
+}
+
+/// An assembly placing `source` at each of `translations`.
+fn placing(source: &Arc<BuiltModel>, translations: &[[f64; 3]]) -> Arc<BuiltModel> {
+    let mut reg = ModuleRegistry::new();
+    reg.register::<ModelingModule>();
+    let view = Project::new().create_view(&reg).unwrap();
+    let data = view.create_data::<ModelingModule>(&mut ChangeBuilder::from(&view));
+    let mut assembly = Assembly::default();
+    for (id, translation) in (1..).zip(translations) {
+        assembly.apply(AssemblyTransaction::AddInstance(Instance {
+            id: Uuid::from_u128(id),
+            source: data,
+            target: InstanceTarget::Whole,
+            name: String::new(),
+            number: 1,
+            placement: Placement {
+                translation: *translation,
+                rotation_deg: [0.0; 3],
+            },
+            grounded: true,
+            expressions: Default::default(),
+            overrides: Default::default(),
+            origin: None,
+            flexible: None,
+        }));
+    }
+    let sources = Table(vec![(data, Arc::clone(source))]);
+    Arc::clone(&assembly.build(None, &sources).model)
+}
+
+#[test]
+fn a_nested_assembly_draws_the_lines_of_its_threaded_holes() {
+    let plate = Arc::new(plate(m5(true), middle()).build());
+    let lines = meshed(&plate).thread_lines.len();
+    assert!(lines > 0);
+    let inner = placing(&plate, &[[0.0; 3], [0.0, 50.0, 0.0]]);
+
+    let nested = meshed(&placing(&inner, &[[100.0, 0.0, 0.0]]));
+
+    let flat = meshed(&placing(&plate, &[[100.0, 0.0, 0.0], [100.0, 50.0, 0.0]]));
+    assert_eq!(nested.thread_lines.len(), 2 * lines);
+    assert_eq!(nested.thread_lines, flat.thread_lines);
 }

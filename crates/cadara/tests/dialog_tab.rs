@@ -304,6 +304,28 @@ fn up_and_down_step_through_the_formats_of_export() {
 }
 
 #[test]
+fn space_checks_and_unchecks_a_limit_and_keeps_the_ring() {
+    let mut slider = joint("slider");
+    let mut before = Vec::new();
+    while slider.ui_ring().as_deref() != Some("Minimum offset") {
+        assert!(before.len() < 30, "Tab never reaches the limit: {before:?}");
+        slider.ui_key("Tab");
+        before.push(slider.ui_ring());
+    }
+    for shown in [2, 1, 2] {
+        slider.ui_key("Space");
+        let of_limit = |(name, _, _): &(String, Role, iced::Rectangle)| name == "Minimum offset";
+        let controls = slider.ui_controls();
+        assert_eq!(controls.iter().filter(|c| of_limit(c)).count(), shown);
+        assert_eq!(slider.ui_ring().as_deref(), Some("Minimum offset"));
+    }
+    slider.ui_key("Tab");
+    slider.ui_type("5");
+    let texts = slider.ui_field_texts();
+    assert!(texts.contains(&"5".to_owned()), "on the number: {texts:?}");
+}
+
+#[test]
 fn export_and_insert_come_before_cancel() {
     let mut part = part_with_a_box();
     part.ui_msg("export");

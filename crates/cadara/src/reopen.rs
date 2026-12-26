@@ -125,7 +125,7 @@ impl App {
             .tab
             .and_then(|data| self.tabs.iter().position(|tab| tab.home().1 == data));
         // Browsers keep both keys for their own tabs.
-        let primary = (!cfg!(target_arch = "wasm32")).then(workspace_kit::modifiers::primary_name);
+        let primary = (!cfg!(target_arch = "wasm32")).then(icara::modifiers::primary_name);
         let mut items = Vec::new();
         if let Some(index) = on {
             let close = icara::menu_item("Close", Some(Message::Tab(TabMessage::Close(index))));

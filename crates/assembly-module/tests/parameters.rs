@@ -4,6 +4,7 @@ use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, JointLimi
 use assembly_module::number::{Number, Numbered};
 use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::persistent_data::PersistentData;
+use modeling_module::placement::MovedNumbers;
 use module::DataSection;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -154,4 +155,36 @@ fn moving_an_instance_stores_the_moved_value_in_place_of_its_expression() {
         .expressions
         .get(Number::Position(0))
         .is_none());
+}
+
+#[test]
+fn a_move_writes_only_the_numbers_it_changed() {
+    let (assembly, _) = spaced();
+    let instance = assembly.instance(Uuid::from_u128(1)).unwrap();
+    assert_eq!(instance.moved_to(instance.placement), []);
+    // The rounding of the math behind a drag moves nothing.
+    let mut placement = instance.placement;
+    placement.translation[0] += 1e-12;
+    placement.rotation_deg[2] -= 1e-12;
+    assert_eq!(instance.moved_to(placement), []);
+    placement.translation[1] = 3.0;
+    let moved = MovedNumbers {
+        translation: [None, Some(3.0), None],
+        rotation_deg: None,
+    };
+    assert_eq!(
+        instance.moved_to(placement),
+        [InstanceChange::MoveNumbers(moved)]
+    );
+    // The angles only mean something together.
+    placement.translation = instance.placement.translation;
+    placement.rotation_deg = [0.0, 0.0, 30.0];
+    let turned = MovedNumbers {
+        translation: [None; 3],
+        rotation_deg: Some([0.0, 0.0, 30.0]),
+    };
+    assert_eq!(
+        instance.moved_to(placement),
+        [InstanceChange::MoveNumbers(turned)]
+    );
 }

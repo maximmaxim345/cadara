@@ -1,5 +1,5 @@
 use crate::body::{BodyId, PieceMark};
-use crate::expression::{Expression, Units};
+use crate::expression::{check_name, Expression, Units};
 use crate::flat_pattern::FlatPattern;
 use crate::number::{Input, Number};
 use crate::operation::{
@@ -17,7 +17,7 @@ use crate::operation::{
 };
 use crate::parameters::Parameters;
 use crate::topo::name::TopoName;
-use module::DataSection;
+use module::{CheckError, DataSection};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -52,6 +52,10 @@ pub struct Step {
     pub expressions: Vec<(Input, Expression)>,
     /// Whether the walk skips this step.
     pub suppressed: bool,
+    /// Whether edits made apart met in this sketch, so the walk solves it. Replay sets it, no
+    /// transaction or project file holds it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub merged: bool,
     /// Leaves no wall between bodies that touch each other where this step adds to them, which steps
     /// saved before it can keep inside the solid.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -367,6 +371,12 @@ impl PersistentData {
             .map(|(_, name)| name.as_str())
     }
 
+    /// Whether the user named any body.
+    #[must_use]
+    pub const fn names_bodies(&self) -> bool {
+        !self.body_names.is_empty()
+    }
+
     /// The name of the body `id` of `model`, also when it was named under an id a reorder changed.
     #[must_use]
     pub fn body_name_in(&self, model: &BuiltModel, id: &BodyId) -> Option<&str> {
@@ -387,6 +397,12 @@ impl PersistentData {
         id: &BodyId,
     ) -> Option<(&BodyId, &FlatPattern)> {
         entry_of(&self.flat_patterns, model, id).map(|(body, pattern)| (body, pattern))
+    }
+
+    /// The flat pattern stored under exactly `id`.
+    pub(crate) fn stored_flat_pattern(&self, id: &BodyId) -> Option<&FlatPattern> {
+        let stored = self.flat_patterns.iter().find(|(body, _)| body == id);
+        stored.map(|(_, pattern)| pattern)
     }
 
     /// The id the body `id` of `model` has its material entry under, with that entry, also when
@@ -628,6 +644,9 @@ impl PersistentData {
         value: Option<&str>,
         settle: impl FnMut(&mut Step) -> Option<SettledStep>,
     ) -> Option<Vec<SettledStep>> {
+        if value.is_some_and(|value| !self.may_replace_parameter(name, value)) {
+            return None;
+        }
         self.parameters.delete(name);
         let value = value?;
         for expression in self.expressions_mut() {
@@ -661,6 +680,7 @@ impl DataSection for PersistentData {
                     part_number: c.part_number,
                     expressions: vec![],
                     suppressed: false,
+                    merged: false,
                     piece_marks: vec![],
                     joins_touching: c.joins_touching,
                 };
@@ -713,7 +733,7 @@ impl DataSection for PersistentData {
             }
             ModelingTransaction::SetParameter(parameter) => self.parameters.set(parameter),
             ModelingTransaction::RenameParameter { from, to } => {
-                if !self.parameters.rename(&from, &to) {
+                if !self.may_replace_parameter(&from, &to) || !self.parameters.rename(&from, &to) {
                     return;
                 }
                 for step in &mut self.steps {
@@ -752,6 +772,17 @@ impl DataSection for PersistentData {
                     step.apply_edit(edit);
                 }
             }
+        }
+    }
+
+    fn check(args: &Self::Args) -> Result<(), CheckError> {
+        match args {
+            ModelingTransaction::SetParameter(parameter) => check_name(&parameter.name),
+            ModelingTransaction::RenameParameter { to, .. } => check_name(to),
+            ModelingTransaction::DeleteParameter { value, .. } => {
+                value.as_deref().map_or(Ok(()), check_name)
+            }
+            _ => Ok(()),
         }
     }
 

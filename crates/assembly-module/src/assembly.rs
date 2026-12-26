@@ -6,19 +6,22 @@ use crate::flexible::{Flexible, Position};
 use crate::joint::{Joint, JointChange};
 use crate::motion_link::{MotionLink, MotionLinkChange};
 use crate::number::{Expressions, Number, Numbered};
-use crate::pattern::{InstancePattern, InstancePatternChange};
+use crate::pattern::{copy_id, CopyKey, InstancePattern, InstancePatternChange, MAX_COPIES};
 use crate::session::DraftItem;
 use modeling_module::body::BodyId;
 use modeling_module::expression::{
-    AngleUnit, Expression, LengthUnit, Parameter, ParameterOverrides, Units,
+    self, check_name, AngleUnit, Expression, LengthUnit, Parameter, ParameterOverrides, Units,
+    Values,
 };
 use modeling_module::occurrence::{isometry, placement};
+use modeling_module::operation::import::FilePart;
 use modeling_module::parameters::Parameters;
 use modeling_module::persistent_data::Formulas;
-use modeling_module::placement::Placement;
-use module::DataSection;
-use project::DataId;
+use modeling_module::placement::{MovedNumbers, Placement};
+use module::{CheckError, DataSection};
+use project::{AttachmentId, DataId};
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,6 +36,8 @@ pub struct Assembly {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     explosions: Vec<Explosion>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    files: Vec<ImportedFile>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     motion_links: Vec<MotionLink>,
     /// What plain numbers are in and values show in, also in the inline parts.
     #[serde(default, skip_serializing_if = "is_default_units")]
@@ -42,6 +47,33 @@ pub struct Assembly {
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
 fn is_default_units(units: &Units) -> bool {
     *units == Units::default()
+}
+
+/// A file whose assembly this one was imported from.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ImportedFile {
+    pub id: Uuid,
+    pub attachment: AttachmentId,
+    pub file_name: String,
+    /// The assembly of the file, `None` for all the file places outside of any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<FilePart>,
+    /// Names of the other files parts of this one lie in, which the import left out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing_files: Vec<String>,
+}
+
+/// The placement in a file an instance was imported from.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct FileOrigin {
+    /// The [`ImportedFile`] of the assembly.
+    pub file: Uuid,
+    /// The name the file gives the placement, empty when it gives none.
+    pub occurrence: String,
+    /// How many placements of the same name the assembly of the file holds before it.
+    pub nth: u32,
+    /// Where the file places it, to tell whether the instance was moved since.
+    pub placement: Placement,
 }
 
 /// One placement of a part or assembly.
@@ -64,6 +96,9 @@ pub struct Instance {
     /// Values the placed part builds with in place of its parameters' own.
     #[serde(default, skip_serializing_if = "ParameterOverrides::is_empty")]
     pub overrides: ParameterOverrides,
+    /// Where an imported instance comes from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<Box<FileOrigin>>,
     /// Where the joints of the placed assembly stand for this instance, `None` for a rigid one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flexible: Option<Flexible>,
@@ -87,7 +122,10 @@ pub struct InlinePart {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum InstanceChange {
+    /// The whole placement, which builds before [`Self::MoveNumbers`] wrote for every move.
     SetPlacement(Placement),
+    /// Only the numbers that moved, so moves along other axes made apart both stay.
+    MoveNumbers(MovedNumbers),
     SetGrounded(bool),
     SetTarget(InstanceTarget),
     Rename(String),
@@ -99,13 +137,17 @@ pub enum InstanceChange {
     SetFlexible(bool),
     /// Moves one joint of a flexible instance, a rigid one staying as it is.
     SetPosition(Position),
+    /// Notes where a new file places the instance, `None` when it no longer does.
+    SetOrigin(Option<Box<FileOrigin>>),
 }
 
 impl InstanceChange {
-    /// Whether this change and `earlier` set the same field.
+    /// Whether this change sets all that `earlier` set.
     #[must_use]
-    pub fn same_field(&self, earlier: &Self) -> bool {
+    pub fn covers(&self, earlier: &Self) -> bool {
         match (self, earlier) {
+            (Self::SetPlacement(_), Self::MoveNumbers(_)) => true,
+            (Self::MoveNumbers(own), Self::MoveNumbers(earlier)) => own.covers(earlier),
             (Self::SetExpression(a, _), Self::SetExpression(b, _)) => a == b,
             (Self::SetPosition(a), Self::SetPosition(b)) => a.same_number(b),
             _ => std::mem::discriminant(self) == std::mem::discriminant(earlier),
@@ -117,6 +159,7 @@ impl Instance {
     pub fn apply_change(&mut self, change: InstanceChange) {
         match change {
             InstanceChange::SetPlacement(placement) => self.placement = placement,
+            InstanceChange::MoveNumbers(moved) => moved.apply(&mut self.placement),
             InstanceChange::SetGrounded(grounded) => self.grounded = grounded,
             InstanceChange::SetTarget(target) => self.target = target,
             InstanceChange::Rename(name) => self.name = name,
@@ -133,6 +176,7 @@ impl Instance {
                     flexible.set(&to.path, to.joint, to.number, to.value);
                 }
             }
+            InstanceChange::SetOrigin(origin) => self.origin = origin,
         }
     }
 }
@@ -195,6 +239,10 @@ pub enum AssemblyTransaction {
         change: ExplosionChange,
     },
     RemoveExplosion(Uuid),
+    /// Notes a file the assembly is imported from.
+    AddFile(ImportedFile),
+    /// Takes the place of the noted file with its id as a whole.
+    ReplaceFile(ImportedFile),
 }
 
 impl AssemblyTransaction {
@@ -214,7 +262,7 @@ impl AssemblyTransaction {
                     id: earlier_id,
                     change: earlier_change,
                 },
-            ) => id == earlier_id && change.same_field(earlier_change),
+            ) => id == earlier_id && change.covers(earlier_change),
             (
                 Self::EditJoint { id, change },
                 Self::EditJoint {
@@ -313,6 +361,12 @@ impl Assembly {
         &self.parts
     }
 
+    /// The files the assembly was imported from.
+    #[must_use]
+    pub fn files(&self) -> &[ImportedFile] {
+        &self.files
+    }
+
     #[must_use]
     pub fn explosions(&self) -> &[Explosion] {
         &self.explosions
@@ -400,6 +454,19 @@ impl Assembly {
             .chain(self.patterns.iter_mut().map(|p| &mut p.expressions))
     }
 
+    /// Whether `to` can take the place of parameter `from`, `false` when the expressions of the
+    /// assembly would grow past what [`expression::may_replace`] allows, which leaves it as it is.
+    #[must_use]
+    pub fn may_replace_parameter(&self, from: &str, to: &str) -> bool {
+        let numbers = (self.instances.iter().map(|i| &i.expressions))
+            .chain(self.joints.iter().map(|j| &j.expressions))
+            .chain(self.patterns.iter().map(|p| &p.expressions))
+            .flat_map(|expressions| expressions.iter().map(|(_, e)| e));
+        let parameters = self.parameters.iter().map(|p| &p.expression);
+        let texts = parameters.chain(numbers).map(|e| e.text.as_str());
+        expression::may_replace(texts, from, to)
+    }
+
     #[must_use]
     pub fn instance(&self, id: Uuid) -> Option<&Instance> {
         self.instances.iter().find(|i| i.id == id)
@@ -427,6 +494,51 @@ impl Assembly {
     #[must_use]
     pub fn pattern(&self, id: Uuid) -> Option<&InstancePattern> {
         self.patterns.iter().find(|p| p.id == id)
+    }
+
+    /// The ids of the copies the pattern `id` places where all it copies is there, known without
+    /// a build. None for more copies than a pattern makes. `None` where only a build knows them,
+    /// as for a pattern that fills holes.
+    #[must_use]
+    pub fn copies_of(&self, id: Uuid) -> Option<Vec<Uuid>> {
+        // Per pattern what it copies with its copies, which a later pattern can copy.
+        let mut placed: BTreeMap<Uuid, Option<Vec<Uuid>>> = BTreeMap::new();
+        for pattern in &self.patterns {
+            let all = self.placed_by(pattern, &placed);
+            if pattern.id == id {
+                return all.map(|(mut all, copied)| all.split_off(copied));
+            }
+            placed.insert(pattern.id, all.map(|(all, _)| all));
+        }
+        None
+    }
+
+    /// What `pattern` copies and its copies behind it, with how many it copies.
+    fn placed_by(
+        &self,
+        pattern: &InstancePattern,
+        placed: &BTreeMap<Uuid, Option<Vec<Uuid>>>,
+    ) -> Option<(Vec<Uuid>, usize)> {
+        let mut all: Vec<Uuid> = Vec::new();
+        for part in &pattern.parts {
+            match placed.get(part) {
+                Some(parts) => all.extend(parts.as_ref()?),
+                None => all.extend(self.instance(*part).map(|instance| instance.id)),
+            }
+        }
+        let mut seen = BTreeSet::new();
+        all.retain(|part| seen.insert(*part));
+        let copied = all.len();
+        let count = pattern.kind.count()?.clamp(1, MAX_COPIES);
+        if (count - 1) as usize * copied <= MAX_COPIES as usize {
+            let keys = (1..count).map(CopyKey::Index);
+            for key in keys.filter(|key| !pattern.skipped.contains(key)) {
+                for part in 0..copied {
+                    all.push(copy_id(pattern.id, &key, all[part]));
+                }
+            }
+        }
+        Some((all, copied))
     }
 
     /// This assembly with `pattern` in place of the one with its id, `None` when it has none.
@@ -512,7 +624,7 @@ impl Assembly {
         let moved = built
             .placement(id)
             .filter(|shown| *shown != isometry(&instance.placement));
-        let changes = moved.map_or_default(|shown| instance.moved_to(placement(&shown)));
+        let changes = moved.map_or_default(|shown| instance.placed_at(placement(&shown)));
         let changes = changes.into_iter();
         changes
             .map(|change| AssemblyTransaction::EditInstance { id, change })
@@ -539,6 +651,23 @@ impl Assembly {
         });
     }
 
+    /// Deletes parameter `name`, with `value` in its place where the assembly's numbers read it.
+    fn delete_parameter(&mut self, name: &str, value: Option<&str>) {
+        if !value.is_none_or(|value| self.may_replace_parameter(name, value)) {
+            return;
+        }
+        self.parameters.delete(name);
+        if let Some(value) = value {
+            for expressions in self.expressions_mut() {
+                expressions.replace_name(name, value);
+            }
+            self.instances.iter_mut().for_each(Numbered::settle);
+            self.joints.iter_mut().for_each(Numbered::settle);
+            self.patterns.iter_mut().for_each(Numbered::settle);
+        }
+    }
+
+    #[allow(clippy::too_many_lines)]
     fn apply_change(&mut self, args: AssemblyTransaction) {
         match args {
             AssemblyTransaction::SetLengthUnit(length) => self.units.length = length,
@@ -606,24 +735,26 @@ impl Assembly {
                 }
             }
             AssemblyTransaction::RemoveInlinePart(data) => self.parts.retain(|p| p.data != data),
+            AssemblyTransaction::AddFile(file) => {
+                if self.files.iter().all(|f| f.id != file.id) {
+                    self.files.push(file);
+                }
+            }
+            AssemblyTransaction::ReplaceFile(file) => {
+                if let Some(noted) = self.files.iter_mut().find(|f| f.id == file.id) {
+                    *noted = file;
+                }
+            }
             AssemblyTransaction::SetParameter(parameter) => self.parameters.set(parameter),
             AssemblyTransaction::RenameParameter { from, to } => {
-                if self.parameters.rename(&from, &to) {
+                if self.may_replace_parameter(&from, &to) && self.parameters.rename(&from, &to) {
                     for expressions in self.expressions_mut() {
                         expressions.replace_name(&from, &to);
                     }
                 }
             }
             AssemblyTransaction::DeleteParameter { name, value } => {
-                self.parameters.delete(&name);
-                if let Some(value) = value {
-                    for expressions in self.expressions_mut() {
-                        expressions.replace_name(&name, &value);
-                    }
-                    self.instances.iter_mut().for_each(Numbered::settle);
-                    self.joints.iter_mut().for_each(Numbered::settle);
-                    self.patterns.iter_mut().for_each(Numbered::settle);
-                }
+                self.delete_parameter(&name, value.as_deref());
             }
             AssemblyTransaction::AddExplosion(explosion) => {
                 if self.explosion(explosion.id).is_none() {
@@ -646,17 +777,29 @@ impl DataSection for Assembly {
     /// Applies `args`, then stores the values the expressions have now.
     fn apply(&mut self, args: Self::Args) {
         self.apply_change(args);
-        let parameters = &self.parameters;
+        let values = Values::new(&self.parameters);
         for instance in &mut self.instances {
-            instance.sync(parameters);
+            instance.sync(&values);
         }
         for joint in &mut self.joints {
-            joint.sync(parameters);
+            joint.sync(&values);
         }
         for pattern in &mut self.patterns {
-            pattern.sync(parameters);
+            pattern.sync(&values);
         }
     }
+
+    fn check(args: &Self::Args) -> Result<(), CheckError> {
+        match args {
+            AssemblyTransaction::SetParameter(parameter) => check_name(&parameter.name),
+            AssemblyTransaction::RenameParameter { to, .. } => check_name(to),
+            AssemblyTransaction::DeleteParameter { value, .. } => {
+                value.as_deref().map_or(Ok(()), check_name)
+            }
+            _ => Ok(()),
+        }
+    }
+
     fn undo_history_name(args: &Self::Args) -> String {
         match args {
             AssemblyTransaction::AddInstance(instance) if !instance.name.is_empty() => {
@@ -664,7 +807,9 @@ impl DataSection for Assembly {
             }
             AssemblyTransaction::AddInstance(_) => "Insert",
             AssemblyTransaction::EditInstance { change, .. } => match change {
-                InstanceChange::SetPlacement(_) | InstanceChange::SetExpression(..) => "Move part",
+                InstanceChange::SetPlacement(_)
+                | InstanceChange::MoveNumbers(_)
+                | InstanceChange::SetExpression(..) => "Move part",
                 InstanceChange::SetGrounded(true) => "Ground part",
                 InstanceChange::SetGrounded(false) => "Unground part",
                 InstanceChange::SetTarget(_) => "Set placed body",
@@ -674,6 +819,7 @@ impl DataSection for Assembly {
                 InstanceChange::SetFlexible(false) => "Make rigid",
                 InstanceChange::SetPosition(Position { value: None, .. }) => "Reset position",
                 InstanceChange::SetPosition(_) => "Set position",
+                InstanceChange::SetOrigin(_) => "Replace file",
             },
             AssemblyTransaction::RemoveInstance(_) => "Remove part",
             AssemblyTransaction::AddJoint(_) => "Add joint",
@@ -720,6 +866,8 @@ impl DataSection for Assembly {
             } => "Rename exploded view",
             AssemblyTransaction::EditExplosion { .. } => "Edit exploded view",
             AssemblyTransaction::RemoveExplosion(_) => "Delete exploded view",
+            AssemblyTransaction::AddFile(_) => "Import file",
+            AssemblyTransaction::ReplaceFile(_) => "Replace file",
         }
         .into()
     }

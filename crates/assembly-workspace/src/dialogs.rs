@@ -88,6 +88,9 @@ pub const LIMITS: [Number; 9] = [
     Number::MaxAcross(1),
 ];
 
+/// Space between the box of a checked limit and the label of its number.
+const CHECKBOX_GAP: f32 = 8.0;
+
 const PLACEMENT: [Number; 6] = [
     Number::Position(0),
     Number::Position(1),
@@ -483,6 +486,13 @@ pub fn evaluate(
     text: &str,
     parameters: &[Parameter],
 ) -> Result<f64, String> {
+    let value = read(units, number, text, parameters)?;
+    let refusal = number.unit().size_refusal(value);
+    refusal.map_or(Ok(value), |hint| Err(hint.to_string()))
+}
+
+/// The value `text` stands for in `number`, however long.
+fn read(units: Units, number: Number, text: &str, parameters: &[Parameter]) -> Result<f64, String> {
     Expression::new(text, units)
         .evaluate(number.unit(), parameters)
         .map_err(|e| match e {
@@ -507,12 +517,16 @@ pub fn value(
     text: &str,
 ) -> Result<f64, String> {
     // A field shows its value rounded, so the shown text stands for the value itself.
-    let value = match shown_value(assembly, item, number, text) {
-        Some(shown) => shown,
-        None if number.bound().is_some() => {
-            evaluate(assembly.units(), number, text, assembly.parameters())?
+    let value = if let Some(shown) = shown_value(assembly, item, number, text) {
+        shown
+    } else {
+        let bound = number.bound().is_some();
+        let parameters: &[Parameter] = if bound { assembly.parameters() } else { &[] };
+        let value = read(assembly.units(), number, text, parameters)?;
+        if number.get(item) != Some(value) {
+            evaluate(assembly.units(), number, text, parameters)?;
         }
-        None => evaluate(assembly.units(), number, text, &[])?,
+        value
     };
     accepted(assembly.units(), item, number, value)
 }
@@ -608,6 +622,18 @@ pub const fn axis_color(index: usize) -> iced::Color {
 }
 
 impl AssemblyWorkspace {
+    /// The offset in mm `text` typed for the section stands for.
+    pub(crate) fn section_offset(&self, units: Units, text: &str) -> Result<f64, String> {
+        let shown =
+            |offset| workspace_kit::ui::numbers::value_text(units, Number::Offset.unit(), offset);
+        let value = read(units, Number::Offset, text, &[])?;
+        // A section across a longer model starts past the limit.
+        if self.analysis.section_offset().map(shown) == Some(shown(value)) {
+            return Ok(value);
+        }
+        evaluate(units, Number::Offset, text, &[])
+    }
+
     /// The text a number field shows: what was typed, else the draft's expression or value.
     pub(crate) fn number_text(&self, cx: &ViewCx<'_>, number: Number) -> String {
         self.numbers
@@ -764,7 +790,8 @@ impl AssemblyWorkspace {
         } else {
             number.edit(item, typed, middle)
         };
-        if edits.is_empty() {
+        // An expression of the value the number has moves nothing, yet is typed all the same.
+        if edits.is_empty() && number.get(item).is_none() {
             return;
         }
         edits.extend(number.set_expression(item, expression));
@@ -921,7 +948,7 @@ impl AssemblyWorkspace {
             .map_or(text, |offset| value_text(units, number.unit(), offset));
         let expression = typed_expression(units, &text);
         let note = (error.is_none() && number.bound().is_some() && expression.is_some())
-            .then(|| evaluate(units, number, &text, assembly.parameters()).ok())
+            .then(|| read(units, number, &text, assembly.parameters()).ok())
             .flatten()
             .map(|v| format!("= {}", with_unit(units, number.unit(), v)));
         let suggestions = if self.params.typing == Some(number) && number.bound().is_some() {
@@ -1341,7 +1368,11 @@ impl AssemblyWorkspace {
                     || error.to_string(),
                     |j| self.joint_error_text(cx, j, error),
                 );
-                lines.push(icara::StatusLine::error(text));
+                let unground = (*error == assembly_module::build::JointError::BothGrounded)
+                    .then(|| Self::grounded_first(cx))
+                    .flatten()
+                    .map(|_| Message::Draft(DraftMessage::UngroundFirst));
+                lines.push(icara::StatusLine::error(text).action("Unground", unground));
             }
             for error in status.pattern_errors {
                 lines.push(self.pattern_status(cx, *error));
@@ -1376,6 +1407,9 @@ impl AssemblyWorkspace {
             let label = number.label(axis);
             lines.extend(error.map(|e| icara::StatusLine::error(format!("{label}: {e}"))));
             lines.extend(held.map(|h| icara::StatusLine::warning(format!("{label}: {h}"))));
+        }
+        if Self::tool(cx).deleted() {
+            lines.push(icara::StatusLine::warning(crate::boundary::ITEM_GONE));
         }
         if let Some(notice) = Self::session(cx)
             .draft_notice
@@ -1562,6 +1596,7 @@ impl AssemblyWorkspace {
                     icara::bare_checkbox(number.label(joint.axis), true, toggle),
                     self.number_field(cx, number)
                 ]
+                .spacing(CHECKBOX_GAP)
                 .align_y(iced::Alignment::Center)
             } else {
                 // A greyed field holds the place of the number checking it adds.

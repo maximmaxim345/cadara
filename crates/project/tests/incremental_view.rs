@@ -2,7 +2,7 @@ mod common;
 
 use common::*;
 use project::{
-    BranchId, ChangeBuilder, DataId, DocumentId, LoadReport, ModuleRegistry, Project, UserId,
+    BranchId, ChangeBuilder, DataId, DocumentId, LoadReport, ModuleRegistry, Path, Project, UserId,
 };
 
 /// Checks the latest view, built on the replay of the view before, against a replay of the whole log.
@@ -260,16 +260,25 @@ fn branch_merges_match_a_full_replay() {
 }
 
 /// Views of the undo histories of two data and of the project go over the whole log once, also as
-/// a peer writes on the branch, and equal a replay of the whole log at every step.
+/// a peer writes on the branch.
 #[test]
 fn undo_and_redo_go_on_from_the_replay_of_the_view_before() {
+    for setup in [setup(), setup_version_1()] {
+        let (before, after) = undo_and_redo_in_three_histories(setup);
+        assert_eq!(after, before);
+    }
+}
+
+/// Undoes and redoes in the histories of two data and of the project, checking the view after
+/// every step against a replay of the whole log. Gives the whole replays before and after.
+fn undo_and_redo_in_three_histories(setup: Setup) -> (usize, usize) {
     let Setup {
         reg,
         project,
         data,
         orphan,
         ..
-    } = setup_version_1();
+    } = setup;
     // A fork holds no session and shared data, which leaves the entries of the log to compare.
     let fork = |project: &Project| project.fork_replica(UserId::local());
     let mut project = fork(&project);
@@ -320,7 +329,6 @@ fn undo_and_redo_go_on_from_the_replay_of_the_view_before() {
         project.undo_in(data);
     }
     same(&project);
-    assert_eq!(project.whole_replays(), whole);
 
     // The Undo of a peer reaches its own entries only.
     let mut peer = project.fork_replica(UserId::new());
@@ -333,7 +341,118 @@ fn undo_and_redo_go_on_from_the_replay_of_the_view_before() {
     same(&project);
     project.undo();
     same(&project);
+    (whole, project.whole_replays())
+}
+
+/// By the rules of version 2 the views of Undos and Redos in the order of the changes go over
+/// the whole log once, across two data, user state, a new change and the changes of a peer.
+#[test]
+fn undo_and_redo_in_the_order_of_the_changes_go_on_in_version_2() {
+    let Setup {
+        reg,
+        project,
+        data,
+        orphan,
+        ..
+    } = setup();
+    let mut project = project.fork_replica(UserId::local());
+    let same = |project: &Project| {
+        let whole = project.fork_replica(UserId::local());
+        assert_eq!(
+            serde_json::to_value(project.create_view(&reg).unwrap()).unwrap(),
+            serde_json::to_value(whole.create_view(&reg).unwrap()).unwrap()
+        );
+    };
+    let mut peer = project.fork_replica(UserId::new());
+    edit(&mut peer, &reg, data, 1);
+    project.merge_remote(&peer, &reg).unwrap();
+    // Leaves a snapshot between the change that made the document and those undone, since placing
+    // a document takes the rules.
+    for num in 0..130 {
+        edit(&mut project, &reg, data, num);
+    }
+    same(&project);
+    let whole = project.whole_replays();
+    for round in 0..40 {
+        edit(&mut project, &reg, data, 100 + round);
+        edit(&mut project, &reg, orphan, 200 + round);
+        edit_user(&mut project, &reg, data, 400 + round);
+        same(&project);
+    }
+    for _ in 0..60 {
+        project.undo();
+        same(&project);
+    }
+    for _ in 0..30 {
+        project.redo();
+        same(&project);
+    }
+    edit(&mut project, &reg, orphan, 500);
+    same(&project);
+    for _ in 0..20 {
+        project.undo();
+        project.undo();
+        project.redo();
+        same(&project);
+    }
+    for _ in 0..30 {
+        project.redo();
+        same(&project);
+    }
     assert_eq!(project.whole_replays(), whole);
+}
+
+/// A view after an Undo below which a folder moved leaves snapshots that know of the move: a
+/// document a peer who had not seen it puts into the old folder still follows it.
+#[test]
+fn an_undo_after_a_folder_moved_keeps_where_documents_made_apart_go() {
+    let Setup {
+        reg, project, data, ..
+    } = setup();
+    let mut project = project.fork_replica(UserId::local());
+    let path = |path: &str| Path::try_from(path).unwrap();
+    let mut cb = ChangeBuilder::from(&project);
+    let view = project.create_view(&reg).unwrap();
+    view.create_folder(&mut cb, path("/Old")).unwrap();
+    project.apply_changes(cb, &reg).unwrap();
+    edit(&mut project, &reg, data, 0);
+    // The move and the Undo lie between two places of snapshots, 16 entries apart, so the view
+    // after the Undo starts below the move and the next snapshot comes from it.
+    while project.log_len() < 40 || project.log_len() % 16 != 2 {
+        edit(&mut project, &reg, data, 1);
+    }
+    let mut peer = project.fork_replica(UserId::new());
+
+    let mut cb = ChangeBuilder::from(&project);
+    let view = project.create_view(&reg).unwrap();
+    view.move_folder(&mut cb, &path("/Old"), path("/Parts"))
+        .unwrap();
+    project.apply_changes(cb, &reg).unwrap();
+    edit(&mut project, &reg, data, 2);
+    edit(&mut project, &reg, data, 3);
+    // The Undo has to take something back that a view applied.
+    project.create_view(&reg).unwrap();
+    project.undo();
+    project.create_view(&reg).unwrap();
+    for num in 0..20 {
+        edit(&mut project, &reg, data, num);
+    }
+
+    // Undone edits change nothing below those snapshots and put the document above them.
+    for num in 0..20 {
+        edit(&mut peer, &reg, data, num);
+        peer.undo();
+    }
+    let mut cb = ChangeBuilder::from(&peer);
+    let view = peer.create_view(&reg).unwrap();
+    let pin = view
+        .create_document::<MinimalTestModule>(&mut cb, path("/Old/Pin"))
+        .id;
+    peer.apply_changes(cb, &reg).unwrap();
+    project.merge_remote(&peer, &reg).unwrap();
+    let view = project.create_view(&reg).unwrap();
+    let pin = view.open_document(pin).unwrap();
+    assert_eq!(pin.path(), Some(&path("/Parts/Pin")));
 }
 
 #[test]
@@ -375,9 +494,11 @@ fn a_file_holding_an_entry_twice_loads_it_once() {
         mut project,
         data,
         ..
-    } = setup_version_1();
-    edit(&mut project, &reg, data, 30);
-    edit(&mut project, &reg, data, 31);
+    } = setup();
+    // Past a snapshot the Undo below can start from.
+    for num in 0..40 {
+        edit(&mut project, &reg, data, num);
+    }
     let json = project::format::decode(&project.to_bytes(&reg).unwrap()).unwrap();
     let mut body: serde_json::Value = serde_json::from_slice(&json).unwrap();
     let log = body["log"].as_array_mut().unwrap();
@@ -386,7 +507,6 @@ fn a_file_holding_an_entry_twice_loads_it_once() {
     let file = project::format::encode(&serde_json::to_vec(&body).unwrap());
 
     let mut loaded = Project::from_bytes(&file, &reg).unwrap();
-    loaded.write_as_version_1(true);
     assert_eq!(loaded.log_len(), project.log_len());
     let twice = project.log()[project.log_len() - 2].key();
     assert_eq!(loaded.load_reports(), [LoadReport::Repeated(twice)]);

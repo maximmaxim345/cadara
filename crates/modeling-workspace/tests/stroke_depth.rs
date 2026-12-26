@@ -65,6 +65,7 @@ fn primitive(
             before_draft: None,
             sketch: Arc::clone(sketch),
             images: Default::default(),
+            others: Default::default(),
         },
     }
 }

@@ -210,6 +210,21 @@ pub fn passive_pill<'a, Message: 'a>(
         .into()
 }
 
+/// A [`pill_button`] as wide as with the longest of `labels`, for a button whose label changes
+/// between them.
+pub fn steady_pill_button<'a, Message: Clone + 'a>(
+    label: &'a str,
+    labels: &[&str],
+    on_press: Option<Message>,
+) -> Button<'a, Message> {
+    let widths = labels.iter().map(|l| crate::text_width(l, TEXT_BODY));
+    let width = widths.fold(0.0, f32::max).ceil();
+    button(text(label).size(TEXT_BODY).width(width).center())
+        .style(|_theme, status| button_style(status, false, 1.2, RADIUS_MD))
+        .padding([density::padding(4.0, density::line(TEXT_BODY)), 10.0])
+        .on_press_maybe(on_press)
+}
+
 /// A pill drawn like [`pill_button`] holding `parts` in a row, such as values typed into apart.
 pub fn joined_pill<'a, Message: 'a>(
     parts: impl IntoIterator<Item = Element<'a, Message>>,
@@ -345,6 +360,23 @@ pub fn menu_button<'a, Message: Clone + 'a>(
         .name(label)
         .style(|_theme, status| button_style(status, false, 0.0, RADIUS_SM))
         .padding([density::padding(2.0, density::line(TEXT_BODY)), 6.0])
+        .on_press_maybe(on_press)
+}
+
+/// A [`pill_button`] with a chevron, for opening a menu.
+pub fn pill_menu_button<'a, Message: Clone + 'a>(
+    label: impl text::IntoFragment<'a>,
+    on_press: Option<Message>,
+) -> Button<'a, Message> {
+    let content = iced::widget::row![
+        text(label).size(TEXT_BODY),
+        inline_icon(Icon::ChevronDown, 10.0)
+    ]
+    .spacing(4)
+    .align_y(iced::Alignment::Center);
+    button(content)
+        .style(|_theme, status| button_style(status, false, 1.2, RADIUS_MD))
+        .padding([density::padding(4.0, density::line(TEXT_BODY)), 10.0])
         .on_press_maybe(on_press)
 }
 
@@ -521,18 +553,36 @@ impl<'a, Message: Clone + 'a> From<GlyphButton<Message>> for Element<'a, Message
 
 /// Size of a toolbar button under touch density, wider where its label needs it.
 pub(crate) const TOUCH_TOOL: iced::Size = iced::Size::new(48.0, 52.0);
-/// Size of a tool strip's button under touch density, wider where its label needs it.
-pub(crate) const STRIP_TOOL: iced::Size = iced::Size::new(54.0, 54.0);
+/// Least size of a tool strip's button under touch density, wider where its label needs it.
+pub(crate) const STRIP_TOOL: iced::Size = iced::Size::new(40.0, 54.0);
 /// Label size of a toolbar button under touch density.
 const TOUCH_TOOL_LABEL: f32 = 11.0;
 
 /// The label under a toolbar button's icon.
 pub(crate) fn tool_label<'a>(label: impl text::IntoFragment<'a>) -> text::Text<'a> {
-    text(label).size(if density::touch() {
+    text(label).size(tool_label_size())
+}
+
+fn tool_label_size() -> f32 {
+    if density::touch() {
         TOUCH_TOOL_LABEL
     } else {
         TEXT_TINY
-    })
+    }
+}
+
+/// Space beside the icon and label of a toolbar button.
+const TOOL_SIDE: f32 = 5.0;
+
+/// The width of a toolbar button labeled `label`, at least that of `touch_size` under touch density.
+pub(crate) fn tool_width(label: &str, touch_size: iced::Size) -> f32 {
+    let content = crate::text_width(label, tool_label_size()).max(TOOL_ICON);
+    let least = if density::touch() {
+        touch_size.width
+    } else {
+        0.0
+    };
+    2.0f32.mul_add(TOOL_SIDE, content).max(least)
 }
 
 /// Icon-over-label toolbar button. The text label keeps the icon
@@ -600,7 +650,7 @@ pub(crate) fn sized_tool_button<'a, Message: Clone + 'a>(
         iced::widget::container(
             iced::widget::column![
                 content,
-                iced::widget::space().width(touch_size.width - 10.0)
+                iced::widget::space().width(2.0f32.mul_add(-TOOL_SIDE, touch_size.width))
             ]
             .align_x(iced::Alignment::Center),
         )
@@ -616,7 +666,7 @@ pub(crate) fn sized_tool_button<'a, Message: Clone + 'a>(
                 button_style(status, look == Look::Pressed, 1.2, RADIUS_MD)
             }
         })
-        .padding([3, 5])
+        .padding([3.0, TOOL_SIDE])
         .on_press_maybe(on_press);
     if touch {
         button.height(touch_size.height)

@@ -207,11 +207,16 @@ pub fn covered() -> bool {
     COVERED.get()
 }
 
-/// Whether the last Esc only took the ring away, for an app that hears of every key. Asking again
-/// says no.
+/// Whether the last Esc only took the ring away or went to [`on_escape`](crate::on_escape), for an
+/// app that hears of every key. Asking again says no.
 #[must_use]
 pub fn took_esc() -> bool {
     TOOK_ESC.take()
+}
+
+/// Notes that a widget took the Esc of now.
+pub(crate) fn take_esc() {
+    TOOK_ESC.set(true);
 }
 
 /// Whether `state`, which an operation got from a widget, is a control with the ring.
@@ -393,9 +398,9 @@ struct Back {
 struct Last {
     /// The area it was in.
     area: u64,
-    /// The names of the stops up to it.
-    names: Vec<String>,
-    /// How many stops of the area had its name.
+    /// The names and roles of the stops up to it.
+    stops: Vec<(String, Role)>,
+    /// How many stops of the area had its name and role.
     alike: usize,
     /// The dialog that was open beside the page.
     dialog: Option<u64>,

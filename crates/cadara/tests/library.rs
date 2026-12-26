@@ -39,7 +39,13 @@ fn scan_lists_project_folders_and_collections_but_not_app_state() {
     write_part(&reg, &root.join(".library/Hidden"), "/Ghost");
     std::fs::write(root.join("Loose.cadara"), b"an archive").unwrap();
 
-    let listing = scan(&root, &reg, &Listing::default(), &[]);
+    let listing = scan(
+        &root,
+        &reg,
+        project::UserId::local(),
+        &Listing::default(),
+        &[],
+    );
 
     let collections: Vec<&str> = listing
         .collections
@@ -81,6 +87,7 @@ fn scan_lists_a_loaded_project_from_memory() {
     let listing = scan(
         &root,
         &reg,
+        project::UserId::local(),
         &Listing::default(),
         &[(&path, &project, &view)],
     );
@@ -108,6 +115,7 @@ fn a_loaded_project_lists_its_new_documents_while_its_log_is_unchanged() {
     let before = scan(
         &root,
         &reg,
+        project::UserId::local(),
         &Listing::default(),
         &[(&path, &project, &view)],
     );
@@ -116,7 +124,13 @@ fn a_loaded_project_lists_its_new_documents_while_its_log_is_unchanged() {
     project.apply_changes(cb, &reg).unwrap();
     let view = project.create_view(&reg).unwrap();
 
-    let listing = scan(&root, &reg, &before, &[(&path, &project, &view)]);
+    let listing = scan(
+        &root,
+        &reg,
+        project::UserId::local(),
+        &before,
+        &[(&path, &project, &view)],
+    );
 
     assert_eq!(listing.project(&path).unwrap().documents.len(), 1);
     std::fs::remove_dir_all(&root).unwrap();
@@ -132,7 +146,13 @@ fn recently_opened_projects_come_first() {
     record_opened(&root, &root.join("New"), 200).unwrap();
     record_opened(&root, &root.join("Old"), 300).unwrap();
 
-    let listing = scan(&root, &reg, &Listing::default(), &[]);
+    let listing = scan(
+        &root,
+        &reg,
+        project::UserId::local(),
+        &Listing::default(),
+        &[],
+    );
 
     let names: Vec<&str> = listing.projects.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(names, ["Old", "New"]);
@@ -150,7 +170,13 @@ fn projects_opened_in_the_same_second_keep_the_order_they_were_opened() {
         record_opened(&root, &root.join(name), 100).unwrap();
     }
 
-    let listing = scan(&root, &reg, &Listing::default(), &[]);
+    let listing = scan(
+        &root,
+        &reg,
+        project::UserId::local(),
+        &Listing::default(),
+        &[],
+    );
 
     let names: Vec<&str> = listing.projects.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(names, ["A", "C", "B"]);
@@ -171,7 +197,13 @@ fn recent_documents_keep_the_latest_opening_of_each() {
     }
     record_document_opened(&root, &path, ids[5], None, 100).unwrap();
 
-    let listing = scan(&root, &reg, &Listing::default(), &[]);
+    let listing = scan(
+        &root,
+        &reg,
+        project::UserId::local(),
+        &Listing::default(),
+        &[],
+    );
 
     let recent: Vec<project::DocumentId> = listing
         .recent_documents
@@ -191,11 +223,54 @@ fn unreadable_projects_stay_listed_with_their_error() {
     std::fs::create_dir_all(root.join("Broken")).unwrap();
     std::fs::write(log_path(&root.join("Broken")), b"not a project").unwrap();
 
-    let listing = scan(&root, &reg, &Listing::default(), &[]);
+    let listing = scan(
+        &root,
+        &reg,
+        project::UserId::local(),
+        &Listing::default(),
+        &[],
+    );
 
     let broken = listing.project(&root.join("Broken")).unwrap();
     assert!(broken.error.is_some());
     assert!(broken.documents.is_empty());
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn a_project_with_an_entry_naming_a_later_one_lists_as_damaged() {
+    let reg = registry();
+    let root = fresh_root();
+    let mut project = project::Project::new();
+    let session = project.start_session().unwrap();
+    let key = project::LogKey {
+        lamport: 1,
+        session,
+    };
+    project.write_unchecked(project::LogEntry::new(
+        key,
+        0,
+        None,
+        Some(vec![key]),
+        project::LogPayload::Undo,
+    ));
+    let path = root.join("Broken");
+    std::fs::create_dir_all(&path).unwrap();
+    write_project(&log_path(&path), &project, &reg).unwrap();
+
+    let listing = scan(
+        &root,
+        &reg,
+        project::UserId::local(),
+        &Listing::default(),
+        &[],
+    );
+
+    let error = listing.project(&path).unwrap().error.as_deref();
+    assert_eq!(
+        error,
+        Some("The project file is damaged: an entry of its history names a later one.")
+    );
     std::fs::remove_dir_all(&root).unwrap();
 }
 
@@ -210,7 +285,13 @@ fn moved_projects_list_in_their_new_collection_and_stay_recent() {
     let moved = move_project(&root, &root.join("Drone"), "Work").unwrap();
 
     assert_eq!(moved, root.join("Work/Drone (2)"));
-    let listing = scan(&root, &reg, &Listing::default(), &[]);
+    let listing = scan(
+        &root,
+        &reg,
+        project::UserId::local(),
+        &Listing::default(),
+        &[],
+    );
     let recent = &listing.projects[0];
     assert_eq!(
         (recent.path.as_path(), recent.collection.as_str()),
@@ -269,10 +350,16 @@ fn a_renamed_collection_keeps_its_projects_recents_and_details_and_leaves_its_ne
     create_collection(&root, "Work").unwrap();
     write_part(&reg, &root.join("Work/Drone"), "/Frame");
     write_part(&reg, &root.join("Workshop/Bench"), "/Top");
-    let document = scan(&root, &reg, &Listing::default(), &[])
-        .project(&root.join("Work/Drone"))
-        .unwrap()
-        .documents[0]
+    let document = scan(
+        &root,
+        &reg,
+        project::UserId::local(),
+        &Listing::default(),
+        &[],
+    )
+    .project(&root.join("Work/Drone"))
+    .unwrap()
+    .documents[0]
         .id;
     record_opened(&root, &root.join("Work/Drone"), 100).unwrap();
     record_opened(&root, &root.join("Workshop").join("Bench"), 200).unwrap();
@@ -281,7 +368,13 @@ fn a_renamed_collection_keeps_its_projects_recents_and_details_and_leaves_its_ne
 
     rename_collection(&root, "Work", "Clients").unwrap();
 
-    let listing = scan(&root, &reg, &Listing::default(), &[]);
+    let listing = scan(
+        &root,
+        &reg,
+        project::UserId::local(),
+        &Listing::default(),
+        &[],
+    );
     let drone = listing.project(&root.join("Clients/Drone")).unwrap();
     assert_eq!(
         (drone.collection.as_str(), drone.opened),
@@ -348,7 +441,13 @@ fn a_renamed_collection_keeps_the_description_written_for_it() {
     describe_collection(&root, "Work", " Client\nparts ").unwrap();
     rename_collection(&root, "Work", "Clients").unwrap();
 
-    let listing = scan(&root, &reg, &Listing::default(), &[]);
+    let listing = scan(
+        &root,
+        &reg,
+        project::UserId::local(),
+        &Listing::default(),
+        &[],
+    );
 
     assert_eq!(listing.collections[1].name, "Clients");
     assert_eq!(listing.collections[1].description, "Client parts");

@@ -2,12 +2,12 @@ use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 
 use iced::wgpu::{self, util::DeviceExt};
-use project::AttachmentId;
+use project::{Attachment, AttachmentId};
 use std::sync::Arc;
 
 use super::Vertex;
 use crate::viewport::reference_images::{ImageDrawData, ImageQuad};
-use decode::{Decode, File, Levels};
+use decode::{Decode, Levels};
 
 mod decode;
 
@@ -166,7 +166,7 @@ impl ImageRenderer {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         data: &ImageDrawData,
-        picked: Option<&(AttachmentId, Arc<[u8]>)>,
+        picked: Option<&Arc<Attachment>>,
         retained: &BTreeSet<AttachmentId>,
     ) {
         let used = |id: &AttachmentId| {
@@ -194,16 +194,10 @@ impl ImageRenderer {
                 .iter()
                 .filter(|quad| !self.textures.contains_key(&quad.image))
                 .find_map(|quad| {
-                    let stored = quad
-                        .file
-                        .as_ref()
-                        .map(|file| File::Stored(Arc::clone(&file.0)));
-                    let file = stored.or_else(|| {
-                        picked
-                            .filter(|(id, _)| *id == quad.image)
-                            .map(|(_, bytes)| File::Picked(Arc::clone(bytes)))
-                    })?;
-                    Some((quad.image, file))
+                    let stored = quad.file.as_ref().map(|file| &file.0);
+                    let picked = || picked.filter(|picked| picked.id() == quad.image);
+                    let file = stored.or_else(picked)?;
+                    Some((quad.image, Arc::clone(file)))
                 });
             self.decoding = next.map(|(id, file)| {
                 let max_size = device.limits().max_texture_dimension_2d;

@@ -2,7 +2,10 @@
 //! messages and clicks at sketch coordinates.
 #![cfg(debug_driver)]
 
+mod common;
+
 use cadara_lib::harness::WorkspaceHarness;
+use common::logged_transactions;
 use modeling_module::operation::datum::DatumKind;
 use modeling_module::operation::draft::DraftFaces;
 use modeling_module::operation::extrude::{ExtrudeExtent, RegionSelection};
@@ -319,27 +322,99 @@ fn a_dimension_the_other_constraints_cannot_reach_is_refused() {
 }
 
 #[test]
-fn a_length_too_large_to_build_is_named_until_it_is_smaller() {
+fn a_dimension_past_1_km_is_refused_unless_the_sketch_has_it_already() {
     let mut part = WorkspaceHarness::part();
     draw_rectangle(&mut part);
+    let before = draft(&part);
     part.msg("constraint:dimension");
     part.click_sketch(20.0, 0.0);
     part.click_sketch(20.0, -10.0);
     part.msg("dimval:1e308");
     part.msg("dimcommit");
+    assert!(part.ui_text("Enter a length of at most 1 km.").is_some());
+    assert_eq!(draft(&part), before, "the field stays open");
 
-    let too_large = "error: The sketch is too large or too far from its origin to build. Undo the last change or enter smaller dimensions.";
-    let shown = step_lines(&part, "draft", "error");
-    assert!(
-        matches!(shown.as_slice(), [line] if line.ends_with(too_large)),
-        "{shown:?}"
-    );
-    part.msg("undo");
-    assert_eq!(step_lines(&part, "draft", "error"), Vec::<String>::new());
-    part.msg("redo");
+    // A parameter changed later carries the dimension past the limit.
+    part.msg("addparam:k=1");
+    part.msg("dimval:k*1000000");
+    part.msg("dimcommit");
+    part.msg("editparamvalue:k");
+    part.msg("paramexpr:2");
+    part.msg("paramcommit");
+    let long = draft(&part);
+    assert_ne!(long, before);
+    part.msg("dim:0");
+    assert!(part.ui_text("Enter a length of at most 1 km.").is_none());
+    part.msg("dimcommit");
+    assert_eq!(draft(&part), long);
+}
+
+/// A project of `tests/data/long-lengths`, saved before fields refused lengths past 1 km: a
+/// rectangle of 40 x 25 mm whose lower side got a dimension, of 2 km in `extrude`, which is
+/// extruded by 3 km, and of 1e308 mm in `sketch`.
+fn saved_with_long_lengths(name: &str, data: &str) -> WorkspaceHarness {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data/long-lengths")
+        .join(name);
+    let data = serde_json::from_value(serde_json::json!(data)).expect("a data id");
+    WorkspaceHarness::load(&folder, data)
+}
+
+#[test]
+fn a_saved_length_past_1_km_builds_and_its_field_takes_it_unchanged() {
+    let mut part = saved_with_long_lengths("extrude", "5385ade2-00b5-41d1-b54d-3838c46bbb78");
+    let volume = |part: &WorkspaceHarness| -> f64 {
+        let view = part.view();
+        let data = view
+            .open_data_by_id::<ModelingModule>(part.data())
+            .expect("the part is open");
+        let model = data.persistent.build();
+        model.bodies.iter().map(|b| b.shape.volume()).sum()
+    };
+    let near = |volume: f64, expected: f64| (volume - expected).abs() < 1e-6 * expected;
+    // The dimension scaled the whole rectangle, to 2 x 1.25 km.
+    let saved = 2e6 * 1.25e6 * 3e6;
+    assert!(near(volume(&part), saved), "{}", volume(&part));
+
+    part.msg("edit:1");
+    part.msg("value:3000000");
+    part.msg("accept");
+    assert_eq!(draft(&part), None);
+    part.msg("edit:0");
+    part.msg("dim:0");
+    part.msg("dimcommit");
     part.msg("finish");
-    part.reopen();
+    assert_eq!(draft(&part), None);
+    assert!(near(volume(&part), saved), "{}", volume(&part));
+}
+
+#[test]
+fn a_section_starts_past_1_km_in_a_longer_model_but_takes_no_typed_offset_there() {
+    const REFUSED: &str = "Enter a length of at most 1 km.";
+    let offset = |open: &mut WorkspaceHarness| {
+        open.ui_msg("section:xy");
+        let texts = open.ui_field_texts();
+        assert!(texts.contains(&"1500000".to_owned()), "{texts:?}");
+        assert!(open.ui_text(REFUSED).is_none());
+        open.ui_msg("value:offset=1500001");
+        assert!(open.ui_text(REFUSED).is_some());
+        open.ui_msg("value:offset=1500000");
+        assert!(open.ui_text(REFUSED).is_none());
+    };
+    let mut open = saved_with_long_lengths("extrude", "5385ade2-00b5-41d1-b54d-3838c46bbb78");
+    offset(&mut open);
+
+    open.create_tab(cadara_lib::workspaces::ASSEMBLY, "/Assembly 1");
+    open.msg("insertsrc:1");
+    open.msg("accept");
+    offset(&mut open);
+}
+
+#[test]
+fn a_saved_length_too_large_to_build_is_named_until_it_is_smaller() {
+    let mut part = saved_with_long_lengths("sketch", "2151b419-ecea-4334-ad58-7c3cf549c332");
     let shown = step_lines(&part, "0", "error");
+    let too_large = "error: The sketch is too large or too far from its origin to build. Undo the last change or enter smaller dimensions.";
     assert!(
         matches!(shown.as_slice(), [line] if line.ends_with(too_large)),
         "{shown:?}"
@@ -1119,11 +1194,11 @@ fn a_flat_face_offers_to_fillet_its_edges_until_they_are_round() {
     let bar = dump_line(&part, "debug dump suggestions:");
     assert!(
         bar.contains(
-            r#"["Extrude", "Sketch on face", "Shell, face open", "Delete face", "Measure", "Fillet edges", "Export DXF"]"#
+            r#"["Extrude", "Sketch on face", "Shell, face open", "Comment", "Delete face", "Measure", "Fillet edges", "Export DXF"]"#
         ),
         "{bar}"
     );
-    part.msg("suggest:6");
+    part.msg("suggest:7");
     let ModelingOperation::Fillet(fillet) = drafted_operation(&part) else {
         panic!("a Fillet dialog");
     };
@@ -1958,6 +2033,7 @@ fn picked_fillet_edges_stay_drawn_once_the_field_is_idle() {
         before_draft: Some(std::sync::Arc::clone(&before)),
         sketch: std::sync::Arc::default(),
         images: Default::default(),
+        others: Default::default(),
     };
     let input = OverlayInput {
         view: &content.state.view.camera.view(),
@@ -2012,6 +2088,7 @@ fn outlined_over_the_preview(part: &WorkspaceHarness) -> Vec<f64> {
         before_draft: Some(std::sync::Arc::clone(&before)),
         sketch: std::sync::Arc::default(),
         images: Default::default(),
+        others: Default::default(),
     };
     let input = OverlayInput {
         view: &content.state.view.camera.view(),
@@ -2083,26 +2160,6 @@ fn a_hole_marks_only_the_picked_piece_of_a_split_edge() {
     assert_eq!(outlined_over_the_preview(&part), [-18.0]);
 }
 
-/// The modeling transactions of the saved log of `part`, as JSON, oldest first.
-fn logged_transactions(part: &WorkspaceHarness) -> Vec<serde_json::Value> {
-    let folder = std::env::temp_dir().join(format!("cadara-settled-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&folder).unwrap();
-    part.save(&folder);
-    let bytes = std::fs::read(storage::layout::log_path(&folder)).unwrap();
-    std::fs::remove_dir_all(&folder).unwrap();
-    let body: serde_json::Value =
-        serde_json::from_slice(&project::format::decode(&bytes).unwrap()).unwrap();
-    let mut transactions = Vec::new();
-    for entry in body["log"].as_array().unwrap() {
-        for change in entry["payload"]["Changes"].as_array().into_iter().flatten() {
-            if let Some(data) = change.pointer("/Transaction/args/data") {
-                transactions.push(data.clone());
-            }
-        }
-    }
-    transactions
-}
-
 #[test]
 fn a_deleted_parameter_stores_the_solve_of_the_sketch_it_reads() {
     let mut part = WorkspaceHarness::part();
@@ -2168,6 +2225,26 @@ fn a_deleted_parameter_stores_the_solve_of_the_sketch_it_reads() {
         before,
         "the reopened sketch replays the stored solve"
     );
+}
+
+fn change_parameter(part: &mut WorkspaceHarness, name: &str, value: &str) {
+    part.msg(&format!("editparamvalue:{name}"));
+    part.msg(&format!("paramexpr:{value}"));
+    part.msg("paramcommit");
+}
+
+/// Drags the center of the manipulator, which the parameters put at X 20, up the screen.
+fn drag_up_from_x_20(part: &mut WorkspaceHarness) {
+    let at = part.view_state().inbox.manipulator.expect("it shows");
+    assert_eq!(at.placement.translation, [20.0, 0.0, 0.0]);
+    let grab = part.on_screen(at.origin().to_array().map(f64::from));
+    part.move_to(grab);
+    part.press();
+    for step in 1..=6u8 {
+        part.wait(30);
+        part.move_to(grab - iced::Vector::new(0.0, 10.0 * f32::from(step)));
+    }
+    part.release();
 }
 
 fn drafted_split(part: &WorkspaceHarness) -> Split {
@@ -2317,6 +2394,7 @@ fn split_needs_a_body() {
         "{tools}"
     );
 }
+
 fn gear(part: &WorkspaceHarness) -> modeling_module::operation::gear::Gear {
     match drafted_operation(part) {
         ModelingOperation::Gear(gear) => gear,
@@ -2649,6 +2727,7 @@ fn a_gear_adds_or_makes_a_body_but_never_cuts() {
     part.msg("emode:add");
     assert!(!gear(&part).new_body);
 }
+
 /// Extrudes the rectangle 10 mm and sketches a circle on XZ which the projected bottom edge cuts
 /// in half.
 fn draw_cut_circle(part: &mut WorkspaceHarness) {
@@ -3488,6 +3567,72 @@ fn a_click_on_the_edge_looks_right_confirmed_unpicks_it() {
     assert_eq!(held_picks(&part), 0);
 }
 
+#[test]
+fn a_drag_leaves_a_number_alone_whose_parameter_changed_since() {
+    let mut part = WorkspaceHarness::part();
+    part.msg("addparam:side=12");
+    part.msg("addparam:tilt=10");
+    extruded_rectangle(&mut part);
+    part.msg("add:move");
+    part.msg("value:x=side");
+    part.msg("value:rotate_z=tilt");
+    part.msg("accept");
+    change_parameter(&mut part, "side", "20");
+    change_parameter(&mut part, "tilt", "15");
+    part.msg("view:top");
+    part.msg("edit:2");
+    drag_up_from_x_20(&mut part);
+    part.msg("accept");
+
+    let logged = logged_transactions(&part);
+    let moves = logged.iter().filter_map(|t| t.pointer("/Edit/change/Move"));
+    let moves: Vec<_> = moves.collect();
+    assert_eq!(moves.len(), 1, "{moves:?}");
+    let moved = &moves[0]["MoveNumbers"];
+    assert_eq!(moved["rotation_deg"], serde_json::Value::Null, "{moved}");
+    let [x, y, z] = [0, 1, 2].map(|i| moved["translation"][i].as_f64());
+    assert!(y.is_some_and(|y| y > 1.0), "{moved}");
+    assert_eq!((x, z), (None, None), "{moved}");
+    let last = logged.last().expect("something is stored");
+    assert!(last.get("Edit").is_some(), "the expressions stay: {last}");
+}
+
+#[test]
+fn an_image_drag_leaves_a_number_alone_whose_parameter_changed_since() {
+    let picture = std::env::temp_dir().join(format!("cadara-image-{}.png", uuid::Uuid::new_v4()));
+    let blank = image::RgbImage::new(40, 20);
+    blank.save(&picture).expect("the folder is writable");
+    let mut part = WorkspaceHarness::part();
+    part.msg("addparam:side=12");
+    part.msg("addparam:tilt=10");
+    part.msg(&format!("image:{}", picture.display()));
+    std::fs::remove_file(&picture).expect("it was written");
+    part.msg("plane:xy");
+    part.msg("value:x=side");
+    part.msg("value:rotation=tilt");
+    part.msg("accept");
+    change_parameter(&mut part, "side", "20");
+    change_parameter(&mut part, "tilt", "15");
+    part.msg("view:top");
+    part.msg("edit:0");
+    drag_up_from_x_20(&mut part);
+    part.msg("accept");
+
+    let logged = logged_transactions(&part);
+    let moves = logged
+        .iter()
+        .filter_map(|t| t.pointer("/Edit/change/ReferenceImage"));
+    let moves: Vec<_> = moves.collect();
+    assert_eq!(moves.len(), 1, "{moves:?}");
+    let moved = &moves[0]["MoveNumbers"];
+    assert_eq!(moved["rotation_deg"], serde_json::Value::Null, "{moved}");
+    assert_eq!(moved["center"][0], serde_json::Value::Null, "{moved}");
+    assert!(
+        moved["center"][1].as_f64().is_some_and(|y| y > 1.0),
+        "{moved}"
+    );
+}
+
 /// A sketch on the XY plane with a line 30 mm down and one 50 mm along from its end, seen from the top.
 fn bent_line(part: &mut WorkspaceHarness) {
     bent_line_along(part, 50.0);
@@ -3583,6 +3728,25 @@ fn an_accepted_contour_flange_is_a_bent_sheet_the_flat_pattern_unrolls() {
         sheet.contains("bends=[90°") && sheet.contains("radius 3.000"),
         "{sheet}"
     );
+}
+
+#[test]
+fn a_typed_sketch_offset_stores_the_offset_alone() {
+    let mut part = WorkspaceHarness::part();
+    draw_rectangle(&mut part);
+    part.msg("finish");
+    part.msg("edit:0");
+    part.msg("value:offset=12");
+    part.msg("offsetcommit");
+    part.msg("accept");
+
+    let logged = logged_transactions(&part);
+    let change = logged
+        .iter()
+        .filter_map(|t| t.pointer("/Edit/change/Sketch"))
+        .next_back();
+    let expected = serde_json::json!({ "SetOffset": 12.0 });
+    assert_eq!(change, Some(&expected), "{logged:?}");
 }
 
 #[test]
@@ -3701,7 +3865,8 @@ fn a_flange_from_a_selected_edge_is_sized_to_the_sheet() {
     let edge = only_selected(&part);
     part.msg("add:flange");
     let flange = drafted_bend(&part);
-    assert_eq!(flange.edges, [edge.reference()]);
+    let edges: Vec<_> = flange.edges.iter().map(|edge| &edge.name).collect();
+    assert_eq!(edges, [&edge.reference().name]);
     assert_eq!((flange.length, flange.bend_radius), (20.0, 2.0));
     part.msg("accept");
     assert_eq!(draft(&part), None, "Accept closes the dialog");
@@ -3887,7 +4052,8 @@ fn a_wall_selected_first_fills_the_conversion() {
     let face = only_selected(&part);
     part.msg("add:converttosheet");
     let convert = drafted_sheet(&part);
-    assert_eq!(convert.face, Some(face.reference()));
+    let start = convert.face.as_ref().map(|face| &face.name);
+    assert_eq!(start, Some(&face.reference().name));
     assert_eq!(convert.bends.len(), 4);
 }
 

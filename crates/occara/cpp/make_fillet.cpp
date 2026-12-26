@@ -71,9 +71,9 @@ std::optional<std::array<gp_Pnt2d, 2>> crossings(const Geom2d_Circle &a, const G
 }
 
 // The angle of `point` on `circle` nearest to `near`.
-double angle_near(double near, const Geom2d_Circle &circle, const gp_Pnt2d &point) {
+double angle_near(double about, const Geom2d_Circle &circle, const gp_Pnt2d &point) {
   const double angle = ElCLib::Parameter(circle.Circ2d(), point);
-  return angle - TURN * std::round((angle - near) / TURN);
+  return angle - TURN * std::round((angle - about) / TURN);
 }
 
 // The end of a contact line at the corner, and whether the line starts there.

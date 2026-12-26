@@ -18,8 +18,9 @@ manipulator UX that stays.
 
 Editing a part in place with the rest of the assembly dimmed is in
 `edit-in-place.md`, a Drawing in `drawings.md`. Not in 0.1:
-parameters in assemblies (see question 2), importing STEP
-assemblies as Assembly documents.
+parameters in assemblies (see question 2).
+A STEP file with several parts imports as Assembly documents
+(`attachments-and-step-import.md` Part 3).
 
 ## Before this spec
 
@@ -178,13 +179,14 @@ pub enum AssemblyTransaction {
     RenameInlinePart { data: DataId, name: String },
     RemoveInlinePart(DataId),
 }
-pub enum InstanceChange { SetPlacement(Placement), SetGrounded(bool), SetTarget(InstanceTarget), Rename(String) }
+pub enum InstanceChange { SetPlacement(Placement), MoveNumbers(MovedNumbers), SetGrounded(bool), SetTarget(InstanceTarget), Rename(String) }
 // JointChange as today plus Rename(String)
 ```
 
 - Edits of a missing instance or joint do nothing. `supersedes` follows
   `saved-format.md` section 5: two `SetPlacement`s of one instance, two
-  `SetOffset`s of one joint and so on.
+  `SetOffset`s of one joint and so on. A `MoveNumbers` supersedes an earlier
+  one whose numbers it all sets.
 - Undo names: "Insert Leg", "Move Leg 1", "Ground Leg 1", "Add joint",
   "Edit Revolute 1", "New part", "Rename part".
 - `AssemblyModule` implements `project::DataReferences` (section 3): its
@@ -569,6 +571,8 @@ pub trait Read<S> { fn read(&self) -> ViewContext<'_, S>; }
 
 pub enum Request {
     OpenTab { document: DocumentId, data: DataId },
+    /// The same with the comments of everyone listed.
+    OpenComments(DataId),
     FileError(String),
     Thumbnails,
     ForceTouchDensity(bool),
@@ -595,7 +599,7 @@ pub struct Panels<'a, M> {
     pub overlays: Vec<Element<'a, M>>,
     /// The open dialog, placed by the shell by size class. While a modal one
     /// shows, only it and Undo and Redo take presses and keys, and the view and the open
-    /// panels when it picks from them.
+    /// panels when it picks from them. What Enter does then is its `enter`.
     pub dialog: Option<Dialog<'a, M>>,
     /// Entries of the title box menu after Rename.
     pub title_menu: Vec<icara::MenuItem<M>>,

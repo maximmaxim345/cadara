@@ -54,6 +54,25 @@ fn a_guarded_write_replaces_only_the_content_it_expects() {
 }
 
 #[test]
+fn a_comparison_reports_only_a_file_another_writer_replaced() {
+    on_every_store(|store, root| {
+        let log = root.join("project.log");
+        let first = Revision::of(b"first");
+        assert!(!store.report_replaced(&log, first), "no file is there");
+        store.write_atomic(&log, b"first").unwrap();
+        assert!(!store.report_replaced(&log, first));
+        assert!(store.take_changed().is_empty());
+
+        store.write_atomic(&log, b"second").unwrap();
+        assert!(store.report_replaced(&log, first));
+        let changed = store.take_changed();
+        assert_eq!(changed.len(), 1);
+        assert_eq!(changed[0].stored, b"second");
+        assert_eq!(store.read(&log).unwrap(), b"second");
+    });
+}
+
+#[test]
 fn a_guarded_write_keeps_the_old_content_once_before_replacing_it() {
     on_every_store(|store, root| {
         let folder = root.join("Project");
@@ -135,10 +154,15 @@ fn files_folders_and_blobs_behave_alike() {
 
         let blob = root.join(".library").join("attachments").join("blob");
         store.write_blob(&blob, b"blob").unwrap();
-        store.request_blob(&blob);
+        let beside = root.join(".library").join("reads").join("blob");
+        store.request_blob(&blob, &beside);
+        store.write_cached(&beside, b"read");
+        store.request_blob(&blob, &beside);
         let blobs = store.take_blobs();
-        assert_eq!(blobs.len(), 1);
-        assert_eq!(blobs[0].1.as_ref().unwrap(), b"blob");
+        assert_eq!(blobs.len(), 2);
+        assert_eq!(blobs[0].read.as_ref().unwrap(), b"blob");
+        assert_eq!(blobs[0].beside, None);
+        assert_eq!(blobs[1].beside.as_deref(), Some(&b"read"[..]));
         assert!(store.take_blobs().is_empty());
         assert!(!store.busy());
         assert!(store.poll_writes().is_none());
@@ -212,4 +236,41 @@ fn folders_created_with_one_name_at_once_all_get_a_place_with_their_file() {
         assert!(store.list(&empty).unwrap().is_empty());
         assert_ne!(store.create_folder(&lamp, None).unwrap(), lamp);
     });
+}
+
+#[test]
+fn only_one_holds_a_path_until_it_lets_go() {
+    let root = std::env::temp_dir().join(format!("cadara-stores-{}", Uuid::new_v4()));
+    let path = storage::layout::hosting_path(&root, Uuid::from_u128(1));
+    let other = storage::layout::hosting_path(&root, Uuid::from_u128(2));
+    let first = DiskStore.hold(&path);
+    assert!(first.is_some());
+    assert!(DiskStore.hold(&path).is_none());
+    assert!(DiskStore.hold(&other).is_some());
+    drop(first);
+    assert!(DiskStore.hold(&path).is_some());
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+#[cfg(unix)]
+fn only_this_account_reads_a_file_with_secrets() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = std::env::temp_dir().join(format!("cadara-stores-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&root).unwrap();
+    let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    let host = storage::layout::host_state_path(&root);
+    DiskStore.create_file(&host, b"first", None).unwrap();
+    assert_eq!(mode(&host), 0o600);
+    let first = Some(Revision::of(b"first"));
+    assert!(DiskStore
+        .write_guarded(&host, b"second", first, None)
+        .unwrap());
+    assert_eq!(mode(&host), 0o600);
+    let join = storage::layout::join_state_path(&root);
+    // One an earlier build wrote for everybody.
+    std::fs::write(&join, b"old").unwrap();
+    DiskStore.write_atomic(&join, b"new").unwrap();
+    assert_eq!(mode(&join), 0o600);
+    std::fs::remove_dir_all(&root).unwrap();
 }

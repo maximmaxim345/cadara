@@ -524,6 +524,10 @@ fn a_flange_bends_up_an_imported_sheet() {
         ModelingOperation::Import(Import {
             attachment,
             file_name,
+            placed_as_written: true,
+            part: None,
+            names: None,
+            format: modeling_module::operation::import::FileFormat::Step,
         }),
     );
     let imported = pd.build_with(&files);

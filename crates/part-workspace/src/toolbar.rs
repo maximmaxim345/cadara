@@ -23,7 +23,7 @@ pub const OPEN_STEP_TIP: &str = "Press Accept or Cancel in the open dialog first
 const OPEN_SKETCH_TIP: &str = "Finish or cancel the open sketch first";
 
 /// The tools of the Create group, in order.
-pub const CREATE_TOOLS: [(&str, StepKind); 29] = [
+pub const CREATE_TOOLS: [(&str, StepKind); 30] = [
     ("Sketch", StepKind::Sketch),
     ("Extrude", StepKind::Extrude),
     ("Revolve", StepKind::Revolve),
@@ -49,6 +49,7 @@ pub const CREATE_TOOLS: [(&str, StepKind); 29] = [
     ("Scale", StepKind::Scale),
     ("Datum", StepKind::Datum),
     ("Image", StepKind::Image),
+    ("Import", StepKind::Import),
     ("Delete face", StepKind::DeleteFace),
     ("Offset face", StepKind::OffsetFace),
     ("Move face", StepKind::MoveFace),
@@ -135,6 +136,7 @@ const fn search_names(kind: StepKind) -> &'static [&'static str] {
             "reference point",
         ],
         StepKind::Image => &["canvas", "picture", "photo", "reference image"],
+        StepKind::Import => &["step file", "stp", "stl", "insert file"],
         StepKind::Rib => &["web", "gusset", "stiffener"],
         StepKind::DeleteFace => &["remove face", "heal", "defeature", "fill hole"],
         StepKind::OffsetFace => &["press pull", "push pull", "resize hole"],
@@ -143,7 +145,7 @@ const fn search_names(kind: StepKind) -> &'static [&'static str] {
         StepKind::Flange => &["sheet metal", "edge flange", "bend", "tab", "hem"],
         StepKind::ConvertToSheet => &["sheet metal", "unfold", "rip", "bend", "box"],
         StepKind::ContourFlange => &["sheet metal", "bent sheet", "bend", "bracket"],
-        StepKind::Sketch | StepKind::Loft | StepKind::Import => &[],
+        StepKind::Sketch | StepKind::Loft => &[],
     }
 }
 
@@ -227,8 +229,11 @@ impl PartWorkspace {
                 Some(SKETCH_UNDO_TIP)
             } else {
                 open_tip
-            },
-            redo_tip: open_tip.filter(|_| !sketching && cx.project.can_redo_in(cx.data)),
+            }
+            .map(Into::into),
+            redo_tip: open_tip
+                .filter(|_| !sketching && cx.project.can_redo_in(cx.data))
+                .map(Into::into),
             undo_name: reopens.or_else(|| {
                 session
                     .draft
@@ -252,7 +257,7 @@ impl PartWorkspace {
     }
 
     /// Why the toolbar greys out while a draft is open, naming the open dialog's accept button.
-    fn open_step_tip(cx: &ViewCx<'_>) -> Option<&'static str> {
+    pub(crate) fn open_step_tip(cx: &ViewCx<'_>) -> Option<&'static str> {
         Self::draft(cx).map(|draft| {
             if matches!(draft.item.operation, ModelingOperation::Sketch(_)) {
                 OPEN_SKETCH_TIP
@@ -298,7 +303,7 @@ impl PartWorkspace {
             let Some(fit) = fits.iter().find(|(k, _)| *k == kind).map(|(_, fit)| fit) else {
                 return Tool::new(step_icon(kind), label, false, None)
                     .search_names(search_names(kind))
-                    .help(step_help(kind))
+                    .help(Some(step_help(kind)))
                     .search_entries(search_entries(kind))
                     .tip(open_tip)
                     .fit(icara::Fit::Partial);
@@ -311,7 +316,7 @@ impl PartWorkspace {
                     .then_some(Message::Draft(DraftMessage::AddStep(kind))),
             )
             .search_names(search_names(kind))
-            .help(step_help(kind))
+            .help(Some(step_help(kind)))
             .search_entries(search_entries(kind))
             .tip(fit.tip(kind))
             .fit(match fit {
@@ -361,6 +366,7 @@ impl PartWorkspace {
                 )
                 .map(Message::Analysis),
         );
+        inspecting.push(self.comments.tool(open_tip).map(Message::Comment));
         let inspect = ToolGroup::new("Inspect", inspecting);
         [create, inspect]
     }

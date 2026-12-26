@@ -104,7 +104,13 @@ fn a_fresh_library_gets_the_example_project() {
 
     let path = add_to_fresh(&root, &reg).unwrap().unwrap();
 
-    let listing = scan(&root, &reg, &Listing::default(), &[]);
+    let listing = scan(
+        &root,
+        &reg,
+        project::UserId::local(),
+        &Listing::default(),
+        &[],
+    );
     let card = listing.project(&path).unwrap();
     assert_eq!(
         (card.name.as_str(), card.collection.as_str()),
@@ -139,9 +145,15 @@ fn a_deleted_example_never_comes_back() {
     std::fs::remove_dir_all(&path).unwrap();
 
     assert_eq!(add_to_fresh(&root, &reg).unwrap(), None);
-    assert!(scan(&root, &reg, &Listing::default(), &[])
-        .projects
-        .is_empty());
+    assert!(scan(
+        &root,
+        &reg,
+        project::UserId::local(),
+        &Listing::default(),
+        &[]
+    )
+    .projects
+    .is_empty());
 }
 
 #[test]

@@ -70,6 +70,8 @@ info_plist() {
     <string>$1</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>CADara uses the local network to find and connect to people you share a project with.</string>
 </dict>
 </plist>
 EOF

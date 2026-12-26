@@ -5,10 +5,13 @@ use crate::explorer::ExplorerMessage;
 use crate::home::HomeMessage;
 use crate::project_io::FileMessage;
 use crate::search::SearchMessage;
+use crate::step_dialog::StepImportMessage;
+use crate::step_import::Place;
 use crate::tabs::TabMessage;
 use crate::title::TitleMessage;
 use crate::tool_search::ToolSearchMessage;
 use crate::{App, Message};
+use modeling_module::expression::LengthUnit;
 use modeling_module::operation::sketch::Point2D;
 use modeling_workspace::viewport::appearance::RenderStatus;
 use modeling_workspace::viewport::navigation::{view_cube, PivotKind};
@@ -180,8 +183,8 @@ impl App {
         })
     }
 
-    /// What still runs that a waiting line waits for: background builds, measured bodies,
-    /// thumbnails on the Projects page,
+    /// What still runs that a waiting line waits for: background builds, files being read, measured bodies,
+    /// the replay of what others wrote, thumbnails on the Projects page,
     /// the tab's stand-ins for background outputs and, as `wait` asks, a camera animation,
     /// a ray traced view refining, the plane of the sketch being edited and exports.
     fn still_running(&self, wait: LineWait) -> Vec<String> {
@@ -202,6 +205,12 @@ impl App {
         if self.model_cache.drawing_lines() {
             running.push("the lines of a view".into());
         }
+        if workspace_kit::picked_file::working() {
+            running.push("a file being read or compared".into());
+        }
+        if !self.step_placings.is_empty() {
+            running.push("a STEP file waiting for its assembly".into());
+        }
         if workspace_kit::analysis::measure_computing() {
             running.push("a measurement".into());
         }
@@ -217,12 +226,19 @@ impl App {
         if wait.export && workspace_kit::export::running() {
             running.push("an export".into());
         }
+        if self.arriving() {
+            running.push("the replay of what others wrote".into());
+        }
         if modeling_workspace::viewport::reference_images::image_decoding() {
             running.push("a reference image decoding".into());
         }
         let on_projects = self.active_tab != crate::home::ActiveTab::Document;
         if on_projects && self.page_thumbnails_rendering() {
             running.push("thumbnails of the Projects page".into());
+        }
+        let review = self.shown_history().and_then(|history| history.review());
+        if review.is_some_and(crate::history_mode::MergeReview::unsettled) {
+            running.push("the merge review".into());
         }
         let Some(tab) = self.tab() else {
             return running;
@@ -555,10 +571,15 @@ impl App {
                 log::error!("debug dump ring: {}", crate::debug_driver::ring());
                 self.debug_dump_layout();
                 self.debug_dump_row_drag();
+                for line in self.debug_session_dump() {
+                    log::error!("{line}");
+                }
+                self.debug_dump_page_undo();
                 for line in self.debug_history_dump() {
                     log::error!("{line}");
                 }
                 log::error!("debug dump lesson: {}", self.debug_lesson());
+                log::error!("debug dump goal: {}", self.debug_goal());
                 self.debug_dump_document();
                 self.log_workspace_dump("dump");
             }
@@ -568,10 +589,16 @@ impl App {
                     self.debug_attach(std::path::Path::new(file));
                 } else if let Some(file) = name.strip_prefix("importstep:") {
                     self.debug_import_step(std::path::Path::new(file));
+                } else if let Some(file) = name.strip_prefix("importinto:") {
+                    self.debug_import_into(std::path::Path::new(file));
+                } else if let Some(file) = name.strip_prefix("replaceassembly:") {
+                    self.debug_replace_file(std::path::Path::new(file));
                 } else if let Some(file) = name.strip_prefix("importproject:") {
-                    match std::fs::read(file) {
-                        Ok(bytes) => self.import_project_bytes(std::path::Path::new(file), &bytes),
-                        Err(e) => log::error!("debug importproject: {e}"),
+                    self.read_archive(file.into());
+                } else if let Some(file) = name.strip_prefix("sessioncode:") {
+                    let code = self.debug_session_code().unwrap_or_default();
+                    if let Err(e) = std::fs::write(file, code) {
+                        log::error!("debug sessioncode: {e}");
                     }
                 } else if let Some(text) = name.strip_prefix("kbtype:") {
                     debug_driver::DebugKeyboard::type_text(text.replace('_', " "));
@@ -718,10 +745,25 @@ impl App {
             return;
         };
         let folder = folder.map_or(project::FolderPath::Root, project::FolderPath::Path);
-        match std::fs::read(file) {
-            Ok(bytes) => self.import_step(&path, &folder, file, bytes),
-            Err(e) => log::error!("debug importstep: {e}"),
-        }
+        self.read_step(&path, Place::Folder(folder), file);
+    }
+
+    /// Reads the STEP `file` as the new file of the Assembly on screen.
+    pub(crate) fn debug_replace_file(&mut self, file: &std::path::Path) {
+        let Some((path, data)) = self.tab().map(|tab| (tab.path.clone(), tab.data)) else {
+            log::error!("debug replaceassembly: no document is shown");
+            return;
+        };
+        self.read_step(&path, Place::Replace(data), file);
+    }
+
+    /// Imports the STEP `file` into the document on screen.
+    pub(crate) fn debug_import_into(&mut self, file: &std::path::Path) {
+        let Some((path, data)) = self.tab().map(|tab| (tab.path.clone(), tab.data)) else {
+            log::error!("debug importinto: no document is shown");
+            return;
+        };
+        self.read_step(&path, Place::Document(data), file);
     }
 
     /// Adds the bytes of `file` as an attachment of the project the Projects tab shows.
@@ -828,8 +870,8 @@ impl App {
             format!(
                 " in place in {} {} at instance {} ({})",
                 host.workspace.kind().label(),
-                host.data.uuid(),
-                host.instance,
+                host.at.host.uuid(),
+                host.at.instance,
                 host.names.0
             )
         });
@@ -906,6 +948,21 @@ impl App {
                 self.landing()
             );
         }
+    }
+
+    /// Logs what Undo of the project page reaches and the notice at its bottom.
+    fn debug_dump_page_undo(&self) {
+        if self.active_tab != crate::home::ActiveTab::Projects {
+            return;
+        }
+        let Some(path) = self.home_view.project_path() else {
+            return;
+        };
+        log::error!(
+            "debug dump page undo: next={:?} notice={:?}",
+            self.page_step_name(path, false),
+            self.page_notice_dump()
+        );
     }
 
     /// Logs where the last orbit of the tab on screen turned.
@@ -1089,7 +1146,7 @@ impl App {
         }
     }
 
-    /// Maps a debug command of the drawer, the tool gallery, the tool search, a sheet, the lesson card, the phone's search button or the unit of new documents to its message.
+    /// Maps a debug command of the drawer, the tool gallery, the tool search, a sheet, the card of a lesson or goal, the phone's search button or the unit of new documents to its message.
     fn debug_layout_message(&self, head: &str, arg: &str) -> Option<Message> {
         use crate::layout::{Gallery, SheetMessage};
         Some(match (head, arg) {
@@ -1110,6 +1167,7 @@ impl App {
             ("sheet", "full") => Message::Sheet(SheetMessage::Set(true)),
             ("sheet", "short") => Message::Sheet(SheetMessage::Set(false)),
             ("sheet", "collapse") => Message::Sheet(SheetMessage::Collapse),
+            ("showinproject", "") => Message::Title(TitleMessage::ShowInProject),
             ("chip", "open") => Message::Sheet(SheetMessage::Chip(true)),
             ("chip", "close") => Message::Sheet(SheetMessage::Chip(false)),
             ("safearea", edges) => {
@@ -1129,6 +1187,7 @@ impl App {
                 })
             }
             ("lesson", name) => Message::Lesson(crate::lessons::debug_message(name)?),
+            ("goal", name) => Message::Goal(crate::goals::debug_message(name, &self.goals)?),
             ("searchbutton", "") => Message::Home(HomeMessage::ToggleSearch),
             _ => return None,
         })
@@ -1155,6 +1214,39 @@ impl App {
         ))
     }
 
+    /// Maps a debug command on builds, files being read and the dialogs asking about them to its message.
+    fn debug_import_message(&self, head: &str, arg: &str) -> Option<Message> {
+        Some(match head {
+            "build" if arg == "stop" => Message::StopBuild,
+            "build" if arg == "again" => Message::BuildAgain,
+            "stopread" => Message::StopStepRead(self.oldest_step_read()?),
+            "stepimport" => Message::StepImport(match arg {
+                "assembly" => StepImportMessage::AsAssembly(true),
+                "part" => StepImportMessage::AsAssembly(false),
+                _ if arg.starts_with("unit=") => {
+                    let unit = arg.strip_prefix("unit=")?;
+                    let mut units = LengthUnit::ALL.into_iter();
+                    StepImportMessage::Unit(units.find(|u| u.suffix() == unit)?)
+                }
+                "accept" => StepImportMessage::Accept,
+                "open" => StepImportMessage::Open(self.waiting_step_import()?),
+                "cancel" => StepImportMessage::Cancel(self.waiting_step_import()?),
+                _ if arg.starts_with("gone=") => {
+                    let index = arg.strip_prefix("gone=")?.parse().ok()?;
+                    let (item, removed) = self.nth_gone(index)?;
+                    StepImportMessage::Remove(item, !removed)
+                }
+                _ if arg.starts_with("take=") => {
+                    let index = arg.strip_prefix("take=")?.parse().ok()?;
+                    let (step, taken) = self.nth_kept(index)?;
+                    StepImportMessage::Take(step, !taken)
+                }
+                _ => return None,
+            }),
+            _ => return None,
+        })
+    }
+
     /// The folder of the project the Projects page lists at `index`.
     fn debug_project(&self, index: &str) -> Option<std::path::PathBuf> {
         let index = index.parse::<usize>().ok()?;
@@ -1179,7 +1271,9 @@ impl App {
     pub(crate) fn debug_message(&self, name: &str) -> Option<Message> {
         let (head, arg) = name.split_once(':').unwrap_or((name, ""));
         let found = running_message(head, arg).or_else(|| self.debug_layout_message(head, arg));
-        if let Some(message) = found.or_else(|| self.debug_history_message(head, arg)) {
+        let found = found.or_else(|| self.debug_history_message(head, arg));
+        let found = found.or_else(|| self.debug_session_message(head, arg));
+        if let Some(message) = found.or_else(|| self.debug_import_message(head, arg)) {
             return Some(message);
         }
         Some(match head {
@@ -1260,7 +1354,8 @@ impl App {
     }
 }
 
-/// Maps `branch:<new|switch|merge>:<name>`, `_` typing a space, to its message.
+/// Maps `branch:<new|switch|merge|delete>:<name>` and `branch:rename:<name>=<new name>`, `_`
+/// typing a space, to its message.
 fn debug_branch_message(arg: &str) -> Option<Message> {
     use crate::branch_switch::BranchMessage;
     let (action, name) = arg.split_once(':')?;
@@ -1269,6 +1364,11 @@ fn debug_branch_message(arg: &str) -> Option<Message> {
         "new" => BranchMessage::New(name),
         "switch" => BranchMessage::Switch(name),
         "merge" => BranchMessage::Merge(name),
+        "rename" => {
+            let (from, to) = name.split_once('=')?;
+            BranchMessage::Rename(from.to_owned(), to.to_owned())
+        }
+        "delete" => BranchMessage::Delete(name),
         _ => return None,
     }))
 }
@@ -1281,6 +1381,9 @@ fn debug_collection_message(head: &str, arg: &str) -> Option<Message> {
         "renamecollection" => HomeMessage::StartRenameCollection(name),
         "delcollection" => HomeMessage::AskDeleteCollection(name),
         "confirmdelcollection" => HomeMessage::DeleteCollection,
+        "openfolder" => HomeMessage::Explorer(ExplorerMessage::OpenFolder(
+            project::Path::try_from(format!("/{name}")).ok()?,
+        )),
         "delfolder" => HomeMessage::Explorer(ExplorerMessage::AskDelete(
             crate::explorer::Item::Folder(format!("/{name}").as_str().try_into().ok()?),
         )),
@@ -1289,8 +1392,8 @@ fn debug_collection_message(head: &str, arg: &str) -> Option<Message> {
 }
 
 impl App {
-    /// Maps a debug command on a collection, on a document row, or on the `n`-th listed project
-    /// as `<command>:<n>[:<arg>]`, to its message.
+    /// Maps a debug command on a collection, on the project page or a document row of it, or on the `n`-th
+    /// listed project as `<command>:<n>[:<arg>]`, to its message.
     fn debug_project_message(&self, head: &str, arg: &str) -> Option<Message> {
         if head == "newdrawing" {
             return Some(Message::Title(TitleMessage::NewDrawing));
@@ -1301,6 +1404,17 @@ impl App {
         };
         if let Some(message) = debug_collection_message(head, arg).or_else(shown) {
             return Some(message);
+        }
+        if head == "pagemenu" {
+            let page = crate::home::MenuTarget::Page;
+            return Some(Message::Home(HomeMessage::OpenMenu(page)));
+        }
+        if head == "movedoc" {
+            let (document, folder) = arg.split_once(':')?;
+            return Some(explorer(ExplorerMessage::MoveTo(
+                self.debug_document(document)?,
+                debug_folder(folder)?,
+            )));
         }
         let (n, rest) = arg.split_once(':').unwrap_or((arg, ""));
         let path = self.debug_project(n)?;

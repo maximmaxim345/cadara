@@ -125,7 +125,8 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   a long menu scrolls. Space and Enter choose the entry.
 - Right, Space or Enter on an entry with a submenu opens it with the ring on
   its first entry, Left closes it and the ring is back on the entry.
-- Esc closes the menu. Tab closes it too and goes on in the page.
+- Esc closes the menu and changes nothing else. Tab closes it too and goes on
+  in the page.
 - When a menu opened with the ring closes, the ring returns to the button that
   opened it, if that button is still there. A dialog that covers the page, like
   Delete, does the same.
@@ -301,6 +302,56 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 - A sketch whose closed profile (curves joined end to end without a branch)
   crosses or touches itself warns "The profile crosses itself, check its
   dimensions." (`profile::chain_crosses_itself`).
+
+## A step someone else changes under its dialog
+
+Another tab, another window or another person can change a step, a joint, a
+placed part or a parameter while its dialog or row is open. The dialog stays
+open with its values, and Accept writes only what was changed in it.
+
+- A step that got another name keeps it, and the dialog, the Design row and
+  the undo steps of the draft take that name at once. Only a name the dialog
+  itself gave (a fillet dragged into a chamfer) is written. An Assembly's
+  dialogs show the old name of a joint or part until they close, and Accept
+  keeps the new one.
+- A step that was deleted leaves its dialog open and previewing, with the
+  warning "The step this dialog edited was deleted since. Accept adds it again
+  as a new step." (Finish in a sketch). Accept puts it back with its name and
+  its id, so steps that read it work again. It goes before the next step of
+  those that followed it, or at the end when none is left, and in any case
+  after the nearest step left of those before it. The rollback bar stays where
+  it is. Cancel leaves the step deleted.
+- Accept adds the deleted step as it was right before its deletion and then
+  makes the edits of the dialog to it, as one entry. So what others changed
+  before they deleted it stays, also when the change and the deletion arrive
+  together, as after working offline. The step is read from the project's
+  history once, when the dialog finds it gone. The edits stay when the
+  deletion turns out undone, or when two people both accept their dialog of
+  the step. One case is lost: a number typed as an expression goes back to
+  that text when the other person, unseen, typed something else for it after
+  undoing the deletion or in their own Accept.
+- A joint or placed part that was deleted does the same with "What this
+  dialog edited was deleted since. Accept adds it again as a new one." It goes
+  to the end of its list. The joints that went with a placed part stay gone.
+  A joint whose part is gone too can't be accepted, nor can a placement whose
+  inline part was deleted with it.
+- When the deleted item comes back before Accept (its deletion is undone),
+  the warning goes, and Accept changes that item. This also holds for a dialog
+  that was cancelled and opened again with Undo. Only a dialog opened from the
+  recovery file adds the step as a new one at the end.
+- The row of a parameter being typed takes the name and value the parameter
+  got elsewhere, except where something was typed, so a typed value goes to
+  the renamed parameter. A field typed back to what it was counts as not
+  typed. When the parameter was deleted, a row with something typed becomes a
+  new row at the end, with the notice "width was deleted since. Enter adds it
+  again.", and any other row closes.
+- An open dialog reads a parameter renamed elsewhere by its new name, and
+  takes the value of one deleted elsewhere, like when it is renamed or deleted
+  in the same window.
+  This also holds for a dialog left open in a tab that was closed meanwhile,
+  once its document opens again, while the project stayed open.
+- Values of a step that change elsewhere show in its open dialog only after
+  it closes. Accept keeps them unless the dialog changed the same input.
 
 ## Why a step fails
 
@@ -944,6 +995,11 @@ in whole millimeters or twentieths of an inch.
   features again.", both with Pick again on Features. The walk only sees
   the part, which no longer holds a deleted step, so the deleted message
   can't name it.
+- A Pattern makes at most 10,000 instances, the original counted
+  (`MAX_COUNT`). Count says "Enter a whole number from 2 to 10000, like 3."
+  past it, and a Pattern whose expression or saved count is larger fails
+  with "Enter a count of 10000 or less." A Pattern of a Pattern can still
+  ask for more in total, which Stop ends (`pending-nodes.md`).
 - A Pattern whose picked feature failed names it: "Hole 1 failed, so
   Pattern 1 can't build." without Pick again, since the feature is what
   needs the repair. When another picked feature still gives something to

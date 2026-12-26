@@ -4,7 +4,7 @@ use crate::build::BuiltAssembly;
 use crate::linkage::JointValue;
 use crate::number::{axis_index, Number, Numbered};
 use crate::swing::{nearest, BallTurn, Swing, MOST_TILT};
-use modeling_module::expression::Parameter;
+use modeling_module::expression::{Parameter, Values};
 use modeling_module::occurrence::Occurrence;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::snap::{
@@ -629,7 +629,7 @@ impl Joint {
         let motion = axis.inverse() * (second.inverse() * first * facing.inverse()) * axis;
 
         let index = axis_index(self.axis);
-        let (resolved, _) = self.resolved(parameters);
+        let (resolved, _) = self.resolved(&Values::new(parameters));
         if self.kind.swings() {
             return self.standing_turn(&resolved.ball_turn(), &motion.rotation);
         }

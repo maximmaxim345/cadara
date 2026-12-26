@@ -8,7 +8,7 @@
 use modeling_module::number::Number;
 use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
-use modeling_module::operation::import::Import;
+use modeling_module::operation::import::{FileFormat, Import};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
@@ -62,6 +62,10 @@ pub fn bracket() -> (Project, DataId) {
             ModelingOperation::Import(Import {
                 attachment,
                 file_name: "box.step".into(),
+                placed_as_written: true,
+                part: None,
+                names: None,
+                format: FileFormat::Step,
             }),
             None,
         )

@@ -1,0 +1,424 @@
+//! History shows the branches of a project, previews them, and starts, switches to, renames and
+//! deletes one (`docs/specs/branches.md` sections 2 to 4).
+//!
+//! The shell sets the projects folder process wide, so each test holds [`serial`] while it runs.
+#![cfg(debug_driver)]
+
+use cadara_lib::harness::ShellHarness;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+fn serial() -> MutexGuard<'static, ()> {
+    static SERIAL: Mutex<()> = Mutex::new(());
+    SERIAL.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+const TAKEN: &str = "Enter a name no other branch of this project has.";
+
+fn has(dump: &[String], text: &str) -> bool {
+    dump.iter().any(|line| line.contains(text))
+}
+
+fn marks(shell: &ShellHarness) -> Vec<String> {
+    let mark = |line: &String| line.contains("history mark").then(|| line.clone());
+    shell.history_dump().iter().filter_map(mark).collect()
+}
+
+fn add_datum(shell: &mut ShellHarness) {
+    shell.workspace_msg("add:datum");
+    shell.workspace_msg("plane:xy");
+    shell.workspace_msg("accept");
+}
+
+/// The number of datum steps of the Part on screen.
+fn datums(shell: &ShellHarness) -> usize {
+    let view = shell.project_view().expect("a project is open");
+    let data = shell.tab_data().expect("a tab is open");
+    view.open_data_by_id::<modeling_module::ModelingModule>(data)
+        .expect("the tab shows a part")
+        .persistent
+        .steps()
+        .len()
+}
+
+/// A Part named Bracket with two datums, made on Main.
+fn bracket() -> ShellHarness {
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newproject:Workshop");
+    shell.msg("newdoc");
+    shell.msg("docrename");
+    shell.msg("docname:Bracket");
+    shell.msg("doccommit");
+    add_datum(&mut shell);
+    add_datum(&mut shell);
+    shell
+}
+
+/// The same with a branch Tall, open, that has a third datum.
+fn with_tall() -> ShellHarness {
+    let mut shell = bracket();
+    shell.msg("branch:new:Tall");
+    add_datum(&mut shell);
+    shell
+}
+
+#[test]
+fn a_project_with_one_branch_offers_only_to_start_one() {
+    let _serial = serial();
+    let mut shell = bracket();
+    assert!(!shell.shows_text("Main"));
+    shell.msg("history");
+    assert!(shell.shows_text("Branch from here"));
+    for text in ["Main", "All branches", "Switch project"] {
+        assert!(!shell.shows_text(text), "{text}");
+    }
+}
+
+#[test]
+fn a_branch_starts_from_the_selected_point_as_it_showed() {
+    let _serial = serial();
+    let mut shell = bracket();
+    shell.msg("history");
+    shell.msg("historypoint:3");
+    shell.click_text("Branch from here");
+    assert!(shell.shows_text("Create and switch"));
+    shell.msg("branchaccept");
+    assert_eq!(shell.open_branch(), "Variant 1");
+    assert!(shell.history_dump().is_empty(), "the tab can edit");
+    assert_eq!(datums(&shell), 1);
+    assert!(shell.shows_text("Variant 1"), "the title box names it");
+
+    add_datum(&mut shell);
+    shell.msg("history");
+    let marks = marks(&shell);
+    assert!(has(&marks, "Fork"), "{marks:?}");
+    assert!(has(&marks, "\"Started Variant 1 from Main\""), "{marks:?}");
+    assert_eq!(marks.len(), 5, "{marks:?}");
+
+    shell.msg("present");
+    shell.msg("branch:switch:Main");
+    assert_eq!(datums(&shell), 2);
+    assert!(shell.shows_text("Main"));
+}
+
+#[test]
+fn a_branch_starts_from_the_selected_point_of_one_another_window_just_deleted() {
+    let _serial = serial();
+    let mut first = with_tall();
+    first.msg("save");
+    let mut second = first.another_window();
+    second.resize(1280.0, 800.0);
+    second.msg("openproject:0");
+    second.msg("opendoc:0");
+    assert_eq!(datums(&second), 3);
+    first.msg("branch:switch:Main");
+    first.msg("branch:delete:Tall");
+    first.msg("save");
+
+    let mut view = second.saved_view().expect("the tab drew a frame");
+    view.yaw += 0.4;
+    second.show_camera(&view);
+    second.msg("history");
+    second.msg("historypoint:3");
+    second.msg("branchfromhere");
+    second.msg("branchaccept");
+    assert_eq!(second.branches(), ["Main", "Variant 1"]);
+    assert_eq!(second.open_branch(), "Variant 1");
+    assert_eq!(datums(&second), 1);
+    let told = second.file_banner().expect("the window says so");
+    let shows = "Tall was deleted there, so the project shows Variant 1 now.";
+    assert!(told.contains(shows), "{told}");
+}
+
+#[test]
+fn a_name_another_branch_has_is_refused_and_the_dialog_stays() {
+    let _serial = serial();
+    let mut shell = bracket();
+    shell.msg("history");
+    shell.msg("historypoint:2");
+    shell.msg("branchfromhere");
+    for name in ["main", "_"] {
+        shell.msg(&format!("branchname:{name}"));
+        shell.msg("branchaccept");
+        assert!(shell.shows_text(TAKEN), "{name}");
+        assert_eq!(shell.branches(), ["Main"]);
+    }
+    let dump = shell.history_dump();
+    assert!(has(&dump, "selected change 2 of 4"), "{dump:?}");
+    shell.key_in_field("branch-name", "Escape");
+    assert!(!shell.shows_text("Create and switch"));
+    assert!(
+        !shell.history_dump().is_empty(),
+        "Esc closes the dialog alone"
+    );
+}
+
+#[test]
+fn another_branch_is_a_preview_until_the_project_switches() {
+    let _serial = serial();
+    let mut shell = with_tall();
+    shell.msg("branch:switch:Main");
+    shell.msg("history");
+    assert!(!shell.shows_text("Switch project"));
+    shell.msg("branchpick:Tall");
+    shell.settle_view();
+    let dump = shell.history_dump();
+    assert!(has(&dump, "branch Tall, the project on Main"), "{dump:?}");
+    assert!(has(&dump, "Read only · Tall · Present"), "{dump:?}");
+    assert!(shell.shows_text("Preview only. The project is still on Main."));
+    assert_eq!(shell.open_branch(), "Main");
+
+    shell.msg("present");
+    assert_eq!((shell.open_branch().as_str(), datums(&shell)), ("Main", 2));
+
+    shell.msg("history");
+    shell.msg("branchpick:Tall");
+    shell.msg("historyprev");
+    shell.click_text("Switch project");
+    assert!(shell.shows_text("Switch New project to Tall?"));
+    shell.msg("branchcancel");
+    assert_eq!(shell.open_branch(), "Main");
+    shell.msg("switchproject");
+    shell.key("Enter");
+    assert_eq!((shell.open_branch().as_str(), datums(&shell)), ("Tall", 3));
+    assert!(shell.history_dump().is_empty());
+}
+
+#[test]
+fn the_questions_name_drafts_only_while_the_open_branch_has_one() {
+    let _serial = serial();
+    let mut shell = with_tall();
+    // A draft on the other branch stays there whatever is asked on this one.
+    shell.workspace_msg("add:datum");
+    shell.msg("branch:switch:Main");
+    for draft in [false, true] {
+        let stay = if draft {
+            shell.workspace_msg("add:datum");
+            " Your drafts stay on Main."
+        } else {
+            ""
+        };
+        shell.msg("history");
+        shell.click_text("Branch from here");
+        let new = format!("Starts the whole New project project from Main.{stay}");
+        assert!(shell.shows_text(&new), "{new} {:?}", shell.texts());
+        shell.msg("branchcancel");
+        shell.msg("branchpick:Tall");
+        shell.click_text("Switch project");
+        let switch = format!("Every tab of this project shows the latest state of Tall.{stay}");
+        assert!(shell.shows_text(&switch), "{switch} {:?}", shell.texts());
+        shell.msg("branchcancel");
+        shell.msg("present");
+    }
+}
+
+#[test]
+fn all_branches_show_a_row_each_and_a_name_picks_its_branch() {
+    let _serial = serial();
+    let mut shell = with_tall();
+    shell.msg("branch:switch:Main");
+    add_datum(&mut shell);
+    shell.msg("history");
+    let one = marks(&shell).len();
+    shell.click_text("All branches");
+    assert!(shell.shows_text("One line"));
+    let all = marks(&shell);
+    assert_eq!(
+        all.len(),
+        one + 2,
+        "the start of Tall and its change: {all:?}"
+    );
+
+    shell.click_text("Tall");
+    let dump = shell.history_dump();
+    assert!(has(&dump, "branch Tall, the project on Main, all branches"));
+    // Back along Tall's row onto the row of Main it came from.
+    shell.key("Home");
+    let dump = shell.history_dump();
+    assert!(has(&dump, "selected change 1 of"), "{dump:?}");
+    shell.click_text("One line");
+    assert_eq!(marks(&shell).len(), one);
+}
+
+#[test]
+fn a_merge_joins_the_timeline_of_what_it_changed() {
+    let _serial = serial();
+    let mut shell = with_tall();
+    shell.msg("branch:switch:Main");
+    shell.msg("branch:merge:Tall");
+    assert_eq!(datums(&shell), 3);
+    shell.msg("history");
+    let marks = marks(&shell);
+    assert!(has(&marks, "Merge { used: false }"), "{marks:?}");
+    assert!(
+        has(&marks, "\"Merged Tall into Main · Added Datum 3\""),
+        "{marks:?}"
+    );
+}
+
+#[test]
+fn a_document_a_branch_lacks_shows_an_empty_view_and_the_timeline_goes_on() {
+    let _serial = serial();
+    let mut shell = bracket();
+    shell.msg("branch:new:Tall");
+    shell.msg("newdoc");
+    shell.msg("docrename");
+    shell.msg("docname:Table");
+    shell.msg("doccommit");
+    shell.msg("history");
+    shell.msg("branchpick:Main");
+    assert!(shell.shows_text("Table doesn't exist at this point of Main."));
+    assert!(
+        shell.found_tools("measure").is_empty(),
+        "it has nothing to work on"
+    );
+    shell.key("m");
+    shell.msg("historyprev");
+    assert!(shell.shows_text("Table doesn't exist at this point of Main."));
+    shell.msg("branchpick:Tall");
+    shell.catch_up();
+    assert!(!shell.shows_text("Table doesn't exist at this point of Main."));
+    let dump = shell.history_dump();
+    assert!(has(&dump, "selected present"), "{dump:?}");
+}
+
+#[test]
+fn the_menu_renames_and_deletes_a_branch() {
+    let _serial = serial();
+    let mut shell = with_tall();
+    shell.msg("branch:switch:Main");
+    shell.msg("history");
+    shell.msg("branchmenu");
+    assert!(shell.shows_text("Delete Main"));
+    assert!(shell.shows_text("Switch to another branch first."));
+    shell.msg("branchrename:Tall");
+    shell.msg("branchname:High");
+    shell.msg("branchaccept");
+    assert_eq!(shell.branches(), ["Main", "High"]);
+
+    shell.msg("branchpick:High");
+    shell.msg("branchmenu");
+    shell.click_text("Delete High");
+    assert!(shell.shows_text("Delete the branch High?"));
+    shell.msg("branchaccept");
+    assert_eq!(shell.branches(), ["Main"]);
+    let dump = shell.history_dump();
+    assert!(has(&dump, "selected present"), "{dump:?}");
+    assert!(!shell.shows_text("Preview only. The project is still on Main."));
+}
+
+#[test]
+fn leaving_history_closes_the_dialog_of_a_branch() {
+    let _serial = serial();
+    let mut shell = bracket();
+    shell.msg("history");
+    shell.msg("branchfromhere");
+    shell.msg("home");
+    shell.msg("tab:1");
+    assert!(!shell.shows_text("Create and switch"));
+}
+
+#[test]
+fn another_tab_in_history_closes_the_dialog_of_a_branch() {
+    let _serial = serial();
+    let mut shell = with_tall();
+    shell.msg("newdoc");
+    shell.msg("history");
+    shell.msg("tab:1");
+    shell.msg("history");
+    shell.msg("branchrename:Tall");
+    assert!(shell.shows_text("Rename Tall"));
+    shell.msg("tab:2");
+    assert!(!shell.history_dump().is_empty(), "it is in History too");
+    assert!(!shell.shows_text("Rename Tall"));
+    shell.msg("tab:1");
+    assert!(!shell.shows_text("Rename Tall"));
+}
+
+/// A Part on Main with `count` branches more, named B1 and on.
+fn with_branches(count: usize) -> ShellHarness {
+    let mut shell = bracket();
+    for number in 1..=count {
+        shell.msg(&format!("branch:new:B{number}"));
+        shell.msg("branch:switch:Main");
+    }
+    shell
+}
+
+#[test]
+fn many_branches_scroll_in_the_menu_above_rename_and_delete() {
+    let _serial = serial();
+    let mut shell = with_branches(20);
+    for (width, height) in [(1280.0, 800.0), (390.0, 844.0), (844.0, 390.0)] {
+        shell.resize(width, height);
+        shell.msg("history");
+        shell.msg("branchpick:B3");
+        shell.msg("branchmenu");
+        for text in ["Rename B3", "Delete B3"] {
+            let at = shell.text_bounds(text).expect("the menu shows it");
+            let end = at.y + at.height;
+            assert!(at.y > 0.0 && end < height, "{text} at {at:?} of {height}");
+        }
+        shell.msg("escape");
+        shell.msg("present");
+    }
+}
+
+#[test]
+fn the_rows_scroll_to_the_picked_branch() {
+    let _serial = serial();
+    let mut shell = with_branches(20);
+    shell.msg("history");
+    shell.msg("allbranches");
+    assert_eq!(shell.branch_rows_scroll(), Some(0.0));
+    shell.msg("branchpick:B3");
+    assert_eq!(shell.branch_rows_scroll(), Some(0.0), "four rows show");
+    shell.msg("branchpick:B15");
+    assert_eq!(
+        shell.branch_rows_scroll(),
+        Some(360.0),
+        "it is the last of them"
+    );
+    shell.msg("allbranches");
+    assert_eq!(shell.branch_rows_scroll(), None);
+}
+
+#[test]
+fn rows_of_branches_whose_parent_is_deleted_keep_its_changes() {
+    let _serial = serial();
+    let mut shell = with_tall();
+    shell.msg("branch:new:Low");
+    add_datum(&mut shell);
+    shell.msg("branch:switch:Tall");
+    shell.msg("branch:new:Wide");
+    shell.msg("branch:delete:Tall");
+    assert_eq!(shell.branches(), ["Main", "Low", "Wide"]);
+    shell.msg("history");
+    for branch in ["Low", "Wide"] {
+        shell.msg(&format!("branchpick:{branch}"));
+        let selected = |shell: &ShellHarness| {
+            let dump = shell.history_dump();
+            let line = dump.iter().find(|line| line.contains("selected"));
+            line.map(|line| line.split("selected").nth(1).unwrap().to_owned())
+        };
+        shell.msg("historyprev");
+        let alone = selected(&shell);
+        shell.msg("allbranches");
+        assert_eq!(selected(&shell), alone, "{branch}");
+        shell.msg("allbranches");
+    }
+}
+
+#[test]
+fn a_phone_held_sideways_has_the_buttons_in_the_top_row() {
+    let _serial = serial();
+    let mut shell = with_tall();
+    shell.resize(844.0, 390.0);
+    shell.msg("history");
+    shell.msg("branchpick:Main");
+    for text in ["All branches", "Branch from here", "Switch project"] {
+        assert!(shell.shows_text(text), "{text}");
+    }
+    shell.msg("allbranches");
+    assert!(shell.shows_text("One line"));
+}

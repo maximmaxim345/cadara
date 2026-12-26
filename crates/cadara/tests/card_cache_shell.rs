@@ -6,11 +6,13 @@ use cadara_lib::harness::ShellHarness;
 use storage::layout::card_cache_path;
 use workspace_kit::ui::library::{replays, scan, Listing};
 
+fn card(project: &std::path::Path) -> serde_json::Value {
+    serde_json::from_slice(&std::fs::read(card_cache_path(project)).unwrap()).unwrap()
+}
+
 /// The documents of the `card.cache` of `project`, in one order.
 fn kept_documents(project: &std::path::Path) -> Vec<serde_json::Value> {
-    let card: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(card_cache_path(project)).unwrap()).unwrap();
-    let mut documents = card["documents"].as_array().unwrap().clone();
+    let mut documents = card(project)["documents"].as_array().unwrap().clone();
     documents.sort_by_key(|d| d["id"].to_string());
     documents
 }
@@ -31,11 +33,13 @@ fn a_restarted_app_lists_the_projects_it_wrote_without_replaying_them() {
     shell.restart();
     assert_eq!(replays() - before, 0);
 
+    let user = serde_json::from_value(card(&project)["user"].clone()).unwrap();
     std::fs::remove_file(card_cache_path(&project)).unwrap();
     let before = replays();
     let _ = scan(
         shell.projects_dir(),
         &modules::registry(),
+        user,
         &Listing::default(),
         &[],
     );

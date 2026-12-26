@@ -38,13 +38,13 @@ pub fn per_session_reached(entries: &[&LogEntry]) -> (BTreeSet<usize>, HashMap<u
 }
 
 /// The walk of one session so far, which goes on as the session writes more entries.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Walk {
     scopes: HashMap<Option<DataId>, Scope>,
 }
 
 /// The entries of one scope of a session an `Undo` or a `Redo` can reach.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 struct Scope {
     active: BTreeSet<usize>,
     redo: Vec<usize>,

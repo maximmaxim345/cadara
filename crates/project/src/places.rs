@@ -4,8 +4,7 @@
 use crate::folder::apply_folder_change;
 use crate::history::LogKey;
 use crate::oplog::Change;
-use crate::replay::{State, ViewReport};
-use crate::rules::Rules;
+use crate::replay::{GivesRules, State, ViewReport};
 use crate::{DocumentId, FolderPath, Path};
 use std::collections::BTreeSet;
 
@@ -84,7 +83,7 @@ impl FolderEvent {
     }
 
     /// Whether the entry at `key`, which names `path`, comes after this event for its writer.
-    fn seen(&self, rules: &Rules, key: &LogKey, path: &Path) -> bool {
+    fn seen(&self, rules: &dyn GivesRules, key: &LogKey, path: &Path) -> bool {
         had(rules, &self.entry, key)
             || self
                 .left
@@ -99,8 +98,8 @@ fn covers(folder: &Path, path: &Path) -> bool {
 }
 
 /// Whether the writer of `key` had the entry at `earlier`, which can be the same.
-fn had(rules: &Rules, earlier: &LogKey, key: &LogKey) -> bool {
-    earlier == key || rules.used(earlier, key)
+fn had(rules: &dyn GivesRules, earlier: &LogKey, key: &LogKey) -> bool {
+    earlier == key || rules.rules().used(earlier, key)
 }
 
 /// Where the path an entry names lies now.
@@ -114,7 +113,13 @@ struct Followed {
 /// The path `asked` of the entry at `key` once everything its writer had not seen happened to the
 /// folders around it, in key order, as if the entry had come first. `folder` says that a folder
 /// goes there, which a deleted one of the same path takes along.
-fn follow(state: &State, rules: &Rules, key: &LogKey, asked: &Path, folder: bool) -> Followed {
+fn follow(
+    state: &State,
+    rules: &dyn GivesRules,
+    key: &LogKey,
+    asked: &Path,
+    folder: bool,
+) -> Followed {
     let mut path = asked.clone();
     let mut gone = None;
     let mut way = Way::new(*key, asked.clone());
@@ -154,7 +159,7 @@ fn follow(state: &State, rules: &Rules, key: &LogKey, asked: &Path, folder: bool
 }
 
 /// Where the parent of the folder `asked` the entry at `key` names lies now.
-fn parent_of(state: &State, rules: &Rules, key: &LogKey, asked: &Path) -> FolderPath {
+fn parent_of(state: &State, rules: &dyn GivesRules, key: &LogKey, asked: &Path) -> FolderPath {
     let FolderPath::Path(parent) = asked.parent() else {
         return FolderPath::Root;
     };
@@ -169,7 +174,12 @@ fn parent_of(state: &State, rules: &Rules, key: &LogKey, asked: &Path) -> Folder
 /// writer had not seen took it, then where they took folders inside it on their own, each with
 /// whether it is gone, moved into a deleted folder. From then on the path means a new folder to
 /// its writer.
-fn taken_along(state: &mut State, rules: &Rules, key: LogKey, asked: &Path) -> Vec<(Path, bool)> {
+fn taken_along(
+    state: &mut State,
+    rules: &dyn GivesRules,
+    key: LogKey,
+    asked: &Path,
+) -> Vec<(Path, bool)> {
     let mut paths = vec![(asked.clone(), false)];
     let mut followed = false;
     for event in &mut state.folder_events {
@@ -202,7 +212,7 @@ fn taken_along(state: &mut State, rules: &Rules, key: LogKey, asked: &Path) -> V
 
 /// Applies `change` of the entry at `key`, which records what its writer had seen, when it puts
 /// down a folder, moves one or deletes one, or moves a document, `false` for every other change.
-pub fn apply(state: &mut State, rules: &Rules, key: LogKey, change: &Change) -> bool {
+pub fn apply(state: &mut State, rules: &dyn GivesRules, key: LogKey, change: &Change) -> bool {
     match change {
         Change::MoveDocument { id, new_folder } => {
             let name = state
@@ -236,7 +246,7 @@ pub fn apply(state: &mut State, rules: &Rules, key: LogKey, change: &Change) -> 
 /// Puts the document `id` at the path `asked` of the entry at `key`: along with the folders
 /// moved since, out of folders another writer deleted into the parent of the topmost, and with
 /// a number after its name while another document has that path.
-pub fn place(state: &mut State, rules: &Rules, key: LogKey, id: DocumentId, asked: &Path) {
+pub fn place(state: &mut State, rules: &dyn GivesRules, key: LogKey, id: DocumentId, asked: &Path) {
     if !state.documents.contains_key(&id) {
         return;
     }
@@ -300,7 +310,7 @@ fn note_folders(state: &mut State, folder: &Path) {
 
 /// Moves a folder with everything inside it, then settles each document it moved like one put
 /// down there. A folder deleted apart moves nothing, also when its path holds a new one.
-fn move_folder(state: &mut State, rules: &Rules, key: LogKey, asked: &Path, new: &Path) {
+fn move_folder(state: &mut State, rules: &dyn GivesRules, key: LogKey, asked: &Path, new: &Path) {
     let deleted_apart = follow(state, rules, &key, asked, true).gone;
     let deleted = deleted_apart.is_some();
     let Followed {
@@ -406,7 +416,7 @@ fn move_folder(state: &mut State, rules: &Rules, key: LogKey, asked: &Path, new:
 /// Deletes a folder under every path it and its subfolders have now, moving the documents left
 /// inside, which the writer had not seen there, into its parent. Where a move put the folder into
 /// another one the writer had, what they had in that one stays.
-fn delete_folder(state: &mut State, rules: &Rules, key: LogKey, asked: &Path) {
+fn delete_folder(state: &mut State, rules: &dyn GivesRules, key: LogKey, asked: &Path) {
     let parent = parent_of(state, rules, &key, asked);
     let folders = taken_along(state, rules, key, asked);
     for (folder, _) in folders.into_iter().filter(|(_, gone)| !gone) {

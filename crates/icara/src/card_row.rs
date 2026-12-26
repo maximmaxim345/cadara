@@ -67,7 +67,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for CardRow<'_, Messa
             .iter_mut()
             .zip(scratch)
             .map(|(card, scratch)| {
-                let tree = crate::share_row::scratch_tree(scratch, card);
+                let tree = crate::share::scratch_tree(scratch, card);
                 card.as_widget_mut()
                     .layout(tree, renderer, &free)
                     .size()

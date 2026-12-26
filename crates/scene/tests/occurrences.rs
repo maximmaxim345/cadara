@@ -3,11 +3,9 @@ use std::sync::Arc;
 use std::ops::Range;
 
 use model_mesh::mesh_cache::{MeshCache, SharedModel};
-use model_mesh::rich_mesh::{mesh_of, mesh_with, RichMesh};
-use modeling_module::occurrence::Occurrence;
+use model_mesh::rich_mesh::{mesh_with, RichMesh};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::transfer::{ModelIndex, Reader, Writer};
-use occara::shape::Compound;
 use scene::{Geometry, NO_BODY};
 use uuid::Uuid;
 
@@ -143,9 +141,9 @@ fn a_source_mesh_stays_the_same_when_its_first_occurrence_moves_or_hides() {
     assert_eq!(placed.occurrences()[1].key, moved.occurrences()[1].key);
 }
 
-type Read = (Uuid, Vec<[u32; 3]>, Vec<u32>, Vec<u32>, Vec<Range<u32>>);
+type Read = (Vec<[u32; 3]>, Vec<u32>, Vec<u32>, Vec<Range<u32>>);
 
-/// Each source mesh's id, position bits, indices, bodies and face spans.
+/// Each source mesh's position bits, indices, bodies and face spans.
 fn read(geometry: &Geometry) -> Vec<Read> {
     geometry
         .meshes()
@@ -157,7 +155,6 @@ fn read(geometry: &Geometry) -> Vec<Read> {
                 .map(|p| p.to_array().map(f32::to_bits))
                 .collect();
             (
-                mesh.id(),
                 bits,
                 mesh.indices().to_vec(),
                 mesh.bodies().to_vec(),
@@ -168,34 +165,25 @@ fn read(geometry: &Geometry) -> Vec<Read> {
 }
 
 #[test]
-fn a_mesh_sent_from_the_worker_reads_the_source_meshes_the_worker_made() {
+fn an_assembly_sent_from_the_worker_reads_the_source_meshes_the_worker_made() {
     let sources = sources();
     for (_, part) in &sources.0 {
         mesh_with(part);
     }
     let built = assembly(&sources);
-    mesh_with(&built);
-    let worker = shown(&built);
-    let made = read(&Geometry::of(&worker));
-    let mut writer = Writer::new();
-    let index = writer.model(&built);
-    let (reader, index): (Reader, ModelIndex) =
-        Reader::read(&writer.finish(&index).unwrap()).unwrap();
-    drop((worker, built));
-    let page = shown(reader.model(index).unwrap());
+    let made = read(&Geometry::of(&shown(&built)));
 
-    assert!(page.pieces[0].parts[0].mesh.is_none());
     assert_eq!(made.len(), 2);
-    assert!(made.iter().all(|(_, positions, ..)| !positions.is_empty()));
-    assert_eq!(read(&Geometry::of(&page)), made);
+    assert!(made.iter().all(|(positions, ..)| !positions.is_empty()));
+    assert_eq!(read(&Geometry::of(&sent(&built))), made);
 }
 
-/// What the page shows of `built`, which the worker meshed, after the worker sends it.
+/// What the page shows of `built` after the worker sends it.
 fn sent(built: &Arc<BuiltModel>) -> Arc<RichMesh> {
     let mut writer = Writer::new();
     let index = writer.model(built);
     let (reader, index): (Reader, ModelIndex) =
-        Reader::read(&writer.finish(&index).unwrap()).unwrap();
+        Reader::read(&writer.message(&index).unwrap()).unwrap();
     shown(reader.model(index).unwrap())
 }
 
@@ -331,56 +319,16 @@ fn a_part_hidden_inside_a_placed_assembly_draws_nothing_but_keeps_its_bodies() {
     assert_eq!(geometry.body_count(), 5);
 }
 
-#[test]
-fn a_part_sent_from_the_worker_is_read_from_its_mesh_and_not_its_shape() {
-    let sources = sources();
-    for (_, part) in &sources.0 {
-        mesh_with(part);
-    }
-    let built = assembly(&sources);
-    mesh_with(&built);
-    let hollow = |part: &Arc<BuiltModel>| {
-        let mut model = (**part).clone();
-        model.shape = Compound::builder().build();
-        model.derived.set(mesh_of(part));
-        Arc::new(model)
-    };
-    let mut copy = (*built).clone();
-    copy.occurrences = built
-        .occurrences
-        .iter()
-        .map(|o| Occurrence {
-            source: hollow(&o.source),
-            ..o.clone()
-        })
-        .collect();
-    copy.derived.set(mesh_of(&built));
-    let page = Geometry::of(&sent(&Arc::new(copy)));
-    let shown = built.occurrences.iter().filter(|o| o.shown);
-
-    assert_eq!(page.occurrences().len(), 3);
-    for (occurrence, placed) in page.occurrences().iter().zip(shown) {
-        let positions = page.meshes()[occurrence.mesh].positions();
-        assert!(!positions.is_empty());
-        assert_eq!(positions, mesh_of(&placed.source).mesh.vertices);
-    }
-}
-
 /// One body of a part comes that way, since the worker meshes only what it builds.
 #[test]
-fn a_part_sent_without_its_mesh_is_its_own_run_of_the_world_mesh_at_every_depth() {
+fn a_part_sent_without_its_mesh_is_placed_from_the_one_the_page_makes_at_every_depth() {
     let sources = sources();
     let built = at_three_depths(&sources, [-100.0, 0.0, 0.0], mesh_with);
     let geometry = Geometry::of(&sent(&built));
 
-    assert_eq!(geometry.meshes().len(), 6);
+    assert_eq!(geometry.meshes().len(), 2, "the plate and the post");
+    assert_eq!(geometry.occurrences().len(), 6);
     assert_lands_on_the_world_mesh(&geometry);
-    for occurrence in geometry.occurrences() {
-        let mesh = &geometry.meshes()[occurrence.mesh];
-        let world = &geometry.world_positions()[occurrence.world.vertices.clone()];
-        assert_eq!(occurrence.transform, glam::DAffine3::IDENTITY);
-        assert_eq!(mesh.positions(), world);
-    }
 }
 
 #[test]

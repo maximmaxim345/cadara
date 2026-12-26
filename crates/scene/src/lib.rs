@@ -40,13 +40,8 @@
 //! from `f64` to `f32`, and its [`SourceMesh::id`] is that of the kernel's meshing. For a
 //! placed part both depend only on its built model, not on where its occurrences are placed
 //! or which are shown, so a renderer can key work such as an acceleration structure on the
-//! id. The mesh of an assembly built in a Web Worker arrives without its source meshes: each
-//! part's is read from the mesh the worker sent with that part, the first time a renderer
-//! asks, on the thread that asks, which parses that whole mesh. Source meshes stay shared by
-//! id while a geometry holds them, so a mesh landing with the same parts reads none of them
-//! again. One body of a part arrives with no mesh of its own: on the web its source mesh is
-//! the occurrence's run of the world mesh, at the identity transform, with an id that follows
-//! the occurrence's key, so its instances share nothing.
+//! id. Source meshes stay shared by id while a geometry holds them, so a mesh landing with the
+//! same parts rounds none of them again.
 //!
 //! The scene also holds the world mesh: the triangles of every occurrence already moved, as
 //! the kernel placed them in `f64`. Picking tests these triangles and the rasterizer draws
@@ -84,8 +79,7 @@
 //!
 //! # What a renderer implements
 //!
-//! To draw the scene: every occurrence's source mesh (or its run of the world mesh, also where
-//! a source mesh is empty because the mesh a part arrived with does not read), each
+//! To draw the scene: every occurrence's source mesh (or its run of the world mesh), each
 //! body in its slot's look, clipped by every plane of [`Scene::clip`] with the inside of a cut
 //! drawn as a cap, seen through [`Scene::view`] at the aspect of its own target. To carry the
 //! overlay layer: a [`depth::DepthImage`] of the visible surface by the convention of

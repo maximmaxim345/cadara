@@ -169,8 +169,10 @@
 #![warn(clippy::nursery)]
 #![warn(clippy::pedantic)]
 
+mod admission;
 mod attachment;
 mod beside;
+mod bounds;
 mod branch;
 mod branches;
 mod checkpoint;
@@ -179,11 +181,13 @@ mod document;
 mod duplicate;
 pub mod fixed;
 mod folder;
+mod follower;
 pub mod format;
 mod graph;
 mod growing;
 mod history;
 mod hooks;
+mod lookup;
 mod merge;
 mod migration;
 mod module_data;
@@ -192,10 +196,12 @@ mod oplog;
 mod places;
 mod private;
 mod project;
+mod proposal;
 mod reach;
 mod read_only;
 mod receive;
 mod references;
+mod refused;
 mod renumber;
 mod repairs;
 mod replay;
@@ -218,12 +224,16 @@ use std::fmt::Debug;
 use std::sync::Arc;
 
 // Public reexports
-pub use attachment::{Attachment, AttachmentId, ParseAttachmentIdError};
+pub use admission::{
+    Admission, AdmitError, Denial, Grant, Judged, Participant, ParticipantId, SessionKey, Verdict,
+};
+pub use attachment::{Attachment, AttachmentId, KeptRead, ParseAttachmentIdError};
 pub use beside::ReadBesideError;
+pub use bounds::MAX_TEXT;
 pub use branch::BranchId;
 pub use branches::{
     Branch, BranchLine, BranchList, BranchListArgs, BranchesModule, CreateBranchError,
-    NoBranchState, OpenBranch, OpenBranchArgs,
+    DeleteBranchError, NoBranchState, OpenBranch, OpenBranchArgs, RenameBranchError,
 };
 pub use checkpoint::CheckpointId;
 pub use data::DataId;
@@ -238,28 +248,34 @@ pub use document::PathCreationError;
 pub use document::PlannedDocument;
 pub use duplicate::DuplicateDocumentError;
 pub use folder::{CreateFolderError, MoveDocumentError, MoveFolderError};
+pub use follower::{CatchUpError, CaughtUp, Follower, News, NotCaughtUp};
 pub use growing::GrowingLog;
 pub use history::{
-    ChangeDescription, EntryDescription, EntryKind, History, HistoryError, LogKey, Mark, Relation,
+    entry_label, ChangeDescription, EntryDescription, EntryKind, Fork, History, HistoryError,
+    LinePoint, LogKey, Mark, PointKind, Relation,
 };
 pub use hooks::{
     Around, BuiltOn, EditsObjects, FieldWrite, FieldWrites, Followed, Naming, Put, RemapReferences,
-    StandIn, StandIns, TakenHistory, TakenObject, TakesHistories, TextAt, Went,
+    SolvesParts, StandIn, StandIns, TakenHistory, TakenObject, TakesHistories, TextAt, Went,
 };
 pub use merge::MergeError;
 pub use module_data::{ModuleId, ModuleRegistry, ModuleVersions, VersionError};
 pub use oplog::{Change, LogEntry, LogPayload};
 pub use private::{Access, WriteRefusal};
 pub use project::ProjectView;
+pub use proposal::{
+    AcceptMergeError, MergeBehind, MergeProposal, MergeSide, Merged, ProposeMergeError,
+};
 pub use read_only::UserStateAt;
 pub use receive::{
     Delivery, Invalid, LoadReport, MAX_CLOCK, MAX_OLD_CLOCK, MAX_REFUSED, MAX_WAITING_BYTES,
 };
 pub use references::DataReferences;
+pub use refused::{OutdatedCopy, RefusedWork};
 pub use repairs::LostEdit;
 pub use replay::ViewReport;
 pub use replica::{ReadChangesError, ViewChanges};
-pub use review::{ReviewItem, StaleChoice};
+pub use review::{ChooseError, ReviewItem};
 pub use saved::{FromBytesError, Loaded, ToBytesError};
 pub use tracked::AccessRecorder;
 pub use tracked::CacheValidator;
@@ -384,11 +400,14 @@ impl ChangeBuilder {
 
     /// Plans adding `bytes` as an attachment, stored with the changes once applied.
     pub fn add_attachment(&mut self, bytes: Vec<u8>) -> AttachmentId {
-        let id = AttachmentId::of(&bytes);
-        self.changes.push(PendingChange::AddAttachment(
-            id,
-            Arc::new(Attachment::new(bytes)),
-        ));
+        self.add_shared_attachment(Arc::new(Attachment::new(bytes)))
+    }
+
+    /// Like [`Self::add_attachment`], keeping the values computed from `attachment` before.
+    pub fn add_shared_attachment(&mut self, attachment: Arc<Attachment>) -> AttachmentId {
+        let id = attachment.id();
+        self.changes
+            .push(PendingChange::AddAttachment(id, attachment));
         id
     }
 
@@ -474,6 +493,13 @@ pub struct Project {
     /// Chronological list of entries required to rebuild the entire [`ProjectView`] excluding
     /// shared and session data
     log: Vec<LogEntry>,
+    /// Where each of the first [`Project::indexed`] entries lies in the log, for receiving.
+    positions: HashMap<LogKey, usize>,
+    indexed: usize,
+    /// What those entries hold, and the ones put aside.
+    lookup: lookup::Lookup,
+    /// How often entries left the log.
+    times_dropped: u64,
     /// The entries of the log no other entry names.
     heads: BTreeSet<LogKey>,
     /// Entries received whose history has not arrived and the refused keys, kept beside the file
@@ -579,6 +605,10 @@ impl Default for Project {
             branch: BranchId::default(),
             lamport_clock: 0,
             log: Vec::default(),
+            positions: HashMap::new(),
+            indexed: 0,
+            lookup: lookup::Lookup::default(),
+            times_dropped: 0,
             heads: BTreeSet::new(),
             received: receive::Received::default(),
             load_reports: Vec::new(),
@@ -607,7 +637,7 @@ impl ProjectSource for Project {
 }
 
 /// Errors that can occur when creating a project view
-#[derive(thiserror::Error, Debug)]
+#[derive(thiserror::Error, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProjectViewError {
     /// Attempted to load data for a module that isn't registered
     #[error("The module {0} is used, but not registered in the registry")]
@@ -691,6 +721,27 @@ impl Project {
         as_of: u64,
     ) -> Result<ProjectView, ProjectViewError> {
         let latest = as_of == u64::MAX;
+        let replay = self.replayed(reg, branch, as_of)?;
+        let parts = if latest {
+            let mut state = replay.state.clone().into_view(reg);
+            self.apply_private(reg, branch, &mut state.0)?;
+            self.keep_replay(replay);
+            state
+        } else {
+            replay.state.into_view(reg)
+        };
+        self.finish_view(reg, parts, self.user)
+    }
+
+    /// The replay [`Project::create_view_at`] shows, which with `as_of` `u64::MAX` goes on from the
+    /// one kept and leaves none.
+    fn replayed(
+        &self,
+        reg: &ModuleRegistry,
+        branch: BranchId,
+        as_of: u64,
+    ) -> Result<replay::Replay, ProjectViewError> {
+        let latest = as_of == u64::MAX;
         let cached = if latest {
             self.replay
                 .lock()
@@ -722,18 +773,15 @@ impl Project {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .put(branch, self.user, line);
-        let parts = if latest {
-            let mut state = replay.state.clone().into_view(reg);
-            self.apply_private(reg, branch, &mut state.0)?;
-            *self
-                .replay
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(replay);
-            state
-        } else {
-            replay.state.into_view(reg)
-        };
-        self.finish_view(reg, parts, self.user)
+        Ok(replay)
+    }
+
+    /// Keeps `replay` of the whole log for the next view to go on from.
+    fn keep_replay(&self, replay: replay::Replay) {
+        *self
+            .replay
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(replay);
     }
 
     /// How many views of this project went over its whole log, for tests of what does not.
@@ -805,7 +853,17 @@ impl Project {
             }
         }
 
-        Ok(ProjectView {
+        Ok(self.view_of(reg, (data, documents, folders, reports, fixed), viewer))
+    }
+
+    /// The view of this project holding `parts` for `viewer`.
+    fn view_of(
+        &self,
+        reg: &ModuleRegistry,
+        (data, documents, folders, reports, fixed): replay::ViewParts,
+        viewer: UserId,
+    ) -> ProjectView {
+        ProjectView {
             user: viewer,
             data,
             documents,
@@ -816,7 +874,7 @@ impl Project {
             copy_of: self.copy_of,
             reports,
             fixed,
-        })
+        }
     }
 
     /// Creates a new empty project
@@ -848,8 +906,15 @@ impl Project {
             branch: self.branch,
             lamport_clock: self.lamport_clock,
             log: self.log.clone(),
+            positions: HashMap::new(),
+            indexed: 0,
+            lookup: lookup::Lookup::default(),
+            times_dropped: self.times_dropped,
             heads: self.heads.clone(),
-            received: self.received.clone(),
+            received: receive::Received {
+                deferred: false,
+                ..self.received.clone()
+            },
             load_reports: Vec::new(),
             private: private::Private {
                 held: self.private.held,
@@ -888,6 +953,7 @@ impl Project {
             received: receive::Received::default(),
             private: private::Private {
                 access: Access::Edit,
+                key: None,
                 ..self.private.clone()
             },
             ..self.fork_replica(self.user)
@@ -916,7 +982,7 @@ impl Project {
         self.session
     }
 
-    /// Number of entries in the log, which only ever grows.
+    /// Number of entries in the log, which grows except in [`Project::drop_refused`].
     #[must_use]
     pub const fn log_len(&self) -> usize {
         self.log.len()
@@ -939,18 +1005,7 @@ impl Project {
     /// Ids of every attachment the log adds, also in undone or invisible entries.
     #[must_use]
     pub fn attachment_ids(&self) -> BTreeSet<AttachmentId> {
-        self.log
-            .iter()
-            .filter_map(|entry| match &entry.payload {
-                LogPayload::Changes(changes) => Some(changes),
-                _ => None,
-            })
-            .flatten()
-            .filter_map(|change| match change {
-                Change::AddAttachment(id) => Some(*id),
-                _ => None,
-            })
-            .collect()
+        self.log.iter().flat_map(LogEntry::attachments).collect()
     }
 
     /// Ids the log adds whose bytes this replica does not hold.
@@ -989,6 +1044,12 @@ impl Project {
         self.unlogged.contains(&id)
     }
 
+    /// The attachment `id`, `None` while its bytes are missing.
+    #[must_use]
+    pub fn attachment(&self, id: AttachmentId) -> Option<&Arc<Attachment>> {
+        self.attachments.get(&id)
+    }
+
     /// Stores the bytes of an attachment the log adds without logging anything.
     ///
     /// # Errors
@@ -1012,11 +1073,13 @@ impl Project {
     }
 
     /// Wall-clock time of the latest logged change to each document of
-    /// `view`, by the document or any data it holds in `view`.
+    /// `view`, by the document or any data it holds in `view`. A change made on another branch
+    /// counts once the open branch holds it.
     #[must_use]
     pub fn document_edit_times(
         &self,
         view: &ProjectView,
+        reg: &ModuleRegistry,
     ) -> HashMap<DocumentId, std::time::SystemTime> {
         let owner: HashMap<DataId, DocumentId> = view
             .documents
@@ -1024,7 +1087,23 @@ impl Project {
             .flat_map(|(id, d)| d.data.iter().map(move |data| (*data, *id)))
             .collect();
         let mut times: HashMap<DocumentId, std::time::SystemTime> = HashMap::new();
+        let elsewhere: BTreeSet<SessionId> = self
+            .log
+            .iter()
+            .filter(|entry| {
+                matches!(entry.payload, LogPayload::NewSession { branch, .. } if branch != self.branch)
+            })
+            .map(|entry| entry.session)
+            .collect();
+        let brought = (!elsewhere.is_empty()).then(|| {
+            let rules = rules::Rules::new(&self.log, reg);
+            rules.effective(self.branch, &rules.up_to(replay::Upto::Tip))
+        });
         for entry in &self.log {
+            let here = !elsewhere.contains(&entry.session);
+            if !here && !brought.as_ref().is_some_and(|b| b.contains(&entry.key())) {
+                continue;
+            }
             let LogPayload::Changes(changes) = &entry.payload else {
                 continue;
             };
@@ -1038,6 +1117,7 @@ impl Project {
                     Change::CreateData { id, .. }
                     | Change::MoveData { id, .. }
                     | Change::Transaction { id, .. }
+                    | Change::Resolve { id: Some(id), .. }
                     | Change::UserTransaction { id, .. } => owner.get(id).copied(),
                     _ => None,
                 };
@@ -1181,6 +1261,14 @@ impl Project {
         let refusal = self.write_refusal();
         if let Some(refusal) = refusal.filter(|_| cb.writes_log() && !user_state) {
             return Err(refusal.into());
+        }
+        self.index_log();
+        let shared = |change: &PendingChange| match change {
+            PendingChange::Change(change) => self.writes_shared([change], reg),
+            _ => false,
+        };
+        if matches!(self.private.access, Access::OwnBranch(_)) && cb.changes.iter().any(shared) {
+            return Err(WriteRefusal::SharedByBranches.into());
         }
         let private = refusal.is_some() || (user_state && self.keeps_private());
         let session = (!private).then(|| self.ensure_session());
@@ -1476,7 +1564,9 @@ impl Project {
         if let Some(s) = self.session {
             return s;
         }
-        let new_session = SessionId::new();
+        let key = self.private.key;
+        let new_session =
+            key.map_or_else(SessionId::new, |key| key.session(self.uuid, self.branch));
         let (root, name) = if self.version_1_writer {
             (None, None)
         } else {
@@ -1611,13 +1701,18 @@ impl Project {
     }
 
     /// A guest's local copy of the host's project: before it writes anything it takes the host's
-    /// project id and the root of the host's fixed ids.
+    /// project id and the root of the host's fixed ids. It may only view until the host gives it
+    /// more ([`Project::set_grant`]).
     #[must_use]
     pub fn for_guest(project: uuid::Uuid, root: uuid::Uuid, user: UserId) -> Self {
         Self {
             uuid: project,
             given_root: Some(root),
             user,
+            private: private::Private {
+                access: Access::View,
+                ..private::Private::default()
+            },
             ..Self::default()
         }
     }
@@ -1644,6 +1739,29 @@ impl Project {
         self.user
     }
 
+    /// The display name of every user who wrote under one, the last of each in the order of the
+    /// log.
+    #[must_use]
+    pub fn user_names(&self) -> HashMap<UserId, String> {
+        let mut named: Vec<_> = self
+            .log
+            .iter()
+            .filter_map(|entry| match &entry.payload {
+                LogPayload::NewSession {
+                    user,
+                    name: Some(name),
+                    ..
+                } => Some((entry.key(), *user, name)),
+                _ => None,
+            })
+            .collect();
+        named.sort_by_key(|(key, ..)| *key);
+        named
+            .into_iter()
+            .map(|(_, user, name)| (user, name.clone()))
+            .collect()
+    }
+
     /// What breaks a rule of the stored form in the file this project was loaded from, each
     /// reported once: the project loads and replays such entries as written.
     #[must_use]
@@ -1658,22 +1776,25 @@ impl Project {
     }
 }
 
-/// Milliseconds since the Unix epoch.
+/// Milliseconds since the Unix epoch by the device's clock, as entries of the log carry them.
 #[cfg(not(target_arch = "wasm32"))]
-fn now_wall_clock() -> u64 {
+#[must_use]
+pub fn now_wall_clock() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
-// wasm32-unknown-unknown has no wall clock, so SystemTime::now() panics. Read
-// the browser clock instead.
+/// Milliseconds since the Unix epoch by the browser's clock, as entries of the log carry them.
+///
+/// `wasm32-unknown-unknown` has no wall clock, so `SystemTime::now()` panics there.
 #[cfg(target_arch = "wasm32")]
+#[must_use]
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "the browser clock is a non-negative whole number of milliseconds"
 )]
-fn now_wall_clock() -> u64 {
+pub fn now_wall_clock() -> u64 {
     js_sys::Date::now().max(0.0) as u64
 }

@@ -7,7 +7,8 @@ mod minimal_test_module;
 use minimal_test_module::MinimalTestModule;
 use module::{DataSection, Module};
 use project::{
-    format, ChangeBuilder, DataId, GrowingLog, ModuleRegistry, Project, ToBytesError, UserId,
+    format, ChangeBuilder, DataId, Denial, GrowingLog, ModuleRegistry, Project, ToBytesError,
+    UserId,
 };
 use serde::{Deserialize, Serialize};
 use std::cell::Cell;
@@ -189,6 +190,39 @@ fn a_log_that_does_not_go_on_from_the_saved_one_is_saved_whole() {
     note(&mut other, &reg, data, "theirs again");
     save(&mut growing, &other, &reg);
     save(&mut growing, &Project::new(), &reg);
+}
+
+/// The host refused two edits and later sent one of them back, behind an edit of its own. So the
+/// log is as long as before and ends with the same entry.
+#[test]
+#[wasm_bindgen_test]
+fn a_log_whose_middle_was_dropped_is_saved_whole() {
+    let reg = registry();
+    let mut host = Project::new();
+    let data = document::<NoteModule>(&mut host, &reg, "/a");
+    let edited = |text: &str| {
+        let mut copy = host.fork_replica(UserId::new());
+        note(&mut copy, &reg, data, text);
+        copy
+    };
+    let (mut guest, window, other) = (edited("refused"), edited("sent back"), edited("other"));
+    let shared = host.log_len();
+    guest.merge_remote(&window, &reg).unwrap();
+    let mut growing = GrowingLog::default();
+    save(&mut growing, &guest, &reg);
+    let (len, last) = (guest.log_len(), guest.log().last().unwrap().key());
+
+    let refused = guest.log()[shared..].iter().map(|entry| entry.key());
+    let refused = refused.map(|key| (key, Denial::ViewOnly)).collect();
+    let work = guest.refused_work(&refused).unwrap();
+    guest.drop_refused(&work).unwrap();
+    for sent in [&other, &window] {
+        host.merge_remote(sent, &reg).unwrap();
+        guest.receive(&host.missing_in(&guest), &reg);
+    }
+    assert_eq!(guest.log_len(), len);
+    assert_eq!(guest.log().last().unwrap().key(), last);
+    save(&mut growing, &guest, &reg);
 }
 
 #[test]

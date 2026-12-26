@@ -143,7 +143,15 @@ impl PartWorkspace {
     pub(crate) fn catch_up(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
         self.follow_units(cx);
         self.cancelled.take_if(|c| !c.holds(cx.project));
+        let renamed = self.follow_parameters(cx);
+        self.follow_edited_step(cx);
+        if renamed {
+            self.apply_typed_numbers(cx);
+        }
+        let row = self.follow_edited_parameter(cx);
         self.turn_landed_cut(cx);
+        self.poll_new_file(cx);
+        self.poll_picked_image(cx);
         self.accept_landed(cx);
         self.land_export(cx);
         self.guard_sketch(cx);
@@ -243,6 +251,7 @@ impl PartWorkspace {
         }
         placement = iced::Task::batch([
             placement,
+            row,
             opened,
             placed_text,
             self.open_double_tapped(cx),
@@ -307,7 +316,11 @@ impl PartWorkspace {
         self.sync_fillet_highlight(&cx.read());
         Self::sync_transform_highlight(&cx.read());
         Self::sync_picked_image(&cx.read());
-        iced::Task::batch([placement, self.show_new_row(&cx.read())])
+        iced::Task::batch([
+            placement,
+            self.show_new_row(&cx.read()),
+            self.sync_comments(cx),
+        ])
     }
 
     /// Tells the view whether the active field takes one pick, so a drag in it draws no box.

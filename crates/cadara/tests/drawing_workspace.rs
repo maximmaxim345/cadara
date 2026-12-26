@@ -1,64 +1,32 @@
 //! Views of parts and assemblies on the sheet of a drawing (`docs/specs/drawings.md`).
 //!
-//! The project is the baseline `drawing`: the Part `Plate` of 80 x 50 x 8 mm with four holes,
-//! the Assembly `Two plates` and a drawing of each. The one of the plate shows it from the
-//! front, the top and the Iso corner.
-//!
 //! Touch density is process wide, so each test holds [`serial`] while it runs.
 #![cfg(debug_driver)]
 
+mod common;
+
 use assembly_module::assembly::{AssemblyTransaction, InstanceChange, InstanceTarget};
+use assembly_module::explosion::ExplosionChange;
 use cadara_lib::harness::ShellHarness;
+use common::drawing::{
+    at, drawing, explode, lifted, line, number, on_screen, open, pair, pick, serial, sheet_point,
+    showing, source_of, with_exploded_view, Written, LID_OFF,
+};
 use drawing_module::{
-    Direction, Drawing, DrawingModule, DrawingTransaction, ProjectionAngle, Scale, Shows, Side,
+    Direction, DrawingModule, DrawingTransaction, Paper, ProjectionAngle, Scale, Shows, Side,
     ViewChange,
 };
 use iced::{mouse, touch, Point};
+use modeling_module::expression::Parameter;
 use modeling_module::operation::hole::Hole;
 use modeling_module::operation::sketch::{Point2D, SketchPlane};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, Delete, ModelingTransaction};
 use modeling_module::ModelingModule;
 use project::DataId;
-use std::sync::{Mutex, MutexGuard, PoisonError};
 
-/// Keeps the tests of this file from running at the same time in one process.
-fn serial() -> MutexGuard<'static, ()> {
-    static SERIAL: Mutex<()> = Mutex::new(());
-    SERIAL.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// The shell with the document `name` of the baseline on screen, built and drawn.
-fn showing(name: &str) -> ShellHarness {
-    let mut shell = ShellHarness::new();
-    shell.resize(1400.0, 900.0);
-    shell.add_project("Drawing", include_bytes!("data/baselines/drawing.cadara"));
-    shell.resize(1400.0, 900.0);
-    shell.msg("openproject:0");
-    open(&mut shell, name);
-    shell
-}
-
-fn open(shell: &mut ShellHarness, name: &str) {
-    pick(shell, name);
-    shell.settle();
-}
-
-fn pick(shell: &mut ShellHarness, name: &str) {
-    shell.click_text(name);
-    if shell.tab_kind().is_none() {
-        shell.double_click_text(name);
-    }
-    // Lets go of the row, which the window does when the button comes up.
-    shell.key("Escape");
-}
-
-fn drawing(shell: &ShellHarness) -> Drawing {
-    let view = shell.project_view().expect("a tab is on screen");
-    let data = shell.tab_data().expect("a tab is on screen");
-    let drawing = view.open_data_by_id::<DrawingModule>(data);
-    drawing.expect("the tab shows a drawing").persistent.clone()
-}
+/// The middle of the room above the title block of a landscape A4 sheet.
+const MIDDLE: [f64; 2] = [153.5, 116.0];
 
 /// What the views of the first sheet show, from where and where they lie.
 fn views(shell: &ShellHarness) -> Vec<(DataId, Direction, [f64; 2])> {
@@ -68,44 +36,16 @@ fn views(shell: &ShellHarness) -> Vec<(DataId, Direction, [f64; 2])> {
                 source,
                 direction,
                 at,
+                ..
             } => (source, direction, at.map(drawing_module::Finite::get)),
             Shows::Side { .. } => panic!("the drawing has no side view"),
         })
         .collect()
 }
 
-/// The number after `key` in the dump line `line`.
-fn number(line: &str, key: &str) -> f64 {
-    let at = line.find(key).unwrap_or_else(|| panic!("{key} in {line}")) + key.len();
-    let digits: String = (line[at..].chars())
-        .take_while(|c| c.is_ascii_digit() || *c == '.' || *c == '-')
-        .collect();
-    digits.parse().expect("a number")
-}
-
 /// How often the workspace asked for lines.
 fn asks(shell: &ShellHarness) -> f64 {
     number(&shell.dump()[0], "line asks=")
-}
-
-/// The dump line of the view `name`.
-fn line(shell: &ShellHarness, name: &str) -> String {
-    let dump = shell.dump();
-    let start = format!("view {name} ");
-    (dump.iter())
-        .find(|line| line.starts_with(&start))
-        .unwrap_or_else(|| panic!("the sheet shows {name}: {dump:#?}"))
-        .clone()
-}
-
-/// Where the middle of the view `name` shows.
-fn on_screen(shell: &ShellHarness, name: &str) -> Point {
-    let line = line(shell, name);
-    let place = &line[line.find("screen=").expect("a place on screen")..];
-    let (x, y) = place.split_once(", ").expect("two numbers");
-    #[expect(clippy::cast_possible_truncation, reason = "pixels")]
-    let point = Point::new(number(x, "(") as f32, number(&format!("({y}"), "(") as f32);
-    point
 }
 
 #[test]
@@ -116,7 +56,7 @@ fn a_new_drawing_of_a_part_shows_its_front_in_the_middle_of_a_sheet() {
     shell.msg("newdrawing");
     shell.settle();
     assert_eq!(shell.tab_kind(), Some("Drawing"));
-    assert_eq!(views(&shell), [(part, Direction::Front, [148.5, 105.0])]);
+    assert_eq!(views(&shell), [(part, Direction::Front, MIDDLE)]);
     let line = line(&shell, "Front");
     assert!(
         line.contains("scale=1:1") && line.contains("size=(80.00, 8.00)"),
@@ -133,6 +73,29 @@ fn a_new_drawing_of_a_part_shows_its_front_in_the_middle_of_a_sheet() {
     assert!(!view.is_some_and(|view| view.documents().any(|d| d.name() == "Plate drawing 2")));
 }
 
+/// What stands in the title block and beside the border.
+fn texts(shell: &ShellHarness) -> String {
+    let dump = shell.dump();
+    let texts = dump.iter().find(|line| line.starts_with("texts="));
+    texts.expect("a sheet is on screen").clone()
+}
+
+#[test]
+fn the_title_block_names_the_document_and_the_scale() {
+    let _serial = serial();
+    let mut shell = showing("Plate");
+    shell.msg("newdrawing");
+    shell.settle();
+    let shown = texts(&shell);
+    for text in ["Plate drawing 2", "1:1", "1/1", "A4", "mm"] {
+        assert!(shown.contains(&format!("{text:?}")), "{text} in {shown}");
+    }
+    shell.workspace_msg("editsheet");
+    shell.workspace_msg("scale:1:2");
+    let shown = texts(&shell);
+    assert!(shown.contains("\"1:2\""), "previewed: {shown}");
+}
+
 #[test]
 fn a_new_drawing_of_an_assembly_shows_all_its_parts() {
     let _serial = serial();
@@ -140,10 +103,7 @@ fn a_new_drawing_of_an_assembly_shows_all_its_parts() {
     let assembly = shell.tab_data().unwrap();
     shell.msg("newdrawing");
     shell.settle();
-    assert_eq!(
-        views(&shell),
-        [(assembly, Direction::Front, [148.5, 105.0])]
-    );
+    assert_eq!(views(&shell), [(assembly, Direction::Front, MIDDLE)]);
     let line = line(&shell, "Front");
     // 180 x 8 mm at the scale of the sheet.
     assert!(
@@ -186,7 +146,7 @@ fn a_drawing_without_a_sheet_gets_one_with_its_first_view() {
     assert!(shown.contains("size=(160.00, 100.00)"), "{shown}");
     shell.workspace_msg("accept");
     shell.settle();
-    assert_eq!(views(&shell), [(part, Direction::Top, [148.5, 105.0])]);
+    assert_eq!(views(&shell), [(part, Direction::Top, MIDDLE)]);
 
     shell.msg("undo");
     assert_eq!(
@@ -214,8 +174,8 @@ fn new_views_keep_clear_of_the_others() {
     let places: Vec<_> = views(&shell).into_iter().map(|(_, _, at)| at).collect();
     assert_eq!(
         places[1],
-        [148.5 + 40.0 + 10.0 + 40.0, 105.0],
-        "on the right"
+        [153.5, 116.0 - 4.0 - 10.0 - 25.0],
+        "below, since the border is too near on the right"
     );
     let box_of = |name: &str| {
         let line = line(&shell, name);
@@ -383,20 +343,20 @@ fn the_dialog_undoes_its_choices_and_cancel_changes_nothing() {
 #[test]
 fn the_dialog_greys_undo_and_redo_only_where_the_drawing_has_a_step() {
     let _serial = serial();
-    let held = Some("Press Accept or Cancel in the open dialog first");
+    let held = || Some("Press Accept or Cancel in the open dialog first".to_string());
     let mut shell = showing("Plate drawing");
     shell.workspace_msg("deleteview:2");
     shell.workspace_msg("deleteview:1");
     shell.msg("undo");
-    assert_eq!(shell.undo_tips(), [None; 2]);
+    assert_eq!(shell.undo_tips(), [None, None]);
     shell.workspace_msg("editview:0");
-    assert_eq!(shell.undo_tips(), [held; 2]);
+    assert_eq!(shell.undo_tips(), [held(), held()]);
     shell.workspace_msg("viewfrom:left");
-    assert_eq!(shell.undo_tips(), [None, held], "the dialog has a step");
+    assert_eq!(shell.undo_tips(), [None, held()], "the dialog has a step");
     shell.workspace_msg("cancel");
     shell.msg("redo");
     shell.workspace_msg("editview:0");
-    assert_eq!(shell.undo_tips(), [held, None], "nothing to redo");
+    assert_eq!(shell.undo_tips(), [held(), None], "nothing to redo");
 }
 
 #[test]
@@ -421,7 +381,9 @@ fn an_earlier_state_shows_its_views_and_changes_nothing() {
     shell.msg("historypoint:1");
     shell.settle();
     let at = on_screen(&shell, "Front");
-    assert_eq!(shell.dump().len(), 2, "{:#?}", shell.dump());
+    let dump = shell.dump();
+    let shown = dump.iter().filter(|line| line.starts_with("view "));
+    assert_eq!(shown.count(), 1, "{dump:#?}");
     shell.drag_view(&[
         at,
         Point::new(at.x + 30.0, at.y),
@@ -641,13 +603,6 @@ fn add_failing_hole(shell: &mut ShellHarness, data: DataId) {
     });
 }
 
-fn source_of(shell: &ShellHarness, name: &str) -> DataId {
-    let view = shell.project_view().expect("a tab is on screen");
-    let mut documents = view.documents();
-    let named = documents.find(|document| document.name() == name);
-    named.expect("the project holds it").primary()
-}
-
 #[test]
 fn a_failed_step_marks_the_view_and_keeps_its_lines() {
     let _serial = serial();
@@ -830,19 +785,22 @@ fn a_tap_with_two_fingers_says_what_it_undid() {
     }
 }
 
+#[test]
+fn a_tap_with_two_fingers_beside_export_undoes_and_keeps_it_open() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    shell.workspace_msg("deleteview:0");
+    shell.workspace_msg("export");
+    shell.settle();
+    shell.tap_with_two_fingers_at(Point::new(700.0, 500.0));
+    assert_eq!(shell.notice().as_deref(), Some("Undid delete view"));
+    assert_eq!(views(&shell).len(), 3);
+    assert!(shell.shows_text("Format"), "Export stays open");
+}
+
 /// Width and height the dump gives the view `name`.
 fn size(shell: &ShellHarness, name: &str) -> [f64; 2] {
     pair(&line(shell, name), "size=(")
-}
-
-/// Where the dump places the middle of the view `name`.
-fn at(shell: &ShellHarness, name: &str) -> [f64; 2] {
-    pair(&line(shell, name), "at=(")
-}
-
-fn pair(line: &str, key: &str) -> [f64; 2] {
-    let rest = &line[line.find(key).expect("the pair is there")..];
-    [number(rest, key), number(rest, ", ")]
 }
 
 /// Adds the side `side` of the view `of` with the dialog.
@@ -889,6 +847,103 @@ fn a_side_view_shows_the_side_in_line_with_its_view() {
     shell.msg("undo");
     shell.msg("undo");
     assert_eq!(drawing(&shell).sheets()[0].views().len(), 1);
+}
+
+/// The new drawing of the plate in a window of 1440 x 900.
+fn new_drawing() -> ShellHarness {
+    let mut shell = showing("Plate");
+    shell.resize(1440.0, 900.0);
+    shell.msg("newdrawing");
+    shell.settle();
+    shell
+}
+
+/// The new drawing with the dialog of a side view of its front open, laid out.
+fn side_dialog() -> ShellHarness {
+    let mut shell = new_drawing();
+    shell.workspace_msg("sideview");
+    lay_out(&mut shell);
+    shell
+}
+
+/// Draws the window until the dialog has its height and the sheet lies as it asks.
+fn lay_out(shell: &mut ShellHarness) {
+    assert!(shell.comes_to_rest(), "the window comes to rest");
+    shell.settle();
+}
+
+/// The left edge of the view `name` on screen.
+fn left_edge(shell: &ShellHarness, name: &str) -> f64 {
+    let half = size(shell, name)[0] / 2.0 * number(&shell.dump()[0], "zoom=");
+    f64::from(on_screen(shell, name).x) - half
+}
+
+/// The right edge of the floating dialog, whose footer the two buttons fill.
+fn dialog_edge(shell: &ShellHarness) -> f64 {
+    let accept = shell.text_bounds("Accept").expect("the dialog is open");
+    let cancel = shell.text_bounds("Cancel").expect("the dialog is open");
+    f64::from(accept.center_x() + (accept.center_x() - cancel.center_x()) / 2.0)
+}
+
+#[test]
+fn a_new_side_view_shows_beside_the_dialog_and_the_sheet_stays_there() {
+    let _serial = serial();
+    let mut shell = new_drawing();
+    let (front, zoom) = (
+        on_screen(&shell, "Front"),
+        number(&shell.dump()[0], "zoom="),
+    );
+    shell.workspace_msg("sideview");
+    lay_out(&mut shell);
+    assert!(
+        left_edge(&shell, "draft") >= dialog_edge(&shell),
+        "{} under the dialog that ends at {}",
+        left_edge(&shell, "draft"),
+        dialog_edge(&shell)
+    );
+    let moved = on_screen(&shell, "Front");
+    assert!(moved.x > front.x, "{moved:?} was {front:?}");
+    assert_near([0.0, moved.y], [0.0, front.y], "only as far as needed");
+    assert!((number(&shell.dump()[0], "zoom=") - zoom).abs() < 1e-9);
+
+    shell.workspace_msg("accept");
+    lay_out(&mut shell);
+    assert_near(travel(&shell, "Front", moved), [0.0, 0.0], "Accept");
+}
+
+#[test]
+fn a_new_view_clear_of_the_dialog_leaves_the_sheet_alone() {
+    let _serial = serial();
+    let mut shell = new_drawing();
+    let front = on_screen(&shell, "Front");
+    shell.workspace_msg("baseview");
+    lay_out(&mut shell);
+    assert!(left_edge(&shell, "draft") >= dialog_edge(&shell));
+    assert_near(travel(&shell, "Front", front), [0.0, 0.0], "a base view");
+}
+
+#[test]
+fn a_sheet_moved_or_a_view_dragged_beside_the_dialog_stays_where_it_was_put() {
+    let _serial = serial();
+    let mut shell = side_dialog();
+    // Dropped half under the dialog.
+    let from = on_screen(&shell, "draft");
+    swipe(&mut shell, false, from, [-120.0, 0.0], false);
+    lay_out(&mut shell);
+    assert_near(travel(&shell, "draft", from), [-120.0, 0.0], "the view");
+
+    let mut shell = side_dialog();
+    let front = on_screen(&shell, "Front");
+    let beside = Point::new(front.x, front.y - 100.0);
+    swipe(&mut shell, false, beside, [-120.0, 0.0], false);
+    lay_out(&mut shell);
+    assert_near(travel(&shell, "Front", front), [-120.0, 0.0], "the sheet");
+    // The view goes elsewhere and back, both times placed by the dialog.
+    for side in ["above", "right"] {
+        shell.workspace_msg(&format!("viewside:{side}"));
+        lay_out(&mut shell);
+    }
+    assert_near(travel(&shell, "Front", front), [-120.0, 0.0], "the sheet");
 }
 
 #[test]
@@ -986,6 +1041,30 @@ fn a_view_can_have_its_own_scale_which_its_sides_take() {
         [80.0, 8.0],
         "that of the sheet again"
     );
+}
+
+#[test]
+fn a_view_with_its_own_scale_says_so_on_the_sheet_and_in_the_file() {
+    let _serial = serial();
+    let mut shell = with_side();
+    let labelled = |shell: &ShellHarness, name: &str| line(shell, name).contains("label=1:2 ");
+    let dxf = Written::new("dxf");
+    dxf.export(&mut shell);
+    assert!(!dxf.read().contains("\n1:2\n"));
+    shell.workspace_msg("editview:0");
+    shell.workspace_msg("scale:1:2");
+    shell.settle();
+    assert!(labelled(&shell, "Front"), "previewed");
+    shell.workspace_msg("accept");
+    assert!(labelled(&shell, "Front") && labelled(&shell, "Right"));
+    dxf.export(&mut shell);
+    assert_eq!(dxf.read().matches("\n1:2\n").count(), 2);
+
+    // The scale of the sheet needs no label.
+    shell.workspace_msg("editsheet");
+    shell.workspace_msg("scale:1:2");
+    shell.workspace_msg("accept");
+    assert!(!labelled(&shell, "Front") && !labelled(&shell, "Right"));
 }
 
 #[test]
@@ -1286,23 +1365,591 @@ fn a_dialog_names_the_view_that_passes_the_border() {
     let says = |shell: &mut ShellHarness, scale: &str| {
         shell.workspace_msg(&format!("scale:{scale}"));
         shell.settle();
+        let known = ["passes the border", "no room", "too large"];
         let mut texts = shell.texts().into_iter();
-        texts.find(|text| text.contains("passes the border"))
+        texts.find(|text| known.iter().any(|known| text.contains(known)))
     };
     // The side view lies left of the front view, 80 and 50 mm wide on a sheet of 297.
     shell.workspace_msg("editview:0");
     assert_eq!(says(&mut shell, "1:1"), None);
     let side = Some("Right passes the border of the sheet.".to_owned());
     assert_eq!(says(&mut shell, "3:2"), side);
-    let own = Some("It passes the border of the sheet.".to_owned());
-    assert_eq!(says(&mut shell, "5:1"), own);
+    let large = Some(
+        "Front is too large for the sheet. Choose a smaller scale or a larger sheet.".to_owned(),
+    );
+    assert_eq!(says(&mut shell, "5:1"), large);
     shell.workspace_msg("cancel");
     shell.workspace_msg("editview:1");
-    assert_eq!(says(&mut shell, "3:1"), own);
+    let own = Some("It passes the border of the sheet.".to_owned());
+    assert_eq!(says(&mut shell, "2:1"), own);
+    let room = "There is no room for Right next to Front. Choose a smaller scale or a larger sheet, or move Front.";
+    assert_eq!(says(&mut shell, "3:1"), Some(room.to_owned()));
     shell.workspace_msg("cancel");
     shell.workspace_msg("editsheet");
     assert_eq!(says(&mut shell, "3:2"), side);
     assert_eq!(says(&mut shell, "1:1"), None);
+}
+
+/// A new drawing of the assembly of two plates at 1:2, its front view and the view from the right of
+/// it, and a way to move the second plate until the front view is `wide` millimeters of paper.
+fn with_growing_side() -> (ShellHarness, impl Fn(&mut ShellHarness, f64)) {
+    let mut shell = showing("Two plates");
+    let assembly = shell.tab_data().unwrap();
+    shell.msg("newdrawing");
+    shell.settle();
+    add_side(&mut shell, 0, "right");
+    let view = shell.project_view().unwrap();
+    let data = view.open_data_by_id::<assembly_module::AssemblyModule>(assembly);
+    let second = data.unwrap().persistent.instances()[1].clone();
+    let widen = move |shell: &mut ShellHarness, wide: f64| {
+        let mut placement = second.placement;
+        // 180 mm of model take 90 mm of paper now.
+        placement.translation[0] += (wide - 90.0) * 2.0;
+        shell.change_assembly(
+            assembly,
+            AssemblyTransaction::EditInstance {
+                id: second.id,
+                change: InstanceChange::SetPlacement(placement),
+            },
+        );
+        shell.settle();
+    };
+    (shell, widen)
+}
+
+#[test]
+fn a_side_view_stays_on_the_sheet_when_the_assembly_grows() {
+    let _serial = serial();
+    let (mut shell, widen) = with_growing_side();
+    let saved = drawing(&shell);
+    let [front, right] = ["Front", "Right"].map(|name| at(&shell, name));
+    let side = size(&shell, "Right")[0];
+    assert!((right[0] - (front[0] - 45.0 - 20.0 - side / 2.0)).abs() < 1e-9);
+
+    // Enough room for both, though not for the gap.
+    let wide = 2.0 * (front[0] - side) - 10.0;
+    widen(&mut shell, wide);
+    let closer = at(&shell, "Right");
+    assert!((closer[0] - side / 2.0).abs() < 1e-3, "{closer:?}");
+    assert!((closer[1] - front[1]).abs() < 1e-9, "in line");
+    assert!(!line(&shell, "Right").contains("misfit"));
+    assert!(!shell.shows_text("There is no room"));
+
+    widen(&mut shell, 280.0);
+    let held = at(&shell, "Right");
+    assert!(
+        held[0].abs() < 1e-9 && (held[1] - front[1]).abs() < 1e-9,
+        "{held:?}"
+    );
+    let says =
+        "There is no room for Right next to Front. Choose a smaller scale or a larger sheet.";
+    assert!(
+        line(&shell, "Right").contains(says),
+        "{}",
+        line(&shell, "Right")
+    );
+    assert!(!line(&shell, "Front").contains("misfit"));
+    assert!(
+        shell.shows_text(says),
+        "the sheet says so: {:#?}",
+        shell.texts()
+    );
+
+    assert_eq!(drawing(&shell), saved, "none of it is written");
+    widen(&mut shell, 90.0);
+    let back = at(&shell, "Right");
+    assert!(
+        (0..2).all(|axis| (back[axis] - right[axis]).abs() < 1e-3),
+        "{back:?}"
+    );
+    assert!(!line(&shell, "Right").contains("misfit"));
+}
+
+#[test]
+fn a_view_larger_than_the_sheet_says_so_until_the_scale_is_smaller() {
+    let _serial = serial();
+    let (mut shell, widen) = with_growing_side();
+    widen(&mut shell, 400.0);
+    let says = "Front is too large for the sheet. Choose a smaller scale or a larger sheet.";
+    assert!(shell.shows_text(says), "{:#?}", shell.texts());
+    // The one selected comes before the first.
+    shell.workspace_msg("selectview:1");
+    assert!(shell.shows_text(
+        "There is no room for Right next to Front. Choose a smaller scale or a larger sheet."
+    ));
+
+    shell.workspace_msg("editsheet");
+    assert!(
+        shell.shows_text(says),
+        "the dialog says it: {:#?}",
+        shell.texts()
+    );
+    shell.workspace_msg("scale:1:10");
+    shell.settle();
+    shell.workspace_msg("accept");
+    shell.settle();
+    assert!(!shell.dump().iter().any(|line| line.contains("misfit")));
+    assert!(!shell
+        .texts()
+        .iter()
+        .any(|text| text.contains("smaller scale")));
+}
+
+#[test]
+fn dragging_a_view_to_the_edge_keeps_its_side_view_on_the_sheet() {
+    let _serial = serial();
+    let mut shell = with_side();
+    let zoom = number(&shell.dump()[0], "zoom=");
+    let gap = |shell: &ShellHarness| match drawing(shell).sheets()[0].views()[1].shows {
+        Shows::Side { gap, .. } => gap.get(),
+        Shows::Model { .. } => panic!("the second view is a side view"),
+    };
+    let drag = |shell: &mut ShellHarness, name: &str, by: f64| {
+        let from = on_screen(shell, name);
+        #[expect(clippy::cast_possible_truncation, reason = "pixels")]
+        let by = (by * zoom) as f32;
+        let path = (0..=10u8).map(|n| Point::new(from.x + by * f32::from(n) / 10.0, from.y));
+        shell.drag_view(&path.collect::<Vec<_>>());
+        shell.settle();
+    };
+    // Toward the side view, which lies on the left in first angle.
+    let start = at(&shell, "Front")[0];
+    drag(&mut shell, "Front", -100.0);
+    let (front, right) = (at(&shell, "Front"), at(&shell, "Right"));
+    assert!((front[0] - (start - 100.0)).abs() < 0.2, "{front:?}");
+    assert!((right[0] - 0.0).abs() < 1e-9, "{right:?}");
+    let says = "There is no room for Right next to Front. Choose a smaller scale or a larger sheet, or move Front.";
+    assert!(shell.shows_text(says), "{:#?}", shell.texts());
+
+    // It has nowhere to go, so a drag of it writes nothing.
+    let before = drawing(&shell);
+    drag(&mut shell, "Right", -30.0);
+    assert_eq!(drawing(&shell), before);
+    drag(&mut shell, "Front", 100.0);
+    assert!((gap(&shell) - 20.0).abs() < 1e-9);
+    let (front, right) = (at(&shell, "Front"), at(&shell, "Right"));
+    assert!(
+        (front[0] - right[0] - 85.0).abs() < 1e-9,
+        "20 mm apart again"
+    );
+    // A drag of the side view stops where its edge meets that of the paper.
+    drag(&mut shell, "Right", -100.0);
+    let right = at(&shell, "Right");
+    assert!((right[0] - 25.0).abs() < 0.01, "{right:?}");
+}
+
+#[test]
+fn a_dialog_names_the_view_on_the_title_block() {
+    let _serial = serial();
+    let mut shell = showing("Plate");
+    shell.msg("newdrawing");
+    shell.settle();
+    let front = drawing(&shell).sheets()[0].views()[0].id;
+    let [x, y] = [200.0, 30.0].map(|at| at.try_into().expect("finite"));
+    change_drawing(
+        &mut shell,
+        DrawingTransaction::EditView {
+            id: front,
+            change: ViewChange::SetPlace([x, y]),
+        },
+    );
+    shell.workspace_msg("editsheet");
+    assert!(shell.shows_text("Front lies on the title block."));
+    shell.workspace_msg("cancel");
+    shell.workspace_msg("editview:0");
+    assert!(shell.shows_text("It lies on the title block."));
+}
+
+#[test]
+fn other_paper_keeps_the_views_in_their_share_of_the_sheet() {
+    let _serial = serial();
+    let mut shell = with_side();
+    let before = [at(&shell, "Front"), at(&shell, "Right")];
+    let asked = asks(&shell);
+    shell.workspace_msg("editsheet");
+    shell.workspace_msg("paper:A3");
+    let sheet = |shell: &ShellHarness| drawing(shell).sheets()[0].clone();
+    // The room of landscape A4 goes from 20, 32 to 287, 200, that of A3 from 20, 32 to 410, 287.
+    let share = |at: f64, from: f64, to: f64, low: f64| (at - low) / from * to + low;
+    let wanted = [
+        share(before[0][0], 267.0, 390.0, 20.0),
+        share(before[0][1], 168.0, 255.0, 32.0),
+    ];
+    let front = at(&shell, "Front");
+    assert!(
+        (0..2).all(|axis| (front[axis] - wanted[axis]).abs() < 0.02),
+        "{front:?}, not {wanted:?}"
+    );
+    // The side view keeps its gap.
+    let gap = before[1][0] - before[0][0];
+    assert!((at(&shell, "Right")[0] - front[0] - gap).abs() < 0.02);
+    assert_eq!(sheet(&shell).paper, Paper::A4, "only previewed");
+
+    shell.workspace_msg("landscape:off");
+    assert!(shell.dump()[0].contains("shown=[297.0, 420.0]"));
+    shell.workspace_msg("landscape:on");
+    shell.workspace_msg("accept");
+    assert_eq!(sheet(&shell).paper, Paper::A3);
+    assert_eq!(at(&shell, "Front"), front);
+    assert_eq!(asks(&shell), asked, "the lines stay the same");
+    assert!(texts(&shell).contains("\"A3\""));
+    shell.msg("undo");
+    assert_eq!(sheet(&shell).paper, Paper::A4);
+    assert_eq!(at(&shell, "Front"), before[0], "one undo takes all back");
+}
+
+#[test]
+fn other_paper_leaves_the_angle() {
+    use ProjectionAngle::{First, Third};
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    for (name, angle) in [("first", First), ("third", Third)] {
+        shell.workspace_msg("editsheet");
+        shell.workspace_msg(&format!("angle:{name}"));
+        shell.workspace_msg("accept");
+        for paper in ["ANSI B", "A3", "custom", "A4"] {
+            shell.workspace_msg("editsheet");
+            shell.workspace_msg("paper:ANSI A");
+            shell.workspace_msg(&format!("paper:{paper}"));
+            shell.workspace_msg("accept");
+            assert_eq!(drawing(&shell).angle(), angle, "{paper}");
+        }
+    }
+}
+
+#[test]
+fn paper_of_its_own_size_is_typed_in_millimeters() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let size = |shell: &ShellHarness| drawing(shell).sheets()[0].size();
+    shell.workspace_msg("editsheet");
+    shell.workspace_msg("paper:custom");
+    assert!(
+        shell.dump()[0].contains("shown=[297.0, 210.0]"),
+        "as it was"
+    );
+    for typed in ["4", "40", "400", "400,5"] {
+        shell.workspace_msg(&format!("typewidth:{typed}"));
+        assert_eq!(
+            shell.shows_text("A length from 50 to 5000 mm."),
+            typed.len() < 3,
+            "{typed}"
+        );
+    }
+    assert!(shell.dump()[0].contains("shown=[400.5, 210.0]"));
+    shell.workspace_msg("typeheight:5001");
+    shell.workspace_msg("accept");
+    assert_eq!(size(&shell), [297.0, 210.0], "the height is refused");
+    shell.workspace_msg("typeheight:80");
+    shell.workspace_msg("accept");
+    assert_eq!(size(&shell), [400.5, 80.0]);
+    assert!(shell.shows_text("400.5 x 80 mm 1:1"));
+
+    // All typing of one side is one step.
+    shell.workspace_msg("editsheet");
+    shell.workspace_msg("typewidth:3");
+    shell.workspace_msg("typewidth:300");
+    shell.workspace_msg("typeheight:200");
+    shell.msg("undo");
+    assert!(shell.dump()[0].contains("shown=[300.0, 80.0]"));
+    shell.msg("undo");
+    assert!(shell.dump()[0].contains("shown=[400.5, 80.0]"));
+    shell.workspace_msg("paper:A4");
+    assert!(
+        shell.dump()[0].contains("shown=[297.0, 210.0]"),
+        "it lay wide"
+    );
+}
+
+#[test]
+fn a_double_click_on_the_title_block_edits_its_texts() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let before = drawing(&shell);
+    let block = sheet_point(&shell, [120.0, 20.0]);
+    shell.click_view(block);
+    shell.click_view(block);
+    assert!(shell.shows_text("Title block") && shell.shows_text("Author"));
+    for typed in ["z", "zo", "zoë łukasz"] {
+        shell.workspace_msg(&format!("typetitle:author={typed}"));
+    }
+    shell.workspace_msg("typetitle:number=PL-01");
+    let shown = texts(&shell);
+    assert!(
+        shown.contains("\"zoë łukasz\"") && shown.contains("\"PL-01\""),
+        "previewed: {shown}"
+    );
+    shell.msg("undo");
+    let shown = texts(&shell);
+    assert!(
+        shown.contains("\"zoë łukasz\"") && !shown.contains("PL-01"),
+        "a field is one step: {shown}"
+    );
+    shell.msg("redo");
+    shell.workspace_msg("typetitle:title=Lid");
+    shell.workspace_msg("typetitle:title=");
+    assert!(texts(&shell).contains("\"Plate drawing\""), "its own name");
+    shell.workspace_msg("typetitle:title=Lid");
+    shell.workspace_msg("accept");
+    let title = drawing(&shell).sheets()[0].title.clone();
+    assert_eq!(
+        [&title.title, &title.author, &title.number, &title.date],
+        ["Lid", "zoë łukasz", "PL-01", ""]
+    );
+    shell.msg("undo");
+    assert_eq!(drawing(&shell), before, "one change");
+}
+
+#[test]
+fn the_title_dialog_names_letters_the_font_lacks() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    shell.workspace_msg("edittitle");
+    shell.workspace_msg("typetitle:material=Größe Ł");
+    let says = "The font of drawings has no 漢, so an empty box stands there.";
+    assert!(!shell.shows_text(says));
+    shell.workspace_msg("typetitle:material=漢漢 steel");
+    assert!(shell.shows_text(says));
+}
+
+/// Width and height of what the DXF file `dxf` holds on the layer `VISIBLE`.
+fn drawn_size(dxf: &str) -> [f64; 2] {
+    let lines: Vec<_> = dxf.lines().map(str::trim).collect();
+    let mut on_layer = false;
+    let (mut low, mut high) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    let entities = lines.iter().position(|line| *line == "ENTITIES").unwrap();
+    for pair in lines[entities + 1..].as_chunks::<2>().0 {
+        let axis = match pair[0] {
+            "8" => {
+                on_layer = pair[1] == "VISIBLE";
+                continue;
+            }
+            "10" | "11" => 0,
+            "20" | "21" => 1,
+            _ => continue,
+        };
+        if on_layer {
+            let at: f64 = pair[1].parse().unwrap();
+            low[axis] = low[axis].min(at);
+            high[axis] = high[axis].max(at);
+        }
+    }
+    [high[0] - low[0], high[1] - low[1]]
+}
+
+fn assert_size(got: [f64; 2], wanted: [f64; 2]) {
+    let near = (0..2).all(|axis| (got[axis] - wanted[axis]).abs() < 1e-6);
+    assert!(near, "{got:?}, not {wanted:?}");
+}
+
+/// The shell with a new drawing of the plate at 1:2 with its front view only, 80 x 8 mm.
+fn at_half() -> ShellHarness {
+    let mut shell = showing("Plate");
+    shell.msg("newdrawing");
+    shell.settle();
+    shell.workspace_msg("editsheet");
+    shell.workspace_msg("scale:1:2");
+    shell.workspace_msg("accept");
+    shell
+}
+
+#[test]
+fn a_sheet_exports_in_paper_size_and_a_view_at_full_size() {
+    let _serial = serial();
+    let mut shell = at_half();
+    let dxf = Written::new("dxf");
+    dxf.export(&mut shell);
+    let sheet = dxf.read();
+    assert_size(drawn_size(&sheet), [40.0, 4.0]);
+    assert!(sheet.contains("Plate drawing 2") && sheet.contains("BORDER"));
+
+    shell.workspace_msg("export");
+    shell.workspace_msg("exportformat:dxf");
+    shell.workspace_msg("exporttext:lines");
+    dxf.export(&mut shell);
+    assert!(
+        !dxf.read().contains("Plate drawing 2"),
+        "its letters are lines"
+    );
+
+    shell.workspace_msg("export");
+    shell.workspace_msg("exportformat:dxf");
+    shell.workspace_msg("exportcontents:0");
+    assert!(shell.shows_text("Plate drawing 2 Front.dxf, 80 x 8 mm at full size."));
+    dxf.export(&mut shell);
+    assert_size(drawn_size(&dxf.read()), [80.0, 8.0]);
+    assert!(!dxf.read().contains("BORDER"));
+
+    let pdf = Written::new("pdf");
+    pdf.export(&mut shell);
+    let written = std::fs::read(&pdf.0).expect("the file was written");
+    assert!(written.starts_with(b"%PDF"));
+    assert!(!shell.shows_text("Cancel"), "the dialog closes");
+}
+
+#[test]
+fn export_names_a_view_without_lines_and_warns_of_a_failed_step() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let part = source_of(&shell, "Plate");
+    shell.workspace_msg("export");
+    assert!(shell.shows_text("Plate drawing.pdf, A4, 297 x 210 mm."));
+    add_failing_hole(&mut shell, part);
+    shell.settle();
+    let warns = |shell: &mut ShellHarness, words: &str| {
+        shell.texts().iter().any(|text| text.contains(words))
+    };
+    assert!(warns(&mut shell, "so the view may miss something"));
+    let pdf = Written::new("pdf");
+    delete(&mut shell, part);
+    shell.settle();
+    let refused = "Front shows no lines. What this view showed was deleted.";
+    assert!(warns(&mut shell, refused));
+    let marked = |shell: &ShellHarness, words: &str| {
+        let line = format!("export error=\"{words}");
+        shell.dump().iter().any(|l| l.starts_with(&line))
+    };
+    assert!(marked(&shell, refused), "with the mark of an error");
+    pdf.export(&mut shell);
+    assert!(!pdf.0.exists(), "a sheet that lacks a view is not written");
+    assert!(warns(&mut shell, "Export failed. Front shows no lines."));
+    assert!(marked(&shell, "Export failed. Front shows no lines."));
+}
+
+#[test]
+fn export_names_the_failed_step_that_left_no_shape() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let part = source_of(&shell, "Plate");
+    add_failing_hole(&mut shell, part);
+    shell.change_project(|view, cb| {
+        let part = view.open_data_by_id::<ModelingModule>(part).unwrap();
+        for step in part.persistent.steps().iter().rev() {
+            if step.name != "Hole 1" {
+                let (id, name) = (step.id, step.name.clone());
+                part.apply_persistent(ModelingTransaction::Delete(Delete { id, name }), cb);
+            }
+        }
+    });
+    shell.settle();
+    let said = "Hole 1 of Plate failed, so the view may miss something. Open Plate to see why.";
+    shell.workspace_msg("export");
+    let refused = format!("Front shows no lines. {said}");
+    assert!(shell.shows_text(&refused), "{:#?}", shell.texts());
+    shell.workspace_msg("cancel");
+    shell.workspace_msg("editview:0");
+    assert!(shell.shows_text(said), "as the view says it");
+}
+
+#[test]
+fn export_waits_for_the_lines() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let part = source_of(&shell, "Plate");
+    shell.hold_builds();
+    shell.msg("closetab:1");
+    shell.msg("home");
+    pick(&mut shell, "Plate drawing");
+    shell.land_builds();
+    shell.settle();
+    shell.workspace_msg("export");
+    add_failing_hole(&mut shell, part);
+    shell.settle_view();
+    let waits = "The lines are still being worked out.";
+    assert!(shell.shows_text(waits), "{:#?}", shell.texts());
+    let pdf = Written::new("pdf");
+    pdf.export(&mut shell);
+    assert!(!pdf.0.exists() && shell.shows_text(waits));
+    shell.land_builds();
+    shell.settle();
+    assert!(
+        shell.shows_text("Plate drawing.pdf, A4, 297 x 210 mm."),
+        "nothing is left of the wait: {:#?}",
+        shell.texts()
+    );
+}
+
+#[test]
+fn esc_closes_the_open_list_of_views_first() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    shell.workspace_msg("export");
+    shell.workspace_msg("exportformat:dxf");
+    shell.workspace_msg("exportlist");
+    assert!(shell.shows_text("Front, full size"));
+    shell.msg("escape");
+    assert!(!shell.shows_text("Front, full size") && shell.shows_text("Format"));
+    shell.msg("escape");
+    assert!(!shell.shows_text("Format"));
+}
+
+#[test]
+fn export_waits_for_a_view_and_for_the_open_dialog() {
+    let _serial = serial();
+    let mut shell = showing("Plate");
+    let tip = |shell: &ShellHarness| shell.export_tip();
+    shell.msg("newemptydrawing");
+    shell.settle();
+    assert_eq!(tip(&shell), Some("Add a view first"));
+    shell.msg("home");
+    open(&mut shell, "Plate drawing");
+    assert_eq!(tip(&shell), None);
+    shell.workspace_msg("editview:0");
+    assert_eq!(
+        tip(&shell),
+        Some("Press Accept or Cancel in the open dialog first")
+    );
+    shell.workspace_msg("export");
+    shell.workspace_msg("cancel");
+    assert!(!shell.shows_text("Cancel"), "only one dialog was open");
+}
+
+#[test]
+fn enter_exports_while_the_export_button_does() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let pdf = Written::new("pdf");
+    shell.workspace_msg("export");
+    shell.workspace_msg(&format!("exportto:{}", pdf.0.display()));
+    shell.key("b");
+    shell.key("Delete");
+    assert!(shell.shows_text("Format"), "other keys do nothing");
+    shell.key("Enter");
+    assert!(pdf.0.exists(), "{:?}", shell.texts());
+    assert!(!shell.shows_text("Format"), "the dialog closed");
+    let name = pdf.0.file_name().expect("it has one").to_string_lossy();
+    assert_eq!(shell.notice(), Some(format!("Exported {name}")));
+
+    std::fs::remove_file(&pdf.0).expect("it was written");
+    shell.workspace_msg("export");
+    shell.workspace_msg(&format!("exportto:{}", pdf.0.display()));
+    let part = source_of(&shell, "Plate");
+    shell.hold_builds();
+    add_failing_hole(&mut shell, part);
+    shell.settle_view();
+    assert!(shell.shows_text("The lines are still being worked out."));
+    shell.key("Enter");
+    assert!(!pdf.0.exists() && shell.shows_text("Format"));
+    shell.land_builds();
+}
+
+#[test]
+fn an_earlier_state_exports_with_its_date() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let before = drawing(&shell);
+    shell.msg("history");
+    shell.msg("historypoint:1");
+    shell.settle();
+    shell.workspace_msg("export");
+    let named = |text: &String| text.starts_with("Plate drawing 20") && text.contains(".pdf, A4");
+    assert!(shell.texts().iter().any(named), "{:#?}", shell.texts());
+    let pdf = Written::new("pdf");
+    pdf.export(&mut shell);
+    assert!(pdf.0.exists());
+    shell.msg("historypoint:present");
+    shell.settle();
+    assert_eq!(drawing(&shell), before);
 }
 
 #[test]
@@ -1339,4 +1986,463 @@ fn a_failed_step_marks_a_view_and_its_sides_and_moves_neither() {
         assert!(marked.starts_with(&before), "{marked}, not {before}");
         assert!(marked.contains("trouble=Part(Step"), "{marked}");
     }
+}
+
+#[test]
+fn a_text_of_the_title_block_ends_at_100_letters() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    shell.workspace_msg("edittitle");
+    let says = "Material takes up to 100 letters.";
+    shell.workspace_msg(&format!("typetitle:material={}", "ż".repeat(99)));
+    assert!(!shell.shows_text(says));
+    shell.workspace_msg(&format!("typetitle:material={}b", "ż".repeat(5000)));
+    assert!(shell.shows_text(says));
+    // A letter typed into a full text drops none from its end.
+    shell.workspace_msg(&format!("typetitle:material=a{}", "ż".repeat(100)));
+    shell.workspace_msg("accept");
+    let material = drawing(&shell).sheets()[0].title.material.clone();
+    assert_eq!(material, "ż".repeat(100));
+}
+
+#[test]
+fn export_names_every_view_the_sheet_has_no_room_for() {
+    let _serial = serial();
+    let (mut shell, widen) = with_growing_side();
+    shell.workspace_msg("export");
+    let warned = |shell: &ShellHarness| {
+        let texts = shell.texts().into_iter();
+        let warned = texts.filter(|text| text.contains("a larger sheet"));
+        warned.collect::<std::collections::BTreeSet<_>>().len()
+    };
+    assert_eq!(warned(&shell), 0, "{:#?}", shell.texts());
+    // The sheet itself names one of the two.
+    widen(&mut shell, 400.0);
+    assert_eq!(warned(&shell), 2, "{:#?}", shell.texts());
+}
+
+#[test]
+fn a_view_and_its_sides_show_an_exploded_view_and_follow_its_steps() {
+    let _serial = serial();
+    let (mut shell, assembly) = with_exploded_view();
+    add_side(&mut shell, 0, "left");
+    assert_eq!(size(&shell, "Front"), [90.0, 4.0]);
+    assert!(!line(&shell, "Front").contains("exploded"));
+
+    explode(&mut shell, "0");
+    // The lower plate and the one 40 mm above it at 1:2.
+    assert_eq!(size(&shell, "Front"), [90.0, 24.0]);
+    assert_eq!(size(&shell, "Left")[1], 24.0);
+    for name in ["Front", "Left"] {
+        let shown = line(&shell, name);
+        assert!(shown.contains(r#"exploded="Lid off" trails=1"#), "{shown}");
+    }
+    assert_eq!(at(&shell, "Front")[1], at(&shell, "Left")[1], "in line");
+    assert!(
+        shell.shows_text("Two plates, Lid off"),
+        "{:#?}",
+        shell.texts()
+    );
+
+    let saved = drawing(&shell);
+    let asked = asks(&shell);
+    let steps = lifted(&shell, assembly, 60.0);
+    let change = ExplosionChange::SetSteps(steps);
+    let change = AssemblyTransaction::EditExplosion {
+        id: LID_OFF,
+        change,
+    };
+    shell.change_assembly(assembly, change);
+    shell.settle();
+    assert_eq!(size(&shell, "Front"), [90.0, 34.0]);
+    assert_eq!(size(&shell, "Left")[1], 34.0);
+    assert_eq!(asks(&shell), asked + 2.0, "once for each view");
+    assert_eq!(drawing(&shell), saved, "none of it is written");
+
+    shell.workspace_msg("fit");
+    shell.settle();
+    assert_eq!(asks(&shell), asked + 2.0);
+    explode(&mut shell, "off");
+    assert_eq!(size(&shell, "Front"), [90.0, 4.0]);
+    shell.msg("undo");
+    shell.settle();
+    assert_eq!(size(&shell, "Front"), [90.0, 34.0]);
+}
+
+#[test]
+fn an_exploded_view_that_is_gone_shows_the_parts_together_and_says_so() {
+    let _serial = serial();
+    let (mut shell, assembly) = with_exploded_view();
+    explode(&mut shell, "0");
+    add_side(&mut shell, 0, "left");
+    let says = "Front showed an exploded view that is gone, so its parts stand together. Edit it and choose another one or Assembled.";
+    assert!(!shell.shows_text(says));
+
+    shell.change_assembly(assembly, AssemblyTransaction::RemoveExplosion(LID_OFF));
+    shell.settle();
+    assert_eq!(size(&shell, "Front"), [90.0, 4.0]);
+    for name in ["Front", "Left"] {
+        let shown = line(&shell, name);
+        assert!(shown.contains(r#"exploded="gone" trails=0"#), "{shown}");
+        assert!(
+            !shown.contains("trouble") && !shown.contains("misfit"),
+            "{shown}"
+        );
+    }
+    assert!(shell.shows_text(says), "{:#?}", shell.texts());
+    shell.workspace_msg("export");
+    assert!(shell.shows_text(says), "the Export dialog says it too");
+    shell.workspace_msg("exportformat:dxf");
+    shell.workspace_msg("exportcontents:1");
+    let alone = "Left showed an exploded view that is gone, so its parts stand together. Edit Front and choose another one or Assembled.";
+    assert!(shell.shows_text(alone), "{:#?}", shell.texts());
+    shell.workspace_msg("cancel");
+
+    shell.workspace_msg("editview:0");
+    let inside = "The exploded view it showed is gone, so its parts stand together. Choose another one or Assembled.";
+    assert!(shell.shows_text("Gone") && shell.shows_text(inside));
+    shell.workspace_msg("viewexploded:off");
+    shell.settle();
+    assert!(!shell.shows_text(inside), "{:#?}", shell.texts());
+    assert!(!shell.shows_text("Exploded view"), "it has none any more");
+    shell.workspace_msg("accept");
+    shell.settle();
+    assert!(!shell.shows_text(says));
+    assert!(!line(&shell, "Left").contains("exploded"));
+}
+
+#[test]
+fn only_an_assembly_with_exploded_views_offers_them() {
+    let _serial = serial();
+    let (mut shell, assembly) = with_exploded_view();
+    shell.workspace_msg("baseview");
+    assert!(shell.shows_text("Exploded view") && shell.shows_text("Assembled"));
+    shell.workspace_msg("viewlist:exploded");
+    assert!(shell.shows_text("Lid off"));
+    shell.workspace_msg("viewexploded:0");
+    // Plate and Two plates, by name.
+    shell.workspace_msg("viewsource:0");
+    shell.settle();
+    assert!(!shell.shows_text("Exploded view"), "a part has none");
+    shell.workspace_msg("viewsource:1");
+    shell.settle();
+    assert!(shell.shows_text("Assembled"), "another source ends it");
+    shell.workspace_msg("viewexploded:0");
+    shell.settle();
+    shell.workspace_msg("accept");
+    shell.settle();
+    let saved = drawing(&shell);
+    assert!(matches!(
+        saved.sheets()[0].views()[1].shows,
+        Shows::Model { source, explosion: Some(LID_OFF), .. } if source == assembly
+    ));
+}
+
+#[test]
+fn the_files_of_a_sheet_and_of_a_view_hold_the_trails() {
+    let _serial = serial();
+    let (mut shell, _) = with_exploded_view();
+    let dxf = Written::new("dxf");
+    dxf.export(&mut shell);
+    assert!(!dxf.read().contains("TRAIL") && !dxf.read().contains("CHAIN"));
+    explode(&mut shell, "0");
+    dxf.export(&mut shell);
+    let sheet = dxf.read();
+    assert!(sheet.contains("AcDbLayerTableRecord\n  2\nTRAIL\n"));
+    assert_size(drawn_size(&sheet), [90.0, 24.0]);
+
+    shell.workspace_msg("export");
+    shell.workspace_msg("exportformat:dxf");
+    shell.workspace_msg("exportcontents:0");
+    dxf.export(&mut shell);
+    let view = dxf.read();
+    assert!(view.contains("AcDbLayerTableRecord\n  2\nTRAIL\n"));
+    assert_size(drawn_size(&view), [180.0, 48.0]);
+}
+
+/// The shell with a part modeled inside the assembly `Two plates` on screen: the plate again,
+/// named `Rib`.
+fn with_inline_part() -> (ShellHarness, DataId) {
+    let mut shell = showing("Two plates");
+    let assembly = shell.tab_data().unwrap();
+    let plate = source_of(&shell, "Plate");
+    shell.workspace_msg("newpart");
+    shell.settle();
+    let part = shell.tab_data().unwrap();
+    assert_ne!(part, assembly);
+    shell.change_project(|view, cb| {
+        let steps = view.open_data_by_id::<ModelingModule>(plate).unwrap();
+        let part_data = view.open_data_by_id::<ModelingModule>(part).unwrap();
+        for step in steps.persistent.steps() {
+            let create = Create {
+                id: step.id,
+                before: None,
+                name: step.name.clone(),
+                operation: step.operation.clone(),
+                part_number: step.part_number,
+                folder: None,
+                joins_touching: true,
+            };
+            part_data.apply_persistent(ModelingTransaction::Create(create), cb);
+        }
+    });
+    shell.change_assembly(
+        assembly,
+        AssemblyTransaction::RenameInlinePart {
+            data: part,
+            name: "Rib".into(),
+        },
+    );
+    shell.settle();
+    (shell, part)
+}
+
+#[test]
+fn a_part_modeled_inside_an_assembly_gets_a_drawing_that_follows_it() {
+    let _serial = serial();
+    let (mut shell, part) = with_inline_part();
+    shell.msg("newdrawing");
+    shell.settle();
+    assert_eq!(shell.tab_kind(), Some("Drawing"));
+    assert_eq!(views(&shell), [(part, Direction::Front, MIDDLE)]);
+    let view = shell.project_view().unwrap();
+    assert!(view.documents().any(|d| d.name() == "Rib drawing"));
+    let before = line(&shell, "Front");
+    assert!(before.contains("size=(80.00, 8.00)"), "{before}");
+
+    // The extrude of the plate.
+    shell.workspace_msg("opensource:0");
+    shell.settle();
+    assert_eq!(shell.tab_data(), Some(part));
+    shell.workspace_msg("edit:1");
+    shell.workspace_msg("value:12");
+    shell.workspace_msg("accept");
+    // It keeps its views once it has a document of its own.
+    shell.msg("owndoc");
+    shell.settle();
+    let view = shell.project_view().unwrap();
+    assert!(view.documents().any(|d| d.name() == "Rib"));
+    shell.msg("tab:3");
+    shell.settle();
+    let after = line(&shell, "Front");
+    assert!(
+        after.contains("size=(80.00, 12.00)") && !after.contains("trouble"),
+        "{after}"
+    );
+}
+
+#[test]
+fn a_view_can_show_a_part_modeled_inside_an_assembly() {
+    let _serial = serial();
+    let (mut shell, part) = with_inline_part();
+    shell.msg("home");
+    open(&mut shell, "Plate drawing");
+    shell.workspace_msg("editview:0");
+    shell.workspace_msg("viewlist:sources");
+    // Listed below its assembly, which comes after the plate.
+    let texts = shell.texts();
+    let at = |name: &str| texts.iter().rposition(|text| text == name);
+    assert!(at("Two plates") < at("Rib"), "{texts:#?}");
+    shell.workspace_msg("viewsource:2");
+    shell.settle();
+    assert!(
+        shell.shows_text("Rib in Two plates"),
+        "{:#?}",
+        shell.texts()
+    );
+    shell.workspace_msg("accept");
+    shell.settle();
+    assert_eq!(views(&shell)[0].0, part);
+    let shown = line(&shell, "Front");
+    assert!(!shown.contains("trouble"), "{shown}");
+}
+
+#[test]
+fn deleting_a_part_modeled_inside_an_assembly_names_the_drawing_of_it() {
+    let _serial = serial();
+    let (mut shell, _) = with_inline_part();
+    shell.msg("newdrawing");
+    shell.settle();
+    shell.msg("home");
+    let question = |shell: &mut ShellHarness, asks: &str| {
+        shell.msg(asks);
+        let question = shell.delete_question().expect("the confirm is open");
+        shell.key("Escape");
+        question
+    };
+    assert_eq!(
+        question(&mut shell, "delinline:0"),
+        "Delete Rib? Rib goes with it. Rib drawing uses it."
+    );
+    // The drawing shows nothing of the assembly but that part.
+    assert_eq!(
+        question(&mut shell, "deldoc:3"),
+        "Delete Two plates? Rib drawing and Two plates drawing use it."
+    );
+}
+
+/// How many pixels of the thumbnail `pixels` are paper, and how many of those are drawn on.
+fn paper(pixels: &[u8]) -> (usize, usize) {
+    let paper = pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|pixel| pixel[3] == 255);
+    let drawn = paper.clone().filter(|pixel| pixel[0] < 200).count();
+    (paper.count(), drawn)
+}
+
+#[test]
+fn the_thumbnail_of_a_drawing_is_its_sheet_and_follows_what_it_shows() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let part = source_of(&shell, "Plate");
+    let before = shell.tab_thumbnail().expect("the drawing has a thumbnail");
+    let (sheet, drawn) = paper(&before);
+    assert!(sheet > 108 * 76, "an A4 sheet fills the height: {sheet}");
+    // The border alone is some 350 pixels.
+    assert!(drawn > 420, "{drawn}");
+
+    // The extrude of the plate.
+    shell.workspace_msg("opensource:0");
+    shell.settle();
+    shell.workspace_msg("edit:1");
+    shell.workspace_msg("value:30");
+    shell.workspace_msg("accept");
+    shell.msg("tab:1");
+    // Nothing waits here for the new model, only the thumbnail does.
+    let after = shell.tab_thumbnail().expect("it is drawn anew");
+    assert_ne!(before, after);
+
+    add_failing_hole(&mut shell, part);
+    assert_eq!(shell.tab_thumbnail(), None, "the last good one stays");
+}
+
+#[test]
+fn a_drawing_without_lines_has_no_thumbnail() {
+    let _serial = serial();
+    let mut shell = showing("Two plates drawing");
+    assert!(shell.tab_thumbnail().is_some());
+    let assembly = views(&shell)[0].0;
+    delete(&mut shell, assembly);
+    assert_eq!(shell.tab_thumbnail(), None, "its only view shows nothing");
+    shell.msg("home");
+    shell.msg("newemptydrawing");
+    shell.settle();
+    assert_eq!(shell.tab_kind(), Some("Drawing"));
+    assert_eq!(shell.tab_thumbnail(), None, "it has no sheet");
+}
+
+/// [`with_inline_part`] and its drawing, with its thumbnail drawn and the assembly on screen.
+fn with_drawn_part() -> (ShellHarness, DataId, DataId) {
+    let (mut shell, part) = with_inline_part();
+    shell.msg("newdrawing");
+    shell.settle();
+    let drawing = shell.tab_data().unwrap();
+    shell.msg("tab:1");
+    shell.settle();
+    shell.draw_thumbnails();
+    assert!(shell.has_thumbnail_of(drawing));
+    (shell, part, drawing)
+}
+
+#[test]
+fn a_change_made_in_place_reaches_the_drawing_of_the_part() {
+    let _serial = serial();
+    let (mut shell, part, drawing) = with_drawn_part();
+    let assembly = shell.tab_data().unwrap();
+    // The Rib is placed after the two plates.
+    shell.workspace_msg("partinplace:2");
+    shell.settle();
+    assert_eq!(shell.tab_data(), Some(part));
+    shell.draw_thumbnails();
+    shell.workspace_msg("edit:1");
+    shell.workspace_msg("value:12");
+    shell.workspace_msg("accept");
+    shell.msg("backtohost");
+    assert_eq!(shell.tab_data(), Some(assembly));
+    shell.msg("home");
+    let drawn = shell.draw_thumbnails();
+    let wanted = [part, assembly, drawing];
+    assert!(wanted.iter().all(|data| drawn.contains(data)), "{drawn:?}");
+}
+
+#[test]
+fn deleting_a_part_in_its_assembly_and_undoing_it_reach_the_drawing_of_the_part() {
+    let _serial = serial();
+    let (mut shell, _, drawing) = with_drawn_part();
+    shell.workspace_msg("deletepart:0");
+    shell.workspace_msg("confirmdelete");
+    shell.msg("home");
+    shell.draw_thumbnails();
+    assert!(
+        !shell.has_thumbnail_of(drawing),
+        "the icon of its kind shows"
+    );
+    shell.msg("tab:1");
+    shell.settle();
+    shell.command_key("z");
+    shell.msg("home");
+    shell.draw_thumbnails();
+    assert!(shell.has_thumbnail_of(drawing));
+}
+
+#[test]
+fn deleting_a_part_on_the_projects_page_reaches_the_drawing_of_the_part() {
+    let _serial = serial();
+    let (mut shell, _, drawing) = with_drawn_part();
+    shell.msg("home");
+    shell.draw_thumbnails();
+    shell.msg("delinline:0");
+    shell.msg("confirmdel");
+    shell.draw_thumbnails();
+    assert!(
+        !shell.has_thumbnail_of(drawing),
+        "the icon of its kind shows"
+    );
+}
+
+#[test]
+fn a_parameter_of_an_assembly_reaches_the_drawings_of_the_parts_reading_it() {
+    let _serial = serial();
+    let (mut shell, part) = with_inline_part();
+    shell.msg("newdrawing");
+    shell.settle();
+    let drawing = shell.tab_data().unwrap();
+    let view = shell.project_view().unwrap();
+    let assembly = view.open_document(view.owner_of(part).unwrap()).unwrap();
+    let assembly = assembly.primary();
+    // Leaves the assembly after its parameter changed.
+    let change = |shell: &mut ShellHarness, value: &str| {
+        shell.msg("tab:1");
+        shell.settle();
+        assert_eq!(shell.tab_data(), Some(assembly));
+        shell.draw_thumbnails();
+        let parameter = Parameter::new("deep", value);
+        shell.change_assembly(assembly, AssemblyTransaction::SetParameter(parameter));
+        shell.msg("home");
+        shell.draw_thumbnails()
+    };
+    assert!(!change(&mut shell, "8 mm").contains(&drawing));
+    shell.msg("tab:1");
+    shell.change_project(|view, cb| {
+        let part = view.open_data_by_id::<ModelingModule>(part).unwrap();
+        let own = Parameter::new("own", "deep * 2");
+        part.apply_persistent(ModelingTransaction::SetParameter(own), cb);
+    });
+    let drawn = change(&mut shell, "9 mm");
+    assert!(
+        drawn.contains(&part) && drawn.contains(&drawing),
+        "{drawn:?}"
+    );
+}
+
+#[test]
+fn s_opens_the_search_in_a_drawing_too() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let fields = shell.field_count();
+    shell.key("s");
+    assert_eq!(shell.field_count(), fields + 1, "the search has a field");
+    assert!(!shell.shows_text("Seen from"), "no Side view dialog opens");
 }

@@ -22,6 +22,27 @@ pub const WAITING: &str = "waiting.entries";
 /// Name of the file inside a project folder holding what a viewer keeps to themselves.
 pub const VIEWER: &str = "viewer.state";
 
+/// Name of the file inside a project folder holding the secrets of the session this device hosts
+/// for it. It is in no export and no copy of the project.
+pub const HOST_STATE: &str = "host.state";
+
+/// Name of the file inside a project folder holding what brings a guest back to the session the
+/// project is from. It is in no export and no copy of the project.
+pub const JOIN_STATE: &str = "join.state";
+
+/// Name of the file in the hidden folder of the projects root holding how sessions connect, with
+/// the password of a relay.
+pub const CONNECTION: &str = "connection.json";
+
+/// Whether the file at `path` holds secrets, so other accounts of the computer may not read it.
+#[must_use]
+pub fn is_secret(path: &Path) -> bool {
+    let name = path.file_name();
+    [HOST_STATE, JOIN_STATE, CONNECTION]
+        .iter()
+        .any(|secret| name == Some(secret.as_ref()))
+}
+
 /// Name of the folder inside a project folder holding its logs from before each upgrade.
 pub const BACKUPS: &str = "backups";
 
@@ -62,6 +83,22 @@ pub fn thumbnails_dir(root: &Path) -> PathBuf {
     library_dir(root).join("thumbnails")
 }
 
+/// See [`CONNECTION`].
+#[must_use]
+pub fn connection_path(root: &Path) -> PathBuf {
+    library_dir(root).join(CONNECTION)
+}
+
+/// What the window hosting the session of the project `project` holds ([`fs::Store::hold`]).
+///
+/// It lies outside of the project folder, since Windows moves no folder with an open file.
+#[must_use]
+pub fn hosting_path(root: &Path, project: uuid::Uuid) -> PathBuf {
+    library_dir(root)
+        .join("hosting")
+        .join(format!("{project}.lock"))
+}
+
 /// Notes of the steps each running window builds.
 #[must_use]
 pub fn building_dir(root: &Path) -> PathBuf {
@@ -74,9 +111,28 @@ pub fn attachments_dir(root: &Path) -> PathBuf {
     library_dir(root).join("attachments")
 }
 
+/// Attachments no saved file names any more, on their way out ([`crate::unused`]).
+#[must_use]
+pub fn unused_dir(root: &Path) -> PathBuf {
+    library_dir(root).join("unused")
+}
+
 #[must_use]
 pub fn attachment_path(root: &Path, id: project::AttachmentId) -> PathBuf {
     attachments_dir(root).join(id.to_string())
+}
+
+/// What modules made of the attachments, each named like the attachment. The app makes them anew
+/// when they are gone.
+#[must_use]
+pub fn reads_dir(root: &Path) -> PathBuf {
+    library_dir(root).join("reads")
+}
+
+/// Writes `read`, the bytes of [`project::Attachment::keep_read`], beside the attachment `id` with
+/// [`fs::Store::write_cached`], so a failure loses them and nothing waits.
+pub fn store_read(root: &Path, id: project::AttachmentId, read: &[u8]) {
+    fs::store().write_cached(&reads_dir(root).join(id.to_string()), read);
 }
 
 /// Writes the bytes of an attachment to the store, deflated.
@@ -88,7 +144,47 @@ pub fn store_attachment(
     id: project::AttachmentId,
     bytes: &[u8],
 ) -> std::io::Result<()> {
-    fs::store().write_blob(&attachment_path(root, id), &project::format::deflate(bytes))
+    store_deflated(root, id, &project::format::deflate(bytes))
+}
+
+/// Writes the bytes [`project::format::deflate`] made of an attachment to the store.
+///
+/// # Errors
+/// Returns the [`std::io::Error`] of the failed write.
+pub fn store_deflated(
+    root: &Path,
+    id: project::AttachmentId,
+    deflated: &[u8],
+) -> std::io::Result<()> {
+    fs::store().write_blob(&attachment_path(root, id), deflated)
+}
+
+/// Starts reading the attachment `id` and what [`store_read`] wrote for it, which a later
+/// [`fs::Store::take_blobs`] returns, taking the attachment back first when it was set aside as unused.
+pub fn request_attachment(root: &Path, id: project::AttachmentId) {
+    take_back_unused(root, id);
+    let read = reads_dir(root).join(id.to_string());
+    fs::store().request_blob(&attachment_path(root, id), &read);
+}
+
+/// Reads the deflated bytes of the attachment `id`, taking it back first when it was set aside as
+/// unused.
+///
+/// # Errors
+/// Returns the [`std::io::Error`] of the failed read.
+#[allow(
+    clippy::future_not_send,
+    reason = "the browser's stores are bound to its thread"
+)]
+pub async fn read_attachment(root: &Path, id: project::AttachmentId) -> std::io::Result<Vec<u8>> {
+    take_back_unused(root, id);
+    fs::store().read_blob(&attachment_path(root, id)).await
+}
+
+fn take_back_unused(root: &Path, id: project::AttachmentId) {
+    if let Err(e) = crate::unused::take_back(fs::store(), root, id) {
+        log::error!("taking back the unused attachment {id} failed: {e}");
+    }
 }
 
 /// The bytes of an attachment from its deflated form in the store.
@@ -115,16 +211,41 @@ pub fn project_thumbnails_dir(root: &Path, project: &Path) -> PathBuf {
     dir
 }
 
-/// Cached thumbnail of a data of the project folder `project`.
+/// Cached thumbnail of a data on `branch` of the project folder `project`.
 #[must_use]
-pub fn thumbnail_path(root: &Path, project: &Path, data: project::DataId) -> PathBuf {
-    project_thumbnails_dir(root, project).join(thumbnail_name(data))
+pub fn thumbnail_path(
+    root: &Path,
+    project: &Path,
+    data: project::DataId,
+    branch: project::BranchId,
+) -> PathBuf {
+    project_thumbnails_dir(root, project).join(branch_name(data, branch, "png"))
 }
 
 /// Where older versions cached the thumbnail of a data, for every project holding its id.
 #[must_use]
 pub fn shared_thumbnail_path(root: &Path, data: project::DataId) -> PathBuf {
     thumbnails_dir(root).join(thumbnail_name(data))
+}
+
+/// What the cached thumbnail of a data on `branch` of the project folder `project` shows.
+#[must_use]
+pub fn thumbnail_note_path(
+    root: &Path,
+    project: &Path,
+    data: project::DataId,
+    branch: project::BranchId,
+) -> PathBuf {
+    project_thumbnails_dir(root, project).join(branch_name(data, branch, "json"))
+}
+
+/// The name of a file about `data` on `branch`, without the branch on Main.
+fn branch_name(data: project::DataId, branch: project::BranchId, extension: &str) -> String {
+    if branch == project::BranchId::main() {
+        format!("{}.{extension}", data.uuid())
+    } else {
+        format!("{}-{}.{extension}", data.uuid(), branch.uuid())
+    }
 }
 
 fn thumbnail_name(data: project::DataId) -> String {
@@ -179,6 +300,16 @@ pub fn waiting_path(project: &Path) -> PathBuf {
 #[must_use]
 pub fn viewer_path(project: &Path) -> PathBuf {
     project.join(VIEWER)
+}
+
+#[must_use]
+pub fn host_state_path(project: &Path) -> PathBuf {
+    project.join(HOST_STATE)
+}
+
+#[must_use]
+pub fn join_state_path(project: &Path) -> PathBuf {
+    project.join(JOIN_STATE)
 }
 
 #[must_use]

@@ -125,6 +125,9 @@ impl AssemblyWorkspace {
         {
             return Some(Message::Analysis(message));
         }
+        if let Some(message) = self.comments.debug_message(cx, head, arg) {
+            return Some(Message::Comment(message));
+        }
         if let Some(message) = workspace_kit::views::debug_message(head, arg, Self::views_setup(cx))
         {
             return Some(Message::Views(message));
@@ -226,6 +229,7 @@ impl AssemblyWorkspace {
                 RowTarget::Copy(nth_copy(arg)?),
                 iced::Point::new(200.0, 300.0),
             ),
+            "insert" if arg == "file" => Message::Picker(PickerMessage::FromFile),
             "motionlink" => Message::AddMotionLink(nth_joint(arg)),
             "linkmotion" => {
                 let (side, number) = arg.split_once('=')?;
@@ -564,6 +568,7 @@ impl AssemblyWorkspace {
                 .and_then(|m| snap.frame(&m.0))
                 .map_or_else(|| "gone".into(), |f| frame_text(&f))
         };
+        lines.extend(self.comments_dump(cx));
         for instance in Self::instances(cx) {
             let freedom = built
                 .as_ref()

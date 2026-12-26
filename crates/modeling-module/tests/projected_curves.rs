@@ -701,7 +701,7 @@ fn a_projected_curve_reaches_the_view_from_another_thread() {
     let mut writer = Writer::new();
     let index = writer.model(&model);
     let (reader, index): (Reader, ModelIndex) =
-        Reader::read(&writer.finish(&index).expect("the model writes")).expect("it reads back");
+        Reader::read(&writer.message(&index).expect("the model writes")).expect("it reads back");
     let read = reader.model(index).expect("the model is in it");
     assert_eq!(walked(read), walked(&model));
 }

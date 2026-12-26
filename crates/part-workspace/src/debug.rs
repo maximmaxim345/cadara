@@ -10,6 +10,7 @@ use crate::params::{
     RevolveExtentKind, SweepExtentKind,
 };
 use crate::parts_panel::PanelMessage;
+use crate::replace_file::FileMessage;
 use crate::selection::PickField;
 use crate::sketch::SketchMessage;
 use crate::step_kind::StepKind;
@@ -34,7 +35,7 @@ use modeling_module::operation::{
     thread_step::ThreadKind,
     ModelingOperation,
 };
-use modeling_module::session_data::{Rollback, SketchTool, StepDraft};
+use modeling_module::session_data::{Rollback, SketchTool};
 use modeling_module::step_error::{SketchError, WalkError};
 use modeling_module::topo::name::CapSide;
 use modeling_module::ModelingModule;
@@ -500,7 +501,7 @@ impl PartWorkspace {
         if let Some(s) = &state {
             let saved = Self::steps(cx);
             let mut steps = saved.clone();
-            if let Some(draft) = &Self::session(cx).draft {
+            if let Some(draft) = Self::session(cx).shown().draft {
                 draft.splice_into(&mut steps);
             }
             for step in &steps {
@@ -933,6 +934,11 @@ impl PartWorkspace {
                 ));
                 self.dump_images(cx, &mut lines);
                 self.dump_in_place(cx, &mut lines);
+                lines.extend(
+                    self.comments
+                        .debug_dump(cx, |pin| crate::comments::named(cx, pin)),
+                );
+                lines.extend(self.new_file_dump());
             }
             _ => {}
         }
@@ -947,12 +953,21 @@ impl PartWorkspace {
         arg: &str,
     ) -> Option<iced::Task<Message>> {
         match name {
-            "addparam" | "image" | "dxf" | "openfont" if cx.refuses(false) => {}
+            "addparam" | "image" | "dxf" | "openfont" | "replacefile" | "replacepart"
+                if cx.refuses(false) => {}
             "addparam" => self.debug_add_parameter(cx, arg),
             "picklist" => workspace_kit::pick_list::open_at_cursor(cx.viewport),
-            "image" => self.add_reference_image_file(cx, std::path::Path::new(arg)),
+            "image" => self.read_reference_image(std::path::Path::new(arg)),
             "dxf" => self.import_drawing_file(cx, std::path::Path::new(arg)),
             "openfont" => self.open_font_file(cx, std::path::Path::new(arg)),
+            "replacefile" if arg == "drop" => {
+                return Some(self.handle(cx, Message::File(FileMessage::Drop)));
+            }
+            "replacefile" => self.replace_with(cx, std::path::Path::new(arg)),
+            "replacepart" => {
+                let part = self.nth_new_part(&cx.read(), arg.parse().ok()?)?;
+                return Some(self.handle(cx, Message::File(FileMessage::SetPart(part))));
+            }
             _ => {
                 let message = self.debug_part_message(&cx.read(), name, arg)?;
                 if cx.refuses(Self::reads(&message)) {
@@ -969,6 +984,9 @@ impl PartWorkspace {
     fn debug_part_message(&self, cx: &ViewCx<'_>, head: &str, arg: &str) -> Option<Message> {
         if let Some(message) = self.debug_drawing_message(head, arg) {
             return Some(message);
+        }
+        if let Some(message) = self.comments.debug_message(cx, head, arg) {
+            return Some(Message::Comment(message));
         }
         if let Some(message) = Self::debug_polygon_message(cx, head, arg) {
             return Some(message);
@@ -1780,6 +1798,7 @@ impl PartWorkspace {
                 ))
             }
             "delete" => Message::Step(StepMessage::DeleteStep),
+            "confirmstep" => Message::Step(StepMessage::ConfirmDeleteStep),
             _ => return None,
         })
     }

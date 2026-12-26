@@ -125,6 +125,7 @@ pub enum ModelingChange {
     Coil(coil::CoilChange),
     Split(split::SplitChange),
     Gear(gear::GearChange),
+    Import(import::ImportChange),
     Rib(rib::RibChange),
     Draft(draft::DraftFacesChange),
     DeleteFace(delete_face::DeleteFaceChange),
@@ -162,6 +163,7 @@ impl ModelingChange {
             Self::Coil(c) => c.undo_name(),
             Self::Split(c) => c.undo_name(),
             Self::Gear(c) => c.undo_name(),
+            Self::Import(c) => c.undo_name(),
             Self::Rib(c) => c.undo_name(),
             Self::Draft(c) => c.undo_name(),
             Self::DeleteFace(c) => c.undo_name(),
@@ -180,7 +182,8 @@ impl ModelingChange {
     /// Whether this change sets the same whole field as `earlier`, so applying both equals applying this one.
     ///
     /// Every variant of every change enum sets one whole field, except sketch
-    /// changes, which edit parts of the sketch and can read earlier positions.
+    /// changes, which edit parts of the sketch and can read earlier positions, and moves, which
+    /// set some numbers of where a body or an image lies.
     #[must_use]
     pub fn sets_same_field(&self, earlier: &Self) -> bool {
         use std::mem::discriminant as kind;
@@ -195,9 +198,10 @@ impl ModelingChange {
             (Self::Sweep(a), Self::Sweep(b)) => kind(a) == kind(b),
             (Self::Loft(a), Self::Loft(b)) => kind(a) == kind(b),
             (Self::Pattern(a), Self::Pattern(b)) => kind(a) == kind(b),
-            (Self::Move(a), Self::Move(b)) => kind(a) == kind(b),
-            (Self::ReferenceImage(a), Self::ReferenceImage(b)) => kind(a) == kind(b),
+            (Self::Move(a), Self::Move(b)) => a.covers(b),
+            (Self::ReferenceImage(a), Self::ReferenceImage(b)) => a.covers(b),
             (Self::Combine(a), Self::Combine(b)) => kind(a) == kind(b),
+            (Self::Import(a), Self::Import(b)) => kind(a) == kind(b),
             (Self::Coil(a), Self::Coil(b)) => a.sets_same_field(b),
             (Self::Rib(a), Self::Rib(b)) => kind(a) == kind(b),
             (Self::Draft(a), Self::Draft(b)) => kind(a) == kind(b),
@@ -254,6 +258,7 @@ impl Operation for ModelingOperation {
             (Self::Coil(op), ModelingChange::Coil(c)) => op.apply_change(c),
             (Self::Split(op), ModelingChange::Split(c)) => op.apply_change(c),
             (Self::Gear(op), ModelingChange::Gear(c)) => op.apply_change(c),
+            (Self::Import(op), ModelingChange::Import(c)) => op.apply_change(c),
             (Self::Rib(op), ModelingChange::Rib(c)) => op.apply_change(c),
             (Self::Draft(op), ModelingChange::Draft(c)) => op.apply_change(c),
             (Self::DeleteFace(op), ModelingChange::DeleteFace(c)) => op.apply_change(c),
@@ -307,6 +312,7 @@ impl Operation for ModelingOperation {
             (Self::Coil(a), Self::Coil(b)) => wrap(a.changes_to(b), ModelingChange::Coil),
             (Self::Split(a), Self::Split(b)) => wrap(a.changes_to(b), ModelingChange::Split),
             (Self::Gear(a), Self::Gear(b)) => wrap(a.changes_to(b), ModelingChange::Gear),
+            (Self::Import(a), Self::Import(b)) => wrap(a.changes_to(b), ModelingChange::Import),
             (Self::Rib(a), Self::Rib(b)) => wrap(a.changes_to(b), ModelingChange::Rib),
             (Self::Draft(a), Self::Draft(b)) => wrap(a.changes_to(b), ModelingChange::Draft),
             (Self::DeleteFace(a), Self::DeleteFace(b)) => {

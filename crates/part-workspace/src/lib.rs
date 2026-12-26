@@ -8,6 +8,7 @@
 
 mod align;
 mod chamfer_sizes;
+mod comments;
 mod constraint_tool;
 #[cfg(debug_driver)]
 mod debug;
@@ -35,6 +36,7 @@ mod manipulator;
 mod material_dialog;
 mod material_view;
 mod numbers;
+mod numbers_set;
 mod parameters;
 mod params;
 mod parts_panel;
@@ -68,6 +70,7 @@ mod views;
 
 mod boundary;
 mod refresh;
+mod replace_file;
 
 #[cfg(debug_driver)]
 pub use boundary::event;
@@ -147,6 +150,8 @@ pub struct PartWorkspace {
     size_list: Option<size_field::SizeList>,
     /// Typed distance of the drafted image's calibration, `None` while it is not calibrating.
     calibration: Option<crate::reference_images::CalibrationInput>,
+    /// The file picked to replace that of the open Import dialog.
+    new_file: Option<crate::replace_file::NewFile>,
     /// Typed teeth of the other gear in the Gear dialog's calculator, which no step holds.
     partner_teeth: String,
     /// What `partner_teeth` held before the typing into it began.
@@ -155,6 +160,8 @@ pub struct PartWorkspace {
     rows: crate::row_selection::RowSelection,
     /// Folders the rollback marker held open when its drag started, which stay open until it ends.
     kept_open: Option<Vec<Uuid>>,
+    /// The image file picked for a new reference image, until its dialog opens.
+    picked_image: Option<crate::reference_images::PickedImage>,
     /// Body row selected in the Parts panel.
     body_selected: Option<modeling_module::body::BodyId>,
     /// The view offers the origin planes of an empty part without a tool.
@@ -228,6 +235,14 @@ pub struct PartWorkspace {
     >,
     /// The draft as Undo last opened it again, which Cancel keeps again only once it changed.
     reopened: Option<modeling_module::session_data::Draft>,
+    /// The step the open dialog edits, as this window last saw it, and the heads of the history
+    /// it had then.
+    edited: Option<(
+        modeling_module::session_data::DeletedStep,
+        Vec<project::LogKey>,
+    )>,
+    /// The step of the open dialog whose deletion was looked up in the history.
+    looked_up: Option<Uuid>,
     /// Picks were last checked against a model standing in for one still building.
     recheck_picks: bool,
     /// The new step whose sketch was not read as walked yet, with the region it picked by itself.
@@ -305,6 +320,9 @@ pub struct PartWorkspace {
     /// The preview of a drawing changed, which frames it into the free view, also when it shows small.
     drawing_fit_pending: bool,
     draw_size: crate::draw_size::DrawSize,
+    comments: workspace_kit::comments::Comments,
+    /// What the pins of the comments were last looked up in.
+    pins_looked_up: Option<crate::comments::LookedUp>,
 }
 
 impl PartWorkspace {
@@ -324,6 +342,8 @@ impl PartWorkspace {
             selected_constraint: None,
             selected_step: None,
             rename_draft: String::new(),
+            edited: None,
+            looked_up: None,
             value_input: String::new(),
             active_field: None,
             picks_again: false,
@@ -340,10 +360,12 @@ impl PartWorkspace {
             loft_rows: crate::loft_sections::LoftRows::default(),
             accept_on_land: None,
             calibration: None,
+            new_file: None,
             partner_teeth: crate::dialogs::PARTNER_TEETH.into(),
             partner_before: String::new(),
             rows: crate::row_selection::RowSelection::default(),
             kept_open: None,
+            picked_image: None,
             body_selected: None,
             origin_planes: false,
             tree_focused: false,
@@ -415,6 +437,8 @@ impl PartWorkspace {
             drawing_fit_pending: false,
             draw_size: crate::draw_size::DrawSize::default(),
             value_drag_history: None,
+            comments: workspace_kit::comments::Comments::default(),
+            pins_looked_up: None,
         }
     }
 }
@@ -446,6 +470,8 @@ pub struct PartSession {
     pub bend_lines: bool,
     /// Drafts whose preview crashed the app or still waits for its first drawn build.
     pub preview_guards: workspace_kit::ui::recovery::PreviewGuards,
+    /// The open or closed Comments panel and the comments not posted yet.
+    pub comments: workspace_kit::comments::CommentSession,
 }
 
 impl PartSession {
@@ -472,6 +498,7 @@ impl PartSession {
             snap_off: false,
             bend_lines: true,
             preview_guards,
+            comments: workspace_kit::comments::CommentSession::default(),
         }
     }
 }

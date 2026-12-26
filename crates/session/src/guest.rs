@@ -1,0 +1,568 @@
+//! Taking part in the session of somebody else.
+
+use crate::{read_state, Device, ReadStateError, RequestCode};
+use connection::{GuestEvent, NotJoined, ServiceAddress, Visiting};
+use joining::{Code, Name, Pass, Person, Refusal, Way};
+use project::{Access, ModuleRegistry, Project, UserId};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+use std::io;
+use std::path::{Path, PathBuf};
+use storage::layout::now_secs;
+use sync::{Disconnected, Event, LinkError, LinkId, Local, Peer, Progress, Said, Told, Waited};
+use uuid::Uuid;
+use web_time::{Duration, Instant};
+
+/// Version of the file of a guest.
+const VERSION: u32 = 1;
+
+/// How long to wait before the file is written again after that failed.
+const STORE_AGAIN: Duration = Duration::from_secs(5);
+
+/// How often what the host said is written while it says more of what others wrote.
+const TOLD_AGAIN: Duration = Duration::from_secs(10);
+
+/// The longest pause between two tries to reach the host.
+const MOST_BETWEEN: Duration = Duration::from_secs(60);
+
+/// The file a guest keeps beside the project.
+#[derive(Clone, Serialize, Deserialize)]
+struct File {
+    version: u32,
+    project: Uuid,
+    /// The signaling service it came over, `None` on the local network alone.
+    service: Option<String>,
+    pass: Pass,
+    host: Name,
+    /// The code of its request.
+    code: Option<RequestCode>,
+    /// Why it doesn't come back any more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    over: Option<Over>,
+    /// What the host said to hold of the project. One that doesn't read counts as missing, so the
+    /// way back stays.
+    #[serde(
+        default,
+        deserialize_with = "if_it_reads",
+        skip_serializing_if = "Option::is_none"
+    )]
+    told: Option<Told>,
+    /// Everybody this device wrote the project as. Missing or not readable, only the user of now
+    /// counts.
+    #[serde(
+        default,
+        deserialize_with = "if_it_reads",
+        skip_serializing_if = "BTreeSet::is_empty"
+    )]
+    users: BTreeSet<UserId>,
+}
+
+fn if_it_reads<'de, D, T>(from: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: DeserializeOwned + Default,
+{
+    let value = serde_json::Value::deserialize(from)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
+}
+
+/// Why a guest does not try again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Over {
+    /// The host ended the session.
+    Ended,
+    /// The host ended the access of this guest.
+    Removed,
+}
+
+/// Why a guest who was let in is not connected.
+#[derive(Debug)]
+pub enum Trouble {
+    /// The host is away or can't be reached.
+    Host(NotJoined),
+    /// The two can't exchange the project.
+    Exchange(LinkError),
+}
+
+/// How far a guest is.
+#[derive(Debug)]
+pub enum Stage {
+    /// Looks for the host, for the first time or again.
+    Looking,
+    /// The host's user, who is called `host`, sees the request with `code` beside it.
+    Waiting {
+        code: RequestCode,
+        host: Name,
+    },
+    /// Connected.
+    In,
+    /// Not connected. It tries again on its own, unless [`GuestSession::disconnect`] stopped it.
+    Away(Option<Trouble>),
+    /// Another window of this device has the session now.
+    Elsewhere,
+    Over(Over),
+    /// The host did not let the guest in, or was not found. The caller drops it.
+    NotJoined(NotJoined),
+}
+
+/// What the caller of a guest has to do or to tell. The rest is read from the session.
+#[derive(Debug)]
+pub enum GuestNews {
+    /// The project comes now. The caller makes it with [`project::Project::for_guest`] in a folder
+    /// of its own, or opens the one this device has of the same session, and tells
+    /// [`GuestSession::keep_in`].
+    Shared { project: Uuid, root: Uuid },
+    /// The project received entries, so it may have changed.
+    Received,
+    /// The host said what this guest may write from now on.
+    Granted { access: Access, removed: bool },
+    /// The host refused changes of this guest ([`Peer::refused_work`]).
+    Refused,
+    /// What others show without saving it changed.
+    UnsavedChanged,
+    /// A file that arrived could not be stored. It is tried again.
+    FileNotStored(io::Error),
+    /// The way back to the session could not be stored, so a restart of the app would lose it. It
+    /// is tried again, and told once until that worked.
+    WayNotStored(io::Error),
+}
+
+/// A guest in the session of somebody else, connected or not.
+pub struct GuestSession {
+    way: Way,
+    service: Option<ServiceAddress>,
+    me: Person,
+    /// The name of the project at the host, only known to one who was just let in.
+    title: Option<Name>,
+    host: Option<Name>,
+    code: Option<RequestCode>,
+    /// Where the project is, once it is there.
+    folder: Option<PathBuf>,
+    /// The project that comes.
+    project: Option<Uuid>,
+    /// When to write the file again after that failed.
+    store_again: Option<Instant>,
+    /// Why it failed, until the caller hears so.
+    not_stored: Option<io::Error>,
+    visiting: Option<Visiting>,
+    peer: Peer,
+    /// What the host had said when the file was written last, and when that was.
+    kept: (Said, Option<Instant>),
+    link: Option<LinkId>,
+    /// Whether everything the host had arrived once.
+    arrived: bool,
+    stage: Stage,
+    other_version: Option<Refusal>,
+    tries: u32,
+    /// When to try again, `None` while connected or stopped.
+    again: Option<Instant>,
+    since: Instant,
+}
+
+impl GuestSession {
+    /// Asks the host whose session has the `code` to be let in as `me`.
+    #[must_use]
+    pub fn join(device: &Device, code: Code, me: Person, reg: &ModuleRegistry) -> Self {
+        Self::new(Way::Code(code), device.settings.service.clone(), me, reg)
+    }
+
+    /// Comes back to the session the project in the folder `folder` is from, or `None` when it is
+    /// from none.
+    ///
+    /// # Errors
+    /// Returns [`ReadStateError`] for a file that does not read.
+    pub fn resume(
+        folder: &Path,
+        me: Person,
+        reg: &ModuleRegistry,
+    ) -> Result<Option<Self>, ReadStateError> {
+        let Some(file) = read(folder)? else {
+            return Ok(None);
+        };
+        let service = file.service.as_deref().map(ServiceAddress::parse);
+        let service = service.transpose().map_err(|_| ReadStateError::Damaged)?;
+        let stage = file.over.map_or(Stage::Looking, Stage::Over);
+        let again = file.over.is_none().then(Instant::now);
+        let mut peer = Peer::new(reg);
+        if let Some(told) = file.told {
+            peer.remember(told);
+        }
+        for user in file.users {
+            peer.count_as_own(user);
+        }
+        Ok(Some(Self {
+            kept: (peer.said(), None),
+            peer,
+            host: Some(file.host),
+            code: file.code,
+            folder: Some(folder.to_path_buf()),
+            project: Some(file.project),
+            stage,
+            again,
+            ..Self::new(Way::Pass(file.pass), service, me, reg)
+        }))
+    }
+
+    fn new(way: Way, service: Option<ServiceAddress>, me: Person, reg: &ModuleRegistry) -> Self {
+        Self {
+            way,
+            service,
+            me,
+            title: None,
+            host: None,
+            code: None,
+            folder: None,
+            project: None,
+            store_again: None,
+            not_stored: None,
+            visiting: None,
+            peer: Peer::new(reg),
+            kept: (Said::default(), None),
+            link: None,
+            arrived: false,
+            other_version: None,
+            stage: Stage::Looking,
+            tries: 0,
+            again: Some(Instant::now()),
+            since: Instant::now(),
+        }
+    }
+
+    /// The project the session in the folder `folder` is about, when the project there is from one.
+    #[must_use]
+    pub fn project_in(folder: &Path) -> Option<Uuid> {
+        read(folder).ok().flatten().map(|file| file.project)
+    }
+
+    #[must_use]
+    pub const fn stage(&self) -> &Stage {
+        &self.stage
+    }
+
+    /// When the last try failed, whether an app on the local network is newer than this one
+    /// ([`Refusal::Update`]) or older ([`Refusal::OtherIsOlder`]). It may be the host or anybody.
+    #[must_use]
+    pub const fn other_version(&self) -> Option<Refusal> {
+        self.other_version
+    }
+
+    /// What the host calls themselves, once they said so.
+    #[must_use]
+    pub const fn host(&self) -> Option<&Name> {
+        self.host.as_ref()
+    }
+
+    /// The code of the request this guest was let in with.
+    #[must_use]
+    pub const fn code(&self) -> Option<&RequestCode> {
+        self.code.as_ref()
+    }
+
+    /// The name of the project at the host, for a folder of its own.
+    #[must_use]
+    pub const fn title(&self) -> Option<&Name> {
+        self.title.as_ref()
+    }
+
+    /// Whether everything the host had arrived at least once since this session is there.
+    #[must_use]
+    pub const fn has_arrived(&self) -> bool {
+        self.arrived
+    }
+
+    /// Whether everything the host has is here while connected, but for files it lacks itself.
+    #[must_use]
+    pub fn has_all(&self) -> bool {
+        self.arrived && self.link.is_some_and(|link| self.peer.has_all(link))
+    }
+
+    /// How much of what the host has is here.
+    #[must_use]
+    pub fn progress(&self) -> Option<Progress> {
+        self.peer.progress(self.link?)
+    }
+
+    /// The exchange and the connection to the host while there is one, such as for
+    /// [`Peer::waiting`] and [`Peer::refused_work`].
+    #[must_use]
+    pub const fn peer(&self) -> (&Peer, Option<LinkId>) {
+        (&self.peer, self.link)
+    }
+
+    /// Like [`GuestSession::peer`], to show others what is drawn here.
+    pub const fn peer_mut(&mut self) -> &mut Peer {
+        &mut self.peer
+    }
+
+    /// What the user wrote in `project` that has not arrived at the host as far as it said, also before a restart and
+    /// with what was drawn since ([`Peer::waited`]). `None` when it never said what it holds.
+    #[must_use]
+    pub fn waited(&self, project: &Project) -> Option<Waited> {
+        self.peer.waited(project)
+    }
+
+    /// Keeps that this device writes the project as `user`. An install that lost its user goes on as
+    /// another one, and what it wrote before is still its own. The caller says so once the project
+    /// is open and before anything is written.
+    pub fn writes_as(&mut self, user: UserId) {
+        self.peer.count_as_own(user);
+        self.keep_told(false);
+    }
+
+    /// Counts nothing written so far as waiting any more, once the session is over and the caller
+    /// kept what never arrived.
+    pub fn settle(&mut self) {
+        self.peer.forget();
+        self.keep_told(true);
+    }
+
+    /// Whether it has something to do as time passes, which one that is over never has again.
+    #[must_use]
+    pub const fn can_connect(&self) -> bool {
+        !matches!(self.stage, Stage::Over(_) | Stage::NotJoined(_)) || self.store_again.is_some()
+    }
+
+    /// Has the project in the folder `folder` from now on, whose file it writes.
+    pub fn keep_in(&mut self, folder: PathBuf) {
+        self.folder = Some(folder);
+        self.store();
+    }
+
+    /// Follows the project folder to `folder`, where it moved with everything in it.
+    pub fn move_to(&mut self, folder: PathBuf) {
+        self.folder = Some(folder);
+    }
+
+    fn store(&mut self) {
+        let (Some(folder), Some(project), Some(host), Way::Pass(pass)) =
+            (&self.folder, self.project, &self.host, &self.way)
+        else {
+            return;
+        };
+        let file = File {
+            version: VERSION,
+            project,
+            service: self.service.as_ref().map(|to| to.as_str().to_owned()),
+            pass: pass.clone(),
+            host: host.clone(),
+            code: self.code.clone(),
+            over: match self.stage {
+                Stage::Over(over) => Some(over),
+                _ => None,
+            },
+            told: self.peer.told(),
+            users: self.peer.users().clone(),
+        };
+        self.kept = (self.peer.said(), Some(Instant::now()));
+        let path = storage::layout::join_state_path(folder);
+        let bytes = serde_json::to_vec(&file).map_err(io::Error::from);
+        let stored = bytes.and_then(|bytes| storage::fs::store().write_atomic(&path, &bytes));
+        let told = self.store_again.is_some();
+        self.store_again = None;
+        if let Err(error) = stored {
+            self.store_again = Some(Instant::now() + STORE_AGAIN);
+            if !told {
+                log::error!("storing the way back to a session failed: {error}");
+                self.not_stored = Some(error);
+            }
+        }
+    }
+
+    /// Tries to connect now, also when another window has the session.
+    pub fn connect(&mut self) {
+        if self.visiting.is_none() && !matches!(self.stage, Stage::Over(_) | Stage::NotJoined(_)) {
+            self.tries = 0;
+            self.again = Some(Instant::now());
+            self.stage = Stage::Looking;
+        }
+    }
+
+    /// Ends the connection until [`GuestSession::connect`].
+    pub fn disconnect(&mut self) {
+        if !matches!(self.stage, Stage::Over(_) | Stage::NotJoined(_)) {
+            self.leave();
+            self.again = None;
+            self.stage = Stage::Away(None);
+        }
+    }
+
+    fn leave(&mut self) {
+        self.visiting = None;
+        if let Some(link) = self.link.take() {
+            self.peer.disconnect(link);
+            self.keep_told(true);
+        }
+    }
+
+    /// Writes what the host said, for after a restart, unless the file has that. What it says of
+    /// others' changes comes with each of them and can wait, except for the `last` time.
+    fn keep_told(&mut self, last: bool) {
+        let said = self.peer.said();
+        let (kept, at) = self.kept;
+        let is_due = last || at.is_none_or(|at| at.elapsed() >= TOLD_AGAIN);
+        if said.own != kept.own || (said != kept && is_due) {
+            self.store();
+        }
+    }
+
+    /// Does what there is to do. The caller calls it when the [`Device`] wakes it, when the project
+    /// changed or was stored, and about once a second. `local` is `None` only until the project is
+    /// there.
+    pub fn pump(&mut self, device: &Device, mut local: Option<&mut Local>) -> Vec<GuestNews> {
+        let mut news = Vec::new();
+        if self
+            .store_again
+            .is_some_and(|again| Instant::now() >= again)
+        {
+            self.store();
+        }
+        if self.visiting.is_none() && self.again.is_some_and(|again| Instant::now() >= again) {
+            self.again = None;
+            self.visiting = Some(Visiting::new(
+                device.network.clone(),
+                self.service.clone(),
+                device.search(),
+                device.settings.relay.clone(),
+                self.way.clone(),
+                self.me.clone(),
+            ));
+        }
+        // First, since what follows may end the connection.
+        self.exchange(local.as_deref_mut(), &mut news);
+        let visiting = self.visiting.as_mut();
+        let events = visiting.map_or_else(Vec::new, |visiting| visiting.pump(now_secs()));
+        for event in events {
+            self.take(event);
+        }
+        self.exchange(local, &mut news);
+        self.keep_told(false);
+        news.extend(self.not_stored.take().map(GuestNews::WayNotStored));
+        news
+    }
+
+    fn take(&mut self, event: GuestEvent) {
+        match event {
+            GuestEvent::Waiting { code, host } => {
+                let code = RequestCode(code.text());
+                self.code = Some(code.clone());
+                self.host = Some(host.clone());
+                self.stage = Stage::Waiting { code, host };
+            }
+            GuestEvent::Admitted { pass, project } => {
+                self.way = Way::Pass(pass);
+                self.title = Some(project);
+                self.enter();
+            }
+            GuestEvent::Welcome { host } => {
+                let renamed = self.host.as_ref() != Some(&host);
+                self.host = Some(host);
+                self.enter();
+                if renamed {
+                    self.store();
+                }
+            }
+            GuestEvent::Ended(why) => self.ended(why),
+        }
+    }
+
+    fn enter(&mut self) {
+        let link = self.peer.connect();
+        self.peer.join(link);
+        self.link = Some(link);
+        self.stage = Stage::In;
+    }
+
+    fn ended(&mut self, why: NotJoined) {
+        self.other_version = self.visiting.as_ref().and_then(Visiting::other_version);
+        self.leave();
+        let over = match why {
+            NotJoined::Refused(Refusal::Elsewhere) => {
+                self.stage = Stage::Elsewhere;
+                return;
+            }
+            NotJoined::Refused(Refusal::Ended) => Some(Over::Ended),
+            NotJoined::Refused(Refusal::Removed) => Some(Over::Removed),
+            _ => None,
+        };
+        // Only the host's user can let one in who has a code alone.
+        if matches!(self.way, Way::Code(_)) {
+            self.stage = Stage::NotJoined(why);
+        } else if let Some(over) = over {
+            self.stage = Stage::Over(over);
+            self.store();
+        } else {
+            self.try_later(Trouble::Host(why));
+        }
+    }
+
+    fn try_later(&mut self, trouble: Trouble) {
+        let pause = Duration::from_secs(1 << self.tries.min(6)).min(MOST_BETWEEN);
+        self.tries += 1;
+        self.again = Some(Instant::now() + pause);
+        self.stage = Stage::Away(Some(trouble));
+    }
+
+    /// Moves what both wrote, without waiting.
+    fn exchange(&mut self, mut local: Option<&mut Local>, news: &mut Vec<GuestNews>) {
+        let Some(link) = self.link else {
+            return;
+        };
+        let connection = self.visiting.as_mut().and_then(Visiting::connection);
+        let Some(connection) = connection else {
+            return;
+        };
+        if local.is_some() {
+            self.peer.share(link);
+        }
+        let now = u64::try_from(self.since.elapsed().as_millis()).unwrap_or(u64::MAX);
+        for event in self.peer.pump(link, connection, local.as_deref_mut(), now) {
+            news.push(match event {
+                Event::Agreed => {
+                    // The two get along, so the next try after this connection is soon again.
+                    self.tries = 0;
+                    continue;
+                }
+                // The project is here already when it is lent.
+                Event::Shared { .. } if local.is_some() => continue,
+                Event::Shared { project, root } => {
+                    self.project = Some(project);
+                    GuestNews::Shared { project, root }
+                }
+                Event::Received(_) => GuestNews::Received,
+                Event::Granted { access, removed } => GuestNews::Granted { access, removed },
+                Event::Refused => GuestNews::Refused,
+                Event::UnsavedChanged => GuestNews::UnsavedChanged,
+                Event::FileNotStored(_, error) => GuestNews::FileNotStored(error),
+                // `visiting` tells why, once it read the last message.
+                Event::Ended(LinkError::Disconnected(Disconnected)) => continue,
+                Event::Ended(LinkError::Refused(None)) => {
+                    self.leave();
+                    self.stage = Stage::Elsewhere;
+                    return;
+                }
+                Event::Ended(error) => {
+                    self.leave();
+                    // Nothing changes that soon, such as an update of either app.
+                    self.tries = 6;
+                    self.try_later(Trouble::Exchange(error));
+                    return;
+                }
+            });
+        }
+        if let Some(local) = local {
+            // Looks at every entry.
+            self.arrived = self.arrived || self.peer.settled(link, local.project);
+        }
+    }
+}
+
+fn read(folder: &Path) -> Result<Option<File>, ReadStateError> {
+    let path = storage::layout::join_state_path(folder);
+    if !storage::fs::store().exists(&path) {
+        return Ok(None);
+    }
+    let bytes = storage::fs::store().read(&path)?;
+    read_state(&bytes, VERSION).map(Some)
+}

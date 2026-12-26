@@ -43,11 +43,16 @@ pub fn material_name(library: Option<&Library>, material: &Material) -> String {
 #[must_use]
 pub fn material_tip(library: Option<&Library>, body: &Resolved, unit: DensityUnit) -> String {
     let Some(material) = &body.material else {
-        return if body.missing() {
-            "Its material is missing in this project".into()
+        let mut tip = String::from(if body.missing() {
+            "Its material is missing in this project"
         } else {
-            "No material".into()
-        };
+            "No material"
+        });
+        if let Some(from) = body.shown_file_color() {
+            tip.push_str(", color from ");
+            tip.push_str(&from.file);
+        }
+        return tip;
     };
     let density = material
         .valid_density()

@@ -7,19 +7,44 @@ use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
 use iced::widget::text_input;
 use iced::{Background, Border, Element, Event, Length, Point, Rectangle, Size, Vector};
 
-/// A borderless text field for renaming in place.
+/// The most bytes a name typed in place takes.
+pub const MAX_NAME: usize = 1 << 10;
+
+/// The most bytes any other text field takes.
+pub const MAX_INPUT: usize = 64 << 10;
+
+/// `on_input` with what is typed or pasted into a field holding `value` cut to at most `max` bytes.
+/// A field that is full, or held more before, takes nothing in rather than lose its end.
+pub(crate) fn cut_to<'a, Message: 'a>(
+    max: usize,
+    value: &str,
+    on_input: impl Fn(String) -> Message + 'a,
+) -> impl Fn(String) -> Message + 'a {
+    let full = (value.len() >= max).then(|| value.to_owned());
+    move |mut text| {
+        match &full {
+            Some(full) if text.len() > full.len() => text.clone_from(full),
+            Some(_) => {}
+            None => text.truncate(text.floor_char_boundary(max)),
+        }
+        on_input(text)
+    }
+}
+
+/// A borderless text field for renaming in place, which takes [`MAX_NAME`] bytes.
 pub fn inline_text<'a, Message: Clone + 'a>(
     id: impl Into<iced::widget::Id>,
     value: &str,
     on_input: impl Fn(String) -> Message + 'a,
     on_submit: Message,
 ) -> text_input::TextInput<'a, Message> {
-    inline_text_hint("", id, value, on_input, on_submit)
+    inline_text_hint("", MAX_NAME, id, value, on_input, on_submit)
 }
 
-/// An [`inline_text`] showing `placeholder` while it is empty.
+/// An [`inline_text`] showing `placeholder` while it is empty, which takes `max` bytes.
 pub fn inline_text_hint<'a, Message: Clone + 'a>(
     placeholder: &str,
+    max: usize,
     id: impl Into<iced::widget::Id>,
     value: &str,
     on_input: impl Fn(String) -> Message + 'a,
@@ -27,7 +52,7 @@ pub fn inline_text_hint<'a, Message: Clone + 'a>(
 ) -> text_input::TextInput<'a, Message> {
     crate::one_line::line_input(placeholder, value)
         .id(id)
-        .on_input(on_input)
+        .on_input(cut_to(max, value, on_input))
         .on_submit(on_submit)
         .size(TEXT_ROW)
         .padding([
@@ -59,7 +84,8 @@ pub fn commit_outside<'a, Message: Clone + 'a>(
     })
 }
 
-/// Wraps `content` so Esc, also from a field in it, sends `on_escape`.
+/// Wraps `content` so Esc, also from a field in it, sends `on_escape`. An app that hears of every
+/// key asks [`took_esc`](crate::focus::took_esc) first.
 pub fn on_escape<'a, Message: Clone + 'a>(
     content: impl Into<Element<'a, Message>>,
     on_escape: Message,
@@ -165,6 +191,10 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for CommitOuts
             }),
         ) = (&self.on_cancel, event)
         {
+            // The page itself may cancel an editor, on the message sent here.
+            if self.on_press_outside.is_none() {
+                crate::focus::take_esc();
+            }
             shell.publish(on_cancel.clone());
             shell.capture_event();
             return;
