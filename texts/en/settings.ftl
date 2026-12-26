@@ -17,7 +17,7 @@ settings-app-open = { settings-app }…
 # Search words that find App settings in the search of the tools, beside its name. Separated by
 # commas. No translation has to follow them word by word: these are what somebody types who looks
 # for one of the settings.
-settings-search = settings, preferences, options, default units, inches, mouse, touchpad, scroll, slicer, display name
+settings-search = settings, preferences, options, default units, millimeters, inches, mouse, touchpad, scroll, touch, printer, slicer, display name, connection
 
 # Heading of the first group: what a newly made document starts with.
 settings-documents = New documents
@@ -25,9 +25,9 @@ settings-documents = New documents
 # Label over the buttons Millimeters, Centimeters, Meters and Inches.
 settings-length-unit = Length unit
 
-# Hint below the units. The menu of a document's title opens with a press on its name, which lies at
+# Hint below the units. The title menu of a document opens with a press on its name, which lies at
 # the top of the panels on the left. "Length" is an entry there, such as "Length: Millimeters".
-settings-length-unit-hint = A document you already have keeps its unit. To change it, open the menu of its title at the top of the side panels and pick Length.
+settings-length-unit-hint = Existing documents keep their unit. To change it, open the document's title menu at the top of the side panels and choose Length.
 
 # Heading of the second group: the devices the user points with.
 settings-input = Mouse and touch
@@ -45,7 +45,7 @@ settings-scroll-wheel = Mouse wheel
 settings-scroll-touchpad = Touchpad
 
 # Hint below the three buttons. "The view" is the 3D view of the model.
-settings-scroll-hint = A mouse wheel zooms, two fingers on a touchpad move the view.
+settings-scroll-hint = A mouse wheel zooms, and two fingers on a touchpad move the view.
 
 # Label of a checkbox. It makes buttons and rows as large as on a phone, for screens the user
 # touches.
@@ -67,29 +67,29 @@ settings-name = Your display name
 
 # Hint below the name. "It" is the name. A session is people editing one project together, and a
 # change is an entry in the history of the project.
-settings-name-hint = People in a session with you see it, and it stays with your changes.
+settings-name-hint = Others in a session see your name, and it stays with your changes.
 
 # Notice below the empty name field: an empty name is not taken over.
 # $name: the name that stays in use, for example "Robin".
-settings-name-kept = You keep the name { $name }.
+settings-name-kept = Your name stays { $name }.
 
 # Error below the name field, where the user had no name before. It follows the sentence that says
 # what is wrong with the typed name.
-# $why: that sentence, for example "A name has 1 to 60 characters on one line."
-settings-name-refused = { $why } This one is not kept.
+# $why: that sentence, for example "Use 1 to 60 characters on one line."
+settings-name-refused = { $why } This name will not be saved.
 
 # Error below the name field, where the user has a name already. It follows the sentence that says
 # what is wrong with the typed name.
-# $why: that sentence, for example "A name has 1 to 60 characters on one line."
+# $why: that sentence, for example "Use 1 to 60 characters on one line."
 # $name: the name that stays in use, for example "Robin".
-settings-name-refused-kept = { $why } You keep the name { $name }.
+settings-name-refused-kept = { $why } Your name stays { $name }.
 
 # Error at the end of the box: the app could not write a setting to its file, but goes by it until
 # it is closed.
 # $why: one or more sentences with the reason, for example "The folder is read only."
-settings-not-stored = The setting could not be stored. It counts until CADara quits. { $why }
+settings-not-stored = The setting could not be saved. It applies only until CADara closes. { $why }
 
 # Error at the end of the box or in the banner of the page: the app could not write a setting to its
 # file, so nothing changed.
 # $why: one or more sentences with the reason, for example "The folder is read only."
-settings-not-stored-lost = The setting could not be stored. { $why }
+settings-not-stored-lost = The setting could not be saved. { $why }

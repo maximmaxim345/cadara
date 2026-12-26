@@ -39,8 +39,8 @@ ones that apply. Under the picture come
 
 | Row | Values | Shows |
 |---|---|---|
-| `Printer` | a list of common sizes, each with printers that have it, and `Other size` | always |
-| `Width`, `Depth`, `Height` | the printer's size in mm | with `Other size` |
+| `Printer` | a list of common sizes, each with printers that have it, and `Custom size` | always |
+| `Width`, `Depth`, `Height` | the printer's size in mm | with `Custom size` |
 | `Slicer` | a list of `System default`, the chosen program and `Choose…` | on the desktop |
 
 The line over the footer says what the button does with these choices
@@ -205,7 +205,7 @@ How it is found:
   | 256 x 256 x 256 | Bambu Lab A1, P1, X1 |
   | 300 x 300 x 300 | Creality K1 Max |
 
-- `Other size` at the end of the list shows `Width`, `Depth` and `Height`
+- `Custom size` at the end of the list shows `Width`, `Depth` and `Height`
   with the size the printer has. A size that is none of the list opens with
   them.
 - A size takes 10 to 2000 mm. Anything else outlines its field in red, and

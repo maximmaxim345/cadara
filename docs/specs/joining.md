@@ -34,18 +34,19 @@ works.
 
 | When | What it says |
 |---|---|
-| Desktop, no service set | In the Invite, Session and Join boxes: "No signaling service is set, so only people on your local network can meet. Add one in Connection settings to reach others." |
-| Browser, or a desktop app told not to use the local network, no service set | In the same boxes: "No signaling service is set, so no session can be found. Add one in Connection settings." |
-| The host's app can't reach the service | In the Session box: "The signaling service can't be reached, retrying. Until it is, only people on your local network can join." In a browser, or with the local network turned off: "The signaling service can't be reached, retrying. Until it is, nobody can join or come back. Check your internet connection, or the address in Connection settings." |
-| The host's app and the service are of different versions | In the Session box: "Update CADara to reach people over the signaling service.", or "The signaling service is older than this CADara and can't be used until it is updated." |
-| The host's app can't be found on the local network | In the Session box: "People on your local network can't find this session, retrying." |
-| The guest's app can't reach the service | In the Join box, after `Request to join`: "The signaling service can't be reached. Check your internet connection, or the address in Connection settings." Over a service of the host: "The host's signaling service, wss://meet.example.com, can't be reached. Check your internet connection, and ask the host whether the address is right." |
+| Desktop, no service set | In the Invite, Session and Join boxes: "No signaling service is set, so only people on your local network can connect. Add one in Connection settings to reach others." |
+| Browser, or a desktop app told not to use the local network, no service set | In the same boxes: "No signaling service is set, so sessions can't be found. Add one in Connection settings." |
+| The host's app can't reach the service | In the Session box: "Can't reach the signaling service. Retrying. Until it responds, only people on your local network can join." In a browser, or with the local network turned off: "Can't reach the signaling service. Retrying. Until it responds, nobody can join or reconnect. Check your internet connection or the address in Connection settings." |
+| The host's app and the service are of different versions | In the Session box: "Update CADara to reach people over the signaling service.", or "The signaling service is older than this version of CADara and can't be used until the service is updated." |
+| The host's app can't be found on the local network | In the Session box: "People on your local network can't find this session. Retrying." |
+| The guest's app can't reach the service | In the Join box, after `Request to join`: "Can't reach the signaling service. Check your internet connection or the address in Connection settings." Over a service of the host: "Can't reach the host's signaling service (wss://meet.example.com). Check your internet connection or ask the host if the address is right." |
 
 ## 2. The code
 
 - A code is 8 letters and digits in two groups of 4, such as `4K7P WQ2M`,
   without O, 0, I and 1. Case, spaces and dashes don't matter when it is
-  typed or pasted.
+  typed or pasted. The field of the Join box has a box for each of the 8
+  (`sessions.md` section 2).
 - The first group finds the session. The second group never leaves the
   devices: both sides prove to each other that they know it, without
   sending it. What they tell each other to connect is sealed with it.
@@ -59,9 +60,9 @@ works.
 - After 20 tries with a wrong second group the code is closed. A notice tells
   the host "The code of the session of Workshop was closed after many wrong
   tries. Replace it under Session… in the project's menu to let others join.",
-  and the Session box shows "This code was closed after many wrong tries.
-  Replace it to let others join." in its place. People already admitted notice
-  nothing.
+  and the Session box shows "This code was disabled after too many wrong
+  attempts. Replace it to let others join." in its place. People already
+  admitted notice nothing.
   Tries with a replaced code count the same way. After 20 of them the host
   no longer answers for it.
 - A request is sent to at most 5 hosts that show the same first group. With a
@@ -72,11 +73,11 @@ works.
 
 | When | The guest sees |
 |---|---|
-| What was typed is no code | "A session code has 8 letters and digits, such as 4K7P WQ2M." |
-| No session has the first group | "Nobody hosts a session with this code now. Check the code, and ask the host whether the session is open." |
-| The second group is wrong | "This code is not right. Check it and try again." |
+| Enter is pressed before the code has 8 signs | "Session codes have 8 letters and numbers, such as 4K7P WQ2M." |
+| No session has the first group | "No active session matches this code. Check the code and ask the host if the session is open." |
+| The second group is wrong | "This code isn't right. Check it and try again." |
 | The code was replaced or the session ended | "This code is no longer valid. Ask the host for a new one." |
-| Too many people ask at once | "Too many people ask to join at once. Try again in a moment." |
+| Too many people ask at once | "Too many people are trying to join at once. Try again in a moment." |
 
 Only the host's app knows that a code was replaced or its session ended. It
 says so for 30 days, or until 20 tries with a wrong second group. After
@@ -93,18 +94,18 @@ project's files.
   app was built with, or empty, and emptied it means none. Host and guest need
   the same one for a session. When the host uses their own, the Session box
   names it under the code as `Signaling service`, wss://meet.example.com, with
-  "Guests need it together with the code." `Copy code` then reads `Copy both`,
+  "Guests need this address along with the code." `Copy code` then reads `Copy both`,
   and the copied text is "4K7P WQ2M, signaling service
   wss://meet.example.com".
-- A guest pastes that text into `Session code` as it is. The code stays there,
+- A guest pastes that text into `Session code` as it is. The code fills its boxes,
   and the address goes into a field of its own under it, `Host's signaling
   service`. Without such a text the field shows after a press of `The host uses
-  another service`, for an address the host reads out. The guest's app looks
-  for the host over that service, and on the local network as always, for this
+  another signaling service`, for an address the host reads out. The guest's
+  app looks for the host over that service, and on the local network as always, for this
   session only, also when it comes back to it. The connection settings stay as
   they are, which the field says: "Used for this session only. Your connection
   settings stay as they are." Left empty, the guest's own service counts.
-- `Relay address`, `Relay user` and `Relay password`: a relay (TURN)
+- `Relay address`, `Relay username` and `Relay password`: a relay (TURN)
   of the user's own, empty by default. Some networks let no direct
   connection through, and then the project passes through the relay. One
   relay, on either side, is enough.
@@ -116,9 +117,9 @@ project's files.
 
 When no direct connection is possible, the guest sees "This network needs
 a relay to reach the host. Add a relay address in Connection settings.",
-and with a relay set "No connection to the host works, also not over the
-relay. Check the relay address in Connection settings." Once the app knows the
-host's name it stands in place of "the host".
+and with a relay set "Can't connect to the host, even through the relay. Check
+the relay address in Connection settings." Once the app knows the host's name it
+stands in place of "the host".
 
 ## 4. Who sees what
 
@@ -151,10 +152,10 @@ host's name it stands in place of "the host".
   first warns that someone with the same user id was in the project before,
   and `Yes, admit Alex` ends the old access (`sessions.md` section 2).
 - One guest is connected once. A second window of the same install takes
-  the connection over. The first one says "Another window of CADara has the
-  session of Workshop now. Take it back under Session… in the project's menu.",
-  and the box there offers `Take it back here`. Which window of a host hosts is
-  in `sessions.md` section 1.
+  the connection over. The first one says "Another CADara window took over
+  the session for Workshop. Open Session… in the project's menu to move it back.",
+  and the box there offers `Move session here`. Which window of
+  a host hosts is in `sessions.md` section 1.
 - The secrets lie beside the project in the projects folder, in files that
   are in no `.cadara`, no copy made with `Save a copy` or Duplicate, and not
   in the project's history. Whoever gets the whole project folder gets them
@@ -177,7 +178,7 @@ host's name it stands in place of "the host".
   and the host's list of people says `not connected` beside a guest.
 - A browser hosts only while its page is open and awake. The Invite box and
   the Session box in a browser say "Keep this page open. Others can't reach
-  you while it's closed or your device sleeps." On a computer the page may be
+  you while it is closed or your device is asleep." On a computer the page may be
   in the background. A phone or tablet stops it soon after another app or tab
   is shown, also when the screen locks. Back on the page it connects again at
   once.

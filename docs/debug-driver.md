@@ -1478,8 +1478,8 @@ and requests count from 0 as `dump` lists them.
 - `msg invite`, `msg join` and `msg connection` open the Invite or session box
   of the project, the Join box and the connection settings. `msg
   boxtype:<field>:<text>` fills a field of the open box: `code`,
-  `hostservice`, `name`, `service`, `relay`, `relayuser` or `relaypassword`. Its buttons take `ui*`
-  clicks, and `key Escape` closes it. After `msg browserboxes` the boxes say
+  `hostservice`, `name`, `service`, `relay`, `relayuser` or `relaypassword`.
+  A `code` is read like a pasted one. Its buttons take `ui*` clicks, and `key Escape` closes it. After `msg browserboxes` the boxes say
   what they say in a browser.
 - `msg invite:<name>` hosts a session of the project under this name of the
   user, `msg replacecode` gives it a new code and `msg endsession` ends it.
@@ -1652,7 +1652,7 @@ field to count.
 `msg printflat` presses `Lay flat`, `msg printapart:<bodies>` and
 `msg printtogether:<bodies>` lay bodies that hold each other side by side or
 as one again (`printapart:0,1`), `msg printsize:<width|depth|height>:<text>`
-types a size, which shows the fields of `Other size`, and `msg printtyped`
+types a size, which shows the fields of `Custom size`, and `msg printtyped`
 leaves the field, `msg printsizes` and `msg printslicers` open or close the
 lists of printers and slicers, `msg exportpart:<n>`
 and `msg exportparts:<all|none>` pick parts, and `msg printopen` presses

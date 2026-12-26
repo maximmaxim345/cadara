@@ -6,11 +6,11 @@
 printer-printer = Printer
 
 # Name of an entry in the list of printer sizes: the user types a size of their own.
-printer-other = Other size
+printer-other = Custom size
 
-# Hint in small letters beside "Other size". It says that the size is typed into the fields below
+# Hint in small letters beside "Custom size". It says that the size is typed into the fields below
 # the list. A few words, no sentence.
-printer-other-hint = typed in below
+printer-other-hint = enter below
 
 # Label of the field for the size of the printer from left to right, in millimeters. One word.
 printer-width = Width

@@ -260,7 +260,7 @@ fn the_unit_of_a_document_is_where_the_settings_say_at_each_window_size() {
     for (width, height) in WINDOWS {
         let mut shell = part(width, height);
         shell.msg("settings");
-        let says = "To change it, open the menu of its title at the top of the side panels and pick Length.";
+        let says = "To change it, open the document's title menu at the top of the side panels and choose Length.";
         assert!(
             shell.texts().iter().any(|text| text.ends_with(says)),
             "at {width}"
@@ -310,7 +310,7 @@ fn the_print_dialog_and_the_settings_show_the_same_printer() {
     shell.workspace_msg("printtyped");
     shell.msg("settings");
     assert!(shown(&shell, "printer=200 x 220 x 240 "));
-    assert!(shell.shows_text("Other size"));
+    assert!(shell.shows_text("Custom size"));
     shell.msg("printsizes");
     shell.click_top_text("Prusa MK4");
     assert!(!shell.shows_text("Creality K1 Max"), "the list closed");
@@ -351,9 +351,9 @@ fn a_name_no_session_takes_says_so_under_its_field() {
         let texts = shell.texts();
         texts.iter().any(|text| text.contains(part))
     };
-    let limit = "A name has 1 to 60 characters on one line.";
+    let limit = "Use 1 to 60 characters on one line.";
     shell.msg("settings");
-    assert!(!says(&shell, "You keep the name"));
+    assert!(!says(&shell, "Your name stays"));
     let long = "Alexandra".repeat(8);
     shell.msg(&format!("settingsname:{long}"));
     assert!(says(&shell, limit));
@@ -363,9 +363,9 @@ fn a_name_no_session_takes_says_so_under_its_field() {
 
     shell.msg("settings");
     shell.msg(&format!("settingsname:{long}"));
-    assert!(says(&shell, &format!("{limit} You keep the name Alex.")));
+    assert!(says(&shell, &format!("{limit} Your name stays Alex.")));
     shell.msg("settingsname:");
-    assert!(says(&shell, "You keep the name Alex."));
+    assert!(says(&shell, "Your name stays Alex."));
     shell.msg("settings:close");
     shell.msg("settings");
     assert!(shown(&shell, "name=\"Alex\""));
