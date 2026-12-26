@@ -52,6 +52,29 @@ struct Dialog {
     _serial: MutexGuard<'static, ()>,
 }
 
+/// The rows, with the choice `second` after Plain.
+fn rows(second: &'static str) -> Element<'static, &'static str> {
+    let rows = iced::widget::column![
+        icara::caption(
+            "Type",
+            iced::widget::row![
+                icara::segment_button("Plain", true, Some("plain")),
+                icara::segment_button(second, false, Some("bore")),
+                icara::segment_button("Flip", false, None),
+            ],
+        ),
+        icara::checkbox("Threaded", false, |_| "threaded"),
+        icara::caption(
+            "Bottom, for a hole with a distance",
+            iced::widget::row![icara::segment_button("Flat", true, None)],
+        ),
+    ]
+    .width(300.0);
+    (icara::option_help(rows, HELP).greyed("Flip", WHY))
+        .greyed("Bottom", NO_BOTTOM)
+        .into()
+}
+
 impl Dialog {
     fn new(touched: bool) -> Self {
         Self::in_window(WINDOW, touched)
@@ -69,25 +92,7 @@ impl Dialog {
             Some("tiny-skia"),
         ))
         .expect("tiny-skia renders headless");
-        let rows = iced::widget::column![
-            icara::caption(
-                "Type",
-                iced::widget::row![
-                    icara::segment_button("Plain", true, Some("plain")),
-                    icara::segment_button("Bore", false, Some("bore")),
-                    icara::segment_button("Flip", false, None),
-                ],
-            ),
-            icara::checkbox("Threaded", false, |_| "threaded"),
-            icara::caption(
-                "Bottom, for a hole with a distance",
-                iced::widget::row![icara::segment_button("Flat", true, None)],
-            ),
-        ]
-        .width(300.0);
-        let mut element: Element<'static, _> = (icara::option_help(rows, HELP).greyed("Flip", WHY))
-            .greyed("Bottom", NO_BOTTOM)
-            .into();
+        let mut element = rows("Bore");
         let mut tree = Tree::new(&element);
         let limits = layout::Limits::new(Size::ZERO, window);
         let node = element
@@ -105,6 +110,23 @@ impl Dialog {
         };
         dialog.frame(0, mouse::Cursor::Unavailable);
         dialog
+    }
+
+    /// Shows the choice `name` in the place of Bore.
+    fn swap_bore(&mut self, name: &'static str) {
+        self.element = rows(name);
+        self.tree.diff(&self.element);
+        let limits = layout::Limits::new(Size::ZERO, self.window);
+        self.node = (self.element.as_widget_mut()).layout(&mut self.tree, &self.renderer, &limits);
+    }
+
+    /// Moves the mouse to `at` and draws the frames of the next second there, from `after` on.
+    fn stay(&mut self, at: Point, after: u64) {
+        let cursor = mouse::Cursor::Available(at);
+        let moved = mouse::Event::CursorMoved { position: at };
+        self.event(&Event::Mouse(moved), cursor);
+        self.frame(after, cursor);
+        self.frame(after + 1000, cursor);
     }
 
     /// Where the open card lies.
@@ -323,6 +345,26 @@ fn a_press_works_and_closes_the_card() {
     assert!(dialog.card().is_empty());
     dialog.rest("Bore", 3000);
     assert!(dialog.card().is_empty(), "until the pointer comes back");
+}
+
+#[test]
+fn a_press_opens_no_card_of_the_option_it_put_under_the_mouse() {
+    let mut dialog = Dialog::new(false);
+    let at = dialog.place("Bore").center();
+    dialog.stay(at, 100);
+    dialog.event(
+        &Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+        mouse::Cursor::Available(at),
+    );
+    dialog.swap_bore("Sink");
+    dialog.stay(at, 2000);
+    assert!(dialog.place("Sink").contains(at), "it lies there now");
+    dialog.stay(at + Vector::new(2.0, 1.0), 4000);
+    assert!(dialog.card().is_empty(), "the mouse has not left it");
+    let away = dialog.place("Plain").center();
+    dialog.stay(away, 6000);
+    dialog.stay(at, 8000);
+    assert_eq!(dialog.card(), ["Sink", "A cone on top."]);
 }
 
 #[test]

@@ -23,6 +23,36 @@ pub const LONG_PRESS: Duration = Duration::from_millis(500);
 /// Longest gap between the taps of a double tap.
 pub const DOUBLE_TAP: Duration = Duration::from_millis(300);
 
+thread_local! {
+    /// Where the mouse is in the window.
+    static MOUSE: Cell<Point> = const { Cell::new(Point::ORIGIN) };
+    /// The window area of the widget the mouse pressed last, until the mouse leaves it.
+    static PRESSED: Cell<Option<Rectangle>> = const { Cell::new(None) };
+}
+
+/// Follows the mouse over the window, which ends what [`note_press_on`] noted once it leaves.
+pub(crate) fn note_mouse(event: &Event) {
+    match *event {
+        Event::Mouse(mouse::Event::CursorMoved { position }) => {
+            MOUSE.set(position);
+            PRESSED.set(PRESSED.get().filter(|area| area.contains(position)));
+        }
+        Event::Mouse(mouse::Event::CursorLeft) => PRESSED.set(None),
+        _ => {}
+    }
+}
+
+/// Notes that the mouse pressed the widget with `bounds`, at `at` in the same coordinates.
+pub(crate) fn note_press_on(bounds: Rectangle, at: Point) {
+    PRESSED.set(Some(bounds + (MOUSE.get() - at)));
+}
+
+/// Whether the mouse still rests on what it pressed last, where no tip opens. The press may have
+/// replaced that widget or put another one there.
+pub(crate) fn rests_after_press() -> bool {
+    last_kind() == Kind::Mouse && PRESSED.get().is_some()
+}
+
 /// The device a [`Pointer`] event came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {

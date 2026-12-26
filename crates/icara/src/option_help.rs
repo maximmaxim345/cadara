@@ -414,11 +414,17 @@ impl Operation for Find<'_> {
 impl Places {
     /// What the pointer at `at` rests on.
     fn at(&self, at: Point) -> Option<Place> {
+        self.under(at).filter(|place| place.about.is_some())
+    }
+
+    /// Where the control or the label at `at` lies.
+    fn area(&self, at: Point) -> Option<Rectangle> {
+        self.under(at).map(|place| place.bounds)
+    }
+
+    fn under(&self, at: Point) -> Option<Place> {
         let under = |places: &[Place]| places.iter().rev().find(|p| p.bounds.contains(at)).copied();
-        under(&self.controls).map_or_else(
-            || under(&self.labels),
-            |control| Some(control).filter(|control| control.about.is_some()),
-        )
+        under(&self.controls).or_else(|| under(&self.labels))
     }
 
     /// The `?` a press at `at` hits, which takes nothing from the controls of the rows around it.
@@ -736,6 +742,10 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Explained<'_, Mes
         let state = tree.state.downcast_mut::<State>();
         let before = state.open.map(|place| place.about);
         let at = cursor.position_over(bounds).map(|at| at - origin);
+        crate::pointer::note_mouse(event);
+        // A press may put another option under the mouse, whose card stays closed too.
+        let pressed_here = crate::pointer::rests_after_press()
+            && at.is_some_and(|at| state.places.at(at).is_some());
         let mut held_lift = None;
         match *event {
             Event::Touch(touch::Event::FingerPressed { .. }) => {
@@ -772,6 +782,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Explained<'_, Mes
                     .filter(|place| place.about.is_some_and(|about| about.reason.is_some()));
                 state.close();
                 state.open = mark.or(greyed);
+                if let Some((at, area)) = at.and_then(|at| Some((at, state.places.area(at)?))) {
+                    crate::pointer::note_press_on(area, at);
+                }
                 if mark.is_some() {
                     shell.capture_event();
                 }
@@ -779,7 +792,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Explained<'_, Mes
             Event::Keyboard(keyboard::Event::KeyPressed { .. }) if state.on.is_some() => {
                 state.close();
             }
-            _ if touch => {}
+            _ if touch || pressed_here => {}
             _ => {
                 let hovered = at.and_then(|at| state.places.at(at));
                 // Between two frames the ring stays where it was read last.

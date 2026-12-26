@@ -728,6 +728,11 @@ One `tool_fits` answer drives four things, so they never disagree:
   opens the grown tip at once, in the toolbar, on the strip, in the gallery
   and in these menus, also right after a tap on a greyed tool. Once the finger lifts a greyed tool shows its reason
   for 3 seconds as after a tap. Without room below, a tip opens above.
+- A press of the mouse closes the tip of what it hits, a tool, a row, a
+  field or an option of a dialog, until the pointer has left that place in
+  the window. So no tip covers the dialog a press opened, also where the
+  press greys the tool or moves another row under the pointer. Only the
+  reason of a tool that was greyed before the press shows.
 - `ToolFit` stays as it is. The suggestion bar adds a `Suggestion` list to
   the workspace boundary: `Panels::bar: Option<SuggestionBar<M>>`, whose
   suggestions have a label, a glyph and the message to send. The
