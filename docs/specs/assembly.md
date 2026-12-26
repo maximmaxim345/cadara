@@ -1331,13 +1331,13 @@ The dialog:
 - Accept, Cancel, Undo inside the dialog and Undo after Cancel work as in
   Insert and Joint. One pattern is one undo step.
 
-`Holes` fills the holes like the one a copied part is joined in:
+`Holes` fills the holes like the one a copied part sits in, here in a Cover:
 
 ```
 ┌ Pattern 1 ─────────────────────────┐
 │ Type    [ Linear | Circular |Holes]│
 │ Parts   [ Bolt                   x]│
-│ Joint   [ Rigid 1, on Plate ]      │
+│ Holes in: Cover                    │
 │ 8 holes, 7 copies                  │
 │              [ Cancel ] [ Accept ] │
 └────────────────────────────────────┘
@@ -1364,9 +1364,12 @@ The dialog:
   too. The holes of a body extruded from a drilled face go by the same
   points. Centers without a sketch point and imported holes count by their
   order.
-- `Joint` lists the joints holding a copied part in a hole, one button
-  each, the first with free holes chosen. There are no numbers, the part
-  decides how many.
+- `Holes in` says whose holes are filled. Only where the copied parts sit in
+  the holes of several parts, as a bolt through a cover and its housing,
+  it is a choice, one button per part, the first with free holes chosen. A part
+  with several sets of holes the copied parts sit in has a button for each,
+  with its number: `Cover, 8 holes`. Which joint holds the part in its hole is
+  never asked. There are no numbers, the part with the holes decides how many.
 - A new pattern leaves out a hole another placement of the same part is
   joined in or a copy of the part lies in already, also a copy another pattern
   made of the same placement, and the line says so

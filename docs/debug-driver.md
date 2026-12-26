@@ -1184,7 +1184,7 @@ badge of its row says where it has one (`warning="..."`).
 `msg fillholes` puts copies of the selected part into the free holes like
 the one it is joined in, as its tile does. `msg pattern` opens the Pattern
 dialog on the selected parts, `msg ptype:<linear|circular|holes>` sets its
-type, `msg pjoint:<n>` presses the n-th joint of its Joint list, `msg pjoin`
+type, `msg pjoint:<n>` fills the holes like the one the n-th joint holds a part in, `msg pjoin`
 its `Joint` button, `msg paxis:<x|y|z>` an origin axis,
 `msg pfield:<parts|axis>` and `msg pclear:<parts|axis>` pick into or empty a
 field, `msg value:count=<n>`, `value:spacing=<mm>` and `value:angle=<deg>`

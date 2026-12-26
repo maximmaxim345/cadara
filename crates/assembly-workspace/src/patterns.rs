@@ -18,8 +18,8 @@ use assembly_module::pattern::{
 use assembly_module::removal::Removal;
 use assembly_module::session::DraftItem;
 use assembly_module::tool::pattern::{
-    emptied_pattern, selected_pattern, HoleJoint, PatternDialog, PatternField, PatternRefusal,
-    PatternType,
+    emptied_pattern, hole_sets, selected_pattern, HoleJoint, PatternDialog, PatternField,
+    PatternRefusal, PatternType,
 };
 use iced::keyboard::{key::Named, Key};
 use modeling_module::operation::pattern::{AxisRef, WorldAxis};
@@ -919,8 +919,8 @@ impl AssemblyWorkspace {
         })
     }
 
-    /// The joints the drafted pattern can fill holes by, `joint` pressed, and how many holes and
-    /// copies there are.
+    /// The part whose holes the drafted pattern fills by `joint`, to choose from where its parts sit
+    /// in several, and how many holes and copies there are.
     fn hole_fields<'a>(
         &self,
         cx: &ViewCx<'a>,
@@ -928,21 +928,41 @@ impl AssemblyWorkspace {
         joint: Option<Uuid>,
     ) -> impl Iterator<Item = iced::Element<'a, Message>> {
         use iced::widget::{row, text};
-        let assembly = Self::assembly(cx);
-        let mut joints = row![].spacing(3);
-        for by in self.seen_holes() {
-            let name = assembly.joint(by.joint).map_or_default(|j| j.name.clone());
-            joints = joints.push(icara::segment_button(
-                format!("{name}, on {}", Self::instance_name(cx, by.holder)),
-                joint == Some(by.joint),
-                Some(Message::Draft(DraftMessage::SetPatternJoint(by.joint))),
-            ));
-        }
-        let joints = (!self.seen_holes().is_empty())
-            .then(|| icara::caption("Joint", joints.wrap().vertical_spacing(3)));
         let count = |n: usize, one: &str, many: &str| match n {
             1 => format!("1 {one}"),
             n => format!("{n} {many}"),
+        };
+        let sets = hole_sets(self.seen_holes(), joint);
+        let holder = |by: &HoleJoint| {
+            let name = Self::instance_name(cx, by.holder);
+            let of_same = |set: &&&HoleJoint| set.holder == by.holder;
+            if sets.iter().filter(of_same).count() > 1 {
+                format!("{name}, {}", count(by.others.len() + 1, "hole", "holes"))
+            } else {
+                name
+            }
+        };
+        let holders = match sets.as_slice() {
+            [] => None,
+            [by] if joint == Some(by.joint) => Some(
+                text(format!("Holes in: {}", holder(by)))
+                    .size(icara::theme::TEXT_SMALL)
+                    .into(),
+            ),
+            _ => {
+                let mut choices = row![].spacing(3);
+                for by in &sets {
+                    choices = choices.push(icara::segment_button(
+                        holder(by),
+                        joint == Some(by.joint),
+                        Some(Message::Draft(DraftMessage::SetPatternJoint(by.joint))),
+                    ));
+                }
+                Some(icara::caption(
+                    "Holes in",
+                    choices.wrap().vertical_spacing(3),
+                ))
+            }
         };
         let summary = self
             .seen_holes()
@@ -964,7 +984,7 @@ impl AssemblyWorkspace {
                 }
                 text(line).size(icara::theme::TEXT_SMALL).into()
             });
-        joints.into_iter().chain(summary)
+        holders.into_iter().chain(summary)
     }
 
     /// Why the pattern `id` places no copies or which of its expressions does not evaluate.
