@@ -136,11 +136,20 @@ How it is found:
 - A side can go down when it is flat and nothing of the part lies past it.
   Several faces at one height that look the same way are one side, like the
   feet of a table.
-- The part starts on the largest side it can stand on: its center of mass
-  lies over the area the side spans, the feet of a table with the space
-  between them. Of sides equal within 0.1 % it takes the one that turns the
-  part least, so a cube stays as it is, then the one at the back, so the
-  front looks up.
+- The part starts on a side it can stand on: its center of mass lies over
+  the area the side spans, the feet of a table with the space between them.
+  Of those it takes the one with the least area hanging over, then the
+  largest. So a hook does not lie on its back, where its lip would hang in the
+  air, and a cup stands with its opening up.
+  - Hanging over is what looks down more than about 45 degrees and does not
+    touch the plate. It is measured on the triangles the view shows.
+  - Sides on which it differs by less than 1 % of the part's surface count as
+    equal, so the larger one wins and a plate with a counterbore lies flat.
+  - A side smaller than a tenth of the largest one is not taken, since a
+    plate on its edge falls over while it prints.
+  - Of sides equal within 0.1 % it takes the one that turns the part least,
+    so a cube stays as it is, then the one at the back, so the front looks
+    up.
 - A part without such a side, like a ball, keeps the way the document has it
   and touches the plate at its lowest point. The dialog says "Ball has no
   flat side to stand on."
@@ -257,9 +266,10 @@ Lamp.3mf. Open it in your slicer."
   someone who looks. Its selection, camera, sections and hidden parts are
   untouched, so there is nothing to put back. On a phone the picture stays
   beside the choices, where the sheet would cover the view.
-- **A side counts by its area, a stand by what it spans.** The largest area
-  sticks best and prints without supports. Whether it stands depends on
-  where its outermost points are.
+- **What hangs over counts before the area, and only when it matters.**
+  Supports cost more than a smaller foot, and a beginner trusts the first
+  picture. The largest area sticks best, so a small counterbore does not beat
+  it. Whether a part stands depends on where its outermost points are.
 - **Every body is one object unless others hold it.** The program that slices
   can then move, drop or repeat each. Bodies that hold each other can't be
   put together after printing, so laid apart they are worth nothing.

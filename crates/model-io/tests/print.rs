@@ -119,6 +119,101 @@ fn a_part_never_starts_on_a_side_it_tips_over_on() {
 }
 
 #[test]
+fn a_hook_lies_on_its_flank_so_its_lip_does_not_hang_in_the_air() {
+    init();
+    let outline = [
+        (0.0, 0.0),
+        (5.0, 0.0),
+        (5.0, 20.0),
+        (45.0, 20.0),
+        (45.0, 40.0),
+        (40.0, 40.0),
+        (40.0, 25.0),
+        (5.0, 25.0),
+        (5.0, 80.0),
+        (0.0, 80.0),
+    ];
+    for width in [20.0, 40.0] {
+        let hook = Printable::of(&prism(&outline, width)).unwrap();
+        // The back is larger and it would stand on that too.
+        let back = hook.footing(face_on(&hook, |v| v.x.abs() < 1e-9)).unwrap();
+        assert!(back.touches && back.stands, "{back:?}");
+        let (down, size) = best(&hook);
+        assert!(down.y.abs() > 0.999, "{down}");
+        assert!((size[2] - width).abs() < 1e-6, "{size:?}");
+    }
+}
+
+#[test]
+fn a_cup_stands_with_its_opening_up() {
+    init();
+    // Its walls are larger than its floor, but on one of them the opposite one hangs over.
+    let cup = block([0.0; 3], [40.0, 40.0, 60.0])
+        .subtract(&block([2.0, 2.0, 2.0], [36.0, 36.0, 60.0]))
+        .unwrap();
+    let (down, size) = best(&Printable::of(&cup).unwrap());
+    close(down, [0.0, 0.0, -1.0]);
+    close(size, [40.0, 40.0, 60.0]);
+}
+
+#[test]
+fn a_plate_lies_flat_also_with_counterbores_and_pockets_on_both_sides() {
+    init();
+    let mut bored = block([0.0; 3], [100.0, 60.0, 8.0]);
+    for (x, z) in [(20.0, -1.0), (50.0, 6.0), (80.0, -1.0), (35.0, 6.0)] {
+        let bore = cylinder([x, 30.0, z], 5.0, 3.0);
+        bored = bored.subtract(&bore).unwrap();
+    }
+    // Less would hang over on its edge, which is too narrow to print on.
+    let mut pocketed = block([0.0; 3], [100.0, 60.0, 3.0]);
+    for z in [-1.0, 2.0] {
+        let pocket = block([20.0, 10.0, z], [60.0, 40.0, 2.0]);
+        pocketed = pocketed.subtract(&pocket).unwrap();
+    }
+    for plate in [bored, pocketed] {
+        let (down, _) = best(&Printable::of(&plate).unwrap());
+        assert!(down.z.abs() > 0.999, "{down}");
+    }
+}
+
+#[test]
+fn walls_that_lean_out_by_45_degrees_do_not_hang_over() {
+    init();
+    let tray = [
+        (0.0, 0.0),
+        (60.0, 0.0),
+        (70.0, 10.0),
+        (68.0, 10.0),
+        (59.0, 1.0),
+        (1.0, 1.0),
+        (-8.0, 10.0),
+        (-10.0, 10.0),
+    ];
+    // On its flank nothing leans at all, but the floor is larger.
+    let (down, _) = best(&Printable::of(&prism(&tray, 10.0)).unwrap());
+    close(down, [0.0, 0.0, -1.0]);
+}
+
+#[test]
+fn a_side_is_found_fast_among_hundreds_of_faces() {
+    init();
+    let corners: Vec<(f64, f64)> = (0..400)
+        .map(|i| {
+            let turn = std::f64::consts::TAU * f64::from(i) / 400.0;
+            (100.0 * turn.cos(), 100.0 * turn.sin())
+        })
+        .collect();
+    let drum = Printable::of(&prism(&corners, 3000.0)).unwrap();
+    assert!(drum.face_count() > 400);
+    #[cfg(not(target_arch = "wasm32"))]
+    let start = std::time::Instant::now();
+    let (down, _) = best(&drum);
+    assert!(down.y.abs() > 0.999, "{down}");
+    #[cfg(not(target_arch = "wasm32"))]
+    assert!(start.elapsed().as_secs_f64() < 2.0, "{:?}", start.elapsed());
+}
+
+#[test]
 fn a_rod_stands_on_its_end_and_a_ball_has_no_side() {
     init();
     let rod = Printable::of(&cylinder([0.0; 3], 5.0, 20.0)).unwrap();

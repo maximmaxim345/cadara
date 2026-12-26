@@ -9,6 +9,14 @@ use occara::step::Location;
 const TOUCHES: f64 = 0.01;
 /// Sides whose areas differ by less than this share count as equally large.
 const EQUAL_AREA: f64 = 1e-3;
+/// How straight down a triangle looks that hangs over without support, just past 45 degrees so that
+/// a chamfer of 45 degrees prints without any.
+const HANGS: f64 = 0.72;
+/// Sides count as hanging over alike within this share of the body's surface, so a counterbore
+/// stands no plate on its edge.
+const EQUAL_OVERHANG: f64 = 0.01;
+/// Least area of a side a body starts on, as a share of the largest it can stand on.
+const NARROW: f64 = 0.1;
 /// Least share of the box around a footprint that turning it has to save.
 const STRAIGHTENS: f64 = 0.01;
 /// How far inside the area a side spans the center of mass lies at least, as a share of its size.
@@ -229,8 +237,9 @@ impl Printable {
         })
     }
 
-    /// The largest flat side the body can stand on, as one of its faces. Of equal ones the side
-    /// that turns the body `placed` this way the least, then the back one.
+    /// The flat side to print the body on, as one of its faces: of those it can stand on the one
+    /// with the least hanging over, then the largest. Of equal ones the side that turns the body
+    /// `placed` this way the least, then the back one.
     #[must_use]
     pub fn best_side(&self, placed: &Matrix3<f64>) -> Option<usize> {
         let mut order: Vec<(usize, Flat)> = self
@@ -246,7 +255,7 @@ impl Printable {
         let mut sides: Vec<(usize, f64)> = Vec::new();
         for (face, flat) in order {
             // A side seen later has only faces not seen yet.
-            if left < largest * (1.0 - EQUAL_AREA) {
+            if left < largest * NARROW {
                 break;
             }
             if seen[face] {
@@ -269,6 +278,9 @@ impl Printable {
                 sides.push((face, area));
             }
         }
+        sides.retain(|(_, area)| *area >= largest * NARROW);
+        self.keep_least_overhang(&mut sides);
+        let largest = sides.iter().map(|(_, area)| *area).fold(0.0, f64::max);
         // Coarse, so noise in the last digits decides nothing. The faces are numbered differently
         // in each document, so they decide last.
         let order = |face: usize| {
@@ -281,6 +293,38 @@ impl Printable {
             .filter(|(_, area)| *area >= largest * (1.0 - EQUAL_AREA))
             .map(|(face, _)| face)
             .max_by_key(|face| order(*face))
+    }
+
+    /// Keeps the `sides`, each a face with an area, on which about the least of the body hangs over.
+    fn keep_least_overhang(&self, sides: &mut Vec<(usize, f64)>) {
+        if sides.len() < 2 {
+            return;
+        }
+        // The middle of each triangle and its normal, as long as its area.
+        let triangles: Vec<_> = (self.triangles.iter())
+            .map(|triangle| {
+                let [a, b, c] = triangle.map(|corner| self.vertices[corner]);
+                ((a + b + c) / 3.0, (b - a).cross(&(c - a)) / 2.0)
+            })
+            .map(|(middle, along)| (middle, along, along.norm()))
+            .collect();
+        let overhang = |flat: Flat| -> f64 {
+            (triangles.iter())
+                .filter(|(middle, along, area)| {
+                    flat.normal.dot(along) > HANGS * area
+                        && flat.normal.dot(middle) < flat.offset - TOUCHES
+                })
+                .map(|(.., area)| area)
+                .sum()
+        };
+        let hanging: Vec<f64> = (sides.iter())
+            .map(|(face, _)| self.flats[*face].map_or(f64::INFINITY, overhang))
+            .collect();
+        let surface: f64 = triangles.iter().map(|(.., area)| area).sum();
+        let least = hanging.iter().copied().fold(f64::INFINITY, f64::min);
+        let most = EQUAL_OVERHANG.mul_add(surface, least);
+        let mut hanging = hanging.into_iter();
+        sides.retain(|_| hanging.next().is_some_and(|hangs| hangs <= most));
     }
 
     /// The body `placed` this way, turned to have `face` down and its footprint along the plate.
