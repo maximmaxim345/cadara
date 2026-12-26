@@ -12,7 +12,7 @@ use workspace::{Suggestion, SuggestionBar};
 use workspace_kit::analysis::AnalysisMessage;
 
 impl AssemblyWorkspace {
-    /// The selection's name and the actions it suggests, no bar while a dialog, the Insert picker or Measure is open.
+    /// The selection's name and the actions it suggests, no bar while a dialog, the Insert picker, Measure or Export is open.
     pub(crate) fn suggestion_bar(&self, cx: &ViewCx<'_>) -> Option<SuggestionBar<Message>> {
         if !self.bar_shown(cx) {
             return None;

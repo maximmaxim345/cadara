@@ -374,14 +374,10 @@ impl PartWorkspace {
                         .or_else(|| self.flat_pattern_dialog(cx))
                         .or_else(|| self.material_dialog(cx))
                 };
-                self.param_dialog(cx).or_else(side).map(|content| {
-                    workspace::Dialog::measured(
-                        content,
-                        &self.dialog_key(cx),
-                        Message::DialogResized,
-                    )
-                })
+                let content = self.param_dialog(cx).or_else(side);
+                content.map(workspace::Dialog::unmeasured)
             })
+            .map(|dialog| dialog.measure(&self.dialog_key(cx), Message::DialogResized))
             .or_else(|| {
                 self.analysis
                     .measure_panel(Self::units(cx), |part| match part {

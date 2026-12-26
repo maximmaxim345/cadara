@@ -71,7 +71,7 @@ impl App {
         notice
     }
 
-    /// Undoes for a two-finger tap on the view on screen, with a notice naming what it undid.
+    /// Undoes for a two-finger tap on the view on screen.
     pub(crate) fn undo_for_tap(&mut self) {
         let tapped = self.tab().is_some_and(|tab| {
             tab.viewport
@@ -81,9 +81,13 @@ impl App {
                 })
                 .unwrap_or(false)
         });
-        if !tapped {
-            return;
+        if tapped {
+            self.tap_undo();
         }
+    }
+
+    /// Undoes for a two-finger tap, with a notice naming what it undid.
+    pub(crate) fn tap_undo(&mut self) {
         let text = self
             .route_undo_redo(true)
             .unwrap_or_else(|| "Nothing to undo".into());

@@ -516,8 +516,7 @@ impl PartWorkspace {
         let content = dialog
             .print_view(&exportable, cx.layout.dialog, send, ends.clone())
             .unwrap_or_else(|| dialog.view(&exportable, send, ends));
-        let key = self.dialog_key(cx);
-        Some(workspace::Dialog::measured(content, &key, Message::DialogResized).picking())
+        Some(workspace::Dialog::unmeasured(content).picking())
     }
 }
 

@@ -2980,6 +2980,20 @@ impl ShellHarness {
         None
     }
 
+    /// Taps the window at `at` with two fingers, runs the messages that sends, then draws a frame.
+    pub fn tap_with_two_fingers_at(&mut self, at: iced::Point) {
+        use iced::touch::{Event, Finger};
+        let fingers = [
+            (Finger(1), at),
+            (Finger(2), at + iced::Vector::new(80.0, 0.0)),
+        ];
+        let down = fingers.map(|(id, position)| Event::FingerPressed { id, position });
+        let up = fingers.map(|(id, position)| Event::FingerLifted { id, position });
+        let events: Vec<iced::Event> = down.into_iter().chain(up).map(iced::Event::Touch).collect();
+        self.widget_events(&events, iced::mouse::Cursor::Available(at));
+        self.frame();
+    }
+
     /// Runs a tick of the debug driver, for a shell started with `CADARA_DEBUG_DRIVER` set.
     pub fn driver_tick(&mut self) {
         self.run(crate::Message::DebugTick);

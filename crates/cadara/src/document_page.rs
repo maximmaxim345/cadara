@@ -257,8 +257,12 @@ impl App {
             (dialog, None)
         };
         let timeline = timeline.map(|timeline| icara::waiting_panel(timeline, picks));
-        let blocker =
-            (modal && !picks).then(|| shield(container(space()).width(Fill).height(Fill)));
+        let blocker = (modal && !picks).then(|| {
+            icara::two_finger_tap(
+                shield(container(space()).width(Fill).height(Fill)),
+                Some(Message::TapUndo),
+            )
+        });
         // A file asks how to import it above everything of the page but menus.
         let importing = self.step_dialog();
         let import_blocker = importing

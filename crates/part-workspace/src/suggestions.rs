@@ -283,7 +283,7 @@ impl PartWorkspace {
         })
     }
 
-    /// The selection's name and the actions the suggestion bar offers, no bar while a dialog or Measure is open.
+    /// The selection's name and the actions the suggestion bar offers, no bar while a dialog, Measure or Export is open.
     pub(crate) fn suggestion_bar(&self, cx: &ViewCx<'_>) -> Option<SuggestionBar<Message>> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         if !self.bar_shown(cx) {
