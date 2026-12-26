@@ -20,9 +20,15 @@ frames (sketch.md).
    tool gallery. It is greyed with "Make a body first" while the part has
    no body. It has no key: H already shows and hides the selected Design
    tree row.
-2. The dialog opens with its Centers field picking. Clicking a flat face
-   places the hole where the click lands and ends picking, so the handle
-   shows. A click on a cylinder does the same ("On a round face" below).
+2. A flat face or a cylinder selected before Hole takes the hole at the spot
+   where it was clicked, like in Fusion, so select a face, press Hole and type
+   the diameter is all it needs. The suggestion bar offers "Hole" for a flat
+   face. Without a selected face the dialog opens with its Centers field
+   picking. So it does for a face selected without a click on it (with a box),
+   for a face of another shape and for several, with a notice "Click the spot
+   on a face where the hole goes". Clicking a flat face places the hole where
+   the click lands and ends picking there, so the handle shows. A click on a
+   cylinder does the same ("On a round face" below).
    Picking again from the field, a click on a face
    moves the hole there, also onto another face. Clicking a point of a shown
    sketch (a line end, a circle center, a point, drawn or projected) adds a
@@ -33,7 +39,7 @@ frames (sketch.md).
    as dots, and the holes preview while Centers picks, picked on the model
    before the hole like Fillet's Edges, without the handle and its value
    box, which could cover the next point. Editing a placed hole opens with
-   no field picking. References is optional and never picks on its own.
+   no field picking. References is optional, item 3 says when it picks on its own.
    A click on or right beside a circular edge places the hole at its center
    on the flat face it bounds, and so does a circular edge selected before
    Hole opens, for which the suggestion bar offers "Hole at center"
@@ -58,7 +64,11 @@ frames (sketch.md).
    center, across the face, starting at the distance the center has. With
    one edge the center keeps its place along the edge, with two it sits
    where both distances meet. A click on a picked edge removes it, a third
-   edge replaces the second. The first edge picked for a hole that follows
+   edge replaces the second. Once a face holds the hole, References picks on
+   its own while it is empty, as a click on an edge has nothing else to do
+   then (`edges_next`), so the two clicks after the face place the hole. The
+   handle and its box stay. It doesn't for a hole at the center of a round
+   edge, which an edge would let go of. The first edge picked for a hole that follows
    a round edge lets go of that one, and the distance counts from where the
    hole is. A new click elsewhere on the same face keeps the references at
    the distances the new point has. A click that takes a round edge drops
@@ -232,10 +242,13 @@ frames (sketch.md).
    small hole run together into a dark spot. A thread of over 100 turns
    skips some.
    Another size brings its own thread, a clearance fit takes the thread
-   away, and a typed diameter keeps it, so a printed hole can be drilled a
-   little wider. The next new hole is threaded like the last one.
-   `Make printable` under it opens a Thread step that cuts the real thread
-   (`thread.md`, From a hole).
+   away. A typed or dragged diameter keeps it while the thread still fits, so
+   a printed hole can be drilled a little wider, and switches Threaded off
+   once it doesn't, in the undo step of the diameter, with a notice "Threaded
+   is off now, M5 x 0.8 doesn't fit a 12 mm hole"
+   (`PartWorkspace::drop_misfit_thread`). The next new hole is threaded like
+   the last one. `Make printable` under it opens a Thread step that cuts the
+   real thread (`thread.md`, From a hole).
 12. Every number has its label and unit in the dialog. Diameter takes
    typing first, and Tab moves typing on to the next number like other
    steps. The drag handle and its value box sit on the number that takes
@@ -377,7 +390,8 @@ Centers field reads "1 point on a round face".
 - "The hole depth must be above 0."
 - "The hole is too wide for its M5 x 0.8 thread. Enter a smaller diameter
   or turn Threaded off." as a warning, for a hole as wide as the screw or
-  wider.
+  wider, whose diameter a parameter changed since or an older version
+  stored.
 - "The hole is too narrow for its M5 x 0.8 thread. Enter a larger diameter
   or turn Threaded off." as a warning, for a hole narrower than the thread's
   inner diameter, 4.134 mm for M5.
@@ -765,8 +779,6 @@ and M18.
   freeform faces, several holes at once on a cylinder, placement on vertices
   by a click, or by a drag of the center.
 - Angle handles for the countersink and the tip.
-- Hole from the suggestion bar for a selected face, which holds no point to
-  drill at.
 
 ## Adding to it later
 

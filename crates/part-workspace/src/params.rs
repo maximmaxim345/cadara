@@ -8,7 +8,7 @@ use workspace::Read;
 
 use crate::align::MoveType;
 use crate::draft::DraftBatch;
-use crate::numbers::{Input, Number};
+use crate::numbers::{Input, Number, Unit};
 use crate::selection::PickField;
 use crate::selection::Preselection;
 use crate::step_kind::StepKind;
@@ -1078,6 +1078,31 @@ impl PartWorkspace {
         })
     }
 
+    /// Switches Threaded off once a typed or dragged diameter leaves the thread no room, in the
+    /// undo step of that diameter, and says so.
+    pub(crate) fn drop_misfit_thread(&mut self, cx: &mut Cx<'_>) {
+        let Some(ModelingOperation::Hole(hole)) = Self::resolved_draft(&cx.read()) else {
+            return;
+        };
+        let misfit = (hole.thread.as_ref())
+            .filter(|thread| thread.misfit(hole.diameter()).is_some())
+            .map(ToString::to_string);
+        let Some(thread) = misfit else {
+            return;
+        };
+        let batch = Some(DraftBatch::Number(Number::Diameter));
+        self.edit_draft_in(cx, batch, |op| {
+            if let ModelingOperation::Hole(hole) = op {
+                hole.set_threaded(false);
+            }
+        });
+        let width = Self::value_text(&cx.read(), Unit::Millimeter, hole.diameter());
+        let unit = Self::units(&cx.read()).suffix(Unit::Millimeter);
+        self.notify(format!(
+            "Threaded is off now, {thread} doesn't fit a {width} {unit} hole"
+        ));
+    }
+
     /// Edits the drafted hole with `edit`.
     fn edit_hole(&mut self, cx: &mut Cx<'_>, edit: impl FnOnce(&mut Hole)) {
         self.edit_draft(cx, |op| {
@@ -1454,7 +1479,10 @@ impl PartWorkspace {
             _ => {}
         }
         if !dragging {
-            self.value_drag_history = None;
+            let ended = self.value_drag_history.take().is_some();
+            if ended && self.dialog.batch.current() == Some(DraftBatch::Number(Number::Diameter)) {
+                self.drop_misfit_thread(cx);
+            }
             self.pattern_fit_pending |= self.pattern_drag_start.take().is_some();
             self.end_selection_drag(cx);
             self.leave_zero(cx);

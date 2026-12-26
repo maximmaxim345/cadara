@@ -270,6 +270,12 @@ impl PartWorkspace {
             (plane.is_some() && !without_plane && (!filled || plane_left))
                 .then_some(PickField::Plane)
         });
+        let picking = picking.or_else(|| match &operation {
+            ModelingOperation::Hole(hole) => crate::selection::edges_next(hole),
+            _ => None,
+        });
+        let misses_spot =
+            matches!(operation, ModelingOperation::Hole(_)) && !filled && preselection.has_faces();
         let is_sketch = matches!(operation, ModelingOperation::Sketch(_));
         // Only a face picked before pressing Sketch gives a new sketch its plane up front.
         let preselected_plane = matches!(
@@ -295,6 +301,9 @@ impl PartWorkspace {
             }
         } else if let Some(field) = picking {
             self.activate_field(cx, field);
+        }
+        if misses_spot {
+            self.notify("Click the spot on a face where the hole goes".into());
         }
     }
 

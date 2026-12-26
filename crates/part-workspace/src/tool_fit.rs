@@ -58,7 +58,7 @@ const fn takes(kind: StepKind) -> &'static str {
         StepKind::Scale => "Scale takes faces or rows of bodies",
         StepKind::Datum => "Datum takes flat faces or planes",
         StepKind::Image => "Image takes a flat face or plane",
-        StepKind::Hole => "Hole takes a click on a face or sketch points",
+        StepKind::Hole => "Hole takes one face or sketch points",
         StepKind::Thread => "Thread takes the round face of a rod or a hole",
         StepKind::Import => "Import picks a file",
         StepKind::Rib => "Rib takes a sketch curve",
