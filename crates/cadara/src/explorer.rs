@@ -731,6 +731,7 @@ impl App {
 
     /// Whether a document in `folder` of the open project at `path`, or below it, keeps an open
     /// draft.
+    #[cfg(debug_driver)]
     pub(crate) fn folder_keeps_draft(&self, path: &Path, folder: &DocPath) -> bool {
         self.project_view_of(path).is_some_and(|view| {
             self.card_drafts(path)

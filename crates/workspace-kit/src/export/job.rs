@@ -12,6 +12,7 @@ use std::time::Duration;
 const SHOWN_AFTER: Duration = Duration::from_millis(500);
 
 /// How long the end of the app waits for an export to finish its files.
+#[cfg(not(target_arch = "wasm32"))]
 const ENDS_WITHIN: Duration = Duration::from_secs(2);
 
 /// The exports whose work runs, a stopped one until it noticed.
@@ -134,6 +135,7 @@ const HANDED: u8 = 3;
 #[derive(Debug)]
 pub struct Progress {
     /// Tells the unfinished files of two exports into one folder apart.
+    #[cfg(not(target_arch = "wasm32"))]
     number: usize,
     stage: AtomicU8,
     /// Nothing is left that the dialog may have to ask, like whether to replace files.
@@ -146,8 +148,10 @@ pub struct Progress {
 
 impl Default for Progress {
     fn default() -> Self {
+        #[cfg(not(target_arch = "wasm32"))]
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         Self {
+            #[cfg(not(target_arch = "wasm32"))]
             number: NEXT.fetch_add(1, Ordering::Relaxed),
             stage: AtomicU8::new(RUNS),
             asked: AtomicBool::new(false),
