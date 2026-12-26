@@ -80,7 +80,8 @@ yet" lists the rest.
   view beside the dialog, at the zoom it has, like a covered step does
   (`framing.md`). It never does so for a place the user dragged the view to,
   during a drag, or once they moved or zoomed the sheet while the dialog is
-  open. The sheet stays there when the dialog closes, and F fits it again.
+  open. When the dialog closes the sheet goes back to where it was, unless the
+  user moved or zoomed it.
 - Views show the visible lines of what is saved, all bodies of a Part and all
   parts of an Assembly, also those someone hid on screen. A sketch being drawn
   or a part being dragged elsewhere shows once it is accepted.
@@ -157,8 +158,9 @@ yet" lists the rest.
     Moving is left out when the views in that row are larger than the sheet
     together.
 - The sheet says the same below the selected view, or below the first one with a
-  warning when that has none. While a view is dragged and while a dialog is open,
-  which says it itself, the sheet doesn't.
+  warning when that has none. On a phone and an upright tablet it says so above
+  the suggestion bar, clear of the views. While a view is dragged and while a
+  dialog is open, which says it itself, the sheet doesn't.
 - The Sheets panel lists the sheets with paper and scale and under each its
   views with what they show, a side view under the one it belongs to. A double
   click on a sheet opens its dialog. A right press on a row opens `Edit`,
@@ -221,9 +223,10 @@ yet" lists the rest.
   `Direction`, or to `Seen from` for a side view, so the view is chosen
   without `All inputs`.
 - The dialog warns when the sheet has no room for the view or a side view of it,
-  in the words of "The sheet on screen". Else it warns when the view passes the
-  border of the sheet or lies on the title block, and names its first side view
-  that does.
+  in the words of "The sheet on screen", or when the view lies on another one:
+  "Iso lies on Front. Choose a smaller scale or drag it." It also warns when the
+  view passes the border of the sheet or lies on the title block, and names its
+  first side view that does.
 - `Accept` is greyed with its reason while nothing is picked, when what the
   view showed was deleted, and for the first view of a drawing until its model
   is built, since the scale of the sheet comes from it.
@@ -299,9 +302,12 @@ yet" lists the rest.
   in inches and 1 for angles. Millimeters and angles leave out zeros at the end,
   and inches keep them, after ASME Y14.5. Rounding is not marked: 12.345 mm reads
   12.35 and 0.004 mm reads 0.
-- `Accept` or Enter places the number beside the view, wherever the pointer is. Undo and Redo step through
-  the picks while there are any, and through the drawing while there are none. Esc
-  drops the picks first, then closes the dialog.
+- `Accept` or Enter places the number beside the view, wherever the pointer is,
+  on the side of what it measures. Where it would lie on the title block it goes
+  to the other side of the view, when it lies inside the border there and on no
+  other view, dimension or note. Undo and Redo step through the picks while there are any, and
+  through the drawing while there are none. Esc drops the picks first, then
+  closes the dialog.
 - Clicks on a view that shows an Iso corner measure only a radius, a diameter and
   the length of one straight edge, which are true to size there. The others say why
   not.

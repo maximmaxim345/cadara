@@ -48,6 +48,9 @@ use modeling_module::tool::hole::{self, HoleInput};
 use modeling_module::topo::name::{CapSide, TopoName};
 use modeling_workspace::viewport::state::ModelingViewportState;
 
+/// What the Hole dialog says under Centers once a face holds the hole.
+const ONE_HOLE: &str = "One hole for each step. Press Accept, then Hole again for the next.";
+
 /// The gaps a dialog with a Gap offers, with the names the debug driver takes them by, in mm.
 pub const GAPS: [(&str, &str, f64); 3] = [
     ("Tight", "tight", TIGHT_GAP),
@@ -477,7 +480,10 @@ impl PartWorkspace {
             return None;
         };
         let folded = hole.face_plane().is_some() && self.more_folded(cx, step);
-        Some(if folded {
+        let picks = self.active_field == Some(PickField::References);
+        Some(if folded && picks {
+            "Set the size. Pick straight edges to place it."
+        } else if folded {
             "Set the size. More options places it from edges."
         } else {
             " "
@@ -622,7 +628,20 @@ impl PartWorkspace {
                 panel = panel.push(self.edge_sets(cx, &step.operation));
             }
             ModelingOperation::Hole(hole) => {
-                panel = panel.push(self.pick_field(cx, PickField::Centers, &step.operation));
+                let mut centers =
+                    column![self.pick_field(cx, PickField::Centers, &step.operation)].spacing(3);
+                if hole.points.is_none() && hole.is_placed() {
+                    centers = centers.push(
+                        text(ONE_HOLE)
+                            .size(icara::theme::TEXT_SMALL)
+                            .color(icara::theme::DISABLED_INK),
+                    );
+                }
+                // Sketch points drop the line, whose place stays so Type keeps its place.
+                panel = panel.push(icara::held_height_top(
+                    centers,
+                    icara::dialog::key_of(&(step.id, "Centers")),
+                ));
                 let to_face = self.dialog.end_face_pending || hole.extent.ends_on_face_or_datum();
                 let sizes = column![
                     self.hole_size_rows(cx, &step.operation, hole),
@@ -868,7 +887,11 @@ impl PartWorkspace {
                         panel = panel.push(self.axis_field(cx, &step.operation));
                     }
                 }
-                panel = panel.push(self.number_fields(cx, &step.operation));
+                panel = if let Pattern::Linear { second, .. } = pattern {
+                    self.linear_fields(cx, panel, &step.operation, second.is_some())
+                } else {
+                    panel.push(self.number_fields(cx, &step.operation))
+                };
             }
             // A sheet covers the image and scrolls, so it shows only what the calibration asks for.
             ModelingOperation::ReferenceImage(_)
@@ -1109,6 +1132,7 @@ impl PartWorkspace {
             .hint(more)
             .error((deleted && !active).then_some("This axis is no longer in the model."))
             .active(active)
+            .mark(field.mark())
             .on_activate(Message::Draft(DraftMessage::ActivateField(field)));
         // A name on two lines keeps its height when a pick shortens it, so the rows below stay.
         icara::held_height_top(
@@ -1161,21 +1185,31 @@ impl PartWorkspace {
         cx: &ViewCx<'_>,
         operation: &ModelingOperation,
     ) -> iced::Element<'a, Message> {
-        let axis = crate::selection::axis_of(operation);
+        self.flip_field(cx, PickField::Axis, operation, DraftMessage::FlipAxis)
+    }
+
+    /// The Axis or Direction 2 `field` with its origin axes and a Flip that sends `flip`.
+    pub(crate) fn flip_field<'a>(
+        &self,
+        cx: &ViewCx<'_>,
+        field: PickField,
+        operation: &ModelingOperation,
+        flip: DraftMessage,
+    ) -> iced::Element<'a, Message> {
+        let axis = crate::selection::axis_in(field, operation);
         let through_line_and_point = matches!(operation, ModelingOperation::Datum(datum)
             if matches!(datum.kind, DatumKind::LineAndPoint { .. }));
         iced::widget::column![
-            self.pick_field(cx, PickField::Axis, operation),
+            self.pick_field(cx, field, operation),
             caption(
                 "Origin axis",
                 iced::widget::row![
-                    Self::origin_axis_buttons(PickField::Axis, operation),
+                    Self::origin_axis_buttons(field, operation),
                     icara::segment_button(
                         "Flip",
                         // The point beside a line may set the flip, so it never reads as pressed.
                         axis.is_some_and(|axis| axis.flip) && !through_line_and_point,
-                        axis.is_some()
-                            .then_some(Message::Draft(DraftMessage::FlipAxis)),
+                        axis.is_some().then_some(Message::Draft(flip)),
                     ),
                 ]
                 .spacing(8),

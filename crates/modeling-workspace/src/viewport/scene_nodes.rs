@@ -696,6 +696,7 @@ pub fn run(
         pick_list::open(&mut state, &sketches, picks, at, event.bounds);
     }
     if state.tools.pick_list.is_none() {
+        state.forget_moved_view();
         navigate(&mut state, &event.event);
         fit_after_sketch(&mut state, &event.event, settled);
         // The flat pattern is framed with the scene.
@@ -722,6 +723,15 @@ pub fn run(
             event.bounds,
             now,
         );
+        super::keyboard_view::after_keyboard(
+            &mut state,
+            active_sketch.as_ref().map(|(id, sketch, _)| (*id, sketch)),
+            settled,
+            [&scene.points, &scene.points[scene.changed.clone()]],
+            event.bounds,
+            now,
+        );
+        state.note_left_view();
     }
     let tool = session.active_tool;
     let free_left = sketch.sketch.as_ref().is_some_and(|active| {

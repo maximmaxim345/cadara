@@ -354,8 +354,8 @@ Rules:
   arrow's side clear of the moved part when one is.
 - The Insert, Move and Joint dialogs' first number takes typing as they
   open, like a step dialog's. Tab in a number keeps the value and moves
-  typing to the next number (outlined in `ACCENT`), so letters are
-  shortcuts again and a digit types into that number. Enter keeps a typed
+  typing to the next number (outlined in `ACCENT`), and a digit or a letter
+  types into that number, like in a step's dialog (`ux-core.md` 2.4.1). Enter keeps a typed
   value with the dialog open, Enter with nothing typed accepts it.
 - Typing stays with the number the user last typed into, clicked or set
   with its handle: after Enter in it, a digit typed outside fields replaces

@@ -746,7 +746,7 @@ impl DrawingWorkspace {
     }
 
     /// What the notes and the dimensions of `sheet` take of it.
-    fn marks(&self, drawing: &Drawing, sheet: &Sheet) -> Vec<Area> {
+    pub(crate) fn marks(&self, drawing: &Drawing, sheet: &Sheet) -> Vec<Area> {
         let notes = (sheet.notes().iter()).flat_map(|note| {
             model_io::sheet::note(note, note.at.map(Finite::get))
                 .into_iter()
@@ -973,6 +973,21 @@ impl DrawingWorkspace {
             .into()
     }
 
+    /// What the view `id` of `drawing` lies on, and what helps, unless the sheet has no room for it.
+    fn lies_on(cx: &ViewCx<'_>, drawing: &Drawing, id: Uuid) -> Option<String> {
+        let state = Self::state(cx)?;
+        // Without its lines the size of a view is a guess.
+        let mut views = (state.sheet.views.iter()).filter(|view| view.picture.0.is_some());
+        let view =
+            (views.clone()).find(|view| view.id == id && misfit_text(drawing, view).is_none())?;
+        let area = view.area();
+        let below = views.find(|view| view.id != id && view.area().overlaps(&area))?;
+        let [name, below] = [id, below.id].map(|id| name_of(drawing, id));
+        Some(format!(
+            "{name} lies on {below}. Choose a smaller scale or drag it."
+        ))
+    }
+
     /// What keeps a view from its place on the sheet, the first among `of` and the side views that
     /// move with it, or among all without one: that the sheet has no room for it, else that it
     /// passes the border or lies on the title block.
@@ -1028,10 +1043,16 @@ impl DrawingWorkspace {
         let gone = gone.then(|| icara::StatusLine::warning(GONE));
         // The status already says that what it showed is gone.
         let hint = (self.blocker(cx)).filter(|_| trouble != Some(Trouble::Gone));
+        let covers = Self::lies_on(cx, &preview, dialog.id).map(icara::StatusLine::warning);
         let misplaced = (self.misplaced(cx, Some(dialog.id))).map(icara::StatusLine::warning);
         // Above the footer, so the inputs stay in place when a line comes or goes.
         let below = lines(hint.map(str::to_owned));
-        let status: Vec<_> = (status.into_iter()).chain(gone).chain(misplaced).collect();
+        let lines = status
+            .into_iter()
+            .chain(gone)
+            .chain(covers)
+            .chain(misplaced);
+        let status: Vec<_> = lines.collect();
         (!status.is_empty() || below.is_some())
             .then(|| column![icara::status_block(status)].push(below).into())
     }

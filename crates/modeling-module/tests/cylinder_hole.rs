@@ -1486,6 +1486,7 @@ fn a_pattern_of_a_pattern_of_wide_holes_leaves_a_sound_body() {
         direction: Axis::world(WorldAxis::Z),
         count: 3,
         spacing: 16.0,
+        second: None,
     };
     add(&mut pd, LATER + 1, ModelingOperation::Pattern(along));
     assert_built(&pd.build());

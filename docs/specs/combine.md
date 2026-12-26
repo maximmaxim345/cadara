@@ -29,8 +29,11 @@ and edge names (`naming.md`), the step dialogs (`steps.md`).
 4. Other bodies takes one or more bodies the same way. A pick on one of
    them removes it again. A pick on the body to keep does nothing there,
    and a body picked as the one to keep leaves Other bodies. Picked bodies
-   highlight whole, like Pattern's Bodies, those of both fields while
-   either one picks.
+   light whole, those of both fields while either one picks: the body to
+   keep in light blue with a blue outline, the other bodies in light orange
+   with an orange one (`picking.md`, "How picks look"). A dot in each field
+   shows the same color, a ring for the body to keep and a filled one for
+   the others, so the dialog says which body is which.
 5. The selection seeds the fields like every tool: with bodies selected
    (Parts rows, or faces of different bodies) the first becomes the body
    to keep and the rest the other bodies. One selected body fills Body to

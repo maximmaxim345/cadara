@@ -106,5 +106,6 @@ pub(super) fn draw(
         inferred,
         committed: true,
         finished: ends,
+        formulas: Vec::new(),
     };
 }

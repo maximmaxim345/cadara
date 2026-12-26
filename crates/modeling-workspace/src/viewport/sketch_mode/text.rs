@@ -112,5 +112,6 @@ pub(super) fn draw(
         changes,
         inferred: start.inferred,
         finished: true,
+        formulas: Vec::new(),
     };
 }

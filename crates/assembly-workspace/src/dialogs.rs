@@ -6,6 +6,7 @@ use crate::boundary::{turned_about, DraftMessage, Message};
 use crate::joints::SnapField;
 use crate::links::link_prompt;
 use crate::{AssemblyWorkspace, Cx, ViewCx};
+use modeling_workspace::viewport::state::ModelingViewportState;
 use workspace::Read;
 use workspace_kit::ui::numbers::{unfinished, value_text};
 use workspace_kit::units::with_unit;
@@ -718,6 +719,7 @@ impl AssemblyWorkspace {
 
     /// Types `text` into `number`, editing the draft when it reads as a value, a limit holding the values from before its typing.
     pub(crate) fn type_number(&mut self, cx: &mut Cx<'_>, number: Number, text: String) {
+        let text = workspace_kit::ui::numbers::formula_text(text);
         self.params.typing = Some(number);
         self.type_number_in(cx, Batch::Typing(number), number, text);
     }
@@ -1219,7 +1221,41 @@ impl AssemblyWorkspace {
         }
     }
 
-    /// A digit, `.` or `-` typed outside text fields: replaces the number typing goes to and opens it for more, keys that follow before its field has the focus append.
+    /// The character of a key press that types a formula into the open dialog instead of being a
+    /// shortcut: any one while a number is typed into, else a letter, `(` or `=`.
+    pub(crate) fn typed_into_number(
+        &self,
+        cx: &ViewCx<'_>,
+        key: &iced::keyboard::Key,
+        modifiers: iced::keyboard::Modifiers,
+    ) -> Option<String> {
+        let text = workspace_kit::ui::numbers::typed_character(key, modifiers)?;
+        let takes = !workspace_kit::ui::numbers::starts_number(&text)
+            && !icara::focus::covered()
+            && self.number_takes(cx, &text);
+        takes.then_some(text)
+    }
+
+    /// Whether a number of the open dialog takes the character `text`, which isn't the start of a number.
+    fn number_takes(&self, cx: &ViewCx<'_>, text: &str) -> bool {
+        let typing = self.focused_number.is_some()
+            || self.focused_override.is_some()
+            || self.typed_box.is_some();
+        (typing || icara::focus::starts_formula(text))
+            && (self.typing_target(cx).is_some() || self.override_target(cx).is_some())
+            && self.confirm_delete.is_none()
+            && self.params.confirm_delete.is_none()
+    }
+
+    /// Tells the view whether F types into a number instead of framing the model.
+    pub(crate) fn sync_fit_key(&self, cx: &ViewCx<'_>) {
+        let typed = self.number_takes(cx, "f");
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.fit_key_types = typed);
+    }
+
+    /// A character typed outside text fields: replaces the number typing goes to and opens it for more, keys that follow before its field has the focus append.
     pub(crate) fn type_key(&mut self, cx: &mut Cx<'_>, text: String) -> iced::Task<Message> {
         if let Some(id) = self.override_target(&cx.read()) {
             let text = match self.typed_overrides.get(&id) {

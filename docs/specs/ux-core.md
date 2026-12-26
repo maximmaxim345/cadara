@@ -391,15 +391,20 @@ suggestion bar can never disagree with the toolbar.
 - That number shows it: its value box is outlined in the accent color, or
   its dialog field when no box shows for it (no handle on screen yet, like
   before a profile is picked, or a number without a handle).
-- A digit, `.` or `-` typed while no text field has the focus
-  (`keys::shortcut`) replaces the
+- A digit, `.`, `-`, a letter, `_`, `(` or `=` typed while no text field has
+  the focus (`keys::shortcut`) replaces the
   number with what was typed and keeps typing in the box, or in the dialog
-  field when no box shows for it. Keys that follow add to it, also before
+  field when no box shows for it. So `width-40` is that formula and never
+  `-40`. This holds for every letter, also those that are shortcuts without a
+  dialog, like S, H and U, and for F, which frames the view only while no
+  number takes letters. A `=` in front, as a spreadsheet wants it, is left
+  out of the kept text. Keys with Cmd, Ctrl or Alt stay shortcuts, and so do
+  letters while no number has the outline, like in the Text dialog or in an
+  Image that waits for its two points. Keys that follow add to it, also before
   the field has the focus. The preview follows each key. In a step's
   numbers and a sketch pattern's numbers, text the number refuses previews
   the value it had before the typing, so `10+` or `bore/0` never previews
-  10. Letters
-  stay shortcuts. A click on the box or the field still opens it with its
+  10. A click on the box or the field still opens it with its
   text selected, for an expression.
 - Every field for a length refuses one over 1 km either way from 0 with
   "Enter a length of at most 1 km.": the numbers of steps, dimensions,
@@ -437,7 +442,7 @@ suggestion bar can never disagree with the toolbar.
   the view kept it, so a close-up on a small edge stays while its fillet
   changes.
 - While a menu, the pick list or a confirm question (the Delete parameter
-  confirm) is open, digits and Enter do nothing to the dialog behind it. The
+  confirm) is open, digits, letters and Enter do nothing to the dialog behind it. The
   open list of a Hole's or Thread's Size takes them itself (`hole.md`).
 - While the question before deleting a step, a part or a parameter shows,
   the letters of the tools, S and Space for the tool search, F2, H,
@@ -451,8 +456,8 @@ suggestion bar can never disagree with the toolbar.
   dialog never moves, and a notice past six words shows longer the more
   words it has (`history::notice_time`).
 - The sketch pattern dialog's numbers take typing the same way while no
-  field has the focus (`PartWorkspace::pattern_typing_target`): a digit
-  replaces the number and focuses its field, Esc puts it back, Tab moves
+  field has the focus (`PartWorkspace::pattern_typing_target`): a digit or a
+  letter replaces the number and focuses its field, Esc puts it back, Tab moves
   typing to the next number and Enter keeps the typed value, or with
   nothing typed accepts the pattern.
 
@@ -580,15 +585,15 @@ constraints) have their own checks.
 | An origin plane | Sketch on it, Datum |
 | A datum in the view (`picking.md`) | Sketch on it, Datum, Section at it, Measure, Hide, Edit |
 | A datum and other picks | Mirror (faces and one datum), Measure (one other pick) |
-| One flat face | Extrude, Sketch on face, Shell with this face open, Comment, Delete face, Measure, Fillet its edges, Export DXF |
-| A flat face that is mostly opening | Extrude, Sketch on face, Lid, Comment, Delete face, Measure, Fillet its edges, Export DXF |
+| One flat face | Extrude, Sketch on face, Shell with this face open, Hole where the face was clicked, Delete face, Measure, Comment, Fillet its edges, Export DXF |
+| A flat face that is mostly opening | Extrude, Sketch on face, Lid, Hole where the face was clicked, Delete face, Measure, Comment, Fillet its edges, Export DXF |
 | Several flat faces | Extrude, Shell with these faces open, Delete faces, Measure (two faces), Fillet their edges |
 | A thread (`thread.md`) | Edit thread, Measure |
 | Curved faces, or curved and flat ones | Thread (a round one), Fillet their edges, Offset face, Move face, Thicken, Delete face, Shell with these faces open, Comment (one face), Measure (up to two) |
 | One straight edge | Fillet, Chamfer, Comment, Measure |
 | A circular edge | Fillet, Chamfer, Circular pattern around its axis, Hole at its center, Measure, Comment |
 | Several edges, or edges and faces | Fillet, Chamfer, Measure (two picks) |
-| A body (Parts row) | Move, Pattern, Flat pattern, Hide |
+| A body (Parts row) | Move, Pattern, Material and color (`materials.md`), Hide, Flat pattern |
 | Sketch regions (outside sketch mode) | Extrude, Revolve (when the sketch has a line), Edit sketch and Export DXF (when all are in one sketch) |
 | Sketch curves or points (outside sketch mode) | Hole, Edit sketch and Export DXF (when all are in one sketch) |
 | A Datum row | Sketch on it, then as a step row |
@@ -774,8 +779,8 @@ One `tool_fits` answer drives four things, so they never disagree:
   (100 px wide on phones) takes the face nearest to it of those the camera
   sees, so a face takes a finger over more than it draws. In sketch mode
   such a tap reaches the sketch.
-- F still fits, O still toggles the projection, a double tap on empty space
-  fits.
+- F still fits while no number takes letters (2.4.1), O still toggles the
+  projection, a double tap on empty space fits.
 
 ## 5. Screen sizes
 
@@ -1027,16 +1032,16 @@ switcher next to the panel button, on the Projects page too (5.6).
 
 - Space on a document tab opens a search field over the view, at the
   top in the middle of the window under the header, with the focus in
-  the field. A plain S opens it too (like Fusion's S), but tips and
-  hints name only Space. No workspace binds Space or a plain S, Cmd+S
+  the field. A plain S opens it too (like Fusion's S) while no dialog has a
+  number with the blue outline, which takes the S as the start of a name
+  (2.4.1). Tips and hints name only Space. No workspace binds Space or a plain S, Cmd+S
   still saves, and a space or an S typed into a text or number field
   types into it. Space or S typed right after a digit that starts typing
   a number (2.4.1) opens no search, also before that number's field has
   the focus. Keys typed right after them go into the search field, also
   before it has the focus. The Projects page keeps both keys for its own
   search fields. While the keyboard's ring shows in a dialog, Space presses
-  its control instead (`steps.md`, Keyboard), and S still opens the search
-  and takes the ring away. While the Export dialog lets only Undo, Redo and the
+  its control instead (`steps.md`, Keyboard). While the Export dialog lets only Undo, Redo and the
   view's F through (export.md), neither opens a search, so no tool starts
   beside it.
 - A Search button with a magnifier opens it too: on Medium and Compact
@@ -1133,8 +1138,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   `Import DXF` right after Sketch starts a drawing import (`dxf-import.md`),
   `Circular pattern` opens Pattern as a circular one, and `Pipe or tube`
   opens Sweep with a round profile (`sweep-loft.md`). Such a row is greyed
-  with the tool's reason while the tool can't run. `Material`, after Measure
-  in a Part, opens the Material dialog (`materials.md`), which no toolbar
+  with the tool's reason while the tool can't run. `Material and
+  color`, after Measure in a Part, opens the Material dialog (`materials.md`), which no toolbar
   button does. It has search names of its own, color, appearance, density,
   mass and weight, and is greyed while the part has no body.
 - Field and list are one panel. An empty field lists nothing. The list
@@ -1416,7 +1421,8 @@ Keyboard.
   digits, Space and Enter work as without it, and Enter after Accept starts
   nothing again. Another tab or the Projects page takes it too. Esc takes it
   away and does nothing else.
-- Letters start their tool and S opens the search also with a ring.
+- Letters start their tool and S opens the search also with a ring in the page.
+  In a dialog they type into its number (2.4.1).
 - On Compact and Phone the floating buttons and the document switcher belong to
   the buttons over the view, and the tool strip to the toolbar. While the drawer
   is open (5.1), Tab and F6 stay in it and the buttons beside it. The header, an
@@ -1630,8 +1636,9 @@ The second round:
 
 The third round:
 
-21. A number takes typing right after its tool opens (2.4.1): digits, `.`
-    and `-` start typing it, letters stay shortcuts, Tab moves on through the
+21. A number takes typing right after its tool opens (2.4.1): digits, `.`,
+    `-`, letters, `(` and `=` start typing it, so `width-40` typed into a new
+    Datum gives that formula. Tab moves on through the
     dialog and typing with it to the next number, Enter applies and Enter again finishes, Esc drops the typing.
 22. The value box shows no snap step.
 

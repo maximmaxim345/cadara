@@ -84,8 +84,8 @@ in `saved-format.md` section 6, how edges behind a cap pick in
   digits, in every document whatever its length unit. It follows a change
   of the material at once and computes no volume again.
 - Without a material Measure says "Mass: no material. Set one with
-  Material… in the Parts panel.", in an Assembly "Mass: no material. Set
-  one in Leg.", and with one that has no density "Mass: PLA has no
+  Material and color… in the Parts panel.", in an Assembly "Mass: no
+  material. Set one in Leg.", and with one that has no density "Mass: PLA has no
   density."
 - A Part's body is of one density, so its center of mass is the centroid
   of its volume. A placed part of several bodies weighs each with its own

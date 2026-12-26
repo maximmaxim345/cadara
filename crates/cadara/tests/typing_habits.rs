@@ -1,5 +1,5 @@
-//! What someone who types without looking relies on, in the whole window: letters start tools,
-//! digits go to the open dialog, Space opens the tool search while no ring shows, and Esc backs out.
+//! What someone who types without looking relies on, in the whole window: letters start tools
+//! and go to the number of an open dialog like digits, Space opens the tool search while no ring shows, and Esc backs out.
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::ShellHarness;
@@ -56,17 +56,29 @@ fn opens_the_search(shell: &mut ShellHarness, key: &str) -> bool {
     shell.field_count() == before + 1
 }
 
+/// What the dialog's number holds while it is typed into.
+fn typing(shell: &ShellHarness) -> String {
+    let dump = shell.dump();
+    dump.into_iter()
+        .find(|line| line.starts_with("debug dump typing:"))
+        .expect("a number takes typing")
+}
+
 #[test]
-fn space_and_s_open_the_search_without_a_ring_and_s_also_with_one() {
+fn space_and_s_open_the_search_and_a_dialog_with_a_number_takes_the_s() {
     let _serial = serial();
     for key in ["Space", "s"] {
         assert!(opens_the_search(&mut part(), key), "{key} without a dialog");
-        assert!(opens_the_search(&mut datum(), key), "{key} in a dialog");
     }
+    assert!(opens_the_search(&mut datum(), "Space"), "Space in a dialog");
+    let mut shell = datum();
+    assert!(!opens_the_search(&mut shell, "s"), "s starts a name there");
+    assert!(!typing(&shell).contains(" edit=None"), "{}", typing(&shell));
+
     let mut shell = datum();
     ring_to(&mut shell, "Cancel");
-    assert!(opens_the_search(&mut shell, "s"), "s with a ring");
-    assert_eq!(shell.ui_ring(), None, "the search has the caret instead");
+    assert!(!opens_the_search(&mut shell, "s"), "s with a ring");
+    assert!(!typing(&shell).contains(" edit=None"), "{}", typing(&shell));
 }
 
 #[test]
@@ -99,12 +111,6 @@ fn a_letter_starts_its_tool_and_a_digit_reaches_the_open_dialog() {
     assert!(draft(&shell).contains("Rectangle"), "{}", draft(&shell));
 
     let mut shell = datum();
-    let typing = |shell: &ShellHarness| {
-        let dump = shell.dump();
-        dump.into_iter()
-            .find(|line| line.starts_with("debug dump typing:"))
-            .expect("a number takes typing")
-    };
     assert!(typing(&shell).contains(" edit=None"), "{}", typing(&shell));
     shell.ui_key("7");
     assert!(!typing(&shell).contains(" edit=None"), "{}", typing(&shell));

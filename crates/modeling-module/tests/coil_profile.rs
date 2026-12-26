@@ -529,7 +529,7 @@ fn a_deleted_profile_sketch_names_the_coil() {
     );
     assert_eq!(
         errors(&built)[0].to_string(),
-        "The sketch of this coil was deleted. Pick other regions."
+        "The sketch of this coil was deleted. Pick other profiles."
     );
 }
 

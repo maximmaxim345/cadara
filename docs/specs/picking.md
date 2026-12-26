@@ -54,6 +54,21 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   faces, edges, regions and curves selected, and the Parts panel their
   bodies.
 
+## How picks look
+
+- A picked face draws in a strong orange, a hovered one in blue, and a
+  picked or hovered edge as a thicker line of that color.
+- A body picked whole, by a field that takes bodies (Move, Pattern, Split,
+  Scale, Combine) or as the selected Parts row, draws in a light orange that
+  keeps its shading, inside an orange outline. A face picked beside the
+  selected Parts row stays strong, so both show.
+- The one body a step keeps while it works others into it, the body to keep
+  of a Combine, draws the same way in light blue inside a blue outline.
+  Orange and blue also stay apart for people who don't see red and green
+  well.
+- On a body whose color nearly is that of the tint a paler one takes its
+  place.
+
 ## Datum planes
 
 - In plain selection, in Measure and in the End face field of Extrude
@@ -337,9 +352,10 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   takes selected faces with the other pieces of a round one, and starts with
   a direction for the first (`move-face.md`).
 - A selected Parts row stands for its body in Pattern (which then copies
-  Bodies) and Move, a selected Design tree row for its step in
-  Pattern's Steps (a press on the toolbar keeps the row selected, a
-  press elsewhere or Esc ends it).
+  Bodies) and Move, selected Design tree rows for their steps
+  in Pattern's Steps, leaving out a sketch and a suppressed or failed step
+  (a press on the toolbar keeps the rows selected, a press elsewhere or Esc
+  ends it).
 - Selected faces choose the bodies of a Split. Beside a selected Parts row,
   or while the part has one body, the face is what it cuts with instead
   (`split.md`).

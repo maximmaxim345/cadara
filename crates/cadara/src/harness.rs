@@ -1099,22 +1099,31 @@ impl WorkspaceHarness {
             .flat_map(|name| crate::debug_driver::key_press(name, std::iter::empty()))
             .collect();
         let mut ui = std::mem::take(&mut self.ui);
-        let (mut messages, status) = ui.send(self.page(), self.window, &events);
+        let (messages, status) = ui.send(self.page(), self.window, &events);
         self.ui = ui;
-        for (event, status) in events.iter().zip(status) {
-            if let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
-                key, modifiers, ..
-            }) = event
-            {
-                if status == iced::event::Status::Ignored {
-                    messages.extend(self.workspace.shortcut(self.show(), key, *modifiers));
-                }
-            }
-        }
         let mut tasks = Vec::new();
         for message in messages {
             tasks.push(self.with_workspace(|workspace, lend| workspace.update(lend, message)));
             self.refresh();
+        }
+        for (event, status) in events.iter().zip(status) {
+            if let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                key,
+                modified_key,
+                modifiers,
+                ..
+            }) = event
+            {
+                if status == iced::event::Status::Ignored {
+                    let key = &icara::focus::typed_key(key, modified_key, *modifiers);
+                    if let Some(message) = self.workspace.shortcut(self.show(), key, *modifiers) {
+                        tasks.push(
+                            self.with_workspace(|workspace, lend| workspace.update(lend, message)),
+                        );
+                        self.refresh();
+                    }
+                }
+            }
         }
         for task in tasks {
             self.run(task);
@@ -1408,7 +1417,13 @@ impl WorkspaceHarness {
                 self.ui.covers = self.covers(cursor);
                 self.event(event, cursor);
             }
-            iced::Event::Keyboard(Event::KeyPressed { key, modifiers, .. }) if ignored => {
+            iced::Event::Keyboard(Event::KeyPressed {
+                key,
+                modified_key,
+                modifiers,
+                ..
+            }) if ignored => {
+                let key = &icara::focus::typed_key(key, modified_key, *modifiers);
                 let shortcut = self.workspace.shortcut(self.show(), key, *modifiers);
                 let primary = icara::modifiers::primary_held(*modifiers);
                 if let Some(message) = shortcut {

@@ -94,6 +94,9 @@ pub(super) fn model_hit(
         .next()
         .map(|edge| ModelHit::Pick(edge.hit))
         .or_else(|| {
+            if state.inbox.single_edges {
+                return None;
+            }
             let hit = face_hit(mesh, &screen_ray(camera, position, bounds), clip)?;
             let edges = face_edges(mesh, &hit)?;
             Some(ModelHit::FaceEdges(hit, edges))
