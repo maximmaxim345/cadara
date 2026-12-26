@@ -65,6 +65,10 @@ proposal: where the text below depends on one, it names the open point.
 
 ## 1. Opening and leaving
 
+- The tool search finds `History` by its name and by "timeline", "version",
+  "branch", "earlier" and "changes", and the tool gallery lists it in the
+  Document group, greyed with the same reason as in the title menu. In
+  History neither lists it, since it is open.
 - The title menu of a Part, an Assembly and an inline part tab gets
   `History`, after `Export` and before the separator above `Show in
   project`. It is there on every screen size, like the rest of the menu.

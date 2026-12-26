@@ -1,5 +1,6 @@
 //! The header: tab bar, the history group and the workspace's toolbar groups.
 
+use crate::history_mode::HistoryMessage;
 use crate::layout::{Gallery, SizeClass, STRIP_GAP};
 use crate::tabs::ShellMenu;
 use crate::tool_search::ToolSearchMessage;
@@ -173,6 +174,20 @@ impl App {
                 )
                 .search_names(&["3d print", "printer", "slicer", "3mf", "plate"])
                 .tip(history.print_tip),
+            );
+        }
+        if gallery && !read_only {
+            let blocked = self.history_blocked();
+            let open = Message::History(HistoryMessage::Open);
+            tools.push(
+                Tool::new(
+                    icara::Icon::Recent,
+                    "History",
+                    false,
+                    blocked.is_none().then_some(open),
+                )
+                .search_names(&["timeline", "version", "branch", "earlier", "changes"])
+                .tip(blocked),
             );
         }
         let mut groups = workspace.toolbar(show);

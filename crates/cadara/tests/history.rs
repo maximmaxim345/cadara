@@ -622,6 +622,28 @@ fn the_tool_search_lists_only_what_history_allows() {
 }
 
 #[test]
+fn the_tool_search_finds_history_by_what_somebody_calls_it() {
+    let _serial = serial();
+    let mut shell = part_with_a_draft();
+    let finds = |shell: &ShellHarness, text: &str| {
+        let found = shell.found_tools(text);
+        found.into_iter().find(|(label, _)| label == "History")
+    };
+    let open = Some(("History".to_owned(), true));
+    for text in ["history", "timeline", "version", "branch"] {
+        assert_eq!(finds(&shell, text), open, "{text}");
+    }
+    shell.msg("history");
+    assert_eq!(finds(&shell, "timeline"), None, "it is open");
+    shell.msg("present");
+    shell.workspace_msg("cancel");
+    shell.workspace_msg("add:sketch");
+    shell.workspace_msg("plane:xy");
+    let greyed = Some(("History".to_owned(), false));
+    assert_eq!(finds(&shell, "timeline"), greyed, "a sketch is open");
+}
+
+#[test]
 fn history_says_what_it_is_for_when_it_opens() {
     let _serial = serial();
     let mut shell = part_with_a_draft();
