@@ -154,7 +154,7 @@ something in the sketch is placed from a polygon or a copy and the edit
 - would leave a copy behind,
 - or is any edit of a sketch with a pattern measured from its own copies.
 
-A sketch without the flag is placed as the builds before version 4 of the Part
+A sketch without the flag is placed as the builds before version 28 of the Part
 module did (saved-format.md section 11): each change places the polygons and
 then each pattern once in the order they were made, and `MovePoint` only the
 patterns that copy or measure from that point, so copies of copies can stay
@@ -230,7 +230,7 @@ corner or side in it apart from the instance. Copy points derive from
 their source point ids the same way, so copies of curves that share a point
 share the copied point, and a copied rectangle stays one closed loop.
 
-Patterns saved before version 4 of the Part module lack `mixed_ids` and turn
+Patterns saved before version 28 of the Part module lack `mixed_ids` and turn
 the source by 64 bits in place of mixing it (`copy_id`). A copy of a copy is
 turned twice, which puts the source's own low bits back where the instance
 goes. So instance `j`

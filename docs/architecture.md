@@ -725,7 +725,8 @@ the file format.
   as taken and the result, on which the choices of the review apply at once.
   Only `MergeProposal::accept` writes to the project, the merge as one entry
   and one entry per choice, copied from the result, so nothing replays again.
-  `branches_behind` finds the branches the inputs of an item came from.
+  `branches_behind` finds the branch each competing change of an item came
+  from.
 - The crate `merge-review` words these items, the lost edits and the view
   reports. `Session` is an open review: the proposal, a view of each of its
   three states and the list. Opening it, a choice and `refresh` (the open
