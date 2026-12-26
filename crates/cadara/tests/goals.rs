@@ -108,6 +108,8 @@ fn a_newcomers_words_find_the_goal_first() {
         ("change a size later", "Change a size later"),
         ("How do I make a spring?", "Make a spring"),
         ("holes in a circle", "Repeat a hole around a circle"),
+        ("save a file", "Save a file for another program"),
+        ("laser cutter", "Save a file for another program"),
     ] {
         let found = part.found_goals(words);
         assert_eq!(titles(&found).first(), Some(&title), "{words}: {found:?}");
