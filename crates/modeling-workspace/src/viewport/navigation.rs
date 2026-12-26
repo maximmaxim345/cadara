@@ -192,7 +192,7 @@ fn frame_resized(
     }
 }
 
-fn frame_if_covered(
+pub(super) fn frame_if_covered(
     state: &mut ModelingViewportState,
     request: &FitIfCovered,
     points: &[glam::Vec3],
@@ -588,6 +588,11 @@ impl ViewAnimation {
         }
     }
 
+    /// The camera the move ends at.
+    pub(super) const fn end(&self) -> &Camera {
+        &self.to
+    }
+
     /// The camera at `now`, and whether the move has ended.
     pub(super) fn camera_at(&mut self, now: iced::time::Instant) -> (Camera, bool) {
         let start = *self.start.get_or_insert(now);
@@ -635,6 +640,7 @@ pub(super) fn navigate(state: &mut ModelingViewportState, event: &iced::Event) {
         _ => {}
     }
     if is_fit_key(event) {
+        state.view.before_keyboard = None;
         state.fit_all();
     }
 }

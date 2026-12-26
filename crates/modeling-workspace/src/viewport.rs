@@ -13,6 +13,7 @@ pub mod flat_lines;
 pub use ::viewport::gesture;
 pub mod inference;
 pub mod joint_handle;
+pub mod keyboard_view;
 pub mod layout_memo;
 pub mod manipulator;
 mod model_picks;

@@ -91,6 +91,9 @@ pub fn follow(
     let Some(frame) = view.last_sketch_frame.clone() else {
         return;
     };
+    if let Some(kept) = &mut view.before_keyboard {
+        kept.follow.get_or_insert_with(|| follow.clone());
+    }
     let (points, anchor) = changed(
         follow,
         shown,
