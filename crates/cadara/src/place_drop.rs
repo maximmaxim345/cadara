@@ -62,7 +62,7 @@ impl App {
             return Some(Err(format!("{name} has nothing to place")));
         }
         if crate::workspaces::kinds().has_draft(view, tab.data) {
-            return Some(Err(assembly_workspace::OPEN_DIALOG_TIP.into()));
+            return Some(Err(workspace_kit::views::OPEN_DIALOG_TIP.into()));
         }
         Some(assembly_workspace::placeable(view, tab.data, source).map(|()| source))
     }

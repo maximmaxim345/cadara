@@ -16,7 +16,9 @@ impl WebShell {
         let store = storage::fs::platform();
         store.load().await;
         crate::install_store(store);
-        let mut shell = Self { app: App::new() };
+        let mut shell = Self {
+            app: App::new(false),
+        };
         shell.run(Message::WindowResized(iced::Size::new(1280.0, 800.0)));
         shell
     }
