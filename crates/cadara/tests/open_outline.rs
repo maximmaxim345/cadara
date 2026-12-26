@@ -7,6 +7,7 @@ use cadara_lib::harness::WorkspaceHarness;
 const IN_SKETCH: &str = "Open outline. Join the marked ends to extrude it.";
 const IN_EXTRUDE: &str =
     "Sketch 1 has no closed shape to extrude. Join the ends marked in the view.";
+const PICK: &str = "Pick the regions or faces to extrude.";
 
 fn sketching() -> WorkspaceHarness {
     let mut part = WorkspaceHarness::part();
@@ -128,6 +129,7 @@ fn extrude_names_the_open_sketch_and_opens_it() {
     part.msg("add:extrude");
 
     assert!(shows(&mut part, IN_EXTRUDE));
+    assert!(!shows(&mut part, PICK), "there is nothing to pick");
     assert_eq!(ringed(&part), 2);
 
     let edit = part.ui_text("Edit Sketch 1").expect("the button shows");
@@ -151,6 +153,9 @@ fn extrude_says_nothing_while_a_shown_sketch_has_a_shape() {
 
     part.msg("add:extrude");
 
+    assert!(!shows(&mut part, IN_EXTRUDE));
+    part.msg("clear:profiles");
+    assert!(shows(&mut part, PICK), "{:?}", part.ui_texts());
     assert!(!shows(&mut part, IN_EXTRUDE));
     assert_eq!(ringed(&part), 0);
 }
