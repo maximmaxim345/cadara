@@ -13,8 +13,8 @@ publish = false
 
 [dependencies]
 # Another version may space letters differently and so change saved parts, so both stay pinned.
-harfrust = "=0.3.2"
-skrifa = { version = "=0.37.0", default-features = false, features = ["std"] }
+harfrust = "=0.16.2"
+skrifa = { version = "=0.40.0", default-features = false, features = ["std"] }
 serde.workspace = true
 thiserror.workspace = true
 
