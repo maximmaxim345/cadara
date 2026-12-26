@@ -241,28 +241,112 @@ pub fn suggestions(scope: &[Parameter], text: &str, create: bool) -> Vec<Suggest
     out
 }
 
-/// The list of `suggestions` under a number field, `None` when there are none.
+/// Tallest the list of names under a number field grows before it scrolls.
+const NAMES_HEIGHT: f32 = 200.0;
+
+/// The list of `suggestions` under a number field with the values `reads` gives them, `None` when
+/// there are none. Tab takes the first.
 pub fn suggestion_list<'a, M: Clone + 'a>(
     suggestions: Vec<Suggestion>,
+    reads: &ParameterReads,
     on: impl Fn(Suggestion) -> M,
 ) -> Option<iced::Element<'a, M>> {
     if suggestions.is_empty() {
         return None;
     }
-    let mut list = iced::widget::column![];
-    for (i, suggestion) in suggestions.into_iter().enumerate() {
-        let label = match &suggestion {
-            Suggestion::Use(name) if i == 0 => format!("{name}   Tab"),
-            Suggestion::Use(name) => name.clone(),
-            Suggestion::Create(name) => format!("Create parameter \u{201c}{name}\u{201d}"),
+    let lines = suggestions.into_iter().enumerate().map(|(i, suggestion)| {
+        let line = match &suggestion {
+            Suggestion::Use(name) if i == 0 => (format!("{name}   Tab"), value_named(reads, name)),
+            Suggestion::Use(name) => (name.clone(), value_named(reads, name)),
+            Suggestion::Create(name) => (
+                format!("Create parameter \u{201c}{name}\u{201d}"),
+                String::new(),
+            ),
         };
-        list = list.push(icara::link_button(label, Some(on(suggestion))).width(iced::Length::Fill));
+        (line, on(suggestion))
+    });
+    Some(name_lines(lines))
+}
+
+/// The list the `fx` of a number field opens at a caret after `before`.
+///
+/// It holds the parameters of `reads` with their values, only those begun with the name `before`
+/// ends in where there are any. `on` makes the message of a picked name.
+pub fn name_list<'a, M: Clone + 'a>(
+    reads: &ParameterReads,
+    before: &str,
+    on: impl Fn(String) -> M,
+) -> iced::Element<'a, M> {
+    let names = names(reads.scope(), before);
+    if names.is_empty() {
+        return iced::widget::container(
+            iced::widget::text("Add a parameter in the Parameters panel first.")
+                .size(icara::theme::TEXT_SMALL),
+        )
+        .style(icara::theme::panel_style)
+        .padding([6, 8])
+        .into();
     }
-    Some(
-        iced::widget::container(list)
-            .style(icara::theme::panel_style)
-            .padding(2)
-            .into(),
+    name_lines(names.into_iter().map(|name| {
+        let line = (name.clone(), value_named(reads, &name));
+        (line, on(name))
+    }))
+}
+
+/// The lines of a list of names under a number field: a label with a value, and what it sends.
+fn name_lines<'a, M: Clone + 'a>(
+    lines: impl Iterator<Item = ((String, String), M)>,
+) -> iced::Element<'a, M> {
+    let lines = lines.map(|((label, value), message)| {
+        icara::valued_link_button(label, value, Some(message)).into()
+    });
+    let list = icara::scrollable(iced::widget::column(lines));
+    iced::widget::container(iced::widget::container(list).max_height(NAMES_HEIGHT))
+        .style(icara::theme::panel_style)
+        .padding(2)
+        .into()
+}
+
+/// The names of `scope` the `fx` of a number field lists at a caret after `before`.
+#[must_use]
+pub fn names(scope: &[Parameter], before: &str) -> Vec<String> {
+    let begun = suggestions(scope, before, false);
+    if begun.is_empty() {
+        return scope.iter().map(|p| p.name.clone()).collect();
+    }
+    let begun = begun.into_iter().map(|suggestion| match suggestion {
+        Suggestion::Use(name) | Suggestion::Create(name) => name,
+    });
+    begun.collect()
+}
+
+/// `text` with `name` in place of its `selection`, in bytes, and of the start of `name` typed
+/// before it, and the caret after the name.
+#[must_use]
+pub fn put_name(text: &str, selection: std::ops::Range<usize>, name: &str) -> (String, usize) {
+    let (before, after) = (&text[..selection.start], &text[selection.end..]);
+    let word = typed_name(before);
+    let begun = name.to_lowercase().starts_with(&word.to_lowercase());
+    let stem = &before[..before.len() - if begun { word.len() } else { 0 }];
+    (format!("{stem}{name}{after}"), stem.len() + name.len())
+}
+
+/// The value of the parameter `name`, empty when it has none.
+fn value_named(reads: &ParameterReads, name: &str) -> String {
+    let parameter = reads.scope().iter().find(|p| p.name == name);
+    parameter
+        .and_then(|parameter| read_value(reads, parameter))
+        .unwrap_or_default()
+}
+
+/// The value of `parameter` in the document whose formulas are `reads`, in its units.
+#[must_use]
+pub fn read_value(reads: &ParameterReads, parameter: &Parameter) -> Option<String> {
+    value_in(
+        &reads.with_unit(parameter),
+        reads.scope(),
+        reads.unit(parameter),
+        reads.units(),
     )
 }
 

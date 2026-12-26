@@ -614,6 +614,29 @@ Rules:
 - How Parameters folds when the column is short, and what it shows without
   a parameter, is in `ux-core.md` section 5.1.
 
+### Parameters in a number field
+
+- A number field of a dialog takes names and formulas. While a name is typed at
+  its end, the parameters it begins stand in a list under the field with their
+  values, and Tab takes the first.
+- The field being typed into shows a small grey `fx` at its end, between the
+  text and the unit. A click on it opens the same list with every parameter, a
+  second click or Esc closes it. The field keeps the focus, its text and its
+  caret.
+- A click on a parameter puts its name at the caret, in place of a selected
+  text, and typing goes on behind it. Where a name is begun before the caret the
+  list has only the parameters it begins, as while typing, and the picked one
+  completes it.
+- Without a parameter the list says "Add a parameter in the Parameters panel
+  first."
+- The `fx` never cuts the text. Where the text needs its room, a formula keeps
+  the `fx` in place of the unit, as its value stands beside the field with the
+  unit, and a plain number keeps the unit and goes without `fx`. So does a number
+  in the narrow box beside a long label.
+- A field at touch density has no `fx`: a button for a finger leaves the number
+  no room in the box. The value boxes in the view and the rows of the Parameters
+  panel have none either, as they show no list of names.
+
 ## Document title and its menu
 
 Replaces the always-visible text input.

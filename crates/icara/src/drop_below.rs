@@ -29,6 +29,20 @@ pub fn drop_below<'a, Message: 'a>(
     })
 }
 
+/// [`drop_below`] with a `list` that shows only while the text input in `field` has the focus.
+pub fn drop_while_typing<'a, Message: 'a>(
+    field: impl Into<Element<'a, Message>>,
+    list: Option<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    Element::new(DropBelow {
+        field: field.into(),
+        list,
+        on_outside: None,
+        on_step: None,
+        opens: Opens::WhileTyping,
+    })
+}
+
 /// `buttons` with `list` open above them from their left edge, wherever the page lays them out.
 ///
 /// It opens below them where the `window` has more room there, keeps `margin` free to the window's
@@ -76,6 +90,8 @@ pub fn drop_down<'a, Message: Clone + 'a>(
 enum Opens {
     /// Under the field at its width.
     Below,
+    /// [`Below`](Self::Below) while the field is typed into.
+    WhileTyping,
     /// Above the field at a width of its own, `margin` away from the edges of the `window`.
     ///
     /// The [root](crate::focus::root) of the page moves the ring only through what lies in the page,
@@ -270,6 +286,10 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for DropBelow<'_, Mes
             [field] => (field, None),
             _ => return None,
         };
+        let shows = !matches!(self.opens, Opens::WhileTyping)
+            || crate::system_keyboard::input_state(field_tree)
+                .is_some_and(|input| input.is_focused());
+        let list_tree = list_tree.filter(|_| shows);
         let field =
             self.field
                 .as_widget_mut()
