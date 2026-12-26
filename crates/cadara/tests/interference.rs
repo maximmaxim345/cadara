@@ -40,7 +40,10 @@ fn checked(tab: &mut WorkspaceHarness) -> Option<String> {
             .into_iter()
             .find(|line| line.starts_with("debug dump interference:"))?;
         if line.contains("running=false") {
-            return Some(line);
+            // The last pair may have landed after the frame, whose lists don't have it then.
+            tab.msg("fit");
+            let mut lines = tab.dump().into_iter();
+            return lines.find(|line| line.starts_with("debug dump interference:"));
         }
         assert!(start.elapsed().as_secs() < 60, "{line}");
         std::thread::sleep(std::time::Duration::from_millis(5));
