@@ -48,6 +48,10 @@ handles (`ux-core.md`).
   body as it was. So a face whose neighbors can follow moves whatever the
   rest of the body looks like. A body the kernel moves as a whole still goes
   that way and keeps the shape and names it had.
+- Both ways fail when a face meets a round one twice, like the two sides of a
+  rib that stands against a boss. Then the kernel gets every face that spans
+  more than half a turn in two pieces, which are joined again after the move
+  (`occara/cpp/growth.cpp`).
 - A fillet that moves along keeps its middle line, so its radius grows by
   the offset on an outer edge and shrinks by it on an inner one. A hole
   changes its radius by the offset.
